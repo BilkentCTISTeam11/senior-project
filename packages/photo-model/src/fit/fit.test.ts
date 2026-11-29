@@ -710,7 +710,6 @@ describe('OC-12 §22.10 fix 3: the four-leg chair\'s backrest lean and leg bound
   it('a chair whose backrest leans back 9 cm, with 4.5 cm legs, fits with templateMatch (no bound saturated)', () => {
     const parts = FIT_TEMPLATES.four_leg_chair.parts(leaning);
     const report = fit('four_leg_chair', { declared: sizeOf(parts), points: samplePoints(parts, 3000, 51).map((s) => s.point) });
-    console.log(`[fit-lean] backLean ${report.params.backLean?.toFixed(4)} legRadius ${report.params.legRadius?.toFixed(4)} saturated [${report.boundSaturated.join(',')}] rms ${(1000 * (report.residualRms as number)).toFixed(2)} mm`);
     expect(report.boundSaturated).toEqual([]);
     expect(Math.abs(report.params.backLean! - 0.09)).toBeLessThan(0.015);
     expect(Math.abs(report.params.legRadius! - 0.0225)).toBeLessThan(0.004);
@@ -721,7 +720,6 @@ describe('OC-12 §22.10 fix 3: the four-leg chair\'s backrest lean and leg bound
   it('an upright chair (lean 0) still fits with no bound saturated: 0 is inside the lean range', () => {
     const parts = FIT_TEMPLATES.four_leg_chair.parts(TRUTH.four_leg_chair);
     const report = fit('four_leg_chair', { declared: sizeOf(parts), points: samplePoints(parts, 2000, 52).map((s) => s.point) });
-    console.log(`[fit-lean] upright: backLean ${report.params.backLean?.toFixed(4)} saturated [${report.boundSaturated.join(',')}]`);
     expect(report.boundSaturated).toEqual([]);
     expect(Math.abs(report.params.backLean!)).toBeLessThan(0.01);
   });

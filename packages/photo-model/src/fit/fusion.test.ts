@@ -618,10 +618,10 @@ describe('OC-12 §22.10 fixes 1 and 2: turn-mode seeds from the faces and the de
   const CHAIR_SIZE = { width: CW, depth: CD, height: 0.98 };
   // Turned 0, 70, 140, 210 and 290°: every label is one of four sides, so the true turn is up to 40° from it.
   const TURNS = [0, 70, 140, 210, 290];
-  const chairCapture = (yawError: number[], templateId: 'four_leg_chair' | 'box_cabinet' = 'four_leg_chair', labels = true) => syntheticCapture({
+  const chairCapture = (yawError: number[], templateId: 'four_leg_chair' | 'box_cabinet' = 'four_leg_chair', labels: boolean | ((turnDeg: number) => FrameFields['face']) = true) => syntheticCapture({
     boxes: [], eyes: TURNS.map(() => FRONT), target: { x: 0, y: 0.45, z: -2 },
     scenes: TURNS.map((t) => turnBoxes(CHAIR, rad(t), PIVOT)),
-    fields: TURNS.map((t, i) => ({ ...(labels ? { face: faceOf(t), faceConfidence: 0.9 } : {}), productYaw: rad(t + yawError[i]!) })),
+    fields: TURNS.map((t, i) => ({ ...(labels ? { face: (labels === true ? faceOf : labels)(t), faceConfidence: 0.9 } : {}), productYaw: rad(t + yawError[i]!) })),
     box: { ...BOX, size: CHAIR_SIZE }, templateId, declared: CHAIR_SIZE, depthScale: 2,
   });
   // The phone's yaw off by 60–100° (a lost tracker) on every turned still.
@@ -637,13 +637,55 @@ describe('OC-12 §22.10 fixes 1 and 2: turn-mode seeds from the faces and the de
   it('without labels the chair\'s depth front seeds the turn: the frames whose own view shows backrest and seat align', () => {
     const fusion = fusionOf(chairCapture(WRONG, 'four_leg_chair', false));
     console.info(`[seed] wrong phone, no labels: ${JSON.stringify(fusion.frames.map((f) => [f.position, f.status, f.candidate ?? '-', f.consistent ?? '-', f.violations ?? '-']))}`);
+    expect(fusion.aligned.map((f) => f.position)).toEqual([0, 1, 2, 3, 4]);
     expect(fusion.aligned.some((f) => f.alignment?.candidate === 'depth')).toBe(true);
     for (const f of fusion.aligned) expect(poseError(f.pose, TURNS[f.position]!, { w: CW / 2, d: CD / 2 }).yawError).toBeLessThan(3);
   });
 
+  it.each([
+    // The AI wrong on every still, as if the chair had been turned 135° less (§22.8).
+    ['shifted 135°', (t: number) => faceOf(t - 135)],
+    // The same side named on every still but the first (as on device test 3, §22.1: `left` on all side views).
+    ['one side for all', (t: number): FrameFields['face'] => (t === 0 ? 'front' : 'left')],
+  ] as const)('wrong labels (%s) and wrong phone poses: the seeds accept no false pose (an aligned frame is within 3° of its turn)', (_name, label) => {
+    // The phone's yaw 60–100° off on every turned still.
+    const fusion = fusionOf(chairCapture(WRONG, 'four_leg_chair', label));
+    console.info(`[seed] wrong phone, wrong faces (${_name}): ${JSON.stringify(fusion.frames.map((f) => [f.position, f.status, f.candidate ?? '-', f.consistent ?? '-', f.violations ?? '-']))}`);
+    expect(fusion.aligned.length).toBeGreaterThan(1);
+    for (const f of fusion.aligned) expect(poseError(f.pose, TURNS[f.position]!, { w: CW / 2, d: CD / 2 }).yawError).toBeLessThan(3);
+  });
+
   it('the gate is unchanged: a seed only adds a start, so a box cabinet (no depth front) gets no depth candidate', () => {
-    const fusion = fusionOf(chairCapture(WRONG, 'box_cabinet', false));
+    // A real cabinet whose phone poses are wrong: the label seeds align every frame, none from depth.
+    const fusion = fusionOf(turned({ product: [CABINET], size: CABINET_SIZE, yawError: [0, 80, -90, 60] }));
+    expect(fusion.aligned.map((f) => f.position)).toEqual([0, 1, 2, 3]);
     expect(fusion.aligned.every((f) => f.alignment?.candidate !== 'depth')).toBe(true);
+    for (const f of fusion.aligned) expect(poseError(f.pose, TURNS_DEG[f.position]!, { w: 0.4, d: 0.2 }).yawError).toBeLessThan(3);
+  });
+
+  it('B1: a box floor 1.6 cm below the fused floor leaves the clip\'s seed where it was: the same parts, points and poses', () => {
+    // A chair-like product of two parts apart in depth: a seat block whose rear top edge is 8 mm below the box's mid
+    // height, and a detached backrest 16 cm behind it. The seed (the box centre at mid height) sees the backrest over the
+    // seat's edge; 1.6 cm lower it would see the seat, another component.
+    const h = 0.9;
+    const product: SceneBox[] = [
+      { centre: { x: 0, y: (h / 2 - 0.008) / 2, z: -1.9 }, size: { w: 0.44, h: h / 2 - 0.008, d: 0.2 }, yaw: 0 },
+      { centre: { x: 0, y: h / 2, z: -2.18 }, size: { w: 0.5, h, d: 0.04 }, yaw: 0 },
+    ];
+    const capture = turned({ product, size: { width: 0.5, depth: 0.5, height: h }, turns: [0, 10, 20] });
+    const entries = captureDepthFrames(capture.manifest, bytesOf(capture.files));
+    const input = fusionInputOf(capture.manifest, entries);
+    const fused = fuseFrames(input.frames, input.pivot, input.options);
+    const low = fuseFrames(input.frames, input.pivot, { ...input.options, floorY: fused.floorFused - 0.016 });
+    console.info(`[b1] fused ${JSON.stringify(fused.frames.map((f) => [f.position, f.status, f.points]))} low ${JSON.stringify(low.frames.map((f) => [f.position, f.status, f.points]))}`);
+    expect(low.floorSource).toBe('box');
+    // The seed's component is the backrest (every reference point behind the seat); the old clip, 1.6 cm lower, took the
+    // seat (3134 points against 4592 in the reference still).
+    const ref = fused.aligned[0]!.points;
+    expect(ref.length).toBeGreaterThan(1000);
+    expect(ref.every((p) => p.z < -2.1)).toBe(true);
+    expect(low.frames.map((f) => [f.position, f.status, f.points])).toEqual(fused.frames.map((f) => [f.position, f.status, f.points]));
+    expect(low.aligned.map((f) => f.pose)).toEqual(fused.aligned.map((f) => f.pose));
   });
 
   it('fix 2: a box floor 2 cm below the fused floor is used for heights; the clip stays above the higher floor', () => {

@@ -2109,7 +2109,8 @@ used and clips above itself.
 The server still returns no size on either capture.
 - **t4:** the box floor is now used (fused −1.355, box −1.371). Frame 1 now aligns from a new seed, after which frames 5
   and 7, aligned before, fail the gate. The alignment is greedy and in capture order. The aligned frames span less: width
-  38.8, against 51.5 before. Whether frame 1's pose is right cannot be checked without ground truth.
+  38.8, against 51.5 before. *Corrected in §22.10.1: frame 1's pose was a false accept, checkable against the depth truth,
+  and the cause was the clip, not the seeds.*
 - **t5:** nothing changes in the alignment. Its 9 dropped frames fail the gate from every seed, so the seed is not the
   cause there.
 - **`legRadius` on t5:** still saturated, now at 0.04. It absorbs structure the template lacks; a too-tight bound was not
@@ -2121,3 +2122,47 @@ after each acceptance), the masks on the server, and legs at confidence 1.
 
 Files: `packages/photo-model/src/fit/{fusion.ts,skeleton.ts,templates.ts}` (+ `fusion.test.ts`, `fit.test.ts`),
 `experiments/oc12/sizes-replay.ts` (it prints the fused floor, the box floor and the one used).
+
+#### 22.10.1 Code review blocker B1: the clip built from the box floor (no paid call, no network; not committed)
+
+**Correction to §22.10.** Frame 1's pose on t4 was a false accept, and it is checkable against the depth truth. The
+§22.10 run aligned frame 1 at 5.8° (`phone`) and frame 6 at 11.8° (`identity`); their truth is about +99°/+100° (§22.1:
+"−5.7° for about +99°"). Both were 0°-alias accepts on a near-square footprint. The cause was not the new seeds but fix 2:
+`clipOf` built the clip's `top` and `seedY` from `floor`, i.e. from `box.floorY` 1.6 cm below the fused floor. The seed
+pixel moved, the flood fill started on another part of the chair, and reference frame 0 fell from 2694 to 1710 points.
+
+**Fix (`fusion.ts`).** The clip (its top and its seed height) is built from `clipFloor` = max(`floor`, fused floor), the
+same floor the points are kept above. `floor` (the box floor when it is used) is only for heights: the depth front and the
+product frame. `clipFloor` equals the fused floor on t4 (the box floor is lower); it differs only when the box floor is
+above the fused one, where the clip then starts above the floor that is actually removed.
+
+**Second seed pass.** It no longer re-runs the original starts: `bestPose` keeps each start's run in a per-frame memo, so
+the second call runs only the new starts and decides over all of them (same priors, rivals and ambiguity as one call).
+The t4/t5 replay gives the same aligned frames, point counts and fitted sizes with and without the memo (the yaws were
+not recorded on the run without it).
+
+**Tests (`fusion.test.ts`, synthetic, no t4/t5 constant).**
+- B1: a chair-like product of two parts apart in depth (a seat block whose rear top edge is 8 mm below the box's mid height,
+  a detached backrest 16 cm behind it). With a box floor 1.6 cm below the fused floor the per-frame point counts, statuses
+  and poses equal the fused-floor run (4592/4637/4673). With the old clip the seed takes the seat (3134/3117/3130); the test
+  fails on 06b105b1.
+- Wrong labels plus the seeds: the 46 × 48 × 98 chair with the phone's yaw 60–100° off and labels shifted 135°, or `left`
+  on every side view (§22.1): every frame aligns within 3° of its turn (from `face` and `depth` seeds); no false accept.
+- The cabinet "no depth candidate" test now uses a real cabinet with wrong phone poses and asserts that frames 0–3 align
+  (within 3°) and none from `depth`; the no-labels chair test asserts frames 0–4 align. Neither can pass vacuously now.
+
+**t4/t5 after B1** (cm, tape 50 × 60 × 101 ± 2; `oc12-experiments-out/sizes/{sizes.json,table-b1.txt}`). The fused pose yaw
+has the opposite sign to the stated truth, so 57.2°/82.8° match about −50°/−77°.
+
+| capture, variant | aligned (yaw, candidate, points) | templateMatch (saturated) | full W / D / H | fit W / D / H |
+|---|---|---|---|---|
+| t4 recorded | 0 (ref, 2694), 5 (57.2°, identity, 4417), 7 (82.8°, previous, 5260) | false (legRadius) | 51.5 / 55.4 / 100.1 | 44.9 decl / 46.8 / 99.6 (PASS) |
+| t4 auto | 0, 5, 7 (as above) | false (legRadius) | 52.1 / 55.4 / 100.1 | 46.6 decl / 47.4 / 100.6 (PASS) |
+| t4 undeclared | 0, 5, 7 (as above) | false (legRadius) | 51.5 / 55.4 / 100.1 | 38.4 / 46.6 / 99.6 (PASS) |
+| t5 recorded | 0 (ref, 4416), 18 (0.0°, identity, 30827), 20 (−83.0°, identity, 5853) | false (legRadius) | 46.4 / 58.8 / 98.9 | 48.1 decl / 55.8 decl / 102.5 (PASS) |
+| t5 auto | 0, 18, 20 | false (legRadius, seatThickness) | 46.5 / 58.9 / 98.9 | 45.6 / 49.8 decl / 97.2 |
+| t5 undeclared | 0, 18, 20 | false (legRadius, seatThickness) | 46.4 / 58.8 / 98.9 | 45.7 / 55.3 / 101.1 (PASS) |
+
+t4 is back to 0, 5, 7 with 12371 points and a full width of 51.5 cm. The server still returns no size on either capture
+(templateMatch false). Frames 1 and 6 now fail the gate from every seed. The t4 depth (full 55.4, fit 46.8) is outside the
+tape. t5 is unchanged.
