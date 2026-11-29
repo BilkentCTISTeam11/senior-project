@@ -1,6 +1,6 @@
 # CV3-09r — Storage realism (plan)
 
-Status: 09r-1 built (see section 6a); the other parts are planned. Owner request (Dilara): "ürünlerin gerçekçiliğini de arttıralım" — make the configured
+Status: 09r-1 built (see section 6a), 09r-3 built (section 6b); the other parts are planned. Owner request (Dilara): "ürünlerin gerçekçiliğini de arttıralım" — make the configured
 storage (wardrobe, bookcase, TV unit, vestiyer) look more realistic in the editor and in the Render view.
 Base: `feature/cv3-09m`. Depends on nothing new; every part below is behind `CUSTOM_STORAGE_ENABLED` like the rest of CV3-09.
 
@@ -187,6 +187,40 @@ At night every strength is multiplied by interior base light / day base light (s
 9. Render view: materials look as before (no black metals, no env on cabinets), gloss slightly sharper highlight.
 
 If a class is too strong or too weak, change only its `CABINET_FINISH_LOOKS` row in `apps/web/src/editor/materials.ts`.
+
+## 6b. 09r-3 as built (2026-11-29): inside-carcass shading
+
+Baked per-vertex ambient occlusion, no screen-space pass, no new draw call, no new texture.
+
+- `carcass/ao.ts` + `carcass/mesh.ts`: `partsToMeshSet(parts, filter, { ao })` adds `MeshData.ao` (one factor per vertex) to the carcass slot. Only
+  static carcass panels are shaded, and only faces that look into a closed-in cavity (blocked on at least 4 of 5 axis directions, inside the
+  SIDE/TOP/BOTTOM/BACK envelope, not buried in another panel). Those faces become a 3x3 grid (a vertex `AO_RADIUS` = 12 cm in from each
+  edge, UVs unchanged) so corners and depth can get a gradient; every other face, the exterior included, stays the plain quad with factor 1.
+- Factor: `1 - 0.75 * (1 - contact)` with `contact` = product over nearby panels of `1 - 0.28 * (1 - d/12 cm)^2`, times a depth fade
+  (up to -12 % towards the back) and -8 % on downward faces (shelf and top undersides), clamped to [0.55, 1]. One wall at the edge about 0.80,
+  an inside corner about 0.68, the deepest back corner about 0.6. The lit middle of a face stays 0.9-1, so the interior reads somewhat lit, not as a hole.
+- Web: `toGeometry` turns `ao` into a grey `color` attribute; carcass materials are made with `vertexColors` (`createCabinetMaterial(..., bakedAo)`), so
+  the factor dims the diffuse and the room environment alike. A carcass geometry always has the attribute (white when nothing is shaded).
+  The Render view clears `vertexColors` on these materials (`bakedAo` flag): its tracer lights the cavity itself, so no double darkening.
+- Kitchen: same code path (`ConfiguredItemMesh`, single modules). Faces behind an opaque front are not subdivided (`cullBehindFronts`), so closed
+  kitchen doors and closed storage cost nothing; open-fronted kitchen modules get the shading. Default `partsToMeshData` output is unchanged, so
+  `kitchen-digest.txt` and the kitchen differential test are untouched (the web opts in).
+- Budget: open wardrobe (1.2 m, default interior) +under 450 triangles in the carcass mesh (test bound), about +10 % of the measured ~3.9k open scene;
+  closed adds only for open/glass zones. +3 floats per carcass vertex (about 12 bytes x ~1.5k vertices per open module). Draw calls and textures: +0.
+- Not shaded: parts of a motion group (drawer boxes while open, doors), fill, the run-level parts (worktop, plinth). Drawer boxes keep the plain look.
+
+**What the owner should look at (http://localhost:5374, hard refresh; the engine bundle was rebuilt):**
+
+1. Open wardrobe (door open, dark and light finish): the inside corners, the floor next to the walls, the back panel and the undersides of the
+   shelves and the top are visibly darker, the middle of the back and the shelf tops stay lit. It must read as depth, not as a black hole.
+2. Open bookcase (lower closed zone with doors open, upper open shelves): each shelf cell has soft corner darkening; the books/fill still read well.
+3. Kitchen: an open-fronted or door-open cabinet (if you have one) shows the same corner darkening; closed kitchen cabinets look as before.
+4. Day and night: switch the room to night; the interior gets darker with the room but the corners still separate from the open middle (the factor is
+   multiplied into the light, it adds no glow). Dark finishes should not become a uniform black.
+5. Closed exterior unchanged (no darkening on outer sides, tops, fronts); no banding or checker lines on large panels (the 3x3 grid should be invisible).
+6. Render view: the cavity is lit by the tracer itself (no baked factor), nothing looks double dark.
+
+Tune: `AO_MIN`, `CONTACT`, `CONTACT_SCALE`, `DEPTH_CUT`, `DOWN_CUT` at the top of `packages/scene-engine/src/carcass/ao.ts` (rebuild scene-engine; Vite then reloads).
 
 ## 7. Owner questions
 
