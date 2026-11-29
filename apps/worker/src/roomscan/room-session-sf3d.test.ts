@@ -17,7 +17,9 @@ import { embedding, generatedBox, syntheticObject } from './__fixtures__/synthet
  */
 const CHAIN = genChainConfig({});
 const HULL = 48;
-const ON = roomConfig({});
+const DEFAULT = roomConfig({});
+/** RS-05 switched on for the behaviour tests (the shipped default is OFF, asserted below). */
+const ON = roomConfig({ ROOMSCAN_SF3D_FALLBACK: 'billing' });
 const BG: RoomConfig = { ...ON, sf3dPreview: true };
 const EAGER: RoomConfig = { ...ON, onDemand: false };
 const LOCKED = () => new FalCallError(403, { detail: 'User is locked. Reason: Exhausted balance. Top up your balance at fal.ai/dashboard/billing.' });
@@ -69,8 +71,9 @@ function invariant(m: RoomScanMetrics) {
 }
 
 describe('RS-05 config', () => {
-  it('SF3D previews default OFF, the billing fallback default ON; the legacy rollback turns both off', () => {
-    expect(ON).toMatchObject({ sf3dPreview: false, sf3dFallback: 'billing', falBreakerCooldownMs: 1_800_000 });
+  it('SF3D previews and the billing fallback both default OFF (no env set = PR-3 behaviour); the legacy rollback turns both off', () => {
+    expect(DEFAULT).toMatchObject({ sf3dPreview: false, sf3dFallback: 'off', falBreakerCooldownMs: 1_800_000 });
+    expect(roomConfig({ ROOMSCAN_SF3D_FALLBACK: '' }).sf3dFallback).toBe('off');
     expect(roomConfig({ ROOMSCAN_SF3D_PREVIEW: '1', ROOMSCAN_SF3D_FALLBACK: 'any', ROOMSCAN_FAL_BREAKER_COOLDOWN_S: '60' }))
       .toMatchObject({ sf3dPreview: true, sf3dFallback: 'any', falBreakerCooldownMs: 60_000 });
     expect(roomConfig({ ROOMSCAN_GEN_ALIGN: 'legacy', ROOMSCAN_SF3D_PREVIEW: '1', ROOMSCAN_SF3D_FALLBACK: 'bogus' })).toEqual(LEGACY_ROOM);

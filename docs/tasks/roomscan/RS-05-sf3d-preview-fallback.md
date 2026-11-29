@@ -55,7 +55,7 @@ separate compose project on the staging network. No production compose file, ima
 - `ROOMSCAN_PREVIEW=sf3d` (PR-3) stays as it was: SF3D synchronously in `start()`, which is useful for tests and offline runs. The product path is box first, then the background upgrade.
 - SAM 3D stays the quality path: an edit or place still generates as in PR-3.
 
-### 3. Fallback when fal fails for payment/quota (`ROOMSCAN_SF3D_FALLBACK=billing`, default)
+### 3. Fallback when fal fails for payment/quota (`ROOMSCAN_SF3D_FALLBACK=billing`; default `off` until the founder turns RS-05 on)
 
 **What fal documents** (checked 2026-11-23):
 - The [FAQ](https://fal.ai/docs/documentation/model-apis/faq.md) says an account whose balance drops below the lock threshold is **locked** and "API requests will be rejected". It gives **no status code**.
@@ -108,7 +108,7 @@ The PR-3 invariant (`baselineCalls` = the four exclusive buckets) still holds an
 | Flag | Where | Default | Meaning |
 |---|---|---|---|
 | `ROOMSCAN_SF3D_PREVIEW` | worker | `0` | `1` = background SF3D previews for untouched objects (on demand only). The founder enables it after the staging tests. |
-| `ROOMSCAN_SF3D_FALLBACK` | worker | `billing` | `billing` / `any` / `off`, see §3 |
+| `ROOMSCAN_SF3D_FALLBACK` | worker | `off` | `billing` / `any` / `off`, see §3 |
 | `ROOMSCAN_FAL_BREAKER_COOLDOWN_S` | worker | `1800` | Worker-wide pause of paid calls after a billing failure (60–86400) |
 | `ROOMSCAN_SF3D_URL` | worker | unset | `http://gpu-sf3d:8000` on staging. Unset means no client, so the box everywhere. |
 | `ROOMSCAN_SF3D_KEY` | worker | — | Required with the URL; same value as the service's `SF3D_SERVICE_KEY` |

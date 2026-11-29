@@ -12,7 +12,8 @@ import { roomscanEnvSchema } from './gen-config.js';
  * RS-05 (PR-4):
  *  - ROOMSCAN_SF3D_PREVIEW=0|1 (default 0, the founder turns it on after the staging tests): objects the user has not touched get an SF3D
  *    model in the background (box first, then the upgrade; never over a generated result). Needs an SF3D client (ROOMSCAN_SF3D_URL).
- *  - ROOMSCAN_SF3D_FALLBACK=billing|any|off (default billing): when a SAM 3D call fails for balance/quota/access (fal 401/402/403), the
+ *  - ROOMSCAN_SF3D_FALLBACK=billing|any|off (default off until the founder turns RS-05 on; `billing` is the intended setting): when a SAM 3D
+ *    call fails for balance/quota/access (fal 401/402/403), the
  *    object falls back to SF3D, then to the box; `any` also covers other generator failures; `off` = PR-3 (hull/box). Paid calls are never
  *    retried after such a failure, whatever this switch says (fal-errors.ts).
  *  - ROOMSCAN_FAL_BREAKER_COOLDOWN_S (default 1800): how long the worker-wide fal latch stays shut after a billing failure (then 1 probe).
@@ -35,7 +36,7 @@ export const roomEnvSchema = z.object({
   /** A cached model is offered from this three-part score (PR-2's `similarity`); it is never accepted automatically. */
   ROOMSCAN_CACHE_MIN_SCORE: z.coerce.number().min(0).max(1).default(0.85),
   ROOMSCAN_SF3D_PREVIEW: flag('0'),
-  ROOMSCAN_SF3D_FALLBACK: z.enum(['billing', 'any', 'off']).default('billing'),
+  ROOMSCAN_SF3D_FALLBACK: z.enum(['billing', 'any', 'off']).default('off'),
   ROOMSCAN_FAL_BREAKER_COOLDOWN_S: z.coerce.number().int().min(60).max(86_400).default(1800),
 });
 
