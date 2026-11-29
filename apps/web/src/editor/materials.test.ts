@@ -3,8 +3,10 @@ import en from '../i18n/locales/en.json';
 import tr from '../i18n/locales/tr.json';
 import { CABINET_MATERIAL_KEYS, MATERIAL_SLOTS, WORKTOP_MATERIAL_KEYS } from '@keyif/scene-engine';
 import {
+  CABINET_FINISH_LOOKS,
   CABINET_MATERIALS,
   CABINET_SLOT_DEFAULTS,
+  cabinetFinishOf,
   cabinetLookOf,
   CEILING_MATERIALS,
   DEFAULT_CEILING_KEY,
@@ -229,3 +231,31 @@ describe('cabinet materials (CV3-02 §7)', () => {
   });
 });
 
+describe('cabinet finish classes (CV3-09r-1)', () => {
+  it('every catalogue key has a finish: hardware metal, glass glass, grain wood, the rest by roughness', () => {
+    const finish = (key: keyof typeof CABINET_MATERIALS) => CABINET_MATERIALS[key].finish;
+    expect(finish('handle.bar-steel')).toBe('metal');
+    expect(finish('metal.black')).toBe('metal');
+    expect(finish('glass.clear')).toBe('glass');
+    expect(finish('front.walnut')).toBe('wood');
+    expect(finish('worktop.oak')).toBe('wood');
+    expect(finish('front.white-gloss')).toBe('gloss');
+    expect(finish('front.lake-gloss-anthracite')).toBe('gloss');
+    expect(finish('front.lake-navy-deep')).toBe('satin');
+    expect(finish('front.lake-black-matt')).toBe('matte');
+    for (const [key, def] of Object.entries(CABINET_MATERIALS)) expect(def.finish, key).toBe(cabinetFinishOf(key, { ...def, finish: undefined }));
+  });
+
+  it('a custom colour keeps the finish of its slot default', () => {
+    expect(cabinetLookOf('handle', { colourHex: '#ff0000' }).def.finish).toBe('metal');
+    expect(cabinetLookOf('front', { colourHex: '#ff0000' }).def.finish).toBe('matte');
+  });
+
+  it('only the metal classes override metalness; the strengths are sane (0 < env <= 1)', () => {
+    for (const [name, look] of Object.entries(CABINET_FINISH_LOOKS)) {
+      expect(look.envIntensity, name).toBeGreaterThan(0);
+      expect(look.envIntensity, name).toBeLessThanOrEqual(1);
+      expect(look.metalness !== undefined, name).toBe(name === 'metal' || name === 'mirror');
+    }
+  });
+});
