@@ -23,6 +23,7 @@ export function boxMesh(
   grainAlongLength: boolean | null,
   shade?: { ctx: AoContext; self: string },
   edge = false,
+  grainShift?: GrainShift,
 ): MeshData {
   const lengthAxis = PART_LENGTH_AXIS[thicknessAxis];
   const widthAxis = PART_WIDTH_AXIS[thicknessAxis];
@@ -65,7 +66,38 @@ export function boxMesh(
       ]);
       faces.push(edge ? withEdge(quad, du, dv) : quad);
     }
-  return mergeMeshData(faces);
+  return mergeMeshData(grainShift ? faces.map((face) => shiftUvs(face, grainShift)) : faces);
+}
+
+/**
+ * CV3-09r-4: where on the shared wood texture one part starts, so neighbouring panels do not show the same pattern. `u`, `v` in metres
+ * (any value works, the texture repeats), `flip` mirrors the grain across U. Never turns the grain: it keeps running along the part.
+ */
+export interface GrainShift {
+  u: number;
+  v: number;
+  flip: boolean;
+}
+
+/** Texture offset of one part, from a seed (an item) and the part key: deterministic, no randomness, no state. */
+export function grainShiftOf(seed: string, partKey: string): GrainShift {
+  let h = 2166136261;
+  for (const ch of `${seed}|${partKey}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 3266489909) >>> 0;
+  h ^= h >>> 16;
+  const unit = (n: number) => ((h >>> n) & 0xfff) / 0x1000;
+  return { u: unit(0) * 6.4, v: unit(12) * 6.4, flip: ((h >>> 24) & 1) === 1 };
+}
+
+/** UVs moved (and mirrored) per `shift`; the edge-band data keeps the face's own coordinates. */
+function shiftUvs(face: MeshData, shift: GrainShift): MeshData {
+  const uvs = new Float32Array(face.uvs.length);
+  for (let i = 0; i < uvs.length; i += 2) {
+    uvs[i] = (shift.flip ? -face.uvs[i]! : face.uvs[i]!) + shift.u;
+    uvs[i + 1] = face.uvs[i + 1]! + shift.v;
+  }
+  return { ...face, uvs };
 }
 
 /** CV3-09r-2: the face's own UVs (0..du, 0..dv in metres) and its extent per vertex, for the shader's edge band. */
@@ -172,7 +204,7 @@ export function partsToMeshSet(parts: readonly Part[], filter: PartMeshFilter = 
     if (!drawn.length) continue;
     // Only the static carcass panels are shaded: parts of a motion group move, so their occlusion would be wrong.
     const banded = !!options.edge && EDGE_BAND_SLOTS.includes(slot);
-    const boxes = drawn.map((p) => boxMesh(p.sizeMm, p.positionMm, p.thicknessAxis, p.grainAlongLength, ao && slot === 'carcass' && p.group === undefined ? { ctx: ao, self: p.key } : undefined, banded));
+    const boxes = drawn.map((p) => boxMesh(p.sizeMm, p.positionMm, p.thicknessAxis, p.grainAlongLength, ao && slot === 'carcass' && p.group === undefined ? { ctx: ao, self: p.key } : undefined, banded, options.grainSeed !== undefined && GRAIN_SLOTS.includes(slot) ? grainShiftOf(options.grainSeed, p.key) : undefined));
     meshes[slot] = mergeMeshData(boxes);
     let start = 0;
     partRanges[slot] = drawn.map((p, i) => {
@@ -190,7 +222,12 @@ export interface PartMeshOptions {
   ao?: boolean | AoOptions;
   /** CV3-09r-2: give the carcass and front meshes `MeshData.edge` (per-vertex face position and extent) for the shader's edge band. */
   edge?: boolean;
+  /** CV3-09r-4: a seed (the item id) that gives every carcass and front part its own place on the wood texture; omitted = every part starts at the origin. */
+  grainSeed?: string;
 }
+
+/** The slots whose panels are wood: they get a per-part texture offset. */
+const GRAIN_SLOTS: readonly MaterialSlot[] = ['carcass', 'front'];
 
 /** The slots whose panels get an edge band (handles, glass and metal parts are small or see-through). */
 export const EDGE_BAND_SLOTS: readonly MaterialSlot[] = ['carcass', 'front'];

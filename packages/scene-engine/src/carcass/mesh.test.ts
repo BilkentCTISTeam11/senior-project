@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mergeMeshData, type MeshData } from '../extrude';
 import { MATERIAL_SLOTS, type HandleStyle, type MaterialSlot } from './constants';
-import { boxMesh, meshTriangles, partAtFace, partsToMeshData, partsToMeshSet } from './mesh';
+import { boxMesh, grainShiftOf, meshTriangles, partAtFace, partsToMeshData, partsToMeshSet } from './mesh';
 import { carcassLayout, type CarcassInput, type Part } from './parts';
 import { defaultOptions, loadRenodaLine, optionCombos, sizesOf, type LineTemplate } from './lineData.testkit';
 
@@ -245,5 +245,49 @@ describe('CV3-09r-2 edge data for the shader edge band', () => {
       expect(!!b.edge).toBe(slot === 'carcass' || slot === 'front');
     }
     expect(banded.partRanges).toEqual(plain.partRanges);
+  });
+});
+
+describe('CV3-09r-4 per-part wood texture offset', () => {
+  const t = data.templates.find((x) => x.moduleType === 'BASE_DOOR') ?? data.templates[0]!;
+  const layout = carcassLayout(inputOf(t, {}));
+
+  it('grainShiftOf is deterministic and differs between parts and between seeds', () => {
+    expect(grainShiftOf('item-a', 'door-1')).toEqual(grainShiftOf('item-a', 'door-1'));
+    expect(grainShiftOf('item-a', 'door-1')).not.toEqual(grainShiftOf('item-a', 'door-2'));
+    expect(grainShiftOf('item-a', 'door-1')).not.toEqual(grainShiftOf('item-b', 'door-1'));
+    for (const key of ['a', 'b', 'c', 'd', 'e']) {
+      const { u, v } = grainShiftOf('x', key);
+      expect(u).toBeGreaterThanOrEqual(0);
+      expect(u).toBeLessThan(6.4);
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThan(6.4);
+    }
+  });
+
+  it('without a seed the meshes are unchanged; with one only the carcass and front UVs move (positions, indices, ranges, edge data stay)', () => {
+    const plain = partsToMeshSet(layout.parts, undefined, { edge: true });
+    const seeded = partsToMeshSet(layout.parts, undefined, { edge: true, grainSeed: 'item-a' });
+    expect(partsToMeshSet(layout.parts, undefined, { edge: true, grainSeed: undefined })).toEqual(plain);
+    for (const slot of MATERIAL_SLOTS) {
+      const a = plain.meshes[slot];
+      const b = seeded.meshes[slot];
+      if (!a || !b) continue;
+      expect(Array.from(b.positions)).toEqual(Array.from(a.positions));
+      expect(Array.from(b.indices)).toEqual(Array.from(a.indices));
+      expect(b.edge ? Array.from(b.edge) : null).toEqual(a.edge ? Array.from(a.edge) : null);
+      const moved = Array.from(b.uvs).some((x, i) => Math.abs(x - a.uvs[i]!) > 1e-6);
+      expect(moved).toBe(slot === 'carcass' || slot === 'front');
+    }
+    expect(seeded.partRanges).toEqual(plain.partRanges);
+  });
+
+  it('two parts of one module start at different places on the texture', () => {
+    const doors = layout.parts.filter((p) => p.slot === 'front' && p.visible);
+    if (doors.length < 2) return;
+    const [a, b] = doors.slice(0, 2).map((p) => boxMesh(p.sizeMm, p.positionMm, p.thicknessAxis, p.grainAlongLength, undefined, false, grainShiftOf('i', p.key)));
+    const [a0, b0] = doors.slice(0, 2).map((p) => boxMesh(p.sizeMm, p.positionMm, p.thicknessAxis, p.grainAlongLength));
+    // Same size doors have equal plain UVs (the copy-paste look) but not shifted ones.
+    if (Array.from(a0!.uvs).join() === Array.from(b0!.uvs).join()) expect(Array.from(a!.uvs).join()).not.toBe(Array.from(b!.uvs).join());
   });
 });
