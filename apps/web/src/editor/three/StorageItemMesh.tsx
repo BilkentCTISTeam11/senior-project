@@ -83,9 +83,9 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   const closedBuild = useMemo<StorageBuild | null>(() => {
     if (!layout || !input.interior) return null;
     const behindPanels = input.moduleType === 'STORAGE_SLIDING' && input.options.panelMix !== 'alt-glass';
-    return buildClosed(layout.parts, closedStorageFilter(input.interior, behindPanels), materials);
-  }, [layout, input.interior, input.moduleType, input.options.panelMix, materials]);
-  const openBuild = useMemo<StorageBuild | null>(() => (layout && showOpen ? buildOpen(layout.parts, motion, materials) : null), [layout, showOpen, motion, materials]);
+    return buildClosed(layout.parts, closedStorageFilter(input.interior, behindPanels), materials, item.id);
+  }, [layout, input.interior, input.moduleType, input.options.panelMix, materials, item.id]);
+  const openBuild = useMemo<StorageBuild | null>(() => (layout && showOpen ? buildOpen(layout.parts, motion, materials, item.id) : null), [layout, showOpen, motion, materials, item.id]);
   useEffect(() => () => closedBuild?.geometries.forEach((g) => g.dispose()), [closedBuild]);
   useEffect(() => () => openBuild?.geometries.forEach((g) => g.dispose()), [openBuild]);
   const active = showOpen && openBuild ? openBuild : closedBuild;

@@ -106,11 +106,11 @@ type SlotGeometries = Partial<Record<MaterialSlot, BufferGeometry>>;
 type SlotMaterials = Record<Exclude<MaterialSlot, 'metal'>, MeshStandardMaterial> & Partial<Record<'metal', MeshStandardMaterial>>;
 
 /** One merged geometry per slot that has parts; null when the generator builds nothing (the proxy is drawn). */
-function slotGeometries(input: CarcassInput): SlotGeometries | null {
+function slotGeometries(input: CarcassInput, grainSeed: string): SlotGeometries | null {
   const layout = carcassLayout(input);
   if (layout.issues.length || !layout.parts.length) return null;
   // CV3-09r-3: kitchen interiors get the same baked occlusion; fronts cover their cavities, so those faces stay plain.
-  const meshes = partsToMeshData(layout.parts, undefined, { ao: { cullBehindFronts: true }, edge: true });
+  const meshes = partsToMeshData(layout.parts, undefined, { ao: { cullBehindFronts: true }, edge: true, grainSeed });
   const out: SlotGeometries = {};
   for (const slot of MATERIAL_SLOTS) {
     const mesh = meshes[slot];
@@ -171,15 +171,17 @@ export function ConfiguredItemMesh({
   return plan.input.interior ? (
     <StorageItemMesh item={item} plan={plan} cutouts={cutouts} fallback={fallback} />
   ) : (
-    <ConfiguredModule plan={plan} cutouts={cutouts} fallback={fallback} />
+    <ConfiguredModule itemId={item.id} plan={plan} cutouts={cutouts} fallback={fallback} />
   );
 }
 
 function ConfiguredModule({
+  itemId,
   plan,
   cutouts,
   fallback,
 }: {
+  itemId: string;
   plan: ConfiguredModulePlan;
   cutouts: readonly RecessCutout[];
   fallback: ReactNode;
@@ -187,7 +189,7 @@ function ConfiguredModule({
   const { geometryKey, finishKey } = plan;
   // Keyed on what each reads, so a colour change never rebuilds geometry and a resize never rebuilds materials.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `geometryKey` names every input the geometry reads
-  const geometries = useMemo(() => slotGeometries(plan.input), [geometryKey]);
+  const geometries = useMemo(() => slotGeometries(plan.input, itemId), [geometryKey, itemId]);
   const usesMetal = Boolean(geometries?.metal);
   const environment = useCabinetEnvironment();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `finishKey` names every input the materials read
