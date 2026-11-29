@@ -2407,6 +2407,7 @@ do {
   // Recording on: frames at most 2 Hz (60 Hz offered for 2 s: 0, 0.5, 1, 1.5, 2), each with a json that reads back.
   let capture = try store.create(owner, captureId: on)
   let recorder = try store.openRecording(owner, captureId: on)
+  recorder.freeBytes = { 1 << 40 }
   check(recorder.folder.path.hasPrefix(recordings.path), "the recording folder under ProductDepthRecordings: \(recorder.folder.path)")
   check(recorder.folder.lastPathComponent == on && recorder.folder.deletingLastPathComponent().lastPathComponent.count == 64,
         "<sha256(owner)>/<captureId>: \(recorder.folder.path)")
@@ -2493,6 +2494,7 @@ do {
 
   // Delete removes the recording with the capture; a resumed recording continues its numbering.
   let again = try store.openRecording(owner, captureId: on)
+  again.freeBytes = { 1 << 40 }
   _ = again.reserve(at: 0).map { again.writeFrame(index: $0, json: ["t": 0], jpeg: nil, depth: nil, confidence: nil, mask: nil) }
   store.closeRecording(again)
   check(ProductDepthRecorder(folder: again.folder).reserve(at: 0) == 1, "a resume continues at the next frame")
@@ -2502,6 +2504,93 @@ do {
   check(!FileManager.default.fileExists(atPath: capture.path), "and the capture")
   check(productDepthRecordingScaled([1000, 1000, 960, 720], from: CGSize(width: 1920, height: 1440), to: 512, 384) == [1000 * 512 / 1920, 1000 * 384 / 1440, 256, 192],
         "intrinsics scaled to the recorded JPEG")
+
+  // OC-12 P2.5 review M1: the byte budget (1 GB) and the store's free-space floor, as pure checks.
+  let gb = ProductDepthRecordingLimits.maxBytes, floor = ProductDepthLimits.minFreeBytes
+  check(gb == 1 << 30 && floor == 500 * 1024 * 1024, "1 GB budget, the stills' 500 MB floor")
+  check(productDepthRecordingMayWrite(written: 0, frameBytes: 1000, freeBytes: floor), "at the floor: written")
+  check(!productDepthRecordingMayWrite(written: 0, frameBytes: 1000, freeBytes: floor - 1), "under the floor: not written")
+  check(!productDepthRecordingMayWrite(written: 0, frameBytes: 1000, freeBytes: nil), "unknown free space: not written")
+  check(productDepthRecordingMayWrite(written: gb - 1000, frameBytes: 1000, freeBytes: 1 << 40), "exactly the budget: written")
+  check(!productDepthRecordingMayWrite(written: gb - 999, frameBytes: 1000, freeBytes: 1 << 40), "one byte past the budget: not written")
+  check(!productDepthRecordingMayWrite(written: 0, frameBytes: -1, freeBytes: 1 << 40), "a negative size refused")
+  check(productDepthRecordingEventFits(existing: ProductDepthRecordingLimits.maxEventsBytes - 10, lineBytes: 10)
+        && !productDepthRecordingEventFits(existing: ProductDepthRecordingLimits.maxEventsBytes - 10, lineBytes: 11)
+        && ProductDepthRecordingLimits.maxEventsBytes == 20 * 1024 * 1024, "events.jsonl at most 20 MB")
+
+  // The recorder: the bytes written are counted (a resume counts its frames on disk); low space writes nothing and drops.
+  let budgetId = "4b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b"
+  let budget = try store.openRecording(owner, captureId: budgetId)
+  budget.freeBytes = { 1 << 40 }
+  let frameJSON: [String: Any] = ["t": 1]
+  let jsonBytes = Int64(try JSONSerialization.data(withJSONObject: frameJSON, options: [.sortedKeys, .withoutEscapingSlashes]).count)
+  guard let first = budget.reserve(at: 0) else { fatalError("FAIL: budget first frame") }
+  check(budget.writeFrame(index: first, json: frameJSON, jpeg: Data(count: 100), depth: [1, 2], confidence: [1, 1], mask: [255, 255, 255]),
+        "a frame written with space")
+  check(budget.bytesWritten == 100 + 8 + 2 + 3 + jsonBytes, "the frame's bytes counted: \(budget.bytesWritten)")
+  let afterFirst = budget.bytesWritten
+  budget.freeBytes = { floor - 1 }
+  let droppedBefore = budget.dropped
+  guard let low = budget.reserve(at: 1) else { fatalError("FAIL: budget low frame") }
+  check(!budget.writeFrame(index: low, json: frameJSON, jpeg: Data(count: 100), depth: nil, confidence: nil, mask: nil), "under the floor: refused")
+  check(budget.dropped == droppedBefore + 1 && budget.bytesWritten == afterFirst, "the stop counts in dropped, no bytes added")
+  check(!FileManager.default.fileExists(atPath: budget.folder.appendingPathComponent(String(format: "frames/%05d.json", low)).path)
+        && !FileManager.default.fileExists(atPath: budget.folder.appendingPathComponent(String(format: "frames/%05d.jpg", low)).path),
+        "nothing of the refused frame on disk")
+  budget.freeBytes = { nil }
+  guard let unknown = budget.reserve(at: 2) else { fatalError("FAIL: budget unknown frame") }
+  check(!budget.writeFrame(index: unknown, json: frameJSON, jpeg: nil, depth: nil, confidence: nil, mask: nil) && budget.dropped == droppedBefore + 2,
+        "unknown free space: refused and dropped")
+  check(ProductDepthRecorder(folder: budget.folder).bytesWritten == afterFirst, "a resume starts from the frames' bytes on disk")
+  // events.jsonl stops at 20 MB (a sparse file just under it): the next line is refused and the native one drops.
+  check(budget.event("start", t: 0), "a first native line")
+  let events = budget.folder.appendingPathComponent("events.jsonl")
+  let handle = try FileHandle(forWritingTo: events)
+  try handle.truncate(atOffset: UInt64(ProductDepthRecordingLimits.maxEventsBytes - 20))
+  try handle.close()
+  let eventsDropped = budget.dropped
+  check(!budget.event("still", ["index": 1], t: 1) && budget.dropped == eventsDropped + 1, "a native line past 20 MB refused and dropped")
+  check(!store.recordEvent(owner, captureId: budgetId, event: ["event": "prompt"]), "a js line past 20 MB refused")
+  check((try? events.resourceValues(forKeys: [.fileSizeKey]).fileSize) == Int(ProductDepthRecordingLimits.maxEventsBytes - 20), "nothing appended")
+
+  // OC-12 P2.5 review I2: a discarded capture's recording goes (the host's release, by the capture folder); an active one
+  // stays until its host closes it; a folder outside the root is a no-op.
+  let cancelled = try store.create(owner, captureId: budgetId)
+  store.removeRecording(captureFolder: cancelled)
+  check(FileManager.default.fileExists(atPath: budget.folder.path), "an active recording is not removed by the folder")
+  store.closeRecording(budget)
+  store.removeRecording(captureFolder: base.appendingPathComponent("x/\(budgetId)"))
+  check(FileManager.default.fileExists(atPath: budget.folder.path), "a folder outside the capture root: no-op")
+  store.release(cancelled, discard: true)
+  store.removeRecording(captureFolder: cancelled)
+  check(!FileManager.default.fileExists(atPath: budget.folder.path), "the cancelled capture's recording removed")
+  // The prune: an orphan capture (neither manifest nor draft) goes with its recording; a capture with a manifest keeps its own.
+  let orphanId = "5b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b", keptId = "6b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b"
+  let orphan = try store.create(owner, captureId: orphanId)
+  store.release(orphan, discard: false)
+  let orphanRecording = try store.openRecording(owner, captureId: orphanId)
+  store.closeRecording(orphanRecording)
+  let kept = try store.create(owner, captureId: keptId)
+  try ProductDepthCaptureStore.writeManifest(in: kept, ["schemaVersion": 2, "frames": []])
+  store.release(kept, discard: false)
+  let keptRecording = try store.openRecording(owner, captureId: keptId)
+  store.closeRecording(keptRecording)
+  store.prune()
+  check(!FileManager.default.fileExists(atPath: orphan.path) && !FileManager.default.fileExists(atPath: orphanRecording.folder.path),
+        "an orphan capture pruned with its recording")
+  check(FileManager.default.fileExists(atPath: kept.path) && FileManager.default.fileExists(atPath: keptRecording.folder.path),
+        "a capture with a manifest and its recent recording kept")
+
+  // OC-12 P2.5 review I3: deleteProductDepthRecordings removes the owner's recordings folder only.
+  let otherRecording = try store.openRecording("vendor-user-2", captureId: keptId)
+  store.closeRecording(otherRecording)
+  check(!store.deleteRecordings("../x") && !store.deleteRecordings(""), "an invalid owner: false")
+  check(FileManager.default.fileExists(atPath: keptRecording.folder.path), "an invalid owner removes nothing")
+  check(store.deleteRecordings(owner), "the owner's recordings removed: true")
+  check(!FileManager.default.fileExists(atPath: keptRecording.folder.deletingLastPathComponent().path), "the <sha256(owner)> folder is gone")
+  check(FileManager.default.fileExists(atPath: otherRecording.folder.path), "another owner's recording kept")
+  check(FileManager.default.fileExists(atPath: kept.path), "the captures themselves untouched")
+  check(store.deleteRecordings(owner), "no recordings left: still true")
 } catch {
   check(false, "recorder test threw \(error)")
 }

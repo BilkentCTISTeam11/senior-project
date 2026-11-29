@@ -787,7 +787,11 @@ struct ProductDepthCaptureStore {
           || FileManager.default.fileExists(atPath: folder.appendingPathComponent("draft.json").path)
         let created = (try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate).map { Int64($0.timeIntervalSince1970 * 1000) }
         let expired = created.map { $0 < nowMillis - ProductDepthLimits.retentionMillis } ?? false
-        if !hasManifest || expired { try? FileManager.default.removeItem(at: folder) }
+        if !hasManifest || expired {
+          try? FileManager.default.removeItem(at: folder)
+          // OC-12 P2.5 review I2: an orphan (or expired) capture's recording goes with it.
+          removeRecording(captureFolder: folder)
+        }
       }
     }
   }
@@ -813,6 +817,23 @@ enum ProductDepthRecordingLimits {
   /// One events.jsonl line at most (a parsed AI answer fits; anything larger is refused).
   static let maxEventBytes = 256 * 1024
   static let maxFrames = 99_999
+  /// OC-12 P2.5 review M1: one recording's frames at most (the bytes written, counted from a resume's frames on disk too).
+  static let maxBytes: Int64 = 1024 * 1024 * 1024
+  /// events.jsonl at most; a line past it is refused.
+  static let maxEventsBytes: Int64 = 20 * 1024 * 1024
+}
+
+/// OC-12 P2.5 review M1: a recorded frame of `frameBytes` is written only inside the recording's byte budget and while
+/// the volume keeps the capture store's own free-space floor (`ProductDepthLimits.minFreeBytes`, the stills' start
+/// check); unknown free space writes nothing (as the start check).
+func productDepthRecordingMayWrite(written: Int64, frameBytes: Int64, freeBytes: Int64?) -> Bool {
+  guard let freeBytes, freeBytes >= ProductDepthLimits.minFreeBytes, frameBytes >= 0, written >= 0 else { return false }
+  return written + frameBytes <= ProductDepthRecordingLimits.maxBytes
+}
+
+/// OC-12 P2.5 review M1: one more `lineBytes` line fits an events.jsonl of `existing` bytes (at most 20 MB).
+func productDepthRecordingEventFits(existing: Int64, lineBytes: Int) -> Bool {
+  existing >= 0 && existing + Int64(lineBytes) <= ProductDepthRecordingLimits.maxEventsBytes
 }
 
 /// "00042": a recorded frame's five-digit stem.
@@ -845,17 +866,35 @@ final class ProductDepthRecorder: @unchecked Sendable {
   private var next: Int
   private var lastAt: TimeInterval?
   private var inFlight = 0
-  private(set) var dropped = 0
+  private var _dropped = 0
+  private var written: Int64
+  private var _freeBytes: @Sendable () -> Int64?
+  /// Frames and native lines not recorded: a frame past `maxInFlight` or `maxFrames`, one refused by the byte budget or
+  /// the free-space floor, and a native line refused (events.jsonl full included).
+  var dropped: Int { lock.lock(); defer { lock.unlock() }; return _dropped }
+  /// The recording's frame bytes so far (a resume starts from its frames on disk).
+  var bytesWritten: Int64 { lock.lock(); defer { lock.unlock() }; return written }
+  /// The volume's free space, read before each frame's write (the store's `freeBytes`; replaceable in host tests).
+  var freeBytes: @Sendable () -> Int64? {
+    get { lock.lock(); defer { lock.unlock() }; return _freeBytes }
+    set { lock.lock(); defer { lock.unlock() }; _freeBytes = newValue }
+  }
 
-  /// `folder` is the recording folder (`ProductDepthCaptureStore.openRecording`); a resumed capture continues its numbering.
-  init(folder: URL) {
+  /// `folder` is the recording folder (`ProductDepthCaptureStore.openRecording`); a resumed capture continues its numbering
+  /// and its byte count.
+  init(folder: URL, freeBytes: @escaping @Sendable () -> Int64? = { ProductDepthCaptureStore.freeBytes() }) {
     self.folder = folder
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("frames").path)) ?? []
+    _freeBytes = freeBytes
+    let frames = folder.appendingPathComponent("frames", isDirectory: true)
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: frames.path)) ?? []
     let indices = names.compactMap { name -> Int? in
       guard name.hasSuffix(".json") else { return nil }
       return Int(name.dropLast(5))
     }
     next = (indices.max() ?? -1) + 1
+    written = names.reduce(Int64(0)) { sum, name in
+      sum + Int64((try? frames.appendingPathComponent(name).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    }
   }
 
   /// A frame is due at `t` (no side effect).
@@ -870,7 +909,7 @@ final class ProductDepthRecorder: @unchecked Sendable {
     lock.lock(); defer { lock.unlock() }
     guard lastAt.map({ t - $0 >= ProductDepthRecordingLimits.frameInterval - 1e-6 }) ?? true else { return nil }
     lastAt = t
-    guard inFlight < ProductDepthRecordingLimits.maxInFlight, next <= ProductDepthRecordingLimits.maxFrames else { dropped += 1; return nil }
+    guard inFlight < ProductDepthRecordingLimits.maxInFlight, next <= ProductDepthRecordingLimits.maxFrames else { _dropped += 1; return nil }
     inFlight += 1
     next += 1
     return next - 1
@@ -886,15 +925,31 @@ final class ProductDepthRecorder: @unchecked Sendable {
   func event(_ name: String, _ fields: [String: Any] = [:], t: TimeInterval = productDepthRecordingNow()) -> Bool {
     var line = fields
     line["event"] = name
-    return ProductDepthCaptureStore.appendRecordingEvent(in: folder, line, source: "native", t: t)
+    let ok = ProductDepthCaptureStore.appendRecordingEvent(in: folder, line, source: "native", t: t)
+    if !ok { lock.lock(); _dropped += 1; lock.unlock() }
+    return ok
   }
 
   /// Writes a reserved frame's files on the writer queue (the json last: a frame without it is not one) and ends it.
+  /// OC-12 P2.5 review M1: nothing is written (and the frame counts in `dropped`) past the 1 GB budget or under the
+  /// store's free-space floor.
   @discardableResult
   func writeFrame(index: Int, json: [String: Any], jpeg: Data?, depth: [Float]?, confidence: [UInt8]?, mask: [UInt8]?) -> Bool {
     defer { finish() }
-    return (try? ProductDepthCaptureStore.writeRecordingFrame(in: folder, index: index, json: json, jpeg: jpeg, depth: depth,
-                                                              confidence: confidence, mask: mask)) != nil
+    let free = freeBytes()
+    var reserved: Int64 = 0
+    // The frame's bytes are reserved under the lock before its write (two writes in flight never pass the budget together).
+    let bytes = try? ProductDepthCaptureStore.writeRecordingFrame(in: folder, index: index, json: json, jpeg: jpeg, depth: depth,
+                                                                  confidence: confidence, mask: mask) { [self] size in
+      lock.lock(); defer { lock.unlock() }
+      guard productDepthRecordingMayWrite(written: written, frameBytes: size, freeBytes: free) else { return false }
+      written += size
+      reserved = size
+      return true
+    }
+    lock.lock(); defer { lock.unlock() }
+    guard bytes != nil else { written -= reserved; _dropped += 1; return false }
+    return true
   }
 }
 
@@ -952,11 +1007,17 @@ extension ProductDepthCaptureStore {
     guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return false }
     let url = folder.appendingPathComponent("events.jsonl", isDirectory: false)
     if !FileManager.default.fileExists(atPath: url.path) {
+      guard productDepthRecordingEventFits(existing: 0, lineBytes: line.count) else { return false }
       return FileManager.default.createFile(atPath: url.path, contents: line, attributes: [.protectionKey: recordingProtection])
     }
     guard let handle = try? FileHandle(forWritingTo: url) else { return false }
     defer { try? handle.close() }
-    do { _ = try handle.seekToEnd(); try handle.write(contentsOf: line) } catch { return false }
+    do {
+      // OC-12 P2.5 review M1: events.jsonl stops at 20 MB.
+      let end = try handle.seekToEnd()
+      guard productDepthRecordingEventFits(existing: Int64(clamping: end), lineBytes: line.count) else { return false }
+      try handle.write(contentsOf: line)
+    } catch { return false }
     return true
   }
 
@@ -967,23 +1028,33 @@ extension ProductDepthCaptureStore {
     return Self.appendRecordingEvent(in: folder, event, source: "js", t: t)
   }
 
-  /// One recorded frame's files (the stills' binary formats: Float32 little-endian depth, UInt8 confidence and mask).
+  /// One recorded frame's files (the stills' binary formats: Float32 little-endian depth, UInt8 confidence and mask); the
+  /// bytes written. `allow` gets the frame's total size before anything is written: false writes nothing (STORAGE_FULL).
+  @discardableResult
   static func writeRecordingFrame(in folder: URL, index: Int, json: [String: Any], jpeg: Data?, depth: [Float]?, confidence: [UInt8]?,
-                                  mask: [UInt8]?) throws {
-    guard let stem = productDepthRecordingStem(index), JSONSerialization.isValidJSONObject(json) else { throw ProductDepthStoreError.invalidArgument }
+                                  mask: [UInt8]?, allow: (Int64) -> Bool = { _ in true }) throws -> Int64 {
+    guard let stem = productDepthRecordingStem(index), JSONSerialization.isValidJSONObject(json),
+      let data = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys, .withoutEscapingSlashes]) else {
+      throw ProductDepthStoreError.invalidArgument
+    }
     let frames = folder.appendingPathComponent("frames", isDirectory: true)
     guard (try? frames.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { throw ProductDepthStoreError.notFound }
+    let depthData = depth.map { values in values.withUnsafeBufferPointer { Data(buffer: $0) } }
+    let confidenceData = depth != nil ? confidence.map { Data($0) } : nil
+    let maskData = mask.map { Data($0) }
+    let size = Int64(data.count) + [jpeg, depthData, confidenceData, maskData].reduce(Int64(0)) { $0 + Int64($1?.count ?? 0) }
+    guard allow(size) else { throw ProductDepthStoreError.storageFull }
     let options: Data.WritingOptions = [.atomic, .completeFileProtection]
     do {
       if let jpeg { try jpeg.write(to: frames.appendingPathComponent("\(stem).jpg"), options: options) }
-      if let depth {
-        try depth.withUnsafeBufferPointer { try Data(buffer: $0).write(to: frames.appendingPathComponent("\(stem).depth"), options: options) }
-        if let confidence { try Data(confidence).write(to: frames.appendingPathComponent("\(stem).conf"), options: options) }
+      if let depthData {
+        try depthData.write(to: frames.appendingPathComponent("\(stem).depth"), options: options)
+        if let confidenceData { try confidenceData.write(to: frames.appendingPathComponent("\(stem).conf"), options: options) }
       }
-      if let mask { try Data(mask).write(to: frames.appendingPathComponent("\(stem).mask"), options: options) }
-      let data = try JSONSerialization.data(withJSONObject: json, options: [.sortedKeys, .withoutEscapingSlashes])
+      if let maskData { try maskData.write(to: frames.appendingPathComponent("\(stem).mask"), options: options) }
       try data.write(to: frames.appendingPathComponent("\(stem).json"), options: options)
     } catch { throw ProductDepthStoreError.storage }
+    return size
   }
 
   /// Removes the capture's recording (with the capture's delete); no recording is fine.
@@ -991,6 +1062,36 @@ extension ProductDepthCaptureStore {
     guard let folder = try? recordingFolder(ownerKey, captureId: captureId) else { return }
     Self.recordingLock.lock(); defer { Self.recordingLock.unlock() }
     try? FileManager.default.removeItem(at: folder)
+  }
+
+  /// OC-12 P2.5 review I2: the recording of the capture folder `<root>/<sha256(owner)>/<captureId>` (same owner hash and
+  /// id under ProductDepthRecordings), for a cancelled capture and a pruned orphan, where only the folder is known. A
+  /// recording a host still writes is left (closed first by the host). No recording, or a folder outside the root: no-op.
+  func removeRecording(captureFolder: URL) {
+    let hash = captureFolder.deletingLastPathComponent().lastPathComponent
+    let id = captureFolder.lastPathComponent
+    guard hash.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil, productDepthCaptureId(id) == id,
+      isCapturePathContained(captureFolder, in: root) else { return }
+    let owner = recordingsRoot.appendingPathComponent(hash, isDirectory: true)
+    let folder = owner.appendingPathComponent(id, isDirectory: true)
+    guard isCapturePathContained(owner, in: recordingsRoot), isCapturePathContained(folder, in: owner) else { return }
+    Self.recordingLock.lock(); defer { Self.recordingLock.unlock() }
+    guard !Self.activeRecordings.contains(folder.standardizedFileURL.path) else { return }
+    try? FileManager.default.removeItem(at: folder)
+  }
+
+  /// OC-12 P2.5 review I3: the bridge's `deleteProductDepthRecordings`: every recording of the owner
+  /// (`ProductDepthRecordings/<sha256(owner)>/`), active ones too (their host then writes nothing: the folders are gone).
+  /// False for an invalid owner; true when the owner has none.
+  func deleteRecordings(_ ownerKey: String) -> Bool {
+    guard (try? RoomScanStore.validateOwner(ownerKey)) != nil else { return false }
+    let base = recordingsRoot
+    let hash = SHA256.hash(data: Data(ownerKey.utf8)).map { String(format: "%02x", $0) }.joined()
+    let owner = base.appendingPathComponent(hash, isDirectory: true)
+    guard isCapturePathContained(owner, in: base) else { return false }
+    Self.recordingLock.lock(); defer { Self.recordingLock.unlock() }
+    guard FileManager.default.fileExists(atPath: owner.path) else { return true }
+    return (try? FileManager.default.removeItem(at: owner)) != nil
   }
 
   /// Device-wide: a recording no host writes goes 7 days after it was made (or with no creation date to read).

@@ -1506,8 +1506,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private func release(discard: Bool) {
     guard !released else { return }
     released = true
-    // OC-12 P2.5: the recording stops (it stays, also for a cancelled capture, until the 7-day prune or the delete).
+    // OC-12 P2.5: the recording stops; it stays until the 7-day prune or the delete, except (review I2) when the capture
+    // itself is discarded (a cancel, or nothing captured): its recording goes too, also one made by an earlier session.
+    // An append's discard keeps the finished capture, and so its recording.
     if let recorder { store.closeRecording(recorder) }
+    if discard && !header.append { store.removeRecording(captureFolder: folder) }
     // §22.3 (W1.1 follow-up): an append session's folder is a finished capture: a discard drops only the session's new
     // stills and its draft (`discardAppend`), never the manifest, the earlier stills or the world map.
     if discard && header.append {
@@ -2041,6 +2044,8 @@ final class ProductDepthCapturePresenter {
         let diagnostics = (options["diagnostics"] as? Bool) == true ? ProductDepthDiagnostics.standard() : nil
         diagnostics?.prune()
         if let diagnostics { Self.lastDiagnostics = diagnostics }
+        // OC-12 P2.5 review M4: the recordings' 7-day prune here too (a long-lived process may not start again).
+        store.pruneRecordings()
         // OC-12 P2.5: the recorder, only with `record: true` (absent or false: nothing is recorded).
         let record = (options["record"] as? Bool) == true
         if let resumeId = options["resumeCaptureId"] as? String {

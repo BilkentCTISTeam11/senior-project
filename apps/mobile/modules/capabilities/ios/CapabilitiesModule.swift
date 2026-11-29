@@ -228,6 +228,12 @@ public class CapabilitiesModule: Module {
       guard let store = try? ProductDepthCaptureStore.standard() else { promise.resolve(false); return }
       promise.resolve(store.recordEvent(ownerKey, captureId: captureId, event: event))
     }
+    // OC-12 P2.5 review I3: every recording of the owner (ProductDepthRecordings/<sha256(owner)>/); true when removed (or
+    // none), false for an invalid owner or a removal that failed. The captures themselves are untouched.
+    AsyncFunction("deleteProductDepthRecordings") { (ownerKey: String, promise: Promise) in
+      guard let store = try? ProductDepthCaptureStore.standard() else { promise.resolve(false); return }
+      promise.resolve(store.deleteRecordings(ownerKey))
+    }
     // The detector model store is a single-flight actor; these never block or fail a capture. The request carries a
     // presigned link: it is validated natively and never logged or echoed back.
     AsyncFunction("ensureDetectorModel") { (request: [String: Any]) async -> [String: Any] in
