@@ -303,3 +303,30 @@ t5 replay (criteria `fairAsks`, `fairDone` in `apps/mobile/scripts/replay-captur
 | strict: every recorded still charged (stress) | PASS (top×2, bottom×2) | FAIL (ends at 7 with top and bottom dropped: in that counterfactual the vendor never reaches either target) |
 
 **Gate: passed on the recorded replay (the gate as decided). P2 starts.** The strict run is kept as a stress report, not the gate.
+
+## 12. P2 spec (owner decisions §9; gate §11.1 passed)
+
+Who does what, and why:
+- **AI Engineer (geometry)**: P2.1, the silhouette width in the native box (`ProductCaptureMath.swift`), measured on t4/t5 by a
+  host-test replay reading the captures by path. It is depth-plus-mask geometry, already analysed by this specialist (§2.6).
+- **AI Engineer (server)**: P2.2 the front from depth on the server, P2.4 all stills read, the cache-write bound (§22.7).
+- **Mobile App Builder (JS)**: P2.3 the confirm sheet and the form fields removed; I4 the failed card's action; the missing M3/I6
+  tests.
+- **Mobile App Builder (native)**: P2.3 wall-behind from depth; `setDropped` replaces the list; feeding the inferred values to JS.
+- **Code Reviewer**: the wave's diff.
+
+**P2.1 Width, depth and height from the silhouette.** Per 5 cm band, the extent along each box axis comes from the product mask's
+silhouette ends back-projected at the band's interior LiDAR depth (confidence 2), not from the confidence-2 points alone; per axis the
+largest of adjacent band pairs as today, never narrower than the pooled extent; flying pixels (confidence < 2) never set an extent.
+Acceptance (owner's tape, §9.1): on t4 and t5, each axis of the auto box (before any drag) within 2 cm of 50 × 60 × 101 cm.
+**P2.2 Front from depth.** The backrest's normal (the high band) signed towards the seat band gives the product's front; where it and
+the AI labels disagree, the server trusts depth when the seat is visible, and the fused front reports which source it used.
+**P2.3 Wall and bottom inferred and confirmed.** The form loses "duvara dayalı" and "altı görünüyor". Wall-behind: depth points or a
+vertical ARKit plane within 10 cm behind the box across ≥ 60 % of its width. Bottom visible: a legged template (four_leg_chair,
+cantilever, armchair with legs) or floor clearance under the box > 5 cm. After the scan one sheet shows the size, wall and bottom,
+each with "Düzelt"; the confirmed values go to the manifest as today (`declaredUnseen`, `bottomVisible`).
+**P2.4 The server reads all stills** (or the most pose-diverse 12 when over the pixel cap), never the first 12 in order.
+**Open items closed with P2:** I4 (the failed card's action: an append in walk mode asking for N new stills, capped by the frames
+left, the dropped list restored from the draft; one action for every reason, "Ekibe gönder" for template_mismatch); I5 (decision:
+under a prior only the half-turn rival is scored, because a seat-only view cannot tell a right quarter tap from a wrong one; recorded,
+not changed); M3 and I6 tests; `setDropped` replaces rather than appends; the reserve bound includes the cache-write rate.
