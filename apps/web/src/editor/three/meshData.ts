@@ -4,9 +4,10 @@ import { type MeshData } from '@keyif/scene-engine';
 /**
  * Engine mesh data (positions, normals, metre UVs, indices) as a three.js geometry; the caller owns and disposes it. Baked
  * occlusion (`m.ao`, CV3-09r-3) becomes a grey `color` attribute; `withAo` adds an all-white one when the mesh has none, so a
- * material with `vertexColors` never meets a geometry without the attribute (a missing attribute reads as black).
+ * material with `vertexColors` never meets a geometry without the attribute (a missing attribute reads as black). The edge-band data
+ * (`m.edge`, CV3-09r-2) becomes `aEdge`; `withEdge` adds a zero one (no band) for a banded material.
  */
-export function toGeometry(m: MeshData, withAo = false): BufferGeometry {
+export function toGeometry(m: MeshData, withAo = false, withEdge = false): BufferGeometry {
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(m.positions, 3));
   g.setAttribute('normal', new BufferAttribute(m.normals, 3));
@@ -18,5 +19,6 @@ export function toGeometry(m: MeshData, withAo = false): BufferGeometry {
     for (let i = 0; i < count; i++) colors.fill(m.ao?.[i] ?? 1, i * 3, i * 3 + 3);
     g.setAttribute('color', new BufferAttribute(colors, 3));
   }
+  if (m.edge || withEdge) g.setAttribute('aEdge', new BufferAttribute(m.edge ?? new Float32Array((m.positions.length / 3) * 4), 4));
   return g;
 }

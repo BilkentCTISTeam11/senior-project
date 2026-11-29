@@ -8,7 +8,7 @@
  * 7 meshes, 5 in every module without those.
  */
 import { type BufferGeometry, Group, Mesh, type MeshStandardMaterial } from 'three';
-import { MATERIAL_SLOTS, partsToMeshSet, type MaterialSlot, type MotionGroup, type Part, type PartRange } from '@keyif/scene-engine';
+import { EDGE_BAND_SLOTS, MATERIAL_SLOTS, partsToMeshSet, type MaterialSlot, type MotionGroup, type Part, type PartRange } from '@keyif/scene-engine';
 import { toGeometry } from './meshData';
 
 export type Variant = MaterialSlot | 'inset' | 'mirror';
@@ -41,11 +41,11 @@ function addMeshes(owner: Group, build: StorageBuild, parts: readonly Part[], ke
     const material = materials[variant];
     if (!material) continue;
     // The occlusion reads the whole module (`parts`, unshifted: only static panels are shaded), not this variant's subset.
-    const set = partsToMeshSet(moved, (p) => keep(p) && variantOf(p) === variant, { ao: { context: parts, cullBehindFronts } });
+    const set = partsToMeshSet(moved, (p) => keep(p) && variantOf(p) === variant, { ao: { context: parts, cullBehindFronts }, edge: true });
     const slot = slotOfVariant(variant);
     const data = set.meshes[slot];
     if (!data) continue;
-    const geometry = toGeometry(data, variant === 'carcass');
+    const geometry = toGeometry(data, variant === 'carcass', EDGE_BAND_SLOTS.includes(slot));
     const mesh = new Mesh(geometry, material);
     mesh.name = `cabinet-${variant}`;
     mesh.userData.cabinetSlot = slot;

@@ -1,7 +1,7 @@
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import { Group, type MeshBasicMaterial } from 'three';
-import { carcassLayout, closedStorageFilter, partAtFace, storageMotion, type MaterialSlot, type RecessCutout } from '@keyif/scene-engine';
+import { carcassLayout, closedStorageFilter, EDGE_BAND_SLOTS, partAtFace, storageMotion, type MaterialSlot, type RecessCutout } from '@keyif/scene-engine';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { isEntryOpen, useStorageView } from '../storageView.store';
@@ -13,7 +13,7 @@ import { useRecessMasks } from './useRecessMasks';
 import { prefersReducedMotion, StorageAnimator, targetsOf } from './storageAnimation';
 import { StorageFill } from './storageFillState';
 import { requestFillCap, StorageFillLayer } from './StorageFillLayer';
-import { applyPose, buildClosed, buildOpen, groupAtHit, variantsUsed, type StorageBuild, type VariantMaterials } from './storageMeshes';
+import { applyPose, buildClosed, buildOpen, groupAtHit, slotOfVariant, variantsUsed, type StorageBuild, type VariantMaterials } from './storageMeshes';
 import { storagePerf } from './storagePerf';
 
 /** A tap that moved more than this (px) was a drag, not a tap. */
@@ -69,7 +69,7 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
     const out: VariantMaterials = {};
     for (const variant of used) {
       const look = variant === 'inset' ? plan.extraLooks?.inset : variant === 'mirror' ? plan.extraLooks?.mirror : plan.looks[variant as MaterialSlot];
-      if (look) out[variant] = createCabinetMaterial(look, environment, variant === 'carcass');
+      if (look) out[variant] = createCabinetMaterial(look, environment, variant === 'carcass', EDGE_BAND_SLOTS.includes(slotOfVariant(variant)));
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `finishKey` names every input the materials read

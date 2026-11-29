@@ -6,6 +6,7 @@ import {
   LINE_CARCASS_KEYS,
   MATERIAL_SLOTS,
   moduleCarcassPlan,
+  EDGE_BAND_SLOTS,
   partsToMeshData,
   type CarcassInput,
   type MaterialSlot,
@@ -109,17 +110,17 @@ function slotGeometries(input: CarcassInput): SlotGeometries | null {
   const layout = carcassLayout(input);
   if (layout.issues.length || !layout.parts.length) return null;
   // CV3-09r-3: kitchen interiors get the same baked occlusion; fronts cover their cavities, so those faces stay plain.
-  const meshes = partsToMeshData(layout.parts, undefined, { ao: { cullBehindFronts: true } });
+  const meshes = partsToMeshData(layout.parts, undefined, { ao: { cullBehindFronts: true }, edge: true });
   const out: SlotGeometries = {};
   for (const slot of MATERIAL_SLOTS) {
     const mesh = meshes[slot];
-    if (mesh) out[slot] = toGeometry(mesh, slot === 'carcass');
+    if (mesh) out[slot] = toGeometry(mesh, slot === 'carcass', EDGE_BAND_SLOTS.includes(slot));
   }
   return out;
 }
 
 function slotMaterials(looks: ConfiguredModulePlan['looks'], usesMetal: boolean, environment: Texture | null): SlotMaterials {
-  return Object.fromEntries(MATERIAL_SLOTS.filter((slot) => slot !== 'metal' || usesMetal).map((slot) => [slot, createCabinetMaterial(looks[slot], environment, slot === 'carcass')])) as SlotMaterials;
+  return Object.fromEntries(MATERIAL_SLOTS.filter((slot) => slot !== 'metal' || usesMetal).map((slot) => [slot, createCabinetMaterial(looks[slot], environment, slot === 'carcass', EDGE_BAND_SLOTS.includes(slot))])) as SlotMaterials;
 }
 
 /**

@@ -5,6 +5,7 @@ import { CanvasTexture, Color, MeshStandardMaterial, RepeatWrapping, SRGBColorSp
 import { CABINET_FINISH_LOOKS, cabinetFinishOf, type CabinetMaterialDef, type CabinetLook } from '../materials';
 import { useEditorStore } from '../editor.store';
 import { editorEnvironment } from './editorEnvironment';
+import { applyEdgeBand } from './edgeBand';
 import { grainLine, rgba, rng, shade } from './surfaceTextures';
 
 /**
@@ -138,11 +139,11 @@ export function useCabinetEnvironment(): Texture | null {
 }
 
 /**
- * A new material for one module's slot; the caller owns and disposes it (never the shared grain map or environment). With an
+ * A new material for one module's slot (`edgeBand`: the shader edge band of 09r-2, for geometry built with `edge`); the caller owns and disposes it (never the shared grain map or environment). With an
  * `environment` the material gets its finish class's soft reflection (and metal its metalness); the plain values are kept in
  * `userData.renderOriginal` so the Render view hand-over can restore them (the tracer has its own lighting).
  */
-export function createCabinetMaterial(look: CabinetLook, environment: Texture | null = null, bakedAo = false): MeshStandardMaterial {
+export function createCabinetMaterial(look: CabinetLook, environment: Texture | null = null, bakedAo = false, edgeBand = false): MeshStandardMaterial {
   const cane = look.def.cane ? caneMap(look.def) : null;
   const map = cane ?? (look.key ? cabinetGrainMap(look.key, look.def) : null);
   const normalMap = look.def.fluted ? flutedNormalMap(look.def.fluted.pitch) : null;
@@ -165,6 +166,9 @@ export function createCabinetMaterial(look: CabinetLook, environment: Texture | 
     material.vertexColors = true;
     (material.userData as Record<string, unknown>).bakedAo = true;
   }
+  // CV3-09r-2: a lighter band along every panel edge, drawn in the shader. One shared program; the geometry must carry `aEdge`.
+  // See-through looks (glass, tinted panes) have no edge banding.
+  if (edgeBand && !seeThrough) applyEdgeBand(material);
   if (environment) {
     // Only a diffuse surface glows with its colour; metal, mirror and glass reflect instead, so their colour is no albedo.
     const albedo = finish.metalness !== undefined || seeThrough ? 0 : colorLuminance(look.def.color);
