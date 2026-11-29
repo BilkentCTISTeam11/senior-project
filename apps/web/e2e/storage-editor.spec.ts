@@ -717,3 +717,165 @@ test('test feedback 1: the editor and a picker frame the whole wardrobe from the
     await inside(null, (await picker.boundingBox())!.y);
   }
 });
+
+/**
+ * 09w / 09m: where a run stands along wall 1 (the room's first edge), in metres from its start, measured three ways: the ghost the creation
+ * flow draws, the built meshes in the 3D scene, and the scene items (their positions and widths). `side` is the signed distance of the run's
+ * centre from the wall's centre, positive to the right of someone inside the room facing the wall (the "Sağ" side).
+ */
+async function wallExtents(page: Page, source: 'ghost' | 'meshes' | 'items') {
+  return page.evaluate(
+    async ({ source }) => {
+      const resources = performance.getEntriesByType('resource').map((e) => e.name);
+      const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+      const { useEditorStore } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!);
+      const st = useEditorStore.getState();
+      const poly = st.room.floorPolygon as [number, number][];
+      const [a, b] = [poly[0]!, poly[1]!];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const dir: [number, number] = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+      const mid: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const cx = poly.reduce((s, p) => s + p[0], 0) / poly.length, cz = poly.reduce((s, p) => s + p[1], 0) / poly.length;
+      let n: [number, number] = [-dir[1], dir[0]];
+      if ((cx - mid[0]) * n[0] + (cz - mid[1]) * n[1] < 0) n = [-n[0], -n[1]];
+      const right: [number, number] = [n[1], -n[0]];
+      const along = (x: number, z: number) => (x - a[0]) * dir[0] + (z - a[1]) * dir[1];
+      const us: number[] = [];
+      if (source === 'items') {
+        for (const i of st.scene.items.filter((i: { runId?: string }) => i.runId !== undefined)) {
+          const w = i.config.width / 2;
+          const c = along(i.position.x, i.position.z);
+          // The module's own x axis runs along the wall.
+          const ax = Math.cos(i.rotationY), az = -Math.sin(i.rotationY);
+          const half = Math.abs(ax * dir[0] + az * dir[1]) * w;
+          us.push(c - half, c + half);
+        }
+      } else {
+        const scene = _roots.get(document.querySelector('canvas'))?.store.getState().scene;
+        const roots: { updateMatrixWorld: (f: boolean) => void; traverse: (fn: (o: any) => void) => void }[] = [];
+        if (source === 'ghost') {
+          const g = scene.getObjectByName('kitchen-ghost');
+          if (g) roots.push(g);
+        } else scene.traverse((o: { name: string }) => { if (o.name === 'storage-item') roots.push(o as never); });
+        for (const r of roots) {
+          r.updateMatrixWorld(true);
+          r.traverse((o: any) => {
+            // The interior fill is instanced (its geometry is a unit box): not a measure of the run.
+            if (!o.isMesh || o.isInstancedMesh || o.userData?.pickBox || !o.geometry || o.name === 'touch-hit-box') return;
+            o.geometry.computeBoundingBox();
+            const bb = o.geometry.boundingBox;
+            for (const x of [bb.min.x, bb.max.x]) for (const y of [bb.min.y, bb.max.y]) for (const z of [bb.min.z, bb.max.z]) {
+              const p = o.localToWorld(new o.position.constructor(x, y, z));
+              us.push(along(p.x, p.z));
+            }
+          });
+        }
+      }
+      if (!us.length) return null;
+      const u0 = Math.min(...us), u1 = Math.max(...us);
+      const side = (u0 + u1) / 2 - len / 2;
+      // Which way "along" runs against the viewer's right: +1 when the wall's own direction is the viewer's right.
+      const sign = dir[0] * right[0] + dir[1] * right[1];
+      return { u0, u1, wall: len, side: side * sign };
+    },
+    { source },
+  );
+}
+
+test('09m bölüm count: the choices are only buildable counts, the default is selected, a chosen count builds equal narrower bölüm of the same width in one undo step', async ({ page }) => {
+  test.setTimeout(150_000);
+  const { designId } = await setup(page);
+  await openEditor(page, designId);
+  const sheet = await startStorage(page, 'wardrobe', 1, { width: 'default', setup: async (s) => {
+    const count = s.getByTestId('storage-count');
+    await expect(count.getByRole('radio')).toHaveText(['2 bölüm · 120 cm', '3 bölüm · 80 cm', '4 bölüm · 60 cm', '5 bölüm · 48 cm', '6 bölüm · 40 cm']);
+    await expect(count.getByRole('radio', { name: '2 bölüm · 120 cm' })).toBeChecked();
+    await count.getByRole('radio', { name: '3 bölüm · 80 cm' }).click();
+    await expect(count.getByRole('radio', { name: '3 bölüm · 80 cm' })).toBeChecked();
+    await expect(s.getByTestId('storage-fit')).toHaveText('2,40 m genişliğe 3 bölüm');
+    // 44 px targets, nothing past the sheet edge.
+    for (const radio of await count.getByRole('radio').all()) expect((await radio.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+    // The ghost already shows the choice: the same 240 cm.
+    const ghost = (await wallExtents(page, 'ghost'))!;
+    expect(ghost.u1 - ghost.u0).toBeGreaterThan(2.35);
+    expect(ghost.u1 - ghost.u0).toBeLessThan(2.5);
+  } });
+  await sheet.getByTestId('storage-create').click();
+  await expect(sheet.getByTestId('storage-run')).toBeVisible();
+  const items = (await storageItems(page)).filter((i) => i.type === 'STORAGE');
+  expect(items.map((i) => Math.round(i.width * 100))).toEqual([80, 80, 80]);
+  expect(await store<number>(page, 'return s.getState().past.length')).toBe(1);
+  await store(page, 's.getState().undo()');
+  expect(await storageItems(page)).toEqual([]);
+});
+
+test('09w ghost = 3D = built run (width and place), and Sol / Sağ are as seen from inside the room', async ({ page }) => {
+  test.setTimeout(180_000);
+  const { designId } = await setup(page);
+  await openEditor(page, designId);
+  for (const [align, sign] of [['Sol', -1], ['Sağ', 1], ['Orta', 0]] as const) {
+    const sheet = await startStorage(page, 'wardrobe', 1, { width: 180, setup: (s) => s.getByTestId('storage-align').getByRole('radio', { name: align }).click() });
+    const ghost = (await wallExtents(page, 'ghost'))!;
+    await sheet.getByTestId('storage-create').click();
+    await expect(sheet.getByTestId('storage-run')).toBeVisible();
+    // Let the built meshes mount.
+    await expect.poll(async () => (await wallExtents(page, 'meshes')) !== null).toBe(true);
+    const items = (await wallExtents(page, 'items'))!;
+    const meshes = (await wallExtents(page, 'meshes'))!;
+    expect(items.u1 - items.u0).toBeCloseTo(1.8, 2);
+    // The ghost and the meshes carry plinth and handles; the along-wall ends agree within 4 cm.
+    for (const other of [ghost, meshes]) {
+      expect(other.u0).toBeGreaterThan(items.u0 - 0.04);
+      expect(other.u0).toBeLessThan(items.u0 + 0.04);
+      expect(other.u1).toBeGreaterThan(items.u1 - 0.04);
+      expect(other.u1).toBeLessThan(items.u1 + 0.04);
+    }
+    // 4.0 m wall, 1.8 m run: 1.1 m off the centre to the chosen side, none for Orta.
+    if (sign === 0) expect(Math.abs(items.side)).toBeLessThan(0.02);
+    else expect(items.side * sign).toBeGreaterThan(1.05);
+    await store(page, 's.getState().undo()');
+    await closeSheet(page);
+  }
+});
+
+test('09w L / U: two walls fill and step 2 says why there is no width choice', async ({ page }) => {
+  test.setTimeout(150_000);
+  const { designId } = await setup(page);
+  await openEditor(page, designId);
+  const sheet = await startStorage(page, 'wardrobe', [1, 2], { width: 'default' });
+  await sheet.getByTestId('storage-stepper').getByRole('button', { name: 'Tür ve ölçü adımına dön' }).click();
+  await expect(sheet.getByTestId('storage-width-multi')).toContainText('Köşeli yerleşimde seçtiğin duvarların tamamı kullanılır');
+  await expect(sheet.getByTestId('storage-width-stepper')).toHaveCount(0);
+  await expect(sheet.getByTestId('storage-count')).toHaveCount(0);
+});
+
+test('09w / 09m phone 390x844: step 2 (width, side, bölüm count) fits above the sticky footer and every target is 44 px', async ({ page }, info) => {
+  test.skip(info.project.name !== 'mobile', 'phone layout');
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { designId } = await setup(page);
+  await openEditor(page, designId);
+  const hub = await openHub(page);
+  await hub.getByTestId('hub-card-wardrobe').click();
+  const sheet = page.getByTestId('storage-sheet');
+  await sheet.getByRole('button', { name: /^Duvar 1 ·/ }).click();
+  await sheet.getByTestId('storage-next').click();
+  await expect(sheet.getByTestId('storage-flow')).toHaveAttribute('data-step', '2');
+  await expect(sheet.getByTestId('storage-count')).toBeVisible();
+  const footer = (await sheet.getByTestId('storage-footer').boundingBox())!;
+  const targets = sheet.locator('[data-testid="storage-flow"] button:visible, [data-testid="storage-flow"] [role="radio"]:visible');
+  for (const el of await targets.all()) {
+    const box = (await el.boundingBox())!;
+    const label = (await el.getAttribute('data-testid')) ?? (await el.textContent());
+    expect(box.height, label ?? '').toBeGreaterThanOrEqual(43.5);
+    expect(box.x, label ?? '').toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, label ?? '').toBeLessThanOrEqual(390.5);
+  }
+  // The scrolling area ends above the sticky footer: its last control can be scrolled fully above it.
+  const last = sheet.getByTestId('storage-fit');
+  await last.scrollIntoViewIfNeeded();
+  const fit = (await last.boundingBox())!;
+  expect(fit.y + fit.height).toBeLessThanOrEqual(footer.y + 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: '../../docs/tasks/catalog/CV3-09m-after/count-mobile-step2.png' });
+});
