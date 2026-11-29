@@ -330,3 +330,40 @@ each with "Düzelt"; the confirmed values go to the manifest as today (`declared
 left, the dropped list restored from the draft; one action for every reason, "Ekibe gönder" for template_mismatch); I5 (decision:
 under a prior only the half-turn rival is scored, because a seat-only view cannot tell a right quarter tap from a wrong one; recorded,
 not changed); M3 and I6 tests; `setDropped` replaces rather than appends; the reserve bound includes the cache-write rate.
+
+## 13. P2 status (2026-11-29) and the P2.5 spec
+
+**P2 code is complete and reviewed** (cc1d640f, 83742204, b8418b9d, c443f080, 315a0b1b, 06b105b1; review fixes ead42345, 0eeabcf1,
+2f0fb5a2). **P2's size acceptance (each axis within 2 cm of 50 × 60 × 101) is NOT met:**
+
+| Source | t4 W / D / H (cm) | t5 W / D / H (cm) |
+|---|---|---|
+| Phone live box (silhouette, before any drag) | 46.6 / 50.6 / 101.7 | 46.5 / 49.8 / 100.5 |
+| Server fused cloud, full extent | 51.5 / 55.4 / 100.1 | 46.4 / 58.8 / 98.9 |
+| Server fitted size returned | none (template mismatch: legRadius) | none (legRadius, seatThickness) |
+
+Causes with numbers in OC-12-measured-skeleton.md §22.9–§22.10.1: the 50 cm width is likely the leg/base span seen only at
+confidence ≥ 1; the depth from a front view is the points' extent (a side or back view is needed, and turn-mode fusion keeps 3
+frames); the chair template misses structure (legRadius saturates); masks do not reach the server (a contract decision for the owner
+and the CLO). Following the owner's order (P2 → P2.5 without stopping) the gap is carried into P2.5: the recorder collects exactly
+the data these causes need (confidence-1 depth near the floor, masks, 2 Hz frames from every side), and the owner's device test
+measures the sizes again.
+
+### P2.5 recorder build (owner decision §9.6)
+
+Who does what, and why:
+- **Mobile App Builder (native)**: the recorder in the Swift capture host (ARKit frames, depth, masks, files, retention).
+- **Mobile App Builder (JS)**: the enable path, the replay harness reading a recording.
+- **Code Reviewer**: the wave, with privacy in scope.
+
+**What is recorded** (only when enabled): at 2 Hz the frame's low-res depth and confidence (256 × 192, as stored today), the product
+mask (512 × 512), a 512 px JPEG of the camera image, and the camera pose and intrinsics; at the Vision rate the live box, the turn
+result and the guidance signals; every prompt, gate, shutter decision and still; the AI request summary (kind, coverage, parts; never
+the image bytes again) and the full parsed answer. One folder per capture under the app's documents (`ProductDepthRecordings/<id>/`),
+excluded from backup, complete file protection.
+**Limits (owner, CLO):** test stack only (enabled only when the build is a debug/dev build and the API reports the test capture
+capability, the route that is refused in production); the owner's own captures (the allow-listed test account); kept on the phone,
+deleted after 7 days by the prune and with the capture; never uploaded (no request reads the folder; a test asserts it).
+**Replay:** the replay harness reads a recording and drives the controller with the recorded signals at their recorded times (not a
+still-level replay), so the absolute 12-still bound and P1b's real measurement (the tracker's accepted yaw against the tap and the
+depth truth) can be gated on the owner's next captures.
