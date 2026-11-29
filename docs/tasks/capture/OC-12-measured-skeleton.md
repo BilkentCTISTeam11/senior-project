@@ -1943,3 +1943,49 @@ and four new cases in `skeleton-result.invalid.json`. The skeleton route has no 
   names>" (Sonnet 5.5 is priced but not approved); it still names the settings only, never their values.
 - **Fail-closed spec.** `ai.client.spec.ts`: every capture feature configured with `claude-sonnet-5-5` is refused with
   `AI_MODEL_UNPRICED` before the SDK is constructed or called, before a lease, a ceiling read, a reserve or a ledger row.
+
+### 22.8 P2 server as built (`OC-12-device-test-5-design.md` §12 P2.2, P2.4 and the cache-write bound; no paid call, no network)
+
+**P2.4 All stills read.** `skeletonResultOf` no longer takes the first view frames with depth in capture order. When their pixels
+fit `SKELETON_MAX_PROJECTED_PIXELS` (12 × 256 × 192, unchanged), all are read; otherwise `skeletonFramesSelected` keeps the first (the
+fusion's reference) and then greedily the frame whose camera direction about the box is farthest (great-circle angle over azimuth
+and elevation) from every frame chosen so far, among those that still fit, until none fits; ties go to the earlier frame; the
+chosen frames keep capture order. A frame's pose (`framePosesOf`): the centre is its `turnPivot`, else the locked box centre, else
+the mean look-at point (camera + forward × the median central depth), moved by `productShift`; the azimuth is a trusted AI face's
+angle when the still has one (in turn mode the phone stays and only the label knows the side, device test 5 §1), otherwise the
+camera's floor angle less its `productYaw`, relative to the first frame's, plus the first frame's label angle (0 without one);
+the elevation is above the centre's height. `SkeletonRun.framesRead` lists the manifest indices read. `skeletonFramesWithin` stays
+(exported, tested) but the route no longer uses it. Tests: all read when they fit; a device-test-5-shaped list of 21 poses (six
+near-identical views from behind at 5–10) gives 12, the first kept, at most two of 5–10, the sides and in-between angles in; a
+still 15 is NOT guaranteed there: with still 0 already a front view, the front still 15 is a near-duplicate of the reference and
+farthest-point may leave it out (the reference already holds the front; a separate test with still 0 from behind reads 15); a
+capped pick takes the opposite view before the next near-duplicate and skips a frame too large for the rest; a synthetic route run
+of 60 frames whose first 50 are from behind reads the last front/side views (48 used, as before) and the front is not unseen.
+
+**P2.2 The front from depth.** On a fused run and only for `four_leg_chair`, `cantilever_chair` and `armchair`
+(`SKELETON_DEPTH_FRONT_TEMPLATES`; `box_cabinet` untouched), `depthFront` reads the fused cloud (all aligned frames, in the
+reference still's placement): the height is the 98th percentile above the floor; the high band (> 0.62 of it) gives the backrest's
+floor-plane normal by PCA (the smaller eigenvector of the x/z covariance), signed towards the seat band's (0.30–0.50) centroid. When
+the high band is not elongated (smaller variance > 0.35 of the larger: an armchair's arms reach into it; the synthetic bergère
+does), the backrest-centroid → seat-centroid direction is used instead (`method: 'centroid'`, the §1 measure). No depth front
+(the seat "not seen") when the high band has < 100 points, the seat band < 150, or the seat centroid lies < 5 cm in front of the
+backrest's along the normal. Where the labels' fused front (`fusedFront`: the AI faces, else the first camera) and the depth front
+are more than 45° apart and the depth front exists, the depth front turns the cloud; otherwise the labels' front does, as before.
+`SkeletonRun.front` and `Fusion.front` record `source` (`ai`, `camera` or `depth`), both angles and their difference; the skeleton
+thread passes it (`fusionFront`) and the route logs it in `capture_skeleton.fusion` as `front` (never sent to the vendor; the
+`SkeletonResult` contract is unchanged). Not applied to the unfused (walk) path, whose front stays the cameras' (`toProductFrame`).
+Synthetic tests (phone fixed, product turned 135° before the first still, then 70° steps, every label wrong by 135°): the bergère
+(armchair, centroid method) and a four-leg chair (PCA) both get depth 134–135° against the truth 135° (labels 6.5°, 128° apart),
+source `depth`, and the bergère then fits with rms ≈ 0 and its 16 cm back slab at the back; with right labels the chair keeps
+`ai` (agreeing); a box cabinet has no depth front; a cloud with the seat band removed gives none.
+
+**Cache-write bound (§22.7 M7 closed).** `captureAiBoundUsd(images)` now prices `images × 1600` tokens at the input rate, the 2000
+text tokens (`CAPTURE_AI_TEXT_TOKEN_BOUND`, which holds the cached system text) at the cache-write rate (1.25×), and 300 output: a
+one-still Haiku 5.5 bound of 0.000560 USD (was 0.000510), so no usage, cache write included, can pass the reserve; pricing the user
+text as written too only over-reserves. `D6_BOUND_TOKENS` is `{ input: 1600, cacheWrite: 2000, output: 300 }`, `D6_BOUND_USD`
+0.00056 (its test updated; 8 calls × 0.00056 = 0.00448 stay under the 0.005 run cap), and the route spec's equality
+`D6_BOUND_USD === captureAiBoundUsd(1)` holds.
+
+Files: `packages/photo-model/src/fit/{skeleton.ts,fusion.ts}` (+ tests), `src/{skeleton-thread.ts,skeleton-thread-protocol.ts,
+run-skeleton-in-thread.ts}` (the `fusionFront` field only), `experiments/oc12/{d6-face-eval.ts,experiments.test.ts}`,
+`apps/api/src/product-capture/{product-capture-ai.service.ts,product-capture.service.ts}`. Not replayed on t4/t5 in this turn.

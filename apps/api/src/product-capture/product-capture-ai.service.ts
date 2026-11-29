@@ -50,9 +50,15 @@ export interface CaptureAiResponse {
 
 const usdOf = (microUsd: bigint) => Number(microUsd) / 1_000_000;
 
-/** The reserved upper bound of a call with this many stills (USD): (stills × CAPTURE_AI_IMAGE_TOKEN_BOUND + CAPTURE_AI_TEXT_TOKEN_BOUND, i.e. 1600 each + 2000) input tokens and 300 output. */
+/**
+ * The reserved upper bound of a call with this many stills (USD): stills × CAPTURE_AI_IMAGE_TOKEN_BOUND (1600 each) input
+ * tokens, CAPTURE_AI_TEXT_TOKEN_BOUND (2000) text tokens and 300 output. §22.8 (design §12, §22.7 M7): the system block is
+ * cached (`cache_control: ephemeral`), and a cache write costs 1.25× the input rate, so the whole text bound (the system
+ * text is part of it) is priced at the cache-write rate: no call's usage can pass the reserve (Haiku 5.5, one still:
+ * 0.000560 USD, was 0.000510). Pricing the user text as written too only over-reserves.
+ */
 export function captureAiBoundUsd(images: number): number {
-  return usdOf(aiCostMicroUsd(CAPTURE_AI_MODEL, { inputTokens: images * CAPTURE_AI_IMAGE_TOKEN_BOUND + CAPTURE_AI_TEXT_TOKEN_BOUND, outputTokens: 300, cacheReadTokens: 0, cacheWriteTokens: 0 }));
+  return usdOf(aiCostMicroUsd(CAPTURE_AI_MODEL, { inputTokens: images * CAPTURE_AI_IMAGE_TOKEN_BOUND, outputTokens: 300, cacheReadTokens: 0, cacheWriteTokens: CAPTURE_AI_TEXT_TOKEN_BOUND }));
 }
 
 const JPEG_MAGIC = Buffer.from([0xff, 0xd8, 0xff]);

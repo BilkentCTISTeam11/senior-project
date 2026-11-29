@@ -65,10 +65,13 @@ export const D6_DEFAULT_OUT = join(REPO, 'oc12-experiments-out', 'D6');
 /** The route's client: `CAPTURE_AI_TIMEOUT_MS`, and the API's default host (`AI_BASE_URL` empty). */
 export const D6_TIMEOUT_MS = 8_000;
 export const D6_BASE_URL = 'https://api.anthropic.com';
-/** The route's bound for a one-still call (`captureAiBoundUsd(1)`: 1600 image + 2000 text tokens in, 300 out). */
-export const D6_BOUND_TOKENS = { input: 1_600 + 2_000, output: 300 } as const;
+/**
+ * The route's bound for a one-still call (`captureAiBoundUsd(1)`: 1600 image tokens in, 2000 text tokens at the cache-write
+ * rate (§22.8: the system block is cached, a write costs 1.25× input), 300 out).
+ */
+export const D6_BOUND_TOKENS = { input: 1_600, cacheWrite: 2_000, output: 300 } as const;
 const usdOfUsage = (usage: D6Usage) => Number(aiCostMicroUsd(CAPTURE_AI_MODEL, usage)) / 1_000_000;
-export const D6_BOUND_USD = usdOfUsage({ inputTokens: D6_BOUND_TOKENS.input, outputTokens: D6_BOUND_TOKENS.output, cacheReadTokens: 0, cacheWriteTokens: 0 });
+export const D6_BOUND_USD = usdOfUsage({ inputTokens: D6_BOUND_TOKENS.input, outputTokens: D6_BOUND_TOKENS.output, cacheReadTokens: 0, cacheWriteTokens: D6_BOUND_TOKENS.cacheWrite });
 /** §22.6 (Router expert): at most 8 calls a run (one per view still), and the run's bound at most 0.005 USD. */
 export const D6_MAX_CALLS = 8;
 export const D6_RUN_CAP_USD = 0.005;

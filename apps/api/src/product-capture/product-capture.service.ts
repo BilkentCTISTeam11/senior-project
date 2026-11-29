@@ -58,8 +58,9 @@ export class ProductCaptureService {
       bytes.set(file.originalname, new Uint8Array(file.buffer.buffer, file.buffer.byteOffset, file.buffer.byteLength));
     }
     try {
-      const { result, glb, fusionFrames } = await this.runner.run(manifest, bytes, { withGlb: options.withGlb === true });
-      if (fusionFrames) this.logger.log({ event: 'capture_skeleton.fusion', frames: fusionFrames });
+      const { result, glb, fusionFrames, fusionFront } = await this.runner.run(manifest, bytes, { withGlb: options.withGlb === true });
+      // §22.8 P2.2: the fused front's source (ai, camera or depth) rides with the frames.
+      if (fusionFrames) this.logger.log({ event: 'capture_skeleton.fusion', frames: fusionFrames, ...(fusionFront ? { front: fusionFront } : {}) });
       // The preview's model (owner 2026-11-26): only when asked for and only of a done, matching fit (none otherwise).
       return glb ? { ...result, model: { format: 'glb', base64: Buffer.from(glb).toString('base64'), bytes: glb.byteLength } } : result;
     } catch (error) {

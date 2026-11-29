@@ -97,8 +97,9 @@ export const SKELETON_MIN_POINTS = 200;
  */
 export const SKELETON_MAX_FRAME_DEPTH_PIXELS = 256 * 192;
 /**
- * At most this many depth pixels are back-projected: the view frames with depth are taken in capture order (the planned
- * views come first) until the next would pass it; the rest are not used. 40 frames of 256 × 192 (1.97 M pixels) were
+ * At most this many depth pixels are back-projected. §22.8 P2.4 (device test 5: the first 12 stills in order were six
+ * near-identical views from behind, the clean front still 15 never read): when all view frames with depth fit, all are
+ * read; otherwise the most pose-diverse set within it (`skeletonFramesSelected`), never the first ones by order alone. 40 frames of 256 × 192 (1.97 M pixels) were
  * measured at 4.1 s and 1.18 GB; 12 such frames is 0.59 M. Every pixel of a used frame is kept: thinning the pixels
  * instead (every 2nd or 3rd) broke the product's isolation (2 cm voxels lose their neighbours; measured in the S7 tests).
  */
@@ -129,7 +130,7 @@ export class CaptureDepthError extends Error {
   }
 }
 
-/** How many of these frames (pixels each, in order) are used: as many as fit under the cap, at least one. */
+/** How many of these frames (pixels each, in order) would fit under the cap, at least one (the pre-§22.8 rule; kept for its test and callers). */
 export function skeletonFramesWithin(pixels: readonly number[], cap = SKELETON_MAX_PROJECTED_PIXELS): number {
   let total = 0;
   let count = 0;
@@ -139,6 +140,133 @@ export function skeletonFramesWithin(pixels: readonly number[], cap = SKELETON_M
     count += 1;
   }
   return count;
+}
+
+/** §22.8 P2.4: a view frame's camera about the product: its azimuth (radians, 0 the front, +π/2 its right) and elevation. */
+export interface SkeletonFramePose { pixels: number; azimuth: number; elevation: number }
+
+const unitOf = (pose: SkeletonFramePose) => ({
+  x: Math.cos(pose.elevation) * Math.sin(pose.azimuth), y: Math.sin(pose.elevation), z: Math.cos(pose.elevation) * Math.cos(pose.azimuth),
+});
+
+/**
+ * §22.8 P2.4: the positions (ascending) of the frames read. All of them when their pixels fit under the cap; otherwise
+ * the first (the fusion's reference) and then, greedily, the frame farthest (great-circle angle of its camera direction
+ * about the box) from every frame chosen so far among those that still fit, until none fits. Ties go to the earlier frame.
+ */
+export function skeletonFramesSelected(poses: readonly SkeletonFramePose[], cap = SKELETON_MAX_PROJECTED_PIXELS): number[] {
+  if (poses.length === 0) return [];
+  if (poses.reduce((sum, pose) => sum + pose.pixels, 0) <= cap) return poses.map((_, i) => i);
+  const units = poses.map(unitOf);
+  const chosen = [0];
+  let total = poses[0]!.pixels;
+  const nearest = units.map((u) => { const v = units[0]!; return Math.acos(Math.max(-1, Math.min(1, u.x * v.x + u.y * v.y + u.z * v.z))); });
+  const taken = new Set(chosen);
+  for (;;) {
+    let best = -1;
+    for (let i = 0; i < poses.length; i++) {
+      if (taken.has(i) || total + poses[i]!.pixels > cap) continue;
+      if (best < 0 || nearest[i]! > nearest[best]! + 1e-9) best = i;
+    }
+    if (best < 0) break;
+    taken.add(best);
+    chosen.push(best);
+    total += poses[best]!.pixels;
+    const v = units[best]!;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i]!;
+      nearest[i] = Math.min(nearest[i]!, Math.acos(Math.max(-1, Math.min(1, u.x * v.x + u.y * v.y + u.z * v.z))));
+    }
+  }
+  return chosen.sort((a, b) => a - b);
+}
+
+/**
+ * §22.8 P2.2: the front from depth (design §3 (e)) of a chair-like cloud (world metres, the floor at `floor`): the high
+ * band (above `SKELETON_DEPTH_FRONT_BACK_BAND` of the height: the backrest) gives a floor-plane normal by PCA, signed
+ * towards the seat band's centroid (`SKELETON_DEPTH_FRONT_SEAT_BAND`). When the high band is not elongated (an armchair's
+ * arms reach into it), the backrest-centroid → seat-centroid direction is used. Null when either band is too thin or the
+ * seat centroid is not clearly in front of the backrest (a seat hidden behind it): the seat is not seen.
+ */
+export interface DepthFront {
+  /** The front, a unit floor direction (x, z). */
+  x: number;
+  z: number;
+  method: 'pca' | 'centroid';
+  backPoints: number;
+  seatPoints: number;
+  /** How far the seat band's centroid lies in front of the backrest's, along the front (m). */
+  seatOffset: number;
+}
+export const SKELETON_DEPTH_FRONT_BACK_BAND = 0.62;
+export const SKELETON_DEPTH_FRONT_SEAT_BAND: readonly [number, number] = [0.3, 0.5];
+export const SKELETON_DEPTH_FRONT_MIN_BACK_POINTS = 100;
+export const SKELETON_DEPTH_FRONT_MIN_SEAT_POINTS = 150;
+export const SKELETON_DEPTH_FRONT_MIN_SEAT_OFFSET = 0.05;
+/** The high band's PCA normal is used when its smaller floor variance is at most this share of the larger. */
+export const SKELETON_DEPTH_FRONT_MAX_FLATNESS = 0.35;
+/** §22.8 P2.2: past this angle between the labels' front and the depth front, depth is trusted (when the seat is seen). */
+export const SKELETON_FRONT_DISAGREE = (45 * Math.PI) / 180;
+/** §22.8 P2.2: the templates the front from depth applies to (a box cabinet has no backrest). */
+export const SKELETON_DEPTH_FRONT_TEMPLATES: readonly CaptureTemplateId[] = ['four_leg_chair', 'cantilever_chair', 'armchair'];
+
+export function depthFront(points: readonly FitVec3[], floor: number): DepthFront | null {
+  if (points.length === 0) return null;
+  const heights = points.map((p) => p.y - floor).sort((a, b) => a - b);
+  const height = heights[Math.min(heights.length - 1, Math.floor(0.98 * heights.length))]!;
+  if (!(height > 0)) return null;
+  const back: FitVec3[] = [], seat: FitVec3[] = [];
+  for (const p of points) {
+    const h = (p.y - floor) / height;
+    if (h > SKELETON_DEPTH_FRONT_BACK_BAND) back.push(p);
+    else if (h >= SKELETON_DEPTH_FRONT_SEAT_BAND[0] && h <= SKELETON_DEPTH_FRONT_SEAT_BAND[1]) seat.push(p);
+  }
+  if (back.length < SKELETON_DEPTH_FRONT_MIN_BACK_POINTS || seat.length < SKELETON_DEPTH_FRONT_MIN_SEAT_POINTS) return null;
+  const centroid = (list: readonly FitVec3[]) => {
+    let x = 0, z = 0;
+    for (const p of list) { x += p.x; z += p.z; }
+    return { x: x / list.length, z: z / list.length };
+  };
+  const b = centroid(back), c = centroid(seat);
+  const toSeat = { x: c.x - b.x, z: c.z - b.z };
+  let sxx = 0, sxz = 0, szz = 0;
+  for (const p of back) { const dx = p.x - b.x, dz = p.z - b.z; sxx += dx * dx; sxz += dx * dz; szz += dz * dz; }
+  sxx /= back.length; sxz /= back.length; szz /= back.length;
+  // The 2 × 2 covariance's eigenvalues; the normal is the smaller one's eigenvector.
+  const mid = (sxx + szz) / 2, spread = Math.hypot((sxx - szz) / 2, sxz);
+  const large = mid + spread, small = mid - spread;
+  let method: DepthFront['method'] = 'pca';
+  let n: { x: number; z: number };
+  if (large > 0 && small / large <= SKELETON_DEPTH_FRONT_MAX_FLATNESS) {
+    // (sxz, small − sxx) is an eigenvector of `small` unless sxz ≈ 0 (then an axis).
+    n = Math.abs(sxz) > 1e-12 ? { x: sxz, z: small - sxx } : sxx <= szz ? { x: 1, z: 0 } : { x: 0, z: 1 };
+  } else {
+    method = 'centroid';
+    n = toSeat;
+  }
+  const l = Math.hypot(n.x, n.z);
+  if (!(l > 0)) return null;
+  n = { x: n.x / l, z: n.z / l };
+  const along = n.x * toSeat.x + n.z * toSeat.z;
+  if (along < 0) n = { x: -n.x, z: -n.z };
+  const seatOffset = Math.abs(along);
+  if (seatOffset < SKELETON_DEPTH_FRONT_MIN_SEAT_OFFSET) return null;
+  return { x: n.x, z: n.z, method, backPoints: back.length, seatPoints: seat.length, seatOffset };
+}
+
+/**
+ * §22.8 P2.2: the fused front the cloud was turned by, and why (diagnostics: logged, never sent to the vendor).
+ * `ai`: the aligned frames' trusted face labels; `camera`: no usable label, the first view frame's camera; `depth`: the
+ * front from depth, used because it and the labels' (or camera's) front were more than `SKELETON_FRONT_DISAGREE` apart
+ * and the seat was seen. `labelsDeg` and `depthDeg` are R_y angles (atan2(x, z)) in the fused (reference) placement.
+ */
+export interface SkeletonFront {
+  source: 'ai' | 'camera' | 'depth';
+  labelsDeg: number;
+  depthDeg: number | null;
+  /** The angle between the two (degrees), when both exist. */
+  disagreeDeg: number | null;
+  depth: DepthFront | null;
 }
 
 export interface SkeletonRun {
@@ -151,6 +279,10 @@ export interface SkeletonRun {
   framesUsed: number;
   /** §21.4: the fusion, when it ran (poses and alignments, for logs and tests). */
   fusion?: Fusion;
+  /** §22.8 P2.2: on a fused run that reached the cloud, the front used and its source (for logs and tests). */
+  front?: SkeletonFront;
+  /** §22.8 P2.4: the manifest indices of the view frames with depth that were read. */
+  framesRead?: number[];
   /** Why a run failed, for the log (never sent to the vendor). */
   reason?: string;
 }
@@ -172,7 +304,7 @@ const labelled = (frame: CaptureFrame) => frame.face !== undefined && frame.face
  * starts at the front). The cameras' summed directions of `toProductFrame` would point beside a product turned in front
  * of a phone that stayed.
  */
-function fusedFront(fusion: Fusion, frameAt: (position: number) => CaptureFrame, mean: { x: number; z: number }): { x: number; z: number } {
+function fusedFront(fusion: Fusion, frameAt: (position: number) => CaptureFrame, mean: { x: number; z: number }): { x: number; z: number; source: 'ai' | 'camera' } {
   const towards = (camera: FitVec3) => {
     const dx = camera.x - mean.x, dz = camera.z - mean.z, l = Math.hypot(dx, dz) || 1;
     return { x: dx / l, z: dz / l };
@@ -188,8 +320,8 @@ function fusedFront(fusion: Fusion, frameAt: (position: number) => CaptureFrame,
     x += d.x * c + d.z * s;
     z += -d.x * s + d.z * c;
   }
-  if (Math.hypot(x, z) > 1e-6) return { x, z };
-  return towards((fusion.aligned.find((aligned) => !aligned.alignment?.frontUnknown) ?? fusion.aligned[0]!).camera);
+  if (Math.hypot(x, z) > 1e-6) return { x, z, source: 'ai' };
+  return { ...towards((fusion.aligned.find((aligned) => !aligned.alignment?.frontUnknown) ?? fusion.aligned[0]!).camera), source: 'camera' };
 }
 
 /**
@@ -243,6 +375,57 @@ export function fusionInputOf(manifest: CaptureManifest, entries: readonly { ind
   return { frames, pivot: box ? { x: box.x, z: box.z } : null, options: { box, hasTurnEpoch: manifest.frames.some((frame) => frame.turnEpoch !== undefined) } };
 }
 
+/**
+ * §22.8 P2.4: each depth entry's camera about the product. The centre is the frame's `turnPivot`, else the locked box
+ * centre, else the mean of the frames' look-at points (camera + forward × the central depth), moved by `productShift`.
+ * Azimuth: a trusted face label's angle (the AI saw the product turned, device test 5); otherwise the camera's floor angle
+ * about the centre less the frame's `productYaw`, relative to the first frame's, plus the first frame's label angle (0
+ * without one: the plan starts at the front). Elevation: above the centre's height (the box centre, else the look-at mean).
+ */
+function framePosesOf(manifest: CaptureManifest, entries: readonly { index: number; frame: DepthFrame }[]): SkeletonFramePose[] {
+  const byIndex = new Map(manifest.frames.map((frame) => [frame.index, frame]));
+  const cameraOf = (t: readonly number[]) => ({ x: t[12]!, y: t[13]!, z: t[14]! });
+  let centre: FitVec3;
+  if (manifest.box) centre = { x: manifest.box.centre[0], y: manifest.box.centre[1], z: manifest.box.centre[2] };
+  else {
+    let x = 0, y = 0, z = 0, n = 0;
+    for (const { frame } of entries) {
+      const t = frame.transform, cam = cameraOf(t);
+      const w = frame.depthWidth, h = frame.depthHeight;
+      const values: number[] = [];
+      for (let v = Math.floor(h * 0.4); v < Math.ceil(h * 0.6); v++) {
+        for (let u = Math.floor(w * 0.4); u < Math.ceil(w * 0.6); u++) { const d = frame.depth[v * w + u]!; if (d > 0.2 && d < 4) values.push(d); }
+      }
+      if (values.length === 0) continue;
+      values.sort((a, b) => a - b);
+      const d = values[Math.floor(values.length / 2)]!;
+      // ARKit looks along −z of the camera.
+      x += cam.x - t[8]! * d; y += cam.y - t[9]! * d; z += cam.z - t[10]! * d; n += 1;
+    }
+    centre = n > 0 ? { x: x / n, y: y / n, z: z / n } : cameraOf(entries[0]!.frame.transform);
+  }
+  const geometric = entries.map(({ index, frame }) => {
+    const meta = byIndex.get(index)!, cam = cameraOf(frame.transform);
+    const pivot = meta.turnPivot ? { x: meta.turnPivot[0], z: meta.turnPivot[1] } : { x: centre.x, z: centre.z };
+    const c = { x: pivot.x + (meta.productShift?.[0] ?? 0), z: pivot.z + (meta.productShift?.[1] ?? 0) };
+    const dx = cam.x - c.x, dz = cam.z - c.z;
+    return { azimuth: Math.atan2(dx, dz) - (meta.productYaw ?? 0), elevation: Math.atan2(cam.y - centre.y, Math.hypot(dx, dz)) };
+  });
+  const labelAngle = (index: number) => {
+    const meta = byIndex.get(index)!;
+    const deg = meta.face === undefined || !labelled(meta) ? undefined : FACE_YAW_DEG[meta.face];
+    return deg === undefined ? undefined : (deg * Math.PI) / 180;
+  };
+  const first = labelAngle(entries[0]!.index) ?? 0;
+  return entries.map((entry, i) => ({
+    pixels: entry.frame.depthWidth * entry.frame.depthHeight,
+    azimuth: labelAngle(entry.index) ?? first + geometric[i]!.azimuth - geometric[0]!.azimuth,
+    elevation: geometric[i]!.elevation,
+  }));
+}
+
+const angleDeg = (v: { x: number; z: number }) => (Math.atan2(v.x, v.z) * 180) / Math.PI;
+
 function extent(cloud: ProductCloud): SkeletonSize | null {
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, maxY = -Infinity;
   for (const p of cloud.points) {
@@ -263,10 +446,12 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
   };
   let framesUsed = 0;
   let fusion: Fusion | undefined;
+  let front: SkeletonFront | undefined;
+  const framesRead: number[] = [];
   let counted: { alignedFrames: number; droppedFrames: number } | undefined;
   const counts = () => counted ?? {};
   const failed = (failedAt: SkeletonStep, failedReason: SkeletonFailedReason, pointCount = 0, report: FitReport | null = null, reason?: string): SkeletonRun =>
-    ({ result: { stage: 'failed', failedAt, failedReason, ...base, ...counts() }, report, pointCount, framesUsed, ...(fusion ? { fusion } : {}), ...(reason ? { reason } : {}) });
+    ({ result: { stage: 'failed', failedAt, failedReason, ...base, ...counts() }, report, pointCount, framesUsed, ...(fusion ? { fusion } : {}), ...(front ? { front } : {}), ...(framesRead.length > 0 ? { framesRead } : {}), ...(reason ? { reason } : {}) });
 
   const views = { ...manifest, frames: manifest.frames.filter((frame) => frame.role === 'view') };
   const large = views.frames.find((frame) => frame.depth && frame.depth.width * frame.depth.height > SKELETON_MAX_FRAME_DEPTH_PIXELS);
@@ -278,8 +463,11 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
     throw new CaptureDepthError(error instanceof Error ? error.message : 'A depth file is invalid');
   }
   if (entries.length === 0) return failed('measured', 'no_depth', 0, null, 'no view frame with depth');
-  framesUsed = skeletonFramesWithin(entries.map((entry) => entry.frame.depthWidth * entry.frame.depthHeight));
-  entries = entries.slice(0, framesUsed);
+  // §22.8 P2.4: all when they fit, else the most pose-diverse set within the cap (never the first ones by order alone).
+  const selected = skeletonFramesSelected(framePosesOf(manifest, entries));
+  entries = selected.map((position) => entries[position]!);
+  framesUsed = entries.length;
+  framesRead.push(...entries.map((entry) => entry.index));
   const frames = entries.map((entry) => entry.frame);
   const declaredFootprint = manifest.declared ? { width: manifest.declared.width, depth: manifest.declared.depth } : undefined;
   // §21.4/§21.9: a v3 phone's manifest; fused in turn mode, or in both mode when a real turn is present.
@@ -311,8 +499,20 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
       let mx = 0, mz = 0;
       for (const p of product) { mx += p.x; mz += p.z; }
       const mean = { x: mx / (product.length || 1), z: mz / (product.length || 1) };
-      const front = fusedFront(fusion, frameAt, mean);
-      cloud = toProductFrame(product, fusion.floor, [{ x: mean.x + front.x, y: 0, z: mean.z + front.z }], declaredFootprint);
+      const labels = fusedFront(fusion, frameAt, mean);
+      // §22.8 P2.2: on a chair-like template the backrest gives the front too; where the two disagree by more than 45°,
+      // depth wins (it exists only when the seat is seen).
+      const depth = SKELETON_DEPTH_FRONT_TEMPLATES.includes(manifest.templateId) ? depthFront(product, fusion.floor) : null;
+      const labelsLength = Math.hypot(labels.x, labels.z) || 1;
+      const disagree = depth ? Math.acos(Math.max(-1, Math.min(1, (labels.x * depth.x + labels.z * depth.z) / labelsLength))) : null;
+      const useDepth = depth !== null && disagree !== null && disagree > SKELETON_FRONT_DISAGREE;
+      const chosen = useDepth ? depth : labels;
+      front = {
+        source: useDepth ? 'depth' : labels.source, labelsDeg: angleDeg(labels), depthDeg: depth ? angleDeg(depth) : null,
+        disagreeDeg: disagree === null ? null : (disagree * 180) / Math.PI, depth,
+      };
+      fusion.front = front;
+      cloud = toProductFrame(product, fusion.floor, [{ x: mean.x + chosen.x, y: 0, z: mean.z + chosen.z }], declaredFootprint);
     } else {
       if (v3) {
         counted = { alignedFrames: frames.length, droppedFrames: 0 };
@@ -360,7 +560,7 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
   // Review suspicion S1: the answer is checked against the contract the phone reads (a size over 10 m, say a wall taken
   // for the product, would be refused there); an answer outside it is "not measured".
   if (!skeletonResultValue(done)) return failed('measured', 'other', cloud.points.length, report, 'the result is outside the contract');
-  return { result: done, report, pointCount: cloud.points.length, framesUsed, ...(fusion ? { fusion } : {}) };
+  return { result: done, report, pointCount: cloud.points.length, framesUsed, ...(fusion ? { fusion } : {}), ...(front ? { front } : {}), framesRead };
 }
 
 // MARK: - The contract's reader (the phone's rules; tested on the shared fixture)

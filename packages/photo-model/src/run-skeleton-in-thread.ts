@@ -11,7 +11,7 @@ import { Worker } from 'node:worker_threads';
 import type { CaptureManifest } from './fit/capture.js';
 import type { SkeletonResult } from './fit/skeleton.js';
 import type { SkeletonThreadInput, SkeletonThreadReply } from './skeleton-thread-protocol.js';
-import type { FusionFrameSummary } from './fit/fusion.js';
+import type { Fusion, FusionFrameSummary } from './fit/fusion.js';
 
 export type SkeletonRunErrorCode = 'DEPTH_INVALID' | 'DEPTH_TOO_LARGE' | 'BUSY' | 'TIMEOUT' | 'MEMORY' | 'FAILED';
 
@@ -40,7 +40,7 @@ function defaultEntry(): string {
 
 /** One run in a thread of its own. The files are copied and the copies handed over; the promise settles after the thread ended. */
 /** A run's answer: the vendor's result and, when asked for and the fit is done and matches, the model as GLB bytes. */
-export interface SkeletonRunOutput { result: SkeletonResult; glb: Uint8Array | null; fusionFrames?: FusionFrameSummary[] }
+export interface SkeletonRunOutput { result: SkeletonResult; glb: Uint8Array | null; fusionFrames?: FusionFrameSummary[]; /** §22.8 P2.2: the fused front's source. */ fusionFront?: Fusion['front'] }
 
 export function runSkeletonInThread(manifest: CaptureManifest, files: ReadonlyMap<string, Uint8Array>, limits: SkeletonThreadLimits = {}, withGlb = false): Promise<SkeletonRunOutput> {
   const timeoutMs = limits.timeoutMs ?? 20_000;
@@ -64,7 +64,7 @@ export function runSkeletonInThread(manifest: CaptureManifest, files: ReadonlyMa
     };
     const timer = setTimeout(() => finish(new SkeletonRunError('TIMEOUT', `The skeleton run did not finish within ${timeoutMs} ms`)), timeoutMs);
     worker.once('message', (reply: SkeletonThreadReply) => {
-      if (reply.ok) finish(null, { result: reply.result, glb: reply.glb, ...(reply.fusionFrames ? { fusionFrames: reply.fusionFrames } : {}) });
+      if (reply.ok) finish(null, { result: reply.result, glb: reply.glb, ...(reply.fusionFrames ? { fusionFrames: reply.fusionFrames } : {}), ...(reply.fusionFront ? { fusionFront: reply.fusionFront } : {}) });
       else finish(new SkeletonRunError(reply.code, reply.message));
     });
     worker.once('error', (error: Error & { code?: string }) => {

@@ -161,6 +161,11 @@ export interface Fusion {
   dropped: { position: number; epoch: number; reason: FusionDropReason; alignment: FloorAlignment | null }[];
   /** §21.10: every frame given, in order, with its gate counts and candidate (for the route's diagnostics). */
   frames: FusionFrameSummary[];
+  /**
+   * §22.8 P2.2: set by the skeleton run (`skeleton.ts`) once the fused cloud is made: the front it used and its source
+   * (`ai`, `camera` or `depth`), for the route's diagnostics. Absent from `fuseFrames`' own answer.
+   */
+  front?: { source: 'ai' | 'camera' | 'depth'; labelsDeg: number; depthDeg: number | null; disagreeDeg: number | null };
 }
 
 export interface FusionOptions {

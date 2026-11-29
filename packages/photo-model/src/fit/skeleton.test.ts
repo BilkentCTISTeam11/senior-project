@@ -5,7 +5,7 @@ import invalidJson from './__fixtures__/skeleton-result.invalid.json';
 import { captureManifestOf } from './capture';
 import { syntheticCapture, type SceneBox } from './__fixtures__/synthetic-capture';
 import {
-  CaptureDepthError, SKELETON_FAILED_REASONS, SKELETON_MIN_ALIGNED_FRAMES, SKELETON_MIN_POINTS, SKELETON_TEMPLATE, skeletonFramesWithin, skeletonResultOf, skeletonResultValue,
+  CaptureDepthError, SKELETON_FAILED_REASONS, SKELETON_MIN_ALIGNED_FRAMES, SKELETON_MIN_POINTS, SKELETON_TEMPLATE, skeletonFramesSelected, skeletonFramesWithin, skeletonResultOf, skeletonResultValue,
 } from './skeleton';
 import synthetic from './__fixtures__/skeleton-result.synthetic.json';
 
@@ -298,5 +298,60 @@ describe('OC-12 S7 review fixes in the core', () => {
     const result = skeletonResultOf(capture.manifest, bytesOf(capture.files)).result;
     const round = (value: unknown): unknown => JSON.parse(JSON.stringify(value, (_k, v: unknown) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v)));
     expect(round(result)).toEqual(synthetic);
+  });
+});
+
+describe('OC-12 §22.8 P2.4: every still read when it fits, else the most pose-diverse ones (never the first ones by order)', () => {
+  const px = 256 * 192;
+  const pose = (azimuthDeg: number, elevationDeg = 20, pixels = px) => ({ pixels, azimuth: (azimuthDeg * Math.PI) / 180, elevation: (elevationDeg * Math.PI) / 180 });
+
+  it('all frames when their pixels fit under the cap, in order', () => {
+    expect(skeletonFramesSelected([pose(0), pose(0), pose(90), pose(180)])).toEqual([0, 1, 2, 3]);
+    expect(skeletonFramesSelected(Array.from({ length: 12 }, () => pose(0)))).toHaveLength(12);
+    expect(skeletonFramesSelected([])).toEqual([]);
+  });
+
+  it('device test 5\'s shape: 21 stills, six near-identical views from behind: 12 spread over the sides, the first kept, at most two of the six', () => {
+    // Still 0 front, 1–4 sides, 5–10 from above behind (near-identical), 11–20 a mix with the front at 15.
+    const azimuths = [0, 98, -99, 177, 174, 180, 181, 179, 180, 182, 178, 84, 90, 64, -100, 2, 170, -60, 120, -65, 80];
+    const elevations = azimuths.map((_, i) => (i >= 5 && i <= 10 ? 55 : 20));
+    const poses = azimuths.map((a, i) => pose(a, elevations[i]));
+    const chosen = skeletonFramesSelected(poses);
+    expect(chosen).toHaveLength(12);
+    expect(chosen[0]).toBe(0);
+    expect(chosen).toEqual([...chosen].sort((a, b) => a - b));
+    // Not the first 12; at most two of the six near-identical top-from-behind views.
+    expect(chosen).not.toEqual(Array.from({ length: 12 }, (_, i) => i));
+    expect(chosen.filter((i) => i >= 5 && i <= 10).length).toBeLessThanOrEqual(2);
+    // The front is already the reference (still 0); the other views spread: right, left, back, and the in-between angles.
+    for (const i of [1, 2, 17, 18]) expect(chosen).toContain(i);
+  });
+
+  it('a late front still is read when the first still is not a front view (with a front first, a later front is a near-duplicate and may be left out)', () => {
+    const azimuths = [180, 98, -99, 177, 174, 180, 181, 179, 180, 182, 178, 84, 90, 64, -100, 2, 170, -60, 120, -65, 80];
+    const chosen = skeletonFramesSelected(azimuths.map((a, i) => pose(a, i >= 5 && i <= 10 ? 55 : 20)));
+    expect(chosen).toHaveLength(12);
+    expect(chosen).toContain(15);
+  });
+
+  it('a capped run picks by pose: with still 0 a front, the next pick is the opposite view, not still 1', () => {
+    const poses = [pose(0), pose(1), pose(2), pose(180), pose(90)];
+    expect(skeletonFramesSelected(poses, 2 * px)).toEqual([0, 3]);
+    expect(skeletonFramesSelected(poses, 3 * px)).toEqual([0, 3, 4]);
+    // A frame too large for what is left is skipped, a smaller one still fits.
+    expect(skeletonFramesSelected([pose(0), pose(180, 20, 2 * px), pose(90)], 2 * px)).toEqual([0, 2]);
+  });
+
+  it('the route reads the late views: 50 near-identical stills from behind first, the front and sides last', () => {
+    const back = { x: 0, y: 1.3, z: -3.4 };
+    const eyes = [...Array.from({ length: 50 }, (_, i) => ({ ...back, x: (i % 5) * 0.01 })), FRONT, LEFT, RIGHT, FRONT, LEFT, RIGHT, FRONT, LEFT, RIGHT, ABOVE];
+    const capture = syntheticCapture({ boxes: [CABINET], eyes, target: TARGET, declared: DECLARED });
+    const run = skeletonResultOf(capture.manifest, bytesOf(capture.files));
+    // 48 of the 60 frames of 128 × 96 fit; before §22.8 they were frames 0–47, all from behind.
+    expect(run.framesUsed).toBe(48);
+    expect(run.framesRead).toHaveLength(48);
+    for (const i of [50, 51, 52, 59]) expect(run.framesRead).toContain(i);
+    expect(run.result.stage).toBe('done');
+    expect(run.result.unseen).not.toContain('front');
   });
 });

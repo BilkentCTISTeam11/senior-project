@@ -291,9 +291,9 @@ describe('OC-12 D6 (§22.5 W2.0, the face from the front edge), dry and with a f
   it('the ground truth is §22.5\'s table (stills 1–8 as indices 0–7); the bound is the route\'s one-still bound', () => {
     expect(Object.values(D6_TRUTH).map((t) => t.face)).toEqual(['front', 'left', 'left', 'back', 'right', 'right', 'left', 'right']);
     expect(Object.values(D6_TRUTH).filter((t) => t.view === 'side')).toHaveLength(6);
-    expect(D6_BOUND_USD).toBeCloseTo(0.00051, 10);
+    expect(D6_BOUND_USD).toBeCloseTo(0.00056, 10);
     expect(8 * D6_BOUND_USD).toBeLessThan(OC12_EXPERIMENT_CAP_USD.D6);
-    // §22.6: 8 calls at most, a run's bound at most 0.005 USD (8 × 0.00051 = 0.00408 fits).
+    // §22.6: 8 calls at most, a run's bound at most 0.005 USD (8 × 0.00056 = 0.00448 fits).
     expect([D6_MAX_CALLS, D6_RUN_CAP_USD]).toEqual([8, 0.005]);
     expect(D6_MAX_CALLS * D6_BOUND_USD).toBeLessThanOrEqual(D6_RUN_CAP_USD);
   });

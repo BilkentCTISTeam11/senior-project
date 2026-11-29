@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { captureDepthFrames, type CaptureFrame } from './capture';
 import { applyPose, fuseFrames, type FloorPose } from './fusion';
-import { fusionInputOf, skeletonResultOf, skeletonResultValue } from './skeleton';
+import { depthFront, fusionInputOf, skeletonResultOf, skeletonResultValue } from './skeleton';
 import { syntheticCapture, turnBoxes, type DepthNoise, type FrameFields, type SceneBox } from './__fixtures__/synthetic-capture';
 import turnedFixture from './__fixtures__/skeleton-result.synthetic-turned.json';
 
@@ -533,5 +533,76 @@ describe('OC-12 §22.3 W1.5: droppedSides, the sides a left-out still shows (sho
     const result = droppedAt([0, 50, 180, 310], 2, { face: 'front', confidence: 0.95 });
     expect(result.unseen).not.toContain('front');
     expect(result).not.toHaveProperty('droppedSides');
+  });
+});
+
+describe('OC-12 §22.8 P2.2: the front from depth (the backrest normal signed towards the seat)', () => {
+  /** A four-leg chair of boxes, its front towards +z: legs to 44 cm, seat 44–48 cm, a 3 cm backrest at the back to 98 cm. */
+  const CW = 0.46, CD = 0.46;
+  const CHAIR: SceneBox[] = [
+    ...[-1, 1].flatMap((sx) => [-1, 1].map((sz): SceneBox => ({ centre: { x: sx * (CW / 2 - 0.03), y: 0.22, z: -2 + sz * (CD / 2 - 0.03) }, size: { w: 0.04, h: 0.44, d: 0.04 }, yaw: 0 }))),
+    { centre: { x: 0, y: 0.46, z: -2 }, size: { w: CW, h: 0.04, d: CD }, yaw: 0 },
+    { centre: { x: 0, y: 0.73, z: -2 - CD / 2 + 0.015 }, size: { w: CW, h: 0.5, d: 0.03 }, yaw: 0 },
+  ];
+  const CHAIR_SIZE = { width: CW, depth: CD, height: 0.98 };
+  /** The reference still shows the product already turned by `start`° (its back half to the phone); then 70° steps. */
+  const capture = (product: SceneBox[], size: typeof CABINET_SIZE, templateId: 'armchair' | 'four_leg_chair' | 'box_cabinet', start: number, label: (turnDeg: number) => FrameFields['face']) => {
+    const turns = [0, 70, 140, 210].map((t) => start + t);
+    return syntheticCapture({
+      boxes: [], eyes: turns.map(() => FRONT), target: { x: 0, y: 0.45, z: -2 },
+      scenes: turns.map((t) => turnBoxes(product, rad(t), PIVOT)),
+      fields: turns.map((t) => ({ face: label(t), faceConfidence: 0.9, productYaw: rad(t - start) })),
+      box: { ...BOX, size }, templateId, declared: size, depthScale: 2,
+    });
+  };
+  // The AI wrong on every still: it calls each view as if the product had not been turned before the first still.
+  const wrong = (t: number) => faceOf(t - 135);
+
+  it.each([
+    ['the bergère (armchair)', BERGERE, BERGERE_SIZE, 'armchair'],
+    ['a four-leg chair', CHAIR, CHAIR_SIZE, 'four_leg_chair'],
+  ] as const)('%s turned 135° with wrong labels: depth gives the right front and is used', (_name, product, size, templateId) => {
+    const run = skeletonResultOf(capture([...product], size, templateId, 135, wrong).manifest, bytesOf(capture([...product], size, templateId, 135, wrong).files));
+    console.info(`[front] ${_name} at 135°, wrong labels: ${JSON.stringify(run.front)} stage=${run.result.stage} rms=${run.report?.residualRms}`);
+    expect(run.result.stage).toBe('done');
+    expect(run.front).toMatchObject({ source: 'depth' });
+    // The product's front in the reference placement is R_y(135°)·(+z): an R_y angle of 135°.
+    expect(Math.abs(wrapDeg(run.front!.depthDeg! - 135))).toBeLessThan(10);
+    expect(run.front!.disagreeDeg!).toBeGreaterThan(45);
+    expect(run.fusion!.front).toMatchObject({ source: 'depth' });
+  });
+
+  it('the same chair with right labels: they agree with depth, the labels are kept (source ai)', () => {
+    const c = capture(CHAIR, CHAIR_SIZE, 'four_leg_chair', 135, faceOf);
+    const run = skeletonResultOf(c.manifest, bytesOf(c.files));
+    expect(run.front).toMatchObject({ source: 'ai' });
+    expect(run.front!.disagreeDeg!).toBeLessThan(45);
+    expect(Math.abs(wrapDeg(run.front!.depthDeg! - 135))).toBeLessThan(10);
+  });
+
+  it('the bergère with wrong labels fits as with right ones: its back slab at the back', () => {
+    const c = capture(BERGERE, BERGERE_SIZE, 'armchair', 135, wrong);
+    const run = skeletonResultOf(c.manifest, bytesOf(c.files));
+    expect(run.result).toMatchObject({ stage: 'done', templateMatch: true });
+    expect(run.report!.residualRms!).toBeLessThan(0.006);
+    expect(Math.abs(run.report!.params.backThickness! - 0.16)).toBeLessThan(0.02);
+  });
+
+  it('a box cabinet is left alone: no depth front, the labels\' front is used', () => {
+    const c = capture([CABINET], CABINET_SIZE, 'box_cabinet', 135, wrong);
+    const run = skeletonResultOf(c.manifest, bytesOf(c.files));
+    expect(run.front).toMatchObject({ source: 'ai', depth: null, depthDeg: null, disagreeDeg: null });
+  });
+
+  it('depthFront: a turned chair\'s own cloud gives its front; a seat hidden (backrest points only) gives none', () => {
+    const c = capture(CHAIR, CHAIR_SIZE, 'four_leg_chair', 135, faceOf);
+    const fusion = fusionOf(c);
+    const points = fusion.aligned.flatMap((f) => f.points);
+    const front = depthFront(points, fusion.floor)!;
+    expect(front.method).toBe('pca');
+    expect(Math.abs(wrapDeg(deg(Math.atan2(front.x, front.z)) - 135))).toBeLessThan(10);
+    const tall = points.filter((p) => p.y - fusion.floor > 0.62 * 0.98 || p.y - fusion.floor < 0.25);
+    expect(depthFront(tall, fusion.floor)).toBeNull();
+    expect(depthFront([], 0)).toBeNull();
   });
 });

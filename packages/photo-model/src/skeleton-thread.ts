@@ -17,7 +17,7 @@ if (port) {
       const run = skeletonResultOf(input.manifest, (name) => files.get(name));
       // The preview's model only for a done, matching fit (§12.4: a non-matching template is never shown).
       const glb = input.withGlb && run.report && run.result.stage === 'done' && run.result.templateMatch ? new Uint8Array(fitToGlb(run.report).glb) : null;
-      reply = { ok: true, result: run.result, glb, ...(run.fusion ? { fusionFrames: run.fusion.frames } : {}) };
+      reply = { ok: true, result: run.result, glb, ...(run.fusion ? { fusionFrames: run.fusion.frames } : {}), ...(run.fusion?.front ? { fusionFront: run.fusion.front } : {}) };
     } catch (error) {
       reply = error instanceof CaptureDepthError
         ? { ok: false, code: error.code, message: error.message }
