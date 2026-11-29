@@ -253,6 +253,20 @@ A lighter, slightly rounded band along every panel edge, drawn in the fragment s
 6. Kitchen cabinets: same band on doors and carcass; the worktop is unchanged (not banded yet).
 7. Glass door, mirror and handles: no band. Render view: the doors show no extra line (expected), nothing broken. Phone: same look.
 
+## 6d. 09r-4 as built (2026-11-29): wood maps
+
+- One shared fine-relief texture per wood key (`cabinetReliefMap`, `relief:<key>` in the `grains` cache beside the colour grain; never per item or per module): one RGBA
+  `DataTexture`, R = height (used as `bumpMap`), G = roughness (used as `roughnessMap`). Painted from the same seed and the same draw sequence as the colour grain, so
+  ridges and pores sit under the visible lines (light lines raised, dark lines pores) plus faint fibre noise. A material gets it only for wood (`grain`), not for flat keys, cane
+  or a fluted front (its flute normal map wins). Material roughness is divided by `RELIEF_ROUGHNESS_MEAN` (0.85), so a finish keeps its overall roughness; pores are rougher, ridges slightly smoother. No shine added.
+- Per-part offset: engine `partsToMeshSet(parts, filter, { grainSeed })` shifts (and for half the parts mirrors, across U only; the grain never turns) the UVs of carcass and front
+  parts from `grainShiftOf(seed, part.key)` (FNV hash, offsets 0..6.4 m, any value is valid because the texture repeats). The seed is the item id, so the two doors of one bölüm, the
+  bölümler of a run and kitchen modules all differ; closed and open builds agree (a swinging door keeps its pattern). Opt-in: without a seed meshes are unchanged; the edge-band data keeps the face's own coordinates.
+- Size: 512² on desktop and phone (owner: same look on a phone). Memory: about 1.4 MB per wood key with mips (R4 is the only added texture), a scene with 6 wood keys adds about 8 MB. `__storagePerf.textureBytes` is left to 09r-9.
+- Render view: the cloned material keeps the maps and the roughness; unchanged otherwise. Not re-checked in a browser in this part.
+- Tuning: `WOOD_BUMP_SCALE` (0.8), `RELIEF_ROUGHNESS_MEAN`, the fibre noise amplitude in `paintRelief` (all in `cabinetMaterials.ts`; Vite reloads). Engine rebuilt: reload the page; restart only if the engine bundle looks stale.
+- Evidence (GPU, Metal): `docs/tasks/catalog/CV3-09r-after/` wardrobe closed/open/close-up/night, bookcase, kitchen.
+
 ## 7. Owner questions
 
 **Decisions (owner, 2026-11-28):**
