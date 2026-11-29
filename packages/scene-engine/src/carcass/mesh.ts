@@ -22,6 +22,7 @@ export function boxMesh(
   thicknessAxis: PartAxis,
   grainAlongLength: boolean | null,
   shade?: { ctx: AoContext; self: string },
+  edge = false,
 ): MeshData {
   const lengthAxis = PART_LENGTH_AXIS[thicknessAxis];
   const widthAxis = PART_WIDTH_AXIS[thicknessAxis];
@@ -52,19 +53,27 @@ export function boxMesh(
       const du = ext[INDEX[u]];
       const dv = ext[INDEX[v]];
       if (shade) {
-        faces.push(shadedFace(shade, { min, max, n, normal, u: INDEX[u], v: INDEX[v], plane, du, dv }));
+        const shaded = shadedFace(shade, { min, max, n, normal, u: INDEX[u], v: INDEX[v], plane, du, dv });
+        faces.push(edge ? withEdge(shaded, du, dv) : shaded);
         continue;
       }
-      faces.push(
-        facingQuad([corner(false, false), corner(true, false), corner(true, true), corner(false, true)], normal, [
-          [0, 0],
-          [du, 0],
-          [du, dv],
-          [0, dv],
-        ]),
-      );
+      const quad = facingQuad([corner(false, false), corner(true, false), corner(true, true), corner(false, true)], normal, [
+        [0, 0],
+        [du, 0],
+        [du, dv],
+        [0, dv],
+      ]);
+      faces.push(edge ? withEdge(quad, du, dv) : quad);
     }
   return mergeMeshData(faces);
+}
+
+/** CV3-09r-2: the face's own UVs (0..du, 0..dv in metres) and its extent per vertex, for the shader's edge band. */
+function withEdge(face: MeshData, du: number, dv: number): MeshData {
+  const count = face.positions.length / 3;
+  const edge = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) edge.set([face.uvs[i * 2]!, face.uvs[i * 2 + 1]!, du, dv], i * 4);
+  return { ...face, edge };
 }
 
 interface FaceFrame {
@@ -162,7 +171,8 @@ export function partsToMeshSet(parts: readonly Part[], filter: PartMeshFilter = 
     const drawn = parts.filter((p) => p.slot === slot && filter(p));
     if (!drawn.length) continue;
     // Only the static carcass panels are shaded: parts of a motion group move, so their occlusion would be wrong.
-    const boxes = drawn.map((p) => boxMesh(p.sizeMm, p.positionMm, p.thicknessAxis, p.grainAlongLength, ao && slot === 'carcass' && p.group === undefined ? { ctx: ao, self: p.key } : undefined));
+    const banded = !!options.edge && EDGE_BAND_SLOTS.includes(slot);
+    const boxes = drawn.map((p) => boxMesh(p.sizeMm, p.positionMm, p.thicknessAxis, p.grainAlongLength, ao && slot === 'carcass' && p.group === undefined ? { ctx: ao, self: p.key } : undefined, banded));
     meshes[slot] = mergeMeshData(boxes);
     let start = 0;
     partRanges[slot] = drawn.map((p, i) => {
@@ -178,7 +188,12 @@ export function partsToMeshSet(parts: readonly Part[], filter: PartMeshFilter = 
 /** `ao`: bake the cavity occlusion into the carcass mesh (`MeshData.ao`; `true` = the parts being meshed are the whole module). */
 export interface PartMeshOptions {
   ao?: boolean | AoOptions;
+  /** CV3-09r-2: give the carcass and front meshes `MeshData.edge` (per-vertex face position and extent) for the shader's edge band. */
+  edge?: boolean;
 }
+
+/** The slots whose panels get an edge band (handles, glass and metal parts are small or see-through). */
+export const EDGE_BAND_SLOTS: readonly MaterialSlot[] = ['carcass', 'front'];
 
 /** The slot meshes alone (`partsToMeshSet(...).meshes`). */
 export const partsToMeshData = (parts: readonly Part[], filter?: PartMeshFilter, options?: PartMeshOptions): Partial<Record<MaterialSlot, MeshData>> =>

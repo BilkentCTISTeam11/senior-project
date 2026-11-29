@@ -193,3 +193,57 @@ describe('CV3-09b1 mesh filter and part ranges (§4.4, reviews R6, R12)', () => 
     }
   });
 });
+
+describe('CV3-09r-2 edge data for the shader edge band', () => {
+  const sizeMm: [number, number, number] = [7200, 5800, 180];
+  const position: [number, number, number] = [-2910, 4600, -100];
+
+  it('a plain box carries no edge data, so default meshes are unchanged', () => {
+    expect(boxMesh(sizeMm, position, 'x', true).edge).toBeUndefined();
+  });
+
+  it('with edge, every vertex holds its in-face position and the face extent in metres, one quad per face', () => {
+    const mesh = boxMesh(sizeMm, position, 'x', true, undefined, true);
+    expect(mesh.edge!.length).toBe(24 * 4);
+    for (let i = 0; i < 24; i++) {
+      const [u, v, du, dv] = [0, 1, 2, 3].map((k) => mesh.edge![i * 4 + k]!);
+      expect(u).toBeGreaterThanOrEqual(0);
+      expect(u).toBeLessThanOrEqual(du! + 1e-9);
+      expect(v).toBeLessThanOrEqual(dv! + 1e-9);
+      // The position equals the UV, which is in metres from the face corner.
+      expect(u).toBeCloseTo(mesh.uvs[i * 2]!, 9);
+      expect(v).toBeCloseTo(mesh.uvs[i * 2 + 1]!, 9);
+    }
+    // The 18 mm thick faces are the narrow ones.
+    const narrow = new Set<number>();
+    for (let i = 0; i < 24; i++) narrow.add(Math.round(Math.min(mesh.edge![i * 4 + 2]!, mesh.edge![i * 4 + 3]!) * 1000));
+    expect(narrow.has(18)).toBe(true);
+  });
+
+  it('edge data survives a merge; a mesh without it merges as zeros (no band)', () => {
+    const banded = boxMesh(sizeMm, position, 'x', true, undefined, true);
+    const plain = boxMesh(sizeMm, position, 'x', true);
+    const merged = mergeMeshData([plain, banded]);
+    expect(merged.edge!.length).toBe(48 * 4);
+    expect(Array.from(merged.edge!.slice(0, 96)).every((x) => x === 0)).toBe(true);
+    expect(Array.from(merged.edge!.slice(96))).toEqual(Array.from(banded.edge!));
+    expect(mergeMeshData([plain, plain]).edge).toBeUndefined();
+  });
+
+  it('partsToMeshSet with edge banded only the carcass and front slots; geometry and ranges equal the plain build', () => {
+    const t = data.templates.find((x) => x.moduleType === 'BASE_DOOR') ?? data.templates[0]!;
+    const layout = carcassLayout(inputOf(t, {}));
+    const plain = partsToMeshSet(layout.parts);
+    const banded = partsToMeshSet(layout.parts, undefined, { edge: true });
+    for (const slot of MATERIAL_SLOTS) {
+      const a = plain.meshes[slot];
+      const b = banded.meshes[slot];
+      expect(!!a).toBe(!!b);
+      if (!a || !b) continue;
+      expect(Array.from(b.positions)).toEqual(Array.from(a.positions));
+      expect(Array.from(b.indices)).toEqual(Array.from(a.indices));
+      expect(!!b.edge).toBe(slot === 'carcass' || slot === 'front');
+    }
+    expect(banded.partRanges).toEqual(plain.partRanges);
+  });
+});
