@@ -4,6 +4,7 @@
  * (seen from inside, facing it); the free space is said in centimetres. Two or three walls (L / U) always use all their walls.
  * View only: the draft is the caller's, the plan is the engine's (`planStorage`'s `span`).
  */
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { StorageAlign } from '@keyif/scene-engine';
 import { cn } from '../lib/cn';
@@ -33,6 +34,7 @@ export interface StorageWidthPickerProps {
 
 export function StorageWidthPicker({ multi, span, widths, free, built, standard, counts, count, onChange }: StorageWidthPickerProps) {
   const { t } = useTranslation();
+  const countId = useId();
   if (multi)
     return (
       <fieldset className="mt-4" data-testid="storage-width">
@@ -86,8 +88,11 @@ export function StorageWidthPicker({ multi, span, widths, free, built, standard,
           </div>
           {counts.length > 1 && (
             <div className="mt-2" data-testid="storage-count">
+              <p id={countId} className="mb-1 text-xs font-medium text-ink-700" data-testid="storage-count-label">
+                {t('editor.storage.flow.width.countLabel')}
+              </p>
               <ChipRadios<string>
-                label={t('editor.storage.flow.width.countLabel')}
+                labelledBy={countId}
                 value={count === null ? null : String(count)}
                 onChange={(v) => onChange({ ...span, count: Number(v) })}
                 options={counts.map((c) => ({ value: String(c.count), label: t('editor.storage.flow.width.countChip', { count: c.count, cm: cmOf(c.width) }) }))}

@@ -188,6 +188,9 @@ describe('StorageSheet: the creation flow (09m1)', () => {
       const labels = () => [...byId('storage-count').querySelectorAll('[role="radio"]')].map((b) => b.textContent);
       expect(labels()).toEqual(['2 bölüm · 120 cm', '3 bölüm · 80 cm', '4 bölüm · 60 cm', '5 bölüm · 48 cm', '6 bölüm · 40 cm']);
       expect(checked('storage-count')).toBe('2 bölüm · 120 cm');
+      const named = byId('storage-count-label');
+      expect(named.textContent).toBe('Bölüm sayısı');
+      expect(byId('storage-count').querySelector('[role="radiogroup"]')!.getAttribute('aria-labelledby')).toBe(named.id);
       expect(s().storageDraft!.span).toEqual({ width: 2.4, align: 'center' });
       await click(chip('storage-count', '3 bölüm · 80 cm'));
       expect(s().storageDraft!.span).toEqual({ width: 2.4, align: 'center', count: 3 });
