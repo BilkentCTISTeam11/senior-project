@@ -203,7 +203,7 @@ export function aiHints(hints: Readonly<Record<string, string>>): Record<string,
 
 export type AiImage = { uri: string };
 
-async function post(request: RecogniseRequest | GuideRequest, images: readonly AiImage[], timeoutMs: number, deps: CaptureAiDeps): Promise<unknown> {
+async function post(request: RecogniseRequest | GuideRequest | Record<string, never>, images: readonly AiImage[], timeoutMs: number, deps: CaptureAiDeps): Promise<unknown> {
   const token = await deps.token().catch(() => null);
   if (!token) throw new CaptureAiError('UNAUTHORIZED', 401);
   // Device test 2: XMLHttpRequest with React Native's `{uri}` file parts (xhrPost.ts); the text field goes before the files.
@@ -242,6 +242,18 @@ export async function requestGuide(image: AiImage, coverage: GuideRequest['cover
   const reply = parseGuideResponse(await post(request, [image], GUIDE_TIMEOUT_MS, deps));
   if (!reply) throw new CaptureAiError('INVALID_RESPONSE', 200);
   return reply;
+}
+
+export const PROBE_TIMEOUT_MS = 5000;
+/**
+ * OC-12 P2.5 review: the recorder's one free probe of the AI test route, an empty multipart (`request: '{}'`, no images).
+ * The server answers it after its allow-list check (the gate interceptor) and the consent check, and refuses it with 400
+ * AI_REQUEST_INVALID before anything is reserved in the ledger or sent to a model. Resolves to null (an unexpected 2xx) or
+ * throws the CaptureAiError, as the other calls.
+ */
+export async function probeCaptureAi(deps: CaptureAiDeps = defaultDeps()): Promise<null> {
+  await post({}, [], PROBE_TIMEOUT_MS, deps);
+  return null;
 }
 
 /**

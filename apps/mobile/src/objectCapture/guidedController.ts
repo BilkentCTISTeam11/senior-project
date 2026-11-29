@@ -629,7 +629,8 @@ export class GuidedController {
     const recorded = JSON.stringify([this.recordKey, line, shown.map((c) => c.id)]);
     if (recorded !== this.lastRecorded) {
       this.lastRecorded = recorded;
-      this.rec('prompt', { key: this.recordKey, line, progress, choices: shown.map((c) => c.id), phase: this.phaseValue, shutter: this.state.phase });
+      // Review M2: the prompt's key, never its shown line (it can carry the AI's product name).
+      this.rec('prompt', { key: this.recordKey, progress, choices: shown.map((c) => c.id), phase: this.phaseValue, shutter: this.state.phase });
     }
     if (key === this.lastSent) return;
     this.lastSent = key;

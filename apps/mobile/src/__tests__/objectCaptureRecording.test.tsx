@@ -5,13 +5,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import i18n from '../i18n';
-import { CaptureAiError } from '../objectCapture/captureAi';
-import { isRecordingUri, parseProductCaptureManifest, productCaptureFileSource, recordProductDepthEvent } from '../objectCapture/depthCapture';
+import { CaptureAiError, probeCaptureAi } from '../objectCapture/captureAi';
+import { deleteProductDepthRecordings, isRecordingUri, parseProductCaptureManifest, productCaptureFileSource, recordProductDepthEvent } from '../objectCapture/depthCapture';
 import { HOLD_MS, STORED_PAUSE_MS, type CaptureSignals, type SignalBox } from '../objectCapture/guidance';
 import { resumeGuidedCapture, startGuidedCapture } from '../objectCapture/guidedCapture';
 import { GuidedController, type GuidedControllerDeps } from '../objectCapture/guidedController';
 import { poseFromPosition } from '../objectCapture/coverage';
-import { captureAiRouteOutcome, CaptureRecorder, MAX_BUFFERED_EVENTS, noteCaptureAiRoute, recordingStartOption } from '../objectCapture/recording';
+import { captureAiRouteOutcome, CaptureRecorder, MAX_BUFFERED_EVENTS, noteCaptureAiRoute, recordedAnswer, recordingStartOption, resetCaptureAiProbes, ROUTE_ANSWER_CODES } from '../objectCapture/recording';
 import { requestSkeleton, submitCapture } from '../objectCapture/skeletonRequest';
 import { fakeXhr, type FakeXhrRegistry } from '../test-utils/fakeXhr';
 import { readRecording, replayRecording, STILLS_BOUND, timeline, type Recording } from '../../scripts/replay-recording';
@@ -40,6 +40,7 @@ beforeEach(async () => {
   jest.replaceProperty(Platform, 'OS', 'ios');
   jest.mocked(requireOptionalNativeModule).mockReset();
   await AsyncStorage.clear();
+  resetCaptureAiProbes();
   process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
   await i18n.changeLanguage('tr');
 });
@@ -57,6 +58,77 @@ describe('P2.5 item 1: the enable path (test-stack flag AND the capture AI test 
     expect(captureAiRouteOutcome(new CaptureAiError('AI_BUDGET', 503))).toBe('off');
     expect(captureAiRouteOutcome(new CaptureAiError('NETWORK', 0))).toBeNull();
     expect(captureAiRouteOutcome(new Error('x'))).toBeNull();
+  });
+
+  it('review I1: on only for a 200 or a code the route gives after its allow-list check; a bare 429, 5xx, 413 or HTTP_ERROR says nothing', () => {
+    for (const code of ROUTE_ANSWER_CODES) expect(captureAiRouteOutcome(new CaptureAiError(code, code.startsWith('AI_') && code !== 'AI_REQUEST_INVALID' && !code.startsWith('AI_IMAGE') ? 503 : 400))).toBe('on');
+    expect(captureAiRouteOutcome(new CaptureAiError('INVALID_RESPONSE', 200))).toBe('on');
+    expect(captureAiRouteOutcome(new CaptureAiError('HTTP_ERROR', 502))).toBeNull();
+    expect(captureAiRouteOutcome(new CaptureAiError('THROTTLED', 429))).toBeNull();
+    expect(captureAiRouteOutcome(new CaptureAiError('PAYLOAD_TOO_LARGE', 413))).toBeNull();
+    expect(captureAiRouteOutcome(new CaptureAiError('HTTP_ERROR', 503))).toBeNull();
+    expect(captureAiRouteOutcome(new CaptureAiError('HTTP_ERROR', 400))).toBeNull();
+    expect(captureAiRouteOutcome(new CaptureAiError('TIMEOUT', 0))).toBeNull();
+  });
+
+  it('the first capture after install: one free probe (empty multipart, no images) through the XHR helper, its 400 turns it on', async () => {
+    const registry = fakeXhr(() => ({ status: 400, body: { code: 'AI_REQUEST_INVALID', message: 'x' } }));
+    const probe = () => probeCaptureAi({ xhr: registry.create, token: async () => 'test-token' });
+    expect(await recordingStartOption(OWNER, probe)).toEqual({ record: true });
+    expect(registry.requests).toHaveLength(1);
+    const request = registry.requests[0]!;
+    expect(request.url).toMatch(/\/vendor\/product-captures\/ai$/);
+    expect(request.method).toBe('POST');
+    expect(request.parts).toEqual([['request', '{}']]);
+    // Stored: no second probe, now or after a restart of the process.
+    expect(await recordingStartOption(OWNER, probe)).toEqual({ record: true });
+    resetCaptureAiProbes();
+    expect(await recordingStartOption(OWNER, probe)).toEqual({ record: true });
+    expect(registry.requests).toHaveLength(1);
+  });
+
+  it('the probe: a 404 or 403 stores off; never more than once per install per owner (also when it gave no answer); concurrent starts share it', async () => {
+    const off = jest.fn(async () => { throw new CaptureAiError('AI_NOT_OPEN', 403); });
+    expect(await recordingStartOption(OWNER, off)).toEqual({});
+    expect(await recordingStartOption(OWNER, off)).toEqual({});
+    expect(off).toHaveBeenCalledTimes(1);
+    const offline = jest.fn(async () => { throw new CaptureAiError('NETWORK', 0); });
+    const throttled = jest.fn(async () => { throw new CaptureAiError('THROTTLED', 429); });
+    expect(await Promise.all([recordingStartOption('owner-2', offline), recordingStartOption('owner-2', offline)])).toEqual([{}, {}]);
+    resetCaptureAiProbes();
+    expect(await recordingStartOption('owner-2', offline)).toEqual({});
+    expect(offline).toHaveBeenCalledTimes(1);
+    expect(await recordingStartOption('owner-3', throttled)).toEqual({});
+    resetCaptureAiProbes();
+    expect(await recordingStartOption('owner-3', throttled)).toEqual({});
+    expect(throttled).toHaveBeenCalledTimes(1);
+  });
+
+  it('the probe: never with the flag off, never with an outcome already stored', async () => {
+    const probe = jest.fn(async () => null);
+    delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE;
+    expect(await recordingStartOption(OWNER, probe)).toEqual({});
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    await noteCaptureAiRoute(OWNER, 'off');
+    expect(await recordingStartOption(OWNER, probe)).toEqual({});
+    expect(probe).not.toHaveBeenCalled();
+  });
+
+  it('review I3: the recordings purge wrapper (false without the method) and both consent-withdrawal purges call it with the owner', async () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
+    expect(await deleteProductDepthRecordings(OWNER)).toBe(false);
+    const remove = jest.fn(async () => true);
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule({ deleteProductDepthRecordings: remove }) as never);
+    expect(await deleteProductDepthRecordings(OWNER)).toBe(true);
+    expect(remove).toHaveBeenCalledWith(OWNER);
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule({ deleteProductDepthRecordings: jest.fn(async () => { throw new Error('boom'); }) }) as never);
+    expect(await deleteProductDepthRecordings(OWNER)).toBe(false);
+    jest.replaceProperty(Platform, 'OS', 'android');
+    expect(await deleteProductDepthRecordings(OWNER)).toBe(false);
+    const settings = readFileSync(resolve(__dirname, '../app/settings/index.tsx'), 'utf8');
+    const rawScans = readFileSync(resolve(__dirname, '../capture/rawScans.ts'), 'utf8');
+    expect(settings).toMatch(/Promise\.allSettled\(\[deleteRoomScans\(ownerKey, before\), purgeHomeCaptures\(ownerKey, before\),[^\]]*deleteProductDepthRecordings\(ownerKey\)\]\)/);
+    expect(rawScans).toMatch(/Promise\.allSettled\(\[deleteRoomScans\(ownerKey, cutoff\), purgeHomeCaptures\(ownerKey, cutoff\), deleteProductDepthRecordings\(ownerKey\)\]\)/);
   });
 
   it('records only with the flag on and the route known on; a 404 later turns it off again', async () => {
@@ -166,7 +238,7 @@ describe('P2.5 item 2: the JS events (fire and forget)', () => {
     return { controller, deps, tick: (ms: number) => { now += ms; } };
   };
 
-  it('a spy sees the prompt lines (key and line), the shutter decisions, the stored still, the actions and the choices', async () => {
+  it('a spy sees the prompt keys (never the line), the shutter decisions, the stored still, the actions and the choices', async () => {
     const record = jest.fn();
     const { controller, tick } = setup(record);
     const s = signals();
@@ -179,13 +251,36 @@ describe('P2.5 item 2: the JS events (fire and forget)', () => {
     const events = record.mock.calls.map(([event, fields]) => ({ event, ...fields }));
     const prompts = events.filter((e) => e.event === 'prompt');
     expect(prompts.length).toBeGreaterThan(0);
-    for (const p of prompts) { expect(typeof p.key).toBe('string'); expect(typeof p.line).toBe('string'); }
-    // One prompt event per change of (key, line, choices), not per tick.
-    expect(new Set(prompts.map((p) => JSON.stringify([p.key, p.line, p.choices]))).size).toBe(prompts.length);
+    // Review M2: the key, never the shown line.
+    for (const p of prompts) { expect(typeof p.key).toBe('string'); expect(p).not.toHaveProperty('line'); }
     const decisions = events.filter((e) => e.event === 'shutter').map((e) => e.decision);
     expect(decisions).toEqual(expect.arrayContaining(['auto']));
     expect(events.filter((e) => e.event === 'still')[0]).toMatchObject({ index: 0, role: 'view', transform: expect.any(Array) });
     expect(events.filter((e) => e.event === 'action').map((e) => [e.action, e.id])).toEqual([['shutter', undefined], ['choice', 'mode:turn']]);
+  });
+
+  it('review M2: no recorded event contains the AI product label or free text', () => {
+    const PRODUCT = 'Kadife Berjer Zümrüt';
+    const send = jest.fn(async (_owner: string, _id: string, _event: Record<string, unknown>) => true);
+    const recorder = new CaptureRecorder(OWNER, CAPTURE_ID, true, () => 1, send);
+    const recognise = { product: PRODUCT, parts: ['arm', 'seat'], template: 'armchair', confidence: 0.9, reason: `${PRODUCT} görünüyor`,
+      faces: [{ face: 'front', faceYawDeg: 0, faceConfidence: 0.8 }] };
+    const guide = { blurred: false, partsSeen: ['arm'], next: { side: 'left' }, reason: `${PRODUCT} sol yanı`, face: 'front', faceYawDeg: 0, faceConfidence: 0.7 };
+    recorder.event('ai_answer', { kind: 'recognise', stills: [0, 1], ok: true, answer: recordedAnswer(recognise), usd: 0.01, ms: 900 });
+    recorder.event('ai_answer', { kind: 'guide', stills: [2], ok: true, answer: recordedAnswer(guide), usd: 0.01, ms: 700 });
+    const lines = send.mock.calls.map((call) => JSON.stringify(call[2]));
+    expect(lines).toHaveLength(2);
+    for (const line of lines) { expect(line).not.toContain(PRODUCT); expect(line).not.toContain('"reason"'); expect(line).not.toContain('"product"'); }
+    expect(JSON.parse(lines[0]!).answer).toEqual({ parts: ['arm', 'seat'], template: 'armchair', confidence: 0.9, faces: recognise.faces });
+    // The screen's request events: the guide request's product only as a yes/no, the prompt event without its line.
+    const screen = readFileSync(resolve(__dirname, '../objectCapture/GuidedCaptureScreen.tsx'), 'utf8');
+    for (const call of screen.match(/recorder\.event\('ai_(request|answer)'[^;]*;/g) ?? []) {
+      expect(call).not.toMatch(/\bproduct\b(?! !==)|\breason\b|reply\.answer[^)]/);
+    }
+    expect(screen.match(/recorder\.event\('ai_(request|answer)'/g)).toHaveLength(4);
+    expect(screen).toContain('answer: recordedAnswer(reply.answer)');
+    const controller = readFileSync(resolve(__dirname, '../objectCapture/guidedController.ts'), 'utf8');
+    expect(controller).not.toMatch(/this\.rec\('prompt', \{[^}]*\bline\b/);
   });
 
   it('a throwing record spy never changes what the controller does', async () => {

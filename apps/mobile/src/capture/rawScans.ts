@@ -6,6 +6,7 @@ import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import { purgeCaptureSummaries } from './summaryStorage';
 import { purgeHomeCaptures } from './homeCaptureControl';
+import { deleteProductDepthRecordings } from '../objectCapture/depthCapture';
 import './objectCrops';
 import { serialized } from './serial';
 import { useCaptureStore } from './store';
@@ -169,7 +170,8 @@ export function usePurgeWithdrawnRoomScans(consents: Me['consents'] | undefined)
     if (!job) {
       // Keep a skew margin so a new scan made around withdrawal is not accidentally removed.
       // P3-2c: the withdrawal purge also removes pending home scans (privacy review P5).
-      job = Promise.allSettled([deleteRoomScans(ownerKey, cutoff), purgeHomeCaptures(ownerKey, cutoff)]).then((results) => {
+      // OC-12 P2.5 review I3: and every product capture recording of this owner.
+      job = Promise.allSettled([deleteRoomScans(ownerKey, cutoff), purgeHomeCaptures(ownerKey, cutoff), deleteProductDepthRecordings(ownerKey)]).then((results) => {
         const failed = results.find((result) => result.status === 'rejected');
         if (failed) throw failed.reason;
       }).then(() => {

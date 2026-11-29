@@ -4,11 +4,13 @@ import { requireOptionalNativeModule } from 'expo';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import i18n from '../i18n';
 import { parseProductCaptureDraft, parseProductCaptureManifest, productCaptureFileSource } from '../objectCapture/depthCapture';
 import * as GuidedControllerModule from '../objectCapture/guidedController';
 import { GuidedController, type GuidedControllerDeps, type GuidedStart } from '../objectCapture/guidedController';
 import { appendFailureMessage, confirmedManifest, draftRunning, failedAppendRunning, GuidedCaptureScreen, inferBottomVisible } from '../objectCapture/GuidedCaptureScreen';
+import { noteCaptureAiRoute } from '../objectCapture/recording';
 import { requestSkeleton, requestSkeletonResult, skeletonFiles, SkeletonRequestError, submitCapture } from '../objectCapture/skeletonRequest';
 import { fakeXhr, type FakeAnswer, type FakeXhr, type FakeXhrRegistry } from '../test-utils/fakeXhr';
 
@@ -71,6 +73,9 @@ beforeEach(async () => {
   jest.replaceProperty(Platform, 'OS', 'ios');
   jest.mocked(requireOptionalNativeModule).mockReset();
   process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+  // OC-12 P2.5 review: the AI route known off for this owner (not recorded, and so no first-capture probe on the fake XHR).
+  await AsyncStorage.clear();
+  await noteCaptureAiRoute('vendor-user-1', 'off');
   await i18n.changeLanguage('tr');
 });
 afterEach(() => {

@@ -28,7 +28,7 @@ import { GlbPreview } from './GlbPreview';
 import { requestSkeleton, SkeletonRequestError, submitCapture } from './skeletonRequest';
 import { failedCard, runningSkeleton, singleRequest, type SkeletonResult } from './skeletonResult';
 import { failureFacts } from './xhrPost';
-import { captureAiRouteOutcome, CaptureRecorder, noteCaptureAiRoute, recordingStartOption } from './recording';
+import { captureAiRouteOutcome, CaptureRecorder, noteCaptureAiRoute, recordedAnswer, recordingStartOption } from './recording';
 import { captureAiErrorCode } from './captureAi';
 import type { GuidedStartOptions } from './guidedCapture';
 
@@ -334,7 +334,8 @@ export function GuidedCaptureScreen() {
     const answered = <T extends { answer: unknown; usd?: unknown; ms?: unknown }>(kind: 'recognise' | 'guide', stills: number[], call: Promise<T>): Promise<T> =>
       call.then((reply) => {
         noteAi(null);
-        recorder.event('ai_answer', { kind, stills, ok: true, answer: reply.answer, usd: reply.usd, ms: reply.ms });
+        // Review M2: never the AI's product label or free text (`product`, `reason`).
+        recorder.event('ai_answer', { kind, stills, ok: true, answer: recordedAnswer(reply.answer), usd: reply.usd, ms: reply.ms });
         return reply;
       }, (error: unknown) => {
         noteAi(error);
@@ -379,7 +380,7 @@ export function GuidedCaptureScreen() {
       },
       guideAi: (image, coverage, parts, product) => {
         const stills = aiStills([image]);
-        recorder.event('ai_request', { kind: 'guide', stills, coverage: { sidesSeen: [...coverage.sidesSeen], partsSeen: [...coverage.partsSeen] }, parts: [...parts], product });
+        recorder.event('ai_request', { kind: 'guide', stills, coverage: { sidesSeen: [...coverage.sidesSeen], partsSeen: [...coverage.partsSeen] }, parts: [...parts], named: product !== null && product !== '' });
         return answered('guide', stills, requestGuide(image, coverage, parts, product, aiLocale()));
       },
     });

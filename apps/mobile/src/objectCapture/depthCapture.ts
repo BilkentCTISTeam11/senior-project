@@ -470,3 +470,16 @@ export async function recordProductDepthEvent(ownerKey: string, captureId: strin
     return (await send.call(mod, ownerKey, captureId, event)) === true;
   } catch { return false; }
 }
+
+/**
+ * OC-12 P2.5 review I3: the native `deleteProductDepthRecordings`, which removes every recording of this owner (the
+ * OBJECT_CAPTURE consent withdrawal). False without the method (an older native build), off iOS or when it throws.
+ */
+export async function deleteProductDepthRecordings(ownerKey: string): Promise<boolean> {
+  try {
+    const mod = Platform.OS === 'ios' ? requireOptionalNativeModule<{ deleteProductDepthRecordings?: (ownerKey: string) => Promise<unknown> }>('KeyifCapabilities') : null;
+    const remove = mod?.deleteProductDepthRecordings;
+    if (typeof remove !== 'function') return false;
+    return (await remove.call(mod, ownerKey)) === true;
+  } catch { return false; }
+}

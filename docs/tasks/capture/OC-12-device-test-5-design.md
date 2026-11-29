@@ -367,3 +367,33 @@ deleted after 7 days by the prune and with the capture; never uploaded (no reque
 **Replay:** the replay harness reads a recording and drives the controller with the recorded signals at their recorded times (not a
 still-level replay), so the absolute 12-still bound and P1b's real measurement (the tracker's accepted yaw against the tap and the
 depth truth) can be gated on the owner's next captures.
+
+### 13.1 P2.5 review fixes (2026-11-29): the enable path as built, M2, open M3
+
+**Enable path as built.** A capture is recorded (`record: true` on the native start) only when both hold:
+1. **The test-stack build flag** `EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1` (`productDepthCaptureEnabled()`). Not `__DEV__`: the owner's
+   device builds are Release builds (`-configuration Release`, OC-TEST-PLAN.md), so `__DEV__` would never turn it on there.
+2. **The capture AI test route answered this account on this API**, an outcome stored in AsyncStorage per API URL and owner. The
+   server's allow-list is `PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS` (the AI gate interceptor's `assertOpen`: 404 while the switch is off,
+   403 AI_NOT_OPEN off the list, both before the body is read). Review I1: the outcome is `on` only for a 200 or for a code the route
+   returns only after that check (AI_REQUEST_INVALID, AI_IMAGE_COUNT, AI_IMAGE_INVALID, AI_IMAGE_TOO_LARGE, MULTIPART_LIMIT,
+   MULTIPART_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, AI_INVALID_ANSWER, AI_UNAVAILABLE, AI_TIMEOUT); `off` for
+   401/403/404 and the off codes; a network failure, a bare 429, 5xx or 413 and HTTP_ERROR leave it unchanged (a proxy, the
+   throttler or the body limit can answer before the gate).
+   **The first capture after install:** with the flag on and no outcome stored for this API URL and owner, the app sends ONE free
+   probe before the start: `POST vendor/product-captures/ai` with an empty multipart (`request: '{}'`, no images) through the same
+   XHR helper, its result through the I1 rule. The server refuses `{}` with 400 AI_REQUEST_INVALID in `ProductCaptureAiService.run`
+   (`this.request(...)`), before the image checks, the ledger reservation (`ledger.reserve`) and the model call, so it costs nothing.
+   A marker written before the call keeps it to once per install per owner and API, also when it gave no answer; never with the
+   flag off.
+
+**M2.** No product label or free text is recorded: the recorded `ai_answer` drops the answer's `product` and `reason`, the guide
+`ai_request` carries only `named` (whether a product name was sent), not the name, and the `prompt` event records the prompt's key
+and choices, not the shown line (which can carry the AI's product name).
+
+**I3.** The OBJECT_CAPTURE consent-withdrawal purge (settings and the withdrawn-consent sweep) also removes every product capture
+recording of the owner (`deleteProductDepthRecordings(ownerKey)`, in the same `Promise.allSettled`; false on a native build without it).
+
+**M3, open follow-up.** Not done: there is no native gate (an Info.plist key set only in the test-stack build) behind the JS flag, so
+a non-test build that sets the EXPO_PUBLIC flag would still be able to record for an allow-listed account. To be added on the native
+side before any wider build carries the recorder.
