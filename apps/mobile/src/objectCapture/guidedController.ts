@@ -14,6 +14,9 @@ import {
   type CaptureSignals, type Guidance, type PoseLatch, type PromptKey, type ShownPrompt, type ShutterState, type SignalBox, type SignalTurn, type TurnMode,
 } from './guidance';
 import { failureFacts } from './xhrPost';
+
+/** OC-12 P2.5: a recorder event's fields (recording.ts). */
+export type RecordFields = Record<string, unknown>;
 import type { DialSide, DialState, DiagnosticsValue, GuidedAction, GuidedActionDetail, GuidedChoice, GuidedStill, StillTurn } from './guidedCapture';
 import { stepDistance, templateRoles, type ShotStep } from './shotPlan';
 
@@ -69,6 +72,13 @@ export type GuidedControllerDeps = {
    * hint, an image or an answer's text.
    */
   log?(fields: Record<string, DiagnosticsValue>): void;
+  /**
+   * OC-12 P2.5, the test stack's recorder (recording.ts; absent when the capture is not recorded): the prompt lines (key
+   * and line), every shutter decision (`auto`, `fallback`, `press`, `novelty_block`, `drop`, `failed`), each stored
+   * still's result, the actions and choices, and the turn taps and chips. Fire and forget: it never throws into the
+   * controller and is never awaited.
+   */
+  record?(event: string, fields: RecordFields): void;
   /** §20: the native header's template, the manifest's unseen sides and the host's own end. */
   setTemplate?(templateId: ProductCaptureTemplateId): Promise<boolean>;
   setUnseen?(sides: ProductCaptureSide[]): Promise<boolean>;
@@ -295,6 +305,10 @@ export class GuidedController {
   private failure: { code: string; until: number } | null = null;
   private autoDisarmed = false;
   private lastLogged = '';
+  /** P2.5: the last prompt key logged and the last line recorded; whether the novelty gate is holding the auto-shutter. */
+  private recordKey = '';
+  private lastRecorded = '';
+  private noveltyHeld = false;
   private sizeAccepted = false;
   private lastPrompt: PromptKey | null = null;
   private lastSent = '';
@@ -590,6 +604,7 @@ export class GuidedController {
     const key = `${prompt}|${this.state.phase}|${stepId ?? ''}`;
     if (key === this.lastLogged) return;
     this.lastLogged = key;
+    this.recordKey = prompt;
     const fields: Record<string, DiagnosticsValue> = { event: 'prompt', prompt, shutter: this.state.phase, ...(stepId ? { step: stepId } : {}) };
     if (guidance?.pose) {
       fields.azimuth = round(guidance.pose.azimuth, 1);
@@ -611,6 +626,11 @@ export class GuidedController {
     const shown = shooting && choices.length === 0 ? [...this.modeChoices(), ...this.turnChoices()] : choices;
     const dial = this.dial();
     const key = JSON.stringify([line, progress, shooting, shown, dial]);
+    const recorded = JSON.stringify([this.recordKey, line, shown.map((c) => c.id)]);
+    if (recorded !== this.lastRecorded) {
+      this.lastRecorded = recorded;
+      this.rec('prompt', { key: this.recordKey, line, progress, choices: shown.map((c) => c.id), phase: this.phaseValue, shutter: this.state.phase });
+    }
     if (key === this.lastSent) return;
     this.lastSent = key;
     this.deps.setLine(line, progress, shooting, shown, dial);
@@ -656,6 +676,7 @@ export class GuidedController {
     if (!ask || this.state.phase === 'capturing') return;
     const base = this.currentYaw();
     const yaw = QUARTER_TURN_YAW[ask.turn];
+    this.rec('turn_tap', { side: ask.side, turn: ask.turn, base, yaw, expected: wrapAngle(base + yaw), stills: this.stills.length });
     this.sendTurn(yaw, false, () => {
       this.expectedYaw = wrapAngle(base + yaw);
       this.tap = { side: ask.side, base, yaw, since: this.stills.length, checked: false };
@@ -668,6 +689,7 @@ export class GuidedController {
     this.turnPending = true;
     this.lastSent = '';
     void (this.deps.setTurned?.(yaw, replace) ?? Promise.resolve(false)).catch(() => false).then((ok) => {
+      this.rec('turn_sent', { yaw, replace, ok: ok === true, current: epoch === this.turnEpoch });
       if (epoch !== this.turnEpoch) return;
       this.turnPending = false;
       if (ok === true) apply();
@@ -690,6 +712,7 @@ export class GuidedController {
     if (!this.turnQuestion || !this.tap || this.turnPending) return;
     const tap = this.tap;
     const yaw = TURN_ANSWER_YAW[answer];
+    this.rec('turn_chip', { answer, side: tap.side, base: tap.base, tapped: tap.yaw, yaw, expected: wrapAngle(tap.base + yaw) });
     this.sendTurn(yaw, true, () => {
       this.turnQuestion = false;
       this.expectedYaw = wrapAngle(tap.base + yaw);
@@ -732,6 +755,11 @@ export class GuidedController {
     const seen = names('seen'), missing = names('missing');
     const label = t('objectCapture.guided.dial.label', { seen: seen || t('objectCapture.guided.dial.none'), missing: missing || t('objectCapture.guided.dial.none') });
     return { ...states, label };
+  }
+
+  /** P2.5: one recorder event (fire and forget). */
+  private rec(event: string, fields: RecordFields): void {
+    try { this.deps.record?.(event, fields); } catch { /* fire and forget */ }
   }
 
   /** Shows the current phase's line (and logs its key) when not shooting. */
@@ -820,6 +848,11 @@ export class GuidedController {
     this.latch = latchOf(guidance, step);
     // §23 P1.4: a pose an earlier still already shows does not fire the auto-shutter (nor the 20 s fallback); a press does.
     const novel = this.novel(step, signals.pose, azimuthKnown);
+    const held = guidance.ready && !novel && !this.autoDisarmed && !waiting && !turning && this.state.phase !== 'capturing';
+    if (held !== this.noveltyHeld) {
+      this.noveltyHeld = held;
+      if (held) this.rec('shutter', { decision: 'novelty_block', step: step.id, request: this.request });
+    }
     const next = shutter(this.state, { type: 'signals', ready: guidance.ready && novel && !this.autoDisarmed && !waiting && !turning, now });
     this.state = next.state;
     if (next.fire) this.fire(step, next.fire.auto);
@@ -1023,6 +1056,7 @@ export class GuidedController {
       this.misses.set(key, misses);
       if (misses >= MAX_REQUEST_SHOTS && !this.dropped.some((d) => sameRequest(d, request))) {
         this.dropped = [...this.dropped, request];
+        this.rec('shutter', { decision: 'drop', request, misses, still: still.index });
         this.droppedUntil = this.deps.now() + DROPPED_LINE_MS;
         this.noteDropped();
       }
@@ -1042,6 +1076,7 @@ export class GuidedController {
   // MARK: - Actions
 
   onAction(action: GuidedAction, detail?: GuidedActionDetail): void {
+    this.rec('action', { action, ...(detail?.id ? { id: detail.id } : {}), ...(detail?.size ? { size: { ...detail.size } } : {}), phase: this.phaseValue });
     // A new tap: the host finds the box again (and locks it again with a confirmed size); so does JS.
     if (action === 'productPicked') { this.sizeAccepted = false; this.lockedBox = null; this.lastAccepted = null; this.clearTurn(); this.resetDirection(''); return; }
     if (action === 'sizeConfirmed') {
@@ -1146,6 +1181,8 @@ export class GuidedController {
     // P1 follow-up 1: auto (the predicate held, or the 20 s fallback for this request) or a press on the target.
     // Review I7: a press while this request's 20 s fallback is armed is a shot of it too (the fallback would have fired).
     const shotFor = auto || this.poseOnTarget || this.directedMs >= TARGET_FALLBACK_MS;
+    this.rec('shutter', { decision: auto ? (this.directedMs >= TARGET_FALLBACK_MS ? 'fallback' : 'auto') : 'press', step: step.id,
+      target: step.target, role: step.role, request, shotFor, directedMs: this.directedMs, stills: this.stills.length });
     // §21.2: the target stays the plan's, also for a still shot "from here" after 20 s or by a press: its face label (from
     // the AI or its pose) says what it shows.
     this.deps.capture({ target: step.target, role: step.role, part: step.part, auto }).then((value) => {
@@ -1160,6 +1197,7 @@ export class GuidedController {
       this.failure = { code, until: now + STILL_FAILED_LINE_MS };
       this.autoDisarmed = true;
       this.deps.log?.({ event: 'stillFailed', code, step: step.id });
+      this.rec('shutter', { decision: 'failed', code, step: step.id });
       this.send(this.line(step, 'still_failed', code));
     });
   }
@@ -1183,6 +1221,9 @@ export class GuidedController {
     };
     // P1b: the first still after a tap is checked against the side it implied (its phone label now, its AI face later).
     if (this.tap && !this.tap.checked && isHorizontal(this.tap.side)) still.afterTap = this.tap.side;
+    this.rec('still', { index: still.index, target: result.target ?? step.target, role: step.role, request, shotFor, transform,
+      turn, sharpness: still.sharpness, maskMargin: margin, mask: result.mask === true, depth: result.depth === true,
+      measuredSize: still.measuredSize, afterTap: still.afterTap ?? null, expectedYaw: this.expectedYaw });
     this.stills.push(still);
     // §21.2: the still is labelled at once (the phone's estimate; the AI's face replaces it when it comes).
     this.writeLabel(still);

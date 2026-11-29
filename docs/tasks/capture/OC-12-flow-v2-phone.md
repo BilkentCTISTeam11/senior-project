@@ -1051,3 +1051,58 @@ Fixes for the JS findings of the OC-12 P2 code review. Only `apps/mobile/src/**`
   - `objectCaptureDeviceTest5`:
     - "P2 review B2: a turned capture's append puts the host in "both", never "walk"";
     - "P2 review minor: the append's mode is marked set only when the host took it".
+
+## P2.5 (JS): the recorder's enable path, events, replay and "never uploaded"
+
+Spec: OC-12-device-test-5-design.md §13 "P2.5 recorder build". The native recorder (apps/mobile/modules) is a separate wave.
+
+- **Enable path** (`src/objectCapture/recording.ts`). A capture gets `record: true` in its start options only when both of these hold:
+  1. The build flag: `productDepthCaptureEnabled()` (EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1, the test stack's flag). It is not `__DEV__`, because owner device builds are also made with `-configuration Release`.
+  2. The capture AI test route answered this account on this API. This is the last AI call's outcome, kept in AsyncStorage under `oc12.captureAiRoute.v1:<API_URL>:<ownerKey>`:
+     - a parsed 200, or a server answer that is not "off", sets it on;
+     - `aiTurnedOff` (401/403/404, NOT_FOUND, AI_NOT_OPEN, AI_BUDGET) sets it off;
+     - a network failure leaves it unchanged.
+
+  There is no probe call. So a fresh install's first capture, and the first capture after the route is switched on, is not recorded.
+
+  `startGuidedCapture`/`resumeGuidedCapture(…, { record: true })` drop the key without the flag. Without both conditions the key is absent, never `false`.
+- **Bridge**: `recordProductDepthEvent(ownerKey, captureId, event)` in depthCapture.ts calls the native `productDepthRecordEvent`. It returns false when the method is missing (an older native build), on Android, or when the call throws.
+- **JS events** (`CaptureRecorder`; fire and forget, never awaited, never throws):
+  - Every event is `{ ...fields, t (JS ms), source: 'js', event, signalT (the last signals' native timestamp) }`.
+  - A new capture's id is known only when the native start resolves. Until then the events are buffered (at most 2000) and flushed then.
+  - Controller dep `record` (guidedController.ts):
+    - `prompt` `{ key, line, progress, choices, phase, shutter }`, once per change;
+    - `shutter` `{ decision: auto | fallback | press | novelty_block | drop | failed, request, … }`;
+    - `still` (each stored still's result: index, transform, turn, sharpness, maskMargin, afterTap, expectedYaw);
+    - `action` (every vendor action and choice id);
+    - `turn_tap` `{ side, turn, base, yaw, expected }`, `turn_chip` `{ answer, base, tapped, yaw, expected }` and `turn_sent` `{ yaw, replace, ok }`.
+  - Screen (GuidedCaptureScreen.tsx):
+    - `ai_request` `{ kind, stills, coverage | labels, parts, hintKeys, confirmedSize }`. Never image bytes or hint text.
+    - `ai_answer` `{ kind, stills, ok, answer, usd, ms }` or `{ ok: false, code }`.
+    - `end` `{ status, frameCount, endReason }`.
+    - `confirm` (the confirm sheet's answers and the inferred defaults).
+- **Replay**: `scripts/replay-recording.ts`, run by `objectCaptureRecordingRun.test.ts` and gated by `OC12_REPLAY_RECORDING=<folder>` (optional `OC12_REPLAY_TEMPLATE`, `OC12_REPLAY_OUT`).
+  - Inputs:
+    - the signals from `frames/NNNNN.json` `.signals` and from `events.jsonl` lines with `event: 'signals'`;
+    - the vendor's `action` events, at their recorded times (seconds are read as ms);
+    - the recorded `still` results, in order;
+    - the AI answers, keyed by `kind` plus the still indices.
+  - Report:
+    - `stillsToDone` and `withinBound` (≤ 12);
+    - `loops` (a request asked again after another);
+    - `shotsPerRequest`, `fires` and `fallbackShare`;
+    - `noveltyBlocks` and `drops`;
+    - P1b `taps`: per tap, the expected yaw against the first accepted native still turn after it, with the error.
+- **Never uploaded**:
+  - `isRecordingUri`: the folder name in any case, also percent-encoded.
+  - `productCaptureFileSource` drops such a row whatever its name, and `skeletonFiles` refuses one too. This covers the skeleton and submit bodies.
+  - Tests use a poisoned list whose rows have valid names and point under the folder, and assert on the xhr parts.
+- **Native contract, as built in the parallel wave** (checked in its uncommitted diff):
+  - A recording host puts `captureId` in its signals, and the screen flushes the buffer on the first one.
+  - `recordEvent` appends to an existing folder after the session too, so late AI answers and the confirm sheet land.
+  - Native stamps its own `t`, so JS lines also carry `jsT`.
+- **Assumptions to check**:
+  1. The signals carry no `captureId` when the host does not record; then the events wait for the start's result.
+  2. The replay assumes native's Vision-rate signals are lines `{ event: 'signals', signals: <body> }` (or a frame's `signals`).
+  3. The `t` clocks are assumed comparable after the seconds→ms rule. JS `t` is epoch ms and `signalT` carries the native timestamp for alignment.
+- Tests: `src/__tests__/objectCaptureRecording.test.tsx` (17).

@@ -28,6 +28,9 @@ import { GlbPreview } from './GlbPreview';
 import { requestSkeleton, SkeletonRequestError, submitCapture } from './skeletonRequest';
 import { failedCard, runningSkeleton, singleRequest, type SkeletonResult } from './skeletonResult';
 import { failureFacts } from './xhrPost';
+import { captureAiRouteOutcome, CaptureRecorder, noteCaptureAiRoute, recordingStartOption } from './recording';
+import { captureAiErrorCode } from './captureAi';
+import type { GuidedStartOptions } from './guidedCapture';
 
 /**
  * OC-12 S4R-5: the test-stack guided capture's own route (`/vendor-scan/guided`, not inside the Apple Object Capture
@@ -227,6 +230,7 @@ export function GuidedCaptureScreen() {
   // re-measure after an append keeps them: one sheet per capture).
   const inferredFor = useRef<{ captureId: string; facts: InferredFacts } | null>(null);
   const confirmedFor = useRef(new Map<string, ConfirmedFacts>());
+  const lastRecorder = useRef<CaptureRecorder | null>(null);
   const [confirming, setConfirming] = useState<{ captureId: string; size: ProductCaptureSize | null; inferred: InferredFacts } | null>(null);
   const [drafts, setDrafts] = useState<ProductCaptureEntry[]>([]);
   const [busy, setBusy] = useState(false);
@@ -256,7 +260,7 @@ export function GuidedCaptureScreen() {
   const labelsFor = (captureId: string): ProductCaptureFrameLabel[] =>
     decidedLabels.current?.captureId === captureId ? [...decidedLabels.current.labels.values()] : [];
   // The last launch, for "Tekrar dene" after a failure (§19).
-  const lastRun = useRef<{ running: Running; launch: () => Promise<GuidedCaptureResult> } | null>(null);
+  const lastRun = useRef<{ running: Running; launch: (options: GuidedStartOptions) => Promise<GuidedCaptureResult> } | null>(null);
   const [canRetry, setCanRetry] = useState(false);
   // §20.1: the vendor chose the photo route for a product no template fits.
   const [photoRoute, setPhotoRoute] = useState(false);
@@ -313,9 +317,30 @@ export function GuidedCaptureScreen() {
   };
 
   /** `appendOf`: the finished capture this run appends one still to (the card's photo request). */
-  const run = async (running: Running, launch: () => Promise<GuidedCaptureResult>, appendOf?: string) => {
+  /**
+   * `knownId`: the capture's id when it is known before the start (a resume or an append; OC-12 P2.5's recorder sends
+   * from the first event, else it buffers until the start resolves).
+   */
+  const run = async (running: Running, launch: (options: GuidedStartOptions) => Promise<GuidedCaptureResult>, appendOf?: string, knownId?: string) => {
     if (runInFlight.current) return;
     runInFlight.current = true;
+    // OC-12 P2.5: recorded only on the test stack with the capture AI test route known on (recording.ts).
+    const startOptions = ownerKey ? await recordingStartOption(ownerKey).catch((): GuidedStartOptions => ({})) : {};
+    const recorder = new CaptureRecorder(ownerKey ?? '', knownId ?? appendOf ?? null, startOptions.record === true);
+    lastRecorder.current = recorder;
+    const aiIndex = new Map<string, number>();
+    const aiStills = (images: readonly { uri: string }[]) => images.map((image) => aiIndex.get(image.uri) ?? -1);
+    const noteAi = (error: unknown | null) => { if (ownerKey) void noteCaptureAiRoute(ownerKey, captureAiRouteOutcome(error)); };
+    const answered = <T extends { answer: unknown; usd?: unknown; ms?: unknown }>(kind: 'recognise' | 'guide', stills: number[], call: Promise<T>): Promise<T> =>
+      call.then((reply) => {
+        noteAi(null);
+        recorder.event('ai_answer', { kind, stills, ok: true, answer: reply.answer, usd: reply.usd, ms: reply.ms });
+        return reply;
+      }, (error: unknown) => {
+        noteAi(error);
+        recorder.event('ai_answer', { kind, stills, ok: false, code: captureAiErrorCode(error) });
+        throw error;
+      });
     // Wave 1 review: an append is never relaunched by "Tekrar dene" (a new photo request prepares a new append draft).
     lastRun.current = appendOf ? null : { running, launch };
     setBusy(true); setError(null); setCanRetry(false); setResult(null); setSkeleton(null); setSkeletonError(null); setMeasured(null); setModel(null); setPreviewOpen(false);
@@ -332,28 +357,48 @@ export function GuidedCaptureScreen() {
       setNotShot: async (targets) => { if (nativeActive) await setGuidedNotShot(targets); },
       capture: async (request) => { if (nativeActive) return captureGuidedStill(request); return null; },
       log: (fields) => appendGuidedDiagnostics(fields),
+      record: (event, fields) => recorder.event(event, fields),
       setTemplate: async (id) => nativeActive && setGuidedTemplate(id),
       setUnseen: async (sides) => nativeActive && setGuidedUnseen(sides),
       end: async (kind) => nativeActive && endGuidedCapture(kind),
       aiImage: async (index) => {
         if (!nativeActive) throw new Error('NOT_READY');
-        return prepareGuidedAiImage(index);
+        const image = await prepareGuidedAiImage(index);
+        aiIndex.set(image.uri, index);
+        return image;
       },
       setTurnMode: async (mode) => nativeActive && setGuidedTurnMode(mode),
       setTurned: async (delta, replace) => nativeActive && setGuidedTurned(delta, replace),
       setDropped: async (sides) => nativeActive && setGuidedDropped(sides),
       setFrameLabel: async (index, face, confidence) => nativeActive && setGuidedFrameLabel(index, face, confidence),
-      recognise: (images, hints, confirmedSize) => requestRecognise(images, hints, confirmedSize, aiLocale()),
-      guideAi: (image, coverage, parts, product) => requestGuide(image, coverage, parts, product, aiLocale()),
+      recognise: (images, hints, confirmedSize) => {
+        // P2.5: the request's summary only (never the image bytes or the hints' text).
+        const stills = aiStills(images);
+        recorder.event('ai_request', { kind: 'recognise', stills, hintKeys: Object.keys(hints), confirmedSize, parts: controller.parts, labels: controller.labels });
+        return answered('recognise', stills, requestRecognise(images, hints, confirmedSize, aiLocale()));
+      },
+      guideAi: (image, coverage, parts, product) => {
+        const stills = aiStills([image]);
+        recorder.event('ai_request', { kind: 'guide', stills, coverage: { sidesSeen: [...coverage.sidesSeen], partsSeen: [...coverage.partsSeen] }, parts: [...parts], product });
+        return answered('guide', stills, requestGuide(image, coverage, parts, product, aiLocale()));
+      },
     });
-    const unsubscribe = subscribeGuidedCapture((body) => controller.onSignals(body), (action, detail) => controller.onAction(action, detail));
+    const unsubscribe = subscribeGuidedCapture((body) => {
+      const raw = body && typeof body === 'object' ? body as { timestamp?: unknown; captureId?: unknown } : null;
+      recorder.signal(raw?.timestamp);
+      // A recording host puts the capture's id in its signals: the buffered events go at once (else at the start's end).
+      if (typeof raw?.captureId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(raw.captureId)) recorder.setCaptureId(raw.captureId);
+      controller.onSignals(body);
+    }, (action, detail) => controller.onAction(action, detail));
     const detachNative = () => {
       if (!nativeActive) return;
       nativeActive = false;
       unsubscribe();
     };
     try {
-      const outcome = await launch().finally(detachNative);
+      const outcome = await launch(startOptions).finally(detachNative);
+      if (outcome.status !== 'cancelled') recorder.setCaptureId(outcome.captureId);
+      recorder.event('end', { status: outcome.status, ...(outcome.status !== 'cancelled' ? { frameCount: outcome.frameCount, endReason: outcome.endReason } : {}) });
       if (!mounted.current) return;
       // Wave 1 review: an append that ends paused or cancelled leaves the finished capture as it was. Its card comes back
       // (measured again); a paused one says the request takes a new still, not a resume.
@@ -399,7 +444,7 @@ export function GuidedCaptureScreen() {
   const start = () => {
     if (!ownerKey || !form) return;
     void run({ start: { templateId: form.templateId, templateConfirmed: false, againstWall: form.againstWall, bottomVisible: form.bottomVisible },
-      hints: form.materialHints, declared: form.declared }, () => startGuidedCapture(ownerKey, form));
+      hints: form.materialHints, declared: form.declared }, (options) => startGuidedCapture(ownerKey, form, options));
   };
   // The card's one request for a photo: the measured (finished) capture takes one more still in its own world frame,
   // then is measured again (the run's `finished` outcome). Earlier frames stay as they are.
@@ -420,7 +465,7 @@ export function GuidedCaptureScreen() {
       if (!draft) throw Object.assign(new Error('DRAFT_UNREADABLE'), { code: 'DRAFT_UNREADABLE' });
       const left = PRODUCT_CAPTURE_MAX_FRAMES - (measuredFacts?.frameCount ?? draft.frames.length);
       const running = failed ? failedAppendRunning(draft, Math.max(1, Math.min(FAILED_APPEND_STILLS, left))) : draftRunning(draft);
-      void run(running, () => resumeGuidedCapture(ownerKey, captureId), captureId);
+      void run(running, (options) => resumeGuidedCapture(ownerKey, captureId, options), captureId);
     } catch (failure) {
       if (mounted.current) setSkeletonError(appendFailureMessage(failure));
     } finally {
@@ -454,7 +499,7 @@ export function GuidedCaptureScreen() {
     if (!ownerKey || runInFlight.current) return;
     const draft = await readProductCaptureDraft(ownerKey, entry.captureId).catch(() => null);
     if (!draft) { setError(t('objectCapture.errors.notFound')); return; }
-    void run(draftRunning(draft), () => resumeGuidedCapture(ownerKey, entry.captureId));
+    void run(draftRunning(draft), (options) => resumeGuidedCapture(ownerKey, entry.captureId, options), undefined, entry.captureId);
   };
   const retry = () => {
     const last = lastRun.current;
@@ -508,6 +553,8 @@ export function GuidedCaptureScreen() {
         {t('objectCapture.guided.otherProductNote')}</Text>}
       {confirming && <ConfirmSheet key={confirming.captureId} size={confirming.size} inferred={confirming.inferred} onConfirm={(facts) => {
         confirmedFor.current.set(confirming.captureId, facts);
+        // P2.5: the confirm sheet's answers into the capture's recording (its run's recorder; none when not recorded).
+        lastRecorder.current?.eventFor(confirming.captureId, 'confirm', { ...facts, inferred: { ...confirming.inferred } });
         setConfirming(null);
         void measure(confirming.captureId);
       }} />}

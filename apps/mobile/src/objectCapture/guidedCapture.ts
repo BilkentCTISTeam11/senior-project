@@ -142,18 +142,22 @@ function resultOf(value: unknown): GuidedCaptureResult {
  */
 const diagnosticsOption = (): { diagnostics?: true } => (productDepthCaptureEnabled() ? { diagnostics: true } : {});
 
+/** OC-12 P2.5: `record: true` only with the recorder's enable path (recording.ts `recordingStartOption`) and the test-stack flag; else no key. */
+export type GuidedStartOptions = { record?: true };
+const recordOption = (options: GuidedStartOptions): { record?: true } => (options.record === true && productDepthCaptureEnabled() ? { record: true } : {});
+
 /** Starts a new capture; resolves when the vendor finishes, pauses or cancels. Rejects with the native code. */
-export async function startGuidedCapture(ownerKey: string, form: GuidedCaptureForm): Promise<GuidedCaptureResult> {
+export async function startGuidedCapture(ownerKey: string, form: GuidedCaptureForm, options: GuidedStartOptions = {}): Promise<GuidedCaptureResult> {
   const mod = native();
   if (!mod) throw unsupportedError();
-  return resultOf(await mod.startProductDepthCapture(ownerKey, guidedCaptureLabels(), { ...form, ...diagnosticsOption() }));
+  return resultOf(await mod.startProductDepthCapture(ownerKey, guidedCaptureLabels(), { ...form, ...diagnosticsOption(), ...recordOption(options) }));
 }
 
 /** Resumes a paused capture from its draft (its form answers are in the draft). */
-export async function resumeGuidedCapture(ownerKey: string, captureId: string): Promise<GuidedCaptureResult> {
+export async function resumeGuidedCapture(ownerKey: string, captureId: string, options: GuidedStartOptions = {}): Promise<GuidedCaptureResult> {
   const mod = native();
   if (!mod) throw unsupportedError();
-  return resultOf(await mod.startProductDepthCapture(ownerKey, guidedCaptureLabels(), { resumeCaptureId: captureId, ...diagnosticsOption() }));
+  return resultOf(await mod.startProductDepthCapture(ownerKey, guidedCaptureLabels(), { resumeCaptureId: captureId, ...diagnosticsOption(), ...recordOption(options) }));
 }
 
 /**

@@ -1,6 +1,6 @@
 import { useSession } from '../auth/session';
 import { API_URL } from '../config';
-import type { ProductCaptureFile, ProductCaptureManifest } from './depthCapture';
+import { isRecordingUri, type ProductCaptureFile, type ProductCaptureManifest } from './depthCapture';
 import { base64Bytes } from './glbMesh';
 import { parseSkeletonResult, type SkeletonResult } from './skeletonResult';
 import { diagnosticsDetail, serverCode, xhrPost, XhrPostError, type XhrPart, type XhrReply } from './xhrPost';
@@ -31,12 +31,15 @@ const defaultDeps = (): SkeletonRequestDeps => ({
   token: () => useSession.getState().getValidAccessToken(),
 });
 
-/** The files the request sends: the view frames' depth and confidence files that the source has. */
+/**
+ * The files the request sends: the view frames' depth and confidence files that the source has. OC-12 P2.5: never a file
+ * under the recordings folder (`isRecordingUri`), whatever its name.
+ */
 export function skeletonFiles(manifest: ProductCaptureManifest, files: readonly ProductCaptureFile[]): ProductCaptureFile[] {
   const wanted = new Set(manifest.frames.filter((frame) => frame.role === 'view')
     .flatMap((frame) => [frame.depth?.file, frame.confidence?.file].filter((file): file is string => !!file)));
   const seen = new Set<string>();
-  return files.filter((file) => wanted.has(file.name) && !seen.has(file.name) && seen.add(file.name));
+  return files.filter((file) => wanted.has(file.name) && !isRecordingUri(file.uri) && !seen.has(file.name) && seen.add(file.name));
 }
 
 function modelOf(json: unknown): Uint8Array | null {

@@ -431,6 +431,14 @@ export function productCaptureAppendSource(): ((ownerKey: string, captureId: str
 /** One stored file of a finished capture: its name (`000.depth`, `000.conf`) and a local `file://` URI. */
 export type ProductCaptureFile = { name: string; uri: string };
 const CAPTURE_FILE = /^\d{3}\.(depth|conf)$/;
+/** OC-12 P2.5: the recorder's folder (`<Documents>/ProductDepthRecordings/`); no request ever reads a file under it. */
+export const PRODUCT_DEPTH_RECORDINGS_DIR = 'ProductDepthRecordings';
+/** P2.5: a URI under the recordings folder (any case, also percent-encoded), refused by every upload source. */
+export function isRecordingUri(uri: string): boolean {
+  let decoded = uri;
+  try { decoded = decodeURIComponent(uri); } catch { /* the raw text is checked */ }
+  return [uri, decoded].some((text) => text.toLowerCase().includes(PRODUCT_DEPTH_RECORDINGS_DIR.toLowerCase()));
+}
 
 /**
  * OC-12 S7a: the native source of a finished capture's depth and confidence files (`listProductDepthCaptureFiles`, added in
@@ -445,6 +453,20 @@ export function productCaptureFileSource(): ((ownerKey: string, captureId: strin
     const rows = await list.call(mod, ownerKey, captureId);
     if (!Array.isArray(rows)) return [];
     return rows.flatMap((row: unknown) => isRecord(row) && typeof row.name === 'string' && CAPTURE_FILE.test(row.name)
-      && typeof row.uri === 'string' && row.uri.startsWith('file://') ? [{ name: row.name, uri: row.uri }] : []);
+      && typeof row.uri === 'string' && row.uri.startsWith('file://') && !isRecordingUri(row.uri) ? [{ name: row.name, uri: row.uri }] : []);
   };
+}
+
+/**
+ * OC-12 P2.5: one JS event into the capture's recording (`events.jsonl`, `source: 'js'`), the native
+ * `productDepthRecordEvent`. False when the recording is off, the bridge is not there (an older native build) or it fails;
+ * never throws.
+ */
+export async function recordProductDepthEvent(ownerKey: string, captureId: string, event: Record<string, unknown>): Promise<boolean> {
+  try {
+    const mod = Platform.OS === 'ios' ? requireOptionalNativeModule<{ productDepthRecordEvent?: (ownerKey: string, captureId: string, event: object) => Promise<unknown> }>('KeyifCapabilities') : null;
+    const send = mod?.productDepthRecordEvent;
+    if (typeof send !== 'function') return false;
+    return (await send.call(mod, ownerKey, captureId, event)) === true;
+  } catch { return false; }
 }
