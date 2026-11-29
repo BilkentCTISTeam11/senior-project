@@ -645,6 +645,20 @@ describe('StorageSheet: the wardrobe editor (09m2)', () => {
     expect(mains()[1]!.config!.frontFinish).toBe('mel-anthracite');
   });
 
+  it('Görünüm hides Dolabın görünümüne dön while the editor is read-only or an AI run is in flight', async () => {
+    const [, second] = members();
+    await click(tab('look'));
+    await click(byId(`storage-strip-${second!.id}`));
+    await act(async () => void s().setModuleConfig(second!.id, { frontFinish: 'mel-anthracite' }));
+    expect(container.querySelector('[data-testid="storage-look-reset"]')).not.toBeNull();
+    for (const locked of [{ readOnly: true }, { aiPhase: 'pending' as const }]) {
+      await act(async () => useEditorStore.setState(locked));
+      expect(container.querySelector('[data-testid="storage-look-reset"]')).toBeNull();
+      await act(async () => useEditorStore.setState({ readOnly: false, aiPhase: 'idle' }));
+      expect(container.querySelector('[data-testid="storage-look-reset"]')).not.toBeNull();
+    }
+  });
+
   it('Görünüm: front style and metal change the run; the glass colour shows only with a glass front; decor sits under "Daha fazla seçenek"', async () => {
     await click(tab('look'));
     expect(container.querySelector('[data-testid="storage-glass"]')).toBeNull();

@@ -67,6 +67,8 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
   const tool = useEditorStore((s) => s.storageTool);
   const setTab = useEditorStore((s) => s.setStorageTab);
   const room = useEditorStore((s) => s.room);
+  // The reset writes the scene like every other control here, so it is offered only when the editor can write (not read-only, no AI run in flight).
+  const canWrite = useEditorStore((s) => !s.readOnly && s.aiPhase === 'idle');
   const scene = useEditorStore(selectSteadyScene);
   const templates = useEditorStore((s) => s.templates);
   const products = useEditorStore((s) => s.products);
@@ -266,7 +268,7 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
       <p className="mb-2 text-[13px] font-medium text-ink-950" data-testid="storage-look-scope">
         {moduleId ? t('editor.storage.editor.lookOneScope', { n: moduleIndex + 1 }) : t('editor.storage.editor.lookAllScope')}
       </p>
-      {runLook && (
+      {runLook && canWrite && (
         <button type="button" className={cn('mb-3 h-11 w-full rounded-full border border-ink-200 px-3 text-[13px] font-medium', PRESS)} onClick={resetLook} data-testid="storage-look-reset">
           {t('editor.storage.editor.lookReset')}
         </button>
