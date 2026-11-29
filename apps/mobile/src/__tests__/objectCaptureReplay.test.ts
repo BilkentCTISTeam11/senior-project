@@ -50,7 +50,7 @@ describe('OC-12 replay gate harness (synthetic)', () => {
       still(0, 0, 15, 1.4, null), still(1, -45, 20, 1.4, null), still(2, 90, 10, 1.4, answer('right')), still(3, 180, 15, 1.4, answer('back')),
       still(4, 0, 55, 1.2, answer('top')), still(5, 0, -20, 1.0, answer('front', 0.5)),
     ]));
-    expect(status(report)).toEqual({ top: true, bottom: true, asks: true, done: true, self: true, p1b: null });
+    expect(status(report)).toEqual({ top: true, bottom: true, asks: true, done: true, fairAsks: true, fairDone: true, self: true, p1b: null });
     expect(report.rows.map((r) => [r.shotFor, r.fired, r.requestAfter])).toEqual([
       ['front', 'auto', 'three_quarter'], ['three_quarter', 'auto', 'right'], ['right', 'auto', 'back'], ['back', 'auto', 'top'], ['top', 'auto', 'bottom'],
       ['bottom', 'auto', null],

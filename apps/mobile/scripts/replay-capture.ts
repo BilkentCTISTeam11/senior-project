@@ -221,6 +221,8 @@ export type StillRow = {
   /** Pure coverage (all stills, no drops) for comparison: top / bottom credited. */
   pureTop: boolean;
   pureBottom: boolean;
+  /** The coverage functions alone over the stills so far (no drops): done. */
+  pureDone: boolean;
 };
 
 export type Criterion = { id: string; text: string; pass: boolean | null; value: string };
@@ -477,7 +479,7 @@ export async function replay(capture: ReplayCapture, options: ReplayOptions = {}
         // The gate counts the controller's credit only: after it ended nothing more is credited (the pure columns show what
         // the coverage functions alone would credit).
         topCredited: cov.sidesSeen.includes('top'), bottomCredited: cov.sidesSeen.includes('bottom'),
-        selfRequest: false, pureTop: pure.sidesSeen.includes('top'), pureBottom: pure.sidesSeen.includes('bottom') });
+        selfRequest: false, pureTop: pure.sidesSeen.includes('top'), pureBottom: pure.sidesSeen.includes('bottom'), pureDone: pure.done });
       continue;
     }
     // P1b: the vendor turned the product before this still (the depth truth moved by 45° or more): "Çevirdim" when the
@@ -570,7 +572,7 @@ export async function replay(capture: ReplayCapture, options: ReplayOptions = {}
       aiFace: s.ai?.kind === 'answer' ? `${s.ai.face}@${s.ai.faceConfidence}` : s.ai ? s.ai.code : null,
       requestAfter: requestKey, whyAfter: why, phaseAfter: controller.phase, sidesSeen: cov.sidesSeen, missingSides: cov.missingSides,
       dropped: privateList('dropped'), done: cov.done, topCredited: cov.sidesSeen.includes('top'), bottomCredited: cov.sidesSeen.includes('bottom'),
-      selfRequest, pureTop: pure.sidesSeen.includes('top'), pureBottom: pure.sidesSeen.includes('bottom'), ...(sim ? { p1b: sim } : {}),
+      selfRequest, pureTop: pure.sidesSeen.includes('top'), pureBottom: pure.sidesSeen.includes('bottom'), pureDone: pure.done, ...(sim ? { p1b: sim } : {}),
     });
   }
 
@@ -580,7 +582,7 @@ export async function replay(capture: ReplayCapture, options: ReplayOptions = {}
 
   const firstIndex = (pred: (r: StillRow) => boolean) => rows.find(pred)?.index ?? null;
   const topAt = firstIndex((r) => r.topCredited), bottomAt = firstIndex((r) => r.bottomCredited);
-  const pureTopAt = firstIndex((r) => r.pureTop), pureBottomAt = firstIndex((r) => r.pureBottom);
+  const pureTopAt = firstIndex((r) => r.pureTop), pureBottomAt = firstIndex((r) => r.pureBottom), pureDoneAt = firstIndex((r) => r.pureDone);
   const droppedAt = (side: string) => firstIndex((r) => (r.dropped ?? []).includes(side));
   const maxShots = Math.max(0, ...Object.values(shotsPerRequest));
   const selfRequests = rows.filter((r) => r.selfRequest).map((r) => r.index);
@@ -615,6 +617,17 @@ export async function replay(capture: ReplayCapture, options: ReplayOptions = {}
     { id: 'done', text: `done within ${doneWithin} stills (no required side dropped)`, pass: doneAt !== null && doneAt + 1 <= doneWithin && droppedSidesAtDone.length === 0,
       value: doneAt === null ? `not done${endedNote}`
         : `stop rule held after ${doneAt + 1} stills (index ${doneAt})${droppedSidesAtDone.length ? ` only because ${droppedSidesAtDone.join(', ')} were dropped (never seen)` : ''}` },
+    // Owner decision 2026-11-29 (the fair still-level gate, design §11): (a) per request, the stills the controller itself charged
+    // (auto, or on its target) at most 2 and its ask episodes at most 2; (b) done at the first still at which the coverage of the
+    // stills so far is done with no drops. The absolute 12-still bound and the real P1b measurement move to the P2.5 recorder replay.
+    { id: 'fairAsks', text: `fair (a): per request, controller-charged stills ≤ ${maxAsks} and ask episodes ≤ ${maxAsks}`,
+      pass: Object.values(onTargetPerRequest).every((n) => n <= maxAsks) && Object.values(askEpisodes).every((n) => n <= maxAsks),
+      value: `charged: ${Object.entries(onTargetPerRequest).map(([k, v]) => `${k}×${v}`).join(', ') || 'none'}; ask episodes: `
+        + `${Object.entries(askEpisodes).map(([k, v]) => `${k}×${v}`).join(', ') || 'none'}` },
+    { id: 'fairDone', text: 'fair (b): done at the first still whose coverage so far is done with no drops',
+      pass: doneAt !== null && doneAt === pureDoneAt && droppedSidesAtDone.length === 0,
+      value: `controller done at ${doneAt === null ? 'never' : `still ${doneAt}`}; coverage so far done (no drops) first at `
+        + `${pureDoneAt === null ? 'never' : `still ${pureDoneAt}`}${droppedSidesAtDone.length ? `; dropped at done: ${droppedSidesAtDone.join(', ')}` : ''}` },
     { id: 'self', text: 'zero self-requests', pass: selfRequests.length === 0, value: selfRequests.length ? `stills ${selfRequests.join(', ')}` : '0' },
     { id: 'p1b', text: 'P1b: zero accepted stills with yaw error > 15° (taps simulated from the depth truth)', pass: simulate ? p1bOver15().length === 0 : null,
       value: !p1b.available ? 'not yet available in this code state' : !simulate ? 'available; not simulated in this run (see the p1b run)' : p1bValue() },

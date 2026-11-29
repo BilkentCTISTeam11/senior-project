@@ -285,3 +285,21 @@ Open after the review round: I4 (the failed card's one action does not force wal
 action), I5 deviation (under a prior only the half-turn rival is scored: ±90° rivals would refuse every right tap on a seat-only view),
 no dedicated tests for M3 (late label) and I6 (pre-lock box), native `setDropped` only appends (a re-reachable bottom stays listed),
 the cache-write bound (§22.7, owner).
+
+### 11.1 Owner decision (2026-11-29) and the fair gate result
+
+The owner accepted the reviewer's fair still-level gate: (a) per request, the stills the controller itself charged (auto, or on its
+target) ≤ 2 and its ask episodes ≤ 2; (b) done at the first still at which the coverage of the stills so far is done with no drops.
+The absolute 12-still bound and the real P1b measurement move to the P2.5 recorder replay and the device test. (The decision is
+recorded here; the owner's `DECISIONS-test5.md` is outside the checkout and is not edited.)
+
+t5 replay (criteria `fairAsks`, `fairDone` in `apps/mobile/scripts/replay-capture.ts`):
+
+| Run | (a) charged ≤ 2, episodes ≤ 2 | (b) done at first coverage-done, no drops |
+|---|---|---|
+| recorded turns, ai-next none | PASS (charged top×1, bottom×1; episodes ≤ 1) | PASS (still 12 = still 12) |
+| recorded turns, ai-next reason | PASS (same) | PASS (still 12) |
+| P1b taps from the depth truth | PASS (right×1, top×1, bottom×1) | PASS (still 12) |
+| strict: every recorded still charged (stress) | PASS (top×2, bottom×2) | FAIL (ends at 7 with top and bottom dropped: in that counterfactual the vendor never reaches either target) |
+
+**Gate: passed on the recorded replay (the gate as decided). P2 starts.** The strict run is kept as a stress report, not the gate.
