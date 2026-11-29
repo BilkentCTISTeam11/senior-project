@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Host-compiled Swift tests for the capabilities module (no simulator, no device, no camera).
-# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore evidence productcapture productreplay  (default: all)
+# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore evidence productcapture productreplay productcaptureopt  (default: all)
+# `productcapture` also runs `productreplay` and `productcaptureopt` (the silhouette edge pass's cost, -O).
 # `depthopt` is the depth test built with -O (KEYIF_HOST_OPTIMISED=1): the C4 evidence cost limit of 1 ms per frame is checked there.
 # `lane` is the M9-1f surface lane test; `laneopt` is the same built with -O, where the lane cost budget (p95 <= 1.5 ms per inferred frame) is checked.
 # `assert` needs a non-optimised build, hence -Onone. RoomDetectorTests takes an optional model path as its first argument
@@ -22,6 +23,13 @@ productreplay() {
     "$ios/RoomCropSelection.swift" "$ios/RoomCropGen.swift" "$ios/RoomScanStore.swift" "$ios/RoomCropStore.swift" "$ios/HomeCaptureMath.swift" \
     "$ios/HomeCaptureStore.swift" "$ios/ProductDepthCaptureStore.swift" "$ios/ProductCaptureMath.swift" "$ios/ProductDepthDiagnostics.swift" \
     "$ios/ProductCaptureControls.swift" "$ios/ProductCaptureMeasure.swift" "$ios/ProductCaptureAiImage.swift" "$ios/ProductCaptureTurn.swift" "$here/ProductCaptureReplayTests.swift"
+}
+# OC-12 P2 Code Review I4: the silhouette edge pass's cost on a 512 x 512 mask, built with -O (as `depthopt`).
+productcaptureopt() {
+  OPT=-O KEYIF_HOST_OPTIMISED=1 build ProductCaptureCostTestsOpt "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
+    "$ios/RoomCropSelection.swift" "$ios/RoomCropGen.swift" "$ios/RoomScanStore.swift" "$ios/RoomCropStore.swift" "$ios/HomeCaptureMath.swift" \
+    "$ios/HomeCaptureStore.swift" "$ios/ProductDepthCaptureStore.swift" "$ios/ProductCaptureMath.swift" "$ios/ProductDepthDiagnostics.swift" \
+    "$ios/ProductCaptureControls.swift" "$ios/ProductCaptureMeasure.swift" "$ios/ProductCaptureAiImage.swift" "$ios/ProductCaptureTurn.swift" "$here/ProductCaptureCostTests.swift"
 }
 want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote depth depthopt c4 lane laneopt crop color util scanstore evidence productcapture)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
 for t in "${want[@]}"; do
@@ -67,8 +75,10 @@ for t in "${want[@]}"; do
         "$ios/RoomCropSelection.swift" "$ios/RoomCropGen.swift" "$ios/RoomScanStore.swift" "$ios/RoomCropStore.swift" "$ios/HomeCaptureMath.swift" \
         "$ios/HomeCaptureStore.swift" "$ios/ProductDepthCaptureStore.swift" "$ios/ProductCaptureMath.swift" "$ios/ProductDepthDiagnostics.swift" \
         "$ios/ProductCaptureControls.swift" "$ios/ProductCaptureMeasure.swift" "$ios/ProductCaptureAiImage.swift" "$ios/ProductCaptureTurn.swift" "$here/ProductCaptureMathTests.swift"
-      productreplay ;;
+      productreplay
+      productcaptureopt ;;
     productreplay) productreplay ;;
+    productcaptureopt) productcaptureopt ;;
     *) echo "unknown test $t"; exit 2 ;;
   esac
 done

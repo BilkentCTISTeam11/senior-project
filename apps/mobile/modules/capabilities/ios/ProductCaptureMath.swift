@@ -105,6 +105,10 @@ func productCaptureFrontYaw(_ yaw: Double, centre: SIMD3<Double>, viewer: SIMD3<
 /// qualification stay on `points`, so empty `edges` give the box as before. The adjacent pair's intersection still guards
 /// a single band's outliers (an edge blob in one band does not widen the box). The height is the larger of the points'
 /// 98th percentile and the edges' (the backrest's top edge, whose own pixels are often low confidence).
+/// OC-12 P2 Code Review I4: an edge counts for the height only within the highest qualifying band's points' 2nd-98th
+/// percentile distances along the horizontal view axis (`productCaptureViewDepthGuard`, the bands' guard): a mask spilt up
+/// the wall behind (t5 still 0's backrest top) gave edges at the wall's depth above the product. No qualifying band: the
+/// edges do not raise the height (they never make a band qualify either); no `viewer`: no guard, as the bands.
 func productCaptureMeasuredBox(points: [SIMD3<Double>], edges: [SIMD3<Double>] = [], floorY: Double, viewer: SIMD3<Double>?,
                                previousYaw: Double?) -> (box: ProductCaptureBox, lines: ProductCaptureBandHeights)? {
   let above = points.filter { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.y > floorY + ProductCaptureMathLimits.floorClearance }
@@ -125,10 +129,15 @@ func productCaptureMeasuredBox(points: [SIMD3<Double>], edges: [SIMD3<Double>] =
   let ys = above.map { $0.y }.sorted()
   guard var top = productCapturePercentile(ys, hi) else { return nil }
   let edgesAbove = edges.filter { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.y > floorY + ProductCaptureMathLimits.floorClearance }
-  if let edgeTop = productCapturePercentile(edgesAbove.map { $0.y }.sorted(), hi) { top = max(top, edgeTop) }
-  let height = top - floorY
   // W1.6: the bands, on the pooled rectangle's turn (P2.1: widened by the silhouette's edges).
   let bands = productCaptureBands(above, floorY: floorY, angle: rect.angle, edges: edgesAbove, viewer: viewer)
+  // I4: the height's edges, guarded on the highest qualifying band's points.
+  if let topBand = bands.last {
+    let group = above.filter { productCaptureBandIndex($0, floorY: floorY) == topBand.k }
+    if let inView = productCaptureViewDepthGuard(group, viewer: viewer),
+      let edgeTop = productCapturePercentile(edgesAbove.filter(inView).map { $0.y }.sorted(), hi) { top = max(top, edgeTop) }
+  }
+  let height = top - floorY
   // Coordinator decision (after the W1.6 review): per axis the larger of the widest band pair's extent and the pooled one,
   // so the rule only widens the box against the pooled one (a band seen face-on, or an L-shaped side profile such as a
   // backrest behind the seat, has a band depth near 0); the centre and the line's height come from the extent that won
@@ -182,13 +191,9 @@ func productCaptureBands(_ points: [SIMD3<Double>], floorY: Double, angle: Doubl
                          viewer: SIMD3<Double>? = nil) -> [ProductCaptureBand] {
   let l = ProductCaptureMathLimits.self
   let need = max(l.minBandPoints, Int((l.minBandShare * Double(points.count)).rounded(.up)))
-  let bandOf = { (p: SIMD3<Double>) -> Int? in
-    let above = p.y - floorY - l.bandStart
-    return above >= 0 ? Int((above / l.bandHeight).rounded(.down)) : nil
-  }
   var groups: [Int: [SIMD3<Double>]] = [:], edgeGroups: [Int: [SIMD3<Double>]] = [:]
-  for p in points { if let k = bandOf(p) { groups[k, default: []].append(p) } }
-  for p in edges { if let k = bandOf(p) { edgeGroups[k, default: []].append(p) } }
+  for p in points { if let k = productCaptureBandIndex(p, floorY: floorY) { groups[k, default: []].append(p) } }
+  for p in edges { if let k = productCaptureBandIndex(p, floorY: floorY) { edgeGroups[k, default: []].append(p) } }
   let alongA = { (p: SIMD3<Double>) in p.x * cos(angle) - p.z * sin(angle) }, alongB = { (p: SIMD3<Double>) in p.x * sin(angle) + p.z * cos(angle) }
   return groups.keys.sorted().compactMap { k in
     guard let group = groups[k], group.count >= need else { return nil }
@@ -196,19 +201,34 @@ func productCaptureBands(_ points: [SIMD3<Double>], floorY: Double, angle: Doubl
     let vs = group.map(alongB).sorted()
     guard var u0 = productCapturePercentile(us, l.lowPercentile), var u1 = productCapturePercentile(us, l.highPercentile),
       var v0 = productCapturePercentile(vs, l.lowPercentile), var v1 = productCapturePercentile(vs, l.highPercentile) else { return nil }
-    // The distance along the horizontal view axis (from the viewer to the band's points' mean), not to the point: an edge
-    // at the side is farther from the viewer than the band's points at the same depth.
-    let mean = group.reduce(SIMD3<Double>(repeating: 0), +) / Double(group.count)
-    let axis = viewer.map { SIMD2(mean.x - $0.x, mean.z - $0.z) }.flatMap { simd_length($0) > 1e-9 ? simd_normalize($0) : nil }
-    let distance = { (p: SIMD3<Double>) in viewer.flatMap { o in axis.map { simd_dot(SIMD2(p.x - o.x, p.z - o.z), $0) } } ?? 0 }
-    let ds = group.map(distance).sorted()
-    guard let d0 = productCapturePercentile(ds, l.lowPercentile), let d1 = productCapturePercentile(ds, l.highPercentile) else { return nil }
-    for e in edgeGroups[k] ?? [] where (d0...d1).contains(distance(e)) {
+    guard let inView = productCaptureViewDepthGuard(group, viewer: viewer) else { return nil }
+    for e in edgeGroups[k] ?? [] where inView(e) {
       let u = alongA(e), v = alongB(e)
       u0 = min(u0, u); u1 = max(u1, u); v0 = min(v0, v); v1 = max(v1, v)
     }
     return (floorY + l.bandStart + (Double(k) + 0.5) * l.bandHeight, (u0, u1), (v0, v1), k)
   }
+}
+
+/// W1.6: the number of the 5 cm band (from `bandStart` above the floor) a point is in; nil below `bandStart`.
+func productCaptureBandIndex(_ p: SIMD3<Double>, floorY: Double) -> Int? {
+  let l = ProductCaptureMathLimits.self, above = p.y - floorY - l.bandStart
+  return above >= 0 ? Int((above / l.bandHeight).rounded(.down)) : nil
+}
+
+/// P2.1 (I4: shared by the bands and the height): whether an edge point lies within `points`' 2nd-98th percentile distances
+/// along the horizontal view axis, from `viewer` to the points' mean (not to each point: an edge at the side is farther
+/// from the viewer than the points at the same depth). No `viewer` (or the mean straight above it): every edge passes.
+/// Nil with no points.
+func productCaptureViewDepthGuard(_ points: [SIMD3<Double>], viewer: SIMD3<Double>?) -> ((SIMD3<Double>) -> Bool)? {
+  guard !points.isEmpty else { return nil }
+  let l = ProductCaptureMathLimits.self
+  let mean = points.reduce(SIMD3<Double>(repeating: 0), +) / Double(points.count)
+  let axis = viewer.map { SIMD2(mean.x - $0.x, mean.z - $0.z) }.flatMap { simd_length($0) > 1e-9 ? simd_normalize($0) : nil }
+  let distance = { (p: SIMD3<Double>) in viewer.flatMap { o in axis.map { simd_dot(SIMD2(p.x - o.x, p.z - o.z), $0) } } ?? 0 }
+  let ds = points.map(distance).sorted()
+  guard let d0 = productCapturePercentile(ds, l.lowPercentile), let d1 = productCapturePercentile(ds, l.highPercentile) else { return nil }
+  return { (d0...d1).contains(distance($0)) }
 }
 
 /// OC-12 P2.1 (§12, §2.6): the product mask's silhouette edge points in world metres. A mask (row-major, `maskWidth` x

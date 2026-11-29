@@ -2248,6 +2248,30 @@ do {
   guard let plain = productCaptureMeasuredBox(points: rpoints, floorY: floorY, viewer: SIMD3(0, 0, 0), previousYaw: nil),
     let wall = productCaptureMeasuredBox(points: rpoints, edges: wallEdges, floorY: floorY, viewer: SIMD3(0, 0, 0), previousYaw: nil) else { fatalError("FAIL: wall box") }
   check(near(wall.box.size.width, plain.box.size.width) && near(wall.box.size.depth, plain.box.size.depth), "wall-depth edges ignored: \(wall.box.size)")
+  // OC-12 P2 Code Review I4: a mask spilt up the wall behind the product (t5 still 0's backrest top) gives edges above the
+  // product's top at the wall's depth (here 60, 8 % of the edges or more, up to 0.45 m: 15 cm above the 0.30 m top). They do not
+  // raise the height: their distance along the view axis is outside the top qualifying band's points'. The plate's own
+  // low-confidence top rim (edges at its 1.8 m back) still raises it to 0.90 (with the spill as without).
+  let redges = productCaptureSilhouettePoints(depth: r.depth, confidence: r.conf, width: dw, height: dh, intrinsics: intrinsics, transform: r.transform,
+                                              mask: r.mask, maskWidth: dw * 2, maskHeight: dh * 2, label: 255)
+  let spill: [SIMD3<Double>] = (0..<60).map { (i: Int) -> SIMD3<Double> in
+    let x: Double = -0.2 + Double(i % 20) * 0.02, y: Double = 0.31 + Double(i / 20) * 0.07
+    return SIMD3(x, y, -2.95)
+  }
+  check(spill.count * 50 > redges.count, "the spill is over 2 % of the edges: \(spill.count) of \(redges.count + spill.count)")
+  guard let rim = productCaptureMeasuredBox(points: rpoints, edges: redges, floorY: floorY, viewer: SIMD3(0, 0, 0), previousYaw: nil),
+    let spilt = productCaptureMeasuredBox(points: rpoints, edges: redges + spill, floorY: floorY, viewer: SIMD3(0, 0, 0), previousYaw: nil)
+  else { fatalError("FAIL: spill box") }
+  check(plain.box.size.height < 0.87 && near(rim.box.size.height, 0.90, 0.015), "the true top rim raises the height: \(plain.box.size.height) -> \(rim.box.size.height)")
+  check(near(spilt.box.size.height, rim.box.size.height), "a wall-depth spill above the top does not raise the height: \(spilt.box.size.height) vs \(rim.box.size.height)")
+  check(near(spilt.box.size.width, rim.box.size.width) && near(spilt.box.size.depth, rim.box.size.depth), "the spill leaves width and depth: \(spilt.box.size)")
+  // The same spill at the product's own depth (the top edge the band's points vouch for) is counted. The flat back's points
+  // all lie at the depth map's Float 1.8 m (a zero-width distance window), so the edges take that depth too.
+  let back = -Double(Float(1.8))
+  let ownDepth: [SIMD3<Double>] = spill.map { SIMD3($0.x, $0.y, back) }
+  guard let raised = productCaptureMeasuredBox(points: rpoints, edges: redges + ownDepth, floorY: floorY, viewer: SIMD3(0, 0, 0), previousYaw: nil)
+  else { fatalError("FAIL: own-depth box") }
+  check(raised.box.size.height > rim.box.size.height + 0.1, "edges at the top band's depth still raise the height: \(raised.box.size.height)")
   // The live box keeps only the edges near the product, above the floor.
   let kept = productCaptureNearSeedEdges([SIMD3(0, 0, 0), SIMD3(2, 0, 0), SIMD3(0, floorY + 0.005, 0)], centre: SIMD2(0, 0), radius: 1, floorY: floorY)
   check(kept == [SIMD3(0, 0, 0)], "near-seed edges \(kept)")
