@@ -1,6 +1,6 @@
 import { useThree } from '@react-three/fiber';
 import { type ExteriorMode, INTERIOR_BASE_DAY, interiorBaseIntensity, resolveExterior } from '@keyif/scene-engine';
-import { useLayoutEffect, useMemo } from 'react';
+import { useLayoutEffect } from 'react';
 import { CanvasTexture, Color, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
 import { CABINET_FINISH_LOOKS, cabinetFinishOf, type CabinetMaterialDef, type CabinetLook } from '../materials';
 import { useEditorStore } from '../editor.store';
@@ -128,13 +128,13 @@ export function caneMap(def: CabinetMaterialDef): Texture | null {
  */
 export function useCabinetEnvironment(): Texture | null {
   const gl = useThree((s) => s.gl);
-  return useMemo(() => {
-    try {
-      return editorEnvironment(gl);
-    } catch {
-      return null;
-    }
-  }, [gl]);
+  // Looked up on every render (a WeakMap read), not memoised: after a context restore `rebuildEditorEnvironment` replaces the
+  // texture, and a memo would hand the disposed one to the next materials built.
+  try {
+    return editorEnvironment(gl);
+  } catch {
+    return null;
+  }
 }
 
 /**
