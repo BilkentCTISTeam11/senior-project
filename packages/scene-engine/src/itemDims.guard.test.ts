@@ -199,6 +199,8 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/sheets/MatchSheet.tsx", "const candidates = choosing ? entry.candidates.filter((c) => products[c.productId]) : [];", "review sheet: candidate names, sizes and availability for display (M9-4 P1c)"],
   ["apps/web/src/editor/sheets/MatchSheet.tsx", "const choices = rows.filter((r) => r.state === 'open' && r.kind === 'choose' && r.entry.candidates.some((c) => products[c.productId]));", "review sheet: candidate names, sizes and availability for display (M9-4 P1c)"],
   ["apps/web/src/editor/sheets/MatchSheet.tsx", "const p = products[c.productId]!;", "review sheet: candidate names, sizes and availability for display (M9-4 P1c)"],
+  ["apps/web/src/editor/match/RetrievalOfferList.tsx", "const rows = offer.candidates.filter((c) => products[c.productId]);", "room-scan catalogue offer: which candidates have a loaded name (RS-03; no item size)"],
+  ["apps/web/src/editor/match/RetrievalOfferList.tsx", "const p = products[c.productId]!;", "room-scan catalogue offer: candidate name and thumbnail (RS-03; no item size)"],
   ["apps/web/src/editor/sheets/MatchSheet.tsx", "const placedNow = row.itemIds.some((id) => scene?.items.find((i) => i.id === id)?.productId === p.id);", "review sheet: candidate names, sizes and availability for display (M9-4 P1c)"],
   ["apps/web/src/editor/roomHeight.testFixtures.ts", "anchor: products[productId]!.anchorType,", "test fixture: catalogue products, no configured items"],
   ["apps/web/src/editor/roomHeight.testFixtures.ts", "const depth = products[productId]!.depth;", "test fixture: catalogue products, no configured items"],
