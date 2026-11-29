@@ -222,6 +222,37 @@ Baked per-vertex ambient occlusion, no screen-space pass, no new draw call, no n
 
 Tune: `AO_MIN`, `CONTACT`, `CONTACT_SCALE`, `DEPTH_CUT`, `DOWN_CUT` at the top of `packages/scene-engine/src/carcass/ao.ts` (rebuild scene-engine; Vite then reloads).
 
+## 6c. 09r-2 as built (2026-11-29): edge band
+
+A lighter, slightly rounded band along every panel edge, drawn in the fragment shader: no extra triangles, no extra draw call, no texture.
+
+- Engine: `partsToMeshSet(parts, filter, { edge: true })` gives the carcass and front meshes `MeshData.edge` (4 floats per vertex: position inside the flat face and the
+  face extent, metres). Opt-in, so default meshes and `kitchen-digest.txt` are unchanged; `mergeMeshData` carries it (zeros = no band). Handles, glass, mirror and metal get none.
+- Web: `edgeBand.ts` patches `MeshStandardMaterial` (`onBeforeCompile`, constant program cache key `edge-band-v1`, all numbers baked into the GLSL, so every banded
+  cabinet material shares one program and nothing grows per item). `toGeometry` turns `edge` into the `aEdge` attribute. `createCabinetMaterial(look, env, bakedAo, edgeBand)`:
+  carcass and front slots of storage and kitchen modules (`EDGE_BAND_SLOTS`), never a see-through look. It composes with the recess-mask hook (that hook keeps the previous
+  `onBeforeCompile` and appends to the cache key).
+- Look: distance `d` to the nearest face edge. `d < width`: diffuse becomes `colour * gain + add` (anti-aliased with `fwidth`). Just inside it a faint shade (`roundDark` over
+  `roundWidth`) hints at the softened corner. A thin face (< `thinFace`, the 18 mm side of a panel) is all band. The band fades out between `fadeNear` and `fadeFar` metres per
+  pixel, so far away it is gone instead of shimmering. It is applied after the grain map and the baked occlusion, so it follows both.
+- Render view: the tracer gets plain materials (it never reads shader hooks or `aEdge`), so no band there; physically the band is a sub-2 mm detail the tracer would not resolve anyway.
+- Not done: kitchen runs (worktop, plinth: `RunPartsLayer`) have no band yet; a band also shows where a shelf meets a side panel (hidden by the 09r-3 shade at that spot, 1.8 mm).
+- Also fixed on the way: `.map(toGeometry)` in `RoomShell.tsx` passed the array index as the 09r-3 `withAo` flag (typecheck error since 7bc5f5b9/c278cc79).
+
+**Tuning constants** (`EDGE_BAND` at the top of `apps/web/src/editor/three/edgeBand.ts`; Vite reloads, no engine rebuild): `width` 0.0018 m, `gain` 1.16, `add` 0.035,
+`roundWidth` 0.0013 m, `roundDark` 0.07, `thinFace` 0.03 m, `fadeNear` 0.0025 and `fadeFar` 0.007 (metres per pixel, about 2.5 m and 7 m from the camera). Bump
+`EDGE_BAND_PROGRAM_KEY` if you edit the GLSL itself.
+
+**What the owner should look at (http://localhost:5374, hard refresh; needs a restart only if the engine bundle is stale, it was rebuilt):**
+
+1. Closed wardrobe at about 1 m: every door shows a thin lighter edge on its outline, so neighbouring doors and the carcass read as separate pieces; the corners look very slightly softened, not sharp.
+2. Dark and light finishes, and a wood finish: the band is lighter than the face in all (on white it is subtle), the grain is not covered, no colour tint.
+3. Open door: the 18 mm side of the door and of the carcass panels reads as a pale edge strip; shelves show it on their front edge.
+4. Zoom out to the whole room: the band melts away (no shimmer, no moire on the door outlines while you orbit).
+5. Night: the band is as dark as the surface (it changes the colour, not the light); the 09r-1 reflections and the 09r-3 corner shading still look the same.
+6. Kitchen cabinets: same band on doors and carcass; the worktop is unchanged (not banded yet).
+7. Glass door, mirror and handles: no band. Render view: the doors show no extra line (expected), nothing broken. Phone: same look.
+
 ## 7. Owner questions
 
 **Decisions (owner, 2026-11-28):**
