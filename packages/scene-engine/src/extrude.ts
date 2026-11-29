@@ -70,6 +70,8 @@ export interface MeshData {
   normals: Float32Array;
   uvs: Float32Array; // uv pairs, metres (tile textures at 1 m)
   indices: Uint32Array;
+  /** CV3-09r-3: baked ambient occlusion per vertex, 0.55..1 (absent = 1 everywhere); only carcass meshes built with `ao` carry it. */
+  ao?: Float32Array;
 }
 
 export interface WallMesh extends MeshData {
@@ -337,9 +339,11 @@ export function mergeMeshData(parts: readonly MeshData[]): MeshData {
   const normals = new Float32Array(vertexCount * 3);
   const uvs = new Float32Array(vertexCount * 2);
   const indices = new Uint32Array(indexCount);
+  const ao = parts.some((p) => p.ao) ? new Float32Array(vertexCount).fill(1) : undefined;
   let vertexOffset = 0;
   let indexOffset = 0;
   for (const part of parts) {
+    if (ao && part.ao) ao.set(part.ao, vertexOffset);
     positions.set(part.positions, vertexOffset * 3);
     normals.set(part.normals, vertexOffset * 3);
     uvs.set(part.uvs, vertexOffset * 2);
@@ -349,7 +353,7 @@ export function mergeMeshData(parts: readonly MeshData[]): MeshData {
     vertexOffset += part.positions.length / 3;
     indexOffset += part.indices.length;
   }
-  return { positions, normals, uvs, indices };
+  return ao ? { positions, normals, uvs, indices, ao } : { positions, normals, uvs, indices };
 }
 
 const EMPTY_MESH: MeshData = {

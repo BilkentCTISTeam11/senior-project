@@ -5,6 +5,7 @@
  * so wood grain runs the right way on every face that shows it.
  */
 import { facingQuad, mergeMeshData, type MeshData } from '../extrude';
+import { AO_RADIUS, createAoContext, type AoContext, type AoOptions } from './ao';
 import { MATERIAL_SLOTS, type MaterialSlot } from './constants';
 import { PART_LENGTH_AXIS, PART_UNITS_PER_METRE, PART_WIDTH_AXIS, type Part, type PartAxis } from './parts';
 
@@ -20,6 +21,7 @@ export function boxMesh(
   positionMm: readonly [number, number, number],
   thicknessAxis: PartAxis,
   grainAlongLength: boolean | null,
+  shade?: { ctx: AoContext; self: string },
 ): MeshData {
   const lengthAxis = PART_LENGTH_AXIS[thicknessAxis];
   const widthAxis = PART_WIDTH_AXIS[thicknessAxis];
@@ -49,6 +51,10 @@ export function boxMesh(
       normal[n] = sign;
       const du = ext[INDEX[u]];
       const dv = ext[INDEX[v]];
+      if (shade) {
+        faces.push(shadedFace(shade, { min, max, n, normal, u: INDEX[u], v: INDEX[v], plane, du, dv }));
+        continue;
+      }
       faces.push(
         facingQuad([corner(false, false), corner(true, false), corner(true, true), corner(false, true)], normal, [
           [0, 0],
@@ -59,6 +65,68 @@ export function boxMesh(
       );
     }
   return mergeMeshData(faces);
+}
+
+interface FaceFrame {
+  min: number[];
+  max: number[];
+  n: number;
+  normal: [number, number, number];
+  u: number;
+  v: number;
+  plane: number;
+  du: number;
+  dv: number;
+}
+
+/** Fractions along one in-plane axis where a cavity face gets vertices: the ends and, when the face is long enough, one `AO_RADIUS` in from each. */
+const gridLines = (size: number): number[] => (size > 2 * AO_RADIUS * 1.2 ? [0, AO_RADIUS / size, 1 - AO_RADIUS / size, 1] : size > AO_RADIUS * 0.5 ? [0, 0.5, 1] : [0, 1]);
+
+/**
+ * One face of a box with baked occlusion (CV3-09r-3). A face that looks into a closed-in cavity becomes a grid with a vertex
+ * every `AO_RADIUS` from its edges (UVs follow the original quad), any other face stays the plain quad with factor 1.
+ */
+function shadedFace(shade: { ctx: AoContext; self: string }, f: FaceFrame): MeshData {
+  const point = (s: number, t: number): [number, number, number] => {
+    const p: [number, number, number] = [0, 0, 0];
+    p[f.n] = f.plane;
+    p[f.u] = f.min[f.u]! + s * (f.max[f.u]! - f.min[f.u]!);
+    p[f.v] = f.min[f.v]! + t * (f.max[f.v]! - f.min[f.v]!);
+    return p;
+  };
+  const centre = point(0.5, 0.5);
+  const xy: [number, number, number, number] = [Math.min(f.min[0]!, f.max[0]!), Math.min(f.min[1]!, f.max[1]!), Math.max(f.min[0]!, f.max[0]!), Math.max(f.min[1]!, f.max[1]!)];
+  const lit = shade.ctx.cavityFace(centre, f.normal, xy);
+  const S = lit ? gridLines(f.max[f.u]! - f.min[f.u]!) : [0, 1];
+  const T = lit ? gridLines(f.max[f.v]! - f.min[f.v]!) : [0, 1];
+  const nu = S.length;
+  const positions = new Float32Array(nu * T.length * 3);
+  const normals = new Float32Array(nu * T.length * 3);
+  const uvs = new Float32Array(nu * T.length * 2);
+  const ao = new Float32Array(nu * T.length).fill(1);
+  T.forEach((t, j) =>
+    S.forEach((s, i) => {
+      const k = j * nu + i;
+      const p = point(s, t);
+      positions.set(p, k * 3);
+      normals.set(f.normal, k * 3);
+      uvs.set([s * f.du, t * f.dv], k * 2);
+      if (lit) ao[k] = shade.ctx.factor(p, f.normal, shade.self);
+    }),
+  );
+  // Winding as `facingQuad` decides it for the first cell.
+  const q = facingQuad([point(S[0]!, T[0]!), point(S[1]!, T[0]!), point(S[1]!, T[1]!), point(S[0]!, T[1]!)], f.normal, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+  const forward = q.indices[1] === 1;
+  const idx: number[] = [];
+  for (let j = 0; j < T.length - 1; j++)
+    for (let i = 0; i < nu - 1; i++) {
+      const a = j * nu + i;
+      const b = a + 1;
+      const c = b + nu;
+      const d = a + nu;
+      idx.push(...(forward ? [a, b, c, a, c, d] : [a, c, b, a, d, c]));
+    }
+  return { positions, normals, uvs, indices: new Uint32Array(idx), ao };
 }
 
 /** Which triangles of a slot mesh belong to a Part: `start` and `count` are in triangles (index buffer / 3). */
@@ -86,13 +154,15 @@ export interface PartMeshSet {
  * per-group meshes of one Part list, drawing hidden drawer boxes only while their group is open. `partRanges` lets a
  * raycast `faceIndex` on a merged mesh resolve to a part key (and through it `Part.group`).
  */
-export function partsToMeshSet(parts: readonly Part[], filter: PartMeshFilter = VISIBLE_PARTS): PartMeshSet {
+export function partsToMeshSet(parts: readonly Part[], filter: PartMeshFilter = VISIBLE_PARTS, options: PartMeshOptions = {}): PartMeshSet {
+  const ao = options.ao ? createAoContext(parts, options.ao === true ? {} : options.ao) : null;
   const meshes: Partial<Record<MaterialSlot, MeshData>> = {};
   const partRanges: Partial<Record<MaterialSlot, PartRange[]>> = {};
   for (const slot of MATERIAL_SLOTS) {
     const drawn = parts.filter((p) => p.slot === slot && filter(p));
     if (!drawn.length) continue;
-    const boxes = drawn.map((p) => boxMesh(p.sizeMm, p.positionMm, p.thicknessAxis, p.grainAlongLength));
+    // Only the static carcass panels are shaded: parts of a motion group move, so their occlusion would be wrong.
+    const boxes = drawn.map((p) => boxMesh(p.sizeMm, p.positionMm, p.thicknessAxis, p.grainAlongLength, ao && slot === 'carcass' && p.group === undefined ? { ctx: ao, self: p.key } : undefined));
     meshes[slot] = mergeMeshData(boxes);
     let start = 0;
     partRanges[slot] = drawn.map((p, i) => {
@@ -105,9 +175,14 @@ export function partsToMeshSet(parts: readonly Part[], filter: PartMeshFilter = 
   return { meshes, partRanges };
 }
 
+/** `ao`: bake the cavity occlusion into the carcass mesh (`MeshData.ao`; `true` = the parts being meshed are the whole module). */
+export interface PartMeshOptions {
+  ao?: boolean | AoOptions;
+}
+
 /** The slot meshes alone (`partsToMeshSet(...).meshes`). */
-export const partsToMeshData = (parts: readonly Part[], filter?: PartMeshFilter): Partial<Record<MaterialSlot, MeshData>> =>
-  partsToMeshSet(parts, filter).meshes;
+export const partsToMeshData = (parts: readonly Part[], filter?: PartMeshFilter, options?: PartMeshOptions): Partial<Record<MaterialSlot, MeshData>> =>
+  partsToMeshSet(parts, filter, options).meshes;
 
 /** The part whose triangle range holds `faceIndex` (binary search over `partRanges` of one slot), or undefined. */
 export function partAtFace(ranges: readonly PartRange[], faceIndex: number): PartRange | undefined {

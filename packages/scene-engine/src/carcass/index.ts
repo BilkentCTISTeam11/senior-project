@@ -3,4 +3,5 @@ export * from './options';
 export * from './parts';
 export * from './feasibility';
 export * from './mesh';
+export { AO_MIN, AO_RADIUS, type AoOptions } from './ao';
 export * from './plan';
