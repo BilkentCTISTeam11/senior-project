@@ -5601,6 +5601,10 @@
         "stripOne": "Section {{n}}, {{cm}} cm",
         "allHint": "Applies to every section",
         "oneHint": "Only section {{n}}",
+        "lookAllScope": "Every section changes",
+        "lookOneScope": "Only section {{n}} changes",
+        "lookReset": "Back to the wardrobe's look",
+        "lookResetDone": "Section {{n}} is back to the wardrobe's look",
         "tabsLabel": "Editing tabs",
         "tab": {
           "interior": "Interior",

@@ -606,6 +606,45 @@ describe('StorageSheet: the wardrobe editor (09m2)', () => {
     for (const i of mains()) expect(i.config!.carcass).toBe('oak-light');
   });
 
+  it('Görünüm with one bölüm: a picker choice and the chips change that bölüm only, one undo step each (CV3-09m)', async () => {
+    const [first, second] = members();
+    await click(byId(`storage-strip-${second!.id}`));
+    await click(tab('look'));
+    const past = s().past.length;
+    await click(chip('storage-front-style', 'Çerçeveli'));
+    expect(mains().map((i) => i.config!.options.frontStyle)).toEqual(['flat', 'shaker']);
+    expect(s().past).toHaveLength(past + 1);
+    await click(container.querySelector('[data-testid="picker-row-frontFinish"]')!);
+    expect(s().kitchenPicker).toMatchObject({ kind: 'frontFinish', scope: 'module', moduleId: second!.id });
+    // The picker (mounted by the editor shell) applies a module-scoped choice with `setModuleConfig`.
+    await act(async () => void s().setModuleConfig(second!.id, { frontFinish: 'mel-anthracite' }));
+    const fronts = mains().map((i) => i.config!.frontFinish);
+    expect(fronts[0]).toBe(first!.config!.frontFinish);
+    expect(fronts[1]).toBe('mel-anthracite');
+    expect(s().past).toHaveLength(past + 2);
+  });
+
+  it('Görünüm names its scope and brings a bölüm back to the wardrobe look in one undo step (CV3-09m)', async () => {
+    const [first, second] = members();
+    await click(tab('look'));
+    expect(byId('storage-look-scope').textContent).toBe('Tüm bölümler değişir');
+    expect(container.querySelector('[data-testid="storage-look-reset"]')).toBeNull();
+    await click(byId(`storage-strip-${second!.id}`));
+    expect(byId('storage-look-scope').textContent).toBe('Sadece 2. bölüm değişir');
+    expect(container.querySelector('[data-testid="storage-look-reset"]')).toBeNull();
+    await act(async () => void s().setModuleConfig(second!.id, { frontFinish: 'mel-anthracite', options: { metal: 'bronze' } }));
+    const past = s().past.length;
+    await click(byId('storage-look-reset'));
+    const [a, b] = mains();
+    expect(b!.config!.frontFinish).toBe(a!.config!.frontFinish);
+    expect(b!.config!.options.metal).toBe(a!.config!.options.metal);
+    expect(a!.config!.frontFinish).toBe(first!.config!.frontFinish);
+    expect(s().past).toHaveLength(past + 1);
+    expect(container.querySelector('[data-testid="storage-look-reset"]')).toBeNull();
+    await act(async () => void s().undo());
+    expect(mains()[1]!.config!.frontFinish).toBe('mel-anthracite');
+  });
+
   it('Görünüm: front style and metal change the run; the glass colour shows only with a glass front; decor sits under "Daha fazla seçenek"', async () => {
     await click(tab('look'));
     expect(container.querySelector('[data-testid="storage-glass"]')).toBeNull();

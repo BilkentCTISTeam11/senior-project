@@ -5593,6 +5593,10 @@
         "stripOne": "{{n}}. bölüm, {{cm}} cm",
         "allHint": "Tüm bölümlere uygulanır",
         "oneHint": "Sadece {{n}}. bölüm",
+        "lookAllScope": "Tüm bölümler değişir",
+        "lookOneScope": "Sadece {{n}}. bölüm değişir",
+        "lookReset": "Dolabın görünümüne dön",
+        "lookResetDone": "{{n}}. bölüm dolabın görünümüne döndü",
         "tabsLabel": "Düzenleme sekmeleri",
         "tab": {
           "interior": "İç düzen",

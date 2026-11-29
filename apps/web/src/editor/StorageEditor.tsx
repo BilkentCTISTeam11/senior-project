@@ -229,8 +229,48 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
   );
 
   // ── Görünüm ──
+  // CV3-09m: with one bölüm selected every change here is that bölüm's own look; this brings it back to what the other bölüm share.
+  const runLook = useMemo(() => {
+    if (!moduleId || !selected?.item.config) return null;
+    const others = members.filter((m) => m.item.id !== moduleId && m.item.config).map((m) => m.item.config!);
+    if (!others.length) return null;
+    const mode = (values: (string | number | boolean | undefined)[]) => {
+      const counts = new Map<string, number>();
+      for (const v of values) if (v !== undefined) counts.set(String(v), (counts.get(String(v)) ?? 0) + 1);
+      const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+      return best === undefined ? undefined : values.find((v) => String(v) === best);
+    };
+    const finishes: Partial<Record<'frontFinish' | 'handle' | 'carcass', string>> = {};
+    for (const k of STORAGE_LOOK_KINDS) {
+      const v = mode(others.map((c) => c[k]));
+      if (typeof v === 'string' && selected.item.config![k] !== undefined) finishes[k] = v;
+    }
+    const options: Record<string, string | number | boolean> = {};
+    for (const k of ['frontStyle', 'metal', 'glassTint']) {
+      const v = mode(others.map((c) => c.options[k]));
+      if (v !== undefined && k in selected.item.config.options) options[k] = v;
+    }
+    const differs = STORAGE_LOOK_KINDS.some((k) => finishes[k] !== undefined && finishes[k] !== selected.item.config![k]) || Object.entries(options).some(([k, v]) => selected.item.config!.options[k] !== v);
+    return differs ? { finishes, options } : null;
+  }, [members, moduleId, selected]);
+  const resetLook = () => {
+    if (!moduleId || !runLook) return;
+    const r = useEditorStore.getState().setModuleConfig(moduleId, { ...runLook.finishes, options: runLook.options });
+    if (r.ok) {
+      setNote('');
+      onLive(t('editor.storage.editor.lookResetDone', { n: moduleIndex + 1 }));
+    } else setNote(kitchenRefusalText(t, r.refusal));
+  };
   const lookBody = (
     <div data-testid="storage-look">
+      <p className="mb-2 text-[13px] font-medium text-ink-950" data-testid="storage-look-scope">
+        {moduleId ? t('editor.storage.editor.lookOneScope', { n: moduleIndex + 1 }) : t('editor.storage.editor.lookAllScope')}
+      </p>
+      {runLook && (
+        <button type="button" className={cn('mb-3 h-11 w-full rounded-full border border-ink-200 px-3 text-[13px] font-medium', PRESS)} onClick={resetLook} data-testid="storage-look-reset">
+          {t('editor.storage.editor.lookReset')}
+        </button>
+      )}
       {lineOptions && (
         <fieldset className={sectionClass} data-testid="storage-look-rows">
           <legend className={legendClass}>{t('editor.storage.flow.lookTitle')}</legend>
