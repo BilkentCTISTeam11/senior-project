@@ -39,6 +39,10 @@ enum ProductCaptureMathLimits {
   static let bandStart = 0.10
   static let minBandPoints = 30
   static let minBandShare = 0.03
+  /// OC-12 P2.1 (§12, §2.6): a silhouette edge pixel takes the median depth of the in-mask, high-confidence, in-range depth
+  /// pixels within this many depth pixels (about 3.4 cm at 1.5 m on a 256 x 192 map; the seat front's low-confidence rim on
+  /// t5 was about 2.4 cm wide). None that near: the edge pixel is dropped. *Assumption* (D6), not fitted to a capture.
+  static let edgeDepthRadius = 4
 }
 
 /// OC-12 §22.3 (W1.6): the world heights the width and the depth lines are drawn at: the middle of the band each length
@@ -93,7 +97,15 @@ func productCaptureFrontYaw(_ yaw: Double, centre: SIMD3<Double>, viewer: SIMD3<
 /// lowest of equal pairs; wave 1 review: one band's outliers do not widen it) and the pooled extent, the centre along each
 /// axis that extent's middle. With no such pair (a low or sparse product) the pooled extents stay. `lines` are the
 /// winning pairs' lower bands' heights (W1.6: the measure lines are drawn there; the floor where the pooled extent won).
-func productCaptureMeasuredBox(points: [SIMD3<Double>], floorY: Double, viewer: SIMD3<Double>?,
+/// OC-12 P2.1 (§12, §2.6, device test 5): `edges` are the product mask's silhouette edge points
+/// (`productCaptureSilhouettePoints`: the mask's boundary back-projected at the nearest interior high-confidence depth). On
+/// t5 the seat front's edge pixels fell below confidence 2 and the 2nd-98th percentile trimmed the rest: the band rule gave
+/// 0.414 m for a 0.50 m chair. Edges only widen a band that already qualifies on its high-confidence points (to the
+/// min/max of its percentile extents and its edge points); the rectangle's turn, the pooled extents and the bands'
+/// qualification stay on `points`, so empty `edges` give the box as before. The adjacent pair's intersection still guards
+/// a single band's outliers (an edge blob in one band does not widen the box). The height is the larger of the points'
+/// 98th percentile and the edges' (the backrest's top edge, whose own pixels are often low confidence).
+func productCaptureMeasuredBox(points: [SIMD3<Double>], edges: [SIMD3<Double>] = [], floorY: Double, viewer: SIMD3<Double>?,
                                previousYaw: Double?) -> (box: ProductCaptureBox, lines: ProductCaptureBandHeights)? {
   let above = points.filter { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.y > floorY + ProductCaptureMathLimits.floorClearance }
   guard above.count >= ProductCaptureMathLimits.minBoxPoints else { return nil }
@@ -111,10 +123,12 @@ func productCaptureMeasuredBox(points: [SIMD3<Double>], floorY: Double, viewer: 
   }
   guard let rect = best else { return nil }
   let ys = above.map { $0.y }.sorted()
-  guard let top = productCapturePercentile(ys, hi) else { return nil }
+  guard var top = productCapturePercentile(ys, hi) else { return nil }
+  let edgesAbove = edges.filter { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.y > floorY + ProductCaptureMathLimits.floorClearance }
+  if let edgeTop = productCapturePercentile(edgesAbove.map { $0.y }.sorted(), hi) { top = max(top, edgeTop) }
   let height = top - floorY
-  // W1.6: the bands, on the pooled rectangle's turn.
-  let bands = productCaptureBands(above, floorY: floorY, angle: rect.angle)
+  // W1.6: the bands, on the pooled rectangle's turn (P2.1: widened by the silhouette's edges).
+  let bands = productCaptureBands(above, floorY: floorY, angle: rect.angle, edges: edgesAbove, viewer: viewer)
   // Coordinator decision (after the W1.6 review): per axis the larger of the widest band pair's extent and the pooled one,
   // so the rule only widens the box against the pooled one (a band seen face-on, or an L-shaped side profile such as a
   // backrest behind the seat, has a band depth near 0); the centre and the line's height come from the extent that won
@@ -159,23 +173,103 @@ func productCaptureBox(points: [SIMD3<Double>], floorY: Double, viewer: SIMD3<Do
 /// its number from `bandStart` (`k`: two bands are adjacent when their numbers are), lowest band first.
 typealias ProductCaptureBand = (y: Double, a: (Double, Double), b: (Double, Double), k: Int)
 
-func productCaptureBands(_ points: [SIMD3<Double>], floorY: Double, angle: Double) -> [ProductCaptureBand] {
+/// P2.1: `edges` (silhouette edge points) widen a qualifying band to the min/max of its percentile extents and the band's
+/// edge points; they never make a band qualify. An edge carries the silhouette's sideways position only, its distance
+/// being an interior depth: with a `viewer`, an edge whose distance along the horizontal view axis is outside the band's
+/// points' 2nd-98th percentile distances along it is not used (a mask that spilt onto the wall behind put t5 still 0's backrest-top edges
+/// at the wall's depth: the box 0.88 m deep).
+func productCaptureBands(_ points: [SIMD3<Double>], floorY: Double, angle: Double, edges: [SIMD3<Double>] = [],
+                         viewer: SIMD3<Double>? = nil) -> [ProductCaptureBand] {
   let l = ProductCaptureMathLimits.self
   let need = max(l.minBandPoints, Int((l.minBandShare * Double(points.count)).rounded(.up)))
-  var groups: [Int: [SIMD3<Double>]] = [:]
-  for p in points {
+  let bandOf = { (p: SIMD3<Double>) -> Int? in
     let above = p.y - floorY - l.bandStart
-    guard above >= 0 else { continue }
-    groups[Int((above / l.bandHeight).rounded(.down)), default: []].append(p)
+    return above >= 0 ? Int((above / l.bandHeight).rounded(.down)) : nil
   }
+  var groups: [Int: [SIMD3<Double>]] = [:], edgeGroups: [Int: [SIMD3<Double>]] = [:]
+  for p in points { if let k = bandOf(p) { groups[k, default: []].append(p) } }
+  for p in edges { if let k = bandOf(p) { edgeGroups[k, default: []].append(p) } }
+  let alongA = { (p: SIMD3<Double>) in p.x * cos(angle) - p.z * sin(angle) }, alongB = { (p: SIMD3<Double>) in p.x * sin(angle) + p.z * cos(angle) }
   return groups.keys.sorted().compactMap { k in
     guard let group = groups[k], group.count >= need else { return nil }
-    let us = group.map { $0.x * cos(angle) - $0.z * sin(angle) }.sorted()
-    let vs = group.map { $0.x * sin(angle) + $0.z * cos(angle) }.sorted()
-    guard let u0 = productCapturePercentile(us, l.lowPercentile), let u1 = productCapturePercentile(us, l.highPercentile),
-      let v0 = productCapturePercentile(vs, l.lowPercentile), let v1 = productCapturePercentile(vs, l.highPercentile) else { return nil }
+    let us = group.map(alongA).sorted()
+    let vs = group.map(alongB).sorted()
+    guard var u0 = productCapturePercentile(us, l.lowPercentile), var u1 = productCapturePercentile(us, l.highPercentile),
+      var v0 = productCapturePercentile(vs, l.lowPercentile), var v1 = productCapturePercentile(vs, l.highPercentile) else { return nil }
+    // The distance along the horizontal view axis (from the viewer to the band's points' mean), not to the point: an edge
+    // at the side is farther from the viewer than the band's points at the same depth.
+    let mean = group.reduce(SIMD3<Double>(repeating: 0), +) / Double(group.count)
+    let axis = viewer.map { SIMD2(mean.x - $0.x, mean.z - $0.z) }.flatMap { simd_length($0) > 1e-9 ? simd_normalize($0) : nil }
+    let distance = { (p: SIMD3<Double>) in viewer.flatMap { o in axis.map { simd_dot(SIMD2(p.x - o.x, p.z - o.z), $0) } } ?? 0 }
+    let ds = group.map(distance).sorted()
+    guard let d0 = productCapturePercentile(ds, l.lowPercentile), let d1 = productCapturePercentile(ds, l.highPercentile) else { return nil }
+    for e in edgeGroups[k] ?? [] where (d0...d1).contains(distance(e)) {
+      let u = alongA(e), v = alongB(e)
+      u0 = min(u0, u); u1 = max(u1, u); v0 = min(v0, v); v1 = max(v1, v)
+    }
     return (floorY + l.bandStart + (Double(k) + 0.5) * l.bandHeight, (u0, u1), (v0, v1), k)
   }
+}
+
+/// OC-12 P2.1 (§12, §2.6): the product mask's silhouette edge points in world metres. A mask (row-major, `maskWidth` x
+/// `maskHeight`, over the whole image as the depth map is; `label` marks the product) pixel is an edge when a 4-neighbour
+/// is outside the mask (the frame's border is not an edge: the product may go on beyond it). Its point lies on the
+/// boundary (half a mask pixel towards the outside neighbours), back-projected with the depth map's `intrinsics` and
+/// camera-to-world `transform` at the median depth of the depth pixels within `edgeDepthRadius` that are in the mask, at
+/// high confidence and 0.2-4 m (the interior's depth: the one nearest the edge is the likeliest to be a mixed pixel of the
+/// background, which on t5 still 0 put a backrest-top edge 0.4 m deep); never the edge pixel's own depth, and a
+/// low-confidence pixel never gives the depth (an edge with none near is dropped). `confidence` nil: every in-range pixel counts, as `productCapturePoints`.
+func productCaptureSilhouettePoints(depth: [Float], confidence: [UInt8]?, width: Int, height: Int, intrinsics: [Double], transform: [Double],
+                                    mask: [UInt8], maskWidth: Int, maskHeight: Int, label: UInt8) -> [SIMD3<Double>] {
+  guard width > 0, height > 0, depth.count == width * height, confidence.map({ $0.count == width * height }) ?? true,
+    intrinsics.count == 4, intrinsics[0] > 0, intrinsics[1] > 0, transform.count == 16,
+    maskWidth > 1, maskHeight > 1, mask.count == maskWidth * maskHeight, label != 0 else { return [] }
+  let l = ProductCaptureMathLimits.self
+  let inMask = { (x: Int, y: Int) in mask[y * maskWidth + x] == label }
+  // A depth pixel usable for an edge's depth: its centre in the mask, high confidence, in range.
+  var usable = [Bool](repeating: false, count: width * height)
+  for v in 0..<height {
+    let my = min(maskHeight - 1, (v * maskHeight) / height)
+    for u in 0..<width {
+      let i = v * width + u, d = depth[i]
+      guard d >= l.minDepth, d <= l.maxDepth else { continue }
+      if let confidence, confidence[i] < l.minConfidence { continue }
+      usable[i] = inMask(min(maskWidth - 1, (u * maskWidth) / width), my)
+    }
+  }
+  let r = l.edgeDepthRadius
+  let sx = Double(width) / Double(maskWidth), sy = Double(height) / Double(maskHeight)
+  let m = transform
+  var out: [SIMD3<Double>] = []
+  for y in 1..<(maskHeight - 1) {
+    for x in 1..<(maskWidth - 1) where inMask(x, y) {
+      let left = !inMask(x - 1, y), right = !inMask(x + 1, y), up = !inMask(x, y - 1), down = !inMask(x, y + 1)
+      guard left || right || up || down else { continue }
+      // The boundary point in mask pixels, then in depth pixels (continuous: pixel u covers [u, u + 1)).
+      let bx = Double(x) + 0.5 + 0.5 * ((right ? 1 : 0) - (left ? 1 : 0)), by = Double(y) + 0.5 + 0.5 * ((down ? 1 : 0) - (up ? 1 : 0))
+      let du = bx * sx, dv = by * sy
+      let cu = min(width - 1, Int(du)), cv = min(height - 1, Int(dv))
+      var near: [Float] = []
+      for v in max(0, cv - r)...min(height - 1, cv + r) {
+        for u in max(0, cu - r)...min(width - 1, cu + r) where usable[v * width + u] && (u - cu) * (u - cu) + (v - cv) * (v - cv) <= r * r {
+          near.append(depth[v * width + u])
+        }
+      }
+      guard !near.isEmpty else { continue }
+      near.sort()
+      let z = Double(near[near.count / 2])
+      let cx = (du - intrinsics[2]) / intrinsics[0] * z, cy = -(dv - intrinsics[3]) / intrinsics[1] * z
+      out.append(SIMD3(m[0] * cx + m[4] * cy + m[8] * -z + m[12], m[1] * cx + m[5] * cy + m[9] * -z + m[13], m[2] * cx + m[6] * cy + m[10] * -z + m[14]))
+    }
+  }
+  return out
+}
+
+/// P2.1: the edge points the live box keeps, as `productCaptureNearSeed` keeps the points: above the floor and within
+/// `radius` (horizontally) of `centre`.
+func productCaptureNearSeedEdges(_ edges: [SIMD3<Double>], centre: SIMD2<Double>, radius: Double, floorY: Double) -> [SIMD3<Double>] {
+  edges.filter { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.y > floorY + ProductCaptureMathLimits.floorClearance
+    && simd_length(SIMD2($0.x, $0.z) - centre) <= radius }
 }
 
 /// A box of the declared size standing on the floor at `seed` (the tapped point), its front towards `viewer`: the box

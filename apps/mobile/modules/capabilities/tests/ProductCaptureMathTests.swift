@@ -2173,6 +2173,86 @@ do {
   }
 }
 
+// MARK: - OC-12 P2.1: the silhouette's edges widen the bands and the height
+
+do {
+  // A camera at the origin (camera -z along world -z) sees a 0.50 m wide, 0.90 m tall product standing on a floor at -0.6:
+  // a front 1.5 m away up to 0 m and a back 1.8 m away above it (so the box has a depth). Its outer 4.5 cm (three depth
+  // pixels) at the sides and the top is low confidence with a far depth (the seat front of §2.6); the wall behind (3 m) is
+  // high confidence but outside the mask. The mask is at twice the depth map's resolution. `roll` turns the camera 90°
+  // about its axis (the sensor image's rows then run along world vertical, as on the device).
+  let floorY = -0.6, dw = 128, dh = 96, intrinsics = [100.0, 100, 64, 48]
+  let render = { (roll: Bool, blob: Bool) -> (depth: [Float], conf: [UInt8], mask: [UInt8], transform: [Double]) in
+    // Column-major camera-to-world: rolled, camera x is world -y and camera y is world +x.
+    let transform: [Double] = roll ? [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    let world = { (u: Double, v: Double, d: Double) -> (x: Double, y: Double) in
+      let cx = (u - 64) / 100 * d, cy = -(v - 48) / 100 * d
+      return roll ? (cy, -cx) : (cx, cy)
+    }
+    // The product's depth at an image point (nil: not the product). With `blob`, a 0.2 m spill to the right of the front
+    // over 3 cm of height inside one 5 cm band (band 6: -0.2 to -0.15 m).
+    let surface = { (u: Double, v: Double) -> (depth: Double, rim: Bool)? in
+      let f = world(u, v, 1.5)
+      if abs(f.x) <= 0.25 && f.y >= floorY && f.y <= 0 { return (1.5, 0.25 - abs(f.x) < 0.045) }
+      if blob && f.x > 0.25 && f.x <= 0.45 && f.y >= -0.19 && f.y <= -0.16 { return (1.5, false) }
+      let b = world(u, v, 1.8)
+      if abs(b.x) <= 0.25 && b.y > 0 && b.y <= 0.3 { return (1.8, 0.25 - abs(b.x) < 0.045 || 0.3 - b.y < 0.045) }
+      return nil
+    }
+    var depth = [Float](repeating: 3, count: dw * dh), conf = [UInt8](repeating: 2, count: dw * dh)
+    for v in 0..<dh {
+      for u in 0..<dw {
+        guard let s = surface(Double(u) + 0.5, Double(v) + 0.5) else { continue }
+        depth[v * dw + u] = s.rim ? 3 : Float(s.depth); conf[v * dw + u] = s.rim ? 1 : 2
+      }
+    }
+    var mask = [UInt8](repeating: 0, count: dw * dh * 4)
+    for y in 0..<(dh * 2) {
+      for x in 0..<(dw * 2) where surface((Double(x) + 0.5) / 2, (Double(y) + 0.5) / 2) != nil { mask[y * dw * 2 + x] = 255 }
+    }
+    return (depth, conf, mask, transform)
+  }
+  for roll in [false, true] {
+    let r = render(roll, false)
+    let keep = { (u: Int, v: Int) in r.mask[min(dh * 2 - 1, v * 2) * dw * 2 + min(dw * 2 - 1, u * 2)] != 0 }
+    let points = productCapturePoints(depth: r.depth, confidence: r.conf, width: dw, height: dh, intrinsics: intrinsics, transform: r.transform, keep: keep)
+    let edges = productCaptureSilhouettePoints(depth: r.depth, confidence: r.conf, width: dw, height: dh, intrinsics: intrinsics, transform: r.transform,
+                                               mask: r.mask, maskWidth: dw * 2, maskHeight: dh * 2, label: 255)
+    check(!edges.isEmpty, "roll \(roll): edge points")
+    // Confidence < 2 never gives an edge its depth: every edge lies at the plate's 1.5 m, none at the rim's 3 m.
+    check(edges.allSatisfy { abs($0.z + 1.5) < 1e-6 || abs($0.z + 1.8) < 1e-6 }, "roll \(roll): edges at the interior depth")
+    let viewer = SIMD3(0.0, 0, 0)
+    guard let before = productCaptureMeasuredBox(points: points, floorY: floorY, viewer: viewer, previousYaw: nil),
+      let after = productCaptureMeasuredBox(points: points, edges: edges, floorY: floorY, viewer: viewer, previousYaw: nil),
+      let empty = productCaptureMeasuredBox(points: points, edges: [], floorY: floorY, viewer: viewer, previousYaw: nil) else { fatalError("FAIL: plate box") }
+    // The points alone lose the low-confidence rim (and the trim): about 0.40 wide, 0.85 tall.
+    check(before.box.size.width < 0.44 && before.box.size.height < 0.87, "roll \(roll): points-only box \(before.box.size)")
+    check(near(after.box.size.width, 0.50, 0.015), "roll \(roll): silhouette width \(after.box.size.width)")
+    check(near(after.box.size.height, 0.90, 0.015), "roll \(roll): silhouette height \(after.box.size.height)")
+    // Empty edges give the box as before.
+    check(empty.box == before.box && empty.lines == before.lines, "roll \(roll): empty edges change nothing")
+  }
+  // A mask spill 0.2 m out over 3 cm of height (one band) does not widen the box: the adjacent pair's intersection.
+  let b = render(false, true)
+  let keep = { (u: Int, v: Int) in b.mask[min(dh * 2 - 1, v * 2) * dw * 2 + min(dw * 2 - 1, u * 2)] != 0 }
+  let points = productCapturePoints(depth: b.depth, confidence: b.conf, width: dw, height: dh, intrinsics: intrinsics, transform: b.transform, keep: keep)
+  let edges = productCaptureSilhouettePoints(depth: b.depth, confidence: b.conf, width: dw, height: dh, intrinsics: intrinsics, transform: b.transform,
+                                             mask: b.mask, maskWidth: dw * 2, maskHeight: dh * 2, label: 255)
+  guard let blob = productCaptureMeasuredBox(points: points, edges: edges, floorY: floorY, viewer: SIMD3(0, 0, 0), previousYaw: nil) else { fatalError("FAIL: blob box") }
+  check(near(blob.box.size.width, 0.50, 0.015), "a one-band spill does not widen the box: \(blob.box.size.width)")
+  // An edge at a depth the band's points do not have (a mask spilt onto the wall behind) is not used.
+  let wallEdges = (0..<40).map { i in SIMD3(0.6, -0.3 + Double(i) * 0.01, -2.95) }
+  let r = render(false, false)
+  let rkeep = { (u: Int, v: Int) in r.mask[min(dh * 2 - 1, v * 2) * dw * 2 + min(dw * 2 - 1, u * 2)] != 0 }
+  let rpoints = productCapturePoints(depth: r.depth, confidence: r.conf, width: dw, height: dh, intrinsics: intrinsics, transform: r.transform, keep: rkeep)
+  guard let plain = productCaptureMeasuredBox(points: rpoints, floorY: floorY, viewer: SIMD3(0, 0, 0), previousYaw: nil),
+    let wall = productCaptureMeasuredBox(points: rpoints, edges: wallEdges, floorY: floorY, viewer: SIMD3(0, 0, 0), previousYaw: nil) else { fatalError("FAIL: wall box") }
+  check(near(wall.box.size.width, plain.box.size.width) && near(wall.box.size.depth, plain.box.size.depth), "wall-depth edges ignored: \(wall.box.size)")
+  // The live box keeps only the edges near the product, above the floor.
+  let kept = productCaptureNearSeedEdges([SIMD3(0, 0, 0), SIMD3(2, 0, 0), SIMD3(0, floorY + 0.005, 0)], centre: SIMD2(0, 0), radius: 1, floorY: floorY)
+  check(kept == [SIMD3(0, 0, 0)], "near-seed edges \(kept)")
+}
+
 print("ProductCaptureMathTests: OK")
   }
 }

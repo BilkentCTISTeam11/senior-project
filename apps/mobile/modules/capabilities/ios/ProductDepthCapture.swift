@@ -1605,14 +1605,19 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
             return aligned
           }
           // §19: only the points near the tapped product (a merged neighbour, a step or the wall behind grew the box).
+          // OC-12 P2.1: the mask's silhouette edges (at the interior high-confidence depth) widen the bands and the height.
+          var edges = productCaptureSilhouettePoints(depth: depth.depth, confidence: depth.confidence, width: depth.width, height: depth.height,
+            intrinsics: input.depthIntrinsics, transform: input.transform, mask: instances.labels, maskWidth: instances.width,
+            maskHeight: instances.height, label: label)
           var near = points
           if let seed = input.seed {
             let kept = productCaptureNearSeed(points, seed: seed, floorY: floorY, declared: input.declared)
             near = kept.points; result.radius = kept.radius; result.centre = kept.centre
+            edges = productCaptureNearSeedEdges(edges, centre: kept.centre, radius: kept.radius, floorY: floorY)
           }
           result.pointsBefore = points.count
           result.pointsAfter = near.count
-          let measured = productCaptureMeasuredBox(points: near, floorY: floorY, viewer: input.camera, previousYaw: input.previousYaw)
+          let measured = productCaptureMeasuredBox(points: near, edges: edges, floorY: floorY, viewer: input.camera, previousYaw: input.previousYaw)
           return ProductCaptureVisionResult(box: measured?.box, placement: placement, sharpness: sharpness, instanceCount: result.instanceCount,
             label: result.label, pointsBefore: result.pointsBefore, pointsAfter: result.pointsAfter, radius: result.radius, centre: result.centre,
             turn: turned, turnTooFewPoints: tooFew, lines: measured?.lines)

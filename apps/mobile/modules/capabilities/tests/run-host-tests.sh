@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host-compiled Swift tests for the capabilities module (no simulator, no device, no camera).
-# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore evidence productcapture  (default: all)
+# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore evidence productcapture productreplay  (default: all)
 # `depthopt` is the depth test built with -O (KEYIF_HOST_OPTIMISED=1): the C4 evidence cost limit of 1 ms per frame is checked there.
 # `lane` is the M9-1f surface lane test; `laneopt` is the same built with -O, where the lane cost budget (p95 <= 1.5 ms per inferred frame) is checked.
 # `assert` needs a non-optimised build, hence -Onone. RoomDetectorTests takes an optional model path as its first argument
@@ -15,6 +15,13 @@ build() { # name, sources...
   local name="$1"; shift
   xcrun swiftc ${OPT:--Onone} -D DEBUG -swift-version 5 -warnings-as-errors -module-cache-path "$cache" "$@" -o "$out/$name"
   "$out/$name"
+}
+# OC-12 P2.1: the live box replayed on recorded captures read by path (KEYIF_PRODUCT_REPLAY; skipped when unset).
+productreplay() {
+  build ProductCaptureReplayTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
+    "$ios/RoomCropSelection.swift" "$ios/RoomCropGen.swift" "$ios/RoomScanStore.swift" "$ios/RoomCropStore.swift" "$ios/HomeCaptureMath.swift" \
+    "$ios/HomeCaptureStore.swift" "$ios/ProductDepthCaptureStore.swift" "$ios/ProductCaptureMath.swift" "$ios/ProductDepthDiagnostics.swift" \
+    "$ios/ProductCaptureControls.swift" "$ios/ProductCaptureMeasure.swift" "$ios/ProductCaptureAiImage.swift" "$ios/ProductCaptureTurn.swift" "$here/ProductCaptureReplayTests.swift"
 }
 want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote depth depthopt c4 lane laneopt crop color util scanstore evidence productcapture)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
 for t in "${want[@]}"; do
@@ -59,7 +66,9 @@ for t in "${want[@]}"; do
       build ProductCaptureMathTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
         "$ios/RoomCropSelection.swift" "$ios/RoomCropGen.swift" "$ios/RoomScanStore.swift" "$ios/RoomCropStore.swift" "$ios/HomeCaptureMath.swift" \
         "$ios/HomeCaptureStore.swift" "$ios/ProductDepthCaptureStore.swift" "$ios/ProductCaptureMath.swift" "$ios/ProductDepthDiagnostics.swift" \
-        "$ios/ProductCaptureControls.swift" "$ios/ProductCaptureMeasure.swift" "$ios/ProductCaptureAiImage.swift" "$ios/ProductCaptureTurn.swift" "$here/ProductCaptureMathTests.swift" ;;
+        "$ios/ProductCaptureControls.swift" "$ios/ProductCaptureMeasure.swift" "$ios/ProductCaptureAiImage.swift" "$ios/ProductCaptureTurn.swift" "$here/ProductCaptureMathTests.swift"
+      productreplay ;;
+    productreplay) productreplay ;;
     *) echo "unknown test $t"; exit 2 ;;
   esac
 done
