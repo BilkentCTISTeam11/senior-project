@@ -606,3 +606,66 @@ describe('OC-12 §22.8 P2.2: the front from depth (the backrest normal signed to
     expect(depthFront([], 0)).toBeNull();
   });
 });
+
+describe('OC-12 §22.10 fixes 1 and 2: turn-mode seeds from the faces and the depth front; the fused floor against box.floorY', () => {
+  /** A four-leg chair of boxes (not t4/t5), its front towards +z: legs to 44 cm, seat 44–48 cm, a 3 cm backrest to 98 cm. */
+  const CW = 0.46, CD = 0.48;
+  const CHAIR: SceneBox[] = [
+    ...[-1, 1].flatMap((sx) => [-1, 1].map((sz): SceneBox => ({ centre: { x: sx * (CW / 2 - 0.03), y: 0.22, z: -2 + sz * (CD / 2 - 0.03) }, size: { w: 0.04, h: 0.44, d: 0.04 }, yaw: 0 }))),
+    { centre: { x: 0, y: 0.46, z: -2 }, size: { w: CW, h: 0.04, d: CD }, yaw: 0 },
+    { centre: { x: 0, y: 0.73, z: -2 - CD / 2 + 0.015 }, size: { w: CW, h: 0.5, d: 0.03 }, yaw: 0 },
+  ];
+  const CHAIR_SIZE = { width: CW, depth: CD, height: 0.98 };
+  // Turned 0, 70, 140, 210 and 290°: every label is one of four sides, so the true turn is up to 40° from it.
+  const TURNS = [0, 70, 140, 210, 290];
+  const chairCapture = (yawError: number[], templateId: 'four_leg_chair' | 'box_cabinet' = 'four_leg_chair', labels = true) => syntheticCapture({
+    boxes: [], eyes: TURNS.map(() => FRONT), target: { x: 0, y: 0.45, z: -2 },
+    scenes: TURNS.map((t) => turnBoxes(CHAIR, rad(t), PIVOT)),
+    fields: TURNS.map((t, i) => ({ ...(labels ? { face: faceOf(t), faceConfidence: 0.9 } : {}), productYaw: rad(t + yawError[i]!) })),
+    box: { ...BOX, size: CHAIR_SIZE }, templateId, declared: CHAIR_SIZE, depthScale: 2,
+  });
+  // The phone's yaw off by 60–100° (a lost tracker) on every turned still.
+  const WRONG = [0, 80, -90, 100, -60];
+
+  it('a turned chair whose phone poses are wrong but whose faces are right aligns all frames within 3°', () => {
+    const fusion = fusionOf(chairCapture(WRONG));
+    console.info(`[seed] wrong phone, right faces: ${JSON.stringify(fusion.frames.map((f) => [f.position, f.status, f.candidate ?? '-', f.consistent ?? '-', f.violations ?? '-']))}`);
+    expect(fusion.dropped).toEqual([]);
+    for (const f of fusion.aligned) expect(poseError(f.pose, TURNS[f.position]!, { w: CW / 2, d: CD / 2 }).yawError).toBeLessThan(3);
+  });
+
+  it('without labels the chair\'s depth front seeds the turn: the frames whose own view shows backrest and seat align', () => {
+    const fusion = fusionOf(chairCapture(WRONG, 'four_leg_chair', false));
+    console.info(`[seed] wrong phone, no labels: ${JSON.stringify(fusion.frames.map((f) => [f.position, f.status, f.candidate ?? '-', f.consistent ?? '-', f.violations ?? '-']))}`);
+    expect(fusion.aligned.some((f) => f.alignment?.candidate === 'depth')).toBe(true);
+    for (const f of fusion.aligned) expect(poseError(f.pose, TURNS[f.position]!, { w: CW / 2, d: CD / 2 }).yawError).toBeLessThan(3);
+  });
+
+  it('the gate is unchanged: a seed only adds a start, so a box cabinet (no depth front) gets no depth candidate', () => {
+    const fusion = fusionOf(chairCapture(WRONG, 'box_cabinet', false));
+    expect(fusion.aligned.every((f) => f.alignment?.candidate !== 'depth')).toBe(true);
+  });
+
+  it('fix 2: a box floor 2 cm below the fused floor is used for heights; the clip stays above the higher floor', () => {
+    const capture = turned({ product: [CABINET], size: CABINET_SIZE });
+    const entries = captureDepthFrames(capture.manifest, bytesOf(capture.files));
+    const input = fusionInputOf(capture.manifest, entries);
+    expect(input.options.floorY).toBe(0);
+    const agree = fuseFrames(input.frames, input.pivot, input.options);
+    expect(agree.floorSource).toBe('fused');
+    expect(agree.floor).toBe(agree.floorFused);
+    const low = fuseFrames(input.frames, input.pivot, { ...input.options, floorY: agree.floorFused - 0.02 });
+    expect(low).toMatchObject({ floorSource: 'box', floor: agree.floorFused - 0.02 });
+    expect(low.floorFused).toBe(agree.floorFused);
+    // No floor point enters: every product point is above the higher floor plus the clearance, as with the fused floor.
+    const lowest = Math.min(...low.aligned.flatMap((f) => f.points.map((p) => p.y)));
+    expect(lowest).toBeGreaterThan(agree.floorFused + 0.01);
+    expect(low.aligned.flatMap((f) => f.points).length).toBe(agree.aligned.flatMap((f) => f.points).length);
+    // Within the tolerance the fused floor stays.
+    expect(fuseFrames(input.frames, input.pivot, { ...input.options, floorY: agree.floorFused + 0.008 }).floorSource).toBe('fused');
+    // A box floor 2 cm above: the heights from it, the clip above it.
+    const high = fuseFrames(input.frames, input.pivot, { ...input.options, floorY: agree.floorFused + 0.02 });
+    expect(high.floorSource).toBe('box');
+    expect(Math.min(...high.aligned.flatMap((f) => f.points.map((p) => p.y)))).toBeGreaterThan(agree.floorFused + 0.03);
+  });
+});

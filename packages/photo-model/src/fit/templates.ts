@@ -369,12 +369,38 @@ export const CANTILEVER_CHAIR_V2: FitTemplate = {
 const FOUR_LEG_PARAMS: readonly FitParamSpec[] = [
   ...sizeParams([0.3, 1.0], [0.3, 1.0], [0.5, 1.3]),
   { name: 'seatHeight', min: 0.25, max: 0.7, step: 0.02, minStep: 0.0002 },
-  { name: 'legRadius', min: 0.006, max: 0.03, step: 0.002, minStep: 0.00005 },
+  // §22.10: up to 4 cm (8 cm across). Chair legs run from 1.2–2 cm metal tube to 3.5–5 cm square or turned wood, and a
+  // turned leg's foot or a square leg's best round fit reaches 5–6 cm across; a farmhouse leg 7 cm. 0.03 (6 cm) was below
+  // that. Thicker than 8 cm is a pedestal or a block base, another template.
+  { name: 'legRadius', min: 0.006, max: 0.04, step: 0.002, minStep: 0.00005 },
   { name: 'seatThickness', min: 0.01, max: 0.1, step: 0.01, minStep: 0.0002 },
   { name: 'backThickness', min: 0.01, max: 0.08, step: 0.01, minStep: 0.0002 },
+  // §22.10: how far the backrest's top is set back from where it meets the seat (m). A dining chair's back is raked
+  // about 5–15° over a 40–55 cm backrest, 3–14 cm; 0.15 covers it (a deeper recline is a lounge chair or an armchair).
+  // The minimum is below 0 so that an upright back (0) is inside the range, not on its bound (a saturated bound means a
+  // template mismatch, §12.4): a small forward lean is modelled as such, so the fit's objective has its optimum at 0.
+  { name: 'backLean', min: -0.02, max: 0.15, step: 0.02, minStep: 0.0002 },
 ];
 
-/** A four-leg chair: four round legs at the seat's corners, a seat slab, a back slab at the rear to the full height. */
+/** Under this lean (m, either way) the back is an upright box (the turned slab of a zero tilt is the same solid). */
+const NO_LEAN = 1e-4;
+
+/**
+ * The four-leg chair's back: the tilt that sets the top `lean` behind the bottom (negative: in front) with its highest
+ * point `rise` above the bottom: up·length plus, leaning back, normal·thickness (its front top corner), by fixed-point
+ * steps (the thickness term is small, so they converge at once).
+ */
+function leanTilt(lean: number, rise: number, thickness: number): number {
+  let tilt = Math.atan2(lean, rise);
+  for (let i = 0; i < 6; i++) tilt = Math.atan2(lean, rise - thickness * Math.max(0, Math.sin(tilt)));
+  return tilt;
+}
+
+/**
+ * A four-leg chair: four round legs at the seat's corners, a seat slab, a back slab at the rear to the full height. The
+ * back may lean (§22.10 `backLean`): its rear top edge is at the rear of the depth, its foot `backLean` forward of it,
+ * and the seat and the back legs start in front of that foot.
+ */
 export const FOUR_LEG_CHAIR: FitTemplate = {
   id: 'four_leg_chair',
   params: FOUR_LEG_PARAMS,
@@ -386,6 +412,9 @@ export const FOUR_LEG_CHAIR: FitTemplate = {
     if (r < get('legRadius') - CLAMP_EPS) out.push('legRadius');
     if (heldBy(get('seatHeight'), 2 * r + get('seatThickness') + 0.01, get('height') - 0.05)) out.push('seatHeight');
     if (heldBy(get('backThickness'), 0, get('depth') / 2)) out.push('backThickness');
+    // The lean leaves the seat at least half the depth (a constraint, so a value it holds is reported as on a bound).
+    const tb = Math.min(get('backThickness'), get('depth') / 2);
+    if (heldBy(get('backLean'), -Infinity, Math.max(0, get('depth') / 2 - tb))) out.push('backLean');
     return out;
   },
   initial: (d) =>
@@ -397,6 +426,7 @@ export const FOUR_LEG_CHAIR: FitTemplate = {
       legRadius: 0.018,
       seatThickness: 0.03,
       backThickness: 0.025,
+      backLean: 0.03,
     }),
   parts: (p) => {
     const get = (n: string) => read(FOUR_LEG_PARAMS, p, n);
@@ -407,21 +437,31 @@ export const FOUR_LEG_CHAIR: FitTemplate = {
     const ts = get('seatThickness');
     const tb = Math.min(get('backThickness'), d / 2);
     const hs = clamp(get('seatHeight'), 2 * r + ts + 0.01, h - 0.05);
+    const lean = Math.min(get('backLean'), Math.max(0, d / 2 - tb));
+    // The back's foot: `lean` in front of the rear top edge leaning back; at the rear leaning forward.
+    const zFoot = -d / 2 + Math.max(0, lean);
     const xl = w / 2 - r;
-    const zl = d / 2 - r;
-    const leg = (id: string, sx: number, sz: number, sides: FitSide[]): FitPart => ({
+    const zFront = d / 2 - r, zRear = zFoot + r;
+    const leg = (id: string, sx: number, z: number, sides: FitSide[]): FitPart => ({
       id,
       role: 'leg',
-      geometry: tube(r, [sx * xl, r, sz * zl], [sx * xl, hs - ts, sz * zl]),
+      geometry: tube(r, [sx * xl, r, z], [sx * xl, hs - ts, z]),
       sides,
     });
+    const rise = h - (hs - ts);
+    const back: FitGeometry = Math.abs(lean) < NO_LEAN
+      ? box(-w / 2, hs - ts, -d / 2, w / 2, h, -d / 2 + tb)
+      : (() => {
+          const tilt = leanTilt(lean, rise, tb);
+          return { kind: 'slab', slab: tiltedSlab(fitVec3(0, hs - ts, zFoot), w, lean / Math.sin(tilt), tb, tilt) };
+        })();
     return [
-      leg('leg_front_left', -1, 1, ['front', 'left', 'bottom']),
-      leg('leg_front_right', 1, 1, ['front', 'right', 'bottom']),
-      leg('leg_back_left', -1, -1, ['back', 'left', 'bottom']),
-      leg('leg_back_right', 1, -1, ['back', 'right', 'bottom']),
-      { id: 'seat', role: 'seat', geometry: box(-w / 2, hs - ts, -d / 2 + tb, w / 2, hs, d / 2), sides: ['top', 'front', 'left', 'right'] },
-      { id: 'back', role: 'back', geometry: box(-w / 2, hs - ts, -d / 2, w / 2, h, -d / 2 + tb), sides: ['back', 'top', 'left', 'right'] },
+      leg('leg_front_left', -1, zFront, ['front', 'left', 'bottom']),
+      leg('leg_front_right', 1, zFront, ['front', 'right', 'bottom']),
+      leg('leg_back_left', -1, zRear, ['back', 'left', 'bottom']),
+      leg('leg_back_right', 1, zRear, ['back', 'right', 'bottom']),
+      { id: 'seat', role: 'seat', geometry: box(-w / 2, hs - ts, zFoot + tb, w / 2, hs, d / 2), sides: ['top', 'front', 'left', 'right'] },
+      { id: 'back', role: 'back', geometry: back, sides: ['back', 'top', 'left', 'right'] },
     ];
   },
 };

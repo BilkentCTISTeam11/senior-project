@@ -44,7 +44,7 @@ export interface SizesRun {
   dropped: { index: number; reason: string }[];
   front: { source: string; labelsDeg: number; depthDeg: number | null; disagreeDeg: number | null } | null;
   /** The fused floor against the manifest box's `floorY` (m). */
-  floor: { fused: number | null; box: number | null };
+  floor: { fused: number | null; box: number | null; used: number | null; source: 'fused' | 'box' | null };
   reason?: string;
 }
 
@@ -104,7 +104,7 @@ export function sizesRun(capture: string, folder: string, variant: SizesVariant,
     framesRead,
     aligned: (run.fusion?.aligned ?? []).map((a) => indexAt(a.position)),
     dropped: (run.fusion?.dropped ?? []).map((d) => ({ index: indexAt(d.position), reason: d.reason })),
-    floor: { fused: run.fusion?.floor ?? null, box: manifest.box?.floorY ?? null },
+    floor: { fused: run.fusion?.floorFused ?? null, box: manifest.box?.floorY ?? null, used: run.fusion?.floor ?? null, source: run.fusion?.floorSource ?? null },
     front: run.front ? { source: run.front.source, labelsDeg: run.front.labelsDeg, depthDeg: run.front.depthDeg, disagreeDeg: run.front.disagreeDeg } : null,
     ...(run.reason ? { reason: run.reason } : {}),
   };
@@ -128,7 +128,7 @@ export function sizesTable(runs: readonly SizesRun[]): string {
       const returned = run.stage === 'done' && run.templateMatch ? fitVerdict : 'none';
       lines.push(`${run.capture.padEnd(7)} ${run.variant.padEnd(10)} ${axis.padEnd(6)} ${cm(truth)} ${cm(run.full?.[axis])} ${cm(run.trimmed?.[axis])} ${cm(run.fitted?.[axis])} (${from})  ${verdict(run.full?.[axis], truth)}  ${fitVerdict}    ${returned}`);
     }
-    lines.push(`        ${run.stage}${run.failedReason ? ` (${run.failedReason})` : ''} templateMatch ${run.templateMatch}${run.boundSaturated.length ? ` saturated [${run.boundSaturated.join(', ')}]` : ''}; ${run.points} points; floor fused ${run.floor.fused?.toFixed(3) ?? '-'} box ${run.floor.box?.toFixed(3) ?? '-'}; read [${run.framesRead.join(',')}] aligned [${run.aligned.join(',')}] dropped [${run.dropped.map((d) => `${d.index}:${d.reason}`).join(',')}]; front ${run.front ? `${run.front.source} (labels ${run.front.labelsDeg.toFixed(1)}°, depth ${run.front.depthDeg?.toFixed(1) ?? '-'}°, apart ${run.front.disagreeDeg?.toFixed(1) ?? '-'}°)` : '-'}${run.reason ? `; ${run.reason}` : ''}`);
+    lines.push(`        ${run.stage}${run.failedReason ? ` (${run.failedReason})` : ''} templateMatch ${run.templateMatch}${run.boundSaturated.length ? ` saturated [${run.boundSaturated.join(', ')}]` : ''}; ${run.points} points; floor fused ${run.floor.fused?.toFixed(3) ?? '-'} box ${run.floor.box?.toFixed(3) ?? '-'} used ${run.floor.source ?? '-'}; read [${run.framesRead.join(',')}] aligned [${run.aligned.join(',')}] dropped [${run.dropped.map((d) => `${d.index}:${d.reason}`).join(',')}]; front ${run.front ? `${run.front.source} (labels ${run.front.labelsDeg.toFixed(1)}°, depth ${run.front.depthDeg?.toFixed(1) ?? '-'}°, apart ${run.front.disagreeDeg?.toFixed(1) ?? '-'}°)` : '-'}${run.reason ? `; ${run.reason}` : ''}`);
   }
   return lines.join('\n');
 }

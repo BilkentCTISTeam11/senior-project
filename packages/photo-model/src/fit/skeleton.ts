@@ -372,7 +372,13 @@ export function fusionInputOf(manifest: CaptureManifest, entries: readonly { ind
       ...(faceYawDeg !== undefined ? { faceYawDeg } : {}),
     };
   });
-  return { frames, pivot: box ? { x: box.x, z: box.z } : null, options: { box, hasTurnEpoch: manifest.frames.some((frame) => frame.turnEpoch !== undefined) } };
+  // §22.10: the box's floor plane checks the fused floor (fix 2); a chair-like template's own depth front seeds each
+  // frame's turn (fix 1).
+  const frontOf = SKELETON_DEPTH_FRONT_TEMPLATES.includes(manifest.templateId) ? depthFront : undefined;
+  return {
+    frames, pivot: box ? { x: box.x, z: box.z } : null,
+    options: { box, hasTurnEpoch: manifest.frames.some((frame) => frame.turnEpoch !== undefined), floorY: manifest.box?.floorY ?? null, ...(frontOf ? { frontOf } : {}) },
+  };
 }
 
 /**

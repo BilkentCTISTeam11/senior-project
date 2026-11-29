@@ -2057,3 +2057,67 @@ OC12_SIZES_AUTO="t4=0.466,0.506,1.012:t5=0.465,0.498,1.005" npx vitest run exper
 `oc12-experiments-out/sizes/{sizes.json,table.txt}`.
 
 Files: `packages/photo-model/experiments/oc12/{sizes-replay.ts,sizes-replay.test.ts}`. No code under `src/` changed.
+
+### 22.10 Three general fixes to the server fit, and t4/t5 re-measured (no paid call, no network; not committed)
+
+No constant was set from t4 or t5. Each change is tested on synthetic data; t4/t5 are only measured.
+
+**Fix 1: turn-mode seeds (`fusion.ts`).** The gate is unchanged. A frame first runs the old starts (phone, identity,
+previous, the label's yaw). Only when none of them is accepted does it run again with more starts. These are the label's
+yaw ±15° and ±30° (`FUSION_FACE_OFFSETS_DEG`; a label names one of four sides, so the true turn is within ±45°, and the
+ICP's turn-only start converges over about ±15°). They also include the turn that puts the frame's own depth front on the
+reference's, plus 0° and ±15° (`FUSION_DEPTH_OFFSETS_DEG`, candidate `depth`). `FusionOptions.frontOf` supplies that front;
+`fusionInputOf` sets it to `depthFront` for `SKELETON_DEPTH_FRONT_TEMPLATES` only, so `box_cabinet` gets no depth seed.
+The more-starts pass runs only when the first fails. That way a frame that aligned before keeps its pose: adding the
+offsets unconditionally moved two existing cabinet tests from below 2° to 2.7°/3.4°, so they are not added unconditionally.
+Tests: a box four-leg chair (46 × 48 × 98 cm) turned 0/70/140/210/290° with the phone's yaw 60–100° wrong. With right
+labels, all 5 align within 3°. Without labels, all 5 align from `depth` seeds within 3°. A box cabinet gets no `depth`
+candidate.
+
+**Fix 2: the fused floor against `box.floorY` (`fusion.ts`).** `FusionOptions.floorY` comes from the manifest box. When the
+fused floor (the mode of the lowest points) is more than `FUSION_FLOOR_TOLERANCE` (= `FLOOR_CLEARANCE`, 1 cm) from it,
+`Fusion.floor` (the heights' zero) is `floorY`. Points are kept above the higher of the two plus the clearance, because
+points within the clearance of either estimate are floor. `Fusion.floorFused` and `floorSource` (`fused` or `box`) are
+reported. A first version that clipped at `floorY` + clearance doubled t4's points (12371 → 26490) and widened its cloud to
+82 × 90 cm, i.e. it let floor in, so it was replaced. Tests (synthetic cabinet): agreeing floors keep `fused`. A box floor
+2 cm lower is used for heights with an identical point set. A box floor 8 mm off stays `fused`. A box floor 2 cm higher is
+used and clips above itself.
+
+**Fix 3: the chair template (`templates.ts` four_leg_chair).**
+- New `backLean` parameter, −0.02 to 0.15 m: how far the backrest's rear top edge sits behind its foot. The back is a
+  `tiltedSlab` whose tilt (a fixed-point solve) keeps its highest corner at `height` and its rear top edge at the depth's
+  rear. The seat and the back legs start in front of the foot. Dining chairs rake 5–15° over a 40–55 cm back, i.e. 3–14 cm.
+  The minimum is below 0 so that an upright back is not on its bound. A forward lean is modelled, not clamped, so the
+  optimum stays at 0.
+- `legRadius` max raised from 0.03 to 0.04 m. Turned feet and square legs fit 5–6 cm across, and farmhouse legs are about
+  7 cm.
+- Tests: a 46 × 56 × 98 chair with a 9 cm lean and 4.5 cm legs fits `backLean` 0.0900, `legRadius` 0.0225, with no bound
+  saturated and rms 1.7 mm. The old upright fixture fits with `backLean` −0.0000 and no bound saturated. The old fixtures
+  carry `backLean: 0`.
+
+**t4/t5 after the fixes** (cm, tape 50 × 60 × 101 ± 2; output `oc12-experiments-out/sizes/{sizes.json,table-22.10.txt}`):
+
+| capture, variant | aligned | templateMatch (saturated) | full W / D / H | fit W / D / H |
+|---|---|---|---|---|
+| t4 recorded | 0,1,6 of 8 | false (seatThickness) | 38.8 / 51.6 / 98.3 | 35.2 / 49.6 / 98.8 |
+| t4 auto | 0,1,6 | false (seatThickness) | 38.8 / 51.6 / 98.3 | 35.2 / 49.8 / 99.6 (PASS) |
+| t4 undeclared | 0,1,6 | false (seatThickness) | 38.8 / 51.6 / 98.3 | 35.1 / 49.8 / 97.9 |
+| t5 recorded | 0,18,20 of 12 | false (legRadius) | 46.4 / 58.8 / 98.9 | 48.1 decl / 55.8 decl / 102.5 (PASS) |
+| t5 auto | 0,18,20 | false (legRadius, seatThickness) | 46.5 / 58.9 / 98.9 | 45.6 / 49.8 decl / 97.2 |
+| t5 undeclared | 0,18,20 | false (legRadius, seatThickness) | 46.4 / 58.8 / 98.9 | 45.7 / 55.3 / 101.1 (PASS) |
+
+The server still returns no size on either capture.
+- **t4:** the box floor is now used (fused −1.355, box −1.371). Frame 1 now aligns from a new seed, after which frames 5
+  and 7, aligned before, fail the gate. The alignment is greedy and in capture order. The aligned frames span less: width
+  38.8, against 51.5 before. Whether frame 1's pose is right cannot be checked without ground truth.
+- **t5:** nothing changes in the alignment. Its 9 dropped frames fail the gate from every seed, so the seed is not the
+  cause there.
+- **`legRadius` on t5:** still saturated, now at 0.04. It absorbs structure the template lacks; a too-tight bound was not
+  the cause.
+- **Height:** passes on three runs. On t4 this is the box floor's 1.6 cm.
+
+Open items, not done here: order-independent alignment (try every frame against the group, and re-try dropped frames
+after each acceptance), the masks on the server, and legs at confidence 1.
+
+Files: `packages/photo-model/src/fit/{fusion.ts,skeleton.ts,templates.ts}` (+ `fusion.test.ts`, `fit.test.ts`),
+`experiments/oc12/sizes-replay.ts` (it prints the fused floor, the box floor and the one used).

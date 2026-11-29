@@ -71,11 +71,24 @@ export const FUSION_CLEARER_SHARE = 0.005;
 export const FUSION_MAX_RIM_GAP = 0.015;
 /** At most this many of the aligned frames' points are checked in a new frame's depth map. */
 export const FUSION_REVERSE_POINTS = 3000;
+/**
+ * §22.10 fix 2: the fused floor (the mode of the lowest points) may differ from the locked box's `floorY` (the phone's
+ * ARKit floor plane) by at most this; beyond it the box's floor is used. It equals `FLOOR_CLEARANCE`: a floor estimate
+ * further off than the clearance moves floor points into the product (or the product's lowest band out of it).
+ */
+export const FUSION_FLOOR_TOLERANCE = FLOOR_CLEARANCE;
+/**
+ * §22.10 fix 1: extra seeds about a trusted face label's yaw (degrees). A label names one of four sides, so the true
+ * turn lies within ±45° of it; the ICP's turn-only start converges over about ±15° (§21.9), so seeds every 15° cover it.
+ */
+export const FUSION_FACE_OFFSETS_DEG = [-30, -15, 15, 30] as const;
+/** §22.10 fix 1: seeds about the yaw that turns a frame's own depth front onto the reference's (degrees). */
+export const FUSION_DEPTH_OFFSETS_DEG = [0, -15, 15] as const;
 
 export interface FloorPose { yaw: number; tx: number; tz: number }
 export const IDENTITY_POSE: FloorPose = { yaw: 0, tx: 0, tz: 0 };
 
-export type FusionCandidate = 'phone' | 'identity' | 'previous' | 'face' | 'flip';
+export type FusionCandidate = 'phone' | 'identity' | 'previous' | 'face' | 'depth' | 'flip';
 
 export interface FloorAlignment {
   pose: FloorPose;
@@ -152,7 +165,11 @@ export interface FusionFrameSummary {
 }
 
 export interface Fusion {
+  /** The floor the product's heights are measured from: the fused floor, or the box's `floorY` (§22.10 fix 2). */
   floor: number;
+  /** §22.10 fix 2: the fused floor (the mode of the lowest points), and which of the two `floor` is. */
+  floorFused: number;
+  floorSource: 'fused' | 'box';
   /** Position of the reference still for the common placement, if one is usable. */
   reference: number | null;
   /** The aligned frames in their order. */
@@ -178,6 +195,18 @@ export interface FusionOptions {
   box?: { x: number; z: number; radius: number; height?: number } | null;
   /** An epoch can be present on a manifest still that is not among the usable depth frames. */
   hasTurnEpoch?: boolean;
+  /**
+   * §22.10 fix 2: the locked box's floor (`box.floorY`, the phone's floor plane). When the fused floor is more than
+   * `FUSION_FLOOR_TOLERANCE` from it, it is the floor the heights are measured from; points are kept above the higher of
+   * the two plus `FLOOR_CLEARANCE`.
+   */
+  floorY?: number | null;
+  /**
+   * §22.10 fix 1: a frame's own front from its depth (a unit floor direction, or null), e.g. a chair's backrest normal
+   * signed towards its seat (`depthFront`). With it, each frame also starts from the yaw that turns its front onto the
+   * reference's. The caller sets it for the templates whose front depth can tell.
+   */
+  frontOf?: (points: readonly FitVec3[], floor: number) => { x: number; z: number } | null;
 }
 
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -696,7 +725,11 @@ function fuse(frames: readonly FusionFrame[], pivot: { x: number; z: number } | 
   if (frames.length === 0) throw new Error('No frames');
   const world = frames.map((f) => backProject(f.frame));
   const points = world.flat();
-  const floor = points.length > 0 ? floorHeight(points) : 0;
+  const floorFused = points.length > 0 ? floorHeight(points) : 0;
+  // §22.10 fix 2: the box's floor plane when the fused floor is further from it than the clearance.
+  const floorY = options.floorY ?? null;
+  const floorSource: Fusion['floorSource'] = floorY !== null && Number.isFinite(floorY) && Math.abs(floorFused - floorY) > FUSION_FLOOR_TOLERANCE ? 'box' : 'fused';
+  const floor = floorSource === 'box' ? floorY! : floorFused;
   const box = options.box ?? null;
   // §21.10 finding 1: each frame's product is clipped to the locked box's circle about the frame's own centre.
   const clipOf = (f: FusionFrame): Clip | null => {
@@ -705,7 +738,12 @@ function fuse(frames: readonly FusionFrame[], pivot: { x: number; z: number } | 
     const height = box.height ?? null;
     return { x, z, radius: box.radius, top: height === null ? Infinity : floor + height + FUSION_BOX_MARGIN, seedY: floor + (height === null ? 0.45 : height / 2) };
   };
-  const prepared = frames.map((f) => prepare(f.frame, floor, clipOf(f)));
+  // Points within the clearance of either floor estimate are taken as floor: the clip is the higher one's (a raised fused
+  // floor is the floor's own depth returns; a raised box floor is the phone's plane above them).
+  const clipFloor = Math.max(floor, floorFused);
+  const prepared = frames.map((f) => prepare(f.frame, clipFloor, clipOf(f)));
+  // §22.10 fix 1: each frame's own depth front (null: none, or no `frontOf`).
+  const ownFront = prepared.map((p) => (options.frontOf && p.points.length > 0 ? options.frontOf(p.points, floor) : null));
   const epochOf = (i: number) => frames[i]!.turnEpoch ?? 0;
   const keys = turnGroupKeys(frames, options.hasTurnEpoch);
   const dropped: Fusion['dropped'] = [];
@@ -763,8 +801,19 @@ function fuse(frames: readonly FusionFrame[], pivot: { x: number; z: number } | 
         faceYaw = wrap(front + toRad(face) - own);
         starts.push({ pose: poseAbout(faceYaw, centre), candidate: 'face' });
       }
+      // §22.10 fix 1: more starts, tried only when none of the above is accepted (a frame that aligned before keeps its
+      // pose): about the label's yaw (a label names a side, ±45°), and the turn that puts this frame's own depth front on
+      // the reference's (R_y adds its angle). The gate decides as for any candidate.
+      const more: Start[] = [];
+      if (faceYaw !== null) for (const off of FUSION_FACE_OFFSETS_DEG) more.push({ pose: poseAbout(faceYaw + toRad(off), centre), candidate: 'face' });
+      const refDepth = ownFront[ref], ownDepth = ownFront[i];
+      if (refDepth && ownDepth) {
+        const depthYaw = wrap(angleOf(refDepth.x, refDepth.z) - angleOf(ownDepth.x, ownDepth.z));
+        for (const off of FUSION_DEPTH_OFFSETS_DEG) more.push({ pose: poseAbout(depthYaw + toRad(off), centre), candidate: 'depth' });
+      }
       const member: Placed[] = [{ prepared: prepared[i]!, pose: IDENTITY_POSE }];
-      const alignment = bestPose(member, group, starts, faceYaw, centre, epochBox);
+      let alignment = bestPose(member, group, starts, faceYaw, centre, epochBox);
+      if ((!alignment || !alignment.accepted) && more.length > 0) alignment = bestPose(member, group, [...starts, ...more], faceYaw, centre, epochBox);
       if (!alignment || !alignment.accepted) {
         dropped.push({ position: i, epoch: epochOf(i), reason: alignment?.ambiguous ? 'ambiguous' : 'gate', alignment });
         continue;
@@ -825,6 +874,6 @@ function fuse(frames: readonly FusionFrame[], pivot: { x: number; z: number } | 
   });
   const out = [...aligned.map((a) => summary(a.position, a.alignment ? 'aligned' : 'reference', a.alignment)),
     ...dropped.map((d) => summary(d.position, 'dropped', d.alignment, d.reason))].sort((a, b) => a.position - b.position);
-  return { floor, reference: base?.items[0]?.position ?? null, aligned, dropped, frames: out };
+  return { floor, floorFused, floorSource, reference: base?.items[0]?.position ?? null, aligned, dropped, frames: out };
 }
 
