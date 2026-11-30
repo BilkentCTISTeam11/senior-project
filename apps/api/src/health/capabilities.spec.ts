@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AREA_OUTLINE_CAPABILITY, AREA_OUTLINE_CAPABILITY_PUBLISHED, BUILDING_EXTERIOR_CAPABILITY_PUBLISHED, CATALOG_CAPABILITIES, HOME_DESIGN_APPLY_CAPABILITY, HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED, HOME_DESIGN_CAPABILITY_PUBLISHED } from './capabilities';
+import { AUTH_MFA_CAPABILITY, AREA_OUTLINE_CAPABILITY, AREA_OUTLINE_CAPABILITY_PUBLISHED, BUILDING_EXTERIOR_CAPABILITY_PUBLISHED, CATALOG_CAPABILITIES, HOME_DESIGN_APPLY_CAPABILITY, HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED, HOME_DESIGN_CAPABILITY_PUBLISHED } from './capabilities';
 
 describe('CATALOG_CAPABILITIES', () => {
   it('lists well-formed unique keys', () => {
@@ -16,6 +16,11 @@ describe('CATALOG_CAPABILITIES', () => {
     expect(AREA_OUTLINE_CAPABILITY).toBe('area-outline@1');
     expect(AREA_OUTLINE_CAPABILITY_PUBLISHED).toBe(false);
     expect(CATALOG_CAPABILITIES).not.toContain('area-outline@1');
+  });
+
+  it('M2a: reports auth-mfa@1 (the second sign-in step exists; whether it is asked is a runtime setting)', () => {
+    expect(AUTH_MFA_CAPABILITY).toBe('auth-mfa@1');
+    expect(CATALOG_CAPABILITIES).toContain('auth-mfa@1');
   });
 
   it('reports the hanging-wall schema of P3-2g-i', () => {

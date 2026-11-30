@@ -354,6 +354,34 @@ now, since store enrollment takes days.
 - Session cap: the sign-in time is the `sat` claim of the refresh token. A phone refresh of an admin token without it
   (issued before M1) is refused while `APP_ADMIN_SESSION_TTL` is set, so the cap cannot be skipped with an old session.
 
+#### Implementation notes (M2a and the web part of M2b)
+
+- **TOTP** exactly as RFC 6238 over RFC 4226 with `node:crypto` (SHA-1, 6 digits, 30 s, one step of drift either side);
+  the unit tests check the RFC vectors. No new dependency. The QR code uses `qrcode-generator`, already in the web app.
+- **Secret at rest:** AES-256-GCM with a key derived by HKDF from `MFA_ENCRYPTION_KEY` (own setting, never derived from
+  the JWT secrets), the user id as additional data, and the key id on the row, the same rotation pattern as
+  `CONSENT_EVIDENCE_HMAC_KEY` (`MFA_ENCRYPTION_KEY_PREVIOUS`). The key is required whenever a flag is not `off`, in every
+  environment, and has no built-in default.
+- **Where it is enforced:** `AuthService.issueTokens` calls `MfaService.gate` before anything is minted. A sign-in that
+  needs the code answers `401 MFA_REQUIRED` with a five-minute ticket in `details` (no tokens, no cookie: an old client fails
+  closed). An admin without a code gets `401 MFA_ENROLL_REQUIRED` with an enrollment-only ticket on the `admin` surface and
+  `403 MFA_ENROLL_ON_CONSOLE` everywhere else (`all` is never the admin surface). Refresh and password change of a session
+  without `otp` that now needs it are refused, and admin console routes refuse an access token without `otp`
+  (`401 SESSION_MFA_REQUIRED`), so sessions from before the switch end at once.
+- **Tokens** carry `amr` (`pwd`, `otp`), copied forward through rotation like `sat`.
+- **Replay and limits:** the accepted 30-second step is stored and must grow (atomic update); recovery codes (ten, SHA-256
+  hashed, shown once) are claimed atomically. Wrong codes: five per ticket, ten per account in 15 minutes, then
+  `429 MFA_TOO_MANY_ATTEMPTS`, on top of the per-address limit of the endpoints. Only someone who knows the password can
+  spend an account's attempts.
+- **Vendors** (`MFA_VENDOR=optional`) set the code up from a signed-in session with their password (`POST
+  /auth/mfa/enroll/start` and `/confirm`, any surface); the vendor settings page for it is not built yet.
+- **Reset:** a super admin resets another member in the team page (audited `admin.mfa_reset`, sessions closed); never
+  themselves. The last super admin: `node dist/bootstrap/cli.js --reset-mfa <email> --expect-database <db>` on the server
+  (audited `admin.mfa_reset_cli`). A password reset never removes the code.
+- **Not built here:** M2c (the phone's own code step and client version header). Until that build is on the admins' phones,
+  `MFA_ADMIN=required` closes admin sign-in in the app (fail closed); admins use the web console. `auth-mfa@1` is published
+  in `GET /health` capabilities for M2c to gate on.
+
 ### Decisions for the founder
 
 | # | Decision | Options | Recommendation |

@@ -12496,6 +12496,129 @@
         ],
         "type": "object"
       },
+      "MfaEnrollConfirmDto": {
+        "properties": {
+          "code": {
+            "example": "123456",
+            "type": "string"
+          },
+          "ticket": {
+            "description": "The same ticket as for the start, if the set-up began from a sign-in.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "MfaEnrollConfirmResponse": {
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "number"
+          },
+          "recoveryCodes": {
+            "description": "Ten single-use recovery codes; shown once, never again.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "refreshToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accessToken",
+          "refreshToken",
+          "expiresIn",
+          "recoveryCodes"
+        ],
+        "type": "object"
+      },
+      "MfaEnrollStartDto": {
+        "properties": {
+          "password": {
+            "description": "The current password; required when a signed-in session (no ticket) sets the code up.",
+            "type": "string"
+          },
+          "ticket": {
+            "description": "The ticket from the 401 MFA_ENROLL_REQUIRED answer; without it the signed-in session is used.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "MfaEnrollStartResponse": {
+        "properties": {
+          "otpauthUri": {
+            "description": "otpauth:// link (also shown as a QR code).",
+            "type": "string"
+          },
+          "secret": {
+            "description": "Base32 secret for manual entry; shown once, never again.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "otpauthUri"
+        ],
+        "type": "object"
+      },
+      "MfaStatusResponse": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "off",
+              "optional",
+              "required"
+            ],
+            "type": "string"
+          },
+          "recoveryCodesLeft": {
+            "type": "number"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode",
+          "enabled",
+          "required",
+          "recoveryCodesLeft"
+        ],
+        "type": "object"
+      },
+      "MfaVerifyDto": {
+        "properties": {
+          "code": {
+            "description": "Six digits from the authenticator app.",
+            "example": "123456",
+            "type": "string"
+          },
+          "recoveryCode": {
+            "description": "One of the recovery codes shown at set-up (each works once).",
+            "example": "ABCDE-FGHIJ",
+            "type": "string"
+          },
+          "ticket": {
+            "description": "The ticket from the 401 MFA_REQUIRED answer of the sign-in.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket"
+        ],
+        "type": "object"
+      },
       "ModelCreditResponse": {
         "properties": {
           "attribution": {
@@ -22465,6 +22588,35 @@
         ]
       }
     },
+    "/api/v1/admin/admins/{userId}/mfa/reset": {
+      "post": {
+        "operationId": "AdminTeamController_resetMfa_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M2: remove a member's sign-in code and recovery codes (lost phone); sessions are closed; the next sign-in sets a new one up",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/admins/{userId}/role": {
       "patch": {
         "operationId": "AdminTeamController_changeRole_v1",
@@ -28734,6 +28886,169 @@
           }
         },
         "summary": "Revoke the current session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa": {
+      "get": {
+        "operationId": "AuthController_mfaStatus_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaStatusResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M2: whether the signed-in account has a sign-in code, and whether it is required",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/enroll/confirm": {
+      "post": {
+        "operationId": "AuthController_mfaEnrollConfirm_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaEnrollConfirmDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaEnrollConfirmResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "M2: confirm the set-up with a first code; returns tokens and ten recovery codes (shown once); closes other sessions",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/enroll/start": {
+      "post": {
+        "operationId": "AuthController_mfaEnrollStart_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaEnrollStartDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaEnrollStartResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "M2: start setting the sign-in code up (enrollment ticket, or a signed-in session with its password). Admins: admin surface only",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/verify": {
+      "post": {
+        "operationId": "AuthController_mfaVerify_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaVerifyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "M2: second sign-in step: the ticket from 401 MFA_REQUIRED plus a code (or a recovery code)",
         "tags": [
           "auth"
         ]

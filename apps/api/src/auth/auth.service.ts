@@ -38,11 +38,21 @@ import {
 } from './auth.types';
 import { type LoginDto, type RegisterUserDto, type RegisterVendorDto } from './dto/auth.dto';
 import { type Surface } from '../common/surface';
+import { type Amr, MfaService } from './mfa/mfa.service';
 
-/** Where and when the session being minted started (M1). `signedInAt` (epoch seconds) is copied forward through rotation. */
+/**
+ * Where and when the session being minted started. M1: `signedInAt` (epoch seconds) is copied forward through rotation.
+ * M2: `amr` is how the session was authenticated (`pwd`, plus `otp` once the code was given), also copied forward.
+ */
 export interface MintContext {
   surface?: Surface;
   signedInAt?: number;
+  amr?: readonly Amr[];
+}
+
+interface IssueContext extends MintContext {
+  /** `signin`: a password was just verified; `refresh`: rotation; `continue`: a signed-in session changes its password. */
+  flow?: 'signin' | 'refresh' | 'continue';
 }
 
 const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
@@ -76,6 +86,7 @@ export class AuthService {
     private readonly mail: MailService,
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
+    private readonly mfa: MfaService,
   ) {}
 
   // ───────────────────────── registration ─────────────────────────
@@ -370,7 +381,12 @@ export class AuthService {
     if (!account || account.deletedAt) throw expired();
     assertMaySignIn(account);
     // M1: the sign-in time travels through rotation, so a session cap counts from the sign-in, not from the last refresh.
-    return this.issueTokens(await this.principal(row.userId), userAgent, expired, { surface: ctx.surface, signedInAt: payload.sat, rotation: true });
+    return this.issueTokens(await this.principal(row.userId), userAgent, expired, {
+      surface: ctx.surface,
+      signedInAt: payload.sat,
+      amr: payload.amr ?? ['pwd'],
+      flow: 'refresh',
+    });
   }
 
   async logout(refreshToken: string | undefined): Promise<void> {
@@ -499,7 +515,13 @@ export class AuthService {
       this.prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
       this.prisma.refreshToken.deleteMany({ where: { userId } }),
     ]);
-    return this.issueTokens(await this.principal(userId), userAgent, undefined, { surface: ctx.surface });
+    // The new session keeps the old one's sign-in time and methods: a password change neither adds the code nor restarts the cap.
+    return this.issueTokens(await this.principal(userId), userAgent, undefined, {
+      surface: ctx.surface,
+      amr: ctx.amr ?? ['pwd'],
+      signedInAt: ctx.signedInAt,
+      flow: 'continue',
+    });
   }
 
   // ───────────────────────── e-mail verification ─────────────────────────
@@ -519,6 +541,61 @@ export class AuthService {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     if (user.emailVerified) return;
     await this.issueEmailVerification(user.id, user.email, user.name);
+  }
+
+  // ───────────────────────── second factor (M2) ─────────────────────────
+
+  /**
+   * The second step of a sign-in: the ticket proves the password, the code (or a recovery code) the factor. Tokens carry
+   * `amr: [pwd, otp]` and the sign-in time of the password step.
+   */
+  async verifyMfa(ticket: string, input: { code?: string; recoveryCode?: string }, userAgent?: string, ctx: MintContext = {}): Promise<TokenPair> {
+    const t = await this.mfa.readTicket(ticket, 'login');
+    const account = await this.signInAccount(t.sub);
+    await this.mfa.verify(account.id, t.jti, input);
+    return this.issueTokens(await this.principal(account.id), userAgent, undefined, { surface: ctx.surface, signedInAt: t.sat, amr: ['pwd', 'otp'] });
+  }
+
+  /** Setting the factor up from an enrollment ticket (sign-in) or from a signed-in session (which re-enters its password). */
+  async startMfaEnrollment(input: { ticket?: string; userId?: string; password?: string }, ctx: MintContext = {}) {
+    const { account } = await this.enrollmentAccount(input);
+    return this.mfa.startEnrollment(account, ctx.surface ?? 'all');
+  }
+
+  async confirmMfaEnrollment(
+    input: { ticket?: string; userId?: string; code: string },
+    userAgent?: string,
+    ctx: MintContext = {},
+  ): Promise<TokenPair & { recoveryCodes: string[] }> {
+    const { account, ticket } = await this.enrollmentAccount(input, false);
+    const recoveryCodes = await this.mfa.confirmEnrollment(account, ctx.surface ?? 'all', ticket?.jti ?? `session:${account.id}`, input.code);
+    const tokens = await this.issueTokens(await this.principal(account.id), userAgent, undefined, {
+      surface: ctx.surface,
+      signedInAt: ticket?.sat,
+      amr: ['pwd', 'otp'],
+    });
+    return { ...tokens, recoveryCodes };
+  }
+
+  private async enrollmentAccount(input: { ticket?: string; userId?: string; password?: string }, needPassword = true) {
+    if (input.ticket) {
+      const ticket = await this.mfa.readTicket(input.ticket, 'enroll');
+      return { account: await this.signInAccount(ticket.sub), ticket };
+    }
+    if (!input.userId) throw new UnauthorizedException({ code: 'AUTH_REQUIRED', message: 'Sign in required.' });
+    const account = await this.signInAccount(input.userId);
+    if (needPassword && !(input.password && (await verifyPassword(account.passwordHash, input.password)))) {
+      throw new BadRequestException({ code: 'PASSWORD_INCORRECT', message: 'Current password is incorrect.' });
+    }
+    return { account, ticket: undefined };
+  }
+
+  /** The account behind a ticket or session, still allowed to sign in (a suspension after the password step is honoured). */
+  private async signInAccount(userId: string) {
+    const account = await this.prisma.user.findUnique({ where: { id: userId }, include: { adminMember: { select: { status: true } } } });
+    if (!account || account.deletedAt) throw new UnauthorizedException({ code: 'MFA_TICKET_INVALID', message: 'This sign-in step expired. Sign in again.' });
+    assertMaySignIn(account);
+    return account;
   }
 
   // ───────────────────────── internals ─────────────────────────
@@ -566,18 +643,25 @@ export class AuthService {
    * refreshed: the sign-in time is carried in the refresh token (`sat`) and both expiries are cut at it. A refresh on the phone
    * of an admin token that has no sign-in time (issued before this rule) is refused while the cap is set. The same token
    * refreshed on another surface is not capped.
+   *
+   * M2: before anything is minted, the second-factor gate ({@link MfaService.gate}) decides whether this session needs the
+   * code: a sign-in gets a ticket instead of tokens (401, so an old client fails closed and no cookie is set), a refresh or a
+   * password change of a session without the code is refused.
    */
   private async issueTokens(
     user: AuthUser,
     userAgent?: string,
     refused: () => Error = () => new UnauthorizedException({ code: 'INVALID_CREDENTIALS', message: 'E-mail or password is incorrect.' }),
-    ctx: MintContext & { rotation?: boolean } = {},
+    ctx: IssueContext = {},
   ): Promise<TokenPair> {
     if (await isPlatformAccount(this.prisma, user.id)) throw refused();
     if (await this.isBlockedDemoAccount(user)) throw refused();
     const { accessSecret, refreshSecret } = this.config.jwt;
     const nowS = Math.floor(Date.now() / 1000);
-    const signedInAt = ctx.rotation ? ctx.signedInAt : (ctx.signedInAt ?? nowS);
+    const flow = ctx.flow ?? 'signin';
+    const signedInAt = flow === 'refresh' ? ctx.signedInAt : (ctx.signedInAt ?? nowS);
+    const amr: readonly Amr[] = ctx.amr ?? ['pwd'];
+    await this.mfa.gate(user, { flow, amr, surface: ctx.surface ?? 'all', signedInAt: signedInAt ?? nowS }, refused);
     let accessSeconds = ttlToSeconds(this.config.jwt.accessTtl);
     let refreshSeconds = ttlToSeconds(this.config.jwt.refreshTtl);
     const cap = this.config.appAdmin.sessionTtl;
@@ -595,6 +679,8 @@ export class AuthService {
       vendorId: user.vendorId,
       vendorStatus: user.vendorStatus,
       vendorRole: user.vendorRole,
+      amr: [...amr],
+      ...(signedInAt !== undefined ? { sat: signedInAt } : {}),
       typ: 'access',
     };
     const accessToken = await this.jwt.signAsync(accessPayload, {
@@ -603,7 +689,7 @@ export class AuthService {
     });
 
     const jti = randomBytes(16).toString('hex');
-    const refreshPayload: RefreshTokenPayload = { sub: user.id, jti, typ: 'refresh', ...(signedInAt !== undefined ? { sat: signedInAt } : {}) };
+    const refreshPayload: RefreshTokenPayload = { sub: user.id, jti, typ: 'refresh', amr: [...amr], ...(signedInAt !== undefined ? { sat: signedInAt } : {}) };
     const refreshToken = await this.jwt.signAsync(refreshPayload, {
       secret: refreshSecret,
       expiresIn: refreshSeconds,

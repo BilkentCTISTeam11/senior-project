@@ -95,7 +95,12 @@
     "ROOM_CHANGED": "The room changed elsewhere; it was refreshed, try again.",
     "RETYPE_KEY_INVALID": "Choose a valid type for this scanned item.",
     "RETYPE_ANCHOR": "This type does not support where this added or detected item is placed (wall, floor or ceiling).",
-    "CAPTURED_NOT_FOUND": "This scanned item could not be found."
+    "CAPTURED_NOT_FOUND": "This scanned item could not be found.",
+    "SESSION_MFA_REQUIRED": "This session was opened without a sign-in code. Sign out and sign in again.",
+    "ADMIN_NOT_ON_PHONE": "This part is not available on the phone; use the admin console on a computer.",
+    "MFA_ENROLL_REQUIRED": "Your account is ready. Sign in to continue; you will be asked to set up a sign-in code.",
+    "MFA_ENROLL_ON_CONSOLE": "Your account is ready. Sign in on the admin console (on a computer) to set up your sign-in code.",
+    "MFA_REQUIRED": "Sign in and enter your sign-in code."
   },
   "planNames": {
     "user_free": "Free",
@@ -2056,7 +2061,10 @@
       "disableBody": "Console access ends at once and sessions are closed. It can be enabled again.",
       "enable": "Enable again",
       "enableTitle": "Enable {{name}} again?",
-      "enabledNote": "Enabled again"
+      "enabledNote": "Enabled again",
+      "resetMfa": "Reset sign-in code",
+      "resetMfaTitle": "Reset the sign-in code of {{name}}?",
+      "resetMfaBody": "Use this if they lost their phone. Their code and recovery codes are removed and their sessions closed; they set up a new code on the console at the next sign-in."
     },
     "queue": {
       "title": "Reports & Appeals",
@@ -9727,6 +9735,40 @@
       "remove": "Remove photo",
       "prompt": "Find products with a similar style to this photo",
       "placeholder": "[Photo attached · not saved]"
+    }
+  },
+  "mfa": {
+    "restart": "Sign in again",
+    "code": {
+      "title": "Verification code",
+      "body": "Enter the six-digit code from your authenticator app.",
+      "recoveryBody": "Enter one of the recovery codes you saved at set-up. Each code works once.",
+      "label": "Six-digit code",
+      "recoveryLabel": "Recovery code",
+      "submit": "Verify",
+      "useRecovery": "My phone isn't with me: use a recovery code",
+      "useApp": "Use the code from the authenticator app"
+    },
+    "enroll": {
+      "title": "Set up a sign-in code",
+      "body": "The admin console asks for a code after the password. Scan this QR code with an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password and the like).",
+      "qrLabel": "QR code for the authenticator app",
+      "manual": "Can't scan it? Type this key into the app:",
+      "submit": "Verify the code and finish"
+    },
+    "recovery": {
+      "title": "Your recovery codes",
+      "body": "If you lose your phone, these codes let you in. Each works once and they are not shown again: write them down or save them somewhere safe now.",
+      "saved": "I've saved them, continue"
+    },
+    "errors": {
+      "MFA_CODE_INVALID": "That code isn't right. Enter the current code from the app.",
+      "MFA_TOO_MANY_ATTEMPTS": "Too many wrong codes. Wait a few minutes and sign in again.",
+      "MFA_TICKET_INVALID": "This sign-in step expired. Sign in again.",
+      "MFA_ENROLL_ON_CONSOLE": "Set up your sign-in code on the admin console (on a computer) first.",
+      "MFA_ALREADY_ENABLED": "A sign-in code is already set up for this account.",
+      "MFA_ENROLL_NOT_STARTED": "The set-up was interrupted. Sign in again.",
+      "MFA_DISABLED": "Sign-in codes are not turned on for this account."
     }
   }
 }

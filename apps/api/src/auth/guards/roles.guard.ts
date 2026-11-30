@@ -1,4 +1,4 @@
-import { type CanActivate, type ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
+import { type CanActivate, type ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { type Request } from 'express';
 import { ADMIN_AREA_KEY, type AdminArea, type AdminContext, adminMay, effectiveAreas, NOT_ON_PHONE_KEY } from '../../admin/admin-access';
@@ -44,6 +44,10 @@ export class RolesGuard implements CanActivate {
       const member = live.adminMember;
       if (!member || member.status !== AdminMemberStatus.ACTIVE) {
         throw new ForbiddenException({ code: 'ADMIN_DISABLED', message: 'This admin account is disabled.' });
+      }
+      // M2: once the code is required, an admin session signed in without it (issued before the switch) ends here at once.
+      if (this.config.mfa.admin === 'required' && !user.amr?.includes('otp')) {
+        throw new UnauthorizedException({ code: 'SESSION_MFA_REQUIRED', message: 'Sign in again with your sign-in code.' });
       }
       const areas = this.reflector.getAllAndOverride<AdminArea[] | undefined>(ADMIN_AREA_KEY, [context.getHandler(), context.getClass()]);
       const ctx: AdminContext = requestSurface(req) === 'app' ? { phoneAreas: this.config.appAdmin.areas } : {};
