@@ -21,6 +21,7 @@ import {
 } from './product-families.query';
 import { type ProductModularSeries, seriesForSystems } from './modular-series';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
+import { demoVendorsBlocked, isDemoVendorSlug } from '../common/demo-vendors';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { drapeFieldsOf, type AssetDrapeColumns } from './drape';
 import { assembleRecess, currentValidatedAssetOf, CEILING_RECESS_INPUT, CEILING_RECESS_SQL, hasCeilingRecess, NOT_CEILING_RECESS_INPUT } from './recess';
@@ -421,7 +422,13 @@ export class ProductsService {
       /** CV3-01b §6.4: a template slot accepts guests by category id. */
       categoryId: p.categoryId,
       thumbnailUrl: p.images[0]?.url ?? null,
-      available: p.status === 'ACTIVE' && !p.deletedAt && !p.takenDownAt && p.vendor.status === 'APPROVED',
+      available:
+        p.status === 'ACTIVE' &&
+        !p.deletedAt &&
+        !p.takenDownAt &&
+        p.vendor.status === 'APPROVED' &&
+        // In production a demo vendor of the development seed is never available (common/demo-vendors.ts).
+        !(demoVendorsBlocked() && isDemoVendorSlug(p.vendor.slug)),
       isBundle: p.isBundle,
       vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
       variants: p.variants.map((v) => ({
