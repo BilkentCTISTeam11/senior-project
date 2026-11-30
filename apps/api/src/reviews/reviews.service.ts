@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InteractionType, type Prisma, ProductStatus, ReportSource, ReportStatus, ReviewStatus, VendorStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from '../catalog/public-where';
 
 type ReviewInput = { rating: number; body: string };
 type StoreReviewInput = ReviewInput & { communication?: number; accuracy?: number; responseSpeed?: number };
@@ -68,7 +69,7 @@ export class ReviewsService {
 
   private async livePublicProduct(productId: string) {
     const product = await this.prisma.product.findFirst({
-      where: { id: productId, deletedAt: null, takenDownAt: null, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED } },
+      where: { id: productId, ...PUBLIC_PRODUCT_INPUT },
       select: { id: true, vendorId: true },
     });
     if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
@@ -91,7 +92,7 @@ export class ReviewsService {
     vendorSlug: string,
     input: { rating: number; communication?: number; accuracy?: number; responseSpeed?: number; body: string },
   ) {
-    const vendor = await this.prisma.vendorProfile.findFirst({ where: { slug: vendorSlug, status: VendorStatus.APPROVED }, select: { id: true } });
+    const vendor = await this.prisma.vendorProfile.findFirst({ where: { slug: vendorSlug, ...PUBLIC_VENDOR_INPUT }, select: { id: true } });
     if (!vendor) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Store not found.' });
     // A store with inquiries switched off (CV2-05g) cannot be talked to, so placing one of its products in a design
     // also makes the customer eligible, the same engagement the product review accepts.
@@ -161,7 +162,7 @@ export class ReviewsService {
   }
 
   private async approvedVendor(vendorSlug: string) {
-    const vendor = await this.prisma.vendorProfile.findFirst({ where: { slug: vendorSlug, status: VendorStatus.APPROVED }, select: { id: true } });
+    const vendor = await this.prisma.vendorProfile.findFirst({ where: { slug: vendorSlug, ...PUBLIC_VENDOR_INPUT }, select: { id: true } });
     if (!vendor) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Store not found.' });
     return vendor;
   }

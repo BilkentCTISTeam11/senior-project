@@ -328,7 +328,7 @@ export class ProductsService {
   ): Promise<{ id: string; materials: string[]; colours: string[]; styleTags: string[]; opening?: ProductOpeningSpec | null; curtain?: { curtainType: CurtainType } | null }[]> {
     if (ids.length === 0) return [];
     return this.prisma.product.findMany({
-      where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
+      where: { id: { in: ids }, ...PUBLIC_PRODUCT_INPUT },
       // AI-37: the chat also reads a door/window/curtain spec (one join each, only when asked for).
       select: { id: true, materials: true, colours: true, styleTags: true, ...(options.specs ? { opening: true, curtain: true } : {}) },
     });
@@ -537,7 +537,7 @@ export class ProductsService {
   async detailBySlug(slug: string, viewerUserId?: string) {
     // CV2-17 §5.1: one statement resolves the live slug, else a former slug, under the public visibility rule (200 with the
     // canonical `slug`; the clients replace the URL). Every miss costs that one query and is 404 like an unknown slug.
-    const visible = { status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } } as const;
+    const visible = PUBLIC_PRODUCT_INPUT;
     const resolved = await resolveVisibleProduct(this.prisma, slug);
     const p = resolved ? await this.loadDetail({ id: resolved.id, ...visible }) : null;
     // CV2-04g §9.1: with the flag off a recessed ceiling spot is not offered (a saved design resolves its ids via editorBatch).
