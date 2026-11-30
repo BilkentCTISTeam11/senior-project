@@ -191,7 +191,7 @@ export class AuthController {
       dto.currentPassword,
       dto.newPassword,
       req.headers['user-agent'],
-      { surface: requestSurface(req), amr: user.amr },
+      { surface: requestSurface(req), amr: user.amr, signedInAt: user.sat },
     );
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;

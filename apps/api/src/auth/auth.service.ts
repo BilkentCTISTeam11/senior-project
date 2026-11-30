@@ -514,7 +514,13 @@ export class AuthService {
       this.prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
       this.prisma.refreshToken.deleteMany({ where: { userId } }),
     ]);
-    return this.issueTokens(await this.principal(userId), userAgent, undefined, { surface: ctx.surface, amr: ctx.amr ?? ['pwd'], flow: 'continue' });
+    // The new session keeps the old one's sign-in time and methods: a password change neither adds the code nor restarts the cap.
+    return this.issueTokens(await this.principal(userId), userAgent, undefined, {
+      surface: ctx.surface,
+      amr: ctx.amr ?? ['pwd'],
+      signedInAt: ctx.signedInAt,
+      flow: 'continue',
+    });
   }
 
   // ───────────────────────── e-mail verification ─────────────────────────
@@ -655,6 +661,7 @@ export class AuthService {
       vendorStatus: user.vendorStatus,
       vendorRole: user.vendorRole,
       amr: [...amr],
+      ...(signedInAt !== undefined ? { sat: signedInAt } : {}),
       typ: 'access',
     };
     const accessToken = await this.jwt.signAsync(accessPayload, {

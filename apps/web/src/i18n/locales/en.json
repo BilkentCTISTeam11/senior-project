@@ -97,7 +97,10 @@
     "RETYPE_ANCHOR": "This type does not support where this added or detected item is placed (wall, floor or ceiling).",
     "CAPTURED_NOT_FOUND": "This scanned item could not be found.",
     "SESSION_MFA_REQUIRED": "This session was opened without a sign-in code. Sign out and sign in again.",
-    "ADMIN_NOT_ON_PHONE": "This part is not available on the phone; use the admin console on a computer."
+    "ADMIN_NOT_ON_PHONE": "This part is not available on the phone; use the admin console on a computer.",
+    "MFA_ENROLL_REQUIRED": "Your account is ready. Sign in to continue; you will be asked to set up a sign-in code.",
+    "MFA_ENROLL_ON_CONSOLE": "Your account is ready. Sign in on the admin console (on a computer) to set up your sign-in code.",
+    "MFA_REQUIRED": "Sign in and enter your sign-in code."
   },
   "planNames": {
     "user_free": "Free",

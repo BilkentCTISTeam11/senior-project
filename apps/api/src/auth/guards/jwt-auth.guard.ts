@@ -71,6 +71,7 @@ export class JwtAuthGuard implements CanActivate {
       vendorStatus: payload.vendorStatus,
       vendorRole: payload.vendorRole,
       amr: payload.amr,
+      sat: payload.sat,
     };
     return true;
   }

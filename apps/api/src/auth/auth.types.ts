@@ -17,6 +17,8 @@ export interface AuthUser {
   adminAreas?: readonly AdminArea[];
   /** M2: how this session was authenticated (`pwd`, `otp`), from the access token. Absent on tokens issued before M2. */
   amr?: readonly ('pwd' | 'otp')[];
+  /** M1: sign-in time of this session (epoch seconds), from the access token; a password change keeps the session cap. */
+  sat?: number;
 }
 
 export interface AccessTokenPayload {
@@ -28,6 +30,8 @@ export interface AccessTokenPayload {
   vendorRole?: VendorMemberRole;
   /** M2: authentication methods (RFC 8176): `pwd`, plus `otp` once the sign-in code was given. */
   amr?: ('pwd' | 'otp')[];
+  /** M1: sign-in time (epoch seconds), as in the refresh token. */
+  sat?: number;
   /** Token type discriminator so a refresh token can never be used as an access token. */
   typ: 'access';
 }

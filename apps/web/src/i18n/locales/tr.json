@@ -97,7 +97,10 @@
     "RETYPE_ANCHOR": "Bu tür, eklenen ya da algılanan eşyanın yerleşimini (duvar, zemin ya da tavan) desteklemiyor.",
     "CAPTURED_NOT_FOUND": "Taranan eşya bulunamadı.",
     "SESSION_MFA_REQUIRED": "Oturumun doğrulama kodu olmadan açılmış. Çıkış yapıp yeniden giriş yap.",
-    "ADMIN_NOT_ON_PHONE": "Bu bölüm telefonda açık değil; bilgisayardan yönetim panelini kullan."
+    "ADMIN_NOT_ON_PHONE": "Bu bölüm telefonda açık değil; bilgisayardan yönetim panelini kullan.",
+    "MFA_ENROLL_REQUIRED": "Hesabın hazır. Devam etmek için giriş yap; doğrulama kodunu kurman istenecek.",
+    "MFA_ENROLL_ON_CONSOLE": "Hesabın hazır. Doğrulama kodunu kurmak için yönetim panelinden (bilgisayarda) giriş yap.",
+    "MFA_REQUIRED": "Giriş yapıp doğrulama kodunu yaz."
   },
   "planNames": {
     "user_free": "Ücretsiz",

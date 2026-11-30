@@ -21,6 +21,7 @@ const PASSWORD = 'mfa-test-password-1';
 
 const claims = (jwt: string) => JSON.parse(Buffer.from(jwt.split('.')[1]!, 'base64url').toString()) as { amr?: string[]; sat?: number };
 const codeAt = (secret: string, offset = 0) => hotp(base32Decode(secret), totpStep(Date.now()) + offset);
+const codeOf = (secret: string, step: number) => hotp(base32Decode(secret), step);
 
 describe('M2 second factor at sign-in', () => {
   let t: TestApp;
@@ -45,8 +46,10 @@ describe('M2 second factor at sign-in', () => {
     const ticket = first.body.details.ticket as string;
     const start = await t.http().post('/api/v1/auth/mfa/enroll/start').set(CONSOLE).send({ ticket }).expect(200);
     const secret = start.body.secret as string;
-    const done = await t.http().post('/api/v1/auth/mfa/enroll/confirm').set(CONSOLE).send({ ticket, code: codeAt(secret) }).expect(200);
-    return { secret, ...(done.body as { accessToken: string; refreshToken: string; recoveryCodes: string[] }) };
+    // The step is fixed here, so a 30-second boundary during the test cannot change which codes count as used or next.
+    const step = totpStep(Date.now());
+    const done = await t.http().post('/api/v1/auth/mfa/enroll/confirm').set(CONSOLE).send({ ticket, code: codeOf(secret, step) }).expect(200);
+    return { secret, step, ...(done.body as { accessToken: string; refreshToken: string; recoveryCodes: string[] }) };
   }
 
   beforeAll(async () => {
@@ -115,15 +118,15 @@ describe('M2 second factor at sign-in', () => {
 
   it('afterwards every sign-in, the phone included, asks for the code; a code is never accepted twice', async () => {
     const email = await admin();
-    const { secret } = await enrollOnConsole(email);
+    const { secret, step } = await enrollOnConsole(email);
     const challenge = await login(email, APP).expect(401);
     expect(challenge.body.code).toBe('MFA_REQUIRED');
     expect(challenge.body.details.methods).toEqual(['totp', 'recovery']);
     expect(challenge.headers['set-cookie']).toBeUndefined();
     const ticket = challenge.body.details.ticket as string;
     // The set-up already used this step's code.
-    expect((await t.http().post('/api/v1/auth/mfa/verify').set(APP).send({ ticket, code: codeAt(secret) }).expect(401)).body.code).toBe('MFA_CODE_INVALID');
-    const next = codeAt(secret, 1);
+    expect((await t.http().post('/api/v1/auth/mfa/verify').set(APP).send({ ticket, code: codeOf(secret, step) }).expect(401)).body.code).toBe('MFA_CODE_INVALID');
+    const next = codeOf(secret, step + 1);
     const ok = await t.http().post('/api/v1/auth/mfa/verify').set(APP).send({ ticket, code: next }).expect(200);
     expect(claims(ok.body.accessToken).amr).toEqual(['pwd', 'otp']);
     expect(claims(ok.body.refreshToken).amr).toEqual(['pwd', 'otp']);
@@ -150,11 +153,12 @@ describe('M2 second factor at sign-in', () => {
 
   it('wrong codes are limited per ticket and per account, even when the right code follows', async () => {
     const email = await admin();
-    const { secret } = await enrollOnConsole(email);
-    const wrong = (s: string) => (codeAt(s, 1) === '000000' || codeAt(s) === '000000' || codeAt(s, -1) === '000000' ? '999999' : '000000');
+    const { secret, step } = await enrollOnConsole(email);
+    const near = (s: string) => [-1, 0, 1, 2].map((d) => codeOf(s, step + d));
+    const wrong = (s: string) => (near(s).includes('000000') ? '999999' : '000000');
     const ticket = (await login(email).expect(401)).body.details.ticket as string;
     for (let i = 0; i < 5; i++) await t.http().post('/api/v1/auth/mfa/verify').send({ ticket, code: wrong(secret) }).expect(401);
-    const blocked = await t.http().post('/api/v1/auth/mfa/verify').send({ ticket, code: codeAt(secret, 1) }).expect(429);
+    const blocked = await t.http().post('/api/v1/auth/mfa/verify').send({ ticket, code: codeOf(secret, step + 1) }).expect(429);
     expect(blocked.body.code).toBe('MFA_TOO_MANY_ATTEMPTS');
     // A new ticket starts its own count, but the account count (10 in 15 minutes) carries on.
     const ticket2 = (await login(email).expect(401)).body.details.ticket as string;
@@ -181,6 +185,9 @@ describe('M2 second factor at sign-in', () => {
     const { accessToken } = await enrollOnConsole(email);
     const changed = await t.http().post('/api/v1/auth/change-password').set(bearer(accessToken)).send({ currentPassword: PASSWORD, newPassword: `${PASSWORD}-2` }).expect(200);
     expect(claims(changed.body.accessToken).amr).toEqual(['pwd', 'otp']);
+    // M1: the sign-in time is kept, so a password change does not restart the phone session cap.
+    expect(claims(changed.body.refreshToken).sat).toBe(claims(accessToken).sat);
+    expect(claims(accessToken).sat).toEqual(expect.any(Number));
     const user = await t.prisma.user.findUniqueOrThrow({ where: { email } });
     const raw = await t.prisma.$transaction((tx) => t.app.get(AuthService).issuePasswordResetToken(tx, user.id));
     await t.http().post('/api/v1/auth/reset-password').send({ token: raw, password: PASSWORD }).expect(204);
