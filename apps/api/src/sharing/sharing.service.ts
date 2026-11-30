@@ -20,6 +20,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
 import { RoomsService } from '../rooms/rooms.service';
 import { hashToken, newToken, toPublicDesign, toPublicRoom } from './sharing.views';
+import { PUBLIC_VENDOR_INPUT } from '../catalog/public-where';
 
 const DAY = 86_400_000;
 const missing = () =>
@@ -135,7 +136,7 @@ export class SharingService {
       // CV3-01b §3.3 (third allow-list place): a platform template product of a non-DRAFT line, keyed on the binding.
       where: {
         id: { in: ids }, status: 'ACTIVE', deletedAt: null, takenDownAt: null,
-        OR: [{ vendor: { status: 'APPROVED' } }, PLATFORM_SHARE_PRODUCT],
+        OR: [{ vendor: PUBLIC_VENDOR_INPUT }, PLATFORM_SHARE_PRODUCT],
       },
       select: { id: true },
     });

@@ -25,6 +25,7 @@ import {
 import { utcMonth } from '../entitlements/entitlements.service';
 import { MailService } from '../mail/mail.service';
 import { assertMaySignIn } from './account-status';
+import { demoVendorsBlocked, mayUseDemoGatedAccount } from '../common/demo-vendors';
 import { isPlatformAccount } from '../config-lines/platform-owner';
 import { emailReserved, isReservedEmail, RESERVED_VENDOR_SLUGS } from '../common/reserved-identity';
 import { SettingsService } from '../settings/settings.service';
@@ -540,6 +541,23 @@ export class AuthService {
   }
 
   /**
+   * Owner decision 2026-11-30: in production the development seed's demo vendors (common/demo-vendors.ts) never get a
+   * token, by their e-mail domain or by their store's seed slug (a team member of such a store included).
+   */
+  private async isBlockedDemoAccount(user: AuthUser, blocked = demoVendorsBlocked()): Promise<boolean> {
+    if (!blocked) return false;
+    if (!mayUseDemoGatedAccount({ email: user.email }, blocked)) return true;
+    if (!user.vendorId) return false;
+    const vendor = await this.prisma.vendorProfile.findUnique({
+      where: { id: user.vendorId },
+      select: { slug: true, user: { select: { email: true } } },
+    });
+    // Fail closed: a vendor id that no longer resolves gets no token here either.
+    if (!vendor) return true;
+    return !mayUseDemoGatedAccount({ email: user.email, vendorSlug: vendor.slug, vendorOwnerEmail: vendor.user.email }, blocked);
+  }
+
+  /**
    * The one place tokens are minted. CV3-01b §3.3 / review S3: an account bound to a platform vendor never gets a token,
    * whatever its password or status say, on every present and future path (sign-in, refresh, invite accept, password
    * change). `refused` is the caller's own answer (login: the wrong-password answer, so the account is not revealed).
@@ -556,6 +574,7 @@ export class AuthService {
     ctx: MintContext & { rotation?: boolean } = {},
   ): Promise<TokenPair> {
     if (await isPlatformAccount(this.prisma, user.id)) throw refused();
+    if (await this.isBlockedDemoAccount(user)) throw refused();
     const { accessSecret, refreshSecret } = this.config.jwt;
     const nowS = Math.floor(Date.now() / 1000);
     const signedInAt = ctx.rotation ? ctx.signedInAt : (ctx.signedInAt ?? nowS);
