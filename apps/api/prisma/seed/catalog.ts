@@ -49,8 +49,7 @@ interface LocationSeed {
 
 interface VendorSeed {
   email: string;
-  // `seed/catalog.json` still carries a legacy `password` field (its bytes are pinned by the frozen catalogue
-  // artifacts). It is deliberately not read: see seedVendors.
+  // No password here: `seed/catalog.json` carries no credentials (owner decision 2026-11-30); see seedVendors.
   name: string;
   companyName: string;
   slug: string;
