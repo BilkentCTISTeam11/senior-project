@@ -15,7 +15,7 @@ import { AdminMemberStatus, AdminRole, Prisma, Role } from '../generated/prisma/
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { emailReserved, isReservedEmail } from '../common/reserved-identity';
-import { ADMIN_AREAS, AdminAreas, READ_ONLY_ROLES, ROLE_AREAS } from './admin-access';
+import { ADMIN_AREAS, AdminAreas, NotOnPhone, READ_ONLY_ROLES, ROLE_AREAS } from './admin-access';
 
 const INVITE_DAYS = 7;
 /** Shared with the trigger admin_members_keep_super_admin: changes to super admins run one at a time. */
@@ -101,7 +101,8 @@ export class AdminTeamController {
   async me(@CurrentUser() admin: AuthUser) {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: admin.id }, select: { id: true, name: true } });
     const role = admin.adminRole ?? AdminRole.ANALYST;
-    return { ...user, role, areas: ROLE_AREAS[role], readOnly: READ_ONLY_ROLES.includes(role) };
+    // M1: on the phone the reduced list, so the phone's tool list and the console's navigation hide the rest by themselves.
+    return { ...user, role, areas: admin.adminAreas ?? ROLE_AREAS[role], readOnly: READ_ONLY_ROLES.includes(role) };
   }
 
   @Get('admins')
@@ -153,6 +154,7 @@ export class AdminTeamController {
   }
 
   @Get('admins/export.csv')
+  @NotOnPhone()
   @ApiOperation({ summary: '"Yetkileri dışa aktar": members, roles and the areas each role covers' })
   async export(@Res() res: Response, @CurrentUser() admin: AuthUser): Promise<void> {
     const members = await this.prisma.adminMember.findMany({ orderBy: { createdAt: 'asc' }, include: { user: { select: { name: true, email: true } } } });

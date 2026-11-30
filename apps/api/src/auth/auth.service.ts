@@ -36,6 +36,13 @@ import {
   type TokenPair,
 } from './auth.types';
 import { type LoginDto, type RegisterUserDto, type RegisterVendorDto } from './dto/auth.dto';
+import { type Surface } from '../common/surface';
+
+/** Where and when the session being minted started (M1). `signedInAt` (epoch seconds) is copied forward through rotation. */
+export interface MintContext {
+  surface?: Surface;
+  signedInAt?: number;
+}
 
 const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
@@ -73,7 +80,7 @@ export class AuthService {
   // ───────────────────────── registration ─────────────────────────
 
   /** FR-ACC-01: end-user account, immediately active, verification e-mail sent. */
-  async registerUser(dto: RegisterUserDto, userAgent?: string): Promise<TokenPair> {
+  async registerUser(dto: RegisterUserDto, userAgent?: string, ctx: MintContext = {}): Promise<TokenPair> {
     const email = dto.email.toLowerCase().trim();
     await this.assertEmailFree(email);
     const passwordHash = await hashPassword(dto.password);
@@ -98,11 +105,11 @@ export class AuthService {
     });
 
     await this.issueEmailVerification(user.id, user.email, user.name);
-    return this.issueTokens(await this.principal(user.id), userAgent);
+    return this.issueTokens(await this.principal(user.id), userAgent, undefined, ctx);
   }
 
   /** FR-ACC-02: vendor application; account usable but vendor profile stays PENDING until FR-ADM-01. */
-  async registerVendor(dto: RegisterVendorDto, userAgent?: string): Promise<TokenPair> {
+  async registerVendor(dto: RegisterVendorDto, userAgent?: string, ctx: MintContext = {}): Promise<TokenPair> {
     const email = dto.email.toLowerCase().trim();
     await this.assertEmailFree(email);
     const passwordHash = await hashPassword(dto.password);
@@ -152,7 +159,7 @@ export class AuthService {
     if ((await this.settings.get('notify.newVendorApplication')) === 'email') {
       void this.mail.sendVendorApplicationToAdmin(dto.companyName, email);
     }
-    return this.issueTokens(await this.principal(user.id), userAgent);
+    return this.issueTokens(await this.principal(user.id), userAgent, undefined, ctx);
   }
 
   // ───────────────────────── vendor team invites (V19) ─────────────────────────
@@ -178,13 +185,13 @@ export class AuthService {
    * When the address already belongs to a vendor account that has no team any more (the person was removed), that
    * account joins instead: the password has to be the account's own, so an invitation cannot take over an account.
    */
-  async acceptVendorInvite(rawToken: string, password: string, userAgent?: string): Promise<TokenPair> {
+  async acceptVendorInvite(rawToken: string, password: string, userAgent?: string, ctx: MintContext = {}): Promise<TokenPair> {
     const invite = await this.findOpenInvite(rawToken);
     const existing = await this.prisma.user.findUnique({
       where: { email: invite.email },
       include: { vendorMembership: { select: { id: true } } },
     });
-    if (existing) return this.rejoinVendorTeam(invite, existing, password, userAgent);
+    if (existing) return this.rejoinVendorTeam(invite, existing, password, userAgent, ctx);
     const passwordHash = await hashPassword(password);
     const user = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.vendorInvite.updateMany({
@@ -207,7 +214,7 @@ export class AuthService {
       });
       return created;
     });
-    return this.issueTokens(await this.principal(user.id), userAgent);
+    return this.issueTokens(await this.principal(user.id), userAgent, undefined, ctx);
   }
 
   private async rejoinVendorTeam(
@@ -215,6 +222,7 @@ export class AuthService {
     user: { id: string; role: Role; passwordHash: string; deletedAt: Date | null; vendorMembership: { id: string } | null },
     password: string,
     userAgent?: string,
+    ctx: MintContext = {},
   ): Promise<TokenPair> {
     if (user.role !== Role.VENDOR_USER || user.deletedAt || user.vendorMembership) {
       throw new ConflictException({ code: 'EMAIL_TAKEN', message: 'An account with this e-mail already exists.' });
@@ -232,7 +240,7 @@ export class AuthService {
         data: { vendorId: invite.vendorId, userId: user.id, role: VendorMemberRole.MEMBER, jobTitle: invite.jobTitle },
       });
     });
-    return this.issueTokens(await this.principal(user.id), userAgent);
+    return this.issueTokens(await this.principal(user.id), userAgent, undefined, ctx);
   }
 
   private async findOpenInvite(rawToken: string) {
@@ -257,7 +265,7 @@ export class AuthService {
    * Accepting creates a new admin account with the invited role. An address that already has an account is
    * refused: an invitation never turns an existing customer or vendor account into an admin.
    */
-  async acceptAdminInvite(rawToken: string, password: string, userAgent?: string): Promise<TokenPair> {
+  async acceptAdminInvite(rawToken: string, password: string, userAgent?: string, ctx: MintContext = {}): Promise<TokenPair> {
     const invite = await this.findOpenAdminInvite(rawToken);
     const taken = { code: 'EMAIL_TAKEN', message: 'An account with this e-mail already exists.' };
     if (await this.prisma.user.findUnique({ where: { email: invite.email }, select: { id: true } })) throw new ConflictException(taken);
@@ -286,7 +294,7 @@ export class AuthService {
         );
         return created;
       });
-      return this.issueTokens(await this.principal(user.id), userAgent);
+      return this.issueTokens(await this.principal(user.id), userAgent, undefined, ctx);
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new ConflictException(taken);
       throw err;
@@ -302,7 +310,7 @@ export class AuthService {
   // ───────────────────────── login / refresh / logout ─────────────────────────
 
   /** FR-ACC-03: never reveals whether the e-mail or the password was wrong. */
-  async login(dto: LoginDto, userAgent?: string): Promise<TokenPair> {
+  async login(dto: LoginDto, userAgent?: string, ctx: MintContext = {}): Promise<TokenPair> {
     const email = dto.email.toLowerCase().trim();
     const user = await this.prisma.user.findUnique({ where: { email }, include: { adminMember: { select: { status: true } } } });
     const invalid = new UnauthorizedException({
@@ -321,11 +329,11 @@ export class AuthService {
     if (!ok) throw invalid;
     // Only after the password: a suspension is not revealed to someone who does not know it.
     assertMaySignIn(user);
-    return this.issueTokens(await this.principal(user.id), userAgent, () => invalid);
+    return this.issueTokens(await this.principal(user.id), userAgent, () => invalid, { surface: ctx.surface });
   }
 
   /** Rotating refresh: the presented token is revoked and a new pair is issued. */
-  async refresh(refreshToken: string, userAgent?: string): Promise<TokenPair> {
+  async refresh(refreshToken: string, userAgent?: string, ctx: MintContext = {}): Promise<TokenPair> {
     let payload: RefreshTokenPayload;
     try {
       payload = await this.jwt.verifyAsync<RefreshTokenPayload>(refreshToken, {
@@ -360,7 +368,8 @@ export class AuthService {
     const expired = () => new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
     if (!account || account.deletedAt) throw expired();
     assertMaySignIn(account);
-    return this.issueTokens(await this.principal(row.userId), userAgent, expired);
+    // M1: the sign-in time travels through rotation, so a session cap counts from the sign-in, not from the last refresh.
+    return this.issueTokens(await this.principal(row.userId), userAgent, expired, { surface: ctx.surface, signedInAt: payload.sat, rotation: true });
   }
 
   async logout(refreshToken: string | undefined): Promise<void> {
@@ -469,6 +478,7 @@ export class AuthService {
     currentPassword: string,
     newPassword: string,
     userAgent?: string,
+    ctx: MintContext = {},
   ): Promise<TokenPair> {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     if (!(await verifyPassword(user.passwordHash, currentPassword))) {
@@ -488,7 +498,7 @@ export class AuthService {
       this.prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
       this.prisma.refreshToken.deleteMany({ where: { userId } }),
     ]);
-    return this.issueTokens(await this.principal(userId), userAgent);
+    return this.issueTokens(await this.principal(userId), userAgent, undefined, { surface: ctx.surface });
   }
 
   // ───────────────────────── e-mail verification ─────────────────────────
@@ -533,14 +543,32 @@ export class AuthService {
    * The one place tokens are minted. CV3-01b §3.3 / review S3: an account bound to a platform vendor never gets a token,
    * whatever its password or status say, on every present and future path (sign-in, refresh, invite accept, password
    * change). `refused` is the caller's own answer (login: the wrong-password answer, so the account is not revealed).
+   *
+   * M1: an admin session on the phone (`app` surface) ends `APP_ADMIN_SESSION_TTL` after its sign-in, however often it is
+   * refreshed: the sign-in time is carried in the refresh token (`sat`) and both expiries are cut at it. A refresh on the phone
+   * of an admin token that has no sign-in time (issued before this rule) is refused while the cap is set. The same token
+   * refreshed on another surface is not capped.
    */
   private async issueTokens(
     user: AuthUser,
     userAgent?: string,
     refused: () => Error = () => new UnauthorizedException({ code: 'INVALID_CREDENTIALS', message: 'E-mail or password is incorrect.' }),
+    ctx: MintContext & { rotation?: boolean } = {},
   ): Promise<TokenPair> {
     if (await isPlatformAccount(this.prisma, user.id)) throw refused();
-    const { accessSecret, refreshSecret, accessTtl, refreshTtl } = this.config.jwt;
+    const { accessSecret, refreshSecret } = this.config.jwt;
+    const nowS = Math.floor(Date.now() / 1000);
+    const signedInAt = ctx.rotation ? ctx.signedInAt : (ctx.signedInAt ?? nowS);
+    let accessSeconds = ttlToSeconds(this.config.jwt.accessTtl);
+    let refreshSeconds = ttlToSeconds(this.config.jwt.refreshTtl);
+    const cap = this.config.appAdmin.sessionTtl;
+    if (cap && ctx.surface === 'app' && user.role === Role.ADMIN) {
+      if (signedInAt === undefined) throw refused();
+      const left = signedInAt + ttlToSeconds(cap) - nowS;
+      if (left <= 0) throw refused();
+      accessSeconds = Math.min(accessSeconds, left);
+      refreshSeconds = Math.min(refreshSeconds, left);
+    }
     const accessPayload: AccessTokenPayload = {
       sub: user.id,
       email: user.email,
@@ -552,26 +580,26 @@ export class AuthService {
     };
     const accessToken = await this.jwt.signAsync(accessPayload, {
       secret: accessSecret,
-      expiresIn: ttlToSeconds(accessTtl),
+      expiresIn: accessSeconds,
     });
 
     const jti = randomBytes(16).toString('hex');
-    const refreshPayload: RefreshTokenPayload = { sub: user.id, jti, typ: 'refresh' };
+    const refreshPayload: RefreshTokenPayload = { sub: user.id, jti, typ: 'refresh', ...(signedInAt !== undefined ? { sat: signedInAt } : {}) };
     const refreshToken = await this.jwt.signAsync(refreshPayload, {
       secret: refreshSecret,
-      expiresIn: ttlToSeconds(refreshTtl),
+      expiresIn: refreshSeconds,
     });
     await this.prisma.refreshToken.create({
       data: {
         id: jti,
         userId: user.id,
         tokenHash: sha256(refreshToken),
-        expiresAt: new Date(Date.now() + ttlToSeconds(refreshTtl) * 1000),
+        expiresAt: new Date(Date.now() + refreshSeconds * 1000),
         userAgent: userAgent?.slice(0, 250),
       },
     });
 
-    return { accessToken, refreshToken, expiresIn: ttlToSeconds(accessTtl) };
+    return { accessToken, refreshToken, expiresIn: accessSeconds };
   }
 
   private async issueEmailVerification(userId: string, email: string, name: string): Promise<void> {

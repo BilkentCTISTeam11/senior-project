@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiConflictResponse, ApiOkResponse, ApiOperation, ApiPro
 import { Transform } from 'class-transformer';
 import { IsDateString, IsEnum, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
 import { type Response } from 'express';
-import { AdminAreas } from './admin-access';
+import { AdminAreas, NotOnPhone } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { type AuthUser } from '../auth/auth.types';
@@ -165,6 +165,7 @@ export class AdminVendorsController {
   }
 
   @Get('export.csv')
+  @NotOnPhone()
   @ApiOperation({ summary: 'Every vendor matching the filters as CSV (A01 "Dışa Aktar"; streamed, never truncated)' })
   @ApiProduces('text/csv')
   async export(@Query() query: VendorFilterQuery, @Res() res: Response): Promise<void> {

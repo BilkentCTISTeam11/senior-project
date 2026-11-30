@@ -7,6 +7,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { ApiErrorDto } from '../../common/dto/api-error.response';
 import { Role } from '../../generated/prisma/client';
+import { NotOnPhone } from '../admin-access';
 import { ThrottlePerUser } from '../../rate-limit/per-user-throttle';
 import { ApproveDto, CropUrlDto, CropUrlResponse, ExportQuery, LabelsSavedResponse, ProposeDto, PutLabelsDto, TasksQuery, VersionQuery } from './room-match-calibration.dto';
 import { RoomMatchCalibrationGuard } from './room-match-calibration.guard';
@@ -84,6 +85,7 @@ export class RoomMatchCalibrationController {
   @ThrottlePerUser(20, 3_600_000)
   @Header('Cache-Control', NO_STORE)
   @Get('export')
+  @NotOnPhone()
   @ApiOperation({ summary: 'Labels as CSV or JSON: derived ids, scores and enums only (no image, name or URL); audit-logged' })
   async export(@CurrentUser() user: AuthUser, @Query() q: ExportQuery, @Res() res: Response) {
     const out = await this.service.export(user.id, q.format ?? 'csv', q.matcherVersion);

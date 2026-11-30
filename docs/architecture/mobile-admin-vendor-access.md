@@ -340,6 +340,20 @@ Order: `M1`, then `M2a` (both edit `auth.service.ts`, so one after the other); t
 side; `M3` and `M4` any time after `M2a`; `M5`, then `M6` (M6 reuses M5's key). Founder setup for M6 can start
 now, since store enrollment takes days.
 
+#### Implementation notes (M1)
+
+- P3a and P4 of the subdomain plan were not on `main` when M1 was built, so M1 carries the smallest slice it needs:
+  `apps/api/src/common/surface.ts` reads `X-Renoda-Surface` (missing or unknown = `all`, no rule applies), and
+  `infra/Caddyfile.tunnel` gains the host map of section 4.2 with `header_up X-Renoda-Surface` on every proxy (the client's
+  value is always replaced). None of the P4 path rules, redirects or headers are added; P4 extends this map.
+- `APP_ADMIN_AREAS` unset means the **MD1 set** (everything except `admins` and `settings`), not "all areas": the rule only
+  applies once `MOBILE_SURFACE=app`, so the decided set is what the founder gets by that one switch.
+- On the phone, a refused route answers `403 ADMIN_NOT_ON_PHONE` when the admin may use it on the computer, and the ordinary
+  `ADMIN_AREA_FORBIDDEN` otherwise. Marked `@NotOnPhone()`: the costs controller and the six CSV exports (including the
+  owner-only calibration export).
+- Session cap: the sign-in time is the `sat` claim of the refresh token. A phone refresh of an admin token without it
+  (issued before M1) is refused while `APP_ADMIN_SESSION_TTL` is set, so the cap cannot be skipped with an old session.
+
 ### Decisions for the founder
 
 | # | Decision | Options | Recommendation |

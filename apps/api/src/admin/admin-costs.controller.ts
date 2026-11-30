@@ -15,7 +15,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { AssetSourceFormat as SourceFormat, AssetStatus, InteractionType, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
-import { AdminAreas } from './admin-access';
+import { AdminAreas, NotOnPhone } from './admin-access';
 import { AiCostsQuery, AiCostsResponseDto } from './admin-ai-costs.dto';
 import { adminAiCosts } from './admin-ai-costs.query';
 
@@ -52,6 +52,8 @@ const QUEUED: AssetStatus[] = [AssetStatus.PENDING, AssetStatus.CONVERTING, Asse
 @ApiBearerAuth()
 @Roles(Role.ADMIN)
 @AdminAreas('settings', 'catalog')
+// M1 / MD1: costs stay on the computer; `catalog` alone would otherwise reach them from the phone.
+@NotOnPhone()
 @Controller('admin/costs')
 export class AdminCostsController {
   constructor(

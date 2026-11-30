@@ -5,6 +5,7 @@ import { type Request, type Response } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
 import { Public } from '../common/decorators/public.decorator';
+import { requestSurface } from '../common/surface';
 import { AppConfigService } from '../config/app-config.service';
 import { AuthService } from './auth.service';
 import { type AuthUser, type TokenPair } from './auth.types';
@@ -37,7 +38,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
-    const tokens = await this.auth.registerUser(dto, req.headers['user-agent']);
+    const tokens = await this.auth.registerUser(dto, req.headers['user-agent'], { surface: requestSurface(req) });
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }
@@ -52,7 +53,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
-    const tokens = await this.auth.registerVendor(dto, req.headers['user-agent']);
+    const tokens = await this.auth.registerVendor(dto, req.headers['user-agent'], { surface: requestSurface(req) });
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }
@@ -75,7 +76,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
-    const tokens = await this.auth.acceptVendorInvite(dto.token, dto.password, req.headers['user-agent']);
+    const tokens = await this.auth.acceptVendorInvite(dto.token, dto.password, req.headers['user-agent'], { surface: requestSurface(req) });
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }
@@ -98,7 +99,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
-    const tokens = await this.auth.acceptAdminInvite(dto.token, dto.password, req.headers['user-agent']);
+    const tokens = await this.auth.acceptAdminInvite(dto.token, dto.password, req.headers['user-agent'], { surface: requestSurface(req) });
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }
@@ -114,7 +115,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
-    const tokens = await this.auth.login(dto, req.headers['user-agent']);
+    const tokens = await this.auth.login(dto, req.headers['user-agent'], { surface: requestSurface(req) });
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }
@@ -131,7 +132,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
     const presented = dto.refreshToken ?? (req.cookies?.[REFRESH_COOKIE] as string | undefined) ?? '';
-    const tokens = await this.auth.refresh(presented, req.headers['user-agent']);
+    const tokens = await this.auth.refresh(presented, req.headers['user-agent'], { surface: requestSurface(req) });
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }
@@ -187,6 +188,7 @@ export class AuthController {
       dto.currentPassword,
       dto.newPassword,
       req.headers['user-agent'],
+      { surface: requestSurface(req) },
     );
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
