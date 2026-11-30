@@ -7,6 +7,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { groupCountByVendor, newestGroupIds } from './product-families.query';
 import { ProductsService } from './products.service';
+import { PUBLIC_VENDOR_INPUT } from './public-where';
 
 /** Public vendor profile (FR-CAT-08) and the map data source (FR-MAP-01/02/03). */
 @ApiTags('catalog')
@@ -24,7 +25,7 @@ export class VendorsPublicController {
   @ApiOkResponse({ type: VendorProfileResponse })
   async profile(@Param('slug') slug: string) {
     const v = await this.prisma.vendorProfile.findFirst({
-      where: { slug, status: 'APPROVED' },
+      where: { slug, ...PUBLIC_VENDOR_INPUT },
       include: { locations: true },
     });
     if (!v) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Vendor not found.' });
@@ -61,7 +62,7 @@ export class VendorsPublicController {
         latitude: { not: null },
         longitude: { not: null },
         vendor: {
-          status: 'APPROVED',
+          ...PUBLIC_VENDOR_INPUT,
           ...(vendor ? { slug: vendor } : {}),
           ...(category
             ? { products: { some: { status: 'ACTIVE', deletedAt: null, takenDownAt: null, category: { OR: [{ slug: category }, { parent: { slug: category } }, { parent: { parent: { slug: category } } }] } } } }

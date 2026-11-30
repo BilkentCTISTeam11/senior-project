@@ -35,7 +35,7 @@ export function uuidV5(name: string, namespace = NAMESPACE): string {
 export const EVAL_USER_ID = uuidV5('user:eval');
 export const roomIdOf = (key: RoomKey): string => uuidV5(`room:${key}`);
 
-const SEED_ROOMS = resolve(__dirname, '../../../../../seed/rooms');
+const SEED_ROOMS = resolve(__dirname, '../../../assets/rooms');
 const HARD_ROOMS = resolve(__dirname, 'hard-rooms');
 const HARDSUITE_ROOMS = resolve(__dirname, 'hardsuite-rooms');
 export const loadFixture = (): CatalogueFixture => JSON.parse(readFileSync(resolve(__dirname, 'catalogue.fixture.json'), 'utf8')) as CatalogueFixture;

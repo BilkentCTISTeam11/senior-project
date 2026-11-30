@@ -1353,7 +1353,6 @@
   "vendors": [
     {
       "email": "lal-ev@vendor.keyif.local",
-      "password": "vendor12345",
       "name": "Selin Aksoy",
       "companyName": "Lâl Ev Tasarım",
       "slug": "lal-ev",
@@ -1383,7 +1382,6 @@
     },
     {
       "email": "mera-form@vendor.keyif.local",
-      "password": "vendor12345",
       "name": "Barış Erdem",
       "companyName": "Mera Form Mobilya",
       "slug": "mera-form",
@@ -1405,7 +1403,6 @@
     },
     {
       "email": "odak-nesne@vendor.keyif.local",
-      "password": "vendor12345",
       "name": "Derya Öztürk",
       "companyName": "Odak Nesne Atölyesi",
       "slug": "odak-nesne",

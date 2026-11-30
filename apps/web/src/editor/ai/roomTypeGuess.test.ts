@@ -28,7 +28,7 @@ describe('guessRoomType: names', () => {
     ['Bathroom', 'BATHROOM'], ['Guest wc', 'BATHROOM'],
     ['Office', 'STUDY'], ['Study', 'STUDY'],
     ['Master bed', 'BEDROOM'], ['Guest bath', 'BATHROOM'], ['BED', 'BEDROOM'], ['Kids bed', 'KIDS'],
-    // upper-case Turkish, suffixes, seed template names (seed/rooms/index.json)
+    // upper-case Turkish, suffixes, seed template names (apps/api/assets/rooms/index.json)
     ['YATAK ODASI', 'BEDROOM'], ['ÇOCUK', 'KIDS'], ['Çocuk', 'KIDS'], ['ÇALIŞMA ODASI', 'STUDY'], ['KIDS ROOM', 'KIDS'],
     ['Küçük Yatak Odası', 'BEDROOM'], ['Geniş Yatak Odası', 'BEDROOM'], ['Yemek Odası', 'DINING'], ['Salonumuz', 'LIVING'],
   ] as const)('%s → %s', (name, room) => {
