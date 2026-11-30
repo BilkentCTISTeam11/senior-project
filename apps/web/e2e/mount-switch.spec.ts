@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { seedAdminPassword } from './seedAccounts';
 
 /**
  * CV2-07b: the floor ↔ wall mount switch and the "Montelenebilir" catalogue chip, end to end.
@@ -63,7 +64,7 @@ async function approvedVendor(request: APIRequestContext) {
   });
   expect(registration.ok()).toBeTruthy();
 
-  const admin = await login(request, 'admin@keyif.local', 'admin12345');
+  const admin = await login(request, 'admin@keyif.local', seedAdminPassword());
   const pending = await request.get(
     `/api/v1/admin/vendors?status=PENDING&q=${encodeURIComponent(email)}`,
     { headers: admin },

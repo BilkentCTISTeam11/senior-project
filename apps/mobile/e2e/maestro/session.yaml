@@ -1,9 +1,9 @@
 # Native session flow (iOS Simulator / Android). Needs the dev client installed and Metro running.
-# Run: maestro test apps/mobile/e2e/maestro/session.yaml  (seed account from `pnpm seed`)
+# Run: maestro test -e PASSWORD="$ADMIN_PASSWORD" apps/mobile/e2e/maestro/session.yaml
+# (seed admin from `pnpm seed`; PASSWORD is the ADMIN_PASSWORD the seed used, never written here)
 appId: com.keyif.app
 env:
   EMAIL: admin@keyif.local
-  PASSWORD: admin12345
 ---
 - launchApp:
     stopApp: true

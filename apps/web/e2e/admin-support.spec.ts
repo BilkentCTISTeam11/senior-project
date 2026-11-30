@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { seedAdminPassword } from './seedAccounts';
 
 test('admin support capability persists true and false on its own category', async ({
   page,
@@ -6,7 +7,7 @@ test('admin support capability persists true and false on its own category', asy
   const auth = await page.request.post('/api/v1/auth/login', {
     data: {
       email: process.env.ADMIN_EMAIL ?? 'admin@keyif.local',
-      password: process.env.ADMIN_PASSWORD ?? 'admin12345',
+      password: seedAdminPassword(),
     },
   });
   expect(auth.ok()).toBeTruthy();

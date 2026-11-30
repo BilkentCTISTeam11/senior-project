@@ -52,7 +52,7 @@ FR-FAV-01, NFR-USE-07/08/09, NFR-LEG-05, NFR-PERF-11.
 6. **Web e2e harness for the mobile app** `apps/mobile/e2e/web/`: `playwright.config.ts` (baseURL
    `http://127.0.0.1:8081`, project `phone` = 390×844, `isMobile`, `hasTouch`, locale `en-US`; `reuseExistingServer`
    — Metro is already running, do not start it), add `@playwright/test` (same version as apps/web) as a mobile
-   devDependency and script `test:e2e:web`. Specs: `session.spec.ts` (guest → sign in admin@keyif.local/admin12345 →
+   devDependency and script `test:e2e:web`. Specs: `session.spec.ts` (guest → sign in admin@keyif.local/<former dev admin default> →
    profile shows name + plan → reload keeps session → sign out → guest) and `discover.spec.ts` (guest sees sign-in
    card + products; category chip filters; scroll loads a second page; card photo swipe does not navigate; tapping a
    card opens `/product/<slug>`; guest heart → gate → sign in → back on Discover; signed-in heart toggles and

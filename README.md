@@ -66,7 +66,12 @@ pnpm dev                                # api :3000, web :5173, worker
 - API docs: http://localhost:3000/docs
 - Mail (dev inbox): http://localhost:8025 · S3 console: http://localhost:9001
 
-Accounts after `pnpm seed`: admin `admin@keyif.local` / `admin12345`; vendors `<slug>@vendor.keyif.local` / `vendor12345` (see `seed/catalog.json`).
+Accounts after `pnpm seed`: admin `admin@keyif.local` (password: `ADMIN_PASSWORD`) and the three demo vendors
+`<slug>@vendor.keyif.local` (see `seed/catalog.json`; password: `SEED_VENDOR_PASSWORD`). No password is written in the
+repo: set both in `.env` (16+ characters, your own), or leave them blank and `pnpm seed` makes random ones for that run
+and prints them once on your console. Every `pnpm seed` writes these passwords again, so re-run it after changing them.
+Web and mobile e2e that sign in as these accounts read the same two variables from the shell or `.env`; Maestro flows
+take them as `-e PASSWORD=...` / `-e VENDOR_PASSWORD=...` (see the comment at the top of each flow).
 
 ## Verification
 

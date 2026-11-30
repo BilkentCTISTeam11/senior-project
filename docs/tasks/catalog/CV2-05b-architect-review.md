@@ -507,7 +507,7 @@ the platform template rooms contain no product references (I checked the files; 
 Additions for the 05L spec:
 - **R2-7 (Medium).** The legacy seed is the re-creation vector. `docs/ops/deploy.md` documents `pnpm seed` for first deploy and CI runs it, and it upserts
   the 45 slugs and resets credentials of its three vendors. After 05L deletes the Kenney products, any rerun against live or a local DB resurrects
-  them and reapplies the public password `vendor12345`. 05L must (a) refuse the legacy seed on the live profile, or remove the Kenney products from the
+  them and reapplies the former public dev vendor password. 05L must (a) refuse the legacy seed on the live profile, or remove the Kenney products from the
   legacy seed for non-CI use, and (b) state what happens to the three legacy vendors (kept, retired or deleted), since the plan only mentions products.
 - **R2-8 (Low).** Include `product_variants` explicitly in the inventory (scenes carry `variantId`, which the plan sets to NULL), and any cached product
   snapshots in saved designs or inquiries (name/price/size), not only ids. State how aggregates (`average_score`, `review_count`, `place_count`) on the

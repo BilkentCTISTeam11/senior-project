@@ -1,9 +1,9 @@
-/* global http, json, MESSAGE_BODY, output */
-// The public local seed credentials belong to Mera Form, the owner of ince-ahsap-sandalye.
+/* global http, json, MESSAGE_BODY, VENDOR_PASSWORD, output */
+// Signs in as the seeded vendor Mera Form (owner of ince-ahsap-sandalye); VENDOR_PASSWORD comes from the flow (-e).
 var api = 'http://localhost:3000/api/v1';
 var login = http.post(api + '/auth/login', {
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ email: 'mera-form@vendor.keyif.local', password: 'vendor12345' })
+  body: JSON.stringify({ email: 'mera-form@vendor.keyif.local', password: VENDOR_PASSWORD })
 });
 if (login.status !== 200) throw new Error('Seed vendor sign-in failed');
 var token = json(login.body).accessToken;
