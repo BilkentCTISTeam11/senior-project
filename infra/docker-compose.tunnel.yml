@@ -73,6 +73,11 @@ services:
         VITE_ROOM_MATCH_CALIBRATION: ${VITE_ROOM_MATCH_CALIBRATION:-}
     environment:
       MOBILE_HOST: ${MOBILE_HOST:?set MOBILE_HOST}
+      # Surface map in Caddyfile.tunnel (M1/M2 of docs/architecture/mobile-admin-vendor-access.md); unset = today.
+      ADMIN_HOST: ${ADMIN_HOST:-admin.invalid}
+      PARTNER_HOST: ${PARTNER_HOST:-partner.invalid}
+      MOBILE_SURFACE: ${MOBILE_SURFACE:-all}
+      SURFACE_DEFAULT: ${SURFACE_DEFAULT:-all}
     ports: !reset []
     volumes:
       - ./Caddyfile.tunnel:/etc/caddy/Caddyfile:ro

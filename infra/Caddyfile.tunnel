@@ -27,6 +27,18 @@
 :80 {
 	encode zstd gzip
 
+	# The surface this host serves (docs/architecture/subdomains-partner-admin.md 2.1, 4.2), sent to the API as
+	# X-Renoda-Surface on every proxied request; header_up replaces any value the client sent, so only this map decides.
+	# With nothing set every host is `all` and the API behaves exactly as before. MOBILE_SURFACE=app turns on the phone rules
+	# (smaller admin toolbox, admin session cap: docs/architecture/mobile-admin-vendor-access.md M1); ADMIN_HOST names the
+	# Access-protected admin console host, the only place an admin can set up the sign-in code (M2).
+	map {host} {renoda_surface} {
+		{$ADMIN_HOST:admin.invalid} admin
+		{$PARTNER_HOST:partner.invalid} partner
+		{$MOBILE_HOST} {$MOBILE_SURFACE:all}
+		default {$SURFACE_DEFAULT:all}
+	}
+
 	# Closed demo: nobody signs up from the mobile hostname, and the API reference stays private
 	# there. Accounts are created on PUBLIC_HOST (behind Access) or by the admin.
 	handle /api/* {
@@ -39,6 +51,7 @@
 		reverse_proxy api:3000 {
 			header_up X-Forwarded-For {client_ip}
 			header_up X-Forwarded-Proto https
+			header_up X-Renoda-Surface {renoda_surface}
 		}
 	}
 	handle /docs* {
@@ -47,6 +60,7 @@
 		reverse_proxy api:3000 {
 			header_up X-Forwarded-For {client_ip}
 			header_up X-Forwarded-Proto https
+			header_up X-Renoda-Surface {renoda_surface}
 		}
 	}
 
@@ -61,6 +75,7 @@ Disallow: /
 		reverse_proxy api:3000 {
 			header_up X-Forwarded-For {client_ip}
 			header_up X-Forwarded-Proto https
+			header_up X-Renoda-Surface {renoda_surface}
 		}
 	}
 	handle /sitemap.xml {
@@ -70,6 +85,7 @@ Disallow: /
 		reverse_proxy api:3000 {
 			header_up X-Forwarded-For {client_ip}
 			header_up X-Forwarded-Proto https
+			header_up X-Renoda-Surface {renoda_surface}
 		}
 	}
 
@@ -83,6 +99,7 @@ Disallow: /
 		reverse_proxy api:3000 {
 			header_up X-Forwarded-For {client_ip}
 			header_up X-Forwarded-Proto https
+			header_up X-Renoda-Surface {renoda_surface}
 			# A hung API must not hang the page: after 5 s the error route below serves the SPA.
 			transport http {
 				response_header_timeout 5s

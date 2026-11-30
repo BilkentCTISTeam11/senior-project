@@ -3,6 +3,7 @@ import { availableParallelism } from 'node:os';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type Env } from './env.schema';
+import { type AdminArea, DEFAULT_APP_ADMIN_AREAS, parseAdminAreas } from '../admin/admin-areas';
 import { evidenceProbeUrlBases } from './evidence-storage';
 import { privateBucketCredentials, type PrivateS3Options } from './private-storage.config';
 
@@ -118,6 +119,12 @@ export class AppConfigService {
 
   get redisUrl(): string {
     return this.get('REDIS_URL');
+  }
+
+  /** M1: the admin toolbox on the phone (`app` surface). `sessionTtl` unset = no cap. */
+  get appAdmin(): { areas: readonly AdminArea[]; sessionTtl: string | undefined } {
+    const raw = this.get('APP_ADMIN_AREAS');
+    return { areas: raw ? parseAdminAreas(raw).areas : DEFAULT_APP_ADMIN_AREAS, sessionTtl: this.get('APP_ADMIN_SESSION_TTL') };
   }
 
   get jwt(): {

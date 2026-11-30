@@ -1,3 +1,4 @@
+import { type AdminArea } from '../admin/admin-areas';
 import { type AdminRole, type Role, type VendorMemberRole, type VendorStatus } from '../generated/prisma/client';
 
 /** Principal attached to `req.user` after bearer verification. Kept small; hydrate on demand. */
@@ -12,6 +13,8 @@ export interface AuthUser {
   vendorRole?: VendorMemberRole;
   /** A14: set by RolesGuard on admin routes from the live membership (never from the token). */
   adminRole?: AdminRole;
+  /** M1: the areas that role covers on this request's surface (reduced on the phone); set with `adminRole`. */
+  adminAreas?: readonly AdminArea[];
 }
 
 export interface AccessTokenPayload {
@@ -30,6 +33,8 @@ export interface RefreshTokenPayload {
   /** Row id in refresh_tokens; lets us revoke a single session. */
   jti: string;
   typ: 'refresh';
+  /** M1: when the session was signed in (epoch seconds), copied forward on every rotation. Absent on tokens issued before. */
+  sat?: number;
 }
 
 export interface TokenPair {

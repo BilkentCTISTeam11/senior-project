@@ -4,6 +4,7 @@ import { isAiModelPriced } from '../ai/ai-pricing';
 import { evidenceStorageError } from './evidence-storage';
 import { layoutCaptureDirError } from './layout-capture-dir';
 import { privateStorageProblems } from './private-storage.config';
+import { parseAdminAreas } from '../admin/admin-areas';
 
 /** Empty or blank counts as unset (compose passes `${X:-}` as an empty string). */
 const optionalString = z
@@ -135,6 +136,14 @@ export const envSchema = z.object({
   CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS: optionalString.pipe(z.string().min(32).optional()),
   JWT_ACCESS_TTL: z.string().default('15m'),
   JWT_REFRESH_TTL: z.string().default('30d'),
+  /**
+   * M1 (docs/architecture/mobile-admin-vendor-access.md): only read on the phone surface (`X-Renoda-Surface: app`, which Caddy
+   * sends only once MOBILE_SURFACE=app). APP_ADMIN_AREAS: comma-separated console areas an admin may use there; unset = the
+   * founder's MD1 set (everything except `admins` and `settings`). An unknown name stops the boot. APP_ADMIN_SESSION_TTL: the
+   * longest an admin session started or refreshed on the phone lives after its sign-in (e.g. `12h`); unset = no cap (today).
+   */
+  APP_ADMIN_AREAS: optionalString,
+  APP_ADMIN_SESSION_TTL: optionalString.pipe(z.string().regex(/^\d+[smhd]$/, 'must look like 12h').optional()),
 
   S3_ENDPOINT: z.string().url(),
   S3_REGION: z.string().default('auto'),
@@ -263,6 +272,11 @@ export const envSchema = z.object({
   for (const problem of privateStorageProblems(env)) ctx.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
   if (env.NODE_ENV === 'production' && !env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY'], message: 'is required in production (>= 32 characters, kept for as long as consent evidence is kept)' });
+  }
+  if (env.APP_ADMIN_AREAS) {
+    const { areas, unknown } = parseAdminAreas(env.APP_ADMIN_AREAS);
+    if (unknown.length > 0) ctx.addIssue({ code: 'custom', path: ['APP_ADMIN_AREAS'], message: `unknown area(s): ${unknown.join(', ')}` });
+    else if (areas.length === 0) ctx.addIssue({ code: 'custom', path: ['APP_ADMIN_AREAS'], message: 'names no area' });
   }
   if (env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS && env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS === env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS'], message: 'must differ from CONSENT_EVIDENCE_HMAC_KEY' });

@@ -198,3 +198,22 @@ describe('SQ-02a enrichment model', () => {
     expect(() => validateEnv({ ...base, AI_ENRICH_MODEL: 'secret-unpriced-value' })).not.toThrow('secret-unpriced-value');
   });
 });
+
+describe('M1 phone admin settings', () => {
+  it('are unset by default (no cap; the MD1 area set applies only on the phone surface)', () => {
+    const env = validateEnv({ ...BASE });
+    expect(env.APP_ADMIN_AREAS).toBeUndefined();
+    expect(env.APP_ADMIN_SESSION_TTL).toBeUndefined();
+    expect(validateEnv({ ...BASE, APP_ADMIN_AREAS: '', APP_ADMIN_SESSION_TTL: '' }).APP_ADMIN_SESSION_TTL).toBeUndefined();
+  });
+  it('accept a valid list and duration', () => {
+    const env = validateEnv({ ...BASE, APP_ADMIN_AREAS: 'vendors,catalog', APP_ADMIN_SESSION_TTL: '12h' });
+    expect(env.APP_ADMIN_AREAS).toBe('vendors,catalog');
+    expect(env.APP_ADMIN_SESSION_TTL).toBe('12h');
+  });
+  it('stop the boot on an unknown area, an empty list or a malformed duration', () => {
+    expect(() => validateEnv({ ...BASE, APP_ADMIN_AREAS: 'vendors,costs' })).toThrow(/APP_ADMIN_AREAS: unknown area\(s\): costs/);
+    expect(() => validateEnv({ ...BASE, APP_ADMIN_AREAS: ' , ' })).toThrow(/APP_ADMIN_AREAS: names no area/);
+    expect(() => validateEnv({ ...BASE, APP_ADMIN_SESSION_TTL: '12 hours' })).toThrow(/APP_ADMIN_SESSION_TTL/);
+  });
+});

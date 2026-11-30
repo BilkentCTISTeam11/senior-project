@@ -7,7 +7,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { Prisma, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
-import { ADMIN_AREAS, AdminAreas } from './admin-access';
+import { ADMIN_AREAS, AdminAreas, NotOnPhone } from './admin-access';
 import { AdminProductModerationService } from './admin-product-moderation.service';
 import { ACTIVE_WINDOW_DAYS, AdminVendorInsightsService } from './admin-vendor-insights.service';
 
@@ -126,6 +126,7 @@ export class AdminInsightsController {
   }
 
   @Get('overview/export.csv')
+  @NotOnPhone()
   @ApiOperation({ summary: '"Rapor indir": the overview figures as CSV' })
   async exportOverview(@Res() res: Response): Promise<void> {
     const o = await this.overview();
@@ -263,6 +264,7 @@ export class AdminInsightsController {
   }
 
   @Get('analytics/export.csv')
+  @NotOnPhone()
   @ApiOperation({ summary: '"Rapor indir": the analytics trend and cards as CSV' })
   async exportAnalytics(@Query() query: AnalyticsQuery, @Res() res: Response): Promise<void> {
     const a = await this.analytics(query);
