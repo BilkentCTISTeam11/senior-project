@@ -18,11 +18,14 @@ interface RoomIndexEntry {
   file: string;
 }
 
-/** Walks up from `from` to the first directory holding `seed/rooms/index.json` (repo checkout or the API image). */
+/**
+ * Walks up from `from` to the first directory holding `assets/rooms/index.json`: `apps/api/assets/rooms` in a checkout,
+ * `/app/api/assets/rooms` in the API image. Runtime assets, not seed data (the image ships no `seed/`).
+ */
 export function findRoomTemplatesDir(from: string = __dirname): string | null {
   let dir = path.resolve(from);
   for (;;) {
-    const candidate = path.join(dir, 'seed', 'rooms');
+    const candidate = path.join(dir, 'assets', 'rooms');
     if (existsSync(path.join(candidate, 'index.json'))) return candidate;
     const parent = path.dirname(dir);
     if (parent === dir) return null;

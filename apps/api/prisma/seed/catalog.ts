@@ -49,8 +49,7 @@ interface LocationSeed {
 
 interface VendorSeed {
   email: string;
-  // `seed/catalog.json` still carries a legacy `password` field (its bytes are pinned by the frozen catalogue
-  // artifacts). It is deliberately not read: see seedVendors.
+  // No password here: `seed/catalog.json` carries no credentials (owner decision 2026-11-30); see seedVendors.
   name: string;
   companyName: string;
   slug: string;
@@ -689,7 +688,8 @@ async function seedProducts(
 }
 
 async function seedRooms(prisma: PrismaClient): Promise<void> {
-  const { templates, openings } = await seedRoomTemplates(prisma, path.join(seedRoot, 'rooms'));
+  // The same runtime assets the production bootstrap uses (apps/api/assets/rooms), not seed data.
+  const { templates, openings } = await seedRoomTemplates(prisma, path.join(repoRoot, 'apps/api/assets/rooms'));
   console.log(`room templates: ${templates} upserted`);
   console.log(`room openings: ${openings} replaced`);
 }

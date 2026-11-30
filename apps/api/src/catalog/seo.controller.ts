@@ -3,6 +3,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { Public } from '../common/decorators/public.decorator';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from './public-where';
 
 /** Public pages of the web client that belong in a sitemap (router.tsx). Private areas are never listed. */
 export const SITEMAP_STATIC_PATHS = ['/', '/search', '/map', '/credits', '/privacy'];
@@ -92,13 +93,13 @@ export class SeoController {
     if (!this.indexing()) return sitemapXml(this.base(), []);
     const [products, vendors] = await Promise.all([
       this.prisma.product.findMany({
-        where: { status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
+        where: PUBLIC_PRODUCT_INPUT,
         select: { slug: true, updatedAt: true },
         orderBy: { slug: 'asc' },
         take: 45_000,
       }),
       this.prisma.vendorProfile.findMany({
-        where: { status: 'APPROVED' },
+        where: PUBLIC_VENDOR_INPUT,
         select: { slug: true, updatedAt: true },
         orderBy: { slug: 'asc' },
       }),
