@@ -36,7 +36,9 @@ RUN pnpm --filter './packages/*' build \
 # No development seed and no env templates in the image (owner decision 2026-11-30). `pnpm deploy` copies the whole package,
 # so the seed code under apps/api/prisma goes here; runtime needs only prisma/schema.prisma + prisma/migrations (`migrate deploy`).
 # The room templates of the production bootstrap are runtime assets (apps/api/assets/rooms -> /app/api/assets/rooms).
+# The TypeScript sources and tests (fixtures and eval seed data among them) are not needed either: the image runs dist/.
 RUN rm -rf /out/api/prisma/seed /out/api/prisma/seed.ts /out/api/prisma/seed-bootstrap.ts /out/api/prisma/dev \
+   /out/api/src /out/api/test \
  && find /out -name node_modules -prune -o \( -name '.env' -o -name '.env.*' -o -name '*.example' \) -print -exec rm -rf {} + \
  && test -f /out/api/assets/rooms/index.json \
  && test ! -e /out/api/seed && test ! -e /out/worker/seed
