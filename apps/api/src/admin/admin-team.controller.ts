@@ -13,6 +13,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { AppConfigService } from '../config/app-config.service';
 import { AdminMemberStatus, AdminRole, Prisma, Role } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
+import { resetMfa } from '../auth/mfa/mfa-reset';
 import { PrismaService } from '../prisma/prisma.service';
 import { emailReserved, isReservedEmail } from '../common/reserved-identity';
 import { ADMIN_AREAS, AdminAreas, NotOnPhone, READ_ONLY_ROLES, ROLE_AREAS } from './admin-access';
@@ -109,7 +110,7 @@ export class AdminTeamController {
   @ApiOperation({ summary: 'Members with role, status and open sessions; open invitations; role counts' })
   async list() {
     const now = new Date();
-    const [members, invites, sessions] = await Promise.all([
+    const [members, invites, sessions, factors] = await Promise.all([
       this.prisma.adminMember.findMany({
         orderBy: [{ status: 'asc' }, { createdAt: 'asc' }],
         include: { user: { select: { id: true, name: true, email: true, createdAt: true } } },
@@ -121,7 +122,10 @@ export class AdminTeamController {
         _count: { _all: true },
         _max: { createdAt: true },
       }),
+      // M2: who has a sign-in code (never the secret).
+      this.prisma.userMfa.findMany({ where: { enabledAt: { not: null }, user: { role: Role.ADMIN } }, select: { userId: true } }),
     ]);
+    const withFactor = new Set(factors.map((f) => f.userId));
     const sessionsBy = new Map(sessions.map((s) => [s.userId, s]));
     const rows = members.map((m) => ({
       userId: m.userId,
@@ -133,6 +137,7 @@ export class AdminTeamController {
       disabledAt: m.disabledAt,
       activeSessions: sessionsBy.get(m.userId)?._count._all ?? 0,
       lastSignIn: sessionsBy.get(m.userId)?._max.createdAt ?? null,
+      mfaEnabled: withFactor.has(m.userId),
     }));
     const active = rows.filter((r) => r.status === AdminMemberStatus.ACTIVE);
     const weekAgo = new Date(now.getTime() - 7 * 86_400_000);
@@ -149,7 +154,7 @@ export class AdminTeamController {
         invitesLastWeek: invites.filter((i) => i.createdAt >= weekAgo).length,
         activeSessions: active.reduce((sum, r) => sum + r.activeSessions, 0),
       },
-      security: { accessTokenTtl: this.config.jwt.accessTtl, sessionTtl: this.config.jwt.refreshTtl },
+      security: { accessTokenTtl: this.config.jwt.accessTtl, sessionTtl: this.config.jwt.refreshTtl, mfa: this.config.mfa.admin },
     };
   }
 
@@ -293,6 +298,20 @@ export class AdminTeamController {
       const sessions = await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
       await this.audit.record({ actorId: admin.id, action: 'admin.sessions_revoke', targetType: 'admin', targetId: userId, targetLabel: member.user.name, metadata: { sessionsClosed: sessions.count } }, tx);
       return { closed: sessions.count };
+    });
+  }
+
+  @Post('admins/:userId/mfa/reset')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'M2: remove a member\'s sign-in code and recovery codes (lost phone); sessions are closed; the next sign-in sets a new one up' })
+  async resetMfa(@Param('userId', ParseUUIDPipe) userId: string, @CurrentUser() admin: AuthUser) {
+    // Your own code: use a recovery code, or ask another super admin (or the bootstrap CLI for the last one).
+    this.notSelf(admin, userId);
+    return this.prisma.$transaction(async (tx) => {
+      const member = await this.member(tx, userId);
+      const out = await resetMfa(tx, userId);
+      await this.audit.record({ actorId: admin.id, action: 'admin.mfa_reset', targetType: 'admin', targetId: userId, targetLabel: member.user.name, metadata: out }, tx);
+      return out;
     });
   }
 

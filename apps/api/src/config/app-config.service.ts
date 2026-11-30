@@ -127,6 +127,24 @@ export class AppConfigService {
     return { areas: raw ? parseAdminAreas(raw).areas : DEFAULT_APP_ADMIN_AREAS, sessionTtl: this.get('APP_ADMIN_SESSION_TTL') };
   }
 
+  /**
+   * M2: the sign-in code settings. `keys` is empty while both flags are off and no key is set; ids are the first 8 hex
+   * characters of the key's SHA-256 (as for consent evidence), so a row names its key without revealing it.
+   */
+  get mfa(): {
+    admin: 'off' | 'optional' | 'required';
+    vendor: 'off' | 'optional';
+    keys: { current: ConsentEvidenceKey | null; previous: ConsentEvidenceKey | null };
+  } {
+    const current = this.get('MFA_ENCRYPTION_KEY');
+    const previous = this.get('MFA_ENCRYPTION_KEY_PREVIOUS');
+    return {
+      admin: this.get('MFA_ADMIN'),
+      vendor: this.get('MFA_VENDOR'),
+      keys: { current: current ? keyWithId(current) : null, previous: previous ? keyWithId(previous) : null },
+    };
+  }
+
   get jwt(): {
     accessSecret: string;
     refreshSecret: string;

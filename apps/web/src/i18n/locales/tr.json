@@ -95,7 +95,9 @@
     "ROOM_CHANGED": "Oda başka yerde değişti; güncel hali yüklendi, tekrar dene.",
     "RETYPE_KEY_INVALID": "Bu taranan eşya için geçerli bir tür seç.",
     "RETYPE_ANCHOR": "Bu tür, eklenen ya da algılanan eşyanın yerleşimini (duvar, zemin ya da tavan) desteklemiyor.",
-    "CAPTURED_NOT_FOUND": "Taranan eşya bulunamadı."
+    "CAPTURED_NOT_FOUND": "Taranan eşya bulunamadı.",
+    "SESSION_MFA_REQUIRED": "Oturumun doğrulama kodu olmadan açılmış. Çıkış yapıp yeniden giriş yap.",
+    "ADMIN_NOT_ON_PHONE": "Bu bölüm telefonda açık değil; bilgisayardan yönetim panelini kullan."
   },
   "planNames": {
     "user_free": "Ücretsiz",
@@ -2055,7 +2057,10 @@
       "disableBody": "Panel erişimi hemen kesilir ve oturumları kapanır. Yeniden etkinleştirilebilir.",
       "enable": "Yeniden etkinleştir",
       "enableTitle": "{{name}} yeniden etkinleştirilsin mi?",
-      "enabledNote": "Yeniden etkinleştirildi"
+      "enabledNote": "Yeniden etkinleştirildi",
+      "resetMfa": "Doğrulama kodunu sıfırla",
+      "resetMfaTitle": "{{name}} için doğrulama kodu sıfırlansın mı?",
+      "resetMfaBody": "Telefonunu kaybettiyse kullan. Kodu ve kurtarma kodları silinir, oturumları kapanır; bir sonraki girişte yönetim panelinde yeni kod kurar."
     },
     "queue": {
       "title": "Raporlar & İtirazlar",
@@ -9720,6 +9725,40 @@
       "remove": "Fotoğrafı kaldır",
       "prompt": "Bu fotoğrafa benzer stilde ürünler bul",
       "placeholder": "[Fotoğraf eklendi · saklanmaz]"
+    }
+  },
+  "mfa": {
+    "restart": "Baştan giriş yap",
+    "code": {
+      "title": "Doğrulama kodu",
+      "body": "Doğrulama uygulamandaki altı haneli kodu yaz.",
+      "recoveryBody": "Kurulumda kaydettiğin kurtarma kodlarından birini yaz. Her kod bir kez çalışır.",
+      "label": "Altı haneli kod",
+      "recoveryLabel": "Kurtarma kodu",
+      "submit": "Doğrula",
+      "useRecovery": "Telefonum yanımda değil: kurtarma kodu kullan",
+      "useApp": "Doğrulama uygulamasındaki kodu kullan"
+    },
+    "enroll": {
+      "title": "Doğrulama kodunu kur",
+      "body": "Yönetim paneline girişte şifreden sonra bir kod da sorulur. Telefonundaki doğrulama uygulamasıyla (Google Authenticator, Microsoft Authenticator, 1Password gibi) bu kare kodu okut.",
+      "qrLabel": "Doğrulama uygulaması için kare kod",
+      "manual": "Okutamıyorsan bu anahtarı uygulamaya elle yaz:",
+      "submit": "Kodu doğrula ve kurulumu bitir"
+    },
+    "recovery": {
+      "title": "Kurtarma kodların",
+      "body": "Telefonunu kaybedersen bu kodlarla girersin. Her biri bir kez çalışır ve bir daha gösterilmez: şimdi güvenli bir yere yaz ya da kaydet.",
+      "saved": "Kodları kaydettim, devam et"
+    },
+    "errors": {
+      "MFA_CODE_INVALID": "Kod doğru değil. Uygulamadaki güncel kodu yaz.",
+      "MFA_TOO_MANY_ATTEMPTS": "Çok fazla yanlış kod denendi. Birkaç dakika bekleyip yeniden giriş yap.",
+      "MFA_TICKET_INVALID": "Bu giriş adımının süresi doldu. Baştan giriş yap.",
+      "MFA_ENROLL_ON_CONSOLE": "Önce yönetim panelinde (bilgisayarda) doğrulama kodunu kurman gerekiyor.",
+      "MFA_ALREADY_ENABLED": "Bu hesapta doğrulama kodu zaten kurulu.",
+      "MFA_ENROLL_NOT_STARTED": "Kurulum yarıda kaldı. Baştan giriş yap.",
+      "MFA_DISABLED": "Doğrulama kodu bu hesap için açık değil."
     }
   }
 }

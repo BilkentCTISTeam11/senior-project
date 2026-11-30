@@ -217,3 +217,25 @@ describe('M1 phone admin settings', () => {
     expect(() => validateEnv({ ...BASE, APP_ADMIN_SESSION_TTL: '12 hours' })).toThrow(/APP_ADMIN_SESSION_TTL/);
   });
 });
+
+describe('M2 sign-in code settings', () => {
+  it('are off by default and need no key then', () => {
+    const env = validateEnv({ ...BASE });
+    expect(env.MFA_ADMIN).toBe('off');
+    expect(env.MFA_VENDOR).toBe('off');
+    expect(env.MFA_ENCRYPTION_KEY).toBeUndefined();
+  });
+  it('require MFA_ENCRYPTION_KEY (>= 32 characters) as soon as either flag is on, in every environment', () => {
+    for (const NODE_ENV of ['development', 'test', 'production']) {
+      expect(() => validateEnv({ ...BASE, NODE_ENV, CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32), MFA_ADMIN: 'required' })).toThrow(/MFA_ENCRYPTION_KEY: is required/);
+      expect(() => validateEnv({ ...BASE, NODE_ENV, CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32), MFA_VENDOR: 'optional' })).toThrow(/MFA_ENCRYPTION_KEY: is required/);
+    }
+    expect(() => validateEnv({ ...BASE, MFA_ADMIN: 'optional', MFA_ENCRYPTION_KEY: 'short' })).toThrow(/MFA_ENCRYPTION_KEY/);
+    expect(validateEnv({ ...BASE, MFA_ADMIN: 'required', MFA_ENCRYPTION_KEY: 'm'.repeat(32) }).MFA_ADMIN).toBe('required');
+  });
+  it('refuse unknown values and a previous key equal to the current one', () => {
+    expect(() => validateEnv({ ...BASE, MFA_ADMIN: 'on' })).toThrow(/MFA_ADMIN/);
+    expect(() => validateEnv({ ...BASE, MFA_VENDOR: 'required' })).toThrow(/MFA_VENDOR/);
+    expect(() => validateEnv({ ...BASE, MFA_ENCRYPTION_KEY: 'm'.repeat(32), MFA_ENCRYPTION_KEY_PREVIOUS: 'm'.repeat(32) })).toThrow(/MFA_ENCRYPTION_KEY_PREVIOUS/);
+  });
+});

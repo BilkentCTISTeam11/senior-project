@@ -81,6 +81,9 @@ model User {
   vendorMembership   VendorMember?
   adminMember        AdminMember?
   messageReports     MessageReport[]     @relation("MessageReportReporter")
+  /// M2: the sign-in code (TOTP) and its recovery codes.
+  mfa                UserMfa?
+  mfaRecoveryCodes   MfaRecoveryCode[]
 
   catalogImportVendor CatalogImportVendor?
   /// OC-05: capture evidence sets this user uploaded (and consented to).
@@ -165,6 +168,37 @@ model UserToken {
 
   @@index([userId, type])
   @@map("user_tokens")
+}
+
+/// M2 (docs/architecture/mobile-admin-vendor-access.md O2): the authenticator-app secret of one account, encrypted at rest
+/// (AES-256-GCM, key MFA_ENCRYPTION_KEY; `key_id` names the key). `enabled_at` null = set-up started but not confirmed.
+/// `last_used_step` is the 30-second step of the last accepted code: a code is never accepted twice.
+model UserMfa {
+  userId       String    @id @map("user_id")
+  secretEnc    String    @map("secret_enc")
+  keyId        String    @map("key_id")
+  enabledAt    DateTime? @map("enabled_at")
+  lastUsedStep Int?      @map("last_used_step")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_mfa")
+}
+
+/// M2: single-use recovery codes, stored as SHA-256 hashes only (the codes are shown once).
+model MfaRecoveryCode {
+  id        String    @id @default(uuid(7))
+  userId    String    @map("user_id")
+  codeHash  String    @unique @map("code_hash")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("mfa_recovery_codes")
 }
 
 model RefreshToken {

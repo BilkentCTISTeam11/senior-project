@@ -16,6 +16,8 @@ export interface TeamMember {
   disabledAt: string | null;
   activeSessions: number;
   lastSignIn: string | null;
+  /** M2: a sign-in code is set up (never the secret). */
+  mfaEnabled?: boolean;
 }
 
 export interface TeamInvite {
@@ -169,8 +171,8 @@ export const useChangeRole = () =>
   useScopedMutation(({ userId, role, note }: { userId: string; role: AdminRole; note?: string }) => api(`/admin/admins/${userId}/role`, { method: 'PATCH', body: { role, note } }), ['team']);
 export const useMemberAction = () =>
   useScopedMutation(
-    ({ userId, action, reasonCode, note }: { userId: string; action: 'disable' | 'enable' | 'sessions/revoke'; reasonCode?: ReasonCode; note?: string }) =>
-      api(`/admin/admins/${userId}/${action}`, { method: 'POST', body: action === 'sessions/revoke' ? undefined : { reasonCode, note } }),
+    ({ userId, action, reasonCode, note }: { userId: string; action: 'disable' | 'enable' | 'sessions/revoke' | 'mfa/reset'; reasonCode?: ReasonCode; note?: string }) =>
+      api(`/admin/admins/${userId}/${action}`, { method: 'POST', body: action === 'sessions/revoke' || action === 'mfa/reset' ? undefined : { reasonCode, note } }),
     ['team'],
   );
 

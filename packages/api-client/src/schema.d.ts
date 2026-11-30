@@ -123,6 +123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/admins/{userId}/mfa/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M2: remove a member's sign-in code and recovery codes (lost phone); sessions are closed; the next sign-in sets a new one up */
+        post: operations["AdminTeamController_resetMfa_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/admins/{userId}/role": {
         parameters: {
             query?: never;
@@ -2429,6 +2446,74 @@ export interface paths {
         put?: never;
         /** Revoke the current session */
         post: operations["AuthController_logout_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** M2: whether the signed-in account has a sign-in code, and whether it is required */
+        get: operations["AuthController_mfaStatus_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/enroll/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M2: confirm the set-up with a first code; returns tokens and ten recovery codes (shown once); closes other sessions */
+        post: operations["AuthController_mfaEnrollConfirm_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/enroll/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M2: start setting the sign-in code up (enrollment ticket, or a signed-in session with its password). Admins: admin surface only */
+        post: operations["AuthController_mfaEnrollStart_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M2: second sign-in step: the ticket from 401 MFA_REQUIRED plus a code (or a recovery code) */
+        post: operations["AuthController_mfaVerify_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9487,6 +9572,52 @@ export interface components {
             /** Format: date-time */
             sentAt: string;
         };
+        MfaEnrollConfirmDto: {
+            /** @example 123456 */
+            code: string;
+            /** @description The same ticket as for the start, if the set-up began from a sign-in. */
+            ticket?: string;
+        };
+        MfaEnrollConfirmResponse: {
+            accessToken: string;
+            expiresIn: number;
+            /** @description Ten single-use recovery codes; shown once, never again. */
+            recoveryCodes: string[];
+            refreshToken: string;
+        };
+        MfaEnrollStartDto: {
+            /** @description The current password; required when a signed-in session (no ticket) sets the code up. */
+            password?: string;
+            /** @description The ticket from the 401 MFA_ENROLL_REQUIRED answer; without it the signed-in session is used. */
+            ticket?: string;
+        };
+        MfaEnrollStartResponse: {
+            /** @description otpauth:// link (also shown as a QR code). */
+            otpauthUri: string;
+            /** @description Base32 secret for manual entry; shown once, never again. */
+            secret: string;
+        };
+        MfaStatusResponse: {
+            enabled: boolean;
+            /** @enum {string} */
+            mode: "off" | "optional" | "required";
+            recoveryCodesLeft: number;
+            required: boolean;
+        };
+        MfaVerifyDto: {
+            /**
+             * @description Six digits from the authenticator app.
+             * @example 123456
+             */
+            code?: string;
+            /**
+             * @description One of the recovery codes shown at set-up (each works once).
+             * @example ABCDE-FGHIJ
+             */
+            recoveryCode?: string;
+            /** @description The ticket from the 401 MFA_REQUIRED answer of the sign-in. */
+            ticket: string;
+        };
         ModelCreditResponse: {
             /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
             attribution: string;
@@ -12267,6 +12398,25 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminTeamController_resetMfa_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15940,6 +16090,126 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AuthController_mfaStatus_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaStatusResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AuthController_mfaEnrollConfirm_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaEnrollConfirmDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaEnrollConfirmResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AuthController_mfaEnrollStart_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaEnrollStartDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaEnrollStartResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AuthController_mfaVerify_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaVerifyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPairResponse"];
+                };
             };
             default: {
                 headers: {

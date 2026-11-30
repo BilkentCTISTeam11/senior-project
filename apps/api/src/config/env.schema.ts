@@ -144,6 +144,19 @@ export const envSchema = z.object({
    */
   APP_ADMIN_AREAS: optionalString,
   APP_ADMIN_SESSION_TTL: optionalString.pipe(z.string().regex(/^\d+[smhd]$/, 'must look like 12h').optional()),
+  /**
+   * M2 (docs/architecture/mobile-admin-vendor-access.md O2): the sign-in code (TOTP) after the password.
+   * MFA_ADMIN: `off` (today), `optional` (asked only of admins who set one up), `required` (every admin, every surface; an admin
+   * without one can set it up only on the admin surface, X-Renoda-Surface: admin, i.e. ADMIN_HOST behind Access; elsewhere the
+   * sign-in is refused). MFA_VENDOR: `off` or `optional` (vendors who set one up are asked for it).
+   * MFA_ENCRYPTION_KEY encrypts the stored secrets (>= 32 characters, never derived from another secret); required as soon as
+   * either flag is not `off`, in every environment. Rotation: move the old value to MFA_ENCRYPTION_KEY_PREVIOUS and set a new one;
+   * rows name the key that sealed them. Losing both keys means every factor has to be set up again.
+   */
+  MFA_ADMIN: z.enum(['off', 'optional', 'required']).default('off'),
+  MFA_VENDOR: z.enum(['off', 'optional']).default('off'),
+  MFA_ENCRYPTION_KEY: optionalString.pipe(z.string().min(32).optional()),
+  MFA_ENCRYPTION_KEY_PREVIOUS: optionalString.pipe(z.string().min(32).optional()),
 
   S3_ENDPOINT: z.string().url(),
   S3_REGION: z.string().default('auto'),
@@ -277,6 +290,12 @@ export const envSchema = z.object({
     const { areas, unknown } = parseAdminAreas(env.APP_ADMIN_AREAS);
     if (unknown.length > 0) ctx.addIssue({ code: 'custom', path: ['APP_ADMIN_AREAS'], message: `unknown area(s): ${unknown.join(', ')}` });
     else if (areas.length === 0) ctx.addIssue({ code: 'custom', path: ['APP_ADMIN_AREAS'], message: 'names no area' });
+  }
+  if ((env.MFA_ADMIN !== 'off' || env.MFA_VENDOR !== 'off') && !env.MFA_ENCRYPTION_KEY) {
+    ctx.addIssue({ code: 'custom', path: ['MFA_ENCRYPTION_KEY'], message: 'is required while MFA_ADMIN or MFA_VENDOR is not off (>= 32 characters)' });
+  }
+  if (env.MFA_ENCRYPTION_KEY_PREVIOUS && env.MFA_ENCRYPTION_KEY_PREVIOUS === env.MFA_ENCRYPTION_KEY) {
+    ctx.addIssue({ code: 'custom', path: ['MFA_ENCRYPTION_KEY_PREVIOUS'], message: 'must differ from MFA_ENCRYPTION_KEY' });
   }
   if (env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS && env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS === env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS'], message: 'must differ from CONSENT_EVIDENCE_HMAC_KEY' });
