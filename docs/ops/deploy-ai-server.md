@@ -197,15 +197,15 @@ c exec -T api node /app/api/dist/bootstrap/cli.js --expect-database keyif
 It upserts the plan definitions (create-only) and the room templates (database rows only). The admin is created only
 with `--create-admin`, and then `ADMIN_EMAIL` and `ADMIN_PASSWORD` must both be set in the environment the running
 container was created with (`exec` does not see later edits of `infra/.env.production`); without the flag they are
-ignored. The bootstrap refuses `admin12345`, a placeholder or fewer than 12 characters. No catalogue, vendors, products or
+ignored. The bootstrap refuses the former dev admin default, a placeholder or fewer than 12 characters. No catalogue, vendors, products or
 demo users, no R2. Safe to re-run. Details, expected output and checks:
 [CV2-05h-ops-runbook.md](../tasks/catalog/CV2-05h-ops-runbook.md) step 2.1. From a development machine the same code is
 `pnpm --filter @keyif/api seed:bootstrap --expect-database <name>` with `DATABASE_URL` pointing at the target.
 
 ### 4.2 Legacy demo seed (**wrong for the live database; do not run**)
 
-`pnpm seed` is the development seed. Against `renoda.app` it would create the admin with the default credentials unless
-`ADMIN_*` are set, the legacy demo vendors `lal-ev`, `mera-form` and `odak-nesne` with the public password `vendor12345`
+`pnpm seed` is the development seed. Against `renoda.app` it would create (and re-set the password of) the admin and
+the legacy demo vendors `lal-ev`, `mera-form` and `odak-nesne` with development passwords
 (`seed/catalog.json`; `m.renoda.app` is reachable without Access) and the legacy demo products, and upload their files to
 R2. The owner has decided those vendors and products go away, so live gets the real catalogue only through the importer
 (runbook sections 3 to 5), after 4.1. The earlier instructions here (SSH tunnel to `127.0.0.1:5433` plus `pnpm seed` and

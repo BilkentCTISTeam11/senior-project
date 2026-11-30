@@ -2,6 +2,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { keepModuleEntries } from './moduleEntries';
+import { seedAdminPassword } from './seedAccounts';
 
 /**
  * Task 66-A: "Üzerindekiler", the list of products on a selected product, end to end. The world is built through the API
@@ -60,7 +61,7 @@ async function approvedVendor(request: APIRequestContext): Promise<Headers> {
     },
   });
   expect(registration.ok()).toBeTruthy();
-  const admin = await login(request, 'admin@keyif.local', 'admin12345');
+  const admin = await login(request, 'admin@keyif.local', seedAdminPassword());
   const pending = await request.get(`/api/v1/admin/vendors?status=PENDING&q=${encodeURIComponent(email)}`, { headers: admin });
   const { items } = (await pending.json()) as { items: { id: string; user: { email: string } }[] };
   const vendor = items.find((v) => v.user.email === email);

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createCustomer } from './customer';
+import { seedAdminPassword, seedVendorPassword } from './seedAccounts';
 
 const mobile = 'http://localhost:8081';
 async function login(page: Page, email: string, password: string) {
@@ -10,7 +11,7 @@ async function login(page: Page, email: string, password: string) {
 }
 
 test('approved vendor opens products in the authenticated panel without duplicated chrome; back closes', async ({ page }, testInfo) => {
-  await login(page, 'mera-form@vendor.keyif.local', 'vendor12345');
+  await login(page, 'mera-form@vendor.keyif.local', seedVendorPassword());
   await page.getByRole('button', { name: 'Products', exact: true }).click();
   await expect(page).toHaveURL(/\/vendor-panel\?/);
   await expect(page.getByRole('heading', { name: 'Products', exact: true })).toBeVisible();
@@ -26,7 +27,7 @@ test('approved vendor opens products in the authenticated panel without duplicat
 });
 
 test('admin opens policies through filtered Web tools', async ({ page }, testInfo) => {
-  await login(page, 'admin@keyif.local', 'admin12345');
+  await login(page, 'admin@keyif.local', seedAdminPassword());
   await page.getByRole('button', { name: 'Policies', exact: true }).click();
   const frame = page.frameLocator('[data-testid="panel-frame"]');
   await expect(frame.getByRole('heading', { name: /^(Policies & Rules|Politikalar & Kurallar)$/ })).toBeVisible();
@@ -48,7 +49,7 @@ test('customer cannot mount either panel', async ({ page, request }) => {
 });
 
 test('vendor cannot mount an out-of-prefix or unsafe panel path', async ({ page }) => {
-  await login(page, 'mera-form@vendor.keyif.local', 'vendor12345');
+  await login(page, 'mera-form@vendor.keyif.local', seedVendorPassword());
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
   for (const path of ['/admin/settings', '/vendor/../admin', '//evil.example', '/vendoritems']) {
     await page.goto(`${mobile}/vendor-panel?path=${encodeURIComponent(path)}`);
@@ -67,7 +68,7 @@ test('expired injected token is replaced by the native token on ready, including
     if (!location.pathname.startsWith('/vendor/products')) return;
     (window as unknown as { __KEYIF_HOST__: { accessToken: string; locale: string } }).__KEYIF_HOST__ = { accessToken, locale: 'en' };
   }, expired);
-  await login(page, 'mera-form@vendor.keyif.local', 'vendor12345');
+  await login(page, 'mera-form@vendor.keyif.local', seedVendorPassword());
   await page.getByRole('button', { name: 'Products', exact: true }).click();
   const frame = page.frameLocator('[data-testid="panel-frame"]');
   await expect(frame.getByTestId('vendor-product-row').first()).toBeVisible();

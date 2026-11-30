@@ -12,6 +12,7 @@ import { seedPlans } from '../src/bootstrap/plans';
 import { loadRenodaStandardLine } from '../src/config-lines/seed/line-data';
 import { runLineSeed } from '../src/config-lines/seed/line-seed';
 import { devKitchenServices, perfSeedGate, seedPerfKitchen } from './dev/perf-kitchen';
+import { seedPassword } from './dev/seed-credentials';
 import { seedCatalog } from './seed/catalog';
 
 loadEnv({ path: ['.env', '../../.env'], quiet: true });
@@ -29,12 +30,14 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? 'admin@keyif.local';
 
 async function seedAdmin(): Promise<void> {
   const email = ADMIN_EMAIL;
-  const password = process.env.ADMIN_PASSWORD ?? 'admin12345';
-  const passwordHash = await hashPassword(password);
+  // No fixed password: ADMIN_PASSWORD, or a random one for this run (printed once below). The password is written on
+  // every run, so what the developer holds after `pnpm seed` works on a fresh and on an already-seeded database.
+  const password = seedPassword('ADMIN_PASSWORD', process.env.ADMIN_PASSWORD);
+  const passwordHash = await hashPassword(password.value);
   const admin = await prisma.user.upsert({
     where: { email },
     create: { email, passwordHash, role: Role.ADMIN, name: 'Platform Admin', emailVerified: true },
-    update: { role: Role.ADMIN, emailVerified: true },
+    update: { passwordHash, role: Role.ADMIN, emailVerified: true },
   });
   // A14: every admin account has a membership; the seed admin is the first super admin.
   await prisma.adminMember.upsert({
@@ -43,10 +46,15 @@ async function seedAdmin(): Promise<void> {
     update: {},
   });
   console.log(`admin: ${email}`);
+  if (password.generated)
+    console.log(
+      `admin password (random, this run only; set ADMIN_PASSWORD in .env to choose your own): ${password.value}`,
+    );
 }
 
 async function main(): Promise<void> {
-  // The development seed creates the legacy demo vendors (public password) and an admin with default credentials.
+  // The development seed creates the legacy demo vendors and an admin; their passwords come from ADMIN_PASSWORD /
+  // SEED_VENDOR_PASSWORD or are random per run (printed once). Never on production.
   if (process.env.NODE_ENV === 'production')
     throw new Error(
       'Refusing to run the development seed with NODE_ENV=production; use seed:bootstrap',

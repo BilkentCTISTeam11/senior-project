@@ -53,8 +53,8 @@ The intended workflow, for when it is written: on a `v*` tag, build and push
 First deploy only: a fresh database has no plan definitions, so sign-up fails with 500 until you run the production
 bootstrap in the api container: `docker compose ... exec -T api node /app/api/dist/bootstrap/cli.js` (plans, room
 templates and, only with `--create-admin`, the admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD`; see deploy-ai-server.md §4.1). Do **not** run
-`pnpm seed` against a live database: it creates the admin with default credentials and the legacy demo vendors with the
-public password `vendor12345` (deploy-ai-server.md §4.2).
+`pnpm seed` against a live database: it creates (and on every run re-sets) the admin and the legacy demo vendors with
+development passwords (from `ADMIN_PASSWORD` / `SEED_VENDOR_PASSWORD`, or random and printed) (deploy-ai-server.md §4.2).
 
 Blender runs in the `blender` service (OC-02): the worker listens on a Unix socket and the locked-down Blender container
 connects to it; no service mounts the Docker socket. See "Blender on the server" in deploy-ai-server.md, section 3.

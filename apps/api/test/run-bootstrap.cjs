@@ -285,15 +285,15 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
     check('fixture user removed, database back to the fresh fingerprint', await zeroWrites());
     for (const [name, env, pattern, nodeEnv] of [
       [
-        'adminDefaultPasswordRefused',
-        { ADMIN_EMAIL: 'boss@renoda.app', ADMIN_PASSWORD: 'admin12345' },
-        /default admin password/,
+        'adminWeakPasswordRefused',
+        { ADMIN_EMAIL: 'boss@renoda.app', ADMIN_PASSWORD: 'weak-pw' },
+        /at least 12/,
         'production',
       ],
       [
-        'adminDefaultPasswordRefusedWithoutNodeEnv',
-        { ADMIN_EMAIL: 'boss@renoda.app', ADMIN_PASSWORD: 'admin12345' },
-        /default admin password/,
+        'adminWeakPasswordRefusedWithoutNodeEnv',
+        { ADMIN_EMAIL: 'boss@renoda.app', ADMIN_PASSWORD: 'weak-pw' },
+        /at least 12/,
         undefined,
       ],
       ['adminLoneEmailRefused', { ADMIN_EMAIL: 'boss@renoda.app' }, /both/, 'production'],

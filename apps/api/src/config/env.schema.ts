@@ -257,7 +257,8 @@ export const envSchema = z.object({
   ASSET_MAX_TEXTURE_PX: z.coerce.number().int().default(2048),
 
   ADMIN_EMAIL: z.string().email().default('admin@keyif.local'),
-  ADMIN_PASSWORD: z.string().min(8).default('admin12345'),
+  // Read only by the dev seed (prisma/seed.ts) and `bootstrap/cli.js --create-admin`; no default, blank means unset.
+  ADMIN_PASSWORD: optionalString,
 }).superRefine((env, ctx) => {
   for (const problem of privateStorageProblems(env)) ctx.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
   if (env.NODE_ENV === 'production' && !env.CONSENT_EVIDENCE_HMAC_KEY) {
