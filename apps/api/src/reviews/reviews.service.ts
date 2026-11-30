@@ -1,5 +1,5 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { InteractionType, type Prisma, ProductStatus, ReportSource, ReportStatus, ReviewStatus, VendorStatus } from '../generated/prisma/client';
+import { InteractionType, type Prisma, ReportSource, ReportStatus, ReviewStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from '../catalog/public-where';
 

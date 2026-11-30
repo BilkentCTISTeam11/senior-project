@@ -51,7 +51,7 @@ export function preflightInputs(env: NodeJS.ProcessEnv, options: BootstrapOption
   if (options.rooms !== false) {
     roomsDir = options.roomsDir ?? findRoomTemplatesDir();
     if (!roomsDir)
-      throw new Refusal('Room templates not found (seed/rooms); fix the image or pass --no-rooms');
+      throw new Refusal('Room templates not found (assets/rooms); fix the image or pass --no-rooms');
   }
   return { admin, roomsDir };
 }
