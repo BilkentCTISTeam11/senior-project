@@ -9,7 +9,9 @@ import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { layoutRuns } from '@keyif/scene-engine';
 import { cn } from '../lib/cn';
-import { CUSTOM_DESIGN_GROUPS, visibleDesignTypes, type CustomDesignArt, type CustomDesignGroup, type CustomDesignType } from './customDesignTypes';
+import { CUSTOM_DESIGN_GROUPS, toolReleased, visibleDesignTypes, type CustomDesignArt, type CustomDesignGroup, type CustomDesignType } from './customDesignTypes';
+import { useWallTool } from './wallTool/wallTool.store';
+import { familyOfStyle, treatedZonesOf } from './wallTool/wallToolActions';
 import { dimsOf, useEditorStore } from './editor.store';
 import { STORAGE_LINE_SLUG } from './kitchen';
 import { PRESS } from './KitchenControls';
@@ -33,6 +35,8 @@ export function CustomDesignHub({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const customFurniture = useEditorStore((s) => s.customFurnitureEnabled);
   const customStorage = useEditorStore((s) => s.customStorageEnabled);
+  // CV3-10-3: the wall tool writes WALL_ZONEs, so it needs the wall-treatment AND the design-walls flag (both API-gated on save).
+  const wallTool = useEditorStore((s) => s.wallTreatmentsEnabled && s.designWallsEnabled);
   const status = useEditorStore((s) => s.storageCatalog.status);
   const seedKeys = useEditorStore((s) => s.storageCatalog.seedKeys);
   const loadLineCatalog = useEditorStore((s) => s.loadLineCatalog);
@@ -52,7 +56,7 @@ export function CustomDesignHub({ onClose }: { onClose: () => void }) {
   // preset the line has no template for is "yakında" (Q2: a card that would not work is not offered).
   const ready = useMemo(() => new Set(availablePresets(seedKeys)), [seedKeys]);
   const comingSoon = (type: CustomDesignType) =>
-    type.tool === null || (type.tool === 'storage' && (status === 'unavailable' || (status === 'ready' && !ready.has(type.preset!))));
+    !toolReleased(type, { wallTool }) || (type.tool === 'storage' && (status === 'unavailable' || (status === 'ready' && !ready.has(type.preset!))));
 
   const runs = useMemo(() => {
     if (!room || !scene) return [];
@@ -68,7 +72,14 @@ export function CustomDesignHub({ onClose }: { onClose: () => void }) {
   const open = (type: CustomDesignType) => {
     if (type.tool === 'kitchen') openSheet('kitchen');
     else if (type.tool === 'storage' && type.preset) openStorageTool(type.preset);
+    else if (type.tool === 'wall' && type.wallFamily) openWallTool(type.wallFamily);
   };
+  const openWallTool = (family: NonNullable<CustomDesignType['wallFamily']>, zoneId: string | null = null) => {
+    useWallTool.getState().start(family, zoneId);
+    openSheet('wallTool');
+  };
+  // "Tasarımımdaki özel işler" also lists the wall treatments (one row per treated zone; a tap opens the tool on it).
+  const treated = useMemo(() => (wallTool && room ? treatedZonesOf(scene?.designZones ?? []) : []), [wallTool, room, scene]);
   const openRun = (r: (typeof runs)[number]) => {
     // The wardrobe editor opens on "Tümü" (no bölüm selected); a kitchen run selects its first module as before.
     useEditorStore.getState().select(r.storage ? null : r.l.members[0]!.item.id);
@@ -118,7 +129,7 @@ export function CustomDesignHub({ onClose }: { onClose: () => void }) {
                         <span className="block text-xs text-ink-700">{t(`editor.customDesign.card.${type.key}.body`)}</span>
                         {!soon && <span className="block text-xs text-ink-500">{t('editor.customDesign.estimateHint')}</span>}
                       </span>
-                      {!soon && type.group === 'storage' && <span className="shrink-0 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">{t('editor.customDesign.start')}</span>}
+                      {!soon && type.group !== 'kitchen' && <span className="shrink-0 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">{t('editor.customDesign.start')}</span>}
                     </button>
                   </li>
                 );
@@ -126,7 +137,7 @@ export function CustomDesignHub({ onClose }: { onClose: () => void }) {
           </ul>
         </section>
       ))}
-      {runs.length > 0 && (
+      {(runs.length > 0 || treated.length > 0) && (
         <section aria-labelledby="hub-runs" data-testid="hub-runs">
           <h3 id="hub-runs" className="mb-1.5 text-[13px] font-semibold text-ink-950">
             {t('editor.customDesign.mine')}
@@ -145,6 +156,23 @@ export function CustomDesignHub({ onClose }: { onClose: () => void }) {
                     className={cn('min-h-11 w-full rounded-lg border border-ink-200 bg-white px-3 py-1.5 text-left text-[13px]', PRESS)}
                   >
                     <span className="font-medium text-ink-950">{name}</span> <span className="text-ink-700">{t('editor.customDesign.runModules', { count: r.l.members.length })}</span>
+                  </button>
+                </li>
+              );
+            })}
+            {treated.map((zone) => {
+              const family = familyOfStyle(zone.panel!.style);
+              const n = (room?.walls ?? []).findIndex((w) => w.id === zone.wallId) + 1;
+              return (
+                <li key={zone.id}>
+                  <button
+                    type="button"
+                    data-testid={`hub-wall-${zone.id}`}
+                    onClick={() => openWallTool(family, zone.id)}
+                    className={cn('min-h-11 w-full rounded-lg border border-ink-200 bg-white px-3 py-1.5 text-left text-[13px]', PRESS)}
+                  >
+                    <span className="font-medium text-ink-950">{t(`editor.wallTool.family.${family}`)}</span>{' '}
+                    <span className="text-ink-700">{t('editor.wallTool.hubRow', { n, style: t(`editor.wallTool.style.${zone.panel!.style}`) })}</span>
                   </button>
                 </li>
               );

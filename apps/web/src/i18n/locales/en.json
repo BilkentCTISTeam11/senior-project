@@ -5262,11 +5262,11 @@
         },
         "wallPanel": {
           "title": "Wall panel",
-          "body": "Slatted wall panels."
+          "body": "Framed (boiserie) or flat panels, with optional hidden LED."
         },
         "wainscot": {
-          "title": "Wainscot",
-          "body": "Wall wainscot and boiserie."
+          "title": "Wood panelling",
+          "body": "Slatted or tongue-and-groove panelling, full or half height."
         }
       },
       "start": "Start",
@@ -6768,6 +6768,80 @@
         "chair": "Beige armchair under 5000 TRY",
         "fit": "Will this sofa fit my room?",
         "budget": "Split my budget"
+      }
+    },
+    "wallTool": {
+      "family": {
+        "lambri": "Wood panelling",
+        "panel": "Wall panel"
+      },
+      "style": {
+        "SLAT": "Slatted",
+        "BOARD": "Tongue and groove",
+        "FRAMED": "Framed",
+        "FLAT": "Flat panel"
+      },
+      "pickTitle": "Pick the wall for the panelling",
+      "pickHint": "It fills the longest stretch between doors and windows; you adjust the size next.",
+      "keepWall": "Stay on this wall",
+      "changeWall": "Change wall",
+      "styleTitle": "Style",
+      "heightTitle": "Height",
+      "height": {
+        "full": "Up to the ceiling",
+        "half": "Half height",
+        "top": "Top edge"
+      },
+      "spanTitle": "Along the wall",
+      "span": {
+        "from": "Start",
+        "to": "End",
+        "width": "Width {{m}} m",
+        "fill": "Fill the gap"
+      },
+      "finishTitle": "Colour and texture",
+      "finish": {
+        "oak-light": "Light oak",
+        "oak-dark": "Dark oak",
+        "walnut": "Walnut",
+        "oak-grey": "Grey oak",
+        "white-matt": "Matt white",
+        "anthracite-matt": "Matt anthracite",
+        "lake-white-silk": "Silk white lacquer",
+        "cream-matt": "Matt cream",
+        "greige-matt": "Matt greige",
+        "sage-matt": "Matt sage",
+        "navy-matt": "Matt navy"
+      },
+      "led": {
+        "title": "Hidden LED",
+        "NONE": "None",
+        "TOP": "Top",
+        "BOTTOM": "Bottom",
+        "BOTH": "Both",
+        "note": "Warm white (3000 K), in the shadow gap at the panel edge."
+      },
+      "cm": "{{cm}} cm",
+      "minus": "{{label}}: {{cm}} cm less",
+      "plus": "{{label}}: {{cm}} cm more",
+      "remove": "Remove",
+      "done": "Done",
+      "hubRow": "· {{style}} · Wall {{n}}",
+      "errors": {
+        "wallFull": "This wall has no free stretch between its doors and windows.",
+        "spanShort": "A panel must be at least {{min}} cm long.",
+        "halfRange": "Half height can be {{min}}–{{max}} cm."
+      },
+      "estimate": {
+        "title": "Walls (estimate)",
+        "chip": "+ Walls ~{{low}}–{{high}} estimate",
+        "chipSr": "Walls estimate, VAT included, about {{low}} to {{high}} lira. Open the cost summary.",
+        "line": "Estimate {{low}}–{{high}}",
+        "total": "Walls total",
+        "totalSr": "Walls total about {{low}} to {{high}} lira, VAT included, estimate",
+        "excluded": "The grand total does not include the walls estimate.",
+        "recess_one": "{{count}} niche",
+        "recess_other": "{{count}} niches"
       }
     }
   },

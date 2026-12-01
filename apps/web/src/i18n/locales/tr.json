@@ -5255,11 +5255,11 @@
         },
         "wallPanel": {
           "title": "Duvar paneli",
-          "body": "Çıtalı duvar panelleri."
+          "body": "Çerçeveli (boiserie) veya düz panel; istersen gizli LED."
         },
         "wainscot": {
           "title": "Lambri",
-          "body": "Duvar lambrisi ve boiserie."
+          "body": "Çıtalı veya ahşap lambri; tavana kadar ya da yarım boy."
         }
       },
       "start": "Başla",
@@ -6760,6 +6760,80 @@
         "chair": "5000 TL altı bej berjer",
         "fit": "Bu koltuk odama sığar mı?",
         "budget": "Bütçemi böl"
+      }
+    },
+    "wallTool": {
+      "family": {
+        "lambri": "Lambri",
+        "panel": "Duvar paneli"
+      },
+      "style": {
+        "SLAT": "Çıtalı",
+        "BOARD": "Ahşap lambri",
+        "FRAMED": "Çerçeveli",
+        "FLAT": "Düz panel"
+      },
+      "pickTitle": "Panelin duracağı duvarı seç",
+      "pickHint": "Kapı ve pencerelerin arasındaki en uzun boşluğa yerleşir; sonra ölçüyü ayarlarsın.",
+      "keepWall": "Aynı duvarda kal",
+      "changeWall": "Duvarı değiştir",
+      "styleTitle": "Model",
+      "heightTitle": "Yükseklik",
+      "height": {
+        "full": "Tavana kadar",
+        "half": "Yarım boy",
+        "top": "Üst kenar"
+      },
+      "spanTitle": "Duvar boyunca",
+      "span": {
+        "from": "Başlangıç",
+        "to": "Bitiş",
+        "width": "Genişlik {{m}} m",
+        "fill": "Boşluğu doldur"
+      },
+      "finishTitle": "Renk ve doku",
+      "finish": {
+        "oak-light": "Açık meşe",
+        "oak-dark": "Koyu meşe",
+        "walnut": "Ceviz",
+        "oak-grey": "Gri meşe",
+        "white-matt": "Mat beyaz",
+        "anthracite-matt": "Mat antrasit",
+        "lake-white-silk": "İpek beyaz lake",
+        "cream-matt": "Mat krem",
+        "greige-matt": "Mat greige",
+        "sage-matt": "Mat adaçayı",
+        "navy-matt": "Mat lacivert"
+      },
+      "led": {
+        "title": "Gizli LED",
+        "NONE": "Yok",
+        "TOP": "Üstte",
+        "BOTTOM": "Altta",
+        "BOTH": "İkisi",
+        "note": "Sıcak beyaz (3000 K), panelin kenarındaki gölge boşluğunda."
+      },
+      "cm": "{{cm}} cm",
+      "minus": "{{label}}: {{cm}} cm azalt",
+      "plus": "{{label}}: {{cm}} cm artır",
+      "remove": "Kaldır",
+      "done": "Bitti",
+      "hubRow": "· {{style}} · Duvar {{n}}",
+      "errors": {
+        "wallFull": "Bu duvarda kapı ve pencereler arasında yeterli boş yer yok.",
+        "spanShort": "Panel en az {{min}} cm olmalı.",
+        "halfRange": "Yarım boy {{min}}–{{max}} cm arasında olabilir."
+      },
+      "estimate": {
+        "title": "Duvar (tahmini)",
+        "chip": "+ Duvar ~{{low}}–{{high}} tahmini",
+        "chipSr": "Duvar tahmini, KDV dahil, yaklaşık {{low}} ile {{high}} lira arası. Maliyet özetini aç.",
+        "line": "Tahmini {{low}}–{{high}}",
+        "total": "Duvar toplamı",
+        "totalSr": "Duvar toplamı yaklaşık {{low}} ile {{high}} lira arası, KDV dahil, tahmini",
+        "excluded": "Genel toplam duvar tahminini içermez.",
+        "recess_one": "{{count}} niş",
+        "recess_other": "{{count}} niş"
       }
     }
   },

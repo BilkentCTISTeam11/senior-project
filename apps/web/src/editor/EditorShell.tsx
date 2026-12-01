@@ -33,6 +33,8 @@ import { AiPanel } from './ai-panel/AiPanel';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import { KitchenSheet } from './KitchenSheet';
 import { CustomDesignHub } from './CustomDesignHub';
+import { WallToolSheet } from './wallTool/WallToolSheet';
+import { WallEstimateChip } from './wallTool/WallEstimate';
 import { StorageSheet } from './StorageSheet';
 import { ModuleSheet } from './StorageModuleSheet';
 import { KitchenAnnouncer } from './KitchenAnnouncer';
@@ -287,6 +289,8 @@ export function EditorShell({
         <KitchenEstimateChip />
         {/* CV3-09j: the storage family's own chip, same rules, beside the kitchen one. */}
         <KitchenEstimateChip family="storage" />
+        {/* CV3-10-3: the wall treatments' chip, same rules. */}
+        {store.customFurnitureEnabled && !readOnly && <WallEstimateChip />}
       </div>
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
@@ -392,6 +396,8 @@ export function EditorShell({
       {!readOnly && !walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
       {/* CV3-09h: the storage tool runs on the kitchen sheet's shell (`sheet === 'kitchen'` with `storageTool`); the hub is its own sheet. */}
       {!readOnly && !walking && store.sheet === 'customDesign' && store.customFurnitureEnabled && <CustomDesignHub onClose={closeSheet} />}
+      {/* CV3-10-3: the wall panel tool (Lambri, Duvar paneli), from the hub's wall cards. */}
+      {!readOnly && !walking && store.sheet === 'wallTool' && store.customFurnitureEnabled && store.wallTreatmentsEnabled && store.designWallsEnabled && <WallToolSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'kitchen' && store.customFurnitureEnabled && store.storageTool && store.customStorageEnabled && (
         <StorageSheet onClose={closeSheet} onSave={onSave} />
       )}
