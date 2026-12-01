@@ -189,6 +189,35 @@ Order: 10-0 → 10-1 → 10-2 ∥ 10-3 → 10-4 → 10-5. If the owner picks one
   `designs-capabilities.spec.ts` (409, 422 flag, stored stays saveable, features, `RECESS_TOO_DEEP` on save).
 
 
+### 10-2 as built (2026-12-01)
+
+- `three/ledLook.ts`: `LED_LOOK` + `createLedMaterial` moved here (re-exported from `storageInteriorLight.ts`; same numbers and material name, so the storage
+  strip looks exactly as before, pinned by `ledLook.test.ts`), `setLedOn`, `builtInLedOn(lighting)` (absent = on), `ledWashOpacity(preset, mode)` (MOON /
+  WARM_EVENING / DIM 0.6, else 0.25), the shared 1 × 64 wash gradient (a `DataTexture`, procedural, no canvas; 256 B) and `createLedWashMaterial` (additive,
+  `userData.base` = opacity so the wall fade scales it). Storage: the switch darkens `interior.led` strips (and drops the LED part of the open-interior lift).
+- `three/wallTreatmentMeshes.ts` (pure): per zone ONE merged static geometry each for the panel, the lining (face at the panel's back with recess holes, ends,
+  top/bottom where visible, recess cavities, backs, shelves), the strips, the diffuser faces and the wash; recess backs with a `backFinish` get one geometry per
+  finish. Metre UVs with U along a face's longer side (grain runs like the storage fronts) and `aEdge` (09r-2 edge band). **Merged, not instanced** (spec §7 allows
+  either): one draw either way, the grain stays continuous across slats and the path tracer needs no instancing support. The panel is cut around openings and
+  recesses through `wallPanelParts(zone, holes)` (1 cm reveal). Washes: TOP on the wall above a partial lining (on the ceiling for a floor-to-ceiling one),
+  BOTTOM on the wall below a raised lining (on the floor otherwise), recess on its back; 25 cm, v = 0 at the strip.
+- `three/WallTreatmentZone.tsx`, mounted by `DesignWallZones` for every treated zone (inside the wall's fade group): cabinet finish keys (`front.*` / `carcass.*`)
+  use `createCabinetMaterial` (shared `grains` cache, relief, env map with the day/night strength, edge band); other finishes use the shell's `SurfaceMaterial`.
+  A panel without a finish starts from `front.oak-light` (SLAT, BOARD) or `front.white-matt` (FRAMED, FLAT). Live cost per zone ≤ 4 calls (panel, lining, strips,
+  wash; +1 per distinct recess `backFinish`); no shadow casting, no real-time light. Treated zones are left out of `wallFinishPieces` and the plain lining returns;
+  a floor-to-ceiling treated lining keeps its structure (collision, skirting, picking) as an invisible pick box (`render: exclude`, `pick-box`).
+- `window.__wallPerf` (dev or `?perf=1`): zones, calls, triangles, texture bytes. GPU check (3 zones: TV wall 3.4 m SLAT + 2 recesses + LED, half-height BOARD with
+  TOP LED, FRAMED boiserie): 10 calls, 1 978 triangles, 256 B (§7: ≤ 16 calls / 18k tris / 0.1 MB).
+- Render view (`buildRenderScene`): `userData.ledWash` meshes dropped (`excluded['led-wash']`); the hidden diffuser quad (`userData.ledDiffuser`, `render: keep`,
+  only present with the switch on) becomes a `withGlow` emitter (GLOW_NITS × 3000 K) on the 16 mm face; the strip body (`userData.ledStrip`) loses its glow.
+  `report.ledEmitters` counts them. Storage strips keep their 09r-6 behaviour.
+- Web declares `wall-treatments-v1` (designs with treatments open editable; the API still gates writes by `WALL_TREATMENTS_ENABLED`).
+- Screenshots `CV3-10-after/` (Chromium ANGLE Metal, 5374 dev server, design injected through the editor store; the API flags stay off, so nothing was saved —
+  no PUT was sent): TV wall day / night / night with "Gizli LED" off, half-height walnut lambri day / night, FRAMED boiserie, lit recess close-up, phone 375 px.
+  The Render view itself was not run on the GPU (needs a `VITE_RENDER` dev server); it is covered by `buildRenderScene.test.ts`.
+- Known gaps: on a floor-to-ceiling SLAT panel with a TOP strip the strip shows as a dotted line between the slat tops (the engine puts the strip inside the
+  relief depth); skirting along a floor-to-ceiling treated lining is the structure's (not cut by the panel); `builtInLedOn` has no UI yet (10-4).
+
 ## 7. Performance budget (adds to CV3-09r §5)
 
 | Per wall treatment zone | Calls | Tris | Textures |
