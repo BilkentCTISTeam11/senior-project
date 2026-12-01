@@ -271,6 +271,11 @@ tap-place on a lower shelf plus the ‹ › stepper. Full suite only on the mirr
 
 ## 9. Owner questions (Dilara)
 
+**Decided 2026-12-01 (Dilara: "the proposals are fine"):** Q1 offered only while opened in the editor; Q2 floor in front of the
+module with a notice (removed + notice when no floor spot fits, per the 09s-3/4 review fix); Q3 the whole cell is emptied; Q4
+pick-and-tap is enough for v1 (no "Üzerindekiler" list for storage); Q5 every STORAGE / STORAGE_SLIDING shelf zone hosts.
+`SHELF_HOSTING_POLICY` is no longer provisional.
+
 Q1. Behind closed fronts: offer DOOR and sliding cells only while opened in the editor (proposed), never, or always?
 Q2. When no shelf or top fits after an edit: put the item on the floor in front of the module with a notice (proposed), or delete it
     (undoable) with a notice?

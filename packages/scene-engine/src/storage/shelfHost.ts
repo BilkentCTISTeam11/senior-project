@@ -11,7 +11,7 @@ import type { TemplateCatalog } from '../templateCatalog';
 import { shelfHostOf, type ShelfCell, type ShelfHost } from './cells';
 
 /**
- * PROVISIONAL, owner Q1/Q2/Q5 (CV3-09s §9): the proposed defaults, gathered here so one edit flips them.
+ * Owner-decided 2026-12-01 (CV3-09s §9 Q1/Q2/Q5): the proposed defaults, gathered here so one edit flips them.
  * - `closedFronts` (Q1): cells behind a DOOR/GLASS front or sliding panels are offered by the editor only while that front is open
  *   in the view (`'while-open'`), `'never'`, or `'always'`. Validation never rejects a stored guest because a door is closed now.
  * - `noFit` (Q2): a guest that fits nowhere on its host after an edit goes to the floor in front of the host (`'floor'`, with a
@@ -24,7 +24,7 @@ export interface ShelfHostingPolicy {
   wardrobeShelves: boolean;
 }
 
-/** PROVISIONAL, owner Q1/Q2/Q5: see `ShelfHostingPolicy`. */
+/** Owner-decided 2026-12-01 (Q1/Q2/Q5): see `ShelfHostingPolicy`. */
 export const SHELF_HOSTING_POLICY: Readonly<ShelfHostingPolicy> = Object.freeze({
   closedFronts: 'while-open',
   noFit: 'floor',

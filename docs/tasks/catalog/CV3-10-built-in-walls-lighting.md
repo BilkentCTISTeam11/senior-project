@@ -258,6 +258,11 @@ the phone gate fails: frames to 2-segment mouldings → slats merged per wall in
 
 ## 10. Owner questions
 
+**Decided 2026-12-01 (Dilara: "the proposals are fine"):** (2) order Lambri + Duvar paneli with LED first, then niş/raf, then TV duvarı;
+(3) Lambri = SLAT/BOARD, Duvar paneli = FRAMED/FLAT; TV duvarı is a preset inside the wall tool, not its own hub card; (4) 3000 K only
+in v1; (5) the old joinery boxes stay for now (revisit after ship); (6) decor in niches later, not v1; (7) no photo references — tune
+defaults ourselves. Still open: (1) real prices — placeholders stay, marked `TODO(owner Q1)`, montaj not a separate line until answered.
+
 1. **Prices** (placeholders until answered): lambri SLAT / BOARD per m² (placeholder 2 200 / 1 600 TL), Duvar paneli FRAMED / FLAT per m²
    (2 800 / 1 200 TL), niche per piece (3 500 TL), shelf per piece (600 TL), build-out per m² (900 TL), LED per metre (450 TL, same as
    storage)? Montaj included or a separate line?
