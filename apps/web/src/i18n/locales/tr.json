@@ -5637,7 +5637,7 @@
         "oneHint": "Sadece {{n}}. bölüm",
         "lookAllScope": "Tüm bölümler değişir",
         "lookOneScope": "Sadece {{n}}. bölüm değişir",
-        "ledHint": "Raf ve askı bölmelerinin tavanına ince LED şerit; ücretli seçenek, tahmini fiyata eklenir.",
+        "ledHint": "Raf ve askı alanlarının tavanına ince LED şerit; ücretli seçenek, tahmini fiyata eklenir.",
         "lookReset": "Dolabın görünümüne dön",
         "lookResetDone": "{{n}}. bölüm dolabın görünümüne döndü",
         "tabsLabel": "Düzenleme sekmeleri",
