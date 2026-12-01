@@ -216,7 +216,8 @@ export const envSchema = z.object({
    * partner/app, ADMIN on admin and (APP_SURFACE_ADMIN) app, every role on `all`; register, register-vendor, the vendor and admin
    * invites, reset-password and verify-email are bound the same way.
    * APP_SURFACE_ADMIN: `true` (default, empty = true; kept true by D1) lets admins hold a session on the phone (`app`); `false` is
-   * the API's kill switch next to Caddy's APP_ADMIN. Like the rest of the rule it only bites while SURFACE_ENFORCEMENT is not off.
+   * the API's kill switch next to Caddy's APP_ADMIN. Like the rest of the rule it refuses only under SURFACE_ENFORCEMENT=enforce (under
+   * `log` it is only logged); until then Caddy's APP_ADMIN is the switch that takes admin off the phone.
    */
   SURFACE_ENFORCEMENT: z.enum(['off', 'log', 'enforce']).default('off'),
   APP_SURFACE_ADMIN: optionalString.pipe(z.enum(['true', 'false']).optional()),

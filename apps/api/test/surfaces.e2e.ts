@@ -158,7 +158,7 @@ describe('subdomains P3a: role by surface', () => {
         expect((await login(user.email, PASSWORD, surface).expect(401)).body.code).toBe('INVALID_CREDENTIALS');
         expect((await login(vendor.email, PASSWORD, surface).expect(401)).body.code).toBe('INVALID_CREDENTIALS');
         expect((await login(E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD, surface).expect(401)).body.code).toBe('INVALID_CREDENTIALS');
-        expect((await vendorMe(vendor.accessToken, surface).expect(403)).body.code).toBe('WRONG_SURFACE');
+        expect((await vendorMe(vendor.accessToken, surface).expect(401)).body.code).toBe('TOKEN_INVALID');
         expect((await refresh(user.refreshToken, surface).expect(401)).body.code).toBe('REFRESH_INVALID');
       }
       // Public routes stay open.
@@ -187,6 +187,10 @@ describe('subdomains P3a: role by surface', () => {
       expect((await vendorMe(vendor.accessToken, 'consumer').expect(403)).body).toMatchObject({ code: 'WRONG_SURFACE', details: { surface: 'partner' } });
       await userMe(user.accessToken, 'consumer').expect(200);
       expect((await userMe(user.accessToken, 'partner').expect(403)).body).toMatchObject({ code: 'WRONG_SURFACE', details: { surface: 'consumer' } });
+      // On a public route a wrong-surface token is a guest (this route needs a signed-in session or a ticket).
+      const enroll = (surface: string) => t.http().post('/api/v1/auth/mfa/enroll/start').set(bearer(vendor.accessToken)).set(on(surface)).send({});
+      expect((await enroll('consumer').expect(401)).body.code).toBe('AUTH_REQUIRED');
+      expect((await enroll('partner')).body.code).not.toBe('AUTH_REQUIRED');
       // A wrong-surface token on the admin API never reveals more than for a guest.
       expect((await adminMe(user.accessToken, 'admin').expect(403)).body).toMatchObject({ code: 'WRONG_SURFACE', details: { surface: 'consumer' } });
     });

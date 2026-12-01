@@ -17,8 +17,8 @@ import { type AccessTokenPayload, type AuthUser } from '../auth.types';
  * not when the access token expires.
  *
  * Subdomains P3a (SURFACE_ENFORCEMENT): the token's role must be allowed on the request's surface (common/surface.ts). On a public
- * route a wrong-surface token is a guest; elsewhere it is `403 WRONG_SURFACE`, except an admin token, which gets the ordinary
- * `401 TOKEN_INVALID` so the admin role is not revealed off the admin surface.
+ * route a wrong-surface token is a guest; elsewhere it is `403 WRONG_SURFACE`, except an admin token or a missing header, which
+ * get the ordinary `401 TOKEN_INVALID` so the admin role is not revealed off the admin surface.
  */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -84,7 +84,8 @@ export class JwtAuthGuard implements CanActivate {
       this.log.warn({ route: `${req.method} ${req.route?.path ?? req.path}`, role: payload.role, surface: surface ?? 'none', userId: payload.sub }, 'surface rule would refuse this session');
     } else if (verdict === 'refuse') {
       if (isPublic) return true;
-      if (payload.role === 'ADMIN') throw new UnauthorizedException({ code: 'TOKEN_INVALID', message: 'Session expired. Sign in again.' });
+      // Same answers as at token issue: an admin token, or a request that did not come through Caddy, gets an ordinary expiry.
+      if (payload.role === 'ADMIN' || surface === null) throw new UnauthorizedException({ code: 'TOKEN_INVALID', message: 'Session expired. Sign in again.' });
       throw wrongSurfaceError(homeSurface(payload.role));
     }
     req.user = {
