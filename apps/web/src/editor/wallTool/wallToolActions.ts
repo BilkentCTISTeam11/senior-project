@@ -245,14 +245,28 @@ export function addRecess(zoneId: string): string | null {
 
 export type RecessPatch = Partial<Pick<WallRecess, 'from' | 'to' | 'bottom' | 'top' | 'depth' | 'shelves' | 'led'>>;
 
-/** Edits one recess (metres; depth clamped to the schema, shelves to 0-6). A recess that would turn inside out is refused. One commit. */
+/** Edits one recess (metres; clamped to the panel less its 5 cm margin and to the lining depth, shelves to 0-6). A recess that would turn inside out is refused. One commit. */
 export function setRecess(zoneId: string, recessId: string, patch: RecessPatch): boolean {
   return patchTreatment(zoneId, (z) => {
     const recess = z.recesses?.find((r) => r.id === recessId);
     if (!recess) return null;
     const next: WallRecess = { ...recess, ...patch };
+    // The steppers stay inside the panel (5 cm of lining around) and the lining depth, so a RECESS_* BLOCK only flags stored data.
+    const band = zoneBand(z);
+    const clampAxis = (lo: number, hi: number, a: 'from' | 'bottom', b: 'to' | 'top') => {
+      if (patch[a] !== undefined && patch[b] !== undefined) {
+        // A move keeps the size.
+        const size = recess[b] - recess[a];
+        next[a] = Math.max(lo, Math.min(hi - size, next[a]));
+        next[b] = next[a] + size;
+      } else if (patch[b] !== undefined) next[b] = Math.min(hi, next[b]);
+      else if (patch[a] !== undefined) next[a] = Math.max(lo, next[a]);
+    };
+    clampAxis(ceilCm(z.from + L.recessMargin), floorCm(z.to - L.recessMargin), 'from', 'to');
+    clampAxis(ceilCm(band.bottom + L.recessMargin), floorCm(band.top - L.recessMargin), 'bottom', 'top');
     for (const k of ['from', 'to', 'bottom', 'top'] as const) next[k] = r2(next[k]);
-    next.depth = Math.min(L.recessDepth[1], Math.max(L.recessDepth[0], r2(next.depth)));
+    const maxDepth = z.protrusion !== undefined && z.protrusion >= L.recessMinLining - 1e-9 ? recessMaxDepth(z.protrusion) : L.recessDepth[1];
+    next.depth = Math.min(L.recessDepth[1], patch.depth !== undefined ? maxDepth : Infinity, Math.max(L.recessDepth[0], r2(next.depth)));
     if (next.from < 0 || next.bottom < 0 || next.to - next.from < RECESS_MIN_CM / 100 - 1e-6 || next.top - next.bottom < RECESS_MIN_CM / 100 - 1e-6) {
       notify({ code: 'recessSmall', params: { min: RECESS_MIN_CM } });
       return null;

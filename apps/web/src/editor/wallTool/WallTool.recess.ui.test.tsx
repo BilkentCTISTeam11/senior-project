@@ -9,7 +9,7 @@ import { testI18n } from '../../test-i18n';
 import { CustomDesignHub } from '../CustomDesignHub';
 import { BuiltInLedControls, builtInLedCount } from '../defaultSpotsUi';
 import { useEditorStore } from '../editor.store';
-import { zonesOf } from '../designZones/designZoneActions';
+import { commitLayer, zonesOf } from '../designZones/designZoneActions';
 import { builtInLedOn } from '../three/ledLook';
 import { PERF_RUNS_ROOM } from '../three/cabinetTestKit';
 import { STORAGE_LINE_ID, STORAGE_LINE_JSON, storageCatalog, storageProductId, storageProducts } from '../three/storageTestKit';
@@ -98,22 +98,35 @@ describe('niş and gömme raf', () => {
     expect(zone().protrusion).toBe(liningFor(zone().panel!));
   });
 
-  it('a recess past the lining depth or out of the panel shows the engine BLOCK text, and the recess stays', async () => {
+  it('the steppers stop at the lining depth and the panel margin (no BLOCK); stored data past them shows the engine BLOCK text, and the recess stays', async () => {
     await lambriOnWall();
     await click(q('wall-recess-add'));
     await click(button('10 cm'));
     expect(zone().protrusion).toBe(0.1);
     expect(zone().recesses![0]!.depth).toBe(0.08);
     await click(plus('wall-recess-depth'));
-    expect(zone().recesses![0]!.depth).toBe(0.09);
+    expect(zone().recesses![0]!.depth).toBe(0.08);
+    expect(q('wall-tool-notice')).toBeNull();
+    // To the panel's left end: the move stops 5 cm inside it and keeps the width.
+    const width = zone().recesses![0]!.to - zone().recesses![0]!.from;
+    for (let i = 0; i < 40; i++) await click(minus('wall-recess-from'));
+    expect(q('wall-tool-notice')).toBeNull();
+    expect(zone().recesses![0]!.from).toBeCloseTo(zone().from + 0.05, 6);
+    expect(zone().recesses![0]!.to - zone().recesses![0]!.from).toBeCloseTo(width, 6);
+    for (let i = 0; i < 40; i++) await click(plus('wall-recess-height'));
+    expect(zone().recesses![0]!.top).toBeCloseTo(2.55, 6);
+    expect(q('wall-tool-notice')).toBeNull();
+    // Stored data past the lining (an older client, a hand-edited scene): the next edit shows the engine BLOCK text, the recess stays.
+    const z = zone();
+    act(() => void commitLayer(zonesOf().map((x) => (x.id === z.id ? { ...z, recesses: [{ ...z.recesses![0]!, depth: 0.09 }] } : x))));
+    await click(plus('wall-recess-shelves'));
     expect(q('wall-tool-notice')!.dataset.code).toBe('RECESS_TOO_DEEP');
     expect(q('wall-tool-notice')!.textContent).toContain('arkasında 1,8 cm pano kalmalı');
-    await click(minus('wall-recess-depth'));
-    expect(q('wall-tool-notice')).toBeNull();
-    // To the panel's left end: under 5 cm of lining is left beside it.
-    for (let i = 0; i < 34; i++) await click(minus('wall-recess-from'));
-    expect(q('wall-tool-notice')!.dataset.code).toBe('RECESS_OUTSIDE_ZONE');
     expect(zone().recesses).toHaveLength(1);
+    // The depth stepper brings it back inside the lining.
+    await click(minus('wall-recess-depth'));
+    expect(zone().recesses![0]!.depth).toBe(0.08);
+    expect(q('wall-tool-notice')).toBeNull();
   });
 
   it('a fifth niche is refused with the tool notice', async () => {
