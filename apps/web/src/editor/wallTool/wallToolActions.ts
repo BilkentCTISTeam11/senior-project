@@ -57,7 +57,7 @@ export function defaultSpan(room: RoomDocument, zones: readonly DesignZone[], wa
   let best: { from: number; to: number } | null = null;
   let cursor = 0;
   const consider = (from: number, to: number) => {
-    const f = Math.ceil(from * 100 - 1e-6) / 100;
+    const f = Math.ceil(from * 100 - 1e-6) / 100 + 0; // + 0: never -0
     const t = Math.floor(to * 100 + 1e-6) / 100;
     if (t - f >= SPAN_MIN_CM / 100 - 1e-6 && (!best || t - f > best.to - best.from)) best = { from: f, to: t };
   };
