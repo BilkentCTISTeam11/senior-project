@@ -1,0 +1,200 @@
+# CV3-10 — Built-in lighting and wall designs (gizli LED, niş, gömme raf, TV duvarı, çıtalı panel / lambri)
+
+Status: spec rev 1 (2026-12-01), no code. ClickUp: z8tj1hu16u (owner Dilara; the same id CV2-16 §16e lists for "design looks").
+Base: `feature/cv3-09m`. Language: English; user-facing copy Turkish. Ulaş merges and deploys.
+
+## 1. Goal
+
+Let a user build the "iç mimar" wall features that Turkish homes order with their furniture, inside the existing design layer and
+custom-design hub, without a second system:
+
+- **Çıtalı panel → Lambri** (vertical slats / boards, full or half height) and **Duvar paneli** (framed / flat panels, boiserie): the two
+  "yakında" hub cards become one wall-panel tool with two starting presets.
+- **Gizli LED** (hidden LED): a strip behind a panel edge, in a niche, or in storage (exists), with one look, one price model and one switch.
+- **Niş** (wall recess) and **gömme raf** (built-in shelves in a recess), deeper than today's 8 cm by building out the wall.
+- **TV duvarı**: a preset that composes the pieces above with the existing storage TV unit. Not a new object type.
+
+Out of scope: ceiling cove LED (L1; the ceiling cove lip exists, `scene-schema/src/index.ts:333`, a follow-up can reuse §4.2),
+catalogue LED profile products (16e0 LINEAR strips with a WALL host already cover them), floating LED shelf P4 (a catalogue product),
+cutting the real wall (CV2-16 §0b: "the room's wall is never cut" beyond the existing niche).
+
+## 2. As-is findings
+
+| Area | What exists | Ref |
+|---|---|---|
+| Hub cards | `wallPanel` and `wainscot` cards, group `wall`, `tool: null` (= "yakında"), flag `customStorage` | `apps/web/src/editor/customDesignTypes.ts:32-33`; hub `CustomDesignHub.tsx:93-121` |
+| Card copy | "Duvar paneli — Çıtalı duvar panelleri", "Lambri — Duvar lambrisi ve boiserie" | `apps/web/src/i18n/locales/tr.json:5251-5258` |
+| Earlier plan | CV2-16 looks P1 slat + LED, P2 lambri, N1 niche, N2 recessed shelves, N3 TV wall, L8 niche light; build-out 100–400 mm; units M2 / PIECE / METRE | `CV2-16-catalogue-completion-plan.md:336-380, 617-635`; CV3-CD-00 §3 (`:103, :134, :147, :157`); Jarvis handoff `CV3-09-HANDOFF-jarvis.md:119` |
+| Wall zone (LV-8f) | `WALL_ZONE {wallId, from, to, bottom?, top?, finish?, protrusion? (lining 1–30 cm), niche? (2–25 cm), opening?}`, `.loose()`; protrusion XOR niche | `scene-schema/src/index.ts:1092-1113` |
+| Niche depth | niche is cut into the wall body: `nicheDepthMax = min(body − NICHE_BACK 0.02, 0.25)` → 8 cm on a 10 cm wall; deeper is kept, drawn at the cap | `scene-engine/src/wallThickness.ts:15, 51-56`; `designZones.ts:154-157` |
+| Joinery | `JOINERY {type tv-unit|wardrobe|shelving|bench|custom, depth, height, baseY}` renders as a plain box, unpriced, "reserved for CV3" | `scene-schema/src/index.ts:1130-1147`; presets `designWalls/designWallActions.ts:30-36` |
+| Wall editor gate | `VITE_DESIGN_WALLS_EDIT=1` + `VITE_DESIGN_ZONES_EDIT=1` + `features.designWalls` (`DESIGN_WALLS_ENABLED`); stored zones always render | `designWalls/designWallsGate.ts:4-10`; `editor.store.ts:467` |
+| Wall zone render | finish overlays, lining returns, niche backs, joinery boxes | `apps/web/src/editor/three/DesignWallZones.tsx:16-91` |
+| Capabilities | `design-walls-v1` covers WALL_ZONE/NEW_WALL/JOINERY; each key maps to one flag (a test asserts it) | `scene-schema/src/capabilities.ts:25, 40-58, 82-129` |
+| Persistence | the scene is one JSON column | `apps/api/prisma/schema.prisma:1907` (`scene Json`) |
+| Storage LED (09r-6) | `interior.led` optional boolean; role `LED_STRIP` 8 × 16 mm (`storage/constants.ts:60`); one shared emissive `LED_LOOK` (`three/storageInteriorLight.ts:18, 100`), +1 draw per module; price metres × `STORAGE_LED_PER_M_KURUS` 45 000 (450 TL/m placeholder) | `CV3-09r-storage-realism.md` §6g (`:304-325`); `scene-engine/src/runs/storagePrice.ts:14, 29` |
+| TV unit | storage preset `tv` (one low module ≤ 2.4 m) | `apps/web/src/editor/storage.ts:30, 50`; `scene-engine/src/storage/plan.ts:115, 242` |
+| Params + WALL host | `PlacedItem.params`, `host {kind: WALL, wallIndex, from, to}`; `ProductParamSpec` with `priceUnit`, `hostKinds` | `scene-schema/src/index.ts:591-611, 659-661`; `schema.prisma:835-857` |
+| Lights | 6 interior light slots (`INTERIOR_SLOTS`), per-item `lighting.fixtures[].on`, exterior `mode SUN|MOON` (night), presets `DAYLIGHT|WARM_EVENING|COOL_WHITE|DIM` | `scene-engine/src/lighting.ts:173, 329`; `scene-schema/src/index.ts:866, 877-915, 1261-1275` |
+| Render view | tracer: lamp glow capped in nits (`GLOW_NITS`), selection emissive and interior lift cleared, storage LED kept as a light source | `apps/web/src/editor/render/renderMaterials.ts:34-42, 127-134, 224` |
+| Pricing of the layer | design zones only feed surface areas (finish m²); linings, niches, joinery have no price line | `scene-engine/src/cost.ts:68, 169` |
+| Realism rules | procedural textures in the shared `grains` cache, same look on phone, budgets S0/S1/S2 and fallback order | `CV3-09r-storage-realism.md:85-96` |
+
+Conclusions: (1) every feature here is a **wall-attached treatment** that belongs on `WALL_ZONE` (lining = build-out, already in
+collision via `designOf` obstacles), except the TV unit, which stays a **storage run**; (2) nothing is a placed product; (3) no table changes.
+
+## 3. Where each feature belongs
+
+| Feature | Home | Why |
+|---|---|---|
+| Lambri (slats, boards) | `WALL_ZONE.panel` on a lining | it is a wall finish with relief; a lining already gives depth, area, collision, skirting cut |
+| Duvar paneli (framed / flat) | `WALL_ZONE.panel` | same; style differs only in geometry |
+| Gizli LED on a panel | `WALL_ZONE.panel.led` | its length comes from the zone edges |
+| Niş, gömme raf | `WALL_ZONE.recesses[]` on a lining (build-out) | today's body niche stays for ≤ 8 cm; real niches (9–30 cm) need the lining depth |
+| Niche LED | `recesses[].led` | strip under the recess top |
+| Storage LED | unchanged (`interior.led`) | reuse look, price, switch |
+| TV duvarı | editor preset = lining + panel + recesses + LED + a storage `tv` run | composition; each piece stays editable in its own tool |
+| `JOINERY tv-unit/shelving` | unchanged, not offered by the new tool | plain boxes; retire from the "Duvar" sheet later (owner Q5) |
+
+## 4. Design per feature
+
+### 4.1 Wall panel tool (Lambri, Duvar paneli)
+
+- Entry: hub cards `wainscot` (Lambri) and `wallPanel` (Duvar paneli) get `tool: 'wall'` and a `preset` (`SLAT` / `FRAMED`). Flow = the storage
+  tool shell: pick a wall (existing wall pick mode), span handles `from/to` (snap to wall ends, openings, other zones), height (full,
+  or half: `top` 0.9–1.2 m), style, finish, LED. One undo step per sheet commit (`designWallActions` pattern, schema-parsed before commit).
+- Styles (`panel.style`): `SLAT` (çıta width 15–60 mm, depth 10–25 mm, gap 8–40 mm, back board on/off), `BOARD` (T&G lambri, board
+  80–150 mm, V-groove), `FRAMED` (boiserie: rail at 0.9 m, frame inset 60–120 mm, moulding 20–60 mm), `FLAT` (plain MDF accent, no relief).
+- The panel sits on a lining whose `protrusion` = back board + relief depth (min 1.8 cm), set by the tool; the user never sees
+  "protrusion". Openings: the panel is cut around scanned/designed openings with a 1 cm reveal (reuse `wallZonePieces`).
+- Finishes: storage wood / lake keys from the shared `grains` cache (09r), so a lambri can match the wardrobe; `FLAT` and `FRAMED` also take paint.
+- Price line `wallPanel`: m² of the zone face × `WALL_PANEL_PER_M2_KURUS[style]` (engine constants, `TODO(owner Q1)`), plus LED metres.
+
+### 4.2 Hidden LED (one model for panel, niche and storage)
+
+- Data: `panel.led?: 'TOP' | 'BOTTOM' | 'BOTH'` (shadow-gap strip at the lining's top/bottom edge, facing the wall); `recesses[].led?: true`.
+  Storage keeps `interior.led`.
+- Geometry: the 09r `LED_STRIP` section (8 × 16 mm); length = zone span (panel) or recess width − 2 × inset.
+- Look: extract `LED_LOOK` + `createLedMaterial` from `storageInteriorLight.ts` into `three/ledLook.ts` (one material for the whole scene).
+  Add a **wash**: one additive quad per lit edge with a procedural vertical gradient (canvas 1 × 64, cached), 25 cm tall on the wall
+  above/below the strip, or over the recess back. No real-time light (the 6 slots stay for fixtures). All strips and washes of one zone merge
+  into one geometry each: ≤ 2 draws per zone.
+- Price: metres × one shared constant `LED_STRIP_PER_M_KURUS` (rename of `STORAGE_LED_PER_M_KURUS`, kept as an alias), so storage and
+  walls cost the same per metre (owner Q1).
+- Switch "Gizli LED" in the lights sheet next to "Varsayılan spotlar" (`defaultSpotsUi.tsx`): `lighting.builtInLedOn?: boolean`, absent = on.
+  Off hides strip glow and wash everywhere (storage strips too) but keeps them priced, like `defaultSpotsOn` (`index.ts:1275`).
+- Night / presets: emissive intensity is fixed (the LED does not dim with the sun); the wash opacity follows the ambient level:
+  `DAYLIGHT` + `SUN` 0.25, `WARM_EVENING` / `DIM` / `MOON` 0.6 (one table, `ledWashOpacity(preset, mode)`, unit-tested). That gives the
+  night shot its "gizli LED" read without a light slot. Colour fixed at 3000 K in v1 (owner Q4 for 4000 K / RGB).
+- Render view (tracer): wash quads are removed (`userData.ledWash`, like `userData.interiorLift`); strip material becomes an emitter at a
+  capped luminance (reuse the `GLOW_NITS` path, `renderMaterials.ts:224`) on a 16 mm diffuser face, not the 8 mm strip, to cut fireflies.
+  `builtInLedOn: false` → strips are plain metal in the tracer.
+
+### 4.3 Niş and gömme raf
+
+- Keep the body niche (`niche`, ≤ 8 cm) as is. New `recesses[]` on a lining zone (`protrusion` ≥ 10 cm; the tool sets 10/15/20 cm
+  "duvar önüne çıkma"): each `{id, from, to, bottom, top, depth, shelves?, led?, backFinish?}`, depth ≤ protrusion − 1.8 cm
+  (front board stays). Max 4 per zone; ≥ 5 cm of lining around each; no overlap; not over an opening.
+- Shelves: `shelves` 0–6, evenly spaced, 25 mm, same finish as the panel (or `backFinish` for the back). `shelves > 0` = "gömme raf".
+- Validation BLOCKs in `designLayerIssues` (`designZones.ts:992`), same codes on web and API: `RECESS_OUTSIDE_ZONE`, `RECESS_OVERLAP`,
+  `RECESS_TOO_DEEP`, `RECESS_OVER_OPENING`, `RECESS_NEEDS_LINING`.
+- Items: v1 does not place products inside a recess (owner Q6; 09s shelf hosting can be reused later).
+- Price: `WALL_RECESS_PIECE_KURUS` per recess + `WALL_SHELF_PIECE_KURUS` per shelf + build-out m² `WALL_BUILDOUT_PER_M2_KURUS` for a lining
+  that only exists for recesses (owner Q1).
+
+### 4.4 TV duvarı (composition)
+
+- A third starting preset of the wall tool ("TV duvarı", hub card `tvWall`, group `wall`): one commit creates (a) a full-height lining 15 cm
+  with `panel` (`SLAT` centre band + `FLAT` sides, two adjacent zones), (b) optional side recesses with shelves, (c) `panel.led: 'TOP'` or a
+  recess LED, and (d) a storage run from the existing `tv` preset in front of the lining, through the storage tool's own create action
+  (same undo step via a combined history entry).
+- Zones carry `group?: string` (same id on each piece, loose schema) only so the hub's "Tasarımımdaki özel işler" lists one "TV duvarı"
+  row and deleting it offers "hepsini sil". The TV unit stays a normal storage run (editable, priced by the storage card).
+- A TV product, if placed, is an ordinary catalogue item; the preset only leaves the space (TV width + 50–100 cm each side, CV2-16 N3).
+
+### 4.5 Phone UX
+
+- Same sheet as storage on phone (bottom sheet, 44 px targets, steppers not sliders, wall pick by tap). Span handles reuse the 16e0 span
+  handles. Style chooser = 4 picture chips (procedural thumbnails, no images). The estimate line shows under the sheet like storage.
+
+## 5. Data and schema changes (scene JSON only — **no DB migration**)
+
+- `WallZoneSchema` (`index.ts:1092`): add `panel?: WallPanelSchema` (`style`, style params with zod ranges, `finish`, `led?`) and
+  `recesses?: WallRecessSchema[]` (max 4), `group?: string(1..64)`. Superrefine: `panel` and `recesses` need `protrusion`;
+  `recesses` exclude `niche`. A stored scene keeps parsing (all optional).
+- `lighting.builtInLedOn?: boolean`.
+- Capability `wall-treatments-v1` (in `SCENE_CAPABILITIES`, flag map, `requiredCapabilities` when any zone has `panel`/`recesses` or
+  `builtInLedOn` is set); stale client save → 409 `SCENE_CAPABILITY_REQUIRED` like the others.
+- Flag: API env `WALL_TREATMENTS_ENABLED` (default false) → `features.wallTreatments`; the hub `wall` cards need `customStorage` and
+  `wallTreatments`; the web wall tool does not need `VITE_DESIGN_WALLS_EDIT` (it is its own entry), but saving needs `DESIGN_WALLS_ENABLED`
+  too, since it writes WALL_ZONEs. **Ulaş**: two env values on deploy (`WALL_TREATMENTS_ENABLED`, and `DESIGN_WALLS_ENABLED` on prod), no migration.
+- API: no new endpoint; scene save/check already runs the scene-schema parse and `validateScene`/layer rules; add the new BLOCKs to the
+  layer rule list and the `DESIGN_LIMITS` byte budget check (recesses count toward it).
+- Pricing constants live in the engine (like 09r-6), not in a rate card table; a later rate card version can carry them.
+
+## 6. Parts (one Sonnet agent each; small commits per step; Opus reviewer per part)
+
+| Part | Scope | Files | Done when |
+|---|---|---|---|
+| **10-0 Contracts + flag** | §5 schema, capability, flag, API features, layer BLOCK codes (engine stubs) | `scene-schema/src/index.ts`, `capabilities.ts`, `designZones.ts` (schema), `apps/api/src/config/env.schema.ts`, design features DTO, `capabilities.test.ts`, `scene.test.ts` | old scenes parse byte-equal; new fields round-trip; capability → flag test passes; API returns `features.wallTreatments`; stale-client 409 unit test |
+| **10-1 Engine geometry + price** | pure functions `wallPanelParts(zone)` (slats/boards/frames as boxes), `recessParts`, `ledRuns`, recess validation, price lines `wallPanel`/`recess`/`led`, `LED_STRIP_PER_M_KURUS` alias | new `scene-engine/src/wallTreatments.ts` (+ test, golden), `designZones.ts`, `cost.ts`, `runs/storagePrice.ts` | goldens for 4 styles × 2 widths; BLOCK tests; estimate shows lines; storage LED price unchanged |
+| **10-2 Web render** | panel meshes (instanced slats, merged frames), lining with recess holes, shelves, `ledLook.ts` extraction, wash quads, `ledWashOpacity`, `builtInLedOn`, tracer handling | `three/DesignWallZones.tsx`, new `three/wallTreatmentMeshes.ts`, `three/ledLook.ts`, `storageInteriorLight.ts`, `render/renderMaterials.ts`, `render/buildRenderScene.ts` | unit tests for draw counts and opacity table; `__storagePerf`-style counter `window.__wallPerf` reports calls/tris; own Mac GPU screenshots (§8) |
+| **10-3 Wall panel tool** | hub cards live, wall tool sheet (pick, span, height, style, finish, LED), phone layout, estimate line, hub list rows | `customDesignTypes.ts`, `CustomDesignHub.tsx`, new `editor/wallTool/*`, `designWallActions.ts`, `tr.json`/`en.json` | `WallTool.ui.test.tsx` covers create/edit/undo/LED; cards show only with both flags; phone screenshot at 375 px |
+| **10-4 Niş, raf, TV duvarı, switch** | recess editor in the sheet, TV duvarı preset (combined undo with storage run), `group` delete, "Gizli LED" switch | `editor/wallTool/*`, `storage` create action, `defaultSpotsUi.tsx`/`StyleSheets.tsx`, `editor.store.ts` | ui tests for recess BLOCK messages, preset creates 2 zones + run in one undo, switch hides storage + wall LED |
+| **10-5 E2E + validation** | one Playwright spec, perf numbers, validation doc | `apps/web/e2e/wall-treatments.spec.ts`, `docs/tasks/catalog/CV3-10-validation.md`, screenshots `CV3-10-after/` | spec green on the mirror CI; budgets in §7 recorded; owner checklist answered by screenshots |
+
+Order: 10-0 → 10-1 → 10-2 ∥ 10-3 → 10-4 → 10-5. If the owner picks one feature first (Q2), 10-1..10-4 shrink to that feature.
+
+## 7. Performance budget (adds to CV3-09r §5)
+
+| Per wall treatment zone | Calls | Tris | Textures |
+|---|---|---|---|
+| Panel (any style) | 1 (instanced / merged) | ≤ 3k | shared `grains` key (no new maps) |
+| Lining + recesses + shelves | 1 | ≤ 1.5k | same key |
+| LED strips + wash | ≤ 2 | ≤ 200 | 1 shared 1 × 64 gradient |
+
+Room cap: 4 treatment zones visible, ≤ +16 calls, ≤ +18k tris, ≤ +0.1 MB texture. Same geometry and look on phone. Fallback order if
+the phone gate fails: frames to 2-segment mouldings → slats merged per wall into one static geometry (no instancing) → wash quad
+1 per zone → textures 128² (09r order). No real-time light is added at any tier.
+
+## 8. Test plan
+
+- Unit (engine): schema bounds and superrefine; capability detection; `wallPanelParts` counts per style (pitch math, cut around an
+  opening); recess BLOCKs; LED metres (panel span, recess width); price lines and the shared LED constant; storage price golden unchanged.
+- Unit (web): `ledWashOpacity` table; `builtInLedOn` hides glow (storage + wall); draw-call count per zone ≤ budget; tracer swap
+  (`userData.ledWash` removed, emitter on diffuser); wall tool sheet edit/undo; hub cards by flag.
+- API: scene save with the new fields when the flag is on; 409 for a stale capability header; flag off → save of a scene with `panel` refused
+  the same way as other gated content.
+- Playwright (one spec, `wall-treatments.spec.ts`): hub → Lambri → pick wall → half height, SLAT, LED TOP → estimate shows panel + LED lines
+  → add a niche with 2 shelves → save → reload → zones and LED are back → toggle "Gizli LED" off → night (MOON) screenshot diff is darker
+  on the wall band. Runs at desktop and 375 px.
+
+## 9. Visual checklist (done by the implementing agent on the Mac GPU, not handed to the owner)
+
+1. Lambri SLAT oak, full height, day and night: slats read as relief (shadow lines), grain matches a wardrobe in the same oak.
+2. Lambri half height (1.0 m) with paint above: clean top edge, skirting cut.
+3. Duvar paneli FRAMED white lake: mouldings even, frames cut around a door.
+4. Gizli LED TOP at night: warm wash on the wall above, strip itself not visible from standing eye height.
+5. Niş 15 cm with 2 shelves and LED: back lit, shelves not floating, front board thickness visible.
+6. TV duvarı preset: centre slat band, side recesses, TV unit in front, nothing overlaps (collision).
+7. Render view of shots 4 and 6: no fireflies on the strip, wash gone, bounce light on the wall.
+8. Phone 375 px: same look as desktop for 1, 4, 6; sheet usable one-handed.
+9. "Gizli LED" off: storage LED and wall LED both dark, prices unchanged.
+
+## 10. Owner questions
+
+1. **Prices** (placeholders until answered): lambri SLAT / BOARD per m² (placeholder 2 200 / 1 600 TL), Duvar paneli FRAMED / FLAT per m²
+   (2 800 / 1 200 TL), niche per piece (3 500 TL), shelf per piece (600 TL), build-out per m² (900 TL), LED per metre (450 TL, same as
+   storage)? Montaj included or a separate line?
+2. **Which first?** Recommended: Lambri + Duvar paneli with LED (both cards are waiting), then niş/raf, then TV duvarı.
+3. **Card mapping.** The hub copy puts "Çıtalı" under Duvar paneli; the brief says çıtalı becomes lambri. Proposed: Lambri = slats and
+   boards (çıtalı / ahşap lambri), Duvar paneli = framed and flat panels (boiserie). OK, and should "TV duvarı" be its own card?
+4. **LED colour**: only 3000 K warm in v1, or offer 4000 K / RGB?
+5. **Joinery boxes** (`tv-unit`, `shelving` in the "Duvar" sheet): hide them once this ships?
+6. **Items in niches**: should decor be placeable inside a recess/shelf in v1, or later?
+7. **Look references**: 2–3 photos per style (slat pitch, boiserie frame size, niche LED) you like, to tune defaults.
+
+## 11. Migration and deploy
+
+No DB migration (scene JSON, `schema.prisma:1907`; no table change). Deploy items for Ulaş: env `WALL_TREATMENTS_ENABLED` (off until the owner
+round), and `DESIGN_WALLS_ENABLED` must be on where the tool is offered. Capability `wall-treatments-v1` ships with 10-0 before any writer.
