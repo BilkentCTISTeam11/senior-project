@@ -969,7 +969,7 @@ describe('MOD-1b modular systems', () => {
         const created = await t.http().post(`${api}/designs/${id}/shares`).set(bearer(token)).send({}).expect(201);
         return (await t.http().get(`${api}/public/shares/${created.body.token}`).expect(200)).body;
       };
-      return { id, roomId, put, check, share };
+      return { id, roomId, token, put, check, share };
     };
     const compositionIssues = (body: { validation: { issues: { code: string; severity: string }[] } }) =>
       body.validation.issues.filter((i) => i.code.startsWith('COMPOSITION_')).map((i) => `${i.code}:${i.severity}`);
@@ -981,6 +981,50 @@ describe('MOD-1b modular systems', () => {
       const res = await d.put(sofaScene(d.roomId, sys.id, productsOf(sys.dove))).expect(200);
       expect(res.body.scene.compositions).toHaveLength(1);
       expect(compositionIssues(res.body)).toEqual([]);
+    });
+
+    // Flag readiness 2026-12-01 (docs/ops/flag-readiness-2026-12-01.md): the on-mode life cycle with the real DB provider.
+    it('flag readiness: saved with the flag on it reloads and copies with its composition; flag off again it still loads and saves unchanged, new ones and copies are refused', async () => {
+      flags.MODULAR_ENABLED = true;
+      const sys = await bagley({ active: true });
+      const d = await fresh();
+      const scene = sofaScene(d.roomId, sys.id, productsOf(sys.dove));
+      await d.put(scene).expect(200);
+      const token = d.token;
+      const read = (await t.http().get(`${api}/designs/${d.id}`).set(bearer(token)).expect(200)).body;
+      expect(read.features.modular).toBe(true);
+      expect(read.scene.compositions).toEqual(scene.compositions);
+      expect(read.scene.items.filter((i: { compositionId?: string }) => i.compositionId === 'c1')).toHaveLength(3);
+      await t.http().get(`${api}/designs/${d.id}/modular-catalogue`).set(bearer(token)).expect(200);
+
+      const copyAs = async () => {
+        const invite = await t.http().post(`${api}/designs/${d.id}/copy-invites`).set(bearer(token)).expect(201);
+        const other = await registerUser(t);
+        users.push((await t.prisma.user.findUniqueOrThrow({ where: { email: other.email } })).id);
+        const res = await t.http().post(`${api}/copy-invites/${invite.body.code}/accept`).set(bearer(other.accessToken));
+        const copied = res.status < 300 ? (await t.http().get(`${api}/designs/${res.body.designId}`).set(bearer(other.accessToken)).expect(200)).body : null;
+        return { res, copied };
+      };
+      const on = await copyAs();
+      expect(on.res.status).toBeLessThan(300);
+      expect(on.copied.scene.compositions).toEqual(scene.compositions);
+
+      flags.MODULAR_ENABLED = false;
+      const before = await t.prisma.design.findUniqueOrThrow({ where: { id: d.id }, select: { scene: true, version: true, updatedAt: true } });
+      const off = (await t.http().get(`${api}/designs/${d.id}`).set(bearer(token)).expect(200)).body;
+      expect(off.features.modular).toBe(false);
+      expect(off.scene.compositions).toEqual(scene.compositions);
+      expect(await t.prisma.design.findUniqueOrThrow({ where: { id: d.id }, select: { scene: true, version: true, updatedAt: true } })).toEqual(before);
+      // The catalogue read is off with the flag (the editor then opens without the configurator).
+      await t.http().get(`${api}/designs/${d.id}/modular-catalogue`).set(bearer(token)).expect(404);
+      await d.put(scene, 2).expect(200);
+      const e = await fresh();
+      const refused = await e.put(sofaScene(e.roomId, sys.id, productsOf(sys.dove)));
+      expect(refused.status).toBe(422);
+      expect(refused.body).toMatchObject({ code: 'FEATURE_DISABLED', details: { feature: 'modular-v1' } });
+      const offCopy = await copyAs();
+      expect(offCopy.res.status).toBe(422);
+      expect(offCopy.res.body).toMatchObject({ code: 'FEATURE_DISABLED', details: { feature: 'modular-v1' } });
     });
 
     it('a wrong per-module product is 422 COMPOSITION_FINISH_MISMATCH', async () => {
