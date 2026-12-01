@@ -35,7 +35,7 @@ export const MIP_FACTOR = 1.33;
 /**
  * CV3-09r-9: the texture memory of the visible scene, estimated: every texture a visible mesh's material holds in a property
  * (map, normalMap, roughnessMap, emissiveMap, ...), once per image source, at width x height x 4 bytes x `MIP_FACTOR`. Textures a
- * shader patch binds as uniforms and the environment's cube render target are not counted.
+ * shader patch binds only as uniforms are not counted; the shared room environment map is counted (about 4 MB, in the room total).
  */
 export function textureBytesOf(root: Object3D): number {
   const seen = new Set<string>();

@@ -155,7 +155,9 @@ refresh landing in the baseline read); those views are noise, the worst views ab
 Texture memory (`window.__storagePerf.textureBytes`, new in 09r-9: every texture a visible material holds, once per image source,
 w x h x 4 x 1.33 for mips): **25.27 MB for the whole visible scene** on both projects in every state (storage wood maps are 512² on the phone
 too, per the owner). The storage share could not be separated by the hide-storage difference: it read 0 MB, so every texture the storage
-items hold is also held by a visible non-storage mesh in this fixture (shared `grains` cache sources). Against the 09r §5 targets (storage ≤ 8 MB
+items hold is also held by a visible non-storage mesh in this fixture: the perf fixture uses flat finishes, so the only storage texture
+is the shared room environment map. Reviewer check (2026-12-01): with an oak front and carcass in view storage adds 2.79 MB
+(26.50 → 29.29 MB), so `textureBytesOf` works; re-measure the gate with a wood finish. Against the 09r §5 targets (storage ≤ 8 MB
 phone, ≤ 30 MB desktop): the whole scene is under the desktop target; on the phone the storage share is **not measured** and the scene total is
 above 8 MB. The §4 estimate is about 2.8 MB per wood key (colour grain + relief, 512² with mips). Open: a storage-subtree count on the real phone.
 

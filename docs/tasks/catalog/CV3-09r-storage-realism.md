@@ -365,7 +365,7 @@ Validation: `window.__storagePerf.textureBytes` added (`textureBytesOf`, visible
 `storage-perf.spec.ts` logs it and the WebGL renderer and asserts the §5 texture targets; a new Playwright project `iphone` (iPhone 15 profile on
 Chromium) runs only that spec. Results in `CV3-09-validation.md` §6: S0/S1/S2 21/33/46 calls and 4.7k/5.2k/6.3k tris on the emulated iPhone, all
 inside §10 and the §5 targets; no fallback applied. Measured on the Mac in SwiftShader: the real-iPhone LPM/normal run, the storage texture
-share (the hide-difference read 0 because storage shares texture sources with the room; scene total 25.27 MB) and the Render-view before/after
+share (the hide-difference read 0 because the flat-finish fixture holds no storage-only texture, only the shared room env map; with oak front + carcass storage adds 2.79 MB, re-measure with a wood finish; scene total 25.27 MB) and the Render-view before/after
 remain open.
 
 ## 7. Owner questions
