@@ -22,7 +22,7 @@ const run = KitchenRunSchema.parse({ id: 'r1', kind: 'BASE', wall: { wallId: 'w-
 
 describe('MOD-1a scene capabilities', () => {
   it('modular-v1 is appended after the CV3 keys', () => {
-    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1']);
+    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1']);
   });
 
   it('every capability has a flag', () => {
@@ -123,7 +123,7 @@ describe('CV2-25a1 skirting presets', () => {
   const wall = { wallIndex: 0, at: [0, 0] as [number, number], enabled: false };
 
   it('is gated by SKIRTING_ENABLED and precedes material-color-v1', () => {
-    expect(SCENE_CAPABILITIES.at(-8)).toBe('skirting-v1');
+    expect(SCENE_CAPABILITIES.at(-9)).toBe('skirting-v1');
     expect(SCENE_CAPABILITY_FLAGS['skirting-v1']).toBe('SKIRTING_ENABLED');
   });
 
@@ -156,7 +156,7 @@ describe('LV-8 ADR-1 1a material-color-v1', () => {
   const colour = { key: 'wall/paint-white', colorHex: '#aabbcc' };
 
   it('is gated by MATERIAL_COLOR_ENABLED and precedes the design-layer keys', () => {
-    expect(SCENE_CAPABILITIES.at(-7)).toBe('material-color-v1');
+    expect(SCENE_CAPABILITIES.at(-8)).toBe('material-color-v1');
     expect(SCENE_CAPABILITY_FLAGS['material-color-v1']).toBe('MATERIAL_COLOR_ENABLED');
   });
 
@@ -195,8 +195,8 @@ describe('CV3-09s storage-shelf-v1', () => {
   const scene = emptyScene('room');
   const guest = PlacedItemSchema.parse({ ...item, id: 'g1', anchor: 'SURFACE', parentItemId: 'i1' });
 
-  it('is the last key and gated by CUSTOM_STORAGE_ENABLED', () => {
-    expect(SCENE_CAPABILITIES.at(-1)).toBe('storage-shelf-v1');
+  it('follows match-origin-v1 and is gated by CUSTOM_STORAGE_ENABLED', () => {
+    expect(SCENE_CAPABILITIES.indexOf('storage-shelf-v1')).toBe(SCENE_CAPABILITIES.indexOf('match-origin-v1') + 1);
     expect(SCENE_CAPABILITY_FLAGS['storage-shelf-v1']).toBe('CUSTOM_STORAGE_ENABLED');
   });
 
@@ -228,5 +228,24 @@ describe('CV3-09s storage-shelf-v1', () => {
     const parsed = SceneDocumentSchema.parse(raw);
     expect(JSON.stringify(SceneDocumentSchema.parse(JSON.parse(JSON.stringify(parsed))))).toBe(JSON.stringify(parsed));
     expect(parsed.items.every((i) => !('shelf' in i))).toBe(true);
+  });
+});
+
+describe('CV3-10 wall-treatments-v1', () => {
+  const scene = emptyScene('room');
+  const lining = { id: 'w', kind: 'WALL_ZONE', wallId: 'w0', from: 0.5, to: 2.5, protrusion: 0.15 };
+  const withZones = (zones: unknown[]) => SceneDocumentSchema.parse({ ...scene, designZones: zones });
+
+  it('is the last key and gated by WALL_TREATMENTS_ENABLED', () => {
+    expect(SCENE_CAPABILITIES.at(-1)).toBe('wall-treatments-v1');
+    expect(SCENE_CAPABILITY_FLAGS['wall-treatments-v1']).toBe('WALL_TREATMENTS_ENABLED');
+  });
+
+  it('a plain lining needs only design-walls-v1; a panel, recesses or the LED switch add wall-treatments-v1 (last)', () => {
+    expect(requiredSceneCapabilities(withZones([lining]))).toEqual(['design-walls-v1']);
+    expect(requiredSceneCapabilities(withZones([{ ...lining, panel: { style: 'SLAT' } }]))).toEqual(['design-walls-v1', 'wall-treatments-v1']);
+    expect(requiredSceneCapabilities(withZones([{ ...lining, recesses: [] }]))).toEqual(['design-walls-v1', 'wall-treatments-v1']);
+    const led = SceneDocumentSchema.parse({ ...scene, lighting: { preset: 'DAYLIGHT', fixtureItemId: null, builtInLedOn: false } });
+    expect(requiredSceneCapabilities(led)).toEqual(['wall-treatments-v1']);
   });
 });
