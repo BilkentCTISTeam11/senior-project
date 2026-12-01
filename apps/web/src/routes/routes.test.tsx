@@ -234,6 +234,16 @@ describe('panel guards after the split', () => {
     await vi.waitFor(() => expect(postMessage.mock.calls.map(([raw]) => JSON.parse(raw as string))).toContainEqual({ type: 'ready' }), WAIT);
   });
 
+  it('`partner` (P5): `/` is the vendor landing and `/register` ends on the vendor application', async () => {
+    await open('partner', '/');
+    await vi.waitFor(() => expect(container.querySelector('a[href="/register/vendor"]')).not.toBeNull(), WAIT);
+    expect(container.querySelector('a[href="/login"]')).not.toBeNull();
+    act(() => root?.unmount());
+    const router = await open('partner', '/register');
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/register/vendor'), WAIT);
+    expect(container.querySelector('input[inputmode="numeric"]')).not.toBeNull();
+  });
+
   it('`app`: a plain browser gets the not-found page for the panels; the app\'s WebView gets the panel', async () => {
     useAuthStore.getState().setTokens({ accessToken: token('ADMIN') });
     const router = await open('app', '/admin');

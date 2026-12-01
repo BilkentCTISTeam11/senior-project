@@ -7701,9 +7701,9 @@
     "apply": {
       "heading": "Vendor application",
       "subtitle": "Tell us about your company and store. We will review your application and e-mail you the outcome.",
-      "intro": "You cannot add products until your application is approved. You can see its status in the vendor portal.",
+      "intro": "You cannot add products before your application is approved. We will write to you separately about when, and on what terms, listing opens. You can see the status of your application in the vendor portal.",
       "emailHint": "Use your business e-mail. The address of your buyer account cannot be used here.",
-      "submittedBody": "We will review your company details and e-mail you the outcome. Until then you cannot add products; you can see the status of your application in the vendor portal.",
+      "submittedBody": "We will review your company details and e-mail you the outcome. We will also write to you separately about when, and on what terms, listing opens. Meanwhile you can see the status of your application in the vendor portal.",
       "errors": {
         "EMAIL_TAKEN": "An account with this e-mail already exists. Use a separate business e-mail for the vendor account. If this is your vendor account, sign in."
       }
@@ -7713,7 +7713,8 @@
       "toVendorLogin": "Go to vendor sign-in",
       "buyerAccount": "This is a buyer account; only vendor accounts can open the vendor portal. To become a vendor, apply separately with your business e-mail.",
       "toBuyerLogin": "Go to buyer sign-in"
-    }
+    },
+    "verifyBack": "Back to the vendor page"
   },
   "productPreview": {
     "loading": "Loading 3D model…",

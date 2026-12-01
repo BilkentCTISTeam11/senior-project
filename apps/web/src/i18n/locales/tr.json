@@ -7694,9 +7694,9 @@
     "apply": {
       "heading": "Satıcı başvurusu",
       "subtitle": "Firmanı ve mağazanı tanıt. Başvurunu inceleyip sonucu e-postayla bildireceğiz.",
-      "intro": "Başvurun onaylanana kadar ürün ekleyemezsin. Başvurunun durumunu satıcı panelinden görebilirsin.",
+      "intro": "Başvurun onaylanmadan ürün ekleyemezsin. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını ayrıca yazacağız. Başvurunun durumunu satıcı panelinden görebilirsin.",
       "emailHint": "İş e-postanı kullan. Alıcı hesabındaki adresin burada kullanılamaz.",
-      "submittedBody": "Firma bilgilerini inceleyip sonucu e-postayla bildireceğiz. O zamana kadar ürün ekleyemezsin; başvurunun durumunu satıcı panelinden görebilirsin.",
+      "submittedBody": "Firma bilgilerini inceleyip sonucu e-postayla bildireceğiz. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını da ayrıca yazacağız. Bu arada başvurunun durumunu satıcı panelinden görebilirsin.",
       "errors": {
         "EMAIL_TAKEN": "Bu e-posta adresiyle zaten bir hesap var. Satıcı hesabı için ayrı bir iş e-postası kullan. Bu senin satıcı hesabınsa giriş yap."
       }
@@ -7706,7 +7706,8 @@
       "toVendorLogin": "Satıcı girişine git",
       "buyerAccount": "Bu bir alıcı hesabı; satıcı paneline yalnızca satıcı hesabıyla girilir. Satıcı olmak istiyorsan iş e-postanla ayrı bir başvuru yap.",
       "toBuyerLogin": "Alıcı girişine git"
-    }
+    },
+    "verifyBack": "Satıcı sayfasına dön"
   },
   "productPreview": {
     "loading": "3D model yükleniyor…",
