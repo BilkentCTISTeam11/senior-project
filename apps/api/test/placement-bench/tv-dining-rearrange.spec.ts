@@ -97,7 +97,7 @@ function relations(items: { alias: string; category: string }[], call: number) {
   });
 }
 
-async function rearrange(start: PlacedItem[]) {
+async function rearrange(start: PlacedItem[], seatingIntent?: 'auto' | 'tv' | 'conversation') {
   const world = new World(room);
   world.products.splice(0, world.products.length, ...products);
   world.byId.clear();
@@ -132,6 +132,7 @@ async function rearrange(start: PlacedItem[]) {
     roomId: uuid(1), designId: uuid(2), userId: 'u', baseVersion: 1, operationId: 'prop-013a8fe84f',
     mode: 'PLACE_ONLY', allowMoveManual: true, room, working, stored: working, priceBand: null, brief: 'arrange this room sensibly',
     startedAt: Date.now(), pinned: [], lease: ai.lease, maxNewItems: null, styles: ['modern'], existingSuggestions: false, roomContext,
+    ...(seatingIntent ? { seatingIntent } : {}),
   });
   const catalog = await world.catalog.catalogForProductIds(products.map((p) => p.id));
   return { core, events, dims: catalog.dims };
@@ -334,5 +335,11 @@ describe('rearrange: a TV living set next to a dining group (capture 013a8fe84f8
       const items = [...captured.filter((i) => [table, chair].includes(i.productId)), ...c.items];
       expect(livingMeasures(items, loose.dims).sightBlocked).toBe(false);
     }
+  });
+  it('AI-29 seatingIntent from the request reaches the seating plan: absent = auto (resolved to tv with a TV unit), conversation is recorded as asked and resolved', async () => {
+    const auto = seatRecord((await rearrange(captured)).events);
+    expect(auto).toMatchObject({ requested: 'auto', intent: 'tv' });
+    const asked = seatRecord((await rearrange(captured, 'conversation')).events);
+    expect(asked).toMatchObject({ requested: 'conversation', intent: 'conversation' });
   });
 });

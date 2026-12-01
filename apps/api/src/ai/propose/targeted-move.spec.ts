@@ -231,4 +231,27 @@ describe('ProposalPipeline targeted move (PLACE_ONLY + moveItemIds)', () => {
     const out = await pipeline.run(input({ moveItemIds: ['chair-a'] }));
     expect(JSON.stringify(out.scene.items.find((i) => i.id === 'sofa-1'))).toBe(JSON.stringify(scene.items.find((i) => i.id === 'sofa-1')));
   });
+
+  // AI-32 Phase 1 (design D2 section 4): a targeted move is judged only on violations it creates or worsens. The input already has an unrelated
+  // floor violation (chair-b, not moved, faces away from the sofa group); the enforced gate must neither reject the move nor warn about it.
+  it('with the quality gate active, an unrelated pre-existing floor violation neither blocks the move nor raises LAYOUT_QUALITY_FLOOR', async () => {
+    process.env.AI_TARGETED_MOVE = '1';
+    vi.stubEnv('AI_DESIGN_RULES', 'active');
+    vi.stubEnv('AI_DESIGN_RULES_OVERRIDES', 'quality.floor:active');
+    try {
+      const { pipeline, input, scene } = setup();
+      const turned = { ...scene, items: scene.items.map((i) => (i.id === 'chair-b' ? { ...i, rotationY: Math.PI } : i)) };
+      const events: { phase: string; quality?: { mode: string; intent: string; functional: { ok: boolean; violations: { itemIds: string[]; status?: string }[]; ignored: { severity: string; itemIds: string[]; status?: string }[] } } }[] = [];
+      (pipeline as unknown as { ports: { observe: Record<string, unknown> } }).ports.observe = { proposal: (e: (typeof events)[number]) => events.push(e) };
+      const out = await pipeline.run(input({ moveItemIds: ['chair-a'], working: turned, stored: turned }));
+      const quality = events.find((e) => e.phase === 'hard-check')!.quality!;
+      expect(quality).toMatchObject({ mode: 'active', intent: 'targeted' });
+      // The input's own defect is there, but out of scope / preexisting, so it is ignored.
+      expect(quality.functional.ignored.some((v) => v.severity === 'floor' && v.itemIds.includes('chair-b') && !v.itemIds.includes('chair-a'))).toBe(true);
+      expect(quality.functional.violations.every((v) => v.itemIds.includes('chair-a'))).toBe(true);
+      expect(out.warnings.some((w) => w.code === 'LAYOUT_QUALITY_FLOOR')).toBe(quality.functional.ok === false);
+      expect(quality.functional.ok).toBe(true);
+      expect(JSON.stringify(out.scene.items.find((i) => i.id === 'chair-a'))).not.toBe(JSON.stringify(turned.items.find((i) => i.id === 'chair-a')));
+    } finally { vi.unstubAllEnvs(); }
+  });
 });

@@ -6,6 +6,7 @@ import { detectGroups, ROLE_ORDER, type GroupRole } from './groups';
 import { BAR_STOOLS, layoutKinds, type LayoutKind } from './kinds';
 import type { LayoutRelation, LayoutRelations } from './relations';
 import type { LayoutInput } from './types';
+import { DESIGN_STANDARDS as DS, degToRad } from './designStandards';
 
 /**
  * AI-07 E9b (spec 3.2): the functional position of an item towards the item it faces, used only when the model gave the item no
@@ -104,38 +105,41 @@ export interface EffectiveRelation extends LayoutRelation {
 /** Spec 3.2 offsets (metres). */
 export const PAIR_OFFSETS = Object.freeze({
   /** A tucking seat's centre this far outside a (validator) table's edge: the seat-centre rule keeps it legal. */
-  tuck: 0.1,
+  tuck: DS.dining.tuckCentreOutsideEdgeM,
   /** A solid seat keeps this gap between its front edge and the table. */
   solidSeatGap: 0.05,
   /** Coffee table in front of a sofa, armchair or pouf around a coffee table: edge gap. */
-  coffeeGap: 0.45,
+  coffeeGap: DS.coffeeTable.gapM.target,
   /** Any other `facing` without a position: the item's centre this far in front of the target's front edge. */
   frontGap: 1.0,
   /** Seating facing a TV unit the model placed: edge gap, inside the spec 3.2 viewing band of 1.5-3.5 m (review finding 2). */
-  viewGap: 2.0,
+  viewGap: DS.tvViewing.distanceM.target,
   /** Pitch of the seat positions tried along a table edge. */
-  seatPitch: 0.6,
+  seatPitch: DS.dining.seatPitchM,
   /** AI-19 G: the gap between a flanking secondary seat and its main seat. */
   flankGap: 0.3,
   /** E9c: how far a default seating rug reaches past the coffee table (or the coffee-table gap). */
-  rugMargin: 0.1,
+  rugMargin: DS.rug.solverMarginM,
   /** E9c: a default nightstand's gap to the bed's side. */
-  nightstandGap: 0.05,
+  nightstandGap: DS.bed.nightstandGapM.target,
 });
 
 /**
- * AI-16 B (rev 2 item 1): the seat-TV viewing band, the edge gap `groupCohesion` judges (`COHESION_LIMITS.focalMinM/MaxM`, kept
- * equal by a test; not imported because `cohesion.ts` imports this module) with its 0.1 m tolerance. `focal`, `aimAlong` and the
- * API living-pair check use the same numbers.
+ * AI-16 B (rev 2 item 1): the seat-TV viewing band, the edge gap `groupCohesion` judges (`COHESION_LIMITS.focalMinM/MaxM`, both read
+ * `DESIGN_STANDARDS.tvViewing.distanceM.floor`) with its 0.1 m tolerance. `focal`, `aimAlong` and the API living-pair check use the same numbers.
  */
-export const VIEWING_BAND = Object.freeze({ minM: 1.5, maxM: 3.5, toleranceM: 0.1 });
+export const VIEWING_BAND = Object.freeze({
+  minM: DS.tvViewing.distanceM.floor[0],
+  maxM: DS.tvViewing.distanceM.floor[1],
+  toleranceM: DS.tvViewing.distanceM.toleranceM,
+});
 
 /**
  * AI-18 (rev 2 item 2): the seat-TV viewing angle, the TV's centre within 30° of the seat's front. One constant for the
  * `groupCohesion` focal predicate (`COHESION_LIMITS.focalAngleRad`), the API pair check (`viewingOf`) and the solver's F1
  * facing violation (`candidateScore`).
  */
-export const VIEWING_ANGLE_RAD = (30 * Math.PI) / 180;
+export const VIEWING_ANGLE_RAD = degToRad(DS.tvViewing.angleDeg.floor);
 
 /** Table order of the kind pairs (spec 3.2), used to break a mutual pair: the earlier row waits. */
 const RULE_RANK: Record<string, number> = { seat: 0, coffee: 1, ring: 2, focal: 3, front: 4, flank: 5 };
@@ -756,7 +760,7 @@ export function pairGeometry(
  * AI-19 C (rev 2 item 3): an exact facing angle within this of a quarter turn of a room wall turns square to the room instead
  * (below `VIEWING_ANGLE_RAD`, so a snapped seat still faces its TV).
  */
-export const AXIS_SNAP_RAD = (15 * Math.PI) / 180;
+export const AXIS_SNAP_RAD = degToRad(DS.alignment.axisSnapDeg);
 
 /** AI-19 C: `angle` snapped to the nearest quarter turn of any wall direction when that is within `AXIS_SNAP_RAD`, else `angle`. */
 export function axisSnapped(input: Pick<LayoutInput, 'room'>, angle: number): number {

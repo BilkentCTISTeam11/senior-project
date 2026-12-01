@@ -1,4 +1,5 @@
 export * from './types';
+export { DESIGN_STANDARDS, degToRad, tvPreferredDistanceM, type DesignStandards, type Range, type TieredRange } from './designStandards';
 export * from './relations';
 export { solveLayout } from './coffeeFront';
 export {
@@ -32,7 +33,7 @@ export {
   type UseZoneOptions,
   type UseZoneShape,
 } from './useZones';
-export { pointRelationDistance } from './scoring';
+export { backWallIndex, pointRelationDistance } from './scoring';
 export { AXIS_SNAP_RAD, axisSnapped, preferredFacingAngle, VIEWING_ANGLE_RAD, VIEWING_BAND } from './effective';
 export {
   floatingSeatRetarget,
@@ -69,6 +70,7 @@ export {
   DINING_TABLE,
   MAX_DINING_CHAIRS,
   MIN_DINING_CHAIRS,
+  chairPulloutM,
   diningArchetypesWithReasons,
   evaluateDiningLayout,
   type DiningCandidate,
@@ -91,3 +93,16 @@ export {
 } from './accentPlacement';
 export { orphanRoomTypeOk, placeOrphanCoffee, ORPHAN_NO_SPOT, ORPHAN_NOT_APPLICABLE, type OrphanCoffeeInput, type OrphanCoffeeResult } from './orphanCoffee';
 export { kitchenRunsFromScene } from './rules/servingSources';
+export {
+  QUALITY_RULE_IDS,
+  baselineQuality,
+  compareLayoutQuality,
+  evaluateLayoutQuality,
+  type LayoutQualityReport,
+  type QualityContext,
+  type QualityMode,
+  type QualityRuleId,
+  type QualitySeverity,
+  type QualityUnit,
+  type QualityViolation,
+} from './functionalQuality';

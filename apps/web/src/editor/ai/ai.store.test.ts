@@ -36,6 +36,13 @@ it('AI-29: a targeted move survives only the setForm that sets it; any other edi
   expect(ai().form).toMatchObject({ mode: 'PLACE_ONLY', moveConsent: true, brief: 'edited by hand' });
 });
 
+it('AI-29: seatingIntent is per request like the targeted move', () => {
+  ai().setForm({ mode: 'PLACE_ONLY', moveConsent: true, seatingIntent: 'conversation' });
+  expect(ai().form.seatingIntent).toBe('conversation');
+  ai().setForm({ brief: 'edited by hand' });
+  expect(ai().form.seatingIntent).toBeUndefined();
+});
+
 function fillForm(patch = {}) {
   ai().setForm({ brief: 'Sade bir oturma odası', max: 60_000, ...patch });
 }

@@ -12,6 +12,7 @@ import { servingSourcesOf } from './rules/servingSources';
 import { FLUSH_END_COST, isTableEnd, pinchCost, sideClearance } from './rules/tableClearance';
 import { createRuleCaches, type RuleCaches } from './rules/types';
 import type { LayoutInput } from './types';
+import { DESIGN_STANDARDS as DS } from './designStandards';
 
 /*
  * AI-29 step 3a: pure dining-group generator (table + 2..8 chairs, optional rug), no pipeline wiring. Same style as
@@ -78,7 +79,8 @@ export interface DiningLayoutEvaluation {
 
 export const DINING_TABLE = 'yemek-masasi', DINING_CHAIR = 'sandalye', DINING_RUG = 'hali';
 export const MIN_DINING_CHAIRS = 2, MAX_DINING_CHAIRS = 8;
-const CHAIR_GAP = 0.06, PULLOUT_HARD = 0.6, PULLOUT_LOW = 0.75, PULLOUT_HIGH = 0.9, RUG_MARGIN = 0.6, GRID = 0.2, FACES_AWAY = 2.5;
+const CHAIR_GAP = DS.dining.chairEdgeGapM.target, PULLOUT_HARD = DS.dining.pulloutM.hard, PULLOUT_LOW = DS.dining.pulloutM.preferred,
+  PULLOUT_HIGH: number = DS.dining.pulloutM.target, RUG_MARGIN = DS.rug.diningMarginM, GRID = 0.2, FACES_AWAY = 2.5;
 
 interface Member { id: string; item: PlacedItem; dims: ProductDims }
 interface Ctx {
@@ -173,7 +175,7 @@ function prepare(input: LayoutInput, options: DiningOptions = {}): { ctx?: Ctx; 
     if (inside([x, z], polygon) && !stationary.some((s) => inside([x, z], s))) { sx += x; sz += z; n++; }
   }
   const zone: Vec2 = n ? [sx / n, sz / n] : [(box.minX + box.maxX) / 2, (box.minZ + box.maxZ) / 2];
-  const widths = [0.9, 0.8, 0.7, 0.6];
+  const widths = [...DS.circulation.walkwayLadderM];
   const serving = options.designRules?.servingPath ? servingOf(input, fixed, stationary) : undefined;
   return { reasons: [], ctx: { input, polygon, walls: wallsOf(polygon), fixed, stationary, table, chairs, rug, box, zones: options.zoneCentres?.length ? options.zoneCentres : [zone], shapeOf, isSolid, fits, widths, doorArcs,
     grids: widths.map((width) => createWalkwayGrid(polygon, input.room.openings, width)), ...(serving ? { serving } : {}), ...(options.designRules?.tableClearance ? { tableClearance: true as const } : {}) } };
@@ -204,14 +206,23 @@ function servingOf(input: LayoutInput, fixed: PlacedItem[], solids: Vec2[][]): S
 /** Clear length behind a chair (back edge, away from the table): the longest of 0.9 .. 0.6 m (5 cm steps) whose strip is clear, else 0.55 (blocked). */
 function pulloutOf(ctx: Ctx, chair: PlacedItem, others: PlacedItem[]): number {
   const dims = dimsOf(ctx.input, chair)!;
+  const blockers = [...ctx.stationary, ...others.filter((o) => o.id !== chair.id && ctx.isSolid(o)).map(ctx.shapeOf)];
+  return chairPulloutM(chair, dims, ctx.polygon, blockers);
+}
+
+/**
+ * AI-32 Phase 1 (shared with the functional quality gate): the clear length behind a chair, from its back edge along its own back direction:
+ * the longest of 0.9 .. 0.6 m (5 cm steps) whose strip (90% of the chair width) lies inside `polygon` and overlaps none of `blockers`, else
+ * 0.55 (blocked). The generator's pull-out measure, unchanged.
+ */
+export function chairPulloutM(chair: Pick<PlacedItem, 'position' | 'rotationY'>, dims: Pick<ProductDims, 'width' | 'depth'>, polygon: readonly Vec2[], blockers: readonly (readonly Vec2[])[]): number {
   const back: Vec2 = [-Math.sin(chair.rotationY), -Math.cos(chair.rotationY)];
   const side: Vec2 = [Math.cos(chair.rotationY), -Math.sin(chair.rotationY)];
-  const blockers = [...ctx.stationary, ...others.filter((o) => o.id !== chair.id && ctx.isSolid(o)).map(ctx.shapeOf)];
   for (let length = PULLOUT_HIGH; length >= PULLOUT_HARD - 1e-9; length -= 0.05) {
     const centre: Vec2 = [chair.position.x + back[0] * (dims.depth / 2 + length / 2), chair.position.z + back[1] * (dims.depth / 2 + length / 2)];
     const hw = dims.width * 0.45, hl = length / 2;
     const strip: Vec2[] = [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]].map(([a, b]) => [centre[0] + side[0] * a! + back[0] * b!, centre[1] + side[1] * a! + back[1] * b!]);
-    if (footprintInsidePolygon(strip, ctx.polygon) && !blockers.some((b) => convexPolygonsOverlap(strip, b))) return Math.round(length * 100) / 100;
+    if (footprintInsidePolygon(strip, polygon) && !blockers.some((b) => convexPolygonsOverlap(strip, b))) return Math.round(length * 100) / 100;
   }
   return 0.55;
 }
@@ -234,10 +245,10 @@ function scoreDining(ctx: Ctx, table: PlacedItem, chairs: PlacedItem[], rug: Pla
     const fu = Math.sin(chair.rotationY) * Math.cos(theta) - Math.cos(chair.rotationY) * Math.sin(theta);
     const fv = Math.sin(chair.rotationY) * Math.sin(theta) + Math.cos(chair.rotationY) * Math.cos(theta);
     const toward = key === 'A' ? fv : key === 'B' ? -fv : key === 'EA' ? fu : -fu;
-    if (toward < 0.95) facing += FACES_AWAY;
+    if (toward < DS.dining.chairFacing.preferredMinCos) facing += FACES_AWAY;
     const shape = ctx.shapeOf(chair);
     if (convexPolygonsOverlap(shape, tableShape)) overlap += 2;
-    else frontGap += Math.min(2, Math.max(0, polygonDistance(shape, tableShape) - 0.12) * 5);
+    else frontGap += Math.min(2, Math.max(0, polygonDistance(shape, tableShape) - DS.dining.chairEdgeGapM.preferredMax) * 5);
     if (key === 'A' || key === 'B' ? Math.abs(u) > a - cd.width / 2 + 0.15 : Math.abs(v) > b - cd.width / 2 + 0.15) crowd += 1;
     const p = pulloutOf(ctx, chair, all);
     if (p < PULLOUT_HARD) return 'PULLOUT_BLOCKED';
@@ -247,7 +258,7 @@ function scoreDining(ctx: Ctx, table: PlacedItem, chairs: PlacedItem[], rug: Pla
   const maxW = Math.max(...chairs.map((ch) => dimsOf(input, ch)!.width));
   for (const key of ['A', 'B', 'EA', 'EB'] as const) {
     const list = [...sides[key]].sort((x, y) => x - y);
-    for (let i = 1; i < list.length; i++) crowd += Math.max(0, maxW + 0.08 - (list[i]! - list[i - 1]!)) * 8;
+    for (let i = 1; i < list.length; i++) crowd += Math.max(0, maxW + DS.dining.chairSpacingExtraM - (list[i]! - list[i - 1]!)) * 8;
   }
   // An empty side stands "against" something when a table-edge strip of 0.6 m is blocked there (wall / furniture), then it is exempt.
   const against = (key: 'A' | 'B' | 'EA' | 'EB') => {
@@ -346,7 +357,7 @@ function materialise(ctx: Ctx, c: Vec2, theta: number, pattern: readonly [number
   const spread = (count: number, v: (m: Member) => number, turn: number) => {
     for (let i = 0; i < count; i++) {
       const m = ctx.chairs[k]!;
-      place((i - (count - 1) / 2) * Math.max(ctx.table.dims.width / count, maxW + 0.08), v(m), turn);
+      place((i - (count - 1) / 2) * Math.max(ctx.table.dims.width / count, maxW + DS.dining.chairSpacingExtraM), v(m), turn);
     }
   };
   spread(nA, (m) => -(b + reach(m)), 0);
@@ -371,7 +382,7 @@ export function diningArchetypesWithReasons(input: LayoutInput, options: DiningO
   const ctx = prepared.ctx, limit = options.limit ?? 16;
   const tableNow: Vec2 = [ctx.table.item.position.x, ctx.table.item.position.z];
   const maxW = Math.max(...ctx.chairs.map((m) => m.dims.width));
-  const kmax = Math.max(1, Math.floor(ctx.table.dims.width / (maxW + 0.08)));
+  const kmax = Math.max(1, Math.floor(ctx.table.dims.width / (maxW + DS.dining.chairSpacingExtraM)));
   const pats = patterns(ctx.chairs.length, kmax);
   const a = ctx.table.dims.width / 2, b = ctx.table.dims.depth / 2;
   let proposals = 0;

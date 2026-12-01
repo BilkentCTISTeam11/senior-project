@@ -1,0 +1,252 @@
+import { afterAll, describe, expect, it } from 'vitest';
+import { writeFileSync } from 'node:fs';
+import { evaluateLayoutQuality } from '@keyif/scene-engine';
+import { livingFloorCheck } from '../../src/ai/propose/living-guard';
+import {
+  BAD_AS_SENT, BAD_CLEAN, BAD_START, GOOD_AS_SENT, GOOD_CLEAN, GOOD_START, gateOf, metricsOf, parseRaw, runCase, shadowEntries, tracedGate,
+  type FlagState, type Metrics, type Run, type Script,
+} from './exact-scenario-7';
+
+/*
+ * The exact scenario of the owner's request "Arrange the furniture in this room logically.": ONE dining table, FOUR dining chairs, one sofa,
+ * one TV unit and one TV on the unit (8 pieces; the "7 items" of the brief count one piece fewer than its own list), NO coffee table, NO rug, in
+ * the 5.0 x 6.5 m room of tv-dining-rearrange.spec.ts. Chat rearrange = PLACE_ONLY, allowMoveManual, no pins, no move targets. The relations
+ * model is scripted from the real captures 013a8fe8 (good start) and 0a300935 (bad start), "as sent" (the sofa as two objects, `facing` glued
+ * into a zone string) and "clean" (one object per item). The REAL pipeline, tolerant parser and engine run offline, with the code defaults
+ * ("off": no AI_SEATING_GROUPS / AI_DESIGN_RULES) and with the AI-29/31 flags ("on"), both in this one file.
+ *
+ * Three groups of tests per case: HARD SAFETY (nothing lost, no BLOCK, no overlap, openings reachable; must always pass), DESIGNER CHECKS (the
+ * interior-designer rules; `it.fails` only where a measured gap exists TODAY, with the numbers in KNOWN_GAPS), and a parser block that records
+ * which fields of the sofa survive the raw answers. A known gap that starts to pass makes its `it.fails` red: flip it to a plain `it` then.
+ * With EXACT7_METRICS_FILE=<path> every measurement (start and final, all cases) is written there as JSON.
+ */
+const metrics: Record<string, unknown> = {};
+const runs = new Map<string, Promise<Run>>();
+interface Case { start: 'good' | 'bad'; relations: 'as-sent' | 'clean'; flags: FlagState }
+const startOf = { good: GOOD_START, bad: BAD_START };
+const scriptOf: Record<string, Script> = { 'good|as-sent': GOOD_AS_SENT, 'good|clean': GOOD_CLEAN, 'bad|as-sent': BAD_AS_SENT, 'bad|clean': BAD_CLEAN };
+const keyOf = (c: Case) => `${c.start}|${c.relations}|flags-${c.flags}`;
+async function run(c: Case): Promise<{ r: Run; m: Metrics }> {
+  const key = keyOf(c);
+  if (!runs.has(key)) {
+    runs.set(key, runCase(`ex7-${c.start}`, startOf[c.start](), scriptOf[`${c.start}|${c.relations}`]!, c.flags).then((r) => {
+      const m = metricsOf(r);
+      metrics[key] = {
+        start: metricsOf(r, 'start'), final: m, relationsSent: r.sent,
+        relationsDiagnostics: r.stages.filter((s) => s.feature === 'relations').map((s) => ({ index: s.index, ...s.diagnostics })),
+        seating: (r.events.find((e) => e.phase === 'seating')?.seating as { outcome?: string; group?: string; notes?: string[] } | undefined) ?? null,
+        // AI-32 Phase 1: the functional quality gate on the start and final scene (bench-side, any flags), what the pipeline traced, the warnings.
+        gate: { start: gateOf(r, 'start'), final: gateOf(r), traced: tracedGate(r), shadow: shadowEntries(r), warnings: r.warnings },
+      };
+      return r;
+    }));
+  }
+  const r = await runs.get(key)!;
+  return { r, m: (metrics[key] as { final: Metrics }).final };
+}
+
+/**
+ * Designer checks that fail TODAY, measured on this tree (2026-12-01), per case key and check name. Numbers are the measured values; the
+ * thresholds are never relaxed. Filled from the first measured run (see baseline.md).
+ */
+const GOOD_OFF = {
+  // Flags unset = greedy L1 only. It throws the settled good start away: TV unit on the WEST wall, sofa (2.3, 3.05) facing it, the dining group
+  // pushed to the east wall (table (3.88, 3.13)). Sofa 1.47 m from the TV, 0.24 m from the nearest dining piece, every chair 0.24-0.26 m from a wall.
+  'sofa front to TV is 1.5-3.5 m': 'sofa front to TV 1.4675 m (limit 1.5)',
+  'every chair has >= 0.6 m pull-out clearance behind it': 'pull-out 0.26 / 0.24 / 0.26 / 0.24 m (limit 0.6)',
+  'living and dining footprints keep >= 0.9 m': 'living-dining gap 0.2421 m (limit 0.9)',
+};
+const BAD_OFF = {
+  // Flags unset: the sofa faces the TV 2.05 m away with a clear line, but the living and dining footprints are 3 mm short of the 0.9 m limit.
+  'living and dining footprints keep >= 0.9 m': 'living-dining gap 0.8966 m (limit 0.9)',
+};
+const KNOWN_GAPS: Record<string, Record<string, string>> = {
+  'good|as-sent|flags-off': GOOD_OFF, 'good|clean|flags-off': GOOD_OFF, 'bad|as-sent|flags-off': BAD_OFF, 'bad|clean|flags-off': BAD_OFF,
+};
+
+const CHECKS: { name: string; ok: (m: Metrics) => boolean; show: (m: Metrics) => string }[] = [
+  { name: 'sofa faces the TV within 30 deg', ok: (m) => m.sofaFacingErrorToTvDeg !== null && m.sofaFacingErrorToTvDeg <= 30, show: (m) => `${m.sofaFacingErrorToTvDeg} deg` },
+  { name: 'sofa front to TV is 1.5-3.5 m', ok: (m) => m.sofaFrontToTvM !== null && m.sofaFrontToTvM >= 1.5 - 1e-6 && m.sofaFrontToTvM <= 3.5 + 1e-6, show: (m) => `${m.sofaFrontToTvM} m` },
+  { name: 'sofa -> TV sight line is clear of dining furniture', ok: (m) => m.sightLineClear === true, show: (m) => `blockers=[${m.sightBlockers}]` },
+  { name: 'TV stands on its unit (parent, SURFACE, y = unit height)', ok: (m) => m.tvParentIsUnit === true && m.tvAnchor === 'SURFACE' && m.tvY !== null && Math.abs(m.tvY - 0.58) <= 0.02 && (m.tvCentreOffsetM ?? 9) <= 0.35,
+    show: (m) => `parent=${m.tvParentIsUnit} anchor=${m.tvAnchor} y=${m.tvY} offset=${m.tvCentreOffsetM}` },
+  { name: 'every chair faces the table within 30 deg', ok: (m) => m.chairs.length === 4 && m.chairs.every((c) => c.facingErrorToTableDeg <= 30), show: (m) => m.chairs.map((c) => c.facingErrorToTableDeg).join('/') + ' deg' },
+  { name: 'every chair sits within 0.35 m of the table edge', ok: (m) => m.chairs.length === 4 && m.chairs.every((c) => c.gapToTableEdgeM <= 0.35 + 1e-6), show: (m) => m.chairs.map((c) => c.gapToTableEdgeM).join('/') + ' m' },
+  { name: 'every chair has >= 0.6 m pull-out clearance behind it', ok: (m) => m.chairs.length === 4 && m.chairs.every((c) => c.pullOutBehindM >= 0.6 - 1e-6), show: (m) => m.chairs.map((c) => c.pullOutBehindM).join('/') + ' m' },
+  { name: 'living and dining footprints keep >= 0.9 m', ok: (m) => m.minLivingDiningGapM !== null && m.minLivingDiningGapM >= 0.9 - 1e-6, show: (m) => `${m.minLivingDiningGapM} m` },
+];
+
+const cases: Case[] = (['good', 'bad'] as const).flatMap((start) => (['as-sent', 'clean'] as const).flatMap((relations) => (['on', 'off'] as const).map((flags) => ({ start, relations, flags }))));
+
+describe.each(cases)('exact 7-piece scenario: $start start, relations $relations, flags $flags', (c) => {
+  const key = keyOf(c);
+  describe('hard safety', () => {
+    it('every piece of the start is kept and all 8 are placed, nothing unplaced', async () => {
+      const { r, m } = await run(c);
+      expect(r.failure).toBeNull();
+      expect(m.lost).toEqual([]);
+      expect(m.placed).toBe(8);
+      expect(m.unplacedCount).toBe(0);
+    });
+    it('no BLOCK issue and no overlap (ITEM_OVERLAP) in the final scene', async () => {
+      const { m } = await run(c);
+      expect(m.blockIssues, m.issues.join(' ')).toEqual([]);
+      expect(m.overlapIssues, m.issues.join(' ')).toEqual([]);
+      expect(m.mandatory.noNewHardViolation && m.mandatory.noNewPhysicalOverlap && m.mandatory.noNewOutOfBounds).toBe(true);
+    });
+    it('every opening stays reachable', async () => {
+      const { m } = await run(c);
+      expect(m.inaccessibleOpeningIds).toEqual([]);
+      expect(m.openingAccess).toBe(true);
+    });
+  });
+  describe('designer checks', () => {
+    for (const check of CHECKS) {
+      const known = KNOWN_GAPS[key]?.[check.name];
+      (known ? it.fails : it)(check.name, async () => {
+        const { m } = await run(c);
+        expect(check.ok(m), `${check.name}: ${check.show(m)}${known ? ` (known gap: ${known})` : ''}`).toBe(true);
+      });
+    }
+  });
+});
+
+/*
+ * AI-32 Phase 1: the functional quality gate on every case. Flags off it is never evaluated by the pipeline (zero cost), so the bench judges
+ * the final scene itself: the known designer gaps of the flags-off cases now show up as gate floor violations. Flags on (default) the gate
+ * runs in shadow: it is traced and changes nothing. A bench run with AI_DESIGN_RULES_OVERRIDES=quality.floor:active arms it for 'on' too.
+ */
+const SHELL_ACTIVE = /(^|,)\s*quality\.floor:active/.test(process.env.AI_DESIGN_RULES_OVERRIDES ?? '');
+describe.each(cases)('quality gate verdict: $start start, relations $relations, flags $flags', (c) => {
+  const key = keyOf(c);
+  it('is recorded; flags off: the known floor gaps are reported by the gate; flags on: traced, and in shadow no warning', async () => {
+    const { r } = await run(c);
+    const gate = gateOf(r), traced = tracedGate(r);
+    if (c.flags === 'off') {
+      expect(traced).toBeNull();
+      const known = KNOWN_GAPS[key] ?? {};
+      if (known['every chair has >= 0.6 m pull-out clearance behind it']) expect(gate.floor.some((f) => f.startsWith('dining.chairPullout:'))).toBe(true);
+      if (known['living and dining footprints keep >= 0.9 m'] && known['living and dining footprints keep >= 0.9 m'].includes('0.2421')) expect(gate.floor.some((f) => f.startsWith('zones.separation:'))).toBe(true);
+      if (Object.keys(known).length) expect(gate.ok || gate.comfort.length > 0).toBe(true);
+    } else {
+      expect(traced).toMatchObject({ mode: SHELL_ACTIVE ? 'active' : 'shadow' });
+      if (!SHELL_ACTIVE) expect(r.warnings).not.toContain('LAYOUT_QUALITY_FLOOR');
+    }
+  });
+  it('parity (sofa + TV): the gate fails a seating.* floor on the start and final scene exactly where livingFloorCheck fails', async () => {
+    const { r } = await run(c);
+    for (const scene of [r.start, r.final]) {
+      const legacy = livingFloorCheck(scene.items, r.dims, r.room.floorPolygon)!.pass;
+      const gate = evaluateLayoutQuality(scene, { room: r.room, products: r.dims, mode: 'full', geometric: false });
+      expect(!gate.functional.violations.some((v) => v.severity === 'floor' && v.ruleId.startsWith('seating.'))).toBe(legacy);
+    }
+  });
+});
+
+describe.each((['good', 'bad'] as const).map((start) => ({ start })))('quality gate shadow changes nothing: $start start', ({ start }) => {
+  it('flags on with the gate in shadow and with the gate off give the same final scene and warnings', async () => {
+    const on = await run({ start, relations: 'as-sent', flags: 'on' });
+    const off = await run({ start, relations: 'as-sent', flags: 'on-gate-off' });
+    expect(tracedGate(off.r)).toBeNull();
+    expect(shadowEntries(off.r)).toEqual([]);
+    if (SHELL_ACTIVE) return; // armed from the shell: 'on' is enforcing, compared in the next block instead
+    expect(JSON.stringify(on.r.final)).toBe(JSON.stringify(off.r.final));
+    expect(on.r.warnings).toEqual(off.r.warnings);
+    expect(tracedGate(on.r)).not.toBeNull();
+  });
+});
+
+/** The gate enforcing (quality.floor:active) on the flags-on cases: hard safety must hold; the designer checks are recorded, not asserted. */
+const activeCases: Case[] = (['good', 'bad'] as const).flatMap((start) => (['as-sent', 'clean'] as const).map((relations) => ({ start, relations, flags: 'active' as const })));
+describe.each(activeCases)('quality gate ACTIVE: $start start, relations $relations', (c) => {
+  it('hard safety: every piece kept and placed, no BLOCK, no overlap, openings reachable', async () => {
+    const { r, m } = await run(c);
+    expect(r.failure).toBeNull();
+    expect(m.lost).toEqual([]);
+    expect(m.placed).toBe(8);
+    expect(m.blockIssues, m.issues.join(' ')).toEqual([]);
+    expect(m.overlapIssues, m.issues.join(' ')).toEqual([]);
+    expect(m.inaccessibleOpeningIds).toEqual([]);
+  });
+  it('LAYOUT_QUALITY_FLOOR is in the response exactly when the traced final report fails the floor; designer checks are recorded', async () => {
+    const { r, m } = await run(c);
+    const traced = tracedGate(r)!;
+    expect(traced.mode).toBe('active');
+    expect(r.warnings.includes('LAYOUT_QUALITY_FLOOR')).toBe(!traced.ok);
+    (metrics[keyOf(c)] as Record<string, unknown>).designerChecks = Object.fromEntries(CHECKS.map((x) => [x.name, { ok: x.ok(m), value: x.show(m) }]));
+  });
+});
+
+/*
+ * The relations route. The harness DOES send the scripted answers through the real tolerant parser (FakeAi calls request.parse, which is
+ * relationsParserTolerant), so the "as sent" cases above exercise it. These tests feed the same raw elements straight to the parser and
+ * record which fields of the sofa survive (a6 = sofa, a7 = TV unit).
+ */
+describe('relations parser: what survives of the sofa answers the model really sent', () => {
+  const rest = [{ item: 'a1', zone: 'z-sw' }, { item: 'a2', zone: 'z-sw' }, { item: 'a3', zone: 'z-sw' }, { item: 'a4', zone: 'z-sw' }, { item: 'a5', zone: 'z-sw' },
+    { item: 'a7', against: { wallIndex: 1 }, zone: 'z-ne' }, { item: 'a8', onSurface: 'a7' }];
+  const sofaOf = (out: ReturnType<typeof parseRaw>) => out.relations.find((r) => r.item === 'a6');
+
+  it('0a300935 stage 1: `facing` glued into the zone string is repaired (zone and facing both survive)', () => {
+    const out = parseRaw([...rest, { item: 'a6', zone: "z-nw','facing':'a7" }]);
+    metrics['parser|glued-zone'] = { sofa: sofaOf(out), repaired: out.repaired, dropped: out.dropped, trimmed: out.trimmed };
+    expect(sofaOf(out)).toEqual({ item: 'a6', zone: 'z-nw', facing: 'a7' });
+  });
+  /** Was a gap (the parser kept the FIRST object and dropped the rest as DUPLICATE); since Phase 1 task 2 the objects are merged (relations.ts step 5b). */
+  it('0a300935 stage 2: the sofa as two objects {zone} + {facing} keeps `facing` (the duplicate is merged, not dropped)', () => {
+    const out = parseRaw([...rest, { item: 'a6', zone: 'z-left' }, { item: 'a6', facing: 'a7' }]);
+    metrics['parser|duplicate-sofa'] = { sofa: sofaOf(out), dropped: out.dropped, trimmed: out.trimmed, count: out.relations.filter((r) => r.item === 'a6').length };
+    expect(sofaOf(out)?.facing).toBe('a7');
+  });
+  it('the same two objects in the other order ({facing} first) keep the zone as well', () => {
+    const out = parseRaw([...rest, { item: 'a6', facing: 'a7' }, { item: 'a6', zone: 'z-left' }]);
+    metrics['parser|duplicate-sofa-reversed'] = { sofa: sofaOf(out), dropped: out.dropped, trimmed: out.trimmed };
+    expect(sofaOf(out)).toEqual({ item: 'a6', facing: 'a7', zone: 'z-left' });
+  });
+  it('013a8fe8 later answer: {against, centeredOn} + {facing} keeps the wall relation and the facing', () => {
+    const out = parseRaw([...rest, { item: 'a6', against: { wallIndex: 2 }, centeredOn: { type: 'zone', zoneId: 'z-sw' } }, { item: 'a6', facing: 'a7' }]);
+    metrics['parser|duplicate-sofa-013a'] = { sofa: sofaOf(out), dropped: out.dropped, trimmed: out.trimmed };
+    expect(sofaOf(out)).toMatchObject({ item: 'a6', against: { wallIndex: 2 }, facing: 'a7' });
+  });
+});
+
+/*
+ * AI-31 D3 (env AI_RELATIONS_CONTEXT=1): every row of a relations request is a moved item and carries `now`; its centre is the start scene's
+ * pose rounded to cm (the table and the sofa have one start item each, the four chairs match the start's chair poses as a set). Same real
+ * pipeline, scripted model ("clean" answers), 'on' flags plus the context flag.
+ */
+describe.each(['good', 'bad'] as const)('relations context: %s start', (start) => {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const startItems = (r: Run) => r.start.items.map((i) => ({ category: r.dims.get(i.productId)!.categorySlug, id: i.id, centre: [r2(i.position.x), r2(i.position.z)] as [number, number] }));
+  it('the scripted relations call receives now for the moved items, matching the start poses', async () => {
+    const { r } = await run({ start, relations: 'clean', flags: 'on-context' });
+    expect(r.failure).toBeNull();
+    const first = r.requests[0]!;
+    metrics[`context|${start}`] = { rows: r.requests.map((rows) => rows.map((x) => ({ alias: x.alias, category: x.category, now: x.now }))) };
+    expect(first.length).toBe(8);
+    const at = startItems(r);
+    for (const rows of r.requests) for (const row of rows) {
+      expect(row.slot).toBe('moved');
+      expect(row.now, `${row.alias} ${row.category}`).toBeDefined();
+      expect(['north', 'east', 'south', 'west']).toContain(row.now!.faces);
+      // Rows that moved last must equal a start pose of their category; chairs share a category, so the set is checked below.
+      expect(at.filter((i) => i.category === row.category).map((i) => i.centre)).toContainEqual(row.now!.centreM);
+    }
+    const chairs = first.filter((x) => x.category === 'sandalye').map((x) => x.now!.centreM);
+    expect(chairs.length).toBe(4);
+    expect(new Set(chairs.map((c) => c.join(','))).size).toBe(4);
+    // The wall the sofa/TV unit stand against in the start scene is named (good start: sofa on the west wall 3, TV unit on the east wall 1).
+    const sofa = first.find((x) => x.category === 'kanepe')!.now!;
+    expect(sofa.wall === undefined || Number.isInteger(sofa.wall)).toBe(true);
+  });
+  it('without the context flag the same run has no now anywhere', async () => {
+    const { r } = await run({ start, relations: 'clean', flags: 'on' });
+    expect(r.requests.length).toBeGreaterThan(0);
+    for (const rows of r.requests) for (const row of rows) expect(row).not.toHaveProperty('now');
+  });
+});
+
+afterAll(() => {
+  const file = process.env.EXACT7_METRICS_FILE;
+  if (file) writeFileSync(file, JSON.stringify(metrics, null, 1));
+});

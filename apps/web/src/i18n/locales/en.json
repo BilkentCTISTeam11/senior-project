@@ -5016,7 +5016,8 @@
       "repairSkipped": "Layout improvement was skipped; some products could not be placed.",
       "warnings": {
         "ROOM_OVER_CAPACITY": "This room is small for this many items; the layout may feel crowded.",
-        "TV_RETARGETED": "The TV unit and the sofa were placed facing each other."
+        "TV_RETARGETED": "The TV unit and the sofa were placed facing each other.",
+        "LAYOUT_QUALITY_FLOOR": "Some furniture could not be arranged to the usual comfort standards (viewing distance, clearances); you may want to adjust it."
       },
       "quotaItems": "Your plan allows at most {{limit}} items in this design; remove {{n}} items.",
       "totals": {
@@ -9659,6 +9660,7 @@
       "placeTimeout": "Placing took longer than expected. Try again.",
       "placeHint": "On confirm it is placed in the best spot straight away; you can undo it.",
       "placedInRoom": "Placed in the room.",
+      "placedWithQualityNote": "Placed in the room. Some furniture could not be arranged to the usual comfort standards (viewing distance, clearances); you may want to adjust it.",
       "proposalFailed": "Could not prepare the proposal. Try again.",
       "wallFinishFallback": "The paint product is no longer for sale; the nearest library colour was applied. You can undo the change.",
       "openingProduct": "Fit a door or window",

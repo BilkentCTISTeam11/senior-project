@@ -62,9 +62,12 @@ export function checkRelationAliases(r: RelationAlias, sets: RelationAliasSets):
   for (const w of walls) if (w >= sets.wallCount) throw new Error('unknown wall');
 }
 
-/** Why a relation, or one field of it, was discarded by the tolerant parser (AI-07 E6b). */
-export const DROP_CODES = ['SHAPE', 'UNKNOWN_ITEM', 'DUPLICATE', 'UNKNOWN_REF', 'UNKNOWN_WALL', 'UNKNOWN_ZONE', 'UNKNOWN_OPENING',
-  'CONFLICT', 'SELF_REF', 'ANCHOR_MISMATCH', 'OVER_LIMIT'] as const;
+/**
+ * Why a relation, or one field of it, was discarded by the tolerant parser (AI-07 E6b). A second object for the same item is no
+ * longer dropped (the former `DUPLICATE`): it is merged, and only a field that cannot merge is trimmed as `MERGE_CONFLICT`.
+ */
+export const DROP_CODES = ['SHAPE', 'UNKNOWN_ITEM', 'UNKNOWN_REF', 'UNKNOWN_WALL', 'UNKNOWN_ZONE', 'UNKNOWN_OPENING',
+  'CONFLICT', 'SELF_REF', 'ANCHOR_MISMATCH', 'OVER_LIMIT', 'MERGE_CONFLICT'] as const;
 export type DropCode = (typeof DROP_CODES)[number];
 
 export interface RelationsParse {
@@ -184,11 +187,22 @@ export function usableRelations(parsed: Pick<RelationsParse, 'relations' | 'bare
 }
 /** One positional operator per relation (AI-03); on a conflict the first of this order is kept. */
 const POSITIONAL = ['onWindow', 'above', 'onSurface', 'under', 'beside'] as const;
+/** Structural equality of parsed field values (plain JSON data only), independent of object key order. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  // Arrays of aliases (`under`) are sets: the same targets in another order are the same relation.
+  if (Array.isArray(a) && Array.isArray(b) && a.every((v) => typeof v === 'string') && b.every((v) => typeof v === 'string')) {
+    return a.length === b.length && [...a].sort().join('\u0000') === [...b].sort().join('\u0000');
+  }
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a), kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
 const Container = z.object({ relations: z.array(z.unknown()) }).strict();
 
 /**
  * `parse` of the relations and repair calls (AI-07 E6b). One bad relation costs that relation or one field of it, not the
- * answer: unknown or duplicate items are dropped, unknown references, walls, zones and openings, operators the item's anchors
+ * answer: unknown items are dropped, several objects for one item are merged (step 5b), unknown references, walls, zones and openings, operators the item's anchors
  * cannot use and conflicting operators are removed field by field, so the translated set always passes `LayoutRelationsSchema`.
  * Throws (the stage's one retry) only when the container is malformed or fewer than `minUsableShare` of the items keep a usable
  * relation: one that still carries model content, or that the model itself sent as a bare `{ item }` (a deliberate default).
@@ -204,6 +218,29 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
       if (fields.length > 0) out.trimmed.push({ item: draft.item, fields, code });
     };
     const drop = (item: string | null, code: DropCode) => out.dropped.push({ item, code });
+    /**
+     * 5b. Several objects for one item (the prompt asks for one; models sometimes split it, e.g. `{item, zone}` + `{item, facing}`).
+     * Each later object, already cleaned on its own by steps 1-5, is merged into the item's first relation field by field, in answer
+     * order. A field the merged relation lacks is added; the same value again merges silently (no log entry). The earlier value
+     * wins for that FIELD only, and the later field alone is trimmed as `MERGE_CONFLICT`, when the merged relation already holds
+     * the field with another value, or when adding it would break an AI-03 refinement of `LayoutRelationsSchema`: a second
+     * positional operator (`POSITIONAL`), or `against` and a wall `centeredOn` naming different walls. Self references are
+     * already removed per object (the item is the same). Every other field of the later object still merges.
+     */
+    const mergeInto = (into: Draft, from: Draft) => {
+      const conflicts: string[] = [];
+      for (const key of RELATION_KEYS) {
+        const value = from[key];
+        if (value === undefined) continue;
+        if (into[key] !== undefined) { if (!sameValue(into[key], value)) conflicts.push(key); continue; }
+        if ((POSITIONAL as readonly string[]).includes(key) && POSITIONAL.some((p) => into[p] !== undefined)) { conflicts.push(key); continue; }
+        const against = (key === 'against' ? value : into.against) as RelationAlias['against'];
+        const centred = (key === 'centeredOn' ? value : into.centeredOn) as RelationAlias['centeredOn'];
+        if (against && centred?.type === 'wall' && against.wallIndex !== centred.wallIndex) { conflicts.push(key); continue; }
+        (into as Record<string, unknown>)[key] = value;
+      }
+      if (conflicts.length > 0) out.trimmed.push({ item: into.item, fields: conflicts, code: 'MERGE_CONFLICT' });
+    };
 
     let foreign = 0;
     for (const el of elements) {
@@ -235,8 +272,8 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
         if (bad.length > 0) out.trimmed.push({ item, fields: bad, code: 'SHAPE' });
       }
       const sentContent = Object.keys(raw ?? {}).some((k) => k !== 'item');
-      // 2. One relation per item: the first wins.
-      if (kept.some((k) => k.draft.item === item)) { drop(item, 'DUPLICATE'); continue; }
+      // 2. Another object for an item already seen is checked on its own (steps 3-5) and then merged into the first (step 5b).
+      const prior = kept.find((k) => k.draft.item === item);
       const r = draft as RelationAlias;
 
       // 3. References, field by field.
@@ -285,6 +322,9 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
       const positional = POSITIONAL.filter((key) => r[key] !== undefined);
       trim(draft, positional.slice(1), 'CONFLICT');
       trim(draft, r.against && r.centeredOn?.type === 'wall' && r.against.wallIndex !== r.centeredOn.wallIndex ? ['centeredOn'] : [], 'CONFLICT');
+      // Usability (step 7) follows the merged relation: an item stays model-sent if either object was, but a later object whose content
+      // was all trimmed must not turn a usable earlier object into an unusable one (it only counts when it added a field).
+      if (prior) { const before = Object.keys(prior.draft).length; mergeInto(prior.draft, draft); if (Object.keys(prior.draft).length > before) prior.sentContent ||= sentContent; continue; }
       kept.push({ draft, sentContent });
     }
 
@@ -333,6 +373,8 @@ export const repairPrefix = [
 
 export interface RelationItemRow {
   alias: string; slot: string; category: string; anchor: string; allowedAnchors: readonly string[]; sizeM: readonly number[];
+  /** AI-31 D3 (env `AI_RELATIONS_CONTEXT` only): a moved item's current pose; absent keeps the row byte-identical. */
+  now?: { centreM: readonly number[]; wall?: number; faces: string };
 }
 
 /**
@@ -375,6 +417,13 @@ export const SEATING_LINE_BY_INTENT = {
   tv: 'The seating group and the TV unit are already placed by the server and listed under "fixed": the seats face the TV unit. Place the remaining items around them; keep the sight line between the seats and the TV unit free, never put a tall item between them and never move or re-aim the fixed seating.',
   conversation: 'The seating group (seats, coffee table, rug) is already placed by the server as a conversation group and listed under "fixed": the seats face the coffee table and each other, the TV only has to stay visible from the main seat. Place the remaining items around it; keep the paths to the seats and the coffee table free and never re-aim the fixed seating at the TV.',
 } as const;
-export function relationsPrefixFor(intent?: 'tv' | 'conversation'): string {
-  return intent ? relationsPrefix.replace(SEATING_LINE, SEATING_LINE_BY_INTENT[intent]) : relationsPrefix;
+/**
+ * AI-31 D3 (env `AI_RELATIONS_CONTEXT`): the one line that explains `now` on a moved item's row. Appended to the prefix only with the
+ * flag; without it the prefix (and its hash pin) is unchanged.
+ */
+export const CURRENT_POSE_LINE = 'Moved items carry "now": where the item stands today (centreM [x, z], wall = the wall its back is against, faces = the compass side its front looks at). It is context, not a constraint: keep what already works (the same wall, still facing the same item) and change what the brief or the room needs. Only an item listed under "fixed" is a constraint.';
+export function relationsPrefixFor(intent?: 'tv' | 'conversation', opts: { currentPose?: boolean } = {}): string {
+  const prefix = intent ? relationsPrefix.replace(SEATING_LINE, SEATING_LINE_BY_INTENT[intent]) : relationsPrefix;
+  // The line goes before the closing untrusted-data clause, which stays the last line of the prefix.
+  return opts.currentPose ? `${prefix.slice(0, prefix.length - UNTRUSTED_CLAUSE.length)}${CURRENT_POSE_LINE}\n${UNTRUSTED_CLAUSE}` : prefix;
 }

@@ -1,5 +1,5 @@
 import {
-  DINING_CHAIR, DINING_TABLE, footprintCorners, footprintOf, itemDims, kitchenRunsFromScene, polygonDistance,
+  DESIGN_STANDARDS as DS, DINING_CHAIR, DINING_TABLE, footprintCorners, footprintOf, itemDims, kitchenRunsFromScene, polygonDistance,
 } from '@keyif/scene-engine';
 import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
 import {
@@ -10,11 +10,11 @@ import {
 type Group = 'dining' | 'seating';
 type Candidate = { rank: number; items: PlacedItem[] };
 
-const DINING_FACE_GAP_M = 0.9;
-const LIVING_FACE_GAP_M = 1.0;
+const DINING_FACE_GAP_M: number = DS.zones.kitchenRun.diningFaceGapM;
+const LIVING_FACE_GAP_M: number = DS.zones.kitchenRun.livingFaceGapM;
 // Centre a typical table just beyond the kitchen-side chair clearance.
-const DINING_CENTRE_FROM_FACE_M = 1.75;
-const COMPACT_COFFEE_GAP_M = 0.425;
+const DINING_CENTRE_FROM_FACE_M: number = DS.zones.kitchenRun.diningCentreFromFaceM;
+const COMPACT_COFFEE_GAP_M: number = DS.coffeeTable.compactTargetM;
 
 /**
  * AI-31 Task A (FULL_ROOM, `AI_DESIGN_RULES=active` only): zoning of a mixed living + dining + kitchen room. Applies only with exactly one

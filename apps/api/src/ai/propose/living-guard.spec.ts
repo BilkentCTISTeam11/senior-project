@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ProductDims } from '@keyif/scene-engine';
-import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
+import { evaluateLayoutQuality, type ProductDims } from '@keyif/scene-engine';
+import { emptyScene, RoomDocumentSchema, type PlacedItem, type Vec2 } from '@keyif/scene-schema';
 import { LIVING_GUARD_MARGIN, diningGuardScore, groupsDesignerScore, livingDesignerScore, livingFloorCheck, livingResultWorse, segmentHitsConvex } from './living-guard';
 
 /* Never-worse guard, owner capture 013a8fe84f86bf93 (5.0 x 6.5 m room, dining group in the middle, TV living set). */
@@ -130,6 +130,22 @@ describe('livingFloorCheck (absolute floor, owner run 0a300935adf86212)', () => 
     expect(livingFloorCheck([...sound(), at('c9', 'chair', 3, 5.2, 0)], products, polygon)!.failures).toEqual(['sightLine']);
     // Without a coffee table only the sofa-TV checks apply.
     expect(livingFloorCheck(sound().filter((i) => i.id !== 'k'), products, polygon)).toMatchObject({ pass: true });
+  });
+
+  // AI-32 Phase 1 (design D2 section 9): on sofa + TV layouts the functional gate's seating.* floor verdict equals the legacy living floor.
+  it('parity: the quality gate fails a seating.* floor exactly where livingFloorCheck fails', () => {
+    const room = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'TEMPLATE', originClass: 'C', floorPolygon: polygon, ceilingHeight: 2.7, openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [] });
+    const layouts: Record<string, PlacedItem[]> = {
+      input, mess, run, sound: sound(), coffeeNear: sound(1.94), coffeeFar: sound(2.44), coffeeBehind: [...sound().filter((i) => i.id !== 'k'), at('k', 'coffee', 0.25, 5.2, -H)],
+      chairInLine: [...sound(), at('c9', 'chair', 3, 5.2, 0)], noCoffee: sound().filter((i) => i.id !== 'k'),
+      turned: [...dining, ...living([0.4786, 4.875, 0], [4.7995, 4.875, -H], [1.648, 4.875, -H])],
+    };
+    const verdicts = Object.fromEntries(Object.entries(layouts).map(([name, items]) => {
+      const gate = evaluateLayoutQuality({ ...emptyScene('00000000-0000-4000-8000-000000000001'), items }, { room, products, mode: 'full', geometric: false });
+      return [name, { legacy: livingFloorCheck(items, products, polygon)!.pass, gate: !gate.functional.violations.some((v) => v.severity === 'floor' && v.ruleId.startsWith('seating.')) }];
+    }));
+    for (const [name, v] of Object.entries(verdicts)) expect(v.gate, name).toBe(v.legacy);
+    expect(Object.values(verdicts).filter((v) => v.legacy)).toHaveLength(2);
   });
 
   it('does not apply without a sofa or a TV', () => {

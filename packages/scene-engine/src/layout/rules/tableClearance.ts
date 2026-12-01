@@ -5,6 +5,7 @@ import { itemDims } from '../../itemDims';
 import { pointInPolygon } from '../../polygon';
 import { structureCorners } from '../../structures';
 import { isCapturedFloorObstacle } from '../../validation';
+import { DESIGN_STANDARDS as DS } from '../designStandards';
 import type { RuleContext, RuleSpec } from './types';
 
 /*
@@ -15,7 +16,7 @@ import type { RuleContext, RuleSpec } from './types';
  */
 
 /** Lane (m) a person needs to walk round the table. */
-export const TABLE_LANE_M = 0.6;
+export const TABLE_LANE_M = DS.dining.laneM;
 /** The lane probe grows in steps of this many metres. */
 const LANE_STEP_M = 0.05;
 /** A point of the side's edge is "in contact" with a wall or a solid within this distance (m). */
@@ -114,7 +115,7 @@ export function sideClearance(
 
 const TABLE_SLUG = 'yemek-masasi', CHAIR_SLUG = 'sandalye', RUG_SLUG = 'hali';
 /** A chair belongs to the table when its footprint is within this distance (m); the same radius the generator uses for the serving bound. */
-const CHAIR_NEAR_M = 0.3;
+const CHAIR_NEAR_M = DS.dining.chairEdgeGapM.floorMax;
 
 export interface TableClearanceMetrics extends Record<string, number> {
   /** Sides (of four) whose lane is shorter than 0.6 m and that are not flush. */

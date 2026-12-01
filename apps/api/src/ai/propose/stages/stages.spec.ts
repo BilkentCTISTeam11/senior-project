@@ -7,8 +7,10 @@ import { DEFAULT_STYLE_VOCABULARY } from '../vocabulary';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, OFF_TOPIC_BRIEF, trimBrief, type Brief } from './brief';
 import {
   a5MinUsableShare, checkRelationAliases, usableRelations, RelationsUnusableError, relationsMessage, relationsParserTolerant, relationsProvider, relationsPrefix, repairPrefix, repairProvider, RepairOutput, RelationsOutput,
-  type TolerantSets,
+  type RelationAlias, type TolerantSets,
 } from './relations';
+import { LayoutRelationsSchema } from '@keyif/scene-engine';
+import { conformRelations } from '../pipeline';
 import { candidateRow, selectionMessage, selectionParser, selectionPrefix, selectionProvider } from './selection';
 
 const styles = ['loft', 'skandinav tarzı']; // catalogue tags beyond the curated vocabulary
@@ -399,13 +401,13 @@ describe('relations: tolerant parsing (AI-07 E6b)', () => {
     expect(parse({ relations: valid() })).toEqual({ relations: valid(), dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 });
   });
 
-  it('strips an unknown facing and keeps the item; drops an unknown item; a duplicate keeps the first', () => {
+  it('strips an unknown facing and keeps the item; drops an unknown item; a second object with another wall keeps the first wall', () => {
     const out = parse({ relations: [{ item: 'a1', against: { wallIndex: 1 }, facing: 'e9' }, { item: 'a9', against: { wallIndex: 0 } }, { item: 'a2', against: { wallIndex: 2 } }, { item: 'a2', against: { wallIndex: 3 } }, ...valid().slice(2)] });
     expect(out.relations.find((r) => r.item === 'a1')).toEqual({ item: 'a1', against: { wallIndex: 1 } });
     expect(out.relations.find((r) => r.item === 'a2')).toEqual({ item: 'a2', against: { wallIndex: 2 } });
     expect(out.relations.filter((r) => r.item === 'a2')).toHaveLength(1);
-    expect(out.dropped).toEqual([{ item: null, code: 'UNKNOWN_ITEM' }, { item: 'a2', code: 'DUPLICATE' }]);
-    expect(out.trimmed).toEqual([{ item: 'a1', fields: ['facing'], code: 'UNKNOWN_REF' }]);
+    expect(out.dropped).toEqual([{ item: null, code: 'UNKNOWN_ITEM' }]);
+    expect(out.trimmed).toEqual([{ item: 'a1', fields: ['facing'], code: 'UNKNOWN_REF' }, { item: 'a2', fields: ['against'], code: 'MERGE_CONFLICT' }]);
     expect(out.nullItemDrops).toBe(1);
   });
 
@@ -465,6 +467,72 @@ describe('relations: tolerant parsing (AI-07 E6b)', () => {
     expect(out.relations.map((r) => r.item)).toEqual(['a1', 'a2']);
     expect(out.dropped.map((d) => d.code)).toEqual(['OVER_LIMIT', 'OVER_LIMIT', 'OVER_LIMIT', 'OVER_LIMIT']);
     expect(relationsParserTolerant(sets, { minUsableShare: 0, max: 12 })({ relations: [] }).relations).toEqual([]);
+  });
+
+  describe('several objects for one item are merged (Phase 1 task 2)', () => {
+    const rest = valid().slice(1);
+    const merged = (...a1: Record<string, unknown>[]) => parse({ relations: [...a1, ...rest] });
+    const a1Of = (out: ReturnType<typeof parse>) => out.relations.filter((r) => r.item === 'a1');
+    /** The pipeline's alias translation in miniature (request ids differ from aliases), then the engine schema the solver gets. */
+    const build = (rels: readonly RelationAlias[]) => ({ relations: { zones: [], items: rels.map((r) => JSON.parse(JSON.stringify(r).replace(/"(a[0-9]+)"/g, '"id-$1"')) as Record<string, unknown>) } });
+    const engineOk = (out: ReturnType<typeof parse>) => {
+      expect(conformRelations(out, build, new Map(six.map((a) => [`id-${a}`, a])))).toBe(out);
+      expect(LayoutRelationsSchema.safeParse(build(out.relations).relations).success).toBe(true);
+    };
+
+    it('{zone} + {facing} -> one relation with both, silently', () => {
+      const out = merged({ item: 'a1', zone: 'z-left' }, { item: 'a1', facing: 'e1' });
+      expect(a1Of(out)).toEqual([{ item: 'a1', zone: 'z-left', facing: 'e1' }]);
+      expect(out.dropped).toEqual([]);
+      expect(out.trimmed).toEqual([]);
+      expect(out.bare).toBe(0);
+      engineOk(out);
+    });
+    it('{against} + {facing} + {zone} over three objects -> merged', () => {
+      const out = merged({ item: 'a1', against: { wallIndex: 1 } }, { item: 'a1', facing: 'e1' }, { item: 'a1', zone: 'z-left' });
+      expect(a1Of(out)).toEqual([{ item: 'a1', against: { wallIndex: 1 }, facing: 'e1', zone: 'z-left' }]);
+      expect(out.trimmed).toEqual([]);
+      engineOk(out);
+    });
+    it('the same field with another value: the first is kept, the conflict is reported, other fields still merge', () => {
+      const out = merged({ item: 'a1', facing: 'e1', zone: 'z-left' }, { item: 'a1', facing: 'a2', against: { wallIndex: 0 } });
+      expect(a1Of(out)).toEqual([{ item: 'a1', facing: 'e1', zone: 'z-left', against: { wallIndex: 0 } }]);
+      expect(out.trimmed).toEqual([{ item: 'a1', fields: ['facing'], code: 'MERGE_CONFLICT' }]);
+      engineOk(out);
+    });
+    it('beside + onSurface split over two objects: engine-incompatible, the first operator is kept and the second reported', () => {
+      const out = parse({ relations: [valid()[0], valid()[1], { item: 'a3', beside: { itemId: 'a1', side: 'right' } }, { item: 'a3', onSurface: 'a2', facing: 'a1' }, ...valid().slice(3)] });
+      expect(out.relations.find((r) => r.item === 'a3')).toEqual({ item: 'a3', beside: { itemId: 'a1', side: 'right' }, facing: 'a1' });
+      expect(out.trimmed).toEqual([{ item: 'a3', fields: ['onSurface'], code: 'MERGE_CONFLICT' }]);
+      engineOk(out);
+    });
+    it('against wall 1 + centeredOn wall 2: conflicting walls, the later centeredOn is reported', () => {
+      const out = merged({ item: 'a1', against: { wallIndex: 1 } }, { item: 'a1', centeredOn: { type: 'wall', wallIndex: 2 } });
+      expect(a1Of(out)).toEqual([{ item: 'a1', against: { wallIndex: 1 } }]);
+      expect(out.trimmed).toEqual([{ item: 'a1', fields: ['centeredOn'], code: 'MERGE_CONFLICT' }]);
+      engineOk(out);
+      // The same wall merges.
+      expect(a1Of(merged({ item: 'a1', against: { wallIndex: 1 } }, { item: 'a1', centeredOn: { type: 'wall', wallIndex: 1 } }))).toEqual([{ item: 'a1', against: { wallIndex: 1 }, centeredOn: { type: 'wall', wallIndex: 1 } }]);
+    });
+    it('identical duplicates (any key order) merge silently: no drop, no trim', () => {
+      const out = parse({ relations: [valid()[0], { item: 'a2', beside: { itemId: 'a1', side: 'left' } }, { item: 'a2', beside: { side: 'left', itemId: 'a1' } }, valid()[0], ...valid().slice(2)] });
+      expect(out).toEqual({ relations: valid(), dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 });
+    });
+    it('a malformed field in the second object is trimmed (SHAPE / UNKNOWN_REF) and the rest merges', () => {
+      const out = merged({ item: 'a1', zone: 'z-left' }, { item: 'a1', facing: 'e1', beside: { itemId: 'a2', side: 'front' }, above: 'e9' });
+      expect(a1Of(out)).toEqual([{ item: 'a1', zone: 'z-left', facing: 'e1' }]);
+      expect(out.trimmed).toEqual([{ item: 'a1', fields: ['beside'], code: 'SHAPE' }, { item: 'a1', fields: ['above'], code: 'UNKNOWN_REF' }]);
+      engineOk(out);
+    });
+    it('a bare first object takes the content of the second (not counted bare); the glued zone string is still repaired before merging', () => {
+      const bare = merged({ item: 'a1' }, { item: 'a1', zone: 'z-left' });
+      expect(a1Of(bare)).toEqual([{ item: 'a1', zone: 'z-left' }]);
+      expect(bare.bare).toBe(0);
+      const glued = merged({ item: 'a1', against: { wallIndex: 1 } }, { item: 'a1', zone: "z-left','facing':'e1" });
+      expect(a1Of(glued)).toEqual([{ item: 'a1', against: { wallIndex: 1 }, zone: 'z-left', facing: 'e1' }]);
+      expect(glued.repaired).toEqual([{ item: 'a1', source: 'zone', fields: ['facing'] }]);
+      engineOk(glued);
+    });
   });
 
   it('the provider schemas are unchanged by tolerance (1 union, 10 optional)', () => {
@@ -527,7 +595,8 @@ describe('relations: small sets and unusable codes (AI-07 E10c)', () => {
     expect(error.message).toBe('relations unusable');
     // trim:* first (each group sorted), then drop:*, then forgotten: the cap in parseFailureIssues keeps the trims.
     expect(error.codes).toEqual([
-      'trim:?:SHAPE', 'trim:above:ANCHOR_MISMATCH', 'trim:against:UNKNOWN_WALL', 'trim:facing:UNKNOWN_REF', 'drop:DUPLICATE', 'forgotten',
+      // The second a2 object is merged (its against survives), so no drop code; a1 stripped and a3 forgotten still fail the share.
+      'trim:?:SHAPE', 'trim:above:ANCHOR_MISMATCH', 'trim:against:UNKNOWN_WALL', 'trim:facing:UNKNOWN_REF', 'forgotten',
     ]);
     expect(JSON.stringify(error.codes)).not.toMatch(/a[0-9]|e7|ŞEKER|kafa/);
   });

@@ -231,6 +231,11 @@ export const envSchema = z.object({
    */
   AI_DESIGN_RULES: z.preprocess((v) => (typeof v === 'string' ? v.trim().toLowerCase() || undefined : v), z.enum(['off', 'shadow', 'active']).default('off')),
   AI_DESIGN_RULES_OVERRIDES: z.string().optional(),
+  /**
+   * AI-31 D3: with 1/true/on the relations prompt gives every moved item its current pose (`now`: centreM, wall, faces) and one line saying
+   * it is context, not a constraint. Read from process.env by `relationsContextEnabled`; default off (the request is then byte-identical).
+   */
+  AI_RELATIONS_CONTEXT: z.string().optional(),
 
   /**
    * Worker threads that run the AI layout solver off the API event loop. Unset or empty = max(1, min(2, CPUs - 1)) (computed by

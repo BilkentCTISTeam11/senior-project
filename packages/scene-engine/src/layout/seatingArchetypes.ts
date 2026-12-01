@@ -12,6 +12,7 @@ import { structureCorners } from '../structures';
 import { seatViewCost, SEAT_VIEW_CAP_DEG, SEAT_VIEW_COST_PER_DEG } from './rules/allSeatsView';
 import { screenGlare, GLARE_COST_PER_FRACTION, type GlareWindow } from './rules/tv';
 import type { LayoutInput } from './types';
+import { DESIGN_STANDARDS as DS, degToRad } from './designStandards';
 
 /*
  * AI-29 step 1b: pure seating-group generator (no pipeline wiring).
@@ -237,7 +238,7 @@ function focalCandidatesRaw(input: LayoutInput, members: Member[], options: Seat
     if (movable && children.some((child) => !requests.has(child.id) || (child.item.origin === 'MANUAL' && !input.allowMoveManual))) continue;
     // TV product width when there is one; else a typical unit carries a screen of unit width / 1.5.
     const tvWidth = [m, ...children].find((child) => child.dims.categorySlug === 'televizyon')?.dims.width ?? m.dims.width / 1.5;
-    const diag = tvWidth / 0.87;
+    const diag = tvWidth / DS.tvViewing.distanceInDiagonals.widthPerDiagonal;
     for (const wall of walls) {
       const angle = angleOf(wall.inwardNormal);
       const old: Vec2 = [m.item.position.x, m.item.position.z];
@@ -393,31 +394,32 @@ const gapRects = (a: Rect, b: Rect) => Math.hypot(Math.max(0, Math.abs(a.u - b.u
  * and the main seat only needs the TV inside 60 deg.
  */
 export const INTENT_WEIGHTS = {
-  tv: { tv: 1, facing: 1, perp: 0.5, axis: 1, tvGap: 1, tvConeDeg: 30 },
-  conversation: { tv: 0.2, facing: 2, perp: 1, axis: 0.2, tvGap: 0.2, tvConeDeg: 60 },
+  tv: { tv: 1, facing: 1, perp: 0.5, axis: 1, tvGap: 1, tvConeDeg: DS.tvViewing.angleDeg.floor },
+  conversation: { tv: 0.2, facing: 2, perp: 1, axis: 0.2, tvGap: 0.2, tvConeDeg: DS.tvViewing.angleDeg.conversationFloor },
 } as const;
 /** Preferred main-seat TV distance (x diagonal, middle of the 1.5-2.5 band) and the cost per diagonal of deviation (AI-29 1c r5). */
-const TV_MID = 2.0, TV_MID_SLOPE = 1.5;
+const TV_MID = DS.tvViewing.distanceInDiagonals.target, TV_MID_SLOPE = DS.tvViewing.distanceInDiagonals.targetSlope;
 /** Depth centring applies in rooms whose free depth behind the TV wall is below this (m): a huge room keeps the group tight. */
 /** Points for an existing seat that faces neither the table nor the focal (same size as a seat with its back to the TV). */
 const FACES_AWAY = 2.5;
 /** Hard seat-to-table gap of a GENERATED group, and the lower bound for an existing layout (below it: `seatTableTight`, 1 + 10/m points). */
-const SEAT_TABLE_MIN_M = 0.3, SEAT_TABLE_EXISTING_MIN_M = 0.25;
+const SEAT_TABLE_MIN_M = DS.coffeeTable.gapM.hard[0], SEAT_TABLE_EXISTING_MIN_M = DS.coffeeTable.existingHardMinM;
 /** Points for an existing rug that reaches more than RUG_PAST_GROUP_M past the group on a side or lies on a seat body beyond its front legs. */
 const RUG_RULE = 3;
 const CENTRE_MAX_DEPTH_M = 6.5, CENTRE_SLOPE = 0.8;
 /** Design review 2026-11-29 (a, b, d): seat side clearance to a wall, TV unit off its wall centre, comfortable sofa-to-coffee gap. */
-export const SEAT_END_CLEAR_M = 0.3, SEAT_END_CLEAR_PER_M = 3, TV_WALL_CENTRE_PER_M = 0.5;
-export const COFFEE_COMFORT_GAP_M = 0.42, COFFEE_COMFORT_MIN_M = 0.4, COFFEE_COMFORT_PER_M = 6;
+export const SEAT_END_CLEAR_M = DS.wall.seatEndClearM, SEAT_END_CLEAR_PER_M = 3, TV_WALL_CENTRE_PER_M = 0.5;
+export const COFFEE_COMFORT_GAP_M = DS.coffeeTable.comfortTargetM, COFFEE_COMFORT_MIN_M = DS.coffeeTable.comfortMinM, COFFEE_COMFORT_PER_M = 6;
 /**
  * Lone sofa (header): its back at most 5 cm off the wall (generated at 2 cm), at least 1.5 m of free floor in front, at least 0.9 m
  * (a comfortable walkway) to a dining table or chair; LONE_RULE points (a clear defect) plus a slope on a judged layout. Positions
  * along the wall step by LONE_STEP_M from the wall centre.
  */
-export const LONE_WALL_AIR_M = 0.02, LONE_BACK_MAX_M = 0.05, LONE_FRONT_MIN_M = 1.5, LONE_ZONE_CLEAR_M = 0.9, LONE_RULE = 3, LONE_STEP_M = 0.25, LONE_CENTRE_PER_M = 0.25;
+export const LONE_WALL_AIR_M = DS.wall.loneWallAirM, LONE_BACK_MAX_M = DS.wall.loneBackMaxM, LONE_FRONT_MIN_M = DS.zones.loneSofaFrontMinM,
+  LONE_ZONE_CLEAR_M = DS.zones.separationM.preferred, LONE_RULE = 3, LONE_STEP_M = 0.25, LONE_CENTRE_PER_M = 0.25;
 const DINING_SLUGS = ['yemek-masasi', 'sandalye'];
 /** Design review (c): an armchair sees the screen comfortably within 20 deg; it turns at most 35 deg, to 20 deg residual, in 5 deg steps down to 10. */
-export const ARMCHAIR_VIEW_FREE_DEG = 20, ARMCHAIR_TURN_MAX_DEG = 35, ARMCHAIR_TURN_MIN_DEG = 10, ARMCHAIR_TURN_STEP_DEG = 5;
+export const ARMCHAIR_VIEW_FREE_DEG = DS.tvViewing.angleDeg.armchairFree, ARMCHAIR_TURN_MAX_DEG = 35, ARMCHAIR_TURN_MIN_DEG = 10, ARMCHAIR_TURN_STEP_DEG = 5;
 /** The compact mixed-kitchen gap keeps its own geometry: the comfort gap only applies without `compactCoffeeGapM`. */
 const coffeeComfortOn = (ctx: Pick<Ctx, 'options'>) => !!ctx.options.designRules?.coffeeComfort && ctx.options.compactCoffeeGapM === undefined;
 const facingPenalty = (d: number) => d < 1.5 ? 0.6 * 2 + (1.5 - d) * 8 : d < 2.1 ? (2.1 - d) * 2 : d <= 3 ? 0 : d <= 3.6 ? (d - 3) * 2 : 1.2 + (d - 3.6) * 10;
@@ -478,7 +480,7 @@ function prepare(input: LayoutInput, options: SeatingOptions): { ctx?: Ctx; reas
     focals = wallsOf(polygon).filter((w) => Math.min(Math.abs(w.dir[0]), Math.abs(w.dir[1])) < 1e-6).map((wall): Focal => ({
       wall, point: at(wall, wall.length / 2, 0), angle: angleOf(wall.inwardNormal), items: [], preference: 0, isTv: false, current: true, front: 0, u0: wall.length / 2, bare: true }));
   }
-  const widths = [0.9, 0.8, 0.7, 0.6];
+  const widths = [...DS.circulation.walkwayLadderM];
   const walls = wallsOf(polygon);
   const sliding = slidingDoorIds(input.room, input.scene, input.products);
   const doorArcs = input.room.openings.filter((o) => o.type === 'DOOR' && !sliding.has(o.id)).flatMap((opening) => {
@@ -582,7 +584,7 @@ const rugRect = (ctx: Ctx, table: Rect, turn: 0 | 1): Rect => ({
 const inRect = (r: Rect, u: number, v: number) => Math.abs(u - r.u) <= r.hu + 1e-9 && Math.abs(v - r.v) <= r.hv + 1e-9;
 
 /** How far the rug reaches into a seat from its front edge (m); the front legs are about 0.1-0.3 m in. */
-const RUG_ON_SEAT_M = 0.35;
+const RUG_ON_SEAT_M = DS.rug.onSeatMaxM;
 function rugDepthOnSeat(rug: Rect, s: SeatRect): number {
   const u0 = Math.max(rug.u - rug.hu, s.u - s.hu), u1 = Math.min(rug.u + rug.hu, s.u + s.hu);
   const v0 = Math.max(rug.v - rug.hv, s.v - s.hv), v1 = Math.min(rug.v + rug.hv, s.v + s.hv);
@@ -600,7 +602,7 @@ const RUG_STEPS = Math.round(RUG_SEARCH_M / RUG_GRID_M);
  * rug under a 1.99 m sofa). It caps the rug size (group + 2 x this per axis) and the overhang of any one side. Before: group + 0.3 m in
  * total and 0.45 m on one side. The depth a rug may run onto a seat body (RUG_ON_SEAT_M) is unchanged.
  */
-export const RUG_PAST_GROUP_M = 0.5;
+export const RUG_PAST_GROUP_M = DS.rug.pastGroupPerSideM;
 const RUG_MAX_EXTRA_M = 2 * RUG_PAST_GROUP_M;
 
 /**
@@ -721,7 +723,7 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
   // rooms direct-use): one seat turned away from table and focal costs FACES_AWAY points.
   let facesAway = 0;
   // A lone sofa has no focal to face (header): it faces into the room, judged by `loneFront`.
-  for (const s of seats) if (!ctx.lone && Math.min(toTable(s), toFocal(s)) > Math.PI / 3 + 1e-6) { if (!existing) return 'seatFacesAway'; facesAway += FACES_AWAY; }
+  for (const s of seats) if (!ctx.lone && Math.min(toTable(s), toFocal(s)) > degToRad(DS.tvViewing.angleDeg.facesAwayDeg) + 1e-6) { if (!existing) return 'seatFacesAway'; facesAway += FACES_AWAY; }
   const errs = seats.map(toFocal);
   const deg = (r: number) => r * 180 / Math.PI;
   let bestIdx = 0;
@@ -732,18 +734,20 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
   const W = INTENT_WEIGHTS[ctx.intent];
   const wTv = W.tv;
   // ---- TV / focal
-  const diag = F.diag ?? 1.4;
-  const lo = F.isTv ? 1.5 * diag : 2.0, hi = F.isTv ? 2.5 * diag : 3.0, softLo = F.isTv ? 1.2 * diag : 1.6, softHi = F.isTv ? 3.5 * diag : 3.6;
+  const diag = F.diag ?? DS.tvViewing.distanceInDiagonals.defaultDiagonalM;
+  const band = DS.tvViewing.distanceInDiagonals, plain = DS.tvViewing.nonTvDistanceM;
+  const lo = F.isTv ? band.preferred[0] * diag : plain.preferred[0], hi = F.isTv ? band.preferred[1] * diag : plain.preferred[1];
+  const softLo = F.isTv ? band.soft[0] * diag : plain.soft[0], softHi = F.isTv ? band.soft[1] * diag : plain.soft[1];
   const unit = F.isTv ? diag : 1;
   // The seat that is meant to watch the TV: the far-seat taste pick (the smaller sofa of a 2-sofa U, else the largest seat).
   const viewer = seats.find((s) => s.id === ctx.preferredFar?.id) ?? mainSofa;
   const viewerIdx = seats.indexOf(viewer);
-  const mainView = deg(errs[viewerIdx]!) <= 30 + 1e-6 ? viewerIdx : bestIdx;
+  const mainView = deg(errs[viewerIdx]!) <= DS.tvViewing.angleDeg.floor + 1e-6 ? viewerIdx : bestIdx;
   const ms = seats[mainView]!;
   const tvDist = Math.hypot(ms.u + ms.fu * ms.d / 2, ms.v + ms.fv * ms.d / 2 - F.front);
   if (F.isTv) {
-    if (!conversation && deg(errs[bestIdx]!) > 30 + 1e-6) return 'noSeatFacesTv';
-    if (conversation && deg(errs[seats.indexOf(mainSofa)]!) > 60 + 1e-6) return 'mainSeatNoTvView';
+    if (!conversation && deg(errs[bestIdx]!) > DS.tvViewing.angleDeg.floor + 1e-6) return 'noSeatFacesTv';
+    if (conversation && deg(errs[seats.indexOf(mainSofa)]!) > DS.tvViewing.angleDeg.conversationFloor + 1e-6) return 'mainSeatNoTvView';
   }
   metrics.tvDistanceM = tvDist; metrics.tvAngleDeg = deg(errs[mainView]!); metrics.tvDiagonalM = diag;
   // Within the rulebook band the cost is not flat: the main seat sits near the middle (about 2.0 x diagonal), not at the minimum,
@@ -796,20 +800,21 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
   costs.tvGap = 0; costs.coffee = 0; costs.axis = 0; costs.rug = 0; costs.rugRule = 0;
   if (T) {
     const tvGap = T.v - T.hv - F.front;
-    if (tvGap < 0.35 - 1e-6) return 'tableTooCloseToFocal';
-    costs.tvGap = Math.max(0, 0.6 - tvGap) * 5;
+    if (tvGap < DS.tvViewing.tableToUnitM.hardMin - 1e-6) return 'tableTooCloseToFocal';
+    costs.tvGap = Math.max(0, DS.tvViewing.tableToUnitM.preferredMin - tvGap) * 5;
     // A seat squeezed beside the TV unit looks cramped: under 0.5 m of air to the unit costs points.
     if (F.halfWidth) {
       const unit: Rect = { u: 0, v: F.front / 2, hu: F.halfWidth, hv: F.front / 2 };
-      for (const s of seats) costs.tvGap += Math.max(0, 0.5 - gapRects(s, unit)) * 6;
+      for (const s of seats) costs.tvGap += Math.max(0, DS.tvViewing.seatToUnitMinM - gapRects(s, unit)) * 6;
     }
     costs.tvGap *= W.tvGap;
     const wide = maxFacing > 3 || diameter > 3.6;
     const gaps: number[] = [];
     for (const s of seats) {
-      if (toTable(s) > Math.PI / 3) continue;
+      if (toTable(s) > degToRad(DS.tvViewing.angleDeg.facesAwayDeg)) continue;
       const gap = gapRects(s, T); gaps.push(gap);
-      costs.coffee += gap < 0.35 - 1e-6 ? (0.35 - gap) * 8 : gap <= 0.5 ? 0 : wide ? (gap <= 0.9 ? (gap - 0.5) : 0.4 + (gap - 0.9) * 6) : (gap - 0.5) * 2.5 + (gap > 0.9 ? (gap - 0.9) * 3 : 0);
+      const [cLo, cHi] = DS.coffeeTable.gapM.preferred, cWide = DS.coffeeTable.wideGapM;
+      costs.coffee += gap < cLo - 1e-6 ? (cLo - gap) * 8 : gap <= cHi ? 0 : wide ? (gap <= cWide ? (gap - cHi) : 0.4 + (gap - cWide) * 6) : (gap - cHi) * 2.5 + (gap > cWide ? (gap - cWide) * 3 : 0);
       // Design review (d): a sofa a little further than the bare 0.35 m minimum (0.40-0.45 m) where the room allows it.
       if (coffeeComfortOn(ctx) && s.sofa) costs.coffeeComfort = (costs.coffeeComfort ?? 0) + Math.max(0, COFFEE_COMFORT_MIN_M - gap - 1e-9) * COFFEE_COMFORT_PER_M;
     }
@@ -898,8 +903,8 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
     const back: Vec2 = [-s.fu * dirW[0] - s.fv * nrm[0], -s.fu * dirW[1] - s.fv * nrm[1]];
     const gap = rayDistance(ctx.polygon, world(s.u - s.fu * s.hu, s.v - s.fv * s.hv), back);
     backGaps.push(gap);
-    if (s.sofa) placement += gap <= 0.2 ? 0 : gap < 0.9 ? 2.5 : ctx.minDim >= 3.6 ? 0 : 1.5;
-    else if (ctx.minDim < 3 && gap > 0.2) placement += 0.5;
+    if (s.sofa) placement += gap <= DS.wall.sofaAgainstMaxM ? 0 : gap < DS.wall.sofaFloatMinM ? 2.5 : ctx.minDim >= 3.6 ? 0 : 1.5;
+    else if (ctx.minDim < 3 && gap > DS.wall.sofaAgainstMaxM) placement += 0.5;
   }
   metrics.seatBackGapMinM = Math.min(...backGaps);
   costs.placement = placement;
@@ -924,7 +929,7 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
   // ---- AI-31 T4 (flag-gated, no key without it): reflection of window light off the screen toward the main seat's eyes
   if (ctx.glareWindows && F.isTv && F.diag) {
     const glare = screenGlare({
-      screenCentre: world(0, F.front), wallNormal: nrm, wallDir: dirW, halfWidth: F.diag * 0.87 / 2,
+      screenCentre: world(0, F.front), wallNormal: nrm, wallDir: dirW, halfWidth: F.diag * DS.tvViewing.distanceInDiagonals.widthPerDiagonal / 2,
       eye: world(ms.u + ms.fu * ms.d / 2, ms.v + ms.fv * ms.d / 2),
       windows: ctx.glareWindows.filter((w) => w.wallIndex !== F.wall.index),
     });
@@ -1342,7 +1347,7 @@ export function seatingArchetypesWithReasons(input: LayoutInput, options: Seatin
         const plainWidth = pathWidth(ctx, candidate.plain, cellCaches);
         if (plainWidth !== undefined && width < plainWidth - 1e-9) { count('aimNarrowsWalkway'); continue; }
       }
-      const path = (0.9 - width) * 10;
+      const path = (DS.circulation.walkwayM.generous - width) * 10;
       const { plain: _plain, ...kept } = candidate;
       const scored: SeatingCandidate = { ...kept, walkwayWidthM: width, costs: { ...candidate.costs, path }, score: candidate.score + path };
       const scene = { ...input.scene, items: [...ctx.fixed, ...candidate.items] };
@@ -1461,7 +1466,7 @@ export function evaluateSeatingLayout(input: LayoutInput, items: PlacedItem[], o
   const moving = items.filter((i) => ctx.input.requests.some((r) => r.itemId === i.id));
   const world = worldCosts(ctx, moving);
   const width = pathWidth(ctx, moving, ctx.grids.map(() => new Map()));
-  const path = width === undefined ? 9 : (0.9 - width) * 10;
+  const path = width === undefined ? 9 : (DS.circulation.walkwayM.generous - width) * 10;
   const costs: Record<string, number> = { ...best.scored.costs, ...(aimOn(ctx, best.F) ? { armchairView: armchairViewCost(ctx, best.F, moving) } : {}), ...world, path,
     // Capture 013a8fe84f86bf93: generation never sees the TV past a dining table or chair; a judged layout pays for it (key only when charged).
     ...(diningBlocksView(ctx, best.F, moving) ? { sightLine: SIGHT_LINE_RULE } : {}) };

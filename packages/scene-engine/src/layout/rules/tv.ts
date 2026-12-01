@@ -2,6 +2,7 @@ import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
 import { placedItemRotationY } from '../../geometry';
 import { itemDims } from '../../itemDims';
 import { wallsOf, type WallSegment } from '../../polygon';
+import { DESIGN_STANDARDS as DS } from '../designStandards';
 import type { RuleContext, RuleSpec } from './types';
 
 /*
@@ -153,7 +154,7 @@ export function mainSeatEye(ctx: RuleContext, screen: TvScreen): Vec2 | null {
   const sofas = seats.filter((s) => SOFA_SLUGS.includes(s.slug));
   const preferred = seats.length === 3 && sofas.length === 2 ? sofas[1]! : seats[0]!;
   const prefIdx = seats.indexOf(preferred);
-  const view = errs[prefIdx]! <= 30 + 1e-6 ? prefIdx : best;
+  const view = errs[prefIdx]! <= DS.tvViewing.angleDeg.floor + 1e-6 ? prefIdx : best;
   const ms = seats[view]!, rot = placedItemRotationY(ms.item, poly);
   return [ms.item.position.x + Math.sin(rot) * ms.depth / 2, ms.item.position.z + Math.cos(rot) * ms.depth / 2];
 }
@@ -214,7 +215,7 @@ function tvOnUnit(ctx: RuleContext): { tv: Sized; unit: Sized } | null {
 }
 
 /** Target screen-centre band above the floor (m). */
-export const TV_CENTRE_BAND: readonly [number, number] = [1.0, 1.2];
+export const TV_CENTRE_BAND: readonly [number, number] = DS.tvViewing.screenCentreHeightM;
 export const TV_CENTRE_HEIGHT: RuleSpec<{ centreM: number; outOfBandM: number }> = {
   id: 'tv.centreHeight',
   rooms: ['ANY'],
@@ -232,8 +233,8 @@ export const TV_CENTRE_HEIGHT: RuleSpec<{ centreM: number; outOfBandM: number }>
 };
 
 /** The unit should be 1.3-1.8 x the TV width and at least 0.2 m wider. */
-export const TV_UNIT_RATIO_BAND: readonly [number, number] = [1.3, 1.8];
-export const TV_UNIT_MIN_SLACK_M = 0.2;
+export const TV_UNIT_RATIO_BAND: readonly [number, number] = DS.tvViewing.unitWidthRatio;
+export const TV_UNIT_MIN_SLACK_M = DS.tvViewing.unitMinSlackM;
 export const TV_UNIT_WIDTH: RuleSpec<{ ratio: number; slackM: number }> = {
   id: 'tv.unitWidth',
   rooms: ['ANY'],

@@ -578,3 +578,25 @@ export function segmentCrossesPolygon(a: Vec2, b: Vec2, polygon: readonly Vec2[]
     if (segmentsIntersect(a, b, polygon[i]!, polygon[(i + 1) % n]!)) return true;
   return false;
 }
+
+/**
+ * Segment p-q meets the convex polygon `poly` (inside or crossing an edge); either winding. Moved unchanged from the API living guard
+ * (AI-32 Phase 1) so the engine's functional quality gate and the guard share one sight-line test.
+ */
+export function segmentHitsConvex(p: Vec2, q: Vec2, poly: readonly Vec2[]): boolean {
+  let area = 0;
+  for (let i = 0; i < poly.length; i++) { const a = poly[i]!, b = poly[(i + 1) % poly.length]!; area += a[0] * b[1] - b[0] * a[1]; }
+  const sign = area >= 0 ? 1 : -1;
+  let t0 = 0, t1 = 1;
+  const d: Vec2 = [q[0] - p[0], q[1] - p[1]];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!, b = poly[(i + 1) % poly.length]!;
+    const n: Vec2 = [-(b[1] - a[1]) * sign, (b[0] - a[0]) * sign];
+    const num = n[0] * (p[0] - a[0]) + n[1] * (p[1] - a[1]), den = n[0] * d[0] + n[1] * d[1];
+    if (Math.abs(den) < 1e-12) { if (num < 0) return false; continue; }
+    const t = -num / den;
+    if (den > 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t);
+    if (t0 > t1) return false;
+  }
+  return true;
+}

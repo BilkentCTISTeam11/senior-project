@@ -39,3 +39,16 @@ export function ruleModes(env: DesignRulesEnv = process.env, rules: readonly Rul
   }
   return out;
 }
+
+/** AI-32 Phase 1: the virtual rule id of the functional quality gate (`functionalQuality.ts`); it is not a registry rule. */
+export const QUALITY_FLOOR_RULE_ID = 'quality.floor';
+
+/**
+ * AI-32 Phase 1 (design D2 section 5): the mode of the functional quality gate. `ruleModes` semantics for the virtual rule `quality.floor`
+ * with default `shadow`: `AI_DESIGN_RULES` off or unset gives `off` (never evaluated, zero cost); shadow or active gives `shadow` (trace
+ * only); only `AI_DESIGN_RULES_OVERRIDES=quality.floor:active` makes it `active` (route decisions + the `LAYOUT_QUALITY_FLOOR` warning).
+ */
+export function qualityGateMode(env: DesignRulesEnv = process.env): RuleMode {
+  if (designRulesMode(env) === 'off') return 'off';
+  return parseRuleOverrides(env.AI_DESIGN_RULES_OVERRIDES)[QUALITY_FLOOR_RULE_ID] ?? 'shadow';
+}

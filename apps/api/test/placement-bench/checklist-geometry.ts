@@ -98,8 +98,9 @@ export interface RunResult {
   mandatory: ReturnType<typeof measure>['mandatory']; inaccessibleOpeningIds: string[]; events: ProposalTrace[];
 }
 
+// AI-32 Phase 1: a shell AI_DESIGN_RULES_OVERRIDES (e.g. `quality.floor:active`, the quality gate arm) is passed through; unset = '' as before.
 const ENV: Record<string, string> = {
-  AI_SEATING_GROUPS: 'true', AI_DESIGN_RULES: 'active', AI_DESIGN_RULES_OVERRIDES: '', AI_SEATING_GENERATOR: '', AI_PLACE_VIA_GENERATOR: '', AI_PLACE_MIXED_DINING: '',
+  AI_SEATING_GROUPS: 'true', AI_DESIGN_RULES: 'active', AI_DESIGN_RULES_OVERRIDES: process.env.AI_DESIGN_RULES_OVERRIDES ?? '', AI_SEATING_GENERATOR: '', AI_PLACE_VIA_GENERATOR: '', AI_PLACE_MIXED_DINING: '',
 };
 
 export async function runPlan(plan: Plan): Promise<RunResult> {

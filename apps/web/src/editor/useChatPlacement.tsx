@@ -19,7 +19,7 @@ import { openingFitContext, type ApplyOpeningProduct } from './newRoomDefaults';
 const context = { designId: z.string().uuid(), userId: z.string().min(1), cardId: z.string().min(1).max(128).optional() };
 const intentSchema = z.discriminatedUnion('kind', [
   z.object({ ...context, kind: z.literal('place'), note: z.string().max(200).optional(), productIds: z.array(z.string().uuid()).min(1).max(12) }),
-  z.object({ ...context, kind: z.literal('rearrange'), productIds: z.array(z.string().uuid()).min(1).max(12).optional(), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
+  z.object({ ...context, kind: z.literal('rearrange'), productIds: z.array(z.string().uuid()).min(1).max(12).optional(), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional(), seatingIntent: z.enum(['tv', 'conversation']).optional() }),
   z.object({ ...context, kind: z.literal('replace'), itemId: z.string().min(1).max(128), productId: z.string().uuid() }),
   z.object({ ...context, kind: z.literal('remove'), itemIds: z.array(z.string().min(1).max(128)).min(1).max(8).refine((ids) => new Set(ids).size === ids.length) }),
   z.object({ ...context, kind: z.literal('opening_product'), openingId: z.string().min(1).max(64), productId: z.string().uuid() }),
@@ -125,10 +125,12 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
       queueMicrotask(() => {
         if (!valid(intent)) { useAiStore.getState().discard(); outcomeOf(intent, null); return; }
         const before = useEditorStore.getState().scene;
+        // AI-32 Phase 1: read the proposal's warnings before applying (applying may clear the review).
+        const qualityNote = useAiStore.getState().proposal?.warnings.some((w) => w.code === 'LAYOUT_QUALITY_FLOOR') ?? false;
         const result = useAiStore.getState().applySelected();
         if (!result.ok) { useAiStore.getState().discard(); failedWith(intent, 'assistant.design.placeFailed'); return; }
         const first = useAiStore.getState().applied?.itemIds[0];
-        notice('assistant.design.placedInRoom');
+        notice(qualityNote ? 'assistant.design.placedWithQualityNote' : 'assistant.design.placedInRoom');
         outcomeOf(intent, { status: 'applied', itemId: first ?? '', before, after: useEditorStore.getState().scene });
         if (first) highlightItem(first);
       });
@@ -250,7 +252,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     outcomeOf(intent, { status: 'applying' });
     const currentAi = useAiStore.getState();
     const previous = currentAi.form;
-    currentAi.setForm({ mode: 'PLACE_ONLY', pins: intent.productIds ?? [], moveConsent: intent.kind === 'rearrange', moveItemIds: targets, moveReferenceItemId: targets && intent.kind === 'rearrange' ? intent.moveReferenceItemId : undefined,
+    currentAi.setForm({ mode: 'PLACE_ONLY', pins: intent.productIds ?? [], moveConsent: intent.kind === 'rearrange', moveItemIds: targets, moveReferenceItemId: targets && intent.kind === 'rearrange' ? intent.moveReferenceItemId : undefined, seatingIntent: intent.kind === 'rearrange' ? intent.seatingIntent : undefined,
       brief: intent.kind === 'rearrange' ? intent.note?.trim() || t('assistant.design.rearrangeBrief') : intent.note?.trim() ? `${t('assistant.design.brief')} ${intent.note.trim()}` : t('assistant.design.brief'), min: null, max: null });
     if (currentAi.submit()) watchProposal(intent);
     else if (unresolved()) { currentAi.setForm(previous); block(intent); }

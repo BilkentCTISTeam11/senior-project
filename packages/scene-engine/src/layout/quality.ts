@@ -25,19 +25,20 @@ import {
   useZoneShape,
 } from './useZones';
 import type { LayoutInput, LayoutResult } from './types';
+import { DESIGN_STANDARDS as DS, degToRad } from './designStandards';
 
 /** AI-07 E9a thresholds of the layout-quality metrics (spec section 6.1); fixed so two replays measure the same thing. */
 export const QUALITY_LIMITS = Object.freeze({
   /** An item this close to a room wall or a structure face stands against it. */
-  wallContactM: 0.12,
+  wallContactM: DS.wall.contactM,
   /** An item this close (edge gap) to an item it has a relation with, or to a group partner, is not floating. */
   relatedGapM: 0.6,
   /** A wall-anchored FLOOR item whose front is further than this off the wall normal is mis-oriented. */
-  orientationRad: (10 * Math.PI) / 180,
+  orientationRad: degToRad(DS.alignment.orientationDeg),
   /** An item this close to a window span stands in front of it. */
-  windowFrontM: 0.4,
+  windowFrontM: DS.wall.windowFrontM,
   /** Walkway widths tried, widest first (the solver's hard gate is the narrowest). */
-  walkwayWidthsM: [0.9, 0.8, 0.7, 0.6] as readonly number[],
+  walkwayWidthsM: DS.circulation.walkwayLadderM as readonly number[],
   /** Density raster cell. */
   densityCellM: 0.1,
 });

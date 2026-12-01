@@ -9,6 +9,7 @@ import { aimAlong, centeredOpening, namedWallOf, pairDistance, pairGeometry, pre
 import { layoutKinds } from './kinds';
 import type { LayoutRelation, LayoutRelations } from './relations';
 import type { LayoutInput } from './types';
+import { DESIGN_STANDARDS as DS, degToRad } from './designStandards';
 
 export const lexical = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 export const angleError = (a: number, b: number): number =>
@@ -118,8 +119,8 @@ function openingAlignmentDistance(item: PlacedItem, opening: ReturnType<typeof c
 }
 
 /** AI-07 E9b (spec 3.3): a wall-anchored item counts as flush within this gap and as back to the wall within this angle. */
-export const WALL_FLUSH_M = 0.02;
-export const WALL_ANGLE_RAD = (10 * Math.PI) / 180;
+export const WALL_FLUSH_M = DS.wall.flushM;
+export const WALL_ANGLE_RAD = degToRad(DS.wall.angleDeg);
 const OPENING_ALIGNMENT_M = 0.01;
 /**
  * A broken model field outweighs a missed code default (an item has at most one wall default; a seat, never wall-hugging, at most
@@ -132,7 +133,7 @@ export const EXPLICIT_VIOLATION_WEIGHT = 2;
  */
 export const FACING_VIOLATION_WEIGHT = 1;
 /** AI-18 F1/F3: a seat turned more than this from a non-TV target (a sofa, a coffee table) has its back to it. */
-export const TURNED_AWAY_RAD = Math.PI / 2;
+export const TURNED_AWAY_RAD = degToRad(DS.tvViewing.angleDeg.turnedAway); // === Math.PI / 2 bit for bit (designStandards.test.ts)
 /**
  * AI-18 F3: the coffee table an armchair must not turn its back to, when F3 applies: not in the no-loss retry (`relaxWallPose`) and
  * not when it is also the armchair's `facing` (the ring default: F1's 90° rule covers it). Shared by the score and the candidates.
@@ -219,7 +220,7 @@ export function curtainStandoff(
 }
 
 /** Depth of the strip in front of a window span that `windowFront` measures (metres). */
-export const WINDOW_FRONT_M = 0.4;
+export const WINDOW_FRONT_M = DS.wall.windowFrontM;
 
 /** How far a FLOOR item's nearest footprint point is from `wall` (signed, 0 = flush) and how far its front is off the normal. */
 export function wallFit(
@@ -259,6 +260,26 @@ export function backToSomeWall(
       fit.along <= wall.length + 1e-6
     );
   });
+}
+
+/**
+ * D3 current poses: the wall a FLOOR item stands with its back to, or undefined. Same `wallFit` predicate as `backToSomeWall`, but the
+ * gap tolerance is the design standards' wall contact (`wall.contactM`, a descriptive "stands against it" rather than the strict flush
+ * test of the solver); of the walls that match, the one with the smallest gap wins.
+ */
+export function backWallIndex(
+  item: PlacedItem,
+  dims: ProductDims,
+  polygon: readonly Vec2[],
+): number | undefined {
+  let best: { index: number; gap: number } | undefined;
+  for (const wall of wallsOf(polygon)) {
+    const fit = wallFit(item, dims, wall, polygon);
+    const gap = Math.abs(fit.gap);
+    if (gap > DS.wall.contactM || fit.angle > WALL_ANGLE_RAD || fit.along < -1e-6 || fit.along > wall.length + 1e-6) continue;
+    if (!best || gap < best.gap) best = { index: wall.index, gap };
+  }
+  return best?.index;
 }
 
 /** Clip a convex polygon to the half-plane `a * x + b * z <= c` (Sutherland-Hodgman). */

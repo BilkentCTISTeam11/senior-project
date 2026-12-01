@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { emptyScene } from '@keyif/scene-schema';
-import { relationsPrefix, relationsPrefixFor } from './stages/relations';
+import { CURRENT_POSE_LINE, relationsPrefix, relationsPrefixFor } from './stages/relations';
 import type { ProductDims } from '@keyif/scene-engine';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
-import { designRuleOptions, planSeatingGroup, resolveIntent, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withVirtual, type VirtualInstance } from './seating-group';
+import { designRuleOptions, planSeatingGroup, relationsContextEnabled, resolveIntent, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withVirtual, type VirtualInstance } from './seating-group';
 /** Design review 2026-11-29: the living-room quality terms ride on seating.allSeatsView. */
 const QUALITY = { aimArmchairs: true, centreTvWall: true, seatEndClear: true, coffeeComfort: true } as const;
 
@@ -32,6 +32,19 @@ describe('AI-29 seating group flag and helpers', () => {
       expect(prefix).toContain('already placed by the server');
       expect(prefix.split('\n').length).toBe(relationsPrefix.split('\n').length);
     }
+  });
+
+  it('AI-31 D3: the current-pose line is added only on request, before the closing untrusted-data clause, for every intent', () => {
+    for (const intent of [undefined, 'tv', 'conversation'] as const) {
+      expect(relationsPrefixFor(intent, { currentPose: false })).toBe(relationsPrefixFor(intent));
+      const on = relationsPrefixFor(intent, { currentPose: true });
+      expect(on).toContain(CURRENT_POSE_LINE);
+      expect(on.split('\n').length).toBe(relationsPrefixFor(intent).split('\n').length + 1);
+      expect(on.replace(`${CURRENT_POSE_LINE}\n`, '')).toBe(relationsPrefixFor(intent));
+    }
+    expect(relationsContextEnabled({})).toBe(false);
+    expect(relationsContextEnabled({ AI_RELATIONS_CONTEXT: '0' })).toBe(false);
+    expect(relationsContextEnabled({ AI_RELATIONS_CONTEXT: 'on' })).toBe(true);
   });
 
   it('records an explicit fallback reason and never throws for an empty scene or a disabled generator', () => {

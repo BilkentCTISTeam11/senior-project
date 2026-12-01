@@ -5012,7 +5012,8 @@
       "repairSkipped": "Yerleşim iyileştirmesi atlandı; bazı ürünler yerleşemedi.",
       "warnings": {
         "ROOM_OVER_CAPACITY": "Oda bu kadar eşya için küçük; yerleşim kalabalık görünebilir.",
-        "TV_RETARGETED": "TV ile koltuk karşılıklı yerleştirildi."
+        "TV_RETARGETED": "TV ile koltuk karşılıklı yerleştirildi.",
+        "LAYOUT_QUALITY_FLOOR": "Bazı mobilyalar olağan konfor ölçülerine (izleme mesafesi, boşluklar) göre yerleştirilemedi; elle düzeltmek isteyebilirsin."
       },
       "quotaItems": "Planında bu tasarım için en fazla {{limit}} ürün var; {{n}} ürünü çıkar.",
       "totals": {
@@ -9652,6 +9653,7 @@
       "placeTimeout": "Yerleştirme beklenenden uzun sürdü. Tekrar dene.",
       "placeHint": "Onaylarsan en uygun yere hemen yerleştirilir; beğenmezsen geri alabilirsin.",
       "placedInRoom": "Odaya yerleştirildi.",
+      "placedWithQualityNote": "Odaya yerleştirildi. Bazı mobilyalar olağan konfor ölçülerine (izleme mesafesi, boşluklar) göre yerleştirilemedi; elle düzeltmek isteyebilirsin.",
       "proposalFailed": "Öneri hazırlanamadı. Tekrar dene.",
       "wallFinishFallback": "Boya ürünü artık satışta değil; en yakın kütüphane rengi uygulandı. Değişikliği geri alabilirsin.",
       "openingProduct": "Kapı veya pencere tak",

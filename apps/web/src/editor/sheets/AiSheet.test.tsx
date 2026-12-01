@@ -542,10 +542,24 @@ describe('review', () => {
     expect(en.editor.ai.warnings.TV_RETARGETED).toBe('The TV unit and the sofa were placed facing each other.');
   });
 
+  it('AI-32: LAYOUT_QUALITY_FLOOR shows one neutral note in both locales; without it none renders', async () => {
+    render();
+    await toReview((p) => {
+      (p as unknown as { warnings: { code: string; itemIds: string[] }[] }).warnings = [{ code: 'LAYOUT_QUALITY_FLOOR', itemIds: ['a'] }];
+    });
+    expect(q('[data-testid="ai-quality-floor"]')!.textContent).toBe('editor.ai.warnings.LAYOUT_QUALITY_FLOOR');
+    expect(q('[data-testid="ai-quality-floor"]')!.getAttribute('role')).toBe('note');
+    expect(en.editor.ai.warnings.LAYOUT_QUALITY_FLOOR).toMatch(/comfort standards/);
+    expect(tr.editor.ai.warnings.LAYOUT_QUALITY_FLOOR).toMatch(/konfor/);
+    expect(en.assistant.design.placedWithQualityNote).toMatch(/^Placed in the room\./);
+    expect(tr.assistant.design.placedWithQualityNote).toMatch(/^Odaya yerleştirildi\./);
+  });
+
   it('AI-16 A: without the warning no TV line renders', async () => {
     render();
     await toReview();
     expect(q('[data-testid="ai-tv-retargeted"]')).toBeNull();
+    expect(q('[data-testid="ai-quality-floor"]')).toBeNull();
   });
 
   it('AI-07 E9g: a BED_HAS_HEADBOARD instance shows its own reason; both locales carry the text', async () => {

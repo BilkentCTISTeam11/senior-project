@@ -58,6 +58,16 @@ describe('buildProposeBody', () => {
     expect('moveReferenceItemId' in build({ mode: 'PLACE_ONLY', moveConsent: true, moveReferenceItemId: 'b' })).toBe(false);
   });
 
+  it('AI-29 seatingIntent: sent only for PLACE_ONLY + consent and only when set; a request without it keeps the exact body', () => {
+    expect(build({ mode: 'PLACE_ONLY', moveConsent: true, seatingIntent: 'tv' }).seatingIntent).toBe('tv');
+    expect(build({ mode: 'PLACE_ONLY', moveConsent: true, seatingIntent: 'conversation' }).seatingIntent).toBe('conversation');
+    expect('seatingIntent' in build({ mode: 'PLACE_ONLY', moveConsent: true })).toBe(false);
+    expect('seatingIntent' in build({ mode: 'PLACE_ONLY', moveConsent: false, seatingIntent: 'tv' })).toBe(false);
+    expect('seatingIntent' in build({ mode: 'FULL_ROOM', moveConsent: true, seatingIntent: 'tv' })).toBe(false);
+    const plain = build({ mode: 'PLACE_ONLY', moveConsent: true });
+    expect(JSON.stringify(build({ mode: 'PLACE_ONLY', moveConsent: true, seatingIntent: undefined }))).toBe(JSON.stringify(plain));
+  });
+
   it('AI-14 F8: an empty price range sends no priceBand; a max alone sends min 0', () => {
     const none = build({ max: null, min: null });
     expect('priceBand' in none).toBe(false);

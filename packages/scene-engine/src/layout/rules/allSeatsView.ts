@@ -1,6 +1,7 @@
 import type { PlacedItem } from '@keyif/scene-schema';
 import { placedItemRotationY } from '../../geometry';
 import { itemDims } from '../../itemDims';
+import { DESIGN_STANDARDS as DS } from '../designStandards';
 import type { RuleContext, RuleSpec } from './types';
 import { tvScreenOf } from './tv';
 
@@ -18,9 +19,9 @@ const SEAT_SLUGS = ['kanepe', 'moduler-kanepe', 'koltuk', 'berjer'];
  *  a reading chair facing the window or a second group elsewhere is not judged. */
 const GROUP_MAX_DIST_M = 4.5, GROUP_MAX_ERR_DEG = 90;
 /** A seat within this angle (deg) sees the screen comfortably: no cost. */
-export const SEAT_VIEW_FREE_DEG = 30;
+export const SEAT_VIEW_FREE_DEG = DS.tvViewing.angleDeg.floor;
 /** The term saturates here (deg); above it the generator's own per-seat steps (0.4 beyond 60, 2.5 beyond 100) take over. */
-export const SEAT_VIEW_CAP_DEG = 60;
+export const SEAT_VIEW_CAP_DEG = DS.tvViewing.angleDeg.conversationFloor;
 /** Points per degree between 30 and 60: at most 0.9 per seat. */
 export const SEAT_VIEW_COST_PER_DEG = 0.03;
 

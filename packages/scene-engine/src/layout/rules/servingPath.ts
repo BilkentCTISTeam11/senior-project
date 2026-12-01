@@ -7,6 +7,7 @@ import { footprintOf, isCapturedFloorObstacle, productKind } from '../../validat
 import { createWalkwayGrid, type WalkwayFlood, type WalkwayGrid } from '../../walkway';
 import { foreignZones } from './zones';
 import { servingSourcesOf } from './servingSources';
+import { DESIGN_STANDARDS as DS } from '../designStandards';
 import type { RuleContext, RuleSpec } from './types';
 
 /*
@@ -18,12 +19,12 @@ import type { RuleContext, RuleSpec } from './types';
 
 const TABLE_SLUG = 'yemek-masasi', CHAIR_SLUG = 'sandalye';
 /** The four walkway widths of the dining generator (diningArchetypes.ts), widest first. */
-const WIDTHS = [0.9, 0.8, 0.7, 0.6] as const;
+const WIDTHS = DS.circulation.walkwayLadderM;
 const DISTANCE_WIDTH = 0.6;
 /** A service point is a walkable cell at most this far beyond the clearance disc of the walker (0.6 m grid: 0.3 + 0.15 = 0.45 m from the table edge). */
 const SERVICE_BAND_M = 0.15;
 /** A chair this close (m) to the table edge belongs to the table. */
-const CHAIR_OF_TABLE_M = 0.3;
+const CHAIR_OF_TABLE_M = DS.dining.chairEdgeGapM.floorMax;
 /** A free stretch of a table side shorter than this is no place to put a dish down (a side without any chair always counts). */
 const MIN_GAP_M = 0.6;
 const SAMPLE_STEP_M = 0.15;

@@ -1,12 +1,15 @@
 import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
 import { footprintCorners, placedItemRotationY, polygonDistance } from '../../geometry';
 import { itemDims } from '../../itemDims';
+import { DESIGN_STANDARDS as DS } from '../designStandards';
 import type { RuleContext, RuleSpec } from './types';
 
 /*
  * AI-31 C2b (spec docs/tasks/ai/AI-31-C-rules-spec.md): `seating.rugCoversSeats`, a report-only rule. It looks at the FINAL scene, independent
  * of the generator: does the rug under a seating group carry the front legs of every seat? The cost is never fed back into placement
  * (the generator's own rug terms are untouched; C2a is a separate, flagged change). C2a added `rugOversizeM` (the generator's oversize rule, reported only).
+ * AI-32 B1 (owner decision 2026-11-30): the oversize cap follows the generator, at most `DESIGN_STANDARDS.rug.pastGroupPerSideM` (0.5 m) past
+ * the group on each side: group span + 2 x 0.5 per axis (was a stale + 0.3 m in total), and `rugOverhangM` reports a side reaching further.
  */
 
 /** Same list as the seating generator's seat detection (seatingArchetypes.ts, tv.ts keep their own copies so the rule files do not import the generator). */
@@ -16,15 +19,17 @@ const COFFEE_SLUG = 'sehpa';
 /** A rug belongs to the group when its footprint is within this distance of the seats' footprint union. */
 export const RUG_NEAR_M = 0.5;
 /** The generator's front-leg points (seatingArchetypes `scoreGroup`): lateral +-0.35 w, d/2 - 0.1 forward. */
-export const FRONT_LEG_LATERAL = 0.35;
-export const FRONT_LEG_INSET_M = 0.1;
+export const FRONT_LEG_LATERAL = DS.rug.frontLegLateral;
+export const FRONT_LEG_INSET_M = DS.rug.frontLegInsetM;
 /** Margin around the leg bounding box in the advised size, and the size grid. */
-export const ADVISED_MARGIN_M = 0.3;
+export const ADVISED_MARGIN_M = DS.rug.advisedMarginM;
 const SIZE_STEP_M = 0.1;
 /** Cost per uncovered front leg (the generator's own `rug` term). */
 export const UNCOVERED_LEG_COST = 0.35;
-/** The generator's oversize rule: a rug is never larger than the group footprint + this. */
-const OVERSIZE_M = 0.3;
+/** The generator's rule (seatingArchetypes `RUG_PAST_GROUP_M`): a rug reaches at most this past the group on a side. */
+export const RUG_PAST_SIDE_M = DS.rug.pastGroupPerSideM;
+/** So a rug is never larger than the group footprint + this per axis. */
+export const OVERSIZE_M = 2 * RUG_PAST_SIDE_M;
 const EPS = 1e-6;
 
 export interface RugCoversSeatsMetrics extends Record<string, number> {
@@ -34,11 +39,13 @@ export interface RugCoversSeatsMetrics extends Record<string, number> {
   /** Smallest shortfall of the rug against the leg bounding box over its two turns; 0 when the rug is large enough. */
   rugUndersizeM: number;
   /**
-   * AI-31 C2a: how far the rug exceeds the group footprint + 0.3 m (the generator's oversize rule); per turn the larger overshoot of the two axes,
+   * AI-31 C2a: how far the rug exceeds the group footprint + 2 x 0.5 m (the generator's oversize rule); per turn the larger overshoot of the two axes,
    * the smaller of the two turns; 0 when the rug fits.
    */
   rugOversizeM: number;
-  /** The rug size that fits the group (footprint + 0.3 m rounded down to 0.1 m), long side first. */
+  /** AI-32 B1: how far the rug, as it lies, reaches more than 0.5 m past the group footprint on its worst side; 0 when within. */
+  rugOverhangM: number;
+  /** The rug size that fits the group (footprint + 2 x 0.5 m rounded down to 0.1 m), long side first. */
   fitLongM: number;
   fitShortM: number;
   /** Rug size that fits the group AND carries the legs, long side first; only when the rug is oversize on one axis and undersize on the other (else 0). */
@@ -125,19 +132,23 @@ export function measureRugCoversSeats(ctx: RuleContext): RugCoversSeatsMetrics |
   const asIs = shortfall(rug.width, rug.depth), turned = shortfall(rug.depth, rug.width);
   const undersize = Math.min(asIs, turned);
 
-  // The group footprint (the group's seats and the coffee table next to them) in the rug frame, for the generator's oversize cap (<= footprint + 0.3).
+  // The group footprint (the group's seats and the coffee table next to them) in the rug frame, for the generator's oversize cap (<= footprint + 2 x 0.5).
   const group = [...seatShapes, ...all.filter((s) => s.slug === COFFEE_SLUG).map((s) => cornersOf(s, ctx)).filter((c) => nearestDistance(c, seatShapes) <= RUG_NEAR_M + EPS)]
     .flatMap((c) => c.map(toRug));
   const span = (axis: 0 | 1) => Math.max(...group.map((p) => p[axis])) - Math.min(...group.map((p) => p[axis]));
   // C2a: the oversize overshoot per turn (the rug may be turned a quarter, as for the undersize), the smaller one counts.
   const overshoot = (rx: number, rz: number) => Math.max(0, rx - (span(0) + OVERSIZE_M), rz - (span(1) + OVERSIZE_M));
   const oversize = Math.min(overshoot(rug.width, rug.depth), overshoot(rug.depth, rug.width));
+  // B1: the generator's per-side limit (`rugWithinLimits`), for the rug as it lies: its edge past the group box on the worst side.
+  const gx = group.map((p) => p[0]), gz = group.map((p) => p[1]);
+  const reach = Math.max(Math.min(...gx) + hx, hx - Math.max(...gx), Math.min(...gz) + hz, hz - Math.max(...gz));
+  const overhang = Math.max(0, reach - RUG_PAST_SIDE_M);
   // The advised fit only shrinks the axis that overshoots; an axis that already fits keeps the rug's size (never advise a longer rug).
   const [ox, oz] = overshoot(rug.depth, rug.width) < overshoot(rug.width, rug.depth) ? [rug.depth, rug.width] : [rug.width, rug.depth];
   const fits = (r: number, groupSpan: number) => r <= groupSpan + OVERSIZE_M + EPS;
   const fitOf = (r: number, groupSpan: number) => fits(r, groupSpan) ? r : Math.min(r, floorToStep(groupSpan + OVERSIZE_M));
   const fitX = fitOf(ox, span(0)), fitZ = fitOf(oz, span(1));
-  // Only the axis that falls short grows (to the leg box + margin on the 0.1 m grid, capped by the group footprint + 0.3); the axis that fits keeps the rug's size.
+  // Only the axis that falls short grows (to the leg box + margin on the 0.1 m grid, capped by the group footprint + 2 x 0.5); the axis that fits keeps the rug's size.
   const advise = (current: number, len: number, groupSpan: number) =>
     len <= current + EPS ? current : Math.max(current, Math.min(ceilToStep(len + ADVISED_MARGIN_M), ceilToStep(groupSpan + OVERSIZE_M)));
   // Oversize on one axis and undersize on the other: one size that fixes both (the overshooting axis shrinks, the short one grows).
@@ -154,7 +165,7 @@ export function measureRugCoversSeats(ctx: RuleContext): RugCoversSeatsMetrics |
     advisedLongM = round3(Math.max(ax, az)); advisedShortM = round3(Math.min(ax, az));
   }
   return {
-    seatCount: seats.length, legCount: legs.length, uncoveredLegs, rugUndersizeM: round3(undersize), rugOversizeM: round3(oversize),
+    seatCount: seats.length, legCount: legs.length, uncoveredLegs, rugUndersizeM: round3(undersize), rugOversizeM: round3(oversize), rugOverhangM: round3(overhang),
     fitLongM: round3(Math.max(fitX, fitZ)), fitShortM: round3(Math.min(fitX, fitZ)), carryLongM, carryShortM,
     rugLongM: round3(Math.max(rug.width, rug.depth)), rugShortM: round3(Math.min(rug.width, rug.depth)), advisedLongM, advisedShortM,
   };
@@ -188,6 +199,11 @@ export const rugCoversSeatsRule: RuleSpec<RugCoversSeatsMetrics> = {
         : `The rug is small for this group; a rug of about ${fmt(m.advisedLongM)} x ${fmt(m.advisedShortM)} m would carry all front legs.`;
     }
     if (m.uncoveredLegs > 0) return locale === 'tr' ? 'Halı tüm ön ayakları taşıyacak şekilde kaydırılabilir.' : 'The rug could be moved to carry all front legs.';
+    if (m.rugOverhangM > EPS) {
+      return locale === 'tr'
+        ? 'Halı tüm ön ayakları taşıyor ama bir yanda gruptan 0.5 m\'den fazla taşıyor; gruba doğru kaydırılabilir.'
+        : 'The rug carries all front legs but reaches more than 0.5 m past the group on one side; it could be moved toward the group.';
+    }
     return locale === 'tr' ? 'Halı tüm ön ayakları taşıyor.' : 'The rug carries all front legs.';
   },
 };

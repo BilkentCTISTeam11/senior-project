@@ -1,7 +1,7 @@
 import { footprintInsidePolygon, pointInPolygon } from '@keyif/scene-engine';
-import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
+import type { PlacedItem, RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
-import { roomSummary, serverZones, ZONE_KEEP_SHARE } from './room-summary';
+import { currentPoseRow, roomSummary, serverZones, ZONE_KEEP_SHARE } from './room-summary';
 import { perfBudget } from '../../testing/perfBudget';
 
 const room = (floorPolygon: Vec2[]): RoomDocument => ({ floorPolygon, ceilingHeight: 2.7, openings: [] } as unknown as RoomDocument);
@@ -95,3 +95,28 @@ describe('AI-14 F9a roomSummary', () => {
   });
 });
 
+
+describe('AI-31 D3 currentPoseRow (the "now" of a moved item)', () => {
+  const dims = new Map([['p', { width: 1, depth: 0.5, height: 0.8, categorySlug: 'kanepe', allowedAnchors: ['FLOOR'] }]]) as never;
+  const item = (x: number, z: number, rotationY: number, over: Partial<PlacedItem> = {}) =>
+    ({ id: 'i', productId: 'p', variantId: null, assetVersion: 1, anchor: 'FLOOR', origin: 'MANUAL', position: { x, y: 0, z }, rotationY, ...over }) as PlacedItem;
+
+  it('rounds the centre like existingItemRow and names the compass side of the front (rotationY 0 looks south, +z)', () => {
+    expect(currentPoseRow(item(2.504, 1.996, 0), dims, RECT)).toMatchObject({ centreM: [2.5, 2], faces: 'south' });
+    expect(currentPoseRow(item(2.5, 2, Math.PI), dims, RECT).faces).toBe('north');
+    expect(currentPoseRow(item(2.5, 2, Math.PI / 2), dims, RECT).faces).toBe('east');
+    expect(currentPoseRow(item(2.5, 2, -Math.PI / 2), dims, RECT).faces).toBe('west');
+    expect('wall' in currentPoseRow(item(2.5, 2, 0), dims, RECT)).toBe(false);
+  });
+
+  it('gives the wall its back is against (within the wall contact), none when it floats or looks along the wall', () => {
+    // Wall 0 runs along z = 0 with its inward normal +z: a sofa with depth 0.5 whose back edge is at z = 0.05 faces south.
+    expect(currentPoseRow(item(2.5, 0.3, 0), dims, RECT)).toEqual({ centreM: [2.5, 0.3], wall: 0, faces: 'south' });
+    expect(currentPoseRow(item(2.5, 0.6, 0), dims, RECT).wall).toBeUndefined();
+    expect(currentPoseRow(item(2.5, 0.3, Math.PI / 2), dims, RECT).wall).toBeUndefined();
+  });
+
+  it('a WALL item reports its own wall index', () => {
+    expect(currentPoseRow(item(2.5, 0.05, 0, { anchor: 'WALL', wallIndex: 2 }), dims, RECT).wall).toBe(2);
+  });
+});

@@ -230,6 +230,19 @@ describe('AiProposeService.propose', () => {
         expect(on.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'] }));
       } finally { if (seatingBefore === undefined) delete process.env.AI_SEATING_GROUPS; else process.env.AI_SEATING_GROUPS = seatingBefore; }
     });
+    it('AI-29: seatingIntent of the request reaches the pipeline only with AI_SEATING_GROUPS on', async () => {
+      const seatingBefore = process.env.AI_SEATING_GROUPS;
+      try {
+        process.env.AI_SEATING_GROUPS = '1';
+        const on = make();
+        await on.service.propose('u1', designId, move({ seatingIntent: 'conversation' }));
+        expect(on.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ seatingIntent: 'conversation' }));
+        delete process.env.AI_SEATING_GROUPS;
+        const off = make();
+        await off.service.propose('u1', designId, move({ seatingIntent: 'conversation' }));
+        expect(off.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('seatingIntent');
+      } finally { if (seatingBefore === undefined) delete process.env.AI_SEATING_GROUPS; else process.env.AI_SEATING_GROUPS = seatingBefore; }
+    });
     it('needs PLACE_ONLY with allowMoveManual, and every id must be an item of the scene, before any spend', async () => {
       const h = make();
       await expect(h.service.propose('u1', designId, dto({ mode: 'PLACE_ONLY', scene: withItems, pinnedProductIds: [uuid(9)], moveItemIds: ['chair-a'] }))).rejects.toMatchObject({ response: { details: { rule: 'MOVE_IDS_NEED_ALLOW_MOVE' } } });

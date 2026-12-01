@@ -16,6 +16,10 @@ products.set('rug-2x2', dims('rug-2x2', 'hali', 2, 2, 0.01));
 products.set('rug-2.35x1.0', dims('rug-2.35x1.0', 'hali', 2.35, 1, 0.01));
 products.set('rug-2.4x2.4', dims('rug-2.4x2.4', 'hali', 2.4, 2.4, 0.01));
 products.set('rug-2.4x1.2', dims('rug-2.4x1.2', 'hali', 2.4, 1.2, 0.01));
+// AI-32 B1: rugs past the generator's cap (group span + 2 x 0.5 m per axis).
+products.set('rug-3.2x3.2', dims('rug-3.2x3.2', 'hali', 3.2, 3.2, 0.01));
+products.set('rug-3.1x1.9', dims('rug-3.1x1.9', 'hali', 3.1, 1.9, 0.01));
+products.set('rug-3.05x1.0', dims('rug-3.05x1.0', 'hali', 3.05, 1, 0.01));
 const ctxOf = (items: PlacedItem[]) => {
   const ctx = kitCtx(items, { polygon: rectangle(6, 6) });
   ctx.input.products = products;
@@ -67,50 +71,52 @@ describe('seating.rugCoversSeats (AI-31 C2b)', () => {
     expect(run([...facing, item('r', 'rug-1.6x1.2', 2, 2.1)], 'tr').explain).toMatch(/^Halı bu grup için küçük; yaklaşık 1\.7 x 1\.6 m/);
   });
 
-  it('C2a oversize: a rug beyond group footprint + 0.3 m reports rugOversizeM and the fitting size (round down to 0.1, never longer than the rug), cost unchanged', () => {
-    // the sofas span 2.0 x 3.15 m, so a rug fits up to 2.3 x 3.4; a 2.4 x 2.4 rug exceeds the 2.3 m axis by 0.1 either way round.
-    // Only that axis shrinks; the other keeps the rug's 2.4 m (advising 3.4 m for a rug that is too big would contradict itself).
-    const r = run([...facing, item('r', 'rug-2.4x2.4', 2, 2.1)]);
-    expect(r.metrics.rugOversizeM).toBeCloseTo(0.1, 9);
-    expect(r.metrics.fitLongM).toBeCloseTo(2.4, 9);
-    expect(r.metrics.fitShortM).toBeCloseTo(2.3, 9);
+  it('C2a oversize: a rug beyond group footprint + 2 x 0.5 m reports rugOversizeM and the fitting size (round down to 0.1, never longer than the rug), cost unchanged', () => {
+    // AI-32 B1: the sofas span 2.0 x 3.15 m, so a rug fits up to 3.0 x 4.15 (0.5 m past the group on each side); a 3.2 x 3.2 rug exceeds the
+    // 3.0 m axis by 0.2 either way round. Only that axis shrinks; the other keeps the rug's 3.2 m. (Before B1 the cap was span + 0.3 m.)
+    expect(run([...facing, item('r', 'rug-2.4x2.4', 2, 2.1)]).metrics.rugOversizeM).toBe(0);
+    const r = run([...facing, item('r', 'rug-3.2x3.2', 2, 2.1)]);
+    expect(r.metrics.rugOversizeM).toBeCloseTo(0.2, 9);
+    expect(r.metrics.fitLongM).toBeCloseTo(3.2, 9);
+    expect(r.metrics.fitShortM).toBeCloseTo(3.0, 9);
     expect(r.cost).toBe(0);
-    expect(r.explain).toBe('The rug is larger than this group; a rug of about 2.4 x 2.3 m fits it.');
-    expect(run([...facing, item('r', 'rug-2.4x2.4', 2, 2.1)], 'tr').explain).toBe('Halı bu grup için büyük; yaklaşık 2.4 x 2.3 m bir halı uygun.');
+    expect(r.explain).toBe('The rug is larger than this group; a rug of about 3.2 x 3.0 m fits it.');
+    expect(run([...facing, item('r', 'rug-3.2x3.2', 2, 2.1)], 'tr').explain).toBe('Halı bu grup için büyük; yaklaşık 3.2 x 3.0 m bir halı uygun.');
   });
 
   it('C2a oversize: the turn with the smaller overshoot counts, and a fitting rug reports 0', () => {
     // a 1.6 x 1.2 rug fits as is (and turned: 1.2 <= 2.3, 1.6 <= 3.4)
     expect(run([...facing, item('r', 'rug-1.6x1.2', 2, 2.1)]).metrics.rugOversizeM).toBe(0);
-    // one sofa: span 2.0 x 0.95, fit 2.3 x 1.2 (floor of 1.25); the 2.4 x 1.2 rug overshoots 0.1 as is; turned it overshoots 1.2 (2.4 > 1.2), so the smaller counts
-    const one = run([item('s1', 'sofa', 2, 1, 0), item('r', 'rug-2.4x1.2', 2, 1.9)]);
+    // one sofa: span 2.0 x 0.95, fit 3.0 x 1.9 (floor of 1.95); the 3.1 x 1.9 rug overshoots 0.1 as is; turned it overshoots 1.15 (3.1 > 1.95), so the smaller counts
+    const one = run([item('s1', 'sofa', 2, 1, 0), item('r', 'rug-3.1x1.9', 2, 1.9)]);
     expect(one.metrics.rugOversizeM).toBeCloseTo(0.1, 9);
   });
 
   it('C2a oversize: an axis that already fits keeps its size (no rounding down), and the turn with the smaller overshoot fixes which axis shrinks', () => {
-    // one sofa spans 2.0 x 0.95, fit 2.3 x 1.2 (floor of 1.25). A 2.35 x 1.0 rug overshoots by 0.05 on its long axis only; turned it overshoots 1.15 on the
-    // 0.95 axis (2.35 > 1.2) and 0.0 on the other, so the as-is turn counts: x shrinks to 2.3, z keeps 1.0 (not 1.0 -> 1.2, not rounded).
-    const r = run([item('s1', 'sofa', 2, 1, 0), item('r', 'rug-2.35x1.0', 2, 1.6)]);
+    // one sofa spans 2.0 x 0.95, fit 3.0 x 1.9 (floor of 1.95). A 3.05 x 1.0 rug overshoots by 0.05 on its long axis only; turned it overshoots 1.1 on the
+    // 0.95 axis (3.05 > 1.95) and 0.0 on the other, so the as-is turn counts: x shrinks to 3.0, z keeps 1.0 (not 1.0 -> 1.9, not rounded).
+    const r = run([item('s1', 'sofa', 2, 1, 0), item('r', 'rug-3.05x1.0', 2, 1.6)]);
     expect(r.metrics.rugOversizeM).toBeCloseTo(0.05, 9);
-    expect(r.metrics.fitLongM).toBeCloseTo(2.3, 9);
+    expect(r.metrics.fitLongM).toBeCloseTo(3.0, 9);
     expect(r.metrics.fitShortM).toBeCloseTo(1.0, 9);
     // the same rug turned a quarter reports the same, whichever way it lies
-    const t = run([item('s1', 'sofa', 2, 1, 0), item('r', 'rug-2.35x1.0', 2, 1.6, Math.PI / 2)]);
+    const t = run([item('s1', 'sofa', 2, 1, 0), item('r', 'rug-3.05x1.0', 2, 1.6, Math.PI / 2)]);
     expect(t.metrics.rugOversizeM).toBeCloseTo(0.05, 9);
-    expect(t.metrics.fitLongM).toBeCloseTo(2.3, 9);
+    expect(t.metrics.fitLongM).toBeCloseTo(3.0, 9);
     expect(t.metrics.fitShortM).toBeCloseTo(1.0, 9);
   });
 
   it('C2a oversize AND undersize: one sentence with the size that fixes both, EN and TR', () => {
-    // a 3.0 m sofa: legs span 2.1 m, group 3.0 x 0.95, fit 3.3 x 1.2. A 2.0 x 2.0 rug is too short for the legs on x (2.0 < 2.1) and too deep on z (2.0 > 1.2).
+    // a 3.0 m sofa: legs span 2.1 m, group 3.0 x 0.95, fit 4.0 x 1.9 (B1: span + 2 x 0.5). A 2.0 x 2.0 rug is too short for the legs on x (2.0 < 2.1)
+    // and too deep on z (2.0 > 1.95).
     const items = [item('s1', 'sofa-3', 2, 1, 0), item('r', 'rug-2x2', 2, 1.6)];
     const r = run(items);
-    expect(r.metrics.rugOversizeM).toBeCloseTo(0.75, 9);
+    expect(r.metrics.rugOversizeM).toBeCloseTo(0.05, 9);
     expect(r.metrics.rugUndersizeM).toBeCloseTo(0.1, 9);
     expect(r.metrics.carryLongM).toBeCloseTo(2.4, 9);
-    expect(r.metrics.carryShortM).toBeCloseTo(1.2, 9);
-    expect(r.explain).toBe('The rug is larger than this group on one side and too small on the other; a rug of about 2.4 x 1.2 m fits the group and carries all front legs.');
-    expect(run(items, 'tr').explain).toBe('Halı bu grup için bir yönde büyük, diğer yönde küçük; yaklaşık 2.4 x 1.2 m bir halı hem gruba uyar hem tüm ön ayakları taşır.');
+    expect(r.metrics.carryShortM).toBeCloseTo(1.9, 9);
+    expect(r.explain).toBe('The rug is larger than this group on one side and too small on the other; a rug of about 2.4 x 1.9 m fits the group and carries all front legs.');
+    expect(run(items, 'tr').explain).toBe('Halı bu grup için bir yönde büyük, diğer yönde küçük; yaklaşık 2.4 x 1.9 m bir halı hem gruba uyar hem tüm ön ayakları taşır.');
   });
 
   it('a rug turned a quarter is judged in its own frame', () => {

@@ -1,5 +1,5 @@
 import {
-  DINING_CHAIR, DINING_TABLE, REGISTRY, createRuleCaches, evaluateRules, footprintCorners, footprintInsidePolygon, footprintOf,
+  DESIGN_STANDARDS as DS, DINING_CHAIR, DINING_TABLE, REGISTRY, createRuleCaches, evaluateRules, footprintCorners, footprintInsidePolygon, footprintOf,
   itemDims, polygonDistance, ruleModes, type LayoutInput,
 } from '@keyif/scene-engine';
 import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
@@ -17,7 +17,7 @@ export function activeDiningCost(input: LayoutInput): number | undefined {
   return active.reduce((cost, result) => cost + result.cost * (diningRules.find((rule) => rule.id === result.id)?.weight ?? 0), 0);
 }
 
-const minGroupGapM = 0.45;
+const minGroupGapM: number = DS.zones.placeMinGapM;
 const maxRugShiftM = 0.15;
 
 export function mixedPlaceGeometry(input: LayoutInput) {

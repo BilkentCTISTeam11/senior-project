@@ -7,6 +7,14 @@ import { ProposeDto } from './propose.dto';
 const base = { requestKey: 'k1', baseVersion: 1, brief: 'move the armchair next to the other armchair', mode: 'PLACE_ONLY', allowMoveManual: true };
 const errors = async (over: Record<string, unknown>) => (await validate(plainToInstance(ProposeDto, { ...base, ...over }))).map((e) => e.property);
 
+describe('ProposeDto.seatingIntent (AI-29)', () => {
+  it('accepts auto, tv and conversation, is optional, and refuses anything else', async () => {
+    expect(await errors({})).toEqual([]);
+    for (const seatingIntent of ['auto', 'tv', 'conversation']) expect(await errors({ seatingIntent })).toEqual([]);
+    for (const bad of ['', 'sofa', 1, null]) if (bad !== null) expect(await errors({ seatingIntent: bad })).toContain('seatingIntent');
+  });
+});
+
 describe('ProposeDto.moveItemIds (AI-29 targeted move)', () => {
   it('is optional and accepts 1..8 unique non-empty ids', async () => {
     expect(await errors({})).toEqual([]);

@@ -46,6 +46,17 @@ describe('AI-20a existingSuggestions in the input hash', () => {
   });
 });
 
+describe('AI-29 seatingIntent in the input hash', () => {
+  it('absent and auto hash exactly as before; tv and conversation are their own requests', () => {
+    const rearrange = { ...base, mode: 'PLACE_ONLY' as const, allowMoveManual: true };
+    const h = proposalInputHash(rearrange);
+    expect(proposalInputHash({ ...rearrange, seatingIntent: 'auto' })).toBe(h);
+    const tv = proposalInputHash({ ...rearrange, seatingIntent: 'tv' });
+    const conversation = proposalInputHash({ ...rearrange, seatingIntent: 'conversation' });
+    expect(tv).not.toBe(h); expect(conversation).not.toBe(h); expect(tv).not.toBe(conversation);
+  });
+});
+
 describe('AI-29 moveItemIds in the input hash', () => {
   it('absent or empty hashes exactly as before; a targeted move is its own request, independent of id order', () => {
     const h = proposalInputHash({ ...base, mode: 'PLACE_ONLY', allowMoveManual: true });

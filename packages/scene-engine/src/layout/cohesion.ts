@@ -7,23 +7,24 @@ import { detectGroups } from './groups';
 import type { LayoutRelation } from './relations';
 import { angleError, backToSomeWall } from './scoring';
 import type { LayoutInput } from './types';
+import { DESIGN_STANDARDS as DS, degToRad } from './designStandards';
 
 /** AI-07 E9c `groupCohesion` predicates (spec 6.1). Diagnostic (S12): the solver's group rules use the same tables. */
 export const COHESION_LIMITS = Object.freeze({
   focalAngleRad: VIEWING_ANGLE_RAD,
-  focalMinM: 1.5,
-  focalMaxM: 3.5,
-  coffeeMinM: 0.3,
-  coffeeMaxM: 0.6,
-  rugCoffeeShare: 0.8,
-  rugSofaShare: 0.15,
-  armchairReachM: 2.5,
-  armchairAngleRad: (45 * Math.PI) / 180,
-  seatToleranceM: 0.1,
-  seatAngleRad: (30 * Math.PI) / 180,
+  focalMinM: DS.tvViewing.distanceM.floor[0],
+  focalMaxM: DS.tvViewing.distanceM.floor[1],
+  coffeeMinM: DS.coffeeTable.gapM.metric[0],
+  coffeeMaxM: DS.coffeeTable.gapM.metric[1],
+  rugCoffeeShare: DS.rug.coverage.metric.coffeeShare,
+  rugSofaShare: DS.rug.coverage.metric.sofaShare,
+  armchairReachM: DS.coffeeTable.armchairMetric.reachM,
+  armchairAngleRad: degToRad(DS.coffeeTable.armchairMetric.angleDeg),
+  seatToleranceM: DS.dining.seatToleranceM,
+  seatAngleRad: degToRad(DS.dining.chairFacing.floorDeg),
   pendantReachM: 0.3,
-  nightstandGapM: 0.15,
-  nightstandHeadM: 0.3,
+  nightstandGapM: DS.bed.nightstandGapM.metric[1],
+  nightstandHeadM: DS.bed.nightstandHeadMetricM,
 });
 
 /** Area of the intersection of two convex polygons (Sutherland-Hodgman). */

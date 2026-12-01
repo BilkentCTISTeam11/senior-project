@@ -15,6 +15,8 @@ export const seatingGroupsEnabled = (env: NodeJS.ProcessEnv = process.env): bool
 /** AI-31: a chat "place" card (PLACE_ONLY, nothing moved) plans its new products with the FULL_ROOM generator path. Experimental: off unless set. */
 export const placeViaGeneratorEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => on(env.AI_PLACE_VIA_GENERATOR);
 export const placeMixedDiningEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => on(env.AI_PLACE_MIXED_DINING);
+/** AI-31 D3: the relations (A5) message carries the current pose (`now`) of every moved item, plus one prompt line. Off unless set; off = byte-identical request. */
+export const relationsContextEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => on(env.AI_RELATIONS_CONTEXT);
 export const seatingGeneratorEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => !['0', 'false', 'off'].includes((env.AI_SEATING_GENERATOR ?? '').trim().toLowerCase());
 
 /** What the proposal trace keeps of one candidate (cost components, never poses of unrelated items). */

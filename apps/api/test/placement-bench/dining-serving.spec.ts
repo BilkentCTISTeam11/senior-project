@@ -61,7 +61,10 @@ describe('AI-31 T3b dining servingPath on the bench', () => {
   it('shadow and off change nothing: the dining trace has no serving term, the layout equals the flag-only run', async () => {
     const plain = await arm('s31-2', { AI_SEATING_GROUPS: '1' }), shadow = await arm('s31-2', SHADOW);
     expect(poses(shadow)).toBe(poses(plain));
-    expect(JSON.stringify(shadow.seating)).toBe(JSON.stringify(plain.seating));
+    // AI-32 Phase 1: shadow also records the functional quality gate's verdicts (`qualityShadow`, trace only, never a decision); the
+    // plain run has the gate off. Everything else in the trace must stay identical.
+    const { qualityShadow: _gate, ...shadowSeating } = shadow.seating as Record<string, unknown>;
+    expect(JSON.stringify(shadowSeating)).toBe(JSON.stringify(plain.seating));
     expect(Object.keys((shadow.seating as { candidates: { costs: object }[] }).candidates[0]!.costs)).not.toContain('servingPath');
     const active = await arm('s31-2', ACTIVE);
     expect(Object.keys((active.seating as { candidates: { costs: object }[] }).candidates[0]!.costs)).toContain('servingPath');

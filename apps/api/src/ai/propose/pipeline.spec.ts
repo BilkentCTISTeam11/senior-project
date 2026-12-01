@@ -13,6 +13,8 @@ import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder, type World
 import { NO_BUDGET_MAX, spreadByPrice, candidateSlotFor, conformRelations, inlineLayoutRunner, keepLayoutSolve, mentionsOpening, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type CandidatePhaseStats, type LayoutCapture, type LayoutRunner, type PipelineInput, type RelationStats } from './pipeline';
 import type { PlanSlot } from './slots';
 import { OFF_TOPIC_BRIEF, type BriefTrimStats } from './stages/brief';
+import { UNTRUSTED_CLAUSE } from './stages/common';
+import { CURRENT_POSE_LINE, relationsPrefix, relationsPrefixFor } from './stages/relations';
 import { CATEGORY_SLUGS, SURFACE_CATEGORIES } from './vocabulary';
 import type { CompactCandidate } from '../candidate-query.types';
 import { resolvePinned, type PinnedProduct } from './pinned';
@@ -172,7 +174,7 @@ describe('ProposalPipeline FULL_ROOM', () => {
     expect(out.scene.openings.some((o) => o.openingId === 'door-main' && o.productId === door?.productId)).toBe(true);
   });
 
-  it('a count 2 slot becomes two aliases with one shared slot field and two request ids; a second relation for one item is dropped', async () => {
+  it('a count 2 slot becomes two aliases with one shared slot field and two request ids; a second relation for one item is merged', async () => {
     const two = briefOut({ slots: [{ category: 'sehpa', surfaceTarget: 'NONE', count: 2, priority: 5, mustHave: true }, { category: 'kanepe', surfaceTarget: 'NONE', count: 1, priority: 5, mustHave: true }] });
     const r = rig({ brief: () => two, selection: selectionResponder((_s, rows) => ({ choice: rows[0]!.c })), relations: (req) => {
       const trusted = JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string; slot: string; category: string }[] };
@@ -186,16 +188,21 @@ describe('ProposalPipeline FULL_ROOM', () => {
     expect(sehpa.itemIds).toHaveLength(2);
     expect(sehpa.itemIds.map((id) => id.replace(/^ai-[0-9a-f]{10}-/, ''))).toEqual([`${sehpa.slotId}-1`, `${sehpa.slotId}-2`]);
 
-    // AI-07 E6b: the duplicate costs that relation only (DUPLICATE), not the answer.
+    // AI-07 E6b + Phase 1 task 2: a second object for one item is merged into its first (no drop, no retry); only a field the first
+    // already holds with another value is trimmed (MERGE_CONFLICT).
+    let first: { item: string; against?: { wallIndex: number } } | undefined;
     const dup = rig({ ...happy(), relations: (req, i) => {
-      const answer = relationsResponder(req, i) as { relations: { item: string }[] };
+      const answer = relationsResponder(req, i) as { relations: { item: string; against?: { wallIndex: number } }[] };
+      first = answer.relations[0];
       return { relations: [...answer.relations, { item: answer.relations[0]!.item, against: { wallIndex: 2 } }] };
     } });
     const out2 = await dup.pipeline.run(dup.input());
     expect(dup.ai.calls.map((c) => c.feature)).toEqual(['brief', 'selection', 'relations']);
-    // Its first relation was applied, so the item is not listed as discarded; the observer still counts the drop.
     expect(out2.warnings.some((w) => w.code === 'RELATION_DROPPED')).toBe(false);
-    expect(dup.stats[0]).toMatchObject({ dropped: 1 });
+    // The first item is the sofa, sent against wall 1: the later wall 2 is the one conflicting field, so it is trimmed and reported.
+    expect(first?.against).toEqual({ wallIndex: 1 });
+    expect(dup.stats[0]).toMatchObject({ dropped: 0, trimmed: 1 });
+    expect(out2.warnings.some((w) => w.code === 'RELATION_TRIMMED')).toBe(true);
   });
 
   it('an alias outside the slot list is an invalid output, not a repair', async () => {
@@ -852,6 +859,43 @@ describe('modes', () => {
     const out = await r.pipeline.run(r.input({ mode: 'PLACE_ONLY', allowMoveManual: true, working: scene, stored: scene }));
     expect(out.aiItemIds).toEqual(['mine']);
     expect(out.scene.items[0]!.origin).toBe('AI');
+  });
+
+  describe('AI-31 D3: current poses of moved items in the relations message (env AI_RELATIONS_CONTEXT)', () => {
+    const relationsCall = async (flag: string | undefined) => {
+      if (flag === undefined) vi.stubEnv('AI_RELATIONS_CONTEXT', ''); else vi.stubEnv('AI_RELATIONS_CONTEXT', flag);
+      const r = rig({ relations: (req) => {
+        const trusted = JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[] };
+        return { relations: [{ item: trusted.items[0]!.alias, against: { wallIndex: 3 } }] };
+      } });
+      const lamp = r.world.product('lambader', 0);
+      const mine = (id: string, x: number, z: number, rotationY: number) => ({ id, productId: lamp.id, variantId: null, assetVersion: 2, position: { x, y: 0, z }, rotationY, anchor: 'FLOOR' as const, origin: 'MANUAL' as const });
+      const scene: SceneDocument = { ...emptyScene(uuid(1)), items: [mine('mine', 5.0, 1.0, 0)] };
+      await r.pipeline.run(r.input({ mode: 'PLACE_ONLY', allowMoveManual: true, working: scene, stored: scene }));
+      const call = r.ai.calls.find((c) => c.feature === 'relations')!.request;
+      return { prefix: call.systemPrefix, text: (call.messages[0]!.content[0] as { text: string }).text, trusted: JSON.parse((call.messages[0]!.content[0] as { text: string }).text) as { items: Record<string, unknown>[]; fixed: unknown[] } };
+    };
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('flag on: the moved row carries now (centreM, faces, wall when its back stands on one) and the prefix has the context line', async () => {
+      const on = await relationsCall('1');
+      expect(on.trusted.items).toHaveLength(1);
+      expect(on.trusted.items[0]!.now).toMatchObject({ centreM: [5, 1], faces: 'south' });
+      expect(on.trusted.fixed).toEqual([]);
+      expect(on.prefix).toBe(relationsPrefixFor(undefined, { currentPose: true }));
+      expect(on.prefix).toContain(CURRENT_POSE_LINE);
+      expect(on.prefix.endsWith(UNTRUSTED_CLAUSE)).toBe(true);
+    });
+
+    it('flag off or unset: no now, the prefix is the pinned relations prefix, the request is the one of today', async () => {
+      for (const flag of [undefined, '0']) {
+        const off = await relationsCall(flag);
+        expect(off.trusted.items[0]).not.toHaveProperty('now');
+        expect(off.text).not.toContain('"now"');
+        expect(off.prefix).toBe(relationsPrefix);
+        expect(off.prefix).not.toContain('"now"');
+      }
+    });
   });
 
   it('FULL_ROOM leaves existing items untouched', async () => {

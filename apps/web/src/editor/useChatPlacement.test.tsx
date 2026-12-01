@@ -132,6 +132,16 @@ it('a ready proposal is applied straight into the room as one undoable step, wit
   expect((placed() as { before: unknown }).before).not.toBe((placed() as { after: unknown }).after);
 });
 it.each([
+  ['with LAYOUT_QUALITY_FLOOR', [{ code: 'LAYOUT_QUALITY_FLOOR', itemIds: ['n0'] }], 'assistant.design.placedWithQualityNote'],
+  ['without it', [{ code: 'TV_RETARGETED', itemIds: [] }], 'assistant.design.placedInRoom'],
+])('AI-32: a proposal %s is applied with the matching notice (read before applying)', async (_label, warnings, expected) => {
+  vi.spyOn(useAiStore.getState(), 'applySelected').mockImplementation(() => { useAiStore.setState({ applied: { itemIds: ['n0'] } as never, proposal: null }); return { ok: true }; });
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  await act(async () => { useAiStore.setState({ proposal: { warnings } as never }); ready(); });
+  expect(useEditorStore.getState().placementNotice).toBe(expected);
+});
+it.each([
   ['a new blocking issue', () => ready({ previewValidation: { issues: [{ code: 'OVERLAP', severity: 'BLOCK', itemIds: ['n0'] }] } as never }), 'assistant.design.placeBlocked'],
   ['nothing placeable', () => ready({ previewScene: null }), 'assistant.design.placeNothing'],
   ['a failed preview', () => ready({ previewError: 'swap' }), 'assistant.design.placeFailed'],
@@ -231,6 +241,17 @@ it('targeted move: the named items go to the form and the request body, nothing 
   expect(form).toMatchObject({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: [itemId], moveReferenceItemId: 'other-item', brief: 'next to the other armchair' });
   const body = buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 });
   expect(body.allowMoveManual).toBe(true); expect(body.moveItemIds).toEqual([itemId]); expect(body.moveReferenceItemId).toBe('other-item');
+});
+it('AI-29: a rearrange intent with seatingIntent reaches the form and the body; one without leaves the body unchanged', async () => {
+  withItem();
+  await mount(intent('rearrange', { note: 'salonu düzenle', seatingIntent: 'conversation' }));
+  const form = useAiStore.getState().form;
+  expect(form).toMatchObject({ mode: 'PLACE_ONLY', moveConsent: true, seatingIntent: 'conversation' });
+  const body = buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 });
+  expect(body.seatingIntent).toBe('conversation');
+  const { seatingIntent: _drop, ...without } = body;
+  const plain = buildProposeBody({ form: { ...form, seatingIntent: undefined }, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 });
+  expect(JSON.stringify(plain)).toBe(JSON.stringify(without));
 });
 it('pins repeated product ids alongside a targeted move', async () => {
   withItem();

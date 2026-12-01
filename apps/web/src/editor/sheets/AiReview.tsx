@@ -558,6 +558,8 @@ function ReviewBody() {
   const overCapacity = proposal.warnings.some((w) => w.code === 'ROOM_OVER_CAPACITY');
   // AI-16 A: the server moved the TV unit (or the sofa) so the two face each other at a viewing distance.
   const tvRetargeted = proposal.warnings.some((w) => w.code === 'TV_RETARGETED');
+  // AI-32 Phase 1: the enforced functional quality gate could not meet a floor (viewing distance, clearances); neutral note.
+  const qualityFloor = proposal.warnings.some((w) => w.code === 'LAYOUT_QUALITY_FLOOR');
   // AI-07 E6e: server-sanitised display text, rendered as plain React text nodes only; the client clamps again.
   // AI-07 E6f: an unplaced NO_FIT opening row with a nearest-size suggestion shows the suggestion instead of the plain line.
   const resizeBySlot = new Map((proposal.openingResizes ?? []).map((r) => [r.slotId, r]));
@@ -671,6 +673,7 @@ function ReviewBody() {
       {repairSkipped && <p className="text-xs text-ink-500">{t('editor.ai.repairSkipped')}</p>}
       {overCapacity && <p className="text-xs text-ink-500" role="note" data-testid="ai-over-capacity">{t('editor.ai.warnings.ROOM_OVER_CAPACITY')}</p>}
       {tvRetargeted && <p className="text-xs text-ink-500" role="note" data-testid="ai-tv-retargeted">{t('editor.ai.warnings.TV_RETARGETED')}</p>}
+      {qualityFloor && <p className="text-xs text-ink-500" role="note" data-testid="ai-quality-floor">{t('editor.ai.warnings.LAYOUT_QUALITY_FLOOR')}</p>}
 
       {blocks.slice(0, 2).map((issue, index) => (
         <Alert key={`b${index}`} tone="danger">

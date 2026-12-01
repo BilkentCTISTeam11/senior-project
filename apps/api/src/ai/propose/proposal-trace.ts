@@ -23,6 +23,8 @@ export interface ProposalTrace {
   seating?: unknown;
   /** AI-31 (env `AI_DESIGN_RULES` not off, observer only): the design rules evaluated on the final layout; set on the 'hard-check' event. */
   rules?: RuleResult[];
+  /** AI-32 Phase 1 (env `AI_DESIGN_RULES` not off): the functional quality gate's report of the final layout; set on the 'hard-check' event. */
+  quality?: unknown;
 }
 
 /** Capture geometry/structured answers, never request messages, reference photos, credentials or display prose.

@@ -72,6 +72,20 @@ it('maps a targeted rearrange card to an intent carrying only the named item ids
   await act(async () => host!.querySelector('button')!.click());
   expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'rearrange', cardId: 'm', designId, userId: 'u', note: 'next to the other armchair', moveItemIds: ['item-a'], moveReferenceItemId: 'item-b' });
 });
+it.each([
+  ['conversation', { seatingIntent: 'conversation' }],
+  ['tv', { seatingIntent: 'tv' }],
+  ['auto', {}],
+  [undefined, {}],
+] as const)('a rearrange card with seatingIntent %s maps to an intent (auto and absent add nothing)', async (seatingIntent, expected) => {
+  useAuthStore.setState({ principal: { id: 'u', role: 'END_USER', email: 'u@test' } });
+  useEditorStore.setState({ designId, scene: emptyScene('r'), readOnly: false, aiPhase: 'idle' });
+  const placement = parsePlacement({ kind: 'rearrange', designId, products: [], ...(seatingIntent ? { seatingIntent } : {}) })!;
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+  await act(async () => root!.render(<MemoryRouter initialEntries={[`/editor/${designId}`]}><Location /><DesignCards message={{ id: 'm', role: 'assistant', text: '', products: [], placement }} /></MemoryRouter>));
+  await act(async () => host!.querySelector('button')!.click());
+  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'rearrange', cardId: 'm', designId, userId: 'u', ...expected });
+});
 const render = async (placement: Placement) => {
   useAuthStore.setState({ principal: { id: 'u', role: 'END_USER', email: 'u@test' } });
   useEditorStore.setState({ designId, scene: emptyScene('r'), readOnly: false, aiPhase: 'idle' });
