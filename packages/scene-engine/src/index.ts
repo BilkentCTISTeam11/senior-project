@@ -72,6 +72,7 @@ export * from './wallItemChecks';
 export * from './surfaceBindings';
 
 export * from './surfacePlacement';
+export * from './shelfPlacement';
 export * from './surfaces';
 export * from './surfaceWaste';
 export * from './captureClassify';
