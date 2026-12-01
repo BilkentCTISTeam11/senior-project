@@ -1,4 +1,12 @@
 {
+  "appLock": {
+    "title": "Renoda is locked",
+    "body": "Confirm it is you to open the admin or store account on this phone.",
+    "prompt": "Unlock Renoda",
+    "cancel": "Cancel",
+    "unlock": "Unlock",
+    "signOut": "Sign out"
+  },
   "stepUp": {
     "title": "Confirm it is you",
     "totpIntro": "This is a sensitive action. Enter the 6-digit code from your authenticator app.",

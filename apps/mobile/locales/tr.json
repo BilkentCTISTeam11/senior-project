@@ -1,4 +1,5 @@
 {
   "NSCameraUsageDescription": "Renoda, odanı ölçmek ve bu telefonda 3D modeller oluşturmak için ürün fotoğrafları çekmek üzere kamerayı kullanır. Oda geometrisi ve yüklediğin ürün modelleri hesabına kaydedilir.",
-  "NSLocationWhenInUseUsageDescription": "Renoda, bulunduğun şehirdeki mağazaları göstermek için konumunu kullanır."
+  "NSLocationWhenInUseUsageDescription": "Renoda, bulunduğun şehirdeki mağazaları göstermek için konumunu kullanır.",
+  "NSFaceIDUsageDescription": "Renoda, bu telefonda yönetici ve mağaza hesaplarının kilidini açmak için Face ID kullanır."
 }

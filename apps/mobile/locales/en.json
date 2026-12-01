@@ -1,4 +1,5 @@
 {
   "NSCameraUsageDescription": "Renoda uses the camera to measure rooms and take product photos to create 3D models on this phone. Room geometry and the product models you upload are saved to your account.",
-  "NSLocationWhenInUseUsageDescription": "Renoda uses your location to show stores in your city."
+  "NSLocationWhenInUseUsageDescription": "Renoda uses your location to show stores in your city.",
+  "NSFaceIDUsageDescription": "Renoda uses Face ID to unlock admin and store accounts on this phone."
 }
