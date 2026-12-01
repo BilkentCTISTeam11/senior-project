@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { emptyScene, SceneDocumentSchema, type PlacedItem, type PlacedItemShelf, type SceneDocument, type StorageInterior } from '@keyif/scene-schema';
 import { deriveRuns } from './runs/layout';
 import { rectRoom, run as runOf } from './runs/runs.testkit';
-import { reseatShelfGuests, shelfSpot } from './shelfPlacement';
+import { reseatShelfGuests, seatShelfGuest, shelfSpot } from './shelfPlacement';
+import { shelfCellRayEntry, surfaceRayHit, surfaceSpotIndex, type SurfaceSpot } from './surfacePlacement';
 import { shelfCellOffered, SHELF_HOSTING_POLICY, storageShelfHost } from './storage/shelfHost';
 import { STORAGE_CATALOG, storageDims, storageMember } from './storage/storageRuns.testkit';
 import { STORAGE_PRESETS } from './storage/storageLine.testkit';
@@ -320,5 +321,81 @@ describe('reseatShelfGuests (§3.5)', () => {
     expect(byId(out.scene, 'g').position.y).toBeCloseTo(2.2, 6);
     expect(byId(out.scene, 'g').shelf).toBeUndefined();
     ok(out.scene);
+  });
+});
+
+describe('surfaceRayHit: shelf cells (§3.7, 09s-5)', () => {
+  const scene = hostScene();
+  const host = hostItem(scene);
+  const cells = shelfHost(scene).cells;
+  const cellOf = (zone: string, cell: number) => cells.find((c) => c.zone === zone && c.cell === cell)!;
+  const spotOf = (zone: string, cell: number): SurfaceSpot => {
+    const c = cellOf(zone, cell);
+    return { hostId: 'a', shelf: { zone, cell }, cell: c, position: { x: host.position.x + (c.x[0] + c.x[1]) / 2, y: c.floorY, z: host.position.z }, rotationY: 0 };
+  };
+  const topY = host.position.y + STORAGE_PRESETS.bookcase.size.height;
+  const top: SurfaceSpot = { hostId: 'a', position: { x: host.position.x, y: topY, z: host.position.z }, rotationY: 0 };
+  const open = cells.filter((c) => !c.closedFront).map((c) => spotOf(c.zone, c.cell));
+  /** A ray from 2 m in front of the host (rotation 0: front is +Z) aimed at host-local (lx, y) on the carcass front. */
+  const ray = (lx: number, y: number, from = { dy: 0.3, dz: 2 }) => {
+    const target = { x: host.position.x + lx, y, z: host.position.z + 0.175 };
+    const origin = { x: target.x, y: target.y + from.dy, z: target.z + from.dz };
+    const d = { x: target.x - origin.x, y: target.y - origin.y, z: target.z - origin.z };
+    const n = Math.hypot(d.x, d.y, d.z);
+    return [origin, { x: d.x / n, y: d.y / n, z: d.z / n }] as const;
+  };
+  const hit = (spots: SurfaceSpot[], r: ReturnType<typeof ray>, body = true) => surfaceRayHit(r[0], r[1], spots, scene.items, DIMS, POLY, { body });
+
+  it('a front tap into a cell picks that cell, projected onto its floor at the shelf front', () => {
+    const c = cellOf('b1z2', 2);
+    const r = ray(-0.2, (c.floorY + c.ceilingY) / 2);
+    const entry = shelfCellRayEntry(r[0], r[1], c)!;
+    expect(entry.position.y).toBeCloseTo(c.floorY, 9);
+    expect(entry.position.z).toBeCloseTo(host.position.z + c.z[1], 9);
+    for (const body of [false, true]) {
+      const h = hit([top, ...open], r, body)!;
+      expect(h.shelf).toEqual({ zone: 'b1z2', cell: 2 });
+      expect(h.position.y).toBeCloseTo(c.floorY, 9);
+    }
+  });
+
+  it('a body tap on a shelf edge or divider picks the nearest offered cell; a closed front far from any falls back to the top', () => {
+    const upper = cellOf('b1z2', 3);
+    // Inside the shelf panel just under cell 3: nearer cell 3's floor than cell 2's ceiling.
+    expect(hit([top, ...open], ray(-0.2, upper.floorY - 0.003))!.shelf).toEqual({ zone: 'b1z2', cell: 3 });
+    // On the middle divider (local x = 0), at cell b2z2:1 height: the nearer bay's cell (tie -> the first listed).
+    const right = cellOf('b2z2', 1);
+    expect(hit([top, ...open], ray(0.006, (right.floorY + right.ceilingY) / 2))!.shelf).toEqual({ zone: 'b2z2', cell: 1 });
+    // The closed door cells of b1z1 are not offered: a tap on that door goes to the top spot (as before 09s).
+    const door = cellOf('b1z1', 0);
+    const onDoor = hit([top, ...open], ray(-0.2, door.floorY + 0.05))!;
+    expect(onDoor.shelf).toBeUndefined();
+    expect(onDoor.body).toBe(true);
+    expect(onDoor.position).toEqual(top.position);
+    // Without a top spot the nearest offered cell takes it, at any distance.
+    expect(hit(open, ray(-0.2, door.floorY + 0.05))!.shelf).toEqual({ zone: 'b1z2', cell: 0 });
+  });
+
+  it('a tap from above on the top still hits the top plane; a drag ray between two cells hits nothing', () => {
+    const fromAbove = surfaceRayHit({ x: host.position.x, y: topY + 1, z: host.position.z + 0.3 }, { x: 0, y: -0.958, z: -0.287 }, [top, ...open], scene.items, DIMS, POLY, { body: true })!;
+    expect(fromAbove.shelf).toBeUndefined();
+    expect(fromAbove.position.y).toBeCloseTo(topY, 9);
+    const upper = cellOf('b1z2', 3);
+    expect(hit(open, ray(-0.2, upper.floorY - 0.009, { dy: 0, dz: 2 }), false)).toBeNull();
+  });
+
+  it('surfaceSpotIndex tells the top from each cell of one host', () => {
+    const spots = [top, ...open];
+    expect(surfaceSpotIndex(spots, 'a')).toBe(0);
+    expect(surfaceSpotIndex(spots, 'a', { zone: 'b1z2', cell: 2 })).toBe(spots.findIndex((s) => s.shelf?.zone === 'b1z2' && s.shelf.cell === 2));
+    expect(surfaceSpotIndex(spots, 'a', { zone: 'b1z1', cell: 0 })).toBe(-1);
+  });
+
+  it('seatShelfGuest pulls a guest at the shelf front back inside the cell', () => {
+    const c = cellOf('b1z2', 1);
+    const seat = seatShelfGuest(c, { cx: host.position.x - 0.2, cz: host.position.z + c.z[1], width: 0.15, depth: 0.15, rotationY: 0 }, 0.25)!;
+    expect(seat.y).toBeCloseTo(c.floorY, 9);
+    expect(seat.z - host.position.z).toBeLessThanOrEqual(c.z[1] + 0.02 - 0.075 + 1e-9);
+    expect(seatShelfGuest(c, { cx: host.position.x - 0.2, cz: host.position.z, width: 0.15, depth: 0.15, rotationY: 0 }, 0.6)).toBeNull();
   });
 });

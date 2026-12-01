@@ -59,9 +59,9 @@ const clamp = (v: number, [lo, hi]: [number, number]) => Math.min(Math.max(v, lo
 
 /**
  * The guest at its world centre clamped into `cell` and standing on the cell floor, or null when it does not fit there (too wide,
- * deep or tall). A guest already inside keeps its x/z exactly.
+ * deep or tall). A guest already inside keeps its x/z exactly. The editor clamps a tapped or dragged guest with it (09s-5).
  */
-function seatInCell(cell: ShelfCellWorld, guest: Footprint, height: number): { x: number; y: number; z: number } | null {
+export function seatShelfGuest(cell: ShelfCellWorld, guest: Footprint, height: number): { x: number; y: number; z: number } | null {
   const range = centreRange(cell, guest);
   if (range.x[0] > range.x[1] + EPS || range.z[0] > range.z[1] + EPS) return null;
   const [lx, lz] = shelfHostLocal(cell.pose, [guest.cx, guest.cz]);
@@ -182,7 +182,7 @@ export function reseatShelfGuests(before: SceneDocument, after: SceneDocument, c
     // Step 1: the same cell.
     if (guest.shelf && !recessed) {
       const cell = shelfHost.cells.find((c) => c.zone === guest.shelf!.zone && c.cell === guest.shelf!.cell);
-      const seat = cell && seatInCell(cell, fp, guestDims.height);
+      const seat = cell && seatShelfGuest(cell, fp, guestDims.height);
       if (seat) {
         push(guest, { position: seat, shelf: guest.shelf });
         continue;
@@ -206,7 +206,7 @@ export function reseatShelfGuests(before: SceneDocument, after: SceneDocument, c
       const nearest = Math.min(...shelfHost.cells.map(dist));
       const pool = shelfHost.cells.filter((c) => dist(c) <= nearest + EPS).sort((a, b) => Math.abs(a.floorY - guest.position.y) - Math.abs(b.floorY - guest.position.y));
       for (const cell of pool) {
-        const seat = seatInCell(cell, fp, guestDims.height);
+        const seat = seatShelfGuest(cell, fp, guestDims.height);
         if (seat) return { position: seat, shelf: { zone: cell.zone, cell: cell.cell } };
       }
       return null;
