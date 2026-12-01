@@ -30,6 +30,8 @@ export const WALL_PANEL_REVEAL = 0.01;
 /** A recess shelf's thickness and the inset of a recess LED strip from each side (spec §4.3, §4.2). */
 export const WALL_RECESS_SHELF_T = 0.025;
 export const WALL_RECESS_LED_INSET = 0.02;
+/** SLAT with a lit edge: the çıtas end this far short of that edge (the strip height + 2 mm), the shadow gap the strip sits in. */
+export const WALL_SLAT_LED_GAP = LED_STRIP.height + 0.002;
 
 /** Reference prices (integer kuruş, excluding KDV). All placeholders: spec §10 Q1. */
 // TODO(owner Q1): price — placeholders SLAT 2 200, BOARD 1 600, FRAMED 2 800, FLAT 1 200 TL per m² of panel face.
@@ -225,7 +227,11 @@ export function wallPanelParts(zone: TreatmentZone, holes: readonly WallHole[] =
     case 'SLAT': {
       const relief = Math.min(p.slatDepth, front);
       if (p.backBoard) out.push(box('back', 'BACK', s0, s1, y0, y1, back, front - relief));
-      evenMembers(s0, s1, p.slatWidth, p.slatGap).forEach(([a, b], i) => out.push(box(`slat${i}`, 'SLAT', a, b, y0, y1, front - relief, front)));
+      // A lit edge is a shadow gap: the çıtas stop short of it, so the strip runs continuously in front of the back board (not between çıtas).
+      const edges = edgesOf(panel.led);
+      const sy0 = edges.includes('BOTTOM') ? y0 + WALL_SLAT_LED_GAP : y0;
+      const sy1 = edges.includes('TOP') ? y1 - WALL_SLAT_LED_GAP : y1;
+      evenMembers(s0, s1, p.slatWidth, p.slatGap).forEach(([a, b], i) => out.push(box(`slat${i}`, 'SLAT', a, b, sy0, sy1, front - relief, front)));
       break;
     }
     case 'BOARD': {
@@ -293,13 +299,15 @@ export function ledRuns(zone: TreatmentZone): LedRun[] {
   const out: LedRun[] = [];
   const y0 = zone.bottom ?? 0;
   const y1 = zone.top;
+  // SLAT: the strip sits in the shadow gap in front of the back board (never into it, whatever the relief depth).
+  const floor = zone.panel?.style === 'SLAT' ? Math.max(0, front - Math.min(wallPanelSettings(zone.panel).slatDepth, front)) : 0;
   for (const edge of edgesOf(zone.panel?.led)) {
     const d1 = front - 0.002;
     const y = edge === 'TOP' ? [y1 - LED_STRIP.height, y1] : [y0, y0 + LED_STRIP.height];
     out.push({
       zoneId: zone.zoneId,
       kind: edge === 'TOP' ? 'PANEL_TOP' : 'PANEL_BOTTOM',
-      box: box(`led:${edge}`, 'LED_STRIP', zone.from, zone.to, y[0]!, y[1]!, Math.max(0, d1 - LED_STRIP.depth), d1),
+      box: box(`led:${edge}`, 'LED_STRIP', zone.from, zone.to, y[0]!, y[1]!, Math.max(floor, d1 - LED_STRIP.depth), d1),
       length: r6(zone.to - zone.from),
       kelvin: BUILT_IN_LED_KELVIN,
     });

@@ -113,6 +113,19 @@ describe('recessParts and ledRuns', () => {
     expect(runs[0]!.box.y).toEqual([2.692, 2.7]);
     expect(ledRuns(zoneOf({ panel: { style: 'FLAT' } }))).toEqual([]);
   });
+  it('SLAT with a lit edge: the çıtas stop short of the strip (a continuous shadow-gap line, not dots between çıta tops)', () => {
+    const zone = zoneOf({ panel: { style: 'SLAT', led: 'TOP' } });
+    const [run] = ledRuns(zone);
+    const slats = wallPanelParts(zone)!.boxes.filter((b) => b.role === 'SLAT');
+    expect(slats.length).toBeGreaterThan(0);
+    for (const slat of slats) expect(slat.y[1]).toBeLessThanOrEqual(run!.box.y[0] - 0.001);
+    expect(slats[0]!.y[0]).toBe(0);
+    // A shallow relief: the strip stays in front of the back board.
+    const shallow = zoneOf({ panel: { style: 'SLAT', slatDepth: 0.01, led: 'BOTTOM' } });
+    const back = wallPanelParts(shallow)!.boxes.find((b) => b.role === 'BACK')!;
+    expect(ledRuns(shallow)[0]!.box.d[0]).toBeGreaterThanOrEqual(back.d[1]);
+    expect(wallPanelParts(shallow)!.boxes.find((b) => b.role === 'SLAT')!.y[0]).toBeGreaterThanOrEqual(ledRuns(shallow)[0]!.box.y[1]);
+  });
 });
 
 describe('RECESS_* rules (resolveDesign / designLayerIssues)', () => {
