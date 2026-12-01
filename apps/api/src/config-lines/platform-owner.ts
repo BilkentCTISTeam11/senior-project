@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { hashPassword } from '../auth/password';
+import { VENDOR_PLATFORM_PLAN } from '../bootstrap/plans';
 import { type Prisma } from '../generated/prisma/client';
 
 /**
@@ -47,7 +48,7 @@ export const PLATFORM_PRODUCT_LOCKED = {
 /**
  * Lazily and idempotently ensures the CONFIG_LINE platform owner inside the caller's transaction. Two concurrent first
  * calls converge: the second waits on the advisory lock of the first and then reads its committed row. Refuses (409) when
- * the default vendor plan is missing (bootstrap not run) or when the fixed address or slug already belongs to someone
+ * the platform vendor plan (`vendor_free`) is missing (bootstrap not run) or when the fixed address or slug already belongs to someone
  * else. Returns the vendor id and whether this call created it.
  */
 export async function ensurePlatformLineOwner(tx: Db): Promise<{ vendorId: string; created: boolean }> {
@@ -61,15 +62,12 @@ export async function ensurePlatformLineOwner(tx: Db): Promise<{ vendorId: strin
   const created = await binding();
   if (created) return { vendorId: created.vendorId, created: false };
 
-  const plan = await tx.planDefinition.findFirst({
-    where: { audience: 'VENDOR', isDefault: true },
-    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-    select: { id: true },
-  });
+  // P7 (D3): a platform vendor gets the platform plan, not the default one (that is the zero-listing application plan).
+  const plan = await tx.planDefinition.findUnique({ where: { code: VENDOR_PLATFORM_PLAN }, select: { id: true } });
   if (!plan)
     throw new ConflictException({
       code: 'PLATFORM_OWNER_PLAN_MISSING',
-      message: 'The default vendor plan is missing; run the bootstrap before authoring platform lines.',
+      message: 'The platform vendor plan is missing; run the bootstrap before authoring platform lines.',
     });
   const o = PLATFORM_LINE_OWNER;
   const taken = await Promise.all([

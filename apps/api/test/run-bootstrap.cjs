@@ -15,7 +15,7 @@
  *     placement rules, placement types, policies) is recorded; system_settings and home_modules are empty;
  *  2. the bootstrap (NODE_ENV=production, placeholder ADMIN_* present but no --create-admin) exits 0, changes ONLY plan_definitions, rooms and room_openings,
  *     leaves users / vendor_profiles / products / product_images / asset3d untouched, and registration prerequisites hold
- *     (exactly one default plan per audience, vendor_free present);
+ *     (exactly one default plan per audience, vendor_free present; P7: the VENDOR default is vendor_application);
  *  3. a second run changes nothing (whole-database fingerprint equal) and reports every plan as kept;
  *  4. admin guards: the default password in production, a lone ADMIN_EMAIL, a short password and a non-admin e-mail
  *     are refused with exit 1 and zero writes; a good pair creates one ADMIN + one SUPER_ADMIN member; a re-run (with a
@@ -372,8 +372,8 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
     };
     evidence.steps.afterRun1 = after1;
     check(
-      '6 plans, 6 room templates, nothing else',
-      after1.plans === 6 &&
+      '7 plans, 6 room templates, nothing else',
+      after1.plans === 7 &&
         after1.rooms === 6 &&
         after1.users === 0 &&
         after1.vendors === 0 &&
@@ -482,7 +482,7 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
     check(
       'two VENDOR defaults: create-only run exits 1 naming them (registration would be ambiguous)',
       two.exit === 1 &&
-        /VENDOR: 2 default plans \[vendor_free, vendor_pro_monthly\]/.test(two.stderr),
+        /VENDOR: 2 default plans \[vendor_application, vendor_pro_monthly\]/.test(two.stderr),
       two,
     );
     const demote = bootstrap(urlFor(scratch), {}, ['--sync-plans']);
@@ -496,7 +496,7 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
       '--sync-plans demotes the other default: exactly one per audience',
       demote.exit === 0 &&
         JSON.stringify(defaults.map((r) => r.codes)) ===
-          JSON.stringify([['user_free'], ['vendor_free']]),
+          JSON.stringify([['user_free'], ['vendor_application']]),
       { demote, defaults },
     );
     const restored = (

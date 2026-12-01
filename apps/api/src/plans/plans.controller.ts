@@ -19,8 +19,9 @@ export class PlansController {
   @ApiQuery({ name: 'audience', enum: PlanAudience, required: false })
   @ApiOkResponse({ type: PlanResponse, isArray: true })
   async list(@Query('audience') audience?: PlanAudience) {
+    // P7 (D3): non-public plans (the platform plan, the application plan) are never offered.
     const plans = await this.prisma.planDefinition.findMany({
-      where: audience ? { audience } : undefined,
+      where: { isPublic: true, ...(audience ? { audience } : {}) },
       orderBy: [{ audience: 'asc' }, { sortOrder: 'asc' }],
     });
     return plans.map((p) => ({ ...p, price: Number(p.price) }));
