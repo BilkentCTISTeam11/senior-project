@@ -71,6 +71,7 @@ import {
   keepHangingDrops,
   liftUnderCeiling,
   resupportGuests,
+  reseatShelfGuests,
   settleFloorItems,
   dropOf,
   dropRange,
@@ -1574,7 +1575,11 @@ export function relevelForRoom(
   // MOD-3b §3.2: a group the new room no longer holds is re-clamped once as a whole (its members' x/z come only from
   // `applyCompositionLayout`); the floor relevel above already settled each member's `y`.
   // MOD-7 7a-5: the previous floor tells a wall moved flush to a group (re-clamped 5 mm off) from an unrelated edit.
-  return reclampGroups(carryAndRelevel(newRoom, products, original, next, false).scene!, newRoom, modular, oldRoom?.floorPolygon);
+  const carried = carryAndRelevel(newRoom, products, original, next, false).scene!;
+  // CV3-09s §3.5: a storage run the room edit moved puts its guests back on a level that still holds them (a room edit cannot be
+  // refused, so no notice: validation reports what is left).
+  const reseated = runs ? reseatShelfGuests(original, carried, { room: newRoom, products: dimsOf(products), templates: runs.templates }).scene : carried;
+  return reclampGroups(reseated, newRoom, modular, oldRoom?.floorPolygon);
 }
 
 /**

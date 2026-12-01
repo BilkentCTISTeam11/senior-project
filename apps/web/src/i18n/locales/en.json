@@ -5632,6 +5632,12 @@
         "scopeLook": "Door, handle and body",
         "sizeAllHint": "Height and depth change for every section from All.",
         "edit": "Edit"
+      },
+      "shelf": {
+        "reseated_one": "{{count}} item repositioned",
+        "reseated_other": "{{count}} items repositioned",
+        "toFloor_one": "{{count}} item no longer fits on a shelf and was moved to the floor",
+        "toFloor_other": "{{count}} items no longer fit on a shelf and were moved to the floor"
       }
     },
     "kitchen": {

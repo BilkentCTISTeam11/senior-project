@@ -43,6 +43,7 @@ import {
   type StoragePlan,
   type StoragePlanRefusal,
   type ValidationResult,
+  reseatShelfGuests,
 } from '@keyif/scene-engine';
 import { CONFIG_MODULE_ANCHOR, type KitchenRun, type PlacedItem, type PlacedItemConfig, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { buildRunMember } from './buildPlacedItem';
@@ -287,12 +288,18 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     start: SceneDocument,
     mutated: SceneDocument,
     options: { transient?: boolean; limit?: number | null } = {},
-  ): { next: SceneDocument; validation: ValidationResult | null } | RunRefusal => {
+  ): { next: SceneDocument; validation: ValidationResult | null; reseat?: RunRefusal } | RunRefusal => {
     const s = get();
     const room = s.room!;
     // §8 fallback 1: the transient derive keeps its layout for `runPartsFor` (the layer's parts of this very scene).
     const derive = options.transient ? deriveRunPosesWithLayout : deriveRunPoses;
-    const next = derive(room, roundRuns(mutated), deps.dimsOf(s.products), s.templates, mutated, s.customFurnitureBaseline.runPoses);
+    const derived = derive(room, roundRuns(mutated), deps.dimsOf(s.products), s.templates, mutated, s.customFurnitureBaseline.runPoses);
+    // CV3-09s §3.5: after the run poses, every guest of a storage host that changed (moved, rotated, resized, interior, options,
+    // replaced) is put back on a level that still holds it, in this same step (one undo entry). A drag's transient frames are
+    // carried rigidly by the derive; the drop (checked in full) re-seats.
+    const reseated = options.transient ? null : reseatShelfGuests(start, derived, { room, products: deps.dimsOf(s.products), templates: s.templates });
+    const next = reseated?.scene ?? derived;
+    const reseat = reseated ? reseatNotice(reseated.moved.length, reseated.toFloor.length) : null;
     if ((next.kitchenRuns?.length ?? 0) > KITCHEN_RUN_LIMIT) return { key: 'editor.kitchen.limit.runs', params: { limit: KITCHEN_RUN_LIMIT } };
     const members = (scene: SceneDocument) => scene.items.filter((i) => i.runId !== undefined && i.slot === undefined).length;
     if (members(next) > KITCHEN_MEMBER_LIMIT && members(next) > members(start)) return { key: 'editor.kitchen.limit.modules', params: { limit: KITCHEN_MEMBER_LIMIT } };
@@ -308,8 +315,11 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     const after = validate(room, next);
     const added = newBlocks(before, after);
     if (added.length) return { key: 'editor.kitchen.refuse.block', issue: added[0]! };
-    return { next, validation: after };
+    return { next, validation: after, ...(reseat ? { reseat } : {}) };
   };
+  /** The notice a write posts after a re-seat (CV3-09s §3.5); not replayed on undo. */
+  const reseatPatch = (result: { reseat?: RunRefusal }): Partial<EditorState> =>
+    result.reseat ? { runNotice: { refusal: result.reseat, seq: ++noticeSeq } } : {};
   const check = (start: SceneDocument, mutated: SceneDocument, options: { transient?: boolean; limit?: number | null } = {}) => {
     const transient = options.transient ?? false;
     if (lastCheck && lastCheck.start === start && lastCheck.mutated === mutated && lastCheck.limit === options.limit && lastCheck.transient === transient)
@@ -369,7 +379,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       set({ scene: result.next, dirty: true, lastChangeAt: Date.now(), ...(options.runDrag ? { runDrag: options.runDrag } : {}) });
       return { ok: true, changed: true };
     }
-    write(start, result.next, result.validation!);
+    write(start, result.next, result.validation!, reseatPatch(result));
     return { ok: true, changed: true };
   };
 
@@ -397,6 +407,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       future: [],
       placementNotice: null,
       runNotice: null,
+      ...reseatPatch(result),
     });
     if (stepTimer) clearTimeout(stepTimer);
     stepTimer = setTimeout(() => {
@@ -1293,7 +1304,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
         set({ ...clear, scene: d.start, validation: validate(s.room, d.start) });
         return failWith(result);
       }
-      write(d.start, result.next, result.validation!, clear);
+      write(d.start, result.next, result.validation!, { ...clear, ...reseatPatch(result) });
       return { ok: true, changed: true };
     },
 
@@ -1313,6 +1324,16 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
 
     flushRunSteps,
   };
+}
+
+/**
+ * CV3-09s §3.5: the one notice after a re-seat: the guests put on the floor (they no longer fit on their host) win over the ones only
+ * moved to another spot or level; null when nothing moved.
+ */
+export function reseatNotice(moved: number, toFloor: number): RunRefusal | null {
+  if (toFloor > 0) return { key: 'editor.storage.shelf.toFloor', params: { count: toFloor } };
+  if (moved > 0) return { key: 'editor.storage.shelf.reseated', params: { count: moved } };
+  return null;
 }
 
 /** Removes `ids` and every item built into or standing on them (transitively); the runs stay (`setCorner`). */

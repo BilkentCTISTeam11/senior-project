@@ -5624,6 +5624,12 @@
         "scopeLook": "Kapak, kulp ve gövde",
         "sizeAllHint": "Yükseklik ve derinlik tüm bölümler için Tümü'nden değişir.",
         "edit": "Düzenle"
+      },
+      "shelf": {
+        "reseated_one": "{{count}} ürün yeniden yerleştirildi",
+        "reseated_other": "{{count}} ürün yeniden yerleştirildi",
+        "toFloor_one": "{{count}} ürün rafa sığmadı, yere indirildi",
+        "toFloor_other": "{{count}} ürün raflara sığmadı, yere indirildi"
       }
     },
     "kitchen": {
