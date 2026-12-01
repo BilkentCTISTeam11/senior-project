@@ -280,6 +280,11 @@ test('a vase on a lower bookcase shelf: pick, place, fill yields, an edit that r
   await expect.poll(() => fillIn(page, t.box!)).toBe(0);
   expect(await fillCount(page)).toBe(fill0 - fillBefore);
   expect(await store<string[]>(page, "return s.getState().validation.issues.filter((i) => i.severity === 'BLOCK').map((i) => i.code)")).toEqual([]);
+  // A tap (finger) or click on the vase selects the vase, not the bookcase whose envelope hit box stands in front of it.
+  const at = await settled(page, await guestPoint(page, guest!.id));
+  if (phone) await touchTap(page, at);
+  else await page.mouse.click(at.x, at.y);
+  await expect.poll(() => store<string | null>(page, 'return s.getState().selectedId')).toBe(guest!.id);
 
   // Interior edit: that bölüm down to no shelves. Its shelf (cell k) is gone once n < k: re-seated on a cell left, with the
   // notice, in the same undo step as the edit.

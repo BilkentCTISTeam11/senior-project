@@ -9,7 +9,7 @@ import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
-import { Box3, Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
+import { Box3, Color, type Group, type Intersection, type Material, Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import {
   alongWall,
@@ -113,6 +113,7 @@ import {
 } from './touchArbitration';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import { ConfiguredItemMesh } from './ConfiguredItemMesh';
+import { shelfGuestUnderRay } from './shelfGuestRay';
 import { wallHasRoomFor } from '../wallSpans';
 
 interface Props {
@@ -1500,11 +1501,25 @@ export function Draggable({
     cutoutsRef.current = cutouts;
   }, [cutouts]);
   const hasCutouts = cutouts.length > 0;
+  // CV3-09s-6 review: the hit box is the host's whole envelope, nearer than a vase on one of its shelves; like the desktop pick box
+  // (`useInRunPickBox`) it yields a ray that meets a shelf guest, so a finger on the vase selects and drags it. A closed door still
+  // takes the tap: the module's own triangles stay raycastable on touch.
+  const hitBoxRaycast = useMemo(
+    () =>
+      function (this: Mesh, raycaster: Raycaster, intersects: Intersection[]) {
+        const start = intersects.length;
+        Mesh.prototype.raycast.call(this, raycaster, intersects);
+        if (intersects.length > start && shelfGuestUnderRay(item.id, raycaster.ray)) intersects.length = start;
+      },
+    [item.id],
+  );
+  // Only a host that has a shelf guest gets the override (every other hit box keeps the stock raycast).
+  const hostsShelfGuest = useEditorStore((s) => !!s.scene?.items.some((i) => i.parentItemId === item.id && i.shelf));
   useLayoutEffect(() => {
     const box = hitBox.current;
     if (!touch || !hasCutouts || !box) return;
     return filterRecessRaycast(box, () => cutoutsRef.current, 'above');
-  }, [touch, hasCutouts]);
+  }, [touch, hasCutouts, hostsShelfGuest]);
   const { camera, gl, controls } = useThree();
   // 54-E: an item fixed to a wall or the ceiling fades with that surface (floor furniture never
   // does). Re-applied every frame while faded, since a re-render resets declarative opacities.
@@ -1918,7 +1933,7 @@ export function Draggable({
             </mesh>
           ))
         ) : (
-          <mesh ref={hitBox} name="touch-hit-box" position={[0, size.height / 2, 0]} {...pickTag}>
+          <mesh ref={hitBox} name="touch-hit-box" position={[0, size.height / 2, 0]} {...(hostsShelfGuest ? { raycast: hitBoxRaycast } : {})} {...pickTag}>
             <boxGeometry args={[size.width, size.height, size.depth]} />
             <meshBasicMaterial visible={false} />
           </mesh>
