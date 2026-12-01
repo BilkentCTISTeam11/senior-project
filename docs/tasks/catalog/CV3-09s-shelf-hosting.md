@@ -1,6 +1,6 @@
 # CV3-09s — Catalogue items on the lower shelves of storage items
 
-Status: spec (Opus), not started. ClickUp z8tj1hyzyj, owner Dilara. Branch: feature/cv3-09m.
+Status: 09s-1 and 09s-2 built (Sonnet), awaiting Opus review; 09s-3+ not started. ClickUp z8tj1hyzyj, owner Dilara. Branch: feature/cv3-09m.
 Parents: CV2-08 (surface placement: 08a1 `carriesItems`, 08a2 support geometry, 08b editor), CV3-09 (storage systems),
 CV3-09r-8 (realistic fill). Implementation: Sonnet per part, Opus review per part. Small commits per logical step.
 
@@ -145,10 +145,24 @@ from the scene's shelf guests of the item (a sorted key string as memo dep, so o
 - 09s-1 Schema + capability. Files: packages/scene-schema/src/index.ts, capabilities.ts (+ tests), API capability/OpenAPI tests if they
   list keys. Done when: `shelf` parses/strips as specified, `requiredSceneCapabilities` reports `storage-shelf-v1`, flag mapping tested,
   older scenes unchanged byte for byte.
+  As built (09s-1): `PlacedItemShelfSchema` + `PlacedItem.shelf` (scene-schema index.ts); `storage-shelf-v1` appended last to
+  `SCENE_CAPABILITIES` → `CUSTOM_STORAGE_ENABLED`. API: `SCENE_FEATURE_CHECKS['storage-shelf-v1'] = 'assertShelfHosting'` (a new or
+  changed `shelf` needs CUSTOM_STORAGE_ENABLED + CUSTOM_FURNITURE_ENABLED, 422 FEATURE_DISABLED; stored shelf guests stay saveable) and a
+  share-copy refusal entry. The web does NOT declare the key yet (09s-4 does, with the editor wiring): until then a scene with `shelf`
+  opens read-only in the web. Tests: capabilities.test.ts (parse/refuse/order/round trip), designs-capabilities.spec.ts.
 - 09s-2 Engine cells + fit. Files: packages/scene-engine/src/storage/cells.ts (new), fill.ts (consume `shelfCells`, `reserved` option),
   index.ts exports, cells.test.ts, fill.test.ts. Done when: cells match the fill exactly for bookcase/TV/wardrobe/sliding presets,
   corner/filler give none, `shelfSupport` reasons tested, fill goldens unchanged without `reserved`, reserving one cell removes only
   its instances.
+  As built (09s-2): storage/cells.ts holds `storageFrame` (was `runsOf`), `zoneCells`, `shelfCells`, `shelfCellsWorld`,
+  `shelfHostOf`, `shelfFit`, `shelfSupport` (+ `SHELF_SIDE_GAP`, `SHELF_HEADROOM`, `shelfCellKey`); `storageFill` reads its cells
+  from `zoneCells` and takes `reserved` (keys `b2z1:0`). The fill ignores the LED (as before); hosting cells lower the ceiling by
+  `LED_STRIP.height`. Policy is left to callers (Q1/Q5 open): each cell carries `front`, `closedFront` (DOOR/GLASS or sliding
+  panels), `sliding`, `moduleHasHang`; validation-style `shelfSupport` never looks at doors. `shelfSupport(host, shelf, footprint,
+  height, {recessed, baseY})` gives `shelf-missing | shelf-zone | shelf-recess | shelf-footprint | shelf-height | base-height`.
+  A reserved cell frees cap budget, so with a cap reached later cells may gain instances (no preset reaches the cap).
+  Fill unchanged: `__golden__/fill-presets-09s.txt` was recorded before the extraction (7 presets + LED, top box, 2-panel sliding,
+  4 seeds each) and still matches, as do the 09r-8 goldens.
 - 09s-3 Validation + re-seat. Files: packages/scene-engine/src/validation.ts, surfacePlacement.ts or new shelfPlacement.ts
   (`reseatShelfGuests`, `shelfSpot`), tests. Done when: every reason in 3.3/3.4 has a test, per-level overlap, re-seat steps 1-4 on
   interior/size/count fixtures, idempotent, server-side `validateScene` passes a saved shelf scene.
