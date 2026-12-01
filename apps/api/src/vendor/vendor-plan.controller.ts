@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { PlanAudience, Role } from '../generated/prisma/client';
+import { VENDOR_APPLICATION_PLAN } from '../bootstrap/plans';
 import { PrismaService } from '../prisma/prisma.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { monthWindow, quotaUsage } from './quota-usage';
@@ -25,17 +26,25 @@ export class VendorPlanController {
     const { start, end } = monthWindow();
     const vendor = await this.prisma.vendorProfile.findUniqueOrThrow({
       where: { id: vendorId },
-      select: { planId: true, plan: true },
+      select: { planId: true, plan: true, status: true },
     });
+    // P7 (D3): an applicant is offered nothing (no cards, no prices) until listing terms exist; everyone else sees the
+    // public plans plus their own current plan, so the imported and platform vendors keep their "current plan" card.
+    const application = vendor.plan.code === VENDOR_APPLICATION_PLAN;
     const [plans, usage] = await Promise.all([
-      this.prisma.planDefinition.findMany({
-        where: { audience: PlanAudience.VENDOR },
-        orderBy: { sortOrder: 'asc' },
-      }),
+      application
+        ? Promise.resolve([])
+        : this.prisma.planDefinition.findMany({
+            where: { audience: PlanAudience.VENDOR, OR: [{ isPublic: true }, { id: vendor.planId }] },
+            orderBy: { sortOrder: 'asc' },
+          }),
       quotaUsage(this.prisma, vendorId, vendor.plan),
     ]);
     return {
       currentPlanId: vendor.planId,
+      currentPlanCode: vendor.plan.code,
+      application,
+      vendorStatus: vendor.status,
       period: { start, end },
       usage,
       plans: plans.map((p) => ({

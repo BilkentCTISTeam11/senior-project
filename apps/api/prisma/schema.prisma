@@ -424,6 +424,9 @@ model PlanDefinition {
   /// Visual searches that may hit a vendor's products per month (V27); null = unlimited.
   visualSearchQuota Int?       @map("visual_search_quota")
   isDefault       Boolean      @default(false) @map("is_default")
+  /// P7 (D3): false keeps the plan off the public plan list and the vendor plan cards (`vendor_free` for imported and
+  /// platform vendors, `vendor_application` for vendors waiting for approval). A vendor still sees its own current plan.
+  isPublic        Boolean      @default(true) @map("is_public")
   sortOrder       Int          @default(0) @map("sort_order")
   createdAt       DateTime     @default(now()) @map("created_at")
 

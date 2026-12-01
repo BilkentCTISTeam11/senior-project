@@ -37,6 +37,8 @@
  *  S7 P3-0 homes backfill: migrations before 20261111090000_homes, then rooms/designs/a template/an orphan, then the homes
  *     migration; checks the one-room homes (ids reuse rooms.id), design home_id, skipped template/orphan and the user
  *     cascade. S7b: an unlinkable design (owned template room) must make the DO $$ assertion abort the whole migration.
+ *  S9 P7 vendor application plan: migrations before 20261201180000, a bootstrapped plan set and four vendors on vendor_free,
+ *     then head; the vendors keep their plan and active listings, the VENDOR default moves to the hidden zero-listing plan.
  *  S8 P3-2a home capture: migrations before 20261111090100_home_capture, then a home with two spaces and a USER-era
  *     connection, then the migration; old rows become source USER, capture_managed false, capture_key NULL, anchors 0;
  *     the plain unique index allows many NULL keys, refuses a duplicate key and a non-UUID key; `migrate status` clean.
@@ -1051,6 +1053,70 @@ async function s8() {
   } finally { await after.end(); }
 }
 
+// ───────────────────────────────────────── S9
+// P7 (founder decision D3, docs/architecture/subdomains-partner-admin.md): 20261201180000_vendor_application_plan on a
+// database the bootstrap has filled. The live vendors (the imported open catalogue, Renoda Studio, Erkanlar) and a vendor
+// that applied before P7 keep their plan and their listings; only the default flag moves, to the new hidden
+// zero-listing plan, so registration finds exactly one VENDOR default. A fresh database gets no plan row from it.
+const VENDOR_APPLICATION_MIGRATION = '20261201180000_vendor_application_plan';
+async function s9() {
+  if (!directoriesOf(headMigrations).includes(VENDOR_APPLICATION_MIGRATION)) { record('S9 vendor application plan', 'skip', 'no P7 migration'); return; }
+  const pre = migrationsBefore(VENDOR_APPLICATION_MIGRATION);
+  const name = await createScratch();
+  deploy(name, pre);
+  const client = await connect(name);
+  const vendors = [
+    ['chain-pv-open', 'Renoda Açık Katalog', 'APPROVED'],
+    ['chain-pv-studio', 'Renoda Studio', 'APPROVED'],
+    ['chain-pv-erkanlar', 'Erkanlar', 'APPROVED'],
+    ['chain-pv-early', 'Early applicant', 'PENDING'],
+  ];
+  let before;
+  try {
+    // The plan rows as the bootstrap wrote them before P7 (vendor_free is the VENDOR default).
+    for (const sql of [
+      `INSERT INTO plan_definitions (id, audience, code, name, is_default, room_quota) VALUES ('chain-p-uf', 'END_USER', 'user_free', 'Ücretsiz', true, 3)`,
+      `INSERT INTO plan_definitions (id, audience, code, name, is_default, listing_quota, model_quota, ai_enabled, ai_allowance, visual_search_quota) VALUES ('chain-p-vf', 'VENDOR', 'vendor_free', 'Satıcı Başlangıç', true, 10, 1, true, 10, 100)`,
+      `INSERT INTO plan_definitions (id, audience, code, name, period, price, is_default, listing_quota, sort_order) VALUES ('chain-p-vp', 'VENDOR', 'vendor_pro_monthly', 'Satıcı Pro (Aylık)', 'MONTHLY', 999, false, 200, 1)`,
+      `INSERT INTO categories (id, name, slug) VALUES ('chain-p-cat', 'Chain P7 leaf', 'chain-p7-leaf')`,
+    ]) await client.query(sql);
+    for (const [id, company, status] of vendors) {
+      await client.query(USER_SQL(`${id}-u`));
+      await client.query(`INSERT INTO vendor_profiles (id, user_id, company_name, slug, tax_id, plan_id, status, updated_at) VALUES ('${id}', '${id}-u', '${company}', '${id}', '0000000000', 'chain-p-vf', '${status}', now())`);
+      if (status === 'APPROVED')
+        await client.query(`INSERT INTO products (id, vendor_id, category_id, name, slug, price, width, depth, height, status, updated_at) VALUES ('${id}-p', '${id}', 'chain-p-cat', '${company} ürün', '${id}-p', 100, 1, 1, 1, 'ACTIVE', now())`);
+    }
+    before = (await client.query(`SELECT v.id, v.plan_id, v.status::text AS status, (SELECT count(*)::int FROM products p WHERE p.vendor_id = v.id AND p.status = 'ACTIVE') AS active FROM vendor_profiles v WHERE v.id LIKE 'chain-pv-%' ORDER BY v.id`)).rows;
+  } finally { await client.end(); }
+  deploy(name, headMigrations);
+  assertStatusClean(name, headMigrations);
+  const after = await connect(name);
+  try {
+    const q = async (sql) => (await after.query(sql)).rows;
+    const now = await q(`SELECT v.id, v.plan_id, v.status::text AS status, (SELECT count(*)::int FROM products p WHERE p.vendor_id = v.id AND p.status = 'ACTIVE') AS active FROM vendor_profiles v WHERE v.id LIKE 'chain-pv-%' ORDER BY v.id`);
+    if (JSON.stringify(now) !== JSON.stringify(before)) throw new Error(`existing vendors changed: ${JSON.stringify(before)} -> ${JSON.stringify(now)}`);
+    if (now.length !== 4 || now.some((v) => v.plan_id !== 'chain-p-vf')) throw new Error(`existing vendors left vendor_free: ${JSON.stringify(now)}`);
+    const plans = Object.fromEntries((await q(`SELECT code, audience::text AS audience, is_default, is_public, listing_quota, model_quota, visual_search_quota, ai_enabled, ai_allowance, price::text AS price FROM plan_definitions`)).map((p) => [p.code, p]));
+    const app = plans.vendor_application;
+    if (!app || app.audience !== 'VENDOR' || app.is_default !== true || app.is_public !== false || app.listing_quota !== 0 || app.model_quota !== 0 || app.visual_search_quota !== 0 || app.ai_enabled !== false || app.ai_allowance !== 0 || Number(app.price) !== 0)
+      throw new Error(`vendor_application ${JSON.stringify(app)}`);
+    if (plans.vendor_free.is_default !== false || plans.vendor_free.is_public !== false || plans.vendor_free.listing_quota !== 10) throw new Error(`vendor_free ${JSON.stringify(plans.vendor_free)}`);
+    if (plans.vendor_pro_monthly.is_public !== true || plans.vendor_pro_monthly.is_default !== false) throw new Error(`vendor_pro_monthly ${JSON.stringify(plans.vendor_pro_monthly)}`);
+    if (plans.user_free.is_default !== true || plans.user_free.is_public !== true) throw new Error(`user_free ${JSON.stringify(plans.user_free)}`);
+    const defaults = (await q(`SELECT audience::text AS audience, string_agg(code, ',') AS codes FROM plan_definitions WHERE is_default GROUP BY audience ORDER BY 1`)).map((r) => `${r.audience}:${r.codes}`).join(' ');
+    if (defaults !== 'END_USER:user_free VENDOR:vendor_application') throw new Error(`defaults ${defaults}`);
+  } finally { await after.end(); }
+  // A fresh database: the migration adds the column only; the bootstrap creates the plans.
+  const fresh = await createScratch();
+  deploy(fresh, headMigrations);
+  const f = await connect(fresh);
+  try {
+    const n = (await f.query('SELECT count(*)::int AS n FROM plan_definitions')).rows[0].n;
+    if (n !== 0) throw new Error(`a fresh database has ${n} plan rows after migrate deploy`);
+  } finally { await f.end(); }
+  record('S9 vendor application plan', 'ok', '4 existing vendors keep vendor_free and their active listings; one VENDOR default (vendor_application, hidden, 0 listings); vendor_free hidden; fresh DB has no plan rows');
+}
+
 (async () => {
   const base = resolveBase();
   let failed = false;
@@ -1071,6 +1137,7 @@ async function s8() {
   await run('S4 drift (migrations vs schema.prisma)', s4);
   await run('S7 homes backfill', s7);
   await run('S8 home capture columns', s8);
+  await run('S9 vendor application plan', s9);
   if (base) await run('S5 base migrations immutable', () => s5(base));
   else record('S5 base migrations immutable', 'skip', 'no base ref (set CHAIN_BASE_REF)');
   for (const name of created.reverse()) await dropScratch(name).catch((error) => console.error(`could not drop ${name}: ${error.message}`));

@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PlanAudience, type Prisma, Role, SubscriptionStatus } from '../generated/prisma/client';
+import { VENDOR_APPLICATION_PLAN } from '../bootstrap/plans';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Every plan-gated action funnels through here (FR-SUB-14: enforced server-side at the point of action). */
@@ -347,6 +348,16 @@ export class EntitlementsService {
     if (!plan || plan.audience !== PlanAudience.VENDOR) {
       throw new ForbiddenException({ code: 'PLAN_UNKNOWN', message: 'Unknown plan.' });
     }
+    const current = await this.prisma.vendorProfile.findUniqueOrThrow({
+      where: { id: vendorId },
+      select: { planId: true, plan: { select: { code: true } } },
+    });
+    if (current.planId === plan.id) return this.forVendor(vendorId);
+    // P7 (D3): an applicant cannot pick a plan itself (no plan is promised before the listing terms exist), and a plan
+    // that is not public (the platform plan, the application plan) is never self-service.
+    if (current.plan.code === VENDOR_APPLICATION_PLAN)
+      throw new ForbiddenException({ code: 'PLAN_APPLICATION_PENDING', message: 'Listing terms will be announced separately.' });
+    if (!plan.isPublic) throw new ForbiddenException({ code: 'PLAN_UNKNOWN', message: 'Unknown plan.' });
     await this.prisma.vendorProfile.update({ where: { id: vendorId }, data: { planId: plan.id } });
     return this.forVendor(vendorId);
   }
