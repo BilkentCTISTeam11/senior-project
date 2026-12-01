@@ -79,12 +79,24 @@ const metres = (m: number, lng: string) => `${m.toLocaleString(lng.startsWith('t
  * `compact` (CV3-09m 09m1, the storage tool): the legend is one line with an (i) toggle for the full one, and a wall chip reads
  * "Duvar 1 · 4,00 m" (no chain order: one wardrobe has no sequence to read). Off (the kitchen), nothing changes.
  */
-export function KitchenPlanPicker({ picks, onToggle, compact = false }: { picks: KitchenRunWallRef[]; onToggle: (ref: KitchenRunWallRef) => void; compact?: boolean }) {
+export function KitchenPlanPicker({
+  picks,
+  onToggle,
+  compact = false,
+  roomWallsOnly = false,
+}: {
+  picks: KitchenRunWallRef[];
+  onToggle: (ref: KitchenRunWallRef) => void;
+  compact?: boolean;
+  /** CV3-10-3 (the wall tool): only the room walls are offered (a wall zone is keyed by a room wall id; partitions take none). */
+  roomWallsOnly?: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const room = useEditorStore((s) => s.room);
   const scene = useEditorStore(selectSteadyScene);
   const products = useEditorStore((s) => s.products);
-  const choices = useWallChoices();
+  const allChoices = useWallChoices();
+  const choices = useMemo(() => (roomWallsOnly ? allChoices.filter((c) => 'wallId' in c.ref) : allChoices), [allChoices, roomWallsOnly]);
   const hasRunId = useId();
   const legendId = useId();
   const [legendOpen, setLegendOpen] = useState(false);
