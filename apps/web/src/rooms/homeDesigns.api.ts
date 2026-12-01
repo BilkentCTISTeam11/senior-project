@@ -3,6 +3,7 @@ import type { HomeContents } from '@keyif/scene-engine';
 import { api, isApiError } from '../api/client';
 import { useServerCapability } from '../api/capabilities';
 import { meQueryKey } from '../auth/auth.api';
+import { sceneCapabilityHeaders } from '../editor/editor.api';
 import { homeRetry } from './homes.api';
 
 /**
@@ -246,7 +247,7 @@ export const useApplyPreview = (setId: string, body: HomeDesignApplyBody | null)
     queryKey: ['home-design-apply-preview', setId, body],
     queryFn: async () => {
       try {
-        return await api<HomeDesignApplyResult>(`/home-designs/${setId}/apply`, { method: 'POST', body: { ...body!, dryRun: true } });
+        return await api<HomeDesignApplyResult>(`/home-designs/${setId}/apply`, { method: 'POST', body: { ...body!, dryRun: true }, headers: sceneCapabilityHeaders() });
       } catch (error) {
         // A stale base version: the page's own set is stale too, refetch it (the dialog says so and stays closed to "Uygula").
         if (isApiError(error) && error.statusCode === 409) void queryClient.invalidateQueries({ queryKey: ['home-designs'] });
@@ -265,7 +266,7 @@ export const useApplyPreview = (setId: string, body: HomeDesignApplyBody | null)
 export const useApplyHomeDesign = (setId: string) => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: HomeDesignApplyBody) => api<HomeDesignApplyResult>(`/home-designs/${setId}/apply`, { method: 'POST', body }),
+    mutationFn: (body: HomeDesignApplyBody) => api<HomeDesignApplyResult>(`/home-designs/${setId}/apply`, { method: 'POST', body, headers: sceneCapabilityHeaders() }),
     onSettled: () => Promise.all([
       queryClient.invalidateQueries({ queryKey: ['home-designs'] }),
       queryClient.invalidateQueries({ queryKey: ['homes'] }),
