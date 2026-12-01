@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cookieOriginAllowed,
   endpointAllowedOn,
+  normalizeOrigin,
+  originRefusedError,
+  surfaceCorsOrigins,
+  surfaceExpectedOrigins,
   homeSurface,
   requestSurface,
   roleAllowedOn,
@@ -98,5 +103,82 @@ describe('the switch', () => {
     const err = wrongSurfaceError('partner');
     expect(err.getStatus()).toBe(403);
     expect(err.getResponse()).toMatchObject({ code: 'WRONG_SURFACE', details: { surface: 'partner' } });
+  });
+});
+
+// ───────────────────────── P3b ─────────────────────────
+
+const PROD_CORS = ['https://renoda.app', 'https://m.renoda.app'];
+const ALL_SURFACES: (Surface | null)[] = ['consumer', 'partner', 'admin', 'app', 'all', null];
+
+describe('CORS allow-list per surface (section 3.3)', () => {
+  it.each([
+    ['consumer', []],
+    ['partner', []],
+    ['admin', []],
+    ['app', PROD_CORS],
+    ['all', PROD_CORS],
+    [null, []],
+  ] as [Surface | null, string[]][])('%s allows %j', (surface, expected) => {
+    expect(surfaceCorsOrigins(surface, PROD_CORS)).toEqual(expected);
+  });
+  it('the browser surfaces never list a sibling host, whatever CORS_ORIGINS says', () => {
+    const wide = [...PROD_CORS, 'https://partner.renoda.app', 'https://admin.renoda.app', 'http://localhost:8081'];
+    for (const s of ['consumer', 'partner', 'admin'] as const) expect(surfaceCorsOrigins(s, wide)).toEqual([]);
+    expect(surfaceCorsOrigins('app', wide)).toEqual(wide);
+  });
+  it('returns a copy, so a caller cannot change CORS_ORIGINS', () => {
+    const list = surfaceCorsOrigins('all', PROD_CORS);
+    list.push('https://evil.example');
+    expect(PROD_CORS).toHaveLength(2);
+  });
+});
+
+describe('expected origin of a cookie request (section 3.4)', () => {
+  const stage2 = { web: 'https://renoda.app', partner: 'https://partner.renoda.app', admin: 'https://admin.renoda.app/', cors: PROD_CORS };
+  it('is the public origin of the surface; app and all keep today\'s trusted origins; no header = none', () => {
+    expect(surfaceExpectedOrigins('consumer', stage2)).toEqual(['https://renoda.app']);
+    expect(surfaceExpectedOrigins('partner', stage2)).toEqual(['https://partner.renoda.app']);
+    expect(surfaceExpectedOrigins('admin', stage2)).toEqual(['https://admin.renoda.app']);
+    expect(surfaceExpectedOrigins('app', stage2)).toEqual(['https://renoda.app', 'https://m.renoda.app']);
+    expect(surfaceExpectedOrigins('all', stage2)).toEqual(['https://renoda.app', 'https://m.renoda.app']);
+    expect(surfaceExpectedOrigins(null, stage2)).toEqual([]);
+  });
+  it('normalises origins and drops what is not one', () => {
+    expect(normalizeOrigin('https://Partner.Renoda.app:443/x?y')).toBe('https://partner.renoda.app');
+    expect(normalizeOrigin('http://localhost:5173/')).toBe('http://localhost:5173');
+    for (const bad of [undefined, null, '', 'null', 'partner.renoda.app', 'file:///etc', 'chrome-extension://abc']) expect(normalizeOrigin(bad)).toBeNull();
+  });
+});
+
+describe('cookie origin verdict (section 3.4)', () => {
+  const expected = ['https://partner.renoda.app'];
+  it('accepts the own origin, with or without Sec-Fetch-Site', () => {
+    expect(cookieOriginAllowed({ origin: 'https://partner.renoda.app' }, expected)).toBe(true);
+    expect(cookieOriginAllowed({ origin: 'https://partner.renoda.app', secFetchSite: 'same-origin' }, expected)).toBe(true);
+  });
+  it('refuses a sibling host, another site, Origin null and no header at all', () => {
+    for (const origin of ['https://renoda.app', 'https://admin.renoda.app', 'https://assets.renoda.app', 'https://evil.example', 'null', 'http://partner.renoda.app']) {
+      expect(cookieOriginAllowed({ origin }, expected), origin).toBe(false);
+      expect(cookieOriginAllowed({ origin, secFetchSite: 'same-site' }, expected), origin).toBe(false);
+    }
+    expect(cookieOriginAllowed({}, expected)).toBe(false);
+    expect(cookieOriginAllowed({ secFetchSite: 'cross-site' }, expected)).toBe(false);
+    expect(cookieOriginAllowed({ secFetchSite: 'none' }, expected)).toBe(false);
+  });
+  it('accepts Sec-Fetch-Site: same-origin (a browser on this very host; a page cannot set it)', () => {
+    expect(cookieOriginAllowed({ secFetchSite: 'same-origin' }, expected)).toBe(true);
+    expect(cookieOriginAllowed({ secFetchSite: ['same-origin'] }, [])).toBe(true);
+  });
+  it('a missing surface expects nothing, so only Sec-Fetch-Site can pass', () => {
+    for (const s of ALL_SURFACES) {
+      const list = surfaceExpectedOrigins(s, { web: 'https://renoda.app', partner: 'https://renoda.app', admin: 'https://renoda.app', cors: [] });
+      expect(cookieOriginAllowed({ origin: 'https://renoda.app' }, list)).toBe(s !== null);
+    }
+  });
+  it('ORIGIN_REFUSED is a 403', () => {
+    const err = originRefusedError();
+    expect(err.getStatus()).toBe(403);
+    expect(err.getResponse()).toMatchObject({ code: 'ORIGIN_REFUSED' });
   });
 });
