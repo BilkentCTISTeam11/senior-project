@@ -115,7 +115,8 @@
     "ADMIN_NOT_ON_PHONE": "Bu bölüm telefonda açık değil; bilgisayardan yönetim panelini kullan.",
     "MFA_ENROLL_REQUIRED": "Hesabın hazır. Devam etmek için giriş yap; doğrulama kodunu kurman istenecek.",
     "MFA_ENROLL_ON_CONSOLE": "Hesabın hazır. Doğrulama kodunu kurmak için yönetim panelinden (bilgisayarda) giriş yap.",
-    "MFA_REQUIRED": "Giriş yapıp doğrulama kodunu yaz."
+    "MFA_REQUIRED": "Giriş yapıp doğrulama kodunu yaz.",
+    "WRONG_SURFACE": "Bu hesap bu adresten giriş yapamaz. Hesabının türüne uygun giriş sayfasını kullan."
   },
   "planNames": {
     "user_free": "Ücretsiz",
@@ -7671,6 +7672,48 @@
       "VENDOR_NOT_PENDING": "Başvurun karara bağlandığı için belgeler değiştirilemez.",
       "generic": "Belge yüklenemedi. Tekrar dene."
     }
+  },
+  "partner": {
+    "handoff": {
+      "title": "Satıcı ol",
+      "body": "Mağazan için satıcı başvurusu yap. Başvuru, satıcılara ait ayrı sayfada açılır."
+    },
+    "landing": {
+      "eyebrow": "Renoda satıcı başvurusu",
+      "title": "Ürünlerin, alıcının odasında gerçek ölçüsüyle",
+      "body": "Renoda’da alıcılar odalarını tarar, mobilyayı gerçek ölçüsüyle odalarına yerleştirir ve beğendikleri ürün için doğrudan satıcısına yazar. Mobilya, aydınlatma ya da dekorasyon satıyorsan mağazanla başvurabilirsin.",
+      "howTitle": "Başvuru şu an nasıl işliyor",
+      "step1": "Başvuru formunu doldur: firma adı, vergi numarası, iletişim bilgilerin ve en az bir mağaza adresi.",
+      "step2": "Ekibimiz her başvuruyu tek tek inceler ve sonucu e-postayla bildirir.",
+      "step3": "Başvurun onaylanmadan ürün ekleyemezsin. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını başvuru sahiplerine ayrıca yazacağız.",
+      "emailNote": "Satıcı hesabı için iş e-postanı kullan. Alıcı hesabında kullandığın adresle satıcı hesabı açılamaz.",
+      "apply": "Başvur",
+      "signIn": "Giriş yap",
+      "toPanel": "Satıcı paneline git",
+      "toStorefront": "Alıcı olarak Renoda’ya göz at"
+    },
+    "login": {
+      "title": "Satıcı girişi",
+      "subtitle": "Mağazanı, ürünlerini, mesajlarını ve başvurunun durumunu görmek için giriş yap.",
+      "apply": "Satıcı başvurusu yap"
+    },
+    "apply": {
+      "heading": "Satıcı başvurusu",
+      "subtitle": "Firmanı ve mağazanı tanıt. Başvurunu inceleyip sonucu e-postayla bildireceğiz.",
+      "intro": "Başvurun onaylanmadan ürün ekleyemezsin. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını ayrıca yazacağız. Başvurunun durumunu satıcı panelinden görebilirsin.",
+      "emailHint": "İş e-postanı kullan. Alıcı hesabındaki adresin burada kullanılamaz.",
+      "submittedBody": "Firma bilgilerini inceleyip sonucu e-postayla bildireceğiz. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını da ayrıca yazacağız. Bu arada başvurunun durumunu satıcı panelinden görebilirsin.",
+      "errors": {
+        "EMAIL_TAKEN": "Bu e-posta adresiyle zaten bir hesap var. Satıcı hesabı için ayrı bir iş e-postası kullan. Bu senin satıcı hesabınsa giriş yap."
+      }
+    },
+    "wrongSurface": {
+      "vendorAccount": "Bu bir satıcı hesabı. Satıcılar ayrı bir adresten giriş yapar.",
+      "toVendorLogin": "Satıcı girişine git",
+      "buyerAccount": "Bu bir alıcı hesabı; satıcı paneline yalnızca satıcı hesabıyla girilir. Satıcı olmak istiyorsan iş e-postanla ayrı bir başvuru yap.",
+      "toBuyerLogin": "Alıcı girişine git"
+    },
+    "verifyBack": "Satıcı sayfasına dön"
   },
   "productPreview": {
     "loading": "3D model yükleniyor…",

@@ -89,8 +89,8 @@ describe('the `all` surface (flag off) is the router as it was', () => {
 describe('route table per surface (subdomains-partner-admin.md 2.2)', () => {
   //            path                               consumer partner admin  app    all
   const table: [string, boolean, boolean, boolean, boolean, boolean][] = [
-    // P6: `/` on the admin host is a redirect to the console (2.2).
-    ['/',                                          true,    false,  true,  true,  true],
+    // P5: on partner, `/` is the vendor landing. P6: on admin, `/` is a redirect to the console (2.2).
+    ['/',                                          true,    true,   true,  true,  true],
     ['/search',                                    true,    false,  false, true,  true],
     ['/p/sofa',                                    true,    false,  false, true,  true],
     ['/v/store',                                   true,    false,  false, true,  true],
@@ -106,7 +106,7 @@ describe('route table per surface (subdomains-partner-admin.md 2.2)', () => {
     ['/forgot-password/sent',                      true,    true,   true,  true,  true],
     ['/reset-password',                            true,    true,   true,  true,  true],
     ['/verify-email',                              true,    true,   false, true,  true],
-    ['/register',                                  true,    false,  false, true,  true],
+    ['/register',                                  true,    true,   false, true,  true],
     ['/register/user',                             true,    false,  false, true,  true],
     ['/register/vendor',                           false,   true,   false, true,  true],
     ['/register/vendor/submitted',                 false,   true,   false, true,  true],
@@ -232,6 +232,16 @@ describe('panel guards after the split', () => {
     useAuthStore.getState().setTokens({ accessToken: token('VENDOR_USER') });
     await open('all', '/vendor');
     await vi.waitFor(() => expect(postMessage.mock.calls.map(([raw]) => JSON.parse(raw as string))).toContainEqual({ type: 'ready' }), WAIT);
+  });
+
+  it('`partner` (P5): `/` is the vendor landing and `/register` ends on the vendor application', async () => {
+    await open('partner', '/');
+    await vi.waitFor(() => expect(container.querySelector('a[href="/register/vendor"]')).not.toBeNull(), WAIT);
+    expect(container.querySelector('a[href="/login"]')).not.toBeNull();
+    act(() => root?.unmount());
+    const router = await open('partner', '/register');
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/register/vendor'), WAIT);
+    expect(container.querySelector('input[inputmode="numeric"]')).not.toBeNull();
   });
 
   it('`app`: a plain browser gets the not-found page for the panels; the app\'s WebView gets the panel', async () => {
