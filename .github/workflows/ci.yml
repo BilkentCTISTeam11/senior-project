@@ -56,7 +56,6 @@ env:
     ASSET_MAX_FILE_BYTES=5242880
     ASSET_MAX_TEXTURE_PX=2048
     ADMIN_EMAIL=admin@keyif.local
-    ADMIN_PASSWORD=admin12345
     BLENDER_MODE=off
     AI_CHAT_ENABLED=true
     WORKER_CONCURRENCY=1
@@ -240,6 +239,15 @@ jobs:
       - name: Generated API client is up to date
         # Exports the OpenAPI document, regenerates packages/api-client and fails when the committed files differ.
         run: pnpm --filter @keyif/api-client check
+
+      - name: Seed account passwords (random per run)
+        # No password is written in the repo: the seed accounts get fresh random values for this run only.
+        run: |
+          for name in ADMIN_PASSWORD SEED_VENDOR_PASSWORD; do
+            value=$(openssl rand -base64 24 | tr -d '/+=\n')
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
 
       - name: Seed (plans + admin + demo catalog)
         run: pnpm seed

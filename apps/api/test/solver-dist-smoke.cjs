@@ -19,7 +19,7 @@ const { PooledLayoutRunner, solverWorkerSpec } = require(join(dist, 'solver-runn
 const spec = solverWorkerSpec(dist);
 assert.equal(spec.workerFile, join(dist, 'solver-worker.js'), 'the worker must resolve to the compiled file in dist');
 
-const room = RoomDocumentSchema.parse(JSON.parse(readFileSync(resolve(__dirname, '../../../seed/rooms/living-room.json'), 'utf8')));
+const room = RoomDocumentSchema.parse(JSON.parse(readFileSync(resolve(__dirname, '../assets/rooms/living-room.json'), 'utf8')));
 const input = {
   room, scene: emptyScene('00000000-0000-4000-8000-000000000001'),
   products: new Map([['sofa', { productId: 'sofa', width: 2, depth: 0.9, height: 0.8, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'] }]]),

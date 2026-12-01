@@ -1,4 +1,27 @@
 {
+  "appLock": {
+    "title": "Renoda is locked",
+    "body": "Confirm it is you to open the admin or store account on this phone.",
+    "prompt": "Unlock Renoda",
+    "cancel": "Cancel",
+    "unlock": "Unlock",
+    "signOut": "Sign out"
+  },
+  "stepUp": {
+    "title": "Confirm it is you",
+    "totpIntro": "This is a sensitive action. Enter the 6-digit code from your authenticator app.",
+    "passwordIntro": "This is a sensitive action. Enter your password to continue.",
+    "codeLabel": "Code",
+    "passwordLabel": "Password",
+    "confirm": "Confirm",
+    "window": "You will not be asked again for the next five minutes.",
+    "errors": {
+      "STEP_UP_CODE_INVALID": "That code is not right.",
+      "STEP_UP_PASSWORD_INVALID": "That password is not right.",
+      "STEP_UP_TOO_MANY_ATTEMPTS": "Too many wrong attempts. Wait a few minutes and try again.",
+      "generic": "The check did not go through. Try again."
+    }
+  },
   "roomType": {
     "LIVING": "Living room",
     "DINING": "Dining room",

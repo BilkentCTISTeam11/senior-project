@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { PlanAudience } from '../generated/prisma/client';
-import { adminFromEnv, assertAdminAcceptable, ensureAdmin } from './admin';
+import { createHash } from 'node:crypto';
+import {
+  adminFromEnv,
+  assertAdminAcceptable,
+  ensureAdmin,
+  isKnownDevPassword,
+  KNOWN_DEV_PASSWORD_SHA256,
+} from './admin';
 import { preflight, preflightInputs } from './bootstrap';
 import { describeError, Refusal } from './refusal';
 import { parseArgs } from './cli';
@@ -148,9 +155,17 @@ describe('admin guard', () => {
 
   it('refuses the default, short and placeholder passwords whatever NODE_ENV is', () => {
     const ok = { email: 'a@b.co', password: 'a-long-enough-password' };
-    expect(() => assertAdminAcceptable({ ...ok, password: 'admin12345' })).toThrow(
+    // The real former defaults are only kept as digests; a stand-in digest proves the same check (it runs before the
+    // length rule, so a long value is refused too).
+    const standIn = 'a-former-dev-default-stand-in';
+    const digests = new Set([createHash('sha256').update(standIn).digest('hex')]);
+    expect(() => assertAdminAcceptable({ ...ok, password: standIn }, digests)).toThrow(
       /default admin password/,
     );
+    expect(isKnownDevPassword(standIn, digests)).toBe(true);
+    expect(isKnownDevPassword(ok.password)).toBe(false);
+    expect(KNOWN_DEV_PASSWORD_SHA256.size).toBe(2);
+    for (const digest of KNOWN_DEV_PASSWORD_SHA256) expect(digest).toMatch(/^[0-9a-f]{64}$/);
     expect(() => assertAdminAcceptable({ ...ok, password: 'short-one' })).toThrow(/at least 12/);
     expect(() => assertAdminAcceptable({ ...ok, email: 'nope' })).toThrow(/e-mail/);
     expect(() => assertAdminAcceptable({ ...ok, password: '<random, 16+ characters>' })).toThrow(
@@ -234,16 +249,16 @@ describe('bootstrap preflight and CLI', () => {
     expect(() => preflightInputs({}, { createAdmin: true })).toThrow(/both/);
     expect(() =>
       preflightInputs(
-        { ADMIN_EMAIL: 'a@b.co', ADMIN_PASSWORD: 'admin12345' },
+        { ADMIN_EMAIL: 'a@b.co', ADMIN_PASSWORD: 'short-pw' },
         { createAdmin: true },
       ),
-    ).toThrow(/default admin password/);
+    ).toThrow(/at least 12/);
   });
 
   it('finds the repository room templates and refuses a missing directory unless --no-rooms', () => {
     // Either separator: the path is native (backslashes on Windows).
-    expect(findRoomTemplatesDir()).toMatch(/seed[\\/]rooms$/);
-    expect(preflightInputs({}, {}).roomsDir).toMatch(/seed[\\/]rooms$/);
+    expect(findRoomTemplatesDir()).toMatch(/apps[\\/]api[\\/]assets[\\/]rooms$/);
+    expect(preflightInputs({}, {}).roomsDir).toMatch(/apps[\\/]api[\\/]assets[\\/]rooms$/);
     expect(findRoomTemplatesDir('/')).toBeNull();
     expect(() => preflightInputs({}, { roomsDir: '' })).toThrow(/Room templates not found/);
     expect(preflightInputs({}, { rooms: false }).roomsDir).toBeNull();

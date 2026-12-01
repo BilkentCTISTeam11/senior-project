@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import path from 'node:path';
+import { seedVendorPassword } from './seedAccounts';
 
 /**
  * CV2-16a (W0a): the new categories are hidden in the public tree until they hold 2 cards, always offered in the vendor form
@@ -81,7 +82,7 @@ async function vendorSession(page: Page) {
   const auth = await page.request.post('/api/v1/auth/login', {
     data: {
       email: process.env.CV216_VENDOR_EMAIL ?? 'lal-ev@vendor.keyif.local',
-      password: process.env.CV216_VENDOR_PASSWORD ?? 'vendor12345',
+      password: process.env.CV216_VENDOR_PASSWORD ?? seedVendorPassword(),
     },
   });
   test.skip(!auth.ok(), 'seed vendor account not present');

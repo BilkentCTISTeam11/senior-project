@@ -496,7 +496,7 @@ Own concrete spec, architect review and gate (**G-L**); this section fixes the c
    deleted through a list of exactly those keys). A referenced row never disappears silently.
 5. **Safety:** manual backup + restore rehearsal first (local: `pg_dump` of `keyif_catalog`); the same importer profile guards; a rollback is the dump restore, so rewrite and delete are separate transactions with
    a verification step between them. Local first (`keyif_catalog`), live only with G-L.
-6. **Legacy seed is the re-creation vector (R2-7).** `pnpm seed` upserts the 45 slugs and resets the credentials of its three vendors to the public password `vendor12345`; `docs/ops/deploy.md` documents it for first deploy and CI runs it. After 05L
+6. **Legacy seed is the re-creation vector (R2-7).** `pnpm seed` upserts the 45 slugs and resets the credentials of its three vendors to the former public dev vendor password; `docs/ops/deploy.md` documents it for first deploy and CI runs it. After 05L
    deletes the Kenney products, any rerun would resurrect them. The 05L spec must (a) make the legacy seed **refuse the live profile** (and any database that already has a `SEED` batch row in `catalog_import_batches`, unless an explicit
    legacy-acknowledge flag is given) or remove the Kenney products from the legacy seed for non-CI use, keeping CI green or migrating the CI tests that depend on them, and (b) decide the fate of the **three legacy vendors** (`lal-ev`, `mera-form`,
    `odak-nesne`): kept untouched, retired or deleted, and what happens to their public password. Default until the owner decides: kept, never reset by anything new; this is one of the points the 05L owner question will ask. The importer vendors of

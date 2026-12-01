@@ -64,7 +64,7 @@ Line numbers are from the reviews; re-check them.
 16. **e2e hygiene** (`e2e/web/vendor-overview.spec.ts`):
     - Do not create a SUPER_ADMIN by raw SQL with a known password in the dev database.
     - Use the seeded admin (`admin@keyif.local`; read the password from the root `.env` `ADMIN_PASSWORD` in the spec
-      setup, default `admin12345`).
+      setup, default the former dev admin default).
     - If that is impossible, create the admin with a random password and make cleanup run even when a test fails
       (`try/finally` around the suite, or Playwright's `afterAll` plus a pre-run cleanup of leftovers by e-mail
       prefix).

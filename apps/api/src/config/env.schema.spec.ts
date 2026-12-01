@@ -212,3 +212,105 @@ describe('SQ-02a enrichment model', () => {
     expect(() => validateEnv({ ...base, AI_ENRICH_MODEL: 'secret-unpriced-value' })).not.toThrow('secret-unpriced-value');
   });
 });
+
+describe('M1 phone admin settings', () => {
+  it('are unset by default (no cap; the MD1 area set applies only on the phone surface)', () => {
+    const env = validateEnv({ ...BASE });
+    expect(env.APP_ADMIN_AREAS).toBeUndefined();
+    expect(env.APP_ADMIN_SESSION_TTL).toBeUndefined();
+    expect(validateEnv({ ...BASE, APP_ADMIN_AREAS: '', APP_ADMIN_SESSION_TTL: '' }).APP_ADMIN_SESSION_TTL).toBeUndefined();
+  });
+  it('accept a valid list and duration', () => {
+    const env = validateEnv({ ...BASE, APP_ADMIN_AREAS: 'vendors,catalog', APP_ADMIN_SESSION_TTL: '12h' });
+    expect(env.APP_ADMIN_AREAS).toBe('vendors,catalog');
+    expect(env.APP_ADMIN_SESSION_TTL).toBe('12h');
+  });
+  it('stop the boot on an unknown area, an empty list or a malformed duration', () => {
+    expect(() => validateEnv({ ...BASE, APP_ADMIN_AREAS: 'vendors,costs' })).toThrow(/APP_ADMIN_AREAS: unknown area\(s\): costs/);
+    expect(() => validateEnv({ ...BASE, APP_ADMIN_AREAS: ' , ' })).toThrow(/APP_ADMIN_AREAS: names no area/);
+    expect(() => validateEnv({ ...BASE, APP_ADMIN_SESSION_TTL: '12 hours' })).toThrow(/APP_ADMIN_SESSION_TTL/);
+  });
+});
+
+describe('M2 sign-in code settings', () => {
+  it('are off by default and need no key then', () => {
+    const env = validateEnv({ ...BASE });
+    expect(env.MFA_ADMIN).toBe('off');
+    expect(env.MFA_VENDOR).toBe('off');
+    expect(env.MFA_ENCRYPTION_KEY).toBeUndefined();
+  });
+  it('require MFA_ENCRYPTION_KEY (>= 32 characters) as soon as either flag is on, in every environment', () => {
+    for (const NODE_ENV of ['development', 'test', 'production']) {
+      expect(() => validateEnv({ ...BASE, NODE_ENV, CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32), MFA_ADMIN: 'required' })).toThrow(/MFA_ENCRYPTION_KEY: is required/);
+      expect(() => validateEnv({ ...BASE, NODE_ENV, CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32), MFA_VENDOR: 'optional' })).toThrow(/MFA_ENCRYPTION_KEY: is required/);
+    }
+    expect(() => validateEnv({ ...BASE, MFA_ADMIN: 'optional', MFA_ENCRYPTION_KEY: 'short' })).toThrow(/MFA_ENCRYPTION_KEY/);
+    expect(validateEnv({ ...BASE, MFA_ADMIN: 'required', MFA_ENCRYPTION_KEY: 'm'.repeat(32) }).MFA_ADMIN).toBe('required');
+  });
+  it('refuse unknown values and a previous key equal to the current one', () => {
+    expect(() => validateEnv({ ...BASE, MFA_ADMIN: 'on' })).toThrow(/MFA_ADMIN/);
+    expect(() => validateEnv({ ...BASE, MFA_VENDOR: 'required' })).toThrow(/MFA_VENDOR/);
+    expect(() => validateEnv({ ...BASE, MFA_ENCRYPTION_KEY: 'm'.repeat(32), MFA_ENCRYPTION_KEY_PREVIOUS: 'm'.repeat(32) })).toThrow(/MFA_ENCRYPTION_KEY_PREVIOUS/);
+  });
+});
+
+describe('M3 sign-in records, new-device mail and login backoff', () => {
+  it('are off by default', () => {
+    const env = validateEnv({ ...BASE });
+    expect(env.AUTH_EVENTS).toBe('off');
+    expect(env.AUTH_NEW_DEVICE_MAIL).toBe('off');
+    expect(env.LOGIN_BACKOFF).toBe('off');
+  });
+  it('accept on, refuse other values, and refuse the mail without the records', () => {
+    expect(validateEnv({ ...BASE, AUTH_EVENTS: 'on', AUTH_NEW_DEVICE_MAIL: 'on', LOGIN_BACKOFF: 'on' }).AUTH_NEW_DEVICE_MAIL).toBe('on');
+    expect(() => validateEnv({ ...BASE, AUTH_EVENTS: 'true' })).toThrow(/AUTH_EVENTS/);
+    expect(() => validateEnv({ ...BASE, AUTH_NEW_DEVICE_MAIL: 'on' })).toThrow(/AUTH_NEW_DEVICE_MAIL: needs AUTH_EVENTS=on/);
+  });
+});
+
+describe('M4 step-up', () => {
+  it('is off by default and accepts log and enforce only', () => {
+    expect(validateEnv({ ...BASE }).STEP_UP).toBe('off');
+    expect(validateEnv({ ...BASE, STEP_UP: 'log' }).STEP_UP).toBe('log');
+    expect(validateEnv({ ...BASE, STEP_UP: 'enforce' }).STEP_UP).toBe('enforce');
+    expect(() => validateEnv({ ...BASE, STEP_UP: 'on' })).toThrow(/STEP_UP/);
+  });
+});
+
+describe('subdomains P2 mail link bases', () => {
+  const facade = (raw: Record<string, unknown>) => {
+    const env = validateEnv({ ...BASE, ...raw });
+    return new AppConfigService({ get: (name: keyof typeof env) => env[name] } as never);
+  };
+  it('are unset by default and an empty value counts as unset: every audience gets WEB_PUBLIC_URL unchanged', () => {
+    for (const raw of [{}, { PARTNER_PUBLIC_URL: '', ADMIN_PUBLIC_URL: ' ' }]) {
+      const env = validateEnv({ ...BASE, WEB_PUBLIC_URL: 'https://renoda.app/', ...raw });
+      expect(env.PARTNER_PUBLIC_URL).toBeUndefined();
+      expect(env.ADMIN_PUBLIC_URL).toBeUndefined();
+      const config = facade({ WEB_PUBLIC_URL: 'https://renoda.app/', ...raw });
+      // byte-for-byte today's base, a trailing slash included
+      for (const audience of ['web', 'partner', 'admin'] as const) expect(config.publicUrlFor(audience)).toBe('https://renoda.app/');
+    }
+  });
+  it('accept an http(s) origin, drop a trailing slash, and give each audience its own base', () => {
+    const raw = { WEB_PUBLIC_URL: 'https://renoda.app', PARTNER_PUBLIC_URL: 'https://partner.renoda.app/', ADMIN_PUBLIC_URL: 'https://admin.renoda.app' };
+    expect(validateEnv({ ...BASE, ...raw }).PARTNER_PUBLIC_URL).toBe('https://partner.renoda.app');
+    const config = facade(raw);
+    expect(config.publicUrlFor('web')).toBe('https://renoda.app');
+    expect(config.publicUrlFor('partner')).toBe('https://partner.renoda.app');
+    expect(config.publicUrlFor('admin')).toBe('https://admin.renoda.app');
+    expect(validateEnv({ ...BASE, ADMIN_PUBLIC_URL: 'http://localhost:5174' }).ADMIN_PUBLIC_URL).toBe('http://localhost:5174');
+  });
+  it('stop the boot on a malformed value, a path, a query or another scheme', () => {
+    for (const key of ['PARTNER_PUBLIC_URL', 'ADMIN_PUBLIC_URL']) {
+      for (const bad of ['partner.renoda.app', 'https://partner.renoda.app/vendor', 'https://partner.renoda.app/?x=1', 'ftp://partner.renoda.app', 'javascript:alert(1)']) {
+        expect(() => validateEnv({ ...BASE, [key]: bad }), `${key}=${bad}`).toThrow(new RegExp(key));
+      }
+    }
+  });
+  it('require https in production', () => {
+    const prod = { ...BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32) };
+    expect(() => validateEnv({ ...prod, PARTNER_PUBLIC_URL: 'http://partner.renoda.app' })).toThrow(/PARTNER_PUBLIC_URL: must use https in production/);
+    expect(() => validateEnv({ ...prod, ADMIN_PUBLIC_URL: 'http://admin.renoda.app' })).toThrow(/ADMIN_PUBLIC_URL: must use https in production/);
+  });
+});

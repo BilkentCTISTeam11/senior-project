@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { loginWithRetry, skipOrFail, tokenOrThrow } from './modularAuth';
+import { seedAdminPassword } from './seedAccounts';
 
 /**
  * MOD-3a §2.4: the standalone modular sofa configurator (`/configure/:systemSlug`), end to end in the browser. Needs the
@@ -13,7 +14,6 @@ import { loginWithRetry, skipOrFail, tokenOrThrow } from './modularAuth';
 const FLAG_OFF = process.env.E2E_MODULAR_OFF === '1';
 const SLUG = 'e2e-bagley-config';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? 'admin@keyif.local';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? 'admin12345';
 const USER_EMAIL = 'e2e-bagley-user@test.local';
 /** The fixed password the fixture gives its end user. */
 const USER_PASSWORD = 'e2e-analyst-password-1';
@@ -66,7 +66,7 @@ const MAPPING: [string, string, string][] = [
 async function ensureSystem(request: APIRequestContext) {
   const existing = await request.get(`/api/v1/modular-systems/${SLUG}`);
   if (existing.ok()) return;
-  const headers = { authorization: `Bearer ${await tokenOf(request, ADMIN_EMAIL, ADMIN_PASSWORD)}` };
+  const headers = { authorization: `Bearer ${await tokenOf(request, ADMIN_EMAIL, seedAdminPassword())}` };
   const vendors = (await (await request.get('/api/v1/admin/vendors?q=E2E%20Bagley%20config', { headers })).json()) as { items: { id: string; slug: string }[] };
   const vendorId = vendors.items.find((v) => v.slug === 'e2e-bagley-config')!.id;
   type Node = { id: string; slug: string; children: Node[] };

@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/api/v1/admin/accounts/{id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** M3: a member's open sessions */
+        get: operations["AdminAccountSessionsController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/accounts/{id}/sessions/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M3: close every session of a member (audited `account.sessions_close`); access tokens stop at once */
+        post: operations["AdminAccountSessionsController_closeAll_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/admins": {
         parameters: {
             query?: never;
@@ -117,6 +151,23 @@ export interface paths {
         put?: never;
         /** Enable a disabled member again */
         post: operations["AdminTeamController_enable_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/admins/{userId}/mfa/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M2: remove a member's sign-in code and recovery codes (lost phone); sessions are closed; the next sign-in sets a new one up */
+        post: operations["AdminTeamController_resetMfa_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2384,6 +2435,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M5: bind this session to a key in the phone (right after sign-in; once per session) */
+        post: operations["DeviceController_bind_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/forgot-password": {
         parameters: {
             query?: never;
@@ -2429,6 +2497,74 @@ export interface paths {
         put?: never;
         /** Revoke the current session */
         post: operations["AuthController_logout_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** M2: whether the signed-in account has a sign-in code, and whether it is required */
+        get: operations["AuthController_mfaStatus_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/enroll/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M2: confirm the set-up with a first code; returns tokens and ten recovery codes (shown once); closes other sessions */
+        post: operations["AuthController_mfaEnrollConfirm_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/enroll/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M2: start setting the sign-in code up (enrollment ticket, or a signed-in session with its password). Admins: admin surface only */
+        post: operations["AuthController_mfaEnrollStart_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M2: second sign-in step: the ticket from 401 MFA_REQUIRED plus a code (or a recovery code) */
+        post: operations["AuthController_mfaVerify_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2531,6 +2667,75 @@ export interface paths {
         get: operations["AuthController_session_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** M3: my open sessions (device, surface, country, sign-in and last activity) */
+        get: operations["SessionsController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sessions/others/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M3: close every session except this one */
+        post: operations["SessionsController_closeOthers_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sessions/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M3: close one of my sessions (this one included); another account's session id answers 404 */
+        post: operations["SessionsController_close_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/step-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** M4: what the fresh check asks of this account, and until when this session is fresh */
+        get: operations["StepUpController_status_v1"];
+        put?: never;
+        /** M4: pass the fresh check (the sign-in code, or the password for an account without one); wrong input answers 403 STEP_UP_CODE_INVALID or STEP_UP_PASSWORD_INVALID */
+        post: operations["StepUpController_verify_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6249,6 +6454,21 @@ export interface components {
             type: "MATERIAL" | "COLOUR" | "FINISH";
             value: string;
         };
+        BindDeviceDto: {
+            /** @description True when the key lives in the Secure Enclave or the Android hardware keystore */
+            hardwareBacked: boolean;
+            /** @enum {string} */
+            platform: "ios" | "android";
+            /** @description ECDSA-SHA256 signature (DER, base64) of "renoda-device-bind-v1\n<sid>\n<publicKey>" */
+            proof: string;
+            /** @description EC P-256 public key, SubjectPublicKeyInfo DER in base64 */
+            publicKey: string;
+        };
+        BindDeviceResponse: {
+            /** Format: date-time */
+            boundAt: string;
+            deviceId: string;
+        };
         BindOwnerDto: {
             /**
              * @description The mailbox that takes over the vendor (lower-cased and trimmed).
@@ -9491,6 +9711,52 @@ export interface components {
             /** Format: date-time */
             sentAt: string;
         };
+        MfaEnrollConfirmDto: {
+            /** @example 123456 */
+            code: string;
+            /** @description The same ticket as for the start, if the set-up began from a sign-in. */
+            ticket?: string;
+        };
+        MfaEnrollConfirmResponse: {
+            accessToken: string;
+            expiresIn: number;
+            /** @description Ten single-use recovery codes; shown once, never again. */
+            recoveryCodes: string[];
+            refreshToken: string;
+        };
+        MfaEnrollStartDto: {
+            /** @description The current password; required when a signed-in session (no ticket) sets the code up. */
+            password?: string;
+            /** @description The ticket from the 401 MFA_ENROLL_REQUIRED answer; without it the signed-in session is used. */
+            ticket?: string;
+        };
+        MfaEnrollStartResponse: {
+            /** @description otpauth:// link (also shown as a QR code). */
+            otpauthUri: string;
+            /** @description Base32 secret for manual entry; shown once, never again. */
+            secret: string;
+        };
+        MfaStatusResponse: {
+            enabled: boolean;
+            /** @enum {string} */
+            mode: "off" | "optional" | "required";
+            recoveryCodesLeft: number;
+            required: boolean;
+        };
+        MfaVerifyDto: {
+            /**
+             * @description Six digits from the authenticator app.
+             * @example 123456
+             */
+            code?: string;
+            /**
+             * @description One of the recovery codes shown at set-up (each works once).
+             * @example ABCDE-FGHIJ
+             */
+            recoveryCode?: string;
+            /** @description The ticket from the 401 MFA_REQUIRED answer of the sign-in. */
+            ticket: string;
+        };
         ModelCreditResponse: {
             /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
             attribution: string;
@@ -10644,6 +10910,8 @@ export interface components {
             used: number;
         };
         RefreshDto: {
+            /** @description M5: ECDSA-SHA256 signature (DER, base64) of "renoda-device-refresh-v1\n<refreshToken>" by the key this session is bound to (phone only). */
+            deviceSignature?: string;
             /** @description Refresh token; may also be sent as the httpOnly cookie. */
             refreshToken?: string;
         };
@@ -11015,6 +11283,9 @@ export interface components {
             /** @description Rooms on a home level with no building level */
             unmapped: components["schemas"]["ScheduleAreaPairResponse"];
         };
+        SessionListResponse: {
+            sessions: components["schemas"]["SessionViewResponse"][];
+        };
         SessionPoseResponse: {
             /** @description The scan session that gave the pose (its UUID); the unplaced spaces of one home with the same key are one block */
             key: string;
@@ -11032,6 +11303,23 @@ export interface components {
             vendorId?: string;
             /** @enum {string} */
             vendorStatus?: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+        };
+        SessionViewResponse: {
+            /** @description Country code from Cloudflare, when known */
+            country?: string | null;
+            /** @description The session this request was made with */
+            current: boolean;
+            /** @description Coarse device label, e.g. "Chrome · macOS" */
+            device: string;
+            id: string;
+            /** Format: date-time */
+            lastActiveAt: string;
+            /** Format: date-time */
+            signedInAt?: string | null;
+            surface?: string | null;
+        };
+        SessionsClosedResponse: {
+            closed: number;
         };
         ShareCreatedResponse: {
             /** Format: date-time */
@@ -11055,6 +11343,35 @@ export interface components {
         };
         /** @enum {string} */
         SpaceKind: "ROOM" | "CORRIDOR" | "STAIR_HALL" | "OUTDOOR" | "OTHER";
+        StepUpDto: {
+            /**
+             * @description Six digits from the authenticator app (accounts with a sign-in code).
+             * @example 123456
+             */
+            code?: string;
+            /** @description The account password (accounts without a sign-in code). */
+            password?: string;
+        };
+        StepUpResponse: {
+            /**
+             * Format: date-time
+             * @description Until when risky actions of this session need no new check
+             */
+            freshUntil: string;
+            windowSeconds: number;
+        };
+        StepUpStatusResponse: {
+            /** Format: date-time */
+            freshUntil?: string | null;
+            /**
+             * @description What POST /auth/step-up asks of this account
+             * @enum {string}
+             */
+            method: "totp" | "password";
+            /** @enum {string} */
+            mode: "log" | "enforce";
+            windowSeconds: number;
+        };
         StockUpdateDto: {
             items: components["schemas"]["StockUpdateItemDto"][];
         };
@@ -12139,6 +12456,57 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    AdminAccountSessionsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionListResponse"];
+                };
+            };
+        };
+    };
+    AdminAccountSessionsController_closeAll_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionsClosedResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     AdminTeamController_list_v1: {
         parameters: {
             query?: never;
@@ -12186,11 +12554,14 @@ export interface operations {
             };
         };
         responses: {
-            201: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -12247,11 +12618,14 @@ export interface operations {
             };
         };
         responses: {
-            201: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -12270,11 +12644,36 @@ export interface operations {
             };
         };
         responses: {
-            201: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AdminTeamController_resetMfa_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -12293,11 +12692,14 @@ export interface operations {
             };
         };
         responses: {
-            200: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -12312,11 +12714,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            200: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -14260,11 +14665,14 @@ export interface operations {
             };
         };
         responses: {
-            200: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -15122,11 +15530,14 @@ export interface operations {
             };
         };
         responses: {
-            200: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -15566,6 +15977,15 @@ export interface operations {
                     "application/json": components["schemas"]["BindOwnerResponse"];
                 };
             };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description VENDOR_NOT_IMPORTED, VENDOR_ALREADY_BOUND or EMAIL_TAKEN */
             409: {
                 headers: {
@@ -15866,6 +16286,37 @@ export interface operations {
             };
         };
     };
+    DeviceController_bind_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindDeviceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BindDeviceResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     AuthController_forgotPassword_v1: {
         parameters: {
             query?: never;
@@ -15944,6 +16395,126 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AuthController_mfaStatus_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaStatusResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AuthController_mfaEnrollConfirm_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaEnrollConfirmDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaEnrollConfirmResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AuthController_mfaEnrollStart_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaEnrollStartDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaEnrollStartResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AuthController_mfaVerify_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaVerifyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPairResponse"];
+                };
             };
             default: {
                 headers: {
@@ -16123,6 +16694,147 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SessionsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionListResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SessionsController_closeOthers_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionsClosedResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SessionsController_close_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionsClosedResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    StepUpController_status_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepUpStatusResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    StepUpController_verify_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepUpResponse"];
                 };
             };
             default: {
@@ -21673,11 +22385,14 @@ export interface operations {
             };
         };
         responses: {
-            201: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -22564,11 +23279,14 @@ export interface operations {
             };
         };
         responses: {
-            201: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -22621,11 +23339,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            204: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };

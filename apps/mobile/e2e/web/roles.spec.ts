@@ -1,4 +1,5 @@
 import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
+import { seedAdminPassword, seedVendorPassword } from './seedAccounts';
 
 const origin = 'http://localhost:8081';
 async function login(page: Page, email: string, password: string, returnTo = '/rooms') {
@@ -15,7 +16,7 @@ test('approved vendor lands on Overview, uses Inbox and More, and cannot mount c
   page.on('request', (request) => { if (customerEndpoints.test(request.url())) forbidden.push(request.url()); });
   const vendorResponse = page.waitForResponse((res) => res.url().endsWith('/api/v1/vendor/me') && res.status() === 200);
   const unreadResponse = page.waitForResponse((res) => res.url().endsWith('/api/v1/inquiries/unread-count') && res.status() === 200);
-  await login(page, 'mera-form@vendor.keyif.local', 'vendor12345');
+  await login(page, 'mera-form@vendor.keyif.local', seedVendorPassword());
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open the full web panel', exact: true })).toBeVisible();
   await expect(page.getByTestId('vendor-status-banner')).toHaveText('Your account is approved — you can publish your products.');
@@ -44,7 +45,7 @@ test('approved vendor lands on Overview, uses Inbox and More, and cannot mount c
 test('admin lands on its shell and cannot mount storefront or customer screens', async ({ page }) => {
   const forbidden: string[] = [];
   page.on('request', (request) => { if (customerEndpoints.test(request.url()) || request.url().includes('/api/v1/inquiries/')) forbidden.push(request.url()); });
-  await login(page, 'admin@keyif.local', 'admin12345', '/favorites');
+  await login(page, 'admin@keyif.local', seedAdminPassword(), '/favorites');
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
   await expect(page.getByText('Admin tools are coming to the app', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open the full web panel', exact: true })).toBeVisible();
@@ -96,7 +97,7 @@ for (const signedIn of [true, false]) {
   test(`${signedIn ? 'signed-in' : 'signed-out'} vendor opens a thread deep link and Back returns to the vendor shell`, async ({ page, request }) => {
     const id = await createVendorThread(request);
     if (signedIn) {
-      await login(page, 'mera-form@vendor.keyif.local', 'vendor12345');
+      await login(page, 'mera-form@vendor.keyif.local', seedVendorPassword());
       await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
     }
     await page.goto(`${origin}/messages/${id}`);
@@ -104,7 +105,7 @@ for (const signedIn of [true, false]) {
       await expect(page.getByText('Messages need an account', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'Sign in', exact: true }).click();
       await page.getByTestId('login-email').fill('mera-form@vendor.keyif.local');
-      await page.getByTestId('login-password').fill('vendor12345');
+      await page.getByTestId('login-password').fill(seedVendorPassword());
       await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     }
     await expect(page).toHaveURL(`${origin}/messages/${id}`);

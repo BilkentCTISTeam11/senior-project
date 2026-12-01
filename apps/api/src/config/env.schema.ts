@@ -4,6 +4,7 @@ import { isAiModelPriced } from '../ai/ai-pricing';
 import { evidenceStorageError } from './evidence-storage';
 import { layoutCaptureDirError } from './layout-capture-dir';
 import { privateStorageProblems } from './private-storage.config';
+import { parseAdminAreas } from '../admin/admin-areas';
 
 /** Empty or blank counts as unset (compose passes `${X:-}` as an empty string). */
 const optionalString = z
@@ -14,6 +15,21 @@ const optionalString = z
 const bool = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
   .transform((v) => v === true || v === 'true' || v === '1');
+
+/**
+ * An http(s) origin for mail links, e.g. `https://partner.renoda.app`: no path, query or fragment, so `${base}/vendor` is
+ * always a well-formed link (a trailing slash is dropped).
+ */
+const publicBaseUrl = z
+  .string()
+  .url()
+  .refine((v) => {
+    if (!URL.canParse(v)) return false; // the url() issue above already names it; refinements still run after it
+    const u = new URL(v);
+    return (u.protocol === 'https:' || u.protocol === 'http:') && u.pathname === '/' && !u.search && !u.hash && !u.username && !u.password;
+  }, 'must be an http(s) origin without a path, e.g. https://partner.renoda.app')
+  .transform((v) => v.replace(/\/+$/, ''))
+  .optional();
 
 /** Largest accepted value of a monthly AI budget setting, in USD: far above any real budget, far below an unlimited one. */
 export const AI_BUDGET_MAX_USD = 100_000;
@@ -29,6 +45,13 @@ export const envSchema = z.object({
   API_PORT: z.coerce.number().int().positive().default(3000),
   API_PUBLIC_URL: z.string().url().default('http://localhost:3000'),
   WEB_PUBLIC_URL: z.string().url().default('http://localhost:5173'),
+  /**
+   * Subdomains P2 (docs/architecture/subdomains-partner-admin.md 3.6): the base of the links in mails to vendors
+   * (https://partner.renoda.app) and to admins (https://admin.renoda.app). Unset or empty = WEB_PUBLIC_URL, i.e. every mail
+   * is exactly what it was before. Set both only at stage 2, together with LEGACY_PANEL_REDIRECTS=on.
+   */
+  PARTNER_PUBLIC_URL: optionalString.pipe(publicBaseUrl),
+  ADMIN_PUBLIC_URL: optionalString.pipe(publicBaseUrl),
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
   /** Set to false only on a developer machine to run browser E2E suites; ignored in production. */
   RATE_LIMIT_ENABLED: bool.default(true),
@@ -147,6 +170,56 @@ export const envSchema = z.object({
   CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS: optionalString.pipe(z.string().min(32).optional()),
   JWT_ACCESS_TTL: z.string().default('15m'),
   JWT_REFRESH_TTL: z.string().default('30d'),
+  /**
+   * M1 (docs/architecture/mobile-admin-vendor-access.md): only read on the phone surface (`X-Renoda-Surface: app`, which Caddy
+   * sends only once MOBILE_SURFACE=app). APP_ADMIN_AREAS: comma-separated console areas an admin may use there; unset = the
+   * founder's MD1 set (everything except `admins` and `settings`). An unknown name stops the boot. APP_ADMIN_SESSION_TTL: the
+   * longest an admin session started or refreshed on the phone lives after its sign-in (e.g. `12h`); unset = no cap (today).
+   */
+  APP_ADMIN_AREAS: optionalString,
+  APP_ADMIN_SESSION_TTL: optionalString.pipe(z.string().regex(/^\d+[smhd]$/, 'must look like 12h').optional()),
+  /**
+   * M2 (docs/architecture/mobile-admin-vendor-access.md O2): the sign-in code (TOTP) after the password.
+   * MFA_ADMIN: `off` (today), `optional` (asked only of admins who set one up), `required` (every admin, every surface; an admin
+   * without one can set it up only on the admin surface, X-Renoda-Surface: admin, i.e. ADMIN_HOST behind Access; elsewhere the
+   * sign-in is refused). MFA_VENDOR: `off` or `optional` (vendors who set one up are asked for it).
+   * MFA_ENCRYPTION_KEY encrypts the stored secrets (>= 32 characters, never derived from another secret); required as soon as
+   * either flag is not `off`, in every environment. Rotation: move the old value to MFA_ENCRYPTION_KEY_PREVIOUS and set a new one;
+   * rows name the key that sealed them. Losing both keys means every factor has to be set up again.
+   */
+  MFA_ADMIN: z.enum(['off', 'optional', 'required']).default('off'),
+  MFA_VENDOR: z.enum(['off', 'optional']).default('off'),
+  MFA_ENCRYPTION_KEY: optionalString.pipe(z.string().min(32).optional()),
+  MFA_ENCRYPTION_KEY_PREVIOUS: optionalString.pipe(z.string().min(32).optional()),
+  /**
+   * M3 (docs/architecture/mobile-admin-vendor-access.md O6), all `off` by default (today's behaviour).
+   * AUTH_EVENTS: `on` records sign-ins (success, failure, wrong code, token reuse, closed session) in `auth_events` with the
+   * surface, a coarse device label, a coarse address (IPv4 /24, IPv6 /48) and the Cloudflare country, and opens the session list
+   * with remote sign-out (`/auth/sessions`, and for admins `/admin/accounts/:id/sessions`). Records are deleted after 90 days (MD6).
+   * AUTH_NEW_DEVICE_MAIL: `on` mails the account owner after a sign-in from a device not seen in the last 90 days; needs
+   * AUTH_EVENTS=on. LOGIN_BACKOFF: `on` adds a growing wait per account and address after repeated wrong passwords (never a hard
+   * lock), on top of the per-address limit of the login route.
+   */
+  AUTH_EVENTS: z.enum(['off', 'on']).default('off'),
+  AUTH_NEW_DEVICE_MAIL: z.enum(['off', 'on']).default('off'),
+  LOGIN_BACKOFF: z.enum(['off', 'on']).default('off'),
+  /**
+   * M4 (docs/architecture/mobile-admin-vendor-access.md O5): a fresh check before risky actions (routes marked `@StepUp()`).
+   * `off` (default, today's behaviour): nothing is asked and `/auth/step-up` answers 404. `log`: nothing is asked; a risky request
+   * without a fresh check is let through and recorded (an auth_events row while AUTH_EVENTS=on, else a log line). `enforce`: such a
+   * request answers 403 STEP_UP_REQUIRED until the session passes `/auth/step-up` (the sign-in code, or the password for an
+   * account without one); the check holds for five minutes.
+   */
+  STEP_UP: z.enum(['off', 'log', 'enforce']).default('off'),
+  /**
+   * M5 (docs/architecture/mobile-admin-vendor-access.md O3): sessions bound to a key in the phone's secure hardware.
+   * `off` (default, today's behaviour): `/auth/device` answers 404 and refresh is unchanged (no extra query). `log`: the phone binds
+   * its key at sign-in and signs every refresh; a missing or wrong signature, or an unbound session on the phone (`app`) surface,
+   * is recorded (DEVICE_CHECK_FAILED in auth_events while AUTH_EVENTS=on, else a log line) and the refresh goes ahead, so old
+   * sessions keep working. `enforce`: such a refresh answers 401 (DEVICE_SIGNATURE_REQUIRED, DEVICE_SIGNATURE_INVALID or
+   * DEVICE_BINDING_REQUIRED); the web's cookie sessions are never bound and keep working.
+   */
+  DEVICE_BINDING: z.enum(['off', 'log', 'enforce']).default('off'),
 
   S3_ENDPOINT: z.string().url(),
   S3_REGION: z.string().default('auto'),
@@ -269,14 +342,32 @@ export const envSchema = z.object({
   ASSET_MAX_TEXTURE_PX: z.coerce.number().int().default(2048),
 
   ADMIN_EMAIL: z.string().email().default('admin@keyif.local'),
-  ADMIN_PASSWORD: z.string().min(8).default('admin12345'),
+  // Read only by the dev seed (prisma/seed.ts) and `bootstrap/cli.js --create-admin`; no default, blank means unset.
+  ADMIN_PASSWORD: optionalString,
 }).superRefine((env, ctx) => {
   if (env.CUSTOM_STORAGE_ENABLED && !env.CUSTOM_FURNITURE_ENABLED) {
     ctx.addIssue({ code: 'custom', path: ['CUSTOM_STORAGE_ENABLED'], message: 'needs CUSTOM_FURNITURE_ENABLED=true (storage runs are CV3 custom furniture)' });
   }
   for (const problem of privateStorageProblems(env)) ctx.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
+  for (const key of ['PARTNER_PUBLIC_URL', 'ADMIN_PUBLIC_URL'] as const) {
+    if (env.NODE_ENV === 'production' && env[key]?.startsWith('http:')) ctx.addIssue({ code: 'custom', path: [key], message: 'must use https in production' });
+  }
   if (env.NODE_ENV === 'production' && !env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY'], message: 'is required in production (>= 32 characters, kept for as long as consent evidence is kept)' });
+  }
+  if (env.APP_ADMIN_AREAS) {
+    const { areas, unknown } = parseAdminAreas(env.APP_ADMIN_AREAS);
+    if (unknown.length > 0) ctx.addIssue({ code: 'custom', path: ['APP_ADMIN_AREAS'], message: `unknown area(s): ${unknown.join(', ')}` });
+    else if (areas.length === 0) ctx.addIssue({ code: 'custom', path: ['APP_ADMIN_AREAS'], message: 'names no area' });
+  }
+  if (env.AUTH_NEW_DEVICE_MAIL === 'on' && env.AUTH_EVENTS !== 'on') {
+    ctx.addIssue({ code: 'custom', path: ['AUTH_NEW_DEVICE_MAIL'], message: 'needs AUTH_EVENTS=on (the new-device check reads the sign-in records)' });
+  }
+  if ((env.MFA_ADMIN !== 'off' || env.MFA_VENDOR !== 'off') && !env.MFA_ENCRYPTION_KEY) {
+    ctx.addIssue({ code: 'custom', path: ['MFA_ENCRYPTION_KEY'], message: 'is required while MFA_ADMIN or MFA_VENDOR is not off (>= 32 characters)' });
+  }
+  if (env.MFA_ENCRYPTION_KEY_PREVIOUS && env.MFA_ENCRYPTION_KEY_PREVIOUS === env.MFA_ENCRYPTION_KEY) {
+    ctx.addIssue({ code: 'custom', path: ['MFA_ENCRYPTION_KEY_PREVIOUS'], message: 'must differ from MFA_ENCRYPTION_KEY' });
   }
   if (env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS && env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS === env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS'], message: 'must differ from CONSENT_EVIDENCE_HMAC_KEY' });

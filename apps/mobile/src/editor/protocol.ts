@@ -9,6 +9,8 @@ import { z } from 'zod';
 export const HostToWebSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('auth/token'), accessToken: z.string().min(1).nullable() }),
   z.object({ type: z.literal('host/back') }),
+  // M4: the answer to the page's `auth/stepUp` (same requestId). `ok: true` follows a fresh `auth/token`; `false` = cancelled or failed.
+  z.object({ type: z.literal('auth/stepUpResult'), requestId: z.string().min(1).max(128), ok: z.boolean() }),
   z.object({ type: z.literal('locale'), lng: z.enum(['tr', 'en']) }),
   z.object({ type: z.literal('error'), message: z.string() }),
   // P3-6g: the stair editor's live draft for the 3D preview. `params` is validated by the receiver (StairParamsSchema).
@@ -61,6 +63,11 @@ export const MAX_WEB_MESSAGE_CHARS = 32 * 1024;
 export const WebToHostSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ready') }),
   z.object({ type: z.literal('auth/refresh'), requestId: z.string().min(1).max(128) }),
+  /**
+   * M4: the API answered 403 STEP_UP_REQUIRED. The host asks for the code (or the password, as `method` from the answer says) in
+   * its own native prompt, so the code never enters the page; it answers with `auth/stepUpResult`.
+   */
+  z.object({ type: z.literal('auth/stepUp'), requestId: z.string().min(1).max(128), method: z.enum(['totp', 'password']) }),
   z.object({
     type: z.literal('nav'),
     path: z.string().max(2048).startsWith('/').refine((p) => !p.startsWith('//'), 'relative path only'),

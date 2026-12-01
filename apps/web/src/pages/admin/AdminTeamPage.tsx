@@ -287,7 +287,7 @@ function ManageModal({ member, onClose }: { member: TeamMember; onClose: () => v
   const changeRole = useChangeRole();
   const action = useMemberAction();
   const [role, setRole] = useState<AdminRole>(member.role);
-  const [confirm, setConfirm] = useState<'disable' | 'enable' | 'sessions' | null>(null);
+  const [confirm, setConfirm] = useState<'disable' | 'enable' | 'sessions' | 'mfa' | null>(null);
   const error = changeRole.error ?? (confirm ? null : action.error);
 
   return (
@@ -337,6 +337,13 @@ function ManageModal({ member, onClose }: { member: TeamMember; onClose: () => v
               {t('admin.team.closeSessions')}
             </Button>
           </AdminWrite>
+          {member.mfaEnabled && (
+            <AdminWrite>
+              <Button variant="secondary" className={adminButton.secondary} onClick={() => setConfirm('mfa')}>
+                {t('admin.team.resetMfa')}
+              </Button>
+            </AdminWrite>
+          )}
           {member.status === 'ACTIVE' ? (
             <AdminWrite>
               <Button variant="danger" className={adminButton.danger} onClick={() => setConfirm('disable')}>
@@ -396,6 +403,17 @@ function ManageModal({ member, onClose }: { member: TeamMember; onClose: () => v
           error={action.error}
           onClose={() => setConfirm(null)}
           onConfirm={() => action.mutate({ userId: member.userId, action: 'sessions/revoke' }, { onSuccess: onClose })}
+        />
+      )}
+      {confirm === 'mfa' && (
+        <ConfirmModal
+          title={t('admin.team.resetMfaTitle', { name: member.name })}
+          description={t('admin.team.resetMfaBody')}
+          confirmLabel={t('admin.team.resetMfa')}
+          pending={action.isPending}
+          error={action.error}
+          onClose={() => setConfirm(null)}
+          onConfirm={() => action.mutate({ userId: member.userId, action: 'mfa/reset' }, { onSuccess: onClose })}
         />
       )}
     </div>

@@ -3,6 +3,7 @@ import { availableParallelism } from 'node:os';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type Env } from './env.schema';
+import { type AdminArea, DEFAULT_APP_ADMIN_AREAS, parseAdminAreas } from '../admin/admin-areas';
 import { evidenceProbeUrlBases } from './evidence-storage';
 import { privateBucketCredentials, type PrivateS3Options } from './private-storage.config';
 
@@ -13,6 +14,9 @@ export interface ConsentEvidenceKey {
 }
 const DEV_CONSENT_EVIDENCE_KEY = 'dev-only-consent-evidence-key-not-for-production';
 const keyWithId = (key: string): ConsentEvidenceKey => ({ id: createHash('sha256').update(key).digest('hex').slice(0, 8), key });
+
+/** Who a mail link is for: the consumer site, the vendor (partner) site or the admin console (subdomains P2). */
+export type MailAudience = 'web' | 'partner' | 'admin';
 
 /** One worker per spare CPU, at most 2: the solver is the only heavy work, and the API process itself needs a core. */
 export const defaultSolverWorkers = (cpus: number = availableParallelism()): number => Math.max(1, Math.min(2, cpus - 1));
@@ -109,6 +113,16 @@ export class AppConfigService {
     return this.get('WEB_PUBLIC_URL');
   }
 
+  /**
+   * Subdomains P2: the base of a mail link for its audience (`web` = consumers, `partner` = vendors, `admin` = admins). An unset
+   * PARTNER_PUBLIC_URL / ADMIN_PUBLIC_URL falls back to WEB_PUBLIC_URL unchanged, so links stay what they were.
+   */
+  publicUrlFor(audience: MailAudience): string {
+    if (audience === 'partner') return this.get('PARTNER_PUBLIC_URL') ?? this.webUrl;
+    if (audience === 'admin') return this.get('ADMIN_PUBLIC_URL') ?? this.webUrl;
+    return this.webUrl;
+  }
+
   get corsOrigins(): string[] {
     return this.get('CORS_ORIGINS')
       .split(',')
@@ -118,6 +132,49 @@ export class AppConfigService {
 
   get redisUrl(): string {
     return this.get('REDIS_URL');
+  }
+
+  /** M1: the admin toolbox on the phone (`app` surface). `sessionTtl` unset = no cap. */
+  get appAdmin(): { areas: readonly AdminArea[]; sessionTtl: string | undefined } {
+    const raw = this.get('APP_ADMIN_AREAS');
+    return { areas: raw ? parseAdminAreas(raw).areas : DEFAULT_APP_ADMIN_AREAS, sessionTtl: this.get('APP_ADMIN_SESSION_TTL') };
+  }
+
+  /**
+   * M2: the sign-in code settings. `keys` is empty while both flags are off and no key is set; ids are the first 8 hex
+   * characters of the key's SHA-256 (as for consent evidence), so a row names its key without revealing it.
+   */
+  get mfa(): {
+    admin: 'off' | 'optional' | 'required';
+    vendor: 'off' | 'optional';
+    keys: { current: ConsentEvidenceKey | null; previous: ConsentEvidenceKey | null };
+  } {
+    const current = this.get('MFA_ENCRYPTION_KEY');
+    const previous = this.get('MFA_ENCRYPTION_KEY_PREVIOUS');
+    return {
+      admin: this.get('MFA_ADMIN'),
+      vendor: this.get('MFA_VENDOR'),
+      keys: { current: current ? keyWithId(current) : null, previous: previous ? keyWithId(previous) : null },
+    };
+  }
+
+  /** M3: sign-in records and session list, the new-device mail, and the per-account wait after wrong passwords. */
+  get authEvents(): { enabled: boolean; newDeviceMail: boolean; loginBackoff: boolean } {
+    return {
+      enabled: this.get('AUTH_EVENTS') === 'on',
+      newDeviceMail: this.get('AUTH_EVENTS') === 'on' && this.get('AUTH_NEW_DEVICE_MAIL') === 'on',
+      loginBackoff: this.get('LOGIN_BACKOFF') === 'on',
+    };
+  }
+
+  /** M4: the fresh check before risky actions (`off`, `log`, `enforce`). Read on every request. */
+  get stepUp(): 'off' | 'log' | 'enforce' {
+    return this.get('STEP_UP');
+  }
+
+  /** M5: sessions bound to a key on the phone (`off`, `log`, `enforce`). Read on every request. */
+  get deviceBinding(): 'off' | 'log' | 'enforce' {
+    return this.get('DEVICE_BINDING');
   }
 
   get jwt(): {

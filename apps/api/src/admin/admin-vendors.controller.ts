@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiConflictResponse, ApiOkResponse, ApiOperation, ApiPro
 import { Transform } from 'class-transformer';
 import { IsDateString, IsEnum, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
 import { type Response } from 'express';
-import { AdminAreas } from './admin-access';
+import { AdminAreas, NotOnPhone } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { type AuthUser } from '../auth/auth.types';
@@ -19,6 +19,7 @@ import { ApiErrorDto } from '../common/dto/api-error.response';
 import { AdminVendorBindOwnerService, BindOwnerDto } from './admin-vendor-bind-owner.service';
 import { ACTIVE_WINDOW_DAYS, AdminVendorInsightsService } from './admin-vendor-insights.service';
 import { isPlatformVendor, PLATFORM_VENDOR_LOCKED } from '../config-lines/platform-owner';
+import { StepUp } from '../auth/step-up/step-up.guard';
 
 class BindOwnerResponse {
   @ApiProperty({ type: String }) vendorId!: string;
@@ -165,6 +166,7 @@ export class AdminVendorsController {
   }
 
   @Get('export.csv')
+  @NotOnPhone()
   @ApiOperation({ summary: 'Every vendor matching the filters as CSV (A01 "Dışa Aktar"; streamed, never truncated)' })
   @ApiProduces('text/csv')
   async export(@Query() query: VendorFilterQuery, @Res() res: Response): Promise<void> {
@@ -288,6 +290,7 @@ export class AdminVendorsController {
    * method is held by SUPER_ADMIN alone (ANALYST is read-only).
    */
   @Post(':id/bind-owner')
+  @StepUp('admin.vendor.bind_owner')
   @HttpCode(200)
   @AdminAreas('admins')
   @ApiOperation({ summary: 'Bind an importer-bound vendor to its real owner mailbox (superadmin); a password reset mail follows' })

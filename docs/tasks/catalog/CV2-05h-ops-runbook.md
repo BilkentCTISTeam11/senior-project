@@ -228,7 +228,7 @@ Check beforehand with the `long_transactions` query of 1.2 (it must be 0). Do **
 
 **Why.** A database that has only had `prisma migrate deploy` has categories, placement rules, placement types and policies (all from migrations) but **no plan definitions**. Registration then answers 500
 `No default END_USER plan seeded` (`AuthService.defaultPlan`), a vendor sign-up fails the same way for `VENDOR`, and the importer BLOCKs every record with `plan_vendor_free_missing`.
-`pnpm seed` is **not** the answer on live: it also seeds the admin with the default password and the legacy demo vendors (`lal-ev`, `mera-form`, `odak-nesne`, public password `vendor12345`) and products, and uploads to R2.
+`pnpm seed` is **not** the answer on live: it also seeds the admin and the legacy demo vendors (`lal-ev`, `mera-form`, `odak-nesne`) with development passwords and products, and uploads to R2.
 
 **What it writes** (`apps/api/src/bootstrap`, rehearsed by `apps/api/test/run-bootstrap.cjs`, including the compiled `dist/bootstrap/cli.js` laid out like the image): the six plan definitions (`user_free`, `user_premium_monthly`,
 `user_premium_annual`, `vendor_free`, `vendor_pro_monthly`, `vendor_pro_annual`; create-only, an existing row is never overwritten unless `--sync-plans`, which also demotes any other default of the audience) and the six room templates
@@ -237,7 +237,7 @@ exactly one default plan per audience, else it exits 1 with the codes (registrat
 Not needed (verified in code): `system_settings` (a missing key reads as its default) and `home_modules` (none = empty Discover page; admins create them).
 
 **The admin is opt-in.** `ADMIN_EMAIL`/`ADMIN_PASSWORD` are **ignored unless you pass `--create-admin`** (`ADMIN_EMAIL` doubles as the team mailbox and `.env.production.example` ships a placeholder password, so a half-set or placeholder env
-must not stop the plans). With the flag both must be set; the password must not be `admin12345` (refused whatever `NODE_ENV` is), a `<...>` placeholder, or shorter than 12 characters; an existing account is never modified and a non-admin
+must not stop the plans). With the flag both must be set; the password must not be the former dev admin default (refused whatever `NODE_ENV` is), a `<...>` placeholder, or shorter than 12 characters; an existing account is never modified and a non-admin
 account is never promoted. Use only letters, digits and `-_.` in a generated password: compose `env_file` expands `$` and treats ` #` as a comment, which would silently change the password. Sign in at once to verify it.
 
 **`exec` sees only the environment the container was created with.** Editing `infra/.env.production` now changes nothing for `c exec -T api ...` (a recreate, `c up -d --force-recreate api`, is a restart of a live service; avoid it). If the

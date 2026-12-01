@@ -9,6 +9,7 @@ import { Reflector } from '@nestjs/core';
 import { type Request } from 'express';
 import { type AuthUser } from '../auth/auth.types';
 import { Role, VendorMemberRole, VendorStatus } from '../generated/prisma/client';
+import { demoVendorsBlocked, mayUseDemoGatedAccount } from '../common/demo-vendors';
 import { PrismaService } from '../prisma/prisma.service';
 
 export const VENDOR_SCOPED_KEY = 'keyif:vendorScoped';
@@ -68,11 +69,22 @@ export class TenantGuard implements CanActivate {
     // Live lookup: a status decision or a removed member takes effect immediately, not at token expiry.
     const membership = await this.prisma.vendorMember.findUnique({
       where: { userId: user.id },
-      select: { vendorId: true, role: true, vendor: { select: { status: true } } },
+      select: {
+        vendorId: true,
+        role: true,
+        vendor: { select: { status: true, slug: true, user: { select: { email: true } } } },
+      },
     });
     if (!membership) {
       // Removed from the team: the web app ends the session on this code instead of showing an error.
       throw new ForbiddenException({ code: 'VENDOR_MEMBERSHIP_ENDED', message: 'You are no longer a member of this vendor team.' });
+    }
+    // Owner decision 2026-11-30: in production a demo vendor of the development seed has no panel, even with a live token.
+    if (
+      demoVendorsBlocked() &&
+      !mayUseDemoGatedAccount({ email: user.email, vendorSlug: membership.vendor.slug, vendorOwnerEmail: membership.vendor.user.email })
+    ) {
+      throw new ForbiddenException({ code: 'VENDOR_NOT_APPROVED', status: VendorStatus.SUSPENDED, message: 'This vendor account is not available.' });
     }
     const status = membership.vendor.status;
 

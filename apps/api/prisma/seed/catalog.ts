@@ -4,6 +4,7 @@ import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s
 import { getBounds, NodeIO } from '@gltf-transform/core';
 import { CategoryRolesSchema } from '@keyif/catalog-manifest';
 import { hashPassword } from '../../src/auth/password';
+import { seedPassword } from '../dev/seed-credentials';
 import { seedRoomTemplates } from '../../src/bootstrap/roomTemplates';
 import { recessHostSlugs } from '../scripts/genCategoryRecess';
 import { softHostRules, type SoftHostRules } from '../scripts/genCategorySoftHost';
@@ -48,7 +49,7 @@ interface LocationSeed {
 
 interface VendorSeed {
   email: string;
-  password: string;
+  // No password here: `seed/catalog.json` carries no credentials (owner decision 2026-11-30); see seedVendors.
   name: string;
   companyName: string;
   slug: string;
@@ -459,9 +460,11 @@ export async function seedPlacementRules(
 async function seedVendors(prisma: PrismaClient, vendors: VendorSeed[]): Promise<void> {
   const plan = await prisma.planDefinition.findUniqueOrThrow({ where: { code: 'vendor_free' } });
   let locationCount = 0;
+  // One password for the demo vendors: SEED_VENDOR_PASSWORD, or random for this run (printed once at the end).
+  const password = seedPassword('SEED_VENDOR_PASSWORD', process.env.SEED_VENDOR_PASSWORD);
+  const passwordHash = await hashPassword(password.value);
 
   for (const vendor of vendors) {
-    const passwordHash = await hashPassword(vendor.password);
     const user = await prisma.user.upsert({
       where: { email: vendor.email },
       create: {
@@ -534,6 +537,10 @@ async function seedVendors(prisma: PrismaClient, vendors: VendorSeed[]): Promise
   }
 
   console.log(`vendors: ${vendors.length} users and profiles upserted`);
+  if (password.generated)
+    console.log(
+      `vendor password (random, this run only; set SEED_VENDOR_PASSWORD in .env to choose your own): ${password.value}`,
+    );
   console.log(`store locations: ${locationCount} upserted`);
 }
 
@@ -681,7 +688,8 @@ async function seedProducts(
 }
 
 async function seedRooms(prisma: PrismaClient): Promise<void> {
-  const { templates, openings } = await seedRoomTemplates(prisma, path.join(seedRoot, 'rooms'));
+  // The same runtime assets the production bootstrap uses (apps/api/assets/rooms), not seed data.
+  const { templates, openings } = await seedRoomTemplates(prisma, path.join(repoRoot, 'apps/api/assets/rooms'));
   console.log(`room templates: ${templates} upserted`);
   console.log(`room openings: ${openings} replaced`);
 }

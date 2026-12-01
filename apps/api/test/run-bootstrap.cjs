@@ -25,7 +25,7 @@
  *     fresh database; ADMIN_* is ignored without --create-admin; two or zero default plans per audience fail the run;
  *     --sync-plans demotes the extra default.
  * The first real run and one re-run use the COMPILED output (tsc, build config, into the evidence directory laid out like
- * the image: <dir>/app/api/dist, <dir>/app/seed/rooms; never apps/api/dist), the rest use the TypeScript through tsx.
+ * the image: <dir>/app/api/dist, <dir>/app/api/assets/rooms; never apps/api/dist), the rest use the TypeScript through tsx.
  * Evidence goes to a private 0700 directory.
  */
 const { randomUUID, randomBytes } = require('node:crypto');
@@ -127,7 +127,7 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
     NODE_ENV: 'production',
     ...extraEnv,
   };
-  // `compiled`: the tsc output laid out like the image (<tmp>/app/api/dist, <tmp>/app/seed/rooms), run with plain node.
+  // `compiled`: the tsc output laid out like the image (<tmp>/app/api/dist, <tmp>/app/api/assets/rooms), run with plain node.
   const [cmd, argv] = compiled
     ? [process.execPath, [join(compiledRoot, 'api/dist/bootstrap/cli.js'), ...args]]
     : [tsx, ['src/bootstrap/cli.ts', ...args]];
@@ -224,11 +224,11 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
 
     // ---- compiled output, laid out like the API image ----------------------------------------------------------------
     // tsc with the build config (rootDir ./src) into a temp dir, never apps/api/dist; node_modules is a symlink to the
-    // workspace one and seed/rooms is copied to <root>/app/seed/rooms, so the upward directory walk is exercised.
+    // workspace one and assets/rooms is copied to <root>/app/api/assets/rooms, so the upward directory walk is exercised.
     compiledRoot = join(dir, 'app');
     mkdirSync(join(compiledRoot, 'api'), { recursive: true });
     symlinkSync(join(apiRoot, 'node_modules'), join(compiledRoot, 'api/node_modules'));
-    cpSync(join(repoRoot, 'seed/rooms'), join(compiledRoot, 'seed/rooms'), { recursive: true });
+    cpSync(join(apiRoot, 'assets/rooms'), join(compiledRoot, 'api/assets/rooms'), { recursive: true });
     const build = spawnSync(
       join(apiRoot, 'node_modules/.bin/tsc'),
       [
@@ -285,15 +285,15 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
     check('fixture user removed, database back to the fresh fingerprint', await zeroWrites());
     for (const [name, env, pattern, nodeEnv] of [
       [
-        'adminDefaultPasswordRefused',
-        { ADMIN_EMAIL: 'boss@renoda.app', ADMIN_PASSWORD: 'admin12345' },
-        /default admin password/,
+        'adminWeakPasswordRefused',
+        { ADMIN_EMAIL: 'boss@renoda.app', ADMIN_PASSWORD: 'weak-pw' },
+        /at least 12/,
         'production',
       ],
       [
-        'adminDefaultPasswordRefusedWithoutNodeEnv',
-        { ADMIN_EMAIL: 'boss@renoda.app', ADMIN_PASSWORD: 'admin12345' },
-        /default admin password/,
+        'adminWeakPasswordRefusedWithoutNodeEnv',
+        { ADMIN_EMAIL: 'boss@renoda.app', ADMIN_PASSWORD: 'weak-pw' },
+        /at least 12/,
         undefined,
       ],
       ['adminLoneEmailRefused', { ADMIN_EMAIL: 'boss@renoda.app' }, /both/, 'production'],

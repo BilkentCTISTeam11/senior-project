@@ -3,6 +3,7 @@ import { CampaignStatus, CampaignType, type HomeModule, HomeModuleStatus, HomeMo
 import { PrismaService } from '../prisma/prisma.service';
 import { newestGroupIds } from './product-families.query';
 import { type ProductCard, ProductsService } from './products.service';
+import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from './public-where';
 
 export interface HeroConfig {
   linkUrl?: string;
@@ -31,7 +32,7 @@ export type ResolvedContent =
   | { kind: 'products'; products: ProductCard[] }
   | { kind: 'rooms'; rooms: { label: string; query: string }[] };
 
-const PUBLIC_PRODUCT: Prisma.ProductWhereInput = { status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } };
+const PUBLIC_PRODUCT: Prisma.ProductWhereInput = PUBLIC_PRODUCT_INPUT;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const fail = (message: string) => new BadRequestException({ code: 'HOME_CONFIG', message });
@@ -133,7 +134,7 @@ export class HomeService {
       case HomeModuleType.FEATURED_VENDORS: {
         const ids = (config.vendorIds as string[]) ?? [];
         const rows = await this.prisma.vendorProfile.findMany({
-          where: { id: { in: ids }, status: 'APPROVED' },
+          where: { id: { in: ids }, ...PUBLIC_VENDOR_INPUT },
           select: { id: true, slug: true, companyName: true, logoUrl: true, locations: { select: { city: true }, take: 1, orderBy: { createdAt: 'asc' } } },
         });
         const byId = new Map(rows.map((r) => [r.id, r]));

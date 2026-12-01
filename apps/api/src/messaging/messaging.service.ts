@@ -7,6 +7,7 @@ import { InquiryStatus, InteractionType, type MessageReportReason, Prisma, Repor
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
+import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from '../catalog/public-where';
 
 export interface DesignSnapshot {
   designName: string;
@@ -70,7 +71,7 @@ export class MessagingService {
     let vendorId = input.vendorId;
     let productId: string | null = null;
     if (input.productId) {
-      const product = await this.prisma.product.findFirst({ where: { id: input.productId, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } } });
+      const product = await this.prisma.product.findFirst({ where: { id: input.productId, ...PUBLIC_PRODUCT_INPUT } });
       if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
       vendorId = product.vendorId;
       productId = product.id;
@@ -81,7 +82,7 @@ export class MessagingService {
         message: 'Choose a product or a vendor to ask.',
       });
     const vendor = await this.prisma.vendorProfile.findFirst({
-      where: { id: vendorId, status: 'APPROVED' },
+      where: { id: vendorId, ...PUBLIC_VENDOR_INPUT },
       include: { user: { select: { email: true } } },
     });
     if (!vendor) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Vendor not found.' });

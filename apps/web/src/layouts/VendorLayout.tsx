@@ -10,6 +10,8 @@ import { useUnreadCount } from '../messaging/messaging.api';
 import { usePrincipal } from '../auth/auth.store';
 import { useLogout, useMe } from '../auth/auth.api';
 import { cn } from '../lib/cn';
+import { leave } from '../surface/crossSurface';
+import { surfaceUrl } from '../surface/surface';
 import { VendorAccessProvider } from '../vendor/access';
 import { moduleNav, primaryNav, type PortalNavItem } from '../vendor/nav';
 import { useVendorMe } from '../vendor/vendor.api';
@@ -101,7 +103,7 @@ export function VendorLayout() {
               aria-label={t('auth.signOut')}
               title={t('auth.signOut')}
               disabled={logout.isPending}
-              onClick={() => void logout.mutateAsync().finally(() => navigate('/'))}
+              onClick={() => void logout.mutateAsync().finally(() => leave(surfaceUrl('partner', '/'), navigate))}
               className="flex size-9 items-center justify-center rounded-full border border-ink-200 bg-white text-ink-700 hover:bg-ink-100 disabled:opacity-50"
             >
               <LogOut className="size-4" aria-hidden />

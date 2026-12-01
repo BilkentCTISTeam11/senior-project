@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 
 import { VendorMeResponse } from './vendor-me.response';
+import { StepUp } from '../auth/step-up/step-up.guard';
 
 class SwitchVendorPlanDto {
   @ApiProperty({ example: 'vendor_pro_monthly' })
@@ -62,6 +63,7 @@ export class VendorMeController {
 
   @VendorScoped({ access: 'draft', ownerOnly: true })
   @Post('plan')
+  @StepUp('vendor.plan')
   @ApiOperation({ summary: 'Switch vendor plan — entitlements change directly, no payment (FR-SUB-02, CON-02)' })
   switchPlan(@VendorId() vendorId: string, @Body() dto: SwitchVendorPlanDto) {
     return this.entitlements.switchVendorPlan(vendorId, dto.planCode);

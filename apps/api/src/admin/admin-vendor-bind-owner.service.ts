@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { NOT_CLOSED_REMOTELY } from '../auth/events/auth-events.service';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsEmail, IsString, MaxLength } from 'class-validator';
@@ -73,7 +74,7 @@ export class AdminVendorBindOwnerService {
             id: true,
             companyName: true,
             catalogImportVendor: { select: { slug: true } },
-            user: { select: { id: true, name: true, email: true, emailVerified: true } },
+            user: { select: { id: true, name: true, email: true, emailVerified: true, role: true } },
           },
         });
         if (!vendor)
@@ -120,7 +121,7 @@ export class AdminVendorBindOwnerService {
           },
           data: { usedAt: new Date() },
         });
-        await tx.refreshToken.deleteMany({ where: { userId: owner.id } });
+        await tx.refreshToken.deleteMany({ where: { userId: owner.id, ...NOT_CLOSED_REMOTELY } });
         // The new link, created after the revocation above, commits with the binding.
         const resetToken = await this.auth.issuePasswordResetToken(tx, owner.id);
         await this.audit.record(
@@ -141,6 +142,7 @@ export class AdminVendorBindOwnerService {
         return {
           binding: { vendorId: vendor.id, email, emailVerified: false as const, rebind },
           ownerName: owner.name,
+          ownerRole: owner.role,
           resetToken,
         };
       })
@@ -151,9 +153,9 @@ export class AdminVendorBindOwnerService {
       });
 
     // After the commit only, detached so a slow or failing mail never delays or undoes the binding (it is logged).
-    const { binding, ownerName, resetToken } = result;
+    const { binding, ownerName, ownerRole, resetToken } = result;
     void Promise.resolve()
-      .then(() => this.auth.sendPasswordResetMail(binding.email, ownerName, resetToken))
+      .then(() => this.auth.sendPasswordResetMail(binding.email, ownerName, resetToken, ownerRole))
       .catch((error: unknown) =>
         this.log.error(
           { err: error, vendorId: binding.vendorId },

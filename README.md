@@ -42,7 +42,7 @@ docs/
   ops/deploy-ai-server.md   The running demo (renoda.app): Cloudflare, server setup, deploy, seed
   ops/deploy.md             Planned VPS setup, secrets, backups and restore
   tasks/                    Specs for work delegated to a second agent (Codex)
-seed/           Demo catalog (3 vendors, 29 products, CC0 models), room templates
+seed/           Development-only demo catalog (3 vendors, 29 products, CC0 models); never in a production image
 ```
 
 ## Prerequisites
@@ -66,7 +66,25 @@ pnpm dev                                # api :3000, web :5173, worker
 - API docs: http://localhost:3000/docs
 - Mail (dev inbox): http://localhost:8025 · S3 console: http://localhost:9001
 
-Accounts after `pnpm seed`: admin `admin@keyif.local` / `admin12345`; vendors `<slug>@vendor.keyif.local` / `vendor12345` (see `seed/catalog.json`).
+### Signing in locally
+
+The repository holds no passwords: not in `seed/catalog.json`, not in the code, not in `.env.example`. Pick one of:
+
+1. **Your own values.** In your own `.env` (never committed) set `ADMIN_PASSWORD` and `SEED_VENDOR_PASSWORD` to values you
+   choose (16+ characters), then run `pnpm seed`. Sign in as `admin@keyif.local` with the first, and as any demo vendor
+   (`lal-ev@vendor.keyif.local`, `mera-form@vendor.keyif.local`, `odak-nesne@vendor.keyif.local`) with the second.
+2. **Random values.** Leave both blank: `pnpm seed` makes random ones for that run and prints them once on your console.
+   Copy them then; the next `pnpm seed` replaces them.
+3. **A normal account.** Sign up in the web app (http://localhost:5173) like any user; the verification mail lands in the
+   dev inbox (http://localhost:8025). This needs no seed password at all.
+
+Every `pnpm seed` writes the seed passwords again, so re-run it after changing them. Web and mobile e2e that sign in as
+these accounts read the same two variables from the shell or `.env`; Maestro flows take them as `-e PASSWORD=...` /
+`-e VENDOR_PASSWORD=...` (see the comment at the top of each flow).
+
+The demo vendors are a development fixture only. With `NODE_ENV=production` (what the API image sets) they cannot sign
+in and their stores and products never appear in the public catalogue (`apps/api/src/common/demo-vendors.ts`), and the
+production images carry neither `seed/` nor any `.env` / `*.example` file.
 
 ## Verification
 

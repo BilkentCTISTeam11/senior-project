@@ -21,6 +21,7 @@ import {
 } from './product-families.query';
 import { type ProductModularSeries, seriesForSystems } from './modular-series';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
+import { demoVendorsBlocked, isDemoVendorSlug } from '../common/demo-vendors';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { drapeFieldsOf, type AssetDrapeColumns } from './drape';
 import { assembleRecess, currentValidatedAssetOf, CEILING_RECESS_INPUT, CEILING_RECESS_SQL, hasCeilingRecess, NOT_CEILING_RECESS_INPUT } from './recess';
@@ -328,7 +329,7 @@ export class ProductsService {
   ): Promise<{ id: string; materials: string[]; colours: string[]; styleTags: string[]; opening?: ProductOpeningSpec | null; curtain?: { curtainType: CurtainType } | null }[]> {
     if (ids.length === 0) return [];
     return this.prisma.product.findMany({
-      where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
+      where: { id: { in: ids }, ...PUBLIC_PRODUCT_INPUT },
       // AI-37: the chat also reads a door/window/curtain spec (one join each, only when asked for).
       select: { id: true, materials: true, colours: true, styleTags: true, ...(options.specs ? { opening: true, curtain: true } : {}) },
     });
@@ -421,7 +422,13 @@ export class ProductsService {
       /** CV3-01b §6.4: a template slot accepts guests by category id. */
       categoryId: p.categoryId,
       thumbnailUrl: p.images[0]?.url ?? null,
-      available: p.status === 'ACTIVE' && !p.deletedAt && !p.takenDownAt && p.vendor.status === 'APPROVED',
+      available:
+        p.status === 'ACTIVE' &&
+        !p.deletedAt &&
+        !p.takenDownAt &&
+        p.vendor.status === 'APPROVED' &&
+        // In production a demo vendor of the development seed is never available (common/demo-vendors.ts).
+        !(demoVendorsBlocked() && isDemoVendorSlug(p.vendor.slug)),
       isBundle: p.isBundle,
       vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
       variants: p.variants.map((v) => ({
@@ -537,7 +544,7 @@ export class ProductsService {
   async detailBySlug(slug: string, viewerUserId?: string) {
     // CV2-17 §5.1: one statement resolves the live slug, else a former slug, under the public visibility rule (200 with the
     // canonical `slug`; the clients replace the URL). Every miss costs that one query and is 404 like an unknown slug.
-    const visible = { status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } } as const;
+    const visible = PUBLIC_PRODUCT_INPUT;
     const resolved = await resolveVisibleProduct(this.prisma, slug);
     const p = resolved ? await this.loadDetail({ id: resolved.id, ...visible }) : null;
     // CV2-04g §9.1: with the flag off a recessed ceiling spot is not offered (a saved design resolves its ids via editorBatch).

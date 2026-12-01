@@ -5,12 +5,16 @@ import { type Request, type Response } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
 import { Public } from '../common/decorators/public.decorator';
+import { requestSurface } from '../common/surface';
 import { AppConfigService } from '../config/app-config.service';
 import { AuthService } from './auth.service';
+import { clientInfo } from './events/client-info';
 import { type AuthUser, type TokenPair } from './auth.types';
 import { LoginDto, RefreshDto, RegisterUserDto, RegisterVendorDto, VerifyEmailDto } from './dto/auth.dto';
 import { AcceptVendorInviteDto, ChangePasswordDto, ForgotPasswordDto, ResetPasswordDto } from './dto/auth.dto';
 import { SessionResponse, TokenPairResponse } from './dto/auth.response';
+import { MfaEnrollConfirmDto, MfaEnrollConfirmResponse, MfaEnrollStartDto, MfaEnrollStartResponse, MfaStatusResponse, MfaVerifyDto } from './mfa/mfa.dto';
+import { MfaService } from './mfa/mfa.service';
 
 export const REFRESH_COOKIE = 'keyif_rt';
 /** The cookie is scoped to the auth routes; clearing it must name the same path. */
@@ -23,6 +27,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly config: AppConfigService,
+    private readonly mfa: MfaService,
   ) {}
 
   @Public()
@@ -37,7 +42,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
-    const tokens = await this.auth.registerUser(dto, req.headers['user-agent']);
+    const tokens = await this.auth.registerUser(dto, req.headers['user-agent'], { surface: requestSurface(req), client: clientInfo(req) });
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }
@@ -52,7 +57,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
-    const tokens = await this.auth.registerVendor(dto, req.headers['user-agent']);
+    const tokens = await this.auth.registerVendor(dto, req.headers['user-agent'], { surface: requestSurface(req), client: clientInfo(req) });
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }
@@ -75,7 +80,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
-    const tokens = await this.auth.acceptVendorInvite(dto.token, dto.password, req.headers['user-agent']);
+    const tokens = await this.auth.acceptVendorInvite(dto.token, dto.password, req.headers['user-agent'], { surface: requestSurface(req), client: clientInfo(req) });
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }
@@ -98,7 +103,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
-    const tokens = await this.auth.acceptAdminInvite(dto.token, dto.password, req.headers['user-agent']);
+    const tokens = await this.auth.acceptAdminInvite(dto.token, dto.password, req.headers['user-agent'], { surface: requestSurface(req), client: clientInfo(req) });
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }
@@ -114,7 +119,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
-    const tokens = await this.auth.login(dto, req.headers['user-agent']);
+    const tokens = await this.auth.login(dto, req.headers['user-agent'], { surface: requestSurface(req), client: clientInfo(req) });
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }
@@ -131,7 +136,11 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
     const presented = dto.refreshToken ?? (req.cookies?.[REFRESH_COOKIE] as string | undefined) ?? '';
-    const tokens = await this.auth.refresh(presented, req.headers['user-agent']);
+    const tokens = await this.auth.refresh(presented, req.headers['user-agent'], {
+      surface: requestSurface(req),
+      client: clientInfo(req),
+      deviceSignature: dto.deviceSignature,
+    });
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }
@@ -187,6 +196,7 @@ export class AuthController {
       dto.currentPassword,
       dto.newPassword,
       req.headers['user-agent'],
+      { surface: requestSurface(req), amr: user.amr, signedInAt: user.sat, sessionId: user.sid, client: clientInfo(req) },
     );
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
@@ -218,6 +228,60 @@ export class AuthController {
   @ApiOkResponse({ type: SessionResponse })
   session(@CurrentUser() user: AuthUser): AuthUser {
     return user;
+  }
+
+  // ───────────────────────── second factor (M2) ─────────────────────────
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('mfa/verify')
+  @ApiOperation({ summary: 'M2: second sign-in step: the ticket from 401 MFA_REQUIRED plus a code (or a recovery code)' })
+  @ApiOkResponse({ type: TokenPairResponse })
+  async mfaVerify(@Body() dto: MfaVerifyDto, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<TokenPair> {
+    const tokens = await this.auth.verifyMfa(dto.ticket, { code: dto.code, recoveryCode: dto.recoveryCode }, req.headers['user-agent'], {
+      surface: requestSurface(req),
+      client: clientInfo(req),
+    });
+    this.setRefreshCookie(res, tokens.refreshToken);
+    return tokens;
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('mfa/enroll/start')
+  @ApiOperation({ summary: 'M2: start setting the sign-in code up (enrollment ticket, or a signed-in session with its password). Admins: admin surface only' })
+  @ApiOkResponse({ type: MfaEnrollStartResponse })
+  mfaEnrollStart(@Body() dto: MfaEnrollStartDto, @Req() req: Request & { user?: AuthUser }) {
+    return this.auth.startMfaEnrollment({ ticket: dto.ticket, userId: req.user?.id, password: dto.password }, { surface: requestSurface(req), client: clientInfo(req) });
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('mfa/enroll/confirm')
+  @ApiOperation({ summary: 'M2: confirm the set-up with a first code; returns tokens and ten recovery codes (shown once); closes other sessions' })
+  @ApiOkResponse({ type: MfaEnrollConfirmResponse })
+  async mfaEnrollConfirm(
+    @Body() dto: MfaEnrollConfirmDto,
+    @Req() req: Request & { user?: AuthUser },
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<TokenPair & { recoveryCodes: string[] }> {
+    const out = await this.auth.confirmMfaEnrollment({ ticket: dto.ticket, userId: req.user?.id, code: dto.code }, req.headers['user-agent'], {
+      surface: requestSurface(req),
+      client: clientInfo(req),
+    });
+    this.setRefreshCookie(res, out.refreshToken);
+    return out;
+  }
+
+  @ApiBearerAuth()
+  @Get('mfa')
+  @ApiOperation({ summary: 'M2: whether the signed-in account has a sign-in code, and whether it is required' })
+  @ApiOkResponse({ type: MfaStatusResponse })
+  mfaStatus(@CurrentUser() user: AuthUser) {
+    return this.mfa.status(user.id, user.role);
   }
 
   private setRefreshCookie(res: Response, token: string): void {

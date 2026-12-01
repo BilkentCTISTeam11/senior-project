@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { seedAdminPassword } from './seedAccounts';
 
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -19,7 +20,7 @@ test.describe('inquiry messaging', () => {
   }) => {
     // Vendor with an active product (via API, approved by admin).
     const adminLogin = await page.request.post('/api/v1/auth/login', {
-      data: { email: 'admin@keyif.local', password: 'admin12345' },
+      data: { email: 'admin@keyif.local', password: seedAdminPassword() },
     });
     const admin = ((await adminLogin.json()) as { accessToken: string }).accessToken;
     const vEmail = `e2e-msg-vendor-${stamp()}@test.local`;

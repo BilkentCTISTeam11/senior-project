@@ -1,4 +1,13 @@
 {
+  "stepUp": {
+    "title": "Confirm it is you",
+    "totpIntro": "This is a sensitive action. Enter the 6-digit code from your authenticator app.",
+    "passwordIntro": "This is a sensitive action. Enter your password to continue.",
+    "codeLabel": "Code",
+    "passwordLabel": "Password",
+    "confirm": "Confirm",
+    "window": "You will not be asked again for the next five minutes."
+  },
   "assetIssues": {
     "TRIANGLES_OVER_BUDGET": "The model has {{count}} triangles; the limit is {{limit}}. Export with a lower detail preset.",
     "FILE_OVER_BUDGET": "The converted model is {{mb}} MB; the limit is {{limit}} MB. Reduce texture size or mesh detail.",
@@ -20,6 +29,11 @@
     "USDZ_SOURCE_CONVERSION": "The USDZ file could not be converted."
   },
   "apiErrors": {
+    "STEP_UP_REQUIRED": "This action needs a fresh check. Try again and confirm it.",
+    "STEP_UP_CODE_INVALID": "That code is not right.",
+    "STEP_UP_PASSWORD_INVALID": "That password is not right.",
+    "STEP_UP_TOO_MANY_ATTEMPTS": "Too many wrong attempts. Wait a few minutes and try again.",
+    "STEP_UP_APP_UPDATE": "Update the app to confirm this action, or do it on the computer.",
     "ROOM_TOO_MANY_DESIGNS": "This room has more than 50 designs, so a door or window change cannot be applied to all of them. Delete some designs and try again.",
     "ROOM_DESIGNS_CHANGED": "A design of this room was saved at the same time, so the room was not saved. Try again.",
     "POLYGON_INVALID": "The room's shape is invalid: walls must not cross and every corner must be distinct.",
@@ -95,7 +109,13 @@
     "ROOM_CHANGED": "The room changed elsewhere; it was refreshed, try again.",
     "RETYPE_KEY_INVALID": "Choose a valid type for this scanned item.",
     "RETYPE_ANCHOR": "This type does not support where this added or detected item is placed (wall, floor or ceiling).",
-    "CAPTURED_NOT_FOUND": "This scanned item could not be found."
+    "CAPTURED_NOT_FOUND": "This scanned item could not be found.",
+    "SESSION_MFA_REQUIRED": "This session was opened without a sign-in code. Sign out and sign in again.",
+    "ADMIN_NOT_ON_PHONE": "This part is not available on the phone; use the admin console on a computer.",
+    "MFA_ENROLL_REQUIRED": "Your account is ready. Sign in to continue; you will be asked to set up a sign-in code.",
+    "MFA_ENROLL_ON_CONSOLE": "Your account is ready. Sign in on the admin console (on a computer) to set up your sign-in code.",
+    "MFA_REQUIRED": "Sign in and enter your sign-in code.",
+    "WRONG_SURFACE": "This account cannot sign in at this address. Use the sign-in page for your type of account."
   },
   "planNames": {
     "user_free": "Free",
@@ -2056,7 +2076,10 @@
       "disableBody": "Console access ends at once and sessions are closed. It can be enabled again.",
       "enable": "Enable again",
       "enableTitle": "Enable {{name}} again?",
-      "enabledNote": "Enabled again"
+      "enabledNote": "Enabled again",
+      "resetMfa": "Reset sign-in code",
+      "resetMfaTitle": "Reset the sign-in code of {{name}}?",
+      "resetMfaBody": "Use this if they lost their phone. Their code and recovery codes are removed and their sessions closed; they set up a new code on the console at the next sign-in."
     },
     "queue": {
       "title": "Reports & Appeals",
@@ -6296,7 +6319,22 @@
       "failedDeadline": "Suggestions could not be prepared",
       "summaryReview_one": "{{count}} object awaits your OK",
       "summaryReview_other": "{{count}} objects await your OK",
-      "undoLast": "Undo this action"
+      "undoLast": "Undo this action",
+      "offer": {
+        "title": "Is it one of these products?",
+        "intro": "Similarity alone is not enough: you pick the right product. If it is none of them, the scanned object keeps its generated model.",
+        "rank": "{{n}}.",
+        "score": "Similarity {{n}}%",
+        "image": "Image",
+        "dimensions": "Size",
+        "categoryColour": "Category/colour",
+        "noValue": "n/a",
+        "choose": "This one",
+        "none": "None of these — keep the generated model",
+        "empty": "No similar product in the catalogue; the generated model stays.",
+        "part": "{{label}} {{value}}",
+        "percent": "{{n}}%"
+      }
     },
     "guests": {
       "title": "On top",
@@ -8198,6 +8236,48 @@
       "VENDOR_NOT_PENDING": "Your application is decided, so the documents cannot change.",
       "generic": "The document could not be uploaded. Try again."
     }
+  },
+  "partner": {
+    "handoff": {
+      "title": "Become a vendor",
+      "body": "Apply as a vendor for your store. The application opens on the separate vendor site."
+    },
+    "landing": {
+      "eyebrow": "Renoda vendor application",
+      "title": "Your products, in the buyer’s room, at their real size",
+      "body": "On Renoda, buyers scan their rooms, place furniture at its real size and write to the vendor of the product they like. If you sell furniture, lighting or decoration, you can apply with your store.",
+      "howTitle": "How the application works today",
+      "step1": "Fill in the application: company name, tax number, your contact details and at least one store address.",
+      "step2": "Our team reviews every application one by one and e-mails you the outcome.",
+      "step3": "You cannot add products before your application is approved. We will write to applicants separately about when, and on what terms, listing opens.",
+      "emailNote": "Use your business e-mail for the vendor account. An address you already use for a buyer account cannot open a vendor account.",
+      "apply": "Apply",
+      "signIn": "Sign in",
+      "toPanel": "Go to the vendor portal",
+      "toStorefront": "Browse Renoda as a buyer"
+    },
+    "login": {
+      "title": "Vendor sign-in",
+      "subtitle": "Sign in to see your store, products, messages and the status of your application.",
+      "apply": "Apply as a vendor"
+    },
+    "apply": {
+      "heading": "Vendor application",
+      "subtitle": "Tell us about your company and store. We will review your application and e-mail you the outcome.",
+      "intro": "You cannot add products before your application is approved. We will write to you separately about when, and on what terms, listing opens. You can see the status of your application in the vendor portal.",
+      "emailHint": "Use your business e-mail. The address of your buyer account cannot be used here.",
+      "submittedBody": "We will review your company details and e-mail you the outcome. We will also write to you separately about when, and on what terms, listing opens. Meanwhile you can see the status of your application in the vendor portal.",
+      "errors": {
+        "EMAIL_TAKEN": "An account with this e-mail already exists. Use a separate business e-mail for the vendor account. If this is your vendor account, sign in."
+      }
+    },
+    "wrongSurface": {
+      "vendorAccount": "This is a vendor account. Vendors sign in at a separate address.",
+      "toVendorLogin": "Go to vendor sign-in",
+      "buyerAccount": "This is a buyer account; only vendor accounts can open the vendor portal. To become a vendor, apply separately with your business e-mail.",
+      "toBuyerLogin": "Go to buyer sign-in"
+    },
+    "verifyBack": "Back to the vendor page"
   },
   "productPreview": {
     "loading": "Loading 3D model…",
@@ -10276,5 +10356,60 @@
       "prompt": "Find products with a similar style to this photo",
       "placeholder": "[Photo attached · not saved]"
     }
+  },
+  "mfa": {
+    "restart": "Sign in again",
+    "code": {
+      "title": "Verification code",
+      "body": "Enter the six-digit code from your authenticator app.",
+      "recoveryBody": "Enter one of the recovery codes you saved at set-up. Each code works once.",
+      "label": "Six-digit code",
+      "recoveryLabel": "Recovery code",
+      "submit": "Verify",
+      "useRecovery": "My phone isn't with me: use a recovery code",
+      "useApp": "Use the code from the authenticator app"
+    },
+    "enroll": {
+      "title": "Set up a sign-in code",
+      "body": "The admin console asks for a code after the password. Scan this QR code with an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password and the like).",
+      "qrLabel": "QR code for the authenticator app",
+      "manual": "Can't scan it? Type this key into the app:",
+      "submit": "Verify the code and finish"
+    },
+    "recovery": {
+      "title": "Your recovery codes",
+      "body": "If you lose your phone, these codes let you in. Each works once and they are not shown again: write them down or save them somewhere safe now.",
+      "saved": "I've saved them, continue"
+    },
+    "errors": {
+      "MFA_CODE_INVALID": "That code isn't right. Enter the current code from the app.",
+      "MFA_TOO_MANY_ATTEMPTS": "Too many wrong codes. Wait a few minutes and sign in again.",
+      "MFA_TICKET_INVALID": "This sign-in step expired. Sign in again.",
+      "MFA_ENROLL_ON_CONSOLE": "Set up your sign-in code on the admin console (on a computer) first.",
+      "MFA_ALREADY_ENABLED": "A sign-in code is already set up for this account.",
+      "MFA_ENROLL_NOT_STARTED": "The set-up was interrupted. Sign in again.",
+      "MFA_DISABLED": "Sign-in codes are not turned on for this account."
+    }
+  },
+  "mySessions": {
+    "title": "Signed-in devices",
+    "hint": "Where your account is signed in. Close any session you do not recognise, then change your password.",
+    "thisDevice": "This device",
+    "signedIn": "Signed in {{date}}",
+    "lastActive": "Last active {{date}}",
+    "country": "Country: {{country}}",
+    "surface": {
+      "app": "Phone app",
+      "consumer": "Website",
+      "partner": "Partner portal",
+      "admin": "Admin console",
+      "all": "Website"
+    },
+    "close": "Sign out",
+    "closeOthers": "Sign out everywhere else",
+    "closed": "That session was signed out.",
+    "closedOthers": "Signed out of {{count}} other sessions.",
+    "onlyThis": "This is the only device signed in.",
+    "error": "The session list could not be loaded."
   }
 }

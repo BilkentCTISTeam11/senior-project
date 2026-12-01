@@ -1,4 +1,13 @@
 {
+  "stepUp": {
+    "title": "Sen olduğunu doğrula",
+    "totpIntro": "Bu önemli bir işlem. Doğrulama uygulamandaki 6 haneli kodu gir.",
+    "passwordIntro": "Bu önemli bir işlem. Devam etmek için şifreni gir.",
+    "codeLabel": "Kod",
+    "passwordLabel": "Şifre",
+    "confirm": "Onayla",
+    "window": "Sonraki beş dakika yeniden sorulmayacak."
+  },
   "assetIssues": {
     "TRIANGLES_OVER_BUDGET": "Modelde {{count}} üçgen var; sınır {{limit}}. Daha düşük detayla dışa aktar.",
     "FILE_OVER_BUDGET": "Dönüştürülen model {{mb}} MB; sınır {{limit}} MB. Doku boyutunu veya model detayını azalt.",
@@ -20,6 +29,11 @@
     "USDZ_SOURCE_CONVERSION": "USDZ dosyası dönüştürülemedi."
   },
   "apiErrors": {
+    "STEP_UP_REQUIRED": "Bu işlem için yeniden doğrulama gerekiyor. Tekrar dene ve onayla.",
+    "STEP_UP_CODE_INVALID": "Kod doğru değil.",
+    "STEP_UP_PASSWORD_INVALID": "Şifre doğru değil.",
+    "STEP_UP_TOO_MANY_ATTEMPTS": "Çok fazla hatalı deneme. Birkaç dakika bekleyip tekrar dene.",
+    "STEP_UP_APP_UPDATE": "Bu işlemi onaylamak için uygulamayı güncelle ya da bilgisayardan yap.",
     "ROOM_TOO_MANY_DESIGNS": "Bu odanın 50'den fazla tasarımı var; kapı/pencere değişikliği hepsine uygulanamıyor. Bazı tasarımları silip tekrar dene.",
     "ROOM_DESIGNS_CHANGED": "Bu odanın bir tasarımı aynı anda kaydedildi; oda kaydedilmedi. Tekrar dene.",
     "POLYGON_INVALID": "Odanın şekli geçersiz: duvarlar kesişmemeli ve her köşe ayrı olmalı.",
@@ -95,7 +109,13 @@
     "ROOM_CHANGED": "Oda başka yerde değişti; güncel hali yüklendi, tekrar dene.",
     "RETYPE_KEY_INVALID": "Bu taranan eşya için geçerli bir tür seç.",
     "RETYPE_ANCHOR": "Bu tür, eklenen ya da algılanan eşyanın yerleşimini (duvar, zemin ya da tavan) desteklemiyor.",
-    "CAPTURED_NOT_FOUND": "Taranan eşya bulunamadı."
+    "CAPTURED_NOT_FOUND": "Taranan eşya bulunamadı.",
+    "SESSION_MFA_REQUIRED": "Oturumun doğrulama kodu olmadan açılmış. Çıkış yapıp yeniden giriş yap.",
+    "ADMIN_NOT_ON_PHONE": "Bu bölüm telefonda açık değil; bilgisayardan yönetim panelini kullan.",
+    "MFA_ENROLL_REQUIRED": "Hesabın hazır. Devam etmek için giriş yap; doğrulama kodunu kurman istenecek.",
+    "MFA_ENROLL_ON_CONSOLE": "Hesabın hazır. Doğrulama kodunu kurmak için yönetim panelinden (bilgisayarda) giriş yap.",
+    "MFA_REQUIRED": "Giriş yapıp doğrulama kodunu yaz.",
+    "WRONG_SURFACE": "Bu hesap bu adresten giriş yapamaz. Hesabının türüne uygun giriş sayfasını kullan."
   },
   "planNames": {
     "user_free": "Ücretsiz",
@@ -2055,7 +2075,10 @@
       "disableBody": "Panel erişimi hemen kesilir ve oturumları kapanır. Yeniden etkinleştirilebilir.",
       "enable": "Yeniden etkinleştir",
       "enableTitle": "{{name}} yeniden etkinleştirilsin mi?",
-      "enabledNote": "Yeniden etkinleştirildi"
+      "enabledNote": "Yeniden etkinleştirildi",
+      "resetMfa": "Doğrulama kodunu sıfırla",
+      "resetMfaTitle": "{{name}} için doğrulama kodu sıfırlansın mı?",
+      "resetMfaBody": "Telefonunu kaybettiyse kullan. Kodu ve kurtarma kodları silinir, oturumları kapanır; bir sonraki girişte yönetim panelinde yeni kod kurar."
     },
     "queue": {
       "title": "Raporlar & İtirazlar",
@@ -6288,7 +6311,22 @@
       "failedDeadline": "Öneriler hazırlanamadı",
       "summaryReview_one": "{{count}} eşya onayınızı bekliyor",
       "summaryReview_other": "{{count}} eşya onayınızı bekliyor",
-      "undoLast": "İşlemi geri al"
+      "undoLast": "İşlemi geri al",
+      "offer": {
+        "title": "Bu ürünlerden biri mi?",
+        "intro": "Benzerlik tek başına yetmiyor: doğru ürünü siz seçin. Hiçbiri değilse taranan nesnenin oluşturulan modeli kalır.",
+        "rank": "{{n}}.",
+        "score": "Benzerlik %{{n}}",
+        "image": "Görsel",
+        "dimensions": "Ölçü",
+        "categoryColour": "Kategori/renk",
+        "noValue": "yok",
+        "choose": "Bu",
+        "none": "Hiçbiri — oluşturulan model kalsın",
+        "empty": "Katalogda benzer ürün bulunamadı; oluşturulan model kalır.",
+        "part": "{{label}} {{value}}",
+        "percent": "%{{n}}"
+      }
     },
     "guests": {
       "title": "Üzerindekiler",
@@ -8190,6 +8228,48 @@
       "VENDOR_NOT_PENDING": "Başvurun karara bağlandığı için belgeler değiştirilemez.",
       "generic": "Belge yüklenemedi. Tekrar dene."
     }
+  },
+  "partner": {
+    "handoff": {
+      "title": "Satıcı ol",
+      "body": "Mağazan için satıcı başvurusu yap. Başvuru, satıcılara ait ayrı sayfada açılır."
+    },
+    "landing": {
+      "eyebrow": "Renoda satıcı başvurusu",
+      "title": "Ürünlerin, alıcının odasında gerçek ölçüsüyle",
+      "body": "Renoda’da alıcılar odalarını tarar, mobilyayı gerçek ölçüsüyle odalarına yerleştirir ve beğendikleri ürün için doğrudan satıcısına yazar. Mobilya, aydınlatma ya da dekorasyon satıyorsan mağazanla başvurabilirsin.",
+      "howTitle": "Başvuru şu an nasıl işliyor",
+      "step1": "Başvuru formunu doldur: firma adı, vergi numarası, iletişim bilgilerin ve en az bir mağaza adresi.",
+      "step2": "Ekibimiz her başvuruyu tek tek inceler ve sonucu e-postayla bildirir.",
+      "step3": "Başvurun onaylanmadan ürün ekleyemezsin. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını başvuru sahiplerine ayrıca yazacağız.",
+      "emailNote": "Satıcı hesabı için iş e-postanı kullan. Alıcı hesabında kullandığın adresle satıcı hesabı açılamaz.",
+      "apply": "Başvur",
+      "signIn": "Giriş yap",
+      "toPanel": "Satıcı paneline git",
+      "toStorefront": "Alıcı olarak Renoda’ya göz at"
+    },
+    "login": {
+      "title": "Satıcı girişi",
+      "subtitle": "Mağazanı, ürünlerini, mesajlarını ve başvurunun durumunu görmek için giriş yap.",
+      "apply": "Satıcı başvurusu yap"
+    },
+    "apply": {
+      "heading": "Satıcı başvurusu",
+      "subtitle": "Firmanı ve mağazanı tanıt. Başvurunu inceleyip sonucu e-postayla bildireceğiz.",
+      "intro": "Başvurun onaylanmadan ürün ekleyemezsin. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını ayrıca yazacağız. Başvurunun durumunu satıcı panelinden görebilirsin.",
+      "emailHint": "İş e-postanı kullan. Alıcı hesabındaki adresin burada kullanılamaz.",
+      "submittedBody": "Firma bilgilerini inceleyip sonucu e-postayla bildireceğiz. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını da ayrıca yazacağız. Bu arada başvurunun durumunu satıcı panelinden görebilirsin.",
+      "errors": {
+        "EMAIL_TAKEN": "Bu e-posta adresiyle zaten bir hesap var. Satıcı hesabı için ayrı bir iş e-postası kullan. Bu senin satıcı hesabınsa giriş yap."
+      }
+    },
+    "wrongSurface": {
+      "vendorAccount": "Bu bir satıcı hesabı. Satıcılar ayrı bir adresten giriş yapar.",
+      "toVendorLogin": "Satıcı girişine git",
+      "buyerAccount": "Bu bir alıcı hesabı; satıcı paneline yalnızca satıcı hesabıyla girilir. Satıcı olmak istiyorsan iş e-postanla ayrı bir başvuru yap.",
+      "toBuyerLogin": "Alıcı girişine git"
+    },
+    "verifyBack": "Satıcı sayfasına dön"
   },
   "productPreview": {
     "loading": "3D model yükleniyor…",
@@ -10268,5 +10348,60 @@
       "prompt": "Bu fotoğrafa benzer stilde ürünler bul",
       "placeholder": "[Fotoğraf eklendi · saklanmaz]"
     }
+  },
+  "mfa": {
+    "restart": "Baştan giriş yap",
+    "code": {
+      "title": "Doğrulama kodu",
+      "body": "Doğrulama uygulamandaki altı haneli kodu yaz.",
+      "recoveryBody": "Kurulumda kaydettiğin kurtarma kodlarından birini yaz. Her kod bir kez çalışır.",
+      "label": "Altı haneli kod",
+      "recoveryLabel": "Kurtarma kodu",
+      "submit": "Doğrula",
+      "useRecovery": "Telefonum yanımda değil: kurtarma kodu kullan",
+      "useApp": "Doğrulama uygulamasındaki kodu kullan"
+    },
+    "enroll": {
+      "title": "Doğrulama kodunu kur",
+      "body": "Yönetim paneline girişte şifreden sonra bir kod da sorulur. Telefonundaki doğrulama uygulamasıyla (Google Authenticator, Microsoft Authenticator, 1Password gibi) bu kare kodu okut.",
+      "qrLabel": "Doğrulama uygulaması için kare kod",
+      "manual": "Okutamıyorsan bu anahtarı uygulamaya elle yaz:",
+      "submit": "Kodu doğrula ve kurulumu bitir"
+    },
+    "recovery": {
+      "title": "Kurtarma kodların",
+      "body": "Telefonunu kaybedersen bu kodlarla girersin. Her biri bir kez çalışır ve bir daha gösterilmez: şimdi güvenli bir yere yaz ya da kaydet.",
+      "saved": "Kodları kaydettim, devam et"
+    },
+    "errors": {
+      "MFA_CODE_INVALID": "Kod doğru değil. Uygulamadaki güncel kodu yaz.",
+      "MFA_TOO_MANY_ATTEMPTS": "Çok fazla yanlış kod denendi. Birkaç dakika bekleyip yeniden giriş yap.",
+      "MFA_TICKET_INVALID": "Bu giriş adımının süresi doldu. Baştan giriş yap.",
+      "MFA_ENROLL_ON_CONSOLE": "Önce yönetim panelinde (bilgisayarda) doğrulama kodunu kurman gerekiyor.",
+      "MFA_ALREADY_ENABLED": "Bu hesapta doğrulama kodu zaten kurulu.",
+      "MFA_ENROLL_NOT_STARTED": "Kurulum yarıda kaldı. Baştan giriş yap.",
+      "MFA_DISABLED": "Doğrulama kodu bu hesap için açık değil."
+    }
+  },
+  "mySessions": {
+    "title": "Oturum açık cihazlar",
+    "hint": "Hesabının açık olduğu yerler. Tanımadığın bir oturum varsa kapat, sonra şifreni değiştir.",
+    "thisDevice": "Bu cihaz",
+    "signedIn": "Giriş: {{date}}",
+    "lastActive": "Son etkinlik: {{date}}",
+    "country": "Ülke: {{country}}",
+    "surface": {
+      "app": "Telefon uygulaması",
+      "consumer": "Web sitesi",
+      "partner": "Satıcı portalı",
+      "admin": "Yönetim paneli",
+      "all": "Web sitesi"
+    },
+    "close": "Oturumu kapat",
+    "closeOthers": "Diğer tüm oturumları kapat",
+    "closed": "Oturum kapatıldı.",
+    "closedOthers": "{{count}} oturum kapatıldı.",
+    "onlyThis": "Şu an yalnızca bu cihazda oturum açık.",
+    "error": "Oturum listesi yüklenemedi."
   }
 }

@@ -1065,6 +1065,52 @@
         ],
         "type": "object"
       },
+      "BindDeviceDto": {
+        "properties": {
+          "hardwareBacked": {
+            "description": "True when the key lives in the Secure Enclave or the Android hardware keystore",
+            "type": "boolean"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "type": "string"
+          },
+          "proof": {
+            "description": "ECDSA-SHA256 signature (DER, base64) of \"renoda-device-bind-v1\\n<sid>\\n<publicKey>\"",
+            "type": "string"
+          },
+          "publicKey": {
+            "description": "EC P-256 public key, SubjectPublicKeyInfo DER in base64",
+            "type": "string"
+          }
+        },
+        "required": [
+          "publicKey",
+          "proof",
+          "platform",
+          "hardwareBacked"
+        ],
+        "type": "object"
+      },
+      "BindDeviceResponse": {
+        "properties": {
+          "boundAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deviceId",
+          "boundAt"
+        ],
+        "type": "object"
+      },
       "BindOwnerDto": {
         "properties": {
           "email": {
@@ -12526,6 +12572,129 @@
         ],
         "type": "object"
       },
+      "MfaEnrollConfirmDto": {
+        "properties": {
+          "code": {
+            "example": "123456",
+            "type": "string"
+          },
+          "ticket": {
+            "description": "The same ticket as for the start, if the set-up began from a sign-in.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "MfaEnrollConfirmResponse": {
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "number"
+          },
+          "recoveryCodes": {
+            "description": "Ten single-use recovery codes; shown once, never again.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "refreshToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accessToken",
+          "refreshToken",
+          "expiresIn",
+          "recoveryCodes"
+        ],
+        "type": "object"
+      },
+      "MfaEnrollStartDto": {
+        "properties": {
+          "password": {
+            "description": "The current password; required when a signed-in session (no ticket) sets the code up.",
+            "type": "string"
+          },
+          "ticket": {
+            "description": "The ticket from the 401 MFA_ENROLL_REQUIRED answer; without it the signed-in session is used.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "MfaEnrollStartResponse": {
+        "properties": {
+          "otpauthUri": {
+            "description": "otpauth:// link (also shown as a QR code).",
+            "type": "string"
+          },
+          "secret": {
+            "description": "Base32 secret for manual entry; shown once, never again.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "otpauthUri"
+        ],
+        "type": "object"
+      },
+      "MfaStatusResponse": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "off",
+              "optional",
+              "required"
+            ],
+            "type": "string"
+          },
+          "recoveryCodesLeft": {
+            "type": "number"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode",
+          "enabled",
+          "required",
+          "recoveryCodesLeft"
+        ],
+        "type": "object"
+      },
+      "MfaVerifyDto": {
+        "properties": {
+          "code": {
+            "description": "Six digits from the authenticator app.",
+            "example": "123456",
+            "type": "string"
+          },
+          "recoveryCode": {
+            "description": "One of the recovery codes shown at set-up (each works once).",
+            "example": "ABCDE-FGHIJ",
+            "type": "string"
+          },
+          "ticket": {
+            "description": "The ticket from the 401 MFA_REQUIRED answer of the sign-in.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket"
+        ],
+        "type": "object"
+      },
       "ModelCreditResponse": {
         "properties": {
           "attribution": {
@@ -16949,6 +17118,10 @@
       },
       "RefreshDto": {
         "properties": {
+          "deviceSignature": {
+            "description": "M5: ECDSA-SHA256 signature (DER, base64) of \"renoda-device-refresh-v1\\n<refreshToken>\" by the key this session is bound to (phone only).",
+            "type": "string"
+          },
           "refreshToken": {
             "description": "Refresh token; may also be sent as the httpOnly cookie.",
             "type": "string"
@@ -18368,6 +18541,20 @@
         ],
         "type": "object"
       },
+      "SessionListResponse": {
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionViewResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "type": "object"
+      },
       "SessionPoseResponse": {
         "properties": {
           "key": {
@@ -18427,6 +18614,63 @@
           "id",
           "email",
           "role"
+        ],
+        "type": "object"
+      },
+      "SessionViewResponse": {
+        "properties": {
+          "country": {
+            "description": "Country code from Cloudflare, when known",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current": {
+            "description": "The session this request was made with",
+            "type": "boolean"
+          },
+          "device": {
+            "description": "Coarse device label, e.g. \"Chrome · macOS\"",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastActiveAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "signedInAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "surface": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "current",
+          "device",
+          "lastActiveAt"
+        ],
+        "type": "object"
+      },
+      "SessionsClosedResponse": {
+        "properties": {
+          "closed": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "closed"
         ],
         "type": "object"
       },
@@ -18508,6 +18752,72 @@
           "OTHER"
         ],
         "type": "string"
+      },
+      "StepUpDto": {
+        "properties": {
+          "code": {
+            "description": "Six digits from the authenticator app (accounts with a sign-in code).",
+            "example": "123456",
+            "type": "string"
+          },
+          "password": {
+            "description": "The account password (accounts without a sign-in code).",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "StepUpResponse": {
+        "properties": {
+          "freshUntil": {
+            "description": "Until when risky actions of this session need no new check",
+            "format": "date-time",
+            "type": "string"
+          },
+          "windowSeconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "freshUntil",
+          "windowSeconds"
+        ],
+        "type": "object"
+      },
+      "StepUpStatusResponse": {
+        "properties": {
+          "freshUntil": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "method": {
+            "description": "What POST /auth/step-up asks of this account",
+            "enum": [
+              "totp",
+              "password"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "log",
+              "enforce"
+            ],
+            "type": "string"
+          },
+          "windowSeconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "mode",
+          "method",
+          "windowSeconds"
+        ],
+        "type": "object"
       },
       "StockUpdateDto": {
         "properties": {
@@ -22294,6 +22604,88 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/accounts/{id}/sessions": {
+      "get": {
+        "operationId": "AdminAccountSessionsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionListResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M3: a member's open sessions",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/accounts/{id}/sessions/close": {
+      "post": {
+        "operationId": "AdminAccountSessionsController_closeAll_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsClosedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M3: close every session of a member (audited `account.sessions_close`); access tokens stop at once",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/admins": {
       "get": {
         "operationId": "AdminTeamController_list_v1",
@@ -22349,8 +22741,15 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -22446,8 +22845,15 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -22485,8 +22891,15 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -22495,6 +22908,42 @@
           }
         ],
         "summary": "Enable a disabled member again",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/{userId}/mfa/reset": {
+      "post": {
+        "operationId": "AdminTeamController_resetMfa_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M2: remove a member's sign-in code and recovery codes (lost phone); sessions are closed; the next sign-in sets a new one up",
         "tags": [
           "admin"
         ]
@@ -22524,8 +22973,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -22553,8 +23009,15 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -25731,8 +26194,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -27321,8 +27791,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -28178,6 +28655,16 @@
             },
             "description": ""
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -28662,6 +29149,53 @@
         ]
       }
     },
+    "/api/v1/auth/device": {
+      "post": {
+        "operationId": "DeviceController_bind_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BindDeviceDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindDeviceResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M5: bind this session to a key in the phone (right after sign-in; once per session)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/forgot-password": {
       "post": {
         "operationId": "AuthController_forgotPassword_v1",
@@ -28769,6 +29303,169 @@
           }
         },
         "summary": "Revoke the current session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa": {
+      "get": {
+        "operationId": "AuthController_mfaStatus_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaStatusResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M2: whether the signed-in account has a sign-in code, and whether it is required",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/enroll/confirm": {
+      "post": {
+        "operationId": "AuthController_mfaEnrollConfirm_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaEnrollConfirmDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaEnrollConfirmResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "M2: confirm the set-up with a first code; returns tokens and ten recovery codes (shown once); closes other sessions",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/enroll/start": {
+      "post": {
+        "operationId": "AuthController_mfaEnrollStart_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaEnrollStartDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaEnrollStartResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "M2: start setting the sign-in code up (enrollment ticket, or a signed-in session with its password). Admins: admin surface only",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/verify": {
+      "post": {
+        "operationId": "AuthController_mfaVerify_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaVerifyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "M2: second sign-in step: the ticket from 401 MFA_REQUIRED plus a code (or a recovery code)",
         "tags": [
           "auth"
         ]
@@ -28993,6 +29690,208 @@
           }
         ],
         "summary": "Principal embedded in the current access token",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/sessions": {
+      "get": {
+        "operationId": "SessionsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionListResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M3: my open sessions (device, surface, country, sign-in and last activity)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/sessions/others/close": {
+      "post": {
+        "operationId": "SessionsController_closeOthers_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsClosedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M3: close every session except this one",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/sessions/{id}/close": {
+      "post": {
+        "operationId": "SessionsController_close_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsClosedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M3: close one of my sessions (this one included); another account's session id answers 404",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/step-up": {
+      "get": {
+        "operationId": "StepUpController_status_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepUpStatusResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M4: what the fresh check asks of this account, and until when this session is fresh",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "operationId": "StepUpController_verify_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepUpDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepUpResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M4: pass the fresh check (the sign-in code, or the password for an account without one); wrong input answers 403 STEP_UP_CODE_INVALID or STEP_UP_PASSWORD_INVALID",
         "tags": [
           "auth"
         ]
@@ -37717,8 +38616,15 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -39256,8 +40162,15 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -39343,8 +40256,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [

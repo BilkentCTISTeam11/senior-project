@@ -27,6 +27,63 @@
 :80 {
 	encode zstd gzip
 
+	# The surface this host serves (docs/architecture/subdomains-partner-admin.md 2.1, 4.2), sent to the API as
+	# X-Renoda-Surface on every proxied request; header_up replaces any value the client sent, so only this map decides.
+	# With nothing set every host is `all` and the API behaves exactly as before. MOBILE_SURFACE=app turns on the phone rules
+	# (smaller admin toolbox, admin session cap: docs/architecture/mobile-admin-vendor-access.md M1); ADMIN_HOST names the
+	# Access-protected admin console host, the only place an admin can set up the sign-in code (M2).
+	map {host} {renoda_surface} {
+		{$ADMIN_HOST:admin.invalid} admin
+		{$PARTNER_HOST:partner.invalid} partner
+		{$MOBILE_HOST} {$MOBILE_SURFACE:all}
+		default {$SURFACE_DEFAULT:all}
+	}
+
+	# P4 host rules (docs/architecture/subdomains-partner-admin.md 2.2, 2.3, 4.2). Every rule names the surfaces it applies to, and
+	# none names `all`: with nothing set every host is `all` and nothing below changes. A path that is not named is never filtered
+	# by host (the API's role rule decides); this is not a default-deny list. APP_ADMIN (default on) is the kill switch for admin on
+	# the phone surface (`off` removes it there at once). The admin console host also loses the consumer sign-up, verify, SEO pages
+	# and the vendor panel; its `/` goes to `/admin`.
+	@adminSurface vars {renoda_surface} admin
+	@notAdminSurface not vars {renoda_surface} admin
+	@partnerSurface vars {renoda_surface} partner
+	@docsWrongSurface not vars {renoda_surface} all admin
+	@blockedApi expression <<CEL
+		(path('/api/v1/admin', '/api/v1/admin/*') && ({renoda_surface} in ['consumer', 'partner'] || ({renoda_surface} == 'app' && '{$APP_ADMIN:on}' in ['off', 'false', '0'])))
+		|| (path('/api/v1/vendor', '/api/v1/vendor/*') && {renoda_surface} in ['consumer', 'admin'])
+		|| (path('/api/v1/auth/register', '/api/v1/auth/register/') && {renoda_surface} in ['partner', 'admin'])
+		|| (path('/api/v1/auth/register-vendor*', '/api/v1/auth/vendor-invites', '/api/v1/auth/vendor-invites/*') && {renoda_surface} in ['consumer', 'admin'])
+		|| (path('/api/v1/auth/admin-invites', '/api/v1/auth/admin-invites/*') && {renoda_surface} in ['consumer', 'partner', 'app'])
+		CEL
+	@blockedPage expression <<CEL
+		(path('/admin', '/admin/*') && ({renoda_surface} in ['consumer', 'partner'] || ({renoda_surface} == 'app' && '{$APP_ADMIN:on}' in ['off', 'false', '0'])))
+		|| (path('/admin-invite', '/admin-invite/') && {renoda_surface} in ['consumer', 'partner', 'app'])
+		|| (path('/vendor', '/vendor/*', '/register/vendor', '/register/vendor/*', '/vendor-invite', '/vendor-invite/') && {renoda_surface} in ['consumer', 'admin'])
+		|| (path('/register', '/register/', '/register/user', '/register/user/', '/verify-email', '/verify-email/') && {renoda_surface} == 'admin')
+		|| (path('/p/*', '/v/*') && {renoda_surface} in ['partner', 'admin'])
+		CEL
+
+	# Transition redirects of the old panel addresses (D6: vendor 90 days, admin 14 days), only on the consumer surface, only when
+	# LEGACY_PANEL_REDIRECTS is on and the target host is set, and never on the mobile host: the app's WebView treats a hop to
+	# another origin as an external link and its panels would break. 302, path and query kept. redir runs before every handle.
+	@legacyToPartner {
+		expression `{renoda_surface} == 'consumer' && '{$LEGACY_PANEL_REDIRECTS:off}' in ['on', 'true', '1'] && '{$PARTNER_HOST:partner.invalid}' != 'partner.invalid'`
+		path /vendor /vendor/* /register/vendor /register/vendor/* /vendor-invite /vendor-invite/
+		not host {$MOBILE_HOST}
+	}
+	redir @legacyToPartner https://{$PARTNER_HOST:partner.invalid}{uri} 302
+	@legacyToAdmin {
+		expression `{renoda_surface} == 'consumer' && '{$LEGACY_PANEL_REDIRECTS:off}' in ['on', 'true', '1'] && '{$ADMIN_HOST:admin.invalid}' != 'admin.invalid'`
+		path /admin /admin/* /admin-invite /admin-invite/
+		not host {$MOBILE_HOST}
+	}
+	redir @legacyToAdmin https://{$ADMIN_HOST:admin.invalid}{uri} 302
+	@adminRoot {
+		vars {renoda_surface} admin
+		path /
+	}
+	redir @adminRoot /admin 302
+
 	# Closed demo: nobody signs up from the mobile hostname, and the API reference stays private
 	# there. Accounts are created on PUBLIC_HOST (behind Access) or by the admin.
 	handle /api/* {
@@ -36,17 +93,22 @@
 			path /api/v1/auth/register*
 		}
 		respond @signUp 404
+		respond @blockedApi 404
 		reverse_proxy api:3000 {
 			header_up X-Forwarded-For {client_ip}
 			header_up X-Forwarded-Proto https
+			header_up X-Renoda-Surface {renoda_surface}
 		}
 	}
 	handle /docs* {
 		@mobile host {$MOBILE_HOST}
 		respond @mobile 404
+		# The API reference only on the admin console host (and on every host while the split is off).
+		respond @docsWrongSurface 404
 		reverse_proxy api:3000 {
 			header_up X-Forwarded-For {client_ip}
 			header_up X-Forwarded-Proto https
+			header_up X-Renoda-Surface {renoda_surface}
 		}
 	}
 
@@ -57,19 +119,39 @@
 		respond @mobile `User-agent: *
 Disallow: /
 ` 200
+		respond @adminSurface `User-agent: *
+Disallow: /
+` 200
+		# Partner: the vendor landing may be crawled after launch (the noindex header below stays until then); the panel,
+		# sign-in pages and the API never.
+		respond @partnerSurface `User-agent: *
+Allow: /$
+Disallow: /vendor
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /verify-email
+Disallow: /vendor-invite
+Disallow: /api/
+` 200
 		rewrite * /api/v1/seo/robots.txt
 		reverse_proxy api:3000 {
 			header_up X-Forwarded-For {client_ip}
 			header_up X-Forwarded-Proto https
+			header_up X-Renoda-Surface {renoda_surface}
 		}
 	}
 	handle /sitemap.xml {
 		@mobile host {$MOBILE_HOST}
 		respond @mobile 404
+		@noSitemap vars {renoda_surface} admin partner
+		respond @noSitemap 404
 		rewrite * /api/v1/seo/sitemap.xml
 		reverse_proxy api:3000 {
 			header_up X-Forwarded-For {client_ip}
 			header_up X-Forwarded-Proto https
+			header_up X-Renoda-Surface {renoda_surface}
 		}
 	}
 
@@ -77,12 +159,19 @@ Disallow: /
 	# canonical, Open Graph and JSON-LD, and a content block in #root that React replaces. The same bytes for every client.
 	# Never worse than the plain SPA: anything but the API's own HTML (a 5xx, a JSON 4xx such as 429) and an unreachable API
 	# (handle_errors below) serve the static index.html exactly like the catch-all. An unknown slug is the API's HTML 404.
+	# P4: listed pages answer 404 on the wrong surface before the SPA shell or an SEO page is served (written before
+	# @seoPage on purpose: handle blocks without a plain path matcher keep their written order; surface-matrix.sh checks it).
+	handle @blockedPage {
+		respond 404
+	}
+
 	@seoPage path_regexp seoPage ^/(p|v)/[^/]+/?$
 	handle @seoPage {
 		rewrite * /api/v1/seo/pages{path}
 		reverse_proxy api:3000 {
 			header_up X-Forwarded-For {client_ip}
 			header_up X-Forwarded-Proto https
+			header_up X-Renoda-Surface {renoda_surface}
 			# A hung API must not hang the page: after 5 s the error route below serves the SPA.
 			transport http {
 				response_header_timeout 5s
@@ -106,9 +195,17 @@ Disallow: /
 		root * /srv/web
 		try_files {path} /index.html
 		file_server
-		header Cache-Control "public, max-age=0, must-revalidate"
-		@assets path /assets/*
-		header @assets Cache-Control "public, max-age=31536000, immutable"
+		# The two matchers exclude each other, so their order does not matter. The admin console's HTML is never stored.
+		# Everything else keeps today's header, /assets/* included: the former `header @assets ... immutable` line never took
+		# effect (Caddy applied the unmatched header after it; surface-matrix.sh shows it), so it is dropped here rather than
+		# silently switched on. Turning on long caching for the hashed /assets/* is a separate change.
+		@adminHtml {
+			not path /assets/*
+			vars {renoda_surface} admin
+		}
+		@notAdminHtml expression `!({renoda_surface} == 'admin' && !path('/assets/*'))`
+		header @notAdminHtml Cache-Control "public, max-age=0, must-revalidate"
+		header @adminHtml Cache-Control "no-store"
 	}
 
 	# SEO-02: the API is down or unreachable (a proxy error, not a response): a product or vendor page still gets the SPA.
@@ -122,8 +219,13 @@ Disallow: /
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
-		X-Frame-Options SAMEORIGIN
 		# SEO-01: remove at launch together with SEO_INDEXING=true (otherwise Google still drops every page).
+		X-Robots-Tag "noindex, nofollow"
+	}
+	# The admin console is never framed and never indexed, also after launch; every other host as before.
+	header @notAdminSurface X-Frame-Options SAMEORIGIN
+	header @adminSurface {
+		X-Frame-Options DENY
 		X-Robots-Tag "noindex, nofollow"
 	}
 }

@@ -85,6 +85,55 @@ The domain `renoda.app` is registered with Cloudflare Registrar, so its DNS is a
    six invited addresses (the five of us with the addresses we actually read, plus the advisor).
    Add an investor's e-mail here before a demo and remove it afterwards. Free up to 50 users.
 
+## 1a. partner.renoda.app and admin.renoda.app (Cloudflare steps for the founder)
+
+Plan: [subdomains-partner-admin.md](../architecture/subdomains-partner-admin.md) (sections 4.2 to 4.7). The same server and the
+same `web:80` serve every host; Caddy (`infra/Caddyfile.tunnel`) decides from the host name what each one may show. Which host
+is which is set in `infra/.env.production` (`ADMIN_HOST`, `PARTNER_HOST`, the "Compose / Cloudflare" block of the example
+file). With those lines empty every host shows everything, as before. `admin.renoda.app` is already live behind Access
+(since 2026-12-01). The steps below are written for the founder, in Turkish.
+
+**partner.renoda.app (satıcı sitesi) — sıra önemli: önce kapı (Access), sonra yol (tunnel).** Ters sırada yaparsan site
+arada birkaç dakika herkese açık kalır.
+
+1. **Zero Trust → Access → Applications → Add an application → Self-hosted.**
+   - Ad: `Renoda Partner`. Domain: `partner.renoda.app`. Path boş kalsın.
+   - Giriş yöntemi: _One-time PIN_ (e-postaya gelen kod), `renoda.app` ile aynı.
+   - Policy: _Allow_ → _Emails_: davet ettiğin satıcıların ve ekibin adresleri. Burası **davet listesi**: listede olmayan
+     kimse sayfayı göremez. Lansmana kadar böyle kalacak (karar D2).
+   - Kaydet.
+2. **Zero Trust → Networks → Tunnels → `renoda-demo` → Public hostnames → Add a public hostname.**
+   - Subdomain `partner`, domain `renoda.app`, service `HTTP`, URL `web:80` (diğer iki adresle aynı).
+   - Kaydet. Gizli pencerede `https://partner.renoda.app` aç: önce Cloudflare'in kod ekranı gelmeli. Gelmiyorsa tunnel
+     satırını hemen sil ve 1. adımı kontrol et.
+3. **R2 → `renoda-demo` → Settings → CORS policy:** izinli adreslere `https://partner.renoda.app` ve
+   `https://admin.renoda.app` ekle (yöntemler `GET`, `HEAD`), mevcut iki adresin yanına. Satıcı ve yönetici panelleri 3D
+   modelleri buradan yüklüyor; eklenmezse modeller o adreslerde açılmaz.
+4. **Sunucuda** (deploy eden kişi yapar): `infra/.env.production` içinde `PARTNER_HOST=partner.renoda.app` yaz ve normal
+   deploy'u çalıştır. **Bu satır yazılıp deploy edilmeden listeye ekipten olmayan kimseyi ekleme:** o zamana kadar
+   partner adresi de her şeyi gösterir (yönetim sayfaları dahil, yine de giriş ister).
+5. **Kontrol:** gizli pencerede `https://partner.renoda.app/admin` açılmamalı ("bulunamadı"), `https://partner.renoda.app/vendor`
+   satıcı girişine gitmeli.
+
+Davet listesine yeni bir satıcı eklemek: _Access → Applications → Renoda Partner → Policies → Emails_ satırına adresi ekle.
+Çıkarmak için sil. Satıcı kaydı herkese açıldığında (lansman) bu Access uygulaması kaldırılır; bu ayrı bir karar.
+
+**admin.renoda.app (yönetim) — zaten açık.** Tek kontrol: tunnel'daki `admin.renoda.app` satırında _Protect with Access_
+açık olsun (Access uygulamasının adı yanlış yazılsa bile kapı kapalı kalır). Yeni bir yönetici eklemeden önce adresini
+"Renoda Admin" Access listesine ekle.
+
+What each host shows once its line is set (checked by `infra/test/surface-matrix.sh`, which needs only Docker and no secrets):
+
+| Host | Answers 404 there | Notes |
+| --- | --- | --- |
+| `partner.renoda.app` (`PARTNER_HOST`) | admin API, `/admin/**`, `/admin-invite`, consumer sign-up API, admin invites, `/docs`, `/p/*`, `/v/*`, sitemap | robots.txt allows only the landing page |
+| `admin.renoda.app` (`ADMIN_HOST`) | vendor API and `/vendor/**`, vendor and consumer sign-up (pages and API), vendor invites, `/verify-email`, `/p/*`, `/v/*`, sitemap | `/` goes to `/admin`; `X-Frame-Options: DENY`; HTML `Cache-Control: no-store`; robots `Disallow: /`; the only host with `/docs` once the split is on |
+| `m.renoda.app` with `MOBILE_SURFACE=app` | sign-up and `/docs` (as before), admin invites (API and page) | admin and vendor panels stay (D1); `APP_ADMIN=off` removes admin there at once; never a redirect |
+| `renoda.app` with `SURFACE_DEFAULT=consumer` (stage 2 only) | admin and vendor API, vendor sign-up and invites, admin invites, `/docs`, the panels | with `LEGACY_PANEL_REDIRECTS=on` the old panel addresses redirect (302) to the partner or admin host instead |
+
+Every path not in that table is not filtered by host; the API's own role checks decide. Rollback: empty the lines and
+redeploy (`VITE_SURFACE_HOSTS` is baked into the web image, so the deploy rebuilds it). The Cloudflare host names may stay.
+
 ## 2. The server (once)
 
 Docker group membership is root-equivalent; everybody who deploys already has sudo.
@@ -197,15 +246,15 @@ c exec -T api node /app/api/dist/bootstrap/cli.js --expect-database keyif
 It upserts the plan definitions (create-only) and the room templates (database rows only). The admin is created only
 with `--create-admin`, and then `ADMIN_EMAIL` and `ADMIN_PASSWORD` must both be set in the environment the running
 container was created with (`exec` does not see later edits of `infra/.env.production`); without the flag they are
-ignored. The bootstrap refuses `admin12345`, a placeholder or fewer than 12 characters. No catalogue, vendors, products or
+ignored. The bootstrap refuses the former dev admin default, a placeholder or fewer than 12 characters. No catalogue, vendors, products or
 demo users, no R2. Safe to re-run. Details, expected output and checks:
 [CV2-05h-ops-runbook.md](../tasks/catalog/CV2-05h-ops-runbook.md) step 2.1. From a development machine the same code is
 `pnpm --filter @keyif/api seed:bootstrap --expect-database <name>` with `DATABASE_URL` pointing at the target.
 
 ### 4.2 Legacy demo seed (**wrong for the live database; do not run**)
 
-`pnpm seed` is the development seed. Against `renoda.app` it would create the admin with the default credentials unless
-`ADMIN_*` are set, the legacy demo vendors `lal-ev`, `mera-form` and `odak-nesne` with the public password `vendor12345`
+`pnpm seed` is the development seed. Against `renoda.app` it would create (and re-set the password of) the admin and
+the legacy demo vendors `lal-ev`, `mera-form` and `odak-nesne` with development passwords
 (`seed/catalog.json`; `m.renoda.app` is reachable without Access) and the legacy demo products, and upload their files to
 R2. The owner has decided those vendors and products go away, so live gets the real catalogue only through the importer
 (runbook sections 3 to 5), after 4.1. The earlier instructions here (SSH tunnel to `127.0.0.1:5433` plus `pnpm seed` and

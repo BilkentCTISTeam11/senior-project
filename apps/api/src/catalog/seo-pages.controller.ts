@@ -8,7 +8,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { IMPORT_VENDOR_SELECT, isPriceIndicative } from './price-indicative';
 import { newestGroupIds } from './product-families.query';
-import { PUBLIC_PRODUCT_INPUT } from './public-where';
+import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from './public-where';
 import { NOT_CEILING_RECESS_INPUT } from './recess';
 import {
   availabilityOf,
@@ -215,7 +215,7 @@ export class SeoPagesController {
   /** The public vendor profile's rules (VendorsPublicController.profile): APPROVED, its 48 newest families. Never contact data. */
   async loadVendor(slug: string): Promise<SeoVendorPage | null> {
     const v = await this.prisma.vendorProfile.findFirst({
-      where: { slug, status: 'APPROVED' },
+      where: { slug, ...PUBLIC_VENDOR_INPUT },
       select: { id: true, slug: true, companyName: true, description: true, logoUrl: true, coverUrl: true, averageRating: true, ratingCount: true },
     });
     if (!v) return null;

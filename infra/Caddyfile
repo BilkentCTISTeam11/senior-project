@@ -1,5 +1,8 @@
 # Caddy: automatic TLS, static web client, reverse proxy to the API (Tech Stack §17).
 # DOMAIN is provided by the compose environment (e.g. keyif.example.com or localhost).
+# Not in use (the live server runs infra/Caddyfile.tunnel). It serves one host as the single `all` surface: no surface map, no
+# X-Renoda-Surface header, no partner/admin host rules (docs/architecture/subdomains-partner-admin.md 4.2). Extend it only when a
+# VPS deployment becomes real.
 
 # SEO-02: the SPA shell exactly as the catch-all serves it, for the server-rendered pages' fallbacks.
 (spa_shell) {
