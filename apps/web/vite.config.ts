@@ -13,25 +13,41 @@ const devPort = Number(rootEnv.WEB_DEV_PORT ?? 5173);
 const apiTarget = rootEnv.WEB_DEV_API_PROXY ?? 'http://localhost:3000';
 
 // The dev proxy sends X-Renoda-Surface like Caddy does (docs/architecture/subdomains-partner-admin.md 3.2, 4.2), from the dev
-// hostname and VITE_SURFACE_HOSTS (`partner=partner.localhost;admin=admin.localhost;default=all`; a key may list hosts with
-// commas). Unset = every host `all`, as today. A value the browser sent is always replaced.
-const SURFACES = new Set(['consumer', 'partner', 'admin', 'app', 'all']);
+// hostname and VITE_SURFACE_HOSTS (e.g. `partner=partner.localhost;admin=admin.localhost;default=all`). Same reading as
+// parseSurfaceHosts in src/surface/surface.ts (not imported: that module needs the DOM types this config is not built with):
+// unknown keys are ignored, a host claimed by two surfaces gets the default, no default means `all`. Unset = every host `all`,
+// as today. A value the browser sent is always replaced.
+const HOST_SURFACES = ['consumer', 'partner', 'admin', 'app'];
 const surfaceHosts = {
   ...loadEnv('development', fileURLToPath(new URL('../..', import.meta.url)), 'VITE_SURFACE'),
   ...process.env,
 }.VITE_SURFACE_HOSTS;
 const surfaceMap = new Map<string, string>();
+const claimedTwice = new Set<string>();
 let defaultSurface = 'all';
-for (const entry of (surfaceHosts ?? '').split(';')) {
-  const [key, value] = entry.split('=').map((part) => part.trim().toLowerCase());
-  if (!key || !value || !SURFACES.has(key === 'default' ? value : key)) continue;
-  if (key === 'default') defaultSurface = value;
-  else for (const host of value.split(',')) if (host.trim()) surfaceMap.set(host.trim(), key);
+for (const pair of (surfaceHosts ?? '').split(';')) {
+  const at = pair.indexOf('=');
+  if (at < 0) continue;
+  const key = pair.slice(0, at).trim().toLowerCase();
+  const value = pair
+    .slice(at + 1)
+    .trim()
+    .toLowerCase();
+  if (key === 'default') {
+    if ([...HOST_SURFACES, 'all'].includes(value)) defaultSurface = value;
+  } else if (HOST_SURFACES.includes(key)) {
+    for (const entry of value.split(',')) {
+      const host = entry.trim().replace(/\.$/, '');
+      if (!host) continue;
+      if (surfaceMap.has(host) && surfaceMap.get(host) !== key) claimedTwice.add(host);
+      else surfaceMap.set(host, key);
+    }
+  }
 }
-const surfaceOf = (hostHeader: string | undefined) => {
-  const host = (hostHeader ?? '').toLowerCase().replace(/:\d+$/, '');
-  return surfaceMap.get(host) ?? defaultSurface;
-};
+for (const host of claimedTwice) surfaceMap.delete(host);
+const surfaceOf = (hostHeader: string | undefined) =>
+  surfaceMap.get((hostHeader ?? '').toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '')) ??
+  defaultSurface;
 // req.headers.host is the browser's own Host (changeOrigin rewrites only the outgoing one).
 const withSurface: ProxyOptions['configure'] = (proxy) =>
   proxy.on('proxyReq', (proxyReq, req) =>
