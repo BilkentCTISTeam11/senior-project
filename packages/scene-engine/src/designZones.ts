@@ -17,6 +17,7 @@ import {
   designZoneFinish,
   designZoneVertexTotal,
   designZonesBytes,
+  hasWallTreatment,
   isDesignZoneOfKind,
   type CeilingArea,
   type CeilingFrame,
@@ -85,7 +86,13 @@ export type DesignIssueCode =
   | 'CEILING_OPENING_PRODUCT_SIZE'
   // LV-8f-4: the designed wall opening. Both drop the opening (scanned facts and designed solids win).
   | 'WALL_OPENING_OVERLAPS_OPENING'
-  | 'WALL_OPENING_OVER_SOLID';
+  | 'WALL_OPENING_OVER_SOLID'
+  // CV3-10 (spec §4.3): a recess of a wall treatment lining. Not a drop: the zone applies without that recess (details.recessId).
+  | 'RECESS_OUTSIDE_ZONE'
+  | 'RECESS_OVERLAP'
+  | 'RECESS_TOO_DEEP'
+  | 'RECESS_OVER_OPENING'
+  | 'RECESS_NEEDS_LINING';
 
 export interface DesignZoneIssue {
   code: DesignIssueCode;
@@ -979,6 +986,11 @@ const MESSAGES: Record<DesignIssueCode, string> = {
   CEILING_OPENING_PRODUCT_SIZE: 'The skylight product does not fit the opening size (2 cm tolerance).',
   WALL_OPENING_OVERLAPS_OPENING: 'A designed window or door overlaps a door or window on the same wall.',
   WALL_OPENING_OVER_SOLID: 'A designed window or door would sit over a wall lining, niche, joinery or new wall.',
+  RECESS_OUTSIDE_ZONE: 'A niche must lie inside its wall panel with 5 cm of panel around it.',
+  RECESS_OVERLAP: 'Two niches of one wall panel overlap or are closer than 5 cm.',
+  RECESS_TOO_DEEP: 'A niche is deeper than the build-out allows (1.8 cm of board stays behind it).',
+  RECESS_OVER_OPENING: 'A niche would cut into a door or window.',
+  RECESS_NEEDS_LINING: 'A niche needs a build-out of at least 10 cm.',
 };
 
 /**
@@ -1082,6 +1094,21 @@ export function changedDesignZoneFamilies(
 export function changedCeilingPresets(before: Partial<Pick<SceneDocument, 'designZones'>>, after: Partial<Pick<SceneDocument, 'designZones'>>): string[] {
   const was = new Map((before.designZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
   return (after.designZones ?? []).filter((z) => isDesignZoneOfKind(z, 'CEILING_PRESET') && was.get(z.id) !== JSON.stringify(z)).map((z) => z.id);
+}
+
+/**
+ * CV3-10 (spec §5): the feature-flag change test of `wall-treatments-v1` (like `changedDesignZoneFamilies`): true when `after` holds a wall zone
+ * with a panel or recesses that is new or whose content differs from the zone of the same id in `before`, or sets `lighting.builtInLedOn` to a
+ * value other than the stored one. Removing a panel, recesses or the switch never counts; a reorder is not a change.
+ */
+export function changedWallTreatments(
+  before: Partial<Pick<SceneDocument, 'designZones' | 'lighting'>>,
+  after: Partial<Pick<SceneDocument, 'designZones' | 'lighting'>>,
+): boolean {
+  const was = new Map((before.designZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
+  const zones = (after.designZones ?? []).some((z) => hasWallTreatment(z) && was.get(z.id) !== JSON.stringify(z));
+  const led = after.lighting?.builtInLedOn;
+  return zones || (led !== undefined && led !== before.lighting?.builtInLedOn);
 }
 
 // ───────────────────────────── re-anchoring (§6.1) ─────────────────────────────
