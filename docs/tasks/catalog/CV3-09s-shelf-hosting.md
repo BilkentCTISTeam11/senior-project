@@ -1,6 +1,6 @@
 # CV3-09s — Catalogue items on the lower shelves of storage items
 
-Status: 09s-1 to 09s-4 built and reviewed; 09s-5 built (Sonnet), awaiting Opus review; 09s-6 not started. ClickUp z8tj1hyzyj, owner Dilara. Branch: feature/cv3-09m.
+Status: 09s-1 to 09s-4 built and reviewed; 09s-5 built (Sonnet), awaiting Opus review; 09s-6 built (Sonnet), save + reload unverified until the API restarts. ClickUp z8tj1hyzyj, owner Dilara. Branch: feature/cv3-09m.
 Parents: CV2-08 (surface placement: 08a1 `carriesItems`, 08a2 support geometry, 08b editor), CV3-09 (storage systems),
 CV3-09r-8 (realistic fill). Implementation: Sonnet per part, Opus review per part. Small commits per logical step.
 
@@ -225,6 +225,30 @@ from the scene's shelf guests of the item (a sorted key string as memo dep, so o
   SurfacePlacementUI.test.tsx (label, 44 px, axe). Not run: Playwright/visual (09s-6); the phone stepper is the existing banner.
 - 09s-6 E2E + visual pass. Files: apps/web/e2e/storage-shelf-hosting.spec.ts (helpers from e2e/storageEditor.ts), CV3-09-validation.md
   §6s. Done when: the spec passes on desktop and the emulated iPhone 15 project on the mirror CI, and §8 screenshots are recorded.
+  As built (09s-6): apps/web/e2e/storage-shelf-hosting.spec.ts runs on `desktop` and `iphone` (the iPhone 15 project's
+  `testMatch` now takes this spec too; the Pixel `mobile` project skips it). Its `beforeAll` publishes a small vase through a
+  vendor with a parametric model (as guest-list.spec.ts: the worker must run; the editor catalogue lists `has3d` products only).
+  Tests: (1) bookcase → "Ürün ekle" → the vase card → a lower shelf (Raf 2/3 whose cell holds fill: the fill is seeded per module)
+  picked by a click (desktop) or a tap on the shelf below plus › / ‹ (phone; the steppers are hit-tested on top, ≥ 44 px) → placed
+  with `shelf` and y = the cell floor, that cell's fill 0 and the total down by exactly its count; the bölüm's shelf count stepped
+  down until the shelf is gone → re-seated on a lower cell, notice "1 ürün yeniden yerleştirildi", one undo step (the stepper's
+  600 ms coalescing is waited out) → undo restores shelf and guest → save + reload keeps `shelf`. (2) desktop drag from Raf 2 to
+  Raf 3 (one undo step, undo puts it back). (3) door gating (provisional `closedFronts: 'while-open'`): a hinged "Raflı" wardrobe
+  offers only its tops while closed, the opened module's cells while open, none again when closed; a sliding "Raflı" wardrobe
+  offers only the exposed bay's cells.
+  Bug fixed: the in-run pick box of a storage module (its whole envelope, `useInRunPickBox`) is nearer than a guest on a shelf,
+  so a shelf guest could not be clicked, selected or dragged; the box now yields a ray that meets one of its shelf guests
+  (`three/shelfGuestRay.ts`, shelfGuestRay.test.ts).
+  Results on 5374/3201: desktop 2 of 3 pass and iphone 1 of 2 pass (the drag test is desktop-only); test (1) passes up to the save on both and
+  then gets 400 PLACEMENT_BLOCKED `ANCHOR_SURFACE` `base-height`: the running API (started 14:18, `apps/api/dist` from Nov 27)
+  predates 09s-1/09s-3, so the server does not judge shelves yet. `apps/api` was rebuilt (dist has `assertShelfHosting`);
+  the API needs a restart, then rerun the spec to verify save + reload.
+  GPU screenshots (headed Chromium, Metal) in CV3-09s-after/: bookcase-vase-lower-shelf-desktop (two vases on lower shelves of
+  two modules, resting on the shelf, only their cells empty), bookcase-occupied-shelf-closeup-desktop, wardrobe-open-inner-shelf-
+  vase-desktop (opened hinged "Raflı" wardrobe, vase on an inner shelf), phone-pick-banner-shelf-stepper-390 (banner "Kitaplık /
+  Bölüm 1 · Raf 2 · 14 / 22" with ‹ ›, no sheet over it). No console errors. The test vase draws as its photo proxy box (the
+  parametric GLB is not shown; test data, not checked further). Not done: CV3-09-validation.md §6s, §8 items 2 and 5 (tall item
+  refused, module moved/rotated) as screenshots, and the run on the mirror CI.
 
 ## 7. Test plan
 
