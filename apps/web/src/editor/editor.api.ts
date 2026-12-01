@@ -340,6 +340,9 @@ export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [
   ),
   // M9-4 P1c: items the scan-to-editor matcher placed (`origin: 'MATCH'`) round-trip through the schema; the matcher UI is gated by its own flag.
   'match-origin-v1',
+  // CV3-09s-4: shelf guests (`PlacedItem.shelf`) round-trip, render and are re-seated by every storage edit, so a design holding one
+  // opens editable; the server still gates a new or changed `shelf` by CUSTOM_STORAGE_ENABLED.
+  'storage-shelf-v1',
 ];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
