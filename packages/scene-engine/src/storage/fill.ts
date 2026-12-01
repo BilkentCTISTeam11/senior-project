@@ -14,12 +14,9 @@
  * At most two instanced draws per item: all `BOX` instances (books, stacks, boxes and, since 09r-8, hangers), all `GARMENT`
  * instances (`fillGroups`).
  */
-import { SHELF_SETBACK } from '../carcass/constants';
-import { evenUnits } from '../carcass/builder';
-import { PART_LENGTH_AXIS, PART_WIDTH_AXIS, type Part } from '../carcass/partFormat';
+import { type Part } from '../carcass/partFormat';
+import { partBox, shelfCellKey, storageFrame, zoneCells, type StorageRun as Run } from './cells';
 import { type ResolvedInterior, type ResolvedZone } from './interior';
-import { shellParts } from './shell';
-import { SLIDING_TRACK_ZONE } from './constants';
 
 export type FillKind = 'BOX' | 'GARMENT';
 
@@ -67,6 +64,11 @@ export interface StorageFillOptions {
   /** The module's `decor` option (CV3-09 §3.3); absent = `auto`. `none` returns `[]`. */
   decor?: 'auto' | 'none';
   caps?: Partial<FillCaps>;
+  /**
+   * CV3-09s §3.6: shelf cells (`shelfCellKey`, `b2z1:0`) occupied by a hosted guest; they get no fill at all. Every cell draws from its
+   * own stream, so the other cells stay byte-identical (unless a cap was reached, when the freed budget goes to later cells).
+   */
+  reserved?: ReadonlySet<string>;
 }
 
 // ───────────────────────────── seeded random ─────────────────────────────
@@ -115,67 +117,10 @@ export function fillExtent(i: Pick<FillInstance, 'sizeMm' | 'rotYDeg' | 'rotZDeg
   return i.rotYDeg === 90 ? [sz, ey, ex] : [ex, ey, sz];
 }
 
-/** The bounding box of a Part (same axes as `storageLine.testkit.extent`): `[min, max]` per module axis. */
-function partBox(p: Part): [number, number][] {
-  const ext = { x: 0, y: 0, z: 0 };
-  ext[PART_LENGTH_AXIS[p.thicknessAxis]] = p.sizeMm[0];
-  ext[PART_WIDTH_AXIS[p.thicknessAxis]] = p.sizeMm[1];
-  ext[p.thicknessAxis] = p.sizeMm[2];
-  return (['x', 'y', 'z'] as const).map((a, k) => [p.positionMm[k]! - ext[a] / 2, p.positionMm[k]! + ext[a] / 2]);
-}
-
 // ───────────────────────────── clear boxes ─────────────────────────────
-
-/** Where a bay's content runs: `axis` is the world axis the shelves or rail run along. */
-interface Run {
-  axis: 'x' | 'z';
-  /** Along the run, `u` (for `axis: 'x'` the run is along world Z and `u = -z`). */
-  u0: number;
-  u1: number;
-  /** Back to front, `w` (world Z for `axis: 'x'`, world X for the corner's second leg), shelf setback taken off the front. */
-  w0: number;
-  w1: number;
-}
 
 /** Clear air kept around the fill (units): 10 mm to every panel; 10 mm of front on top of the shelf setback. */
 const GAP = 100;
-const SHELF_SETBACK_U = evenUnits(SHELF_SETBACK);
-const TRACK_ZONE_U = evenUnits(SLIDING_TRACK_ZONE);
-
-/**
- * The run of every bay, read off the Part list by role and geometry (never by part key, so a key rename cannot silently empty
- * the fill); `null` when the layout carries no storage shell (filler, end panel). The shell's `BOTTOM` and `BACK` panels carry
- * no `zone` (the top box floor is `zone: 'top'`); a corner has two of each, its legs told apart by the back's thickness axis.
- */
-function runsOf(parts: Part[], interior: ResolvedInterior): { runs: Map<number, Run>; oy: number } | null {
-  const shell = (role: Part['role']) => shellParts(parts, role);
-  const bottoms = shell('BOTTOM');
-  const backs = shell('BACK');
-  const runs = new Map<number, Run>();
-  if (bottoms.length === 2) {
-    // Corner: leg A runs along X (back thickness along Z), leg B along Z (back thickness along X); the vertical divider between
-    // the legs is the shell divider whose thickness is along Z and that spans the zone-free height.
-    const backA = backs.find((p) => p.thicknessAxis === 'z');
-    const backB = backs.find((p) => p.thicknessAxis === 'x');
-    const [bottomA, bottomB] = [...bottoms].sort((p, q) => partBox(p)[2]![0] - partBox(q)[2]![0]);
-    const divider = shell('DIVIDER').find((p) => p.thicknessAxis === 'z');
-    if (!backA || !backB || !bottomA || !bottomB || !divider || interior.bays.length !== 2) return null;
-    const a = partBox(bottomA);
-    const b = partBox(bottomB);
-    const d = partBox(divider);
-    runs.set(1, { axis: 'z', u0: a[0]![0], u1: a[0]![1], w0: partBox(backA)[2]![1], w1: d[2]![0] - SHELF_SETBACK_U });
-    runs.set(2, { axis: 'x', u0: -b[2]![1], u1: -d[2]![1], w0: partBox(backB)[0]![1], w1: b[0]![1] - SHELF_SETBACK_U });
-    return { runs, oy: a[1]![1] };
-  }
-  const [bottom] = bottoms;
-  const [back] = backs;
-  if (bottoms.length !== 1 || backs.length !== 1 || !bottom || !back) return null;
-  const bb = partBox(bottom);
-  const ox = bb[0]![0];
-  const zFront = bb[2]![1] - (parts.some((p) => p.role === 'SLIDING_PANEL') ? TRACK_ZONE_U : 0);
-  for (const bay of interior.bays) runs.set(bay.index, { axis: 'z', u0: ox + bay.x0, u1: ox + bay.x1, w0: partBox(back)[2]![1], w1: zFront - SHELF_SETBACK_U });
-  return { runs, oy: bb[1]![1] };
-}
 
 /** One shelf cell: the air between a floor and a ceiling over a run. */
 interface Cell {
@@ -364,7 +309,7 @@ function garments(rng: Rng, rail: Part, floorY: number, run: Run, max: number): 
 export function storageFill(layout: { parts: Part[] }, interior: ResolvedInterior, seed: string, options: StorageFillOptions = {}): FillInstance[] {
   if (options.decor === 'none') return [];
   const caps = { ...FILL_CAPS, ...options.caps };
-  const frame = runsOf(layout.parts, interior);
+  const frame = storageFrame(layout.parts, interior);
   if (!frame) return [];
   const { runs, oy } = frame;
   const zones = interior.bays
@@ -387,12 +332,12 @@ export function storageFill(layout: { parts: Part[] }, interior: ResolvedInterio
     const run = runs.get(bay);
     if (!run) continue;
     if (zone.kind === 'SHELVES') {
-      const shelves = layout.parts.filter((p) => p.role === 'SHELF' && p.zone === zone.key).map(partBox).sort((a, b) => a[1]![0] - b[1]![0]);
-      const floors = [oy + zone.y0, ...shelves.map((s) => s[1]![1])];
-      const ceilings = [...shelves.map((s) => s[1]![0]), oy + zone.y1];
-      // Top cell first.
-      for (let k = floors.length - 1; k >= 0; k--) {
-        const cell: Cell = { u0: run.u0 + GAP, u1: run.u1 - GAP, y0: floors[k]!, y1: ceilings[k]!, w0: run.w0 + GAP, w1: run.w1 - GAP };
+      // Top cell first (the cells of `shelfCells`, so a hosted guest and the fill agree on every boundary).
+      const cells = zoneCells(layout.parts, oy, zone);
+      for (let k = cells.length - 1; k >= 0; k--) {
+        if (options.reserved?.has(shelfCellKey({ zone: zone.key, cell: k }))) continue;
+        const { y0, y1 } = cells[k]!;
+        const cell: Cell = { u0: run.u0 + GAP, u1: run.u1 - GAP, y0, y1, w0: run.w0 + GAP, w1: run.w1 - GAP };
         for (const p of fillCell(fillRng(seed, zone.key, `cell${k}`), cell)) emit(zone, run, p);
       }
     } else if (zone.kind === 'HANG') {
