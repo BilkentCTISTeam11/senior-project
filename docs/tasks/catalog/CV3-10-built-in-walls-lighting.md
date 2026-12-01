@@ -145,6 +145,50 @@ collision via `designOf` obstacles), except the TV unit, which stays a **storage
 
 Order: 10-0 → 10-1 → 10-2 ∥ 10-3 → 10-4 → 10-5. If the owner picks one feature first (Q2), 10-1..10-4 shrink to that feature.
 
+### 10-0 as built (2026-12-01, branch `feature/cv3-09m`)
+
+- Schema (`scene-schema/src/index.ts`): `WallPanelSchema {style SLAT|BOARD|FRAMED|FLAT, slatWidth/slatDepth/slatGap/backBoard, boardWidth/vGroove,
+  railHeight/frameInset/moulding, finish, led TOP|BOTTOM|BOTH}` and `WallRecessSchema {id, from, to, bottom, top, depth 0.02–0.30, shelves 0–6, led: boolean,
+  backFinish}`, both `.loose()`; `WALL_ZONE.panel`, `WALL_ZONE.recesses` (zod max 4). Superrefine codes: `WALL_PANEL_NEEDS_LINING`, `RECESS_NEEDS_LINING`
+  (no `protrusion`; covers "never with `niche`"), `RECESS_ID_DUPLICATE`, `RECESS_BOTTOM_ABOVE_TOP`. `lighting.builtInLedOn?: boolean`.
+- **No new `group` field**: every zone already has `ZoneBase.groupId` (display-only, same pattern); 10-4 uses it for the TV duvarı rows.
+- Ranges, defaults and rule numbers live in one table, `WALL_TREATMENT_LIMITS` (`scene-schema/src/designZones.ts`); `BUILT_IN_LED_KELVIN = 3000` (owner Q4)
+  is a constant, not a schema field yet. Style names are neutral geometry kinds; which card shows which style (Lambri / Duvar paneli, Q3) stays web copy.
+- `designZoneProductIds` includes panel and recess-back finish products. Helpers `hasWallTreatment`, `sceneUsesWallTreatments`.
+- Capability `wall-treatments-v1` appended last to `SCENE_CAPABILITIES` (flag `WALL_TREATMENTS_ENABLED`), required for a zone with `panel`/`recesses` or a set
+  `builtInLedOn` (a treated zone also needs `design-walls-v1`). The web does **not** declare it yet (10-2/10-3 do once it renders), so such a design opens
+  read-only on web today.
+- API: env `WALL_TREATMENTS_ENABLED` (default false; `.env.example`, `infra/.env.production.example`, pinned by `design-flags-guard.spec.ts`),
+  `features.wallTreatments` on the design read/save, check `assertWallTreatments` (engine `changedWallTreatments`: a new or changed treated zone or a new
+  switch value; removal and unchanged content pass) → 422 `FEATURE_DISABLED {feature: 'wall-treatments-v1', flag}`; share copy refused while off.
+  Stale client → 409 via the generic capability guard. OpenAPI and `api-client/src/schema.d.ts` regenerated.
+- Engine stubs: `RECESS_OUTSIDE_ZONE | RECESS_OVERLAP | RECESS_TOO_DEEP | RECESS_OVER_OPENING | RECESS_NEEDS_LINING` in `DesignIssueCode` and messages; web issue
+  texts (tr/en) added so `issues.test.ts` stays exhaustive.
+- Not done here: `snapDesignZones` does not snap recess coordinates to 1 cm (only the zone's own); add it with 10-3 if the tool writes free values.
+
+### 10-1 as built (2026-12-01)
+
+- `scene-engine/src/wallTreatments.ts` (exported from the package): pure boxes in the WALL frame (`s` along the wall, `y` above the floor, `d` from the wall face
+  into the room, lining = `0..protrusion`, panel front = lining front).
+  - `wallPanelParts(zone, holes?)`: SLAT (optional 8 mm back board, çıtas centred, `n = floor((span+gap)/(width+gap))`), BOARD (16 mm boards from `from`, 3 mm
+    V-groove, last board cut), FRAMED (16 mm back, 6 cm chair rail at `bottom + railHeight` only when the zone is taller, frames ≈ 60 cm wide of 4 mouldings per
+    band), FLAT (18 mm sheet). Opening cut with 1 cm reveal (guard only: `resolveDesign` already drops a lining over an opening). `wallPanelDepth(panel)`.
+  - `recessParts(zone)`: back face + evenly spaced 25 mm shelves. `ledRuns(zone)`: panel strip per lit edge over the span, recess strip `width − 2 × 2 cm` under
+    the recess top, section `LED_STRIP` (8 × 16 mm), `kelvin: 3000`.
+  - `wallTreatmentPrice(design)`: lines `wallPanel` (net face m² minus recesses × `WALL_PANEL_PER_M2_KURUS[style]`), `recess` (pieces + shelves, + build-out m²
+    when the lining has no panel), `led` (integer mm × `LED_STRIP_PER_M_KURUS`); band ± `WALL_TREATMENT_SPREAD_BP`. All rates are placeholder constants marked
+    `TODO(owner Q1)` (SLAT 2 200, BOARD 1 600, FRAMED 2 800, FLAT 1 200 TL/m², recess 3 500, shelf 600, build-out 900 TL/m², spread ±20 %).
+- `runs/storagePrice.ts`: `LED_STRIP_PER_M_KURUS = 45 000` with `STORAGE_LED_PER_M_KURUS` as an alias (same value; storage tests unchanged).
+- `resolveDesign`: recess rules run per recess on an applied lining (needs lining ≥ 10 cm → too deep (> protrusion − 1.8 cm) → outside the zone with 5 cm margin →
+  over an opening → closer than 5 cm to an earlier recess). A failing recess is reported with `details.recessId` and left out; the lining stays (like
+  `WALL_ZONE_NICHE_TOO_DEEP`). BLOCK for new/changed zones, WARNING when stored, through `designLayerIssues`; the API save refuses them like the other layer
+  codes. `ResolvedWallZone` now carries `panel` and the applied `recesses` (only when present, so every existing golden is unchanged).
+- `summarizeCost(..., {estimate})`: `estimate.walls = {lines, low, mid, high}` when the design has a treatment. **Not** added to `estimate.low/mid/high` (those
+  stay kitchen + storage, byte-identical); 10-3 decides how the sheet shows it. `builtInLedOn: false` does not change prices.
+- Tests: `wallTreatments.test.ts` (+ golden snapshot, 4 styles × 1.2 / 3.05 m), schema tests in `scene.test.ts` / `capabilities.test.ts`, API tests in
+  `designs-capabilities.spec.ts` (409, 422 flag, stored stays saveable, features, `RECESS_TOO_DEEP` on save).
+
+
 ## 7. Performance budget (adds to CV3-09r §5)
 
 | Per wall treatment zone | Calls | Tris | Textures |
