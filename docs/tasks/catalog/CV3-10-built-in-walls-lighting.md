@@ -246,6 +246,38 @@ Order: 10-0 → 10-1 → 10-2 ∥ 10-3 → 10-4 → 10-5. If the owner picks one
 - Not here (10-4): recess editor, TV duvarı preset, "Gizli LED" switch, `groupId` delete. The panel style parameters (slat width/gap, board width, rail) keep
   their defaults in the UI (schema fields exist).
 
+### 10-4 as built (2026-12-01)
+
+- **Niche editor** (`WallToolSheet` "Niş ve raf", actions in `wallToolActions.ts`): chips per recess + "Niş ekle" (max 4, then the button is disabled).
+  The first recess deepens a thin panel lining to 15 cm; "Duvar önüne çıkma" chips 10 / 15 / 20 cm (a deeper recess follows a thinner lining);
+  removing the last recess returns the lining to `liningFor(panel)`. A new recess is 60 × 60 cm at 90 cm above the zone bottom, centred in the
+  widest gap (5 cm margins), depth = lining − 1.8 cm to the cm. Per recess: steppers for position from the panel's left (moves the pair), width,
+  height above the floor (moves the pair), height, depth (±1 cm), shelves 0–6, a niche LED switch (3000 K), "Nişi kaldır". Every edit is one
+  `commitChecked` (one undo step, 1 cm snap from 10-3); fit / overlap / depth are the engine `RECESS_*` BLOCKs shown with their tr/en issue text,
+  the recess stays (like the other layer refusals). The steppers do not pre-clamp geometry, only the schema (depth 2–30 cm, shelves 0–6, ≥ 15 cm).
+  No decor hosting inside recesses (owner Q6). Panel style sizes keep their defaults (10-4 does not call for them).
+- **TV duvarı** (owner: a preset of the wall tool, no hub card): the wall step shows "Düzen: Tek lambri/panel | TV duvarı" (only with `customStorage`;
+  choosing it reads the storage line catalogue). One wall pick: the storage `tv` run through `createStorage` (the flow's look, standard height and
+  1.8 m width snapped to buildable widths, centred), a SLAT centre band over the unit (bottom = unit top + 10 cm, to the ceiling, `led: 'TOP'`,
+  thin panel lining), and up to two FLAT side panels (≤ 1.0 m, or to the stretch end when < 40 cm would be left; 15 cm lining, one lit recess
+  with 3 shelves). **Deviation from §4.4 (a): the centre is not a full-height 15 cm lining behind the unit** — the storage planner does not see
+  wall linings (a run stands on the wall face; a lining behind it is `STRUCTURE_COLLISION` / `JOINERY_RUN_OVERLAP`), so the unit is planned
+  first and the panels are laid around it. One undo step: the zones' commit and the storage commit are merged (the history entry between them is
+  dropped); a storage refusal restores the state. Refusals: `tvLoading`, `tvUnavailable`, `tvNoRoom`. The zones share `groupId` (existing
+  `ZoneBase.groupId`, no schema change): the tool shows a parts bar (Sol panel / Orta bant / Sağ panel) and "Hepsini sil" (zones only; the TV
+  unit stays a storage run with its own card and row, said in the sheet); the hub lists one "TV duvarı · Duvar N" row. A raised band hides the
+  height control (changing it would drop the band onto the unit).
+- **"Gizli LED" switch** (`BuiltInLedControls` in `defaultSpotsUi.tsx`, lights sheet above "Lambalar", shown with any strip or while off): counts
+  lit panel edges + lit recesses + storage modules with `interior.led`; `setBuiltInLedOn` (editor store) off writes `lighting.builtInLedOn: false`,
+  on removes the key; one commit; prices unchanged. Rendering reuses 10-2 (`ledLook.builtInLedOn` read by the wall zones and `StorageItemMesh`).
+- Tests: `wallTool/WallTool.recess.ui.test.tsx` (niche add/lining/shelves/LED/remove, `RECESS_TOO_DEEP` / `RECESS_OUTSIDE_ZONE` texts, cap,
+  TV duvarı 3 zones + 1 run in one undo + undo, Hepsini sil + hub row, catalogue not ready, switch). Web typecheck 0.
+- Screenshots `CV3-10-after/10-4-*` (ANGLE Metal, web 5374 + API 3201 with both flags; real UI clicks; "Kaydet" → PUT 200): lambri with 2 lit
+  niches, TV duvarı preset (sheet), day, night with Gizli LED on / off, lights sheet switch, phone 390 niche editor (no target < 44 px, the last
+  control clears the sticky footer at full scroll). Console: only the pre-existing three.js / `GL_INVALID_OPERATION` warnings (72 already in the
+  empty room, none added).
+- No package or API change: no server restart needed.
+
 ## 7. Performance budget (adds to CV3-09r §5)
 
 | Per wall treatment zone | Calls | Tris | Textures |
