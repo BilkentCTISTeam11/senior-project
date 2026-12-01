@@ -1,6 +1,6 @@
 # CV3-09s — Catalogue items on the lower shelves of storage items
 
-Status: 09s-1 to 09s-4 built and reviewed; 09s-5 built (Sonnet), awaiting Opus review; 09s-6 built (Sonnet), save + reload unverified until the API restarts. ClickUp z8tj1hyzyj, owner Dilara. Branch: feature/cv3-09m.
+Status: 09s-1 to 09s-4 built and reviewed; 09s-5 built (Sonnet), awaiting Opus review; 09s-6 built (Sonnet), spec green locally on desktop + iphone. ClickUp z8tj1hyzyj, owner Dilara. Branch: feature/cv3-09m.
 Parents: CV2-08 (surface placement: 08a1 `carriesItems`, 08a2 support geometry, 08b editor), CV3-09 (storage systems),
 CV3-09r-8 (realistic fill). Implementation: Sonnet per part, Opus review per part. Small commits per logical step.
 
@@ -239,10 +239,9 @@ from the scene's shelf guests of the item (a sorted key string as memo dep, so o
   Bug fixed: the in-run pick box of a storage module (its whole envelope, `useInRunPickBox`) is nearer than a guest on a shelf,
   so a shelf guest could not be clicked, selected or dragged; the box now yields a ray that meets one of its shelf guests
   (`three/shelfGuestRay.ts`, shelfGuestRay.test.ts).
-  Results on 5374/3201: desktop 2 of 3 pass and iphone 1 of 2 pass (the drag test is desktop-only); test (1) passes up to the save on both and
-  then gets 400 PLACEMENT_BLOCKED `ANCHOR_SURFACE` `base-height`: the running API (started 14:18, `apps/api/dist` from Nov 27)
-  predates 09s-1/09s-3, so the server does not judge shelves yet. `apps/api` was rebuilt (dist has `assertShelfHosting`);
-  the API needs a restart, then rerun the spec to verify save + reload.
+  Results on 5374/3201: the first run hit 400 PLACEMENT_BLOCKED (base-height) at the save because the API was a build from
+  before 09s; after `nest build` and an API restart the whole spec passes: desktop 3/3, iphone 2/2 (drag is desktop-only),
+  save + reload keeps `shelf` on both.
   GPU screenshots (headed Chromium, Metal) in CV3-09s-after/: bookcase-vase-lower-shelf-desktop (two vases on lower shelves of
   two modules, resting on the shelf, only their cells empty), bookcase-occupied-shelf-closeup-desktop, wardrobe-open-inner-shelf-
   vase-desktop (opened hinged "Raflı" wardrobe, vase on an inner shelf), phone-pick-banner-shelf-stepper-390 (banner "Kitaplık /
