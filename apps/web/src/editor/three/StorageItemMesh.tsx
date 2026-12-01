@@ -15,7 +15,7 @@ import { prefersReducedMotion, StorageAnimator, targetsOf } from './storageAnima
 import { StorageFill } from './storageFillState';
 import { requestFillCap, StorageFillLayer } from './StorageFillLayer';
 import { applyPose, buildClosed, buildOpen, groupAtHit, slotOfVariant, variantsUsed, type StorageBuild, type VariantMaterials } from './storageMeshes';
-import { storagePerf } from './storagePerf';
+import { storagePerf, textureBytesOf } from './storagePerf';
 
 /** A tap that moved more than this (px) was a drag, not a tap. */
 const TAP_SLOP_PX = 6;
@@ -33,6 +33,7 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   const { geometryKey, finishKey, input } = plan;
   const invalidate = useThree((s) => s.invalidate);
   const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
   const environment = useCabinetEnvironment();
   const [, rerender] = useReducer((n: number) => n + 1, 0);
 
@@ -166,8 +167,8 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   }, [animator, motion, entry, invalidate]);
 
   useEffect(() => {
-    storagePerf.attach(() => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles }));
-  }, [gl]);
+    storagePerf.attach(() => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles, textureBytes: textureBytesOf(scene) }));
+  }, [gl, scene]);
 
   useFrame((_, delta) => {
     if (animator.idle) {
