@@ -817,6 +817,9 @@ describe('CV3-10-2: built-in LED in the Render view', () => {
     expect(out.report.excluded['led-wash']).toBe(1);
     expect(meshes(out.scene).some((m) => m.name === 'wall-led-wash:z')).toBe(false);
     expect(out.report.ledEmitters).toBe(1);
+    // The strip is a light source: no "No light is on" note.
+    expect(out.report.anyLightOn).toBe(true);
+    expect(out.report.dark).toBe(false);
     const diffuser = named(out.scene, 'wall-led-diffuser:z');
     expect(diffuser.visible).toBe(true);
     expect(material(diffuser).emissive.r).toBeGreaterThan(GLOW_NITS * 0.5);

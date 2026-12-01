@@ -281,8 +281,8 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld(true);
 
-  // LV-8i: dark = no light with lumens and no emitting opening (a listed light of 0 lm is off).
-  const anyLightOn = lighting.lights.some((l) => l.lumens > 0) || rig.daylightEmitters > 0;
+  // LV-8i: dark = no light with lumens and no emitting opening (a listed light of 0 lm is off). CV3-10-2: a built-in LED emitter lights the room too.
+  const anyLightOn = lighting.lights.some((l) => l.lumens > 0) || rig.daylightEmitters > 0 || ledEmitters > 0;
   const report: RenderSceneReport = {
     counts: { ...counts, materials: created.size, pointLights: rig.point, spotLights: rig.spot, rectLights: rig.rect + rig.disc, daylightEmitters: rig.daylightEmitters },
     excluded,
