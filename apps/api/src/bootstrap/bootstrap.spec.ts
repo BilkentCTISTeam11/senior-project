@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PlanAudience } from '../generated/prisma/client';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   adminFromEnv,
   assertAdminAcceptable,
@@ -36,12 +38,13 @@ function fakePlanClient(initial: Row[] = []) {
 }
 
 describe('plan definitions', () => {
-  it('has the six plans, exactly one default per audience, and vendor_free', () => {
+  it('has the seven plans, exactly one default per audience, and vendor_free', () => {
     const plans = planDefinitions({});
     expect(plans.map((p) => p.code)).toEqual([
       'user_free',
       'user_premium_monthly',
       'user_premium_annual',
+      'vendor_application',
       'vendor_free',
       'vendor_pro_monthly',
       'vendor_pro_annual',
@@ -72,6 +75,50 @@ describe('plan definitions', () => {
     });
   });
 
+  it('P7 (D3): a vendor sign-up gets the hidden zero-listing application plan; vendor_free is hidden and not default', () => {
+    const plans = planDefinitions({ PLAN_FREE_VENDOR_LISTINGS: '50' });
+    const vendorDefaults = plans.filter((p) => p.audience === PlanAudience.VENDOR && p.isDefault);
+    expect(vendorDefaults.map((p) => p.code)).toEqual(['vendor_application']);
+    // Explicit zeros: null would mean unlimited. The listing override applies to vendor_free only.
+    expect(vendorDefaults[0]).toMatchObject({
+      listingQuota: 0,
+      modelQuota: 0,
+      visualSearchQuota: 0,
+      aiEnabled: false,
+      aiAllowance: 0,
+      price: 0,
+      isPublic: false,
+    });
+    expect(plans.find((p) => p.code === 'vendor_free')).toMatchObject({ isDefault: false, isPublic: false, listingQuota: 50 });
+    // Every END_USER plan and the paid vendor plans stay public (the column default).
+    for (const p of plans.filter((x) => !['vendor_application', 'vendor_free'].includes(x.code)))
+      expect(p.isPublic ?? true).toBe(true);
+  });
+
+  it('P7: the migration inserts the application plan with the same values as the code list', () => {
+    const sql = readFileSync(
+      join(__dirname, '../../prisma/migrations/20261201180000_vendor_application_plan/migration.sql'),
+      'utf8',
+    );
+    const insert = /SELECT gen_random_uuid\(\)::text, (.+?)\n\s+WHERE EXISTS/s.exec(sql)![1]!;
+    const values = insert.split(',').map((v) => v.trim().replace(/^'|'$/g, ''));
+    const p = planDefinitions({}).find((x) => x.code === 'vendor_application')!;
+    expect(values).toEqual([
+      p.audience, p.code, p.name, p.period, String(p.price), 'TRY',
+      String(p.listingQuota), String(p.modelQuota), String(p.aiEnabled), String(p.aiAllowance), String(p.visualSearchQuota),
+      String(p.isDefault), String(p.isPublic), String(p.sortOrder),
+    ]);
+  });
+
+  it('P7: a list whose VENDOR default is vendor_free (the old catalogue) is refused', () => {
+    const plans = planDefinitions({}).map((p) =>
+      p.code === 'vendor_free' ? { ...p, isDefault: true } : p.code === 'vendor_application' ? { ...p, isDefault: false } : p,
+    );
+    expect(planDefinitionProblems(plans)).toEqual(
+      expect.arrayContaining(['the VENDOR default must be vendor_application, found vendor_free']),
+    );
+  });
+
   it('reads the PLAN_FREE_* overrides and ignores blank or non-numeric values', () => {
     const plans = planDefinitions({
       PLAN_FREE_USER_ROOMS: '3',
@@ -87,12 +134,12 @@ describe('plan definitions', () => {
 
   it('reports a broken plan list', () => {
     const plans = planDefinitions({});
-    expect(planDefinitionProblems(plans.filter((p) => p.code !== 'vendor_free'))).toEqual(
-      expect.arrayContaining([
-        'VENDOR needs exactly one default plan, found 0',
-        expect.stringContaining('vendor_free is missing'),
-      ]),
-    );
+    expect(planDefinitionProblems(plans.filter((p) => p.code !== 'vendor_free'))).toEqual([
+      expect.stringContaining('vendor_free is missing'),
+    ]);
+    expect(planDefinitionProblems(plans.filter((p) => p.code !== 'vendor_application'))).toEqual([
+      'VENDOR needs exactly one default plan, found 0',
+    ]);
     expect(planDefinitionProblems([...plans, plans[0]!])).toEqual(
       expect.arrayContaining(['duplicate code user_free']),
     );
@@ -102,7 +149,7 @@ describe('plan definitions', () => {
     const { client, rows } = fakePlanClient([{ code: 'user_free', roomQuota: 99 }]);
     const first = await seedPlans(client, 'create-only', {});
     expect(first.kept).toEqual(['user_free']);
-    expect(first.created).toHaveLength(5);
+    expect(first.created).toHaveLength(6);
     expect(rows.get('user_free')).toMatchObject({ roomQuota: 99 });
     const second = await seedPlans(client, 'create-only', {});
     expect(second).toEqual({
@@ -110,7 +157,7 @@ describe('plan definitions', () => {
       updated: [],
       kept: planDefinitions({}).map((p) => p.code),
     });
-    expect(rows.size).toBe(6);
+    expect(rows.size).toBe(7);
   });
 
   it('AI-25: fresh bootstrap creates the approved chat grants and keeps them on a create-only rerun', async () => {

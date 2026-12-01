@@ -11,6 +11,7 @@ import { useUnreadCount } from '../../messaging/messaging.api';
 import { leave } from '../../surface/crossSurface';
 import { surfaceUrl } from '../../surface/surface';
 import { useVendorAccess } from '../../vendor/access';
+import { isApplicationPlan } from '../../vendor/account.api';
 import { VendorDocumentsCard } from '../../vendor/components/VendorDocumentsCard';
 
 const bannerTone: Record<AccountStatus, NoticeTone> = {
@@ -30,6 +31,8 @@ export function VendorHomePage() {
   const navigate = useNavigate();
   const { vendor: v, status } = useVendorAccess();
   const unread = useUnreadCount();
+  // P7 (D3): an applicant holds no plan offer; the cards say so instead of a plan name and "0 / 0".
+  const application = isApplicationPlan(v.entitlements.plan);
 
   return (
     <div className="space-y-6">
@@ -54,7 +57,11 @@ export function VendorHomePage() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <StatCard
           label={t('vendorPortal.home.activeListings')}
-          value={`${v.entitlements.activeListings.used} / ${v.entitlements.activeListings.limit ?? '∞'}`}
+          value={
+            application
+              ? t('vendorPlan.application.listingsClosed')
+              : `${v.entitlements.activeListings.used} / ${v.entitlements.activeListings.limit ?? '∞'}`
+          }
         />
         <StatCard
           label={t('vendorPortal.home.newInquiries')}
@@ -63,7 +70,7 @@ export function VendorHomePage() {
         <Link to="/vendor/plan" aria-label={t('vendorPlan.title')} className="block hover:opacity-90">
           <StatCard
             label={t('vendorPortal.home.plan')}
-            value={planName(t, v.entitlements.plan)}
+            value={application ? t('vendorPlan.application.card') : planName(t, v.entitlements.plan)}
             className="h-full"
           />
         </Link>

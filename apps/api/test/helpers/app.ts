@@ -74,7 +74,16 @@ export async function registerUser(t: TestApp, overrides: Partial<{ name: string
   return { ...body, accessToken: res.body.accessToken as string, refreshToken: res.body.refreshToken as string };
 }
 
-export async function registerVendor(t: TestApp, companyName = `Test Vendor ${unique('')}`) {
+/**
+ * Registers a vendor through the public sign-up. Since P7 (D3) a sign-up lands on the zero-listing application plan;
+ * the suites that publish listings model a vendor that has a plan, so by default the helper moves it to the platform
+ * plan (`vendor_free`) in the database, as an operator would. `{ plan: 'application' }` keeps the sign-up as is.
+ */
+export async function registerVendor(
+  t: TestApp,
+  companyName = `Test Vendor ${unique('')}`,
+  options: { plan?: 'application' | 'platform' } = {},
+) {
   const body = {
     name: 'Vendor Contact',
     email: `${unique('vendor')}@test.local`,
@@ -92,6 +101,10 @@ export async function registerVendor(t: TestApp, companyName = `Test Vendor ${un
     },
   };
   const res = await t.http().post('/api/v1/auth/register-vendor').send(body).expect(201);
+  if ((options.plan ?? 'platform') === 'platform') {
+    const plan = await t.prisma.planDefinition.findUniqueOrThrow({ where: { code: 'vendor_free' }, select: { id: true } });
+    await t.prisma.vendorProfile.updateMany({ where: { user: { email: body.email } }, data: { planId: plan.id } });
+  }
   return { ...body, accessToken: res.body.accessToken as string, refreshToken: res.body.refreshToken as string };
 }
 
