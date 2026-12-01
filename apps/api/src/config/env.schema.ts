@@ -208,6 +208,19 @@ export const envSchema = z.object({
    * DEVICE_BINDING_REQUIRED); the web's cookie sessions are never bound and keep working.
    */
   DEVICE_BINDING: z.enum(['off', 'log', 'enforce']).default('off'),
+  /**
+   * Subdomains P3a (docs/architecture/subdomains-partner-admin.md 3.2): which roles may hold a session on which surface
+   * (`X-Renoda-Surface`, set by Caddy). `off` (default, today's behaviour): the rule is not evaluated. `log`: a violation is
+   * logged (route, role, surface) and let through. `enforce`: refused; a missing or unknown header then allows no session at all
+   * (public routes only), so a request that bypasses Caddy fails closed. Rule: END_USER on consumer/app, VENDOR_USER on
+   * partner/app, ADMIN on admin and (APP_SURFACE_ADMIN) app, every role on `all`; register, register-vendor, the vendor and admin
+   * invites, reset-password and verify-email are bound the same way.
+   * APP_SURFACE_ADMIN: `true` (default, empty = true; kept true by D1) lets admins hold a session on the phone (`app`); `false` is
+   * the API's kill switch next to Caddy's APP_ADMIN. Like the rest of the rule it refuses only under SURFACE_ENFORCEMENT=enforce (under
+   * `log` it is only logged); until then Caddy's APP_ADMIN is the switch that takes admin off the phone.
+   */
+  SURFACE_ENFORCEMENT: z.enum(['off', 'log', 'enforce']).default('off'),
+  APP_SURFACE_ADMIN: optionalString.pipe(z.enum(['true', 'false']).optional()),
 
   S3_ENDPOINT: z.string().url(),
   S3_REGION: z.string().default('auto'),
