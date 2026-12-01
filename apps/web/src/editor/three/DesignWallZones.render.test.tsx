@@ -249,3 +249,23 @@ describe('geometry disposal', () => {
     spy.mockRestore();
   });
 });
+
+describe('CV3-10-2: treated zones', () => {
+  it('a lining with a panel or recesses is drawn by WallTreatmentZone (no finish overlay, no plain return); a floor-to-ceiling one hides its structure box', () => {
+    const half = wz({ top: 1.1, protrusion: 0.04, finish: { key: 'wall/paint-white' }, panel: { style: 'SLAT', led: 'TOP' } });
+    const full = { ...wz({ protrusion: 0.15, recesses: [{ id: 'r', from: 2.6, to: 3.2, bottom: 1, top: 1.6, depth: 0.1, shelves: 2 }] }), id: 'b', from: 2.4, to: 3.6 };
+    const scn = layerScene([{ ...half, to: 2.2 }, full]);
+    const room = effectiveRoom(wallRoom(), scn);
+    const d = designOf(room);
+    expect(d.wallZones.map((z) => z.zoneId)).toEqual(['a', 'b']);
+    expect(wallFinishPieces(d, 0, [])).toEqual([]);
+    const tree = DesignWallZones({ design: d, wallIndex: 0, wall: wallsOf(wallRoom().floorPolygon)[0]!, room: room as never, bodyColor: '#ccc', nicheBacks: [], material: () => null, ceilingHeight: 2.6 }) as ReactElement;
+    expect(findAll(tree, (e) => e.type === 'mesh')).toHaveLength(0);
+    const treated = findAll(tree, (e) => typeof e.type === 'function' && (e.type as { name?: string }).name === 'WallTreatmentZone');
+    expect(treated.map((e) => (e.props as { zone: { zoneId: string } }).zone.zoneId)).toEqual(['a', 'b']);
+    // The full-height lining's structure box stays (picking, collision) but is hidden and kept out of the render.
+    const root = render(wallRoom(), scn);
+    const box = findAll(root, (e) => e.type === 'mesh' && (e.props as { userData?: { renderReason?: string } }).userData?.renderReason === 'pick-box' && (e.props as { visible?: boolean }).visible === false);
+    expect(box).toHaveLength(1);
+  });
+});

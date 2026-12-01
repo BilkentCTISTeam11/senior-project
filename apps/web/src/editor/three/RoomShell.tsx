@@ -13,7 +13,7 @@ import {
   Plane,
   Vector3,
 } from 'three';
-import { type RoomDocument, type RoomOpening, type SceneDocument, type StructureOpening } from '@keyif/scene-schema';
+import { DESIGN_ID_PREFIX, type RoomDocument, type RoomOpening, type SceneDocument, type StructureOpening } from '@keyif/scene-schema';
 import {
   baseboardGeometry,
   DEFAULT_BASEBOARD_THICKNESS,
@@ -71,7 +71,7 @@ import { WallRail } from './WallRail';
 import { CeilingHolePreview } from './CeilingHolePreview';
 import { DesignFloorZones } from './DesignFloorZones';
 import { DesignCeilingZones } from './DesignCeilingZones';
-import { DesignWallZones } from './DesignWallZones';
+import { DesignWallZones, isTreatedZone } from './DesignWallZones';
 import { ceilingColorOf, refColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
@@ -630,6 +630,9 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const wallNiches = useMemo(() => designWallNiches(shellDesign), [shellDesign]);
   const designStructureFinishes = useMemo(() => new Map(shellDesign.structureFinishes.map((f) => [f.structureId, f.material] as const)), [shellDesign]);
   const hasWallDesign = shellDesign.wallZones.length > 0 || shellDesign.joinery.length > 0;
+  // CV3-10-2: a floor-to-ceiling lining with a panel or recesses is still a structure (collision, skirting, picking), but `WallTreatmentZone` draws
+  // its body (recess holes, the panel's back): the structure's box stays as an invisible pick box, so it neither hides the recesses nor z-fights the panel.
+  const treatedStructureIds = new Set(shellDesign.wallZones.filter(isTreatedZone).map((z) => `${DESIGN_ID_PREFIX}${z.zoneId}`));
   // LV-8k: each wall's stored thickness goes into the same extrusion, as one array computed inside this memo (it changes only with the room), whatever
   // `VITE_WALL_THICKNESS` says (the flag gates only the field and the PATCH: stored data always renders). A room that stores none passes nothing: the uniform
   // shell, byte for byte. The dollhouse and the home views never do.
@@ -1752,6 +1755,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                 bodyColor={bodyColor}
                 nicheBacks={nicheBacks}
                 material={(f) => <SurfaceMaterial product={resolveSurface(f, products, 'WALL').product} variantId={f.variantId} materialKey={f.key} colorHex={f.colorHex} wall polygonOffset={-2} />}
+                surface={(f) => <SurfaceMaterial product={resolveSurface(f, products, 'WALL').product} variantId={f.variantId} materialKey={f.key} colorHex={f.colorHex} wall />}
+                ceilingHeight={room.ceilingHeight}
               />
             )}
             {floorBandGeos
@@ -1883,11 +1888,13 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             ? surface.product.surface.paintHex
             : refColorOf(ref);
         const structureShell = shellHandlers({ kind: 'structure', id });
+        const treated = treatedStructureIds.has(id);
         return (
         <group key={`structure-${id}`}>
           <mesh
             geometry={sides}
             receiveShadow
+            {...(treated ? { visible: false, ...renderExclude('pick-box') } : {})}
             onClick={clickStructure(id)}
             onPointerDown={structureDown(id)}
             onPointerMove={(event) => {
@@ -1916,11 +1923,13 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
               }
             />
           </mesh>
-          <SurfaceTransitionOverlay geometry={sides} materialKey={ref.key} />
+          {!treated && <SurfaceTransitionOverlay geometry={sides} materialKey={ref.key} />}
           <ShellOutline geometry={sides} shell={{ kind: 'structure', id }} />
-          <mesh geometry={top} receiveShadow raycast={() => null}>
-            <meshStandardMaterial color={topColor} roughness={0.9} />
-          </mesh>
+          {!treated && (
+            <mesh geometry={top} receiveShadow raycast={() => null}>
+              <meshStandardMaterial color={topColor} roughness={0.9} />
+            </mesh>
+          )}
         </group>
         );
       })}
