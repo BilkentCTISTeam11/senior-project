@@ -11,7 +11,8 @@
  *
  * Instances: `sizeMm` is the unrotated box `[along u, height, depth]`; the world transform is `T(positionMm) Ry(rotYDeg)
  * Rz(rotZDeg) S(sizeMm)`. `fillExtent` gives the axis-aligned world size (a leaning book is wider and taller than its box).
- * At most two instanced draws per item: all `BOX` instances, all `GARMENT` instances (`fillGroups`).
+ * At most two instanced draws per item: all `BOX` instances (books, stacks, boxes and, since 09r-8, hangers), all `GARMENT`
+ * instances (`fillGroups`).
  */
 import { SHELF_SETBACK } from '../carcass/constants';
 import { evenUnits } from '../carcass/builder';
@@ -30,11 +31,11 @@ export interface FillInstance {
   positionMm: [number, number, number];
   /** Unrotated box `[x, y, z]` before `rotYDeg` / `rotZDeg`, even integers in 0.1 mm units. */
   sizeMm: [number, number, number];
-  /** Palette index 0..15 (§7.5). */
+  /** Palette index 0..`FILL_PALETTE_SIZE - 1` (§7.5; 09r-8: spine, hanger and garment ranges, see `FILL_SPINE_TINTS`). */
   tint: number;
   /** Quarter turn about Y (the second leg of a corner runs along Z). */
   rotYDeg: 0 | 90;
-  /** Lean about the box's own Z axis before `rotYDeg`, whole degrees; only the last book of a row leans. */
+  /** Lean about the box's own Z axis before `rotYDeg`, whole degrees: the rare leaning last book of a row, and (09r-8) a slight 1-3 degree tilt of a few books. */
   rotZDeg: number;
 }
 
@@ -43,9 +44,24 @@ export interface FillCaps {
   garment: number;
 }
 
-/** Per module and independent of the device (A9). 160 boxes + 24 garments are about 2 600 triangles. */
+/**
+ * Per module and independent of the device (A9). 160 boxes + 24 garments, each garment with its hanger box (09r-8: the hangers ride on
+ * the garment cap, outside the box cap): at most 160 x 12 + 24 x (20 + 12) = 2 688 triangles in two draws.
+ */
 export const FILL_CAPS: Readonly<FillCaps> = { box: 160, garment: 24 };
+/** The muted general tints 0..15: folded stacks, storage boxes, drawer stacks. */
 export const FILL_TINTS = 16;
+/** CV3-09r-8: the palette the web draws the fill with has this many entries (general, spines, hangers, deep garment colours). */
+export const FILL_PALETTE_SIZE = 34;
+const range = (from: number, n: number): readonly number[] => Array.from({ length: n }, (_, k) => from + k);
+/** CV3-09r-8: ten book spine tints (richer than the general palette), 16..25. */
+export const FILL_SPINE_TINTS: readonly number[] = range(16, 10);
+/** CV3-09r-8: hanger tints (wood, black, white), 26..28; one per rail. */
+export const FILL_HANGER_TINTS: readonly number[] = range(26, 3);
+/** CV3-09r-8: garment tints: eight of the muted general ones and five deep clothing colours (29..33: navy, charcoal, denim, white, black). */
+export const FILL_GARMENT_TINTS: readonly number[] = [1, 3, 5, 7, 8, 10, 13, 15, ...range(29, 5)];
+/** CV3-09r-8: a hanger is a thin `BOX` bar just under the rail (in the BOX draw, so no extra draw call): this tall and thick, in 0.1 mm. */
+export const FILL_HANGER_SIZE = { height: 100, thickness: 100 } as const;
 
 export interface StorageFillOptions {
   /** The module's `decor` option (CV3-09 §3.3); absent = `auto`. `none` returns `[]`. */
@@ -82,6 +98,7 @@ export const fillRng = (seed: string, zone: string, stream: string): (() => numb
 
 type Rng = () => number;
 const int = (r: Rng, lo: number, hi: number): number => lo + Math.floor(r() * (hi - lo + 1));
+const pickOf = (r: Rng, xs: readonly number[]): number => xs[Math.floor(r() * xs.length)]!;
 const even = (n: number): number => n - (n % 2);
 const ceilEven = (n: number): number => 2 * Math.ceil(n / 2);
 
@@ -201,35 +218,63 @@ function fillCell(rng: Rng, cell: Cell): Place[] {
   return [storageBox(rng, cell, ch, run, depth)];
 }
 
+/**
+ * CV3-09r-8: a shelf of books. A row has a nominal height and depth; books come in series of 1-5 (a set: same spine tint, height and
+ * depth) and single books, each 0.75-1.0 of the row height and 0.85-1.0 of its depth, front edges in line. A few stand tilted by
+ * 1-3 degrees (placed by their tilted extent, so they never cut a neighbour), sometimes a lying stack of 2-4 books (largest at the
+ * bottom), and rarely the last book leans on the row. Spines take the ten spine tints.
+ */
 function books(rng: Rng, cell: Cell, ch: number, run: number, depth: number): Place[] {
   const out: Place[] = [];
   const rowPad = int(rng, 0, 300);
   const frontW = (d: number) => clamp(cell.w1 - rowPad - d / 2, cell.w0 + d / 2, cell.w1 - d / 2);
+  const rowH = Math.min(int(rng, 1800, 2600), ch);
+  const rowD = Math.min(int(rng, 1400, 2400), depth);
   let u = cell.u0 + even(int(rng, 0, 300));
   const stop = cell.u0 + Math.floor(run * (0.55 + 0.45 * rng()));
+  let left = 0;
+  let set = { tint: 0, h: 0, t: 0, d: 0 };
   for (let guard = 0; guard < 64; guard++) {
     if (rng() < 0.08 && ch >= 1800) {
-      // A lying stack: 2-4 books flat, the long side along the shelf.
-      const length = even(int(rng, 1800, 2600));
-      const d = even(Math.min(int(rng, 1400, 2400), depth));
+      // A lying stack: 2-4 books flat, the long side along the shelf, each a little smaller than the one below.
+      let length = even(int(rng, 1800, 2600));
+      let d = even(Math.min(int(rng, 1400, 2400), depth));
       if (u + length > Math.min(stop, cell.u1)) break;
+      const centre = u + length / 2;
+      const next = u + length;
       let y = cell.y0;
       const n = int(rng, 2, 4);
       for (let k = 0; k < n; k++) {
         const t = even(int(rng, 180, 450));
         if (y + t - cell.y0 > ch) break;
-        out.push({ kind: 'BOX', u: u + length / 2, y, w: frontW(d), size: [length, t, d], tint: int(rng, 0, 15), rotZ: 0 });
+        out.push({ kind: 'BOX', u: centre, y, w: frontW(d), size: [length, t, d], tint: pickOf(rng, FILL_SPINE_TINTS), rotZ: 0 });
         y += t;
+        length = even(Math.round(length * (0.85 + 0.15 * rng())));
+        d = even(Math.round(d * (0.85 + 0.15 * rng())));
       }
-      u += length + int(rng, 0, 20);
+      u = next + int(rng, 0, 20);
+      left = 0;
       continue;
     }
-    const t = even(int(rng, 180, 450));
-    const h = even(Math.min(int(rng, 1800, 2600), ch));
-    const d = even(Math.min(int(rng, 1400, 2400), depth));
-    if (u + t > Math.min(stop, cell.u1)) break;
-    out.push({ kind: 'BOX', u: u + t / 2, y: cell.y0, w: frontW(d), size: [t, h, d], tint: int(rng, 0, 15), rotZ: 0 });
-    u += t + int(rng, 0, 20);
+    if (left <= 0) {
+      // A new series (a boxed set) or a single book.
+      left = rng() < 0.35 ? int(rng, 2, 5) : 1;
+      set = {
+        tint: pickOf(rng, FILL_SPINE_TINTS),
+        h: even(Math.round(rowH * (0.75 + 0.25 * rng()))),
+        t: even(int(rng, 180, 450)),
+        d: even(Math.round(rowD * (0.85 + 0.15 * rng()))),
+      };
+    }
+    left--;
+    const { h, t, d } = set;
+    // A few books stand slightly tilted, towards the previous one; the tilt is dropped when it would not clear the shelf above.
+    let deg = rng() < 0.1 ? int(rng, 1, 3) : 0;
+    let [ex, ey] = fillExtent({ sizeMm: [t, h, d], rotYDeg: 0, rotZDeg: deg });
+    if (ey > ch) [deg, ex] = [0, t];
+    if (u + ex > Math.min(stop, cell.u1)) break;
+    out.push({ kind: 'BOX', u: u + ex / 2, y: cell.y0, w: frontW(d), size: [t, h, d], tint: set.tint, rotZ: deg });
+    u += ex + int(rng, 0, 20);
   }
   // Sometimes the last book leans on the row (its upper edge towards the neighbour).
   if (out.length && rng() < 0.4) {
@@ -238,7 +283,7 @@ function books(rng: Rng, cell: Cell, ch: number, run: number, depth: number): Pl
     const a = (deg * Math.PI) / 180;
     const h = even(Math.floor(Math.min(int(rng, 1800, 2600), (ch - t * Math.sin(a)) / Math.cos(a))));
     const d = even(Math.min(int(rng, 1400, 2400), depth));
-    const place: Place = { kind: 'BOX', u: 0, y: cell.y0, w: frontW(d), size: [t, h, d], tint: int(rng, 0, 15), rotZ: deg };
+    const place: Place = { kind: 'BOX', u: 0, y: cell.y0, w: frontW(d), size: [t, h, d], tint: pickOf(rng, FILL_SPINE_TINTS), rotZ: deg };
     const [ex, ey] = fillExtent({ sizeMm: place.size, rotYDeg: 0, rotZDeg: deg });
     if (h >= 1500 && ey <= ch && u + ex <= cell.u1) out.push({ ...place, u: u + ex / 2, y: cell.y0 });
   }
@@ -270,7 +315,11 @@ function storageBox(rng: Rng, cell: Cell, ch: number, run: number, depth: number
 
 // ───────────────────────────── hanging zones ─────────────────────────────
 
-/** Garments on the rail every 55-90 mm over 60 % of its length, 0.6-1.1 m long, clipped to the zone and never touching the floor. */
+/**
+ * Garments on the rail every 55-90 mm over 60 % of its length, clipped to the zone and never touching the floor. CV3-09r-8: each
+ * garment hangs on a hanger (a thin `BOX` bar right under the rail, one hanger tint per rail) and varies per slot: short (shirts,
+ * jackets, 0.6-0.85 m) or long (coats, dresses, 0.9-1.1 m), 0.82-1.0 of the shoulder width, a garment tint.
+ */
 function garments(rng: Rng, rail: Part, floorY: number, run: Run, max: number): Place[] {
   const rb = partBox(rail);
   const alongX = run.axis === 'z';
@@ -278,20 +327,28 @@ function garments(rng: Rng, rail: Part, floorY: number, run: Run, max: number): 
   const wc = alongX ? (rb[2]![0] + rb[2]![1]) / 2 : (rb[0]![0] + rb[0]![1]) / 2;
   const railBottom = rb[1]![0];
   const depth = even(Math.min(4500, 2 * Math.min(wc - (run.w0 + GAP), run.w1 - GAP - wc)));
-  const avail = railBottom - floorY - 200;
+  const hanger = FILL_HANGER_SIZE.height;
+  const avail = railBottom - hanger - floorY - 200;
   if (depth < 2500 || avail < 4000) return [];
   const span = r1 - r0 - 400;
   if (span < 1000) return [];
   const used = Math.floor(span * 0.6);
   let u = r0 + 200 + int(rng, 0, span - used);
   const end = u + used;
+  const hangerTint = pickOf(rng, FILL_HANGER_TINTS);
   const out: Place[] = [];
-  while (out.length < max) {
+  let count = 0;
+  while (count < max) {
     const pitch = int(rng, 550, 900);
     const t = even(Math.round(pitch * 0.7));
     if (u + t > end) break;
-    const len = even(Math.min(int(rng, 6000, 11000), avail));
-    out.push({ kind: 'GARMENT', u: u + t / 2, y: railBottom - len, w: wc, size: [t, len, depth], tint: int(rng, 0, 15), rotZ: 0 });
+    const long = rng() < 0.3;
+    const len = even(Math.min(long ? int(rng, 9000, 11000) : int(rng, 6000, 8500), avail));
+    const width = even(Math.round(depth * (0.82 + 0.18 * rng())));
+    const top = railBottom - hanger;
+    out.push({ kind: 'GARMENT', u: u + t / 2, y: top - len, w: wc, size: [t, len, width], tint: pickOf(rng, FILL_GARMENT_TINTS), rotZ: 0 });
+    out.push({ kind: 'BOX', u: u + t / 2, y: top, w: wc, size: [Math.min(FILL_HANGER_SIZE.thickness, t), hanger, even(Math.round(width * 0.94))], tint: hangerTint, rotZ: 0 });
+    count++;
     u += pitch;
   }
   return out;
@@ -317,13 +374,14 @@ export function storageFill(layout: { parts: Part[] }, interior: ResolvedInterio
   const count = { BOX: 0, GARMENT: 0 };
   const limit = { BOX: caps.box, GARMENT: caps.garment };
   const out: FillInstance[] = [];
-  const emit = (zone: ResolvedZone, run: Run, p: Place) => {
-    if (count[p.kind] >= limit[p.kind]) return;
+  // `counted: false` is a hanger: it belongs to its garment (the garment cap bounds it), not to the box cap.
+  const emit = (zone: ResolvedZone, run: Run, p: Place, counted = true) => {
+    if (counted && count[p.kind] >= limit[p.kind]) return;
     const rotYDeg = run.axis === 'x' ? 90 : 0;
     const yc = p.y + fillExtent({ sizeMm: p.size, rotYDeg: 0, rotZDeg: p.rotZ })[1] / 2;
     const position: [number, number, number] = run.axis === 'z' ? [p.u, yc, p.w] : [p.w, yc, -p.u];
     out.push({ kind: p.kind, zone: zone.key, positionMm: position, sizeMm: p.size, tint: p.tint, rotYDeg, rotZDeg: p.rotZ });
-    count[p.kind]++;
+    if (counted) count[p.kind]++;
   };
   for (const { bay, zone } of zones) {
     const run = runs.get(bay);
@@ -340,7 +398,13 @@ export function storageFill(layout: { parts: Part[] }, interior: ResolvedInterio
     } else if (zone.kind === 'HANG') {
       const rail = layout.parts.find((p) => p.role === 'HANGING_RAIL' && p.zone === zone.key);
       if (!rail) continue;
-      for (const p of garments(fillRng(seed, zone.key, 'rail'), rail, oy + zone.y0, run, limit.GARMENT - count.GARMENT)) emit(zone, run, p);
+      // A garment and its hanger (pairs): the hanger rides on the garment cap, so the box cap never leaves a garment without one.
+      const placed = garments(fillRng(seed, zone.key, 'rail'), rail, oy + zone.y0, run, limit.GARMENT - count.GARMENT);
+      for (let k = 0; k + 1 < placed.length; k += 2) {
+        if (count.GARMENT >= limit.GARMENT) break;
+        emit(zone, run, placed[k]!);
+        emit(zone, run, placed[k + 1]!, false);
+      }
     }
   }
   return out;

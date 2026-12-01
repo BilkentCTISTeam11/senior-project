@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { type StorageInterior } from '@keyif/scene-schema';
 import { carcassLayout } from '../carcass/parts';
 import { type CarcassInput } from '../carcass/partFormat';
-import { FILL_CAPS, fillExtent, fillGroups, storageFill, type FillInstance } from './fill';
+import { FILL_CAPS, FILL_GARMENT_TINTS, FILL_HANGER_SIZE, FILL_HANGER_TINTS, FILL_PALETTE_SIZE, FILL_SPINE_TINTS, fillExtent, fillGroups, storageFill, type FillInstance } from './fill';
 import { FILL_BOX_MESH, FILL_GARMENT_MESH, fillMeshTriangles } from './fillMesh';
 import { type ResolvedInterior } from './interior';
 import { CORNER_PRESET, SLIDING_PRESET, STORAGE_PRESETS, extent, rng, storageInput } from './storageLine.testkit';
@@ -51,12 +51,13 @@ function violations(c: Case, seed: string): string[] {
     const zone = zones.get(i.zone);
     if (!zone) return void bad.push(`${tag}: unknown zone`);
     if (zone.z.kind === 'DRAWERS') bad.push(`${tag}: in a drawer zone`);
-    if (zone.z.kind === 'HANG' && i.kind !== 'GARMENT') bad.push(`${tag}: a box on a rail`);
+    // 09r-8: the only boxes on a rail are hangers (a thin bar in a hanger tint).
+    if (zone.z.kind === 'HANG' && i.kind === 'BOX' && (i.sizeMm[1] !== FILL_HANGER_SIZE.height || !FILL_HANGER_TINTS.includes(i.tint))) bad.push(`${tag}: a box on a rail`);
     if (zone.z.kind === 'SHELVES' && i.kind !== 'BOX') bad.push(`${tag}: a garment on a shelf`);
     if (box[1]![0] < oy + zone.z.y0 || box[1]![1] > oy + zone.z.y1) bad.push(`${tag}: outside the zone height ${box[1]}`);
     for (const p of layout.parts) if (p.kind === 'PANEL' || p.role === 'HANGING_RAIL') if (overlap(box, extent(p))) bad.push(`${tag}: overlaps ${p.key}`);
     if (!Number.isInteger(i.sizeMm[0] / 2) || !Number.isInteger(i.sizeMm[1] / 2) || !Number.isInteger(i.sizeMm[2] / 2) || !i.positionMm.every(Number.isInteger)) bad.push(`${tag}: not on the even integer grid`);
-    if (i.tint < 0 || i.tint > 15 || !Number.isInteger(i.tint)) bad.push(`${tag}: tint`);
+    if (i.tint < 0 || i.tint >= FILL_PALETTE_SIZE || !Number.isInteger(i.tint)) bad.push(`${tag}: tint`);
   });
   return bad;
 }
@@ -100,7 +101,71 @@ describe('storageFill: decor, drawers, filler', () => {
     const w = fillOf(PRESET_CASES[0]!, 'a').fill;
     expect(new Set(w.map((i) => i.kind))).toEqual(new Set(['BOX', 'GARMENT']));
     expect(w.filter((i) => i.kind === 'GARMENT').every((i) => i.zone === 'b1z2')).toBe(true);
-    expect(w.filter((i) => i.kind === 'BOX').every((i) => i.zone === 'b2z1')).toBe(true);
+    expect(w.filter((i) => i.kind === 'BOX' && i.zone !== 'b1z2').every((i) => i.zone === 'b2z1')).toBe(true);
+  });
+});
+
+describe('storageFill: realism (CV3-09r-8)', () => {
+  const bookcase = PRESET_CASES.find((c) => c.name === 'bookcase')!;
+  const wardrobe = PRESET_CASES.find((c) => c.name === 'wardrobe')!;
+  const shelfBooks = (seed: string) => fillOf(bookcase, seed).fill.filter((i) => FILL_SPINE_TINTS.includes(i.tint));
+
+  it('books vary: several heights and depths per shelf, spine tints, series of the same tint, a few slightly tilted', () => {
+    const all = Array.from({ length: 20 }, (_, s) => shelfBooks(`books-${s}`)).flat();
+    const standing = all.filter((i) => i.sizeMm[1] > i.sizeMm[0]);
+    expect(standing.length).toBeGreaterThan(200);
+    expect(new Set(all.map((i) => i.tint)).size).toBe(FILL_SPINE_TINTS.length);
+    expect(new Set(standing.map((i) => i.sizeMm[1])).size).toBeGreaterThan(30);
+    expect(new Set(standing.map((i) => i.sizeMm[2])).size).toBeGreaterThan(30);
+    const tilted = standing.filter((i) => i.rotZDeg >= 1 && i.rotZDeg <= 3);
+    expect(tilted.length).toBeGreaterThan(0);
+    expect(tilted.length / standing.length).toBeLessThan(0.2);
+    // Series: neighbours on a shelf often share tint and height (a boxed set).
+    let same = 0;
+    for (let k = 1; k < standing.length; k++) if (standing[k]!.zone === standing[k - 1]!.zone && standing[k]!.tint === standing[k - 1]!.tint && standing[k]!.sizeMm[1] === standing[k - 1]!.sizeMm[1]) same++;
+    expect(same).toBeGreaterThan(20);
+  });
+
+  it('within one shelf row the standing books stay 0.75-1.0 of the tallest one', () => {
+    for (let s = 0; s < 20; s++) {
+      const byCell = new Map<string, number[]>();
+      for (const i of shelfBooks(`rows-${s}`)) if (i.sizeMm[1] > i.sizeMm[0] && i.rotZDeg < 10) {
+        const key = `${i.zone} ${i.positionMm[1] - i.sizeMm[1] / 2 > 0 ? Math.round((i.positionMm[1] - fillExtent(i)[1] / 2) / 10) : 0}`;
+        byCell.set(key, [...(byCell.get(key) ?? []), i.sizeMm[1]]);
+      }
+      for (const [key, hs] of byCell) expect(Math.min(...hs) / Math.max(...hs), key).toBeGreaterThanOrEqual(0.75 - 0.01);
+    }
+  });
+
+  it('every garment hangs on a hanger right under the rail; lengths, widths and tints vary per slot', () => {
+    for (let s = 0; s < 10; s++) {
+      const { layout, fill } = fillOf(wardrobe, `hang-${s}`);
+      const rail = layout.parts.find((p) => p.role === 'HANGING_RAIL')!;
+      const railBottom = extent(rail)[1]![0];
+      const garments = fill.filter((i) => i.kind === 'GARMENT');
+      const hangers = fill.filter((i) => i.kind === 'BOX' && i.zone === garments[0]?.zone);
+      expect(garments.length).toBeGreaterThan(3);
+      expect(hangers).toHaveLength(garments.length);
+      expect(new Set(hangers.map((h) => h.tint)).size).toBe(1);
+      garments.forEach((g, n) => {
+        const h = hangers[n]!;
+        expect(FILL_GARMENT_TINTS).toContain(g.tint);
+        expect([h.positionMm[0], h.positionMm[2]]).toEqual([g.positionMm[0], g.positionMm[2]]);
+        expect(h.positionMm[1] + h.sizeMm[1] / 2).toBe(railBottom);
+        expect(g.positionMm[1] + g.sizeMm[1] / 2).toBe(h.positionMm[1] - h.sizeMm[1] / 2);
+      });
+    }
+    const garments = Array.from({ length: 10 }, (_, s) => fillOf(wardrobe, `hang-${s}`).fill.filter((i) => i.kind === 'GARMENT')).flat();
+    expect(new Set(garments.map((g) => g.sizeMm[1])).size).toBeGreaterThan(20);
+    expect(new Set(garments.map((g) => g.sizeMm[2])).size).toBeGreaterThan(10);
+    expect(new Set(garments.map((g) => g.tint)).size).toBeGreaterThan(8);
+  });
+
+  it('a garment cap keeps every garment with its hanger', () => {
+    const fill = fillOf(wardrobe, 'cap', { caps: { garment: 3 } }).fill;
+    const garments = fill.filter((i) => i.kind === 'GARMENT');
+    expect(garments).toHaveLength(3);
+    expect(fill.filter((i) => i.kind === 'BOX' && i.zone === garments[0]!.zone)).toHaveLength(3);
   });
 });
 
@@ -149,11 +214,15 @@ describe('storageFill: caps', () => {
     const wide = caseOf('wide', 'STORAGE', { bays: [{ zones: [{ kind: 'SHELVES', n: 6, front: 'OPEN' }] }, { zones: [{ kind: 'SHELVES', n: 6, front: 'OPEN' }] }, { zones: [{ kind: 'HANG', front: 'OPEN' }] }] }, { size: { width: 2.4, height: 2.4, depth: 0.6 } });
     const full = fillOf(wide, 'cap').fill;
     const capped = fillOf(wide, 'cap', { caps: { box: 10, garment: 3 } }).fill;
-    expect(capped.filter((i) => i.kind === 'BOX')).toHaveLength(10);
+    // 09r-8: hangers (on the rail zone) ride on the garment cap, one per garment.
+    const shelfBoxes = (f: FillInstance[]) => f.filter((i) => i.kind === 'BOX' && i.zone !== 'b3z1');
+    expect(shelfBoxes(capped)).toHaveLength(10);
+    expect(capped.filter((i) => i.kind === 'BOX' && i.zone === 'b3z1')).toHaveLength(3);
     expect(capped.filter((i) => i.kind === 'GARMENT')).toHaveLength(3);
     // The capped list is the front of the full list for each kind (same order, later ones dropped).
-    for (const kind of ['BOX', 'GARMENT'] as const) expect(capped.filter((i) => i.kind === kind)).toEqual(full.filter((i) => i.kind === kind).slice(0, capped.filter((i) => i.kind === kind).length));
-    expect(full.filter((i) => i.kind === 'BOX').length).toBeLessThanOrEqual(FILL_CAPS.box);
+    expect(shelfBoxes(capped)).toEqual(shelfBoxes(full).slice(0, 10));
+    expect(capped.filter((i) => i.kind === 'GARMENT')).toEqual(full.filter((i) => i.kind === 'GARMENT').slice(0, 3));
+    expect(shelfBoxes(full).length).toBeLessThanOrEqual(FILL_CAPS.box);
   });
 });
 
@@ -183,17 +252,18 @@ describe('storageFill: draw groups and budgets', () => {
     expect(fillGroups([])).toEqual([]);
   });
 
-  it('the largest fill stays inside the instance and triangle budgets (160 boxes + 24 garments, about 2 600 triangles)', () => {
+  it('the largest fill stays inside the instance and triangle budgets (160 boxes + 24 garments with hangers, at most 2 688 triangles)', () => {
     const wide = caseOf('wide', 'STORAGE', { bays: Array.from({ length: 4 }, () => ({ zones: [{ kind: 'SHELVES' as const, n: 6, front: 'OPEN' as const }] })) }, { size: { width: 2.4, height: 2.4, depth: 0.6 } });
     const hang = caseOf('hang', 'STORAGE', { bays: Array.from({ length: 4 }, () => ({ zones: [{ kind: 'HANG' as const, front: 'OPEN' as const }] })) }, { size: { width: 2.4, height: 2.4, depth: 0.6 } });
     let boxes = 0;
     for (let s = 0; s < 10; s++) {
       boxes = Math.max(boxes, fillOf(wide, `m${s}`).fill.length);
       const g = fillOf(hang, `m${s}`).fill;
-      expect(g.length).toBeLessThanOrEqual(FILL_CAPS.garment);
+      expect(g.filter((i) => i.kind === 'GARMENT').length).toBeLessThanOrEqual(FILL_CAPS.garment);
+      expect(g.filter((i) => i.kind === 'BOX').length).toBe(g.filter((i) => i.kind === 'GARMENT').length);
     }
     expect(boxes).toBeLessThanOrEqual(FILL_CAPS.box);
-    expect(FILL_CAPS.box * fillMeshTriangles(FILL_BOX_MESH) + FILL_CAPS.garment * fillMeshTriangles(FILL_GARMENT_MESH)).toBeLessThanOrEqual(2600);
+    expect(FILL_CAPS.box * fillMeshTriangles(FILL_BOX_MESH) + FILL_CAPS.garment * (fillMeshTriangles(FILL_GARMENT_MESH) + fillMeshTriangles(FILL_BOX_MESH))).toBeLessThanOrEqual(2688);
   });
 });
 

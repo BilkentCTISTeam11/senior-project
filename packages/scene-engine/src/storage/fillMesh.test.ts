@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { FILL_BOX_MESH, FILL_GARMENT_MESH, FILL_GEOMETRIES, fillMeshTriangles } from './fillMesh';
 
 describe('fill base geometries', () => {
-  it('the box is 12 triangles and the garment at most 28 (§7.5)', () => {
+  it('the box is 12 triangles and the garment (09r-8: neck, shoulders, hem) at most 28 (§7.5)', () => {
     expect(fillMeshTriangles(FILL_BOX_MESH)).toBe(12);
     expect(fillMeshTriangles(FILL_GARMENT_MESH)).toBeLessThanOrEqual(28);
     expect(Object.keys(FILL_GEOMETRIES)).toEqual(['BOX', 'GARMENT']);
