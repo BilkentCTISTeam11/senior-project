@@ -1065,6 +1065,52 @@
         ],
         "type": "object"
       },
+      "BindDeviceDto": {
+        "properties": {
+          "hardwareBacked": {
+            "description": "True when the key lives in the Secure Enclave or the Android hardware keystore",
+            "type": "boolean"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "type": "string"
+          },
+          "proof": {
+            "description": "ECDSA-SHA256 signature (DER, base64) of \"renoda-device-bind-v1\\n<sid>\\n<publicKey>\"",
+            "type": "string"
+          },
+          "publicKey": {
+            "description": "EC P-256 public key, SubjectPublicKeyInfo DER in base64",
+            "type": "string"
+          }
+        },
+        "required": [
+          "publicKey",
+          "proof",
+          "platform",
+          "hardwareBacked"
+        ],
+        "type": "object"
+      },
+      "BindDeviceResponse": {
+        "properties": {
+          "boundAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deviceId",
+          "boundAt"
+        ],
+        "type": "object"
+      },
       "BindOwnerDto": {
         "properties": {
           "email": {
@@ -17037,6 +17083,10 @@
       },
       "RefreshDto": {
         "properties": {
+          "deviceSignature": {
+            "description": "M5: ECDSA-SHA256 signature (DER, base64) of \"renoda-device-refresh-v1\\n<refreshToken>\" by the key this session is bound to (phone only).",
+            "type": "string"
+          },
           "refreshToken": {
             "description": "Refresh token; may also be sent as the httpOnly cookie.",
             "type": "string"
@@ -29059,6 +29109,53 @@
           }
         ],
         "summary": "Change password, revoke all sessions and issue a new pair",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/device": {
+      "post": {
+        "operationId": "DeviceController_bind_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BindDeviceDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindDeviceResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M5: bind this session to a key in the phone (right after sign-in; once per session)",
         "tags": [
           "auth"
         ]

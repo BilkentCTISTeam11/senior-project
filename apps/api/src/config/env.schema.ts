@@ -177,6 +177,15 @@ export const envSchema = z.object({
    * account without one); the check holds for five minutes.
    */
   STEP_UP: z.enum(['off', 'log', 'enforce']).default('off'),
+  /**
+   * M5 (docs/architecture/mobile-admin-vendor-access.md O3): sessions bound to a key in the phone's secure hardware.
+   * `off` (default, today's behaviour): `/auth/device` answers 404 and refresh is unchanged (no extra query). `log`: the phone binds
+   * its key at sign-in and signs every refresh; a missing or wrong signature, or an unbound session on the phone (`app`) surface,
+   * is recorded (DEVICE_CHECK_FAILED in auth_events while AUTH_EVENTS=on, else a log line) and the refresh goes ahead, so old
+   * sessions keep working. `enforce`: such a refresh answers 401 (DEVICE_SIGNATURE_REQUIRED, DEVICE_SIGNATURE_INVALID or
+   * DEVICE_BINDING_REQUIRED); the web's cookie sessions are never bound and keep working.
+   */
+  DEVICE_BINDING: z.enum(['off', 'log', 'enforce']).default('off'),
 
   S3_ENDPOINT: z.string().url(),
   S3_REGION: z.string().default('auto'),

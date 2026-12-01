@@ -159,6 +159,11 @@ export class AppConfigService {
     return this.get('STEP_UP');
   }
 
+  /** M5: sessions bound to a key on the phone (`off`, `log`, `enforce`). Read on every request. */
+  get deviceBinding(): 'off' | 'log' | 'enforce' {
+    return this.get('DEVICE_BINDING');
+  }
+
   get jwt(): {
     accessSecret: string;
     refreshSecret: string;

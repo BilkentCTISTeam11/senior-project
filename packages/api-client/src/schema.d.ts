@@ -2435,6 +2435,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M5: bind this session to a key in the phone (right after sign-in; once per session) */
+        post: operations["DeviceController_bind_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/forgot-password": {
         parameters: {
             query?: never;
@@ -6436,6 +6453,21 @@ export interface components {
             /** @enum {string} */
             type: "MATERIAL" | "COLOUR" | "FINISH";
             value: string;
+        };
+        BindDeviceDto: {
+            /** @description True when the key lives in the Secure Enclave or the Android hardware keystore */
+            hardwareBacked: boolean;
+            /** @enum {string} */
+            platform: "ios" | "android";
+            /** @description ECDSA-SHA256 signature (DER, base64) of "renoda-device-bind-v1\n<sid>\n<publicKey>" */
+            proof: string;
+            /** @description EC P-256 public key, SubjectPublicKeyInfo DER in base64 */
+            publicKey: string;
+        };
+        BindDeviceResponse: {
+            /** Format: date-time */
+            boundAt: string;
+            deviceId: string;
         };
         BindOwnerDto: {
             /**
@@ -10874,6 +10906,8 @@ export interface components {
             used: number;
         };
         RefreshDto: {
+            /** @description M5: ECDSA-SHA256 signature (DER, base64) of "renoda-device-refresh-v1\n<refreshToken>" by the key this session is bound to (phone only). */
+            deviceSignature?: string;
             /** @description Refresh token; may also be sent as the httpOnly cookie. */
             refreshToken?: string;
         };
@@ -16236,6 +16270,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TokenPairResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    DeviceController_bind_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindDeviceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BindDeviceResponse"];
                 };
             };
             default: {

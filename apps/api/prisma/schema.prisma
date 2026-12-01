@@ -59,6 +59,8 @@ model User {
   refreshTokens      RefreshToken[]
   /// M3: sign-in records (kept 90 days, MD6).
   authEvents         AuthEvent[]
+  /// M5: the phone keys that sessions of this account are bound to.
+  devices            Device[]
   rooms              Room[]
   homes              Home[]
   homeDesigns        HomeDesign[]
@@ -228,6 +230,30 @@ model RefreshToken {
   @@map("refresh_tokens")
 }
 
+/// M5 (docs/architecture/mobile-admin-vendor-access.md O3): the public half of a key the phone created in its secure hardware at
+/// sign-in. One per signed-in session (M3 `sid`); while DEVICE_BINDING is not off, refreshes of that session are checked against
+/// it. The private half never leaves the phone. Deleted at sign-out of the session, after 90 days unused, or with the account.
+model Device {
+  id             String   @id @default(uuid(7))
+  userId         String   @map("user_id")
+  /// The M3 session id (`sid`) this key is bound to; a session has at most one key.
+  sessionId      String   @unique @map("session_id")
+  /// SubjectPublicKeyInfo (DER, base64) of an EC P-256 key.
+  publicKey      String   @map("public_key")
+  /// `ios` or `android`.
+  platform       String
+  /// What the phone reported: true for the Secure Enclave or the Android hardware keystore.
+  hardwareBacked Boolean  @map("hardware_backed")
+  createdAt      DateTime @default(now()) @map("created_at")
+  lastUsedAt     DateTime @default(now()) @map("last_used_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([lastUsedAt])
+  @@map("devices")
+}
+
 /// M3 (docs/architecture/mobile-admin-vendor-access.md O6): what happened at sign-in, kept 90 days (MD6) and then deleted by
 /// AuthEventsSweep. Minimal on purpose: no full IP address (IPv4 /24, IPv6 /48), no raw user agent (a coarse label), no e-mail
 /// of an address that has no account.
@@ -270,6 +296,10 @@ enum AuthEventType {
   STEP_UP_FAILED
   /// M4, STEP_UP=log: a risky action ran without a fresh check (`reason` names the route); enforce would have asked.
   STEP_UP_WOULD_ASK
+  /// M5: a session was bound to a phone key (`method` ios or android, `reason` hardware or software).
+  DEVICE_BOUND
+  /// M5: a refresh failed the device check (`reason` missing, invalid or unbound); with DEVICE_BINDING=log it went ahead anyway.
+  DEVICE_CHECK_FAILED
 }
 
 enum ConsentType {
