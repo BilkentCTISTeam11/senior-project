@@ -1,6 +1,6 @@
 # CV3-09s — Catalogue items on the lower shelves of storage items
 
-Status: 09s-1 and 09s-2 built (Sonnet), awaiting Opus review; 09s-3+ not started. ClickUp z8tj1hyzyj, owner Dilara. Branch: feature/cv3-09m.
+Status: 09s-1, 09s-2 and 09s-3 built (Sonnet), awaiting Opus review; 09s-4+ not started. ClickUp z8tj1hyzyj, owner Dilara. Branch: feature/cv3-09m.
 Parents: CV2-08 (surface placement: 08a1 `carriesItems`, 08a2 support geometry, 08b editor), CV3-09 (storage systems),
 CV3-09r-8 (realistic fill). Implementation: Sonnet per part, Opus review per part. Small commits per logical step.
 
@@ -166,6 +166,18 @@ from the scene's shelf guests of the item (a sorted key string as memo dep, so o
 - 09s-3 Validation + re-seat. Files: packages/scene-engine/src/validation.ts, surfacePlacement.ts or new shelfPlacement.ts
   (`reseatShelfGuests`, `shelfSpot`), tests. Done when: every reason in 3.3/3.4 has a test, per-level overlap, re-seat steps 1-4 on
   interior/size/count fixtures, idempotent, server-side `validateScene` passes a saved shelf scene.
+  As built (09s-3): storage/shelfHost.ts holds `SHELF_HOSTING_POLICY` (PROVISIONAL, owner Q1/Q2/Q5: `closedFronts: 'while-open'`,
+  `noFit: 'floor'`, `wardrobeShelves: true`; one constant to flip), `shelfCellHostable`, `shelfCellOffered(cell, exposed)` (for
+  09s-5), `isStorageHost` and `storageShelfHost(item, templates, polygon)` (the editor's `moduleCarcassPlan` layout at the derived
+  pose). `validateScene`: a SURFACE guest with `shelf` is judged by `shelfSupport` (carries rule and `SURFACE_HOST_NO_LONGER_ALLOWED`
+  as for the top), BLOCK `ANCHOR_SURFACE` with `details.reason` = the support reason, `shelf-invalid` (non-storage host; non-SURFACE
+  item; with `host`/`slot`/`runId`) or `host-disabled`; a closed door never matters. Without a template catalogue (AI-propose callers)
+  a shelf is not judged. Same-host guest overlap is per level (top or cell key). shelfPlacement.ts: `shelfSpot` (cell centre, then a
+  5 cm grid front row first, `avoid` sibling footprints) and `reseatShelfGuests(before, after, {room, products, templates, policy?})`
+  → `{scene, moved, toFloor, removed}`: only guests of storage hosts that are a new object in `after`; steps 1-4 as §3.5 (top guests:
+  top first, then cells, then no-fit), floor = in front of the host at the guest's x, 5 cm clear, raised-area elevation; untouched
+  guests stay the same object (idempotent). Re-homing guests of replaced members stays with 09s-4. Note: a guest put on the floor
+  whose product does not allow FLOOR will BLOCK `ANCHOR_SURFACE` until moved (Q2). Tests: shelfPlacement.test.ts (18).
 - 09s-4 Editor wiring + fill yield. Files: apps/web/src/editor/kitchen.store.ts, editor.store.ts (`carryAndRelevel`, notice),
   storage.ts, three/StorageItemMesh.tsx, three/storageFillState.ts, i18n. Done when: store tests cover move, resize, interior edit, bölüm
   count change, undo; the fill of an occupied cell is gone and comes back when the guest leaves.
