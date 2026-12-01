@@ -120,6 +120,8 @@ const ISSUE_CODES = {
   CEILING_OPENING_ITEM: true, CEILING_OPENING_STAIRWELL: true, CEILING_OPENING_NOT_TOP_STOREY: true, CEILING_OPENING_TOP_UNKNOWN: true, CEILING_OPENING_PRODUCT_SIZE: true,
   // LV-8f-4: the designed wall opening.
   WALL_OPENING_OVERLAPS_OPENING: true, WALL_OPENING_OVER_SOLID: true,
+  // CV3-10: wall treatment recesses.
+  RECESS_OUTSIDE_ZONE: true, RECESS_OVERLAP: true, RECESS_TOO_DEEP: true, RECESS_OVER_OPENING: true, RECESS_NEEDS_LINING: true,
 } as const satisfies Record<IssueCode, true>;
 
 describe('issue texts (CV3-03c phone round 2)', () => {
