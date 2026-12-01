@@ -160,9 +160,28 @@ export function CustomDesignHub({ onClose }: { onClose: () => void }) {
                 </li>
               );
             })}
-            {treated.map((zone) => {
+            {treated.map((zone, i) => {
               const family = familyOfStyle(zone.panel!.style);
               const n = (room?.walls ?? []).findIndex((w) => w.id === zone.wallId) + 1;
+              // CV3-10-4: a "TV duvarı" (zones sharing a group id) is one row; a tap opens the tool on its centre band.
+              const group = zone.groupId ? treated.filter((z) => z.groupId === zone.groupId) : [];
+              if (group.length > 1) {
+                if (treated.findIndex((z) => z.groupId === zone.groupId) !== i) return null;
+                const centre = group.find((z) => z.panel!.style === 'SLAT') ?? zone;
+                return (
+                  <li key={zone.groupId}>
+                    <button
+                      type="button"
+                      data-testid={`hub-wall-group-${zone.groupId}`}
+                      onClick={() => openWallTool(familyOfStyle(centre.panel!.style), centre.id)}
+                      className={cn('min-h-11 w-full rounded-lg border border-ink-200 bg-white px-3 py-1.5 text-left text-[13px]', PRESS)}
+                    >
+                      <span className="font-medium text-ink-950">{t('editor.wallTool.preset.tv')}</span>{' '}
+                      <span className="text-ink-700">{t('editor.wallTool.group.hubRow', { n })}</span>
+                    </button>
+                  </li>
+                );
+              }
               return (
                 <li key={zone.id}>
                   <button
