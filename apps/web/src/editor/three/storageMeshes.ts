@@ -41,7 +41,7 @@ function addMeshes(owner: Group, build: StorageBuild, parts: readonly Part[], ke
     const material = materials[variant];
     if (!material) continue;
     // The occlusion reads the whole module (`parts`, unshifted: only static panels are shaded), not this variant's subset.
-    const set = partsToMeshSet(moved, (p) => keep(p) && variantOf(p) === variant, { ao: { context: parts, cullBehindFronts }, edge: true, ...(grainSeed !== undefined ? { grainSeed } : {}) });
+    const set = partsToMeshSet(moved, (p) => keep(p) && variantOf(p) === variant, { ao: { context: parts, cullBehindFronts }, edge: true, handles: true, ...(grainSeed !== undefined ? { grainSeed } : {}) });
     const slot = slotOfVariant(variant);
     const data = set.meshes[slot];
     if (!data) continue;

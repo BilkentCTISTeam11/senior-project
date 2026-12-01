@@ -110,7 +110,8 @@ function slotGeometries(input: CarcassInput, grainSeed: string): SlotGeometries 
   const layout = carcassLayout(input);
   if (layout.issues.length || !layout.parts.length) return null;
   // CV3-09r-3: kitchen interiors get the same baked occlusion; fronts cover their cavities, so those faces stay plain.
-  const meshes = partsToMeshData(layout.parts, undefined, { ao: { cullBehindFronts: true }, edge: true, grainSeed });
+  // CV3-09r-5: handles are drawn as bar, knob or gola templates in their part boxes.
+  const meshes = partsToMeshData(layout.parts, undefined, { ao: { cullBehindFronts: true }, edge: true, grainSeed, handles: true });
   const out: SlotGeometries = {};
   for (const slot of MATERIAL_SLOTS) {
     const mesh = meshes[slot];
