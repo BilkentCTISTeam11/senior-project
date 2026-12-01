@@ -615,7 +615,7 @@ export interface CabinetMaterialDef {
 }
 
 /** CV3-09r-1: the surface classes of a configured item (kitchen and storage). Each one has its own reflection settings. */
-export type CabinetFinish = 'matte' | 'satin' | 'gloss' | 'wood' | 'metal' | 'glass' | 'mirror';
+export type CabinetFinish = 'matte' | 'satin' | 'gloss' | 'wood' | 'metal' | 'brushed' | 'glass' | 'mirror';
 
 /**
  * CV3-09r-1: what the finish class changes once the room environment is on the material. `envIntensity` is the day strength of the
@@ -634,14 +634,19 @@ export const CABINET_FINISH_LOOKS: Readonly<Record<CabinetFinish, CabinetFinishL
   gloss: { envIntensity: 0.8, roughness: 0.15 },
   wood: { envIntensity: 0.35 },
   metal: { envIntensity: 0.7, roughness: 0.3, metalness: 0.9 },
+  // CV3-09r-5: handle hardware (bar, knob, gola meshes) as brushed metal: fully metallic, so its colour tints the room reflection
+  // (steel, gold, bronze, black), and rougher than the polished rails so the highlight spreads along the bar like a brushed
+  // finish. No texture: the smooth bar normals carry the look; same program as every other cabinet material.
+  brushed: { envIntensity: 0.9, roughness: 0.38, metalness: 1 },
   glass: { envIntensity: 0.8 },
   mirror: { envIntensity: 1, roughness: 0.04, metalness: 0.9 },
 };
 
-/** The finish class of a catalogue key: hardware is metal, glass is glass, grain is wood, the rest by roughness. */
+/** The finish class of a catalogue key: handles are brushed metal, rails metal, glass is glass, grain is wood, the rest by roughness. */
 export function cabinetFinishOf(key: string, def: CabinetMaterialDef): CabinetFinish {
   if (def.finish) return def.finish;
-  if (key.startsWith('handle.') || key.startsWith('metal.')) return 'metal';
+  if (key.startsWith('handle.')) return 'brushed';
+  if (key.startsWith('metal.')) return 'metal';
   if (key.startsWith('glass.') || def.opacity !== undefined) return 'glass';
   if (def.grain) return 'wood';
   if (def.roughness <= 0.3) return 'gloss';

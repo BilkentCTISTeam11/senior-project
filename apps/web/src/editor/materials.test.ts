@@ -234,7 +234,8 @@ describe('cabinet materials (CV3-02 §7)', () => {
 describe('cabinet finish classes (CV3-09r-1)', () => {
   it('every catalogue key has a finish: hardware metal, glass glass, grain wood, the rest by roughness', () => {
     const finish = (key: keyof typeof CABINET_MATERIALS) => CABINET_MATERIALS[key].finish;
-    expect(finish('handle.bar-steel')).toBe('metal');
+    expect(finish('handle.bar-steel')).toBe('brushed');
+    expect(finish('handle.gola')).toBe('brushed');
     expect(finish('metal.black')).toBe('metal');
     expect(finish('glass.clear')).toBe('glass');
     expect(finish('front.walnut')).toBe('wood');
@@ -247,7 +248,7 @@ describe('cabinet finish classes (CV3-09r-1)', () => {
   });
 
   it('a custom colour keeps the finish of its slot default', () => {
-    expect(cabinetLookOf('handle', { colourHex: '#ff0000' }).def.finish).toBe('metal');
+    expect(cabinetLookOf('handle', { colourHex: '#ff0000' }).def.finish).toBe('brushed');
     expect(cabinetLookOf('front', { colourHex: '#ff0000' }).def.finish).toBe('matte');
   });
 
@@ -255,7 +256,7 @@ describe('cabinet finish classes (CV3-09r-1)', () => {
     for (const [name, look] of Object.entries(CABINET_FINISH_LOOKS)) {
       expect(look.envIntensity, name).toBeGreaterThan(0);
       expect(look.envIntensity, name).toBeLessThanOrEqual(1);
-      expect(look.metalness !== undefined, name).toBe(name === 'metal' || name === 'mirror');
+      expect(look.metalness !== undefined, name).toBe(name === 'metal' || name === 'brushed' || name === 'mirror');
     }
   });
 });

@@ -94,10 +94,23 @@ describe('cabinet environment (CV3-09r-1)', () => {
     expect(gloss.envMapIntensity).toBeCloseTo(0.8, 1);
     expect([gloss.roughness, gloss.metalness]).toEqual([0.15, 0]);
     expect(make('front', 'front.walnut').envMapIntensity).toBeCloseTo(0.35, 1);
-    const metal = make('handle', 'handle.bar-steel');
+    const metal = make('metal', 'metal.chrome');
     expect([metal.envMapIntensity, metal.roughness, metal.metalness]).toEqual([0.7, 0.3, 0.9]);
     const glass = make('glass', 'glass.clear');
     expect([glass.envMapIntensity, glass.transparent, glass.metalness]).toEqual([0.8, true, 0]);
+  });
+
+  it('handles are brushed metal on the shared environment: fully metallic, no texture, one program with the other slots (CV3-09r-5)', () => {
+    const make = (key: string) => createCabinetMaterial(cabinetLookOf('handle', { materialKey: key }), environment);
+    for (const key of ['handle.bar-steel', 'handle.knob-black', 'handle.bar-gold', 'handle.gola']) {
+      const handle = make(key);
+      expect(handle.envMap, key).toBe(environment);
+      expect([handle.metalness, handle.roughness, handle.envMapIntensity], key).toEqual([1, 0.38, 0.9]);
+      expect([handle.map, handle.normalMap, handle.bumpMap, handle.roughnessMap], key).toEqual([null, null, null, null]);
+      expect(handle.type, key).toBe('MeshStandardMaterial');
+    }
+    // A custom handle colour keeps the brushed finish.
+    expect(createCabinetMaterial(cabinetLookOf('handle', { colourHex: '#ff0000' }), environment).metalness).toBe(1);
   });
 
   it('the plain metalness and strength are stored for the Render view hand-over', () => {
