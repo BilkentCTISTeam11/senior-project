@@ -62,7 +62,9 @@ export function VendorPlanPage() {
           <h1 className="text-[32px] font-bold leading-10 tracking-tight text-ink-950">
             {t('vendorPlan.title')}
           </h1>
-          <p className="text-sm text-ink-500">{t('vendorPlan.subtitle')}</p>
+          <p className="text-sm text-ink-500">
+            {t(data?.application ? 'vendorPlan.application.subtitle' : 'vendorPlan.subtitle')}
+          </p>
         </div>
         {!data?.application && (
         <Button

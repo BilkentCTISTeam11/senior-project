@@ -46,7 +46,9 @@ export function VendorHomePage() {
       </div>
 
       <NoticeBanner tone={bannerTone[status]}>
-        {t(`vendorPortal.banner.${status}`)}
+        {application && status === 'APPROVED'
+          ? t('vendorPlan.application.bannerApproved')
+          : t(`vendorPortal.banner.${status}`)}
         {v.decisionReason && (
           <span className="mt-0.5 block font-normal">
             {t('vendor.reason')}: {v.decisionReason}

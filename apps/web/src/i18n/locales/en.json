@@ -7258,7 +7258,9 @@
       "body_closed": "See the overview page for the status of your account.",
       "card": "Application stage",
       "listingsClosed": "Not open yet",
-      "toHome": "Back to overview"
+      "toHome": "Back to overview",
+      "subtitle": "Your application and the listing terms.",
+      "bannerApproved": "Your account is approved. Publishing products opens once the listing terms are settled."
     }
   },
   "vendorTeam": {

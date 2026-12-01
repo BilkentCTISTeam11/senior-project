@@ -91,7 +91,7 @@ describe('P7 (D3): the vendor plan page for an applicant', () => {
     expect(state?.textContent).toContain('Başvurun inceleniyor');
     expect(state?.textContent).toContain('Listeleme koşulları ayrıca bildirilecek.');
     expect(host.querySelector('[data-testid="plan-cards"]')).toBeNull();
-    expect(host.textContent).not.toMatch(/₺|Ücretsiz|Satıcı Başlangıç|Pro|deneme/i);
+    expect(host.textContent).not.toMatch(/₺|Ücretsiz|Ödemesiz|karşılaştır|Satıcı Başlangıç|Pro|deneme/i);
     expect(host.textContent).not.toContain('Planı değiştir');
     expect(host.textContent).not.toContain('Bu planı seç');
     expect(mocks.mutate).not.toHaveBeenCalled();
@@ -104,7 +104,7 @@ describe('P7 (D3): the vendor plan page for an applicant', () => {
     expect(state?.textContent).toContain('Başvurun onaylandı');
     expect(state?.textContent).toContain('Listeleme koşulları ayrıca bildirilecek.');
     expect(state?.textContent).not.toContain('inceleniyor');
-    expect(host.textContent).not.toContain('₺');
+    expect(host.textContent).not.toMatch(/₺|Ödemesiz|karşılaştır/);
   });
 
   it('a vendor with a plan (imported / platform) still sees its current plan and the cards', async () => {
@@ -126,6 +126,13 @@ describe('P7 (D3): the vendor home cards', () => {
     expect(host.textContent).toContain('Henüz açık değil');
     expect(host.textContent).not.toContain('0 / 0');
     expect(host.textContent).not.toContain('Satıcı Başlangıç');
+  });
+
+  it('an approved applicant is not told it can publish', async () => {
+    mocks.status = 'APPROVED';
+    await render('home');
+    expect(host.textContent).toContain('Ürün yayınlama, listeleme koşulları netleştiğinde açılacak.');
+    expect(host.textContent).not.toContain('yayınlayabilirsiniz');
   });
 
   it('a live vendor on vendor_free keeps its plan name and listing count', async () => {

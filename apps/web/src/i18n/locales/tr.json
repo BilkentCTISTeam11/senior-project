@@ -7251,7 +7251,9 @@
       "body_closed": "Hesabının durumu için genel bakış sayfasına bak.",
       "card": "Başvuru aşamasında",
       "listingsClosed": "Henüz açık değil",
-      "toHome": "Genel bakışa dön"
+      "toHome": "Genel bakışa dön",
+      "subtitle": "Başvurunun durumu ve listeleme koşulları.",
+      "bannerApproved": "Hesabın onaylandı. Ürün yayınlama, listeleme koşulları netleştiğinde açılacak."
     }
   },
   "vendorTeam": {
