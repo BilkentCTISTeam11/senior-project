@@ -177,6 +177,11 @@ export class AppConfigService {
     return this.get('DEVICE_BINDING');
   }
 
+  /** Subdomains P3a: the role-by-surface rule (`off`, `log`, `enforce`) and whether admins may use the phone. Read on every request. */
+  get surfaceRule(): { mode: 'off' | 'log' | 'enforce'; appAdmin: boolean } {
+    return { mode: this.get('SURFACE_ENFORCEMENT'), appAdmin: this.get('APP_SURFACE_ADMIN') !== 'false' };
+  }
+
   get jwt(): {
     accessSecret: string;
     refreshSecret: string;

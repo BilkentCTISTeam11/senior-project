@@ -1,8 +1,9 @@
-import { type CanActivate, type ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { type CanActivate, type ExecutionContext, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { type Request } from 'express';
 import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator';
+import { homeSurface, roleAllowedOn, strictRequestSurface, surfaceVerdict, wrongSurfaceError } from '../../common/surface';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { suspendedError, suspendedUntil } from '../account-status';
@@ -14,9 +15,15 @@ import { type AccessTokenPayload, type AuthUser } from '../auth.types';
  * populated when a valid token is present, so guests and members share handlers.
  * The account is read on every authenticated request (A24, ?F): a suspension or deletion applies at once,
  * not when the access token expires.
+ *
+ * Subdomains P3a (SURFACE_ENFORCEMENT): the token's role must be allowed on the request's surface (common/surface.ts). On a public
+ * route a wrong-surface token is a guest; elsewhere it is `403 WRONG_SURFACE`, except an admin token, which gets the ordinary
+ * `401 TOKEN_INVALID` so the admin role is not revealed off the admin surface.
  */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
+  private readonly log = new Logger(JwtAuthGuard.name);
+
   constructor(
     private readonly reflector: Reflector,
     private readonly jwt: JwtService,
@@ -69,6 +76,16 @@ export class JwtAuthGuard implements CanActivate {
     if (payload.sid && this.events.enabled && (await this.events.closedRemotely(payload.sid))) {
       if (isPublic) return true;
       throw new UnauthorizedException({ code: 'SESSION_CLOSED', message: 'This session was closed. Sign in again.' });
+    }
+    const rule = this.config.surfaceRule;
+    const surface = strictRequestSurface(req);
+    const verdict = surfaceVerdict(rule.mode, () => roleAllowedOn(payload.role, surface, rule));
+    if (verdict === 'log') {
+      this.log.warn({ route: `${req.method} ${req.route?.path ?? req.path}`, role: payload.role, surface: surface ?? 'none', userId: payload.sub }, 'surface rule would refuse this session');
+    } else if (verdict === 'refuse') {
+      if (isPublic) return true;
+      if (payload.role === 'ADMIN') throw new UnauthorizedException({ code: 'TOKEN_INVALID', message: 'Session expired. Sign in again.' });
+      throw wrongSurfaceError(homeSurface(payload.role));
     }
     req.user = {
       id: payload.sub,
