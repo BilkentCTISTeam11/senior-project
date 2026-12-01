@@ -16,6 +16,21 @@ const bool = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
   .transform((v) => v === true || v === 'true' || v === '1');
 
+/**
+ * An http(s) origin for mail links, e.g. `https://partner.renoda.app`: no path, query or fragment, so `${base}/vendor` is
+ * always a well-formed link (a trailing slash is dropped).
+ */
+const publicBaseUrl = z
+  .string()
+  .url()
+  .refine((v) => {
+    if (!URL.canParse(v)) return false; // the url() issue above already names it; refinements still run after it
+    const u = new URL(v);
+    return (u.protocol === 'https:' || u.protocol === 'http:') && u.pathname === '/' && !u.search && !u.hash && !u.username && !u.password;
+  }, 'must be an http(s) origin without a path, e.g. https://partner.renoda.app')
+  .transform((v) => v.replace(/\/+$/, ''))
+  .optional();
+
 /** Largest accepted value of a monthly AI budget setting, in USD: far above any real budget, far below an unlimited one. */
 export const AI_BUDGET_MAX_USD = 100_000;
 /** A monthly USD ceiling. An empty value coerces to 0 (fail closed: blocked, or capture off). */
@@ -30,6 +45,13 @@ export const envSchema = z.object({
   API_PORT: z.coerce.number().int().positive().default(3000),
   API_PUBLIC_URL: z.string().url().default('http://localhost:3000'),
   WEB_PUBLIC_URL: z.string().url().default('http://localhost:5173'),
+  /**
+   * Subdomains P2 (docs/architecture/subdomains-partner-admin.md 3.6): the base of the links in mails to vendors
+   * (https://partner.renoda.app) and to admins (https://admin.renoda.app). Unset or empty = WEB_PUBLIC_URL, i.e. every mail
+   * is exactly what it was before. Set both only at stage 2, together with LEGACY_PANEL_REDIRECTS=on.
+   */
+  PARTNER_PUBLIC_URL: optionalString.pipe(publicBaseUrl),
+  ADMIN_PUBLIC_URL: optionalString.pipe(publicBaseUrl),
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
   /** Set to false only on a developer machine to run browser E2E suites; ignored in production. */
   RATE_LIMIT_ENABLED: bool.default(true),
@@ -312,6 +334,9 @@ export const envSchema = z.object({
   ADMIN_PASSWORD: optionalString,
 }).superRefine((env, ctx) => {
   for (const problem of privateStorageProblems(env)) ctx.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
+  for (const key of ['PARTNER_PUBLIC_URL', 'ADMIN_PUBLIC_URL'] as const) {
+    if (env.NODE_ENV === 'production' && env[key]?.startsWith('http:')) ctx.addIssue({ code: 'custom', path: [key], message: 'must use https in production' });
+  }
   if (env.NODE_ENV === 'production' && !env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY'], message: 'is required in production (>= 32 characters, kept for as long as consent evidence is kept)' });
   }

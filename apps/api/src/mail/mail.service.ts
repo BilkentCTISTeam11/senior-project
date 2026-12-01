@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AppConfigService } from '../config/app-config.service';
+import { AppConfigService, type MailAudience } from '../config/app-config.service';
+import { Role } from '../generated/prisma/client';
 import { MailerPort } from './mailer.port';
 
 /**
@@ -15,8 +16,9 @@ export class MailService {
     private readonly config: AppConfigService,
   ) {}
 
-  async sendEmailVerification(to: string, name: string, token: string): Promise<void> {
-    const url = `${this.config.webUrl}/verify-email?token=${encodeURIComponent(token)}`;
+  /** `role`: the recipient's role; the link opens on that role's own site (subdomains P2). */
+  async sendEmailVerification(to: string, name: string, token: string, role: Role): Promise<void> {
+    const url = `${this.base(audienceForRole(role))}/verify-email?token=${encodeURIComponent(token)}`;
     await this.safeSend({
       to,
       subject: 'Renoda — e-posta adresini doğrula',
@@ -37,7 +39,7 @@ export class MailService {
     await this.safeSend({
       to: this.config.get('ADMIN_EMAIL'),
       subject: `Renoda — yeni satıcı başvurusu: ${companyName}`,
-      text: `${companyName} (${applicantEmail}) satıcı başvurusu yaptı. Yönetim paneli: ${this.config.webUrl}/admin/vendors`,
+      text: `${companyName} (${applicantEmail}) satıcı başvurusu yaptı. Yönetim paneli: ${this.base('admin')}/admin/vendors`,
     });
   }
 
@@ -53,7 +55,7 @@ export class MailService {
         ? `Renoda — ${companyName} satıcı hesabın onaylandı`
         : `Renoda — ${companyName} satıcı başvurun hakkında`,
       text: approved
-        ? `Tebrikler! ${companyName} satıcı hesabın onaylandı. Satıcı paneline giriş yapıp ürünlerini ekleyebilirsin: ${this.config.webUrl}/vendor`
+        ? `Tebrikler! ${companyName} satıcı hesabın onaylandı. Satıcı paneline giriş yapıp ürünlerini ekleyebilirsin: ${this.base('partner')}/vendor`
         : `${companyName} için satıcı başvurun onaylanmadı.${reason ? `\n\nGerekçe: ${reason}` : ''}\n\nSorularınız için bize yazabilirsiniz.`,
     });
   }
@@ -63,7 +65,7 @@ export class MailService {
     await this.safeSend({
       to: this.config.get('ADMIN_EMAIL'),
       subject: `Renoda — yeni itiraz: ${companyName}`,
-      text: `${companyName} hesap kararına itiraz etti. İtiraz kuyruğu: ${this.config.webUrl}/admin/moderation`,
+      text: `${companyName} hesap kararına itiraz etti. İtiraz kuyruğu: ${this.base('admin')}/admin/moderation`,
     });
   }
 
@@ -72,7 +74,7 @@ export class MailService {
     await this.safeSend({
       to,
       subject: `Renoda — ${companyName} satıcı hesabın askıya alındı`,
-      text: `${companyName} satıcı hesabın askıya alındı. Ürünlerin şu an müşterilere gösterilmiyor ve portal salt okunur.${reason ? `\n\nGerekçe: ${reason}` : ''}\n\nKarara 30 gün içinde itiraz edebilirsin: ${this.config.webUrl}/vendor/appeal`,
+      text: `${companyName} satıcı hesabın askıya alındı. Ürünlerin şu an müşterilere gösterilmiyor ve portal salt okunur.${reason ? `\n\nGerekçe: ${reason}` : ''}\n\nKarara 30 gün içinde itiraz edebilirsin: ${this.base('partner')}/vendor/appeal`,
     });
   }
 
@@ -81,7 +83,7 @@ export class MailService {
     await this.safeSend({
       to,
       subject: `Renoda — ${companyName} başvurun yeniden incelemede`,
-      text: `${companyName} için satıcı başvurun yeniden incelemeye alındı. Sonucu e-posta ile bildireceğiz. Bu sürede başvuru bilgilerini satıcı panelinden güncelleyebilirsin: ${this.config.webUrl}/vendor`,
+      text: `${companyName} için satıcı başvurun yeniden incelemeye alındı. Sonucu e-posta ile bildireceğiz. Bu sürede başvuru bilgilerini satıcı panelinden güncelleyebilirsin: ${this.base('partner')}/vendor`,
     });
   }
 
@@ -94,7 +96,7 @@ export class MailService {
 
 Not: ${note}
 
-Belgeleri satıcı panelinden yükleyebilirsin: ${this.config.webUrl}/vendor`,
+Belgeleri satıcı panelinden yükleyebilirsin: ${this.base('partner')}/vendor`,
     });
   }
 
@@ -103,7 +105,7 @@ Belgeleri satıcı panelinden yükleyebilirsin: ${this.config.webUrl}/vendor`,
     await this.safeSend({
       to,
       subject: `Renoda — ${productName} için düzeltme isteği`,
-      text: `Ekibimiz ${productName} ilanında düzeltme istiyor. Ürün yayında kalıyor.\n\nNot: ${note}\n\nÜrünü satıcı panelinden düzenleyebilirsin: ${this.config.webUrl}/vendor/products`,
+      text: `Ekibimiz ${productName} ilanında düzeltme istiyor. Ürün yayında kalıyor.\n\nNot: ${note}\n\nÜrünü satıcı panelinden düzenleyebilirsin: ${this.base('partner')}/vendor/products`,
     });
   }
 
@@ -126,7 +128,7 @@ Belgeleri satıcı panelinden yükleyebilirsin: ${this.config.webUrl}/vendor`,
 
   /** V19: invitation for a colleague to join a vendor team; the link is single-use and expires in 7 days. */
   async sendVendorInvite(to: string, name: string, companyName: string, inviterName: string, token: string): Promise<void> {
-    const url = `${this.config.webUrl}/vendor-invite?token=${encodeURIComponent(token)}`;
+    const url = `${this.base('partner')}/vendor-invite?token=${encodeURIComponent(token)}`;
     await this.safeSend({
       to,
       subject: `Renoda — ${companyName} seni ekibine davet etti`,
@@ -136,7 +138,7 @@ Belgeleri satıcı panelinden yükleyebilirsin: ${this.config.webUrl}/vendor`,
 
   /** A14: an invitation to the admin team (7 days, single use). */
   async sendAdminInvite(to: string, name: string, roleLabel: string, inviterName: string, token: string): Promise<void> {
-    const url = `${this.config.webUrl}/admin-invite?token=${encodeURIComponent(token)}`;
+    const url = `${this.base('admin')}/admin-invite?token=${encodeURIComponent(token)}`;
     await this.safeSend({
       to,
       subject: 'Renoda — yönetim paneline davet edildin',
@@ -195,8 +197,9 @@ Tekrarlanması hâlinde görüşmeler kısıtlanabilir veya hesabın askıya al�
     });
   }
 
-  async sendPasswordReset(to: string, name: string, token: string): Promise<void> {
-    const url = `${this.config.webUrl}/reset-password?token=${encodeURIComponent(token)}`;
+  /** `role`: the recipient's role; the link opens on that role's own site (subdomains P2). */
+  async sendPasswordReset(to: string, name: string, token: string, role: Role): Promise<void> {
+    const url = `${this.base(audienceForRole(role))}/reset-password?token=${encodeURIComponent(token)}`;
     await this.safeSend({
       to,
       subject: 'Renoda — şifre sıfırlama',
@@ -210,7 +213,7 @@ Tekrarlanması hâlinde görüşmeler kısıtlanabilir veya hesabın askıya al�
     await this.safeSend({
       to,
       subject: `Renoda — ${fromName} sana yazdı`,
-      text: `${fromName}:\n\n"${excerpt.slice(0, 300)}${excerpt.length > 300 ? '…' : ''}"\n\nCevaplamak için: ${this.config.webUrl}${path}`,
+      text: `${fromName}:\n\n"${excerpt.slice(0, 300)}${excerpt.length > 300 ? '…' : ''}"\n\nCevaplamak için: ${this.base(recipient === 'vendor' ? 'partner' : 'web')}${path}`,
     });
   }
 
@@ -253,7 +256,7 @@ Tekrarlanması hâlinde görüşmeler kısıtlanabilir veya hesabın askıya al�
   async sendNewDeviceSignIn(
     to: string,
     name: string,
-    info: { at: Date; device: string; country: string | null; settingsPath: string },
+    info: { at: Date; device: string; country: string | null; settingsPath: string; role: Role },
     locale: string,
   ): Promise<void> {
     const { provider, smtpHost } = this.config.mail;
@@ -261,7 +264,7 @@ Tekrarlanması hâlinde görüşmeler kısıtlanabilir veya hesabın askıya al�
     if (!this.config.isProduction && !(provider === 'noop' || (provider === 'smtp' && local))) return;
     const en = locale === 'en';
     const when = info.at.toLocaleString(en ? 'en-GB' : 'tr-TR', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Istanbul' });
-    const url = `${this.config.webUrl}${info.settingsPath}`;
+    const url = `${this.base(audienceForRole(info.role))}${info.settingsPath}`;
     const hello = name.trim() ? (en ? `Hello ${name.trim()},` : `Merhaba ${name.trim()},`) : en ? 'Hello,' : 'Merhaba,';
     const where = info.country ? (en ? ` (country: ${info.country})` : ` (ülke: ${info.country})`) : '';
     const message = en
@@ -282,6 +285,11 @@ Tekrarlanması hâlinde görüşmeler kısıtlanabilir veya hesabın askıya al�
     }
   }
 
+  /** The link base for a mail audience; unset partner/admin URLs fall back to WEB_PUBLIC_URL (today's links). */
+  private base(audience: MailAudience): string {
+    return this.config.publicUrlFor(audience);
+  }
+
   private async safeSend(message: Parameters<MailerPort['send']>[0]): Promise<void> {
     try {
       await this.mailer.send(message);
@@ -289,6 +297,13 @@ Tekrarlanması hâlinde görüşmeler kısıtlanabilir veya hesabın askıya al�
       this.log.error({ to: message.to, subject: message.subject, err }, 'mail send failed');
     }
   }
+}
+
+/** Subdomains P2: the site a mail to an account of this role links to. */
+export function audienceForRole(role: Role): MailAudience {
+  if (role === Role.ADMIN) return 'admin';
+  if (role === Role.VENDOR_USER) return 'partner';
+  return 'web';
 }
 
 function escape(s: string): string {
