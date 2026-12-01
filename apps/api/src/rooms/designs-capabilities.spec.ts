@@ -1690,4 +1690,9 @@ describe('wall treatments (CV3-10: wall-treatments-v1, WALL_TREATMENTS_ENABLED)'
     expect((await setup(plain, { wallTreatments: true }).service.get('u', 'd')).features).toMatchObject({ wallTreatments: true, designWalls: false });
     expect((await setup(plain).service.get('u', 'd')).features).toMatchObject({ wallTreatments: false });
   });
+
+  it('flags on: a RECESS_* rule rides the save as 422 with details.recessId (new content)', async () => {
+    const deep = { ...emptyScene('room'), designZones: [{ ...lining, to: 2, protrusion: 0.15, recesses: [{ id: 'r1', from: 0.5, to: 1.1, bottom: 0.9, top: 1.8, depth: 0.14 }] }] } as SceneDocument;
+    expect(await details(save(setup(plain, { designWalls: true, wallTreatments: true }).service, deep, KEYS))).toMatchObject({ code: 'RECESS_TOO_DEEP' });
+  });
 });
