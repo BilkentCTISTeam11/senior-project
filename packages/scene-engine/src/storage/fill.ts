@@ -215,7 +215,9 @@ function books(rng: Rng, cell: Cell, ch: number, run: number, depth: number): Pl
     const { h, t, d } = set;
     // A few books stand slightly tilted, towards the previous one; the tilt is dropped when it would not clear the shelf above.
     let deg = rng() < 0.1 ? int(rng, 1, 3) : 0;
-    let [ex, ey] = fillExtent({ sizeMm: [t, h, d], rotYDeg: 0, rotZDeg: deg });
+    const extent = fillExtent({ sizeMm: [t, h, d], rotYDeg: 0, rotZDeg: deg });
+    let ex = extent[0];
+    const ey = extent[1];
     if (ey > ch) [deg, ex] = [0, t];
     if (u + ex > Math.min(stop, cell.u1)) break;
     out.push({ kind: 'BOX', u: u + ex / 2, y: cell.y0, w: frontW(d), size: [t, h, d], tint: set.tint, rotZ: deg });

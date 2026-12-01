@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { storageShelfHost, validateScene, type MotionGroup, type ShelfCellWorld } from '@keyif/scene-engine';
-import { emptyScene, type PlacedItem } from '@keyif/scene-schema';
+import { emptyScene } from '@keyif/scene-schema';
 import { dimsOf, setShelfExposure, type SurfaceCandidate, useEditorStore } from './editor.store';
 import { product } from './recessTestKit';
 import { type StorageDraft } from './storage';

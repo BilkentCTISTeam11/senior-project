@@ -48,6 +48,7 @@ async function save(page: Page, designId: string) {
   expect(response.ok(), `${response.status()} ${await response.text()}`).toBeTruthy();
 }
 
+// eslint-disable-next-line no-empty-pattern -- Playwright needs the destructured fixtures argument
 test.beforeAll(({}, info) => {
   test.skip(info.project.name === 'mobile', 'the phone path runs on the iphone project');
 });

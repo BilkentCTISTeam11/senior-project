@@ -752,14 +752,14 @@ async function wallExtents(page: Page, source: 'ghost' | 'meshes' | 'items') {
         }
       } else {
         const scene = _roots.get(document.querySelector('canvas'))?.store.getState().scene;
-        const roots: { updateMatrixWorld: (f: boolean) => void; traverse: (fn: (o: any) => void) => void }[] = [];
+        const roots: { updateMatrixWorld: (f: boolean) => void; traverse: (fn: (o: any) => void) => void }[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any -- three.js objects inside page.evaluate
         if (source === 'ghost') {
           const g = scene.getObjectByName('kitchen-ghost');
           if (g) roots.push(g);
         } else scene.traverse((o: { name: string }) => { if (o.name === 'storage-item') roots.push(o as never); });
         for (const r of roots) {
           r.updateMatrixWorld(true);
-          r.traverse((o: any) => {
+          r.traverse((o: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any -- three.js objects inside page.evaluate
             // The interior fill is instanced (its geometry is a unit box): not a measure of the run.
             if (!o.isMesh || o.isInstancedMesh || o.userData?.pickBox || !o.geometry || o.name === 'touch-hit-box') return;
             o.geometry.computeBoundingBox();
