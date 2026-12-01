@@ -4,7 +4,7 @@ import { ConflictException, NotFoundException, ValidationPipe } from '@nestjs/co
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditService } from '../audit/audit.service';
 import type { AuthService } from '../auth/auth.service';
-import { AdminRole, UserTokenType } from '../generated/prisma/client';
+import { AdminRole, Role, UserTokenType } from '../generated/prisma/client';
 import { Prisma } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { NOT_CLOSED_REMOTELY } from '../auth/events/auth-events.service';
@@ -49,6 +49,7 @@ function world(w: World = {}) {
                 name: 'Owner',
                 email: w.ownerEmail ?? PLACEHOLDER,
                 emailVerified: w.emailVerified ?? false,
+                role: Role.VENDOR_USER,
               },
             },
       ),
@@ -186,6 +187,7 @@ describe('AdminVendorBindOwnerService.bindOwner', () => {
       'owner@example.com',
       'Owner',
       'raw-reset-token',
+      Role.VENDOR_USER,
     );
     // Outstanding reset and verification links to an earlier address die with the binding.
     expect(w.tx.userToken.updateMany).toHaveBeenCalledWith({

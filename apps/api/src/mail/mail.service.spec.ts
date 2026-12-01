@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppConfigService } from '../config/app-config.service';
 import { type Env, validateEnv } from '../config/env.schema';
 import { Role } from '../generated/prisma/client';
-import { MailService } from './mail.service';
+import { audienceForRole, MailService } from './mail.service';
 import type { MailerPort } from './mailer.port';
 
 const BASE = {
@@ -417,5 +417,59 @@ describe('MailService link bases (subdomains P2, docs/architecture/subdomains-pa
         },
       ]
     `);
+  });
+
+  const HOSTS = { web: 'https://renoda.app', partner: 'https://partner.renoda.test', admin: 'https://admin.renoda.test' } as const;
+  const linksIn = (m: Message) => `${m.text}\n${m.html ?? ''}`.match(/https?:\/\/[^\s"<]+/g) ?? [];
+
+  it('with both URLs set, each link uses the base of its recipient and no other host appears', async () => {
+    // a trailing slash in the setting is dropped, so no link gets `//` after the host
+    const out = await sendAll({ PARTNER_PUBLIC_URL: `${HOSTS.partner}/`, ADMIN_PUBLIC_URL: HOSTS.admin });
+    for (const { method, audience, message } of out) {
+      const links = linksIn(message);
+      if (audience === 'none') {
+        expect(links, method).toEqual([]);
+        continue;
+      }
+      expect(links.length, method).toBeGreaterThan(0);
+      for (const link of links) {
+        expect(link.startsWith(`${HOSTS[audience as keyof typeof HOSTS]}/`), `${method}: ${link}`).toBe(true);
+        expect(link.slice('https://'.length), `${method}: ${link}`).not.toContain('//');
+      }
+    }
+  });
+
+  it('with both URLs set, only the host changes: every message equals today with the base swapped', async () => {
+    const today = await sendAll();
+    const split = await sendAll({ PARTNER_PUBLIC_URL: HOSTS.partner, ADMIN_PUBLIC_URL: HOSTS.admin });
+    expect(split.length).toBe(today.length);
+    split.forEach(({ method, audience, message }, i) => {
+      const target = audience === 'partner' || audience === 'admin' ? HOSTS[audience] : null;
+      const swap = (v: string) => (target ? v.replaceAll(`${HOSTS.web}/`, `${target}/`) : v);
+      const before = today[i]!.message;
+      expect(message, method).toEqual({ ...before, text: swap(before.text), ...(before.html !== undefined ? { html: swap(before.html) } : {}) });
+    });
+  });
+
+  it('with only PARTNER_PUBLIC_URL set, admin links keep the web base', async () => {
+    for (const { method, audience, message } of await sendAll({ PARTNER_PUBLIC_URL: HOSTS.partner })) {
+      for (const link of linksIn(message)) {
+        expect(link.startsWith(`${audience === 'partner' ? HOSTS.partner : HOSTS.web}/`), `${method}: ${link}`).toBe(true);
+      }
+    }
+  });
+
+  it('with only ADMIN_PUBLIC_URL set, vendor links keep the web base', async () => {
+    for (const { method, audience, message } of await sendAll({ ADMIN_PUBLIC_URL: HOSTS.admin })) {
+      for (const link of linksIn(message)) {
+        expect(link.startsWith(`${audience === 'admin' ? HOSTS.admin : HOSTS.web}/`), `${method}: ${link}`).toBe(true);
+      }
+    }
+  });
+
+  it('maps account roles to sites', () => {
+    expect(audienceForRole(Role.END_USER)).toBe('web');
+    expect(audienceForRole(Role.VENDOR_USER)).toBe('partner');
+    expect(audienceForRole(Role.ADMIN)).toBe('admin');
   });
 });

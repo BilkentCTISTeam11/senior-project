@@ -262,3 +262,41 @@ describe('M4 step-up', () => {
     expect(() => validateEnv({ ...BASE, STEP_UP: 'on' })).toThrow(/STEP_UP/);
   });
 });
+
+describe('subdomains P2 mail link bases', () => {
+  const facade = (raw: Record<string, unknown>) => {
+    const env = validateEnv({ ...BASE, ...raw });
+    return new AppConfigService({ get: (name: keyof typeof env) => env[name] } as never);
+  };
+  it('are unset by default and an empty value counts as unset: every audience gets WEB_PUBLIC_URL unchanged', () => {
+    for (const raw of [{}, { PARTNER_PUBLIC_URL: '', ADMIN_PUBLIC_URL: ' ' }]) {
+      const env = validateEnv({ ...BASE, WEB_PUBLIC_URL: 'https://renoda.app/', ...raw });
+      expect(env.PARTNER_PUBLIC_URL).toBeUndefined();
+      expect(env.ADMIN_PUBLIC_URL).toBeUndefined();
+      const config = facade({ WEB_PUBLIC_URL: 'https://renoda.app/', ...raw });
+      // byte-for-byte today's base, a trailing slash included
+      for (const audience of ['web', 'partner', 'admin'] as const) expect(config.publicUrlFor(audience)).toBe('https://renoda.app/');
+    }
+  });
+  it('accept an http(s) origin, drop a trailing slash, and give each audience its own base', () => {
+    const raw = { WEB_PUBLIC_URL: 'https://renoda.app', PARTNER_PUBLIC_URL: 'https://partner.renoda.app/', ADMIN_PUBLIC_URL: 'https://admin.renoda.app' };
+    expect(validateEnv({ ...BASE, ...raw }).PARTNER_PUBLIC_URL).toBe('https://partner.renoda.app');
+    const config = facade(raw);
+    expect(config.publicUrlFor('web')).toBe('https://renoda.app');
+    expect(config.publicUrlFor('partner')).toBe('https://partner.renoda.app');
+    expect(config.publicUrlFor('admin')).toBe('https://admin.renoda.app');
+    expect(validateEnv({ ...BASE, ADMIN_PUBLIC_URL: 'http://localhost:5174' }).ADMIN_PUBLIC_URL).toBe('http://localhost:5174');
+  });
+  it('stop the boot on a malformed value, a path, a query or another scheme', () => {
+    for (const key of ['PARTNER_PUBLIC_URL', 'ADMIN_PUBLIC_URL']) {
+      for (const bad of ['partner.renoda.app', 'https://partner.renoda.app/vendor', 'https://partner.renoda.app/?x=1', 'ftp://partner.renoda.app', 'javascript:alert(1)']) {
+        expect(() => validateEnv({ ...BASE, [key]: bad }), `${key}=${bad}`).toThrow(new RegExp(key));
+      }
+    }
+  });
+  it('require https in production', () => {
+    const prod = { ...BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32) };
+    expect(() => validateEnv({ ...prod, PARTNER_PUBLIC_URL: 'http://partner.renoda.app' })).toThrow(/PARTNER_PUBLIC_URL: must use https in production/);
+    expect(() => validateEnv({ ...prod, ADMIN_PUBLIC_URL: 'http://admin.renoda.app' })).toThrow(/ADMIN_PUBLIC_URL: must use https in production/);
+  });
+});

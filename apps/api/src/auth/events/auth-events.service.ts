@@ -110,7 +110,7 @@ export class AuthEventsService {
           await this.mail.sendNewDeviceSignIn(
             account.email,
             account.name,
-            { at: new Date(), device: label, country: input.client?.country ?? null, settingsPath: settingsPathFor(user.role) },
+            { at: new Date(), device: label, country: input.client?.country ?? null, settingsPath: settingsPathFor(user.role), role: user.role },
             account.locale,
           );
         }
