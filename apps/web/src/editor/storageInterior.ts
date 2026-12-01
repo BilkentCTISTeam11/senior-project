@@ -525,6 +525,16 @@ export const zoneTitle = (t: (key: string, options?: Record<string, unknown>) =>
 export const bayName = (t: (key: string, options?: Record<string, unknown>) => string, bay: number, count: number): string =>
   count <= 3 && count > 1 ? t(`editor.storage.interior.bayPos.${count === 2 ? ['left', 'right'][bay] : ['left', 'middle', 'right'][bay]}`) : t('editor.storage.interior.bayNumber', { n: bay + 1 });
 
+/**
+ * CV3-09r-6: the priced LED strip option ("LED aydınlatma") on or off. Off drops the key (a saved interior without it is the same
+ * interior); an unchanged value returns the interior itself (nothing to write).
+ */
+export function setLed(interior: StorageInterior, on: boolean): InteriorEdit {
+  if ((interior.led === true) === on) return ok(interior);
+  const { led: _led, ...rest } = clone(interior);
+  return sized(on ? { ...rest, led: true } : rest);
+}
+
 /** The template's own interior, materialised ("Varsayılana dön"). */
 export const defaultInterior = (ctx: InteriorContext): StorageInterior => clone(ctx.declared.default);
 

@@ -5411,7 +5411,8 @@
         "panels": "Sürgü paneli sayısı",
         "metal": "Metal rengi",
         "glassTint": "Cam rengi",
-        "decor": "İç dekoru göster"
+        "decor": "İç dekoru göster",
+        "led": "LED aydınlatma"
       },
       "ceiling": "Tavana kadar",
       "heightNow": "Şu an {{cm}} cm",
@@ -5595,6 +5596,7 @@
         "oneHint": "Sadece {{n}}. bölüm",
         "lookAllScope": "Tüm bölümler değişir",
         "lookOneScope": "Sadece {{n}}. bölüm değişir",
+        "ledHint": "Raf ve askı bölmelerinin tavanına ince LED şerit; ücretli seçenek, tahmini fiyata eklenir.",
         "lookReset": "Dolabın görünümüne dön",
         "lookResetDone": "{{n}}. bölüm dolabın görünümüne döndü",
         "tabsLabel": "Düzenleme sekmeleri",

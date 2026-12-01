@@ -597,6 +597,22 @@ describe('StorageSheet: the wardrobe editor (09m2)', () => {
     expect(s().past).toHaveLength(3); // create, height, the layout: one step each
   });
 
+  it('İç düzen: "LED aydınlatma" turns the priced LED option on for every bölüm (one undo step), and off for one selected bölüm (CV3-09r-6)', async () => {
+    const toggle = () => byId('storage-led-toggle') as HTMLInputElement;
+    expect(byId('storage-led').textContent).toContain('LED aydınlatma');
+    expect(toggle().checked).toBe(false);
+    const past = s().past.length;
+    await click(toggle());
+    for (const i of mains()) expect(i.config!.interior!.led).toBe(true);
+    expect(s().past).toHaveLength(past + 1);
+    expect(toggle().checked).toBe(true);
+    const [first, second] = mains();
+    await click(byId(`storage-strip-${second!.id}`));
+    await click(toggle());
+    expect(mains().find((i) => i.id === second!.id)!.config!.interior).not.toHaveProperty('led');
+    expect(mains().find((i) => i.id === first!.id)!.config!.interior!.led).toBe(true);
+  });
+
   it('Görünüm: the finish rows open the picker (no scope switch: the strip decides) and write the run look', async () => {
     await click(tab('look'));
     await click(container.querySelector('[data-testid="picker-row-carcass"]')!);

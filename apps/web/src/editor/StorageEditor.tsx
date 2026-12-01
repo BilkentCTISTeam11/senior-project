@@ -30,7 +30,7 @@ import { FrontStylePicture } from './StoragePictures';
 import { StorageModuleStrip, type StripMember } from './StorageModuleStrip';
 import { runFitsCeiling, sizeChoices, STORAGE_LOOK_KINDS, STORAGE_PRESETS, storageRunChoices, visibleParts, type StorageRunPatch } from './storage';
 import { frameCamera } from './kitchenCamera';
-import { interiorViewOf } from './storageInterior';
+import { interiorViewOf, setLed } from './storageInterior';
 import { runFrameOf, visibleWindowOf } from './storageFrame';
 import { STORAGE_TABS, type StorageTab } from './storage.store';
 import { isEntryOpen, useStorageView } from './storageView.store';
@@ -230,6 +230,28 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
     <p className="text-[13px] text-ink-700" data-testid="storage-no-interior">{t('editor.storage.editor.noInterior')}</p>
   );
 
+  // CV3-09r-6: the priced LED strip option, for the selected bölüm or every bölüm ("Tümü"; a corner bölüm draws no strip and prices none).
+  const ledOn = moduleId ? selected?.view?.interior.led === true : members.some((m) => m.view) && members.every((m) => !m.view || m.view.interior.led === true);
+  const toggleLed = (on: boolean) => {
+    const s = useEditorStore.getState();
+    if (!moduleId) {
+      const r = s.setRunInterior(runId, (v) => setLed(v.interior, on));
+      setNote(r.ok ? '' : kitchenRefusalText(t, r.refusal));
+      return;
+    }
+    const view = selected?.view;
+    const edit = view ? setLed(view.interior, on) : null;
+    if (!view || !edit?.ok || edit.interior === view.interior) return;
+    const r = s.setModuleConfig(moduleId, { interior: edit.interior });
+    setNote(r.ok ? '' : kitchenRefusalText(t, r.refusal));
+  };
+  const ledRow = reference?.view && canWrite ? (
+    <div className={sectionClass} data-testid="storage-led">
+      <Toggle label={t('editor.storage.row.led')} checked={ledOn} onChange={toggleLed} testId="storage-led-toggle" />
+      <p className="text-[12px] text-ink-700">{t('editor.storage.editor.ledHint')}</p>
+    </div>
+  ) : null;
+
   // ── Görünüm ──
   // CV3-09m: with one bölüm selected every change here is that bölüm's own look; this brings it back to what the other bölüm share.
   const runLook = useMemo(() => {
@@ -403,7 +425,7 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
         className={cn('z-20 -mx-5 border-b border-ink-200 bg-ink-50 px-5 pb-2 pt-1 max-md:sticky', tab !== 'interior' && 'hidden')}
         data-testid="storage-pin-slot"
       />
-      {panel('interior', interiorBody)}
+      {panel('interior', <>{interiorBody}{ledRow}</>)}
       {panel('look', lookBody)}
       {panel('size', sizeBody)}
       <div

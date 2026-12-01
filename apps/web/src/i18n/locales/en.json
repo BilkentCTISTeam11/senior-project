@@ -5418,7 +5418,8 @@
         "panels": "Sliding panels",
         "metal": "Metal colour",
         "glassTint": "Glass colour",
-        "decor": "Show interior decor"
+        "decor": "Show interior decor",
+        "led": "LED lighting"
       },
       "ceiling": "Up to the ceiling",
       "heightNow": "Now {{cm}} cm",
@@ -5603,6 +5604,7 @@
         "oneHint": "Only section {{n}}",
         "lookAllScope": "Every section changes",
         "lookOneScope": "Only section {{n}} changes",
+        "ledHint": "A thin LED strip under the top of each shelf and hanging section; a priced option, added to the estimate.",
         "lookReset": "Back to the wardrobe's look",
         "lookResetDone": "Section {{n}} is back to the wardrobe's look",
         "tabsLabel": "Editing tabs",

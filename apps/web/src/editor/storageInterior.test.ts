@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STORAGE_ZONES_TOTAL_MAX, type StorageInterior } from '@keyif/scene-schema';
 import {
+  setLed,
   addBay, addZoneAbove, allAlike, applyPreset, bayName, compatibleMembers, interiorShapeOf, sameShape, zoneTitle, applyPresetToAll, canAddZone, copyBayToAll, defaultInterior, equalizeBays, hitBox, interiorViewOf, moveBayDivider, moveSelection,
   moveZoneDivider, removeBay, zoneFrameOf, removeZone, setCount, setFront, setKind, setZoneHeight, splitBay, stepBayWidth, stepZoneHeight, type InteriorEdit,
 } from './storageInterior';
@@ -214,3 +215,17 @@ describe('several modules at once (09m2)', () => {
     expect(bayName(t, 1, 5)).toContain('bayNumber');
   });
 });
+
+describe('setLed (CV3-09r-6)', () => {
+  const base = { bays: [{ zones: [{ kind: 'HANG' as const, front: 'DOOR' as const }] }] };
+  it('turns the option on, and off by dropping the key; an unchanged value is the interior itself', () => {
+    const on = setLed(base, true);
+    expect(on).toEqual({ ok: true, interior: { ...base, led: true } });
+    expect(setLed(base, false)).toEqual({ ok: true, interior: base });
+    expect(setLed(base, false).ok && (setLed(base, false) as { interior: unknown }).interior).toBe(base);
+    const off = setLed({ ...base, led: true }, false);
+    expect(off.ok && off.interior).toEqual(base);
+    expect(off.ok && off.interior).not.toHaveProperty('led');
+  });
+});
+
