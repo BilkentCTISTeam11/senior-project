@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cabinetLookOf } from '../materials';
+import { cabinetLookOf, mirrorLook } from '../materials';
 import { createCabinetMaterial } from '../three/cabinetMaterials';
 import {
   Bone,
@@ -247,11 +247,26 @@ describe('buildRenderScene: material conversion', () => {
   it('a cabinet material with the room environment (CV3-09r-1) goes to the tracer without envMap and with plain metalness', () => {
     const live = new Scene();
     const metal = createCabinetMaterial(cabinetLookOf('handle', { materialKey: 'handle.bar-steel' }), new DataTexture(new Uint8Array(4), 1, 1));
-    expect([metal.metalness, metal.envMap === null]).toEqual([0.9, false]);
+    expect([metal.metalness, metal.envMap === null]).toEqual([1, false]);
     live.add(new Mesh(new BoxGeometry(), metal));
     const r = material(meshes(build(live).scene)[0]!);
-    expect([r.metalness, r.envMap, r.roughness]).toEqual([0, null, 0.3]);
+    expect([r.metalness, r.envMap, r.roughness]).toEqual([0, null, 0.38]);
     expect(metal.envMap).not.toBeNull();
+  });
+
+  it('CV3-09r-7: a storage mirror stays a mirror in the tracer; cabinet glass with the Fresnel patch still becomes transmission', () => {
+    const env = new DataTexture(new Uint8Array(4), 1, 1);
+    const live = new Scene();
+    const mirror = new Mesh(new BoxGeometry(), createCabinetMaterial(mirrorLook(), env));
+    mirror.name = 'cabinet-mirror';
+    const glass = new Mesh(new BoxGeometry(), createCabinetMaterial(cabinetLookOf('glass', { materialKey: 'glass.clear' }), env));
+    glass.name = 'cabinet-glass';
+    live.add(mirror, glass);
+    const out = build(live);
+    const [m, g] = meshes(out.scene).map((mesh) => material(mesh) as MeshPhysicalMaterial);
+    expect([m!.type, m!.metalness, m!.roughness, m!.envMap]).toEqual(['MeshStandardMaterial', 1, 0.02, null]);
+    expect([g!.type, g!.transmission, g!.metalness]).toEqual(['MeshPhysicalMaterial', 1, 0]);
+    expect(out.report.materials).toMatchObject({ glass: 1 });
   });
 
   it('a carcass material with baked cavity occlusion (CV3-09r-3) goes to the tracer without vertex colours; the live one keeps them', () => {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { MeshPhysicalMaterial, MeshStandardMaterial, type Group, type Mesh } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { isGlassMaterial, nameWords } from './glassMaterial';
+import { ShaderLib } from 'three';
+import { GLASS_FRESNEL_GLSL, isGlassMaterial, nameWords, patchGlassFresnelShader } from './glassMaterial';
 
 describe('isGlassMaterial (task 57-B)', () => {
   it('detects transmission', () => {
@@ -165,5 +166,21 @@ describe('isGlassMaterial on loaded curtain materials (CV2-16g3a)', () => {
     // the fabric material names themselves never read as glass
     expect(isGlassMaterial(new MeshStandardMaterial({ name: tul.name }))).toBe(false);
     expect(isGlassMaterial(new MeshStandardMaterial({ name: fon.name }))).toBe(false);
+  });
+});
+
+describe('glass Fresnel patch (CV3-09r-7)', () => {
+  it('splices the term before the opaque output of the standard program and declares its uniform', () => {
+    const shader = { fragmentShader: ShaderLib.standard.fragmentShader };
+    expect(patchGlassFresnelShader(shader)).toBe(true);
+    expect(shader.fragmentShader.startsWith('uniform float glassEdgeGain;')).toBe(true);
+    expect(shader.fragmentShader.indexOf(GLASS_FRESNEL_GLSL)).toBeLessThan(shader.fragmentShader.indexOf('#include <opaque_fragment>'));
+    expect(shader.fragmentShader.indexOf('#include <lights_fragment_begin>')).toBeLessThan(shader.fragmentShader.indexOf(GLASS_FRESNEL_GLSL));
+  });
+
+  it('leaves a program without the anchor untouched', () => {
+    const shader = { fragmentShader: 'void main() {}' };
+    expect(patchGlassFresnelShader(shader)).toBe(false);
+    expect(shader.fragmentShader).toBe('void main() {}');
   });
 });

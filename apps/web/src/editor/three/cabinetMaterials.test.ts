@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataTexture, type CanvasTexture } from 'three';
 import { CABINET_MATERIAL_KEYS } from '@keyif/scene-engine';
-import { CABINET_MATERIALS, cabinetLookOf } from '../materials';
+import { CABINET_MATERIALS, cabinetLookOf, glassTintLook, mirrorLook } from '../materials';
+import { GLASS_FRESNEL_PROGRAM_KEY } from './glassMaterial';
 import { CABINET_GRAIN_SIZE, RELIEF_ROUGHNESS_MEAN, cabinetEnvStrength, cabinetGrainMap, cabinetReliefMap, colorLuminance, createCabinetMaterial, setCabinetEnvIntensity } from './cabinetMaterials';
 
 /** A 2D context that accepts every call jsdom lacks (the painter only fills and strokes). */
@@ -97,7 +98,7 @@ describe('cabinet environment (CV3-09r-1)', () => {
     const metal = make('metal', 'metal.chrome');
     expect([metal.envMapIntensity, metal.roughness, metal.metalness]).toEqual([0.7, 0.3, 0.9]);
     const glass = make('glass', 'glass.clear');
-    expect([glass.envMapIntensity, glass.transparent, glass.metalness]).toEqual([0.8, true, 0]);
+    expect([glass.envMapIntensity, glass.transparent, glass.metalness]).toEqual([1, true, 0]);
   });
 
   it('handles are brushed metal on the shared environment: fully metallic, no texture, one program with the other slots (CV3-09r-5)', () => {
@@ -111,6 +112,26 @@ describe('cabinet environment (CV3-09r-1)', () => {
     }
     // A custom handle colour keeps the brushed finish.
     expect(createCabinetMaterial(cabinetLookOf('handle', { colourHex: '#ff0000' }), environment).metalness).toBe(1);
+  });
+
+  it('CV3-09r-7: glass panes get the Fresnel patch (one program, relative to their tint opacity); opaque slots do not', () => {
+    const clear = createCabinetMaterial(cabinetLookOf('glass', { materialKey: 'glass.clear' }), environment);
+    const fume = createCabinetMaterial(glassTintLook('fume'), environment);
+    expect(clear.customProgramCacheKey()).toBe(GLASS_FRESNEL_PROGRAM_KEY);
+    expect(fume.customProgramCacheKey()).toBe(GLASS_FRESNEL_PROGRAM_KEY);
+    expect(clear.userData.glassFresnel).toBeCloseTo(1 / 0.3, 5);
+    expect(fume.userData.glassFresnel).toBeCloseTo(1 / 0.45, 5);
+    expect(createCabinetMaterial(cabinetLookOf('glass', { materialKey: 'glass.clear' })).userData.glassFresnel).toBeUndefined();
+    expect(createCabinetMaterial(cabinetLookOf('front', { materialKey: 'front.white-gloss' }), environment).userData.glassFresnel).toBeUndefined();
+  });
+
+  it('CV3-09r-7: the mirror is a mirror (metalness 1, near-zero roughness, full env) and keeps metalness 1 for the tracer; it dims at night', () => {
+    const mirror = createCabinetMaterial(mirrorLook(), environment);
+    expect([mirror.metalness, mirror.roughness, mirror.envMapIntensity, mirror.transparent]).toEqual([1, 0.02, 1, false]);
+    expect(mirror.userData.renderOriginal).toEqual({ metalness: 1, envMapIntensity: 1 });
+    expect(mirror.userData.glassFresnel).toBeUndefined();
+    setCabinetEnvIntensity([mirror], 'MOON');
+    expect(mirror.envMapIntensity).toBeLessThan(0.3);
   });
 
   it('the plain metalness and strength are stored for the Render view hand-over', () => {
