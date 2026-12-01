@@ -204,6 +204,11 @@ describe('fitInterior', () => {
     expect(Number.isInteger(fitted.bays[1]!.zones[0]!.h)).toBe(true);
   });
 
+  it('keeps the LED option (CV3-09r-6)', () => {
+    expect(fitInterior({ ...interior, led: true }, from, { clearW: 17_460, clearH: 25_800 }, declared).led).toBe(true);
+    expect(fitInterior(interior, from, from, declared)).not.toHaveProperty('led');
+  });
+
   it('is the identity for an unchanged size, and a round trip stays within rounding', () => {
     expect(fitInterior(interior, from, from, declared)).toEqual(interior);
     const there = fitInterior(interior, from, { clearW: 15_000, clearH: 24_000 }, declared);

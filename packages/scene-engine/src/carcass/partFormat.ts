@@ -53,7 +53,9 @@ export type PartRole =
   | 'DRAWER_BOX'
   | 'SLIDING_PANEL'
   | 'TRACK'
-  | 'MIRROR';
+  | 'MIRROR'
+  /** CV3-09r-6: the LED strip of a zone (hardware, metal slot; the web draws it emissive). */
+  | 'LED_STRIP';
 
 export type PartAxis = 'x' | 'y' | 'z';
 

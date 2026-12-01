@@ -59,6 +59,7 @@ import {
   GLASS_DOOR_FRAME_W,
   HANGING_RAIL,
   INTERNAL_DRAWER_FINGER_GAP,
+  LED_STRIP,
   SHAKER_FRAME_MAX_SHARE,
   SHAKER_FRAME_W,
   SHAKER_PANEL_T,
@@ -100,7 +101,7 @@ export function frontSetsOf(bay: ResolvedBay): FrontSet[] {
 }
 
 /** The roles that sit behind a closed door: not meshed while every front of their zone is opaque (§7.3 interior culling). */
-const INTERIOR_ROLES: ReadonlySet<PartRole> = new Set<PartRole>(['SHELF', 'HANGING_RAIL', 'DRAWER_BOX', 'DRAWER_FRONT']);
+const INTERIOR_ROLES: ReadonlySet<PartRole> = new Set<PartRole>(['SHELF', 'HANGING_RAIL', 'DRAWER_BOX', 'DRAWER_FRONT', 'LED_STRIP']);
 
 /**
  * The mesh filter of the closed representation (§7.3): visible parts except the contents of zones whose fronts are `DOOR`
@@ -226,6 +227,24 @@ export function storageInterior(b: Builder, f: Frame, sh: StorageShell, zFront: 
         const half = evenUnits(HANGING_RAIL.width) / 2;
         d.box(b.hardware, { zone: zone.key }, `rail-${zone.key}`, 'HANGING_RAIL', 'metal', [x0, top - evenUnits(HANGING_RAIL.height), zc - half], [x1, top, zc + half], 'y', null, undefined, 'HARDWARE');
       }
+    }
+  if (interior.led) ledStrips(b, d, sh, zFront);
+}
+
+/**
+ * CV3-09r-6: one LED strip under the ceiling of every shelf and hanging zone (the divider or top panel above it), near the front.
+ * Only with the option on, so a module without it keeps its parts and goldens. Drawer zones and the top box get none.
+ */
+export function ledStrips(b: Builder, d: Draw, sh: Pick<StorageShell, 'interior' | 'ox' | 'oy'>, zFront: number): void {
+  const { interior, ox, oy } = sh;
+  const inset = evenUnits(LED_STRIP.inset);
+  const z1 = zFront - evenUnits(SHELF_SETBACK) - evenUnits(LED_STRIP.setback);
+  const z0 = z1 - evenUnits(LED_STRIP.depth);
+  for (const bay of interior.bays)
+    for (const zone of bay.zones) {
+      if (zone.kind === 'DRAWERS') continue;
+      const top = oy + zone.y1;
+      d.box(b.hardware, { zone: zone.key }, `led-${zone.key}`, 'LED_STRIP', 'metal', [ox + bay.x0 + inset, top - evenUnits(LED_STRIP.height), z0], [ox + bay.x1 - inset, top, z1], 'y', null, undefined, 'HARDWARE');
     }
 }
 

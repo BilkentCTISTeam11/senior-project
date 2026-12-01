@@ -53,6 +53,12 @@ export const DOOR_HANDLE_HEIGHT = 1.05;
 /** `HANG`: the rail is a 25 mm × 15 mm bar whose top is 80 mm under the zone top. */
 export const HANGING_RAIL = { width: 0.025, height: 0.015, drop: 0.08 } as const;
 
+/**
+ * CV3-09r-6: the LED strip of a shelf or hanging zone (option `interior.led`): an aluminium profile `height` × `depth` under the
+ * zone's ceiling, `setback` behind the shelf front edge, `inset` short of each side.
+ */
+export const LED_STRIP = { height: 0.008, depth: 0.016, setback: 0.03, inset: 0.01 } as const;
+
 /** Shaker and cane: frame members 70 mm wide (narrower on a small front) proud of a 6 mm recessed panel. */
 export const SHAKER_FRAME_W = 0.07;
 export const SHAKER_PANEL_T = 0.006;

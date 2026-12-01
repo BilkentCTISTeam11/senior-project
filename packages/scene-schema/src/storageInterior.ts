@@ -62,9 +62,13 @@ export function storageInteriorSizeIssues(interior: { bays: readonly { zones: re
   return issues;
 }
 
-/** Left to right. At most `STORAGE_BAYS_MAX` bays, `STORAGE_ZONES_TOTAL_MAX` zones and `STORAGE_INTERIOR_MAX_BYTES` bytes. */
+/**
+ * Left to right. At most `STORAGE_BAYS_MAX` bays, `STORAGE_ZONES_TOTAL_MAX` zones and `STORAGE_INTERIOR_MAX_BYTES` bytes.
+ * `led` (CV3-09r-6): the priced LED strip option, a thin strip at the top of every shelf and hanging zone. Absent = off
+ * (saved scenes without it parse unchanged); editors write `true` or drop the key, never `false`.
+ */
 export const StorageInteriorSchema = z
-  .object({ bays: z.array(StorageBaySchema).min(1).max(STORAGE_BAYS_MAX) })
+  .object({ bays: z.array(StorageBaySchema).min(1).max(STORAGE_BAYS_MAX), led: z.boolean().optional() })
   .strict()
   .superRefine((interior, ctx) => {
     for (const code of storageInteriorSizeIssues(interior)) ctx.addIssue({ code: 'custom', path: ['bays'], message: code });

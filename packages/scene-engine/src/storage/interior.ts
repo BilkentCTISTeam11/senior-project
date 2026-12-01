@@ -50,6 +50,8 @@ export interface ResolvedInterior {
   bays: ResolvedBay[];
   /** The top box span in units (same frame, above the zones and one divider), or null. */
   topBox: [number, number] | null;
+  /** CV3-09r-6: the LED strip option is on (absent = off). */
+  led?: true;
 }
 
 export interface ResolveInteriorInput {
@@ -196,7 +198,7 @@ export function resolveInterior(input: ResolveInteriorInput): ResolveInteriorRes
   }
   if (issues.length) return { ok: false, issues };
   const topBox = input.topBox && input.topBox > 0 ? ([clearH + panelT, clearH + panelT + input.topBox] as [number, number]) : null;
-  return { ok: true, interior: { bays: resolvedBays, topBox } };
+  return { ok: true, interior: { bays: resolvedBays, topBox, ...(interior.led ? { led: true as const } : {}) } };
 }
 
 export interface FitSize {
@@ -217,6 +219,7 @@ export function fitInterior(interior: StorageInterior, from: FitSize, to: FitSiz
   const rh = from.clearH > 0 ? to.clearH / from.clearH : 1;
   const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
   return {
+    ...(interior.led ? { led: interior.led } : {}),
     bays: interior.bays.map((bay) => {
       const { w, zones, ...rest } = bay;
       return {

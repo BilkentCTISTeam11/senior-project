@@ -65,6 +65,12 @@ describe('CV3-09a storage interior schema (§3.2)', () => {
     expect(PlacedItemConfigSchema.safeParse({ templateRev: 1, width: 1.2, height: 2.4, depth: 0.6 }).success).toBe(true);
   });
 
+  it('CV3-09r-6: the LED option is optional and boolean (a saved interior without it parses unchanged)', () => {
+    expect(StorageInteriorSchema.parse(interior)).not.toHaveProperty('led');
+    expect(StorageInteriorSchema.parse({ ...interior, led: true }).led).toBe(true);
+    expect(StorageInteriorSchema.safeParse({ ...interior, led: 'on' }).success).toBe(false);
+  });
+
   it.each([
     ['no bays', { bays: [] }],
     ['seven bays', { bays: Array.from({ length: 7 }, () => ({ zones: [zone()] })) }],
