@@ -1,5 +1,5 @@
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Box3, type BufferAttribute, Group, type Mesh, type MeshBasicMaterial } from 'three';
 import { carcassLayout, closedStorageFilter, EDGE_BAND_SLOTS, partAtFace, storageMotion, type MaterialSlot, type RecessCutout } from '@keyif/scene-engine';
 import { type PlacedItem } from '@keyif/scene-schema';
@@ -82,21 +82,23 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   useCabinetEnvIntensity(materials);
   useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
   // CV3-09r-6: the open representation's carcass glows softly with its own colour (stronger with the LED option); a material of its own,
-  // so the closed representation keeps the plain one.
+  // so the closed representation keeps the plain one. Built lazily: only once the item has been opened (a never-opened item pays nothing).
   const led = input.interior?.led === true;
+  const showOpen = layout !== null && (wantOpen || !animator.closed);
+  const [liftWanted, setLiftWanted] = useState(false);
+  if (showOpen && !liftWanted) setLiftWanted(true);
   const liftedCarcass = useMemo(() => {
     const look = plan.looks.carcass;
-    return look && used.includes('carcass') ? applyInteriorLift(createCabinetMaterial(look, environment, true, EDGE_BAND_SLOTS.includes('carcass')), colorLuminance(look.def.color), led) : null;
+    return liftWanted && look && used.includes('carcass') ? applyInteriorLift(createCabinetMaterial(look, environment, true, EDGE_BAND_SLOTS.includes('carcass')), colorLuminance(look.def.color), led) : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `finishKey` names every input the materials read
-  }, [finishKey, used, environment, led]);
+  }, [finishKey, used, environment, led, liftWanted]);
   const lifted = useMemo(() => ({ carcass: liftedCarcass ?? undefined }), [liftedCarcass]);
   useCabinetEnvIntensity(lifted);
   useEffect(() => () => liftedCarcass?.dispose(), [liftedCarcass]);
   const openMaterials = useMemo<VariantMaterials>(() => (liftedCarcass ? { ...materials, carcass: liftedCarcass } : materials), [materials, liftedCarcass]);
 
   // The representation: the open one is built while any group is open or still moving (read from the animator, so the closing
-  // swing finishes before the swap back; the frame loop re-renders once when it has).
-  const showOpen = layout !== null && (wantOpen || !animator.closed);
+  // swing finishes before the swap back; the frame loop re-renders once when it has; `showOpen` is above, with the lift).
   const closedBuild = useMemo<StorageBuild | null>(() => {
     if (!layout || !input.interior) return null;
     const behindPanels = input.moduleType === 'STORAGE_SLIDING' && input.options.panelMix !== 'alt-glass';
