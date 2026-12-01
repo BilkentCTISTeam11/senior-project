@@ -12,7 +12,7 @@ import { applyInteriorLift, createLedMaterial, setLiftShell } from './storageInt
 import { requestLampShadowRefresh } from './lampShadows';
 import { useRecessMasks } from './useRecessMasks';
 import { prefersReducedMotion, StorageAnimator, targetsOf } from './storageAnimation';
-import { StorageFill } from './storageFillState';
+import { reservedShelfCells, reservedShelfKey, StorageFill } from './storageFillState';
 import { requestFillCap, StorageFillLayer } from './StorageFillLayer';
 import { applyPose, buildClosed, buildOpen, groupAtHit, slotOfVariant, variantsUsed, type StorageBuild, type VariantMaterials } from './storageMeshes';
 import { storagePerf, textureBytesOf } from './storagePerf';
@@ -122,11 +122,13 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   // The fill: persists across the swap; rebuilt with the geometry or the decor option.
   const decor = input.options.decor === 'none' ? 'none' : 'auto';
   const glassTint = optionString(input.options.glassTint);
+  // CV3-09s §3.6: the cells holding a shelf guest stay empty; a string selector, so only a guest entering or leaving a cell rebuilds.
+  const reservedKey = useEditorStore((s) => (s.scene ? reservedShelfKey(s.scene.items, item.id) : ''));
   const fill = useMemo(() => {
     if (!layout || !input.interior) return null;
     const behindPanels = input.moduleType === 'STORAGE_SLIDING' && input.options.panelMix !== 'alt-glass';
-    return new StorageFill({ parts: layout.parts, interior: input.interior, groups: motion, seed: item.id, decor, behindPanels, glassTint, environment });
-  }, [layout, input.interior, input.moduleType, input.options.panelMix, motion, item.id, decor, glassTint, environment]);
+    return new StorageFill({ parts: layout.parts, interior: input.interior, groups: motion, seed: item.id, decor, behindPanels, glassTint, environment, reserved: reservedShelfCells(reservedKey) });
+  }, [layout, input.interior, input.moduleType, input.options.panelMix, motion, item.id, decor, glassTint, environment, reservedKey]);
   useEffect(() => () => fill?.dispose(), [fill]);
   const fillMaterials = useMemo(() => fill?.materialRecord() ?? {}, [fill]);
   useCabinetEnvIntensity(fillMaterials);

@@ -17,6 +17,7 @@ import {
   PART_WIDTH_AXIS,
   fillGroups,
   fillRng,
+  shelfCellKey,
   storageFill,
   type FillInstance,
   type FillKind,
@@ -25,6 +26,7 @@ import {
   type PartAxis,
   type ResolvedInterior,
 } from '@keyif/scene-engine';
+import type { PlacedItem } from '@keyif/scene-schema';
 import { toGeometry } from './meshData';
 import { createFillMaterial, createInstancedBoxes, InstanceWriter } from './instancedBoxes';
 
@@ -115,6 +117,22 @@ export function drawerStacks(parts: readonly Part[], groups: readonly MotionGrou
   return out;
 }
 
+// ───────────────────────────── shelf guests (CV3-09s §3.6) ─────────────────────────────
+
+/**
+ * The shelf cells of `hostId` that hold a SURFACE guest, as one sorted, comma-joined string of `shelfCellKey`s ('' when none): a
+ * primitive, so a store selector only re-renders (and the fill only rebuilds) when a guest is added to, moved between or taken off
+ * a cell of this host.
+ */
+export function reservedShelfKey(items: readonly Pick<PlacedItem, 'anchor' | 'parentItemId' | 'shelf'>[], hostId: string): string {
+  const keys = new Set<string>();
+  for (const i of items) if (i.anchor === 'SURFACE' && i.parentItemId === hostId && i.shelf) keys.add(shelfCellKey(i.shelf));
+  return [...keys].sort().join(',');
+}
+
+/** The set `storageFill` takes as `reserved`, from `reservedShelfKey`. */
+export const reservedShelfCells = (key: string): ReadonlySet<string> => new Set(key ? key.split(',') : []);
+
 // ───────────────────────────── the fill ─────────────────────────────
 
 interface KindState {
@@ -135,6 +153,8 @@ export interface StorageFillInput {
   decor: 'auto' | 'none';
   behindPanels: boolean;
   glassTint: string | undefined;
+  /** CV3-09s §3.6: shelf cells (`b2z1:0`) holding a hosted guest; they get no fill. */
+  reserved?: ReadonlySet<string>;
   /** CV3-09r review: the shared room environment (as on the cabinet materials); absent or null = unlit by it. */
   environment?: Texture | null;
 }
@@ -154,7 +174,7 @@ export class StorageFill {
   constructor(input: StorageFillInput) {
     this.group.name = 'storage-fill';
     this.rule = fillRule(input);
-    const base = input.decor === 'none' ? [] : storageFill({ parts: [...input.parts] }, input.interior, input.seed, { decor: input.decor });
+    const base = input.decor === 'none' ? [] : storageFill({ parts: [...input.parts] }, input.interior, input.seed, { decor: input.decor, ...(input.reserved?.size ? { reserved: input.reserved } : {}) });
     // Drawer stacks count against the BOX cap (09e deferral): the stacks of the last drawers drop when it is full.
     const room = Math.max(0, FILL_CAPS.box - base.filter((i) => i.kind === 'BOX').length);
     const stacks = input.decor === 'none' ? [] : drawerStacks(input.parts, input.groups, input.seed).slice(0, room);
