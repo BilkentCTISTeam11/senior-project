@@ -1,3 +1,5 @@
+import type { Object3D } from 'three';
+
 /**
  * CV3-09 §10 — `window.__storagePerf`: renderer draw calls and triangles (the previous frame, shadow passes included), an estimate
  * of the texture memory of what is visible (`textureBytes`, CV3-09r-9) and the frame times of open/close transitions, sampled only while measuring (`?perf=1` or a dev build, like `__kitchenDragPerf`).
@@ -26,8 +28,6 @@ function summary(values: readonly number[]) {
 }
 
 interface TextureLike { isTexture?: boolean; uuid: string; source?: { uuid: string }; image?: { width?: number; height?: number } | null }
-interface NodeLike { material?: object | object[] }
-interface RootLike { traverseVisible(fn: (o: NodeLike) => void): void }
 
 /** Mip chain share of a texture's base level (1 + 1/4 + 1/16 + ...). */
 export const MIP_FACTOR = 1.33;
@@ -37,12 +37,13 @@ export const MIP_FACTOR = 1.33;
  * (map, normalMap, roughnessMap, emissiveMap, ...), once per image source, at width x height x 4 bytes x `MIP_FACTOR`. Textures a
  * shader patch binds as uniforms and the environment's cube render target are not counted.
  */
-export function textureBytesOf(root: RootLike): number {
+export function textureBytesOf(root: Object3D): number {
   const seen = new Set<string>();
   let bytes = 0;
   root.traverseVisible((o) => {
-    if (!o.material) return;
-    for (const material of Array.isArray(o.material) ? o.material : [o.material])
+    const held = (o as Object3D & { material?: object | object[] }).material;
+    if (!held) return;
+    for (const material of Array.isArray(held) ? held : [held])
       for (const value of Object.values(material) as unknown[]) {
         const t = value as TextureLike | null;
         if (!t || typeof t !== 'object' || t.isTexture !== true) continue;
