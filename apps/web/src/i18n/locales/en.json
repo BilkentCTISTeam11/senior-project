@@ -5637,7 +5637,9 @@
         "reseated_one": "{{count}} item repositioned",
         "reseated_other": "{{count}} items repositioned",
         "toFloor_one": "{{count}} item no longer fits on a shelf and was moved to the floor",
-        "toFloor_other": "{{count}} items no longer fit on a shelf and were moved to the floor"
+        "toFloor_other": "{{count}} items no longer fit on a shelf and were moved to the floor",
+        "removed_one": "{{count}} item no longer fits on its shelf or in front of it and was removed (undo brings it back)",
+        "removed_other": "{{count}} items no longer fit on their shelves or in front of them and were removed (undo brings them back)"
       }
     },
     "kitchen": {

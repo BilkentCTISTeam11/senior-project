@@ -5629,7 +5629,9 @@
         "reseated_one": "{{count}} ürün yeniden yerleştirildi",
         "reseated_other": "{{count}} ürün yeniden yerleştirildi",
         "toFloor_one": "{{count}} ürün rafa sığmadı, yere indirildi",
-        "toFloor_other": "{{count}} ürün raflara sığmadı, yere indirildi"
+        "toFloor_other": "{{count}} ürün raflara sığmadı, yere indirildi",
+        "removed_one": "{{count}} ürün rafa da önüne de sığmadı, kaldırıldı (geri al ile geri gelir)",
+        "removed_other": "{{count}} ürün raflara da önlerine de sığmadı, kaldırıldı (geri al ile geri gelir)"
       }
     },
     "kitchen": {

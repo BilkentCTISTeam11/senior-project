@@ -298,8 +298,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     // replaced) is put back on a level that still holds it, in this same step (one undo entry). A drag's transient frames are
     // carried rigidly by the derive; the drop (checked in full) re-seats.
     const reseated = options.transient ? null : reseatShelfGuests(start, derived, { room, products: deps.dimsOf(s.products), templates: s.templates });
-    const next = reseated?.scene ?? derived;
-    const reseat = reseated ? reseatNotice(reseated.moved.length, reseated.toFloor.length) : null;
+    let next = reseated?.scene ?? derived;
     if ((next.kitchenRuns?.length ?? 0) > KITCHEN_RUN_LIMIT) return { key: 'editor.kitchen.limit.runs', params: { limit: KITCHEN_RUN_LIMIT } };
     const members = (scene: SceneDocument) => scene.items.filter((i) => i.runId !== undefined && i.slot === undefined).length;
     if (members(next) > KITCHEN_MEMBER_LIMIT && members(next) > members(start)) return { key: 'editor.kitchen.limit.modules', params: { limit: KITCHEN_MEMBER_LIMIT } };
@@ -312,9 +311,28 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     }
     if (options.transient) return { next, validation: null };
     const before = validate(room, start);
-    const after = validate(room, next);
-    const added = newBlocks(before, after);
+    let after = validate(room, next);
+    let added = newBlocks(before, after);
+    // CV3-09s §3.5 (provisional, owner Q2): a guest never refuses the user's storage edit. A re-seated guest that would still add a
+    // BLOCK (its floor spot meets a door swing, a step or another module) is removed instead, with the notice; undo brings it back.
+    let dropped: string[] = [];
+    if (added.length && reseated) {
+      const reseatedIds = new Set([...reseated.moved, ...reseated.toFloor]);
+      dropped = [...new Set(added.flatMap((issue) => issue.itemIds.filter((id) => reseatedIds.has(id))))];
+      if (dropped.length) {
+        next = withoutItems(next, new Set(dropped));
+        after = validate(room, next);
+        added = newBlocks(before, after);
+      }
+    }
     if (added.length) return { key: 'editor.kitchen.refuse.block', issue: added[0]! };
+    const reseat = reseated
+      ? reseatNotice(
+          reseated.relevelled.filter((id) => !dropped.includes(id)).length,
+          reseated.toFloor.filter((id) => !dropped.includes(id)).length,
+          reseated.removed.length + dropped.length,
+        )
+      : null;
     return { next, validation: after, ...(reseat ? { reseat } : {}) };
   };
   /** The notice a write posts after a re-seat (CV3-09s §3.5); not replayed on undo. */
@@ -1327,12 +1345,14 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
 }
 
 /**
- * CV3-09s §3.5: the one notice after a re-seat: the guests put on the floor (they no longer fit on their host) win over the ones only
- * moved to another spot or level; null when nothing moved.
+ * CV3-09s §3.5: the one notice after a re-seat: the guests removed (no shelf, top or floor spot held them) win over the ones put on
+ * the floor, which win over the ones put on another level (shelf cell or top). A guest only re-levelled or clamped on its own level
+ * (the module grew, narrowed or moved) gets no notice: it visibly stays where it was. Null when nothing is worth telling.
  */
-export function reseatNotice(moved: number, toFloor: number): RunRefusal | null {
+export function reseatNotice(relevelled: number, toFloor: number, removed = 0): RunRefusal | null {
+  if (removed > 0) return { key: 'editor.storage.shelf.removed', params: { count: removed } };
   if (toFloor > 0) return { key: 'editor.storage.shelf.toFloor', params: { count: toFloor } };
-  if (moved > 0) return { key: 'editor.storage.shelf.reseated', params: { count: moved } };
+  if (relevelled > 0) return { key: 'editor.storage.shelf.reseated', params: { count: relevelled } };
   return null;
 }
 

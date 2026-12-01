@@ -94,7 +94,8 @@ describe('shelf guests follow storage edits (CV3-09s-4)', () => {
     expect(cell).toBeDefined();
     expect(now.position.y).toBeCloseTo(cell.floorY, 9);
     expect(now.position.y).not.toBeCloseTo(guest.position.y, 3);
-    expect(noticeKey()).toBe('editor.storage.shelf.reseated');
+    // Same cell, only re-levelled: no notice (it visibly stays on its shelf).
+    expect(noticeKey()).toBeNull();
     expect(s().past).toHaveLength(1);
     expect(blocks()).toEqual([]);
     s().undo();
@@ -148,7 +149,6 @@ describe('shelf guests follow storage edits (CV3-09s-4)', () => {
   });
 
   it('the host replaced by a module without shelves whose top cannot hold it: the guest goes to the floor in front, with the notice', () => {
-    // Not the module at the room corner: the floor spot keeps the guest's x along the host, clamped to the host's width only.
     const { hostId, guest } = placeGuest(1);
     const r = s().changeModuleTemplate(hostId, storageProductId('dolap-dolgu'));
     expect(r.ok).toBe(true);
@@ -163,8 +163,43 @@ describe('shelf guests follow storage edits (CV3-09s-4)', () => {
   });
 });
 
+describe('a guest never refuses the storage edit (provisional, owner Q2)', () => {
+  it('the module at the room corner replaced by a filler: a wide guest goes to the floor inside the room, the edit is not refused', () => {
+    const { hostId } = placeGuest(0);
+    const host = item(hostId)!;
+    // The guest at the host's corner end (the run starts at the room corner): clamped to the host width it would leave the room.
+    const left = host.position.x - host.config!.width / 2;
+    expect(left).toBeCloseTo(Math.min(...POLY.map(([x]) => x)), 6);
+    const corner = { ...item('g1')!, position: { ...item('g1')!.position, x: left } };
+    useEditorStore.setState({ scene: { ...s().scene!, items: s().scene!.items.map((i) => (i.id === 'g1' ? corner : i)) } });
+    const r = s().changeModuleTemplate(hostId, storageProductId('dolap-dolgu'));
+    expect(r.ok).toBe(true);
+    expect(item('g1')!.anchor).toBe('FLOOR');
+    expect(item('g1')!.position.x).toBeGreaterThanOrEqual(left + 0.15 - 1e-9);
+    expect(blocks()).toEqual([]);
+    expect(noticeKey()).toBe('editor.storage.shelf.toFloor');
+  });
+
+  it('a floor spot that would still BLOCK (a partition in front of the module): the guest is removed with the notice; undo restores it', () => {
+    const { hostId, guest } = placeGuest(1);
+    const host = item(hostId)!;
+    const front = host.position.z + host.config!.depth / 2;
+    useEditorStore.setState({
+      room: { ...s().room!, structures: [{ id: 'wall-in-front', kind: 'WALL', shape: 'RECT', x: host.position.x, z: front + 0.06 + 0.5, width: host.config!.width + 0.6, depth: 1, rotationY: 0 }] },
+    });
+    const r = s().changeModuleTemplate(hostId, storageProductId('dolap-dolgu'));
+    expect(r.ok).toBe(true);
+    expect(item('g1')).toBeUndefined();
+    expect(s().runNotice?.refusal).toEqual({ key: 'editor.storage.shelf.removed', params: { count: 1 } });
+    expect(s().past).toHaveLength(1);
+    s().undo();
+    expect(item('g1')).toEqual(guest);
+  });
+});
+
 describe('reseatNotice', () => {
-  it('names the guests put on the floor first, else the ones moved, else nothing', () => {
+  it('names the guests removed first, then the ones put on the floor, then the ones put on another level, else nothing', () => {
+    expect(reseatNotice(2, 1, 1)).toEqual({ key: 'editor.storage.shelf.removed', params: { count: 1 } });
     expect(reseatNotice(2, 1)).toEqual({ key: 'editor.storage.shelf.toFloor', params: { count: 1 } });
     expect(reseatNotice(2, 0)).toEqual({ key: 'editor.storage.shelf.reseated', params: { count: 2 } });
     expect(reseatNotice(0, 0)).toBeNull();
