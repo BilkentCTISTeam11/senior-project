@@ -220,6 +220,32 @@ Order: 10-0 → 10-1 → 10-2 ∥ 10-3 → 10-4 → 10-5. If the owner picks one
   skirting top (`treatedZoneDropsSkirting`); the Render view counts LED emitters as light (no "No light is on" note). Render view checked on the GPU
   (`CV3-10-after/review-render-*`).
 
+### 10-3 as built (2026-12-01)
+
+- Hub (`customDesignTypes.ts`, `CustomDesignHub.tsx`): `wainscot` = **Lambri** (SLAT, BOARD) and `wallPanel` = **Duvar paneli** (FRAMED, FLAT) get `tool: 'wall'` and a
+  `wallFamily` (owner Q3); no TV duvarı card. Live only with `features.wallTreatments` **and** `features.designWalls` (the tool writes WALL_ZONEs, which the API
+  gates by both); otherwise they stay "yakında" exactly as before. "Tasarımımdaki özel işler" lists one row per treated zone ("Lambri · Çıtalı · Duvar 1"),
+  a tap reopens the tool on it. Store: `wallTreatmentsEnabled` (from the design read), sheet `'wallTool'`.
+- Tool (`editor/wallTool/`): `wallTool.store.ts` (family, zone, re-pick, notice; no draft), `wallToolActions.ts`, `WallToolSheet.tsx` (non-modal, phone half
+  ratio 0.55, the storage editor's sticky footer, 44 px targets, steppers). Step 1 is the plan picker limited to room walls (`KitchenPlanPicker roomWallsOnly`);
+  a tap lays the family's first style, full height, over the wall's **longest stretch free of doors/windows and other wall zones** (a lining over an opening
+  is dropped by the engine), lining = panel depth rounded up to the cm. Then style (2 picture chips per family), height (Tavana kadar / Yarım boy 90–120 cm,
+  default 100), span (start/end ±5 cm, "Boşluğu doldur"), finish (cabinet keys from the shared `grains` cache), Gizli LED (Yok/Üstte/Altta/İkisi, 3000 K),
+  "Duvarı değiştir", "Kaldır". Every edit is one `commitChecked` (exported from `designWallActions`, now with a notice sink) = one undo step; an undo of the
+  creation returns to the wall step. The camera frames the zone above the sheet (`frameCamera`, like the storage editor).
+- 1 cm snap (review): `snapDesignZones` snaps recess `from/to/bottom/top/depth` and the panel `railHeight` to 1 cm (a pair that would collapse keeps its
+  values), and the panel's profile sizes (slat, board, inset, moulding) to **1 mm** (a 1 cm snap would turn a 15 mm çıta into 20 mm). Server and client both
+  use it, so the API needs a restart to snap on save.
+- Estimate (review): `estimate.walls` is shown **like the other build families**: its own cost-summary group "Duvar (tahmini)" (lines per panel / LED /
+  recess with wall number and quantity, "Duvar toplamı" band), its own floating chip "+ Duvar ~₺X–Y tahmini" and the tool's footer line; never in the vendor
+  grand total. It is **not** folded into `estimate.low/mid/high`: no screen shows that sum (everything goes through `familyBand`), so folding would only turn
+  the kitchen band into a three-way difference and change the 10-1 goldens. Prices stay the placeholder constants (`TODO(owner Q1)`).
+- Tests: `wallTool/WallTool.ui.test.tsx` (cards by both flags, create in one undo step and undo back to the wall step, style/height/span/finish/LED one commit
+  each, move, remove, no free stretch), snap test in `scene-engine/src/wallTreatments.test.ts`. Screenshots `CV3-10-after/10-3-*` (ANGLE Metal, 5374 + API 3201
+  with both flags; the design autosaved, PUT 200): hub, Lambri SLAT + top LED, Duvar paneli FRAMED, cost walls group, phone 390 px sheet.
+- Not here (10-4): recess editor, TV duvarı preset, "Gizli LED" switch, `groupId` delete. The panel style parameters (slat width/gap, board width, rail) keep
+  their defaults in the UI (schema fields exist).
+
 ## 7. Performance budget (adds to CV3-09r §5)
 
 | Per wall treatment zone | Calls | Tris | Textures |
