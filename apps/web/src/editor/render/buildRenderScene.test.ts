@@ -49,6 +49,8 @@ import { curtainReach, DEFAULT_RENDER_BEAM_DEG, MAX_CURTAIN_PUSH_M, orientRect }
 import { GLOW_NITS, SHADE_MIN_ROUGHNESS, SHADE_TRANSMISSION } from './renderMaterials';
 import { renderSceneLint } from './renderSceneLint';
 import { renderExclude, renderKeep } from './renderTags';
+import { LED_LOOK, createLedMaterial, createLedWashMaterial, setLedOn } from '../three/ledLook';
+import { wallTreatmentGeometry } from '../three/wallTreatmentMeshes';
 
 /** A 4 x 3 room with one window on wall 0 (z = 0, facing +z), daytime. */
 const room: RoomDocument = {
@@ -780,5 +782,54 @@ describe('review N6 / N7: how a lit lamp looks (the analytic light does the ligh
     const off = out.scene.getObjectByName('placed-item-s2')!;
     expect(material(named(off, 'Glow')).emissive.r).toBeLessThanOrEqual(1);
     expect(out.report.glowSurfaces).toBe(2);
+  });
+});
+
+describe('CV3-10-2: built-in LED in the Render view', () => {
+  const ledScene = (on: boolean) => {
+    // The way WallTreatmentZone leaves it (wall along x at z = 0, room toward +z).
+    const live = shell(false);
+    const g = wallTreatmentGeometry({ zoneId: 'z', from: 0.5, to: 3, top: 1.0, protrusion: 0.04, panel: { style: 'FLAT', led: 'TOP' } }, { start: [0, 0], dir: [1, 0], inwardNormal: [0, 1] }, { ceilingHeight: 2.6 })!;
+    const led = createLedMaterial('wall-led');
+    led.userData.base = 1;
+    setLedOn(led, on);
+    const strip = new Mesh(g.strips!, led);
+    strip.name = 'wall-led-strip:z';
+    strip.userData = { ledStrip: true };
+    live.add(strip);
+    if (on) {
+      const diffuser = new Mesh(g.diffuser!, led);
+      diffuser.name = 'wall-led-diffuser:z';
+      diffuser.visible = false;
+      diffuser.userData = { render: 'keep', ledDiffuser: true };
+      const wash = new Mesh(g.wash!, createLedWashMaterial(0.6));
+      wash.name = 'wall-led-wash:z';
+      wash.userData = { ledWash: true };
+      live.add(diffuser, wash);
+    }
+    return live;
+  };
+
+  it('drops the wash, turns the diffuser face into a capped 3000 K emitter and the strip body into a plain diffuser', () => {
+    const live = ledScene(true);
+    expect(renderSceneLint(live)).toEqual([]);
+    const out = build(live);
+    expect(out.report.excluded['led-wash']).toBe(1);
+    expect(meshes(out.scene).some((m) => m.name === 'wall-led-wash:z')).toBe(false);
+    expect(out.report.ledEmitters).toBe(1);
+    const diffuser = named(out.scene, 'wall-led-diffuser:z');
+    expect(diffuser.visible).toBe(true);
+    expect(material(diffuser).emissive.r).toBeGreaterThan(GLOW_NITS * 0.5);
+    expect(material(diffuser).emissive.r).toBeGreaterThan(material(diffuser).emissive.b);
+    expect(material(named(out.scene, 'wall-led-strip:z')).emissiveIntensity).toBe(0);
+    expect(out.report.lint).toEqual([]);
+    // The live strip keeps its glow.
+    expect(material(named(live, 'wall-led-strip:z')).emissiveIntensity).toBe(LED_LOOK.intensity);
+  });
+
+  it('with "Gizli LED" off the strips are plain in the tracer and nothing emits', () => {
+    const out = build(ledScene(false));
+    expect(out.report.ledEmitters).toBe(0);
+    expect(material(named(out.scene, 'wall-led-strip:z')).emissiveIntensity).toBe(0);
   });
 });
