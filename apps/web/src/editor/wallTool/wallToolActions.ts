@@ -112,7 +112,8 @@ export function moveTreatment(zoneId: string, wallId: string): boolean {
   const { room } = ed();
   const zone = zoneById(zoneId);
   if (!room || !zone || wallIndexOfId(room, wallId) < 0) return false;
-  if (zone.wallId === wallId) return false;
+  // A "TV duvarı" part stays on its group's wall (the hub row and the TV unit are per wall).
+  if (zone.wallId === wallId || zone.groupId) return false;
   const span = defaultSpan(room, zonesOf(), wallId, zoneId);
   if (!span) {
     notify({ code: 'wallFull' });
@@ -128,8 +129,14 @@ export function setTreatmentSpan(zoneId: string, fromCm: number, toCm: number): 
   const zone = zoneById(zoneId);
   if (!room || !zone) return false;
   const length = resolveWall(room, { wallId: zone.wallId })?.segment.length ?? Infinity;
-  const from = r2(Math.max(0, fromCm / 100));
-  const to = r2(Math.min(length, toCm / 100));
+  let from = r2(Math.max(0, fromCm / 100));
+  let to = r2(Math.min(length, toCm / 100));
+  // A "TV duvarı" side panel ends at the TV unit, which stands under the group's raised centre band.
+  const band = zone.groupId ? groupZonesOf(zonesOf(), zone.groupId).find((z) => z.id !== zone.id && (z.bottom ?? 0) > 0) : undefined;
+  if (band && (zone.bottom ?? 0) === 0) {
+    if (zone.from < band.from) to = Math.min(to, band.from);
+    else from = Math.max(from, band.to);
+  }
   if (to - from < SPAN_MIN_CM / 100 - 1e-6) {
     notify({ code: 'spanShort', params: { min: SPAN_MIN_CM } });
     return false;

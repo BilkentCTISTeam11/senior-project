@@ -28,6 +28,7 @@ import {
   createTvWall,
   defaultSpan,
   familyOfStyle,
+  freeStretches,
   groupZonesOf,
   RECESS_LINING_CM,
   recessMaxDepth,
@@ -368,7 +369,12 @@ export function WallToolSheet({ onClose }: { onClose: () => void }) {
     const half = zone!.top !== undefined && zone!.top < ceiling - 1e-6;
     const topCm = half ? cmOf(zone!.top!) : HALF_DEFAULT_CM;
     const length = wall?.segment.length ?? zone!.to;
-    const free = room ? defaultSpan(room, zones ?? [], zone!.wallId, zone!.id) : null;
+    // "Boşluğu doldur": a TV duvarı part fills the stretch it stands in (its side of the unit), a single treatment the wall's longest one.
+    const free = !room
+      ? null
+      : zone!.groupId
+        ? (freeStretches(room, zones ?? [], zone!.wallId, [zone!.id]).find((f) => f.from <= zone!.from + 1e-6 && f.to >= zone!.to - 1e-6) ?? null)
+        : defaultSpan(room, zones ?? [], zone!.wallId, zone!.id);
     const finishes = WALL_FINISHES[family].includes(panel.finish?.key ?? '') || !panel.finish ? WALL_FINISHES[family] : [...WALL_FINISHES[family], panel.finish.key];
     const metres = (m: number) => m.toLocaleString(i18n.language.startsWith('tr') ? 'tr-TR' : 'en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     return (
@@ -379,9 +385,12 @@ export function WallToolSheet({ onClose }: { onClose: () => void }) {
           <span className="min-w-0 flex-1 text-[13px] text-ink-950">
             {t('editor.kitchen.pick.wall', { n: wallIndex + 1 })} · {metres(length)} m
           </span>
-          <button type="button" onClick={() => useWallTool.getState().setPicking(true)} className={cn('h-11 rounded-full px-3 text-[13px] font-medium text-emerald-700', PRESS)}>
-            {t('editor.wallTool.changeWall')}
-          </button>
+          {/* A "TV duvarı" part stays on its group's wall (its TV unit and hub row are per wall). */}
+          {!zone!.groupId && (
+            <button type="button" onClick={() => useWallTool.getState().setPicking(true)} className={cn('h-11 rounded-full px-3 text-[13px] font-medium text-emerald-700', PRESS)}>
+              {t('editor.wallTool.changeWall')}
+            </button>
+          )}
         </div>
 
         <fieldset className={sectionClass}>

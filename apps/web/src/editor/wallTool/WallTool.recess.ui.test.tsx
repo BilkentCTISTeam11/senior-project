@@ -151,6 +151,13 @@ describe('TV duvarı', () => {
     expect(q('wall-tool-group')!.textContent).toContain('Orta bant');
     await click(button('Sol panel'));
     expect(useWallTool.getState().zoneId).toBe(zones[0]!.id);
+    // A part stays on the group's wall, and a side panel cannot be stepped over the TV unit (it ends at the centre band).
+    expect(button('Duvarı değiştir')).toBeUndefined();
+    for (let i = 0; i < 3; i++) await click(plus('wall-tool-to'));
+    expect(treated().find((z) => z.id === zones[0]!.id)!.to).toBeLessThanOrEqual(zones[1]!.from);
+    await click(button('Sağ panel'));
+    for (let i = 0; i < 3; i++) await click(minus('wall-tool-from'));
+    expect(treated().find((z) => z.id === zones[2]!.id)!.from).toBeGreaterThanOrEqual(zones[1]!.to);
     await act(async () => s().undo());
     expect(treated()).toHaveLength(0);
     expect(runMembers()).toHaveLength(0);
