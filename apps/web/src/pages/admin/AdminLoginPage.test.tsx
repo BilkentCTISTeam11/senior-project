@@ -20,7 +20,9 @@ afterEach(() => {
 });
 
 const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
-const tokenFor = (role: string) => `${b64({ alg: 'none' })}.${b64({ sub: 'u1', email: 'a@b.c', role, exp: Math.floor(Date.now() / 1000) + 600 })}.x`;
+// One fixed expiry for the whole file: building the same token twice must give the same string (no second boundary).
+const EXP = Math.floor(Date.now() / 1000) + 3600;
+const tokenFor = (role: string) => `${b64({ alg: 'none' })}.${b64({ sub: 'u1', email: 'a@b.c', role, exp: EXP })}.x`;
 const pairFor = (role: string) => ({ accessToken: tokenFor(role), refreshToken: 'r', expiresIn: 900 });
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
