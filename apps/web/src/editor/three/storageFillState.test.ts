@@ -1,4 +1,6 @@
-import { carcassLayout, storageMotion } from '@keyif/scene-engine';
+import { FILL_GARMENT_TINTS, FILL_HANGER_TINTS, FILL_PALETTE_SIZE, FILL_SPINE_TINTS, carcassLayout, storageMotion } from '@keyif/scene-engine';
+import { Color } from 'three';
+import { FILL_PALETTE } from './instancedBoxes';
 import { describe, expect, it } from 'vitest';
 import { configuredModulePlan } from './ConfiguredItemMesh';
 import { StorageFill } from './storageFillState';
@@ -26,5 +28,29 @@ describe('StorageFill', () => {
     expect(count).toBeGreaterThan(0);
     fill.dispose();
     expect(fill.group.children.length).toBe(count);
+  });
+});
+
+describe('fill palette (CV3-09r-8)', () => {
+  it('has one colour per engine tint, spines, hangers and garments included', () => {
+    expect(FILL_PALETTE).toHaveLength(FILL_PALETTE_SIZE);
+    for (const t of [...FILL_SPINE_TINTS, ...FILL_HANGER_TINTS, ...FILL_GARMENT_TINTS]) expect(FILL_PALETTE[t], `tint ${t}`).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it('the ten spine tints are distinct and more saturated on average than the muted general tints', () => {
+    const sat = (hex: string) => new Color(hex).getHSL({ h: 0, s: 0, l: 0 }).s;
+    const spines = FILL_SPINE_TINTS.map((t) => FILL_PALETTE[t]!);
+    expect(new Set(spines).size).toBe(10);
+    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    expect(mean(spines.map(sat))).toBeGreaterThan(mean(FILL_PALETTE.slice(0, 16).map(sat)));
+  });
+
+  it('the bookcase fill draws spine-tinted books in at most two draws', () => {
+    const fill = bookcaseFill();
+    expect(fill.meshes.length).toBeLessThanOrEqual(2);
+    const box = fill.meshes.find((m) => m.name === 'storage-fill-box')!;
+    const colours = Array.from({ length: box.count }, (_, n) => `#${new Color().fromArray(box.instanceColor!.array, n * 3).getHexString()}`);
+    const spineColours = new Set(FILL_SPINE_TINTS.map((t) => `#${new Color(FILL_PALETTE[t]!).getHexString()}`));
+    expect(colours.filter((c) => spineColours.has(c)).length).toBeGreaterThan(box.count / 2);
   });
 });

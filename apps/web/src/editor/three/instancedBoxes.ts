@@ -5,10 +5,20 @@
  */
 import { Color, InstancedBufferAttribute, InstancedMesh, MeshStandardMaterial, type BufferGeometry } from 'three';
 
-/** A 16-colour muted palette (books, linen, boxes, garments), indexed by the fill's `tint` 0..15. */
+/**
+ * The fill palette, indexed by the fill's `tint` (engine `FILL_PALETTE_SIZE` entries): 0..15 the muted general tints (linen, boxes,
+ * folded stacks); CV3-09r-8: 16..25 book spines (deeper, more saturated, so a shelf reads as books), 26..28 hangers (wood, black,
+ * white), 29..33 deep garment colours (navy, charcoal, denim, white shirt, black). Flat colours on one material: no texture.
+ */
 export const FILL_PALETTE: readonly string[] = [
   '#b7a58c', '#8f9a8a', '#a3836b', '#7d8b99', '#c4b8a4', '#8a7466', '#9aa5a0', '#b98f7e',
   '#6f7d73', '#c9c0b0', '#7a6a5d', '#a9b2b8', '#d1b89a', '#6d7a86', '#b3a08f', '#968b7d',
+  // Spines.
+  '#7b2d2a', '#24375a', '#2f4f3a', '#c09a3e', '#5e2436', '#2d6466', '#e4dac3', '#3a3b3e', '#b4683a', '#5b6f8f',
+  // Hangers.
+  '#9c7550', '#26262a', '#ecebe7',
+  // Deep garments.
+  '#27324a', '#45474b', '#4c6584', '#f1efe9', '#1e1e21',
 ];
 const PALETTE_RGB = FILL_PALETTE.map((hex) => {
   const c = new Color(hex);
