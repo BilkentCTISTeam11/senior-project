@@ -8,14 +8,20 @@ import { Button } from '../../components/ui/Button';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { Field, TextArea } from '../../components/ui/Field';
 import { toErrorText } from '../../lib/errorText';
+import { currentSurface } from '../../surface/surface';
 
 function Section({ title }: { title: string }) {
   return <h2 className="pt-1 text-sm font-semibold text-emerald-600">{title}</h2>;
 }
 
-/** Screen 32 — Register · Vendor [FR-ACC-02]: company, tax id, contact, at least one store location. */
+/**
+ * Screen 32 — Register · Vendor [FR-ACC-02]: company, tax id, contact, at least one store location.
+ * On the partner host (P5) it is the vendor application, with copy that promises no plan, price or trial (D3) and asks
+ * for a separate business address (D4).
+ */
 export function RegisterVendorPage() {
   const { t } = useTranslation();
+  const partner = currentSurface() === 'partner';
   const navigate = useNavigate();
   const register = useRegisterVendor();
   const [f, setF] = useState({
@@ -67,12 +73,12 @@ export function RegisterVendorPage() {
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('register.vendor.heading')}</h1>
-        <p className="mt-1 text-sm text-ink-500">{t('register.vendor.subtitle')}</p>
+        <h1 className="text-xl font-semibold tracking-tight">{partner ? t('partner.apply.heading') : t('register.vendor.heading')}</h1>
+        <p className="mt-1 text-sm text-ink-500">{partner ? t('partner.apply.subtitle') : t('register.vendor.subtitle')}</p>
       </div>
       {register.isError && (
         <Alert tone="danger">
-          {toErrorText(t, register.error)}
+          {toErrorText(t, register.error, partner ? 'partner.apply' : undefined)}
           {isApiError(register.error) && Array.isArray(register.error.details) && (
             <ul className="mt-1 list-disc pl-5">
               {(register.error.details as string[]).map((d) => (
@@ -123,6 +129,7 @@ export function RegisterVendorPage() {
           label={t('fields.email')}
           type="email"
           required
+          hint={partner ? t('partner.apply.emailHint') : undefined}
           value={f.email}
           onChange={set('email')}
         />
@@ -186,7 +193,7 @@ export function RegisterVendorPage() {
       <Button type="submit" block loading={register.isPending}>
         {t('register.vendor.submit')}
       </Button>
-      <p className="text-xs text-ink-500">{t('register.vendor.intro')}</p>
+      <p className="text-xs text-ink-500">{partner ? t('partner.apply.intro') : t('register.vendor.intro')}</p>
     </form>
   );
 }

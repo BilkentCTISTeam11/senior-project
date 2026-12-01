@@ -8,6 +8,8 @@ import { NoticeBanner, type NoticeTone } from '../../components/ui/NoticeBanner'
 import { StatCard } from '../../components/ui/StatCard';
 import { type AccountStatus } from '../../components/ui/StatusBadge';
 import { useUnreadCount } from '../../messaging/messaging.api';
+import { leave } from '../../surface/crossSurface';
+import { surfaceUrl } from '../../surface/surface';
 import { useVendorAccess } from '../../vendor/access';
 import { VendorDocumentsCard } from '../../vendor/components/VendorDocumentsCard';
 
@@ -82,7 +84,7 @@ export function VendorHomePage() {
                 {t('vendorPortal.banner.appeal')}
               </Button>
             )}
-            <Button size="sm" onClick={() => navigate('/support')}>
+            <Button size="sm" onClick={() => leave(surfaceUrl('consumer', '/support'), navigate)}>
               {t('vendorPortal.nextSteps.getSupport')}
             </Button>
           </div>
