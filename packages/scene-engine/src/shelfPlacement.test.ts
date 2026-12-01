@@ -24,6 +24,7 @@ const GUESTS: [string, ProductDims][] = [
   guestDims('tall', 0.15, 0.15, 0.6),
   guestDims('wide', 0.6, 0.15, 0.1),
   guestDims('sink', 0.15, 0.15, 0.1, { recessEligible: true, resolvedRecessDepth: 0.05 }),
+  guestDims('lamp', 0.15, 0.15, 0.25, { allowedAnchors: ['SURFACE'] }),
   ['table', { productId: 'table', width: 1, depth: 0.6, height: 0.75, anchorType: 'FLOOR', carriesItems: true } as ProductDims],
 ];
 const DIMS: ReadonlyMap<string, ProductDims> = new Map([...carrying(true), ...GUESTS]);
@@ -264,6 +265,48 @@ describe('reseatShelfGuests (§3.5)', () => {
     const deleted = reseatShelfGuests(scene, after, { ...noCarry, policy: { ...SHELF_HOSTING_POLICY, noFit: 'delete' } });
     expect(deleted.removed).toEqual(['g']);
     expect(deleted.scene.items.map((i) => i.id)).toEqual(['a']);
+  });
+
+  it('step 4 at a room corner: a wide guest slides along the host front into the room instead of landing outside it', () => {
+    const base = hostScene();
+    const host = hostItem(base);
+    const g = onShelf(base, 'g', 'vase', { zone: 'b1z2', cell: 4 });
+    // Wall 0 starts at the room corner x = 0, where the run starts: the guest's x is the host's left end.
+    const wide: PlacedItem = { ...g, productId: 'wide', position: { ...g.position, x: host.position.x - STORAGE_PRESETS.bookcase.size.width / 2 } };
+    const scene = withItems(base, wide);
+    const after = edited(scene, {}, {
+      bays: STORAGE_PRESETS.bookcase.interior.bays.map((bay) => ({ zones: [bay.zones[0], { kind: 'HANG', front: 'OPEN' }] })),
+    } as StorageInterior);
+    const out = reseatShelfGuests(scene, after, { ...ctx, products: new Map([...carrying(false), ...GUESTS]) });
+    expect(out.toFloor).toEqual(['g']);
+    expect(byId(out.scene, 'g').position.x).toBeGreaterThanOrEqual(0.3 - 1e-9);
+    ok(out.scene);
+  });
+
+  it('step 4: a product that may not stand on the floor is removed (provisional Q2), never left to BLOCK', () => {
+    const base = hostScene();
+    const g = onShelf(base, 'g', 'vase', { zone: 'b1z2', cell: 4 });
+    const scene = withItems(base, { ...g, productId: 'lamp' });
+    const after = edited(scene, {}, {
+      bays: STORAGE_PRESETS.bookcase.interior.bays.map((bay) => ({ zones: [bay.zones[0], { kind: 'HANG', front: 'OPEN' }] })),
+    } as StorageInterior);
+    const out = reseatShelfGuests(scene, after, { ...ctx, products: new Map([...carrying(false), ...GUESTS]) });
+    expect(out.toFloor).toEqual([]);
+    expect(out.removed).toEqual(['g']);
+    expect(out.scene.items.map((i) => i.id)).toEqual(['a']);
+  });
+
+  it('relevelled: only a change of level counts (a y re-level on the same cell does not)', () => {
+    const base = hostScene();
+    const scene = withItems(base, onShelf(base, 'g', 'vase', { zone: 'b1z2', cell: 4 }));
+    const taller = reseatShelfGuests(scene, edited(scene, { height: 2.2 }), ctx);
+    expect(taller.moved).toEqual(['g']);
+    expect(taller.relevelled).toEqual([]);
+    const fewer: StorageInterior = {
+      bays: STORAGE_PRESETS.bookcase.interior.bays.map((bay) => ({ zones: [bay.zones[0], { ...bay.zones[1], n: 2 }] })) as StorageInterior['bays'],
+    };
+    const moved = reseatShelfGuests(scene, edited(scene, {}, fewer), ctx);
+    expect(moved.relevelled).toEqual(['g']);
   });
 
   it('bonus: a top guest is re-levelled when the host grows taller', () => {
