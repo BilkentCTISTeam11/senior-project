@@ -434,3 +434,48 @@ describe('M9-4 P1c: a refused matcher origin never bricks the save', () => {
     expect(mocks.navigate).toHaveBeenCalledWith('/plans', { state: { reason: 'quota' } });
   });
 });
+
+/**
+ * Flag readiness 2026-12-01 (docs/ops/flag-readiness-2026-12-01.md): the server's `features` switch the editor's three on-mode
+ * flags (the colour field, the curtain "Katmanlar" block, the modular configurator); off or absent they stay off, and a design
+ * that already holds the content still opens editable with its content as stored.
+ */
+describe('flag readiness: features.curtainLayers / materialColor / modular drive the editor', () => {
+  const stored = {
+    ...emptyScene('r'),
+    floor: { key: 'floor/oak-light', colorHex: '#aa3300' },
+    curtainRails: [{ id: 'r1', wallIndex: 0, offset: 1, length: 1.5, height: 2.25, layers: [{}, {}] }],
+  };
+  const open = async (features?: Record<string, boolean>) => {
+    mocks.mutateAsync.mockReset();
+    mocks.modularCatalogue.mockReset().mockResolvedValue(null);
+    useEditorStore.setState({ designId: null });
+    mocks.design = { data: { id: 'd', roomId: 'r', name: 'Bayrak', version: 3, scene: stored, ...(features ? { features } : {}) } };
+    mocks.room = { data: { id: 'r', document: roomDoc } };
+    const root = createRoot(document.createElement('div'));
+    await act(async () => root.render(<EditorPage />));
+    await act(async () => undefined);
+    return root;
+  };
+
+  it('on: all three editor flags follow the server', async () => {
+    const root = await open({ customFurniture: false, modular: true, curtainLayers: true, materialColor: true });
+    const s = useEditorStore.getState();
+    expect([s.curtainLayersEnabled, s.materialColorEnabled, s.modularEnabled]).toEqual([true, true, true]);
+    expect(s.readOnly).toBe(false);
+    act(() => root.unmount());
+  });
+
+  it.each([
+    ['off', { customFurniture: false, modular: false, curtainLayers: false, materialColor: false }],
+    ['absent (an older API)', undefined],
+  ])('%s: the flags stay off and the stored colour and layers still load, editable', async (_label, features) => {
+    const root = await open(features);
+    const s = useEditorStore.getState();
+    expect([s.curtainLayersEnabled, s.materialColorEnabled, s.modularEnabled]).toEqual([false, false, false]);
+    expect(s.readOnly).toBe(false);
+    expect(s.scene!.floor).toEqual({ key: 'floor/oak-light', colorHex: '#aa3300' });
+    expect(s.scene!.curtainRails![0]!.layers).toEqual([{}, {}]);
+    act(() => root.unmount());
+  });
+});
