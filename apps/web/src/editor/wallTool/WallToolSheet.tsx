@@ -267,8 +267,8 @@ export function WallToolSheet({ onClose }: { onClose: () => void }) {
           <p className="mt-1 text-xs text-ink-700">{t('editor.wallTool.led.note')}</p>
         </fieldset>
 
-        {/* Sticky footer: the estimate line, remove, done (clear of the phone's home bar). */}
-        <div className="sticky bottom-0 -mx-4 mt-4 flex items-center gap-2 border-t border-ink-100 bg-white px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
+        {/* Sticky footer (the storage editor's): the estimate line, remove, done (clear of the phone's home bar). */}
+        <div className="sticky bottom-[calc(-1.25rem-env(safe-area-inset-bottom))] z-20 -mx-5 -mb-[calc(1.25rem+env(safe-area-inset-bottom))] mt-4 flex items-center gap-2 border-t border-ink-200 bg-ink-50 px-5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 md:-bottom-5 md:-mb-5 md:pb-5" data-testid="wall-tool-footer">
           <WallEstimateChip placement="footer" zoneId={zone!.id} />
           <button
             type="button"
