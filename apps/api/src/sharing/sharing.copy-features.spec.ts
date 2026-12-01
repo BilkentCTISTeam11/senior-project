@@ -138,4 +138,10 @@ describe('copy refusal for storage systems (CV3-09a, custom-furniture-v3)', () =
     expect(await refusal(flags({ CUSTOM_STORAGE_ENABLED: false }).assertCopyFeatures(txWith(1), scene({})))).toEqual([422, 'FEATURE_DISABLED', { feature: 'custom-furniture-v3' }]);
     expect(await refusal(flags({ CUSTOM_STORAGE_ENABLED: false }).assertCopyFeatures(txWith(0), scene({})))).toBeNull();
   });
+
+  it('CV3-09s flag off: a shelf guest is 422 FEATURE_DISABLED storage-shelf-v1; flag on copies', async () => {
+    const shelved = scene({ anchor: 'SURFACE', parentItemId: 'host', shelf: { zone: 'b1z1', cell: 0 } });
+    expect(await refusal(flags({ CUSTOM_STORAGE_ENABLED: false }).assertCopyFeatures(tx, shelved))).toEqual([422, 'FEATURE_DISABLED', { feature: 'storage-shelf-v1' }]);
+    expect(await refusal(flags({ CUSTOM_STORAGE_ENABLED: true }).assertCopyFeatures(tx, shelved))).toBeNull();
+  });
 });
