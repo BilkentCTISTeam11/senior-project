@@ -163,6 +163,7 @@ export * from './planDxf';
 export * from './homeAreaTable';
 export * from './materialColor';
 export * from './designZones';
+export * from './wallTreatments';
 export * from './designObstacles';
 export * from './designZoneEdit';
 export * from './designWallOpenings';
