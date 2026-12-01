@@ -1,7 +1,7 @@
 import type { RouteObject } from 'react-router';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import type { Surface } from '../surface/surface';
-import { adminPanelRoute } from './admin';
+import { adminHostRoutes, adminPanelRoute } from './admin';
 import { authRoutes } from './auth';
 import { consumerRoutes } from './consumer';
 import { privacyRoutes, publicRoutes } from './embed';
@@ -37,7 +37,8 @@ export function routesFor(surface: Surface): RouteObject[] {
     case 'partner':
       return [...privacyRoutes(), authRoutes('partner'), vendorPanelRoute(), notFoundRoute()];
     case 'admin':
-      return [authRoutes('admin'), adminPanelRoute(), notFoundRoute()];
+      // P6: the admin host's own sign-in, password and invite pages, and `/` → `/admin`.
+      return [...adminHostRoutes(), adminPanelRoute(), notFoundRoute()];
   }
 }
 

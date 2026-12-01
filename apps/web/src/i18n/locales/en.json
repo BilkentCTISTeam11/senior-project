@@ -7199,6 +7199,11 @@
     "invalidHint": "Ask the super admin who invited you for a new link.",
     "emailTaken": "This e-mail already has a Renoda account; an invitation only creates new accounts."
   },
+  "adminLogin": {
+    "title": "Sign in to the console",
+    "subtitle": "The Renoda admin console is open to admin accounts only.",
+    "inviteOnly": "Admin accounts are created by invitation only. If you do not have one, ask a super admin to invite you."
+  },
   "vendorPlan": {
     "title": "Plan and quota",
     "subtitle": "Compare the plans (no payment needed) and follow your usage limits.",

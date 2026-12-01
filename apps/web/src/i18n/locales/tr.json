@@ -7192,6 +7192,11 @@
     "invalidHint": "Daveti gönderen süper adminden yeni bir bağlantı isteyebilirsin.",
     "emailTaken": "Bu e-posta adresinin zaten bir Renoda hesabı var; davet yalnızca yeni hesap açar."
   },
+  "adminLogin": {
+    "title": "Yönetim paneline giriş",
+    "subtitle": "Renoda yönetim paneli yalnızca admin hesaplarına açıktır.",
+    "inviteOnly": "Admin hesabı yalnızca davetle açılır. Hesabın yoksa seni davet edecek süper admine yaz."
+  },
   "vendorPlan": {
     "title": "Plan ve Kota",
     "subtitle": "Ödemesiz planları karşılaştırın ve kullanım limitlerini izleyin.",
