@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { MeshData } from '../extrude';
 import type { HandleStyle } from './constants';
-import { handleMesh } from './handleMesh';
+import { HANDLE_LOOK, handleMesh } from './handleMesh';
 import { partBounds, partsToMeshSet } from './mesh';
 import { carcassLayout, type CarcassInput } from './parts';
 import { defaultOptions, loadRenodaLine, type LineTemplate } from './lineData.testkit';
+import { CORNER_PRESET, storageLayout } from '../storage/storageLine.testkit';
 
 type V3 = [number, number, number];
 const MAX_TRIS = 100;
@@ -116,5 +117,57 @@ describe('CV3-09r-5 partsToMeshSet({ handles: true })', () => {
       }
     }
     expect(checked).toBeGreaterThan(0);
+  });
+});
+
+describe('CV3-09r-5 review: a handle on a front turned a quarter turn (storage corner leaf B) stands out along +x', () => {
+  /** Mean position of the vertices whose normal points along +axis (the knob's top cap, the bar's outer side). */
+  const outward = (m: MeshData, axis: 0 | 2) => {
+    let sum = 0;
+    let n = 0;
+    for (let i = 0; i < m.normals.length / 3; i++)
+      if (m.normals[i * 3 + axis]! > 0.99) {
+        sum += m.positions[i * 3 + axis]!;
+        n++;
+      }
+    return n ? sum / n : NaN;
+  };
+
+  it.each(['bar', 'knob'] as const)('%s: leaf B handle fills its box, its far face is at max x, its posts or stem start at the door (min x)', (handle) => {
+    const parts = storageLayout('STORAGE_CORNER', CORNER_PRESET.door, { size: CORNER_PRESET.size, options: CORNER_PRESET.options, handle }).parts;
+    const leafB = parts.find((p) => p.key === 'handle-b2-1')!;
+    expect(leafB.thicknessAxis).toBe('x');
+    const set = partsToMeshSet(parts, (p) => p.key === leafB.key, { handles: true });
+    const mesh = set.meshes.handle!;
+    const { min, max } = partBounds(leafB.sizeMm, leafB.positionMm, leafB.thicknessAxis);
+    const b = expectInside(mesh, min, max);
+    // It reaches the door face and stands out the full projection along x.
+    expect(b.min[0]).toBeCloseTo(min[0], 6);
+    expect(b.max[0]).toBeCloseTo(max[0], 6);
+    // The outward-facing surface sits at the far x end (a knob cap or the bar's outer side), not halfway along z.
+    expect(outward(mesh, 0)).toBeGreaterThan((min[0] + max[0]) / 2);
+    // A knob's thin stem is at the door: near min x, every vertex lies within the stem radius of the box's centre line.
+    if (handle === 'knob')
+      for (let i = 0; i < mesh.positions.length / 3; i++)
+        if (mesh.positions[i * 3]! < min[0] + (max[0] - min[0]) * 0.2) {
+          expect(Math.abs(mesh.positions[i * 3 + 1]! - (min[1] + max[1]) / 2)).toBeLessThanOrEqual(HANDLE_LOOK.stemRadius + 1e-6);
+          expect(Math.abs(mesh.positions[i * 3 + 2]! - (min[2] + max[2]) / 2)).toBeLessThanOrEqual(HANDLE_LOOK.stemRadius + 1e-6);
+        }
+    // Every triangle still winds outwards: its geometric normal agrees with its vertex normals.
+    for (let t = 0; t < mesh.indices.length; t += 3) {
+      const [a, c, d] = [mesh.indices[t]!, mesh.indices[t + 1]!, mesh.indices[t + 2]!].map((i) => [0, 1, 2].map((k) => mesh.positions[i * 3 + k]!));
+      const u = [0, 1, 2].map((k) => c![k]! - a![k]!);
+      const v = [0, 1, 2].map((k) => d![k]! - a![k]!);
+      const g = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
+      const i0 = mesh.indices[t]!;
+      const dot = g[0]! * mesh.normals[i0 * 3]! + g[1]! * mesh.normals[i0 * 3 + 1]! + g[2]! * mesh.normals[i0 * 3 + 2]!;
+      expect(dot).toBeGreaterThanOrEqual(-1e-12);
+    }
+  });
+
+  it('a front on the Z plane is unchanged by the out axis (z is the default)', () => {
+    const min: V3 = [0.2, 0.7, 0.3];
+    const max: V3 = [0.23, 0.73, 0.33];
+    expect([...handleMesh('HANDLE', min, max, 'z').positions]).toEqual([...handleMesh('HANDLE', min, max).positions]);
   });
 });

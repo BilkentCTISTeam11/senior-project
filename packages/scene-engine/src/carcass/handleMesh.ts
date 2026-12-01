@@ -167,9 +167,28 @@ function golaMesh(min: V3, max: V3): MeshData {
   return mergeMeshData([aaBoxMesh(min, wallMax), aaBoxMesh(min, [max[0], min[1] + w, max[2]])]);
 }
 
-/** The hardware template for a HANDLE part, or a gola RAIL in the handle slot, within `[min, max]` (metres). */
-export function handleMesh(role: PartRole, min: V3, max: V3): MeshData {
+/** The mesh mirrored across the x = z plane (x and z swapped), winding reversed so the faces still point outwards. */
+function swapXZ(m: MeshData): MeshData {
+  const swap = (a: Float32Array) => {
+    const out = new Float32Array(a);
+    for (let i = 0; i < out.length; i += 3) [out[i], out[i + 2]] = [a[i + 2]!, a[i]!];
+    return out;
+  };
+  const indices = new Uint32Array(m.indices);
+  for (let i = 0; i < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [m.indices[i + 2]!, m.indices[i + 1]!];
+  return { ...m, positions: swap(m.positions), normals: swap(m.normals), indices };
+}
+
+const swapped = (v: V3): V3 => [v[2], v[1], v[0]];
+
+/**
+ * The hardware template for a HANDLE part, or a gola RAIL in the handle slot, within `[min, max]` (metres). A bar or knob stands
+ * out of its front towards +`out` (the part's thickness axis): z for a front on the Z plane, x for a front turned a quarter turn
+ * (leaf B of the storage corner module).
+ */
+export function handleMesh(role: PartRole, min: V3, max: V3, out: 'x' | 'z' = 'z'): MeshData {
   if (role === 'RAIL') return golaMesh(min, max);
+  if (out === 'x') return swapXZ(handleMesh(role, swapped(min), swapped(max), 'z'));
   const e = AXES.map((i) => max[i] - min[i]);
   const cube = Math.abs(e[0]! - e[1]!) < 1e-6 && Math.abs(e[0]! - e[2]!) < 1e-6;
   return cube ? knobMesh(min, max) : barMesh(min, max);

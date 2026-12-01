@@ -238,7 +238,7 @@ export interface PartMeshOptions {
 
 function handleMeshOf(p: Part): MeshData {
   const { min, max } = partBounds(p.sizeMm, p.positionMm, p.thicknessAxis);
-  return handleMesh(p.role, min, max);
+  return handleMesh(p.role, min, max, p.thicknessAxis === 'x' ? 'x' : 'z');
 }
 
 /** The slots whose panels are wood: they get a per-part texture offset. */
