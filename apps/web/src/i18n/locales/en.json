@@ -96,6 +96,7 @@
     "PREFS_INVALID": "Invalid notification preferences.",
     "PLAN_UNKNOWN": "Plan not found.",
     "INVALID_CREDENTIALS": "Wrong e-mail or password.",
+    "ACCESS_EXPIRED": "Your console session has ended. Reload the page to sign in again.",
     "TOKEN_INVALID": "The link has expired or is invalid.",
     "PASSWORD_INCORRECT": "The current password is wrong.",
     "PASSWORD_UNCHANGED": "The new password must differ from the old one.",

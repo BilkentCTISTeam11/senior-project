@@ -96,6 +96,7 @@
     "PREFS_INVALID": "Bildirim tercihleri geçersiz.",
     "PLAN_UNKNOWN": "Plan bulunamadı.",
     "INVALID_CREDENTIALS": "E-posta veya şifre yanlış.",
+    "ACCESS_EXPIRED": "Yönetim paneli oturumun sona erdi. Yeniden giriş yapmak için sayfayı yenile.",
     "TOKEN_INVALID": "Bağlantının süresi dolmuş ya da geçersiz.",
     "PASSWORD_INCORRECT": "Mevcut şifre yanlış.",
     "PASSWORD_UNCHANGED": "Yeni şifre eskisiyle aynı olamaz.",

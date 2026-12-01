@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../auth/auth.store';
 import type { Surface } from '../surface/surface';
-import { setAccessExpiryEnvForTests } from './accessExpiry';
+import { REARM_AFTER_MS, setAccessExpiryEnvForTests } from './accessExpiry';
 import { api, apiDownload, isApiError } from './client';
 
 class MemoryStorage {
@@ -32,11 +32,13 @@ describe('Access expiry in the API client', () => {
   let storage: MemoryStorage;
   let reload: ReturnType<typeof vi.fn<() => void>>;
   let fetchMock: ReturnType<typeof vi.fn>;
-  const on = (surface: Surface) => setAccessExpiryEnvForTests({ surface: () => surface, storage: () => storage, reload });
+  let clock: number;
+  const on = (surface: Surface) => setAccessExpiryEnvForTests({ surface: () => surface, storage: () => storage, reload, now: () => clock });
 
   beforeEach(() => {
     storage = new MemoryStorage();
     reload = vi.fn<() => void>();
+    clock = 1_000_000;
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     useAuthStore.getState().clear();
@@ -79,10 +81,36 @@ describe('Access expiry in the API client', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('a real API answer re-arms it: the next expiry (hours later) reloads once more', async () => {
+  it('mixed answers (one endpoint keeps redirecting, the rest answer) still reload only once', async () => {
+    on('admin');
+    fetchMock.mockImplementation((url: string) => Promise.resolve(url.endsWith('/admin/broken') ? opaqueRedirect() : json({ ok: true })));
+    for (let round = 0; round < 5; round++) {
+      await expect(api('/admin/me')).resolves.toEqual({ ok: true });
+      expect((await failure(api('/admin/broken'))).code).toBe('ACCESS_EXPIRED');
+      clock += 30_000;
+    }
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([429, 413, 502, 524])('a Cloudflare HTML error page (%i) is not an Access expiry: no reload', async (status) => {
+    on('admin');
+    fetchMock.mockResolvedValue(new Response('<html>Cloudflare</html>', { status, headers: { 'content-type': 'text/html' } }));
+    await expect(api('/admin/me')).rejects.toThrow();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('Access\'s own 403 denial page counts (the address was taken off the Access list)', async () => {
+    on('admin');
+    fetchMock.mockResolvedValue(new Response('<html>Forbidden</html>', { status: 403, headers: { 'content-type': 'text/html' } }));
+    expect((await failure(api('/admin/me'))).code).toBe('ACCESS_EXPIRED');
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('a real API answer after the cooling period re-arms it: the next expiry (hours later) reloads once more', async () => {
     on('admin');
     fetchMock.mockResolvedValueOnce(html());
     await failure(api('/admin/me'));
+    clock += REARM_AFTER_MS;
     fetchMock.mockResolvedValueOnce(json({ id: 'a1' }));
     await expect(api('/admin/me')).resolves.toEqual({ id: 'a1' });
     fetchMock.mockResolvedValueOnce(html());

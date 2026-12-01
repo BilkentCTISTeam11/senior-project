@@ -10,6 +10,8 @@ import { expect, test } from '@playwright/test';
  * itself refuses an admin password on a non-admin host is P3a's rule and is tested in the API, not here.
  */
 test.skip(!process.env.E2E_ADMIN_SURFACE, 'needs a server with VITE_SURFACE_HOSTS listing admin.localhost (see the header)');
+/** Stage 2 of the rollout (4.3): the same map with `default=consumer`. Start the server with that and set E2E_SURFACE_DEFAULT=consumer. */
+const consumerDefault = process.env.E2E_SURFACE_DEFAULT === 'consumer';
 
 const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const tokenFor = (role: string) =>
@@ -68,6 +70,9 @@ test('admin.localhost: an expired Access session (API redirected to the Access l
   let apiCalls = 0;
   await page.route('**/api/v1/**', (route) => {
     apiCalls++;
+    // Mixed on purpose: one call still answers (a cached edge, a call that raced the expiry), the rest are redirected.
+    if (new URL(route.request().url()).pathname === '/api/v1/users/me')
+      return route.fulfill({ json: { id: 'u-e2e', name: 'Ada Admin', email: 'admin@e2e.local', role: 'ADMIN', locale: 'tr' } });
     // What Cloudflare Access answers when its session is over: a redirect to its login page on another origin.
     return route.fulfill({ status: 302, headers: { location: 'https://renoda.cloudflareaccess.com/cdn-cgi/access/login/admin.localhost' } });
   });
@@ -86,10 +91,22 @@ test('admin.localhost: an expired Access session (API redirected to the Access l
   await expect(page).toHaveURL(/admin\.localhost.*\/admin$/);
 });
 
-test('localhost (not in the map as admin): today\'s sign-in page with its register link, and /admin still exists', async ({ page }) => {
+test('localhost (not in the map as admin), `default=all`: today\'s sign-in page with its register link, and /admin still exists', async ({ page }) => {
+  test.skip(consumerDefault, 'this run has default=consumer');
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { statusCode: 401, code: 'TOKEN_INVALID', message: 'x' } }));
   await page.goto(hostUrl('localhost', '/login'));
   await expect(page.getByRole('link', { name: 'Hesap oluştur' })).toBeVisible();
   await page.goto(hostUrl('localhost', '/admin'));
   await expect(page).toHaveURL(/\/login$/);
+});
+
+test('localhost with `default=consumer`: /admin is not found there, the admin host still serves it', async ({ page }) => {
+  test.skip(!consumerDefault, 'needs a server with default=consumer and E2E_SURFACE_DEFAULT=consumer');
+  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { statusCode: 401, code: 'TOKEN_INVALID', message: 'x' } }));
+  await page.goto(hostUrl('localhost', '/admin'));
+  await expect(page.getByText('404').first()).toBeVisible();
+  await expect(page).toHaveURL(/localhost:\d+\/admin$/);
+  await page.goto(hostUrl('admin.localhost', '/admin'));
+  await expect(page).toHaveURL(/admin\.localhost.*\/login$/);
+  await expect(page.getByTestId('admin-login')).toBeVisible();
 });

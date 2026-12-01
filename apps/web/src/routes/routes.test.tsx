@@ -278,7 +278,12 @@ describe('panel guards after the split', () => {
     });
 
     it('the password pages and the invite are the shared ones', async () => {
-      for (const [path, text] of [['/forgot-password', 'input[type="email"]'], ['/reset-password?token=t', 'input[type="password"]']] as const) {
+      for (const [path, text] of [
+        ['/forgot-password', 'input[type="email"]'],
+        ['/reset-password?token=t', 'input[type="password"]'],
+        // No token: the invite page's "invalid link" state, which points to the admin sign-in page.
+        ['/admin-invite', 'a[href="/login"]'],
+      ] as const) {
         await open('admin', path);
         await vi.waitFor(() => expect(container.querySelector(text)).not.toBeNull(), WAIT);
         act(() => root?.unmount());

@@ -10,8 +10,11 @@
  * - Active only where the surface map says `admin`. Every other host (and every host while `VITE_SURFACE_HOSTS` is unset)
  *   sends exactly the requests it sent before, with no new fetch option.
  * - Reload at most once. The guard lives in `sessionStorage` (it has to survive the reload) and is re-armed only when a
- *   later credentialed call gets a real API answer. A second hit before that, or no storage at all, does not reload: the
- *   call fails with `ACCESS_EXPIRED`, which the page shows as an error. So a misconfigured host can never loop.
+ *   credentialed call gets a real API answer at least `REARM_AFTER_MS` after that reload (an Access session lasts 12 hours,
+ *   so a real second expiry is far later). A second hit before that, or no storage at all, does not reload: the call fails
+ *   with `ACCESS_EXPIRED`, which the page shows as an error. So even a host where some calls answer and one keeps
+ *   answering with a redirect reloads at most once per cooling period, never in a loop.
+ * - Cloudflare's own error pages (rate limit 429, 413, 5xx/524) are HTML too; they are not Access expiry and are left alone.
  * - Only credentialed calls (`auth !== false`) are judged. A call made with `credentials: 'omit'` never carries the Access
  *   cookie, so behind Access it always looks expired and would reload for nothing. No file under the admin or vendor
  *   folders makes such a call; keep it that way (3.8).
@@ -20,17 +23,21 @@ import { currentSurface, type Surface } from '../surface/surface';
 
 export const ACCESS_EXPIRED = 'ACCESS_EXPIRED';
 const GUARD_KEY = 'renoda.accessReload';
+/** How long after a reload a real API answer must come before the next expiry may reload again. */
+export const REARM_AFTER_MS = 10 * 60_000;
 
 export interface AccessExpiryEnv {
   surface: () => Surface;
   storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
   reload: () => void;
+  now: () => number;
 }
 
 const browserEnv: AccessExpiryEnv = {
   surface: () => currentSurface(),
   storage: () => (typeof window === 'undefined' ? null : window.sessionStorage),
   reload: () => window.location.reload(),
+  now: () => Date.now(),
 };
 
 let env: AccessExpiryEnv = browserEnv;
@@ -52,20 +59,25 @@ export function accessFetchInit(credentialed: boolean): Pick<RequestInit, 'redir
 
 /**
  * Is this answer Access saying "sign in again" rather than our API? An opaque redirect (we asked for `manual`), a
- * redirect status we did not follow, or an HTML page. The API itself only ever answers JSON, an empty body or a file.
+ * redirect status we did not follow, or an HTML page with a success or 401/403 status (Access's own sign-in or denial
+ * page). The API itself only ever answers JSON, an empty body or a file. HTML with any other error status is one of
+ * Cloudflare's error pages (rate limit, too large, origin down): not an expiry, so no reload.
  */
 export function looksLikeAccessExpiry(res: Response): boolean {
   if (res.type === 'opaqueredirect') return true;
   if (res.status >= 300 && res.status < 400) return true;
-  const type = res.headers.get('content-type') ?? '';
-  return /\btext\/html\b/i.test(type);
+  const html = /\btext\/html\b/i.test(res.headers.get('content-type') ?? '');
+  return html && (res.status < 300 || res.status === 401 || res.status === 403);
 }
 
-/** A real answer from the API on the admin surface: the next expiry may reload again. */
+/** A real answer from the API on the admin surface: once the cooling period is over, the next expiry may reload again. */
 export function noteApiReached(): void {
   if (!accessGuarded()) return;
   try {
-    env.storage()?.removeItem(GUARD_KEY);
+    const storage = env.storage();
+    const armedAt = Number(storage?.getItem(GUARD_KEY) ?? NaN);
+    // Unreadable stamp: treat it as old, so a stray value cannot block the reload for ever.
+    if (storage && (!Number.isFinite(armedAt) || env.now() - armedAt >= REARM_AFTER_MS)) storage.removeItem(GUARD_KEY);
   } catch {
     // Storage blocked: nothing was armed either.
   }
@@ -80,7 +92,7 @@ export function reloadForAccess(): boolean {
   try {
     storage = env.storage();
     if (!storage || storage.getItem(GUARD_KEY)) return false;
-    storage.setItem(GUARD_KEY, String(Date.now()));
+    storage.setItem(GUARD_KEY, String(env.now()));
     // A storage that drops the write (some private modes) would let the next page reload again: check it stuck.
     if (!storage.getItem(GUARD_KEY)) return false;
   } catch {
