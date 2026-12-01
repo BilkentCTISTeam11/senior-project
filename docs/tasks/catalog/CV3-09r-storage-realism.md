@@ -349,6 +349,25 @@ real GPU: orbit a vitrine to a shallow angle (the pane should turn reflective at
 reflection), then night (both dim, nothing glows) and the Render view (glass transparent, mirror reflective). To tune, change only the
 `glass` / `mirror` rows of `CABINET_FINISH_LOOKS`.
 
+## 6i. 09r-9 as built (2026-12-01): validation, plus Group A review fixes
+
+Review fixes first (09r-5/6/8):
+- The open-state lift (09r-6) lit the carcass outer sides too. `applyInteriorLift` now wraps the carcass material's compile hook (edge band
+  kept, key `...|cv3-09r-6-lift-mask`) with a mask after `emissivemap_fragment`: an outward-facing fragment on the static carcass's own box
+  (object space; `setLiftShell` from the open build's `cabinet-carcass` geometry) gets no emissive. Inside faces, shelves and dividers keep it.
+- The lift material is built on the item's first open (state `liftWanted`), not at mount; a never-opened item creates nothing.
+- LED "Tümü" skips corner bölüms (they draw no strip and price none): `setRunLed` never switches a corner on (off still clears a stale one),
+  and a selected corner shows no LED toggle (`takesLed`). Chosen over giving corners a strip because the corner builder has no strip geometry.
+- `waitForR3f` (e2e helper) raises the resource-timing buffer before polling.
+- Not done: a gola option for storage (owner decision).
+
+Validation: `window.__storagePerf.textureBytes` added (`textureBytesOf`, visible material textures once per source, w x h x 4 x 1.33).
+`storage-perf.spec.ts` logs it and the WebGL renderer and asserts the §5 texture targets; a new Playwright project `iphone` (iPhone 15 profile on
+Chromium) runs only that spec. Results in `CV3-09-validation.md` §6: S0/S1/S2 21/33/46 calls and 4.7k/5.2k/6.3k tris on the emulated iPhone, all
+inside §10 and the §5 targets; no fallback applied. Measured on the Mac in SwiftShader: the real-iPhone LPM/normal run, the storage texture
+share (the hide-difference read 0 because storage shares texture sources with the room; scene total 25.27 MB) and the Render-view before/after
+remain open.
+
 ## 7. Owner questions
 
 **Decisions (owner, 2026-11-28):**

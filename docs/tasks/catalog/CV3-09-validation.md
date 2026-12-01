@@ -133,3 +133,46 @@ Other things only a real phone can show (never seen in a real browser by the tes
 the multi-touch conflict between a pinch and a divider or module drag; Safari's WebGL context loss under memory pressure with two items open;
 text legibility of the estimate chip at 390 px; the elevation and the sheet detent with the on-screen keyboard open (height field); shadows and
 the fluted/cane materials under iOS colour management.
+
+## 6. 09r-9: the §10 phone gate after the storage realism parts (2026-12-01)
+
+**Emulated on the Mac, not a real iPhone.** Playwright `e2e/storage-perf.spec.ts` (same `storage-perf` fixture and S0/S1/S2 states as §3, worst of
+five views gated, storage = frame minus the same view with storage hidden) against the owner's test web on localhost:5374, one worker, two projects:
+`iphone` (new: `devices['iPhone 15']` on Chromium, 393x659, DPR 3, touch, iOS UA; only this spec runs there) and `desktop` (Desktop Chrome).
+Both report the WebGL renderer as **SwiftShader** (software, no GPU), so the frame rates are a relative trend, not the iPhone gate. The real-device
+Low Power mode / normal mode run of §5 is **still open**.
+
+| State | §10 limit (calls / tris) | 09r §5 target (calls / tris) | iPhone 15 (emulated), worst view | Desktop Chrome, worst view | Result |
+|---|---|---|---|---|---|
+| S0 all closed | 60 / 14 000 | ≤ 24 / ≤ 8k | 21 calls / 4 728 tris | 22 calls / 4 752 tris | pass |
+| S1 one hinged module open | 85 / 18 000 | ≤ 36 / ≤ 12k | 33 / 5 248 | 34 / 5 240 | pass |
+| S2 sliding + one hinged open | 100 / 22 000 | ≤ 52 / ≤ 16k | 46 / 6 328 | 46 / 6 320 | pass |
+
+Against §3 (before 09r): calls about the same (+0–1), triangles up from about 3–4k to 4.7–6.3k (09r-5 handle meshes, 09r-8 fill), well inside both limits.
+Two desktop views read a negative storage count (S0 90deg -33, S1 0deg -38): the room baseline frame drew more calls than the full frame (a shadow
+refresh landing in the baseline read); those views are noise, the worst views above are the other four.
+
+Texture memory (`window.__storagePerf.textureBytes`, new in 09r-9: every texture a visible material holds, once per image source,
+w x h x 4 x 1.33 for mips): **25.27 MB for the whole visible scene** on both projects in every state (storage wood maps are 512² on the phone
+too, per the owner). The storage share could not be separated by the hide-storage difference: it read 0 MB, so every texture the storage
+items hold is also held by a visible non-storage mesh in this fixture (shared `grains` cache sources). Against the 09r §5 targets (storage ≤ 8 MB
+phone, ≤ 30 MB desktop): the whole scene is under the desktop target; on the phone the storage share is **not measured** and the scene total is
+above 8 MB. The §4 estimate is about 2.8 MB per wood key (colour grain + relief, 512² with mips). Open: a storage-subtree count on the real phone.
+
+Frame times (SwiftShader, informational):
+
+| Measure | iPhone 15 (emulated) | Desktop Chrome |
+|---|---|---|
+| S0 orbit 3 s: render time p50 / p95, fps p50 / p10 | 43.7 / 59.4 ms, 22.9 / 18.1 fps | 47.7 / 61.0 ms, 21.0 / 17.9 fps |
+| S2 orbit 3 s | 44.5 / 60.0 ms, 22.5 / 17.0 fps | 48.4 / 63.5 ms, 20.7 / 16.0 fps |
+| Five open/close pairs, transition frame p50 / p95 / max | 43.9 / 53.3 / 195.1 ms (138 frames) | 38.7 / 45.2 / 581.3 ms (147 frames) |
+
+The single long transition frame (desktop 581 ms, phone 195 ms) is the first open: the open representation and its programs (the 09r-6 lift,
+now built on first open) compile then. Watch for that hitch on the real phone (§5 step 2).
+
+**No fallback applied.** Draw calls and triangles pass with a wide margin; the texture target cannot be judged until the storage share is
+measured on the phone. The §5 fallbacks (R2 normal tilt off on phone, R8 garments back, LED strips off on phone, 256² maps) all change the phone
+look, which the owner ruled out; if the real-device run fails, that is an owner decision, not an automatic step.
+
+Still open for the owner on the reference iPhone: the §5 procedure above in Low Power and normal mode (p50/p10 for S0 orbit, five open/close,
+S2 drag), the storage texture share, and the Render-view before/after of the perf scene asked by 09r-9.
