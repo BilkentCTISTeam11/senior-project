@@ -221,6 +221,12 @@ describe('M5 device-bound sessions', () => {
       await refresh(login.body.refreshToken, undefined, {}).expect(401); // rotated by the cookie refresh above
     });
 
+    it('an unbound phone session cannot be redeemed through a web host either', async () => {
+      mode = 'enforce';
+      const s = await phoneLogin();
+      expect((await refresh(s.refreshToken, undefined, {}).expect(401)).body.code).toBe('DEVICE_BINDING_REQUIRED');
+    });
+
     it('a session bound on the phone must sign on every surface', async () => {
       mode = 'enforce';
       const s = await boundPhone();

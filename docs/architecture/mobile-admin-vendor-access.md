@@ -503,13 +503,13 @@ now, since store enrollment takes days.
   the refresh goes ahead, so sessions from before the switch keep working. `enforce`: such a refresh answers 401
   (`DEVICE_SIGNATURE_REQUIRED`, `DEVICE_SIGNATURE_INVALID`, `DEVICE_BINDING_REQUIRED`) and the app signs out.
 - **Who must be bound:** a session that has a key must sign on every surface. A session without one is refused only on the phone
-  surface (`app`, set by Caddy for `m.renoda.app`): the web's cookie sessions are never bound and keep working in `enforce`. Locally
+  surface: a refresh through `app` (set by Caddy for `m.renoda.app`), or of a session that was signed in there (the surface on the refresh-token row, so a copied phone token cannot be redeemed through a web host instead). The web's cookie sessions are never bound and keep working in `enforce`. Locally
   and in tests the surface is `all`, so `enforce` refuses unbound sessions only with `X-Renoda-Surface: app`.
 - **Binding** (`POST /auth/device`, bearer): `{ publicKey, proof, platform, hardwareBacked }`. The key is EC P-256 as
   SubjectPublicKeyInfo (iOS exports a raw point; `DeviceKey.swift` wraps it), anything else is `400 DEVICE_KEY_INVALID`. The proof is
   a signature over `renoda-device-bind-v1\n<sid>\n<publicKey>`, so only the holder of the key can bind it (`400 DEVICE_PROOF_INVALID`).
   One key per session (M3 `sid`, a unique column): the same key again is idempotent, another key is `409 DEVICE_ALREADY_BOUND`, and
-  a session can bind only within 10 minutes of its sign-in (`409 DEVICE_BIND_TOO_LATE`), so a token stolen later cannot attach the
+  a session can bind only within 20 minutes of its sign-in (long enough for the app to retry a lost bind before its first refresh) (`409 DEVICE_BIND_TOO_LATE`), so a token stolen later cannot attach the
   thief's key. The app binds from `adoptTokens` (sign-in and both registrations; a password change keeps the `sid` and the key).
   A session from before the switch therefore stays unbound until its next sign-in (fine in `log`; signed out in `enforce`).
 - **Refresh signature, and why there is no separate challenge:** the body carries `deviceSignature` over

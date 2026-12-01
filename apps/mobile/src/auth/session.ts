@@ -210,10 +210,11 @@ export const useSession = create<SessionState>((set, get) => ({
     cancelRefreshTimer();
     latestRefreshToken = pair.refreshToken;
     pendingPair = { pair, issuedAt: Date.now() };
+    // M5: set before the status flips, so the app lock sees this as a fresh sign-in.
+    lastAdoptedAt = Date.now();
     const expiresAt = await persistPending(set, false);
     if (expiresAt !== undefined) scheduleRefresh(expiresAt);
     // M5: a new session binds a fresh device key (best effort, in the background; the same session keeps its key).
-    lastAdoptedAt = Date.now();
     void bindDeviceKey(pair.accessToken);
   },
   logout: () => {

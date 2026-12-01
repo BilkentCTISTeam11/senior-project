@@ -435,6 +435,7 @@ export class AuthService {
     await this.devices.checkRefresh({
       userId: row.userId,
       sessionId: payload.sid ?? row.sessionId ?? undefined,
+      mintedSurface: row.surface,
       refreshToken,
       signature: ctx.deviceSignature,
       surface: ctx.surface,

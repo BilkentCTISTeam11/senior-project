@@ -10,8 +10,11 @@ import { bindMessage, parseP256PublicKey, refreshMessage, verifyDeviceSignature 
 export type DeviceBindingMode = 'off' | 'log' | 'enforce';
 export type DevicePlatform = 'ios' | 'android';
 
-/** A session may bind its key only this soon after its sign-in: a token stolen later cannot attach the thief's key. */
-export const DEVICE_BIND_WINDOW_SECONDS = 600;
+/**
+ * A session may bind its key only this soon after its sign-in: a token stolen later cannot attach the thief's key. Long enough
+ * for the app's retry before its first refresh (about 14 minutes after sign-in with the 15-minute access token).
+ */
+export const DEVICE_BIND_WINDOW_SECONDS = 20 * 60;
 /** Keys not used for this long are deleted by the hourly sweep (longer than any refresh token lives). */
 export const DEVICE_RETENTION_DAYS = 90;
 const DAY_MS = 86_400_000;
@@ -29,6 +32,8 @@ export interface RefreshCheck {
   userId: string;
   /** The M3 session id of the presented refresh token (`sid`, or the row's). */
   sessionId?: string;
+  /** The surface the session was minted on (the refresh-token row); a phone session stays a phone session on every host. */
+  mintedSurface?: string | null;
   refreshToken: string;
   signature?: string;
   surface?: string;
@@ -129,8 +134,9 @@ export class DeviceService {
         .catch(() => undefined);
       return;
     }
-    // Only the phone surface must be bound; the web's cookie sessions never are.
-    if (check.surface === 'app') return this.fail(mode, 'unbound', check);
+    // Only phone sessions must be bound; the web's cookie sessions never are. A session minted on the phone counts whatever host
+    // the refresh comes through, so a token copied off an unbound phone cannot be redeemed through a web host instead.
+    if (check.surface === 'app' || check.mintedSurface === 'app') return this.fail(mode, 'unbound', check);
   }
 
   private fail(mode: DeviceBindingMode, reason: CheckFailure, check: RefreshCheck): void {

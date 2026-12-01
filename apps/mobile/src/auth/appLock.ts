@@ -1,7 +1,7 @@
-import * as LocalAuthentication from 'expo-local-authentication';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { isDeviceBound } from './deviceKey';
+import type * as LocalAuthenticationTypes from 'expo-local-authentication';
 import type { Principal } from './session';
 
 /**
@@ -41,10 +41,30 @@ export function lockApplies(role: Principal['role'] | undefined): boolean {
   return isDeviceBound();
 }
 
+type LocalAuthenticationModule = typeof LocalAuthenticationTypes;
+
+/**
+ * Loaded on first use, never at start: a build made before this package was added has no native side, and importing it there
+ * would throw at launch. Without it there is no lock (the build cannot bind a key either).
+ */
+let loadedModule: LocalAuthenticationModule | null | undefined;
+async function localAuthentication(): Promise<LocalAuthenticationModule | null> {
+  if (loadedModule !== undefined) return loadedModule;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    loadedModule = require('expo-local-authentication') as LocalAuthenticationModule;
+  } catch {
+    loadedModule = null;
+  }
+  return loadedModule;
+}
+
 /** Can this phone ask for anything at all (biometrics or at least a passcode)? */
 async function canAsk(): Promise<boolean> {
   try {
-    return (await LocalAuthentication.getEnrolledLevelAsync()) !== LocalAuthentication.SecurityLevel.NONE;
+    const auth = await localAuthentication();
+    if (!auth) return false;
+    return (await auth.getEnrolledLevelAsync()) !== auth.SecurityLevel.NONE;
   } catch {
     return false;
   }
@@ -74,7 +94,12 @@ export async function unlock(prompt: { promptMessage: string; cancelLabel: strin
   if (useAppLock.getState().prompting) return false;
   useAppLock.setState({ prompting: true });
   try {
-    const result = await LocalAuthentication.authenticateAsync({ ...prompt, disableDeviceFallback: false });
+    const auth = await localAuthentication();
+    if (!auth) {
+      useAppLock.setState({ locked: false, prompting: false, failed: false });
+      return true;
+    }
+    const result = await auth.authenticateAsync({ ...prompt, disableDeviceFallback: false });
     useAppLock.setState(result.success ? { locked: false, prompting: false, failed: false } : { prompting: false, failed: true });
     return result.success;
   } catch {
