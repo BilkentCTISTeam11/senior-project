@@ -28,8 +28,8 @@ export default defineConfig({
     // Chromium-based phone emulation (390px class); WebKit is not installed on the dev box.
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
-    // CV3-09r-9: the phone gate's emulated iPhone (viewport, DPR 3, touch, UA) on Chromium; only the storage perf spec runs here.
-    { name: 'iphone', use: { ...devices['iPhone 15'], browserName: 'chromium' }, testMatch: /storage-(perf|shelf-hosting)\.spec\.ts/ },
+    // CV3-09r-9: the phone gate's emulated iPhone (viewport, DPR 3, touch, UA) on Chromium; the storage perf / shelf-hosting and wall-treatments specs run here.
+    { name: 'iphone', use: { ...devices['iPhone 15'], browserName: 'chromium' }, testMatch: /(storage-(perf|shelf-hosting)|wall-treatments)\.spec\.ts/ },
   ],
   webServer: process.env.E2E_BASE_URL
     ? undefined
