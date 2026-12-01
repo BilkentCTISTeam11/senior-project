@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STORAGE_ZONES_TOTAL_MAX, type StorageInterior } from '@keyif/scene-schema';
 import {
-  setLed,
+  setLed, setRunLed, takesLed,
   addBay, addZoneAbove, allAlike, applyPreset, bayName, compatibleMembers, interiorShapeOf, sameShape, zoneTitle, applyPresetToAll, canAddZone, copyBayToAll, defaultInterior, equalizeBays, hitBox, interiorViewOf, moveBayDivider, moveSelection,
   moveZoneDivider, removeBay, zoneFrameOf, removeZone, setCount, setFront, setKind, setZoneHeight, splitBay, stepBayWidth, stepZoneHeight, type InteriorEdit,
 } from './storageInterior';
@@ -226,6 +226,15 @@ describe('setLed (CV3-09r-6)', () => {
     const off = setLed({ ...base, led: true }, false);
     expect(off.ok && off.interior).toEqual(base);
     expect(off.ok && off.interior).not.toHaveProperty('led');
+  });
+
+  it('"Tümü" never switches a corner bölüm on (no strip, no price) but still clears a stale one', () => {
+    expect(takesLed('STORAGE')).toBe(true);
+    expect(takesLed('STORAGE_CORNER')).toBe(false);
+    expect(setRunLed({ interior: base, moduleType: 'STORAGE' }, true)).toEqual({ ok: true, interior: { ...base, led: true } });
+    expect(setRunLed({ interior: base, moduleType: 'STORAGE_CORNER' }, true)).toEqual({ ok: true, interior: base });
+    const cleared = setRunLed({ interior: { ...base, led: true }, moduleType: 'STORAGE_CORNER' }, false);
+    expect(cleared.ok && cleared.interior).not.toHaveProperty('led');
   });
 });
 

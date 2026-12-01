@@ -535,6 +535,12 @@ export function setLed(interior: StorageInterior, on: boolean): InteriorEdit {
   return sized(on ? { ...rest, led: true } : rest);
 }
 
+/** CV3-09r-6: whether a bölüm of this type takes the LED option (a corner draws no strip and prices none, so it never does). */
+export const takesLed = (moduleType: string): boolean => moduleType !== 'STORAGE_CORNER';
+
+/** The LED edit of one bölüm under "Tümü": a corner is never switched on (turning off still clears a stale one). */
+export const setRunLed = (view: Pick<InteriorView, 'interior' | 'moduleType'>, on: boolean): InteriorEdit => setLed(view.interior, on && takesLed(view.moduleType));
+
 /** The template's own interior, materialised ("Varsayılana dön"). */
 export const defaultInterior = (ctx: InteriorContext): StorageInterior => clone(ctx.declared.default);
 

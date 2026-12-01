@@ -30,7 +30,7 @@ import { FrontStylePicture } from './StoragePictures';
 import { StorageModuleStrip, type StripMember } from './StorageModuleStrip';
 import { runFitsCeiling, sizeChoices, STORAGE_LOOK_KINDS, STORAGE_PRESETS, storageRunChoices, visibleParts, type StorageRunPatch } from './storage';
 import { frameCamera } from './kitchenCamera';
-import { interiorViewOf, setLed } from './storageInterior';
+import { interiorViewOf, setLed, setRunLed, takesLed } from './storageInterior';
 import { runFrameOf, visibleWindowOf } from './storageFrame';
 import { STORAGE_TABS, type StorageTab } from './storage.store';
 import { isEntryOpen, useStorageView } from './storageView.store';
@@ -230,12 +230,14 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
     <p className="text-[13px] text-ink-700" data-testid="storage-no-interior">{t('editor.storage.editor.noInterior')}</p>
   );
 
-  // CV3-09r-6: the priced LED strip option, for the selected bölüm or every bölüm ("Tümü"; a corner bölüm draws no strip and prices none).
-  const ledOn = moduleId ? selected?.view?.interior.led === true : members.some((m) => m.view) && members.every((m) => !m.view || m.view.interior.led === true);
+  // CV3-09r-6: the priced LED strip option, for the selected bölüm or every bölüm ("Tümü"). A corner bölüm draws no strip and prices
+  // none, so it never takes the option: "Tümü" skips it (turning off still clears a stale one) and a selected corner shows no toggle.
+  const ledTakers = members.filter((m) => m.view && takesLed(m.view.moduleType));
+  const ledOn = moduleId ? selected?.view?.interior.led === true : ledTakers.length > 0 && ledTakers.every((m) => m.view!.interior.led === true);
   const toggleLed = (on: boolean) => {
     const s = useEditorStore.getState();
     if (!moduleId) {
-      const r = s.setRunInterior(runId, (v) => setLed(v.interior, on));
+      const r = s.setRunInterior(runId, (v) => setRunLed(v, on));
       setNote(r.ok ? '' : kitchenRefusalText(t, r.refusal));
       return;
     }
@@ -245,7 +247,7 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
     const r = s.setModuleConfig(moduleId, { interior: edit.interior });
     setNote(r.ok ? '' : kitchenRefusalText(t, r.refusal));
   };
-  const ledRow = reference?.view && canWrite ? (
+  const ledRow = reference?.view && canWrite && (moduleId ? takesLed(reference.view.moduleType) : ledTakers.length > 0) ? (
     <div className={sectionClass} data-testid="storage-led">
       <Toggle label={t('editor.storage.row.led')} checked={ledOn} onChange={toggleLed} testId="storage-led-toggle" />
       <p className="text-[12px] text-ink-700">{t('editor.storage.editor.ledHint')}</p>
