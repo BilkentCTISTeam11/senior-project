@@ -14,15 +14,20 @@ açılmadı, hiçbir şey deploy edilmedi, canlı veya staging veritabanına dok
 Hepsi bu bilgisayarda, kendi adı ve kendi portları olan, iş bitince silinen geçici bir docker kümesinde koştu
 (`keyif-flagtest`: Postgres, Valkey, S3). Geliştirici kümesine (`keyif`) ve canlıya dokunulmadı.
 
-1. **Mevcut testler, bayraklar açıkken.** Sunucunun tüm entegrasyon testleri üç bayrak açık olarak koşuldu, sonra
-   kırılan dosyalar bayraklar kapalıyken tekrar koşuldu. İki koşuda aynı kırılanlar (3D model işçisi bu testte
-   çalıştırılmadığı ve bazı testler ayrı bir e2e veritabanı istediği için) bayrakla ilgili değil. Bayrakla ilgili fark
-   çıkanlar:
-   - 4 test "bayrak varsayılan olarak kapalı" diye kontrol ediyor; bayrak açıkken kırılmaları normal.
-   - 1 test gerçek bir sorun gösterdi: evin toplu uygulaması (aşağıda "Bilinen sorun").
-   - Bu üç özelliğin kendi testleri (modüler, perde katmanları, paylaşım, süpürgelik) 97/97 geçti.
+1. **Mevcut testler, bayraklar açıkken.** Sunucunun tüm entegrasyon testleri (102 dosya) üç bayrak açık olarak koşuldu:
+   1066 geçti, 17 kırıldı. Kırılan dosyalar bayraklar kapalıyken tekrar koşuldu:
+   - 11 dosya iki koşuda da aynı şekilde kırıldı; sebep bu geçici kümede 3D/tarama işçisinin çalıştırılmaması ve bazı
+     testlerin adı `_e2e` ile biten ayrı bir veritabanı istemesi. Bunlar bu testte **denenmiş sayılmaz** (hesap silme,
+     3D model hattı, mutfak, dedektör izni, gömme spot, oda tarama doğrulaması gibi); bu üç bayrakla ilgileri yok, CI'da
+     işçiyle koşuyorlar.
+   - Bayrakla fark çıkan 4 dosyada 5 test: 4'ü "bayrak varsayılan olarak kapalı" diye kontrol ediyor, bayrak açıkken
+     kırılmaları beklenen şey; 1'i gerçek bir sorun gösterdi: evin toplu uygulaması (aşağıda "Bilinen sorun").
+   - Bu üç özelliğin kendi testleri (modüler, perde katmanları, paylaşım, süpürgelik) bayraklar ortamda kapalıyken 97/97
+     geçti (bu testler bayrağı kendi içinde açıp kapatıyor).
+   - Sunucu birim testleri: 285 dosya, 4752 test geçti.
 2. **Web birim testleri** (editör, modüler, perde katmanları, serbest renk, tasarım duvarı/bölgesi): 33 dosya,
-   655 test geçti.
+   655 test geçti. Modüler katalog okuması bayrak kapalıyken 404 dönünce editörün yine açıldığı mevcut bir testte
+   (`editor.modular.api.test.ts`) zaten kontrol ediliyor.
 3. **Eklenen yeni testler** (bu PR, davranış değişikliği yok):
    - `apps/api/test/flag-readiness.e2e.ts` (gerçek veritabanı): serbest renk ve perde katmanları için bayrak açık →
      kaydet, tekrar aç, başka hesaba kopyala (kopya içeriği koruyor); bayrak tekrar kapalı → eski tasarım içeriğiyle
@@ -41,10 +46,10 @@ Hepsi bu bilgisayarda, kendi adı ve kendi portları olan, iş bitince silinen g
    zaten var olan bir migration'la (`20261104140000_mod_modular_systems`) geliyor. Sonuç: **bayrağı açmak migration
    gerektirmiyor.** Canlının son migration'da olduğunu buradan doğrulayamadım (canlıya erişim yok); `main` normal deploy
    edildiyse öyledir.
-5. **Playwright (tarayıcı).** Perde katmanları editör akışı (sahte sunucuyla, veri gerektirmiyor) koşuldu: her adım en az
-   bir koşuda geçti; bazı koşularda editörün 5 saniyede açılmaması yüzünden zaman aşımı oldu (makine yavaşlığı, katman
-   davranışıyla ilgili değil). Modüler Playwright testleri ayrı bir e2e veritabanı ve çalışan sunucu istediği için
-   koşulmadı.
+5. **Playwright (tarayıcı).** Perde katmanları editör akışı ve çizim testleri (sahte sunucuyla, veri gerektirmiyor),
+   telefon ve masaüstü görünümünde, testler tek tek sırayla koşunca 26/26 geçti. Aynı anda birkaç tarayıcıyla koşunca
+   bazıları editörün 5 saniyede açılmaması yüzünden zaman aşımına düştü (makine yükü; katman davranışında hata
+   görülmedi). Modüler Playwright testleri ayrı bir e2e veritabanı, fixture ve çalışan sunucu istediği için koşulmadı.
 
 ## Bilinen sorun (üç bayrak için ortak koşul)
 
@@ -53,8 +58,13 @@ Ev sayfasındaki **toplu uygulama** (birden çok odaya aynı zemin/duvar/tavan/s
 ya da **modüler kanepe** varsa, o odaya toplu uygulama reddediliyor ve kullanıcı "Bu tasarım, uygulamanın bu
 sürümünün kaydedemediği özellikler kullanıyor" benzeri bir mesaj görüyor. Veri bozulmuyor, sadece toplu uygulama o oda
 için çalışmıyor; tek tek editörden değiştirmek çalışıyor. Bayraklar kapalıyken kimse bu içeriği oluşturamadığı için bugün
-görünmüyor; bayrak açıldıktan sonra görünür. Düzeltme küçük bir web değişikliği (toplu uygulama isteğine editörün
-gönderdiği başlığı eklemek); bu PR'da yapılmadı (yalnız test + rapor istendi).
+görünmüyor; bayrak açıldıktan sonra görünür. Renk ve perde katmanı için bu denendi; modüler kanepe için aynı kural
+geçerli ama ayrıca denenmedi. Aynı istek, editörün gönderdiği bilgi eklenerek gönderildiğinde (renk + katman olan oda)
+sunucu kabul etti; yani düzeltme web tarafında, toplu uygulama isteğine bu bilgiyi eklemek. Bu PR'da yapılmadı (yalnız
+test + rapor istendi).
+
+Ek not: perde katmanları açıkken yapay zekâ önerileri ve sohbet de bir pencereye ikinci kat perde (tül + fon) ekleyebilir
+hale gelir. Telefonda bir kez "pencereye tül ve fon ekle" gibi bir istekle denemek iyi olur.
 
 Küçük not: bayrak kapatılırken editörü açık olan bir kullanıcı yeni renk/katman eklemeye çalışırsa genel bir "hata"
 mesajı görür; sayfayı yenileyince kontroller kaybolur. Zararsız.
@@ -72,7 +82,7 @@ uygulama güncellemesi gerekmez). Her adımdan sonra uygulamayı kapatıp açmak
 5. "Paylaş" → "Davet oluştur" → bağlantıyı ikinci bir hesapta aç ve kopyala: kopyada renkler olmalı.
 
 **Perde katmanları (`CURTAIN_LAYERS_ENABLED`)**
-1. Pencereli bir odada pencereye dokun → "Korniş ekle (tavan)" ya da "Rail ekle (duvar)".
+1. Pencereli bir odada "Kapı & pencere" → bir pencerenin kartı → "Korniş ekle (tavan)" ya da "Rail ekle (duvar)".
 2. Kartta "Katmanlar" bölümü çıkmalı → "Çift" seç.
 3. "Arka" satırında "Perde ekle" → bir tül seç; "Ön" satırında "Perde ekle" → bir fon perde seç.
 4. "Öne al" / "Arkaya al" ile yer değiştir; "Açık" / "Kapalı" ile ön perdeyi aç-kapa.
