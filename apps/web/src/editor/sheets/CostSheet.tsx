@@ -12,6 +12,7 @@ import { selectRunParts, useEditorStore } from '../editor.store';
 import { useFrozenDuringRunDrag } from '../useFrozenDuringRunDrag';
 import { SurfaceCostLines } from './SurfaceCostLines';
 import { Sheet } from './Sheet';
+import { WallEstimateGroup } from '../wallTool/WallEstimate';
 
 /** Client-side mirror of the server summary (same engine); the server figure is authoritative at save/inquiry time. */
 function useComputedCost(enabled: boolean): CostSummary | null {
@@ -65,6 +66,8 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
   const showKitchen = customFurniture && !readOnly && !!cost.estimate && cost.estimate.lines.some((l) => inFamily(l, 'kitchen'));
   const showStorage = customFurniture && !readOnly && !!cost.estimate && cost.estimate.lines.some((l) => inFamily(l, 'storage'));
   const showEstimate = showKitchen || showStorage;
+  // CV3-10-3: the wall treatments' family ("Duvar (tahmini)"), same rules (owner-editor only, never in the grand total).
+  const walls = customFurniture && !readOnly && cost.estimate?.walls?.lines.length ? cost.estimate.walls : null;
   return (
     <Sheet title={t('editor.costTitle')} onClose={onClose}>
       {/* Review C1: a kitchen-only design is not "no products placed". */}
@@ -146,6 +149,7 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
       ) : (
         runLines.length > 0 && <RunCostRows lines={runLines} />
       )}
+      {walls && <WallEstimateGroup walls={walls} />}
       <div className="mt-4 flex items-baseline gap-2 border-t border-ink-200 pt-3">
         <p className="flex-1 text-[15px] font-semibold">{t('editor.grandTotal')}</p>
         <p className="text-base font-semibold text-emerald-600">
