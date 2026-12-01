@@ -5,6 +5,7 @@ import { CanvasTexture, Color, DataTexture, LinearFilter, LinearMipmapLinearFilt
 import { CABINET_FINISH_LOOKS, cabinetFinishOf, type CabinetMaterialDef, type CabinetLook } from '../materials';
 import { useEditorStore } from '../editor.store';
 import { editorEnvironment } from './editorEnvironment';
+import { applyGlassFresnel } from './glassMaterial';
 import { applyEdgeBand } from './edgeBand';
 import { grainLine, rgba, rng, shade } from './surfaceTextures';
 
@@ -235,7 +236,8 @@ export function createCabinetMaterial(look: CabinetLook, environment: Texture | 
   // CV3-09r-4: wood gets the fine relief (bump) and a roughness map from the same grain; a fluted front keeps its flute normal map.
   const relief = look.key && !look.def.cane && !normalMap && map ? cabinetReliefMap(look.key, look.def) : null;
   const seeThrough = look.def.opacity !== undefined;
-  const finish = CABINET_FINISH_LOOKS[cabinetFinishOf(look.key ?? '', look.def)];
+  const finishClass = cabinetFinishOf(look.key ?? '', look.def);
+  const finish = CABINET_FINISH_LOOKS[finishClass];
   const material = new MeshStandardMaterial({
     // The grain map carries the colour; a flat key is its colour alone.
     color: map ? '#ffffff' : look.def.color,
@@ -261,13 +263,17 @@ export function createCabinetMaterial(look: CabinetLook, environment: Texture | 
     // Only a diffuse surface glows with its colour; metal, mirror and glass reflect instead, so their colour is no albedo.
     const albedo = finish.metalness !== undefined || seeThrough ? 0 : colorLuminance(look.def.color);
     const data = material.userData as Record<string, unknown>;
-    data.renderOriginal = { metalness: material.metalness, envMapIntensity: material.envMapIntensity };
+    // CV3-09r-7: a mirror stays a mirror in the Render view (the tracer reflects the scene itself); every other class goes back to plain.
+    const mirror = finishClass === 'mirror';
+    data.renderOriginal = { metalness: mirror ? (finish.metalness ?? 1) : material.metalness, envMapIntensity: material.envMapIntensity };
     data.cabinetEnvIntensity = finish.envIntensity;
     data.cabinetAlbedo = albedo;
     material.envMap = environment;
     material.envMapIntensity = cabinetEnvStrength(finish.envIntensity, albedo, 'SUN');
     if (finish.roughness !== undefined) material.roughness = relief ? Math.min(1, finish.roughness / RELIEF_ROUGHNESS_MEAN) : finish.roughness;
     if (finish.metalness !== undefined) material.metalness = finish.metalness;
+    // CV3-09r-7: see-through glass shows the room reflection at grazing angles (one shared program, no texture, no draw call).
+    if (seeThrough) applyGlassFresnel(material, look.def.opacity ?? 1);
   }
   return material;
 }

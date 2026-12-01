@@ -638,8 +638,11 @@ export const CABINET_FINISH_LOOKS: Readonly<Record<CabinetFinish, CabinetFinishL
   // (steel, gold, bronze, black), and rougher than the polished rails so the highlight spreads along the bar like a brushed
   // finish. No texture: the smooth bar normals carry the look; same program as every other cabinet material.
   brushed: { envIntensity: 0.9, roughness: 0.38, metalness: 1 },
-  glass: { envIntensity: 0.8 },
-  mirror: { envIntensity: 1, roughness: 0.04, metalness: 0.9 },
+  // CV3-09r-7: glass reflects the room fully at grazing angles (Fresnel, `applyGlassFresnel`) and about 4 % head-on, so it takes the
+  // full strength; the mirror is a real mirror: fully metallic, near-zero roughness, its pale colour the silvering's tint. The mirror
+  // keeps these in the Render view too (`renderOriginal`), so the tracer also sees a mirror.
+  glass: { envIntensity: 1 },
+  mirror: { envIntensity: 1, roughness: 0.02, metalness: 1 },
 };
 
 /** The finish class of a catalogue key: handles are brushed metal, rails metal, glass is glass, grain is wood, the rest by roughness. */
