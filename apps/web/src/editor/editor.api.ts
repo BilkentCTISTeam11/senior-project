@@ -343,10 +343,13 @@ export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [
   // CV3-09s-4: shelf guests (`PlacedItem.shelf`) round-trip, render and are re-seated by every storage edit, so a design holding one
   // opens editable; the server still gates a new or changed `shelf` by CUSTOM_STORAGE_ENABLED.
   'storage-shelf-v1',
+  // CV3-10-2: wall treatments (relief panels, recesses, shelves, built-in LED and its switch) round-trip, render (`WallTreatmentZone`) and light
+  // the Render view, so a design holding one opens editable; the server still gates a new or changed treatment by WALL_TREATMENTS_ENABLED.
+  'wall-treatments-v1',
 ];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
-export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> & Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes' | 'designZones'>>): (SceneCapability | typeof DESIGN_ZONES_FUTURE)[] => [
+export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> & Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes' | 'designZones' | 'lighting'>>): (SceneCapability | typeof DESIGN_ZONES_FUTURE)[] => [
   ...requiredSceneCapabilities(scene).filter((key) => !SUPPORTED_SCENE_CAPABILITIES.includes(key)),
   // ADR §5.5: a layer entry of a kind this build does not know can never be declared, so such a design is always read-only here.
   ...undeclarableSceneCapabilities(scene),
