@@ -6,6 +6,15 @@ import { AdminBottomNav } from '../admin/components/AdminPage';
 import { RenodaLogo } from '../components/brand/RenodaLogo';
 import { useLogout, useMe } from '../auth/auth.api';
 import { usePrincipal } from '../auth/auth.store';
+import { currentSurface, surfaceUrl } from '../surface/surface';
+
+/**
+ * Where sign-out leads (subdomains-partner-admin.md 2.4; phase P6). On the admin host there is no storefront: its own sign-in
+ * page. Everywhere else (and on every host while VITE_SURFACE_HOSTS is unset) `/`, as before.
+ */
+function adminLogoutTarget(): string {
+  return currentSurface() === 'admin' ? surfaceUrl('admin', '/login') : '/';
+}
 
 function initialsOf(name?: string, fallback = 'A'): string {
   const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
@@ -53,7 +62,7 @@ export function AdminLayout() {
             aria-label={t('auth.signOut')}
             title={t('auth.signOut')}
             disabled={logout.isPending}
-            onClick={() => void logout.mutateAsync().finally(() => navigate('/'))}
+            onClick={() => void logout.mutateAsync().finally(() => navigate(adminLogoutTarget()))}
             className="flex size-9 items-center justify-center rounded-full border border-ink-700 text-ink-100 hover:bg-ink-900 disabled:opacity-50"
           >
             <LogOut className="size-4" aria-hidden />
