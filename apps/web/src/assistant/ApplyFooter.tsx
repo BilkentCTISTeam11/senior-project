@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Check } from 'lucide-react';
+import { Check, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore } from '../editor/editor.store';
 import { useAiPanelStore } from '../editor/ai-panel/ai-panel.store';
@@ -10,12 +10,14 @@ import { ctaPrimary, ctaText } from './styles';
  * same pattern). Reads the card's result from the shared outcome store: the button is disabled while applying and after applying, a
  * second click never reaches the editor, the result is an in-card `role="status"`, and a direct edit offers "Undo" for exactly that step.
  */
-export function ApplyFooter({ outcomeKey, designId, cta, hint, applyingKey, doneKey, testId, undo, confirm }: {
+export function ApplyFooter({ outcomeKey, designId, cta, hint, applyingKey, doneKey, testId, undo, confirm, skeleton = false }: {
   outcomeKey: string; designId: string; cta: string; hint: string; applyingKey: string; doneKey: string; testId: string;
   /** False for cards whose result is a proposal in the AI panel (nothing to undo from the card). */
   undo: boolean;
   /** Queues the intent; true when it was handed to the open editor (so a result will come back), false when it navigates there. */
   confirm: () => boolean;
+  /** Shows placeholder lines while the result is being prepared (the place and rearrange cards, whose result takes seconds). */
+  skeleton?: boolean;
 }) {
   const { t } = useTranslation();
   const outcome = useAiPanelStore((state) => state.replaceOutcomes[outcomeKey]);
@@ -50,9 +52,15 @@ export function ApplyFooter({ outcomeKey, designId, cta, hint, applyingKey, done
   const applying = outcome?.status === 'applying';
   return (
     <>
-      {outcome?.status === 'failed' && <p role="alert" data-testid={`${testId}-failed`} className="mt-3 text-xs text-warning-700">{t(outcome.reason)}</p>}
+      {outcome?.status === 'failed' && (
+        <p role="alert" data-testid={`${testId}-failed`} className="mt-3 flex items-start gap-2 rounded-lg border border-warning-600/30 bg-warning-600/10 p-3 text-sm font-medium text-warning-800">
+          <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span>{t(outcome.reason)}</span>
+        </p>
+      )}
       <p className="my-3 text-xs text-ink-700">{hint}</p>
       <div role="status" className="sr-only">{applying ? t(applyingKey) : ''}</div>
+      {skeleton && applying && <div aria-hidden data-testid={`${testId}-skeleton`} className="mb-3 space-y-2"><div className="h-3 w-3/4 rounded bg-ink-100 motion-safe:animate-pulse" /><div className="h-3 w-1/2 rounded bg-ink-100 motion-safe:animate-pulse" /></div>}
       <button type="button" disabled={applying} className={`${ctaPrimary} w-full disabled:cursor-wait disabled:opacity-60 sm:w-auto`} onClick={onApply}>{applying ? t(applyingKey) : cta}</button>
     </>
   );

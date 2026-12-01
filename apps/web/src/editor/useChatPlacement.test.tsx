@@ -9,6 +9,8 @@ import { fetchProductsBatch } from './editor.api';
 import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
 import { buildProposeBody } from './ai/ai.api';
 import { useChatPlacement } from './useChatPlacement';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { meQueryKey } from '../auth/auth.api';
 import { useAuthStore } from '../auth/auth.store';
 import { useEditorStore } from './editor.store';
 import { cardKey, openingKey, placeKey, rearrangeKey, removeKey, replaceKey, useAiPanelStore, wallFinishKey } from './ai-panel/ai-panel.store';
@@ -71,7 +73,7 @@ async function mount(state: unknown, editable = true) {
     ),
   );
 }
-it('consumes a confirmed placement once, pins products in PLACE_ONLY and opens the existing review flow', async () => {
+it('consumes a confirmed placement once, pins products in PLACE_ONLY and requests the proposal without opening the AI panel', async () => {
   await mount({ chatPlacement: { designId, productIds: [productId], userId: 'u1' } });
   expect(submit).toHaveBeenCalledOnce();
   expect(useAiStore.getState().form).toMatchObject({
@@ -81,8 +83,103 @@ it('consumes a confirmed placement once, pins products in PLACE_ONLY and opens t
     min: null,
     max: null,
   });
-  expect(useEditorStore.getState().sheet).toBe('ai');
+  expect(useEditorStore.getState().sheet).not.toBe('ai');
   expect(host.querySelector('div')?.dataset.state).toBe('null');
+});
+const placeIntent = { designId, productIds: [productId], userId: 'u1', cardId: 'c1' };
+const sceneWith = (count: number) => ({ ...emptyScene('room'), items: Array.from({ length: count }, (_, i) => ({ id: `n${i}`, productId, position: { x: 0, y: 0, z: 0 }, rotationY: 0, anchor: 'FLOOR', origin: 'AI', variantId: null, assetVersion: 1 })) });
+const ready = (extra: object = {}) => useAiStore.setState({ phase: 'review', productsStatus: 'ready', review: { groups: [] } as never, previewScene: sceneWith(1) as never, previewValidation: { issues: [] } as never, previewError: null, suggestionUnsafe: false, ...extra });
+/** The real `submit()` moves the store to pending synchronously; the stub does the same so the watcher sees a request in flight. */
+const startPending = () => submit.mockImplementation(() => { useAiStore.setState({ phase: 'pending' }); return true; });
+const placed = () => useAiPanelStore.getState().replaceOutcomes[cardKey('c1')];
+it('a place intent with a note sends it to the arrangement step in the brief, after the standing sentence; without one the brief is unchanged', async () => {
+  startPending();
+  await mount({ chatPlacement: { ...placeIntent, note: 'pencerenin önüne' } });
+  expect(useAiStore.getState().form.brief).toBe('assistant.design.brief pencerenin önüne');
+});
+it('a placement of several of one product keeps every pin: 4 chairs are asked for as 4 pins', async () => {
+  startPending();
+  await mount({ chatPlacement: { ...placeIntent, productIds: [productId, productId, productId, productId] } });
+  expect(submit).toHaveBeenCalledOnce();
+  expect(useAiStore.getState().form.pins).toEqual([productId, productId, productId, productId]);
+});
+it('the preview is computed right after the review is set: a scene that is still null at that instant is not "nothing placeable"', async () => {
+  const apply = vi.spyOn(useAiStore.getState(), 'applySelected').mockImplementation(() => { useAiStore.setState({ applied: { itemIds: ['n0'] } as never }); return { ok: true }; });
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  // Same order as the store: first the review (productsStatus ready, no preview scene yet) ...
+  await act(async () => {
+    useAiStore.setState({ phase: 'review', productsStatus: 'ready', review: { groups: [] } as never, previewScene: null, previewValidation: null, previewError: null, suggestionUnsafe: false });
+    // ... then, in the same synchronous run, the preview and its validation.
+    useAiStore.setState({ previewScene: sceneWith(1) as never });
+    useAiStore.setState({ previewValidation: { issues: [] } as never });
+  });
+  expect(apply).toHaveBeenCalledOnce();
+  expect(placed()).toMatchObject({ status: 'applied', itemId: 'n0' });
+});
+it('a ready proposal is applied straight into the room as one undoable step, with the AI panel left closed', async () => {
+  const apply = vi.spyOn(useAiStore.getState(), 'applySelected').mockImplementation(() => { useAiStore.setState({ applied: { itemIds: ['n0'] } as never }); useEditorStore.setState({ scene: sceneWith(1) as never }); return { ok: true }; });
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  expect(placed()).toMatchObject({ status: 'applying' });
+  expect(useAiPanelStore.getState().inlinePlacement).toBe(true); // the panel shows no proposal strip while the card is placing
+  expect(useAiPanelStore.getState().view).not.toBe('proposal');
+  await act(async () => { ready(); });
+  expect(useAiPanelStore.getState().inlinePlacement).toBe(false);
+  expect(apply).toHaveBeenCalledOnce();
+  expect(useEditorStore.getState().sheet).not.toBe('ai');
+  expect(placed()).toMatchObject({ status: 'applied', itemId: 'n0' });
+  expect((placed() as { before: unknown }).before).not.toBe((placed() as { after: unknown }).after);
+});
+it.each([
+  ['a new blocking issue', () => ready({ previewValidation: { issues: [{ code: 'OVERLAP', severity: 'BLOCK', itemIds: ['n0'] }] } as never }), 'assistant.design.placeBlocked'],
+  ['nothing placeable', () => ready({ previewScene: null }), 'assistant.design.placeNothing'],
+  ['a failed preview', () => ready({ previewError: 'swap' }), 'assistant.design.placeFailed'],
+  ['an unsafe suggestion', () => ready({ suggestionUnsafe: true }), 'assistant.design.placeBlocked'],
+  ['a failed product batch', () => useAiStore.setState({ phase: 'review', productsStatus: 'error', review: null }), 'assistant.design.placeFailed'],
+])('%s is never applied silently and never opens the AI panel: the proposal is thrown away and the card says why', async (_name, arrive, reason) => {
+  const apply = vi.spyOn(useAiStore.getState(), 'applySelected');
+  const discard = vi.spyOn(useAiStore.getState(), 'discard');
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  await act(async () => { arrive(); });
+  expect(apply).not.toHaveBeenCalled();
+  expect(discard).toHaveBeenCalledOnce();
+  expect(useEditorStore.getState().sheet).not.toBe('ai');
+  expect(useAiPanelStore.getState().view).not.toBe('proposal');
+  expect(placed()).toMatchObject({ status: 'failed', reason });
+  expect(useAiPanelStore.getState().inlinePlacement).toBe(false);
+  expect(useAiStore.getState().phase).toBe('idle'); // nothing is left to review or resume
+});
+it('a proposal that would exceed the placement quota of the plan is not applied and the card says so', async () => {
+  const apply = vi.spyOn(useAiStore.getState(), 'applySelected');
+  const client = new QueryClient();
+  client.setQueryData(meQueryKey, { entitlements: { placementsPerDesign: { limit: 1 } } });
+  startPending();
+  await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[{ pathname: `/editor/${designId}`, state: { chatPlacement: placeIntent } }]}><Harness /></MemoryRouter></QueryClientProvider>));
+  await act(async () => { ready({ previewScene: sceneWith(2) as never }); });
+  expect(apply).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().sheet).not.toBe('ai');
+  expect(placed()).toMatchObject({ status: 'failed', reason: 'assistant.design.placeQuota' });
+});
+it('a proposal that is not ready in time is thrown away and the card says it took too long', async () => {
+  vi.useFakeTimers();
+  try {
+    startPending();
+    await mount({ chatPlacement: placeIntent });
+    act(() => { useAiStore.setState({ phase: 'review', productsStatus: 'loading', review: null }); });
+    await act(async () => { vi.advanceTimersByTime(16000); });
+    expect(placed()).toMatchObject({ status: 'failed', reason: 'assistant.design.placeTimeout' });
+    expect(useEditorStore.getState().sheet).not.toBe('ai');
+  } finally { vi.useRealTimers(); }
+});
+it('a proposal that fails leaves the card failed and applies nothing', async () => {
+  const apply = vi.spyOn(useAiStore.getState(), 'applySelected');
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  await act(async () => { useAiStore.setState({ phase: 'error' }); });
+  expect(apply).not.toHaveBeenCalled();
+  expect(placed()).toMatchObject({ status: 'failed', reason: 'assistant.design.proposalFailed' });
 });
 it.each(['wrong-owner', 'wrong-design', 'invalid', 'not-loaded'])(
   'does not submit a %s intent',
@@ -135,6 +232,16 @@ it('targeted move: the named items go to the form and the request body, nothing 
   const body = buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 });
   expect(body.allowMoveManual).toBe(true); expect(body.moveItemIds).toEqual([itemId]); expect(body.moveReferenceItemId).toBe('other-item');
 });
+it('pins repeated product ids alongside a targeted move', async () => {
+  withItem();
+  const productIds = [productId, productId, productId, productId];
+  await mount(intent('rearrange', { moveItemIds: [itemId], productIds }));
+  expect(submit).toHaveBeenCalledOnce();
+  const form = useAiStore.getState().form;
+  expect(form).toMatchObject({ mode: 'PLACE_ONLY', pins: productIds, moveConsent: true, moveItemIds: [itemId] });
+  const body = buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 });
+  expect(body).toMatchObject({ pinnedProductIds: productIds, allowMoveManual: true, moveItemIds: [itemId] });
+});
 it('targeted move: an item that is no longer in the scene starts nothing', async () => {
   withItem();
   await mount(intent('rearrange', { moveItemIds: ['gone'] }));
@@ -147,6 +254,15 @@ it('a plain rearrange after a targeted one clears the targets (the whole room mo
   const form = useAiStore.getState().form;
   expect(form.moveItemIds).toBeUndefined();
   expect('moveItemIds' in buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 })).toBe(false);
+});
+it('a move that changes nothing says the item was left where it was, on the card and as an editor notice (not "no spot for these products")', async () => {
+  withItem();
+  startPending();
+  await mount(intent('rearrange', { cardId: 'c1', note: 'sofa centred on the window', moveItemIds: [itemId] }));
+  await act(async () => { ready({ previewScene: null }); });
+  expect(placed()).toMatchObject({ status: 'failed', reason: 'assistant.design.moveNothing' });
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.moveNothing');
+  expect(useEditorStore.getState().sheet).not.toBe('ai');
 });
 it('does not rearrange an empty scene', async () => {
   await mount(intent('rearrange'));
@@ -452,37 +568,38 @@ it('opening product: the card gets an applied result; a refusal fails it with th
   await mount(openingIntent());
   expect(outcomes()[openingKey(designId, 'win-1', productId)]).toEqual({ status: 'failed', reason: 'assistant.design.openingProductFailed' });
 });
-it('place and rearrange: starting the proposal marks the card opened; a refused start fails it', async () => {
+it('place and rearrange: a started proposal keeps the card applying; a refused start fails it', async () => {
+  startPending();
   await mount(null);
   await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'place', designId, userId: 'u1', productIds: [productId] }));
-  expect(outcomes()[placeKey(designId, [productId])]).toEqual({ status: 'applied', itemId: '', before: null, after: null });
+  expect(outcomes()[placeKey(designId, [productId])]).toEqual({ status: 'applying' });
   submit.mockReturnValue(false);
+  useAiStore.setState({ phase: 'idle' });
   useEditorStore.setState({ scene: { items: [{ id: 'a' }] } } as never);
   await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'rearrange', designId, userId: 'u1' }));
   expect(outcomes()[rearrangeKey(designId)]).toEqual({ status: 'failed', reason: 'assistant.design.cannotStart' });
 });
 
 it('keys a place/rearrange/wall result by the card id, so identical content from another message is a different card', async () => {
-  withItem(); await mount(null);
+  withItem(); startPending(); await mount(null);
   await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'rearrange', designId, userId: 'u1', cardId: 'm1', note: 'toparla' }));
   const outcomes = useAiPanelStore.getState().replaceOutcomes;
-  expect(outcomes[cardKey('m1')]).toMatchObject({ status: 'applied' });
+  expect(outcomes[cardKey('m1')]).toMatchObject({ status: 'applying' });
   expect(outcomes[rearrangeKey(designId, 'toparla')]).toBeUndefined();
   expect(outcomes[cardKey('m2')]).toBeUndefined();
 });
-it('a place/rearrange card goes back to failed when the proposal request that it opened ends in an error', async () => {
+it('a place/rearrange card goes back to failed when the proposal request that it started ends in an error', async () => {
+  startPending();
   await mount(null);
   await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'place', designId, userId: 'u1', cardId: 'm1', productIds: [productId] }));
-  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toMatchObject({ status: 'applied' });
-  act(() => useAiStore.setState({ phase: 'pending' }));
-  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toMatchObject({ status: 'applied' }); // still running: stays opened
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toMatchObject({ status: 'applying' });
   act(() => useAiStore.setState({ phase: 'error' }));
   expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toEqual({ status: 'failed', reason: 'assistant.design.proposalFailed' });
 });
-it('a proposal that reaches review keeps its card opened', async () => {
+it('a proposal discarded while it is being prepared puts the card back to pending', async () => {
+  startPending();
   await mount(null);
   await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'place', designId, userId: 'u1', cardId: 'm1', productIds: [productId] }));
-  act(() => useAiStore.setState({ phase: 'review' }));
-  act(() => useAiStore.setState({ phase: 'error' }));
-  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toMatchObject({ status: 'applied' });
+  act(() => useAiStore.setState({ phase: 'idle' }));
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toBeUndefined();
 });

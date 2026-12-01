@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
 import { footprintCorners, footprintInsidePolygon, placedItemRotationY, polygonDistance } from '../geometry';
 import { footprintOf, validateScene, type ProductDims } from '../validation';
-import { evaluateSeatingLayout, seatingArchetypes, seatingArchetypesWithReasons, seatingFamilyContains, type SeatingCandidate } from './seatingArchetypes';
+import { RUG_PAST_GROUP_M, evaluateSeatingLayout, seatingArchetypes, seatingArchetypesWithReasons, seatingFamilyContains, type SeatingCandidate } from './seatingArchetypes';
 import { layoutUnreachableOpenings } from './solve';
 import type { LayoutInput } from './types';
 
@@ -87,14 +87,14 @@ describe('AI-27b deterministic seating archetypes', () => {
   });
 
   it('candidates are compact AND wide: seat-to-table gaps and group widths vary across the family (no rug in the inventory)', () => {
-    // With the a-owner rug in the inventory the hard rug rule (never larger than the group + 0.3 m) rules the tight groups out; without it the family spans both.
+    // With the a-owner rug in the inventory the hard rug rule (never more than RUG_PAST_GROUP_M past the group on a side) rules the tight groups out; without it the family spans both.
     const candidates = seatingArchetypesWithReasons(inputOf(['sofa', 'loveseat', 'wing', 'coffee', 'tvstand', 'tv']), { limit: 24 }).candidates;
     const gaps = candidates.map((c) => c.metrics!.coffeeGapMaxM!), widths = candidates.map((c) => c.metrics!.groupWidthM!);
     expect(Math.min(...gaps)).toBeLessThan(0.5);
     expect(Math.max(...widths) - Math.min(...widths)).toBeGreaterThan(0.3);
   });
 
-  it('rug rule: with the rug in the inventory no candidate has a rug larger than the group + 0.3 m or lying on a seat beyond its front legs', () => {
+  it('rug rule: with the rug in the inventory no candidate has a rug more than RUG_PAST_GROUP_M (0.5 m) past the group on a side', () => {
     const input = inputOf();
     for (const c of seatingArchetypesWithReasons(input, { limit: 16 }).candidates) {
       const rug = c.items.find((i) => i.id === 'rug')!, dims = input.products.get(rug.productId)!;
@@ -103,9 +103,49 @@ describe('AI-27b deterministic seating archetypes', () => {
       const solid = c.items.filter((i) => ['sofa', 'loveseat', 'wing', 'coffee'].includes(i.id));
       const corners = solid.flatMap((i) => footprintCorners(footprintOf(i, input.products.get(i.id)!, input.room.floorPolygon)));
       const xs = corners.map((p) => p[0]), zs = corners.map((p) => p[1]);
-      expect(rw).toBeLessThanOrEqual(Math.max(...xs) - Math.min(...xs) + 0.3 + 1e-6);
-      expect(rd).toBeLessThanOrEqual(Math.max(...zs) - Math.min(...zs) + 0.3 + 1e-6);
+      expect(RUG_PAST_GROUP_M).toBe(0.5);
+      expect(rw).toBeLessThanOrEqual(Math.max(...xs) - Math.min(...xs) + 2 * RUG_PAST_GROUP_M + 1e-6);
+      expect(rd).toBeLessThanOrEqual(Math.max(...zs) - Math.min(...zs) + 2 * RUG_PAST_GROUP_M + 1e-6);
+      const r = footprintCorners(footprintOf(rug, dims, input.room.floorPolygon));
+      const rx = r.map((p) => p[0]), rz = r.map((p) => p[1]);
+      expect(Math.max(Math.min(...xs) - Math.min(...rx), Math.max(...rx) - Math.max(...xs), Math.min(...zs) - Math.min(...rz), Math.max(...rz) - Math.max(...zs)))
+        .toBeLessThanOrEqual(RUG_PAST_GROUP_M + 1e-6);
     }
+  });
+
+  it('rug limit (owner 2026-11-30): a 2.44 x 1.53 m rug under one 1.99 m sofa and its coffee table is accepted strictly, under the front legs', () => {
+    const input = inputOf(['sofa', 'coffee', 'tvstand', 'tv', 'rug']);
+    const generation = seatingArchetypesWithReasons(input);
+    expect(generation.candidates.length).toBeGreaterThan(0);
+    // Old limit (group + 0.3 m in total): every proposal died on the rug and only the soft pass placed it (rugRule 3).
+    const best = generation.candidates[0]!;
+    expect(best.costs.rugRule).toBe(0);
+    const sofa = best.items.find((i) => i.id === 'sofa')!, rug = best.items.find((i) => i.id === 'rug')!;
+    const sd = input.products.get('sofa')!, rd = input.products.get('rug')!;
+    const f = [Math.sin(sofa.rotationY), Math.cos(sofa.rotationY)] as const;
+    const rel = [rug.position.x - sofa.position.x, rug.position.z - sofa.position.z] as const;
+    const rugAlong = Math.abs(Math.cos(rug.rotationY - sofa.rotationY)) > 0.5 ? rd.depth : rd.width;
+    const back = rel[0] * f[0] + rel[1] * f[1] - rugAlong / 2;
+    expect(back).toBeLessThanOrEqual(sd.depth / 2 - 0.1 + 1e-6);
+    expect(back).toBeGreaterThanOrEqual(sd.depth / 2 - 0.35 - 1e-6);
+    // The same group judged with its rug stretched past the group by more than 0.5 m on a side: rugRule; within 0.5 m a side: none.
+    const solid = best.items.filter((i) => ['sofa', 'coffee'].includes(i.id));
+    const corners = solid.flatMap((i) => footprintCorners(footprintOf(i, input.products.get(i.id)!, input.room.floorPolygon)));
+    const span = (k: 0 | 1) => Math.max(...corners.map((p) => p[k])) - Math.min(...corners.map((p) => p[k]));
+    const quarter = Math.abs(Math.sin(rug.rotationY)) > 0.5;
+    const alongWidth = quarter ? span(1) : span(0);
+    const centred = best.items.map((i) => i.id === 'rug' ? { ...i, position: { ...i.position, ...(Math.abs(f[0]) > 0.5 ? { z: sofa.position.z } : { x: sofa.position.x }) } } : i);
+    const sized = (width: number) => {
+      const judged = { ...input, products: new Map(input.products) };
+      judged.products.set('rug', { ...rd, width });
+      return evaluateSeatingLayout(judged, centred, {}, [best])!;
+    };
+    expect(sized(alongWidth + 2 * RUG_PAST_GROUP_M - 0.02).costs.rugRule).toBe(0);
+    expect(sized(alongWidth + 2 * RUG_PAST_GROUP_M + 0.1).costs.rugRule).toBe(3);
+    // Generation with that oversized rug: never accepted strictly (the soft pass places it with rugRule 3, or a candidate dies on it).
+    const big = { ...input, products: new Map(input.products) };
+    big.products.set('rug', { ...rd, width: 2 * sd.width + 2 * RUG_PAST_GROUP_M + 0.1 });
+    for (const c of seatingArchetypesWithReasons(big).candidates) expect(c.costs.rugRule).toBe(3);
   });
 
   it('existing rug geometry is judged at its actual pose, without a free rotation or recentering', () => {
@@ -362,8 +402,8 @@ describe('AI-31 C2a: rug position without a coffee table (designRules.rugNoTable
     const poly = input.room.floorPolygon;
     const boxes = SEATS.map((id) => extentOf(input, items.find((i) => i.id === id)!));
     const g = { x0: Math.min(...boxes.map((b) => b.x0)), x1: Math.max(...boxes.map((b) => b.x1)), z0: Math.min(...boxes.map((b) => b.z0)), z1: Math.max(...boxes.map((b) => b.z1)) };
-    if (r.x1 - r.x0 > g.x1 - g.x0 + 0.3 + 1e-6 || r.z1 - r.z0 > g.z1 - g.z0 + 0.3 + 1e-6) return false;
-    if (Math.max(g.x0 - r.x0, r.x1 - g.x1, g.z0 - r.z0, r.z1 - g.z1) > 0.45 + 1e-6) return false;
+    if (r.x1 - r.x0 > g.x1 - g.x0 + 2 * RUG_PAST_GROUP_M + 1e-6 || r.z1 - r.z0 > g.z1 - g.z0 + 2 * RUG_PAST_GROUP_M + 1e-6) return false;
+    if (Math.max(g.x0 - r.x0, r.x1 - g.x1, g.z0 - r.z0, r.z1 - g.z1) > RUG_PAST_GROUP_M + 1e-6) return false;
     if (!footprintInsidePolygon([[r.x0, r.z0], [r.x1, r.z0], [r.x1, r.z1], [r.x0, r.z1]], poly)) return false;
     for (const id of SEATS) {
       const seat = items.find((i) => i.id === id)!, d = input.products.get(id)!, rot = placedItemRotationY(seat, poly);
@@ -421,7 +461,7 @@ describe('AI-31 C2a: rug position without a coffee table (designRules.rugNoTable
     expect(on.candidates.some((c) => !rugged(c))).toBe(true);
   });
 
-  it('an oversized rug (> group + 0.3 m) is left out and no candidate is lost for it', () => {
+  it('an oversized rug (> group + 2 x RUG_PAST_GROUP_M) is left out and no candidate is lost for it', () => {
     const input = withRug(6, 4);
     const on = seatingArchetypesWithReasons(input, ON);
     expect(on.candidates.length).toBeGreaterThan(0);
@@ -532,8 +572,8 @@ describe('AI-31 C2a: rug position without a coffee table (designRules.rugNoTable
       expect(evaluateSeatingLayout(input, shifted, {}, [best])!.costs.rug).toBe(0);
     });
 
-    it('counts as left out (cost 0) when it breaks the generator limits: the 0.45 m overhang cut-off', () => {
-      // slide the rug on one side until its overhang past the seats is 0.44 m (still allowed: pays for the legs it uncovers) and 0.46 m (beyond: left out)
+    it('counts as left out (cost 0) when it breaks the generator limits: the 0.5 m (RUG_PAST_GROUP_M) overhang cut-off', () => {
+      // slide the rug on one side until its overhang past the seats is 0.49 m (still allowed: pays for the legs it uncovers) and 0.51 m (beyond: left out)
       const boxes = SEATS.map((id) => extentOf(input, best.items.find((i) => i.id === id)!));
       const g = { x0: Math.min(...boxes.map((b) => b.x0)), x1: Math.max(...boxes.map((b) => b.x1)), z0: Math.min(...boxes.map((b) => b.z0)), z1: Math.max(...boxes.map((b) => b.z1)) };
       const r = extentOf(input, best.items.find((i) => i.id === 'rug')!);
@@ -543,7 +583,7 @@ describe('AI-31 C2a: rug position without a coffee table (designRules.rugNoTable
       ];
       let checked = 0;
       for (const slide of slides) {
-        const inside = move(best.items, ...slide(0.44)), beyond = move(best.items, ...slide(0.46));
+        const inside = move(best.items, ...slide(RUG_PAST_GROUP_M - 0.01)), beyond = move(best.items, ...slide(RUG_PAST_GROUP_M + 0.01));
         const ok = (items: Items) => limitsOk(input, items, extentOf(input, items.find((i) => i.id === 'rug')!));
         if (!ok(inside) || uncovered(input, inside) === 0) continue;
         checked++;
@@ -596,4 +636,93 @@ describe('AI-31 C5: designRules.allSeatsView', () => {
     const candidates = seatingArchetypesWithReasons(inputOf(), { ...on, intent: 'conversation' }).candidates;
     for (const c of candidates) expect(Object.keys(c.costs)).not.toContain('seatView');
   }, 30_000);
+});
+
+describe('AI-31 mixed kitchen zoning options of the seating generator', () => {
+  const coffeeGaps = (input: LayoutInput, c: SeatingCandidate) => {
+    const shape = (id: string) => footprintCorners(footprintOf(c.items.find((i) => i.id === id)!, input.products.get(id)!, input.room.floorPolygon));
+    return ['sofa', 'loveseat', 'wing'].filter((id) => c.items.some((i) => i.id === id)).map((id) => polygonDistance(shape(id), shape('coffee')));
+  };
+  it('without options the generator is unchanged; a rejecting candidateAllowed leaves no candidate and is counted', () => {
+    const plain = seatingArchetypesWithReasons(inputOf());
+    expect(JSON.stringify(seatingArchetypesWithReasons(inputOf(), { candidateAllowed: () => true }).candidates)).toBe(JSON.stringify(plain.candidates));
+    const none = seatingArchetypesWithReasons(inputOf(), { candidateAllowed: () => false });
+    expect(none.candidates).toEqual([]);
+    expect(none.rejected.kitchenWorkZone).toBeGreaterThan(0);
+  }, 30_000);
+
+  it('compactCoffeeGapM replaces the tightest seat-to-coffee gap (0.35 m) with the given one', () => {
+    const plain = seatingArchetypesWithReasons(inputOf()), input = inputOf();
+    const compact = seatingArchetypesWithReasons(input, { compactCoffeeGapM: 0.425 });
+    const gaps = (cs: SeatingCandidate[]) => cs.flatMap((c) => coffeeGaps(input, c));
+    expect(gaps(plain.candidates).some((g) => Math.abs(g - 0.35) < 1e-6)).toBe(true);
+    expect(gaps(compact.candidates).some((g) => Math.abs(g - 0.35) < 1e-6)).toBe(false);
+    expect(gaps(compact.candidates).some((g) => Math.abs(g - 0.425) < 1e-6)).toBe(true);
+  }, 30_000);
+});
+
+describe('design review 2026-11-29: aimArmchairs, centreTvWall, seatEndClear, coffeeComfort', () => {
+  const ALL = { designRules: { screenGlare: false, allSeatsView: true, aimArmchairs: true, centreTvWall: true, seatEndClear: true, coffeeComfort: true } };
+  const KEYS = ['armchairView', 'tvWallCentre', 'seatEndClear', 'coffeeComfort'];
+  const sum = (c: Record<string, number>) => Object.values(c).reduce((a, b) => a + b, 0);
+  const shape = (input: LayoutInput, item: SeatingCandidate['items'][number]) => footprintCorners(footprintOf(item, input.products.get(item.productId)!, input.room.floorPolygon));
+  let cached: SeatingCandidate[] | undefined;
+  const generated = () => (cached ??= seatingArchetypesWithReasons(inputOf(), ALL).candidates);
+
+  it('every option false (or absent) leaves the generator and the evaluation byte-identical, without the new keys', () => {
+    const input = inputOf(), plain = seatingArchetypesWithReasons(input);
+    const off = seatingArchetypesWithReasons(input, { designRules: { screenGlare: false, aimArmchairs: false, centreTvWall: false, seatEndClear: false, coffeeComfort: false } });
+    expect(JSON.stringify(off)).toBe(JSON.stringify(plain));
+    for (const c of plain.candidates) for (const key of KEYS) expect(Object.keys(c.costs)).not.toContain(key);
+    const items = plain.candidates[0]!.items;
+    expect(JSON.stringify(evaluateSeatingLayout(input, items, { designRules: { screenGlare: false, aimArmchairs: false } }, plain.candidates)))
+      .toBe(JSON.stringify(evaluateSeatingLayout(input, items, {}, plain.candidates)));
+  }, 60_000);
+
+  it('aimArmchairs: a candidate turns the wing chair toward the screen (<= 25 deg), stays valid, keeps 0.30 m to the table and every cost sums to the score', () => {
+    const input = inputOf(), candidates = generated();
+    expect(candidates.length).toBeGreaterThan(0);
+    for (const c of candidates) {
+      expect(c.costs.armchairView).toBeGreaterThanOrEqual(0);
+      expect(sum(c.costs)).toBeCloseTo(c.score, 8);
+    }
+    const turned = candidates.filter((c) => Math.abs(Math.sin(c.items.find((i) => i.id === 'wing')!.rotationY * 2)) > 1e-3);
+    expect(turned.length).toBeGreaterThan(0);
+    const errs: number[] = [];
+    for (const c of turned) {
+      const tv = c.items.find((i) => i.id === 'tvstand')!, wing = c.items.find((i) => i.id === 'wing')!, coffee = c.items.find((i) => i.id === 'coffee')!;
+      const d = input.products.get('tvstand')!, sx = tv.position.x + Math.sin(tv.rotationY) * d.depth / 2, sz = tv.position.z + Math.cos(tv.rotationY) * d.depth / 2;
+      const dx = sx - wing.position.x, dz = sz - wing.position.z;
+      const err = Math.acos((Math.sin(wing.rotationY) * dx + Math.cos(wing.rotationY) * dz) / Math.hypot(dx, dz)) * 180 / Math.PI;
+      errs.push(err);
+      expect(c.costs.armchairView).toBeCloseTo(0.03 * Math.max(0, Math.min(err, 60) - 20), 8);
+      expect(polygonDistance(shape(input, wing), shape(input, coffee))).toBeGreaterThanOrEqual(0.3 - 1e-6);
+      expect(validateScene(input.room, sceneOf(input, c), input.products).ok).toBe(true);
+      expect(c.walkwayWidthM).toBeGreaterThanOrEqual(0.6);
+    }
+    expect(Math.min(...errs)).toBeLessThanOrEqual(25);
+  }, 60_000);
+
+  it('aimArmchairs: a turned layout is judged with the option (real view angle) and not judged without it', () => {
+    const input = inputOf(), candidates = generated();
+    const turned = candidates.find((c) => Math.abs(Math.sin(c.items.find((i) => i.id === 'wing')!.rotationY * 2)) > 1e-3)!;
+    const judged = evaluateSeatingLayout(input, turned.items, ALL, candidates);
+    expect(judged).not.toBeNull();
+    expect(judged!.costs.armchairView).toBeCloseTo(turned.costs.armchairView!, 8);
+    expect(evaluateSeatingLayout(input, turned.items, {}, candidates)).toBeNull();
+  }, 60_000);
+
+  it('centreTvWall, seatEndClear and coffeeComfort carry their keys; a 0.42 m sofa gap is generated', () => {
+    const input = inputOf(), candidates = generated();
+    for (const c of candidates) {
+      expect(c.costs.seatEndClear).toBeGreaterThanOrEqual(0);
+      expect(c.metrics!.seatSideGapMinM).toBeDefined();
+      if (c.costs.tvWallCentre !== undefined) expect(c.costs.tvWallCentre).toBeGreaterThan(0);
+    }
+    const gaps = candidates.flatMap((c) => ['sofa', 'loveseat'].map((id) => polygonDistance(shape(input, c.items.find((i) => i.id === id)!), shape(input, c.items.find((i) => i.id === 'coffee')!))));
+    expect(gaps.some((g) => Math.abs(g - 0.42) < 1e-6)).toBe(true);
+    // The mixed-kitchen compact gap keeps its own geometry: no comfort term, no 0.42 m gap.
+    const compact = seatingArchetypesWithReasons(inputOf(), { ...ALL, compactCoffeeGapM: 0.425 }).candidates;
+    for (const c of compact) expect(Object.keys(c.costs)).not.toContain('coffeeComfort');
+  }, 120_000);
 });

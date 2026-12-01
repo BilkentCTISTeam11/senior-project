@@ -56,8 +56,9 @@ export interface ReplaceCurrent { price?: number; currency?: string; dimsCm?: { 
 /** One item a remove card lists (name, picture and price as the design counts it). */
 export interface RemoveItemCard { itemId: string; name: string; image: string | null; price?: number }
 export type Placement =
-  | { designId: string; kind?: 'place'; products: ProductCard[] }
-  | { designId: string; kind: 'rearrange'; products: []; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string }
+  /** `quantity` (2..12) is how many of a product the card places; absent means one. */
+  | { designId: string; kind?: 'place'; products: Array<ProductCard & { quantity?: number }>; note?: string }
+  | { designId: string; kind: 'rearrange'; products: Array<ProductCard & { quantity?: number }>; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string }
   | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string; current?: ReplaceCurrent }
   /** `walls` are 1-based wall numbers as the editor shows them ("Duvar n"); `allWalls` repaints every wall. */
   | { designId: string; kind: 'wall_finish'; walls: number[]; allWalls: boolean; requestedHex: string | null; paint: WallFinishPaint }

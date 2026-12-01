@@ -42,10 +42,10 @@ function huggedWalls(corners: readonly Vec2[], walls: readonly WallSegment[]): W
 }
 
 /**
- * Pure scene-derived kitchen-run sources, one per hugged wall. Appliances extend a kitchen group on that wall but never turn a
- * fridge or laundry room into a kitchen by themselves. Captured kitchen boxes honour scene hides/replacements/moves.
+ * One kitchen run per hugged wall. Appliances can extend a run; captured boxes honour scene hides/replacements/moves.
+ * `front` is the inward distance from the wall to the cabinet face.
  */
-export function servingSourcesFromScene(input: LayoutInput, items: readonly PlacedItem[] = input.scene.items): ServingSource[] {
+export function kitchenRunsFromScene(input: Pick<LayoutInput, 'room' | 'scene' | 'products'>, items: readonly PlacedItem[] = input.scene.items): Omit<WallMember, 'gap'>[] {
   const polygon = input.room.floorPolygon, walls = wallsOf(polygon);
   const members: Member[] = [];
   for (const item of items) {
@@ -86,7 +86,11 @@ export function servingSourcesFromScene(input: LayoutInput, items: readonly Plac
     const best = [...options].sort((a, b) => (groups.get(b.wall.index)?.count ?? 0) - (groups.get(a.wall.index)?.count ?? 0) || a.wall.index - b.wall.index)[0]!;
     add(best, member.kitchen);
   }
-  return [...groups.values()].filter((group) => group.kitchen).sort((a, b) => a.wall.index - b.wall.index).map((group): ServingSource => {
+  return [...groups.values()].filter((group) => group.kitchen).sort((a, b) => a.wall.index - b.wall.index);
+}
+
+export function servingSourcesFromScene(input: LayoutInput, items: readonly PlacedItem[] = input.scene.items): ServingSource[] {
+  return kitchenRunsFromScene(input, items).map((group): ServingSource => {
     const along = (group.minAlong + group.maxAlong) / 2, inset = group.front + 0.5;
     return { kind: 'kitchenRun', point: [group.wall.start[0] + group.wall.dir[0] * along + group.wall.inwardNormal[0] * inset,
       group.wall.start[1] + group.wall.dir[1] * along + group.wall.inwardNormal[1] * inset] };

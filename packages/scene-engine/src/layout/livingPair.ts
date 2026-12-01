@@ -250,10 +250,10 @@ export function livingPairRetarget(
     };
     if (tvWallIndex !== seatWallIndex && inBand(tvWall) !== undefined) continue;
 
-    const tvLocked = locked(tv),
-      seatLocked = locked(seat);
     const seatRelation = relations.get(seat);
     const tvRelation = relations.get(tv);
+    const tvLocked = locked(tv) || tvRelation?.centeredOn?.type === 'opening',
+      seatLocked = locked(seat) || seatRelation?.centeredOn?.type === 'opening';
     const seatZoneId = zoneOfRelation(seatRelation);
     const seatZone = zonePolygon(seatZoneId);
     const exclude = [tv, seat];

@@ -72,6 +72,26 @@ describe('owner-scoped chat design tools', () => {
     expect(data).not.toHaveProperty('scene'); expect(data).not.toHaveProperty('userId');
     expect(result.content.match(/<\/UNTRUSTED_DATA>/g)).toHaveLength(1);
   });
+  it('a repeated id is a quantity: one card per product, the product read once, "4 chairs" = ×4', async () => {
+    const { tools, products } = setup();
+    const result = await tools.execute('propose_placement', { designId, productIds: [productId, productId, productId, productId] }, 'owner');
+    expect(products.detailForAiById).toHaveBeenCalledTimes(1);
+    if (result.placement?.kind !== 'place') throw new Error('Expected place card');
+    expect(result.placement.products).toHaveLength(1);
+    expect(result.placement.products[0]).toMatchObject({ id: productId, quantity: 4 });
+    const single = await tools.execute('propose_placement', { designId, productIds: [productId] }, 'owner');
+    if (single.placement?.kind !== 'place') throw new Error('Expected place card');
+    expect(single.placement.products[0]).not.toHaveProperty('quantity');
+  });
+  it('propose_placement carries the user\'s wish about WHERE (note) onto the card; without one the card has no note', async () => {
+    const { tools } = setup();
+    const withNote = await tools.execute('propose_placement', { designId, productIds: [productId], note: '  pencerenin önüne  ' }, 'owner');
+    if (withNote.placement?.kind !== 'place') throw new Error('Expected place card');
+    expect(withNote.placement.note).toBe('pencerenin önüne');
+    const without = await tools.execute('propose_placement', { designId, productIds: [productId] }, 'owner');
+    if (without.placement?.kind !== 'place') throw new Error('Expected place card');
+    expect(without.placement).not.toHaveProperty('note');
+  });
   it('creates only a pending placement card with public products, without proposing or saving anything', async () => {
     const { tools, products, designs } = setup();
     const result = await tools.execute('propose_placement', { designId, productIds: [productId] }, 'owner');
@@ -101,6 +121,38 @@ describe('owner-scoped chat design tools', () => {
     expect(products.detailForAiById).not.toHaveBeenCalled(); expect(designs.catalogFor).not.toHaveBeenCalled();
     expect(designs.propose).not.toHaveBeenCalled(); expect(designs.save).not.toHaveBeenCalled();
   });
+  it.each(['repeated products', 'missing targets', 'opening product', 'empty products'])('handles rearrangement with %s', async (scenario) => {
+    vi.stubEnv('AI_TARGETED_MOVE', '1');
+    try {
+      const { tools, detail, products, product } = setup();
+      detail.scene.items.push({ id: itemId, productId, variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' });
+      const schema = tools.definitions.find((tool) => tool.name === 'propose_rearrange')!.input_schema;
+      expect(schema.properties).toMatchObject({ addProductIds: { type: 'array', items: { type: 'string' } } });
+      expect(schema.required ?? []).not.toContain('addProductIds');
+      const note = 'Move the table to the window and add chairs around it';
+      const moveItemIds = [itemId];
+      const addProductIds = scenario === 'empty products' ? [] : Array<string>(4).fill(productId);
+      if (scenario === 'opening product') products.detailForAiById.mockResolvedValueOnce({ ...product, opening: { kind: 'WINDOW' } } as typeof product);
+      const result = await tools.execute('propose_rearrange', { designId, note, addProductIds, ...(scenario === 'missing targets' ? {} : { moveItemIds }) }, 'owner');
+
+      if (scenario === 'missing targets') {
+        expect(result.is_error).toBe(true);
+        expect(decode(result.content)).toMatchObject({ error: 'ADD_NEEDS_TARGETS', hint: expect.stringContaining('propose_placement') });
+        expect(products.detailForAiById).not.toHaveBeenCalled();
+      } else if (scenario === 'opening product') {
+        expect(result.is_error).toBe(true);
+        expect(decode(result.content)).toMatchObject({ error: 'OPENING_PRODUCT_NOT_AN_ITEM', productId });
+        expect(result.placement).toBeUndefined();
+      } else {
+        const cards = scenario === 'empty products' ? [] : [expect.objectContaining({ id: productId, quantity: 4 })];
+        expect(result.placement).toEqual({ kind: 'rearrange', designId, products: cards, note, moveItemIds });
+        expect(products.detailForAiById).toHaveBeenCalledTimes(cards.length);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('AI-29: the rearrange tool takes `intent` only with AI_SEATING_GROUPS; off it stays strict and the definition is unchanged', async () => {
     const before = process.env.AI_SEATING_GROUPS;
     try {
@@ -351,8 +403,8 @@ describe('owner-scoped chat design tools', () => {
   it.each([
     ['get_my_rooms', { userId: 'someone' }],
     ['get_my_design', { designId, userId: 'someone' }],
-    ['propose_placement', { designId, productIds: [productId, productId] }],
-    ['propose_placement', { designId, productIds: Array(7).fill(productId) }],
+    ['propose_placement', { designId, productIds: Array(13).fill(productId) }],
+    ['propose_placement', { designId, productIds: [] }],
     ['propose_rearrange', { designId, note: 'x'.repeat(201) }],
     ['propose_rearrange', { designId, userId: 'forged' }],
     ['propose_replace', { designId, itemId: '', productId }],

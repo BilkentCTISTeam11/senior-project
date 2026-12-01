@@ -17,7 +17,7 @@ describe('AI-17b relations message and parser', () => {
   const trusted = (m: ReturnType<typeof relationsMessage>) => JSON.parse((m[0]!.content[0] as { text: string }).text) as Record<string, unknown>;
 
   it('the prefix is unchanged by AI-17b (hash pin, shared by chunked and unchunked requests; AI-19 D added the living/dining rule)', () => {
-    expect(createHash('sha256').update(relationsPrefix).digest('hex')).toBe('d21034fa41c4e49d52740931a577a1d3b04677e93bf933413866a00e11b7c90e');
+    expect(createHash('sha256').update(relationsPrefix).digest('hex')).toBe('5bdb0832f836087457a55cb1c74bc3932155983d0a68271b87bd099896ebf487');
   });
 
   it('an unchunked request is byte-identical to the pre-AI-17b one (no part key)', () => {

@@ -30,6 +30,7 @@ export const RELATION_VOCABULARY = [
   'Relations (exactly ONE relation object per item alias; use only aliases, wall indices and zone ids you were given, never coordinates):',
   '- against: {"wallIndex": i} the item\'s back against wall i (furniture with a flat back).',
   '- centeredOn: {"type":"wall","wallIndex":i} | {"type":"item","itemId":alias} | {"type":"zone","zoneId":"z-..."} centre the item on that target.',
+  '- Aligned with / in line with / centred on a window: use centeredOn: {"type":"opening","openingId":"oN"} with a WINDOW alias. Add against with that window\'s wallIndex when the item stands at the wall.',
   '- facing: alias of an item (or fixed item) this item looks at, e.g. a sofa facing the TV unit.',
   '- beside: {"itemId":alias,"side":"left"|"right","gapM":0.1} next to another item, flush along its width.',
   '- under: [aliases] a rug lying under those items (rugs only).',
@@ -38,5 +39,5 @@ export const RELATION_VOCABULARY = [
   '- onSurface: alias a small item standing on top of that item (lamps and small objects only).',
   '- zone: "z-..." keep the item inside that named zone.',
   'Items that share a "slot" are separate items that each need their own relation (for example the two sides of a bed).',
-  'Use against for furniture with a flat back, keep the way from each door to the others clear, and do not place anything in front of a window except curtains.',
+  'Use against for furniture with a flat back, keep the way from each door to the others clear, and keep windows clear except for curtains or when the brief explicitly asks for window alignment.',
 ].join('\n');

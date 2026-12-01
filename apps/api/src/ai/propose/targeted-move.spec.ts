@@ -1,4 +1,4 @@
-import { emptyScene, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
+import { emptyScene, RoomDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeAi, FakeUsage, World, uuid, type Responder, type WorldProduct } from './__fixtures__/world';
 import { inlineLayoutRunner, ProposalPipeline, type PipelineInput } from './pipeline';
@@ -14,18 +14,18 @@ vi.mock('./seating-group', async (importOriginal) => {
 const item = (id: string, productId: string, x: number, z: number, rotationY = 0, extra: Partial<PlacedItem> = {}): PlacedItem =>
   ({ id, productId, variantId: null, assetVersion: 2, position: { x, y: 0, z }, rotationY, anchor: 'FLOOR', origin: 'MANUAL', ...extra }) as PlacedItem;
 
-function setup() {
-  const world = new World();
+function setup(options: { world?: World; relations?: Responder } = {}) {
+  const world = options.world ?? new World();
   const armchair: WorldProduct = { id: uuid(910), name: 'Berjer Krem', category: 'berjer', kind: 'OBJECT', price: 12_000, dims: [0.8, 0.8, 0.9], anchor: 'FLOOR', allowed: ['FLOOR'], assetVersion: 2, tags: { style: ['modern'], colour: ['gri'], material: ['kumaş'] } };
   world.products.push(armchair);
   world.byId.set(armchair.id, armchair);
   const sofa = world.product('kanepe');
   const table = world.product('sehpa');
   const usage = new FakeUsage();
-  const relations: Responder = (request) => {
+  const relations: Responder = options.relations ?? ((request) => {
     const trusted = JSON.parse((request.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[] };
     return { relations: trusted.items.map((i) => ({ item: i.alias })) };
-  };
+  });
   const ai = new FakeAi(usage, { relations });
   const pipeline = new ProposalPipeline({
     ai, usage, candidates: world.candidates, products: world.productsPort as never, layout: inlineLayoutRunner, model: usage.model, catalog: world.catalog,
@@ -141,6 +141,44 @@ describe('ProposalPipeline targeted move (PLACE_ONLY + moveItemIds)', () => {
       expect(call!.brief).toContain('only a1 may move');
     });
   }
+
+  it('centres only the targeted manual table along the window wall', async () => {
+    process.env.AI_TARGETED_MOVE = '1';
+    const window = { id: 'front-window', type: 'WINDOW', wallIndex: 0, offset: 1.4, width: 1.4, height: 1.2, sillHeight: 0.8 };
+    const room = RoomDocumentSchema.parse({
+      schemaVersion: 1, source: 'TEMPLATE', originClass: 'C', ceilingHeight: 2.7,
+      floorPolygon: [[0, 0], [4.5, 0], [4.5, 3.8], [0, 3.8]], openings: [window],
+    });
+    const world = new World(room);
+    const table: WorldProduct = { ...world.product('sehpa'), id: uuid(911), category: 'yemek-masasi', dims: [1.6, 0.9, 0.75] };
+    const shelf: WorldProduct = { ...table, id: uuid(912), category: 'kitaplik', dims: [0.7, 0.35, 1.6] };
+    for (const product of [table, shelf]) {
+      world.products.push(product);
+      world.byId.set(product.id, product);
+    }
+    const scene = {
+      ...emptyScene(uuid(1)),
+      items: [
+        item('table', table.id, 2.65, 1.9),
+        item('sofa', world.product('kanepe').id, 2.2, 3.3, Math.PI),
+        item('shelf', shelf.id, 4.25, 2.15, -Math.PI / 2),
+      ],
+    };
+    const { pipeline, input, relationItems } = setup({
+      world,
+      relations: () => ({ relations: [{ item: 'a1', centeredOn: { type: 'opening', openingId: 'o1' }, against: { wallIndex: 0 } }] }),
+    });
+    const brief = 'table in line with the window';
+    const out = await pipeline.run(input({
+      mode: 'PLACE_ONLY', allowMoveManual: true, moveItemIds: ['table'], brief, working: scene, stored: scene,
+    }));
+    const moved = out.scene.items.find((entry) => entry.id === 'table')!;
+    expect(moved.position.x).toBeCloseTo(window.offset + window.width / 2, 6);
+    expect(moved.position.z).toBeCloseTo(0.45, 2);
+    expect(poseOf(out.scene, 'sofa')).toBe(poseOf(scene, 'sofa'));
+    expect(poseOf(out.scene, 'shelf')).toBe(poseOf(scene, 'shelf'));
+    expect(relationItems()[0]!.brief).toContain(brief);
+  });
 
   it('without moveItemIds the whole room is requested and the generator may run (flag on)', async () => {
     process.env.AI_SEATING_GROUPS = '1';

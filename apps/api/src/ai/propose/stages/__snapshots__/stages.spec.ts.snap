@@ -497,6 +497,23 @@ exports[`provider schemas > relations: 1 union and 10 optional parameters (a lat
                 ],
                 "type": "object",
               },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "openingId": {
+                    "type": "string",
+                  },
+                  "type": {
+                    "const": "opening",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "type",
+                  "openingId",
+                ],
+                "type": "object",
+              },
             ],
           },
           "facing": {
@@ -632,6 +649,23 @@ exports[`provider schemas > repair: the same 1 union and 10 optional parameters 
                 "required": [
                   "type",
                   "zoneId",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "openingId": {
+                    "type": "string",
+                  },
+                  "type": {
+                    "const": "opening",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "type",
+                  "openingId",
                 ],
                 "type": "object",
               },

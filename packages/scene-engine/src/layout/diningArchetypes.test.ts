@@ -191,3 +191,20 @@ describe('AI-31 C4: designRules.tableClearance (h31-2, the L-shaped room)', () =
     expect(now.costs.symmetry).toBeCloseTo(0, 6);
   }, 30_000);
 });
+
+describe('AI-31 mixed kitchen zoning options of the dining generator', () => {
+  it('without options the generator is unchanged; zoneCentres pulls the winner to the given centre, candidateAllowed filters and is counted', () => {
+    const plain = diningArchetypesWithReasons(inputOf());
+    expect(JSON.stringify(diningArchetypesWithReasons(inputOf(), { zoneCentres: [], candidateAllowed: () => true }))).toBe(JSON.stringify(plain));
+    const far = plain.candidates.at(-1)!.items.find((i) => i.productId === TABLE)!;
+    const zoned = diningArchetypesWithReasons(inputOf(), { zoneCentres: [[far.position.x, far.position.z]] });
+    const best = zoned.candidates[0]!;
+    expect(best.metrics.centreOffsetM).toBeLessThanOrEqual(0.25 + 1e-9);
+    expect(best.costs.centring).toBe(0);
+    const none = diningArchetypesWithReasons(inputOf(), { candidateAllowed: () => false });
+    expect(none.candidates).toEqual([]);
+    expect(none.rejected.kitchenWorkZone).toBeGreaterThan(0);
+    const input = inputOf();
+    expect(evaluateDiningLayout(input, plain.candidates[0]!.items, plain.candidates, { candidateAllowed: () => false })?.valid).toBe(false);
+  }, 30_000);
+});

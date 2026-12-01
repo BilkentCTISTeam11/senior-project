@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runScene } from './run';
 import { importCaptures } from './runner';
-import { loadHeldoutScenes, loadScenes, type BenchScene } from './scenes';
+import { catalogue, loadHeldoutScenes, loadScenes, type BenchScene } from './scenes';
 
 /*
  * AI-31 C1 / C2b / C6 on the bench (spec docs/tasks/ai/AI-31-C-rules-spec.md, Part 1):
@@ -12,15 +12,22 @@ import { loadHeldoutScenes, loadScenes, type BenchScene } from './scenes';
  */
 afterEach(() => { vi.unstubAllEnvs(); });
 const CAPTURES = '/Users/utkukaya/renoda-captures/layout';
-const captureScenes = (): BenchScene[] => (existsSync(CAPTURES) ? importCaptures(CAPTURES).scenes : []);
+const captureScenes = (): BenchScene[] => (
+  process.env.BENCH_SKIP_CAPTURES !== '1' && existsSync(CAPTURES) ? importCaptures(CAPTURES).scenes : []
+);
 const scenes = (): BenchScene[] => [...loadScenes(), ...loadHeldoutScenes(), ...captureScenes()];
 type Row = Awaited<ReturnType<typeof runScene>>;
-async function arm(id: string, env: Record<string, string>): Promise<Row> {
+async function arm(id: string, env: Record<string, string>, edit: (scene: BenchScene) => BenchScene = (scene) => scene): Promise<Row> {
   vi.unstubAllEnvs();
   for (const k of ['AI_SEATING_GROUPS', 'AI_DESIGN_RULES', 'AI_DESIGN_RULES_OVERRIDES']) vi.stubEnv(k, '');
   for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
-  return runScene(scenes().find((s) => s.id === id)!, true);
+  return runScene(edit(scenes().find((s) => s.id === id)!), true);
 }
+/**
+ * s31-3 without its sofa: the orphan-coffee situation (a coffee table and no seat to serve) made explicit. Until 2026-11-29 the bench
+ * lost the sofa of s31-3 by accident (imported capture products crowded it out of the candidate list), and this test relied on it.
+ */
+const withoutSofa = (scene: BenchScene): BenchScene => ({ ...scene, items: scene.items.filter((i) => catalogue[i.productKey]?.category !== 'kanepe') });
 const SHADOW = { AI_SEATING_GROUPS: '1', AI_DESIGN_RULES: 'shadow' }, ACTIVE = { AI_SEATING_GROUPS: '1', AI_DESIGN_RULES: 'active' };
 const COFFEE_ON = { ...ACTIVE, AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:active' };
 const poses = (r: Row) => JSON.stringify(r.finalScene.items.map((i) => [i.id, i.productId, i.position, i.rotationY]));
@@ -29,7 +36,7 @@ const bySlug = (r: Row, slug: string) => { const p = new Map(r.products); return
 
 describe('AI-31 C1 orphan coffee table on s31-3', () => {
   it('active: the coffee table stands on the TV axis between the unit and the dining table, and the mandatory checks pass', async () => {
-    const r = await arm('s31-3', COFFEE_ON);
+    const r = await arm('s31-3', COFFEE_ON, withoutSofa);
     expect(r.measurements.passed).toBe(true);
     const unit = bySlug(r, 'tv-unitesi')[0]!, coffee = bySlug(r, 'sehpa')[0]!, table = bySlug(r, 'yemek-masasi')[0]!;
     expect(Math.abs(coffee.position.x - unit.position.x)).toBeLessThanOrEqual(0.3);
@@ -39,13 +46,13 @@ describe('AI-31 C1 orphan coffee table on s31-3', () => {
     expect((r.seating as { orphanCoffee?: unknown }).orphanCoffee).toMatchObject({ moved: true });
   });
   it('active by default (owner rating 2026-11-25): the global active flag alone moves the coffee table like the override', async () => {
-    expect(poses(await arm('s31-3', ACTIVE))).toBe(poses(await arm('s31-3', COFFEE_ON)));
+    expect(poses(await arm('s31-3', ACTIVE, withoutSofa))).toBe(poses(await arm('s31-3', COFFEE_ON, withoutSofa)));
   });
   it('shadow (global shadow, or the rule overridden to shadow): the placement is the flag-only run and the rule reports a penalty', async () => {
     // the baseline keeps the same dining rules (servingPath moves the table under ACTIVE), only the coffee pass is off
-    const flagOnly = await arm('s31-3', { AI_SEATING_GROUPS: '1' }), activeNoCoffee = await arm('s31-3', { ...ACTIVE, AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:off' });
+    const flagOnly = await arm('s31-3', { AI_SEATING_GROUPS: '1' }, withoutSofa), activeNoCoffee = await arm('s31-3', { ...ACTIVE, AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:off' }, withoutSofa);
     for (const [env, plain] of [[SHADOW, flagOnly], [{ ...ACTIVE, AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:shadow' }, activeNoCoffee], [{ ...SHADOW, AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:shadow' }, flagOnly]] as const) {
-      const r = await arm('s31-3', env);
+      const r = await arm('s31-3', env, withoutSofa);
       expect(poses(r)).toBe(poses(plain));
       expect(rule(r, 'seating.orphanCoffee')).toMatchObject({ mode: 'shadow', status: 'penalty' });
       expect((r.seating as { orphanCoffee?: unknown }).orphanCoffee).toBeUndefined();

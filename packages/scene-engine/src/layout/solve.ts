@@ -413,13 +413,13 @@ function solveRetries(
   // take the length a standalone FLOOR item (a wardrobe) needed. When seats were actually re-seated and the winner leaves such an
   // item unplaced for want of room, the input is solved once more with re-seating off, with what the shared budget has left, and
   // kept by `keepReseatFallback` (the no-loss keep rule, or as many items with one more root and no root lost). E10b (spec
-  // 4.4.2): with importance it also runs for an essential left without room, of any anchor or group; the standalone trigger
+  // 4.4.2): with importance it also runs for an essential left without room, except chairs restricted to dining slots; the standalone trigger
   // stays (c34|3 on `e9e-hs`: without it a non-essential TV unit the fallback places is lost), and the keep rule never lets
   // the fallback give up an essential for it.
   let reseatFallback: 'kept' | 'rejected' | 'skipped' | undefined;
   if (
     reseatedSeats(input) > 0 &&
-    (hasRoomlessStandalone(input, winner) || roomlessEssentials(input, winner).size > 0)
+    (hasRoomlessStandalone(input, winner) || hasRoomlessEssentialOutsideDiningSlots(input, winner))
   ) {
     const rest = { cost: full.cost - spent.cost, total: full.total - spent.total };
     if (rest.cost > 0 && rest.total > 0) {
@@ -581,6 +581,16 @@ function reseatedSeatIds(input: LayoutInput): Set<string> {
   if (!parsed.success || !GROUP_OPTIONS.reseatBesideChains) return new Set();
   const effective = effectiveRelations(input, parsed.data);
   return new Set(parsed.data.items.filter((r) => r.beside && effective.get(r.item)?.pair?.rule === 'seat').map((r) => r.item));
+}
+
+/** Running without re-seating cannot trade a missing dining slot for a free-standing chair. */
+function hasRoomlessEssentialOutsideDiningSlots(input: LayoutInput, result: LayoutResult): boolean {
+  const roomless = roomlessEssentials(input, result);
+  if (!roomless.size) return false;
+  const parsed = LayoutRelationsSchema.safeParse(input.relations);
+  if (!parsed.success) return true;
+  const effective = effectiveRelations(input, parsed.data);
+  return [...roomless].some((id) => !effective.get(id)?.pair?.diningSeats);
 }
 
 /** Whether `result` leaves a FLOOR request outside every functional group unplaced `NO_FIT` / `WALKWAY_BLOCKED`. */
@@ -1331,7 +1341,12 @@ function solveWith(
   }
   const oldItems = new Map(original.items.map((i) => [i.id, i]));
   const dependencies = new Map(
-    relations.items.map((r) => [r.item, dependenciesOf(r).filter((id) => requests.has(id))]),
+    relations.items.map((r) => {
+      const effective = relationMap.get(r.item);
+      // A dining slot no longer depends on the chair the model placed it beside.
+      const dependencyRelation = effective?.pair?.diningSeats ? effective : r;
+      return [r.item, dependenciesOf(dependencyRelation).filter((id) => requests.has(id))];
+    }),
   );
   for (const request of input.requests) {
     const d = input.products.get(request.productId),
@@ -1702,7 +1717,8 @@ function solveWith(
             // E9c (review finding 1): a group-positioned item with a model zone keeps looking (up to 4x) while every scored
             // candidate is outside that zone, so the zone grid is reached and the explicit zone wins.
             // E9d.2: an intruding admissible candidate counts half.
-            if (isPerfect(score)) break;
+            // Dining slots are ordered by row balance and reachability; use the first admissible one.
+            if (relation.pair?.diningSeats || isPerfect(score)) break;
             good += score[2]! > 0 ? 0.5 : 1;
             if (
               good >= ADMISSIBLE_ALTERNATIVES &&

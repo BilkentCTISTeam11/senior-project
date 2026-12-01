@@ -209,7 +209,8 @@ export class CandidateQueryService {
       slotId: 'pinned', category: 'pinned', kind: 'OBJECT' as const, style: [], colour: [], material: [],
       priceMax: Number.MAX_SAFE_INTEGER,
     };
-    return ids.map((id): PinnedResult => {
+    // A repeated id is a quantity: it is looked up once and answered once per requested entry, in request order.
+    const verdictOf = (id: string): PinnedResult => {
       const row = rowById.get(id);
       const tagRow = tagById.get(id);
       if (!row || !tagRow || !row.available) return { id, reject: 'NOT_AVAILABLE' };
@@ -217,7 +218,9 @@ export class CandidateQueryService {
       const verdict = this.evaluate(row, tagRow, slot, room, undefined);
       if ('candidate' in verdict) return { id, candidate: verdict.candidate, categorySlug: row.categorySlug };
       return { id, reject: verdict.reject === 'fit' ? 'NO_FIT' : 'NO_USABLE_ASSET' };
-    });
+    };
+    const byId = new Map(ids.map((id) => [id, verdictOf(id)]));
+    return productIds.map((id) => byId.get(id)!);
   }
 
   private validate(slotInput: CandidateSlot, ctxInput: CandidateContext) {

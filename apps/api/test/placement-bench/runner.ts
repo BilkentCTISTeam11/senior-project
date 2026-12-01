@@ -20,6 +20,14 @@ export function livePlan(env: NodeJS.ProcessEnv): { mode: string; maxUsd: number
   return { mode: 'live-plan-only; no provider calls', maxUsd: cap };
 }
 
+/**
+ * Imported capture products enter the shared bench catalogue. The world sorts candidates by price and keeps the cheapest 10 BEFORE a scene
+ * filters its own products, so a cheap synthetic price let the captures (33 and growing, many sofas and rugs) crowd the bench scenes'
+ * own products out of the list and slots went unplaced (NO_MATCH). A price above every bench product keeps them last. Capture scenes pin
+ * or move their products, they never need to be found as candidates.
+ */
+const CAPTURE_PRICE = 100_000_000;
+
 export function importCaptures(dir: string): { scenes: BenchScene[]; found: number; skipped: number; duplicates: number } {
   if (!existsSync(dir)) return { scenes: [], found: 0, skipped: 0, duplicates: 0 };
   const files: string[] = [];
@@ -55,7 +63,7 @@ export function importCaptures(dir: string): { scenes: BenchScene[]; found: numb
       for (const [id, p] of input.products) {
         const key = `${prefix}-product-${productKeys.size + 1}`;
         productKeys.set(id, key);
-        catalogue[key] = { source: 'local-layout-capture; ids-only conversion', category: p.categorySlug ?? 'unknown', name: key, price: 10000, priceSynthetic: true,
+        catalogue[key] = { source: 'local-layout-capture; ids-only conversion', category: p.categorySlug ?? 'unknown', name: key, price: CAPTURE_PRICE, priceSynthetic: true,
           width: p.width, depth: p.depth, height: p.height, anchor: p.anchorType, allowed: p.allowedAnchors, carriesItems: p.carriesItems, fixtureType: (p.fixtureType ?? 'NONE') as NonNullable<import('../../src/ai/propose/__fixtures__/world').WorldProduct['fixtureType']> };
       }
       const requests = new Set(input.requests.map((r) => r.itemId));
@@ -65,9 +73,14 @@ export function importCaptures(dir: string): { scenes: BenchScene[]; found: numb
         return { id: r.itemId, productKey: productKeys.get(r.productId)!, position: old?.position ?? { x: 1 + n * .3, y: 0, z: 1 }, rotationY: old?.rotationY ?? 0, ...(old?.parentItemId ? { parentItemId: old.parentItemId } : {}) };
       });
       if (!items.length || items.some((i) => !i.productKey)) throw new Error('Empty/incomplete capture');
-      scenes.push({ id: `${input.allowMoveManual ? 'a' : 'b'}-${prefix}`, flow: input.allowMoveManual ? 'A' : 'B', roomType: items.some((i) => catalogue[i.productKey]!.category === 'yatak') ? 'BEDROOM' : 'LIVING', room: input.room,
+      scenes.push({ id: `${input.allowMoveManual ? 'a' : 'c'}-${prefix}`, flow: input.allowMoveManual ? 'A' : 'B', roomType: items.some((i) => catalogue[i.productKey]!.category === 'yatak') ? 'BEDROOM' : 'LIVING', room: input.room,
         items, fixed: input.scene.items.filter((i) => !requests.has(i.id)).map((i) => ({ id: i.id, productKey: productKeys.get(i.productId)!, position: i.position, rotationY: i.rotationY })),
-        pins: [], balconyOpeningIds: [], expectedReference: null, script: scriptedReplies.relations?.length && input.allowMoveManual ? 'recorded local relations (no live call)' : 'plausible-v1 (legacy flow inferred from allowMoveManual)', scriptedReplies: input.allowMoveManual ? scriptedReplies : undefined, expectedFailure: false });
+        // allowMoveManual false = a chat "place" card: replay it in its real mode (PLACE_ONLY, nothing moved, the products pinned in request
+        // order) with the model's recorded relations, not as a FULL_ROOM design with the bench's own relations.
+        ...(input.allowMoveManual ? {} : { placeOnly: true as const }),
+        pins: input.allowMoveManual ? [] : items.map((i) => i.productKey), balconyOpeningIds: [], expectedReference: null,
+        script: scriptedReplies.relations?.length ? 'recorded local relations (no live call)' : 'plausible-v1 (legacy flow inferred from allowMoveManual)',
+        scriptedReplies: scriptedReplies.relations?.length ? scriptedReplies : undefined, expectedFailure: false });
     } catch { skipped++; }
   }
   return { scenes, found: files.length, skipped, duplicates };

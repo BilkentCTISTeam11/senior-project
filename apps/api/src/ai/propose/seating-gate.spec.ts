@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { emptyScene, RoomDocumentSchema, type PlacedItem } from '@keyif/scene-schema';
 import type { ProductDims } from '@keyif/scene-engine';
 import { designRuleOptions, planSeatingGroup } from './seating-group';
+/** Design review 2026-11-29: the living-room quality terms ride on seating.allSeatsView. */
+const QUALITY = { aimArmchairs: true, centreTvWall: true, seatEndClear: true, coffeeComfort: true } as const;
 
 /** AI-29 r2 gate rule (windowBlock >= 3 is not ALREADY_GOOD while the best candidate has less), judged on injected generator costs. */
 const state = vi.hoisted(() => ({ bestWindowBlock: 0, layoutWindowBlock: 0, layoutScore: 10, layoutRugRule: 0, bestGlare: 0, layoutGlare: 0, scoreOf: null as null | ((items: PlacedItem[]) => number), bestClearance: 0, layoutClearance: 0 }));
@@ -111,11 +113,11 @@ describe('AI-31 C4/C5 options: conditional keys of designRuleOptions', () => {
     const base = designRuleOptions(env(''));
     expect(base.dining.designRules).toEqual({ servingPath: true, tableClearance: true });
     // seating.allSeatsView is active by default since the owner rating of 2026-11-25
-    expect(base.seating.designRules).toEqual({ screenGlare: true, allSeatsView: true });
+    expect(base.seating.designRules).toEqual({ screenGlare: true, allSeatsView: true, ...QUALITY });
     expect(designRuleOptions(env('seating.allSeatsView:shadow')).seating.designRules).toEqual({ screenGlare: true });
     const on = designRuleOptions(env('dining.tableClearance:active,seating.allSeatsView:active'));
     expect(on.dining.designRules).toEqual({ servingPath: true, tableClearance: true });
-    expect(on.seating.designRules).toEqual({ screenGlare: true, allSeatsView: true });
+    expect(on.seating.designRules).toEqual({ screenGlare: true, allSeatsView: true, ...QUALITY });
     expect(designRuleOptions(env('dining.tableClearance:shadow,seating.allSeatsView:off')).dining.designRules).toEqual({ servingPath: true });
   });
 });

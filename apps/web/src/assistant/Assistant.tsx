@@ -43,6 +43,7 @@ import { readChatEvents, type ChatEvent } from './sse';
 import { ctaPrimary, ctaSecondary, ctaText, safeImage } from './styles';
 import { DictationControl } from './DictationControl';
 import { useDictation } from './useDictation';
+import { saveOpenDesignBeforeChat } from './saveBeforeChat';
 
 const upgradeDetailsSchema = z.object({
   currentPlan: z
@@ -478,6 +479,9 @@ function AssistantSession({
         id = created.id;
         rememberConversation(id);
       }
+      if (run.signal.aborted) return;
+      // The tools read the saved design: save what the editor still holds unsaved (a card just applied) before the message goes out.
+      if (authenticated) await saveOpenDesignBeforeChat(designId);
       if (run.signal.aborted) return;
       scrollToQuestion.current = true;
       setMessages((old) => [

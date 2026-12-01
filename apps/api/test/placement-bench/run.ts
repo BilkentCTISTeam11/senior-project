@@ -21,7 +21,7 @@ export async function runScene(scene: BenchScene, traceEnabled = true, relationR
     } : undefined }, { ...DEFAULT_OPTIONS, existingSuggestions: false });
   const input: PipelineInput = {
     roomId: uuid(1), designId: uuid(2), userId: 'bench-user', baseVersion: 1, operationId: `prop-${scene.id.padEnd(10, '0')}`,
-    mode: scene.flow === 'A' ? 'PLACE_ONLY' : 'FULL_ROOM', allowMoveManual: scene.flow === 'A',
+    mode: scene.flow === 'A' || scene.placeOnly ? 'PLACE_ONLY' : 'FULL_ROOM', allowMoveManual: scene.flow === 'A',
     room: scene.room, working, stored: working, priceBand: null, brief: `A benchmark ${scene.roomType.toLowerCase()} room.`, startedAt: Date.now(),
     pinned: scene.pins.map((key) => ({ id: key, categorySlug: catalogue[key]!.category, candidate: toCandidate(world.byId.get(key)!) })),
     lease: { subject: 'bench', renew: async () => undefined, release: async () => undefined }, maxNewItems: null, styles: ['modern'], existingSuggestions: false,

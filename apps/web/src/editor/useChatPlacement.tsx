@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useAuthStore } from '../auth/auth.store';
+import { meQueryKey, type Me } from '../auth/auth.api';
+import { newBlockIssues } from './ai/mergeProposal';
 import { useAiStore } from './ai/ai.store';
 import { useEditorStore } from './editor.store';
-import { intentKey, needsProposalView, useAiPanelStore } from './ai-panel/ai-panel.store';
+import { intentKey, useAiPanelStore } from './ai-panel/ai-panel.store';
 import { isReplaceableProduct } from './replaceFit';
 import { fetchProductsBatch } from './editor.api';
 import { effectiveFit, roomOpenings } from '@keyif/scene-engine';
@@ -15,8 +18,8 @@ import { openingFitContext, type ApplyOpeningProduct } from './newRoomDefaults';
 
 const context = { designId: z.string().uuid(), userId: z.string().min(1), cardId: z.string().min(1).max(128).optional() };
 const intentSchema = z.discriminatedUnion('kind', [
-  z.object({ ...context, kind: z.literal('place'), productIds: z.array(z.string().uuid()).min(1).max(6).refine((ids) => new Set(ids).size === ids.length) }),
-  z.object({ ...context, kind: z.literal('rearrange'), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
+  z.object({ ...context, kind: z.literal('place'), note: z.string().max(200).optional(), productIds: z.array(z.string().uuid()).min(1).max(12) }),
+  z.object({ ...context, kind: z.literal('rearrange'), productIds: z.array(z.string().uuid()).min(1).max(12).optional(), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
   z.object({ ...context, kind: z.literal('replace'), itemId: z.string().min(1).max(128), productId: z.string().uuid() }),
   z.object({ ...context, kind: z.literal('remove'), itemIds: z.array(z.string().min(1).max(128)).min(1).max(8).refine((ids) => new Set(ids).size === ids.length) }),
   z.object({ ...context, kind: z.literal('opening_product'), openingId: z.string().min(1).max(64), productId: z.string().uuid() }),
@@ -29,6 +32,8 @@ const outcomeOf = (intent: Intent, outcome: Parameters<ReturnType<typeof useAiPa
   useAiPanelStore.getState().setReplaceOutcome(intentKey(intent), outcome);
 const failedWith = (intent: Intent, reason: string) => outcomeOf(intent, { status: 'failed', reason });
 const HIGHLIGHT_MS = 1500;
+/** How long a ready proposal may wait for its products and validation before it is thrown away and the card says it took too long. */
+const REVIEW_WAIT_MS = 15000;
 /** Brief outline on the changed item (the editor's hover outline): static, no camera move, so nothing to tone down for reduced motion. */
 function highlightItem(itemId: string) {
   const { setHoveredItem } = useEditorStore.getState();
@@ -55,7 +60,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     if (scope.current !== nextScope) { scope.current = nextScope; queueMicrotask(() => { if (mounted.current) setBlocked(null); }); }
     mounted.current = true;
     return () => {
-      mounted.current = false; active.current?.abort(); watching.current?.(); watching.current = null; pending.current = null; useAiPanelStore.getState().clearApplying();
+      mounted.current = false; active.current?.abort(); watching.current?.(); watching.current = null; pending.current = null; useAiPanelStore.getState().clearApplying(); useAiPanelStore.getState().setInlinePlacement(false);
       const panel = useAiPanelStore.getState();
       if (panel.intent && panel.intent.value.designId === designId && panel.intent.value.userId === userId) panel.clearPlacement(panel.intent.id);
       if (panel.blockedPlacement && panel.blockedPlacement.designId === designId && panel.blockedPlacement.userId === userId) panel.setBlockedPlacement(null);
@@ -69,18 +74,73 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     const ai = useAiStore.getState();
     return ai.phase === 'pending' || ai.phase === 'review' || Boolean(ai.resume) || ai.resumeBlocked || useEditorStore.getState().aiPhase !== 'idle' && ai.phase !== 'error' && ai.phase !== 'applied';
   };
-  /** The card says "opened" once the request starts; if the proposal then ends in an error, the card goes back to failed so it can be tried again. */
+  /**
+   * A confirmed place / rearrange card puts the result straight into the room and never opens the AI proposal view: the proposal is
+   * requested in the background and, once it is ready and checked exactly as the review checks it (no new blocking issue, within the
+   * placement quota, nothing unsafe), applied as ONE undoable step. When it cannot be applied the proposal is thrown away and the card
+   * says why, so the user can ask again; nothing is left behind in the AI panel.
+   */
+  // The plan's placement limit is read from the cached profile when the proposal is ready (the review reads the same value); without a client or profile it is unknown, as in the review.
+  const queryClient = useContext(QueryClientContext);
+  const placementLimit = () => queryClient?.getQueryData<Me>(meQueryKey)?.entitlements.placementsPerDesign.limit ?? null;
   const watchProposal = (intent: Intent) => {
     watching.current?.();
-    const stop = () => { unwatch(); if (watching.current === unwatch) watching.current = null; };
-    const unwatch = useAiStore.subscribe((state) => {
-      if (state.phase === 'pending') return;
-      if (state.phase === 'error') failedWith(intent, 'assistant.design.proposalFailed');
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let finished = false;
+    let recheck = false;
+    const stop = () => { finished = true; useAiPanelStore.getState().setInlinePlacement(false); if (timer) clearTimeout(timer); unwatch(); if (watching.current === unwatch) watching.current = null; };
+    // Development only: why a card did not place (the card shows the user-facing reason, this adds the numbers).
+    const giveUp = (reason: string, detail?: Record<string, unknown>) => {
+      if (import.meta.env.DEV) console.debug('[chat-placement] gave up', reason, detail ?? {});
+      stop(); useAiStore.getState().discard(); notice(reason); failedWith(intent, reason);
+    };
+    const settle = (state: ReturnType<typeof useAiStore.getState>) => {
+      if (finished || state.phase === 'pending') return;
+      if (state.phase === 'error') { stop(); failedWith(intent, 'assistant.design.proposalFailed'); return; }
+      if (state.phase !== 'review') { stop(); outcomeOf(intent, null); return; } // discarded or applied by hand meanwhile: the card is pending again
+      if (state.productsStatus === 'error') { giveUp('assistant.design.placeFailed', { at: 'products' }); return; }
+      if (state.productsStatus !== 'ready' || !state.review) return; // the product batch of the review is still loading
+      if (state.previewError) { giveUp('assistant.design.placeFailed', { at: 'preview', error: state.previewError }); return; }
+      if (!state.previewScene) {
+        // The store sets the review first and computes the preview right after, inside the same call: a null scene here is "not computed yet".
+        // It only means "nothing placeable" if it is still null once that call is over (a later update runs `settle` again with the scene).
+        if (!recheck) {
+          recheck = true;
+          queueMicrotask(() => {
+            recheck = false;
+            const now = useAiStore.getState();
+            if (finished || now.phase !== 'review' || now.productsStatus !== 'ready' || !now.review || now.previewScene || now.previewError) return;
+            giveUp(intent.kind === 'rearrange' ? 'assistant.design.moveNothing' : 'assistant.design.placeNothing', { at: 'preview-scene-null' });
+          });
+        }
+        return;
+      }
+      if (!state.previewValidation) return; // validation runs (debounced on phones)
+      const editor = useEditorStore.getState();
+      const limit = placementLimit();
+      if (limit !== null && state.previewScene.items.length > limit) { giveUp('assistant.design.placeQuota', { limit, items: state.previewScene.items.length }); return; }
+      const blockIssues = newBlockIssues(editor.validation, state.previewValidation);
+      if (state.suggestionUnsafe || blockIssues.length > 0) { giveUp('assistant.design.placeBlocked', { unsafeSuggestion: state.suggestionUnsafe, issues: blockIssues.map((issue) => ({ code: issue.code, itemIds: issue.itemIds })) }); return; }
       stop();
-    });
+      queueMicrotask(() => {
+        if (!valid(intent)) { useAiStore.getState().discard(); outcomeOf(intent, null); return; }
+        const before = useEditorStore.getState().scene;
+        const result = useAiStore.getState().applySelected();
+        if (!result.ok) { useAiStore.getState().discard(); failedWith(intent, 'assistant.design.placeFailed'); return; }
+        const first = useAiStore.getState().applied?.itemIds[0];
+        notice('assistant.design.placedInRoom');
+        outcomeOf(intent, { status: 'applied', itemId: first ?? '', before, after: useEditorStore.getState().scene });
+        if (first) highlightItem(first);
+      });
+    };
+    const unwatch = useAiStore.subscribe(settle);
     watching.current = unwatch;
+    useAiPanelStore.getState().setInlinePlacement(true);
+    timer = setTimeout(() => { if (!finished && useAiStore.getState().phase === 'review') giveUp('assistant.design.placeTimeout', { productsStatus: useAiStore.getState().productsStatus, hasReview: Boolean(useAiStore.getState().review), hasScene: Boolean(useAiStore.getState().previewScene), hasValidation: Boolean(useAiStore.getState().previewValidation) }); }, REVIEW_WAIT_MS);
+    settle(useAiStore.getState());
   };
-  const block = (intent: Intent) => { outcomeOf(intent, null); if (needsProposalView(intent) || useEditorStore.getState().sheet !== 'ai') useEditorStore.getState().openSheet('ai'); pending.current = intent; setBlocked(intent); useAiPanelStore.getState().setBlockedPlacement(intent); };
+  // An open panel stays as it is: its strip offers 'discard and start'; only a closed one is opened.
+  const block = (intent: Intent) => { outcomeOf(intent, null); if (useEditorStore.getState().sheet !== 'ai') useEditorStore.getState().openSheet('ai'); pending.current = intent; setBlocked(intent); useAiPanelStore.getState().setBlockedPlacement(intent); };
   async function execute(intent: Intent) {
     if (!valid(intent)) return;
     active.current?.abort();
@@ -186,14 +246,13 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     // A targeted move (items the user named in chat) moves only those items; the ids must still be in the scene the editor shows now.
     const targets = intent.kind === 'rearrange' ? intent.moveItemIds : undefined;
     if (targets && !targets.every((id) => editor.scene?.items.some((item) => item.id === id))) { notice('assistant.design.itemMissing'); failedWith(intent, 'assistant.design.itemMissing'); return; }
-    // The proposal view takes over from here, so the card's result is "opened"; a blocked or refused start puts the card back.
+    // The proposal is requested in the background and applied when ready (see `watchProposal`); a blocked or refused start puts the card back.
     outcomeOf(intent, { status: 'applying' });
-    editor.openSheet('ai');
     const currentAi = useAiStore.getState();
     const previous = currentAi.form;
-    currentAi.setForm({ mode: 'PLACE_ONLY', pins: intent.kind === 'place' ? intent.productIds : [], moveConsent: intent.kind === 'rearrange', moveItemIds: targets, moveReferenceItemId: targets && intent.kind === 'rearrange' ? intent.moveReferenceItemId : undefined,
-      brief: intent.kind === 'rearrange' ? intent.note?.trim() || t('assistant.design.rearrangeBrief') : t('assistant.design.brief'), min: null, max: null });
-    if (currentAi.submit()) { outcomeOf(intent, { status: 'applied', itemId: '', before: null, after: null }); watchProposal(intent); }
+    currentAi.setForm({ mode: 'PLACE_ONLY', pins: intent.productIds ?? [], moveConsent: intent.kind === 'rearrange', moveItemIds: targets, moveReferenceItemId: targets && intent.kind === 'rearrange' ? intent.moveReferenceItemId : undefined,
+      brief: intent.kind === 'rearrange' ? intent.note?.trim() || t('assistant.design.rearrangeBrief') : intent.note?.trim() ? `${t('assistant.design.brief')} ${intent.note.trim()}` : t('assistant.design.brief'), min: null, max: null });
+    if (currentAi.submit()) watchProposal(intent);
     else if (unresolved()) { currentAi.setForm(previous); block(intent); }
     else { notice('assistant.design.cannotStart'); failedWith(intent, 'assistant.design.cannotStart'); }
   }

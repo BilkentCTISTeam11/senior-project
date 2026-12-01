@@ -46,8 +46,8 @@ export class ProposeDto {
   @ApiPropertyOptional({ description: 'Consent to move the design\'s own items; only with mode PLACE_ONLY.' })
   @IsOptional() @IsBoolean() allowMoveManual?: boolean;
 
-  @ApiPropertyOptional({ type: [String], description: 'Products the user chose (OBJECT, non-opening, non-bundle).' })
-  @IsOptional() @ArrayMaxSize(12) @ArrayUnique() @IsUUID('all', { each: true }) pinnedProductIds?: string[];
+  @ApiPropertyOptional({ type: [String], description: 'Products the user chose (OBJECT, non-opening, non-bundle). A product id repeated N times asks for N of it (4 chairs = the same id four times); at most 12 in all.' })
+  @IsOptional() @ArrayMaxSize(12) @IsUUID('all', { each: true }) pinnedProductIds?: string[];
 
   @ApiPropertyOptional({ description: 'The editor\'s current SceneDocument; absent means the saved scene.' })
   @IsOptional() @IsObject() scene?: Record<string, unknown>;

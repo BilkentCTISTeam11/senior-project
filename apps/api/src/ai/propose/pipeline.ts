@@ -3,7 +3,7 @@ import { spreadByPrice } from '../price-spread';
 import {
   BAR_STOOLS, CURTAIN_CATEGORIES, DINING_CHAIR, DINING_TABLE, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
   createRuleCaches, designRulesMode, evaluateRules, ruleModes,
-  convexPolygonsOverlap, footprintCorners, footprintOf, itemDims, openingHoleOf, orphanRoomTypeOk, placeAccents, placeOrphanCoffee, previousAnchorsOf, previousSurfaceBindingsOf, roomOpenings, solveLayout, validateScene,
+  convexPolygonsOverlap, footprintCorners, footprintOf, itemDims, openingHoleOf, orphanRoomTypeOk, placeAccents, placeOrphanCoffee, polygonDistance, previousAnchorsOf, previousSurfaceBindingsOf, roomOpenings, solveLayout, validateScene,
   type CostSummary, type LayoutContext, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
@@ -24,7 +24,9 @@ import { compactFirst, compactPlan, type CompactPlan } from './compact';
 import { requestedFloorItems, ROOM_OVER_CAPACITY, roomCapacity } from './capacity';
 import { composeFinishes } from './compose';
 import { densityCapFor, densityDrops } from './density';
+import { mixedKitchenPlans } from './mixed-kitchen-zoning';
 import { rankOpeningProducts } from './opening-resize';
+import { activeDiningCost, clearLivingRugs, isLivingMember, isLivingSeat, mixedPlaceGeometry } from './place-mixed-dining';
 import { pinnedPick, type PinnedProduct } from './pinned';
 import { enforceTargetedLock, targetedBriefNote, targetedMoveIds, type TargetedReference } from './targeted-move';
 import { AiProposalFailedException } from './propose.errors';
@@ -34,7 +36,9 @@ import {
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
 import { promptText, safeNote, unmetOf } from './sanitize';
 import { retargetSeats } from './seat-retarget';
-import { ALREADY_GOOD_MARGIN, BEDROOM_INPUT_MARGIN, MAX_SEATING_ATTEMPTS, committedCandidateFields, planSeatingGroup, resolveIntent, TV_WALL_MOVED_GLARE, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingPlan, type SeatingPlanArgs, type SeatingRecord } from './seating-group';
+import { groupsDesignerScore, livingDesignerScore, livingFloorCheck, livingResultWorse } from './living-guard';
+import { jointZonePlans, type JointPair } from './joint-zoning';
+import { ALREADY_GOOD_MARGIN, BEDROOM_INPUT_MARGIN, MAX_SEATING_ATTEMPTS, activeGeneratorRuleIds, committedCandidateFields, planSeatingGroup, resolveIntent, TV_WALL_MOVED_GLARE, MIXED_ZONE_CLEARANCE_M, seatingGeneratorEnabled, placeMixedDiningEnabled, placeViaGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingPlan, type SeatingPlanArgs, type SeatingRecord } from './seating-group';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
@@ -63,6 +67,11 @@ interface SolvedArrangement {
   seating?: SeatingRecord; committedIds?: string[];
   /** AI-31 C1: what the orphan coffee table pass did (set only when the rule was active and the pass had something to say). */
   orphanCoffee?: { moved: boolean; itemId?: string; reason?: string };
+}
+
+interface RestRelations {
+  aliases: string;
+  parsed: RelationsParse;
 }
 
 /** Seam over the pure solver; inline in v1, a worker thread later (the worst case bounds the event loop near 3 s). */
@@ -1290,6 +1299,20 @@ export class ProposalPipeline {
     }
     if (!seatingGroupsEnabled()) return plain();
     if (input.mode === 'FULL_ROOM') return this.arrangeFullRoom(runner, input, instances, fixed, catalog, brief, preSolveUnplaced);
+    if (input.mode === 'PLACE_ONLY' && !input.allowMoveManual && placeMixedDiningEnabled() && seatingGeneratorEnabled() && designRulesMode() === 'active') {
+      const categories = instances.map((i) => i.category);
+      const existing = input.working.items.map((i) => catalog.dims.get(i.productId)?.categorySlug ?? '');
+      const all = [...categories, ...existing];
+      if (all.includes(DINING_TABLE) && all.filter((c) => c === DINING_CHAIR).length >= 2 && all.some(isLivingSeat)
+        && (categories.includes(DINING_TABLE) || categories.some(isLivingSeat))) {
+        return this.arrangeMixedPlace(runner, input, instances, fixed, catalog, brief, preSolveUnplaced);
+      }
+    }
+    // Products the user chose and the design's own items stay where they are (a chat "place" card): the new ones are a from-scratch group
+    // next to fixed items, exactly what the FULL_ROOM path plans, so they get the same group generator and design rules instead of the
+    // bare solver (owner 2026-11-25: a table and sofa placed from one card stood hard against each other). Experimental, behind
+    // AI_PLACE_VIA_GENERATOR: it lost an item in three owner-rated bench scenes (b-wide, b-irregular, b-balcony) and is not yet safe.
+    if (placeViaGeneratorEnabled() && input.mode === 'PLACE_ONLY' && !input.allowMoveManual && instances.length > 0) return this.arrangeFullRoom(runner, input, instances, fixed, catalog, brief, preSolveUnplaced);
     if (input.mode !== 'PLACE_ONLY' || !input.allowMoveManual) return plain();
     const movedInstances = instances.filter((i) => i.moved);
     const planArgs: Omit<SeatingPlanArgs, 'requests'> = {
@@ -1359,6 +1382,125 @@ export class ProposalPipeline {
     return { ...today, seating: { ...plan.record, outcome: 'FALLBACK', fallbackReason: reason, reasons: [reason], tvWallKept: undefined, committedIds: undefined, attempts } };
   }
 
+  /** Keep the ordinary chat placement unless a complete, validated mixed layout improves its dining rules. */
+  private async arrangeMixedPlace(
+    runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
+    brief: Brief | null, preSolveUnplaced: PreUnplaced[],
+  ): Promise<SolvedArrangement> {
+    const todayPre: PreUnplaced[] = [];
+    const today = await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, todayPre);
+    const requested = input.seatingIntent ?? 'auto';
+    const categoryOf = (item: PlacedItem) => catalog.dims.get(item.productId)?.categorySlug ?? '';
+    const intent = resolveIntent(requested, today.result.scene.items.map(categoryOf));
+    const record: SeatingRecord = { flag: true, requested, intent, group: 'mixed', outcome: 'FALLBACK', reasons: [] };
+    const fallback = (reason: string, extra: Partial<SeatingRecord> = {}): SolvedArrangement => {
+      preSolveUnplaced.push(...todayPre);
+      return { ...today, seating: { ...record, ...extra, group: 'mixed', outcome: reason === 'ALREADY_GOOD' ? 'ALREADY_GOOD' : 'FALLBACK',
+        reasons: [reason], fallbackReason: reason, committedIds: undefined, tvWallKept: undefined } };
+    };
+    if (today.result.status !== 'COMPLETE' && today.result.status !== 'PARTIAL') return fallback(`TODAY_${today.result.status}`);
+    const baseline: LayoutInput = {
+      room: input.room, scene: today.result.scene, products: catalog.dims, fixtures: catalog.fixtures,
+      requests: [], relations: today.relations, allowMoveManual: false, deviceTier: 'touch', ...contextField(input, brief),
+    };
+    const { tables, chairs, seats, gap } = mixedPlaceGeometry(baseline);
+    const table = tables[0];
+    // Both dining rules report on one table. A card with several tables needs explicit group membership.
+    if (!table || tables.length !== 1 || table.anchor !== 'FLOOR' || table.parentItemId || !seats.length) return fallback('NO_SINGLE_MIXED_GROUP');
+    const byId = new Map(instances.map((i) => [i.requestId, i]));
+    const placed = new Set(today.result.placed.map((i) => i.id));
+    const newTable = placed.has(table.id);
+    const diningChairs = chairs.filter((chair) => newTable ? placed.has(chair.id) : gap(table, chair) <= 0.3);
+    if (diningChairs.length < 2 || (!newTable && !seats.some((seat) => placed.has(seat.id)))) return fallback('NO_SINGLE_MIXED_GROUP');
+    const baselineCost = activeDiningCost(baseline);
+    if (baselineCost === undefined) return fallback('DINING_COST_UNAVAILABLE');
+    if (baselineCost === 0) return fallback('ALREADY_GOOD');
+
+    // With a saved table its poses are immutable. In that direction, try moving only the new living group.
+    const livingIds = new Set(today.result.placed.filter((item) => isLivingMember(categoryOf(item))).map((item) => item.id));
+    // Seats and their attachments are fixed obstacles when the dining group moves.
+    for (const item of today.result.placed) {
+      if (item.parentItemId && livingIds.has(item.parentItemId)) livingIds.add(item.id);
+    }
+    const living = today.result.placed.filter((item) => livingIds.has(item.id));
+    const members = newTable ? [table, ...diningChairs] : living;
+    const plannerScene = { ...baseline.scene, items: [
+      ...input.working.items, ...living, ...(newTable ? members : diningChairs.filter((chair) => placed.has(chair.id))),
+    ] };
+    const plan = planSeatingGroup({
+      room: input.room, working: plannerScene, products: catalog.dims, fixtures: catalog.fixtures,
+      requests: members.map((item) => ({
+        itemId: item.id, productId: item.productId, variantId: item.variantId, assetVersion: item.assetVersion,
+        anchor: item.anchor, ...importanceOfInstance(byId.get(item.id)!),
+      })),
+      requested, rearrangeOnly: true, allowMoveManual: false, generator: true, mixed: true, ...contextField(input, brief),
+      // Living candidates are ranked for seating quality. Check their dining clearance before spending a rest solve.
+      ...(!newTable ? { maxCandidates: 16, traceTop: 16 } : {}),
+    });
+    if (!plan.committed) return fallback(plan.record.fallbackReason ?? 'NO_FEASIBLE_CANDIDATE', plan.record);
+
+    const blockKey = (issue: ValidationResult['issues'][number]) => JSON.stringify([issue.code, [...issue.itemIds].sort(), issue.details?.kind]);
+    const blocks = new Set(today.result.validation.issues.filter((issue) => issue.severity === 'BLOCK').map(blockKey));
+    const attempts: NonNullable<SeatingRecord['attempts']> = [];
+    let restSolves = 0;
+    for (const { rank, items } of [{ rank: 1, items: plan.committed }, ...(plan.alternatives ?? [])]) {
+      if (restSolves >= MAX_SEATING_ATTEMPTS) break;
+      const candidate = withCommitted(plannerScene, items);
+      const candidateTable = items.find((item) => item.id === table.id) ?? table;
+      const rugAdjustments = clearLivingRugs({ ...baseline, scene: candidate }, candidateTable, placed);
+      if (!rugAdjustments) { attempts.push({ rank, reason: 'GROUP_CLEARANCE' }); continue; }
+      const baseScene = withCommitted(candidate, rugAdjustments);
+      const held = baseScene.items.filter((i) => placed.has(i.id));
+      const heldIds = new Set(held.map((i) => i.id));
+      const committedRows = held.map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
+      const rest = instances.filter((i) => !heldIds.has(i.requestId));
+      const pre: PreUnplaced[] = [];
+      let solved: SolvedArrangement;
+      try {
+        restSolves++;
+        solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent });
+      } catch {
+        pipelineLogger.warn({ code: 'AI_MIXED_PLACE_REST_SOLVE_FAILED' });
+        attempts.push({ rank, reason: 'REST_SOLVE_FAILED' });
+        break;
+      }
+      const result = solved.result;
+      if (result.status === 'BASELINE_BLOCKED' || result.status === 'INVALID_INPUT') {
+        attempts.push({ rank, reason: `REST_SOLVE_${result.status}` });
+        continue;
+      }
+      const finalIds = new Set(result.scene.items.map((i) => i.id));
+      const placedNow = new Set([...heldIds, ...result.placed.map((i) => i.id)]);
+      if (baseline.scene.items.some((i) => !finalIds.has(i.id)) || [...placed].some((id) => !placedNow.has(id))
+        || result.unplaced.some((item) => placed.has(item.itemId)) || pre.some((item) => item.itemId && placed.has(item.itemId))) {
+        attempts.push({ rank, reason: 'REST_ITEM_UNPLACED' });
+        continue;
+      }
+      if (result.validation.issues.some((issue) => issue.severity === 'BLOCK' && !blocks.has(blockKey(issue)))
+        || result.unreachableOpeningIds.some((id) => !today.result.unreachableOpeningIds.includes(id))) {
+        attempts.push({ rank, reason: 'REST_VALIDATION_WORSE' });
+        continue;
+      }
+      const scored = { ...baseline, scene: result.scene, relations: solved.relations };
+      const finalGroup = mixedPlaceGeometry(scored);
+      if (finalGroup.tables.length !== 1) { attempts.push({ rank, reason: 'NO_SINGLE_MIXED_GROUP' }); continue; }
+      if (!finalGroup.hasClearance(finalGroup.tables[0]!)) { attempts.push({ rank, reason: 'GROUP_CLEARANCE' }); continue; }
+      const cost = activeDiningCost(scored);
+      if (cost === undefined) { attempts.push({ rank, reason: 'DINING_COST_UNAVAILABLE' }); continue; }
+      if (cost >= baselineCost) {
+        attempts.push({ rank, reason: 'DINING_COST_NOT_LOWER' });
+        continue;
+      }
+      attempts.push({ rank });
+      preSolveUnplaced.push(...pre);
+      return { ...solved, committedIds: [...heldIds], seating: { ...plan.record, ...committedCandidateFields(plan.record, rank, heldIds),
+        group: 'mixed', committedRank: rank, attempts,
+        notes: [...((rank === 1 ? plan.record.notes : undefined) ?? []), ...(rugAdjustments.length ? ['LIVING_RUG_SHIFTED'] : [])] } };
+    }
+    const rejected = attempts.find((attempt) => attempt.reason !== 'GROUP_CLEARANCE') ?? attempts[0]!;
+    return fallback(rejected.reason!, { ...plan.record, attempts });
+  }
+
   /**
    * AI-31 T7 (owner decision 2026-11-24, option a): a rearrange that moves living seating and a dining table together. The moved requests
    * split into the dining set (table, chairs) and the seating set (everything else); each set is planned alone (`mixed`: the seating plan
@@ -1368,7 +1510,11 @@ export class ProposalPipeline {
    * - A group whose keeper is today's solver stays with the solver; it is gated again on the rest-solve result it will really ship with.
    * - Any other group with a feasible candidate commits it (rank 1, then its alternatives), like the single-group path.
    * Every gated group approved on today's solver: today's result (ALREADY_GOOD). Otherwise attempt i commits every kept input plus option i
-   * of each generated group; a lost rest-solve, a failed re-gate, or generated groups that overlap, tries the next one. Nothing to commit,
+   * of each generated group; a lost rest-solve, a failed re-gate, generated groups that overlap, or a generated lone sofa closer than its
+   * `zoneClearanceM` to the dining furniture of that solve (ZONE_CLEARANCE), tries the next one. When that fails for a TV living group (not kept
+   * at its input), joint zoning (`jointZoning`, owner decision A 2026-11-30) plans both groups together, the dining group moving to one end of the
+   * room; then the never-worse input keep (FALLBACK_INPUT_KEPT). A committed living group (solver-left or generated, not at its input) must
+   * also pass the absolute floor (`livingFloorCheck`, LIVING_BELOW_FLOOR), so a bad input never lets a bad result through. Nothing to commit,
    * or every attempt failed: the ghost-fix result with the MIXED_GROUPS record (the old behaviour; after attempts, with the last reason).
    */
   private async mixedGroupsGate(
@@ -1379,7 +1525,8 @@ export class ProposalPipeline {
     const isDining = (r: LayoutRequest) => [DINING_TABLE, DINING_CHAIR].includes(catalog.dims.get(r.productId)?.categorySlug ?? '');
     const subs: { group: Group; plan: SeatingPlan }[] = [
       { group: 'dining', plan: planSeatingGroup({ ...args, mixed: true, requests: requests.filter(isDining) }) },
-      { group: 'seating', plan: planSeatingGroup({ ...args, mixed: true, requests: requests.filter((r) => !isDining(r)) }) },
+      // Capture 013a8fe84f86bf93: the living group keeps 0.9 m to the (fixed) dining furniture and never watches TV across it.
+      { group: 'seating', plan: planSeatingGroup({ ...args, mixed: true, diningZoneClearanceM: MIXED_ZONE_CLEARANCE_M, requests: requests.filter((r) => !isDining(r)) }) },
     ];
     const groups: NonNullable<SeatingRecord['groups']> = {};
     for (const { group, plan } of subs) {
@@ -1391,7 +1538,15 @@ export class ProposalPipeline {
       return { ...(await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true })), seating: { ...record, groups, ...extra } };
     };
     const gated = subs.filter((s) => s.plan.committed && s.plan.gate);
-    if (!gated.length) return ghostFix();
+    // Never-worse guard (capture 013a8fe84f86bf93): a TV living group whose own plan fell back, or whose committed result scores worse than
+    // its input (living-guard.ts), keeps its INPUT poses instead of a free re-solve, when the result with them stays valid.
+    const polygon = input.room.floorPolygon as [number, number][];
+    const livingIds = new Set(requests.filter((r) => !isDining(r)).map((r) => r.itemId));
+    const livingInput = input.working.items.filter((x) => livingIds.has(x.id));
+    const inputScore = livingInput.length ? livingDesignerScore(input.working.items, catalog.dims, polygon) : undefined;
+    const seatingPlan = subs.find((s) => s.group === 'seating')!.plan;
+    const guardable = !!inputScore;
+    if (!gated.length && !(guardable && !seatingPlan.committed)) return ghostFix();
     const todayPre: typeof preSolveUnplaced = [];
     const today = await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, todayPre);
     const kept: { group: Group; plan: SeatingPlan; items: PlacedItem[] }[] = [];
@@ -1414,12 +1569,26 @@ export class ProposalPipeline {
         generated.push({ group, plan, options: [{ rank: 1, items: plan.committed! }, ...(plan.alternatives ?? [])].slice(0, MAX_SEATING_ATTEMPTS) });
       }
     }
-    // Every gated group approved today's solver layout (the single-group ALREADY_GOOD path): today's result, nothing committed.
-    if (!kept.length && !generated.length) {
-      preSolveUnplaced.push(...todayPre);
-      return { ...today, seating: { ...record, outcome: 'ALREADY_GOOD', reasons: ['ALREADY_GOOD'], fallbackReason: 'ALREADY_GOOD', group: 'mixed', groups } };
+    const sceneOf = (r: LayoutResult) => (r.status === 'COMPLETE' || r.status === 'PARTIAL' ? r.scene.items : []);
+    const livingWorse = (items: PlacedItem[]) => guardable && livingResultWorse(inputScore, livingDesignerScore(items, catalog.dims, polygon));
+    // Absolute floor (owner run 0a300935adf86212): a living group the solver or generator placed must pass the designer checks on its own
+    // (living-guard.ts `livingFloorCheck`), not only score no worse than a bad input. A living group standing exactly at its input is exempt.
+    const atInput = (items: PlacedItem[]) => livingInput.every((a) => {
+      const b = items.find((x) => x.id === a.id);
+      return !!b && Math.abs(b.position.x - a.position.x) < 1e-6 && Math.abs(b.position.z - a.position.z) < 1e-6 && Math.abs(b.rotationY - a.rotationY) < 1e-6;
+    });
+    const belowFloor = (items: PlacedItem[]) => guardable && !atInput(items) && livingFloorCheck(items, catalog.dims, polygon)?.pass === false;
+    const attempts: { rank: number; reason?: string }[] = [];
+    // Every gated group approved today's solver layout (the single-group ALREADY_GOOD path): today's result, nothing committed, unless the
+    // living group there is worse than its input (then the guard below keeps the input living group).
+    const todayApproved = !kept.length && !generated.length && gated.length > 0;
+    if (todayApproved) {
+      if (!livingWorse(sceneOf(today.result)) && !belowFloor(sceneOf(today.result))) {
+        preSolveUnplaced.push(...todayPre);
+        return { ...today, seating: { ...record, outcome: 'ALREADY_GOOD', reasons: ['ALREADY_GOOD'], fallbackReason: 'ALREADY_GOOD', group: 'mixed', groups } };
+      }
+      attempts.push({ rank: 0, reason: livingWorse(sceneOf(today.result)) ? 'LIVING_WORSE_THAN_INPUT' : 'LIVING_BELOW_FLOOR' });
     }
-    const polygon = input.room.floorPolygon as [number, number][];
     // Footprint of a floor item, 5 cm larger on every side; `rug` marks a rug (it lies under items, so it only meets another group's items).
     const shapeOf = (item: PlacedItem) => {
       const d = catalog.dims.get(item.productId);
@@ -1427,45 +1596,93 @@ export class ProposalPipeline {
       const f = footprintOf(item, d, polygon);
       return { rug: d.categorySlug === 'hali', corners: footprintCorners({ ...f, width: f.width + 0.1, depth: f.depth + 0.1 }) };
     };
+    // Smallest footprint gap between the given seating items and any dining table or chair of a layout (Infinity without one).
+    const zoneGap = (items: PlacedItem[], seatIds: Set<string>) => {
+      const solid = (x: PlacedItem) => { const d = itemDims(x, catalog.dims); return d && x.anchor === 'FLOOR' && !x.parentItemId ? footprintCorners(footprintOf(x, d, polygon)) : null; };
+      const seatsShapes = items.filter((x) => seatIds.has(x.id)).map(solid).filter((x) => !!x);
+      const diningShapes = items.filter((x) => [DINING_TABLE, DINING_CHAIR].includes(itemDims(x, catalog.dims)?.categorySlug ?? '')).map(solid).filter((x) => !!x);
+      return Math.min(Infinity, ...seatsShapes.flatMap((a) => diningShapes.map((b) => polygonDistance(a, b))));
+    };
     const overlapping = (a: PlacedItem[], b: PlacedItem[]) => a.some((x) => { const sx = shapeOf(x); return !!sx && b.some((y) => { const sy = shapeOf(y); return !!sy && convexPolygonsOverlap(sx.corners, sy.corners); }); });
-    const attempts: { rank: number; reason?: string }[] = [];
-    const rounds = Math.max(1, ...generated.map((g) => g.options.length));
-    for (let i = 0; i < rounds; i++) {
-      const picks = [
-        ...kept.map((k) => ({ group: k.group, plan: k.plan, items: k.items, rank: 0 })),
-        ...generated.map((g) => { const o = g.options[Math.min(i, g.options.length - 1)]!; return { group: g.group, plan: g.plan, items: o.items, rank: o.rank }; }),
-      ].sort((x, y) => (x.group < y.group ? -1 : 1));
-      const rank = Math.max(...picks.map((x) => x.rank));
-      // Two kept inputs are the owner's own layout and never compared; a generated group must clear every other committed group.
-      if (picks.some((x, n) => picks.slice(n + 1).some((y) => (x.rank > 0 || y.rank > 0) && overlapping(x.items, y.items)))) { attempts.push({ rank, reason: 'GROUP_OVERLAP' }); continue; }
-      const items = picks.flatMap((x) => x.items);
-      const committedIds = new Set(items.map((x) => x.id));
-      const baseScene = withCommitted(input.working, items);
-      const committedRows = baseScene.items.filter((x) => committedIds.has(x.id)).map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
-      const pre: typeof preSolveUnplaced = [];
-      const rest = instances.filter((x) => !committedIds.has(x.requestId));
-      let solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent: record.intent });
-      if (solved.result.status === 'BASELINE_BLOCKED') {
-        // As for one group: the other moved items still stand at their OLD poses in the base scene; solve again with them absent.
-        const away = new Set(rest.filter((x) => x.moved).map((x) => x.requestId));
-        pre.length = 0;
-        solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre,
-          { baseScene: { ...baseScene, items: baseScene.items.filter((x) => !away.has(x.id)) }, intent: record.intent });
+    const blockKey = (issue: ValidationResult['issues'][number]) => JSON.stringify([issue.code, [...issue.itemIds].sort(), issue.details?.kind]);
+    let todayBlocks: Set<string> | undefined;
+    const newBlock = (issue: ValidationResult['issues'][number]) => {
+      todayBlocks ??= new Set(today.result.validation.issues.filter((x) => x.severity === 'BLOCK').map(blockKey));
+      return issue.severity === 'BLOCK' && !todayBlocks.has(blockKey(issue));
+    };
+    type Pick = { group: Group; plan: SeatingPlan; items: PlacedItem[]; rank: number };
+    /** One commit variant: rank-0 kept groups plus option i of each generated group, in rounds; `guard` is the never-worse living keep. */
+    const commit = async (keptGroups: typeof kept, generatedGroups: typeof generated, leftGroups: typeof solverLeft, guard: boolean,
+      extraCheck?: (solved: SolvedArrangement) => string | undefined): Promise<{ solved: SolvedArrangement; picks: Pick[]; rank: number; committedIds: Set<string> } | undefined> => {
+      if (!keptGroups.length && !generatedGroups.length) return undefined;
+      const rounds = Math.max(1, ...generatedGroups.map((g) => g.options.length));
+      for (let i = 0; i < rounds; i++) {
+        const picks: Pick[] = [
+          ...keptGroups.map((k) => ({ group: k.group, plan: k.plan, items: k.items, rank: 0 })),
+          ...generatedGroups.map((g) => { const o = g.options[Math.min(i, g.options.length - 1)]!; return { group: g.group, plan: g.plan, items: o.items, rank: o.rank }; }),
+        ].sort((x, y) => (x.group < y.group ? -1 : 1));
+        const rank = Math.max(...picks.map((x) => x.rank));
+        // Two kept inputs are the owner's own layout and never compared; a generated group must clear every other committed group.
+        if (picks.some((x, n) => picks.slice(n + 1).some((y) => (x.rank > 0 || y.rank > 0) && overlapping(x.items, y.items)))) { attempts.push({ rank, reason: 'GROUP_OVERLAP' }); continue; }
+        const items = picks.flatMap((x) => x.items);
+        const committedIds = new Set(items.map((x) => x.id));
+        const baseScene = withCommitted(input.working, items);
+        const committedRows = baseScene.items.filter((x) => committedIds.has(x.id)).map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
+        const pre: typeof preSolveUnplaced = [];
+        const rest = instances.filter((x) => !committedIds.has(x.requestId));
+        let solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent: record.intent });
+        if (solved.result.status === 'BASELINE_BLOCKED') {
+          // As for one group: the other moved items still stand at their OLD poses in the base scene; solve again with them absent.
+          const away = new Set(rest.filter((x) => x.moved).map((x) => x.requestId));
+          pre.length = 0;
+          solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre,
+            { baseScene: { ...baseScene, items: baseScene.items.filter((x) => !away.has(x.id)) }, intent: record.intent });
+        }
+        const lost = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT'
+          || solved.result.unplaced.some((u) => instances.some((x) => x.requestId === u.itemId && x.moved)) || pre.some((u) => instances.some((x) => x.requestId === u.itemId && x.moved));
+        if (lost) {
+          attempts.push({ rank, reason: solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED' });
+          continue;
+        }
+        // A group left to the solver was approved on today's layout; it ships with THIS solve, so it must still qualify there.
+        const scored = sceneOf(solved.result);
+        // A committed lone sofa keeps its circulation gap to the dining furniture of THIS solve (its plan only saw the dining input poses).
+        const lone = picks.find((x) => x.group === 'seating' && x.rank > 0 && x.plan.zoneClearanceM !== undefined);
+        if (lone && zoneGap(scored, new Set(lone.items.map((x) => x.id))) < lone.plan.zoneClearanceM! - 1e-6) {
+          attempts.push({ rank, reason: 'ZONE_CLEARANCE' });
+          continue;
+        }
+        if (leftGroups.some((l) => { const v = l.plan.gate!([{ label: 'solver', items: scored }]); return !(v.good && v.label === 'solver'); })) {
+          attempts.push({ rank, reason: 'SOLVER_GROUP_REGATE' });
+          continue;
+        }
+        // The kept input living group must leave a valid room: no BLOCK issue and no unreachable opening that today's result does not have.
+        if (guard && (solved.result.validation.issues.some(newBlock)
+          || solved.result.unreachableOpeningIds.some((id) => !today.result.unreachableOpeningIds.includes(id)))) {
+          attempts.push({ rank, reason: 'FALLBACK_INPUT_INVALID' });
+          continue;
+        }
+        // Never worse: a living group the solver or generator placed must not score worse than its input.
+        if (!guard && !picks.some((x) => x.group === 'seating' && x.rank === 0) && livingWorse(scored)) {
+          attempts.push({ rank, reason: 'LIVING_WORSE_THAN_INPUT' });
+          continue;
+        }
+        if (!guard && !picks.some((x) => x.group === 'seating' && x.rank === 0) && belowFloor(scored)) {
+          attempts.push({ rank, reason: 'LIVING_BELOW_FLOOR' });
+          continue;
+        }
+        const extra = extraCheck?.(solved);
+        if (extra) {
+          attempts.push({ rank, reason: extra });
+          continue;
+        }
+        attempts.push({ rank });
+        preSolveUnplaced.push(...pre);
+        return { solved, picks, rank, committedIds };
       }
-      const lost = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT'
-        || solved.result.unplaced.some((u) => instances.some((x) => x.requestId === u.itemId && x.moved)) || pre.some((u) => instances.some((x) => x.requestId === u.itemId && x.moved));
-      if (lost) {
-        attempts.push({ rank, reason: solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED' });
-        continue;
-      }
-      // A group left to the solver was approved on today's layout; it ships with THIS solve, so it must still qualify there.
-      const scored = solved.result.status === 'COMPLETE' || solved.result.status === 'PARTIAL' ? solved.result.scene.items : [];
-      if (solverLeft.some((l) => { const v = l.plan.gate!([{ label: 'solver', items: scored }]); return !(v.good && v.label === 'solver'); })) {
-        attempts.push({ rank, reason: 'SOLVER_GROUP_REGATE' });
-        continue;
-      }
-      attempts.push({ rank });
-      preSolveUnplaced.push(...pre);
+      return undefined;
+    };
+    const finish = ({ solved, picks, rank, committedIds }: { solved: SolvedArrangement; picks: Pick[]; rank: number; committedIds: Set<string> }): SolvedArrangement => {
       for (const x of picks) groups[x.group] = { ...groups[x.group]!, outcome: x.rank === 0 ? 'INPUT_KEPT' : 'GENERATED', ...(x.rank ? { rank: x.rank } : {}) };
       const seatingPick = picks.find((x) => x.group === 'seating');
       const seatingFields = seatingPick ? committedCandidateFields(seatingPick.plan.record, seatingPick.rank, seatingPick.items.map((x) => x.id)) : undefined;
@@ -1475,9 +1692,79 @@ export class ProposalPipeline {
         reasons: seatingFields?.reasons ?? [], ...(seatingFields ? { tvWallKept: seatingFields.tvWallKept } : {}),
         committedIds: [...committedIds].sort(), committedRank: rank, attempts,
         notes: [...picks.map((x) => (x.rank === 0 ? `INPUT_KEPT:${x.group}` : `COMMITTED:${x.group}:rank${x.rank}`)), ...(diningPick?.plan.record.notes ?? [])], groups } };
+    };
+    const primary = await commit(kept, generated, solverLeft, false);
+    if (primary) return finish(primary);
+    // Joint zoning (owner decision A, 2026-11-30): the TV living group found no good plan beside the dining group where it stands (no feasible
+    // candidate, or every attempt rejected). Plan both groups together, the dining group moving to one end of the room (joint-zoning.ts).
+    // (MIXED_GROUPS only arises with a dining table among the moved requests, so the dining set always has its table.)
+    const diningRequests = requests.filter(isDining);
+    if (guardable && !kept.some((k) => k.group === 'seating') && diningRequests.length > 0 && runner.timeLeftMs() >= this.solveReserveMs()) {
+      const joint = await this.jointZoning(input, catalog, args, diningRequests, requests.filter((r) => !isDining(r)), today, (pair, check) =>
+        commit([], [{ group: 'dining', plan: pair.dining.plan, options: [{ rank: pair.dining.rank, items: pair.dining.items }] },
+          { group: 'seating', plan: pair.seating.plan, options: [{ rank: pair.seating.rank, items: pair.seating.items }] }], [], false, check));
+      if (joint) {
+        const floorNote = attempts.some((x) => x.reason === 'LIVING_BELOW_FLOOR') ? ['LIVING_BELOW_FLOOR'] : [];
+        const out = finish(joint.committed);
+        // Why the kept-dining plan lost: the seating plan's own fallback (NO_FEASIBLE_CANDIDATE, ...) or the first rejected attempt's reason.
+        const why = seatingPlan.record.fallbackReason ?? attempts.find((x) => x.reason)?.reason ?? 'FALLBACK';
+        return { ...out, seating: { ...out.seating!, notes: [...(out.seating!.notes ?? []), ...floorNote, `JOINT_ZONING:${joint.pair.split}`],
+          jointZoning: { split: joint.pair.split, score: Math.round(joint.pair.score * 1000) / 1000, keptDiningReason: why, guard: joint.guard } } };
+      }
+    }
+    if (guardable && !kept.some((k) => k.group === 'seating')) {
+      const seatingGroup = groups.seating;
+      const others = <T extends { group: Group }>(list: T[]) => list.filter((x) => x.group !== 'seating');
+      const guarded = await commit([...others(kept), { group: 'seating', plan: seatingPlan, items: livingInput }], others(generated), others(solverLeft), true);
+      if (guarded) {
+        const out = finish(guarded);
+        // Why the input was kept: the seating plan's own fallback (NO_FEASIBLE_CANDIDATE, ...) or the first rejected attempt's reason.
+        const why = seatingGroup?.fallbackReason ?? attempts.find((a) => a.reason)?.reason ?? 'FALLBACK';
+        const floorNote = attempts.some((a) => a.reason === 'LIVING_BELOW_FLOOR') ? ['LIVING_BELOW_FLOOR'] : [];
+        groups.seating = { ...groups.seating!, outcome: 'INPUT_KEPT', reasons: ['FALLBACK_INPUT_KEPT', ...floorNote], fallbackReason: why };
+        return { ...out, seating: { ...out.seating!, notes: [...(out.seating!.notes ?? []), ...floorNote, 'FALLBACK_INPUT_KEPT:seating'], groups } };
+      }
+    }
+    if (!attempts.length || (todayApproved && attempts.every((a) => a.reason === 'LIVING_WORSE_THAN_INPUT' || a.reason === 'FALLBACK_INPUT_INVALID'))) {
+      // Every gated group stayed with the solver and the guard did not apply or failed: today's result as before.
+      preSolveUnplaced.push(...todayPre);
+      return { ...today, seating: { ...record, outcome: 'ALREADY_GOOD', reasons: ['ALREADY_GOOD'], fallbackReason: 'ALREADY_GOOD', group: 'mixed', groups } };
     }
     const reason = attempts[attempts.length - 1]!.reason!;
     return ghostFix({ attempts, outcome: 'FALLBACK', fallbackReason: reason, reasons: [reason] });
+  }
+
+  /**
+   * Joint zoning (owner decision A, 2026-11-30): the ranked dining + living pairs of `jointZonePlans`, tried best first (at most
+   * MAX_SEATING_ATTEMPTS rest-solves) through the mixed gate's own commit (`tryPair`: overlap, rest-solve keeps every item, living guard). A pair
+   * also needs a result without any BLOCK issue or new unreachable opening, >= 0.9 m between the living and dining footprints, a clear sofa-to-TV
+   * line, and a living + dining designer score (living-guard.ts `groupsDesignerScore`) strictly better than the input's; else the next pair.
+   */
+  private async jointZoning(
+    input: PipelineInput, catalog: CatalogSnapshot, args: Omit<SeatingPlanArgs, 'requests'>, diningRequests: LayoutRequest[], livingRequests: LayoutRequest[],
+    today: SolvedArrangement, tryPair: (pair: JointPair, check: (solved: SolvedArrangement) => string | undefined) => Promise<{ solved: SolvedArrangement; picks: { group: 'dining' | 'seating'; plan: SeatingPlan; items: PlacedItem[]; rank: number }[]; rank: number; committedIds: Set<string> } | undefined>,
+  ) {
+    const polygon = input.room.floorPolygon as [number, number][];
+    const inputScore = groupsDesignerScore(input.working.items, catalog.dims, polygon);
+    if (!inputScore) return undefined;
+    const pairs = jointZonePlans({ ...args, diningRequests, livingRequests, clearanceM: MIXED_ZONE_CLEARANCE_M });
+    for (const pair of pairs.slice(0, MAX_SEATING_ATTEMPTS)) {
+      let resultScore: number | undefined;
+      const check = (solved: SolvedArrangement): string | undefined => {
+        const r = solved.result;
+        if (r.status !== 'COMPLETE' && r.status !== 'PARTIAL') return 'JOINT_VALIDATION';
+        if (r.validation.issues.some((x) => x.severity === 'BLOCK') || r.unreachableOpeningIds.some((id) => !today.result.unreachableOpeningIds.includes(id))) return 'JOINT_VALIDATION';
+        const score = groupsDesignerScore(r.scene.items, catalog.dims, polygon);
+        if (!score) return 'JOINT_NOT_BETTER';
+        if ((score.metrics['dining.zoneGapM'] ?? Infinity) < MIXED_ZONE_CLEARANCE_M - 1e-6) return 'JOINT_ZONE_GAP';
+        if ((score.terms.sightLine ?? 0) > 0) return 'JOINT_SIGHT_LINE';
+        resultScore = score.score;
+        return score.score < inputScore.score - 1e-9 ? undefined : 'JOINT_NOT_BETTER';
+      };
+      const committed = await tryPair(pair, check);
+      if (committed) return { committed, pair, guard: { input: Math.round(inputScore.score * 1000) / 1000, result: Math.round(resultScore! * 1000) / 1000 } };
+    }
+    return undefined;
   }
 
   /**
@@ -1535,16 +1822,21 @@ export class ProposalPipeline {
     if (!seatingGeneratorEnabled()) { preSolveUnplaced.push(...todayPre); return { ...today, seating: { flag: true, requested, intent: resolveIntent(requested, instances.map((i) => i.category)), outcome: 'GENERATOR_OFF', reasons: [] } }; }
     if (today.result.status !== 'COMPLETE' && today.result.status !== 'PARTIAL') return fallback(`TODAY_${today.result.status}`);
     const todayPlaced = new Set(today.result.placed.map((i) => i.id));
+    if (input.mode === 'FULL_ROOM' && designRulesMode() === 'active' && runner.timeLeftMs() >= this.solveReserveMs()) {
+      const mixed = await this.arrangeMixedKitchen(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, today, todayPre);
+      if (mixed) return mixed;
+    }
     const members = instances.filter((i) => todayPlaced.has(i.requestId));
     const virtual = virtualSeatingItems(input.room, catalog.dims, members.map((i) => ({
       requestId: i.requestId, productId: i.productId, variantId: i.variantId, assetVersion: i.assetVersion, primaryAnchor: i.primaryAnchor })));
     const virtualIds = new Set(virtual.map((v) => v.id));
-    const plan = planSeatingGroup({
+    const planArgs: SeatingPlanArgs = {
       room: input.room, working: withVirtual(input.working, virtual), products: catalog.dims, fixtures: catalog.fixtures,
       requests: members.filter((i) => virtualIds.has(i.requestId)).map((i) => ({ itemId: i.requestId, productId: i.productId, variantId: i.variantId, assetVersion: i.assetVersion, anchor: i.primaryAnchor, ...importanceOfInstance(i) })),
       requested, rearrangeOnly: true, allowMoveManual: false, generator: true,
       ...contextField(input, brief),
-    });
+    };
+    const plan = planSeatingGroup(planArgs);
     if (!plan.committed) { preSolveUnplaced.push(...todayPre); return { ...today, seating: plan.record }; }
     const known = new Set([...input.working.items.map((i) => i.id), ...virtualIds]);
     const verdict = plan.gate?.([{ label: 'solver', items: today.result.scene.items, extra: today.result.scene.items.filter((i) => !known.has(i.id)) }]);
@@ -1556,30 +1848,127 @@ export class ProposalPipeline {
     plan.record.gate = verdict ? { ...verdict, margin: ALREADY_GOOD_MARGIN, bestScore: plan.record.candidates?.[0]?.score ?? 0 } : undefined;
     const attempts: { rank: number; reason?: string }[] = [];
     const tries = [{ rank: 1, items: plan.committed }, ...(plan.alternatives ?? [])].slice(0, MAX_SEATING_ATTEMPTS);
-    for (const { rank, items } of tries) {
+    const solveCandidate = async (
+      items: PlacedItem[], intent: SeatingRecord['intent'], restRelations?: { cached?: RestRelations }, captureLayout?: (layout: LayoutCapture) => void,
+    ) => {
       const committedIds = new Set(items.map((i) => i.id));
       const baseScene: SceneDocument = { ...input.working, items: [...input.working.items, ...items] };
       const committedRows = items.map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
       const pre: typeof preSolveUnplaced = [];
       const rest = instances.filter((i) => !committedIds.has(i.requestId));
-      const solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent: plan.record.intent });
+      const solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent, restRelations, captureLayout });
       const placedNow = new Set([...solved.result.placed.map((i) => i.id), ...committedIds]);
+      const status = solved.result.status;
       const lostItem = [...todayPlaced].some((id) => !placedNow.has(id));
-      if (!(solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' || lostItem)) {
-        attempts.push({ rank });
-        preSolveUnplaced.push(...pre);
-        return { ...solved, committedIds: [...committedIds], seating: { ...plan.record, ...committedCandidateFields(plan.record, rank, committedIds), committedRank: rank, attempts } };
+      const failure = status === 'BASELINE_BLOCKED' || status === 'INVALID_INPUT' ? `REST_SOLVE_${status}` : lostItem ? 'REST_ITEM_UNPLACED' : undefined;
+      return { solved, committedIds, pre, placedNow, failure };
+    };
+    const relaxedRules = input.mode === 'FULL_ROOM' ? activeGeneratorRuleIds(plan.record.group) : [];
+    const preExcluded = new Set([...preSolveUnplaced, ...todayPre].map((u) => u.itemId));
+    for (const { rank, items } of tries) {
+      const restRelations = relaxedRules.length ? {} : undefined;
+      let chosen = await solveCandidate(items, plan.record.intent, restRelations);
+      if (chosen.failure) {
+        attempts.push({ rank, reason: chosen.failure });
+        continue;
       }
-      attempts.push({ rank, reason: solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED' });
+      let record = plan.record;
+      let committedRank = rank;
+      // Solver-unplaced items from today's solve can still fit after changing the generated group.
+      const timeForRetry = runner.timeLeftMs() >= Math.max(this.options.repairMinMs, this.solveReserveMs());
+      const missing = relaxedRules.length > 0 && timeForRetry && chosen.placedNow.size < instances.length && instances.some((i) =>
+        !chosen.placedNow.has(i.requestId) && !preExcluded.has(i.requestId) && !isCodePlaced(i.category));
+      const relaxed = missing ? planSeatingGroup({ ...planArgs, relaxDesignRules: true }) : undefined;
+      if (relaxed?.committed) {
+        let layout: LayoutCapture | undefined;
+        const retry = await solveCandidate(relaxed.committed, relaxed.record.intent, restRelations, (capture) => { layout = capture; })
+          .catch(() => { pipelineLogger.warn({ code: 'AI_RULE_RELAXATION_REST_SOLVE_FAILED' }); });
+        if (retry && !retry.failure && retry.placedNow.size > chosen.placedNow.size) {
+          chosen = retry;
+          committedRank = 1;
+          record = { ...relaxed.record, relaxedRules, notes: [...(relaxed.record.notes ?? []), 'RULES_RELAXED_FOR_ITEM'] };
+          attempts.push({ rank, reason: 'REST_ITEM_UNPLACED' });
+          if (layout) {
+            try { this.ports.observe?.layout?.(layout); } catch { /* an observer never fails a proposal */ }
+          }
+        }
+      }
+      attempts.push({ rank: committedRank });
+      preSolveUnplaced.push(...chosen.pre);
+      return { ...chosen.solved, committedIds: [...chosen.committedIds], seating: { ...record, ...committedCandidateFields(record, committedRank, chosen.committedIds), committedRank, attempts } };
     }
     const reason = attempts[0]!.reason!;
     return fallback(reason, { ...plan.record, outcome: 'FALLBACK', reasons: [reason], fallbackReason: reason, tvWallKept: undefined, committedIds: undefined, attempts });
   }
 
+  private async arrangeMixedKitchen(
+    runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
+    brief: Brief | null, preSolveUnplaced: PreUnplaced[], today: SolvedArrangement, todayPre: PreUnplaced[],
+  ): Promise<SolvedArrangement | undefined> {
+    const requested = input.seatingIntent ?? 'auto';
+    const excluded = new Set(todayPre.map((i) => i.itemId));
+    const eligible = instances.filter((i) => !excluded.has(i.requestId));
+    const plans = mixedKitchenPlans({
+      room: input.room, working: input.working, products: catalog.dims, fixtures: catalog.fixtures,
+      requests: eligible.map((i) => ({ itemId: i.requestId, productId: i.productId, variantId: i.variantId, assetVersion: i.assetVersion,
+        anchor: i.primaryAnchor, ...importanceOfInstance(i) })),
+      requested, rearrangeOnly: true, allowMoveManual: false, generator: true, ...contextField(input, brief),
+    });
+    if (!plans?.pairs.length) return;
+
+    const attempts: NonNullable<SeatingRecord['attempts']> = [];
+    const fixedIds = new Set(input.working.items.map((i) => i.id));
+    const required = new Set([...eligible.map((i) => i.requestId), ...today.result.placed.map((i) => i.id)]);
+    for (const pair of plans.pairs.slice(0, MAX_SEATING_ATTEMPTS)) {
+      if (runner.timeLeftMs() < Math.max(this.options.repairMinMs, this.solveReserveMs())) return;
+      const committedIds = new Set(pair.items.map((i) => i.id));
+      const baseScene = withVirtual(input.working, pair.items);
+      const committedRows = pair.items.map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
+      const rest = instances.filter((i) => !committedIds.has(i.requestId));
+      const pre: PreUnplaced[] = [];
+      let layout: LayoutCapture | undefined;
+      const solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, {
+        baseScene, intent: pair.intent, captureLayout: (capture) => { layout = capture; },
+      }).catch(() => { pipelineLogger.warn({ code: 'AI_MIXED_KITCHEN_REST_SOLVE_FAILED' }); });
+      const attempt = { rank: pair.rank, firstGroup: pair.firstGroup, score: pair.score };
+      if (!solved) {
+        attempts.push({ ...attempt, reason: 'REST_SOLVE_FAILED' });
+        break;
+      }
+      const result = solved.result;
+      const placed = new Set(result.scene.items.map((i) => i.id));
+      if (result.status === 'INVALID_INPUT' || result.status === 'BASELINE_BLOCKED'
+        || result.validation.issues.some((i) => i.severity === 'BLOCK') || result.unreachableOpeningIds.length) {
+        attempts.push({ ...attempt, reason: 'REST_VALIDATION_FAILED' });
+        continue;
+      }
+      if ([...required].some((id) => !placed.has(id))) {
+        attempts.push({ ...attempt, reason: 'REST_ITEM_UNPLACED' });
+        continue;
+      }
+      if (!plans.allowed(result.scene.items.filter((i) => !fixedIds.has(i.id)))) {
+        attempts.push({ ...attempt, reason: 'KITCHEN_WORK_ZONE' });
+        continue;
+      }
+      attempts.push(attempt);
+      preSolveUnplaced.push(...pre);
+      if (layout) {
+        try { this.ports.observe?.layout?.(layout); } catch { /* an observer never fails a proposal */ }
+      }
+      return { ...solved, committedIds: [...committedIds], seating: {
+        flag: true, requested, intent: pair.intent, outcome: 'COMMITTED', group: 'mixed', reasons: [],
+        committedIds: [...committedIds].sort(), committedRank: pair.rank, attempts, groups: pair.groups, mixedOrderScores: plans.orderScores,
+      } };
+    }
+  }
+
   private async arrangeAndSolveCore(
     runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
     brief: Brief | null, preSolveUnplaced: PreUnplaced[],
-    seating?: { baseScene?: SceneDocument; intent?: 'tv' | 'conversation'; ghostFixOnly?: boolean },
+    seating?: {
+      baseScene?: SceneDocument; intent?: 'tv' | 'conversation'; ghostFixOnly?: boolean;
+      restRelations?: { cached?: RestRelations }; captureLayout?: (layout: LayoutCapture) => void;
+    },
   ): Promise<SolvedArrangement> {
     const { room } = input;
     const zones = serverZones(room);
@@ -1659,6 +2048,7 @@ export class ProposalPipeline {
       items: new Set(a5Instances.map((i) => i.alias)),
       refs: new Set([...a5Instances.map((i) => i.alias), ...fixed.map((f) => f.alias)]),
       openings: new Set(openings.map((o) => o.alias)),
+      windowAliases: new Set(openings.filter((o) => o.type === 'WINDOW' && o.wallIndex !== null).map((o) => o.alias)),
       zones: new Set(zones.map((z) => z.id)),
       wallCount: room.floorPolygon.length,
       anchors: new Map(a5Instances.map((i) => [i.alias, i.allowedAnchors])),
@@ -1696,7 +2086,14 @@ export class ProposalPipeline {
       : null;
     let chunkExtras: { chunks?: RelationChunkStats[]; foreign?: number; splitClosures?: number; cycleBreaks?: number } = {};
     let a5: RelationsParse;
-    if (a5Instances.length === 0) {
+    // The speculative solve can reuse A5 when the same requests and fixed items still have the same aliases.
+    const restRelations = seating?.restRelations;
+    const aliases = restRelations && JSON.stringify([...map.alias]);
+    const cached = restRelations?.cached;
+    const replay = cached && cached.aliases === aliases;
+    if (replay) {
+      a5 = cached.parsed;
+    } else if (a5Instances.length === 0) {
       // With only code-placed items left there is nothing to ask (an `items: []` request could not satisfy `min(1)`; review M2a).
       a5 = { relations: [], dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 };
     } else if (!chunkPlan || chunkPlan.chunks.length < 2) {
@@ -1714,10 +2111,11 @@ export class ProposalPipeline {
       usable = chunked.usable;
       chunkExtras = { chunks: chunked.chunks, foreign: chunked.parse.foreign ?? 0, splitClosures: chunkPlan.splitClosures, cycleBreaks: chunked.cycleBreaks };
     }
+    if (restRelations && aliases && !replay) restRelations.cached = { aliases, parsed: a5 };
     const byItem = new Map<string, RelationAlias>(a5.relations.map((r) => [r.item, r]));
     const logs: RelationsParse[] = [a5];
     try {
-      this.ports.observe?.relations?.({
+      if (!replay) this.ports.observe?.relations?.({
         a5Items: a5Instances.length, dropped: a5.dropped.length, trimmed: new Set(a5.trimmed.map((t) => t.item)).size, forgotten: a5.forgotten.length,
         nullItemDrops: a5.nullItemDrops, bare: a5.bare, belowFloor: a5Instances.length > 0 && usable < Math.ceil(a5Instances.length * 0.5) ? 1 : 0,
         ...chunkExtras,
@@ -1827,7 +2225,9 @@ export class ProposalPipeline {
     }
     // `best` is final from here on: nothing below may change its input or result in place (the eval corpus captures them).
     try {
-      this.ports.observe?.layout?.({ input: best.solverInput, result: best.result, solveMs: best.solveMs, operationId: input.operationId });
+      const layout = { input: best.solverInput, result: best.result, solveMs: best.solveMs, operationId: input.operationId };
+      if (seating?.captureLayout) seating.captureLayout(layout);
+      else this.ports.observe?.layout?.(layout);
     } catch { /* an observer never fails a proposal */ }
     const requestIds = (aliases: Iterable<string | null>) => [...new Set([...aliases].flatMap((a) => (a && map.alias.has(a) ? [map.alias.get(a)!] : [])))];
     return {
@@ -1948,10 +2348,16 @@ export class ProposalPipeline {
       if (!r) { items.push({ item: inst.requestId }); continue; }
       if (r.zone) usedZones.add(r.zone);
       if (r.centeredOn?.type === 'zone') usedZones.add(r.centeredOn.zoneId);
+      let centeredOn = r.centeredOn;
+      if (centeredOn?.type === 'item') centeredOn = { type: 'item', itemId: id(centeredOn.itemId) };
+      if (centeredOn?.type === 'opening') {
+        const openingId = map.opening.get(centeredOn.openingId);
+        centeredOn = openingId === undefined ? undefined : { type: 'opening', openingId };
+      }
       items.push({
         item: inst.requestId,
         ...(r.against ? { against: r.against } : {}),
-        ...(r.centeredOn ? { centeredOn: r.centeredOn.type === 'item' ? { type: 'item', itemId: id(r.centeredOn.itemId) } : r.centeredOn } : {}),
+        ...(centeredOn ? { centeredOn } : {}),
         ...(r.facing ? { facing: id(r.facing) } : {}),
         ...(r.beside ? { beside: { itemId: id(r.beside.itemId), side: r.beside.side, ...(r.beside.gapM !== undefined ? { gapM: r.beside.gapM } : {}) } } : {}),
         ...(r.under ? { under: r.under.map(id) } : {}),

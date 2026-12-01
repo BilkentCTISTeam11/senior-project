@@ -5,8 +5,8 @@ import { readChatResume, writeChatResume } from '../../assistant/chatResume';
 export type AiPanelView = 'home' | 'chat' | 'proposal';
 /** `cardId` is the id of the chat message that holds the card (one card per message); wall-paint, opening, place and rearrange results are keyed by it so a later identical card starts pending. */
 export type ChatPlacementIntent = { userId: string; designId: string; cardId?: string } & (
-  | { kind: 'place'; productIds: string[] }
-  | { kind: 'rearrange'; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string }
+  | { kind: 'place'; productIds: string[]; note?: string }
+  | { kind: 'rearrange'; productIds?: string[]; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string }
   | { kind: 'replace'; itemId: string; productId: string }
   | { kind: 'opening_product'; openingId: string; productId: string }
   | { kind: 'remove'; itemIds: string[] }
@@ -51,6 +51,9 @@ interface AiPanelState {
   restoreView: (userId: string, designId: string) => boolean;
   rememberView: (userId: string, designId: string, open: boolean) => void;
   blockedPlacement: ChatPlacementIntent | null;
+  /** True while a confirmed place / rearrange card has its proposal prepared in the background: the panel shows no proposal strip then, the card shows the progress. */
+  inlinePlacement: boolean;
+  setInlinePlacement: (inline: boolean) => void;
   setBlockedPlacement: (value: ChatPlacementIntent | null) => void;
   intent: { id: number; value: ChatPlacementIntent } | null;
   show: (view: AiPanelView) => void;
@@ -66,14 +69,16 @@ export const useAiPanelStore = create<AiPanelState>((set, get) => ({
     return saved?.open ?? false;
   },
   rememberView: (userId, designId, open) => writeChatResume(userId, designId, { panel: { open, view: get().view === 'chat' ? 'chat' : 'home' } }),
-  view: 'home', intent: null, blockedPlacement: null, replaceOutcomes: {},
+  view: 'home', intent: null, blockedPlacement: null, inlinePlacement: false, replaceOutcomes: {},
   setReplaceOutcome: (key, outcome) => set((state) => {
     const { [key]: _old, ...rest } = state.replaceOutcomes;
     return { replaceOutcomes: outcome ? { ...rest, [key]: outcome } : rest };
   }),
   clearApplying: () => set((state) => ({ replaceOutcomes: Object.fromEntries(Object.entries(state.replaceOutcomes).filter(([, outcome]) => outcome.status !== 'applying')) })),
   setBlockedPlacement: (blockedPlacement) => set({ blockedPlacement }),
+  setInlinePlacement: (inlinePlacement) => set({ inlinePlacement }),
   show: (view) => set({ view }),
-  requestPlacement: (value) => set({ ...(needsProposalView(value) ? { view: 'proposal' as const } : {}), intent: { id: ++nextIntent, value } }),
+  // A confirmed card never switches the panel: place and rearrange are applied from the card (see `useChatPlacement`); only a proposal that needs a decision shows the proposal view.
+  requestPlacement: (value) => set({ intent: { id: ++nextIntent, value } }),
   clearPlacement: (id) => set((state) => state.intent?.id === id ? { intent: null } : {}),
 }));

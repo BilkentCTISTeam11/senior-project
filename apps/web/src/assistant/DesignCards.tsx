@@ -36,8 +36,8 @@ const replaceCurrent = z.object({ price: z.number().finite().nonnegative().optio
   dimsCm: z.object({ width: z.number().finite().positive(), depth: z.number().finite().positive(), height: z.number().finite().positive() }).optional() });
 const removeItemCard = z.object({ itemId: z.string().min(1).max(128), name: z.string().max(160), image: z.string().nullable(), price: z.number().finite().nonnegative().optional() });
 const placementSchema = z.union([
-  z.object({ designId: uuid, kind: z.literal('place').optional(), products: z.array(product).min(1).max(6) }),
-  z.object({ designId: uuid, kind: z.literal('rearrange'), products: z.tuple([]), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
+  z.object({ designId: uuid, kind: z.literal('place').optional(), note: z.string().max(200).optional(), products: z.array(product.extend({ quantity: z.number().int().min(2).max(12).optional() })).min(1).max(6) }),
+  z.object({ designId: uuid, kind: z.literal('rearrange'), products: z.array(product.extend({ quantity: z.number().int().min(2).max(12).optional() })).max(6), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
   z.object({ designId: uuid, kind: z.literal('replace'), itemId: z.string().min(1).max(128), product, itemName: z.string().max(160).optional(), current: replaceCurrent.optional() }),
   z.object({ designId: uuid, kind: z.literal('remove'), items: z.array(removeItemCard).min(1).max(8), alsoRemoved: z.array(removeItemCard).max(40).optional(), saving: z.number().finite().positive().optional(), currency: z.string().max(10).optional() }),
   z.object({ designId: uuid, kind: z.literal('opening_product'), opening: z.object({ id: z.string().min(1).max(64), type: z.enum(['DOOR', 'WINDOW']), wallNumber: z.number().int().min(1).max(40).nullable(), widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive(), sillCm: z.number().finite().nonnegative() }),
@@ -225,15 +225,15 @@ function PlacementCard({ placement, cardId, userId, onConfirm, navigate }: {
     : t('assistant.design.placement');
   /** True when the intent was queued in the open editor (applied there); false when it navigates to the editor instead. */
   const confirm = (): boolean => {
+        const productIds = 'products' in placement ? placement.products.flatMap((item) => Array.from({ length: item.quantity ?? 1 }, () => item.id)).slice(0, 12) : [];
         const intent: ChatPlacementIntent = { designId: placement.designId, userId, ...(placement.kind === 'replace'
           ? { kind: 'replace', itemId: placement.itemId, productId: placement.product.id }
           : placement.kind === 'remove' ? { kind: 'remove', itemIds: placement.items.map((item) => item.itemId) }
-          : placement.kind === 'rearrange' ? { kind: 'rearrange', cardId, ...(placement.note ? { note: placement.note } : {}), ...(placement.moveItemIds?.length ? { moveItemIds: placement.moveItemIds, ...(placement.moveReferenceItemId ? { moveReferenceItemId: placement.moveReferenceItemId } : {}) } : {}) }
-          : { kind: 'place', cardId, productIds: placement.products.map((item) => item.id) }) };
+          : placement.kind === 'rearrange' ? { kind: 'rearrange', cardId, ...(productIds.length ? { productIds } : {}), ...(placement.note ? { note: placement.note } : {}), ...(placement.moveItemIds?.length ? { moveItemIds: placement.moveItemIds, ...(placement.moveReferenceItemId ? { moveReferenceItemId: placement.moveReferenceItemId } : {}) } : {}) }
+          : { kind: 'place', cardId, ...(placement.note ? { note: placement.note } : {}), productIds }) };
         const editor = useEditorStore.getState();
         const inEditor = location.pathname === `/editor/${placement.designId}` && editor.designId === placement.designId && Boolean(editor.scene) && !editor.readOnly;
         if (inEditor) {
-          if (needsProposalView(intent)) editor.openSheet('ai');
           useAiPanelStore.getState().requestPlacement(intent);
         } else navigate(`/editor/${encodeURIComponent(placement.designId)}`, { state: { chatPlacement: intent } });
         onConfirm?.();
@@ -251,11 +251,12 @@ function PlacementCard({ placement, cardId, userId, onConfirm, navigate }: {
         {placement.products.map((item) => <li key={item.id} className="flex items-center gap-2">
           {safeImage(item.image) && <img alt="" src={item.image} loading="lazy" className="size-8 shrink-0 rounded-md bg-ink-100 object-cover" />}
           <span className="min-w-0">{item.name}</span>
+          {(item.quantity ?? 1) > 1 && <span data-testid="place-quantity" className="shrink-0 font-semibold text-ink-950">×{item.quantity}</span>}
         </li>)}
       </ul>
-      {placement.kind === 'rearrange' && placement.note && <p className="mt-2 text-sm text-ink-900">{placement.note}</p>}
+      {(placement.kind === 'rearrange' || placement.kind === 'place' || placement.kind === undefined) && placement.note && <p className="mt-2 text-sm text-ink-900">{placement.note}</p>}
       <ApplyFooter outcomeKey={cardKey(cardId)} designId={placement.designId}
-        cta={label} hint={t('assistant.design.reviewHint')} applyingKey="assistant.design.proposalOpening" doneKey="assistant.design.proposalOpened" testId="proposal" undo={false} confirm={confirm} />
+        cta={label} hint={t('assistant.design.placeHint')} applyingKey="assistant.design.proposalOpening" doneKey="assistant.design.proposalPlaced" testId="proposal" undo skeleton confirm={confirm} />
     </section>
   );
 }

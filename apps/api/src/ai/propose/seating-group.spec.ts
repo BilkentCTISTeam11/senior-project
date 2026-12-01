@@ -4,6 +4,8 @@ import { relationsPrefix, relationsPrefixFor } from './stages/relations';
 import type { ProductDims } from '@keyif/scene-engine';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
 import { designRuleOptions, planSeatingGroup, resolveIntent, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withVirtual, type VirtualInstance } from './seating-group';
+/** Design review 2026-11-29: the living-room quality terms ride on seating.allSeatsView. */
+const QUALITY = { aimArmchairs: true, centreTvWall: true, seatEndClear: true, coffeeComfort: true } as const;
 
 describe('AI-29 seating group flag and helpers', () => {
   it('is off by default and only on for 1/true/on', () => {
@@ -111,17 +113,17 @@ describe('AI-31 T3b design-rule options of the generators', () => {
     for (const AI_DESIGN_RULES of [undefined, '', 'off', 'shadow', 'actvie']) expect(designRuleOptions({ AI_DESIGN_RULES })).toEqual({ seating: {}, dining: {} });
   });
   it('active turns the default guards on (D1: dining.servingPath, tv.screenGlare; seating.allSeatsView since the 2026-11-25 rating)', () => {
-    expect(designRuleOptions({ AI_DESIGN_RULES: 'active' })).toEqual({ seating: { designRules: { screenGlare: true, allSeatsView: true } }, dining: { designRules: { servingPath: true, tableClearance: true } } });
+    expect(designRuleOptions({ AI_DESIGN_RULES: 'active' })).toEqual({ seating: { designRules: { screenGlare: true, allSeatsView: true, ...QUALITY } }, dining: { designRules: { servingPath: true, tableClearance: true } } });
   });
   it('AI-31 C2a: rugNoTable is present only when seating.rugCoversSeats is active', () => {
     expect(designRuleOptions({ AI_DESIGN_RULES: 'active', AI_DESIGN_RULES_OVERRIDES: 'seating.rugCoversSeats:active' }).seating)
-      .toEqual({ designRules: { screenGlare: true, allSeatsView: true, rugNoTable: true } });
+      .toEqual({ designRules: { screenGlare: true, allSeatsView: true, ...QUALITY, rugNoTable: true } });
     for (const AI_DESIGN_RULES_OVERRIDES of [undefined, 'seating.rugCoversSeats:shadow', 'seating.rugCoversSeats:off']) {
-      expect(designRuleOptions({ AI_DESIGN_RULES: 'active', AI_DESIGN_RULES_OVERRIDES }).seating).toEqual({ designRules: { screenGlare: true, allSeatsView: true } });
+      expect(designRuleOptions({ AI_DESIGN_RULES: 'active', AI_DESIGN_RULES_OVERRIDES }).seating).toEqual({ designRules: { screenGlare: true, allSeatsView: true, ...QUALITY } });
     }
   });
   it('a per-rule override switches one guard off', () => {
     expect(designRuleOptions({ AI_DESIGN_RULES: 'active', AI_DESIGN_RULES_OVERRIDES: 'dining.servingPath:shadow,tv.screenGlare:off' }))
-      .toEqual({ seating: { designRules: { screenGlare: false, allSeatsView: true } }, dining: { designRules: { servingPath: false, tableClearance: true } } });
+      .toEqual({ seating: { designRules: { screenGlare: false, allSeatsView: true, ...QUALITY } }, dining: { designRules: { servingPath: false, tableClearance: true } } });
   });
 });

@@ -63,6 +63,10 @@ export interface DiningCandidate {
 }
 export interface DiningOptions {
   limit?: number;
+  /** Mixed kitchen layouts centre dining on the available space in front of a run. */
+  zoneCentres?: readonly Vec2[];
+  /** Additional footprint constraint for the group, applied before the ranked pool is capped. */
+  candidateAllowed?: (items: readonly PlacedItem[]) => boolean;
   /** AI-31 T3b: opt-in design-rule cost terms. Absent (or every flag false) = byte-identical to the generator without it. */
   designRules?: { servingPath: boolean; tableClearance?: boolean };
 }
@@ -79,7 +83,7 @@ const CHAIR_GAP = 0.06, PULLOUT_HARD = 0.6, PULLOUT_LOW = 0.75, PULLOUT_HIGH = 0
 interface Member { id: string; item: PlacedItem; dims: ProductDims }
 interface Ctx {
   input: LayoutInput; polygon: Vec2[]; walls: ReturnType<typeof wallsOf>; fixed: PlacedItem[]; stationary: Vec2[][];
-  table: Member; chairs: Member[]; rug?: Member; box: ReturnType<typeof aabbOf>; zone: Vec2;
+  table: Member; chairs: Member[]; rug?: Member; box: ReturnType<typeof aabbOf>; zones: readonly Vec2[];
   shapeOf: (item: PlacedItem) => Vec2[]; isSolid: (item: PlacedItem) => boolean; fits: (items: PlacedItem[]) => boolean;
   widths: number[]; grids: ReturnType<typeof createWalkwayGrid>[]; doorArcs: Vec2[][];
   /** AI-31 T3b: present only with `designRules.servingPath` AND at least one serving source in a room the rule applies to. */
@@ -171,7 +175,7 @@ function prepare(input: LayoutInput, options: DiningOptions = {}): { ctx?: Ctx; 
   const zone: Vec2 = n ? [sx / n, sz / n] : [(box.minX + box.maxX) / 2, (box.minZ + box.maxZ) / 2];
   const widths = [0.9, 0.8, 0.7, 0.6];
   const serving = options.designRules?.servingPath ? servingOf(input, fixed, stationary) : undefined;
-  return { reasons: [], ctx: { input, polygon, walls: wallsOf(polygon), fixed, stationary, table, chairs, rug, box, zone, shapeOf, isSolid, fits, widths, doorArcs,
+  return { reasons: [], ctx: { input, polygon, walls: wallsOf(polygon), fixed, stationary, table, chairs, rug, box, zones: options.zoneCentres?.length ? options.zoneCentres : [zone], shapeOf, isSolid, fits, widths, doorArcs,
     grids: widths.map((width) => createWalkwayGrid(polygon, input.room.openings, width)), ...(serving ? { serving } : {}), ...(options.designRules?.tableClearance ? { tableClearance: true as const } : {}) } };
 }
 
@@ -282,7 +286,8 @@ function scoreDining(ctx: Ctx, table: PlacedItem, chairs: PlacedItem[], rug: Pla
   if (symmetry > 0.5) notes.push('CHAIRS_ASYMMETRIC');
   if (wallSides.length) notes.push('TABLE_AGAINST_WALL');
   if (minPullout < PULLOUT_LOW) notes.push('PULLOUT_TIGHT');
-  const centring = Math.min(4, Math.max(0, Math.hypot(c[0] - ctx.zone[0], c[1] - ctx.zone[1]) - 0.25) * 2);
+  const centreOffsetM = Math.min(...ctx.zones.map((zone) => Math.hypot(c[0] - zone[0], c[1] - zone[1])));
+  const centring = Math.min(4, Math.max(0, centreOffsetM - 0.25) * 2);
   const roomLong = ctx.box.maxX - ctx.box.minX >= ctx.box.maxZ - ctx.box.minZ ? [1, 0] : [0, 1];
   const longAxis: Vec2 = [Math.cos(theta) * (td.width >= td.depth ? 1 : 0) + Math.sin(theta) * (td.width >= td.depth ? 0 : 1), -Math.sin(theta) * (td.width >= td.depth ? 1 : 0) + Math.cos(theta) * (td.width >= td.depth ? 0 : 1)];
   const aspect = Math.max(ctx.box.maxX - ctx.box.minX, ctx.box.maxZ - ctx.box.minZ) / Math.max(0.1, Math.min(ctx.box.maxX - ctx.box.minX, ctx.box.maxZ - ctx.box.minZ));
@@ -305,7 +310,7 @@ function scoreDining(ctx: Ctx, table: PlacedItem, chairs: PlacedItem[], rug: Pla
     costs: { symmetry, endChairs: (sides.EA.length + sides.EB.length) * 0.4, crowd, facing, overlap, frontGap, pullout, centring, axis, rug: rugCost, windowBlock, doorSwing, path: 0,
       ...(lb !== undefined ? { servingLb: lb } : {}), ...(ctx.tableClearance ? { clearance, flushEnd } : {}) },
     metrics: { chairs: chairs.length, sideA: sides.A.length, sideB: sides.B.length, endA: sides.EA.length, endB: sides.EB.length, minPulloutM: minPullout,
-      centreOffsetM: Math.hypot(c[0] - ctx.zone[0], c[1] - ctx.zone[1]), rugShortfallM: rugShortfall,
+      centreOffsetM, rugShortfallM: rugShortfall,
       ...(ctx.tableClearance ? { pinchedSides, minEmptyLaneM: minLane } : {}) },
     notes,
   };
@@ -384,6 +389,7 @@ export function diningArchetypesWithReasons(input: LayoutInput, options: DiningO
         const g = materialise(ctx, [x, z], theta, pattern, rugTurn);
         const members = [g.table, ...g.chairs, ...(g.rug ? [g.rug] : [])];
         if (!ctx.fits(members)) { count('outsideOrBlocked'); continue; }
+        if (options.candidateAllowed && !options.candidateAllowed(members)) { count('kitchenWorkZone'); continue; }
         const scored = scoreDining(ctx, g.table, g.chairs, g.rug);
         if (typeof scored === 'string') { count(scored); continue; }
         proposals++;
@@ -461,7 +467,8 @@ export function evaluateDiningLayout(input: LayoutInput, items: PlacedItem[], ca
   const list = candidates ?? diningArchetypesWithReasons(input, options).candidates;
   const better = list.filter((c) => c.score < score - 1e-9).length;
   return {
-    valid: !blocked && width !== undefined && validateScene(input.room, { ...input.scene, items: [...ctx.fixed, ...moving] }, input.products, { skipWalkway: true }).ok,
+    valid: !blocked && width !== undefined && (options.candidateAllowed?.(moving) ?? true)
+      && validateScene(input.room, { ...input.scene, items: [...ctx.fixed, ...moving] }, input.products, { skipWalkway: true }).ok,
     score, costs, metrics: blocked ? {} : scored.metrics, archetype: !blocked && scored.notes.includes('TABLE_AGAINST_WALL') ? 'against-wall' : 'centred',
     walkwayWidthM: width ?? 0, notes: blocked ? [scored] : scored.notes, rank: better < list.length ? better + 1 : null, distinctCandidates: list.length,
   };

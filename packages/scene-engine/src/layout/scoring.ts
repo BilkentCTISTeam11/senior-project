@@ -2,8 +2,10 @@ import type { PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { CURTAIN_RAIL_STANDOFF, railAt, railForWindow, railLayerStandoff, windowRailSpan } from '../curtainRails';
 import { aabbOf, footprintCorners, placedItemRotationY } from '../geometry';
 import { pointInPolygon, polygonArea, wallsOf, type WallSegment } from '../polygon';
+import { SNAP_INSET, snapFootprintToWalls } from '../snap';
 import { footprintOf, productKind, type ProductDims, type ValidationResult } from '../validation';
-import { aimAlong, namedWallOf, pairDistance, pairGeometry, preferredFacingAngle, VIEWING_ANGLE_RAD, wallFacePoint, type EffectiveRelation } from './effective';
+import { alongWall } from '../wallMount';
+import { aimAlong, centeredOpening, namedWallOf, pairDistance, pairGeometry, preferredFacingAngle, VIEWING_ANGLE_RAD, wallFacePoint, type EffectiveRelation } from './effective';
 import { layoutKinds } from './kinds';
 import type { LayoutRelation, LayoutRelations } from './relations';
 import type { LayoutInput } from './types';
@@ -74,7 +76,7 @@ export function relationCentre(
 
 /**
  * AI-07 E9d (review R1): how far a placed item is from the point its model relation fixes (`beside` point, `centeredOn` an item
- * or `above`/`under` its target centre, `centeredOn` a wall: distance along the wall from its middle), in metres; undefined for
+ * or `above`/`under` its target centre, `centeredOn` a wall or opening: distance along the wall), in metres; undefined for
  * an item without such a relation or whose target is not placed. Used by the E9d result choice and the replay's pinned guard.
  */
 export function pointRelationDistance(
@@ -84,6 +86,7 @@ export function pointRelationDistance(
   r: LayoutRelation,
   relations: LayoutRelations,
 ): number | undefined {
+  if (r.centeredOn?.type === 'opening') return openingAlignmentDistance(item, centeredOpening(input, r.centeredOn));
   const dims = input.products.get(item.productId);
   const from = (p: Vec2 | undefined) =>
     p && Math.hypot(item.position.x - p[0], item.position.z - p[1]);
@@ -110,9 +113,14 @@ export function pointRelationDistance(
   return undefined;
 }
 
+function openingAlignmentDistance(item: PlacedItem, opening: ReturnType<typeof centeredOpening>): number | undefined {
+  if (opening) return Math.abs(alongWall(opening.wall, item.position.x, item.position.z) - opening.along);
+}
+
 /** AI-07 E9b (spec 3.3): a wall-anchored item counts as flush within this gap and as back to the wall within this angle. */
 export const WALL_FLUSH_M = 0.02;
 export const WALL_ANGLE_RAD = (10 * Math.PI) / 180;
+const OPENING_ALIGNMENT_M = 0.01;
 /**
  * A broken model field outweighs a missed code default (an item has at most one wall default; a seat, never wall-hugging, at most
  * facing default, `FACING_VIOLATION_WEIGHT` counted once for F1 and F3 together, and none in the no-loss retry).
@@ -396,6 +404,7 @@ export function candidateScore(
   if (beside) residual += distance(beside);
   const wallIndex = namedWallOf(r);
   const wall = wallIndex === undefined ? undefined : wallsOf(polygon)[wallIndex];
+  const opening = centeredOpening(input, r.centeredOn);
   if (wall) {
     const fit = wallFit(item, dims, wall, polygon);
     if (r.against) residual += Math.abs(fit.gap) / scale;
@@ -406,7 +415,16 @@ export function candidateScore(
     if (item.anchor === 'FLOOR') {
       // AI-19 H: a FLOOR TV standing just out of a curtain strip on its wall counts as against it (the curtain hangs behind it).
       const standoff = layoutKinds(dims, 'FLOOR').includes('focal') ? curtainStandoff(input, relations, wall, fit.along, dims.width / 2) : 0;
-      const flush = Math.abs(fit.gap) <= WALL_FLUSH_M || (standoff > 0 && Math.abs(fit.gap - standoff) <= WALL_FLUSH_M);
+      let flush = Math.abs(fit.gap) <= WALL_FLUSH_M || (standoff > 0 && Math.abs(fit.gap - standoff) <= WALL_FLUSH_M);
+      if (!flush && opening?.wall.index === wall.index) {
+        // A pose at the target window may need the usual frame or sill clearance even while against this wall.
+        const footprint = footprintOf(item, dims, polygon);
+        const [nx, nz] = wall.inwardNormal;
+        const snapped = snapFootprintToWalls({
+          ...footprint, cx: footprint.cx - (fit.gap - SNAP_INSET) * nx, cz: footprint.cz - (fit.gap - SNAP_INSET) * nz,
+        }, polygon, undefined, { openings: [opening.opening], y: item.position.y, height: dims.height, heightMap: dims.heightMap });
+        flush = Math.hypot(snapped.cx - footprint.cx, snapped.cz - footprint.cz) <= WALL_FLUSH_M;
+      }
       if (!flush) explicit++;
       // AI-07 E9 no-loss retry: a relaxed blocker yields its named wall's length, so there its side-on poses rank first.
       if (r.relaxWallPose) {
@@ -470,9 +488,12 @@ export function candidateScore(
   if (facePoint) residual += facing / scale;
   const clearance = validation.clearances.find((c) => c.itemId === item.id);
   const nearest = Math.min(0.15, ...(clearance?.neighbours.map((n) => n.distance) ?? []));
+  // Rank alignment before soft preferences, while keeping other explicit fields (including against) ahead of this distance.
+  const openingError = openingAlignmentDistance(item, opening) ?? 0;
+  const alignment = openingError > OPENING_ALIGNMENT_M ? openingError / (scale + openingError) : 0;
   return [
     0,
-    explicit * EXPLICIT_VIOLATION_WEIGHT + missedDefault,
+    explicit * EXPLICIT_VIOLATION_WEIGHT + missedDefault + alignment,
     soft.intrusion ?? 0,
     windowFrontArea(input, item, dims) + (stripRanked ? strip : 0),
     soft.comfort ?? 0,

@@ -487,6 +487,137 @@ describe('E9c: armchairBesideYields', () => {
     const effective = effectiveRelations(input, LayoutRelationsSchema.parse(input.relations));
     expect(effective.get('arm')!.beside).toMatchObject({ itemId: 'stand' });
   });
+
+  it('an armchair centred on a zone keeps its zone when the group supplies its position', () => {
+    const zone = { id: 'living', polygon: room.floorPolygon };
+    const input = inputOf(room, [SOFA, COFFEE, ARM], [
+      ...model.slice(0, 2),
+      { item: 'arm', centeredOn: { type: 'zone', zoneId: zone.id } },
+    ], { zones: [zone] });
+    const parsed = LayoutRelationsSchema.parse(input.relations);
+    const arm = effectiveRelations(input, parsed).get('arm')!;
+    expect(arm).toMatchObject({ zone: zone.id, relaxedZone: true, pair: { rule: 'ring', target: 'coffee' } });
+    expect(arm.centeredOn).toBeUndefined();
+    const off = effectiveRelations(input, parsed, { ...GROUP_OPTIONS, seatZoneYields: false }).get('arm');
+    expect(arm).toEqual(off);
+    expect(solveLayout(input).unplaced).toEqual([]);
+  });
+});
+
+describe('dining chair slots', () => {
+  const room = roomOf(4.5, 3.8);
+  const ids = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'];
+  const zones = [
+    { id: 'z-left', polygon: [[0, 0], [2.25, 0], [2.25, 3.8], [0, 3.8]] },
+    { id: 'z-right', polygon: [[2.25, 0], [4.5, 0], [4.5, 3.8], [2.25, 3.8]] },
+    { id: 'z-top', polygon: [[0, 0], [4.5, 0], [4.5, 1.9], [0, 1.9]] },
+    { id: 'z-bottom', polygon: [[0, 1.9], [4.5, 1.9], [4.5, 3.8], [0, 3.8]] },
+  ];
+  const model = [
+    { item: 'a1', beside: { itemId: 'e12', side: 'left', gapM: 0.1 }, zone: 'z-left' },
+    { item: 'a2', beside: { itemId: 'e12', side: 'right', gapM: 0.1 }, zone: 'z-right' },
+    { item: 'a3', facing: 'e12', zone: 'z-top' },
+    { item: 'a4', facing: 'e12', zone: 'z-bottom' },
+  ];
+  function fixedTable(count: number, relations = bare(...ids.slice(0, count)), z = 2.1): LayoutInput {
+    const chairs = ids.slice(0, count);
+    const input = inputOf(room, [product('e12', 'yemek-masasi', 1.3, 0.9, 0.75), ...chairs.map(CHAIR)], relations, { zones });
+    input.requests = input.requests.filter(({ itemId }) => itemId !== 'e12');
+    input.scene.items = [{
+      id: 'e12', productId: 'e12', variantId: null, assetVersion: 1, anchor: 'FLOOR',
+      origin: 'MANUAL', position: { x: 1.35, y: 0, z }, rotationY: 0,
+    }];
+    input.allowMoveManual = false;
+    return input;
+  }
+
+  function expectRows(chairs: PlacedItem[], table: PlacedItem, front: number[], back = front) {
+    expect(chairs).toHaveLength(front.length + back.length);
+    for (const side of [1, -1]) {
+      const row = chairs
+        .filter(({ position }) => Math.sign(position.z - table.position.z) === side)
+        .sort((a, b) => a.position.x - b.position.x);
+      const offsets = side > 0 ? front : back;
+      expect(row).toHaveLength(offsets.length);
+      row.forEach(({ position, rotationY }, i) => {
+        expect(position.x - table.position.x).toBeCloseTo(offsets[i]!, 6);
+        expect(Math.abs(position.z - table.position.z) - 0.45).toBeCloseTo(0.1, 6);
+        expect(Math.cos(rotationY)).toBeCloseTo(-side, 6);
+      });
+    }
+  }
+
+  it('seats the captured beside and facing relations symmetrically even when their zones miss the slots', () => {
+    const input = fixedTable(4, model);
+    const parsed = LayoutRelationsSchema.parse(input.relations);
+    const effective = effectiveRelations(input, parsed);
+    for (const { item } of model) {
+      expect(effective.get(item)).toMatchObject({ relaxedZone: true, facing: 'e12' });
+      expect(effective.get(item)!.zone).toBeUndefined();
+      expect(effective.get(item)!.beside).toBeUndefined();
+    }
+    const off = effectiveRelations(input, parsed, { ...GROUP_OPTIONS, seatZoneYields: false });
+    expect(off.get('a2')!.zone).toBe('z-right');
+    const result = solveLayout(input);
+    expect(result.unplaced).toEqual([]);
+    expect(result.scene.items.find(({ id }) => id === 'e12')).toEqual(input.scene.items[0]);
+    expectRows(result.placed, input.scene.items[0]!, [-0.3, 0.3]);
+  });
+
+  it.each([
+    [4, [-0.3, 0.3], [-0.3, 0.3]],
+    [5, [-0.6, 0, 0.6], [-0.3, 0.3]],
+    [6, [-0.6, 0, 0.6], [-0.6, 0, 0.6]],
+  ] as const)('centres the two rows for %i bare chairs', (count, front, back) => {
+    const input = fixedTable(count);
+    const result = solveLayout(input);
+    expect(result.unplaced).toEqual([]);
+    expectRows(result.placed, input.scene.items[0]!, [...front], [...back]);
+  });
+
+  it('drops a zone centre and a beside link to another chair in the same table group', () => {
+    const input = fixedTable(4, [
+      { item: 'a1', centeredOn: { type: 'zone', zoneId: 'z-right' } },
+      { item: 'a2', beside: { itemId: 'a1', side: 'right', gapM: 0.1 } },
+      ...bare('a3', 'a4'),
+    ]);
+    const effective = effectiveRelations(input, LayoutRelationsSchema.parse(input.relations));
+    expect(effective.get('a1')!.relaxedZone).toBe(true);
+    expect(effective.get('a1')!.centeredOn).toBeUndefined();
+    expect(effective.get('a2')!.beside).toBeUndefined();
+    const result = solveLayout(input);
+    expect(result.unplaced).toEqual([]);
+    expectRows(result.placed, input.scene.items[0]!, [-0.3, 0.3]);
+  });
+
+  it('skips the long side 0.30 m from the wall and fills the reachable side and ends', () => {
+    const input = fixedTable(4, bare(...ids.slice(0, 4)), 0.75);
+    const table = input.scene.items[0]!;
+    const result = solveLayout(input);
+    expect(result.unplaced).toEqual([]);
+    expect(result.validation.issues).toEqual([]);
+    const row = result.placed.filter(({ position }) => position.z > table.position.z);
+    expectRows(row, table, [-0.3, 0.3], []);
+    const ends = result.placed.filter(({ position }) => Math.abs(position.z - table.position.z) < 1e-6)
+      .sort((a, b) => a.position.x - b.position.x);
+    expect(ends).toHaveLength(2);
+    ends.forEach(({ position, rotationY }, i) => {
+      expect(Math.abs(position.x - table.position.x) - 0.65).toBeCloseTo(0.1, 6);
+      expect(Math.sin(rotationY)).toBeCloseTo(i === 0 ? 1 : -1, 6);
+    });
+  });
+
+  it('does not fall back to a stray beside pose when an essential chair has no slot', () => {
+    const input = fixedTable(6, ids.map((item) => ({
+      item, beside: { itemId: 'e12', side: 'right', gapM: 0.7 },
+    })), 0.75);
+    input.requests = input.requests.map((r) => ({ ...r, essential: true }));
+    const result = solveLayout(input);
+    expect(result.unplaced).toHaveLength(1);
+    expect(result.placed).toHaveLength(5);
+    expect(result.search.reseatFallback).toBeUndefined();
+    expect(result.validation.ok).toBe(true);
+  });
 });
 
 describe('E9c.3: envelope path', () => {
@@ -555,6 +686,15 @@ describe('E9c.3: envelope path', () => {
     const sides = chairs.map((id) => Math.sign(at(result, id).position.z - table.position.z));
     expect(sides.filter((s) => s > 0)).toHaveLength(3);
     expect(sides.filter((s) => s < 0)).toHaveLength(3);
+    for (const side of [1, -1]) {
+      const offsets = chairs.map((id) => at(result, id).position)
+        .filter(({ z }) => Math.sign(z - table.position.z) === side)
+        .map(({ x }) => x - table.position.x)
+        .sort((a, b) => a - b);
+      expect(offsets[0]).toBeCloseTo(-0.6, 6);
+      expect(offsets[1]).toBeCloseTo(0, 6);
+      expect(offsets[2]).toBeCloseTo(0.6, 6);
+    }
     const quality = layoutQuality(input, result);
     expect(quality.groupCohesion).toBe(1);
     expect(at(result, 'pendant').position.x).toBeCloseTo(table.position.x, 6);

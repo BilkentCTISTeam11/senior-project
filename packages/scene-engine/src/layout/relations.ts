@@ -10,6 +10,7 @@ const Target = z.discriminatedUnion('type', [
   z.object({ type: z.literal('wall'), wallIndex: WallIndex }).strict(),
   z.object({ type: z.literal('item'), itemId: ItemId }).strict(),
   z.object({ type: z.literal('zone'), zoneId: ItemId }).strict(),
+  z.object({ type: z.literal('opening'), openingId: ItemId }).strict(),
 ]);
 const Relation = z
   .object({
@@ -183,6 +184,11 @@ export function layoutRelationErrors(
     if (r.centeredOn?.type === 'wall' && !validWall(r.centeredOn.wallIndex)) report('UNKNOWN_WALL');
     if (r.zone && !zones.has(r.zone)) report('UNKNOWN_ZONE');
     if (r.centeredOn?.type === 'zone' && !zones.has(r.centeredOn.zoneId)) report('UNKNOWN_ZONE');
+    if (r.centeredOn?.type === 'opening') {
+      const { openingId } = r.centeredOn;
+      if (!input.room.openings.some((o) => o.id === openingId && o.type === 'WINDOW' && validWall(o.wallIndex)))
+        report('NO_WINDOW');
+    }
     if (r.onWindow) {
       if (!input.room.openings.some((o) => o.id === r.onWindow && o.type === 'WINDOW'))
         report('NO_WINDOW');

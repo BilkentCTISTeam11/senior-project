@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
-import { DesignCards } from './DesignCards';
+import { DesignCards, parsePlacement } from './DesignCards';
 import { useAuthStore } from '../auth/auth.store';
 import { useEditorStore } from '../editor/editor.store';
 import { cardKey, useAiPanelStore } from '../editor/ai-panel/ai-panel.store';
@@ -32,8 +32,36 @@ it.each(['rearrange', 'replace', 'place'] as const)('queues an editor %s card wi
   await act(async () => host!.querySelector('button')!.click());
   expect(locationKey).toBe(before);
   expect(useAiPanelStore.getState().intent?.value).toMatchObject({ kind, designId, userId: 'u' });
-  // Only the intents that need the proposal form open it; a replace is applied in place and the user stays in the chat.
-  expect(useAiPanelStore.getState().view).toBe(kind === 'replace' ? 'chat' : 'proposal');
+  // Every card is applied from the chat: confirming one never switches the panel to the proposal view.
+  expect(useAiPanelStore.getState().view).toBe('chat');
+});
+it('a place card with a quantity shows it once and confirms that many of the product (4 chairs = the same id four times)', async () => {
+  const chair = { id: productId, slug: 'chair', name: 'Chair', price: 10, currency: 'TRY', vendor: 'V', category: 'sandalye', dimsCm: {}, colours: [], styleTags: [], image: null, quantity: 4 };
+  await render({ kind: 'place', designId, products: [chair] } as Placement);
+  expect(host!.querySelectorAll('li')).toHaveLength(1);
+  expect(host!.querySelector('[data-testid="place-quantity"]')!.textContent).toBe('×4');
+  await act(async () => host!.querySelector('button')!.click());
+  expect(useAiPanelStore.getState().intent?.value).toMatchObject({ kind: 'place', productIds: [productId, productId, productId, productId] });
+});
+it('shows the added chairs and confirms their quantity with the targeted move', async () => {
+  const chair = { id: productId, slug: 'chair', name: 'Chair', price: 10, currency: 'TRY', vendor: 'V', category: 'sandalye', dimsCm: {}, colours: [], styleTags: [], image: null, quantity: 4 };
+  const placement: Placement = { kind: 'rearrange', designId, products: [chair], moveItemIds: ['table-a'] };
+  expect(parsePlacement(placement)).toEqual(placement);
+  await render(placement);
+  expect(host!.querySelectorAll('li')).toHaveLength(1);
+  expect(host!.querySelector('[data-testid="place-quantity"]')?.textContent).toBe('×4');
+  await act(async () => host!.querySelector('button')!.click());
+  expect(useAiPanelStore.getState().intent?.value).toEqual({
+    kind: 'rearrange', cardId: 'm', designId, userId: 'u', moveItemIds: ['table-a'],
+    productIds: [productId, productId, productId, productId],
+  });
+});
+it('a place card with a note shows it and confirms with it (where the user wants the product)', async () => {
+  const chair = { id: productId, slug: 'chair', name: 'Chair', price: 10, currency: 'TRY', vendor: 'V', category: 'sandalye', dimsCm: {}, colours: [], styleTags: [], image: null };
+  await render({ kind: 'place', designId, note: 'pencerenin önüne', products: [chair] } as Placement);
+  expect(host!.textContent).toContain('pencerenin önüne');
+  await act(async () => host!.querySelector('button')!.click());
+  expect(useAiPanelStore.getState().intent?.value).toMatchObject({ kind: 'place', note: 'pencerenin önüne', productIds: [productId] });
 });
 it('maps a targeted rearrange card to an intent carrying only the named item ids', async () => {
   useAuthStore.setState({ principal: { id: 'u', role: 'END_USER', email: 'u@test' } });
@@ -164,16 +192,20 @@ it('opening-product card: a double click queues one intent, and the applied resu
   expect(host!.querySelector('[data-testid="opening-result"] [role="status"]')!.textContent).toContain('assistant.design.openingDone');
   expect(host!.querySelectorAll('button')).toHaveLength(1);
 });
-it('place card: a double click opens one proposal; once opened the card says so and cannot be applied again', async () => {
+it('place card: a double click starts one proposal; once placed the card says so, cannot be applied again and offers Undo', async () => {
   const product = { id: productId, slug: 'sofa', name: 'Sofa', price: 10, currency: 'TRY', vendor: 'V', category: 'sofa', dimsCm: {}, colours: [], styleTags: [], image: null };
   await render({ kind: 'place', designId, products: [product] });
   const request = vi.spyOn(useAiPanelStore.getState(), 'requestPlacement');
   const button = host!.querySelector('button')!;
   await act(async () => { button.click(); button.click(); });
   expect(request).toHaveBeenCalledOnce(); expect(host!.querySelector('button')!.disabled).toBe(true);
+  expect(useEditorStore.getState().sheet).not.toBe('ai'); // confirming never opens the AI panel itself
+  act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m'), { status: 'applying' }));
+  expect(host!.querySelector('[data-testid="proposal-skeleton"]')).not.toBeNull(); // placeholder lines while it is being placed
   act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m'), { status: 'applied', itemId: '', before: null, after: null }));
-  expect(host!.querySelector('[data-testid="proposal-result"] [role="status"]')!.textContent).toContain('assistant.design.proposalOpened');
-  expect(host!.querySelector('button')).toBeNull(); // no Undo for a proposal
+  expect(host!.querySelector('[data-testid="proposal-result"] [role="status"]')!.textContent).toContain('assistant.design.proposalPlaced');
+  const buttons = [...host!.querySelectorAll('button')];
+  expect(buttons.map((button) => button.textContent)).toEqual(['assistant.design.replaceUndo']); // no Apply again; Undo is there (disabled here: this edit is not the editor's last step)
 });
 
 const renderMessages = async (...messages: Array<{ id: string; placement: Placement }>) => {
@@ -188,7 +220,7 @@ it('two identical rearrange cards in different messages: applying the first leav
   await renderMessages({ id: 'm1', placement }, { id: 'm2', placement });
   act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m1'), applied));
   expect(host!.querySelectorAll('[data-testid="proposal-result"]')).toHaveLength(1);
-  const buttons = [...host!.querySelectorAll('button')];
+  const buttons = [...host!.querySelectorAll('button')].filter((button) => button.textContent !== 'assistant.design.replaceUndo'); // the first card keeps its Undo
   expect(buttons).toHaveLength(1); expect(buttons[0]!.disabled).toBe(false);
   await act(async () => buttons[0]!.click());
   expect(useAiPanelStore.getState().intent?.value).toMatchObject({ kind: 'rearrange', cardId: 'm2' });
@@ -200,7 +232,8 @@ it('two identical place cards in different messages do not share a result', asyn
   const placement: Placement = { kind: 'place', designId, products: [product] };
   await renderMessages({ id: 'm1', placement }, { id: 'm2', placement });
   act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m1'), applied));
-  expect(host!.querySelectorAll('[data-testid="proposal-result"]')).toHaveLength(1); expect(host!.querySelectorAll('button')).toHaveLength(1);
+  expect(host!.querySelectorAll('[data-testid="proposal-result"]')).toHaveLength(1);
+  expect([...host!.querySelectorAll('button')].filter((button) => button.textContent !== 'assistant.design.replaceUndo')).toHaveLength(1); // only the second card can still be applied
 });
 it('painting the same walls green again after green then white: the later card starts pending', async () => {
   const green = wallPlacement();

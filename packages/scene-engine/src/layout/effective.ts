@@ -22,6 +22,8 @@ export interface EffectivePair {
   target: string;
   /** Distance from the target's edge to this item's centre (unused by `focal`). */
   offsetM: number;
+  /** Shared slot layout for the requested chairs of a dining table. */
+  diningSeats?: { count: number; pitchM: number };
 }
 
 /**
@@ -31,6 +33,7 @@ export interface EffectivePair {
  *   `beside` links reach the table. Off gives slots only to seats without a positional field.
  * - `zoneCentreYields`: a group member whose only positional field is `centeredOn` a zone keeps that zone as a constraint (a
  *   `violation` outside it) but takes its group position inside it instead of the zone's centre.
+ * - `seatZoneYields`: model zones yield to table slots for dining chairs.
  * - `armchairBesideYields` (on): in a seating group with a coffee table, an armchair whose only positional field is `beside` the
  *   sofa takes its group position (around the coffee table, facing it). A literal `beside` left the armchair in the sofa's row facing
  *   the same way (live eval: cohesion armchair 1/4 before, 3/4 after).
@@ -38,11 +41,13 @@ export interface EffectivePair {
 export interface GroupOptions {
   reseatBesideChains: boolean;
   zoneCentreYields: boolean;
+  seatZoneYields: boolean;
   armchairBesideYields: boolean;
 }
 export const GROUP_OPTIONS: Readonly<GroupOptions> = Object.freeze({
   reseatBesideChains: true,
   zoneCentreYields: true,
+  seatZoneYields: true,
   armchairBesideYields: true,
 });
 
@@ -65,7 +70,7 @@ export interface EffectiveRelation extends LayoutRelation {
   group?: { anchor: string; order: number; role?: GroupRole };
   /** E9c: the group filled a default field (coffee table position, rug, nightstand side, seat slot, pendant). */
   groupDefault?: true;
-  /** E9c: `centeredOn` a zone was reduced to the zone constraint because the group gives the position (`zoneCentreYields`). */
+  /** The group reduced a zone centre to a constraint or dropped a dining chair's zone to use its table slot. */
   relaxedZone?: true;
   /**
    * AI-07 E9 no-loss retry: this item took the room of items named on its wall. On that named wall its side-on poses come first
@@ -162,6 +167,14 @@ interface Described {
 /** The named wall of a relation (`against`, else `centeredOn` wall). */
 export const namedWallOf = (r: LayoutRelation): number | undefined =>
   r.against?.wallIndex ?? (r.centeredOn?.type === 'wall' ? r.centeredOn.wallIndex : undefined);
+
+/** The centre of a perimeter window, in metres along its own wall. */
+export function centeredOpening(input: LayoutInput, target: LayoutRelation['centeredOn']) {
+  if (target?.type !== 'opening') return undefined;
+  const opening = input.room.openings.find((o) => o.id === target.openingId && o.type === 'WINDOW');
+  const wall = opening && wallsOf(input.room.floorPolygon)[opening.wallIndex];
+  if (opening && wall) return { opening, wall, along: opening.offset + opening.width / 2 };
+}
 
 /**
  * Spec 3.4: the effective relation of every request. Defaults fill only absent fields and never touch a model field: the wall
@@ -275,7 +288,7 @@ export function effectiveRelations(
   }
 
   // AI-14 F9b (R1b extended): a TV unit against a named wall with a positioned seat it faces, or that faces it. The largest seat
-  // wins (`seatsFirst`); `centeredOn` a wall is a model position along the wall and is never re-aimed.
+  // wins (`seatsFirst`); a wall or opening centre already fixes the position along the wall.
   for (const relation of seatsFirst) {
     const own = describe(relation.item);
     if (!own) continue;
@@ -288,7 +301,8 @@ export function effectiveRelations(
       focalInfo = describe(focalId);
     const focal = out.get(focalId);
     if (!seatInfo || !focalInfo || !isSeating(seatInfo) || !isFocal(focalInfo) || focalInfo.anchor !== 'FLOOR') continue;
-    if (!focal || focal.aim !== undefined || focal.pair || focal.against === undefined || focal.centeredOn?.type === 'wall')
+    if (!focal || focal.aim !== undefined || focal.pair || focal.against === undefined ||
+      focal.centeredOn?.type === 'wall' || focal.centeredOn?.type === 'opening')
       continue;
     // The seat must have a position of its own: a fixed scene item, or a request with a positional field (a free seat already
     // follows the TV through the `front` pair above).
@@ -435,6 +449,8 @@ function groupDefaults(
     if (anchor) anchor.group = { anchor: group.anchor, order: 0 };
     const anchorInfo = describe(group.anchor);
     if (!anchorInfo) continue;
+    const diningSeats: NonNullable<EffectivePair['diningSeats']> = { count: 0, pitchM: PAIR_OFFSETS.seatPitch };
+    const seatIds = new Set(group.members.filter((m) => m.role === 'seat').map((m) => m.id));
     const coffee = group.members.find((m) => m.role === 'coffee')?.id;
     // Sides of the bed the model already gave a `beside` item.
     const takenSides = new Set(
@@ -446,6 +462,14 @@ function groupDefaults(
       e.group = { anchor: group.anchor, order: ROLE_ORDER[member.role], role: member.role };
       const own = describe(member.id);
       if (!own) continue;
+      const diningChair =
+        options.seatZoneYields && requestIds.has(member.id) && member.role === 'seat' &&
+        anchorInfo.slug === 'yemek-masasi' && own.slug === 'sandalye';
+      // The legacy room-wide retry can restore a chair row when it is also placing the table.
+      const diningBeside =
+        diningChair && (options.reseatBesideChains || !requestIds.has(group.anchor)) && e.beside !== undefined &&
+        (e.beside.itemId === group.anchor || seatIds.has(e.beside.itemId));
+      const diningSlot = diningChair && !hasPositionalBesideZone({ ...e, beside: diningBeside ? undefined : e.beside });
       const seatChain =
         options.reseatBesideChains &&
         member.role === 'seat' &&
@@ -460,7 +484,7 @@ function groupDefaults(
       // inside the living zone) keep the default; the sampler then searches the member's own zone first.
       const memberZone = zonePolygon(zoneOf(modelRelations.get(member.id)));
       const anchorZone = zonePolygon(zoneOf(modelRelations.get(group.anchor)));
-      if (memberZone && anchorZone && !zonesOverlap(memberZone, anchorZone)) continue;
+      if (!diningSlot && memberZone && anchorZone && !zonesOverlap(memberZone, anchorZone)) continue;
       const zoneOnly =
         options.zoneCentreYields &&
         e.centeredOn?.type === 'zone' &&
@@ -475,18 +499,22 @@ function groupDefaults(
         [e.against, e.under, e.onWindow, e.above, e.onSurface, e.centeredOn].every((v) => v === undefined);
       // AI-18 F3: set before the positional `continue` below, so a model-positioned armchair (`beside` a side table) gets it too.
       if (member.role === 'armchair' && coffee !== undefined && e.facing === undefined) e.notAwayFrom = coffee;
-      if (hasPositionalField(e) && !seatChain && !zoneOnly && !seatingPose) continue;
+      if (hasPositionalField(e) && !seatChain && !zoneOnly && !seatingPose && !diningSlot) continue;
       // A kind-pair position from the model's own `facing` (E9b) stays, except the generic `front` rule towards a non-group item
       // (itself a code default). Such a coffee table keeps the model's `facing` (e.g. towards a TV): harmless for a symmetric
       // table, and deliberate (S-E9c-2).
       if (
-        e.pair &&
+        e.pair && !diningSlot &&
         !(e.pair.rule === 'front' && e.pair.target !== group.anchor && member.role === 'coffee')
       )
         continue;
       const apply = () => {
-        if (seatChain || seatingPose) delete e.beside;
-        if (zoneOnly && e.centeredOn?.type === 'zone') {
+        if (seatChain || seatingPose || diningBeside) delete e.beside;
+        if (diningSlot && (e.zone !== undefined || e.centeredOn?.type === 'zone')) {
+          delete e.zone;
+          delete e.centeredOn;
+          e.relaxedZone = true;
+        } else if (zoneOnly && e.centeredOn?.type === 'zone') {
           e.zone ??= e.centeredOn.zoneId;
           delete e.centeredOn;
           e.relaxedZone = true;
@@ -555,7 +583,15 @@ function groupDefaults(
             target: group.anchor,
             offsetM: tucks ? PAIR_OFFSETS.tuck : own.dims.depth / 2 + PAIR_OFFSETS.solidSeatGap,
           };
-          e.facing ??= group.anchor;
+          if (diningSlot) {
+            diningSeats.count++;
+            diningSeats.pitchM = Math.max(diningSeats.pitchM, own.dims.width);
+            e.pair.diningSeats = diningSeats;
+            e.facing = group.anchor;
+            delete e.after;
+          } else {
+            e.facing ??= group.anchor;
+          }
           waitFor(e, group.anchor);
           break;
         }
@@ -667,17 +703,48 @@ export function pairGeometry(
           if (k * pitch <= side.half + 1e-9)
             points.push(at(side.origin, side.along, sign * k * pitch, side.along, 0));
   };
-  // An armchair around a coffee table (`ring`) takes the ends first, so the sofa side and the side across stay open; seats
-  // around a table (`seat`) take the long sides first.
-  if (pair.rule === 'ring') for (const side of short) points.push(side.origin);
-  along(long, 0);
-  if (pair.rule !== 'ring') for (const side of short) points.push(side.origin);
-  // Half-pitch fill on the long sides.
-  for (let k = 0.5; k * pitch <= Math.max(...long.map((s) => s.half)) + 1e-9; k += 1)
-    for (const sign of [1, -1])
-      for (const side of long)
-        if (k * pitch <= side.half + 1e-9)
-          points.push(at(side.origin, side.along, sign * k * pitch, side.along, 0));
+  if (pair.diningSeats) {
+    const { count, pitchM } = pair.diningSeats;
+    const half = long[0]!.half;
+    const capacity = 1 + Math.floor((2 * half + 1e-9) / pitchM);
+    const counts = [Math.min(capacity, Math.ceil(count / 2)), Math.min(capacity, Math.floor(count / 2))];
+    // With an odd split, start on the side that has a centre slot.
+    if (counts[0]! % 2 === 0 && counts[1]! % 2 === 1) counts.reverse();
+    const rowSlots = (side: (typeof long)[number], start: number) => {
+      const row: Vec2[] = [];
+      for (let k = start; k * pitchM <= half + 1e-9; k++) {
+        for (const sign of k === 0 ? [1] : [1, -1]) {
+          row.push(at(side.origin, side.along, sign * k * pitchM, side.along, 0));
+        }
+      }
+      return row;
+    };
+    const slots = long.map((side, i) => {
+      const take = counts[i]!;
+      const start = take > 0 && take % 2 === 0 ? 0.5 : 0;
+      const row = rowSlots(side, start);
+      return { preferred: row.slice(0, take), spare: row.slice(take), alternate: rowSlots(side, 0.5 - start) };
+    });
+    for (const tier of ['preferred', 'spare', 'alternate'] as const) {
+      const first = slots[0]![tier];
+      const second = slots[1]![tier];
+      for (let i = 0; i < Math.max(first.length, second.length); i++) {
+        if (first[i]) points.push(first[i]!);
+        if (second[i]) points.push(second[i]!);
+      }
+    }
+    for (const side of short) points.push(side.origin);
+  } else {
+    // A ring takes the ends first, leaving the sofa side open. Other seats use the long sides first.
+    if (pair.rule === 'ring') for (const side of short) points.push(side.origin);
+    along(long, 0);
+    if (pair.rule !== 'ring') for (const side of short) points.push(side.origin);
+    for (let k = 0.5; k * pitch <= Math.max(...long.map((s) => s.half)) + 1e-9; k += 1)
+      for (const sign of [1, -1])
+        for (const side of long)
+          if (k * pitch <= side.half + 1e-9)
+            points.push(at(side.origin, side.along, sign * k * pitch, side.along, 0));
+  }
   const segments = sides.map((s): [Vec2, Vec2] => [
     at(s.origin, s.along, -s.half, s.along, 0),
     at(s.origin, s.along, s.half, s.along, 0),
@@ -723,6 +790,7 @@ export function preferredFacingAngle(
   relation: { facing?: string; pair?: EffectivePair },
   own: ProductDims,
   point: Vec2,
+  geometry?: ReturnType<typeof pairGeometry>,
 ): number | undefined {
   const target = relation.facing === undefined ? undefined : scene.items.find((i) => i.id === relation.facing);
   if (!target) return undefined;
@@ -739,7 +807,7 @@ export function preferredFacingAngle(
   }
   if (!pair || pair.target !== target.id || (pair.rule !== 'seat' && pair.rule !== 'ring')) return axisSnapped(input, exact);
   const t = frameOf(input, scene, pair.target);
-  const geometry = pairGeometry(input, scene, pair, own);
+  geometry ??= pairGeometry(input, scene, pair, own);
   if (!t || !geometry || geometry.segments.length !== 4) return exact;
   // `pairGeometry` segments: front, back, right, left; each side's inward normal points back at the target.
   const normals: Vec2[] = [

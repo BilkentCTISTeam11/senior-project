@@ -28,8 +28,9 @@ export type WallFinishPaint =
   | { source: 'product'; productId: string; slug: string; name: string; vendor: string; image: string | null; hex: string; key: string; deltaE: number }
   | { source: 'library'; key: string; hex: string; deltaE: number };
 export type Placement =
-  | { designId: string; kind?: 'place'; products: ProductCard[] }
-  | { designId: string; kind: 'rearrange'; products: []; note?: string; seatingIntent?: 'auto' | 'tv' | 'conversation'; moveItemIds?: string[]; moveReferenceItemId?: string }
+  /** `quantity` (2..12) is how many of a product the card places; absent means one. */
+  | { designId: string; kind?: 'place'; products: Array<ProductCard & { quantity?: number }>; note?: string }
+  | { designId: string; kind: 'rearrange'; products: Array<ProductCard & { quantity?: number }>; note?: string; seatingIntent?: 'auto' | 'tv' | 'conversation'; moveItemIds?: string[]; moveReferenceItemId?: string }
   | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string; current?: ReplaceCurrent }
   /** Paint walls: `walls` are 1-based wall numbers as the editor shows them ("Duvar n"); `allWalls` repaints every wall and clears per-wall overrides. */
   | { designId: string; kind: 'wall_finish'; walls: number[]; allWalls: boolean; requestedHex: string | null; paint: WallFinishPaint }

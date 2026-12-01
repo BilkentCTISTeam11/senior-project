@@ -25,7 +25,12 @@ import { colourToHex, deltaE, nearestPaint, parseHex, resolveWalls, WALL_SELECTO
 const id = z.string().uuid();
 const designInput = z.object({ designId: id }).strict();
 const fitInput = designInput.extend({ productId: id });
-const rearrangeInput = designInput.extend({ note: z.string().trim().max(200).optional() });
+/** An empty string or empty list from the model means "not given". */
+const given = (value: unknown) => (value === '' || (Array.isArray(value) && value.length === 0) ? undefined : value);
+const rearrangeInput = designInput.extend({
+  note: z.string().trim().max(200).optional(),
+  addProductIds: z.preprocess(given, z.array(id).max(12).refine((ids) => new Set(ids).size <= 6).optional()).optional(),
+});
 /** AI-29: with env AI_SEATING_GROUPS the tool also takes `intent`; without it the schema (and the model-facing definition) is unchanged. */
 const seatingFields = {
   intent: z.enum(['auto', 'tv', 'conversation']).optional(),
@@ -49,14 +54,13 @@ const rearrangeFor = () => {
   return seating || targeted ? rearrangeInput.extend({ ...(seating ? seatingFields : {}), ...(targeted ? targetedFields : {}) }) : rearrangeInput;
 };
 const replaceInput = designInput.extend({ itemId: z.string().min(1).max(128), productId: id });
-const placementInput = designInput.extend({ productIds: z.array(id).min(1).max(6).refine((ids) => new Set(ids).size === ids.length) });
+// A repeated id is a quantity (4 chairs = the same id four times); 12 in all, as many as one proposal takes.
+const placementInput = designInput.extend({ productIds: z.array(id).min(1).max(12), note: z.string().trim().max(200).optional() });
 const budgetInput = z.object({
   budgetTry: z.number().positive().max(100_000_000).refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6),
   roomType: z.enum(ROOM_TYPES),
   categories: z.array(z.enum(CATEGORY_SLUGS)).min(1).max(12).refine((values) => new Set(values).size === values.length).optional(),
 }).strict();
-/** An empty string or empty list from the model means "not given". */
-const given = (value: unknown) => (value === '' || (Array.isArray(value) && value.length === 0) ? undefined : value);
 /** Paint walls. Which walls: selectors the server measures, and/or the editor's wall numbers. Which paint: a colour (hex or words) and/or a catalogue paint product. */
 const wallFinishInput = designInput.extend({
   walls: z.preprocess(given, z.array(z.enum(WALL_SELECTORS)).min(1).max(4).refine((values) => new Set(values).size === values.length).optional()),
@@ -84,8 +88,8 @@ const descriptions: Record<keyof typeof schemas, string> = {
   get_my_rooms: 'Read the authenticated user\'s rooms and designs, at most 20 rooms and 20 design summaries in total.',
   get_my_design: 'Read an owned design: room dimensions, every opening (id, type DOOR/WINDOW/OPENING, wallNumber as the editor shows it, size, sill and swing in metres, fitted product), at most 40 item summaries and its current TRY cost.',
   check_fit: 'Rough size, free-floor and door/walkway check for a public product in an owned design. This is a necessary-condition screen, never a placement guarantee.',
-  propose_placement: 'Offer a pending placement confirmation card for 1 to 6 public products in an owned design. This does not change the design or run an AI proposal. The user must confirm in the editor. Never for doors or windows (use propose_opening_product). Curtains (perde) go on free windows, the server picks them.',
-  propose_rearrange: 'Offer a pending confirmation card to rearrange existing items in an owned design without adding products. Use for tidy or fix-layout requests; no design changes or proposal runs until the user confirms.',
+  propose_placement: 'Offer a pending placement confirmation card for 1 to 12 public products in an owned design. For several of the same product repeat its id in productIds ("4 chairs around the table" = the chair id four times); never ask the user to place them one by one. When the user says WHERE (near the window, in the left corner, in front of the sofa, around the table, in line with the window) put that wish in note, in the user words, short; without a note the server chooses the spot. This does not change the design or run an AI proposal. The user must confirm in the editor. Never for doors or windows (use propose_opening_product). Curtains (perde) go on free windows, the server picks them.',
+  propose_rearrange: 'Offer a pending confirmation card to rearrange existing items in an owned design. Use for tidy or fix-layout requests; no design changes or proposal runs until the user confirms.',
   propose_replace: 'Offer a pending confirmation card to replace a specific existing design item with a public placeable product. Read get_my_design to obtain itemId and productId; for same as item A use A\'s productId. No replacement runs until the user confirms.',
   propose_wall_finish: 'CHANGE WALL COLOUR / PAINT. Use this for every request to paint, recolour or change the colour of walls (for example "duvar rengini koyu yeşil yap", "make the walls beige", "TV duvarını lacivert boya"). Never say you cannot change wall colour and never ask the user to do it themselves: call this tool. It offers a pending confirmation card; the design changes only after the user applies it in the editor, so word the answer as an offer, not as done. Pass designId, the walls and the colour. walls = a list of: all (every wall), tv_wall, sofa_wall, bed_wall (the wall that item stands against), door_wall, window_wall, longest, shortest. wallNumbers = the wall numbers the editor shows ("Duvar 2" is 2); use them only when the user names a number or after a WALL_AMBIGUOUS answer. "All walls" or an unspecific "the room / the walls" means walls ["all"]. colour = the user\'s colour exactly as said (a hex like "#1f4d2b", or words like "koyu yeşil", "dark green", "açık gri"); do not translate or guess a hex. The server picks the perceptually nearest paint: a catalogue paint product when one is close, else the nearest paint of the editor\'s colour library, and returns `exact` and `paint` so you can say which paint it is and whether it is only a close match. productId (optional) = a specific paint product UUID the user chose. If the answer is WALL_AMBIGUOUS, ask the user ONE short question using wallNumber and lengthM, then call again with wallNumbers. Wallpaper, tile and floor or ceiling finishes are not handled by this tool.',
   propose_opening_product: 'CHANGE A DOOR OR WINDOW. Use for every request to replace, change or fit a door or window with a catalogue door/window product (for example "giriş kapısını ahşap bir kapıyla değiştir", "salondaki pencereye beyaz PVC pencere tak", "replace the front door"). Doors and windows are never free items: propose_placement and propose_replace refuse them. Pass designId, productId (a door/window product from search_products; use search_products with forOpening {designId, openingId, ...} to list only products that fit) and the opening: openingId from get_my_design, or describe it: kind (DOOR or WINDOW; defaults to the product type), which = only, entrance (the entrance door), largest, smallest, tv_wall, sofa_wall or bed_wall (the opening on that wall), wallNumber (the editor wall number). The server resolves it and answers OPENING_AMBIGUOUS with candidates when unclear: then ask ONE short question and call again with openingId. It checks the fit with the editor rule and offers a pending card; the design changes only after the user applies it, so word it as an offer. If the card says resize, tell the user the opening will be resized to the product size; a window keeps the opening\'s sill height. Undo takes the product back, not the opening size.',
@@ -106,9 +110,9 @@ const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
   OUTDOOR: ['bahce-mobilyasi', 'semsiye-tente', 'bitki'],
   RETAIL: ['dolap', 'yemek-masasi', 'sandalye', 'ray-spot'],
 };
-/** Targeted-move guidance, appended to the rearrange description only with AI_TARGETED_MOVE (the flag-off definition is unchanged). */
-const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveTargets, a list of {category, selector}: category = the category value get_my_design shows for the item (berjer, kanepe, ...), selector = only (the single item of that category), all, nearest_door, farthest_door, nearest_window, farthest_window, nearest_tv or farthest_tv. Do NOT pick an itemId yourself and do not guess which of two identical items is meant: the server measures the room and resolves it. When the user says where it goes relative to another item ("next to the other armchair") also give moveReference {category, selector} (selector other = the other item of that category that is not moving). If the answer is ITEM_AMBIGUOUS, ask the user ONE short question using the candidates (atM, nearestDoorM) and call again after they answer. moveItemIds (itemId values from get_my_design) is only a fallback when no descriptor fits; when both are given the descriptor wins. ALWAYS put the user\'s instruction in note (required with moveTargets or moveItemIds, max 200 characters, name the reference item, for example "next to the other armchair"). Only the resolved items move; every other item stays exactly where it is. Never use these for tidy or fix-layout requests of the whole room, and never list items the user did not name.';
-const descriptionFor = (name: keyof typeof schemas) => (name === 'propose_rearrange' && targetedMoveEnabled() ? descriptions[name] + TARGETED_MOVE_HINT : descriptions[name]);
+/** Targeted-move guidance, appended to the rearrange description only with AI_TARGETED_MOVE. */
+const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveTargets, a list of {category, selector}: category = the category value get_my_design shows for the item (berjer, kanepe, ...), selector = only (the single item of that category), all, nearest_door, farthest_door, nearest_window, farthest_window, nearest_tv or farthest_tv. Do NOT pick an itemId yourself and do not guess which of two identical items is meant: the server measures the room and resolves it. When the user says where it goes relative to another item ("next to the other armchair") also give moveReference {category, selector} (selector other = the other item of that category that is not moving). If the answer is ITEM_AMBIGUOUS, ask the user ONE short question using the candidates (atM, nearestDoorM) and call again after they answer. moveItemIds (itemId values from get_my_design) is only a fallback when no descriptor fits; when both are given the descriptor wins. ALWAYS put the user\'s instruction in note (required with moveTargets or moveItemIds, max 200 characters, name the reference item, for example "next to the other armchair"). Only the resolved items move; every other item stays exactly where it is. Never use these for tidy or fix-layout requests of the whole room, and never list items the user did not name. For "in line with the window" moves, pass the wording verbatim in note (for example "table in line with the window") so the arrangement step can handle it.';
+const descriptionFor = (name: keyof typeof schemas) => (name === 'propose_rearrange' && targetedMoveEnabled() ? descriptions[name] + TARGETED_MOVE_HINT + ' If the user asks to move an existing item and add products in the same message, call propose_rearrange once with the move fields and addProductIds (public product UUIDs, repeat a UUID for quantity, at most 12 IDs and 6 distinct products).' : descriptions[name]);
 /** A paint this close to the requested colour counts as the same colour. */
 const EXACT_DELTA_E = 2.5;
 const text = (value: string, max = 160) => value.slice(0, max);
@@ -117,6 +121,10 @@ function productCard(p: Awaited<ReturnType<ProductsService['detailForAiById']>>)
   return { id: p.id, slug: p.slug, name: text(p.name), price: p.price, currency: p.currency,
     vendor: text(p.vendor.companyName), category: text(p.category.name), dimsCm: { width: p.width * 100, depth: p.depth * 100, height: p.height * 100 },
     colours: p.colours.slice(0, 10).map((v) => text(v, 40)), styleTags: p.styleTags.slice(0, 10).map((v) => text(v, 40)), image: p.images[0]?.url ?? null };
+}
+function productCardWithQuantity(product: Parameters<typeof productCard>[0], productIds: readonly string[]) {
+  const quantity = productIds.filter((id) => id === product.id).length;
+  return { ...productCard(product), ...(quantity > 1 ? { quantity } : {}) };
 }
 /** A door/window product is fitted into an opening, never placed as a free item (it would be OPENING_PRODUCT_AS_ITEM on save). */
 const openingAsItem = (productId: string) => ({ content: untrustedData({ error: 'OPENING_PRODUCT_NOT_AN_ITEM', productId, hint: 'This is a door or window product: it cannot be placed or used as a free item. Call propose_opening_product with this productId and the opening (openingId from get_my_design, or kind and which).' }), is_error: true as const });
@@ -304,10 +312,13 @@ export class ChatDesignTools {
           note: 'Pending card only: the wall changes when the user applies it in the editor. The scene has no free colour, so this is the nearest available paint (deltaE: 2 = just noticeable, 10 = clearly different shade). `match` is exact, close or rough: for a rough match tell the user plainly that the shade differs and offer to pick another.' }), placement };
       }
       if (name === 'propose_rearrange') {
-        if (!design.scene.items.length) return { content: untrustedData({ error: 'NOTHING_TO_ARRANGE' }), is_error: true };
-        const { note: givenNote, intent, moveItemIds: namedIds, moveTargets, moveReference, moveReferenceItemId: givenReferenceId } = rearrangeFullInput.parse(parsed.data);
-        const seatingIntent = seatingGroupsEnabled() ? intent : undefined;
+        const { note: givenNote, intent, moveItemIds: namedIds, moveTargets, moveReference, moveReferenceItemId: givenReferenceId, addProductIds } = rearrangeFullInput.parse(parsed.data);
         const fail = (error: string, extra: Record<string, unknown> = {}) => ({ content: untrustedData({ error, ...extra }), is_error: true });
+        if (addProductIds?.length && !(namedIds || moveTargets)) {
+          return fail('ADD_NEEDS_TARGETS', { hint: 'Use propose_placement to add products alone. For a combined change, name the existing item to move and include its move target.' });
+        }
+        if (!design.scene.items.length) return fail('NOTHING_TO_ARRANGE');
+        const seatingIntent = seatingGroupsEnabled() ? intent : undefined;
         const refuse = ({ error, ...detail }: ResolveFailure) => fail(error, { ...detail, ...(error === 'ITEM_AMBIGUOUS' ? { hint: 'Ask the user one short question which one they mean, then call again. Do not guess.' } : {}) });
         const known = (itemId: string) => design.scene.items.some((candidate) => candidate.id === itemId);
         // With a reference descriptor the model's own reference id is only a hint; a non-item value ("other", "x") is ignored, not an error.
@@ -345,7 +356,11 @@ export class ChatDesignTools {
         }
         if (moveReferenceItemId && !known(moveReferenceItemId)) return fail('ITEM_NOT_FOUND');
         if (moveReferenceItemId && moveItemIds?.includes(moveReferenceItemId)) return fail('REFERENCE_IS_TARGET');
-        const placement: Placement = { designId, kind: 'rearrange', products: [], ...(note ? { note } : {}), ...(seatingIntent ? { seatingIntent } : {}), ...(moveItemIds ? { moveItemIds } : {}), ...(moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}) };
+        const details = await Promise.all([...new Set(addProductIds)].map((productId) => this.products.detailForAiById(productId)));
+        const asOpening = details.find((product) => product.opening);
+        if (asOpening) return openingAsItem(asOpening.id);
+        const products = details.map((product) => productCardWithQuantity(product, addProductIds ?? []));
+        const placement: Placement = { designId, kind: 'rearrange', products, ...(note ? { note } : {}), ...(seatingIntent ? { seatingIntent } : {}), ...(moveItemIds ? { moveItemIds } : {}), ...(moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}) };
         return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
       }
       if (name === 'propose_remove') {
@@ -430,11 +445,12 @@ export class ChatDesignTools {
             + (report.sillKeptCm !== undefined ? 'The window keeps the opening\'s sill height. ' : report.sillSetCm !== undefined ? 'The door sets the sill to the product value. ' : '') + 'Undo takes the product back, not a changed opening size.' }), placement };
       }
       if (name === 'propose_placement') {
-        const { productIds } = placementInput.parse(parsed.data);
-        const details = await Promise.all(productIds.map((productId) => this.products.detailForAiById(productId)));
+        const { productIds, note: placementNote } = placementInput.parse(parsed.data);
+        const distinct = [...new Set(productIds)];
+        const details = await Promise.all(distinct.map((productId) => this.products.detailForAiById(productId)));
         const asOpening = details.find((product) => product.opening);
         if (asOpening) return openingAsItem(asOpening.id);
-        const placement: Placement = { designId, kind: 'place', products: details.map(productCard) };
+        const placement: Placement = { designId, kind: 'place', ...(placementNote ? { note: placementNote } : {}), products: details.map((product) => productCardWithQuantity(product, productIds)) };
         const curtains = details.filter((product) => product.categorySlug === 'perde');
         if (!curtains.length) return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
         // Curtains hang on windows by the proposal code, not by this tool: tell the model which windows take them and the width rule.

@@ -27,6 +27,7 @@ function ProposalStrip() {
   const blocked = useAiPanelStore((state) => state.blockedPlacement);
   const userId = useAuthStore((state) => state.principal?.id);
   const designId = useEditorStore((state) => state.designId);
+  const inline = useAiPanelStore((state) => state.inlinePlacement);
   const queued = blocked?.userId === userId && blocked?.designId === designId ? blocked : null;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -34,7 +35,7 @@ function ProposalStrip() {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [phase]);
-  if (phase !== 'pending' && phase !== 'review' && !resume) return null;
+  if (inline || (phase !== 'pending' && phase !== 'review' && !resume)) return null;
   const amount = proposal?.addedTotalTry ?? proposal?.band?.proposalTotal;
   return <section data-testid="ai-panel-proposal-strip" aria-label={t('editor.aiPanel.proposal')} className="shrink-0 border-b border-ink-200 bg-ink-50 p-3">
     <div className="space-y-3 rounded-xl bg-ink-950 p-4 text-ink-50">

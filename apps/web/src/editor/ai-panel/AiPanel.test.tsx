@@ -72,6 +72,12 @@ it('shows actual ready count and price and discards without submitting a new req
   click(find('editor.aiPanel.discard')); expect(useAiStore.getState().discardResume).toHaveBeenCalledOnce(); expect(useAiStore.getState().discard).toHaveBeenCalledOnce();
   expect(useAiPanelStore.getState().intent).toBeNull(); expect(useAiPanelStore.getState().view).toBe('home');
 });
+it('shows no proposal strip while a confirmed card places its result in the background, and shows it again for a decision', () => {
+  useAiStore.setState({ phase: 'pending', pendingSince: Date.now() }); useAiPanelStore.setState({ inlinePlacement: true }); render();
+  expect(document.querySelector('[data-testid="ai-panel-proposal-strip"]')).toBeNull();
+  act(() => useAiPanelStore.getState().setInlinePlacement(false));
+  expect(document.querySelector('[data-testid="ai-panel-proposal-strip"]')).not.toBeNull();
+});
 it('uses an explicit discard-and-start label before requeuing a blocked scoped intent', () => {
   const blocked = { kind: 'rearrange' as const, designId, userId: 'user' };
   useAiPanelStore.setState({ blockedPlacement: blocked }); useAiStore.setState({ phase: 'review' }); render();

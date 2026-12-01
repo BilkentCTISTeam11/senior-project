@@ -16,6 +16,8 @@ export interface BenchScene {
   id: string; flow: 'A' | 'B'; roomType: Brief['roomType']; room: RoomDocument; items: BenchItem[]; fixed: BenchItem[]; pins: string[];
   balconyOpeningIds: string[]; expectedReference: { source: string; poses: Record<string, [number, number, number]> } | null;
   script: string; expectedFailure: boolean; scriptedReplies?: Record<string, unknown[]>;
+  /** A chat "place" card: PLACE_ONLY, nothing moved, the items are pinned products (the real mode of `place` cards). Only flow B scenes set it; absent = FULL_ROOM as before. */
+  placeOnly?: true;
   /** AI-31: the room context the API would resolve from the home (kitchen door, hallway link...). Absent = none. */
   context?: LayoutContext;
   /** AI-31: set by the loader on scenes from `fixtures/scenes-heldout.json`; they are reported separately and never used for tuning. */

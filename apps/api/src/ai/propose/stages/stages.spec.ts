@@ -82,7 +82,7 @@ describe('AI-14: the relations prefix is pinned', () => {
     expect(relationsPrefix).toContain('give the dining table and the sofa/TV pair zones that do not overlap');
     expect(relationsPrefix).toContain('never the dining table in z-centre when the sofa or the TV unit is in a zone that overlaps z-centre');
     expect(relationsPrefix).toContain('never leave the dining table between the sofa and the TV unit');
-    expect(createHash('sha256').update(relationsPrefix).digest('hex')).toBe('d21034fa41c4e49d52740931a577a1d3b04677e93bf933413866a00e11b7c90e');
+    expect(createHash('sha256').update(relationsPrefix).digest('hex')).toBe('5bdb0832f836087457a55cb1c74bc3932155983d0a68271b87bd099896ebf487');
   });
 });
 
@@ -269,6 +269,7 @@ describe('selection', () => {
 describe('relations', () => {
   const sets: TolerantSets = {
     items: new Set(['a1', 'a2']), refs: new Set(['a1', 'a2', 'e1']), openings: new Set(['o1']), zones: new Set(['z-left']), wallCount: 4,
+    windowAliases: new Set(['o1']),
     anchors: new Map([['a1', ['FLOOR']], ['a2', ['FLOOR']]]), curtains: new Set(),
   };
   const parse = relationsParserTolerant(sets, { minUsableShare: 0.5, max: 64 });
@@ -279,6 +280,21 @@ describe('relations', () => {
     ] });
     expect(out.relations).toHaveLength(2);
     expect(() => checkRelationAliases({ item: 'a1', onWindow: 'o1' }, sets)).not.toThrow();
+  });
+  it('accepts centring on a window together with against its wall', () => {
+    const relation = { item: 'a1', against: { wallIndex: 0 }, centeredOn: { type: 'opening', openingId: 'o1' } } as const;
+    const json = { relations: [relation] };
+    expect(RelationsOutput.parse(json)).toEqual(json);
+    expect(() => checkRelationAliases(relation, sets)).not.toThrow();
+    expect(parse(json)).toMatchObject({ relations: [relation], trimmed: [], dropped: [] });
+  });
+  it.each(['o2', 'o3'])('trims an unknown or non-window opening alias (%s) and keeps against', (openingId) => {
+    const withDoor = { ...sets, openings: new Set(['o1', 'o2']) };
+    const relation = { item: 'a1', against: { wallIndex: 0 }, centeredOn: { type: 'opening', openingId } } as const;
+    expect(() => checkRelationAliases(relation, withDoor)).toThrow('unknown opening alias');
+    const parsed = relationsParserTolerant(withDoor, { minUsableShare: 0.5, max: 64 })({ relations: [relation] });
+    expect(parsed.relations).toEqual([{ item: 'a1', against: { wallIndex: 0 } }]);
+    expect(parsed.trimmed).toEqual([{ item: 'a1', fields: ['centeredOn'], code: 'UNKNOWN_OPENING' }]);
   });
   // With two items one usable relation is enough (ceil(2 x 0.5)); each answer below has none.
   it.each([

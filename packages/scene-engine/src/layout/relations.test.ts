@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
+import { emptyScene, RoomDocumentSchema, type PlacedItem } from '@keyif/scene-schema';
 import {
   dependenciesOf,
   LayoutRelationsSchema,
   layoutRelationErrors,
   validateLayoutRelations,
 } from './relations';
+import { solveLayout } from './coffeeFront';
+import { wallsOf } from '../polygon';
+import { alongWall } from '../wallMount';
 import type { LayoutInput } from './types';
 
 const input: LayoutInput = {
@@ -39,6 +42,92 @@ const input: LayoutInput = {
   ],
   relations: {},
 };
+
+describe('centeredOn a window', () => {
+  const window = {
+    id: 'window', type: 'WINDOW', wallIndex: 0, offset: 1.4, width: 1.4, height: 1.2, sillHeight: 0.8,
+  } as const;
+  const windowCentre = window.offset + window.width / 2;
+  const room = RoomDocumentSchema.parse({
+    ...input.room, floorPolygon: [[0, 0], [4.5, 0], [4.5, 3.8], [0, 3.8]], openings: [window],
+  });
+  const wardrobe: PlacedItem = {
+    id: 'wardrobe', productId: 'wardrobe', variantId: null, assetVersion: 1, anchor: 'FLOOR',
+    origin: 'MANUAL', position: { x: 1.95, y: 0, z: 0.45 }, rotationY: 0,
+  };
+  const solve = (
+    categorySlug: string, width: number, depth: number, height: number,
+    options: { room?: LayoutInput['room']; against?: boolean; fixed?: PlacedItem; fixedSize?: [number, number] } = {},
+  ) => {
+    const [fixedWidth, fixedDepth] = options.fixedSize ?? [0.22, 0.6];
+    const result = solveLayout({
+      ...input, room: options.room ?? room,
+      scene: { ...input.scene, items: options.fixed ? [options.fixed] : [] },
+      products: new Map([
+        ['item', { productId: 'item', categorySlug, width, depth, height, anchorType: 'FLOOR' }],
+        ['wardrobe', { productId: 'wardrobe', categorySlug: 'gardirop', width: fixedWidth, depth: fixedDepth, height: 2, anchorType: 'FLOOR' }],
+      ]),
+      requests: [{ itemId: 'item', productId: 'item', variantId: null, assetVersion: 1, anchor: 'FLOOR' }],
+      relations: {
+        items: [{
+          item: 'item',
+          centeredOn: { type: 'opening', openingId: window.id },
+          ...(options.against === false ? {} : { against: { wallIndex: 0 } }),
+        }],
+      },
+    });
+    expect(result.status).toBe('COMPLETE');
+    expect(result.validation.issues.filter((issue) => issue.severity === 'BLOCK')).toEqual([]);
+    return { result, item: result.placed[0]! };
+  };
+
+  it.each([
+    ['yemek-masasi', 1.6, 0.9, 0.75],
+    ['yan-sehpa', 0.6, 0.45, 0.55],
+    ['kanepe', 2.4, 0.95, 0.85],
+    ['kitaplik', 0.6, 0.45, 0.85],
+  ] as const)('aligns %s (%s m wide) on the window wall', (category, width, depth, height) => {
+    const { item } = solve(category, width, depth, height);
+    expect(item.position.x).toBeCloseTo(windowCentre, 6);
+    // The sofa and the shelf reach above the sill and take the existing window snap clearance.
+    expect(item.position.z).toBeCloseTo(depth / 2 + (height > window.sillHeight ? 0.1205 : 0), 2);
+    expect(item.rotationY).toBeCloseTo(0, 6);
+  });
+
+  it('aligns along the direction of a slanted wall', () => {
+    const slanted = RoomDocumentSchema.parse({
+      ...room, floorPolygon: [[0, 0], [4.5, 1], [4.5, 4.8], [0, 3.8]],
+    });
+    const { item } = solve('yemek-masasi', 1.6, 0.9, 0.75, { room: slanted });
+    const wall = wallsOf(slanted.floorPolygon)[0]!;
+    expect(alongWall(wall, item.position.x, item.position.z)).toBeCloseTo(windowCentre, 6);
+    expect(item.position.x * wall.inwardNormal[0] + item.position.z * wall.inwardNormal[1]).toBeCloseTo(0.45, 2);
+  });
+
+  it('can centre on the window line at a free-floor distance', () => {
+    const { item } = solve('yemek-masasi', 1.6, 0.9, 0.75, { against: false });
+    expect(item.position.x).toBeCloseTo(windowCentre, 6);
+    expect(item.position.z).toBeCloseTo(1.9, 6);
+  });
+
+  it('searches further along the window line when the preferred free-floor depth is blocked', () => {
+    const deepRoom = RoomDocumentSchema.parse({
+      ...room, floorPolygon: [[0, 0], [4.5, 0], [4.5, 8], [0, 8]],
+    });
+    const { item } = solve('yan-sehpa', 0.6, 0.45, 0.55, {
+      room: deepRoom, against: false, fixed: { ...wardrobe, position: { x: 2.1, y: 0, z: 4 } }, fixedSize: [0.6, 6],
+    });
+    expect(item.position.x).toBeCloseTo(windowCentre, 6);
+    expect(Math.abs(item.position.z - 4)).toBeGreaterThanOrEqual(3.225);
+  });
+
+  it('takes the closest valid sampled wall position when a fixed wardrobe blocks the centre', () => {
+    const { item, result } = solve('yemek-masasi', 1.6, 0.9, 0.75, { fixed: wardrobe });
+    expect(item.position.x).toBeCloseTo(2.9, 6);
+    expect(item.position.z).toBeCloseTo(0.45, 2);
+    expect(result.scene.items.find((entry) => entry.id === wardrobe.id)).toEqual(wardrobe);
+  });
+});
 
 describe('layout relation boundary', () => {
   it('parses exact strict JSON, supplies bounded defaults and separates facing from dependencies', () => {

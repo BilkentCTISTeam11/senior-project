@@ -13,6 +13,7 @@ const Target = z.discriminatedUnion('type', [
   z.object({ type: z.literal('wall'), wallIndex: wall }).strict(),
   z.object({ type: z.literal('item'), itemId: ItemRef }).strict(),
   z.object({ type: z.literal('zone'), zoneId: ZoneId }).strict(),
+  z.object({ type: z.literal('opening'), openingId: OpeningAlias }).strict(),
 ]);
 
 /** The alias-typed mirror of the AI-03 `Relation`; the AI-03 schema stays the authority after translation. */
@@ -41,6 +42,8 @@ export interface RelationAliasSets {
   /** `a` and `e` aliases that may be referenced. */
   refs: ReadonlySet<string>;
   openings: ReadonlySet<string>;
+  /** Wall windows supplied to the model. Other openings cannot be centring targets. */
+  windowAliases?: ReadonlySet<string>;
   zones: ReadonlySet<string>;
   wallCount: number;
 }
@@ -52,6 +55,7 @@ export function checkRelationAliases(r: RelationAlias, sets: RelationAliasSets):
   if (!sets.items.has(r.item)) throw new Error('unknown item alias');
   for (const ref of refs) if (!sets.refs.has(ref)) throw new Error('unknown reference alias');
   if (r.onWindow !== undefined && !sets.openings.has(r.onWindow)) throw new Error('unknown opening alias');
+  if (r.centeredOn?.type === 'opening' && !sets.windowAliases?.has(r.centeredOn.openingId)) throw new Error('unknown opening alias');
   const zones = [r.zone, r.centeredOn?.type === 'zone' ? r.centeredOn.zoneId : undefined].filter((v): v is string => v !== undefined);
   for (const z of zones) if (!sets.zones.has(z)) throw new Error('unknown zone');
   const walls = [r.against?.wallIndex, r.centeredOn?.type === 'wall' ? r.centeredOn.wallIndex : undefined].filter((v): v is number => v !== undefined);
@@ -255,7 +259,10 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
         ...(r.zone !== undefined && !sets.zones.has(r.zone) ? ['zone'] : []),
         ...(r.centeredOn?.type === 'zone' && !sets.zones.has(r.centeredOn.zoneId) ? ['centeredOn'] : []),
       ], 'UNKNOWN_ZONE');
-      trim(draft, r.onWindow !== undefined && !sets.openings.has(r.onWindow) ? ['onWindow'] : [], 'UNKNOWN_OPENING');
+      trim(draft, [
+        ...(r.onWindow !== undefined && !sets.openings.has(r.onWindow) ? ['onWindow'] : []),
+        ...(r.centeredOn?.type === 'opening' && !sets.windowAliases?.has(r.centeredOn.openingId) ? ['centeredOn'] : []),
+      ], 'UNKNOWN_OPENING');
 
       // 4. Operator / anchor compatibility before the conflict rule, so a non-curtain with onWindow + above keeps its above.
       const anchors = sets.anchors.get(item) ?? [];

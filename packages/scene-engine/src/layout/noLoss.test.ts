@@ -625,20 +625,18 @@ describe('AI-07 E10b essential-aware retries (spec 4.4)', () => {
       expect([...deferredFor(input, result, new Set(['wardrobe']), GROUP_OPTIONS)]).toEqual(['chair-2', 'coffee', 'sofa', 'table']);
     });
 
-    it('full solve (2.6 x 2.6 m): the chair\'s table goes before the deferred sofa; the deferred chair leaves its group and goes last', () => {
-      // Too small for everything: E9 order places the sofa first and leaves the essential wardrobe out; promoting the wardrobe
-      // alone loses the essential chair. With the optional items deferred, the wardrobe, the table and its essential chair fit.
+    it('full solve (2.6 x 2.6 m): the chairs still follow their deferred table after wardrobe promotion', () => {
+      // With dining slots, the first solve leaves the essential wardrobe out. Deferring the table and its optional chair
+      // lets the promoted wardrobe and the sofa go first, then all items fit.
       const small = {
         ...input,
         room: { ...room, floorPolygon: [[0, 0], [2.6, 0], [2.6, 2.6], [0, 2.6]] as LayoutInput['room']['floorPolygon'] },
       };
       const { result, displacement } = traced(small);
       expect(result.search.displaceRetry).toBe('kept');
-      expect(result.placed.map((i) => i.id).sort()).toEqual(['chair-1', 'chair-2', 'coffee', 'table', 'wardrobe']);
-      expect([...displacement!.defer]).toEqual(['chair-2', 'coffee', 'sofa']);
-      // Promoted wardrobe, then the protected table group (chair-1), then the deferred heads: the sofa's coffee table (with the
-      // sofa, which finds no room) and, on its own, chair-2, no longer right after its table.
-      expect(displacement!.displaced.scene.items.map((i) => i.id)).toEqual(['wardrobe', 'table', 'chair-1', 'coffee', 'chair-2']);
+      expect(result.placed.map((i) => i.id).sort()).toEqual(['chair-1', 'chair-2', 'coffee', 'sofa', 'table', 'wardrobe']);
+      expect([...displacement!.defer]).toEqual(['chair-2', 'coffee', 'table']);
+      expect(displacement!.displaced.scene.items.map((i) => i.id)).toEqual(['wardrobe', 'sofa', 'table', 'chair-1', 'chair-2', 'coffee']);
       expect(byId(solveLayout(reversed(small)))).toBe(byId(result));
       expect(JSON.stringify(solveLayout(structuredClone(small)))).toBe(JSON.stringify(result));
     });

@@ -45,6 +45,8 @@ export {
 } from './livingPair';
 export {
   INTENT_WEIGHTS,
+  LONE_ZONE_CLEAR_M,
+  RUG_PAST_GROUP_M,
   evaluateSeatingLayout,
   seatingArchetypesWithReasons,
   type SeatingCandidate,
@@ -88,3 +90,4 @@ export {
   type LampDecision,
 } from './accentPlacement';
 export { orphanRoomTypeOk, placeOrphanCoffee, ORPHAN_NO_SPOT, ORPHAN_NOT_APPLICABLE, type OrphanCoffeeInput, type OrphanCoffeeResult } from './orphanCoffee';
+export { kitchenRunsFromScene } from './rules/servingSources';
