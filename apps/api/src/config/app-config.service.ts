@@ -154,6 +154,11 @@ export class AppConfigService {
     };
   }
 
+  /** M4: the fresh check before risky actions (`off`, `log`, `enforce`). Read on every request. */
+  get stepUp(): 'off' | 'log' | 'enforce' {
+    return this.get('STEP_UP');
+  }
+
   get jwt(): {
     accessSecret: string;
     refreshSecret: string;

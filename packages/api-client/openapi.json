@@ -18668,6 +18668,72 @@
         ],
         "type": "string"
       },
+      "StepUpDto": {
+        "properties": {
+          "code": {
+            "description": "Six digits from the authenticator app (accounts with a sign-in code).",
+            "example": "123456",
+            "type": "string"
+          },
+          "password": {
+            "description": "The account password (accounts without a sign-in code).",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "StepUpResponse": {
+        "properties": {
+          "freshUntil": {
+            "description": "Until when risky actions of this session need no new check",
+            "format": "date-time",
+            "type": "string"
+          },
+          "windowSeconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "freshUntil",
+          "windowSeconds"
+        ],
+        "type": "object"
+      },
+      "StepUpStatusResponse": {
+        "properties": {
+          "freshUntil": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "method": {
+            "description": "What POST /auth/step-up asks of this account",
+            "enum": [
+              "totp",
+              "password"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "log",
+              "enforce"
+            ],
+            "type": "string"
+          },
+          "windowSeconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "mode",
+          "method",
+          "windowSeconds"
+        ],
+        "type": "object"
+      },
       "StockUpdateDto": {
         "properties": {
           "items": {
@@ -22512,6 +22578,16 @@
               }
             },
             "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -22580,8 +22656,15 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -22677,8 +22760,15 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -22716,8 +22806,15 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -22745,8 +22842,15 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -22784,8 +22888,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -22813,8 +22924,15 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -25991,8 +26109,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -27581,8 +27706,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -28437,6 +28569,16 @@
               }
             },
             "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           },
           "409": {
             "content": {
@@ -29536,6 +29678,88 @@
           }
         ],
         "summary": "M3: close one of my sessions (this one included); another account's session id answers 404",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/step-up": {
+      "get": {
+        "operationId": "StepUpController_status_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepUpStatusResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M4: what the fresh check asks of this account, and until when this session is fresh",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "operationId": "StepUpController_verify_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepUpDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepUpResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M4: pass the fresh check (the sign-in code, or the password for an account without one); wrong input answers 403 STEP_UP_CODE_INVALID or STEP_UP_PASSWORD_INVALID",
         "tags": [
           "auth"
         ]
@@ -38260,8 +38484,15 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -39799,8 +40030,15 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -39886,8 +40124,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [

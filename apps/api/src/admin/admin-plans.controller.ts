@@ -10,6 +10,7 @@ import { InteractionType, ModelRequestStatus, PlanAudience, type PlanDefinition,
 import { PrismaService } from '../prisma/prisma.service';
 import { monthWindow } from '../vendor/quota-usage';
 import { AdminAreas } from './admin-access';
+import { StepUp } from '../auth/step-up/step-up.guard';
 
 const MAX_LIMIT = 1_000_000;
 const utc = (d: Date) => Prisma.sql`${d}::timestamptz AT TIME ZONE 'UTC'`;
@@ -229,6 +230,7 @@ export class AdminPlansController {
   }
 
   @Patch(':id')
+  @StepUp('admin.plans.update')
   @ApiOperation({ summary: 'Change a plan\'s limits (compare-and-set against `expected`, note required, audited)' })
   async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePlanDto, @CurrentUser() admin: AuthUser) {
     const plan = await this.plan(id);

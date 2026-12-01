@@ -22,6 +22,7 @@ let mockMountCount = 0;
 let mockReady = true;
 jest.mock('expo-router', () => ({ useFocusEffect: (callback: () => void) => { jest.requireActual<typeof ReactModule>('react').useEffect(callback, [callback]); } }));
 jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ getValidAccessToken: mockGetToken }) } }));
+jest.mock('../panel/StepUpPrompt', () => ({ useStepUpPrompt: () => ({ ask: jest.fn(), prompt: null }) }));
 jest.mock('../panel/usePanelBridge', () => ({ usePanelBridge: () => ({ ready: mockReady, resetReady: mockResetReady, onMessage: mockReceive, back: mockBack, onLoadStart: mockLoadStart }) }));
 jest.mock('react-native-webview', () => ({ WebView: jest.requireActual<typeof ReactModule>('react').forwardRef((props: WebViewProps, ref: React.Ref<unknown>) => {
   mockProps = props;

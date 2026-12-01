@@ -264,6 +264,12 @@ enum AuthEventType {
   MFA_FAILED
   TOKEN_REUSE
   SESSION_CLOSED
+  /// M4: a fresh check before a risky action passed (`method` otp or pwd).
+  STEP_UP
+  /// M4: a fresh check failed (`reason` code or password).
+  STEP_UP_FAILED
+  /// M4, STEP_UP=log: a risky action ran without a fresh check (`reason` names the route); enforce would have asked.
+  STEP_UP_WOULD_ASK
 }
 
 enum ConsentType {

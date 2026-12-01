@@ -1,4 +1,13 @@
 {
+  "stepUp": {
+    "title": "Sen olduğunu doğrula",
+    "totpIntro": "Bu önemli bir işlem. Doğrulama uygulamandaki 6 haneli kodu gir.",
+    "passwordIntro": "Bu önemli bir işlem. Devam etmek için şifreni gir.",
+    "codeLabel": "Kod",
+    "passwordLabel": "Şifre",
+    "confirm": "Onayla",
+    "window": "Sonraki beş dakika yeniden sorulmayacak."
+  },
   "assetIssues": {
     "TRIANGLES_OVER_BUDGET": "Modelde {{count}} üçgen var; sınır {{limit}}. Daha düşük detayla dışa aktar.",
     "FILE_OVER_BUDGET": "Dönüştürülen model {{mb}} MB; sınır {{limit}} MB. Doku boyutunu veya model detayını azalt.",
@@ -20,6 +29,11 @@
     "USDZ_SOURCE_CONVERSION": "USDZ dosyası dönüştürülemedi."
   },
   "apiErrors": {
+    "STEP_UP_REQUIRED": "Bu işlem için yeniden doğrulama gerekiyor. Tekrar dene ve onayla.",
+    "STEP_UP_CODE_INVALID": "Kod doğru değil.",
+    "STEP_UP_PASSWORD_INVALID": "Şifre doğru değil.",
+    "STEP_UP_TOO_MANY_ATTEMPTS": "Çok fazla hatalı deneme. Birkaç dakika bekleyip tekrar dene.",
+    "STEP_UP_APP_UPDATE": "Bu işlemi onaylamak için uygulamayı güncelle ya da bilgisayardan yap.",
     "ROOM_TOO_MANY_DESIGNS": "Bu odanın 50'den fazla tasarımı var; kapı/pencere değişikliği hepsine uygulanamıyor. Bazı tasarımları silip tekrar dene.",
     "ROOM_DESIGNS_CHANGED": "Bu odanın bir tasarımı aynı anda kaydedildi; oda kaydedilmedi. Tekrar dene.",
     "POLYGON_INVALID": "Odanın şekli geçersiz: duvarlar kesişmemeli ve her köşe ayrı olmalı.",

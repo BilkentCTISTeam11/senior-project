@@ -1,4 +1,13 @@
 {
+  "stepUp": {
+    "title": "Confirm it is you",
+    "totpIntro": "This is a sensitive action. Enter the 6-digit code from your authenticator app.",
+    "passwordIntro": "This is a sensitive action. Enter your password to continue.",
+    "codeLabel": "Code",
+    "passwordLabel": "Password",
+    "confirm": "Confirm",
+    "window": "You will not be asked again for the next five minutes."
+  },
   "assetIssues": {
     "TRIANGLES_OVER_BUDGET": "The model has {{count}} triangles; the limit is {{limit}}. Export with a lower detail preset.",
     "FILE_OVER_BUDGET": "The converted model is {{mb}} MB; the limit is {{limit}} MB. Reduce texture size or mesh detail.",
@@ -20,6 +29,11 @@
     "USDZ_SOURCE_CONVERSION": "The USDZ file could not be converted."
   },
   "apiErrors": {
+    "STEP_UP_REQUIRED": "This action needs a fresh check. Try again and confirm it.",
+    "STEP_UP_CODE_INVALID": "That code is not right.",
+    "STEP_UP_PASSWORD_INVALID": "That password is not right.",
+    "STEP_UP_TOO_MANY_ATTEMPTS": "Too many wrong attempts. Wait a few minutes and try again.",
+    "STEP_UP_APP_UPDATE": "Update the app to confirm this action, or do it on the computer.",
     "ROOM_TOO_MANY_DESIGNS": "This room has more than 50 designs, so a door or window change cannot be applied to all of them. Delete some designs and try again.",
     "ROOM_DESIGNS_CHANGED": "A design of this room was saved at the same time, so the room was not saved. Try again.",
     "POLYGON_INVALID": "The room's shape is invalid: walls must not cross and every corner must be distinct.",

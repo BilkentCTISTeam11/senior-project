@@ -169,6 +169,14 @@ export const envSchema = z.object({
   AUTH_EVENTS: z.enum(['off', 'on']).default('off'),
   AUTH_NEW_DEVICE_MAIL: z.enum(['off', 'on']).default('off'),
   LOGIN_BACKOFF: z.enum(['off', 'on']).default('off'),
+  /**
+   * M4 (docs/architecture/mobile-admin-vendor-access.md O5): a fresh check before risky actions (routes marked `@StepUp()`).
+   * `off` (default, today's behaviour): nothing is asked and `/auth/step-up` answers 404. `log`: nothing is asked; a risky request
+   * without a fresh check is let through and recorded (an auth_events row while AUTH_EVENTS=on, else a log line). `enforce`: such a
+   * request answers 403 STEP_UP_REQUIRED until the session passes `/auth/step-up` (the sign-in code, or the password for an
+   * account without one); the check holds for five minutes.
+   */
+  STEP_UP: z.enum(['off', 'log', 'enforce']).default('off'),
 
   S3_ENDPOINT: z.string().url(),
   S3_REGION: z.string().default('auto'),

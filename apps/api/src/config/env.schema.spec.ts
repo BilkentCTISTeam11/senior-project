@@ -253,3 +253,12 @@ describe('M3 sign-in records, new-device mail and login backoff', () => {
     expect(() => validateEnv({ ...BASE, AUTH_NEW_DEVICE_MAIL: 'on' })).toThrow(/AUTH_NEW_DEVICE_MAIL: needs AUTH_EVENTS=on/);
   });
 });
+
+describe('M4 step-up', () => {
+  it('is off by default and accepts log and enforce only', () => {
+    expect(validateEnv({ ...BASE }).STEP_UP).toBe('off');
+    expect(validateEnv({ ...BASE, STEP_UP: 'log' }).STEP_UP).toBe('log');
+    expect(validateEnv({ ...BASE, STEP_UP: 'enforce' }).STEP_UP).toBe('enforce');
+    expect(() => validateEnv({ ...BASE, STEP_UP: 'on' })).toThrow(/STEP_UP/);
+  });
+});
