@@ -124,12 +124,13 @@ describe('home design apply (bulk finish)', () => {
     const target = { roomIds: [r2] };
     let versions = { [m2.designId]: m2.version };
     const run = async (payload: Record<string, unknown>) => {
-      const out = (await apply(u, set.id, { ...payload, target, baseVersions: versions }).expect(200)).body as Applied;
+      const out = (await apply(u, set.id, { ...payload, target, baseVersions: versions }, ALL).expect(200)).body as Applied;
       versions = { [m2.designId]: out.rooms[0]!.version };
       return out;
     };
     // A free colour needs the feature flag: with it off the call is 422 FEATURE_DISABLED and nothing is written; with it on it lands.
-    const colour = await apply(u, set.id, { op: 'SET_DEFAULT_WALL', value: { key: 'wall/e2e-blue', colorHex: '#102030' }, target, baseVersions: versions });
+    // Sent with the capabilities the web declares (as the home page does), so the coloured room stays writable by the next ops.
+    const colour = await apply(u, set.id, { op: 'SET_DEFAULT_WALL', value: { key: 'wall/e2e-blue', colorHex: '#102030' }, target, baseVersions: versions }, ALL);
     expect([200, 422]).toContain(colour.status);
     if (colour.status === 422) {
       expect(colour.body).toMatchObject({ code: 'FEATURE_DISABLED', details: { feature: 'material-color-v1' } });
