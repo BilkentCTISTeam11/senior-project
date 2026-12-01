@@ -314,3 +314,26 @@ describe('golden fills', () => {
       await expect(`${fill.map(line).join('\n')}\n`).toMatchFileSnapshot(`./__golden__/fill-${name}.txt`);
     });
 });
+
+describe('CV3-09s: the fill is unchanged by the shared shelf cells (no reserved cell)', () => {
+  /** FNV-1a of the full fill text: one line per case and seed, so any instance change shows. */
+  const fnv = (text: string) => {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+    return (h >>> 0).toString(16).padStart(8, '0');
+  };
+  const extra: Case[] = [
+    caseOf('bookcase-led', 'STORAGE', { ...STORAGE_PRESETS.bookcase.interior, led: true }, { size: STORAGE_PRESETS.bookcase.size }),
+    caseOf('wardrobe-topbox', 'STORAGE', STORAGE_PRESETS.wardrobe.interior, { size: STORAGE_PRESETS.wardrobe.size, options: { topBox: 400 } }),
+    caseOf('sliding-2', 'STORAGE_SLIDING', { bays: [{ zones: [{ kind: 'SHELVES', n: 3, front: 'OPEN' }] }, { zones: [{ kind: 'HANG', front: 'OPEN' }] }] }, { size: { width: 2.0, height: 2.4, depth: 0.65 }, options: { panels: 2 } }),
+  ];
+  it('matches the fill recorded before the cell extraction, every preset and seed (09r-8 output kept)', async () => {
+    const rows: string[] = [];
+    for (const c of [...PRESET_CASES, ...extra])
+      for (const seed of ['item-1', 'item-2', 'a3f9', 'golden']) {
+        const { fill } = fillOf(c, seed);
+        rows.push(`${c.name} ${seed} n=${fill.length} ${fnv(JSON.stringify(fill))}`);
+      }
+    await expect(`${rows.join('\n')}\n`).toMatchFileSnapshot('./__golden__/fill-presets-09s.txt');
+  });
+});
