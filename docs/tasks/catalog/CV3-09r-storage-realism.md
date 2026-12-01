@@ -301,6 +301,29 @@ A lighter, slightly rounded band along every panel edge, drawn in the fragment s
   goldens regenerated), `fillMesh.test.ts`, web `storageFillState.test.ts` (palette), `materials.test.ts` / `cabinetMaterials.test.ts`
   (brushed). Not done: GPU visual check, phone gate (09r-9).
 
+## 6g. 09r-6 as built (2026-12-01): open-state interior light and the LED option
+
+- Schema: `StorageInterior.led` (`z.boolean().optional()`, `interior.led`); absent = off, so saved scenes parse unchanged. Editors write
+  `true` or drop the key. The API validates with the same schema package: no DB change, no migration.
+- Engine: `ResolvedInterior.led?: true`; `fitInterior` keeps it. New role `LED_STRIP` (hardware, `metal` slot, in the interior roles, so
+  culled behind a closed door and shown in an open or glass zone). `ledStrips` (`storage/parts.ts`) draws one strip per shelf and
+  hanging zone under its ceiling (divider or top panel), 8 x 16 mm, 30 mm behind the shelf front edge, 10 mm short of each side
+  (`LED_STRIP` in `storage/constants.ts`); none in drawer zones or the top box. Plain and sliding modules; the corner module draws none
+  (and prices none). Without the option the Part list and goldens are unchanged.
+- Web interior lift (no real-time light): while a module shows its open representation its carcass uses its own material with an
+  emissive term of its colour (or grain map), `INTERIOR_LIFT` 0.05 (white) to 0.22 (black), +0.12 with the LED option
+  (`three/storageInteriorLight.ts`). Emissive ignores the baked AO, so the shaded cavity is what lifts. The Render view clears it
+  (`userData.interiorLift`, `renderMaterials.ts`); the tracer lights the cavity itself.
+- Web LED look: variant `led` (`storageMeshes.ts`, geometry from the metal slot) with one warm emissive material (`LED_LOOK`): one
+  extra draw per module with the option, inside the "+LED" budget of §5. The tracer keeps the LED glow as a light source.
+- Editor: "LED aydınlatma" toggle under İç düzen (`storage-led-toggle`), for "Tümü" (`setRunInterior`, one undo step) or the selected
+  bölüm (`setModuleConfig`); pure edit `setLed` in `storageInterior.ts`; hint line says it is a priced option.
+- Price: `storageModuleLine` adds a `led` line (only when the module has strips): metres of strip x `STORAGE_LED_PER_M_KURUS`
+  (`runs/storagePrice.ts`, placeholder 450 TL/m, `TODO(owner Q1): price`). An engine constant, not a rate card field.
+- Tests: `parts.test.ts` (LED block), `interior.test.ts` (fit keeps led), `storageContracts.test.ts`, `storagePrice.test.ts`,
+  web `storageInteriorLight.test.ts`, `storageInterior.test.ts` (`setLed`), `StorageSheet.ui.test.tsx` (toggle). Not done: GPU / Mac
+  screenshot of an open dark wardrobe (the "done when" check), phone gate (LED strips off on phone is the §5 fallback), owner price.
+
 ## 7. Owner questions
 
 **Decisions (owner, 2026-11-28):**
