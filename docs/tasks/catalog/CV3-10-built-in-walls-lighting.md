@@ -215,8 +215,10 @@ Order: 10-0 → 10-1 → 10-2 ∥ 10-3 → 10-4 → 10-5. If the owner picks one
 - Screenshots `CV3-10-after/` (Chromium ANGLE Metal, 5374 dev server, design injected through the editor store; the API flags stay off, so nothing was saved —
   no PUT was sent): TV wall day / night / night with "Gizli LED" off, half-height walnut lambri day / night, FRAMED boiserie, lit recess close-up, phone 375 px.
   The Render view itself was not run on the GPU (needs a `VITE_RENDER` dev server); it is covered by `buildRenderScene.test.ts`.
-- Known gaps: on a floor-to-ceiling SLAT panel with a TOP strip the strip shows as a dotted line between the slat tops (the engine puts the strip inside the
-  relief depth); skirting along a floor-to-ceiling treated lining is the structure's (not cut by the panel); `builtInLedOn` has no UI yet (10-4).
+- Known gaps: `builtInLedOn` has no UI yet (10-4). Review fixes (2026-12-01): SLAT çıtas stop `WALL_SLAT_LED_GAP` short of a lit edge (the strip was a
+  dotted line between çıta tops); a floor-standing treated lining drops its structure skirting when it would cover a bottom LED or a recess below the
+  skirting top (`treatedZoneDropsSkirting`); the Render view counts LED emitters as light (no "No light is on" note). Render view checked on the GPU
+  (`CV3-10-after/review-render-*`).
 
 ## 7. Performance budget (adds to CV3-09r §5)
 
