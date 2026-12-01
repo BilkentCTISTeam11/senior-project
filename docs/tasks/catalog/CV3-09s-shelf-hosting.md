@@ -1,6 +1,6 @@
 # CV3-09s — Catalogue items on the lower shelves of storage items
 
-Status: 09s-1 to 09s-4 built (Sonnet), awaiting Opus review; 09s-5+ not started. ClickUp z8tj1hyzyj, owner Dilara. Branch: feature/cv3-09m.
+Status: 09s-1 to 09s-4 built and reviewed; 09s-5 built (Sonnet), awaiting Opus review; 09s-6 not started. ClickUp z8tj1hyzyj, owner Dilara. Branch: feature/cv3-09m.
 Parents: CV2-08 (surface placement: 08a1 `carriesItems`, 08a2 support geometry, 08b editor), CV3-09 (storage systems),
 CV3-09r-8 (realistic fill). Implementation: Sonnet per part, Opus review per part. Small commits per logical step.
 
@@ -205,6 +205,24 @@ from the scene's shelf guests of the item (a sorted key string as memo dep, so o
   (`surfaceRayHit` cells), three/SurfacePicker.tsx, surfacePointer.ts, pick sheet labels, i18n. Done when: picking tests (front tap, top
   tap, divider tap → nearest cell, door closed vs open, sliding bay), drag between cells, keyboard cycle labels, phone (390 px) tap and
   stepper; axe clean on the pick sheet.
+  As built (09s-5): engine `SurfaceSpot` gains `shelf` + `cell` (its `ShelfCellWorld`); `surfaceRayHit` tests a cell spot by its
+  front-face entry (`shelfCellRayEntry`, projected onto the cell floor at the shelf front; the hit carries `shelf`), and in `body`
+  mode a front/side body entry of a host with cell spots picks the cell nearest the entry point in the front plane within
+  `SHELF_FRONT_REACH` (4 cm: dividers, shelf edges), else the host's top spot as before, else its nearest cell at any distance; a
+  cell beats a body entry within 1 mm. `surfaceSpotIndex(spots, hostId, shelf?)`; `seatShelfGuest` (was the private `seatInCell`)
+  is exported for the editor's clamp. Editor: `candidates` appends, after a storage host's top, one spot per hostable cell where
+  `shelfSpot` fits (avoiding the siblings on that cell) and `shelfCellOffered(cell, exposed)` allows (policy read, nothing hard
+  coded), with `level` = place among the bay's hostable cells bottom first; size-family (bedding) guests keep to tops.
+  `supportGuestDetailed` judges a guest with `shelf` by `shelfSupport` (clamped by `seatShelfGuest`), reasons
+  `editor.surface.shelf-*`; `spotGuest` sets or drops `shelf`; `previewSurface`/`moveSurfaceGuest` follow the hit's level (drag
+  clamps inside a cell, crosses to another cell's front, top <-> cell); `sameSurfacePlacement` compares the level. Gating: the
+  view stays out of the store (I1): `storageShelfExposure.ts` (`shelfCellExposed`: sliding = its bay exposed, clear glass always,
+  a door = a hinged group over its zone open) is installed by `StorageItemMesh` through `setShelfExposure`, and an open pick re-lists
+  (`refreshSurfacePick`, keeps its spot when still offered) when a front opens or closes. "Kapağı açın": `closedHosts` (fitting
+  cells only behind closed fronts): no spot at all -> notice `editor.surface.openDoors`; a body tap on such a host previews its
+  top with that hint. Banner: second line "Bölüm n · Raf m · i / N" or "Üst yüzey" beside shelves, ‹ › steppers (44 px, at the
+  top: never under the sheet). Tests: shelfPlacement.test.ts (ray picking, 5), storage.shelfPick.store.test.ts (7),
+  SurfacePlacementUI.test.tsx (label, 44 px, axe). Not run: Playwright/visual (09s-6); the phone stepper is the existing banner.
 - 09s-6 E2E + visual pass. Files: apps/web/e2e/storage-shelf-hosting.spec.ts (helpers from e2e/storageEditor.ts), CV3-09-validation.md
   §6s. Done when: the spec passes on desktop and the emulated iPhone 15 project on the mirror CI, and §8 screenshots are recorded.
 
