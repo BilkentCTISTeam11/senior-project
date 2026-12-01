@@ -3,6 +3,8 @@ import type { RouteObject } from 'react-router';
 import type { AccountStatus } from '../components/ui/StatusBadge';
 import { panelErrorElement } from '../embed/EmbedPanel';
 import { ChangePasswordPage } from '../pages/auth/ChangePasswordPage';
+import { PartnerLandingPage } from '../pages/partner/PartnerLandingPage';
+import { PartnerRegisterAlias } from '../pages/partner/PartnerRegisterAlias';
 import { type PanelOptions, PanelShell } from './panelShell';
 // Type only: erased from the output, so the panel stays out of this chunk.
 import type * as VendorPanelModule from './panels/vendorPanel';
@@ -40,6 +42,17 @@ function gated(statuses: AccountStatus[], pick: (panel: VendorPanel) => Componen
 
 const APPROVED: AccountStatus[] = ['APPROVED'];
 const APPROVED_OR_SUSPENDED: AccountStatus[] = ['APPROVED', 'SUSPENDED'];
+
+/**
+ * The partner host's own pages (2.2, phase P5): the vendor landing at `/` and `/register` as an alias of the vendor
+ * application. Only on the `partner` surface; `all` and `app` keep today's `/` and `/register`.
+ */
+export function partnerHomeRoutes(): RouteObject[] {
+  return [
+    { path: '/', Component: PartnerLandingPage },
+    { path: 'register', Component: PartnerRegisterAlias },
+  ];
+}
 
 export function vendorPanelRoute(options: PanelOptions = {}): RouteObject {
   return {

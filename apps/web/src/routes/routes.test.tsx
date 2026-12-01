@@ -89,7 +89,8 @@ describe('the `all` surface (flag off) is the router as it was', () => {
 describe('route table per surface (subdomains-partner-admin.md 2.2)', () => {
   //            path                               consumer partner admin  app    all
   const table: [string, boolean, boolean, boolean, boolean, boolean][] = [
-    ['/',                                          true,    false,  false, true,  true],
+    // P5: on partner, `/` is the vendor landing and `/register` the vendor application (alias).
+    ['/',                                          true,    true,   false, true,  true],
     ['/search',                                    true,    false,  false, true,  true],
     ['/p/sofa',                                    true,    false,  false, true,  true],
     ['/v/store',                                   true,    false,  false, true,  true],
@@ -105,7 +106,7 @@ describe('route table per surface (subdomains-partner-admin.md 2.2)', () => {
     ['/forgot-password/sent',                      true,    true,   true,  true,  true],
     ['/reset-password',                            true,    true,   true,  true,  true],
     ['/verify-email',                              true,    true,   false, true,  true],
-    ['/register',                                  true,    false,  false, true,  true],
+    ['/register',                                  true,    true,   false, true,  true],
     ['/register/user',                             true,    false,  false, true,  true],
     ['/register/vendor',                           false,   true,   false, true,  true],
     ['/register/vendor/submitted',                 false,   true,   false, true,  true],
