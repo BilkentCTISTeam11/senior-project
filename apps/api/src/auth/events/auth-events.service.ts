@@ -1,0 +1,203 @@
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { AppConfigService } from '../../config/app-config.service';
+import { type AuthEventType, Prisma, Role } from '../../generated/prisma/client';
+import { MailService } from '../../mail/mail.service';
+import { PrismaService } from '../../prisma/prisma.service';
+import { type ClientInfo, deviceKey, deviceLabel } from './client-info';
+
+/** MD6: sign-in records (and the coarse address on refresh tokens) are kept this long. */
+export const AUTH_EVENTS_RETENTION_DAYS = 90;
+const DAY_MS = 86_400_000;
+export const REVOKE_REMOTE = 'remote';
+
+/**
+ * For code that deletes an account's refresh-token rows (password change or reset, owner rebind): keep the rows of sessions that
+ * were closed remotely, or their access tokens (still within their minutes) would work again (JwtAuthGuard looks for those rows).
+ * Spelled without NOT over the nullable column.
+ */
+export const NOT_CLOSED_REMOTELY: Prisma.RefreshTokenWhereInput = { OR: [{ revokeReason: null }, { revokeReason: { not: REVOKE_REMOTE } }] };
+
+export interface AuthEventInput {
+  userId: string;
+  type: AuthEventType;
+  reason?: string;
+  surface?: string;
+  method?: string;
+  client?: ClientInfo;
+  sessionId?: string;
+  actorId?: string;
+}
+
+export interface SessionView {
+  id: string;
+  current: boolean;
+  device: string;
+  surface: string | null;
+  country: string | null;
+  signedInAt: string | null;
+  lastActiveAt: string;
+}
+
+export const sessionsOff = () => new NotFoundException({ code: 'SESSIONS_OFF', message: 'The session list is not switched on.' });
+
+/** Where the account owner sees and closes their sessions (the link of the new-device mail). */
+export function settingsPathFor(role: Role): string {
+  if (role === Role.ADMIN) return '/admin/account';
+  if (role === Role.VENDOR_USER) return '/vendor/settings';
+  return '/settings';
+}
+
+/**
+ * M3 (docs/architecture/mobile-admin-vendor-access.md O6): sign-in records, the new-device mail and the session list.
+ * Everything here is inert while AUTH_EVENTS=off: no row is written, no mail is sent, the session routes answer 404.
+ * A record is written next to the sign-in, never inside it: a failed write is logged and never fails or delays the sign-in.
+ */
+@Injectable()
+export class AuthEventsService {
+  private readonly log = new Logger(AuthEventsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
+    private readonly mail: MailService,
+  ) {}
+
+  get enabled(): boolean {
+    return this.config.authEvents.enabled;
+  }
+
+  /** Writes one record; resolves even when the write fails. Callers on the hot path do not await it. */
+  async record(input: AuthEventInput, db: Pick<Prisma.TransactionClient, 'authEvent'> = this.prisma): Promise<void> {
+    if (!this.enabled) return;
+    try {
+      await db.authEvent.create({ data: this.row(input) });
+    } catch (err) {
+      this.log.warn(`auth event not recorded: ${(err as Error)?.name ?? 'error'}`);
+    }
+  }
+
+  private row(input: AuthEventInput): Prisma.AuthEventUncheckedCreateInput {
+    const label = input.client?.deviceLabel;
+    return {
+      userId: input.userId,
+      type: input.type,
+      reason: input.reason ?? null,
+      surface: input.surface ?? null,
+      method: input.method ?? null,
+      deviceLabel: label ?? null,
+      deviceKey: label ? deviceKey(input.userId, label) : null,
+      ipPrefix: input.client?.ipPrefix ?? null,
+      country: input.client?.country ?? null,
+      sessionId: input.sessionId ?? null,
+      actorId: input.actorId ?? null,
+    };
+  }
+
+  /**
+   * A successful sign-in (password, code, registration or invitation): the record, then the new-device check. The device is
+   * new when the account signed in before (within the retention period) and neither an earlier record nor a live session
+   * carries the same coarse label. The very first record of an account never mails, so switching the flag on is silent.
+   */
+  async signedIn(user: { id: string; email: string; role: Role }, input: Omit<AuthEventInput, 'userId' | 'type'>): Promise<void> {
+    if (!this.enabled) return;
+    try {
+      const label = input.client?.deviceLabel ?? deviceLabel(undefined);
+      const isNew = this.config.authEvents.newDeviceMail ? await this.isNewDevice(user.id, label, input.sessionId) : false;
+      await this.record({ ...input, userId: user.id, type: 'SIGN_IN' });
+      if (isNew) {
+        const account = await this.prisma.user.findUnique({ where: { id: user.id }, select: { email: true, name: true, locale: true } });
+        if (account) {
+          await this.mail.sendNewDeviceSignIn(
+            account.email,
+            account.name,
+            { at: new Date(), device: label, country: input.client?.country ?? null, settingsPath: settingsPathFor(user.role) },
+            account.locale,
+          );
+        }
+      }
+    } catch (err) {
+      this.log.warn(`sign-in follow-up failed: ${(err as Error)?.name ?? 'error'}`);
+    }
+  }
+
+  async isNewDevice(userId: string, label: string, currentSessionId?: string): Promise<boolean> {
+    const since = new Date(Date.now() - AUTH_EVENTS_RETENTION_DAYS * DAY_MS);
+    const prior = await this.prisma.authEvent.findMany({
+      where: { userId, type: 'SIGN_IN', createdAt: { gte: since } },
+      select: { deviceKey: true },
+      distinct: ['deviceKey'],
+      take: 200,
+    });
+    if (prior.length === 0) return false;
+    const key = deviceKey(userId, label);
+    if (prior.some((p) => p.deviceKey === key)) return false;
+    const live = await this.prisma.refreshToken.findMany({
+      where: { userId, revokedAt: null, expiresAt: { gt: new Date() }, ...(currentSessionId ? { NOT: { sessionId: currentSessionId } } : {}) },
+      select: { userAgent: true },
+      take: 200,
+    });
+    return !live.some((r) => deviceLabel(r.userAgent) === label);
+  }
+
+  // ───────────────────────── sessions ─────────────────────────
+
+  /** The account's open sessions, newest activity first. A row from before M3 has no session id; its own id stands in. */
+  async list(userId: string, currentSessionId?: string): Promise<SessionView[]> {
+    if (!this.enabled) throw sessionsOff();
+    const rows = await this.prisma.refreshToken.findMany({
+      where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+    return rows.map((r) => {
+      const id = r.sessionId ?? r.id;
+      return {
+        id,
+        current: !!currentSessionId && id === currentSessionId,
+        device: deviceLabel(r.userAgent),
+        surface: r.surface,
+        country: r.country,
+        signedInAt: r.signedInAt?.toISOString() ?? null,
+        lastActiveAt: r.createdAt.toISOString(),
+      };
+    });
+  }
+
+  /**
+   * Closes sessions of `userId`: one (`sessionId`), or all but `keep`, or all. The refresh token is revoked with reason `remote`,
+   * so presenting it later is refused without the theft alarm (which would close every other session too), and the access token
+   * stops at once (JwtAuthGuard). Returns how many were closed. Scoped to the account: another account's session id closes nothing.
+   */
+  async close(
+    userId: string,
+    target: { sessionId?: string; keep?: string },
+    db: Pick<Prisma.TransactionClient, 'refreshToken'> = this.prisma,
+  ): Promise<number> {
+    const now = new Date();
+    const where: Prisma.RefreshTokenWhereInput = { userId, revokedAt: null };
+    if (target.sessionId) where.OR = [{ sessionId: target.sessionId }, { sessionId: null, id: target.sessionId }];
+    // Spelled without NOT over a nullable column (SQL's NULL would silently keep the rows from before M3 open).
+    else if (target.keep) where.AND = [{ OR: [{ sessionId: null }, { sessionId: { not: target.keep } }] }, { NOT: { sessionId: null, id: target.keep } }];
+    const res = await db.refreshToken.updateMany({ where, data: { revokedAt: now, revokeReason: REVOKE_REMOTE } });
+    return res.count;
+  }
+
+  /** JwtAuthGuard: whether the session behind an access token was closed remotely (only asked while AUTH_EVENTS=on). */
+  async closedRemotely(sessionId: string): Promise<boolean> {
+    const row = await this.prisma.refreshToken.findFirst({ where: { sessionId, revokeReason: REVOKE_REMOTE }, select: { id: true } });
+    return row !== null;
+  }
+
+  // ───────────────────────── retention ─────────────────────────
+
+  /** MD6: records older than 90 days go; so does the coarse address kept on old refresh-token rows. Runs whatever the flag. */
+  async purgeExpired(now = new Date()): Promise<{ events: number; tokens: number }> {
+    const before = new Date(now.getTime() - AUTH_EVENTS_RETENTION_DAYS * DAY_MS);
+    const events = await this.prisma.authEvent.deleteMany({ where: { createdAt: { lt: before } } });
+    const tokens = await this.prisma.refreshToken.updateMany({
+      where: { createdAt: { lt: before }, OR: [{ ipPrefix: { not: null } }, { country: { not: null } }] },
+      data: { ipPrefix: null, country: null },
+    });
+    return { events: events.count, tokens: tokens.count };
+  }
+}

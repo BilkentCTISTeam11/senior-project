@@ -157,6 +157,18 @@ export const envSchema = z.object({
   MFA_VENDOR: z.enum(['off', 'optional']).default('off'),
   MFA_ENCRYPTION_KEY: optionalString.pipe(z.string().min(32).optional()),
   MFA_ENCRYPTION_KEY_PREVIOUS: optionalString.pipe(z.string().min(32).optional()),
+  /**
+   * M3 (docs/architecture/mobile-admin-vendor-access.md O6), all `off` by default (today's behaviour).
+   * AUTH_EVENTS: `on` records sign-ins (success, failure, wrong code, token reuse, closed session) in `auth_events` with the
+   * surface, a coarse device label, a coarse address (IPv4 /24, IPv6 /48) and the Cloudflare country, and opens the session list
+   * with remote sign-out (`/auth/sessions`, and for admins `/admin/accounts/:id/sessions`). Records are deleted after 90 days (MD6).
+   * AUTH_NEW_DEVICE_MAIL: `on` mails the account owner after a sign-in from a device not seen in the last 90 days; needs
+   * AUTH_EVENTS=on. LOGIN_BACKOFF: `on` adds a growing wait per account and address after repeated wrong passwords (never a hard
+   * lock), on top of the per-address limit of the login route.
+   */
+  AUTH_EVENTS: z.enum(['off', 'on']).default('off'),
+  AUTH_NEW_DEVICE_MAIL: z.enum(['off', 'on']).default('off'),
+  LOGIN_BACKOFF: z.enum(['off', 'on']).default('off'),
 
   S3_ENDPOINT: z.string().url(),
   S3_REGION: z.string().default('auto'),
@@ -290,6 +302,9 @@ export const envSchema = z.object({
     const { areas, unknown } = parseAdminAreas(env.APP_ADMIN_AREAS);
     if (unknown.length > 0) ctx.addIssue({ code: 'custom', path: ['APP_ADMIN_AREAS'], message: `unknown area(s): ${unknown.join(', ')}` });
     else if (areas.length === 0) ctx.addIssue({ code: 'custom', path: ['APP_ADMIN_AREAS'], message: 'names no area' });
+  }
+  if (env.AUTH_NEW_DEVICE_MAIL === 'on' && env.AUTH_EVENTS !== 'on') {
+    ctx.addIssue({ code: 'custom', path: ['AUTH_NEW_DEVICE_MAIL'], message: 'needs AUTH_EVENTS=on (the new-device check reads the sign-in records)' });
   }
   if ((env.MFA_ADMIN !== 'off' || env.MFA_VENDOR !== 'off') && !env.MFA_ENCRYPTION_KEY) {
     ctx.addIssue({ code: 'custom', path: ['MFA_ENCRYPTION_KEY'], message: 'is required while MFA_ADMIN or MFA_VENDOR is not off (>= 32 characters)' });

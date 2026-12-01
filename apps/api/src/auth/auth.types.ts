@@ -19,6 +19,8 @@ export interface AuthUser {
   amr?: readonly ('pwd' | 'otp')[];
   /** M1: sign-in time of this session (epoch seconds), from the access token; a password change keeps the session cap. */
   sat?: number;
+  /** M3: the session this token belongs to (stable through rotation), from the access token. Absent on tokens issued before M3. */
+  sid?: string;
 }
 
 export interface AccessTokenPayload {
@@ -32,6 +34,8 @@ export interface AccessTokenPayload {
   amr?: ('pwd' | 'otp')[];
   /** M1: sign-in time (epoch seconds), as in the refresh token. */
   sat?: number;
+  /** M3: session id, as in the refresh token. */
+  sid?: string;
   /** Token type discriminator so a refresh token can never be used as an access token. */
   typ: 'access';
 }
@@ -45,6 +49,8 @@ export interface RefreshTokenPayload {
   sat?: number;
   /** M2: copied forward on every rotation, like `sat`. */
   amr?: ('pwd' | 'otp')[];
+  /** M3: one id per signed-in session, copied forward on every rotation (a token without it adopts a new one on refresh). */
+  sid?: string;
 }
 
 export interface TokenPair {

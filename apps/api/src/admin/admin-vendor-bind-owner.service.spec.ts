@@ -7,6 +7,7 @@ import type { AuthService } from '../auth/auth.service';
 import { AdminRole, UserTokenType } from '../generated/prisma/client';
 import { Prisma } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { NOT_CLOSED_REMOTELY } from '../auth/events/auth-events.service';
 import { adminMay } from './admin-access';
 import { maskEmail } from './admin-users.controller';
 import {
@@ -195,7 +196,7 @@ describe('AdminVendorBindOwnerService.bindOwner', () => {
       },
       data: { usedAt: expect.any(Date) },
     });
-    expect(w.tx.refreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 'owner' } });
+    expect(w.tx.refreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 'owner', ...NOT_CLOSED_REMOTELY } });
   });
 
   it('checks collisions case-insensitively against every other user, soft-deleted included', async () => {

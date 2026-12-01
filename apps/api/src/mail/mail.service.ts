@@ -245,6 +245,43 @@ Tekrarlanması hâlinde görüşmeler kısıtlanabilir veya hesabın askıya al�
     }
   }
 
+  /**
+   * M3: a sign-in from a device this account has not used in the last 90 days. Same rule as {@link sendAccountDeleted} outside
+   * production (only the local sink or nowhere). Carries no address, no IP and no link that signs anyone in; the link opens the
+   * page with the session list. The failure log never carries the address.
+   */
+  async sendNewDeviceSignIn(
+    to: string,
+    name: string,
+    info: { at: Date; device: string; country: string | null; settingsPath: string },
+    locale: string,
+  ): Promise<void> {
+    const { provider, smtpHost } = this.config.mail;
+    const local = ['localhost', '127.0.0.1', '::1'].includes(smtpHost);
+    if (!this.config.isProduction && !(provider === 'noop' || (provider === 'smtp' && local))) return;
+    const en = locale === 'en';
+    const when = info.at.toLocaleString(en ? 'en-GB' : 'tr-TR', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Istanbul' });
+    const url = `${this.config.webUrl}${info.settingsPath}`;
+    const hello = name.trim() ? (en ? `Hello ${name.trim()},` : `Merhaba ${name.trim()},`) : en ? 'Hello,' : 'Merhaba,';
+    const where = info.country ? (en ? ` (country: ${info.country})` : ` (ülke: ${info.country})`) : '';
+    const message = en
+      ? {
+          to,
+          subject: 'Renoda — new sign-in to your account',
+          text: `${hello}\n\nYour Renoda account was signed in from a new device: ${info.device}${where}, ${when} (Istanbul time).\n\nIf this was you, there is nothing to do. If not, change your password now and close the sessions you do not recognise: ${url}`,
+        }
+      : {
+          to,
+          subject: 'Renoda — hesabına yeni bir cihazdan giriş yapıldı',
+          text: `${hello}\n\nRenoda hesabına yeni bir cihazdan giriş yapıldı: ${info.device}${where}, ${when} (İstanbul saati).\n\nBu sensen bir şey yapmana gerek yok. Sen değilsen hemen şifreni değiştir ve tanımadığın oturumları kapat: ${url}`,
+        };
+    try {
+      await this.mailer.send(message);
+    } catch (err) {
+      this.log.error({ err: (err as Error).message.replaceAll(to, '<address>') }, 'new-device mail failed');
+    }
+  }
+
   private async safeSend(message: Parameters<MailerPort['send']>[0]): Promise<void> {
     try {
       await this.mailer.send(message);

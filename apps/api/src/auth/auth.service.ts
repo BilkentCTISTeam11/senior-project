@@ -2,13 +2,15 @@ import { slugBase } from '@keyif/catalog-manifest/tr-fold';
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { hashPassword, verifyPassword } from './password';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { AppConfigService } from '../config/app-config.service';
 import {
@@ -39,6 +41,9 @@ import {
 import { type LoginDto, type RegisterUserDto, type RegisterVendorDto } from './dto/auth.dto';
 import { type Surface } from '../common/surface';
 import { type Amr, MfaService } from './mfa/mfa.service';
+import { AuthEventsService, NOT_CLOSED_REMOTELY, REVOKE_REMOTE } from './events/auth-events.service';
+import { type ClientInfo } from './events/client-info';
+import { LoginBackoff } from './events/login-backoff';
 
 /**
  * Where and when the session being minted started. M1: `signedInAt` (epoch seconds) is copied forward through rotation.
@@ -48,6 +53,10 @@ export interface MintContext {
   surface?: Surface;
   signedInAt?: number;
   amr?: readonly Amr[];
+  /** M3: the client (coarse address, country, device label) for the sign-in record and the session list. */
+  client?: ClientInfo;
+  /** M3: the session being continued (rotation, password change); a sign-in starts a new one. */
+  sessionId?: string;
 }
 
 interface IssueContext extends MintContext {
@@ -61,6 +70,15 @@ const INVALID_LINK = { code: 'TOKEN_INVALID', message: 'This link is invalid or 
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+/** M3: 429 while the per-account wait runs; the body says how long (`details.retryAfterSeconds`). */
+function loginDelayed(waitMs: number): HttpException {
+  const retryAfterSeconds = Math.max(1, Math.ceil(waitMs / 1000));
+  return new HttpException(
+    { code: 'LOGIN_DELAYED', message: 'Too many wrong passwords. Wait a little and try again.', details: { retryAfterSeconds } },
+    HttpStatus.TOO_MANY_REQUESTS,
+  );
 }
 
 function ttlToSeconds(ttl: string): number {
@@ -87,6 +105,8 @@ export class AuthService {
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
     private readonly mfa: MfaService,
+    private readonly events: AuthEventsService,
+    private readonly backoff: LoginBackoff,
   ) {}
 
   // ───────────────────────── registration ─────────────────────────
@@ -329,19 +349,48 @@ export class AuthService {
       code: 'INVALID_CREDENTIALS',
       message: 'E-mail or password is incorrect.',
     });
+    // M3 (LOGIN_BACKOFF=on): while a wait runs the password is not checked at all, so guessing gets nowhere; the answer is the
+    // same for an address with and without an account.
+    const backoff = this.config.authEvents.loginBackoff;
+    const ip = ctx.client?.ip;
+    if (backoff) {
+      const waitMs = this.backoff.retryAfterMs(email, ip);
+      if (waitMs > 0) throw loginDelayed(waitMs);
+    }
+    const failed = (reason: string) => {
+      const { waitMs, alarm } = backoff ? this.backoff.fail(email, ip) : { waitMs: 0, alarm: false };
+      if (user && !user.deletedAt) {
+        void this.events.record({ userId: user.id, type: 'SIGN_IN_FAILED', reason, surface: ctx.surface, client: ctx.client });
+        if (waitMs) {
+          void this.events.record({ userId: user.id, type: 'SIGN_IN_DELAYED', reason: `${Math.ceil(waitMs / 1000)}s`, surface: ctx.surface, client: ctx.client });
+        }
+        // Many wrong passwords from many networks: recorded, never refused (that would let a stranger keep the owner out).
+        if (alarm) void this.events.record({ userId: user.id, type: 'SIGN_IN_FAILED', reason: 'many_networks', surface: ctx.surface, client: ctx.client });
+      }
+    };
     if (!user || user.deletedAt) {
       // Constant-time-ish: still run a hash verify so timing does not leak existence.
       await verifyPassword(
         '$argon2id$v=19$m=65536,t=3,p=4$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
         dto.password,
       ).catch(() => false);
+      failed('password');
       throw invalid;
     }
     const ok = await verifyPassword(user.passwordHash, dto.password);
-    if (!ok) throw invalid;
+    if (!ok) {
+      failed('password');
+      throw invalid;
+    }
+    if (backoff) this.backoff.succeed(email, ip);
     // Only after the password: a suspension is not revealed to someone who does not know it.
-    assertMaySignIn(user);
-    return this.issueTokens(await this.principal(user.id), userAgent, () => invalid, { surface: ctx.surface });
+    try {
+      assertMaySignIn(user);
+    } catch (err) {
+      void this.events.record({ userId: user.id, type: 'SIGN_IN_FAILED', reason: 'blocked', surface: ctx.surface, client: ctx.client });
+      throw err;
+    }
+    return this.issueTokens(await this.principal(user.id), userAgent, () => invalid, { surface: ctx.surface, client: ctx.client });
   }
 
   /** Rotating refresh: the presented token is revoked and a new pair is issued. */
@@ -364,13 +413,15 @@ export class AuthService {
       if (owner?.deletedAt) throw new UnauthorizedException({ code: 'ACCOUNT_DELETED', message: 'This account was deleted.' });
     }
     if (!row || row.revokedAt || row.expiresAt < new Date() || row.tokenHash !== sha256(refreshToken)) {
-      // Reuse of a revoked token means theft: revoke the whole family for this user.
-      if (row?.revokedAt) {
+      // Reuse of a revoked token means theft: revoke the whole family for this user. M3: a session closed remotely is not a theft
+      // signal (the closed device simply presents its last token); it is refused without touching the other sessions.
+      if (row?.revokedAt && row.revokeReason !== REVOKE_REMOTE) {
         await this.prisma.refreshToken.updateMany({
           where: { userId: row.userId, revokedAt: null },
           data: { revokedAt: new Date() },
         });
         this.log.warn({ userId: row.userId }, 'refresh token reuse detected; sessions revoked');
+        void this.events.record({ userId: row.userId, type: 'TOKEN_REUSE', surface: ctx.surface, client: ctx.client, sessionId: row.sessionId ?? undefined });
       }
       throw new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
     }
@@ -386,6 +437,9 @@ export class AuthService {
       signedInAt: payload.sat,
       amr: payload.amr ?? ['pwd'],
       flow: 'refresh',
+      client: ctx.client,
+      // M3: the session id travels like `sat`; a row or token from before M3 adopts a new one here.
+      sessionId: payload.sid ?? row.sessionId ?? undefined,
     });
   }
 
@@ -482,7 +536,7 @@ export class AuthService {
         where: { id: row.userId },
         data: { passwordHash, emailVerified: true },
       });
-      await tx.refreshToken.deleteMany({ where: { userId: row.userId } });
+      await tx.refreshToken.deleteMany({ where: { userId: row.userId, ...NOT_CLOSED_REMOTELY } });
       await tx.userToken.updateMany({
         where: { userId: row.userId, type: UserTokenType.PASSWORD_RESET, usedAt: null },
         data: { usedAt: now },
@@ -513,7 +567,7 @@ export class AuthService {
     const passwordHash = await hashPassword(newPassword);
     await this.prisma.$transaction([
       this.prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
-      this.prisma.refreshToken.deleteMany({ where: { userId } }),
+      this.prisma.refreshToken.deleteMany({ where: { userId, ...NOT_CLOSED_REMOTELY } }),
     ]);
     // The new session keeps the old one's sign-in time and methods: a password change neither adds the code nor restarts the cap.
     return this.issueTokens(await this.principal(userId), userAgent, undefined, {
@@ -521,6 +575,8 @@ export class AuthService {
       amr: ctx.amr ?? ['pwd'],
       signedInAt: ctx.signedInAt,
       flow: 'continue',
+      client: ctx.client,
+      sessionId: ctx.sessionId,
     });
   }
 
@@ -552,8 +608,18 @@ export class AuthService {
   async verifyMfa(ticket: string, input: { code?: string; recoveryCode?: string }, userAgent?: string, ctx: MintContext = {}): Promise<TokenPair> {
     const t = await this.mfa.readTicket(ticket, 'login');
     const account = await this.signInAccount(t.sub);
-    await this.mfa.verify(account.id, t.jti, input);
-    return this.issueTokens(await this.principal(account.id), userAgent, undefined, { surface: ctx.surface, signedInAt: t.sat, amr: ['pwd', 'otp'] });
+    try {
+      await this.mfa.verify(account.id, t.jti, input);
+    } catch (err) {
+      void this.events.record({ userId: account.id, type: 'MFA_FAILED', reason: input.recoveryCode ? 'recovery_code' : 'mfa_code', surface: ctx.surface, client: ctx.client });
+      throw err;
+    }
+    return this.issueTokens(await this.principal(account.id), userAgent, undefined, {
+      surface: ctx.surface,
+      signedInAt: t.sat,
+      amr: ['pwd', 'otp'],
+      client: ctx.client,
+    });
   }
 
   /** Setting the factor up from an enrollment ticket (sign-in) or from a signed-in session (which re-enters its password). */
@@ -573,6 +639,7 @@ export class AuthService {
       surface: ctx.surface,
       signedInAt: ticket?.sat,
       amr: ['pwd', 'otp'],
+      client: ctx.client,
     });
     return { ...tokens, recoveryCodes };
   }
@@ -672,6 +739,8 @@ export class AuthService {
       accessSeconds = Math.min(accessSeconds, left);
       refreshSeconds = Math.min(refreshSeconds, left);
     }
+    // M3: always stamped (whatever AUTH_EVENTS says), so the session list works the moment it is switched on.
+    const sessionId = flow === 'signin' ? randomUUID() : (ctx.sessionId ?? randomUUID());
     const accessPayload: AccessTokenPayload = {
       sub: user.id,
       email: user.email,
@@ -681,6 +750,7 @@ export class AuthService {
       vendorRole: user.vendorRole,
       amr: [...amr],
       ...(signedInAt !== undefined ? { sat: signedInAt } : {}),
+      sid: sessionId,
       typ: 'access',
     };
     const accessToken = await this.jwt.signAsync(accessPayload, {
@@ -689,7 +759,14 @@ export class AuthService {
     });
 
     const jti = randomBytes(16).toString('hex');
-    const refreshPayload: RefreshTokenPayload = { sub: user.id, jti, typ: 'refresh', amr: [...amr], ...(signedInAt !== undefined ? { sat: signedInAt } : {}) };
+    const refreshPayload: RefreshTokenPayload = {
+      sub: user.id,
+      jti,
+      typ: 'refresh',
+      amr: [...amr],
+      ...(signedInAt !== undefined ? { sat: signedInAt } : {}),
+      sid: sessionId,
+    };
     const refreshToken = await this.jwt.signAsync(refreshPayload, {
       secret: refreshSecret,
       expiresIn: refreshSeconds,
@@ -701,9 +778,17 @@ export class AuthService {
         tokenHash: sha256(refreshToken),
         expiresAt: new Date(Date.now() + refreshSeconds * 1000),
         userAgent: userAgent?.slice(0, 250),
+        sessionId,
+        signedInAt: signedInAt !== undefined ? new Date(signedInAt * 1000) : null,
+        surface: ctx.surface ?? null,
+        // The coarse address only while the sign-in records are on (the 90-day retention clears it, MD6).
+        ...(this.events.enabled ? { ipPrefix: ctx.client?.ipPrefix ?? null, country: ctx.client?.country ?? null } : {}),
       },
     });
 
+    if (flow === 'signin') {
+      void this.events.signedIn(user, { surface: ctx.surface, method: amr.join('+'), client: ctx.client, sessionId });
+    }
     return { accessToken, refreshToken, expiresIn: accessSeconds };
   }
 

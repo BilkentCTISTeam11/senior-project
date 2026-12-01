@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { NOT_CLOSED_REMOTELY } from '../auth/events/auth-events.service';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsEmail, IsString, MaxLength } from 'class-validator';
@@ -120,7 +121,7 @@ export class AdminVendorBindOwnerService {
           },
           data: { usedAt: new Date() },
         });
-        await tx.refreshToken.deleteMany({ where: { userId: owner.id } });
+        await tx.refreshToken.deleteMany({ where: { userId: owner.id, ...NOT_CLOSED_REMOTELY } });
         // The new link, created after the revocation above, commits with the binding.
         const resetToken = await this.auth.issuePasswordResetToken(tx, owner.id);
         await this.audit.record(

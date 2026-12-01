@@ -239,3 +239,17 @@ describe('M2 sign-in code settings', () => {
     expect(() => validateEnv({ ...BASE, MFA_ENCRYPTION_KEY: 'm'.repeat(32), MFA_ENCRYPTION_KEY_PREVIOUS: 'm'.repeat(32) })).toThrow(/MFA_ENCRYPTION_KEY_PREVIOUS/);
   });
 });
+
+describe('M3 sign-in records, new-device mail and login backoff', () => {
+  it('are off by default', () => {
+    const env = validateEnv({ ...BASE });
+    expect(env.AUTH_EVENTS).toBe('off');
+    expect(env.AUTH_NEW_DEVICE_MAIL).toBe('off');
+    expect(env.LOGIN_BACKOFF).toBe('off');
+  });
+  it('accept on, refuse other values, and refuse the mail without the records', () => {
+    expect(validateEnv({ ...BASE, AUTH_EVENTS: 'on', AUTH_NEW_DEVICE_MAIL: 'on', LOGIN_BACKOFF: 'on' }).AUTH_NEW_DEVICE_MAIL).toBe('on');
+    expect(() => validateEnv({ ...BASE, AUTH_EVENTS: 'true' })).toThrow(/AUTH_EVENTS/);
+    expect(() => validateEnv({ ...BASE, AUTH_NEW_DEVICE_MAIL: 'on' })).toThrow(/AUTH_NEW_DEVICE_MAIL: needs AUTH_EVENTS=on/);
+  });
+});

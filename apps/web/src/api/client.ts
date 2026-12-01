@@ -22,7 +22,8 @@ export interface ApiErrorBody {
 }
 
 // M2: SESSION_MFA_REQUIRED: an admin session opened without the sign-in code, after the code became required.
-const SESSION_ENDED = new Set(['ACCOUNT_SUSPENDED', 'ADMIN_DISABLED', 'VENDOR_MEMBERSHIP_ENDED', 'SESSION_MFA_REQUIRED']);
+// M3: SESSION_CLOSED: this session was signed out from another device's session list or by an admin.
+const SESSION_ENDED = new Set(['ACCOUNT_SUSPENDED', 'ADMIN_DISABLED', 'VENDOR_MEMBERSHIP_ENDED', 'SESSION_MFA_REQUIRED', 'SESSION_CLOSED']);
 
 /** A24/A14/V19: the account was suspended, the admin disabled or the team member removed mid-session. */
 const endSessionIfRevoked = (code: string | undefined) => {

@@ -18456,6 +18456,20 @@
         ],
         "type": "object"
       },
+      "SessionListResponse": {
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionViewResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "type": "object"
+      },
       "SessionPoseResponse": {
         "properties": {
           "key": {
@@ -18515,6 +18529,63 @@
           "id",
           "email",
           "role"
+        ],
+        "type": "object"
+      },
+      "SessionViewResponse": {
+        "properties": {
+          "country": {
+            "description": "Country code from Cloudflare, when known",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current": {
+            "description": "The session this request was made with",
+            "type": "boolean"
+          },
+          "device": {
+            "description": "Coarse device label, e.g. \"Chrome · macOS\"",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastActiveAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "signedInAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "surface": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "current",
+          "device",
+          "lastActiveAt"
+        ],
+        "type": "object"
+      },
+      "SessionsClosedResponse": {
+        "properties": {
+          "closed": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "closed"
         ],
         "type": "object"
       },
@@ -22382,6 +22453,78 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/accounts/{id}/sessions": {
+      "get": {
+        "operationId": "AdminAccountSessionsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionListResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M3: a member's open sessions",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/accounts/{id}/sessions/close": {
+      "post": {
+        "operationId": "AdminAccountSessionsController_closeAll_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsClosedResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M3: close every session of a member (audited `account.sessions_close`); access tokens stop at once",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/admins": {
       "get": {
         "operationId": "AdminTeamController_list_v1",
@@ -29273,6 +29416,126 @@
           }
         ],
         "summary": "Principal embedded in the current access token",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/sessions": {
+      "get": {
+        "operationId": "SessionsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionListResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M3: my open sessions (device, surface, country, sign-in and last activity)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/sessions/others/close": {
+      "post": {
+        "operationId": "SessionsController_closeOthers_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsClosedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M3: close every session except this one",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/sessions/{id}/close": {
+      "post": {
+        "operationId": "SessionsController_close_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsClosedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M3: close one of my sessions (this one included); another account's session id answers 404",
         "tags": [
           "auth"
         ]
