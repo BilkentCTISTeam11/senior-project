@@ -15,6 +15,9 @@ export interface ConsentEvidenceKey {
 const DEV_CONSENT_EVIDENCE_KEY = 'dev-only-consent-evidence-key-not-for-production';
 const keyWithId = (key: string): ConsentEvidenceKey => ({ id: createHash('sha256').update(key).digest('hex').slice(0, 8), key });
 
+/** Who a mail link is for: the consumer site, the vendor (partner) site or the admin console (subdomains P2). */
+export type MailAudience = 'web' | 'partner' | 'admin';
+
 /** One worker per spare CPU, at most 2: the solver is the only heavy work, and the API process itself needs a core. */
 export const defaultSolverWorkers = (cpus: number = availableParallelism()): number => Math.max(1, Math.min(2, cpus - 1));
 
@@ -108,6 +111,16 @@ export class AppConfigService {
 
   get webUrl(): string {
     return this.get('WEB_PUBLIC_URL');
+  }
+
+  /**
+   * Subdomains P2: the base of a mail link for its audience (`web` = consumers, `partner` = vendors, `admin` = admins). An unset
+   * PARTNER_PUBLIC_URL / ADMIN_PUBLIC_URL falls back to WEB_PUBLIC_URL unchanged, so links stay what they were.
+   */
+  publicUrlFor(audience: MailAudience): string {
+    if (audience === 'partner') return this.get('PARTNER_PUBLIC_URL') ?? this.webUrl;
+    if (audience === 'admin') return this.get('ADMIN_PUBLIC_URL') ?? this.webUrl;
+    return this.webUrl;
   }
 
   get corsOrigins(): string[] {
