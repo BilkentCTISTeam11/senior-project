@@ -71,7 +71,7 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title={t('editor.costTitle')} onClose={onClose}>
       {/* Review C1: a kitchen-only design is not "no products placed". */}
-      {cost.vendors.length === 0 && configured.length === 0 && runLines.length === 0 && <p className="text-sm text-ink-500">{t('editor.costEmpty')}</p>}
+      {cost.vendors.length === 0 && configured.length === 0 && runLines.length === 0 && !walls && <p className="text-sm text-ink-500">{t('editor.costEmpty')}</p>}
       <div className="space-y-3">
         {cost.vendors.map((v) => (
           <section key={v.vendorId} className="rounded-xl bg-white p-3.5 ring-1 ring-ink-200">
