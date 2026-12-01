@@ -80,6 +80,8 @@ import { deriveRuns } from './runs/layout';
 import { RUN_GEOMETRIC_CODES, runIssues } from './runs/issues';
 import { runParts, type RunPartsResult } from './runs/parts';
 import { storageFrontIssues } from './storage/front';
+import { shelfCellKey, shelfSupport, type ShelfHost } from './storage/cells';
+import { storageShelfHost } from './storage/shelfHost';
 import { itemWallSegment } from './runs/walls';
 import type { RunsLayout } from './runs/types';
 
@@ -1206,6 +1208,12 @@ export function validateScene(
   /** Items with a vertical issue: the headroom warnings below do not pile onto them. */
   const verticalIssueIds = new Set<string>();
 
+  // CV3-09s: the shelf host of each storage host, built once (its derived pose, the editor's layout).
+  const shelfHosts = new Map<string, ShelfHost | null>();
+  const shelfHostFor = (host: PlacedEntry): ShelfHost | null => {
+    if (!shelfHosts.has(host.id)) shelfHosts.set(host.id, storageShelfHost(host.item, templates, polygon));
+    return shelfHosts.get(host.id)!;
+  };
   const recessed: { id: string; hostId: string; corners: Vec2[] }[] = [];
   const seenItemIds = new Set<string>();
   for (const p of placed) {
@@ -1254,7 +1262,29 @@ export function validateScene(
         const saved = opt.previousSurfaceBindings?.get(p.id);
         const sameBinding = saved?.productId === p.item.productId &&
           saved.parentItemId === host.id && saved.hostProductId === host.item.productId;
-        if (isRecessGuest(p.dims) && p.dims.recessShape === 'CIRCLE') {
+        if (p.item.shelf) {
+          // CV3-09s §3.4: a shelf guest stands on a cell of a storage module, judged by `shelfSupport` against the host's layout
+          // (its derived pose). Without a template catalogue the cells are unknown: no shelf judgement (as the other template rules).
+          if (templates) {
+            const shelfHost = shelfHostFor(host);
+            if (!shelfHost) block('shelf-invalid');
+            else {
+              if (!hostCarriesGuest(host.dims, p.dims)) {
+                if (sameBinding) issues.push({
+                  code: 'SURFACE_HOST_NO_LONGER_ALLOWED', severity: 'WARNING', itemIds: [p.id, host.id],
+                  message: 'The saved supporting surface no longer accepts new items.',
+                });
+                else block('host-disabled');
+              }
+              const y = p.item.position.y;
+              const support = shelfSupport(shelfHost, p.item.shelf, p.fp, p.dims.height, {
+                recessed: isRecessGuest(p.dims), ...(Number.isFinite(y) ? { baseY: y } : {}),
+              });
+              if (!support.supported) block(support.reason);
+              else if (!Number.isFinite(y)) block('base-height');
+            }
+          }
+        } else if (isRecessGuest(p.dims) && p.dims.recessShape === 'CIRCLE') {
           // CV2-04g: a CIRCLE flange only recesses into the ceiling; on a surface it is a loud shape BLOCK, never a cutout.
           block('recess-shape');
         } else if (isRecessGuest(p.dims)) {
@@ -1310,6 +1340,12 @@ export function validateScene(
       }
     }
 
+    // CV3-09s §3.4: `shelf` belongs to a SURFACE guest only, never with a `host`, a `slot` or a `runId`.
+    if (p.item.shelf && (p.anchor !== 'SURFACE' || p.item.host !== undefined || p.item.slot !== undefined || p.item.runId !== undefined))
+      issues.push({
+        code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [p.id],
+        message: 'This item needs a valid supporting surface.', details: { reason: 'shelf-invalid' },
+      });
     // CV2-04g: a ceiling item whose product resolves a recess depth must be a circular SPOT (the rest is in `ceilingRecessIssues`).
     if (ceilingRecessShapeMismatch(p))
       issues.push({
@@ -1371,6 +1407,8 @@ export function validateScene(
   for (let i = 0; i < guests.length; i++) for (let j = i + 1; j < guests.length; j++) {
     const a = guests[i]!, b = guests[j]!;
     if (surfaceHosts.get(a.id) !== surfaceHosts.get(b.id)) continue;
+    // CV3-09s §3.4: guests on different levels of one host (the top, or two shelf cells) never overlap.
+    if (levelKey(a.item) !== levelKey(b.item)) continue;
     const ra = recessedById.get(a.id), rb = recessedById.get(b.id);
     if (ra && rb) {
       // An over-cap host is already one BLOCK for all its openings; pairwise BLOCKs would only multiply
@@ -1887,4 +1925,9 @@ function projectAlongWall(x: number, z: number, wall: WallSegment): number {
 
 function label(anchor: AnchorType): string {
   return { FLOOR: 'floor', WALL: 'wall', CEILING: 'ceiling', SURFACE: 'surface' }[anchor];
+}
+
+/** CV3-09s §3.4: the level a SURFACE guest stands on: `top`, or its shelf cell key (`b2z1:0`). */
+function levelKey(item: Pick<PlacedItem, 'shelf'>): string {
+  return item.shelf ? shelfCellKey(item.shelf) : 'top';
 }

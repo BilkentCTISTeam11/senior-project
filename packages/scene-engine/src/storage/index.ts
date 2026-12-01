@@ -29,4 +29,5 @@ export {
   shelfHostOf,
   shelfSupport,
 } from './cells';
+export * from './shelfHost';
 export * from './fillMesh';
