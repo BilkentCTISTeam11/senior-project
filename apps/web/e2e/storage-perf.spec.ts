@@ -20,8 +20,10 @@ const BUDGET = {
   S2: { calls: 100, triangles: 22_000 },
 } as const;
 type State = keyof typeof BUDGET;
+/** CV3-09r §5: texture memory target for storage (bytes): phone (touch projects) and desktop. */
+const TEXTURE_BUDGET = { phone: 8 * 1024 * 1024, desktop: 30 * 1024 * 1024 } as const;
 
-interface Reading { calls: number; triangles: number }
+interface Reading { calls: number; triangles: number; textureBytes: number }
 interface FrameStats { frames: number; p50ms: number; p95ms: number; fpsP50: number; fpsP10: number }
 
 /** Runs `fn` in the page with the R3F root state `{ gl, scene, camera, invalidate }`. */
@@ -39,8 +41,8 @@ const root = <T>(page: Page, fn: string, arg?: unknown): Promise<T> =>
 /** A settled reading of the renderer's last frame: invalidate, let two frames pass, read. */
 async function read(page: Page): Promise<Reading> {
   await root(page, 'r.invalidate(); await new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d))); r.invalidate(); await new Promise((d) => setTimeout(d, 250));');
-  const { calls, triangles } = await page.evaluate(() => (window as unknown as { __storagePerf: Reading }).__storagePerf);
-  return { calls, triangles };
+  const { calls, triangles, textureBytes } = await page.evaluate(() => (window as unknown as { __storagePerf: Reading }).__storagePerf);
+  return { calls, triangles, textureBytes: textureBytes ?? 0 };
 }
 
 /** Azimuths of the orbit camera (rad): the editor's default view, then the four sides, so every wall's storage is in front once. */
@@ -119,7 +121,13 @@ async function settleOpen(page: Page, want: string[]) {
 
 test('storage-perf: draw calls and triangles per state against the §10 budgets, frame times recorded', async ({ page }, info) => {
   test.setTimeout(300_000);
-  const touch = info.project.name === 'mobile';
+  const touch = info.project.use.hasTouch === true;
+  const renderer = await page.evaluate(() => {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    return ext ? String(gl!.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : 'unknown';
+  });
+  console.log(`PERF|${info.project.name}|renderer|${renderer}`);
   const { designId } = await setup(page, STORAGE_PERF_ROOM);
   await openEditor(page, designId, '?perf=1');
   const fixture: PerfFixture = await buildStoragePerfScene(page);
@@ -132,10 +140,10 @@ test('storage-perf: draw calls and triangles per state against the §10 budgets,
       await aim(page, azimuth);
       const room = await baseline(page);
       const total = await read(page);
-      const storage = { calls: total.calls - room.calls, triangles: total.triangles - room.triangles };
+      const storage = { calls: total.calls - room.calls, triangles: total.triangles - room.triangles, textureBytes: total.textureBytes - room.textureBytes };
       const row = { state, view: azimuth === null ? 'default' : `${Math.round((azimuth * 180) / Math.PI)}deg`, storage, total, room };
       rows.push(row);
-      console.log(`PERF|${info.project.name}|${state}|${row.view}|calls ${storage.calls} (total ${total.calls}, room ${room.calls})|tris ${storage.triangles} (total ${total.triangles}, room ${room.triangles})`);
+      console.log(`PERF|${info.project.name}|${state}|${row.view}|calls ${storage.calls} (total ${total.calls}, room ${room.calls})|tris ${storage.triangles} (total ${total.triangles}, room ${room.triangles})|tex ${(storage.textureBytes / 2 ** 20).toFixed(2)} MB (total ${(total.textureBytes / 2 ** 20).toFixed(2)} MB)`);
       if (!worst || storage.calls + storage.triangles / 100 > worst.storage.calls + worst.storage.triangles / 100) worst = row;
     }
     await aim(page, null);
@@ -172,5 +180,6 @@ test('storage-perf: draw calls and triangles per state against the §10 budgets,
   for (const row of rows.filter((r) => r.view !== 'orbit')) {
     expect(row.storage.calls, `${row.state} ${row.view} draw calls`).toBeLessThanOrEqual(BUDGET[row.state].calls);
     expect(row.storage.triangles, `${row.state} ${row.view} triangles`).toBeLessThanOrEqual(BUDGET[row.state].triangles);
+    expect(row.storage.textureBytes, `${row.state} ${row.view} texture bytes`).toBeLessThanOrEqual(TEXTURE_BUDGET[touch ? 'phone' : 'desktop']);
   }
 });
