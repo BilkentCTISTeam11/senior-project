@@ -6,11 +6,23 @@
  */
 import { facingQuad, mergeMeshData, type MeshData } from '../extrude';
 import { AO_RADIUS, createAoContext, type AoContext, type AoOptions } from './ao';
+import { handleMesh } from './handleMesh';
 import { MATERIAL_SLOTS, type MaterialSlot } from './constants';
 import { PART_LENGTH_AXIS, PART_UNITS_PER_METRE, PART_WIDTH_AXIS, type Part, type PartAxis } from './parts';
 
 const AXES: readonly PartAxis[] = ['x', 'y', 'z'];
 const INDEX: Readonly<Record<PartAxis, 0 | 1 | 2>> = { x: 0, y: 1, z: 2 };
+
+/** A Part's extent `ext` and corners `min`, `max` in metres along the module axes. */
+export function partBounds(sizeMm: readonly [number, number, number], positionMm: readonly [number, number, number], thicknessAxis: PartAxis) {
+  const ext: [number, number, number] = [0, 0, 0];
+  ext[INDEX[PART_LENGTH_AXIS[thicknessAxis]]] = sizeMm[0] / PART_UNITS_PER_METRE;
+  ext[INDEX[PART_WIDTH_AXIS[thicknessAxis]]] = sizeMm[1] / PART_UNITS_PER_METRE;
+  ext[INDEX[thicknessAxis]] = sizeMm[2] / PART_UNITS_PER_METRE;
+  const min = positionMm.map((c, i) => c / PART_UNITS_PER_METRE - ext[i]! / 2) as [number, number, number];
+  const max = positionMm.map((c, i) => c / PART_UNITS_PER_METRE + ext[i]! / 2) as [number, number, number];
+  return { ext, min, max };
+}
 
 /**
  * One Part's box: `sizeMm` `[length, width, thickness]` and `positionMm` (centre) in 0.1 mm units along the module axes
@@ -25,14 +37,9 @@ export function boxMesh(
   edge = false,
   grainShift?: GrainShift,
 ): MeshData {
+  const { min, max, ext } = partBounds(sizeMm, positionMm, thicknessAxis);
   const lengthAxis = PART_LENGTH_AXIS[thicknessAxis];
   const widthAxis = PART_WIDTH_AXIS[thicknessAxis];
-  const ext: [number, number, number] = [0, 0, 0];
-  ext[INDEX[lengthAxis]] = sizeMm[0] / PART_UNITS_PER_METRE;
-  ext[INDEX[widthAxis]] = sizeMm[1] / PART_UNITS_PER_METRE;
-  ext[INDEX[thicknessAxis]] = sizeMm[2] / PART_UNITS_PER_METRE;
-  const min = positionMm.map((c, i) => c / PART_UNITS_PER_METRE - ext[i]! / 2) as [number, number, number];
-  const max = positionMm.map((c, i) => c / PART_UNITS_PER_METRE + ext[i]! / 2) as [number, number, number];
   const grainAxis = grainAlongLength === false ? widthAxis : lengthAxis;
   const faces: MeshData[] = [];
   for (const normalAxis of AXES)
@@ -204,7 +211,8 @@ export function partsToMeshSet(parts: readonly Part[], filter: PartMeshFilter = 
     if (!drawn.length) continue;
     // Only the static carcass panels are shaded: parts of a motion group move, so their occlusion would be wrong.
     const banded = !!options.edge && EDGE_BAND_SLOTS.includes(slot);
-    const boxes = drawn.map((p) => boxMesh(p.sizeMm, p.positionMm, p.thicknessAxis, p.grainAlongLength, ao && slot === 'carcass' && p.group === undefined ? { ctx: ao, self: p.key } : undefined, banded, options.grainSeed !== undefined && GRAIN_SLOTS.includes(slot) ? grainShiftOf(options.grainSeed, p.key) : undefined));
+    const hardware = !!options.handles && slot === 'handle';
+    const boxes = drawn.map((p) => hardware ? handleMeshOf(p) : boxMesh(p.sizeMm, p.positionMm, p.thicknessAxis, p.grainAlongLength, ao && slot === 'carcass' && p.group === undefined ? { ctx: ao, self: p.key } : undefined, banded, options.grainSeed !== undefined && GRAIN_SLOTS.includes(slot) ? grainShiftOf(options.grainSeed, p.key) : undefined));
     meshes[slot] = mergeMeshData(boxes);
     let start = 0;
     partRanges[slot] = drawn.map((p, i) => {
@@ -224,6 +232,13 @@ export interface PartMeshOptions {
   edge?: boolean;
   /** CV3-09r-4: a seed (the item id) that gives every carcass and front part its own place on the wood texture; omitted = every part starts at the origin. */
   grainSeed?: string;
+  /** CV3-09r-5: draw handle-slot parts (bars, knobs, gola grips) as small templates in the part's bounds instead of boxes; triangle ranges stay one per part. */
+  handles?: boolean;
+}
+
+function handleMeshOf(p: Part): MeshData {
+  const { min, max } = partBounds(p.sizeMm, p.positionMm, p.thicknessAxis);
+  return handleMesh(p.role, min, max);
 }
 
 /** The slots whose panels are wood: they get a per-part texture offset. */
