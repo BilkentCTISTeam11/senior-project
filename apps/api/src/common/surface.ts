@@ -121,3 +121,78 @@ export function wrongSurfaceError(target: 'consumer' | 'partner' | 'admin'): For
     details: { surface: target },
   });
 }
+
+// ───────────────────────── P3b: CORS and the Origin of cookie requests, per surface ─────────────────────────
+
+/**
+ * Section 3.3: the CORS allow-list of a surface (applied under `SURFACE_ENFORCEMENT=enforce`, compared with under `log`). The
+ * three browser surfaces are served same-origin through Caddy, so they need no CORS: `[]`. `app` and `all` keep `CORS_ORIGINS`
+ * (the Expo web and localhost origins in development; `m.renoda.app` next to `renoda.app` today). A missing or unknown header
+ * is the most restrictive case, as in P3a: `[]`.
+ */
+export function surfaceCorsOrigins(surface: Surface | null, corsOrigins: readonly string[]): string[] {
+  return surface === 'app' || surface === 'all' ? [...corsOrigins] : [];
+}
+
+/** The `scheme://host[:port]` of an http(s) URL, or `null` for anything else (including the literal `null` Origin). */
+export function normalizeOrigin(value: string | undefined | null): string | null {
+  const v = value?.trim();
+  if (!v || v === 'null') return null;
+  try {
+    const url = new URL(v);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface SurfaceOrigins {
+  /** WEB_PUBLIC_URL. */
+  web: string;
+  /** PARTNER_PUBLIC_URL (falls back to WEB_PUBLIC_URL). */
+  partner: string;
+  /** ADMIN_PUBLIC_URL (falls back to WEB_PUBLIC_URL). */
+  admin: string;
+  /** CORS_ORIGINS. */
+  cors: readonly string[];
+}
+
+/**
+ * Section 3.4: the origins a cookie refresh or logout may come from on a surface, i.e. that surface's public origin. The API has
+ * no setting for the phone host (`MOBILE_HOST` is Caddy's), so `app` accepts CORS_ORIGINS (which lists `m.renoda.app`; drop
+ * `renoda.app` from it at stage 2 and the consumer site can no longer reach the phone's session). `all` is the legacy shared
+ * host and accepts WEB_PUBLIC_URL and CORS_ORIGINS, the origins trusted with credentials today. A missing or unknown surface
+ * accepts none.
+ */
+export function surfaceExpectedOrigins(surface: Surface | null, o: SurfaceOrigins): string[] {
+  let list: readonly string[];
+  if (surface === 'consumer') list = [o.web];
+  else if (surface === 'partner') list = [o.partner];
+  else if (surface === 'admin') list = [o.admin];
+  else if (surface === 'app') list = [...o.cors];
+  else if (surface === 'all') list = [o.web, ...o.cors];
+  else list = [];
+  return [...new Set(list.map(normalizeOrigin).filter((v): v is string => v !== null))];
+}
+
+/**
+ * Section 3.4: whether a request that authenticates with the refresh cookie came from a page of the surface itself. It passes
+ * with an `Origin` equal to one of `expected`, or with `Sec-Fetch-Site: same-origin` (the fallback for a request without
+ * `Origin`). A page cannot set `Sec-Fetch-Site`, and a browser sends `same-origin` only for a page on the very host Caddy mapped
+ * to this surface, so it is also accepted when the configured public origin is not (yet) that host (stage 1: PARTNER_PUBLIC_URL
+ * unset). Anything else is foreign: another origin (sibling subdomains included), `Origin: null`, or no header at all.
+ */
+export function cookieOriginAllowed(
+  headers: { origin?: string | string[]; secFetchSite?: string | string[] },
+  expected: readonly string[],
+): boolean {
+  const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  if (first(headers.secFetchSite)?.trim().toLowerCase() === 'same-origin') return true;
+  const origin = normalizeOrigin(first(headers.origin));
+  return origin !== null && expected.includes(origin);
+}
+
+/** `403 ORIGIN_REFUSED`: a cookie refresh or logout that did not come from this site's own page (section 3.4). */
+export function originRefusedError(): ForbiddenException {
+  return new ForbiddenException({ code: 'ORIGIN_REFUSED', message: 'This request must come from this site.' });
+}

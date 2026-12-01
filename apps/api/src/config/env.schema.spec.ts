@@ -281,6 +281,38 @@ describe('subdomains P3a surface rule', () => {
   });
 });
 
+describe('subdomains P3b asset CORS origins and surface origins', () => {
+  const facade = (raw: Record<string, unknown>) => {
+    const env = validateEnv({ ...BASE, ...raw });
+    return new AppConfigService({ get: (name: keyof typeof env) => env[name] } as never);
+  };
+  it('ASSET_CORS_ORIGINS unset or empty = CORS_ORIGINS (the bucket rule written today)', () => {
+    for (const raw of [{}, { ASSET_CORS_ORIGINS: '' }, { ASSET_CORS_ORIGINS: '  ' }]) {
+      const config = facade({ CORS_ORIGINS: 'https://renoda.app, https://m.renoda.app', ...raw });
+      expect(config.assetCorsOrigins).toEqual(['https://renoda.app', 'https://m.renoda.app']);
+      expect(config.assetCorsOrigins).toEqual(config.corsOrigins);
+    }
+  });
+  it('ASSET_CORS_ORIGINS set = its own list; the API list is unchanged', () => {
+    const config = facade({
+      CORS_ORIGINS: 'https://renoda.app,https://m.renoda.app',
+      ASSET_CORS_ORIGINS: 'https://renoda.app,https://m.renoda.app, https://partner.renoda.app,,https://admin.renoda.app',
+    });
+    expect(config.assetCorsOrigins).toEqual(['https://renoda.app', 'https://m.renoda.app', 'https://partner.renoda.app', 'https://admin.renoda.app']);
+    expect(config.corsOrigins).toEqual(['https://renoda.app', 'https://m.renoda.app']);
+  });
+  it('surface origins follow the P2 public URLs (unset = WEB_PUBLIC_URL)', () => {
+    expect(facade({ WEB_PUBLIC_URL: 'https://renoda.app', CORS_ORIGINS: 'https://m.renoda.app' }).surfaceOrigins).toEqual({
+      web: 'https://renoda.app',
+      partner: 'https://renoda.app',
+      admin: 'https://renoda.app',
+      cors: ['https://m.renoda.app'],
+    });
+    const set = facade({ WEB_PUBLIC_URL: 'https://renoda.app', PARTNER_PUBLIC_URL: 'https://partner.renoda.app', ADMIN_PUBLIC_URL: 'https://admin.renoda.app' });
+    expect(set.surfaceOrigins).toMatchObject({ partner: 'https://partner.renoda.app', admin: 'https://admin.renoda.app' });
+  });
+});
+
 describe('subdomains P2 mail link bases', () => {
   const facade = (raw: Record<string, unknown>) => {
     const env = validateEnv({ ...BASE, ...raw });

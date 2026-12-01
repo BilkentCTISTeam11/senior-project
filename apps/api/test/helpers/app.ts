@@ -7,7 +7,9 @@ import { resolve } from 'node:path';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { configureBodyParsers } from '../../src/body-parsers';
+import { configureCors } from '../../src/common/cors';
 import { HttpExceptionFilter } from '../../src/common/http-exception.filter';
+import { AppConfigService } from '../../src/config/app-config.service';
 import { NoopMailer } from '../../src/mail/adapters';
 import { MailerPort } from '../../src/mail/mailer.port';
 import { PrismaService } from '../../src/prisma/prisma.service';
@@ -28,8 +30,15 @@ export interface TestApp {
   close: () => Promise<void>;
 }
 
-/** Boots AppModule against DATABASE_URL; use the isolated e2e DB/Redis from docs/ops/mobile.md. */
-export async function createTestApp(overrides: { token: InjectionToken; useValue: unknown }[] = []): Promise<TestApp> {
+/**
+ * Boots AppModule against DATABASE_URL; use the isolated e2e DB/Redis from docs/ops/mobile.md.
+ * `cors: true` adds main.ts's CORS middleware (subdomains P3b), so preflights and `Access-Control-*` headers are tested for real.
+ * Off by default: the other suites keep the app they were written against.
+ */
+export async function createTestApp(
+  overrides: { token: InjectionToken; useValue: unknown }[] = [],
+  options: { cors?: boolean } = {},
+): Promise<TestApp> {
   const problems = e2eGuardProblems(process.env, 'global');
   if (problems.length) throw new Error(`e2e refused (run: node test/run-e2e-m9.cjs <files>): ${problems.join('; ')}`);
   const builder = Test.createTestingModule({ imports: [AppModule] });
@@ -38,6 +47,7 @@ export async function createTestApp(overrides: { token: InjectionToken; useValue
   const app = moduleRef.createNestApplication({ logger: false, bodyParser: false });
   app.use(cookieParser());
   configureBodyParsers(app);
+  if (options.cors) configureCors(app, app.get(AppConfigService));
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   app.useGlobalFilters(new HttpExceptionFilter());

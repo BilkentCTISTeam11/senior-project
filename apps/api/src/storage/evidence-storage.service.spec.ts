@@ -32,7 +32,7 @@ const ID = '0195f3a2-7c41-7d2e-9a10-3b4c5d6e7f80';
 const main = { endpoint: 'http://localhost:9000', region: 'auto', bucket: 'keyif-assets', publicUrl: 'https://cdn.example/assets', accessKeyId: 'main-key', secretAccessKey: 'main-secret', forcePathStyle: true };
 const evidence = { endpoint: 'https://acct.r2.example', region: 'auto', forcePathStyle: true, bucket: 'keyif-evidence', accessKeyId: 'evidence-key', secretAccessKey: 'evidence-secret', publicUrl: 'https://cdn.example/assets', probeUrlBases: [] as string[] };
 let settings: typeof evidence = evidence;
-const config = (on = true) => ({ s3: main, corsOrigins: [], evidenceStorage: on ? settings : null }) as unknown as AppConfigService;
+const config = (on = true) => ({ s3: main, corsOrigins: [], assetCorsOrigins: [], evidenceStorage: on ? settings : null }) as unknown as AppConfigService;
 
 let fetchCalls: string[];
 let lines: string[];
