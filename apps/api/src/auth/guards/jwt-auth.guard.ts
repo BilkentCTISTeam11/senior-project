@@ -6,6 +6,7 @@ import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { suspendedError, suspendedUntil } from '../account-status';
+import { AuthEventsService } from '../events/auth-events.service';
 import { type AccessTokenPayload, type AuthUser } from '../auth.types';
 
 /**
@@ -21,6 +22,7 @@ export class JwtAuthGuard implements CanActivate {
     private readonly jwt: JwtService,
     private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
+    private readonly events: AuthEventsService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -63,6 +65,11 @@ export class JwtAuthGuard implements CanActivate {
       if (isPublic) return true;
       throw suspendedError(until);
     }
+    // M3: a session closed from the session list (or by an admin) stops here at once, not when its access token expires.
+    if (payload.sid && this.events.enabled && (await this.events.closedRemotely(payload.sid))) {
+      if (isPublic) return true;
+      throw new UnauthorizedException({ code: 'SESSION_CLOSED', message: 'This session was closed. Sign in again.' });
+    }
     req.user = {
       id: payload.sub,
       email: payload.email,
@@ -72,6 +79,7 @@ export class JwtAuthGuard implements CanActivate {
       vendorRole: payload.vendorRole,
       amr: payload.amr,
       sat: payload.sat,
+      sid: payload.sid,
     };
     return true;
   }

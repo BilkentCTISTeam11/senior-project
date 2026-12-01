@@ -145,6 +145,15 @@ export class AppConfigService {
     };
   }
 
+  /** M3: sign-in records and session list, the new-device mail, and the per-account wait after wrong passwords. */
+  get authEvents(): { enabled: boolean; newDeviceMail: boolean; loginBackoff: boolean } {
+    return {
+      enabled: this.get('AUTH_EVENTS') === 'on',
+      newDeviceMail: this.get('AUTH_EVENTS') === 'on' && this.get('AUTH_NEW_DEVICE_MAIL') === 'on',
+      loginBackoff: this.get('LOGIN_BACKOFF') === 'on',
+    };
+  }
+
   get jwt(): {
     accessSecret: string;
     refreshSecret: string;

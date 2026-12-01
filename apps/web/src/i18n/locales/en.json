@@ -9770,5 +9770,26 @@
       "MFA_ENROLL_NOT_STARTED": "The set-up was interrupted. Sign in again.",
       "MFA_DISABLED": "Sign-in codes are not turned on for this account."
     }
+  },
+  "mySessions": {
+    "title": "Signed-in devices",
+    "hint": "Where your account is signed in. Close any session you do not recognise, then change your password.",
+    "thisDevice": "This device",
+    "signedIn": "Signed in {{date}}",
+    "lastActive": "Last active {{date}}",
+    "country": "Country: {{country}}",
+    "surface": {
+      "app": "Phone app",
+      "consumer": "Website",
+      "partner": "Partner portal",
+      "admin": "Admin console",
+      "all": "Website"
+    },
+    "close": "Sign out",
+    "closeOthers": "Sign out everywhere else",
+    "closed": "That session was signed out.",
+    "closedOthers": "Signed out of {{count}} other sessions.",
+    "onlyThis": "This is the only device signed in.",
+    "error": "The session list could not be loaded."
   }
 }
