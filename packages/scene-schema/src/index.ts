@@ -613,6 +613,17 @@ export const PlacedItemHostSchema = z.discriminatedUnion('kind', [
 export type PlacedItemHost = z.infer<typeof PlacedItemHostSchema>;
 
 /**
+ * CV3-09s §4: the shelf cell of a storage module that hosts a SURFACE guest (with `parentItemId`). `zone` is the SHELVES zone key
+ * (`b{bay}z{zone}`, 1-based, as `ResolvedZone.key`), `cell` the cell index from the bottom (0 = on the zone floor, k = on shelf k), the
+ * same index the decorative fill uses. Absent = the host's top, as before. Cross-item rules (the host is a storage member, SURFACE,
+ * exclusivity with `host`/`slot`/`runId`) are `validateScene` BLOCKs, so a stored scene always parses. Capability `storage-shelf-v1`.
+ */
+export const PlacedItemShelfSchema = z
+  .object({ zone: z.string().regex(/^b[1-6]z[1-8]$/), cell: z.number().int().min(0).max(8) })
+  .strict();
+export type PlacedItemShelf = z.infer<typeof PlacedItemShelfSchema>;
+
+/**
  * A catalog product placed in the design. Scale is always 1 (FR-VND-07) and
  * therefore not stored. Dimensions come from the product record, never from here,
  * except for a configured module (CV3 `config`).
@@ -648,6 +659,8 @@ export const PlacedItemSchema = z.object({
   params: PlacedItemParamsSchema.optional(),
   /** CV2-16e0a: the host (rail, opening, wall span) this item is bound to; exclusive with run, slot, composition and surface parent. */
   host: PlacedItemHostSchema.optional(),
+  /** CV3-09s: the shelf cell of the SURFACE host (`parentItemId`) this guest stands in; absent = on the host's top. */
+  shelf: PlacedItemShelfSchema.optional(),
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 

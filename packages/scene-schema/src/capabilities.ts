@@ -22,7 +22,7 @@ export function sceneUsesColorHex(
   );
 }
 
-export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1'] as const;
+export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1'] as const;
 export type SceneCapability = (typeof SCENE_CAPABILITIES)[number];
 
 /**
@@ -55,6 +55,7 @@ export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFla
   'design-walls-v1': 'DESIGN_WALLS_ENABLED',
   'design-openings-v1': 'DESIGN_OPENINGS_ENABLED',
   'design-wall-openings-v1': 'DESIGN_WALL_OPENINGS_ENABLED',
+  'storage-shelf-v1': 'CUSTOM_STORAGE_ENABLED',
 };
 
 /** Request header carrying the client's comma-separated capability keys. */
@@ -82,6 +83,8 @@ export const SCENE_CAPABILITIES_HEADER = 'X-Scene-Capabilities';
  * `design-walls-v1` (WALL_ZONE, NEW_WALL, JOINERY), `design-openings-v1` (CEILING_OPENING or a DesignOpening anywhere), LV-8f-4 `design-wall-openings-v1` (WALL_OPENING). A zone
  * colour (`finish.colorHex`) also needs `material-color-v1`. A kind this build does not know cannot be a key: see
  * `DESIGN_ZONES_FUTURE` (`hasUnknownDesignZone`).
+ * CV3-09s: `storage-shelf-v1` when an item has `shelf` (a guest on a lower shelf of a storage module; an older client strips the key and the
+ * guest would fail `base-height`).
  */
 export function requiredSceneCapabilities(
   scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> &
@@ -105,6 +108,7 @@ export function requiredSceneCapabilities(
   const interior = scene.items.some((item) => item.config?.interior !== undefined);
   const worktop = custom && (scene.kitchenRuns?.some((run) => run.worktop !== undefined) ?? false);
   const matched = scene.items.some((item) => item.origin === 'MATCH');
+  const shelf = scene.items.some((item) => item.shelf !== undefined);
   const needed = new Set<SceneCapability>([
     ...(custom ? (['custom-furniture-v1'] as const) : []),
     ...(worktop ? (['custom-furniture-v2'] as const) : []),
@@ -122,6 +126,7 @@ export function requiredSceneCapabilities(
     ...(layer.walls ? (['design-walls-v1'] as const) : []),
     ...(layer.openings ? (['design-openings-v1'] as const) : []),
     ...(layer.wallOpenings ? (['design-wall-openings-v1'] as const) : []),
+    ...(shelf ? (['storage-shelf-v1'] as const) : []),
   ]);
   return SCENE_CAPABILITIES.filter((key) => needed.has(key));
 }
