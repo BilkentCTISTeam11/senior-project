@@ -1227,6 +1227,44 @@ function snappedWallHeights(zone: { top?: number | undefined; bottom?: number | 
   return { ...(top !== undefined ? { top } : {}), ...(bottom !== undefined ? { bottom } : {}) };
 }
 
+const mm3 = (v: number): number => Math.round(v * 1000) / 1000;
+const within = (v: number, [min, max]: readonly [number, number, number?]): number => Math.min(max, Math.max(min, v));
+
+/**
+ * CV3-10-3: a panel's chair rail is a coordinate (1 cm, like the zone); its profile sizes (slat, board, inset, moulding: 8-150 mm) round to
+ * 1 mm so a free value carries no float noise but a 15 mm çıta stays 15 mm. Each stays inside its schema range.
+ */
+function snappedPanel(panel: WallPanel): WallPanel {
+  const L = WALL_TREATMENT_LIMITS;
+  const at = (v: number | undefined, r: readonly [number, number, number], round: (n: number) => number) => (v === undefined ? undefined : within(round(v), r));
+  const fields = {
+    slatWidth: at(panel.slatWidth, L.slat.width, mm3),
+    slatDepth: at(panel.slatDepth, L.slat.depth, mm3),
+    slatGap: at(panel.slatGap, L.slat.gap, mm3),
+    boardWidth: at(panel.boardWidth, L.board.width, mm3),
+    railHeight: at(panel.railHeight, L.framed.rail, cm2),
+    frameInset: at(panel.frameInset, L.framed.inset, mm3),
+    moulding: at(panel.moulding, L.framed.moulding, mm3),
+  };
+  const next = { ...panel };
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined) (next as Record<string, unknown>)[k] = v;
+  return next;
+}
+
+/** CV3-10-3: a recess's span, heights and depth at 1 cm (depth inside its schema range); a snap that would collapse a pair keeps that pair. */
+function snappedRecess(recess: WallRecess): WallRecess {
+  const from = cm2(recess.from);
+  const to = cm2(recess.to);
+  const bottom = Math.max(0, cm2(recess.bottom));
+  const top = cm2(recess.top);
+  return {
+    ...recess,
+    ...(from < to ? { from, to } : {}),
+    ...(bottom < top ? { bottom, top } : {}),
+    depth: within(cm2(recess.depth), WALL_TREATMENT_LIMITS.recessDepth as unknown as readonly [number, number]),
+  };
+}
+
 /**
  * LV-8e byte-budget decision: every server write path (save, check, AI proposals, copy) snaps the layer's coordinates to 1 cm BEFORE
  * `designLayerIssues` and before the stored-versus-incoming `changed(zone)` comparison (callers snap BOTH sides, so an unrounded stored
@@ -1278,6 +1316,8 @@ export function snapDesignZones(
           ...zone, ...sp, ...snappedWallHeights(zone),
           ...(zone.protrusion !== undefined ? { protrusion: Math.min(0.3, atLeast(zone.protrusion, 0.01)) } : {}),
           ...(zone.niche !== undefined ? { niche: Math.min(0.25, atLeast(zone.niche, 0.02)) } : {}),
+          ...(zone.panel ? { panel: snappedPanel(zone.panel) } : {}),
+          ...(zone.recesses ? { recesses: zone.recesses.map(snappedRecess) } : {}),
         };
     } else if (isDesignZoneOfKind(zone, 'JOINERY')) {
       const sp = span(zone);

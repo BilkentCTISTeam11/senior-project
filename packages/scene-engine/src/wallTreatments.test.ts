@@ -216,3 +216,21 @@ describe('changedWallTreatments (flag change test)', () => {
     expect(changedWallTreatments(sceneWith([], { builtInLedOn: false }), empty)).toBe(false);
   });
 });
+
+describe('1 cm snap of panels and recesses (CV3-10-3)', () => {
+  const poly: [number, number][] = [[0, 0], [5, 0], [5, 4], [0, 4]];
+  it('recess span, heights and depth snap to 1 cm; panel rail to 1 cm, profile sizes to 1 mm', async () => {
+    const { snapDesignZones } = await import('./designZones');
+    const zone = {
+      id: 'tw', kind: 'WALL_ZONE', wallId: 'w0', from: 0.5, to: 3.5, protrusion: 0.15,
+      panel: { style: 'FRAMED', railHeight: 0.9049, frameInset: 0.08012, moulding: 0.03004, slatWidth: 0.0251 },
+      recesses: [{ id: 'r1', from: 1.0049, to: 1.6012, bottom: 0.8003, top: 1.4996, depth: 0.1204, shelves: 2 }],
+    } as never;
+    const [snapped] = snapDesignZones([zone], poly, [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }])! as never as [{ panel: WallPanel; recesses: object[] }];
+    expect(snapped.panel).toMatchObject({ railHeight: 0.9, frameInset: 0.08, moulding: 0.03, slatWidth: 0.025 });
+    expect(snapped.recesses[0]).toMatchObject({ from: 1, to: 1.6, bottom: 0.8, top: 1.5, depth: 0.12, shelves: 2 });
+    // Already on the grid: the same array back (byte-identical saves).
+    const again = [snapped] as never;
+    expect(snapDesignZones(again, poly)).toBe(again);
+  });
+});
