@@ -194,8 +194,13 @@ from the scene's shelf guests of the item (a sorted key string as memo dep, so o
   → `StorageFillInput.reserved` → `storageFill({reserved})`, so only a guest entering/leaving a cell rebuilds the fill.
   Tests: storage.shelf.store.test.ts (swap, run height, coalesced module height, fewer shelves, bölüm removed, module replaced by a
   filler → floor, undo/redo), storageFillState.test.ts (reserved), capability tests updated.
-  Known: the floor spot (09s-3 step 4) clamps the guest's x to the host width only, so for the module at a room corner a wide guest
-  can land partly outside the room (ROOM_BOUNDARY BLOCK → the action is refused).
+  Review fixes (Opus, PROVISIONAL pending owner Q2): a guest never refuses the user's storage edit. Step 4 searches the 5 cm grid
+  along the host front (guest's x first) and up to `SHELF_FLOOR_REACH` (0.6 m) out for a footprint inside the room; with none, or
+  a product without FLOOR in its anchors, the guest is removed (the policy's alternative). In `checkUncached`, a re-seated guest
+  that still adds a BLOCK (structure, door swing, step) is removed too and the edit goes through; notice
+  `editor.storage.shelf.removed` (wins over toFloor, which wins over reseated); undo restores it in the same step. The
+  "reseated" notice counts only `relevelled` guests (another cell, or cell <-> top), not a y re-level or x clamp on the same level.
+  Room edits (`relevelForRoom`) keep a guest the re-seat would remove where the carry put it (no silent delete; its BLOCK shows).
 - 09s-5 Placement UI. Files: editor.store.ts (`candidates`, `previewSurface`, `moveSurfaceGuest`, `cycleSurfaceHost`), surfacePlacement.ts
   (`surfaceRayHit` cells), three/SurfacePicker.tsx, surfacePointer.ts, pick sheet labels, i18n. Done when: picking tests (front tap, top
   tap, divider tap → nearest cell, door closed vs open, sliding bay), drag between cells, keyboard cycle labels, phone (390 px) tap and
