@@ -38,10 +38,10 @@ const draft: StorageDraft = { preset: 'bookcase', picks: [{ wallId: 'w0' }], loo
 const item = (id: string) => s().scene!.items.find((i) => i.id === id);
 const runId = () => s().scene!.kitchenRuns![0]!.id;
 const mains = () => s().scene!.items.filter((i) => i.runId !== undefined && templates.get(i.productId)?.moduleType === 'STORAGE');
-const cellsOf = (host: PlacedItem): ShelfCellWorld[] => storageShelfHost(host, templates, POLY)?.cells ?? [];
+const cellsOf = (host: PlacedItem): readonly ShelfCellWorld[] => storageShelfHost(host, templates, POLY)?.cells ?? [];
 
 /** A vase on a cell of a bookcase module (default: the lowest of the first), written as the loaded scene (no undo entry). */
-function placeGuest(index = 0, pick: (cells: ShelfCellWorld[]) => ShelfCellWorld = (cells) => [...cells].sort((a, b) => a.floorY - b.floorY)[0]!): { hostId: string; guest: PlacedItem } {
+function placeGuest(index = 0, pick: (cells: readonly ShelfCellWorld[]) => ShelfCellWorld = (cells) => [...cells].sort((a, b) => a.floorY - b.floorY)[0]!): { hostId: string; guest: PlacedItem } {
   const host = mains()[index]!;
   const cell = pick(cellsOf(host));
   const shelf = { zone: cell.zone, cell: cell.cell };
