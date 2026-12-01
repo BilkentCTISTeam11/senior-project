@@ -1,6 +1,6 @@
 # CV3-09s — Catalogue items on the lower shelves of storage items
 
-Status: 09s-1, 09s-2 and 09s-3 built (Sonnet), awaiting Opus review; 09s-4+ not started. ClickUp z8tj1hyzyj, owner Dilara. Branch: feature/cv3-09m.
+Status: 09s-1 to 09s-4 built (Sonnet), awaiting Opus review; 09s-5+ not started. ClickUp z8tj1hyzyj, owner Dilara. Branch: feature/cv3-09m.
 Parents: CV2-08 (surface placement: 08a1 `carriesItems`, 08a2 support geometry, 08b editor), CV3-09 (storage systems),
 CV3-09r-8 (realistic fill). Implementation: Sonnet per part, Opus review per part. Small commits per logical step.
 
@@ -181,6 +181,21 @@ from the scene's shelf guests of the item (a sorted key string as memo dep, so o
 - 09s-4 Editor wiring + fill yield. Files: apps/web/src/editor/kitchen.store.ts, editor.store.ts (`carryAndRelevel`, notice),
   storage.ts, three/StorageItemMesh.tsx, three/storageFillState.ts, i18n. Done when: store tests cover move, resize, interior edit, bölüm
   count change, undo; the fill of an occupied cell is gone and comes back when the guest leaves.
+  As built (09s-4): the web declares `storage-shelf-v1` (editor.api.ts, last in `SUPPORTED_SCENE_CAPABILITIES`), so a design with
+  shelf guests opens editable. Re-seat: `checkUncached` in kitchen.store.ts runs `reseatShelfGuests(start, derived)` right after
+  `deriveRunPoses` for every non-transient check, so `commitRun`, the coalesced `step` and the run-drag drop all re-seat inside the
+  same write (one undo entry; drag frames stay a rigid carry); the moves are part of the validated scene, so a re-seat that would add
+  a BLOCK refuses the action like any other. Notice: `reseatNotice(moved, toFloor)` → `runNotice` (toast + live region)
+  `editor.storage.shelf.toFloor` (wins) or `editor.storage.shelf.reseated`, `{count}`, tr/en plurals; undo posts none.
+  `relevelForRoom` (editor.store.ts) re-seats after `carryAndRelevel` for room edits (no notice: a room edit cannot be refused).
+  Replaced members: the only id-changing replacement is the corner change (`cornerChange`), which already re-homes the SURFACE
+  guests of the removed module onto the new one before the re-seat; `changeModuleTemplate`, presets and interior edits keep the id.
+  A bölüm removed on purpose still takes its guests (unchanged). Fill: `reservedShelfKey(items, hostId)` (sorted string selector)
+  → `StorageFillInput.reserved` → `storageFill({reserved})`, so only a guest entering/leaving a cell rebuilds the fill.
+  Tests: storage.shelf.store.test.ts (swap, run height, coalesced module height, fewer shelves, bölüm removed, module replaced by a
+  filler → floor, undo/redo), storageFillState.test.ts (reserved), capability tests updated.
+  Known: the floor spot (09s-3 step 4) clamps the guest's x to the host width only, so for the module at a room corner a wide guest
+  can land partly outside the room (ROOM_BOUNDARY BLOCK → the action is refused).
 - 09s-5 Placement UI. Files: editor.store.ts (`candidates`, `previewSurface`, `moveSurfaceGuest`, `cycleSurfaceHost`), surfacePlacement.ts
   (`surfaceRayHit` cells), three/SurfacePicker.tsx, surfacePointer.ts, pick sheet labels, i18n. Done when: picking tests (front tap, top
   tap, divider tap → nearest cell, door closed vs open, sliding bay), drag between cells, keyboard cycle labels, phone (390 px) tap and
