@@ -279,6 +279,28 @@ A lighter, slightly rounded band along every panel edge, drawn in the fragment s
   handle slot and a GPU visual check; the handle slot keeps its existing material.
 - Tuning: `HANDLE_LOOK` in `handleMesh.ts` (sides, post radius/inset, stem share, gola wall). Engine rebuilt.
 
+## 6f. 09r-8 as built (2026-12-01): fill realism, plus the handle metal
+
+- Engine `storage/fill.ts`, still pure and seeded per item id + zone + cell / rail (`fillRng`): a shelf row has a nominal height and
+  depth; books come in series of 1-5 (same spine tint, height and depth: a boxed set) and singles, each 0.75-1.0 of the row height and
+  0.85-1.0 of its depth, front edges in line. About one book in ten stands tilted 1-3 degrees (placed by its tilted extent, so it never
+  cuts a neighbour); lying stacks shrink upwards; the rare leaning last book stays. Spines use ten spine tints (`FILL_SPINE_TINTS`, 16..25).
+- Wardrobes: every garment hangs on a hanger, a thin `BOX` bar right under the rail (one hanger tint per rail: wood, black or white),
+  so hangers cost no extra draw. Garments vary per slot: short (0.6-0.85 m) or long (0.9-1.1 m), 0.82-1.0 of the shoulder width,
+  garment tints incl. five deep clothing colours. `fillMesh.ts`: the garment is now a neck / sloping-shoulder / hem outline extruded
+  through its thickness (20 tris, was 24).
+- Budgets: still two instanced draws per item. Hangers ride on the garment cap (outside the 160 box cap), so the worst case is
+  160 x 12 + 24 x (20 + 12) = 2 688 fill tris per item (was about 2 600), well inside the S1/S2 tri targets. No textures: the
+  spine atlas of the plan was not built; per-instance spine colours carry the look (no texture memory added).
+- Web: `instancedBoxes.ts` `FILL_PALETTE` grows to `FILL_PALETTE_SIZE` (34): general 0..15, spines, hangers, deep garments.
+  `StorageFillLayer.tsx` is unchanged.
+- Handle metal (left over from 09r-5): a new `brushed` finish class for every `handle.*` key (and a custom handle colour), on the shared
+  room environment like the other finishes: metalness 1, roughness 0.38, env 0.9; rails (`metal.*`) keep `metal`. No texture, same
+  program as the other cabinet materials; materials stay per module (item fade writes opacity), the env map and program are shared.
+- Tests: `fill.test.ts` (realism block: variation, series, tilt, row heights 0.75-1.0, hanger under every garment, caps keep pairs;
+  goldens regenerated), `fillMesh.test.ts`, web `storageFillState.test.ts` (palette), `materials.test.ts` / `cabinetMaterials.test.ts`
+  (brushed). Not done: GPU visual check, phone gate (09r-9).
+
 ## 7. Owner questions
 
 **Decisions (owner, 2026-11-28):**
