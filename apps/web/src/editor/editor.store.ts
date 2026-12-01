@@ -974,6 +974,11 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   setDefaultSpotsOn: (on: boolean) => void;
   /** M9-1c2-c: the design-wide switch of lights from captured objects (`lighting.capturedLightsOn`; on removes the key). One commit. */
   setCapturedLightsOn: (on: boolean) => void;
+  /**
+   * CV3-10-4 (spec §4.2): the "Gizli LED" switch of every built-in strip (wall panels, recesses, storage `interior.led`): off writes
+   * `lighting.builtInLedOn: false`, on removes the key (absent = on). Prices do not change. One commit.
+   */
+  setBuiltInLedOn: (on: boolean) => void;
   /** M9-1c2-c: one captured light's own on/off, in the fixture override map under `cap:<objectId>`. One commit. */
   setCapturedLightOn: (objectId: string, on: boolean) => void;
   /** CV2-16c2: "Varsayılan spotları kaldır": removes every default spot in one commit. */
@@ -6996,6 +7001,12 @@ const state: EditorState = {
             : {}),
         },
       };
+    }),
+  setBuiltInLedOn: (on) =>
+    get().commit((s) => {
+      if ((s.lighting.builtInLedOn ?? true) === on) return s;
+      const { builtInLedOn: _flag, ...lighting } = s.lighting;
+      return { ...s, lighting: on ? lighting : { ...lighting, builtInLedOn: false } };
     }),
   setCapturedLightsOn: (on) =>
     get().commit((s) => {

@@ -3626,6 +3626,11 @@
     "capturedLightsCount_one": "{{count}} scanned light",
     "capturedLightsCount_other": "{{count}} scanned lights",
     "capturedLightsOnOff": "Switch scanned lights on/off",
+    "builtInLed": "Hidden LED",
+    "builtInLedCount_one": "{{count}} strip · panels, niches and storage",
+    "builtInLedCount_other": "{{count}} strips · panels, niches and storage",
+    "builtInLedOnOff": "Switch hidden LED on/off",
+    "builtInLedNote": "Stays priced while off.",
     "defaultSpotsRemove": "Remove default spots",
     "defaultSpotsAdded_one": "{{count}} ceiling spot added",
     "defaultSpotsAdded_other": "{{count}} ceiling spots added",
@@ -6830,7 +6835,13 @@
       "errors": {
         "wallFull": "This wall has no free stretch between its doors and windows.",
         "spanShort": "A panel must be at least {{min}} cm long.",
-        "halfRange": "Half height can be {{min}}–{{max}} cm."
+        "halfRange": "Half height can be {{min}}–{{max}} cm.",
+        "recessCap": "A panel can have at most {{max}} niches.",
+        "recessNoRoom": "There is no room left for another niche in this panel.",
+        "recessSmall": "A niche must be at least {{min}} cm.",
+        "tvLoading": "The storage catalogue is loading; try again in a moment.",
+        "tvUnavailable": "A TV unit cannot be added right now.",
+        "tvNoRoom": "This wall has no room for the TV unit and the panels."
       },
       "estimate": {
         "title": "Walls (estimate)",
@@ -6842,6 +6853,43 @@
         "excluded": "The grand total does not include the walls estimate.",
         "recess_one": "{{count}} niche",
         "recess_other": "{{count}} niches"
+      },
+      "less": "{{label}}: less",
+      "more": "{{label}}: more",
+      "preset": {
+        "title": "Layout",
+        "single": {
+          "lambri": "Panelling only",
+          "panel": "Panel only"
+        },
+        "tv": "TV wall",
+        "tvHint": "The wall you pick gets a TV unit, a slatted band above it and lit niches with shelves on both sides. One undo step."
+      },
+      "group": {
+        "title": "TV wall parts",
+        "left": "Left panel",
+        "centre": "Centre band",
+        "right": "Right panel",
+        "part": "Part {{n}}",
+        "removeAll": "Delete all",
+        "unitNote": "The TV unit is a storage run of its own; edit it from the storage card. \"Delete all\" keeps it.",
+        "hubRow": "· Wall {{n}}"
+      },
+      "recess": {
+        "title": "Niches and shelves",
+        "add": "Add niche",
+        "n": "Niche {{n}}",
+        "hint": "For niches the panel comes at least 10 cm off the wall; shelves are evenly spaced.",
+        "lining": "Depth off the wall",
+        "from": "From the panel's left",
+        "width": "Width",
+        "bottom": "Above the floor",
+        "height": "Height",
+        "depth": "Depth",
+        "shelves": "Shelves",
+        "led": "Niche LED (3000 K)",
+        "remove": "Remove niche",
+        "depthNote": "At this depth a niche can be at most {{max}} cm deep."
       }
     }
   },

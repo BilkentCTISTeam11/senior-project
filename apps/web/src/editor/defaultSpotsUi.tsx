@@ -8,6 +8,7 @@ import {
   isDefaultSpot,
   LOW_LIGHT_LUX,
 } from '@keyif/scene-engine';
+import { isDesignZoneOfKind, type SceneDocument } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 import { type EditorState, useEditorStore } from './editor.store';
 import { fixtureDimsOf, sessionTier } from './three/fixtureLights';
@@ -189,6 +190,58 @@ export function CapturedLightsControls() {
             'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',
             on ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600',
           )}
+        >
+          {on ? t('editor.on') : t('editor.off')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * CV3-10-4: the built-in LED strips of the design: one per lit panel edge, one per lit recess, one per storage module with `interior.led`.
+ * Pure, for the "Gizli LED" switch's count.
+ */
+export function builtInLedCount(scene: Pick<SceneDocument, 'items' | 'designZones'>): number {
+  let n = 0;
+  for (const zone of scene.designZones ?? []) {
+    if (!isDesignZoneOfKind(zone, 'WALL_ZONE')) continue;
+    if (zone.panel?.led) n += zone.panel.led === 'BOTH' ? 2 : 1;
+    n += (zone.recesses ?? []).filter((r) => r.led).length;
+  }
+  for (const item of scene.items) if ((item.config as { interior?: { led?: boolean } } | undefined)?.interior?.led === true) n++;
+  return n;
+}
+
+/**
+ * CV3-10-4 (spec §4.2): "Gizli LED", next to "Varsayılan spotlar": one switch for every built-in strip of the room (wall panels, recesses,
+ * storage interiors). Off darkens the strips and drops the wash everywhere; the strips stay priced. Shown while the design has a strip, or
+ * while the switch is off (so it can be switched back on).
+ */
+export function BuiltInLedControls({ className }: { className?: string }) {
+  const { t } = useTranslation();
+  const scene = useEditorStore((s) => s.scene);
+  const setBuiltInLedOn = useEditorStore((s) => s.setBuiltInLedOn);
+  const count = useMemo(() => (scene ? builtInLedCount(scene) : 0), [scene]);
+  if (!scene) return null;
+  const on = scene.lighting.builtInLedOn !== false;
+  if (count === 0 && on) return null;
+  return (
+    <div className={cn('rounded-xl border border-ink-200 bg-white p-3', className)} data-testid="built-in-led">
+      <div className="flex min-w-0 items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium">{t('editor.builtInLed')}</p>
+          <p className="text-xs text-ink-500">
+            {t('editor.builtInLedCount', { count })} · {t('editor.builtInLedNote')}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={t('editor.builtInLedOnOff')}
+          onClick={() => setBuiltInLedOn(!on)}
+          className={cn('min-h-11 min-w-11 shrink-0 rounded-full px-3 text-xs font-medium', on ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600')}
         >
           {on ? t('editor.on') : t('editor.off')}
         </button>
