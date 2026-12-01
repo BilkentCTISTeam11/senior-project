@@ -9,13 +9,13 @@
  *  - LED strips (option `interior.led`): the `LED_STRIP` parts draw in one warm emissive material (one draw per module), and the
  *    lift is raised by `INTERIOR_LIFT.led` while the option is on.
  */
-import { type Box3, type Material, MeshStandardMaterial, Vector3, type WebGLProgramParametersWithUniforms } from 'three';
+import { type Box3, type Material, type MeshStandardMaterial, Vector3, type WebGLProgramParametersWithUniforms } from 'three';
 
 /** Emissive intensity of the lift: `min` for a white carcass, `max` for a black one; `led` is added with the LED option on. */
 export const INTERIOR_LIFT = { min: 0.05, max: 0.22, led: 0.12 } as const;
 
-/** The LED strip look: a warm white diffuser that glows. */
-export const LED_LOOK = { color: '#fff6e6', emissive: '#ffe0b0', intensity: 2.2, roughness: 0.35 } as const;
+// CV3-10-2: the LED look lives in `ledLook.ts` (one look for storage, wall and recess strips); re-exported so storage callers stay unchanged.
+export { LED_LOOK, createLedMaterial } from './ledLook';
 
 /** The lift for a carcass of this luminance (0..1). */
 export function interiorLiftIntensity(luminance: number, led: boolean): number {
@@ -93,11 +93,4 @@ export function setLiftShell(material: Material, box: Box3): void {
   if (!uniforms || box.isEmpty()) return;
   uniforms.uLiftMin.value.copy(box.min);
   uniforms.uLiftMax.value.copy(box.max);
-}
-
-/** The LED strip material (owned by the item; dispose with it). */
-export function createLedMaterial(): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ color: LED_LOOK.color, emissive: LED_LOOK.emissive, emissiveIntensity: LED_LOOK.intensity, roughness: LED_LOOK.roughness, metalness: 0 });
-  material.name = 'storage-led';
-  return material;
 }

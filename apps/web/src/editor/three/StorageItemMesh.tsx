@@ -11,6 +11,7 @@ import { useInRunPickBox } from './configuredPickBox';
 import { shelfGuestUnderRay } from './shelfGuestRay';
 import { colorLuminance, createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
 import { applyInteriorLift, createLedMaterial, setLiftShell } from './storageInteriorLight';
+import { builtInLedOn, setLedOn } from './ledLook';
 import { requestLampShadowRefresh } from './lampShadows';
 import { useRecessMasks } from './useRecessMasks';
 import { prefersReducedMotion, StorageAnimator, targetsOf } from './storageAnimation';
@@ -86,9 +87,14 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   }, [finishKey, used, environment]);
   useCabinetEnvIntensity(materials);
   useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
+  // CV3-10-2: the "Gizli LED" switch darkens the strip (a uniform; on = the 09r-6 look unchanged).
+  const ledSwitchOn = useEditorStore((s) => builtInLedOn(s.scene?.lighting));
+  useLayoutEffect(() => {
+    if (materials.led) setLedOn(materials.led, ledSwitchOn);
+  }, [materials, ledSwitchOn]);
   // CV3-09r-6: the open representation's carcass glows softly with its own colour (stronger with the LED option); a material of its own,
   // so the closed representation keeps the plain one. Built lazily: only once the item has been opened (a never-opened item pays nothing).
-  const led = input.interior?.led === true;
+  const led = input.interior?.led === true && ledSwitchOn;
   const showOpen = layout !== null && (wantOpen || !animator.closed);
   const [liftWanted, setLiftWanted] = useState(false);
   if (showOpen && !liftWanted) setLiftWanted(true);
