@@ -96,6 +96,7 @@
     "PREFS_INVALID": "Invalid notification preferences.",
     "PLAN_UNKNOWN": "Plan not found.",
     "INVALID_CREDENTIALS": "Wrong e-mail or password.",
+    "ACCESS_EXPIRED": "Your console session has ended. Reload the page to sign in again.",
     "TOKEN_INVALID": "The link has expired or is invalid.",
     "PASSWORD_INCORRECT": "The current password is wrong.",
     "PASSWORD_UNCHANGED": "The new password must differ from the old one.",
@@ -7762,6 +7763,11 @@
     "invalid": "This invitation link is invalid or has expired.",
     "invalidHint": "Ask the super admin who invited you for a new link.",
     "emailTaken": "This e-mail already has a Renoda account; an invitation only creates new accounts."
+  },
+  "adminLogin": {
+    "title": "Sign in to the console",
+    "subtitle": "The Renoda admin console is open to admin accounts only.",
+    "inviteOnly": "Admin accounts are created by invitation only. If you do not have one, ask a super admin to invite you."
   },
   "vendorPlan": {
     "title": "Plan and quota",

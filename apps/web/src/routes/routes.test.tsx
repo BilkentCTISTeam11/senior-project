@@ -89,8 +89,8 @@ describe('the `all` surface (flag off) is the router as it was', () => {
 describe('route table per surface (subdomains-partner-admin.md 2.2)', () => {
   //            path                               consumer partner admin  app    all
   const table: [string, boolean, boolean, boolean, boolean, boolean][] = [
-    // P5: on partner, `/` is the vendor landing and `/register` the vendor application (alias).
-    ['/',                                          true,    true,   false, true,  true],
+    // P5: on partner, `/` is the vendor landing. P6: on admin, `/` is a redirect to the console (2.2).
+    ['/',                                          true,    true,   true,  true,  true],
     ['/search',                                    true,    false,  false, true,  true],
     ['/p/sofa',                                    true,    false,  false, true,  true],
     ['/v/store',                                   true,    false,  false, true,  true],
@@ -256,5 +256,49 @@ describe('panel guards after the split', () => {
     window.ReactNativeWebView = { postMessage: vi.fn() };
     await open('app', '/admin');
     await vi.waitFor(() => expect(container.querySelector('[data-testid="page"]')?.textContent).toBe('AdminOverviewPage'), WAIT);
+  });
+
+  describe('`admin` (P6)', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('a signed-in admin on `/` lands on the console', async () => {
+      useAuthStore.getState().setTokens({ accessToken: token('ADMIN') });
+      const router = await open('admin', '/');
+      await vi.waitFor(() => expect(container.querySelector('[data-testid="page"]')?.textContent).toBe('AdminOverviewPage'), WAIT);
+      expect(router.state.location.pathname).toBe('/admin');
+    });
+
+    it('a guest on `/` ends on the admin sign-in page: no register link, a forgot-password link', async () => {
+      const router = await open('admin', '/');
+      await vi.waitFor(() => expect(container.querySelector('[data-testid="admin-login"]')).not.toBeNull(), WAIT);
+      expect(router.state.location.pathname).toBe('/login');
+      expect(container.querySelector('a[href="/register"]')).toBeNull();
+      expect(container.querySelector('a[href="/forgot-password"]')).not.toBeNull();
+    });
+
+    it('a session of another role does not go round between `/` and `/admin`: it is closed and the sign-in page shows', async () => {
+      const fetcher = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+      vi.stubGlobal('fetch', fetcher);
+      useAuthStore.getState().setTokens({ accessToken: token('VENDOR_USER') });
+      const router = await open('admin', '/admin/vendors');
+      await vi.waitFor(() => expect(container.querySelector('[data-testid="admin-login"]')).not.toBeNull(), WAIT);
+      expect(router.state.location.pathname).toBe('/login');
+      expect(useAuthStore.getState().principal).toBeNull();
+      expect(fetcher.mock.calls.map(([url]) => url)).toContain('/api/v1/auth/logout');
+    });
+
+    it('the password pages and the invite are the shared ones', async () => {
+      for (const [path, text] of [
+        ['/forgot-password', 'input[type="email"]'],
+        ['/reset-password?token=t', 'input[type="password"]'],
+        // No token: the invite page's "invalid link" state, which points to the admin sign-in page.
+        ['/admin-invite', 'a[href="/login"]'],
+      ] as const) {
+        await open('admin', path);
+        await vi.waitFor(() => expect(container.querySelector(text)).not.toBeNull(), WAIT);
+        act(() => root?.unmount());
+        root = undefined;
+      }
+    });
   });
 });

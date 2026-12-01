@@ -39,7 +39,15 @@ import {
   type TokenPair,
 } from './auth.types';
 import { type LoginDto, type RegisterUserDto, type RegisterVendorDto } from './dto/auth.dto';
-import { type Surface } from '../common/surface';
+import {
+  endpointAllowedOn,
+  homeSurface,
+  roleAllowedOn,
+  type Surface,
+  type SurfaceEndpoint,
+  surfaceVerdict,
+  wrongSurfaceError,
+} from '../common/surface';
 import { type Amr, MfaService } from './mfa/mfa.service';
 import { AuthEventsService, NOT_CLOSED_REMOTELY, REVOKE_REMOTE } from './events/auth-events.service';
 import { type ClientInfo } from './events/client-info';
@@ -52,6 +60,11 @@ import { DeviceService } from './device/device.service';
  */
 export interface MintContext {
   surface?: Surface;
+  /**
+   * Subdomains P3a: the strict surface for the role rule (`null` or unset = missing or unknown header, which allows no session
+   * under SURFACE_ENFORCEMENT=enforce). `surface` above keeps M1's reading (missing = `all`) for everything else.
+   */
+  strictSurface?: Surface | null;
   signedInAt?: number;
   amr?: readonly Amr[];
   /** M3: the client (coarse address, country, device label) for the sign-in record and the session list. */
@@ -115,6 +128,7 @@ export class AuthService {
 
   /** FR-ACC-01: end-user account, immediately active, verification e-mail sent. */
   async registerUser(dto: RegisterUserDto, userAgent?: string, ctx: MintContext = {}): Promise<TokenPair> {
+    this.assertEndpointSurface('register', ctx);
     const email = dto.email.toLowerCase().trim();
     await this.assertEmailFree(email);
     const passwordHash = await hashPassword(dto.password);
@@ -144,6 +158,7 @@ export class AuthService {
 
   /** FR-ACC-02: vendor application; account usable but vendor profile stays PENDING until FR-ADM-01. */
   async registerVendor(dto: RegisterVendorDto, userAgent?: string, ctx: MintContext = {}): Promise<TokenPair> {
+    this.assertEndpointSurface('register-vendor', ctx);
     const email = dto.email.toLowerCase().trim();
     await this.assertEmailFree(email);
     const passwordHash = await hashPassword(dto.password);
@@ -201,7 +216,9 @@ export class AuthService {
   /** What the invite page shows before the colleague sets a password; never reveals more than the invite itself. */
   async vendorInviteInfo(
     rawToken: string,
+    ctx: MintContext = {},
   ): Promise<{ email: string; name: string; companyName: string; jobTitle: string | null; existingAccount: boolean }> {
+    this.assertEndpointSurface('vendor-invite', ctx);
     const invite = await this.findOpenInvite(rawToken);
     const existing = await this.prisma.user.findUnique({ where: { email: invite.email }, select: { id: true } });
     return {
@@ -220,6 +237,7 @@ export class AuthService {
    * account joins instead: the password has to be the account's own, so an invitation cannot take over an account.
    */
   async acceptVendorInvite(rawToken: string, password: string, userAgent?: string, ctx: MintContext = {}): Promise<TokenPair> {
+    this.assertEndpointSurface('vendor-invite', ctx);
     const invite = await this.findOpenInvite(rawToken);
     const existing = await this.prisma.user.findUnique({
       where: { email: invite.email },
@@ -290,7 +308,8 @@ export class AuthService {
 
   // ───────────────────────── admin team invites (A14) ─────────────────────────
 
-  async adminInviteInfo(rawToken: string): Promise<{ email: string; name: string; role: AdminRole }> {
+  async adminInviteInfo(rawToken: string, ctx: MintContext = {}): Promise<{ email: string; name: string; role: AdminRole }> {
+    this.assertEndpointSurface('admin-invite', ctx);
     const invite = await this.findOpenAdminInvite(rawToken);
     return { email: invite.email, name: invite.name, role: invite.role };
   }
@@ -300,6 +319,7 @@ export class AuthService {
    * refused: an invitation never turns an existing customer or vendor account into an admin.
    */
   async acceptAdminInvite(rawToken: string, password: string, userAgent?: string, ctx: MintContext = {}): Promise<TokenPair> {
+    this.assertEndpointSurface('admin-invite', ctx);
     const invite = await this.findOpenAdminInvite(rawToken);
     const taken = { code: 'EMAIL_TAKEN', message: 'An account with this e-mail already exists.' };
     if (await this.prisma.user.findUnique({ where: { email: invite.email }, select: { id: true } })) throw new ConflictException(taken);
@@ -392,7 +412,7 @@ export class AuthService {
       void this.events.record({ userId: user.id, type: 'SIGN_IN_FAILED', reason: 'blocked', surface: ctx.surface, client: ctx.client });
       throw err;
     }
-    return this.issueTokens(await this.principal(user.id), userAgent, () => invalid, { surface: ctx.surface, client: ctx.client });
+    return this.issueTokens(await this.principal(user.id), userAgent, () => invalid, { surface: ctx.surface, strictSurface: ctx.strictSurface, client: ctx.client });
   }
 
   /**
@@ -441,14 +461,21 @@ export class AuthService {
       surface: ctx.surface,
       client: ctx.client,
     });
+    const expired = () => new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
+    // P3a: before rotation, so a refresh refused for its surface does not consume the token (a retry would otherwise look like
+    // reuse and close every session of the account). Read only while the switch is on; `issueTokens` checks again.
+    if (this.config.surfaceRule.mode !== 'off') {
+      const owner = await this.prisma.user.findUnique({ where: { id: row.userId }, select: { role: true } });
+      if (owner) this.assertRoleSurface(owner.role, ctx, expired, 'refresh', row.userId);
+    }
     await this.prisma.refreshToken.update({ where: { id: row.id }, data: { revokedAt: new Date() } });
     const account = await this.prisma.user.findUnique({ where: { id: row.userId }, include: { adminMember: { select: { status: true } } } });
-    const expired = () => new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
     if (!account || account.deletedAt) throw expired();
     assertMaySignIn(account);
     // M1: the sign-in time travels through rotation, so a session cap counts from the sign-in, not from the last refresh.
     return this.issueTokens(await this.principal(row.userId), userAgent, expired, {
       surface: ctx.surface,
+      strictSurface: ctx.strictSurface,
       signedInAt: payload.sat,
       amr: payload.amr ?? ['pwd'],
       flow: 'refresh',
@@ -525,7 +552,8 @@ export class AuthService {
     return this.mail.sendPasswordReset(email, name, rawToken, role);
   }
 
-  async resetPassword(rawToken: string, password: string): Promise<void> {
+  /** P3a: a link is accepted only on a surface that allows its owner's role (else the generic invalid-link answer, token kept). */
+  async resetPassword(rawToken: string, password: string, ctx: MintContext = {}): Promise<void> {
     const hash = sha256(rawToken);
     const passwordHash = await hashPassword(password);
     await this.prisma.$transaction(async (tx) => {
@@ -540,7 +568,8 @@ export class AuthService {
         row.usedAt ||
         row.expiresAt <= now ||
         row.user.deletedAt ||
-        (await isPlatformAccount(tx, row.userId))
+        (await isPlatformAccount(tx, row.userId)) ||
+        !this.linkAllowedOn(row.user.role, ctx, 'reset-password', row.userId)
       ) {
         throw new BadRequestException(INVALID_LINK);
       }
@@ -589,6 +618,7 @@ export class AuthService {
     // The new session keeps the old one's sign-in time and methods: a password change neither adds the code nor restarts the cap.
     return this.issueTokens(await this.principal(userId), userAgent, undefined, {
       surface: ctx.surface,
+      strictSurface: ctx.strictSurface,
       amr: ctx.amr ?? ['pwd'],
       signedInAt: ctx.signedInAt,
       flow: 'continue',
@@ -599,9 +629,16 @@ export class AuthService {
 
   // ───────────────────────── e-mail verification ─────────────────────────
 
-  async verifyEmail(rawToken: string): Promise<void> {
-    const row = await this.prisma.userToken.findUnique({ where: { tokenHash: sha256(rawToken) } });
-    if (!row || row.type !== UserTokenType.EMAIL_VERIFY || row.usedAt || row.expiresAt < new Date()) {
+  /** P3a: like reset, the link is accepted only on a surface that allows its owner's role. */
+  async verifyEmail(rawToken: string, ctx: MintContext = {}): Promise<void> {
+    const row = await this.prisma.userToken.findUnique({ where: { tokenHash: sha256(rawToken) }, include: { user: { select: { role: true } } } });
+    if (
+      !row ||
+      row.type !== UserTokenType.EMAIL_VERIFY ||
+      row.usedAt ||
+      row.expiresAt < new Date() ||
+      !this.linkAllowedOn(row.user.role, ctx, 'verify-email', row.userId)
+    ) {
       throw new BadRequestException({ code: 'TOKEN_INVALID', message: 'This link is invalid or has expired.' });
     }
     await this.prisma.$transaction([
@@ -633,6 +670,7 @@ export class AuthService {
     }
     return this.issueTokens(await this.principal(account.id), userAgent, undefined, {
       surface: ctx.surface,
+      strictSurface: ctx.strictSurface,
       signedInAt: t.sat,
       amr: ['pwd', 'otp'],
       client: ctx.client,
@@ -654,6 +692,7 @@ export class AuthService {
     const recoveryCodes = await this.mfa.confirmEnrollment(account, ctx.surface ?? 'all', ticket?.jti ?? `session:${account.id}`, input.code);
     const tokens = await this.issueTokens(await this.principal(account.id), userAgent, undefined, {
       surface: ctx.surface,
+      strictSurface: ctx.strictSurface,
       signedInAt: ticket?.sat,
       amr: ['pwd', 'otp'],
       client: ctx.client,
@@ -740,6 +779,8 @@ export class AuthService {
   ): Promise<TokenPair> {
     if (await isPlatformAccount(this.prisma, user.id)) throw refused();
     if (await this.isBlockedDemoAccount(user)) throw refused();
+    // P3a: before the second-factor gate, so a session that may not exist on this surface never gets a code ticket either.
+    this.assertRoleSurface(user.role, ctx, refused, ctx.flow ?? 'signin', user.id);
     const { accessSecret, refreshSecret } = this.config.jwt;
     const nowS = Math.floor(Date.now() / 1000);
     const flow = ctx.flow ?? 'signin';
@@ -807,6 +848,51 @@ export class AuthService {
       void this.events.signedIn(user, { surface: ctx.surface, method: amr.join('+'), client: ctx.client, sessionId });
     }
     return { accessToken, refreshToken, expiresIn: accessSeconds };
+  }
+
+  // ───────────────────────── surface rule (subdomains P3a) ─────────────────────────
+
+  /**
+   * The role rule of section 3.2 at token issue. Refused under `enforce`: `403 WRONG_SURFACE` with the account's own surface for a
+   * customer or vendor (reached only after the password was verified, like the suspension answer); for an admin, or when the
+   * header is missing, the caller's own `refused()` (login: the wrong-password answer, refresh: an ordinary expiry), so neither
+   * the admin role nor the admin host is revealed.
+   */
+  private assertRoleSurface(role: Role, ctx: MintContext, refused: () => Error, flow: string, userId: string): void {
+    const rule = this.config.surfaceRule;
+    const surface = ctx.strictSurface ?? null;
+    const verdict = surfaceVerdict(rule.mode, () => roleAllowedOn(role, surface, rule));
+    if (verdict === 'allow') return;
+    if (verdict === 'log') {
+      this.log.warn({ flow, role, surface: surface ?? 'none', userId }, 'surface rule would refuse this session');
+      return;
+    }
+    if (flow === 'signin') void this.events.record({ userId, type: 'SIGN_IN_FAILED', reason: 'wrong_surface', surface: ctx.surface, client: ctx.client });
+    if (role === Role.ADMIN || surface === null) throw refused();
+    throw wrongSurfaceError(homeSurface(role));
+  }
+
+  /** Registration and invite endpoints only on their own surface (section 3.2), checked before anything is written. */
+  private assertEndpointSurface(endpoint: SurfaceEndpoint, ctx: MintContext): void {
+    const surface = ctx.strictSurface ?? null;
+    const verdict = surfaceVerdict(this.config.surfaceRule.mode, () => endpointAllowedOn(endpoint, surface));
+    if (verdict === 'allow') return;
+    if (verdict === 'log') {
+      this.log.warn({ route: endpoint, surface: surface ?? 'none' }, 'surface rule would refuse this endpoint');
+      return;
+    }
+    // An admin invite off the admin surface looks like a dead link, so the admin host is not revealed.
+    if (endpoint === 'admin-invite') throw new BadRequestException(INVALID_LINK);
+    throw wrongSurfaceError(endpoint === 'register' ? 'consumer' : 'partner');
+  }
+
+  /** Reset and verification links: may the owner's role use this surface? (The caller answers with the generic invalid link.) */
+  private linkAllowedOn(role: Role, ctx: MintContext, route: string, userId: string): boolean {
+    const rule = this.config.surfaceRule;
+    const surface = ctx.strictSurface ?? null;
+    const verdict = surfaceVerdict(rule.mode, () => roleAllowedOn(role, surface, rule));
+    if (verdict === 'log') this.log.warn({ route, role, surface: surface ?? 'none', userId }, 'surface rule would refuse this link');
+    return verdict !== 'refuse';
   }
 
   private async issueEmailVerification(userId: string, email: string, name: string, role: Role): Promise<void> {

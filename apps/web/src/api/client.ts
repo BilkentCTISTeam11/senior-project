@@ -4,6 +4,7 @@
  * - On 401 TOKEN_INVALID, refreshes once via the httpOnly cookie and retries.
  * - M4: on 403 STEP_UP_REQUIRED, asks for the fresh check (auth/stepUp.ts) and retries once if it passed.
  * - Normalises errors into ApiError { statusCode, code, message, details }.
+ * - P6: on the admin host (behind Cloudflare Access), an Access "sign in again" answer reloads the page once (accessExpiry.ts).
  */
 import { useAuthStore } from '../auth/auth.store';
 import { hostSupportsStepUp, requestHostRefresh } from '../embed/bootstrap';
@@ -11,6 +12,7 @@ import { purgeAllResume } from '../editor/ai/aiResume';
 import { clearAllPendingTrays } from '../editor/pendingPlacements';
 import { isEmbedded } from '../embed/host';
 import { methodOf, requestStepUp } from '../auth/stepUp';
+import { ACCESS_EXPIRED, accessAwareFetch } from './accessExpiry';
 
 export const API_BASE = '/api/v1';
 
@@ -60,6 +62,13 @@ export interface TokenPair {
   expiresIn: number;
 }
 
+/** P6: the Access session on the admin host ran out; the page is reloading (or already tried once). */
+const accessExpired = () =>
+  new ApiError({ statusCode: 0, code: ACCESS_EXPIRED, message: 'The Cloudflare Access session has expired. Reload the page.' });
+
+/** Every credentialed request goes through here; off the admin surface it is plain `fetch`. */
+const send = (url: string, init: RequestInit, credentialed = true) => accessAwareFetch(url, init, credentialed, accessExpired);
+
 let refreshInFlight: Promise<boolean> | null = null;
 
 async function tryRefresh(): Promise<boolean> {
@@ -68,7 +77,8 @@ async function tryRefresh(): Promise<boolean> {
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
       try {
-        const res = await fetch(`${API_BASE}/auth/refresh`, {
+        // An Access expiry throws here (caught below): the session itself is kept, the page reloads.
+        const res = await send(`${API_BASE}/auth/refresh`, {
           method: 'POST',
           credentials: 'include',
           headers: { 'content-type': 'application/json' },
@@ -110,7 +120,11 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
   /** Skip the bearer header (login/register). */
   anonymous?: boolean;
-  /** Truly public reads: omit cookies/bearer and never attempt a refresh. */
+  /**
+   * Truly public reads: omit cookies/bearer and never attempt a refresh. Such a call never carries the Cloudflare Access
+   * cookie, so on a host behind Access it always fails (subdomains-partner-admin.md 3.8): do not use it from admin or
+   * vendor pages.
+   */
   auth?: boolean;
 }
 
@@ -118,7 +132,7 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
   const { body, anonymous, auth = true, headers, ...rest } = options;
   const run = async (): Promise<Response> => {
     const token = anonymous || !auth ? null : useAuthStore.getState().accessToken;
-    return fetch(`${API_BASE}${path}`, {
+    return send(`${API_BASE}${path}`, {
       ...rest,
       credentials: auth ? 'include' : 'omit',
       headers: {
@@ -127,7 +141,7 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
         ...(headers as Record<string, string> | undefined),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
+    }, auth);
   };
 
   let res = await run();
@@ -159,7 +173,7 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
 export async function apiUpload<T = unknown>(path: string, formData: FormData): Promise<T> {
   const run = (): Promise<Response> => {
     const token = useAuthStore.getState().accessToken;
-    return fetch(`${API_BASE}${path}`, {
+    return send(`${API_BASE}${path}`, {
       method: 'POST',
       credentials: 'include',
       headers: token ? { authorization: `Bearer ${token}` } : undefined,
@@ -197,7 +211,7 @@ export async function apiUpload<T = unknown>(path: string, formData: FormData): 
 export async function apiDownload(path: string, fallbackName: string): Promise<void> {
   const run = (): Promise<Response> => {
     const token = useAuthStore.getState().accessToken;
-    return fetch(`${API_BASE}${path}`, {
+    return send(`${API_BASE}${path}`, {
       credentials: 'include',
       headers: token ? { authorization: `Bearer ${token}` } : undefined,
     });

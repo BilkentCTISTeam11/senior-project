@@ -277,6 +277,24 @@ describe('M4 step-up', () => {
   });
 });
 
+describe('subdomains P3a surface rule', () => {
+  const facade = (raw: Record<string, unknown>) => {
+    const env = validateEnv({ ...BASE, ...raw });
+    return new AppConfigService({ get: (name: keyof typeof env) => env[name] } as never);
+  };
+  it('is off by default with admins allowed on the phone; an empty APP_SURFACE_ADMIN counts as unset', () => {
+    expect(facade({}).surfaceRule).toEqual({ mode: 'off', appAdmin: true });
+    expect(facade({ APP_SURFACE_ADMIN: '' }).surfaceRule).toEqual({ mode: 'off', appAdmin: true });
+    expect(facade({ APP_SURFACE_ADMIN: 'true' }).surfaceRule.appAdmin).toBe(true);
+    expect(facade({ APP_SURFACE_ADMIN: 'false', SURFACE_ENFORCEMENT: 'enforce' }).surfaceRule).toEqual({ mode: 'enforce', appAdmin: false });
+    expect(facade({ SURFACE_ENFORCEMENT: 'log' }).surfaceRule.mode).toBe('log');
+  });
+  it('stops the boot on an unknown value', () => {
+    expect(() => validateEnv({ ...BASE, SURFACE_ENFORCEMENT: 'on' })).toThrow(/SURFACE_ENFORCEMENT/);
+    expect(() => validateEnv({ ...BASE, APP_SURFACE_ADMIN: 'no' })).toThrow(/APP_SURFACE_ADMIN/);
+  });
+});
+
 describe('subdomains P2 mail link bases', () => {
   const facade = (raw: Record<string, unknown>) => {
     const env = validateEnv({ ...BASE, ...raw });

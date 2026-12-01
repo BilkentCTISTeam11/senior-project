@@ -1,7 +1,12 @@
-import type { ComponentType } from 'react';
-import type { RouteObject } from 'react-router';
+import { type ComponentType, useEffect } from 'react';
+import { Navigate, type RouteObject } from 'react-router';
+import { useLogout } from '../auth/auth.api';
+import { usePrincipal } from '../auth/auth.store';
 import { panelErrorElement } from '../embed/EmbedPanel';
+import { AuthLayout } from '../layouts/AuthLayout';
+import { AdminInvitePage } from '../pages/auth/AdminInvitePage';
 import { ChangePasswordPage } from '../pages/auth/ChangePasswordPage';
+import { ForgotPasswordPage, ForgotPasswordSentPage, ResetPasswordPage } from '../pages/auth/ForgotPasswordPages';
 import { type PanelOptions, PanelShell } from './panelShell';
 // Type only: erased from the output, so the panel stays out of this chunk.
 import type * as AdminPanelModule from './panels/adminPanel';
@@ -83,4 +88,42 @@ export function adminPanelRoute(options: PanelOptions = {}): RouteObject {
       { path: 'users/admins', lazy: page((p) => p.AdminTeamPage) },
     ],
   };
+}
+
+/**
+ * `/` on the admin host (subdomains-partner-admin.md 2.2): straight to the console. A session of another role (it can only
+ * come from before P6, or from an API that does not yet bind roles to the host) is closed first: the console's guard sends
+ * a wrong role to `/`, so sending it on to `/admin` again would go round for ever.
+ */
+function AdminHostHome() {
+  const principal = usePrincipal();
+  const { mutate: logout } = useLogout();
+  const foreign = principal !== null && principal.role !== 'ADMIN';
+  useEffect(() => {
+    if (foreign) logout();
+  }, [foreign, logout]);
+  // Once the session is cleared the principal is null and this renders the redirect (to the sign-in page via the guard).
+  if (foreign) return null;
+  return <Navigate to="/admin" replace />;
+}
+
+/**
+ * The admin host's own pages besides the console (phase P6): `/` → `/admin`, the admin sign-in page (no register link),
+ * the password pages and the invite. Replaces the shared auth pages on the `admin` surface only; `all` and `app` keep
+ * `authRoutes()` exactly as before. The sign-in page is its own small chunk, out of the consumer entry.
+ */
+export function adminHostRoutes(): RouteObject[] {
+  return [
+    { path: '/', Component: AdminHostHome },
+    {
+      Component: AuthLayout,
+      children: [
+        { path: 'login', lazy: async () => ({ Component: (await import('../pages/admin/AdminLoginPage')).AdminLoginPage }) },
+        { path: 'forgot-password', Component: ForgotPasswordPage },
+        { path: 'forgot-password/sent', Component: ForgotPasswordSentPage },
+        { path: 'reset-password', Component: ResetPasswordPage },
+        { path: 'admin-invite', Component: AdminInvitePage },
+      ],
+    },
+  ];
 }
