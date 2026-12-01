@@ -15,6 +15,7 @@ import { colors } from '../theme';
 import { CLEAR_PANEL_STORAGE, createPanelTrust, isSameDocumentHistoryUpdate, panelOpenWindow, panelUrl, isPanelPasswordPath, type PanelScope } from './model';
 import { PanelStatus } from './PanelStatus';
 import { usePanelBridge } from './usePanelBridge';
+import { useStepUpPrompt } from './StepUpPrompt';
 import type { PanelHandle } from './handle';
 
 const origin = originOf(WEB_URL) ?? WEB_URL;
@@ -83,7 +84,9 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
     if (!readyRef.current) loadFailed.current?.(detail);
   }, []);
   const reload = useCallback(() => webRef.current?.reload(), []);
-  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, homeRoomCleared: onHomeRoomCleared, buildingUnitOpen: onBuildingUnitOpen, onDraftApplied, onCameraAzimuth, onStairDrag });
+  // M4: the page's `auth/stepUp` is answered with a native prompt (the code is never typed into the WebView).
+  const stepUpPrompt = useStepUpPrompt();
+  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, homeRoomCleared: onHomeRoomCleared, buildingUnitOpen: onBuildingUnitOpen, onDraftApplied, onCameraAzimuth, onStairDrag, stepUp: stepUpPrompt.ask });
   const { ready, resetReady, onMessage, back } = bridge;
   const readyCallback = useRef(onReady);
   useEffect(() => { readyCallback.current = onReady; }, [onReady]);
@@ -126,7 +129,7 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
         key={mount}
         ref={attach}
         source={{ uri: panelUrl(WEB_URL, path) }}
-        injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ locale: i18n.language === 'en' ? 'en' : 'tr' }, origin)}
+        injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ locale: i18n.language === 'en' ? 'en' : 'tr', stepUp: true }, origin)}
         injectedJavaScriptBeforeContentLoadedForMainFrameOnly
         originWhitelist={['*']}
         onShouldStartLoadWithRequest={(request) => {
@@ -182,5 +185,6 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
       />}
       {(!token || !ready || error) && <PanelStatus error={error} retry={load} />}
     </View>
+    {stepUpPrompt.prompt}
   </View>;
 }

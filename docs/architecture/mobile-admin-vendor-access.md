@@ -436,6 +436,64 @@ now, since store enrollment takes days.
 - **Migration** `20261201120000_auth_events`: additive (new type, new table, nullable columns and an index on
   `refresh_tokens`).
 
+#### Implementation notes (M4)
+
+- **Flag** `STEP_UP=off|log|enforce`, default `off` (`apps/api/src/config/env.schema.ts`, read on every request). `off`: nothing
+  changes; `GET`/`POST /auth/step-up` answer `404 STEP_UP_OFF`. `log`: nothing is asked; a risky request without a fresh check
+  goes ahead and is recorded (`STEP_UP_WOULD_ASK` with the route name in `auth_events` while `AUTH_EVENTS=on`, else a log
+  line). `enforce`: such a request answers `403 STEP_UP_REQUIRED` with `details: { method: 'totp' | 'password', windowSeconds }`.
+- **Fresh** means: within five minutes of passing `POST /auth/step-up`, or of signing in (a sign-in is a full check; for an
+  account that needs the sign-in code only a sign-in with the code counts). The passed check is kept by the API per account and
+  M3 session id (`sid`, stable through refresh rotation), in process (one API replica, like the login backoff): the tokens do
+  not change, every client of the session (the app and its WebView panels) is fresh at once, and a restart forgets the checks
+  (the next risky action asks again). Signing out does not clear a passed check; it ends with its five minutes (and with the
+  access token). A token from before M3 has no `sid`: `/auth/step-up` answers `401 TOKEN_INVALID`, the
+  client refreshes (which adopts a `sid`) and tries again.
+- **The check** (`apps/api/src/auth/step-up/*`): the sign-in code when the account needs one (`MfaService.required`, so admins
+  with `MFA_ADMIN` on and vendors who set a code up), through `MfaService.verify` (replay protection; wrong codes count against
+  the same per-account limit as sign-in, so unlike in M2 a signed-in session, not only someone with the password, can use that
+  budget up for its 15 minutes and hold up the owner's next code sign-in); recovery codes are not accepted here. Otherwise the password, ten wrong ones per
+  account in 15 minutes, then `429 STEP_UP_TOO_MANY_ATTEMPTS`; the route also has a per-address limit. The server picks the
+  method; a password is never accepted for an account that needs the code. Wrong input answers `403 STEP_UP_CODE_INVALID` or
+  `403 STEP_UP_PASSWORD_INVALID`, never 401 (the clients refresh or sign out on 401). Records: `STEP_UP` (method `otp` or
+  `pwd`), `STEP_UP_FAILED` (`mfa_code` or `password`), `STEP_UP_WOULD_ASK`; additive migration `20261201140000_step_up_events`.
+- **Where:** `@StepUp('<name>')` adds a route guard, which Nest runs after the global ones (JwtAuthGuard, RolesGuard,
+  TenantGuard): someone who may not use the route at all (wrong role, `ADMIN_NOT_ON_PHONE`, not the store owner) is refused by
+  those and never asked for a code. Protected routes (the plan named none, so this is the conservative set):
+
+  | Name | Route | Why |
+  | --- | --- | --- |
+  | `admin.team.invite` | `POST /admin/admins/invites` | grants admin access |
+  | `admin.team.role` | `PATCH /admin/admins/:userId/role` | changes an admin's role |
+  | `admin.team.disable`, `admin.team.enable` | `POST /admin/admins/:userId/disable`, `/enable` | removes or restores admin access |
+  | `admin.team.sessions_revoke` | `POST /admin/admins/:userId/sessions/revoke` | closes another admin's sessions |
+  | `admin.team.mfa_reset` | `POST /admin/admins/:userId/mfa/reset` | removes another admin's sign-in code |
+  | `admin.account.sessions_close` | `POST /admin/accounts/:id/sessions/close` | closes another account's sessions |
+  | `admin.vendor.bind_owner` | `POST /admin/vendors/:id/bind-owner` | hands a store to a new owner mailbox |
+  | `admin.settings` | `PUT /admin/settings` | platform settings |
+  | `admin.plans.update` | `PATCH /admin/plans/:id` | plan limits (billing) |
+  | `vendor.team.invite` | `POST /vendor/team/invites` | grants access to the store |
+  | `vendor.team.remove` | `DELETE /vendor/team/members/:id` | removes a member (ends their sessions) |
+  | `vendor.plan` | `POST /vendor/me/plan` | the store's plan (billing) |
+
+  Not marked, on purpose: `POST /users/me/delete` (account deletion already asks for the password in its body, and the app calls
+  it from a native screen without the prompt); closing one's own other sessions (`/auth/sessions/*`, it is the owner's own
+  safety button); a member's job title (not a permission); approvals, suspensions and other moderation (the daily work of the
+  phone toolbox, MD1; they are audited). There are no payout, bank-account, API-key or bulk-delete routes today; a new one gets
+  the marker when it is added.
+- **Web:** `apps/web/src/api/client.ts` catches `STEP_UP_REQUIRED` in `api`, `apiUpload` and `apiDownload`, asks once for all
+  waiting requests (`apps/web/src/auth/stepUp.ts`) and retries each once. In the browser the ask is `StepUpDialog` (mounted at
+  the root). Embedded in the app the page never shows its own field: it sends `auth/stepUp` and the app asks in a native prompt.
+  The app declares that it can (`window.__KEYIF_HOST__.stepUp`, panels only); a page in an older app build answers
+  `STEP_UP_APP_UPDATE` ("update the app or use the computer") instead of waiting. The Expo web QA iframe has no prompt either.
+- **Bridge:** `auth/stepUp { requestId, method }` (page to app) and `auth/stepUpResult { requestId, ok }` (app to page) in both
+  protocol copies, kept equal by `protocolParity.test.ts`. `apps/mobile/src/embed/core.ts`: one prompt at a time, five a minute,
+  an answer after a reload is dropped; on success the page first gets a fresh `auth/token` through the existing message, then
+  `ok: true`. Hosts without a prompt (the editor) answer `ok: false`. The prompt itself is
+  `apps/mobile/src/panel/StepUpPrompt.tsx`, wired through `usePanelBridge` in `PanelWebView`.
+- **App release:** the phone prompt needs a new app build. Until it is on the admins' and vendors' phones, `enforce` makes the
+  protected actions say "update the app or use the computer" inside the app; everything else works as before.
+
 **KVKK note.** The sign-in log is personal data (an account, a coarse address, a country, a device label, times). Purpose:
 account security (spotting and stopping someone else's access), the legitimate-interest basis. It is kept 90 days (MD6),
 then deleted automatically; deleted with the account; never sold or shared; readable by the account owner (the session
@@ -523,3 +581,11 @@ Play Console hesapları; telefon adresi için birkaç Cloudflare kuralı (o adre
 ve "oturum açık cihazlar" listesi), `AUTH_NEW_DEVICE_MAIL=on` (yeni cihazdan girişte sahibine e-posta),
 `LOGIN_BACKOFF=on` (art arda yanlış şifrede giderek uzayan bekleme; hesap hiçbir zaman tamamen kilitlenmez). Kayıtlar
 90 gün sonra kendiliğinden silinir. Açmadan önce gizlilik metnine bu kayıtlarla ilgili bir paragraf eklenmeli.
+
+**3. madde (M4) hazır, kapalı duruyor.** Riskli işlemlerden önce (yönetici ekibi ve rolleri, başkasının oturumlarını kapatma,
+platform ayarları, planlar, mağazaya kişi ekleme ya da çıkarma, mağaza planı) kısa bir yeniden doğrulama: kodu olan hesaptan
+doğrulama uygulamasındaki kod, kodu olmayandan şifre. Bir kez doğrulayınca beş dakika yeniden sorulmaz. Açmak için sunucu
+ayarında tek anahtar var: `STEP_UP`. Önce `STEP_UP=log` (hiçbir şey sorulmaz, yalnızca "burada sorulacaktı" diye kayda
+geçer; kayıtları görmek için `AUTH_EVENTS=on` da açık olmalı), birkaç gün kayıtlara bakılır, sonra `STEP_UP=enforce` (gerçekten
+sorulur). Telefonda kodun uygulamanın kendi penceresinde sorulması için uygulamanın yeni sürümü gerekir; eski sürümde bu
+işlemler "uygulamayı güncelle ya da bilgisayardan yap" der, geri kalan her şey aynı çalışır.

@@ -2,13 +2,15 @@
  * Thin fetch wrapper for the versioned REST API (NFR-MNT-07: one shared contract).
  * - Attaches the bearer token from the auth store.
  * - On 401 TOKEN_INVALID, refreshes once via the httpOnly cookie and retries.
+ * - M4: on 403 STEP_UP_REQUIRED, asks for the fresh check (auth/stepUp.ts) and retries once if it passed.
  * - Normalises errors into ApiError { statusCode, code, message, details }.
  */
 import { useAuthStore } from '../auth/auth.store';
-import { requestHostRefresh } from '../embed/bootstrap';
+import { hostSupportsStepUp, requestHostRefresh } from '../embed/bootstrap';
 import { purgeAllResume } from '../editor/ai/aiResume';
 import { clearAllPendingTrays } from '../editor/pendingPlacements';
 import { isEmbedded } from '../embed/host';
+import { methodOf, requestStepUp } from '../auth/stepUp';
 
 export const API_BASE = '/api/v1';
 
@@ -89,6 +91,21 @@ async function tryRefresh(): Promise<boolean> {
   return refreshInFlight;
 }
 
+/**
+ * M4: a risky action answered 403 STEP_UP_REQUIRED: ask for the fresh check (one prompt for all waiting requests) and run the
+ * request once more if it passed. Otherwise, or if the retry is refused again, the original answer stands.
+ */
+async function passStepUp(res: Response, run: () => Promise<Response>): Promise<Response> {
+  if (res.status !== 403) return res;
+  const body = (await res.clone().json().catch(() => null)) as Partial<ApiErrorBody> | null;
+  if (body?.code !== 'STEP_UP_REQUIRED') return res;
+  if (isEmbedded() && !hostSupportsStepUp()) {
+    // An app build without the native prompt: say what to do instead of a bare refusal.
+    return new Response(JSON.stringify({ ...body, code: 'STEP_UP_APP_UPDATE' }), { status: 403, headers: { 'content-type': 'application/json' } });
+  }
+  return (await requestStepUp(methodOf(body.details))) ? run() : res;
+}
+
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
   /** Skip the bearer header (login/register). */
@@ -118,6 +135,7 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
     const refreshed = await tryRefresh();
     if (refreshed) res = await run();
   }
+  if (!anonymous && auth) res = await passStepUp(res, run);
 
   if (res.status === 204) return undefined as T;
   const text = await res.text();
@@ -154,6 +172,7 @@ export async function apiUpload<T = unknown>(path: string, formData: FormData): 
     const refreshed = await tryRefresh();
     if (refreshed) res = await run();
   }
+  res = await passStepUp(res, run);
 
   const text = await res.text();
   const data: unknown = text ? JSON.parse(text) : undefined;
@@ -185,6 +204,7 @@ export async function apiDownload(path: string, fallbackName: string): Promise<v
   };
   let res = await run();
   if (res.status === 401 && (await tryRefresh())) res = await run();
+  res = await passStepUp(res, run);
   if (!res.ok) {
     const b = ((await res.json().catch(() => ({}))) ?? {}) as Partial<ApiErrorBody>;
     endSessionIfRevoked(b.code);

@@ -10,11 +10,14 @@ import { AuthEventsService } from './events/auth-events.service';
 import { AuthEventsSweep } from './events/auth-events.sweep';
 import { LoginBackoff } from './events/login-backoff';
 import { SessionsController } from './events/sessions.controller';
+import { StepUpController } from './step-up/step-up.controller';
+import { StepUpGuard } from './step-up/step-up.guard';
+import { StepUpService } from './step-up/step-up.service';
 
 @Global()
 @Module({
   imports: [JwtModule.register({})],
-  controllers: [AuthController, SessionsController],
+  controllers: [AuthController, SessionsController, StepUpController],
   providers: [
     AuthService,
     MfaService,
@@ -22,10 +25,13 @@ import { SessionsController } from './events/sessions.controller';
     AuthEventsSweep,
     // M3: one in-process counter per application, like PerUserRateCounter.
     { provide: LoginBackoff, useFactory: () => new LoginBackoff() },
+    // M4: the route guard of @StepUp() (not global: it runs after the global guards).
+    StepUpService,
+    StepUpGuard,
     // Order matters: authenticate first, then authorise by role.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
   ],
-  exports: [AuthService, MfaService, AuthEventsService, AuthEventsSweep, LoginBackoff, JwtModule],
+  exports: [AuthService, MfaService, AuthEventsService, AuthEventsSweep, LoginBackoff, StepUpService, StepUpGuard, JwtModule],
 })
 export class AuthModule {}

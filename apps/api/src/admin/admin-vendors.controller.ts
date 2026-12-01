@@ -19,6 +19,7 @@ import { ApiErrorDto } from '../common/dto/api-error.response';
 import { AdminVendorBindOwnerService, BindOwnerDto } from './admin-vendor-bind-owner.service';
 import { ACTIVE_WINDOW_DAYS, AdminVendorInsightsService } from './admin-vendor-insights.service';
 import { isPlatformVendor, PLATFORM_VENDOR_LOCKED } from '../config-lines/platform-owner';
+import { StepUp } from '../auth/step-up/step-up.guard';
 
 class BindOwnerResponse {
   @ApiProperty({ type: String }) vendorId!: string;
@@ -289,6 +290,7 @@ export class AdminVendorsController {
    * method is held by SUPER_ADMIN alone (ANALYST is read-only).
    */
   @Post(':id/bind-owner')
+  @StepUp('admin.vendor.bind_owner')
   @HttpCode(200)
   @AdminAreas('admins')
   @ApiOperation({ summary: 'Bind an importer-bound vendor to its real owner mailbox (superadmin); a password reset mail follows' })

@@ -17,6 +17,7 @@ import { resetMfa } from '../auth/mfa/mfa-reset';
 import { PrismaService } from '../prisma/prisma.service';
 import { emailReserved, isReservedEmail } from '../common/reserved-identity';
 import { ADMIN_AREAS, AdminAreas, NotOnPhone, READ_ONLY_ROLES, ROLE_AREAS } from './admin-access';
+import { StepUp } from '../auth/step-up/step-up.guard';
 
 const INVITE_DAYS = 7;
 /** Shared with the trigger admin_members_keep_super_admin: changes to super admins run one at a time. */
@@ -174,6 +175,7 @@ export class AdminTeamController {
   }
 
   @Post('admins/invites')
+  @StepUp('admin.team.invite')
   @ApiOperation({ summary: 'Invite someone to the admin team with a role (e-mail with a 7-day single-use link)' })
   async invite(@Body() dto: InviteDto, @CurrentUser() admin: AuthUser) {
     const email = dto.email.toLowerCase().trim();
@@ -242,6 +244,7 @@ export class AdminTeamController {
   }
 
   @Patch('admins/:userId/role')
+  @StepUp('admin.team.role')
   @ApiOperation({ summary: "Change a member's role (not your own; the last super admin stays one)" })
   async changeRole(@Param('userId', ParseUUIDPipe) userId: string, @Body() dto: RoleDto, @CurrentUser() admin: AuthUser) {
     this.notSelf(admin, userId);
@@ -259,6 +262,7 @@ export class AdminTeamController {
   }
 
   @Post('admins/:userId/disable')
+  @StepUp('admin.team.disable')
   @ApiOperation({ summary: 'Disable a member: refused on every admin request at once; sessions are closed' })
   async disable(@Param('userId', ParseUUIDPipe) userId: string, @Body() dto: DisableDto, @CurrentUser() admin: AuthUser) {
     this.notSelf(admin, userId);
@@ -277,6 +281,7 @@ export class AdminTeamController {
   }
 
   @Post('admins/:userId/enable')
+  @StepUp('admin.team.enable')
   @ApiOperation({ summary: 'Enable a disabled member again' })
   async enable(@Param('userId', ParseUUIDPipe) userId: string, @Body() dto: EnableDto, @CurrentUser() admin: AuthUser) {
     this.notSelf(admin, userId);
@@ -290,6 +295,7 @@ export class AdminTeamController {
   }
 
   @Post('admins/:userId/sessions/revoke')
+  @StepUp('admin.team.sessions_revoke')
   @HttpCode(200)
   @ApiOperation({ summary: '"Oturumları kapat": every refresh token of the member is revoked (access tokens end within their TTL)' })
   async revokeSessions(@Param('userId', ParseUUIDPipe) userId: string, @CurrentUser() admin: AuthUser) {
@@ -302,6 +308,7 @@ export class AdminTeamController {
   }
 
   @Post('admins/:userId/mfa/reset')
+  @StepUp('admin.team.mfa_reset')
   @HttpCode(200)
   @ApiOperation({ summary: 'M2: remove a member\'s sign-in code and recovery codes (lost phone); sessions are closed; the next sign-in sets a new one up' })
   async resetMfa(@Param('userId', ParseUUIDPipe) userId: string, @CurrentUser() admin: AuthUser) {

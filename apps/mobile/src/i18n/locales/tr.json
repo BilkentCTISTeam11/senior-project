@@ -1,4 +1,19 @@
 {
+  "stepUp": {
+    "title": "Sen olduğunu doğrula",
+    "totpIntro": "Bu önemli bir işlem. Doğrulama uygulamandaki 6 haneli kodu gir.",
+    "passwordIntro": "Bu önemli bir işlem. Devam etmek için şifreni gir.",
+    "codeLabel": "Kod",
+    "passwordLabel": "Şifre",
+    "confirm": "Onayla",
+    "window": "Sonraki beş dakika yeniden sorulmayacak.",
+    "errors": {
+      "STEP_UP_CODE_INVALID": "Kod doğru değil.",
+      "STEP_UP_PASSWORD_INVALID": "Şifre doğru değil.",
+      "STEP_UP_TOO_MANY_ATTEMPTS": "Çok fazla hatalı deneme. Birkaç dakika bekleyip tekrar dene.",
+      "generic": "Doğrulama yapılamadı. Tekrar dene."
+    }
+  },
   "roomType": {
     "LIVING": "Oturma odası",
     "DINING": "Yemek odası",

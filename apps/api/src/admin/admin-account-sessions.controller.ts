@@ -9,6 +9,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { type AdminArea, AdminAreas } from './admin-access';
+import { StepUp } from '../auth/step-up/step-up.guard';
 
 /** The console area an admin needs to see or close another account's sessions: customers, vendors, or the admin team. */
 const AREA_FOR: Record<Role, AdminArea> = { [Role.END_USER]: 'users', [Role.VENDOR_USER]: 'vendors', [Role.ADMIN]: 'admins' };
@@ -50,6 +51,7 @@ export class AdminAccountSessionsController {
 
   @HttpCode(200)
   @Post('close')
+  @StepUp('admin.account.sessions_close')
   @ApiOperation({ summary: "M3: close every session of a member (audited `account.sessions_close`); access tokens stop at once" })
   @ApiOkResponse({ type: SessionsClosedResponse })
   async closeAll(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser): Promise<SessionsClosedResponse> {
