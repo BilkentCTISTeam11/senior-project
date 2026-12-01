@@ -51,7 +51,14 @@ async function r3fReady(page: Page) {
   });
 }
 
-export const waitForR3f = (page: Page) => expect.poll(() => r3fReady(page), { timeout: 30_000 }).toBe(true);
+/**
+ * The resource-timing based wait needs the R3F module's entry: the buffer is raised again here (on top of `keepModuleEntries`), so a
+ * page that came up without the init script (a reload, a popup) does not stall at Chromium's default of 250 entries.
+ */
+export async function waitForR3f(page: Page) {
+  await page.evaluate(() => performance.setResourceTimingBufferSize(10_000));
+  await expect.poll(() => r3fReady(page), { timeout: 30_000 }).toBe(true);
+}
 
 /** Runs `fn` (a function body over `s`, the editor store) in the page. */
 export async function store<T>(page: Page, fn: string, arg?: unknown): Promise<T> {
