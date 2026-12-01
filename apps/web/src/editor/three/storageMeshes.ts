@@ -4,17 +4,17 @@
  *  - open: a static mesh per variant (every non-group part, interior included) and one `Group` per motion group holding its parts
  *    merged per variant (front, handle, glass, hidden drawer boxes). A hinged group's origin is its hinge axis and its geometry is
  *    pivot-local, so the animation only sets `rotation.y` or `position`.
- * A variant is a material slot, split further for the cane inset (`Part.inset`) and mirrors, which need their own look: at most
- * 7 meshes, 5 in every module without those.
+ * A variant is a material slot, split further for the cane inset (`Part.inset`), mirrors and LED strips (CV3-09r-6), which need
+ * their own look: at most 8 meshes, 5 in every module without those.
  */
 import { type BufferGeometry, Group, Mesh, type MeshStandardMaterial } from 'three';
 import { EDGE_BAND_SLOTS, MATERIAL_SLOTS, partsToMeshSet, type MaterialSlot, type MotionGroup, type Part, type PartRange } from '@keyif/scene-engine';
 import { toGeometry } from './meshData';
 
-export type Variant = MaterialSlot | 'inset' | 'mirror';
-export const VARIANTS: readonly Variant[] = [...MATERIAL_SLOTS, 'inset', 'mirror'];
-export const variantOf = (p: Pick<Part, 'inset' | 'role' | 'slot'>): Variant => (p.inset ? 'inset' : p.role === 'MIRROR' ? 'mirror' : p.slot);
-export const slotOfVariant = (v: Variant): MaterialSlot => (v === 'inset' ? 'front' : v === 'mirror' ? 'glass' : v);
+export type Variant = MaterialSlot | 'inset' | 'mirror' | 'led';
+export const VARIANTS: readonly Variant[] = [...MATERIAL_SLOTS, 'inset', 'mirror', 'led'];
+export const variantOf = (p: Pick<Part, 'inset' | 'role' | 'slot'>): Variant => (p.inset ? 'inset' : p.role === 'MIRROR' ? 'mirror' : p.role === 'LED_STRIP' ? 'led' : p.slot);
+export const slotOfVariant = (v: Variant): MaterialSlot => (v === 'inset' ? 'front' : v === 'mirror' ? 'glass' : v === 'led' ? 'metal' : v);
 
 export type VariantMaterials = Partial<Record<Variant, MeshStandardMaterial>>;
 

@@ -7,7 +7,8 @@ import { useEditorStore } from '../editor.store';
 import { isEntryOpen, useStorageView } from '../storageView.store';
 import { type ConfiguredModulePlan } from './ConfiguredItemMesh';
 import { useInRunPickBox } from './configuredPickBox';
-import { createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
+import { colorLuminance, createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
+import { applyInteriorLift, createLedMaterial } from './storageInteriorLight';
 import { requestLampShadowRefresh } from './lampShadows';
 import { useRecessMasks } from './useRecessMasks';
 import { prefersReducedMotion, StorageAnimator, targetsOf } from './storageAnimation';
@@ -68,6 +69,10 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   const materials = useMemo<VariantMaterials>(() => {
     const out: VariantMaterials = {};
     for (const variant of used) {
+      if (variant === 'led') {
+        out.led = createLedMaterial();
+        continue;
+      }
       const look = variant === 'inset' ? plan.extraLooks?.inset : variant === 'mirror' ? plan.extraLooks?.mirror : plan.looks[variant as MaterialSlot];
       if (look) out[variant] = createCabinetMaterial(look, environment, variant === 'carcass', EDGE_BAND_SLOTS.includes(slotOfVariant(variant)));
     }
@@ -76,6 +81,18 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   }, [finishKey, used, environment]);
   useCabinetEnvIntensity(materials);
   useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
+  // CV3-09r-6: the open representation's carcass glows softly with its own colour (stronger with the LED option); a material of its own,
+  // so the closed representation keeps the plain one.
+  const led = input.interior?.led === true;
+  const liftedCarcass = useMemo(() => {
+    const look = plan.looks.carcass;
+    return look && used.includes('carcass') ? applyInteriorLift(createCabinetMaterial(look, environment, true, EDGE_BAND_SLOTS.includes('carcass')), colorLuminance(look.def.color), led) : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `finishKey` names every input the materials read
+  }, [finishKey, used, environment, led]);
+  const lifted = useMemo(() => ({ carcass: liftedCarcass ?? undefined }), [liftedCarcass]);
+  useCabinetEnvIntensity(lifted);
+  useEffect(() => () => liftedCarcass?.dispose(), [liftedCarcass]);
+  const openMaterials = useMemo<VariantMaterials>(() => (liftedCarcass ? { ...materials, carcass: liftedCarcass } : materials), [materials, liftedCarcass]);
 
   // The representation: the open one is built while any group is open or still moving (read from the animator, so the closing
   // swing finishes before the swap back; the frame loop re-renders once when it has).
@@ -85,7 +102,7 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
     const behindPanels = input.moduleType === 'STORAGE_SLIDING' && input.options.panelMix !== 'alt-glass';
     return buildClosed(layout.parts, closedStorageFilter(input.interior, behindPanels), materials, item.id);
   }, [layout, input.interior, input.moduleType, input.options.panelMix, materials, item.id]);
-  const openBuild = useMemo<StorageBuild | null>(() => (layout && showOpen ? buildOpen(layout.parts, motion, materials, item.id) : null), [layout, showOpen, motion, materials, item.id]);
+  const openBuild = useMemo<StorageBuild | null>(() => (layout && showOpen ? buildOpen(layout.parts, motion, openMaterials, item.id) : null), [layout, showOpen, motion, openMaterials, item.id]);
   useEffect(() => () => closedBuild?.geometries.forEach((g) => g.dispose()), [closedBuild]);
   useEffect(() => () => openBuild?.geometries.forEach((g) => g.dispose()), [openBuild]);
   const active = showOpen && openBuild ? openBuild : closedBuild;
