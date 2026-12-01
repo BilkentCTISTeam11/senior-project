@@ -278,6 +278,22 @@ Order: 10-0 → 10-1 → 10-2 ∥ 10-3 → 10-4 → 10-5. If the owner picks one
   empty room, none added).
 - No package or API change: no server restart needed.
 
+### 10-5 as built (2026-12-01)
+
+- **Review fixes (10-4)**: a TV duvarı part cannot change wall on its own ("Duvarı değiştir" hidden on group parts, `moveTreatment`
+  refuses a zone with `groupId`), and a side panel's span stops at the group's raised centre band, i.e. at the TV unit (the clamp is in
+  `setTreatmentSpan`; "Boşluğu doldur" on a part fills only the free stretch it stands in). The niche steppers clamp to the panel less
+  its 5 cm margin (a move keeps the size) and the depth stepper to the lining (`recessMaxDepth`), so `RECESS_OUTSIDE_ZONE` /
+  `RECESS_TOO_DEEP` only show for stored data past those limits (the next edit shows the text; the depth stepper brings it back).
+- **E2E**: `apps/web/e2e/wall-treatments.spec.ts`, desktop + `iphone` (added to the iphone project's `testMatch`; the Pixel `mobile`
+  project skips it, like the storage shelf-hosting spec): hub cards live, Lambri SLAT half height + LED top, a niche with 2 shelves,
+  TV duvarı in one undo step (undo/redo), Gizli LED off/on through the lights sheet, `__wallPerf` against §7, save + reload keeps
+  everything (zones equal to the saved ones, the run, `builtInLedOn: false`). Both projects pass (web 5374 + API 3201).
+- **Budget** (`CV3-10-validation.md` §3): 4 zones = 16 calls (at the cap), 2 022 tris (cap 18k), 256 B texture; per zone ≤ 4 calls,
+  panel ≤ 1 320 tris, lining ≤ 52, LED 14. Gizli LED off: 12 calls. The spec asserts the per-zone and room limits.
+- Replaced from §8: the night-screenshot diff is the `__wallPerf` wash drop (the look was checked on the GPU in 10-2 / 10-4).
+  Not run here: the mirror CI and a real iPhone frame rate (owner round). No package or API change: no server restart.
+
 ## 7. Performance budget (adds to CV3-09r §5)
 
 | Per wall treatment zone | Calls | Tris | Textures |
