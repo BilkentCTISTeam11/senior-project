@@ -11,6 +11,18 @@ import { WallTreatmentZone } from './WallTreatmentZone';
 export const isTreatedZone = (z: { protrusion?: number; panel?: unknown; recesses?: readonly unknown[] }): boolean =>
   z.protrusion !== undefined && (z.panel !== undefined || (z.recesses?.length ?? 0) > 0);
 
+/**
+ * CV3-10-2: a floor-to-ceiling treated lining whose structure skirting would cover part of the treatment: a bottom LED strip (and its floor
+ * wash) at the floor, or a recess starting below the skirting top. Such a lining gets no skirting round its footprint.
+ */
+export const treatedZoneDropsSkirting = (
+  z: { protrusion?: number; panel?: { led?: string } | undefined; recesses?: readonly { bottom: number }[] | undefined; bottom?: number | undefined },
+  skirtingHeight: number,
+): boolean =>
+  isTreatedZone(z) &&
+  (z.bottom ?? 0) < 1e-3 &&
+  (z.panel?.led === 'BOTTOM' || z.panel?.led === 'BOTH' || (z.recesses ?? []).some((r) => r.bottom < skirtingHeight + 1e-9));
+
 /** The finish identity two zones share when they can be drawn as one mesh (a library key, a product + variant or a free colour). */
 export const finishIdentity = (f: MaterialRef): string => `${f.productId ?? ''}|${f.variantId ?? ''}|${f.colorHex ?? ''}|${f.key}`;
 

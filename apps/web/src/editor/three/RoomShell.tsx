@@ -71,7 +71,7 @@ import { WallRail } from './WallRail';
 import { CeilingHolePreview } from './CeilingHolePreview';
 import { DesignFloorZones } from './DesignFloorZones';
 import { DesignCeilingZones } from './DesignCeilingZones';
-import { DesignWallZones, isTreatedZone } from './DesignWallZones';
+import { DesignWallZones, isTreatedZone, treatedZoneDropsSkirting } from './DesignWallZones';
 import { ceilingColorOf, refColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
@@ -633,6 +633,12 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   // CV3-10-2: a floor-to-ceiling lining with a panel or recesses is still a structure (collision, skirting, picking), but `WallTreatmentZone` draws
   // its body (recess holes, the panel's back): the structure's box stays as an invisible pick box, so it neither hides the recesses nor z-fights the panel.
   const treatedStructureIds = new Set(shellDesign.wallZones.filter(isTreatedZone).map((z) => `${DESIGN_ID_PREFIX}${z.zoneId}`));
+  const skirtingHeight = scene.baseboard?.height ?? 0;
+  const skirtlessKey = shellDesign.wallZones
+    .filter((z) => treatedZoneDropsSkirting(z, skirtingHeight))
+    .map((z) => `${DESIGN_ID_PREFIX}${z.zoneId}`)
+    .join(',');
+  const skirtlessStructureIds = useMemo(() => new Set(skirtlessKey ? skirtlessKey.split(',') : []), [skirtlessKey]);
   // LV-8k: each wall's stored thickness goes into the same extrusion, as one array computed inside this memo (it changes only with the room), whatever
   // `VITE_WALL_THICKNESS` says (the flag gates only the field and the PATCH: stored data always renders). A room that stores none passes nothing: the uniform
   // shell, byte for byte. The dollhouse and the home views never do.
@@ -899,9 +905,12 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             room,
             scene.baseboard.height,
             scene.baseboard.thickness ?? DEFAULT_BASEBOARD_THICKNESS,
-          ).map((b) => ({ id: b.structureId, geo: toGeometry(b.mesh) }))
+          )
+            // CV3-10-2: no skirting round a treated lining whose bottom LED or low recess it would cover.
+            .filter((b) => !skirtlessStructureIds.has(b.structureId))
+            .map((b) => ({ id: b.structureId, geo: toGeometry(b.mesh) }))
         : [],
-    [room, scene.baseboard],
+    [room, scene.baseboard, skirtlessStructureIds],
   );
   useEffect(() => () => structureBaseboardGeos.forEach(({ geo }) => geo.dispose()), [structureBaseboardGeos]);
   // The wall's convex corner groups keep their fade rule. Reflex baseboard posts use that same

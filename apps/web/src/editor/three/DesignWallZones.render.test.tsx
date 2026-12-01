@@ -8,7 +8,7 @@ import type * as HoleSelectorsModule from '../ceilingHoleSelectors';
 import { useEditorStore } from '../editor.store';
 import { RoomShell } from './RoomShell';
 import { BufferGeometry } from 'three';
-import { DesignWallZones, wallFinishPieces } from './DesignWallZones';
+import { DesignWallZones, treatedZoneDropsSkirting, wallFinishPieces } from './DesignWallZones';
 import { DESIGN_WALL_LIFT, prismGeometry, wallQuadsGeometry } from './designWallGeometry';
 import { designOf, effectiveRoom, wallsOf } from '@keyif/scene-engine';
 
@@ -267,5 +267,15 @@ describe('CV3-10-2: treated zones', () => {
     const root = render(wallRoom(), scn);
     const box = findAll(root, (e) => e.type === 'mesh' && (e.props as { userData?: { renderReason?: string } }).userData?.renderReason === 'pick-box' && (e.props as { visible?: boolean }).visible === false);
     expect(box).toHaveLength(1);
+  });
+  it('a floor-standing treated lining drops its skirting only where the skirting would cover a bottom LED or a low recess', () => {
+    const lining = { protrusion: 0.15 };
+    expect(treatedZoneDropsSkirting({ ...lining, panel: { led: 'BOTTOM' } }, 0.08)).toBe(true);
+    expect(treatedZoneDropsSkirting({ ...lining, panel: { led: 'BOTH' } }, 0.08)).toBe(true);
+    expect(treatedZoneDropsSkirting({ ...lining, panel: { led: 'TOP' } }, 0.08)).toBe(false);
+    expect(treatedZoneDropsSkirting({ ...lining, recesses: [{ bottom: 0.05 }] }, 0.08)).toBe(true);
+    expect(treatedZoneDropsSkirting({ ...lining, recesses: [{ bottom: 0.9 }] }, 0.08)).toBe(false);
+    expect(treatedZoneDropsSkirting({ ...lining, bottom: 0.3, panel: { led: 'BOTTOM' } }, 0.08)).toBe(false);
+    expect(treatedZoneDropsSkirting({ protrusion: 0.15 }, 0.08)).toBe(false);
   });
 });
