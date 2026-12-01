@@ -27,6 +27,9 @@ import {
   type RaisedArea,
   type RoomOpening,
   type WallOpening,
+  type WallPanel,
+  type WallRecess,
+  WALL_TREATMENT_LIMITS,
   type RoomDocument,
   type RoomStructure,
   type RoomWall,
@@ -162,6 +165,10 @@ export interface ResolvedWallZone {
   niche?: number;
   /** The depth the niche is drawn and built at: `min(niche, nicheMax)`; present exactly when `niche` is. */
   nicheDepth?: number;
+  /** CV3-10: the zone's relief panel, as stored (only on a lining; `wallTreatments.ts` builds its parts). */
+  panel?: WallPanel;
+  /** CV3-10: the recesses that apply, in stored order; one that fails a `RECESS_*` rule is left out (the zone still applies). Absent when none was stored. */
+  recesses?: WallRecess[];
 }
 /**
  * LV-8f §3.4: a solid the design adds that is NOT a structure: every joinery box and a lining that does not span floor to ceiling. Placement
@@ -221,7 +228,7 @@ export interface ResolvedDesign {
   wallOpenings: readonly ResolvedWallOpening[];
   /** The effective finish of every synthetic structure a design added (`NEW_WALL`). */
   structureFinishes: readonly ResolvedStructureFinish[];
-  /** Dropped zones and why. One kind is NOT a drop: `WALL_ZONE_NICHE_TOO_DEEP` keeps the zone (rendered clamped) and only reports. */
+  /** Dropped zones and why. NOT drops: `WALL_ZONE_NICHE_TOO_DEEP` keeps the zone (rendered clamped) and only reports; the `RECESS_*` codes keep the zone without that recess. */
   conflicts: readonly DesignZoneIssue[];
 }
 
@@ -537,6 +544,39 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
         nicheDepth = Math.min(zone.niche, cap);
         if (zone.niche > cap + 1e-9) conflicts.push({ code: 'WALL_ZONE_NICHE_TOO_DEEP', zoneId: zone.id, details: { niche: zone.niche, max: cap } });
       }
+      // CV3-10 §4.3: each recess is checked on its own; a failing one is reported (`RECESS_*`, details.recessId) and left out, the lining stays.
+      let recesses: WallRecess[] | undefined;
+      if (zone.recesses !== undefined && zone.protrusion !== undefined) {
+        const L = WALL_TREATMENT_LIMITS;
+        const protrusion = zone.protrusion;
+        recesses = [];
+        for (const recess of zone.recesses) {
+          const refuse = (code: DesignIssueCode, details: Record<string, string | number> = {}): void => {
+            conflicts.push({ code, zoneId: zone.id, details: { recessId: recess.id, ...details } });
+          };
+          if (protrusion < L.recessMinLining - 1e-9) refuse('RECESS_NEEDS_LINING', { protrusion, min: L.recessMinLining });
+          else if (recess.depth > protrusion - L.recessBackBoard + 1e-9) refuse('RECESS_TOO_DEEP', { depth: recess.depth, max: m(protrusion - L.recessBackBoard) });
+          else if (
+            recess.from < zone.from + L.recessMargin - 1e-9 || recess.to > zone.to - L.recessMargin + 1e-9 ||
+            recess.bottom < bottom + L.recessMargin - 1e-9 || recess.top > top - L.recessMargin + 1e-9
+          )
+            refuse('RECESS_OUTSIDE_ZONE');
+          else {
+            const hit = openingsOn(wallIndex).find(
+              (o) => Math.min(recess.to, o.offset + o.width) - Math.max(recess.from, o.offset) > -L.recessMargin &&
+                Math.min(recess.top, o.sillHeight + o.height) - Math.max(recess.bottom, o.sillHeight) > -L.recessMargin,
+            );
+            // Rectangles closer than the margin on both axes overlap (5 cm of lining stays between two recesses).
+            const other = recesses.find(
+              (r) => Math.min(recess.to, r.to) - Math.max(recess.from, r.from) > -L.recessMargin + 1e-9 &&
+                Math.min(recess.top, r.top) - Math.max(recess.bottom, r.bottom) > -L.recessMargin + 1e-9,
+            );
+            if (hit) refuse('RECESS_OVER_OPENING', { openingId: hit.id });
+            else if (other) refuse('RECESS_OVERLAP', { otherRecessId: other.id });
+            else recesses.push(recess);
+          }
+        }
+      }
       acceptedWallRects.push({ zoneId: zone.id, wallIndex, from: zone.from, to: zone.to, bottom, top });
       // LV-8f-4: only a lining or a niche is a solid for a designed opening (a finish-only zone is paint).
       if (zone.protrusion !== undefined || zone.niche !== undefined) solidWallRects.push({ zoneId: zone.id, wallIndex, from: zone.from, to: zone.to, bottom, top });
@@ -577,6 +617,8 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
         ...(zone.finish ? { finish: zone.finish } : {}),
         ...(zone.protrusion !== undefined ? { protrusion: zone.protrusion } : {}),
         ...(zone.niche !== undefined ? { niche: zone.niche, nicheDepth: nicheDepth! } : {}),
+        ...(zone.panel !== undefined && zone.protrusion !== undefined ? { panel: zone.panel } : {}),
+        ...(recesses !== undefined ? { recesses } : {}),
       });
       continue;
     }
