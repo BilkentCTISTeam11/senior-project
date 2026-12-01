@@ -159,15 +159,18 @@ export interface SurfaceOrigins {
 
 /**
  * Section 3.4: the origins a cookie refresh or logout may come from on a surface, i.e. that surface's public origin. The API has
- * no setting for the phone host (`MOBILE_HOST` is Caddy's), so `app` and `all` accept WEB_PUBLIC_URL and CORS_ORIGINS: the
- * origins that are trusted with credentials today. A missing or unknown surface accepts none.
+ * no setting for the phone host (`MOBILE_HOST` is Caddy's), so `app` accepts CORS_ORIGINS (which lists `m.renoda.app`; drop
+ * `renoda.app` from it at stage 2 and the consumer site can no longer reach the phone's session). `all` is the legacy shared
+ * host and accepts WEB_PUBLIC_URL and CORS_ORIGINS, the origins trusted with credentials today. A missing or unknown surface
+ * accepts none.
  */
 export function surfaceExpectedOrigins(surface: Surface | null, o: SurfaceOrigins): string[] {
   let list: readonly string[];
   if (surface === 'consumer') list = [o.web];
   else if (surface === 'partner') list = [o.partner];
   else if (surface === 'admin') list = [o.admin];
-  else if (surface === 'app' || surface === 'all') list = [o.web, ...o.cors];
+  else if (surface === 'app') list = [...o.cors];
+  else if (surface === 'all') list = [o.web, ...o.cors];
   else list = [];
   return [...new Set(list.map(normalizeOrigin).filter((v): v is string => v !== null))];
 }

@@ -305,14 +305,15 @@ export class AuthController {
   }
 
   /**
-   * Subdomains P3b (docs/architecture/subdomains-partner-admin.md 3.4): a refresh or logout that authenticates with the cookie (no
-   * token in the body) must come from the page of its own surface: an `Origin` equal to the surface's public origin, or
+   * Subdomains P3b (docs/architecture/subdomains-partner-admin.md 3.4): a refresh or logout without a token in the body (so the
+   * cookie is what counts, and logout clears it) must come from the page of its own surface: an `Origin` equal to the surface's public origin, or
    * `Sec-Fetch-Site: same-origin`. The three hosts are the same site, so `SameSite=Lax` does not stop a sibling host. A body token
    * (the native app) is not checked. Under SURFACE_ENFORCEMENT: `off` nothing is evaluated, `log` logs, `enforce` answers
    * 403 ORIGIN_REFUSED.
    */
   private checkCookieOrigin(req: Request, dto: RefreshDto, route: 'refresh' | 'logout'): void {
-    if (dto.refreshToken != null || !req.cookies?.[REFRESH_COOKIE]) return;
+    // Checked with or without the cookie: a cross-site form post carries no Lax cookie, and logout would still clear it.
+    if (dto.refreshToken != null) return;
     const mode = this.config.surfaceRule.mode;
     if (mode === 'off') return;
     const surface = strictRequestSurface(req);

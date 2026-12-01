@@ -27,6 +27,8 @@ describe('subdomains P3b: API CORS options per surface', () => {
     corsOptionsFor(req('app', 'https://m.renoda.app'), config('log'), log); // allowed on app
     corsOptionsFor(req('partner', 'https://evil.example'), config('log'), log); // refused today already
     corsOptionsFor(req('partner'), config('log'), log); // same-origin GET without Origin
+    const samePost = req('consumer', 'https://renoda.app');
+    corsOptionsFor({ ...samePost, headers: { ...samePost.headers, 'sec-fetch-site': 'same-origin' } }, config('log'), log); // the site's own POST
     expect(log.warn).not.toHaveBeenCalled();
   });
 

@@ -24,9 +24,10 @@ describe('subdomains P3b: CORS per surface and the Origin of cookie requests', (
 
   beforeAll(async () => {
     vi.spyOn(AppConfigService.prototype, 'surfaceRule', 'get').mockImplementation(() => ({ mode, appAdmin: true }));
+    t = await createTestApp([], { cors: true });
+    // After boot, so the bucket CORS rule written at start-up keeps the stack's own origins; both getters are read per request.
     vi.spyOn(AppConfigService.prototype, 'corsOrigins', 'get').mockImplementation(() => [...CORS]);
     vi.spyOn(AppConfigService.prototype, 'surfaceOrigins', 'get').mockImplementation(() => ({ web: WEB, partner: PARTNER, admin: ADMIN, cors: CORS }));
-    t = await createTestApp([], { cors: true });
   });
 
   afterAll(async () => {
@@ -116,22 +117,24 @@ describe('subdomains P3b: CORS per surface and the Origin of cookie requests', (
     it('a cookie refresh from a foreign origin is refused and the token is not burned; its own origin passes', async () => {
       const u = await newUser();
       mode = 'enforce';
-      for (const headers of [
+      const foreign: Record<string, string>[] = [
         { Origin: PARTNER },
         { Origin: PHONE },
         { Origin: 'null' },
         { Origin: PARTNER, 'Sec-Fetch-Site': 'same-site' },
         { 'Sec-Fetch-Site': 'cross-site' },
         {},
-      ]) {
+      ];
+      for (const headers of foreign) {
         const res = await cookieRefresh(u.refreshToken, 'consumer', headers).expect(403);
         expect(res.body.code, JSON.stringify(headers)).toBe('ORIGIN_REFUSED');
         expect(res.headers['set-cookie']).toBeUndefined();
       }
       const ok = await cookieRefresh(u.refreshToken, 'consumer', { Origin: WEB }).expect(200);
       const again = await cookieRefresh(ok.body.refreshToken, 'consumer', { 'Sec-Fetch-Site': 'same-origin' }).expect(200);
-      // app and all keep today's trusted origins (the phone host is not an API setting)
-      await cookieRefresh(again.body.refreshToken, 'all', { Origin: PHONE }).expect(200);
+      // app and all keep CORS_ORIGINS (the phone host is not an API setting)
+      const phone = await cookieRefresh(again.body.refreshToken, 'app', { Origin: PHONE }).expect(200);
+      await cookieRefresh(phone.body.refreshToken, 'all', { Origin: PHONE }).expect(200);
     });
 
     it('a body-token refresh (the native app) is not checked', async () => {
@@ -151,6 +154,17 @@ describe('subdomains P3b: CORS per surface and the Origin of cookie requests', (
       const out = await cookieLogout(still.body.refreshToken, 'consumer', { Origin: WEB }).expect(204);
       expect(String(out.headers['set-cookie'])).toMatch(/keyif_rt=;/);
       await cookieRefresh(still.body.refreshToken, 'consumer', { Origin: WEB }).expect(401);
+    });
+
+    it('a logout without cookie or body token (a cross-site form post) is refused and clears nothing', async () => {
+      mode = 'enforce';
+      const forms: Record<string, string>[] = [{ Origin: 'https://evil.example' }, { Origin: PARTNER, 'Sec-Fetch-Site': 'same-site' }];
+      for (const headers of forms) {
+        const res = await t.http().post('/api/v1/auth/logout').set(on('consumer')).set(headers).send({}).expect(403);
+        expect(res.body.code).toBe('ORIGIN_REFUSED');
+        expect(res.headers['set-cookie']).toBeUndefined();
+      }
+      await t.http().post('/api/v1/auth/logout').set(on('consumer')).set({ Origin: WEB }).send({}).expect(204);
     });
 
     it('the partner surface expects its own public origin, not the consumer one', async () => {

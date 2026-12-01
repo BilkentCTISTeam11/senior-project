@@ -136,11 +136,14 @@ describe('CORS allow-list per surface (section 3.3)', () => {
 
 describe('expected origin of a cookie request (section 3.4)', () => {
   const stage2 = { web: 'https://renoda.app', partner: 'https://partner.renoda.app', admin: 'https://admin.renoda.app/', cors: PROD_CORS };
-  it('is the public origin of the surface; app and all keep today\'s trusted origins; no header = none', () => {
+  it('is the public origin of the surface; app = CORS_ORIGINS, all = today\'s trusted origins; no header = none', () => {
     expect(surfaceExpectedOrigins('consumer', stage2)).toEqual(['https://renoda.app']);
     expect(surfaceExpectedOrigins('partner', stage2)).toEqual(['https://partner.renoda.app']);
     expect(surfaceExpectedOrigins('admin', stage2)).toEqual(['https://admin.renoda.app']);
     expect(surfaceExpectedOrigins('app', stage2)).toEqual(['https://renoda.app', 'https://m.renoda.app']);
+    // the phone does not trust WEB_PUBLIC_URL by itself: narrowing CORS_ORIGINS to the phone host shuts renoda.app out
+    expect(surfaceExpectedOrigins('app', { ...stage2, cors: ['https://m.renoda.app'] })).toEqual(['https://m.renoda.app']);
+    expect(surfaceExpectedOrigins('all', { ...stage2, cors: ['https://m.renoda.app'] })).toEqual(['https://renoda.app', 'https://m.renoda.app']);
     expect(surfaceExpectedOrigins('all', stage2)).toEqual(['https://renoda.app', 'https://m.renoda.app']);
     expect(surfaceExpectedOrigins(null, stage2)).toEqual([]);
   });
@@ -169,10 +172,12 @@ describe('cookie origin verdict (section 3.4)', () => {
   it('accepts Sec-Fetch-Site: same-origin (a browser on this very host; a page cannot set it)', () => {
     expect(cookieOriginAllowed({ secFetchSite: 'same-origin' }, expected)).toBe(true);
     expect(cookieOriginAllowed({ secFetchSite: ['same-origin'] }, [])).toBe(true);
+    // wider than the plan's "fall back": also with a mismatched Origin (only a misconfigured public URL produces that pair)
+    expect(cookieOriginAllowed({ origin: 'https://renoda.app', secFetchSite: 'same-origin' }, expected)).toBe(true);
   });
   it('a missing surface expects nothing, so only Sec-Fetch-Site can pass', () => {
     for (const s of ALL_SURFACES) {
-      const list = surfaceExpectedOrigins(s, { web: 'https://renoda.app', partner: 'https://renoda.app', admin: 'https://renoda.app', cors: [] });
+      const list = surfaceExpectedOrigins(s, { web: 'https://renoda.app', partner: 'https://renoda.app', admin: 'https://renoda.app', cors: ['https://renoda.app'] });
       expect(cookieOriginAllowed({ origin: 'https://renoda.app' }, list)).toBe(s !== null);
     }
   });
