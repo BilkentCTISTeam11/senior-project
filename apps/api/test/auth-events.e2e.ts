@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AuthService } from '../src/auth/auth.service';
 import { AuthEventsSweep } from '../src/auth/events/auth-events.sweep';
 import { LoginBackoff } from '../src/auth/events/login-backoff';
 import { hashPassword } from '../src/auth/password';
@@ -123,6 +124,31 @@ describe('M3 sign-in records, new-device mail, sessions and backoff', () => {
     const id = await userId(u.email);
     const types = (await eventually(() => eventsOf(id), (e) => e.filter((x) => x.type === 'SESSION_CLOSED').length >= 2)).map((e) => e.type);
     expect(types.filter((x) => x === 'SESSION_CLOSED')).toHaveLength(2);
+  });
+
+  it('keeps a closed session closed through a password change and a password reset', async () => {
+    const u = await registerUser(t);
+    const id = await userId(u.email);
+    const a = (await login(u.email, { ua: CHROME_MAC }).expect(200)).body as { accessToken: string };
+    const b = (await login(u.email, { ua: FIREFOX_WIN }).expect(200)).body as { accessToken: string };
+    await t.http().post(`/api/v1/auth/sessions/${claims(b.accessToken).sid}/close`).set(bearer(a.accessToken)).expect(200);
+    const changed = await t.http()
+      .post('/api/v1/auth/change-password')
+      .set(bearer(a.accessToken))
+      .send({ currentPassword: PASSWORD, newPassword: 'password456' })
+      .expect(200);
+    // The changed session keeps its id; the closed one stays closed.
+    expect(claims(changed.body.accessToken).sid).toBe(claims(a.accessToken).sid);
+    expect((await t.http().get('/api/v1/users/me').set(bearer(b.accessToken)).expect(401)).body.code).toBe('SESSION_CLOSED');
+
+    // A session opened after the change (the change itself signed the others out), then closed remotely, survives a reset closed.
+    const c = (await login(u.email, { ua: FIREFOX_WIN, password: 'password456' }).expect(200)).body as { accessToken: string };
+    await t.http().post(`/api/v1/auth/sessions/${claims(c.accessToken).sid}/close`).set(bearer(changed.body.accessToken)).expect(200);
+    const auth = t.app.get(AuthService);
+    const raw = await t.prisma.$transaction((tx) => auth.issuePasswordResetToken(tx, id));
+    await t.http().post('/api/v1/auth/reset-password').send({ token: raw, password: 'password789' }).expect(204);
+    expect((await t.http().get('/api/v1/users/me').set(bearer(b.accessToken)).expect(401)).body.code).toBe('SESSION_CLOSED');
+    expect((await t.http().get('/api/v1/users/me').set(bearer(c.accessToken)).expect(401)).body.code).toBe('SESSION_CLOSED');
   });
 
   it("cannot see or close another account's session", async () => {

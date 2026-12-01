@@ -410,7 +410,9 @@ now, since store enrollment takes days.
   `POST /auth/sessions/others/close`, for every account, scoped to the caller (another account's id answers 404). A closed
   session's refresh token is revoked with reason `remote`: presenting it later is refused **without** the theft alarm
   (which would close every other session), and its access token is refused at once with `401 SESSION_CLOSED`
-  (`JwtAuthGuard`, one indexed lookup per request, only while `AUTH_EVENTS=on`). Admins:
+  (`JwtAuthGuard`, one indexed lookup per request, only while `AUTH_EVENTS=on`; the guard is the only place access tokens
+  are verified). Exceptions: an access token issued before M3 has no session id and lives out its minutes (at most 15); a
+  password change or reset keeps the rows of remotely closed sessions so they stay closed. Admins:
   `GET /admin/accounts/:id/sessions` and `POST /admin/accounts/:id/sessions/close` (all sessions of a member), with the
   `users` area for customers, `vendors` for vendor accounts and `admins` for admin accounts (super admins, not on the
   phone); every close is in the admin audit log (`account.sessions_close`) in the same transaction. The admin console has
@@ -419,13 +421,15 @@ now, since store enrollment takes days.
   device, surface, country, sign-in and last activity, "sign out" per other session and "sign out everywhere else"; the
   current session is marked and has no button (signing out here is the ordinary sign-out). No route was added. Not built:
   the phone's own settings screen (needs an app release; the WebView admin and vendor pages already show it).
-- **Backoff** (`LOGIN_BACKOFF=on`, `login-backoff.ts`): per account (normalised e-mail, hashed) and client address, five
-  wrong passwords are free, then the next attempt waits 30 seconds, then 1, 2, 4 ... minutes, at most 15. Per account from
-  all addresses together, 30 free and then at most 5 minutes. During a wait the password is not checked and the answer is
-  `429 LOGIN_DELAYED` with `details.retryAfterSeconds`, the same for an address with or without an account. A correct
-  password clears this address's count. Counts are in memory (one API replica), forgotten an hour after the last failure or
-  on restart. A hard per-account lock was rejected on purpose (a stranger could lock an admin out); the per-address limit of
-  the login route stays on top.
+- **Backoff** (`LOGIN_BACKOFF=on`, `login-backoff.ts`): keyed on the account (normalised e-mail, hashed) and the client's
+  network (IPv4 /24, IPv6 /48, so rotating addresses inside one IPv6 block does not reset it). Five wrong passwords are free,
+  then the next attempt from that network waits 30 seconds, then 1, 2, 4 ... minutes, at most 15. During a wait the password
+  is not checked and the answer is `429 LOGIN_DELAYED` with `details.retryAfterSeconds`, the same for an address with or
+  without an account. Other networks are never held up, so the owner can always sign in from their own: wrong passwords
+  from many networks together are only counted, and at 30 within the hour a `many_networks` record is written (the second
+  factor is what stops distributed guessing). A correct password clears that network's count. Counts are in memory (one API
+  replica), forgotten an hour after the last failure or on restart. A hard per-account lock was rejected on purpose (a
+  stranger could keep an admin out); the per-address limit of the login route stays on top.
 - **Retention (MD6):** `AuthEventsSweep` runs every hour whatever the flag says: records older than 90 days are deleted and
   the coarse address on refresh-token rows older than 90 days is cleared. Account deletion removes the account's records at
   once (`AccountDeletionService`, step 1).

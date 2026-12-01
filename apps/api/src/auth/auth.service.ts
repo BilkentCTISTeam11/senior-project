@@ -41,7 +41,7 @@ import {
 import { type LoginDto, type RegisterUserDto, type RegisterVendorDto } from './dto/auth.dto';
 import { type Surface } from '../common/surface';
 import { type Amr, MfaService } from './mfa/mfa.service';
-import { AuthEventsService, REVOKE_REMOTE } from './events/auth-events.service';
+import { AuthEventsService, NOT_CLOSED_REMOTELY, REVOKE_REMOTE } from './events/auth-events.service';
 import { type ClientInfo } from './events/client-info';
 import { LoginBackoff } from './events/login-backoff';
 
@@ -358,12 +358,14 @@ export class AuthService {
       if (waitMs > 0) throw loginDelayed(waitMs);
     }
     const failed = (reason: string) => {
-      const started = backoff ? this.backoff.fail(email, ip) : 0;
+      const { waitMs, alarm } = backoff ? this.backoff.fail(email, ip) : { waitMs: 0, alarm: false };
       if (user && !user.deletedAt) {
         void this.events.record({ userId: user.id, type: 'SIGN_IN_FAILED', reason, surface: ctx.surface, client: ctx.client });
-        if (started) {
-          void this.events.record({ userId: user.id, type: 'SIGN_IN_DELAYED', reason: `${Math.ceil(started / 1000)}s`, surface: ctx.surface, client: ctx.client });
+        if (waitMs) {
+          void this.events.record({ userId: user.id, type: 'SIGN_IN_DELAYED', reason: `${Math.ceil(waitMs / 1000)}s`, surface: ctx.surface, client: ctx.client });
         }
+        // Many wrong passwords from many networks: recorded, never refused (that would let a stranger keep the owner out).
+        if (alarm) void this.events.record({ userId: user.id, type: 'SIGN_IN_FAILED', reason: 'many_networks', surface: ctx.surface, client: ctx.client });
       }
     };
     if (!user || user.deletedAt) {
@@ -534,7 +536,7 @@ export class AuthService {
         where: { id: row.userId },
         data: { passwordHash, emailVerified: true },
       });
-      await tx.refreshToken.deleteMany({ where: { userId: row.userId } });
+      await tx.refreshToken.deleteMany({ where: { userId: row.userId, ...NOT_CLOSED_REMOTELY } });
       await tx.userToken.updateMany({
         where: { userId: row.userId, type: UserTokenType.PASSWORD_RESET, usedAt: null },
         data: { usedAt: now },
@@ -565,7 +567,7 @@ export class AuthService {
     const passwordHash = await hashPassword(newPassword);
     await this.prisma.$transaction([
       this.prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
-      this.prisma.refreshToken.deleteMany({ where: { userId } }),
+      this.prisma.refreshToken.deleteMany({ where: { userId, ...NOT_CLOSED_REMOTELY } }),
     ]);
     // The new session keeps the old one's sign-in time and methods: a password change neither adds the code nor restarts the cap.
     return this.issueTokens(await this.principal(userId), userAgent, undefined, {

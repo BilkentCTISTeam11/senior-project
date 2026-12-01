@@ -10,6 +10,13 @@ export const AUTH_EVENTS_RETENTION_DAYS = 90;
 const DAY_MS = 86_400_000;
 export const REVOKE_REMOTE = 'remote';
 
+/**
+ * For code that deletes an account's refresh-token rows (password change or reset, owner rebind): keep the rows of sessions that
+ * were closed remotely, or their access tokens (still within their minutes) would work again (JwtAuthGuard looks for those rows).
+ * Spelled without NOT over the nullable column.
+ */
+export const NOT_CLOSED_REMOTELY: Prisma.RefreshTokenWhereInput = { OR: [{ revokeReason: null }, { revokeReason: { not: REVOKE_REMOTE } }] };
+
 export interface AuthEventInput {
   userId: string;
   type: AuthEventType;
