@@ -297,6 +297,8 @@ export type Sheet =
   | 'kitchen'
   /** CV3-09 §7.1 (09h): the "Özel tasarım" hub, a sheet of cards that opens the kitchen or a storage tool. */
   | 'customDesign'
+  /** CV3-10-3: the wall panel tool (Lambri, Duvar paneli), opened from the hub's wall cards. */
+  | 'wallTool'
   /** Task 59: the issues panel (status button, a pill tap, a manual save refused with PLACEMENT_BLOCKED). */
   | 'issues'
   /** Task 66-A: "Üzerindekiler", the products on the selected product (the host is the selection). */
@@ -474,6 +476,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   wallThicknessEnabled: boolean;
   /** CV3-09 `features.customStorage` (CUSTOM_STORAGE_ENABLED): the storage tools (09h) show only while it is on; the server stays the authority. */
   customStorageEnabled: boolean;
+  /** CV3-10 `features.wallTreatments` (WALL_TREATMENTS_ENABLED): the hub's wall cards open the wall tool only while it is on (with `designWallsEnabled`); stored treatments always render. */
+  wallTreatmentsEnabled: boolean;
   /** LV-8g-2: the API's hint whether the room's ceiling is open to the sky (recomputed per design GET); null = an older API. Greys the tool out and gates the sky card; the server stays the authority. */
   ceilingExposure: CeilingExposure | null;
   /**
@@ -677,6 +681,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
     wallThicknessEnabled?: boolean;
     /** CV3-09: `features.customStorage`. */
     customStorageEnabled?: boolean;
+    /** CV3-10: `features.wallTreatments`. */
+    wallTreatmentsEnabled?: boolean;
     ceilingExposure?: CeilingExposure | null;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
@@ -4433,6 +4439,7 @@ const state: EditorState = {
   designWallOpeningsEnabled: false,
   wallThicknessEnabled: false,
   customStorageEnabled: false,
+  wallTreatmentsEnabled: false,
   ceilingExposure: null,
   layerTarget: null,
   modularCatalog: null,
@@ -4587,6 +4594,7 @@ const state: EditorState = {
     designWallOpeningsEnabled = false,
     wallThicknessEnabled = false,
     customStorageEnabled = false,
+    wallTreatmentsEnabled = false,
     ceilingExposure = null,
     modularCatalog = null,
     modularVisibleProductIds,
@@ -4634,6 +4642,7 @@ const state: EditorState = {
       designWallOpeningsEnabled,
       wallThicknessEnabled,
       customStorageEnabled,
+      wallTreatmentsEnabled,
       ceilingExposure,
       modularCatalog,
       modularVisibleProductIds,
