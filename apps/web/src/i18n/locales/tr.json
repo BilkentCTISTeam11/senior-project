@@ -9763,5 +9763,26 @@
       "MFA_ENROLL_NOT_STARTED": "Kurulum yarıda kaldı. Baştan giriş yap.",
       "MFA_DISABLED": "Doğrulama kodu bu hesap için açık değil."
     }
+  },
+  "mySessions": {
+    "title": "Oturum açık cihazlar",
+    "hint": "Hesabının açık olduğu yerler. Tanımadığın bir oturum varsa kapat, sonra şifreni değiştir.",
+    "thisDevice": "Bu cihaz",
+    "signedIn": "Giriş: {{date}}",
+    "lastActive": "Son etkinlik: {{date}}",
+    "country": "Ülke: {{country}}",
+    "surface": {
+      "app": "Telefon uygulaması",
+      "consumer": "Web sitesi",
+      "partner": "Satıcı portalı",
+      "admin": "Yönetim paneli",
+      "all": "Web sitesi"
+    },
+    "close": "Oturumu kapat",
+    "closeOthers": "Diğer tüm oturumları kapat",
+    "closed": "Oturum kapatıldı.",
+    "closedOthers": "{{count}} oturum kapatıldı.",
+    "onlyThis": "Şu an yalnızca bu cihazda oturum açık.",
+    "error": "Oturum listesi yüklenemedi."
   }
 }

@@ -1,0 +1,90 @@
+import type { ComponentType } from 'react';
+import type { RouteObject } from 'react-router';
+import type { AccountStatus } from '../components/ui/StatusBadge';
+import { panelErrorElement } from '../embed/EmbedPanel';
+import { ChangePasswordPage } from '../pages/auth/ChangePasswordPage';
+import { type PanelOptions, PanelShell } from './panelShell';
+// Type only: erased from the output, so the panel stays out of this chunk.
+import type * as VendorPanelModule from './panels/vendorPanel';
+
+/** The vendor portal, served under `/vendor` on the `partner`, `app` and `all` surfaces. Its code is one lazy chunk. */
+type VendorPanel = typeof VendorPanelModule;
+// One request for the layout and the page that open together; a failed fetch is not remembered, so the next try refetches.
+let pending: Promise<VendorPanel> | undefined;
+const load = (): Promise<VendorPanel> =>
+  (pending ??= import('./panels/vendorPanel').catch((error: unknown) => {
+    pending = undefined;
+    throw error;
+  }));
+
+/** A portal page. */
+function page(pick: (panel: VendorPanel) => ComponentType) {
+  return async () => ({ Component: pick(await load()) });
+}
+
+/** A portal page behind the store-status guard. */
+function gated(statuses: AccountStatus[], pick: (panel: VendorPanel) => ComponentType) {
+  return async () => {
+    const panel = await load();
+    const { VendorRoute } = panel;
+    const Page = pick(panel);
+    return {
+      element: (
+        <VendorRoute statuses={statuses}>
+          <Page />
+        </VendorRoute>
+      ),
+    };
+  };
+}
+
+const APPROVED: AccountStatus[] = ['APPROVED'];
+const APPROVED_OR_SUSPENDED: AccountStatus[] = ['APPROVED', 'SUSPENDED'];
+
+export function vendorPanelRoute(options: PanelOptions = {}): RouteObject {
+  return {
+    path: '/vendor',
+    errorElement: panelErrorElement(),
+    lazy: async () => {
+      const { VendorLayout } = await load();
+      return {
+        element: (
+          <PanelShell prefix="/vendor" roles={['VENDOR_USER']} embeddedOnly={options.embeddedOnly}>
+            <VendorLayout />
+          </PanelShell>
+        ),
+      };
+    },
+    children: [
+      { index: true, lazy: page((p) => p.VendorHomePage) },
+      { path: 'products', lazy: page((p) => p.VendorProductsPage) },
+      // A new listing (one by one or from CSV) waits for the approval; existing drafts stay editable.
+      { path: 'products/new', lazy: gated(APPROVED, (p) => p.VendorProductEditPage) },
+      { path: 'products/:id', lazy: page((p) => p.VendorProductEditPage) },
+      { path: 'products/:id/model', lazy: gated(APPROVED, (p) => p.VendorModelPage) },
+      { path: '3d-support', lazy: gated(APPROVED, (p) => p.Vendor3dSupportPage) },
+      { path: 'stock', lazy: page((p) => p.VendorStockPage) },
+      { path: 'stock/import', lazy: gated(APPROVED, (p) => p.VendorImportPage) },
+      { path: 'inbox', lazy: gated(APPROVED_OR_SUSPENDED, (p) => p.VendorInboxPage) },
+      { path: 'inbox/:id', lazy: gated(APPROVED_OR_SUSPENDED, (p) => p.VendorInboxPage) },
+      { path: 'reviews', lazy: gated(APPROVED_OR_SUSPENDED, (p) => p.VendorReviewsPage) },
+      { path: 'reviews/products', lazy: gated(APPROVED_OR_SUSPENDED, (p) => p.VendorProductReviewsPage) },
+      { path: 'reviews/analytics', lazy: gated(APPROVED_OR_SUSPENDED, (p) => p.VendorReviewAnalyticsPage) },
+      { path: 'reviews/:id', lazy: gated(APPROVED_OR_SUSPENDED, (p) => p.VendorReviewDetailPage) },
+      { path: 'store-rating', lazy: gated(APPROVED_OR_SUSPENDED, (p) => p.VendorStoreRatingPage) },
+      { path: 'campaigns', lazy: gated(APPROVED_OR_SUSPENDED, (p) => p.VendorCampaignsPage) },
+      { path: 'plan', lazy: page((p) => p.VendorPlanPage) },
+      { path: 'analytics', lazy: page((p) => p.VendorAnalyticsPage) },
+      { path: 'analytics/performance', lazy: page((p) => p.VendorPerformancePage) },
+      { path: 'store', lazy: page((p) => p.VendorStorePage) },
+      { path: 'store/locations', lazy: page((p) => p.VendorLocationsPage) },
+      { path: 'settings', lazy: page((p) => p.VendorSettingsPage) },
+      // z8tj1j04hq: the user's own profile settings; no VendorRoute, so every store status (PENDING too) reaches it.
+      { path: 'profile', lazy: page((p) => p.VendorProfilePage) },
+      { path: 'settings/password', element: <ChangePasswordPage backTo="/vendor/settings" /> },
+      { path: 'appeal', lazy: page((p) => p.VendorAppealPage) },
+      { path: 'inquiries', lazy: gated(APPROVED_OR_SUSPENDED, (p) => p.VendorInquiriesPage) },
+      { path: 'inquiries/:id', lazy: gated(APPROVED_OR_SUSPENDED, (p) => p.VendorInquiryDetailPage) },
+    ],
+  };
+}

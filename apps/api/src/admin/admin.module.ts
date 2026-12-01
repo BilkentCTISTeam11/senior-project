@@ -34,6 +34,7 @@ import { AdminVendorInsightsService } from './admin-vendor-insights.service';
 import { AdminVendorReviewController } from './admin-vendor-review.controller';
 import { AdminVendorsController } from './admin-vendors.controller';
 
+import { AdminAccountSessionsController } from './admin-account-sessions.controller';
 @Module({
   // The connection is configured once in AssetsModule; Tier 1 deliveries enqueue on the same asset queue.
   imports: [BullModule.registerQueue({ name: ASSET_QUEUE }), CatalogModule, AiModule, CaptureModule, ConsentPolicyModule],
@@ -54,6 +55,7 @@ import { AdminVendorsController } from './admin-vendors.controller';
     AdminSettingsController,
     AdminTeamController,
     AdminUsersController,
+    AdminAccountSessionsController,
     AdminMessageReportsController,
     AdminQueueController,
     AdminInsightsController,

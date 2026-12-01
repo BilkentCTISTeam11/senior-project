@@ -329,7 +329,7 @@ subdomain plan (same function); M1 also needs P4 and the mobile host mapped to t
 | M2a | Second factor: API | TOTP enrollment (enrollment-only ticket on the admin surface, refusal elsewhere), ticket, verify, recovery codes, reset by a super admin, CLI reset, `amr` and `mfa_at` claims, `auth-mfa@1` capability | `apps/api/src/auth/mfa/*` (new), `auth.service.ts`, `auth.controller.ts`, `apps/api/prisma/schema.prisma` (+ migration), `apps/api/src/bootstrap/cli.ts`, `apps/api/src/health/capabilities.ts` | `MFA_ADMIN=off or optional or required` (`off`), `MFA_VENDOR` (`off`) | unit: code window, replay, recovery code single use; API integration: login with and without factor per role and flag, password reset does not clear it, last super admin cannot be locked out | no |
 | M2b | Second factor: web | enrollment and login step on the admin and partner surfaces; reset in the admin team page | admin and partner route modules and pages from P5/P6 of the subdomain plan | same flags | vitest; Playwright (local, surfaces config) | no |
 | M2c | Second factor: phone | second step on the login screen; client version header | `apps/mobile/src/app/auth/login.tsx`, `apps/mobile/src/auth/session.ts`, `apps/mobile/src/api/nativeFetch.ts` | same flags | jest next to the session tests; Maestro sign-in flow | yes |
-| M3 | See and stop | sign-in events, new-device mail, session list and close, per-account backoff | `apps/api/src/auth/*`, `apps/api/src/mail/mail.service.ts`, schema (+ migration), settings pages on web and phone | `AUTH_EVENTS` (`off`) | unit and API integration; retention job test | small |
+| M3 | See and stop | sign-in events, new-device mail, session list and close, per-account backoff | `apps/api/src/auth/*`, `apps/api/src/mail/mail.service.ts`, schema (+ migration), settings pages on web and phone | `AUTH_EVENTS`, `AUTH_NEW_DEVICE_MAIL`, `LOGIN_BACKOFF` (all `off`; built, see notes) | unit and API integration; retention job test | small |
 | M4 | Step-up for risky actions | `STEP_UP_REQUIRED`, `/auth/step-up`, a decorator for risky routes, web dialog, `auth/stepUp` bridge message | API auth, both protocol copies, `apps/mobile/src/embed/core.ts`, `apps/mobile/src/panel/usePanelBridge.ts`, web API client | `STEP_UP=off or log or enforce` (`off`) | protocol parity test; unit for the bridge core; API integration for one admin and one vendor route | yes |
 | M5 | Device-bound sessions and biometric lock | hardware key at sign-in, signed refresh, `devices` table, lock on return to foreground | `apps/mobile/modules/capabilities` (Swift, Kotlin), `session.ts`, API refresh path, schema (+ migration) | `DEVICE_BINDING=off or log or enforce` (`off`) | native unit tests in the module's test folder; API integration: refresh without or with a wrong signature is refused in `enforce`; old sessions keep working in `log` | yes |
 | M6 | Attestation | App Attest, Android key attestation, later Play Integrity; `att` claim; admin on `app` requires it | API verifiers (new module), the native module, `auth.service.ts` | `DEVICE_ATTESTATION=off or log or enforce` (`off`; `enforce` only in production) | unit: verifiers against recorded real attestations and tampered copies; API integration with the bypass; a week in `log` on real phones before `enforce` | yes |
@@ -381,6 +381,68 @@ now, since store enrollment takes days.
 - **Not built here:** M2c (the phone's own code step and client version header). Until that build is on the admins' phones,
   `MFA_ADMIN=required` closes admin sign-in in the app (fail closed); admins use the web console. `auth-mfa@1` is published
   in `GET /health` capabilities for M2c to gate on.
+
+#### Implementation notes (M3)
+
+- **Flags, all `off` by default** (`apps/api/src/config/env.schema.ts`): `AUTH_EVENTS` (sign-in records and the session
+  list), `AUTH_NEW_DEVICE_MAIL` (needs `AUTH_EVENTS=on`, refused at boot otherwise), `LOGIN_BACKOFF`. With all three off
+  nothing is recorded, no address is stored, no mail goes out, the session routes answer `404 SESSIONS_OFF` and the web
+  pages hide the section (`test/auth-events-off.e2e.ts`).
+- **Sign-in records** (`auth_events`, `apps/api/src/auth/events/*`): sign-in (password, code, registration, invitation),
+  wrong password, refused because suspended (`blocked`), wrong sign-in code, refresh-token reuse (the theft alarm), a wait
+  started, a session closed (by the owner or by an admin, with the admin's id). Each row: type, short reason, surface,
+  method (`pwd` or `pwd+otp`), a coarse device label from the user agent (`Chrome · macOS`, `Renoda app · iOS`, no
+  versions), a hash of account and label, the address cut to IPv4 /24 or IPv6 /48, and the Cloudflare country
+  (`CF-IPCountry`, two letters, else empty). A record is written next to the sign-in, never inside it: a failed write is
+  logged and does not fail or slow the sign-in. Wrong passwords for an address that has no account are not recorded.
+- **Country:** no new service. In production every request reaches the API through the Cloudflare tunnel, so the header is
+  Cloudflare's; Caddy forwards it unchanged (it is not in `infra/Caddyfile.tunnel` and was not added here, P4 owns that
+  file). Locally the header is missing and the column stays empty. Not verified on the live host.
+- **New-device mail** (`MailService.sendNewDeviceSignIn`, the existing mail port: Resend in production; outside production
+  only noop or a local SMTP sink, like the account-deleted mail). A device is new when the account signed in before
+  (within 90 days) and neither an earlier record nor a live session has the same device label. The first record of an
+  account never mails, so switching the flag on is silent. The mail names the device, the country and the time, and links
+  to the page with the session list; it carries no sign-in link. Not built: the copy to super admins for an admin sign-in
+  on the phone (O6 mentions it).
+- **Sessions:** a session is one chain of rotated refresh tokens. Every token now carries a session id (`sid`, copied
+  through rotation like `sat`; stamped whatever the flag says, so the list works the moment it is switched on; a token
+  from before M3 gets one at its next refresh). `GET /auth/sessions`, `POST /auth/sessions/:id/close`,
+  `POST /auth/sessions/others/close`, for every account, scoped to the caller (another account's id answers 404). A closed
+  session's refresh token is revoked with reason `remote`: presenting it later is refused **without** the theft alarm
+  (which would close every other session), and its access token is refused at once with `401 SESSION_CLOSED`
+  (`JwtAuthGuard`, one indexed lookup per request, only while `AUTH_EVENTS=on`; the guard is the only place access tokens
+  are verified). Exceptions: an access token issued before M3 has no session id and lives out its minutes (at most 15); a
+  password change or reset keeps the rows of remotely closed sessions so they stay closed. Admins:
+  `GET /admin/accounts/:id/sessions` and `POST /admin/accounts/:id/sessions/close` (all sessions of a member), with the
+  `users` area for customers, `vendors` for vendor accounts and `admins` for admin accounts (super admins, not on the
+  phone); every close is in the admin audit log (`account.sessions_close`) in the same transaction. The admin console has
+  no button for it yet (API only).
+- **Web:** "Signed-in devices" on `/settings`, `/vendor/settings` and `/admin/account` (`apps/web/src/auth/SessionsList.tsx`):
+  device, surface, country, sign-in and last activity, "sign out" per other session and "sign out everywhere else"; the
+  current session is marked and has no button (signing out here is the ordinary sign-out). No route was added. Not built:
+  the phone's own settings screen (needs an app release; the WebView admin and vendor pages already show it).
+- **Backoff** (`LOGIN_BACKOFF=on`, `login-backoff.ts`): keyed on the account (normalised e-mail, hashed) and the client's
+  network (IPv4 /24, IPv6 /48, so rotating addresses inside one IPv6 block does not reset it). Five wrong passwords are free,
+  then the next attempt from that network waits 30 seconds, then 1, 2, 4 ... minutes, at most 15. During a wait the password
+  is not checked and the answer is `429 LOGIN_DELAYED` with `details.retryAfterSeconds`, the same for an address with or
+  without an account. Other networks are never held up, so the owner can always sign in from their own: wrong passwords
+  from many networks together are only counted, and at 30 within the hour a `many_networks` record is written (the second
+  factor is what stops distributed guessing). A correct password clears that network's count. Counts are in memory (one API
+  replica), forgotten an hour after the last failure or on restart. A hard per-account lock was rejected on purpose (a
+  stranger could keep an admin out); the per-address limit of the login route stays on top.
+- **Retention (MD6):** `AuthEventsSweep` runs every hour whatever the flag says: records older than 90 days are deleted and
+  the coarse address on refresh-token rows older than 90 days is cleared. Account deletion removes the account's records at
+  once (`AccountDeletionService`, step 1).
+- **Migration** `20261201120000_auth_events`: additive (new type, new table, nullable columns and an index on
+  `refresh_tokens`).
+
+**KVKK note.** The sign-in log is personal data (an account, a coarse address, a country, a device label, times). Purpose:
+account security (spotting and stopping someone else's access), the legitimate-interest basis. It is kept 90 days (MD6),
+then deleted automatically; deleted with the account; never sold or shared; readable by the account owner (the session
+list) and by admins only through the session routes. Kept small on purpose: no full IP address, no raw user agent, no
+device identifier, no e-mail of an address without an account. The privacy notice must say this (one paragraph: what,
+why, 90 days) before `AUTH_EVENTS` is switched on in production; that text is for the founder or the lawyer, not part of
+this change.
 
 ### Decisions for the founder
 
@@ -456,3 +518,8 @@ telefondaki yönetim girişi bugünkü gibi sadece şifreyle korunuyor; bunu bil
 
 **Senin yapacakların:** Yöneticilerin telefonuna bir doğrulama uygulaması; Apple Developer Program ve Google
 Play Console hesapları; telefon adresi için birkaç Cloudflare kuralı (o adresin ayrı planıyla birlikte).
+
+**4. madde (M3) hazır, kapalı duruyor.** Açmak için sunucu ayarlarında üç anahtar var: `AUTH_EVENTS=on` (giriş kayıtları
+ve "oturum açık cihazlar" listesi), `AUTH_NEW_DEVICE_MAIL=on` (yeni cihazdan girişte sahibine e-posta),
+`LOGIN_BACKOFF=on` (art arda yanlış şifrede giderek uzayan bekleme; hesap hiçbir zaman tamamen kilitlenmez). Kayıtlar
+90 gün sonra kendiliğinden silinir. Açmadan önce gizlilik metnine bu kayıtlarla ilgili bir paragraf eklenmeli.

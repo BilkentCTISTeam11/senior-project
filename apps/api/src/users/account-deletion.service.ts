@@ -127,6 +127,9 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       await this.prisma.$transaction([
         this.prisma.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } }),
         this.prisma.userToken.deleteMany({ where: { userId } }),
+        // M3: the sign-in records and the coarse address on the session rows go with the sessions.
+        this.prisma.authEvent.deleteMany({ where: { userId } }),
+        this.prisma.refreshToken.updateMany({ where: { userId }, data: { ipPrefix: null, country: null } }),
         this.prisma.accountDeletion.update({ where: { userId }, data: { sessionsRevokedAt: now } }),
       ]);
     }
