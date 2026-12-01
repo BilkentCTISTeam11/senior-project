@@ -5,6 +5,7 @@ import { carcassLayout, closedStorageFilter, EDGE_BAND_SLOTS, partAtFace, storag
 import { type PlacedItem } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { isEntryOpen, useStorageView } from '../storageView.store';
+import { installShelfExposure } from '../storageShelfExposure';
 import { type ConfiguredModulePlan } from './ConfiguredItemMesh';
 import { useInRunPickBox } from './configuredPickBox';
 import { colorLuminance, createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
@@ -30,6 +31,8 @@ const optionString = (value: unknown) => (typeof value === 'string' ? value : un
  * Lives inside the item's Draggable group, so fade, outline, hover and drag work as for any item.
  */
 export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: PlacedItem; plan: ConfiguredModulePlan; cutouts: readonly RecessCutout[]; fallback: ReactNode }) {
+  // CV3-09s §3.7: the host pick learns which shelf cells the open fronts expose (once, idempotent).
+  useEffect(installShelfExposure, []);
   const { geometryKey, finishKey, input } = plan;
   const invalidate = useThree((s) => s.invalidate);
   const gl = useThree((s) => s.gl);
