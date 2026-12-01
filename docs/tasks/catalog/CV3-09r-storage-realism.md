@@ -267,6 +267,18 @@ A lighter, slightly rounded band along every panel edge, drawn in the fragment s
 - Tuning: `WOOD_BUMP_SCALE` (0.8), `RELIEF_ROUGHNESS_MEAN`, the fibre noise amplitude in `paintRelief` (all in `cabinetMaterials.ts`; Vite reloads). Engine rebuilt: reload the page; restart only if the engine bundle looks stale.
 - Evidence (GPU, Metal): `docs/tasks/catalog/CV3-09r-after/` wardrobe closed/open/close-up/night, bookcase, kitchen.
 
+## 6e. 09r-5 as built (2026-12-01): handle meshes
+
+- The Part list is unchanged: every handle stays a box (feasibility, cut lists, digests). Engine `partsToMeshSet(parts, filter, { handles: true })` swaps each
+  handle-slot box for a template from `carcass/handleMesh.ts` (pure, deterministic) that fills the same bounds (`partBounds`): a round bar on two posts (56 tris, runs along the
+  box's longer side, horizontal or vertical), a knob for a cube box (stem + head + bevel, 96 tris), and for a gola `RAIL` an L section (24 tris) along the rail's longer
+  horizontal side (x for a front run, z for the corner rail). All ≤ 100 tris per handle. Opt-in: without `handles` meshes are unchanged.
+- `partRanges` keep one range per handle part (only the count changes), so raycast picking and the open/close motion groups still resolve the handle part.
+- Web: `storageMeshes.ts` (closed and open builds) and kitchen `ConfiguredItemMesh.tsx` pass `handles: true`.
+- Tests: `carcass/handleMesh.test.ts` (counts, bounds = part box, each style, every line template). Not done here: a brushed-metal material/env tweak for the
+  handle slot and a GPU visual check; the handle slot keeps its existing material.
+- Tuning: `HANDLE_LOOK` in `handleMesh.ts` (sides, post radius/inset, stem share, gola wall). Engine rebuilt.
+
 ## 7. Owner questions
 
 **Decisions (owner, 2026-11-28):**
