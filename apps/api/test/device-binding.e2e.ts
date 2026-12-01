@@ -167,7 +167,7 @@ describe('M5 device-bound sessions', () => {
       const account = await registerUser(t);
       const login = await t.http().post('/api/v1/auth/login').send({ email: account.email, password: PASSWORD }).expect(200);
       const cookie = login.headers['set-cookie'] as unknown as string[];
-      await t.http().post('/api/v1/auth/refresh').set('cookie', cookie).send({}).expect(200);
+      await t.http().post('/api/v1/auth/refresh').set('Cookie', cookie).send({}).expect(200);
       await new Promise((r) => setTimeout(r, 200));
       expect(await checkFailures(claims(login.body.accessToken).sub)).toHaveLength(0);
     });
@@ -217,7 +217,7 @@ describe('M5 device-bound sessions', () => {
       const account = await registerUser(t);
       const login = await t.http().post('/api/v1/auth/login').send({ email: account.email, password: PASSWORD }).expect(200);
       const cookie = login.headers['set-cookie'] as unknown as string[];
-      await t.http().post('/api/v1/auth/refresh').set('cookie', cookie).send({}).expect(200);
+      await t.http().post('/api/v1/auth/refresh').set('Cookie', cookie).send({}).expect(200);
       await refresh(login.body.refreshToken, undefined, {}).expect(401); // rotated by the cookie refresh above
     });
 
