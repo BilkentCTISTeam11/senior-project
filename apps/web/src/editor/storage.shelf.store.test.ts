@@ -103,6 +103,18 @@ describe('shelf guests follow storage edits (CV3-09s-4)', () => {
     expect(item('g1')).toEqual(now);
   });
 
+  it('a coalesced stepper chain (module height) re-seats on every press and stays one undo step', () => {
+    const { hostId, guest } = placeGuest(0, (cells) => cells.find((c) => c.zone === 'b1z1' && c.cell === 2)!);
+    expect(s().resizeModule(hostId, { height: 1.2 }, { coalesce: true }).ok).toBe(true);
+    expect(s().resizeModule(hostId, { height: 1.6 }, { coalesce: true }).ok).toBe(true);
+    s().flushRunSteps();
+    const now = item('g1')!;
+    expect(now.position.y).toBeCloseTo(cellOf(now)!.floorY, 9);
+    expect(s().past).toHaveLength(1);
+    s().undo();
+    expect(item('g1')).toEqual(guest);
+  });
+
   it('fewer shelves (interior edit): a guest on a cell that is gone goes to the nearest cell by height, with the notice', () => {
     const { guest } = placeGuest(0, (cells) => cells.find((c) => c.zone === 'b1z1' && c.cell === 4)!);
     const r = s().setRunInterior(runId(), (v) => setCount(v.interior, { bay: 0, zone: 0 }, 2, v.ctx));
