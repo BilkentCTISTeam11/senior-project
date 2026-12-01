@@ -1,17 +1,21 @@
-import { FILL_GARMENT_TINTS, FILL_HANGER_TINTS, FILL_PALETTE_SIZE, FILL_SPINE_TINTS, carcassLayout, storageMotion } from '@keyif/scene-engine';
+import { FILL_GARMENT_TINTS, FILL_HANGER_TINTS, FILL_PALETTE_SIZE, FILL_SPINE_TINTS, carcassLayout, shelfCellKey, shelfCells, storageMotion } from '@keyif/scene-engine';
 import { Color, Texture, type MeshStandardMaterial } from 'three';
 import { setCabinetEnvIntensity } from './cabinetMaterials';
 import { FILL_PALETTE } from './instancedBoxes';
 import { describe, expect, it } from 'vitest';
 import { configuredModulePlan } from './ConfiguredItemMesh';
-import { StorageFill } from './storageFillState';
+import { reservedShelfCells, reservedShelfKey, StorageFill } from './storageFillState';
 import { storageCatalog, storageItem, storageProductId } from './storageTestKit';
 
-function bookcaseFill(environment: Texture | null = null) {
+function bookcaseLayout() {
   const item = storageItem('kitaplik', 'k1');
   const plan = configuredModulePlan(storageCatalog().get(storageProductId('kitaplik')), item.productId, item.config!)!;
-  const layout = carcassLayout(plan.input);
-  return new StorageFill({ parts: layout.parts, interior: plan.input.interior!, groups: storageMotion(layout, plan.input.interior), seed: item.id, decor: 'auto', behindPanels: false, glassTint: undefined, environment });
+  return { item, plan, layout: carcassLayout(plan.input) };
+}
+
+function bookcaseFill(environment: Texture | null = null, reserved?: ReadonlySet<string>) {
+  const { item, plan, layout } = bookcaseLayout();
+  return new StorageFill({ parts: layout.parts, interior: plan.input.interior!, groups: storageMotion(layout, plan.input.interior), seed: item.id, decor: 'auto', behindPanels: false, glassTint: undefined, environment, ...(reserved ? { reserved } : {}) });
 }
 
 describe('StorageFill', () => {
@@ -80,5 +84,36 @@ describe('fill palette (CV3-09r-8)', () => {
     const colours = Array.from({ length: box.count }, (_, n) => `#${new Color().fromArray(box.instanceColor!.array, n * 3).getHexString()}`);
     const spineColours = new Set(FILL_SPINE_TINTS.map((t) => `#${new Color(FILL_PALETTE[t]!).getHexString()}`));
     expect(colours.filter((c) => spineColours.has(c)).length).toBeGreaterThan(box.count / 2);
+  });
+});
+
+describe('shelf guests leave their cell empty (CV3-09s-4, section 3.6)', () => {
+  it('reservedShelfKey lists the cells of this host only, sorted and once each; reservedShelfCells reads it back', () => {
+    const items = [
+      { anchor: 'SURFACE' as const, parentItemId: 'k1', shelf: { zone: 'b2z1', cell: 1 } },
+      { anchor: 'SURFACE' as const, parentItemId: 'k1', shelf: { zone: 'b1z1', cell: 0 } },
+      { anchor: 'SURFACE' as const, parentItemId: 'k1', shelf: { zone: 'b1z1', cell: 0 } },
+      { anchor: 'SURFACE' as const, parentItemId: 'k1' },
+      { anchor: 'SURFACE' as const, parentItemId: 'other', shelf: { zone: 'b1z1', cell: 2 } },
+    ];
+    expect(reservedShelfKey(items, 'k1')).toBe('b1z1:0,b2z1:1');
+    expect(reservedShelfKey(items, 'none')).toBe('');
+    expect([...reservedShelfCells('b1z1:0,b2z1:1')]).toEqual(['b1z1:0', 'b2z1:1']);
+    expect(reservedShelfCells('').size).toBe(0);
+  });
+
+  it('an occupied cell loses its fill and only it; the fill comes back when the guest leaves', () => {
+    const { plan, layout } = bookcaseLayout();
+    const full = bookcaseFill().wanted;
+    const keys = shelfCells(layout.parts, plan.input.interior!).map((c) => shelfCellKey(c));
+    const drops = keys.map((key) => full - bookcaseFill(null, new Set([key])).wanted);
+    // Every filled cell, reserved alone, removes its own instances and leaves the rest.
+    expect(drops.some((d) => d > 0)).toBe(true);
+    expect(drops.every((d) => d >= 0 && d < full)).toBe(true);
+    // Two cells together remove what each removes alone (cells draw from their own streams).
+    const [a, b] = keys.map((key, i) => ({ key, drop: drops[i]! })).filter((x) => x.drop > 0);
+    if (a && b) expect(full - bookcaseFill(null, new Set([a.key, b.key])).wanted).toBe(a.drop + b.drop);
+    // No guest: the same fill as without the option.
+    expect(bookcaseFill(null, new Set()).wanted).toBe(full);
   });
 });
