@@ -494,6 +494,55 @@ now, since store enrollment takes days.
 - **App release:** the phone prompt needs a new app build. Until it is on the admins' and vendors' phones, `enforce` makes the
   protected actions say "update the app or use the computer" inside the app; everything else works as before.
 
+#### Implementation notes (M5)
+
+- **Flag** `DEVICE_BINDING=off|log|enforce`, default `off` (`apps/api/src/config/env.schema.ts`, read on every request). `off`: nothing
+  changes; `POST /auth/device` answers `404 DEVICE_BINDING_OFF`, refresh makes no extra query and ignores any signature, and the app
+  deletes the key it just made (so the lock below stays off too). `log`: the app binds and signs; a failed check is recorded
+  (`DEVICE_CHECK_FAILED` with reason `missing`, `invalid` or `unbound` in `auth_events` while `AUTH_EVENTS=on`, else a log line) and
+  the refresh goes ahead, so sessions from before the switch keep working. `enforce`: such a refresh answers 401
+  (`DEVICE_SIGNATURE_REQUIRED`, `DEVICE_SIGNATURE_INVALID`, `DEVICE_BINDING_REQUIRED`) and the app signs out.
+- **Who must be bound:** a session that has a key must sign on every surface. A session without one is refused only on the phone
+  surface: a refresh through `app` (set by Caddy for `m.renoda.app`), or of a session that was signed in there (the surface on the refresh-token row, so a copied phone token cannot be redeemed through a web host instead). The web's cookie sessions are never bound and keep working in `enforce`. Locally
+  and in tests the surface is `all`, so `enforce` refuses unbound sessions only with `X-Renoda-Surface: app`.
+- **Binding** (`POST /auth/device`, bearer): `{ publicKey, proof, platform, hardwareBacked }`. The key is EC P-256 as
+  SubjectPublicKeyInfo (iOS exports a raw point; `DeviceKey.swift` wraps it), anything else is `400 DEVICE_KEY_INVALID`. The proof is
+  a signature over `renoda-device-bind-v1\n<sid>\n<publicKey>`, so only the holder of the key can bind it (`400 DEVICE_PROOF_INVALID`).
+  One key per session (M3 `sid`, a unique column): the same key again is idempotent, another key is `409 DEVICE_ALREADY_BOUND`, and
+  a session can bind only within 20 minutes of its sign-in (long enough for the app to retry a lost bind before its first refresh) (`409 DEVICE_BIND_TOO_LATE`), so a token stolen later cannot attach the
+  thief's key. The app binds from `adoptTokens` (sign-in and both registrations; a password change keeps the `sid` and the key).
+  A session from before the switch therefore stays unbound until its next sign-in (fine in `log`; signed out in `enforce`).
+- **Refresh signature, and why there is no separate challenge:** the body carries `deviceSignature` over
+  `renoda-device-refresh-v1\n<refreshToken>`. The refresh token itself is the server's fresh, single-use challenge: it is random,
+  rotated on every refresh, and presenting it twice is the existing theft alarm. A signature therefore cannot be replayed, and no
+  nonce store or extra round trip is needed (the e2e test replays a used token with its valid signature). The check runs after the
+  token is proven genuine and live and before it is rotated, so a refused refresh neither consumes the token nor raises the alarm.
+  Different tags keep a bind proof from ever counting as a refresh signature.
+- **Keys on the phone** (`apps/mobile/modules/capabilities`, `DeviceKey.swift`, `DeviceKey.kt`; JS in `src/auth/deviceKey.ts`): a new
+  non-exportable key at every sign-in, in the Secure Enclave (iPhone) or the Android keystore (StrongBox when present, else the
+  TEE); a software key only where secure hardware is missing (simulator), reported as `hardwareBacked: false` and recorded on the
+  row and in `DEVICE_BOUND`. Deleted at sign-out, when the session ends, and on a first install (the iOS keychain survives a
+  reinstall). The messages are built in JS; the native code only signs bytes. A key that is gone refreshes unsigned (the server
+  decides); any other signing failure is transient and keeps the session.
+- **Deviation from O3/O9 ("the key itself requires the biometric"):** the key has no biometric requirement. Refresh runs from a timer
+  and on return to the foreground, where a Face ID prompt per refresh would nag or fail. The lock below covers the unlocked phone.
+- **Lock (O9)** (`src/auth/appLock.ts`, `AppLockGate.tsx`, `expo-local-authentication`): for admin and vendor accounts, Face ID,
+  fingerprint or the phone's passcode when the app comes back after three minutes or more in the background, and when it starts with
+  a stored session; not after a fresh sign-in. Customers are never locked (the plan asks only for admins and vendors). Active only
+  while the session is bound, i.e. only while `DEVICE_BINDING` is not `off`; not on the web; not on a phone with no passcode at all
+  (nothing to ask for). "Sign out" is offered on the lock screen.
+- **Table** `devices` (migration `20261201160000_device_binding`, additive): user, session id, public key, platform, hardware flag,
+  created and last used. Deleted at sign-out of the session, by the hourly sweep after 90 days unused, and with the account (cascade).
+- **Tests:** `apps/api/test/device-binding.e2e.ts` (every mode: without, with a wrong and with the right signature; old sessions in
+  `log`; web cookie sessions in `enforce`; bind rules; replay; sign-out and sweep), `src/auth/device/device-signature.spec.ts`;
+  mobile Jest `deviceBinding.test.ts`, `appLock.test.ts`; Swift host test `tests/run-host-tests.sh devicekey` (SPKI wrapping and the
+  DER signature with a software key, checked against CryptoKit; runs on a Mac, not on the Ubuntu CI). Not testable without a real
+  phone: the Secure Enclave and Android keystore themselves, the keychain/keystore lifetime across restarts and reinstalls, the
+  Kotlin code (no Android project or Kotlin compiler in this repo's checks), Face ID and the fingerprint prompt.
+- **App release:** binding and the lock need a new app build. Old builds never bind: in `log` they keep working (recorded as
+  `unbound`); in `enforce` they are signed out on the phone. So `enforce` waits until the new build is on every admin's and
+  vendor's phone (and on every phone, since customers' phone sessions are bound too).
+
 **KVKK note.** The sign-in log is personal data (an account, a coarse address, a country, a device label, times). Purpose:
 account security (spotting and stopping someone else's access), the legitimate-interest basis. It is kept 90 days (MD6),
 then deleted automatically; deleted with the account; never sold or shared; readable by the account owner (the session
@@ -501,6 +550,11 @@ list) and by admins only through the session routes. Kept small on purpose: no f
 device identifier, no e-mail of an address without an account. The privacy notice must say this (one paragraph: what,
 why, 90 days) before `AUTH_EVENTS` is switched on in production; that text is for the founder or the lawyer, not part of
 this change.
+
+M5 adds one item: per signed-in phone session, the public half of a key the phone created for that session (`devices`). It is
+not a hardware or advertising identifier (a new key is made at every sign-in and it cannot be linked across sign-ins), and it is
+deleted at sign-out, after 90 days unused, or with the account. The privacy paragraph should mention it in one sentence before
+`DEVICE_BINDING` is switched on in production.
 
 ### Decisions for the founder
 
@@ -589,3 +643,11 @@ ayarında tek anahtar var: `STEP_UP`. Önce `STEP_UP=log` (hiçbir şey sorulmaz
 geçer; kayıtları görmek için `AUTH_EVENTS=on` da açık olmalı), birkaç gün kayıtlara bakılır, sonra `STEP_UP=enforce` (gerçekten
 sorulur). Telefonda kodun uygulamanın kendi penceresinde sorulması için uygulamanın yeni sürümü gerekir; eski sürümde bu
 işlemler "uygulamayı güncelle ya da bilgisayardan yap" der, geri kalan her şey aynı çalışır.
+
+**5. madde (M5) hazır, kapalı duruyor.** Telefonda giriş yapınca uygulama, telefonun güvenli donanımında (iPhone'da Secure
+Enclave, Android'de donanım anahtar deposu) dışarı çıkarılamayan bir anahtar oluşturur ve oturumu bu anahtara bağlar. Oturumu
+yenilemek için her seferinde bu anahtarla imza gerekir; biri oturum bilgisini kopyalasa bile başka bir cihazdan kullanamaz.
+Yönetici ve satıcı hesaplarında, uygulama üç dakikadan uzun arka planda kaldıysa ya da yeniden açıldıysa Face ID, parmak izi
+veya telefon şifresi sorulur. Açmak için sunucu ayarında tek anahtar var: `DEVICE_BINDING`. Önce `DEVICE_BINDING=log` (kimse
+reddedilmez, yalnızca imzasız ya da yanlış imzalı yenilemeler kayda geçer), yeni uygulama sürümü herkesin telefonuna gelince
+`DEVICE_BINDING=enforce`. Eski sürüm uygulamalar `enforce` açılınca telefonda oturumdan çıkar; web sitesi etkilenmez.

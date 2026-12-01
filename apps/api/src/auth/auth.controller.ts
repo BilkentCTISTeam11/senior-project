@@ -136,7 +136,11 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
     const presented = dto.refreshToken ?? (req.cookies?.[REFRESH_COOKIE] as string | undefined) ?? '';
-    const tokens = await this.auth.refresh(presented, req.headers['user-agent'], { surface: requestSurface(req), client: clientInfo(req) });
+    const tokens = await this.auth.refresh(presented, req.headers['user-agent'], {
+      surface: requestSurface(req),
+      client: clientInfo(req),
+      deviceSignature: dto.deviceSignature,
+    });
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }

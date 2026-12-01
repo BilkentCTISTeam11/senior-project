@@ -17,6 +17,8 @@ const config: ExpoConfig = {
     bundleIdentifier: 'com.keyif.app',
     infoPlist: {
       NSCameraUsageDescription: cameraEnglish.NSCameraUsageDescription,
+      // M5: the admin and vendor lock screen (expo-local-authentication).
+      NSFaceIDUsageDescription: cameraEnglish.NSFaceIDUsageDescription,
       CFBundleAllowMixedLocalizations: true,
       // Explicit HTTP exception for the configured dev asset origin; HTTPS assets work everywhere.
       ...(arAssetOrigin ? { KeyifARAssetOrigin: arAssetOrigin } : {}),
@@ -38,6 +40,7 @@ const config: ExpoConfig = {
       },
     ],
     'expo-secure-store',
+    ['expo-local-authentication', { faceIDPermission: cameraEnglish.NSFaceIDUsageDescription }],
     'expo-web-browser',
     '@maplibre/maplibre-react-native',
     [

@@ -18,6 +18,7 @@ import { isCustomer } from '../auth/roles';
 import { useHomeCaptureUploads } from '../capture/useHomeCaptureUploads';
 import { installDetectorModelSessionClear } from '../capture/detectorState';
 import { DetectorConsentSweep } from '../capture/DetectorConsentSweep';
+import { AppLockGate } from '../auth/AppLockGate';
 
 void SplashScreen.preventAutoHideAsync();
 // Sign-out and account switches remove the detector model, whether or not the capture screen was opened.
@@ -103,6 +104,8 @@ export default function RootLayout() {
           </Stack.Protected>
         </Stack>}
         {customer && status === 'authenticated' && <DetectorConsentSweep />}
+        {/* M5: Face ID / passcode lock for admin and vendor accounts (only while DEVICE_BINDING is on). */}
+        <AppLockGate />
         <ToastViewport />
         <StatusBar style="dark" />
       </SafeAreaProvider>

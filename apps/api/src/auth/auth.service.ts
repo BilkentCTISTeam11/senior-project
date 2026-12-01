@@ -44,6 +44,7 @@ import { type Amr, MfaService } from './mfa/mfa.service';
 import { AuthEventsService, NOT_CLOSED_REMOTELY, REVOKE_REMOTE } from './events/auth-events.service';
 import { type ClientInfo } from './events/client-info';
 import { LoginBackoff } from './events/login-backoff';
+import { DeviceService } from './device/device.service';
 
 /**
  * Where and when the session being minted started. M1: `signedInAt` (epoch seconds) is copied forward through rotation.
@@ -107,6 +108,7 @@ export class AuthService {
     private readonly mfa: MfaService,
     private readonly events: AuthEventsService,
     private readonly backoff: LoginBackoff,
+    private readonly devices: DeviceService,
   ) {}
 
   // ───────────────────────── registration ─────────────────────────
@@ -393,8 +395,11 @@ export class AuthService {
     return this.issueTokens(await this.principal(user.id), userAgent, () => invalid, { surface: ctx.surface, client: ctx.client });
   }
 
-  /** Rotating refresh: the presented token is revoked and a new pair is issued. */
-  async refresh(refreshToken: string, userAgent?: string, ctx: MintContext = {}): Promise<TokenPair> {
+  /**
+   * Rotating refresh: the presented token is revoked and a new pair is issued. M5: a session bound to a phone key must also carry
+   * the key's signature over the token (`deviceSignature`, checked by {@link DeviceService.checkRefresh} before rotation).
+   */
+  async refresh(refreshToken: string, userAgent?: string, ctx: MintContext & { deviceSignature?: string } = {}): Promise<TokenPair> {
     let payload: RefreshTokenPayload;
     try {
       payload = await this.jwt.verifyAsync<RefreshTokenPayload>(refreshToken, {
@@ -426,6 +431,16 @@ export class AuthService {
       throw new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
     }
 
+    // M5: after the token is proven genuine and live, before it is rotated, so a refused refresh does not consume it.
+    await this.devices.checkRefresh({
+      userId: row.userId,
+      sessionId: payload.sid ?? row.sessionId ?? undefined,
+      mintedSurface: row.surface,
+      refreshToken,
+      signature: ctx.deviceSignature,
+      surface: ctx.surface,
+      client: ctx.client,
+    });
     await this.prisma.refreshToken.update({ where: { id: row.id }, data: { revokedAt: new Date() } });
     const account = await this.prisma.user.findUnique({ where: { id: row.userId }, include: { adminMember: { select: { status: true } } } });
     const expired = () => new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
@@ -450,10 +465,12 @@ export class AuthService {
         secret: this.config.jwt.refreshSecret,
         ignoreExpiration: true,
       });
-      await this.prisma.refreshToken.updateMany({
+      const revoked = await this.prisma.refreshToken.updateMany({
         where: { id: payload.jti, revokedAt: null },
         data: { revokedAt: new Date() },
       });
+      // M5: the session is over; its phone key goes with it (only when this token really ended it).
+      if (revoked.count > 0) await this.devices.forgetSession(payload.sid);
     } catch {
       /* already invalid */
     }

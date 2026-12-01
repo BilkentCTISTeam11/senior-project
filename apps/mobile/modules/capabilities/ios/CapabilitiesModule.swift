@@ -113,6 +113,19 @@ public class CapabilitiesModule: Module {
     }.runOnQueue(.main)
     // The detector model store is a single-flight actor; these never block or fail a capture. The request carries a
     // presigned link: it is validated natively and never logged or echoed back.
+    // M5: the session's device key (ios/DeviceKey.swift). Results are plain objects: { ok, ... } or { ok: false, code }.
+    AsyncFunction("deviceKeyCreate") { () -> [String: Any] in
+      do {
+        let made = try DeviceKeyStore().create()
+        return ["ok": true, "publicKey": made.publicKey, "hardwareBacked": made.hardwareBacked]
+      } catch { return ["ok": false, "code": "FAILED"] }
+    }
+    AsyncFunction("deviceKeySign") { (message: String) -> [String: Any] in
+      do { return ["ok": true, "signature": try DeviceKeyStore().sign(Data(message.utf8))] }
+      catch DeviceKeyError.noKey { return ["ok": false, "code": "NO_KEY"] }
+      catch { return ["ok": false, "code": "FAILED"] }
+    }
+    AsyncFunction("deviceKeyDelete") { () -> Bool in DeviceKeyStore().delete() }
     AsyncFunction("ensureDetectorModel") { (request: [String: Any]) async -> [String: Any] in
       guard let request = DetectorModelRequest(request) else {
         return DetectorModelStatus(state: .error, code: "INVALID_REQUEST").json

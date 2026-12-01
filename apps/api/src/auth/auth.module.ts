@@ -13,11 +13,13 @@ import { SessionsController } from './events/sessions.controller';
 import { StepUpController } from './step-up/step-up.controller';
 import { StepUpGuard } from './step-up/step-up.guard';
 import { StepUpService } from './step-up/step-up.service';
+import { DeviceController } from './device/device.controller';
+import { DeviceService } from './device/device.service';
 
 @Global()
 @Module({
   imports: [JwtModule.register({})],
-  controllers: [AuthController, SessionsController, StepUpController],
+  controllers: [AuthController, SessionsController, StepUpController, DeviceController],
   providers: [
     AuthService,
     MfaService,
@@ -28,10 +30,12 @@ import { StepUpService } from './step-up/step-up.service';
     // M4: the route guard of @StepUp() (not global: it runs after the global guards).
     StepUpService,
     StepUpGuard,
+    // M5: phone keys that sessions are bound to.
+    DeviceService,
     // Order matters: authenticate first, then authorise by role.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
   ],
-  exports: [AuthService, MfaService, AuthEventsService, AuthEventsSweep, LoginBackoff, StepUpService, StepUpGuard, JwtModule],
+  exports: [AuthService, MfaService, AuthEventsService, AuthEventsSweep, LoginBackoff, StepUpService, StepUpGuard, DeviceService, JwtModule],
 })
 export class AuthModule {}

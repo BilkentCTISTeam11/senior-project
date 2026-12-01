@@ -1,4 +1,12 @@
 {
+  "appLock": {
+    "title": "Renoda kilitli",
+    "body": "Bu telefonda yönetici veya mağaza hesabını açmak için kimliğini doğrula.",
+    "prompt": "Renoda kilidini aç",
+    "cancel": "Vazgeç",
+    "unlock": "Kilidi aç",
+    "signOut": "Çıkış yap"
+  },
   "stepUp": {
     "title": "Sen olduğunu doğrula",
     "totpIntro": "Bu önemli bir işlem. Doğrulama uygulamandaki 6 haneli kodu gir.",

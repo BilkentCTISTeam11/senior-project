@@ -1,5 +1,6 @@
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { AppConfigService } from '../../config/app-config.service';
+import { DeviceService } from '../device/device.service';
 import { AuthEventsService } from './auth-events.service';
 
 export const AUTH_EVENTS_SWEEP_INTERVAL_MS = 60 * 60_000;
@@ -18,6 +19,7 @@ export class AuthEventsSweep implements OnApplicationBootstrap, OnModuleDestroy 
   constructor(
     private readonly events: AuthEventsService,
     private readonly config: AppConfigService,
+    private readonly devices: DeviceService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -34,7 +36,11 @@ export class AuthEventsSweep implements OnApplicationBootstrap, OnModuleDestroy 
   }
 
   runOnce(now = new Date()): Promise<{ events: number; tokens: number }> {
-    this.running ??= this.events.purgeExpired(now).finally(() => {
+    // M5: phone keys unused for 90 days go with the same sweep (whatever DEVICE_BINDING says).
+    this.running ??= Promise.all([this.events.purgeExpired(now), this.devices.purgeStale(now)]).then(([r, devices]) => {
+      if (devices) this.log.log({ event: 'devices.purged', devices });
+      return r;
+    }).finally(() => {
       this.running = null;
     });
     return this.running;
