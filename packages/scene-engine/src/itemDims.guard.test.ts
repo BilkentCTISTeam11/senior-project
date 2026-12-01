@@ -68,6 +68,9 @@ const ALLOWED: [string, string, string, number?][] = [
   ["packages/scene-engine/src/runs/structural.ts", "const known = templates?.get(m.item.productId);", "run member line kind (a storage run, CV3-09 R10)"],
   ["packages/scene-engine/src/storage/front.ts", "const plan = moduleCarcassPlan(templates.get(member.item.productId), member.item.productId, config);", "the member's template for its door and drawer geometry (CV3-09 §4.8); its size comes from its config"],
   ["packages/scene-engine/src/storage/plan.ts", "const entry = productId === undefined ? undefined : catalog.get(productId);", "a storage template of the plan request (CV3-09 §4.11); no catalogue size is read"],
+  // CV3-09s (s-3): a shelf host reads the storage module's template for its module type and carcass plan; the size is its config.
+  ["packages/scene-engine/src/storage/shelfHost.ts", "const entry = templates?.get(item.productId);", "a storage host's template: module type (storage or not); no item size"],
+  ["packages/scene-engine/src/storage/shelfHost.ts", "const plan = moduleCarcassPlan(templates!.get(item.productId), item.productId, item.config);", "the host's template for its carcass and interior cells (CV3-09s); its size comes from its config"],
   ["packages/scene-engine/src/runs/parts.ts", "const first = l.members.map((m) => templates.get(m.item.productId)).find((e) => e !== undefined);", "run line options and carcass (CV3-04 §3 finishes)"],
   ["packages/scene-engine/src/runs/referencePrice.ts", "const entry = templates.get(item.productId);", "module type, line options and revision of a configured module; the size comes from item.config (CV3-05a5a)"],
   ["packages/scene-engine/src/runs/runCost.ts", "const lineId = l.members.map((m) => templates.get(m.item.productId)?.lineId).find((id): id is string => id !== undefined);", "run line (CV3-04 §7)"],
