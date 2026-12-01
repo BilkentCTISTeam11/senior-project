@@ -1537,6 +1537,13 @@ function adaptSavedScene(
   return scene;
 }
 
+/** CV3-09s: `reseated` with every item of `carried` it dropped put back where `carried` had it (order kept). */
+function keepRemoved(carried: SceneDocument, reseated: SceneDocument): SceneDocument {
+  if (reseated.items.length === carried.items.length) return reseated;
+  const byId = new Map(reseated.items.map((item) => [item.id, item]));
+  return { ...reseated, items: carried.items.map((item) => byId.get(item.id) ?? item) };
+}
+
 /**
  * Task 61 (B4): how a scene follows a room edit, shared by `setRoom` (scene and every undo/redo entry) and the room
  * form's impact preview (`roomChangeImpact`). Order: re-attach wall items (CV2-12b) -> keep hanging drops (D1/D4, only
@@ -1577,8 +1584,9 @@ export function relevelForRoom(
   // MOD-7 7a-5: the previous floor tells a wall moved flush to a group (re-clamped 5 mm off) from an unrelated edit.
   const carried = carryAndRelevel(newRoom, products, original, next, false).scene!;
   // CV3-09s §3.5: a storage run the room edit moved puts its guests back on a level that still holds them (a room edit cannot be
-  // refused, so no notice: validation reports what is left).
-  const reseated = runs ? reseatShelfGuests(original, carried, { room: newRoom, products: dimsOf(products), templates: runs.templates }).scene : carried;
+  // refused, so no notice: validation reports what is left). A guest the re-seat would remove (no floor spot in the room) is kept as
+  // carried instead: a room edit never deletes silently, the BLOCK shows it (provisional, owner Q2).
+  const reseated = runs ? keepRemoved(carried, reseatShelfGuests(original, carried, { room: newRoom, products: dimsOf(products), templates: runs.templates }).scene) : carried;
   return reclampGroups(reseated, newRoom, modular, oldRoom?.floorPolygon);
 }
 
