@@ -385,10 +385,11 @@ export function createTvWall(wallId: string): TvWallResult {
   const before = { scene: s.scene, past: s.past, future: s.future, validation: s.validation, dirty: s.dirty };
   notify(null);
   if (!commitChecked([...zones, ...sides.slice(0, 1), centre, ...sides.slice(1)], centreId, notify)) return null;
-  const r = ed().createStorage(draft);
+  // The plan's placement quota applies like in the storage flow (the server refuses a save over it).
+  const r = ed().createStorage(draft, s.placementLimit ?? null);
   if (!r.ok) {
     useEditorStore.setState(before);
-    notify({ code: 'tvNoRoom' });
+    notify(r.refusal.key === 'editor.placementLimit' ? { code: 'tvLimit', params: { limit: Number(r.refusal.params?.limit ?? 0) } } : { code: 'tvNoRoom' });
     return null;
   }
   useEditorStore.setState((st) => ({ past: st.past.slice(0, -1) }));

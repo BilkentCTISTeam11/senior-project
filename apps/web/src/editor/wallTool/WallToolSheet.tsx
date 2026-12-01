@@ -52,7 +52,7 @@ import { WallEstimateChip } from './WallEstimate';
 /** Phone: the sheet leaves the top 45 % to the 3D view, where the camera puts the treatment. */
 const HALF_RATIO = 0.55;
 /** The tool's own notice codes (`editor.wallTool.errors.*`); the rest are the wall editor's or layer issues. */
-const TOOL_CODES = new Set(['wallFull', 'spanShort', 'halfRange', 'recessCap', 'recessNoRoom', 'recessSmall', 'tvLoading', 'tvUnavailable', 'tvNoRoom']);
+const TOOL_CODES = new Set(['wallFull', 'spanShort', 'halfRange', 'recessCap', 'recessNoRoom', 'recessSmall', 'tvLoading', 'tvUnavailable', 'tvNoRoom', 'tvLimit']);
 const LED_CHOICES = ['NONE', 'TOP', 'BOTTOM', 'BOTH'] as const;
 type LedChoice = (typeof LED_CHOICES)[number];
 

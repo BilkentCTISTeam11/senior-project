@@ -6833,7 +6833,8 @@
         "recessSmall": "Niş en az {{min}} cm olmalı.",
         "tvLoading": "Dolap kataloğu yükleniyor; birazdan tekrar dene.",
         "tvUnavailable": "TV ünitesi şu anda eklenemiyor.",
-        "tvNoRoom": "Bu duvarda TV ünitesi ve paneller için yeterli boş yer yok."
+        "tvNoRoom": "Bu duvarda TV ünitesi ve paneller için yeterli boş yer yok.",
+        "tvLimit": "Planınız bu tasarımda en fazla {{limit}} ürüne izin veriyor; TV ünitesi eklenemedi."
       },
       "estimate": {
         "title": "Duvar (tahmini)",

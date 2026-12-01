@@ -6841,7 +6841,8 @@
         "recessSmall": "A niche must be at least {{min}} cm.",
         "tvLoading": "The storage catalogue is loading; try again in a moment.",
         "tvUnavailable": "A TV unit cannot be added right now.",
-        "tvNoRoom": "This wall has no room for the TV unit and the panels."
+        "tvNoRoom": "This wall has no room for the TV unit and the panels.",
+        "tvLimit": "Your plan allows at most {{limit}} items in this design; the TV unit could not be added."
       },
       "estimate": {
         "title": "Walls (estimate)",

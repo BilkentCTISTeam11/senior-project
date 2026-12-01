@@ -154,6 +154,23 @@ describe('TV duvarı', () => {
     await act(async () => s().undo());
     expect(treated()).toHaveLength(0);
     expect(runMembers()).toHaveLength(0);
+    // Redo brings all of it back in one step.
+    await act(async () => s().redo());
+    expect(treated()).toHaveLength(3);
+    expect(runMembers()).toHaveLength(1);
+  });
+
+  it('keeps the plan placement limit like the storage flow: over it, nothing is laid and the tool says why', async () => {
+    useEditorStore.setState({ placementLimit: 0 });
+    useWallTool.getState().start('lambri', null, 'tv');
+    await render(<WallToolSheet onClose={() => {}} />);
+    const steps = s().past.length;
+    await click(button('Duvar 1'));
+    expect(q('wall-tool-notice')!.dataset.code).toBe('tvLimit');
+    expect(treated()).toHaveLength(0);
+    expect(runMembers()).toHaveLength(0);
+    expect(s().past.length).toBe(steps);
+    useEditorStore.setState({ placementLimit: undefined });
   });
 
   it('"Hepsini sil" removes the panels in one commit; the TV unit stays a storage run; the hub lists one TV duvarı row', async () => {
