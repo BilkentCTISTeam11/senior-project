@@ -11,7 +11,7 @@
  * DRAWER_FRONT / SLIDING_PANEL fronts by motion group, the outer rectangle of each, at the front finish tier and
  * `frontStyleBp`; an internal drawer front behind a door or panel is not front area, the drawer line covers it), `glass` and `mirror` (the glass and mirror fronts, at their own rate instead of the finish rate),
  * `sliding` (per panel) and `track` (metres of track), `shelves`, `rails`, `drawers`, `handles`, `filler`, `endPanel`.
- * `led` (CV3-09r-6, only when the module has the LED option): metres of LED strip at `STORAGE_LED_PER_M_KURUS`.
+ * `led` (CV3-09r-6, only when the module has the LED option): metres of LED strip at `LED_STRIP_PER_M_KURUS` (alias `STORAGE_LED_PER_M_KURUS`).
  * The decorative fill, the metal colour and the glass tint are not priced (§5).
  */
 import { isStorageModuleType, tierRate, type ConfigLineOptions, type PlacedItem, type StorageRateCardV1 } from '@keyif/scene-schema';
@@ -22,11 +22,14 @@ import type { TemplateCatalogEntry } from '../templateCatalog';
 import type { ReferencePriceLine } from './referencePrice';
 
 /**
- * CV3-09r-6: the LED strip option per metre of strip (profile, diffuser, LED tape and its share of the driver), in kuruş. An engine
- * constant, not a rate card field, until the owner sets the price (a card field would need a card revision).
+ * CV3-09r-6 / CV3-10 §4.2: one built-in LED strip per metre (profile, diffuser, LED tape and its share of the driver), in kuruş, shared by
+ * storage modules, wall panels and recesses so every strip costs the same per metre. An engine constant, not a rate card field, until the
+ * owner sets the price (a card field would need a card revision).
  */
 // TODO(owner Q1): price — placeholder 450 TL per metre of strip.
-export const STORAGE_LED_PER_M_KURUS = 45_000;
+export const LED_STRIP_PER_M_KURUS = 45_000;
+/** CV3-09r-6 name of `LED_STRIP_PER_M_KURUS`, kept as an alias (same value, so every storage price is unchanged). */
+export const STORAGE_LED_PER_M_KURUS = LED_STRIP_PER_M_KURUS;
 
 /** 0.1 mm units per square metre. */
 const UNITS2_PER_M2 = PART_UNITS_PER_METRE * PART_UNITS_PER_METRE;
@@ -155,7 +158,7 @@ export function storageModuleLine(item: PlacedItem, entry: TemplateCatalogEntry,
     out.rails = kurusOfLength(card.railPerMKurus, parts.filter((p) => p.role === 'HANGING_RAIL').reduce((sum, p) => sum + runLength(p, type), 0));
     out.drawers = card.drawerKurus * drawers;
     const ledLength = parts.filter((p) => p.role === 'LED_STRIP').reduce((sum, p) => sum + runLength(p, type), 0);
-    if (ledLength > 0) out.led = kurusOfLength(STORAGE_LED_PER_M_KURUS, ledLength);
+    if (ledLength > 0) out.led = kurusOfLength(LED_STRIP_PER_M_KURUS, ledLength);
     // A sliding panel's edge grip is part of the panel (it is drawn whatever handle the line offers).
     const handles = parts.filter((p) => p.role === 'HANDLE' && !p.key.startsWith('grip-')).length;
     const handle = tierRate(card.tiers.handle, tierOf(entry.lineOptions, 'handle', resolved.handle));
