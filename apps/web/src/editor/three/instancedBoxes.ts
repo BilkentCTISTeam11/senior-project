@@ -3,7 +3,9 @@
  * stacks, garments), written so slat panels (the next track) can reuse it. One `InstancedMesh` is one draw call however many
  * instances it shows; `count` is set (not hidden per instance), so a hidden zone costs nothing.
  */
-import { Color, InstancedBufferAttribute, InstancedMesh, MeshStandardMaterial, type BufferGeometry } from 'three';
+import { Color, InstancedBufferAttribute, InstancedMesh, MeshStandardMaterial, type BufferGeometry, type Texture } from 'three';
+import { CABINET_FINISH_LOOKS } from '../materials';
+import { cabinetEnvStrength } from './cabinetMaterials';
 
 /**
  * The fill palette, indexed by the fill's `tint` (engine `FILL_PALETTE_SIZE` entries): 0..15 the muted general tints (linen, boxes,
@@ -25,8 +27,28 @@ const PALETTE_RGB = FILL_PALETTE.map((hex) => {
   return [c.r, c.g, c.b] as const;
 });
 
-/** One material per kind and item: item fade writes the opacity of every material it finds, so none may be shared. */
-export const createFillMaterial = (): MeshStandardMaterial => new MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, metalness: 0 });
+/** CV3-09r review: the albedo the environment strength is cut by for the fill (a mid value: deep spines and garments next to linen). */
+export const FILL_ENV_ALBEDO = 0.3;
+
+/**
+ * One material per kind and item: item fade writes the opacity of every material it finds, so none may be shared. With the shared
+ * room `environment` the fill is lit like a matte cabinet surface (09r-1), so books and garments next to the env-lit carcass do not
+ * fall to black in a room without a window; the env map and program stay shared, the strength follows day and night through
+ * `useCabinetEnvIntensity`, and the Render view drops the env map (`renderOriginal`) like on the cabinet materials.
+ */
+export function createFillMaterial(environment: Texture | null = null): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, metalness: 0 });
+  if (environment) {
+    const look = CABINET_FINISH_LOOKS.matte;
+    const data = material.userData as Record<string, unknown>;
+    data.renderOriginal = { metalness: material.metalness, envMapIntensity: material.envMapIntensity };
+    data.cabinetEnvIntensity = look.envIntensity;
+    data.cabinetAlbedo = FILL_ENV_ALBEDO;
+    material.envMap = environment;
+    material.envMapIntensity = cabinetEnvStrength(look.envIntensity, FILL_ENV_ALBEDO, 'SUN');
+  }
+  return material;
+}
 
 /** An instanced mesh for `capacity` instances, none shown yet. It never takes a ray (the fill is not selectable) and is not culled by its unit bounds. */
 export function createInstancedBoxes(geometry: BufferGeometry, material: MeshStandardMaterial, capacity: number, name: string): InstancedMesh {

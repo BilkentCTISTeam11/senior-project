@@ -116,9 +116,11 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   const fill = useMemo(() => {
     if (!layout || !input.interior) return null;
     const behindPanels = input.moduleType === 'STORAGE_SLIDING' && input.options.panelMix !== 'alt-glass';
-    return new StorageFill({ parts: layout.parts, interior: input.interior, groups: motion, seed: item.id, decor, behindPanels, glassTint });
-  }, [layout, input.interior, input.moduleType, input.options.panelMix, motion, item.id, decor, glassTint]);
+    return new StorageFill({ parts: layout.parts, interior: input.interior, groups: motion, seed: item.id, decor, behindPanels, glassTint, environment });
+  }, [layout, input.interior, input.moduleType, input.options.panelMix, motion, item.id, decor, glassTint, environment]);
   useEffect(() => () => fill?.dispose(), [fill]);
+  const fillMaterials = useMemo(() => fill?.materialRecord() ?? {}, [fill]);
+  useCabinetEnvIntensity(fillMaterials);
   useLayoutEffect(() => {
     if (!fill) return;
     fill.update(animator.step(performance.now()));

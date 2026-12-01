@@ -7,7 +7,7 @@
  * first frame of the opening to the last of the closing). A sliding module's panels cover every zone (`behindPanels`, false for
  * `alt-glass`, as in the closed mesh filter). Instances are written by `InstanceWriter`; counts are set, never hidden per instance.
  */
-import { Group, type InstancedMesh, type BufferGeometry } from 'three';
+import { Group, type InstancedMesh, type BufferGeometry, type MeshStandardMaterial, type Texture } from 'three';
 import {
   FILL_BOX_MESH,
   FILL_CAPS,
@@ -135,6 +135,8 @@ export interface StorageFillInput {
   decor: 'auto' | 'none';
   behindPanels: boolean;
   glassTint: string | undefined;
+  /** CV3-09r review: the shared room environment (as on the cabinet materials); absent or null = unlit by it. */
+  environment?: Texture | null;
 }
 
 export class StorageFill {
@@ -161,7 +163,7 @@ export class StorageFill {
     for (const g of fillGroups(all)) {
       const list = all.filter((i) => i.kind === g.kind);
       const geometry = toGeometry(g.kind === 'BOX' ? FILL_BOX_MESH : FILL_GARMENT_MESH);
-      const material = createFillMaterial();
+      const material = createFillMaterial(input.environment ?? null);
       const mesh = createInstancedBoxes(geometry, material, g.count, `storage-fill-${g.kind.toLowerCase()}`);
       this.materials.set(g.kind, material);
       this.kinds.set(g.kind, { mesh, geometry, matrices: g.matrices, tints: g.tints, zones: list.map((i) => i.zone), stacks: list.map((i) => stackOf.get(i)), writer: new InstanceWriter(mesh) });
@@ -169,6 +171,11 @@ export class StorageFill {
       this.group.add(mesh);
     }
     this.update({});
+  }
+
+  /** The fill's materials by kind (for the day/night environment strength). */
+  materialRecord(): Record<string, MeshStandardMaterial> {
+    return Object.fromEntries(this.materials);
   }
 
   /** The scene cap: a disabled fill draws nothing but keeps counting what it would show. */

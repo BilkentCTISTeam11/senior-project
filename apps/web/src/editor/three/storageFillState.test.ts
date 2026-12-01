@@ -1,16 +1,17 @@
 import { FILL_GARMENT_TINTS, FILL_HANGER_TINTS, FILL_PALETTE_SIZE, FILL_SPINE_TINTS, carcassLayout, storageMotion } from '@keyif/scene-engine';
-import { Color } from 'three';
+import { Color, Texture, type MeshStandardMaterial } from 'three';
+import { setCabinetEnvIntensity } from './cabinetMaterials';
 import { FILL_PALETTE } from './instancedBoxes';
 import { describe, expect, it } from 'vitest';
 import { configuredModulePlan } from './ConfiguredItemMesh';
 import { StorageFill } from './storageFillState';
 import { storageCatalog, storageItem, storageProductId } from './storageTestKit';
 
-function bookcaseFill() {
+function bookcaseFill(environment: Texture | null = null) {
   const item = storageItem('kitaplik', 'k1');
   const plan = configuredModulePlan(storageCatalog().get(storageProductId('kitaplik')), item.productId, item.config!)!;
   const layout = carcassLayout(plan.input);
-  return new StorageFill({ parts: layout.parts, interior: plan.input.interior!, groups: storageMotion(layout, plan.input.interior), seed: item.id, decor: 'auto', behindPanels: false, glassTint: undefined });
+  return new StorageFill({ parts: layout.parts, interior: plan.input.interior!, groups: storageMotion(layout, plan.input.interior), seed: item.id, decor: 'auto', behindPanels: false, glassTint: undefined, environment });
 }
 
 describe('StorageFill', () => {
@@ -28,6 +29,33 @@ describe('StorageFill', () => {
     expect(count).toBeGreaterThan(0);
     fill.dispose();
     expect(fill.group.children.length).toBe(count);
+  });
+});
+
+describe('fill environment (CV3-09r review)', () => {
+  it('without the room environment the fill materials are unchanged (no env map)', () => {
+    const fill = bookcaseFill();
+    for (const m of Object.values(fill.materialRecord())) expect(m.envMap).toBeNull();
+  });
+
+  it('with it, every fill material shares the one env map, is lit like a matte cabinet surface and follows day and night', () => {
+    const env = new Texture();
+    const fill = bookcaseFill(env);
+    const materials = Object.values(fill.materialRecord());
+    expect(materials.length).toBeGreaterThan(0);
+    for (const m of materials) {
+      expect(m.envMap).toBe(env);
+      expect(m.envMapIntensity).toBeGreaterThan(0);
+      expect(m.userData.renderOriginal).toEqual({ metalness: 0, envMapIntensity: 1 });
+    }
+    const day = materials[0]!.envMapIntensity;
+    setCabinetEnvIntensity(materials as MeshStandardMaterial[], 'MOON');
+    expect(materials[0]!.envMapIntensity).toBeLessThan(day);
+    // dispose releases the materials, never the shared environment.
+    let disposed = false;
+    env.addEventListener('dispose', () => (disposed = true));
+    fill.dispose();
+    expect(disposed).toBe(false);
   });
 });
 
