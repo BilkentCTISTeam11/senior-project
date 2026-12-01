@@ -324,6 +324,31 @@ A lighter, slightly rounded band along every panel edge, drawn in the fragment s
   web `storageInteriorLight.test.ts`, `storageInterior.test.ts` (`setLed`), `StorageSheet.ui.test.tsx` (toggle). Not done: GPU / Mac
   screenshot of an open dark wardrobe (the "done when" check), phone gate (LED strips off on phone is the §5 fallback), owner price.
 
+## 6h. 09r-7 as built (2026-12-01): glass and mirror
+
+Kitchen and storage glass share `createCabinetMaterial`, so both got the upgrade.
+
+- Glass (`glassMaterial.ts` `applyGlassFresnel`, wired in `cabinetMaterials.ts` for every see-through look when the room environment is on):
+  a fragment patch before `opaque_fragment` raises the pane's alpha towards opaque with Schlick's `(1 - n·v)^5` and drops the diffuse part
+  by the same term, so at a grazing angle the pane shows the shared room environment's reflection (no milky edge) and head-on stays as
+  clear as before. The raise is relative to the tint's own opacity (uniform `glassEdgeGain = 1 / opacity`), so an item fade still fades
+  it and clear, bronze and fume share one program (`cabinet-glass-fresnel-v1`). Glass strength 0.8 -> 1.0 (`CABINET_FINISH_LOOKS`).
+- Mirror (`materials.ts`): metalness 0.9 -> 1, roughness 0.04 -> 0.02, env 1.0. `renderOriginal` now keeps metalness 1 for the mirror
+  class only, so the Render view's tracer also sees a mirror (before it got a plain light-grey dielectric). The storage mirror mesh is
+  `cabinet-mirror` (not glass-named, opaque), so the tracer does not turn it into glass.
+- Night: nothing new. The glass edge and the mirror show only the environment, whose strength the 09m night rule already cuts
+  (light ratio squared, no colour cut for glass/mirror), so neither glows at night.
+- Render view: glass still becomes Physical transmission 1 (`toGlass` builds a fresh material, the patch never reaches the tracer).
+- Budget: no texture, no draw call; one extra shader program (glass panes) compiled once.
+- Tests: `glassMaterial.test.ts` (patch splice), `cabinetMaterials.test.ts` (patch on panes only, mirror values, night dim),
+  `buildRenderScene.test.ts` (mirror stays metal 1 in the tracer, patched glass still converts). Two stale 09r-5 handle values in
+  `buildRenderScene.test.ts` (metalness 1, roughness 0.38) were refreshed.
+
+Not verified: the GPU look (strength of the grazing reflection, whether the mirror's pale tint reads right in a real room). Check on a
+real GPU: orbit a vitrine to a shallow angle (the pane should turn reflective at the edge of view), a mirror door (sharp room
+reflection), then night (both dim, nothing glows) and the Render view (glass transparent, mirror reflective). To tune, change only the
+`glass` / `mirror` rows of `CABINET_FINISH_LOOKS`.
+
 ## 7. Owner questions
 
 **Decisions (owner, 2026-11-28):**
