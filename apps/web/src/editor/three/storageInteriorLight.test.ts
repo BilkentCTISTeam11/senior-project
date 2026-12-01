@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MeshStandardMaterial, Texture } from 'three';
-import { INTERIOR_LIFT, LED_LOOK, applyInteriorLift, createLedMaterial, interiorLiftIntensity } from './storageInteriorLight';
+import { Box3, MeshStandardMaterial, ShaderLib, Texture, Vector3 } from 'three';
+import { INTERIOR_LIFT, LED_LOOK, LIFT_MASK_PROGRAM_KEY, applyInteriorLift, createLedMaterial, interiorLiftIntensity, setLiftShell } from './storageInteriorLight';
 import { toRenderMaterial, type MaterialContext } from '../render/renderMaterials';
 import { VARIANTS, slotOfVariant, variantOf } from './storageMeshes';
 
@@ -41,5 +41,22 @@ describe('CV3-09r-6 open interior lift', () => {
     expect(lifted.emissiveIntensity).toBe(0);
     const led = toRenderMaterial(createLedMaterial(), ctx()) as MeshStandardMaterial;
     expect(led.emissiveIntensity).toBe(LED_LOOK.intensity);
+  });
+
+  it('masks the outward faces on the module box (outer sides stay unlit) and keeps the earlier compile hook', () => {
+    const material = new MeshStandardMaterial({ color: '#222222' });
+    let earlier = 0;
+    material.onBeforeCompile = () => void earlier++;
+    material.customProgramCacheKey = () => 'edge';
+    applyInteriorLift(material, 0.1, false);
+    expect(material.customProgramCacheKey()).toBe(`edge|${LIFT_MASK_PROGRAM_KEY}`);
+    const shader = { vertexShader: ShaderLib.physical.vertexShader, fragmentShader: ShaderLib.physical.fragmentShader, uniforms: {} as Record<string, { value: unknown }> };
+    material.onBeforeCompile(shader as never, undefined as never);
+    expect(earlier).toBe(1);
+    expect(shader.vertexShader).toContain('vLiftPos = transformed;');
+    expect(shader.fragmentShader).toContain('totalEmissiveRadiance = vec3( 0.0 )');
+    setLiftShell(material, new Box3(new Vector3(-0.5, 0, -0.3), new Vector3(0.5, 2, 0.3)));
+    expect((shader.uniforms.uLiftMin!.value as Vector3).toArray()).toEqual([-0.5, 0, -0.3]);
+    expect((shader.uniforms.uLiftMax!.value as Vector3).toArray()).toEqual([0.5, 2, 0.3]);
   });
 });

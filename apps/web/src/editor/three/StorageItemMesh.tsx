@@ -1,6 +1,6 @@
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
-import { Group, type MeshBasicMaterial } from 'three';
+import { Box3, type BufferAttribute, Group, type Mesh, type MeshBasicMaterial } from 'three';
 import { carcassLayout, closedStorageFilter, EDGE_BAND_SLOTS, partAtFace, storageMotion, type MaterialSlot, type RecessCutout } from '@keyif/scene-engine';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
@@ -8,7 +8,7 @@ import { isEntryOpen, useStorageView } from '../storageView.store';
 import { type ConfiguredModulePlan } from './ConfiguredItemMesh';
 import { useInRunPickBox } from './configuredPickBox';
 import { colorLuminance, createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
-import { applyInteriorLift, createLedMaterial } from './storageInteriorLight';
+import { applyInteriorLift, createLedMaterial, setLiftShell } from './storageInteriorLight';
 import { requestLampShadowRefresh } from './lampShadows';
 import { useRecessMasks } from './useRecessMasks';
 import { prefersReducedMotion, StorageAnimator, targetsOf } from './storageAnimation';
@@ -105,6 +105,12 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   const openBuild = useMemo<StorageBuild | null>(() => (layout && showOpen ? buildOpen(layout.parts, motion, openMaterials, item.id) : null), [layout, showOpen, motion, openMaterials, item.id]);
   useEffect(() => () => closedBuild?.geometries.forEach((g) => g.dispose()), [closedBuild]);
   useEffect(() => () => openBuild?.geometries.forEach((g) => g.dispose()), [openBuild]);
+  // The lift lights the inside only: the static carcass box bounds the outward faces that stay unlit.
+  useLayoutEffect(() => {
+    if (!openBuild || !liftedCarcass) return;
+    const shell = openBuild.root.children.find((c) => c.name === 'cabinet-carcass') as Mesh | undefined;
+    if (shell) setLiftShell(liftedCarcass, new Box3().setFromBufferAttribute(shell.geometry.getAttribute('position') as BufferAttribute));
+  }, [openBuild, liftedCarcass]);
   const active = showOpen && openBuild ? openBuild : closedBuild;
   useEffect(() => {
     requestLampShadowRefresh();
