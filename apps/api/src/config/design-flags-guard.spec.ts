@@ -20,6 +20,10 @@ describe.each(['.env.example', 'infra/.env.production.example'])('%s', (file) =>
   it('WALL_THICKNESS_ENABLED is present and false', () => {
     expect(text.split('\n').find((l) => l.startsWith('WALL_THICKNESS_ENABLED='))).toBe('WALL_THICKNESS_ENABLED=false');
   });
+  // CV3-10: the wall treatments flag is off in every example until the owner round.
+  it('WALL_TREATMENTS_ENABLED is present and false', () => {
+    expect(text.split('\n').find((l) => l.startsWith('WALL_TREATMENTS_ENABLED='))).toBe('WALL_TREATMENTS_ENABLED=false');
+  });
 });
 
 /** CV3-09a: the storage flag is documented and off in every example until the storage editor ships. */

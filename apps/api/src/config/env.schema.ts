@@ -110,6 +110,12 @@ export const envSchema = z.object({
    * are kept on every PATCH whatever the flag. Roll back by flag, never by reverting the API (an older zod strips the field).
    */
   WALL_THICKNESS_ENABLED: bool.default(false),
+  /**
+   * CV3-10 built-in walls and lighting (`wall-treatments-v1`: a wall zone's `panel` / `recesses`, `lighting.builtInLedOn`). While false a new
+   * or changed treatment (or a new switch value) is refused (422 FEATURE_DISABLED); stored ones stay saveable and removal is always allowed.
+   * The zones are WALL_ZONEs, so writing them also needs DESIGN_WALLS_ENABLED. Off until the owner round (spec §11).
+   */
+  WALL_TREATMENTS_ENABLED: bool.default(false),
 
   /**
    * M9-4 scan-to-editor matcher (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md §6). While false (the default) nothing is

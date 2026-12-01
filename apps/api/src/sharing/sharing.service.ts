@@ -309,6 +309,12 @@ export class SharingService {
         uses: async () => needs.has('storage-shelf-v1'),
         message: 'This design uses items on storage shelves, which are not available yet.',
       },
+      // CV3-10: wall panels, niches and the built-in LED switch do not spread into other accounts while the flag is off.
+      'wall-treatments-v1': {
+        flag: this.config.get('WALL_TREATMENTS_ENABLED'),
+        uses: async () => needs.has('wall-treatments-v1'),
+        message: 'This design uses wall panels, niches or built-in LED, which are not available yet.',
+      },
     };
     for (const feature of SCENE_CAPABILITIES) {
       const { flag, uses, message } = refusals[feature];

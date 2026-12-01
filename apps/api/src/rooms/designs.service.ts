@@ -62,6 +62,7 @@ import {
   changedRailLayers,
   changedMaterialColor,
   changedDesignZoneFamilies,
+  changedWallTreatments,
   designLayerIssues,
   designOf,
   effectiveRoom,
@@ -170,6 +171,8 @@ export const SCENE_FEATURE_CHECKS = {
   'design-wall-openings-v1': 'assertDesignWallOpenings',
   // CV3-09s: catalogue guests on the lower shelves of storage modules (a new or changed `shelf` needs CUSTOM_STORAGE_ENABLED).
   'storage-shelf-v1': 'assertShelfHosting',
+  // CV3-10: wall treatments (a new or changed panel / recesses or LED switch needs WALL_TREATMENTS_ENABLED; removal-only edits never do).
+  'wall-treatments-v1': 'assertWallTreatments',
 } as const satisfies Record<SceneCapability, string>;
 
 export interface CatalogSnapshot {
@@ -273,7 +276,7 @@ export interface DesignModularCatalogue {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; customStorage: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; designWallOpenings: boolean; wallThickness: boolean };
+  features: { customFurniture: boolean; customStorage: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; designWallOpenings: boolean; wallThickness: boolean; wallTreatments: boolean };
   /**
    * LV-8g spec §4.1: whether the room's ceiling is open to the sky, recomputed on EVERY read (a level added later changes it). Only a hint so the
    * editor can grey the skylight tool out early; the server stays the authority. Present only while `DESIGN_OPENINGS_ENABLED` is on or the
@@ -348,6 +351,7 @@ export class DesignsService {
       designOpenings: this.config.get('DESIGN_OPENINGS_ENABLED'),
       designWallOpenings: this.config.get('DESIGN_WALL_OPENINGS_ENABLED'),
       wallThickness: this.config.get('WALL_THICKNESS_ENABLED'),
+      wallTreatments: this.config.get('WALL_TREATMENTS_ENABLED'),
     };
   }
 
@@ -1276,6 +1280,21 @@ export class DesignsService {
       return was === undefined || was.zone !== item.shelf.zone || was.cell !== item.shelf.cell;
     });
     if (changed) throw this.featureDisabled('storage-shelf-v1', 'Placing items on storage shelves is not available yet.');
+  }
+
+  /**
+   * CV3-10 (spec §5): a wall zone whose `panel` or `recesses` is new or changed, or a new `lighting.builtInLedOn` value, needs
+   * `WALL_TREATMENTS_ENABLED` (422 `FEATURE_DISABLED {feature: 'wall-treatments-v1', flag}`). The zone itself is a WALL_ZONE, so
+   * `assertDesignWalls` also asks for DESIGN_WALLS_ENABLED. Stored treatments stay saveable with the flag off; removal is always accepted.
+   */
+  private assertWallTreatments(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('WALL_TREATMENTS_ENABLED')) return;
+    if (changedWallTreatments(stored, scene))
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Wall panels, niches and built-in LED are not available yet.',
+        details: { feature: 'wall-treatments-v1', flag: 'WALL_TREATMENTS_ENABLED' },
+      });
   }
 
   /** CV3-09: the scene's products whose template has a storage module type (one indexed lookup over the distinct product ids). */

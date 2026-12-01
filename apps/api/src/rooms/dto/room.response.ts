@@ -132,6 +132,8 @@ export class DesignFeaturesResponse {
   designWallOpenings!: boolean;
   @ApiProperty({ description: 'LV-8k: a wall\'s typed thickness can be set (WALL_THICKNESS_ENABLED); off, a new or changed thickness is refused (422 FEATURE_DISABLED).' })
   wallThickness!: boolean;
+  @ApiProperty({ description: 'CV3-10: wall panels, niches and built-in LED (wall-treatments-v1) are enabled in this environment (WALL_TREATMENTS_ENABLED); writing them also needs designWalls.' })
+  wallTreatments!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {
