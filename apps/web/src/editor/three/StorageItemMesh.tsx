@@ -1,6 +1,6 @@
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Box3, type BufferAttribute, Group, type Mesh, type MeshBasicMaterial } from 'three';
+import { Box3, type BufferAttribute, Group, type Mesh, type MeshBasicMaterial, type Ray } from 'three';
 import { carcassLayout, closedStorageFilter, EDGE_BAND_SLOTS, partAtFace, storageMotion, type MaterialSlot, type RecessCutout } from '@keyif/scene-engine';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
@@ -8,6 +8,7 @@ import { isEntryOpen, useStorageView } from '../storageView.store';
 import { installShelfExposure } from '../storageShelfExposure';
 import { type ConfiguredModulePlan } from './ConfiguredItemMesh';
 import { useInRunPickBox } from './configuredPickBox';
+import { shelfGuestUnderRay } from './shelfGuestRay';
 import { colorLuminance, createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
 import { applyInteriorLift, createLedMaterial, setLiftShell } from './storageInteriorLight';
 import { requestLampShadowRefresh } from './lampShadows';
@@ -197,7 +198,8 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   // Recess masks and the in-run pick stand-in follow the representation on screen.
   useRecessMasks(active?.root ?? null, cutouts);
   const idleRoot = useMemo(() => new Group(), []);
-  const pickBox = useInRunPickBox(active?.root ?? idleRoot, input, cutouts);
+  const yieldToGuests = useMemo(() => (ray: Ray) => shelfGuestUnderRay(item.id, ray), [item.id]);
+  const pickBox = useInRunPickBox(active?.root ?? idleRoot, input, cutouts, yieldToGuests);
   useEffect(
     () => () => {
       pickBox?.geometry.dispose();
