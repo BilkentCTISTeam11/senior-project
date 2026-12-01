@@ -1607,3 +1607,40 @@ describe('storage flag (CV3-09a review R3: CUSTOM_STORAGE_ENABLED, custom-furnit
     expect((await setup(plain, { custom: true, storage: true }).service.get('u', 'd')).features.customStorage).toBe(true);
   });
 });
+
+describe('storage shelf hosting (CV3-09s: storage-shelf-v1, CUSTOM_STORAGE_ENABLED)', () => {
+  const KEY = new Set(['storage-shelf-v1']);
+  const guest = (shelf?: PlacedItem['shelf'], extra: Partial<PlacedItem> = {}): PlacedItem =>
+    item('vase', 1, { anchor: 'SURFACE', parentItemId: 'sofa', ...(shelf ? { shelf } : {}), ...extra });
+  const withGuest = (shelf?: PlacedItem['shelf'], extra: Partial<PlacedItem> = {}): SceneDocument => ({ ...plain, items: [...plain.items, guest(shelf, extra)] });
+
+  it('has its own feature check', () => {
+    expect(SCENE_FEATURE_CHECKS['storage-shelf-v1']).toBe('assertShelfHosting');
+  });
+
+  it('409 SCENE_CAPABILITY_REQUIRED without the key, stored or submitted', async () => {
+    for (const [from, to] of [[plain, withGuest({ zone: 'b1z1', cell: 0 })], [withGuest({ zone: 'b1z1', cell: 0 }), plain]] as const) {
+      const { service, update } = setup(from);
+      await expect(save(service, to)).rejects.toMatchObject({ response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['storage-shelf-v1'] } } });
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: a new or changed shelf is 422 FEATURE_DISABLED', async () => {
+    expect(await codeOf(save(setup(plain).service, withGuest({ zone: 'b1z1', cell: 0 }), KEY))).toBe('422 FEATURE_DISABLED');
+    expect(await codeOf(save(setup(withGuest()).service, withGuest({ zone: 'b1z1', cell: 0 }), KEY))).toBe('422 FEATURE_DISABLED');
+    expect(await codeOf(save(setup(withGuest({ zone: 'b1z1', cell: 0 })).service, withGuest({ zone: 'b1z1', cell: 1 }), KEY))).toBe('422 FEATURE_DISABLED');
+  });
+
+  it('flag off: a stored shelf guest is not refused by this check (unchanged, moved in its cell, taken off, removed)', async () => {
+    const stored = withGuest({ zone: 'b1z1', cell: 0 });
+    for (const to of [stored, withGuest({ zone: 'b1z1', cell: 0 }, { position: { x: 1.05, y: 0, z: 1 } }), withGuest(), plain]) {
+      const code = await codeOf(save(setup(stored).service, to, KEY));
+      expect(code).not.toBe('422 FEATURE_DISABLED');
+    }
+  });
+
+  it('flags on: a new shelf is not refused by this check', async () => {
+    expect(await codeOf(save(setup(plain, { custom: true, storage: true }).service, withGuest({ zone: 'b1z1', cell: 0 }), KEY))).not.toBe('422 FEATURE_DISABLED');
+  });
+});

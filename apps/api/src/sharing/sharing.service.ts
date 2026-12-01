@@ -303,6 +303,12 @@ export class SharingService {
         uses: async () => needs.has('match-origin-v1'),
         message: 'This design uses scanned-object matches, which are not available yet.',
       },
+      // CV3-09s: guests on the lower shelves of storage modules do not spread into other accounts while storage is off.
+      'storage-shelf-v1': {
+        flag: this.config.get('CUSTOM_STORAGE_ENABLED'),
+        uses: async () => needs.has('storage-shelf-v1'),
+        message: 'This design uses items on storage shelves, which are not available yet.',
+      },
     };
     for (const feature of SCENE_CAPABILITIES) {
       const { flag, uses, message } = refusals[feature];

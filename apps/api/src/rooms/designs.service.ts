@@ -168,6 +168,8 @@ export const SCENE_FEATURE_CHECKS = {
   'design-openings-v1': 'assertDesignOpenings',
   // LV-8f-4: designed frame-only wall openings (their own flag, independent of the walls and skylight flags).
   'design-wall-openings-v1': 'assertDesignWallOpenings',
+  // CV3-09s: catalogue guests on the lower shelves of storage modules (a new or changed `shelf` needs CUSTOM_STORAGE_ENABLED).
+  'storage-shelf-v1': 'assertShelfHosting',
 } as const satisfies Record<SceneCapability, string>;
 
 export interface CatalogSnapshot {
@@ -1258,6 +1260,22 @@ export class DesignsService {
     if (!changed.length) return;
     if (!this.config.get('CUSTOM_STORAGE_ENABLED') || !this.config.get('CUSTOM_FURNITURE_ENABLED'))
       throw this.featureDisabled('custom-furniture-v3', 'Storage systems are not available yet.');
+  }
+
+  /**
+   * CV3-09s: an item whose `shelf` is new or changed (a new id with one, or another zone/cell) needs `CUSTOM_STORAGE_ENABLED` and
+   * `CUSTOM_FURNITURE_ENABLED` (422 `FEATURE_DISABLED {feature: 'storage-shelf-v1'}`). Stored shelf guests stay saveable with the flag
+   * off (moved within their cell, removed, or taken off the shelf).
+   */
+  private assertShelfHosting(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('CUSTOM_STORAGE_ENABLED') && this.config.get('CUSTOM_FURNITURE_ENABLED')) return;
+    const before = new Map(stored.items.map((item) => [item.id, item.shelf]));
+    const changed = scene.items.some((item) => {
+      if (item.shelf === undefined) return false;
+      const was = before.get(item.id);
+      return was === undefined || was.zone !== item.shelf.zone || was.cell !== item.shelf.cell;
+    });
+    if (changed) throw this.featureDisabled('storage-shelf-v1', 'Placing items on storage shelves is not available yet.');
   }
 
   /** CV3-09: the scene's products whose template has a storage module type (one indexed lookup over the distinct product ids). */
