@@ -23,8 +23,13 @@ ARG VITE_ROOM_MATCH=
 ENV VITE_ROOM_MATCH=$VITE_ROOM_MATCH
 ARG VITE_ROOM_MATCH_CALIBRATION=
 ENV VITE_ROOM_MATCH_CALIBRATION=$VITE_ROOM_MATCH_CALIBRATION
+# Host-to-surface map (docs/architecture/subdomains-partner-admin.md 2.4), e.g. `partner=partner.renoda.app;admin=admin.renoda.app;default=all`.
+# Empty = every host `all`, today's router. Baked in: rebuild the web image to change it.
+ARG VITE_SURFACE_HOSTS=
+ENV VITE_SURFACE_HOSTS=$VITE_SURFACE_HOSTS
 RUN pnpm --filter './packages/*' build && pnpm --filter @keyif/web exec vite build
 
 FROM caddy:2-alpine AS runtime
 COPY --from=build /app/apps/web/dist /srv/web
+# The VPS Caddyfile (single host, `all` surface). The tunnel setup mounts infra/Caddyfile.tunnel over it.
 COPY infra/Caddyfile /etc/caddy/Caddyfile

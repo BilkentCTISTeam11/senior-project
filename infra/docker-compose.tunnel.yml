@@ -71,13 +71,18 @@ services:
         VITE_DEFAULT_SPOTS: ${VITE_DEFAULT_SPOTS:-}
         VITE_ROOM_MATCH: ${VITE_ROOM_MATCH:-}
         VITE_ROOM_MATCH_CALIBRATION: ${VITE_ROOM_MATCH_CALIBRATION:-}
+        # Host-to-surface map baked into the SPA (docs/architecture/subdomains-partner-admin.md 2.4); empty = every host `all`.
+        VITE_SURFACE_HOSTS: ${VITE_SURFACE_HOSTS:-}
     environment:
       MOBILE_HOST: ${MOBILE_HOST:?set MOBILE_HOST}
-      # Surface map in Caddyfile.tunnel (M1/M2 of docs/architecture/mobile-admin-vendor-access.md); unset = today.
+      # Surface map and host rules in Caddyfile.tunnel (docs/architecture/subdomains-partner-admin.md 4.2, mobile-admin-vendor-access.md
+      # M1/M2); unset = today. `:-` because the example env file has empty assignments.
       ADMIN_HOST: ${ADMIN_HOST:-admin.invalid}
       PARTNER_HOST: ${PARTNER_HOST:-partner.invalid}
       MOBILE_SURFACE: ${MOBILE_SURFACE:-all}
       SURFACE_DEFAULT: ${SURFACE_DEFAULT:-all}
+      APP_ADMIN: ${APP_ADMIN:-on}
+      LEGACY_PANEL_REDIRECTS: ${LEGACY_PANEL_REDIRECTS:-off}
     ports: !reset []
     volumes:
       - ./Caddyfile.tunnel:/etc/caddy/Caddyfile:ro

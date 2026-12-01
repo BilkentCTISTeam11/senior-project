@@ -3,6 +3,9 @@
 > **The running demo is not on a VPS.** It is on the team's ai-server behind a Cloudflare Tunnel at
 > `renoda.app`: follow [deploy-ai-server.md](deploy-ai-server.md). This page describes the planned
 > VPS setup; the environment variables, backup/restore and sizing sections apply to both.
+> The VPS Caddyfile (`infra/Caddyfile`) serves one host as the single `all` surface: the partner and admin host rules
+> (`PARTNER_HOST`, `ADMIN_HOST`, ...; [subdomains-partner-admin.md](../architecture/subdomains-partner-admin.md) 4.2) exist only in
+> `infra/Caddyfile.tunnel` and are not ported until a VPS deployment becomes real.
 
 Target: one Hetzner Cloud VPS, x86-64 (≥ 8 GB RAM because the Blender container is limited to 4 GB and needs
 ~1.5 GB per conversion), Ubuntu 24.04, Docker Engine + Compose v2. Everything else is external SaaS:
