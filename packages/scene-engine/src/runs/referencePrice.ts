@@ -19,6 +19,7 @@ import {
 } from '@keyif/scene-schema';
 import { isStorageEntry, type TemplateCatalog, type TemplateCatalogEntry } from '../templateCatalog';
 import type { RunCostLine } from './runCost';
+import type { WallTreatmentPrice } from '../wallTreatments';
 import { storageModuleLine, storagePlinthKurus } from './storagePrice';
 
 export interface ReferencePriceLine {
@@ -58,6 +59,11 @@ export interface ReferencePrice {
    * above are the sums over both families; the kitchen band is the difference. Absent for a kitchen-only scene.
    */
   storage?: ReferencePriceBand;
+  /**
+   * CV3-10 §4.1-§4.3: the wall treatments' own lines and band (panels, recesses, built-in LED), set by `summarizeCost` when the design has
+   * any. NOT part of `low`/`mid`/`high` above (those stay kitchen + storage); the web decides how to show it (10-3).
+   */
+  walls?: WallTreatmentPrice;
 }
 
 /** The change of the three figures between two prices of one card (integer kuruş; after − before). */
