@@ -16,6 +16,8 @@ import { routesFor } from '.';
 import { routeOutline } from './routeOutline';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+/** The guard tests render real sign-in pages behind lazy routes: give a loaded CI runner time. */
+const WAIT = { timeout: 10_000 };
 
 // The panels' pages are not under test here, only which routes exist and the guards around them: every export of the
 // two panel bundles becomes a stub that prints its name (layouts render their outlet, the status guard passes through).
@@ -46,8 +48,8 @@ describe('the `all` surface (flag off) is the router as it was', () => {
     expect(routeOutline(routesFor('all'))).toEqual(baseline);
   });
 
-  it('the `app` surface has the same tree (its panels are gated at render time, not removed)', () => {
-    expect(routeOutline(routesFor('app'))).toEqual(baseline);
+  it('the `app` surface has the same tree but the admin invite (its panels are gated at render time, not removed)', () => {
+    expect(routeOutline(routesFor('app'))).toEqual(baseline.filter((line) => line !== '  admin-invite'));
   });
 
   describe('router.tsx in a production build', () => {
@@ -108,7 +110,7 @@ describe('route table per surface (subdomains-partner-admin.md 2.2)', () => {
     ['/register/vendor',                           false,   true,   false, true,  true],
     ['/register/vendor/submitted',                 false,   true,   false, true,  true],
     ['/vendor-invite',                             false,   true,   false, true,  true],
-    ['/admin-invite',                              false,   false,  true,  true,  true],
+    ['/admin-invite',                              false,   false,  true,  false, true],
     ['/vendor',                                    false,   true,   false, true,  true],
     ['/vendor/products/p1',                        false,   true,   false, true,  true],
     ['/vendor/settings/password',                  false,   true,   false, true,  true],
@@ -146,10 +148,11 @@ describe('panel code is out of the entry chunk', () => {
     .map((f) => ({ path: relative(src, join(src, f)).split('\\').join('/'), text: readFileSync(join(src, f), 'utf8') }));
   const staticImports = (text: string) => [...text.matchAll(/^import\s+(?!type\b)[^;]*?from\s+'([^']+)'/gms)].map((m) => m[1]!);
 
-  it('the router and route modules import panel pages, layouts and guards only through import()', () => {
-    const routeFiles = files.filter((f) => f.path === 'router.tsx' || /^routes\/[^/]+\.tsx?$/.test(f.path));
-    expect(routeFiles.length).toBeGreaterThanOrEqual(7);
-    for (const file of routeFiles)
+  it('outside the panels themselves, nothing imports panel pages, layouts or guards except through import()', () => {
+    const panelCode = /^(pages\/(admin|vendor)\/|layouts\/(Admin|Vendor)Layout|vendor\/|admin\/|routes\/panels\/)/;
+    const outside = files.filter((f) => !panelCode.test(f.path));
+    expect(outside.some((f) => f.path === 'router.tsx')).toBe(true);
+    for (const file of outside)
       for (const spec of staticImports(file.text))
         expect(spec, `${file.path} imports ${spec}`).not.toMatch(/pages\/(admin|vendor)\/|layouts\/(Admin|Vendor)Layout|vendor\/components\/|panels\//);
   });
@@ -191,7 +194,7 @@ describe('panel guards after the split', () => {
         </QueryClientProvider>,
       );
     });
-    await vi.waitFor(() => expect(router.state.navigation.state).toBe('idle'));
+    await vi.waitFor(() => expect(router.state.navigation.state).toBe('idle'), WAIT);
     await act(async () => {});
     return router;
   }
@@ -199,7 +202,7 @@ describe('panel guards after the split', () => {
   it('`all`: a guest on /vendor and on /admin is sent to /login with the page to return to', async () => {
     for (const path of ['/vendor/products', '/admin/vendors']) {
       const router = await open('all', path);
-      await vi.waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe('/login'), WAIT);
       expect(router.state.location.state).toEqual({ returnTo: path });
       act(() => root?.unmount());
       root = undefined;
@@ -209,17 +212,17 @@ describe('panel guards after the split', () => {
   it('`all`: a signed-in vendor gets the portal page; on /admin it is sent away (to / and on to /vendor)', async () => {
     useAuthStore.getState().setTokens({ accessToken: token('VENDOR_USER') });
     await open('all', '/vendor/inbox/t1');
-    await vi.waitFor(() => expect(container.querySelector('[data-testid="page"]')?.textContent).toBe('VendorInboxPage'));
+    await vi.waitFor(() => expect(container.querySelector('[data-testid="page"]')?.textContent).toBe('VendorInboxPage'), WAIT);
     expect(container.querySelector('[data-testid="VendorLayout"]')).not.toBeNull();
     act(() => root?.unmount());
     const admin = await open('all', '/admin');
-    await vi.waitFor(() => expect(admin.state.location.pathname).toBe('/vendor'));
+    await vi.waitFor(() => expect(admin.state.location.pathname).toBe('/vendor'), WAIT);
   });
 
   it('`all`: a signed-in admin gets the console page', async () => {
     useAuthStore.getState().setTokens({ accessToken: token('ADMIN') });
     await open('all', '/admin/settings/costs');
-    await vi.waitFor(() => expect(container.querySelector('[data-testid="page"]')?.textContent).toBe('AdminCostsPage'));
+    await vi.waitFor(() => expect(container.querySelector('[data-testid="page"]')?.textContent).toBe('AdminCostsPage'), WAIT);
   });
 
   it('`all`, embedded in the app: the panel still tells the host it is ready', async () => {
@@ -227,13 +230,13 @@ describe('panel guards after the split', () => {
     window.ReactNativeWebView = { postMessage };
     useAuthStore.getState().setTokens({ accessToken: token('VENDOR_USER') });
     await open('all', '/vendor');
-    await vi.waitFor(() => expect(postMessage.mock.calls.map(([raw]) => JSON.parse(raw as string))).toContainEqual({ type: 'ready' }));
+    await vi.waitFor(() => expect(postMessage.mock.calls.map(([raw]) => JSON.parse(raw as string))).toContainEqual({ type: 'ready' }), WAIT);
   });
 
   it('`app`: a plain browser gets the not-found page for the panels; the app\'s WebView gets the panel', async () => {
     useAuthStore.getState().setTokens({ accessToken: token('ADMIN') });
     const router = await open('app', '/admin');
-    await vi.waitFor(() => expect(container.textContent).toContain('404'));
+    await vi.waitFor(() => expect(container.textContent).toContain('404'), WAIT);
     expect(router.state.location.pathname).toBe('/admin');
     expect(container.querySelector('[data-testid="AdminLayout"]')).toBeNull();
     act(() => root?.unmount());
@@ -241,6 +244,6 @@ describe('panel guards after the split', () => {
     resetEmbedForTests();
     window.ReactNativeWebView = { postMessage: vi.fn() };
     await open('app', '/admin');
-    await vi.waitFor(() => expect(container.querySelector('[data-testid="page"]')?.textContent).toBe('AdminOverviewPage'));
+    await vi.waitFor(() => expect(container.querySelector('[data-testid="page"]')?.textContent).toBe('AdminOverviewPage'), WAIT);
   });
 });

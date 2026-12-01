@@ -51,7 +51,8 @@ const PASSWORD_PAGES: readonly AuthPage[] = ['forgot-password', 'forgot-password
  */
 const AUTH_PAGES_BY_SURFACE: Record<Surface, readonly AuthPage[] | 'every'> = {
   all: 'every',
-  app: 'every',
+  // The phone's host: as today, except the admin invite, which is only ever accepted on the admin host (2.2, 2.3).
+  app: AUTH_PAGES.map((route) => route.path as AuthPage).filter((page) => page !== 'admin-invite'),
   consumer: ['login', 'register', 'register/user', 'verify-email', ...PASSWORD_PAGES],
   partner: ['login', 'register/vendor', 'register/vendor/submitted', 'verify-email', ...PASSWORD_PAGES, 'vendor-invite'],
   admin: ['login', ...PASSWORD_PAGES, 'admin-invite'],
