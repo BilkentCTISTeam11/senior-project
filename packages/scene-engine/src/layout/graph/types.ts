@@ -1,10 +1,11 @@
-import type { AnchorType, PlacedItem, SceneDocument } from '@keyif/scene-schema';
-import type { ProductDims, ProductKind } from '../../validation';
+import type { AnchorType, PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
+import type { ProductDims, ProductKind, ValidationResult } from '../../validation';
 import type { Range } from '../designStandards';
 import type { LayoutQualityReport, QualityContext, QualityRuleId, QualityUnit, QualityViolation } from '../functionalQuality';
 import type { GroupType } from '../groups';
 import type { LayoutKind, UseZoneSpec } from '../kinds';
 import type { LayoutRelation } from '../relations';
+import type { LayoutResult } from '../types';
 
 /**
  * AI-33 Phase 2, milestone M0: the FROZEN type contract of the Spatial Relationship Graph (design phase2/design.md sections 1.2, 1.4, 2.1,
@@ -19,6 +20,10 @@ import type { LayoutRelation } from '../relations';
  *             Evaluation never changes the graph (design 3.4: build once, evaluate many).
  *
  * Phase 2 is shadow only: nothing here may influence placement, and nothing reads the environment.
+ *
+ * Phase 3 M0 (design phase3/design.md section 2): section 6.1 amends the Phase 3/4 objective types (`ObjectiveTerm`, `LayoutObjective`,
+ * `LayoutComparison`, `PreservationPolicy`) and adds the selection contract; `EdgeResult` gains the optional `head` / `chainKey`. Frozen
+ * again after M0: only the orchestrator edits this file.
  */
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -524,6 +529,19 @@ export interface EdgeResult {
   unit: QualityUnit;
   magnitude: number;
   standard: DSPath | null;
+  /**
+   * Phase 3 (design phase3 2.1), additive and optional so legacy JSON and existing producers are unchanged: the MEASURED head node id in
+   * this scene. For `pick: 'viewer'` templates it is the per-scene viewer chosen by the evaluator; otherwise the edge's `source`. Absent
+   * until agent A emits it (consumers fall back to `IntendedEdge.source`).
+   */
+  head?: string;
+  /**
+   * Phase 3, additive and optional: the de-duplication key of the subject this result measures. Legacy-mapped templates:
+   * `${legacy.ruleId}|${head}|${target}` (the key FQ's else-if chains collapse on inside `evaluateRaw`, so every chain step of one
+   * subject shares it); graph-only extras: the `edgeId`. Absent until agent A emits it (consumers fall back to `edgeId`). Summing
+   * `EdgeResult`s without grouping by this key double-counts chains (e.g. the 4-step coffeeGap chain).
+   */
+  chainKey?: string;
 }
 
 /** Task-facing alias of `EdgeResult`. */
@@ -548,8 +566,34 @@ export interface GraphViolationFields {
   edgeId?: string;
 }
 
-/** A `QualityViolation` produced by the graph evaluator (legacy-mapped or graph-only extra). */
+/**
+ * A LEGACY-MAPPED violation produced by the graph evaluator: a template with `legacy` reproduces a Phase 1 FQ rule, so `ruleId` is a real
+ * member of the closed `QualityRuleId` union and the violation goes into `GraphEvaluation.report` (same JSON shape as legacy FQ, plus the
+ * optional graph fields).
+ */
 export type GraphViolation = QualityViolation & GraphViolationFields;
+
+/**
+ * Phase 3 owner decision 1 (2026-12-02): a GRAPH-ONLY violation (a template without `legacy`: storage front, against wall, lamp reach,
+ * user edges...). It has NO legacy `ruleId` (graph template ids are never cast into the closed `QualityRuleId` union); it is identified by
+ * `templateId` and tagged `kind: 'graph'`. Never part of a `LayoutQualityReport`; trace / Phase 3 objective only.
+ */
+export interface GraphExtraViolation extends Omit<QualityViolation, 'ruleId' | keyof GraphViolationFields>, GraphViolationFields {
+  kind: 'graph';
+  /** The graph-only template's id (`RelationTemplate.id`); the identity of the violation. */
+  templateId: string;
+  /** Statically forbidden: a graph-only violation has no legacy rule. */
+  ruleId?: never;
+  edgeId: string;
+  magnitude: number;
+  provenance: Provenance;
+}
+
+/**
+ * Every violation the graph evaluator can produce, discriminated: `kind: 'graph'` (graph-only extra, `templateId`) or no `kind` with a
+ * legacy `ruleId` (legacy-mapped; the absent `kind` keeps the legacy report JSON unchanged). Narrow with `isGraphExtra` (graph/evaluate.ts).
+ */
+export type AnyGraphViolation = GraphViolation | GraphExtraViolation;
 
 /**
  * Result of `evaluateRelationGraph`. `report` is a full `LayoutQualityReport` from legacy-mapped templates only, with FQ's scope /
@@ -559,7 +603,7 @@ export type GraphViolation = QualityViolation & GraphViolationFields;
 export interface GraphEvaluation {
   edges: readonly EdgeResult[];
   report: LayoutQualityReport;
-  extras: readonly GraphViolation[];
+  extras: readonly GraphExtraViolation[];
   /** Candidate-scene items unknown to the graph (ignored). */
   unknownItems: number;
 }
@@ -618,55 +662,414 @@ export interface GroupMoveSet {
   transforms: readonly GroupTransform[];
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+// 6.1 Phase 3: Global Layout Objective (design phase3/design.md sections 2-4). FROZEN at Phase 3 M0: only the orchestrator edits these.
+//
+// Orchestrator resolutions bound into this contract (2026-12-02):
+//   O1  `AI_GLOBAL_LAYOUT_SCORE=experimental` is dev / bench only: the env schema rejects it at boot when NODE_ENV=production.
+//   O2  Every weight, epsilon and margin in `ObjectiveConfig` is PROVISIONAL until the owner rates the shadow bench report.
+//   O3  `PipelineInput.arrangeVariant` defaults to false (unset => not 'different'); how "a different arrangement" is detected is an
+//       owner decision, so `requireChange` comes only from targeted mode until then.
+//   O4  A net floor improvement that breaks a previously ok edge is ALLOWED and traced (`regressions` is an L4 sub-key after the floor
+//       counts, and `LayoutComparison.regressedEdges` lists it); it is not forbidden.
+//   O5  No acceptable candidate: keep the baseline when it ties the best head (`NO_ACCEPTABLE_BASELINE`), else the best alternative.
+//   O6  The objective's graph is always built with `DEFAULT_GRAPH_OPTIONS` (no override in Phase 3).
+//   --  Solver-internal variants (`arrangeAndSolveCore` first / repair / neutral / retarget, solve.ts retry layers) are Phase 4 pool
+//       sources; Phase 3 pools only complete route-level solves.
+// Pure engine contract: nothing here reads env, observers or the clock.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
 /**
- * Phase 4: one NORMALISED objective term per unsatisfied (or scored) edge. `value01` in [0, 1] (0 = satisfied, 1 = at or beyond one
- * excess unit, i.e. `min(1, magnitude)`); `weight` >= 0. Terms are comparable across templates because of the normalisation.
+ * Relationship family: the unit of aggregation, so a group with more members never dominates (design 3.4 / 3.5). Every registry template
+ * maps to exactly one family through `ObjectiveConfig.familyOf` (checked at module init against `RELATION_TEMPLATES`).
+ * `extra` = graph-only SHADOW / GEN templates (not owner-rated): weight 0, traced only, never change a key.
+ */
+export type ObjectiveFamily =
+  | 'seating.view' | 'seating.coffee' | 'dining.seat' | 'work.seat' | 'zones' | 'support'
+  | 'bed.access' | 'bed.nightstand' | 'extra';
+
+/**
+ * Why a floor term was demoted to comfort (it then never enters L4 and never counts as a regression):
+ *   heuristic      an end node has `confidence: 'heuristic'`; the evaluator already demoted it, this only records it.
+ *   unresolved     the edge touches a node of an `Unresolved` whose code is in `ObjectiveConfig.demoteUnresolved` (e.g. FOCAL_TIE), or a
+ *                  seating.view edge whose focal was bound without BASELINE_VIEW / LLM_* / USER_* evidence while 2+ focal nodes exist.
+ *   deferredFocal  the graph has `focalBinding: 'deferred'` and the template's target selector is `focal`: the focal was chosen per
+ *                  evaluated scene, so no focal floor may be counted from it (see `PreparedObjective.deferredFocal`).
+ */
+export type ObjectiveDemotion = 'heuristic' | 'unresolved' | 'deferredFocal';
+
+/**
+ * One de-duplicated, scored subject of one candidate: one term per legacy chain key / graph-only extra edge, in scope only (design 3.3).
+ * Lower is better. Units: `magnitude` in normalised excess units (`EdgeResult.magnitude` = excess / EXCESS_UNIT, so 0.25 m == 15 deg);
+ * `value01` dimensionless in [0, 1].
  */
 export interface ObjectiveTerm {
+  /** Representative edge of the chain: the non-ok edge with the lowest `legacy.chain` (ties: registry index, then edge id), else one ok edge. */
   edgeId: string;
   templateId: string;
-  tier: 'floor' | 'comfort' | 'aesthetic';
+  family: ObjectiveFamily;
+  /** Aggregation group: the graph group id; `'x:<a>|<b>'` (sorted ends) for a cross-group edge; `'u'` for an ungrouped edge. */
+  groupKey: string;
+  /** `EdgeResult.chainKey ?? edgeId`: the de-duplication key this term represents. */
+  chainKey: string;
+  /** The measured head: `EdgeResult.head ?? IntendedEdge.source`. */
+  subjectId: string;
+  /** Scene item ids the term concerns (subject first, then the target's node ids; group ends expanded to anchors). Trace / honest report. */
+  itemIds: readonly string[];
+  /**
+   * Tier AFTER demotion (design 3.3). `ok` terms are kept because they enter the cell mean. `unplaced` (a node is absent from the
+   * candidate) is NEVER floor: missing items are judged at L3, so dropping an item can never clear a floor.
+   */
+  tier: 'ok' | 'floor' | 'comfort' | 'aesthetic' | 'unplaced';
+  /** Raw `EdgeResult.magnitude` (unsaturated, >= 0, normalised excess units). 0 for ok and unplaced. */
+  magnitude: number;
+  /** Saturated value: 0 for ok, `s(magnitude) = m / (m + saturationK)` in [0, 1) for floor / comfort / aesthetic, exactly 1 for unplaced. */
   value01: number;
+  /** `tierWeight[tier] * familyWeight[family]` (>= 0; 0 for `extra`). */
   weight: number;
+  /** Measured value, limit and unit of the representative `EdgeResult` (absent when not measured). Trace / honest report only. */
+  measured?: number;
+  limit?: number | Range;
+  unit: QualityUnit;
+  /** Set when a floor breach was demoted to comfort (never a hard failure). */
+  demoted?: ObjectiveDemotion;
+  /**
+   * targeted / place modes only (new-or-worse by exact `edgeId` against the baseline evaluation): `new` = baseline ok/na/unplaced and now
+   * not ok; `worse` = higher tier rank, or magnitude above baseline by more than `worseEps[unit]`; `preexisting` = otherwise (scored as ok).
+   */
+  status?: 'new' | 'worse' | 'preexisting';
 }
 
 /**
- * Phase 4: whole-layout objective. `key` is the lexicographic head (geometric ok first, then fewer / smaller floor breaches, then fewer
- * comfort breaches) kept compatible with `compareLayoutQuality`; `comfortScore` / `aestheticScore` / `total` are weighted sums of
- * `terms` and only break ties after `key`. Lower is better for every number except `geometricOk` (1 = ok).
+ * The lexicographic objective key of one candidate (design 3.5). Lower is better everywhere. The HEAD is the 11 integers L1..L4 in this
+ * order: `invalid, newHardIssues, restrictionBreaches, requestUnmet, missingRequired, missingOptional, missingOptionalWeightQ, floorCells,
+ * floorSubjects, regressions, floorExcessQ`; integers only, so head comparison is exact and transitive. `comfort` (L5) is compared through
+ * an anchored near-tie set, never pairwise with an epsilon; `displacement` (L6) only breaks ties inside that set.
+ */
+export interface ObjectiveKey {
+  /** L1 validity: 1 when status is INVALID_INPUT / BASELINE_BLOCKED or a baseline item id is missing from the candidate (lost item). */
+  invalid: 0 | 1;
+  /** L1: BLOCK issues whose blockKey is not in the baseline's set + openings unreachable now but not in the baseline (count). */
+  newHardIssues: number;
+  /** L2 restrictions: #lockedMoved + #targetedLeak + #displacementCap (count). A locked item moved by 1 mm is a breach. */
+  restrictionBreaches: number;
+  /** L3: 1 when `policy.requireChange` and no in-scope item moved >= minChangeM or turned >= minChangeDeg; targeted: any target not moved. */
+  requestUnmet: 0 | 1;
+  /** L3: required ids (not intrinsically excluded) absent from the candidate (count). */
+  missingRequired: number;
+  /** L3: optional ids (not intrinsically excluded) absent from the candidate (count). */
+  missingOptional: number;
+  /** L3: round(sum of the missing optional ids' priority / epsilon.optionalWeight) (quantised priority units). */
+  missingOptionalWeightQ: number;
+  /** L4 floor: (groupKey, family) cells with at least one floor term (count). */
+  floorCells: number;
+  /** L4: de-duplicated floor terms (count). */
+  floorSubjects: number;
+  /**
+   * L4: edges ok at baseline whose representative term is floor in this candidate (count; only when `preserveSatisfiedEdges` and the
+   * baseline is admissible). Sits AFTER the floor counts: a net floor improvement that breaks an ok edge is allowed and traced (O4).
+   */
+  regressions: number;
+  /** L4: round(sum over cells of familyWeight * floorAgg / epsilon.floorExcess) (quantised saturated units). */
+  floorExcessQ: number;
+  /** L5 comfort + aesthetic: sum over cells of familyWeight * agg (saturated units, >= 0; floor terms included). Near-tie set, not lexicographic. */
+  comfort: number;
+  /** L6 movement: mean over in-scope items present in baseline and candidate of s(dist / unit.m + angleDeg / unit.deg); 0 if none. */
+  displacement: number;
+}
+
+/** One (groupKey, family) aggregation cell of a candidate (design 3.4). Values are saturated units. */
+export interface ObjectiveCell {
+  groupKey: string;
+  family: ObjectiveFamily;
+  /** Scored terms in the cell (ok terms included, extras excluded). */
+  n: number;
+  /** max_i x_i with x_i = tierWeight[tier_i] * value01_i. */
+  max: number;
+  /** (1/n) * sum_i x_i. */
+  mean: number;
+  /** alpha * max + (1 - alpha) * mean. */
+  agg: number;
+  /** familyWeight of the cell. */
+  weight: number;
+  /** Same aggregation over y_i = value01_i for floor terms, else 0. */
+  floor: number;
+}
+
+/** Explainable breakdown of one candidate's objective, level by level (trace and honest report; never re-read by selection). */
+export interface ObjectiveBreakdown {
+  /** L1: the solver status, lost baseline ids, new BLOCK keys and newly unreachable opening ids. */
+  validity: { status: 'COMPLETE' | 'PARTIAL' | 'INVALID_INPUT' | 'BASELINE_BLOCKED'; lostIds: string[]; newBlocks: string[]; newUnreachable: string[] };
+  /** L2: offending item ids per restriction. */
+  restrictions: { lockedMoved: string[]; targetedLeak: string[]; displacementCap: string[] };
+  /** L3: placed / total / missing ids per class; `excluded` = intrinsically unplaceable ids ignored for every candidate. */
+  completeness: {
+    required: { placed: number; total: number; missing: string[] };
+    optional: { placed: number; total: number; missing: string[] };
+    excluded: string[];
+    requestUnmet?: 'TARGET_NOT_MOVED' | 'NO_CHANGE';
+  };
+  /** L4: `cells` as `groupKey|family`; `regressions` as edge ids; `excess` = unquantised sum behind `floorExcessQ`. */
+  floor: { cells: string[]; subjects: number; regressions: string[]; excess: number };
+  families: ObjectiveCell[];
+  /** L5 total, its aesthetic part, and L6 (unquantised). */
+  comfort: number;
+  aesthetic: number;
+  displacement: number;
+  /** Bookkeeping counts of the bound edges this candidate saw. */
+  counts: { edges: number; scored: number; na: number; unplaced: number; outOfScope: number; preexisting: number; extras: number; demoted: number };
+}
+
+/**
+ * Whole-layout objective of one candidate under one graph (design 2.2). Selection reads only `key`; the rest is trace / parity / display.
+ *
+ * Deferred focal binding (`RelationGraph.focalBinding === 'deferred'`, possible only with `focalBinding: 'legacyBestView'`, never under the
+ * `DEFAULT_GRAPH_OPTIONS` Phase 3 uses): the focal is then chosen per evaluated scene, which would let each candidate pick its own most
+ * favourable focal. To keep comparisons valid, the demotion is decided per GRAPH, not per scene: every edge whose template's target selector
+ * is `focal` is demoted to comfort (`demoted: 'deferredFocal'`) in EVERY candidate, so no focal edge enters L4 (floorCells, floorSubjects,
+ * regressions, floorExcessQ) for any candidate; the head is therefore compared on the same subject set for all candidates. Those terms
+ * still contribute to L5 comfort (traced, honest), where only the near-tie set uses them.
  */
 export interface LayoutObjective {
-  key: readonly [geometricOk: 0 | 1, floorCount: number, floorExcess: number, comfortCount: number];
+  key: ObjectiveKey;
+  /** [geometricOk, floorCount, floorExcess, comfortCount] of GraphEvaluation.report: the compareLayoutQuality order (parity / trace only). */
+  legacyKey: readonly [geometricOk: 0 | 1, floorCount: number, floorExcess: number, comfortCount: number];
+  /** Every de-duplicated term (in scope; extras with weight 0 included). */
   terms: readonly ObjectiveTerm[];
+  breakdown: ObjectiveBreakdown;
+  /** = key.comfort. */
   comfortScore: number;
+  /** The aesthetic part of key.comfort (trace). */
   aestheticScore: number;
+  /** = key.comfort (kept for the Phase 2 field name). */
   total: number;
+  /** 0..100 integer, derived (design 3.9): bands 0 invalid/restricted, 1-39 request/required unmet, 40-59 floor, 60-100 acceptable. Display only; selection never reads it. */
+  presentation: number;
 }
 
 /**
- * Phase 3/4: what a search must keep. `locked` never move. `targeted`: only `ids` may move, judged against `referenceId`.
- * `preserveSatisfiedEdges`: an edge `ok` at baseline may not become worse ("good input stays good").
- * `maxDisplacementM`: per-node displacement cap in metres.
+ * The level that decided a selection / comparison, in priority order. Head index -> level: invalid, newHardIssues -> 'validity';
+ * restrictionBreaches -> 'restrictions'; requestUnmet, missing* -> 'completeness'; floorCells .. floorExcessQ (incl. regressions) ->
+ * 'floor'. Then 'comfort' (outside the near-tie set), 'baselineNearTie' (good baseline kept inside its margin), 'displacement' (L6 inside
+ * the near-tie set), 'id' (pose-hash id tiebreak), 'tie' (identical pose: same id).
+ */
+export type ObjectiveLevel = 'validity' | 'restrictions' | 'completeness' | 'floor' | 'comfort' | 'baselineNearTie'
+  | 'displacement' | 'id' | 'tie';
+
+/** Rationale codes of a selection (design 5.2). ASCII, capture-safe. */
+export type ObjectiveRationale =
+  | 'ONLY_CANDIDATE' | 'LEVEL_VALIDITY' | 'LEVEL_RESTRICTIONS' | 'LEVEL_REQUEST' | 'LEVEL_COMPLETENESS' | 'LEVEL_FLOOR' | 'LEVEL_REGRESSION'
+  | 'LEVEL_COMFORT' | 'NEAR_TIE_BASELINE' | 'NEAR_TIE_DISPLACEMENT' | 'ID_TIEBREAK' | 'NO_ACCEPTABLE_BASELINE' | 'NO_ACCEPTABLE_BEST'
+  | 'UNCERTAIN_DEMOTED' | 'LAZY_EXPANDED';
+
+/**
+ * Comparison of two candidates under one graph. Defined as `selectLayout([a, b])`, so pairwise and set selection never disagree.
+ * `regressedEdges` = edges ok in `a` whose representative term is floor in `b`: allowed when the floor head still improves, and traced (O4).
+ */
+export interface LayoutComparison {
+  a: LayoutObjective;
+  b: LayoutObjective;
+  winner: 'a' | 'b' | 'tie';
+  decidedBy: ObjectiveLevel;
+  regressedEdges: readonly string[];
+  rationale: readonly ObjectiveRationale[];
+}
+
+/**
+ * Phase 3/4: what a selection or search must keep (design 2.3). Built by `preservationPolicyOf(intent, input)` in the API. Phase 2 fields
+ * are kept unchanged; the Phase 3 fields follow.
  */
 export interface PreservationPolicy {
+  /** Never move (= intent.lockedIds). Moving one beyond `lockedPoseEpsM` / `lockedPoseEpsRad` is an L2 breach. */
   locked: ReadonlySet<string>;
+  /** targeted mode: only `ids` (and their children) may move, judged against `referenceId`; any other move is an L2 `targetedLeak`. */
   targeted?: { ids: ReadonlySet<string>; referenceId?: string };
+  /** An edge ok at baseline that turns floor counts in L4 `regressions` (= !requireChange). Not a veto (O4). */
   preserveSatisfiedEdges: boolean;
+  /** Per-node displacement cap in metres. Reserved: Phase 3 never sets it. */
   maxDisplacementM?: Readonly<Record<string, number>>;
+  /**
+   * Phase 3. Scope semantics (= `qualityModeOf(intent)`): 'full' (rearrange, FULL_ROOM) scores in-scope edges ABSOLUTELY, with no
+   * at-input exemption; 'targeted' / 'place' score only new-or-worse edges (exact edgeId against the baseline evaluation).
+   */
+  scopeMode: 'full' | 'targeted' | 'place';
+  /** Phase 3. Ids the proposal may change (= intent.scopeIds). Terms touching none of them are out of scope and skipped. */
+  scope: ReadonlySet<string>;
+  /**
+   * Phase 3. The input layout as a candidate: 'candidate' (rearrange, full, place: in place mode it lacks the new items and loses at L3),
+   * 'fallbackOnly' (targeted: only wins when it is the sole head-set member), 'none' (never offered).
+   */
+  baseline: 'candidate' | 'fallbackOnly' | 'none';
+  /**
+   * Phase 3. The request needs a change: `intent.mode === 'targeted' || input.arrangeVariant === 'different'`. No-change candidates (the
+   * baseline included) get `requestUnmet = 1`. `arrangeVariant` defaults to false / unset until the owner decides its detection (O3).
+   */
+  requireChange: boolean;
 }
 
 /** Task-facing alias: the locked set plus targeted preservation. */
 export type LockedSet = PreservationPolicy;
 
 /**
- * Phase 4: comparison of two candidate layouts under one graph. `winner` is decided by `LayoutObjective.key` lexicographically, then
- * `total`; `decidedBy` names the first component that differed (`tie` when none). `regressedEdges` = edges `ok` in `a` that are worse
- * in `b` (what `PreservationPolicy.preserveSatisfiedEdges` forbids).
+ * Objective calibration (design 3.1). Deep-frozen and validated at module init (`OBJECTIVE_CONFIG`, graph/objective.config.ts).
+ * PROVISIONAL (O2): every weight, epsilon and margin is a judgement value to be rated by the owner from the shadow bench report.
+ * These are aggregation constants, not furniture rules: every furniture limit still comes from templates / DS through the evaluator.
  */
-export interface LayoutComparison {
-  a: LayoutObjective;
-  b: LayoutObjective;
-  winner: 'a' | 'b' | 'tie';
-  decidedBy: 'geometricOk' | 'floorCount' | 'floorExcess' | 'comfortCount' | 'total' | 'tie';
-  regressedEdges: readonly string[];
+export interface ObjectiveConfig {
+  version: 1;
+  /** s(m) = m / (m + saturationK) (m in excess units). k = 1: one EXCESS_UNIT -> 0.5, 3 units -> 0.75; never reaches 1. */
+  saturationK: number;
+  /** Cell aggregation agg = alpha * max + (1 - alpha) * mean: one bad chair among eight still counts at least alpha * s. Default 0.5. */
+  aggregationAlpha: number;
+  /** Per-tier weights (defaults 1, 1, 0.25, 1). */
+  tierWeight: { floor: number; comfort: number; aesthetic: number; unplaced: number };
+  /** templateId -> family. EVERY registry template must be mapped (init check against RELATION_TEMPLATES; a new template fails loudly). */
+  familyOf: Readonly<Record<string, ObjectiveFamily>>;
+  /** Per-family aggregation weight (1.0 primary function, 0.5 secondary support, 0 for `extra`). */
+  familyWeight: Readonly<Record<ObjectiveFamily, number>>;
+  /** Unresolved codes whose nodes are 'uncertain': their floor terms are demoted to comfort (default FOCAL_TIE, ROLE_AMBIGUOUS, PROVENANCE_CONFLICT, CAPACITY_EXCEEDED, SHARED_RUG). */
+  demoteUnresolved: readonly UnresolvedCode[];
+  epsilon: {
+    /** Quantum of floorExcessQ (saturated units; default 0.02). */
+    floorExcess: number;
+    /** Quantum of missingOptionalWeightQ (priority units; default 0.5). */
+    optionalWeight: number;
+    /** Near-tie absolute margin over the head set's minimum comfort (default 0.05). */
+    comfortAbs: number;
+    /** Near-tie margin relative to that minimum (default 0.02). */
+    comfortRel: number;
+    /** Quantum of the L6 displacement tiebreak (default 0.02). */
+    displacement: number;
+  };
+  preservation: {
+    /** Extra near-tie margin for a GOOD baseline only (hysteresis; default 0.15 absolute, 0.05 relative). */
+    baselineMarginAbs: number;
+    baselineMarginRel: number;
+    /** requireChange: a scoped item must move at least minChangeM metres (0.25) or turn at least minChangeDeg degrees (15). */
+    minChangeM: number;
+    minChangeDeg: number;
+    /** Locked-pose tolerance (metres, radians; 1e-4). */
+    lockedPoseEpsM: number;
+    lockedPoseEpsRad: number;
+    /** Displacement normaliser (= EXCESS_UNIT: 0.5 m, 30 deg) so movement and breaches share a scale. */
+    displacementUnit: { m: number; deg: number };
+  };
+  /** Normalised worse-epsilon for new-or-worse and regressions: WORSE_EPS / EXCESS_UNIT (m 0.1, deg 0.1667, count 0, bool Infinity). */
+  worseEps: Readonly<Record<QualityUnit, number>>;
+  /** No-acceptable rule (design 4.4, O5): keep a valid, request-satisfying baseline that ties the best head; else the best alternative. */
+  noAcceptable: 'baselineIfNotWorse';
+  /** Pool and trace bounds: eager candidates (16), lazy solves (3), traced candidates (16), traced terms per candidate (8). */
+  pool: { maxEager: number; maxLazySolves: number; traceCandidates: number; traceTerms: number };
+}
+
+/** Completeness of the request (design 3.2), built once per proposal by the API (`completenessOf(instances)`). Ids are request ids. */
+export interface CompletenessSpec {
+  /** moved ∪ keep ∪ userPinned: a missing one is an L3 `missingRequired`. */
+  required: ReadonlySet<string>;
+  /** Every other instance -> priority weight (slot priority, >= 1): a missing one is an L3 `missingOptional`. */
+  optional: ReadonlyMap<string, number>;
+}
+
+/**
+ * One complete candidate scene offered to the selector (design 3.2). `P` is opaque to the engine (API: the pool entry / materialiser).
+ * Two candidates with the same pose hash are the same candidate (origins merged, flags OR-ed, first payload by origin rank kept).
+ */
+export interface CandidateInput<P = unknown> {
+  /** `candidateIdOf(scene)` = 'c:' + fnv1a(poseHashOf(scene)). */
+  id: string;
+  /** Every origin merged into this pose (e.g. 'single:today', 'baseline', 'legacy'), sorted by the API's ORIGIN_RANK. */
+  origins: readonly string[];
+  /** Furniture scene BEFORE post-passes (orphanCoffee / accents) and finishes. */
+  scene: SceneDocument;
+  status: LayoutResult['status'];
+  /** The hard check of this scene (the solver's validation, or validateScene + layoutUnreachableOpenings for the baseline). */
+  geometric: { validation: ValidationResult; unreachableOpeningIds: readonly string[] };
+  /**
+   * Solver unplaced + this candidate's pre-solve list. `reason` is the UnplacedReason / pre-solve code; `fit` the fit code when the item
+   * was proven not to fit (screenFit NO_FIT). Ids every solved candidate leaves out intrinsically (WINDOW_FULL, HOST_MISSING,
+   * BED_HAS_HEADBOARD, ROOM_FULL, or `fit`) are excluded from completeness and their edges count as na.
+   */
+  unplaced: readonly { itemId: string | null; reason: string; fit?: string }[];
+  isBaseline?: true;
+  isLegacyWinner?: true;
+  payload: P;
+}
+
+/** Per-selection context of the objective (design 3.2). The graph itself is built by the caller with `DEFAULT_GRAPH_OPTIONS` (O6). */
+export interface ObjectiveContext {
+  room: RoomDocument;
+  products: ReadonlyMap<string, ProductDims>;
+  seatingIntent?: SeatingIntent;
+  /** intent.baseline: the input layout, evaluated once in `prepareObjective`. */
+  baseline: SceneDocument;
+  completeness: CompletenessSpec;
+  /** Default `OBJECTIVE_CONFIG`. */
+  config?: ObjectiveConfig;
+}
+
+/**
+ * The one-time preparation of a selection (`prepareObjective(graph, policy, ctx, candidates)`, design 3.2): baseline evaluation, the
+ * excluded set, the per-graph demotion decisions. Shared by every candidate of one selection so all are judged identically. Agent A may
+ * keep further private caches (edge index, touch sets) in a module-level WeakMap keyed by this object; they are not contract.
+ */
+export interface PreparedObjective {
+  readonly graph: RelationGraph;
+  readonly policy: PreservationPolicy;
+  readonly ctx: ObjectiveContext;
+  /** `ctx.config ?? OBJECTIVE_CONFIG`. */
+  readonly config: ObjectiveConfig;
+  /** Intrinsically unplaceable request ids (identical for every candidate). */
+  readonly excluded: ReadonlySet<string>;
+  /** Baseline `EdgeResult` per edge id (new-or-worse and regressions match on exact edgeId). */
+  readonly baseEdges: ReadonlyMap<string, EdgeResult>;
+  /** Baseline hard check is clean: no BLOCK issue and no unreachable opening (an invalid baseline never wins and gets no margin). */
+  readonly baselineAdmissible: boolean;
+  /**
+   * `graph.focalBinding === 'deferred'`. Decided once per graph, so it applies to every candidate alike (see `LayoutObjective`).
+   * Not an error: a graph built with options other than `DEFAULT_GRAPH_OPTIONS` (e.g. legacy parity tests) is still scored.
+   */
+  readonly deferredFocal: boolean;
+}
+
+/** One item of the winner's honest report (design 4.1): a floor term, a missing required id, or an unmet request. */
+export interface SelectionUnresolved {
+  kind: 'floor' | 'missingRequired' | 'requestUnmet';
+  templateId?: string;
+  edgeId?: string;
+  itemIds: readonly string[];
+  measured?: number;
+  limit?: number | Range;
+  unit?: QualityUnit;
+  /** Normalised excess units. */
+  magnitude?: number;
+}
+
+/** One ranked candidate of a selection (sorted by id). `inHeadSet`: has the minimal head; `inNearTie`: inside the anchored near-tie set. */
+export interface RankedCandidate {
+  id: string;
+  objective: LayoutObjective;
+  inHeadSet: boolean;
+  inNearTie: boolean;
+}
+
+/**
+ * Result of `selectLayout` (design 4.1). Deterministic and order-independent: equal pools in any order give a deep-equal result once `ms`
+ * is stripped. `acceptable` = the winner is admissible with requestUnmet = 0, missingRequired = 0 and floorSubjects = 0.
+ */
+export interface SelectionResult<P = unknown> {
+  winner: CandidateInput<P> & { objective: LayoutObjective };
+  ranked: readonly RankedCandidate[];
+  decidedBy: ObjectiveLevel;
+  rationale: readonly ObjectiveRationale[];
+  acceptable: boolean;
+  /** The winner's unresolved issues: floor terms + missing required ids + request unmet. */
+  unresolved: readonly SelectionUnresolved[];
+  /** Winner vs the baseline / the legacy winner (absent when that candidate is absent or is the winner itself). */
+  vsBaseline?: LayoutComparison;
+  vsLegacy?: LayoutComparison;
+  /** FQ-shaped report of the winner's floor terms (absolute, no exemption), only when floorSubjects > 0; experimental LAYOUT_QUALITY_FLOOR. */
+  floorReport?: LayoutQualityReport;
+  graphHash: string;
+  /** Milliseconds per phase (non-deterministic; strip before comparing results). */
+  ms: { prepare: number; evaluate: number; select: number };
 }

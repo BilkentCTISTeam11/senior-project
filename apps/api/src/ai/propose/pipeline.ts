@@ -1,7 +1,7 @@
 import { notifyTrace, tracedAi, type StageTrace, type ProposalTrace } from './proposal-trace';
 import { spreadByPrice } from '../price-spread';
 import {
-  BAR_STOOLS, CURTAIN_CATEGORIES, DINING_CHAIR, DINING_TABLE, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
+  BAR_STOOLS, CURTAIN_CATEGORIES, POPULATION_SETS, DINING_CHAIR, DINING_TABLE, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
   compareLayoutQuality, createRuleCaches, designRulesMode, evaluateRules, qualityGateMode, ruleModes,
   convexPolygonsOverlap, footprintCorners, footprintOf, itemDims, openingHoleOf, orphanRoomTypeOk, placeAccents, placeOrphanCoffee, polygonDistance, previousAnchorsOf, previousSurfaceBindingsOf, roomOpenings, solveLayout, validateScene,
   type CostSummary, type LayoutContext, type LayoutInput, type LayoutQualityReport, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
@@ -41,6 +41,7 @@ import { jointZonePlans, type JointPair } from './joint-zoning';
 import { arrangeIntentOf } from './arrange-intent';
 import { leastBad, qualityOff, qualityTrace, QualityRun } from './quality-gate';
 import { RelationGraphRun, graphEntitiesOf, relationGraphMode } from './relation-graph';
+import { CandidatePool, completenessOf, globalLayoutScoreMode, preservationPolicyOf, type LazyNote, type PoolEntry } from './candidate-pool';
 import { ALREADY_GOOD_MARGIN, BEDROOM_INPUT_MARGIN, MAX_SEATING_ATTEMPTS, activeGeneratorRuleIds, committedCandidateFields, planSeatingGroup, resolveIntent, TV_WALL_MOVED_GLARE, MIXED_ZONE_CLEARANCE_M, seatingGeneratorEnabled, relationsContextEnabled, placeMixedDiningEnabled, placeViaGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingPlan, type SeatingPlanArgs, type SeatingRecord } from './seating-group';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
@@ -62,10 +63,10 @@ import { DEFAULT_BUDGET_SHARE, ROOM_TYPE_LABEL_TR } from './vocabulary';
 import { catalogRoomType } from '../../catalog/catalog-room-type';
 
 /** An object left out before the solver; `fit` (AI-29 3b, env `AI_SEATING_GROUPS` only) carries the proven fit reason and its text. */
-type PreUnplaced = { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[]; fit?: { code: FitCode } & FitExplanation };
+export type PreUnplaced = { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[]; fit?: { code: FitCode } & FitExplanation };
 
 /** What `arrangeAndSolve` returns; `seating` is set only with env `AI_SEATING_GROUPS` (AI-29). */
-interface SolvedArrangement {
+export interface SolvedArrangement {
   result: LayoutResult; repairSkipped: boolean; relationLog: RelationLog; tvRetargeted: string[]; relations: unknown;
   seating?: SeatingRecord; committedIds?: string[];
   /** AI-31 C1: what the orphan coffee table pass did (set only when the rule was active and the pass had something to say). */
@@ -75,6 +76,16 @@ interface SolvedArrangement {
 interface RestRelations {
   aliases: string;
   parsed: RelationsParse;
+}
+
+/**
+ * AI-33 Phase 3 review fix: a pool lazy solve makes no paid model call. `replay` = the relations answers of the route's eager solves (one is
+ * replayed when its aliases match); `note` reports a skipped repair / an uncached relations call (then `LazyPaidCallError` drops the solve).
+ */
+interface LazySolveOptions { replay: readonly RestRelations[]; note: (reason: LazyNote) => void }
+/** Thrown by a lazy solve that would need a paid relations call; the pool's lazy runner catches it (the candidate is dropped). */
+export class LazyPaidCallError extends Error {
+  constructor() { super('LAZY_PAID_CALL'); this.name = 'LazyPaidCallError'; }
 }
 
 /** Seam over the pure solver; inline in v1, a worker thread later (the worst case bounds the event loop near 3 s). */
@@ -374,10 +385,12 @@ const yieldsToBed = (slot: PlanSlot, hasBed: boolean): boolean =>
  * AI-19 B (rev 2 items 6-7): what a bar stool stands at. Orchestrator default (owner may override): a counter, a kitchen island, a
  * bar table, or a placed kitchen-cabinet run. Slugs not (yet) in the category tree are harmless.
  */
+// B2 kept (not a registry population): stool hosts include slugs outside the category tree and a storage run (mutfak-dolabi); no role predicate.
 export const STOOL_HOSTS: ReadonlySet<string> = new Set(['tezgah', 'mutfak-adasi', 'ada', 'bar-masasi', 'mutfak-dolabi']);
-const DINING_TABLE_CATEGORIES: ReadonlySet<string> = new Set(['yemek-masasi', 'toplanti-masasi']);
+/** AI-33 B2: role registry populations diningTable / diningSeatApi (parity in scene-engine graph/roles.parity.test.ts). */
+const DINING_TABLE_CATEGORIES: ReadonlySet<string> = POPULATION_SETS.diningTable;
 /** Seats of a dining table other than stools. */
-const DINING_SEAT_CATEGORIES: ReadonlySet<string> = new Set(['sandalye', 'misafir-sandalyesi']);
+const DINING_SEAT_CATEGORIES: ReadonlySet<string> = POPULATION_SETS.diningSeatApi;
 
 /**
  * AI-19 B: the bar-stool instances to leave out as `HOST_MISSING`, pre-solve (after the density and headboard drops): only when no
@@ -744,6 +757,12 @@ export class ProposalPipeline {
       const seatingIntent = input.seatingIntent === 'tv' || input.seatingIntent === 'conversation' ? input.seatingIntent : undefined;
       quality = new QualityRun(intent, room, catalog.dims, seatingIntent, gateMode === 'shadow' && !this.ports.observe?.proposal ? 'off' : gateMode);
       if (this.ports.observe?.proposal && relationGraphMode() === 'shadow') graphRun = new RelationGraphRun(intent, room, catalog.dims, graphEntitiesOf(working, instances), seatingIntent);
+      // AI-33 Phase 3 (P2): the global layout score's candidate pool. Off (default) constructs nothing, so every `quality.pool?.add` is a no-op;
+      // shadow needs an observer (it only traces); experimental replaces the legacy winner with the selector's winner (dev / bench only).
+      const scoreMode = globalLayoutScoreMode();
+      if (scoreMode === 'experimental' || (scoreMode === 'shadow' && this.ports.observe?.proposal)) {
+        quality.pool = new CandidatePool(intent, room, catalog.dims, graphEntitiesOf(working, instances), completenessOf(instances), preservationPolicyOf(intent, {}), scoreMode, seatingIntent);
+      }
       if (instances.length > 0) {
         const solved = await this.arrangeAndSolve(runner, input, instances, existing.filter((e) => !movedIds.has(e.item.id)), catalog, brief, preSolveUnplaced, quality);
         // The orphan coffee outcome rides on the seating trace; a run without a seating record gets a minimal one so the outcome is never lost.
@@ -806,11 +825,15 @@ export class ProposalPipeline {
     const finalQuality = quality?.evaluate(scene, { relations: keptRelations, geometric: { validation: evaluated.validation, unreachableOpeningIds: unreachable } });
     // AI-33 Phase 2: the graph shadow of the final layout (observer only; never throws, never reaches the response).
     const graphTrace = graphRun?.finish(scene, keptRelations, finalQuality, { validation: evaluated.validation, unreachableOpeningIds: unreachable });
+    // AI-33 Phase 3 (P12): experimental only, the final scene's absolute floor report drives LAYOUT_QUALITY_FLOOR (unless the active gate
+    // already reports); the score trace rides on 'hard-check' for an observer. Off / no pool: both undefined, nothing changes.
+    const scoreFloor = quality?.pool?.mode === 'experimental' ? quality.pool.finalFloorReport(scene, { validation: evaluated.validation, unreachableOpeningIds: unreachable }) : undefined;
+    const scoreTrace = this.ports.observe?.proposal ? quality?.pool?.trace() : undefined;
     notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'hard-check', finalScene: scene,
       hardCheck: { passed: blocks.length === 0 && unreachable.length === 0 && unpricedMine.length === 0,
         validation: evaluated.validation, unreachableOpeningIds: unreachable, unpricedItemIds: unpricedMine },
       ...(rules ? { rules } : {}), ...(quality && finalQuality ? { quality: qualityTrace(finalQuality, quality.mode, quality.intent) } : {}),
-      ...(graphTrace ? { graph: graphTrace } : {}) });
+      ...(graphTrace ? { graph: graphTrace } : {}), ...(scoreTrace ? { layoutScore: scoreTrace } : {}) });
     if (blocks.length > 0 || unreachable.length > 0 || unpricedMine.length > 0) {
       throw new AiProposalFailedException('SAVE_RULES', { stage: 'VALIDATION', issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachable: unreachable.length });
     }
@@ -827,7 +850,7 @@ export class ProposalPipeline {
     const core = this.respond({
       input, brief, scene, picks, finalPicks, rationale, dropped, plan, downgrades, placedIds, placedBySlot, result, instanceOf,
       preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total, openingResizes, overCapacity, tvRetargeted,
-      ...(quality?.enforce && finalQuality ? { qualityFloor: finalQuality } : {}),
+      ...(quality?.enforce && finalQuality ? { qualityFloor: finalQuality } : scoreFloor && !scoreFloor.functional.ok ? { qualityFloor: scoreFloor } : {}),
     });
     // ── AI-15 designer notes and AI-20a existing-item suggestions (optional, in parallel, after the finished proposal) ─────
     const [notes, existingSuggestions] = await Promise.all([
@@ -1243,9 +1266,32 @@ export class ProposalPipeline {
     runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
     brief: Brief | null, preSolveUnplaced: PreUnplaced[], quality: QualityRun,
   ): Promise<SolvedArrangement> {
-    const solved = await this.arrangeAndSolveGroups(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, quality);
+    // AI-33 Phase 3 (P3): the unified selection point. The legacy winner of every route (and the input baseline) joins the candidates the
+    // routes offered; shadow only ranks and traces, experimental ships the selector's winner with that candidate's own pre-solve list.
+    // The post-passes below run on whichever winner, unchanged. No pool (off): exactly the legacy result.
+    const preMark = preSolveUnplaced.length;
+    let solved = await this.arrangeAndSolveGroups(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, quality);
+    if (quality.pool) solved = await this.globalScoreDecide(quality.pool, solved, preSolveUnplaced, preMark, runner);
     if (!seatingGroupsEnabled()) return solved;
     return this.accentPass(input, instances, catalog, this.orphanCoffeePass(input, instances, catalog, solved, brief));
+  }
+
+  /**
+   * AI-33 Phase 3 (P3, P13): asks the pool to decide between the legacy winner and every collected candidate. Shadow never assigns. In
+   * experimental a changed winner replaces the legacy result and its pre-solve unplaced list (so unplaced reasons stay honest), and its seating
+   * record carries `GLOBAL_SCORE:<origin>` and `globalScore`. `decide` never throws; a failure keeps the legacy winner.
+   */
+  private async globalScoreDecide(pool: CandidatePool, legacy: SolvedArrangement, preSolveUnplaced: PreUnplaced[], preMark: number, runner: StageRunner): Promise<SolvedArrangement> {
+    const d = await pool.decide(legacy, preSolveUnplaced.slice(preMark), runner, this.solveReserveMs());
+    if (pool.mode !== 'experimental' || !d.changed) return legacy;
+    preSolveUnplaced.length = preMark;
+    preSolveUnplaced.push(...d.pre);
+    const payload = d.result?.winner.payload as PoolEntry | undefined;
+    const winner = payload?.origin ?? d.result?.winner.origins[0] ?? 'unknown';
+    const note = `GLOBAL_SCORE:${winner}`;
+    const seating: SeatingRecord = d.selected.seating ?? { flag: true, requested: legacy.seating?.requested ?? 'auto', intent: legacy.seating?.intent ?? 'tv', outcome: 'FALLBACK', reasons: [] };
+    const notes = seating.notes?.includes(note) ? seating.notes : [...(seating.notes ?? []), note];
+    return { ...d.selected, seating: { ...seating, notes, globalScore: { mode: pool.mode, winner, legacy: d.legacy?.origin ?? 'legacy', ...(d.legacy ? { legacyId: d.legacy.id } : {}) } } };
   }
 
   /**
@@ -1349,12 +1395,14 @@ export class ProposalPipeline {
     if (plan.record.outcome === 'GENERATOR_OFF') return { ...(await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true })), seating: plan.record };
     // AI-29 step 3a: every other no-group outcome (NO_SEATING for a bedroom or office, a generator reason code, an error) keeps the ghost
     // fix: the OLD poses of the moved items must not act as obstacles for their own new poses (arm B behaviour, not today's plain path).
-    if (!plan.committed && plan.bedroom) return this.bedroomGate(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, plan.bedroom, plan.record);
+    if (!plan.committed && plan.bedroom) return this.bedroomGate(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, plan.bedroom, plan.record, quality);
     if (!plan.committed) return { ...(await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true })), seating: plan.record };
     // ALREADY_GOOD: today's layout (the input, or what today's solver makes of it) that already scores within the margin of the best
     // generated group is kept. The result is exactly arm A's (flag-off) result; the generator then does not touch the room.
     const todayPre: typeof preSolveUnplaced = [];
     const today = await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, todayPre);
+    const pool = quality.pool;
+    pool?.add({ origin: 'single:today', route: 'single', solved: today, pre: [...todayPre] });
     // D3 follow-up (2026-12-01): today's solver result qualifies only when it loses no moved item, the same test a generated candidate
     // passes below (`lost`). Once the solver's tucked chairs stopped costing `overlap`, a today result that had dropped the sofa scored as
     // good as the best dining candidate and was kept (s31-3, no-item-lost-by-rule.spec.ts).
@@ -1367,6 +1415,53 @@ export class ProposalPipeline {
     // AI-29 step 3a (dining; seating since AI-31, owner 2026-11-24): the gate kept the INPUT layout, so its group poses are committed as
     // they are. Only a qualifying `solver` label returns today's result.
     const keepInput = !!verdict?.good && verdict.label === 'input' && !!plan.inputGroup?.length;
+    // A kept input whose rest-solve fails falls through to the generated candidates: today's result did not qualify, so it is not shipped.
+    const generated = [{ rank: 1, items: plan.committed }, ...(plan.alternatives ?? [])].slice(0, MAX_SEATING_ATTEMPTS);
+    const tries = keepInput ? [{ rank: 0, items: plan.inputGroup! }, ...generated] : generated;
+    // AI-33 Phase 3 (P5): the rest-solve of one committed candidate (plus the BASELINE_BLOCKED re-solve), with no side effect, so the pool's
+    // lazy expansion can solve an untried rank exactly as `commitCandidate` would.
+    // Review fix (lazy solves make no paid call): the relations answers of the eager rest-solves (experimental only), replayed by lazy ones.
+    const restReplay: RestRelations[] = [];
+    const captureRelations = pool?.mode === 'experimental' ? (r: RestRelations) => { restReplay.push(r); } : undefined;
+    const solveCommitted = async (items: PlacedItem[], lazy?: LazySolveOptions) => {
+      const solveOpts = lazy ? { lazy } : captureRelations ? { captureRelations } : {};
+      const committedIds = new Set(items.map((i) => i.id));
+      const baseScene = withCommitted(input.working, items);
+      const committedRows = baseScene.items.filter((i) => committedIds.has(i.id)).map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
+      const pre: typeof preSolveUnplaced = [];
+      const rest = instances.filter((i) => !committedIds.has(i.requestId));
+      let solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent: plan.record.intent, ...solveOpts });
+      if (solved.result.status === 'BASELINE_BLOCKED') {
+        // The other moved items still stand at their OLD poses in the base scene and may block the baseline check against the new
+        // group: solve again with them absent (pure requests); one that is then not placed is caught below and falls back.
+        const away = new Set(rest.filter((i) => i.moved).map((i) => i.requestId));
+        pre.length = 0;
+        solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre,
+          { baseScene: { ...baseScene, items: baseScene.items.filter((i) => !away.has(i.id)) }, intent: plan.record.intent, ...solveOpts });
+      }
+      const lost = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT'
+        || solved.result.unplaced.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved)) || pre.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved));
+      return { solved, pre, committedIds, lost };
+    };
+    // The attempts list exists only once the ALREADY_GOOD check fell through; a lazy entry materialised after that early return has none.
+    const trail: { attempts?: { rank: number; reason?: string }[] } = {};
+    /** The pool entry of one committed single-group candidate (what `commitCandidate` would return had it committed it). */
+    const singleEntry = (rank: number, solved: SolvedArrangement, pre: PreUnplaced[], committedIds: Set<string>, legacyVerdict?: string): PoolEntry => ({
+      origin: rank === 0 ? 'single:input:0' : `single:gen:${rank}`, route: 'single', rank, solved, pre: [...pre], committedIds: [...committedIds],
+      ...(legacyVerdict ? { legacyVerdict } : {}),
+      materialise: () => ({ ...solved, committedIds: [...committedIds], seating: { ...plan.record, ...committedCandidateFields(plan.record, rank, committedIds), committedRank: rank,
+        ...(trail.attempts ? { attempts: [...trail.attempts] } : {}), ...(rank === 0 ? { notes: [...(plan.record.notes ?? []), 'INPUT_KEPT'] } : {}) } }),
+    });
+    // AI-33 Phase 3 (P6, experimental only): every try is also a lazy candidate (the pool skips ranks already solved), solved only while
+    // the selection has no acceptable candidate. Registered before the ALREADY_GOOD return, where the generated ranks are otherwise never solved.
+    if (pool?.mode === 'experimental') {
+      for (const t of tries) {
+        pool.addLazy(t.rank === 0 ? 'single:input:0' : `single:gen:${t.rank}`, 'single', t.rank, async (ctx) => {
+          const r = await solveCommitted(t.items, { replay: restReplay, note: (reason) => ctx.note(reason) });
+          return r.lost ? undefined : singleEntry(t.rank, r.solved, r.pre, r.committedIds, 'lazy');
+        });
+      }
+    }
     // AI-32 (active quality gate): an ALREADY_GOOD today below the functional floor is not shipped; its generated candidates are tried.
     let todayBelowFloor = false;
     // A today result that lost a moved item is never ALREADY_GOOD, whichever label the gate kept (an `input` verdict without an input
@@ -1385,32 +1480,16 @@ export class ProposalPipeline {
     plan.record.gate = gateRecord;
     // AI-29 r7: try the best candidate, then (rank order, same reason codes) up to MAX_SEATING_ATTEMPTS in total when its rest-solve fails.
     const attempts: { rank: number; reason?: string }[] = todayBelowFloor ? [{ rank: 0, reason: 'QUALITY_FLOOR' }] : [];
-    // A kept input whose rest-solve fails falls through to the generated candidates: today's result did not qualify, so it is not shipped.
-    const generated = [{ rank: 1, items: plan.committed }, ...(plan.alternatives ?? [])].slice(0, MAX_SEATING_ATTEMPTS);
-    const tries = keepInput ? [{ rank: 0, items: plan.inputGroup! }, ...generated] : generated;
+    trail.attempts = attempts;
     // AI-32: candidates whose rest-solve kept every item but that fail the enforced functional floor (for the least-bad pick).
     const belowFloor: { report: LayoutQualityReport; value: { solved: SolvedArrangement; pre: PreUnplaced[]; rank: number; committedIds: Set<string> } }[] = [];
     const commitCandidate = async (rank: number, items: PlacedItem[], accept?: (report: LayoutQualityReport) => boolean): Promise<SolvedArrangement | undefined> => {
-      const committedIds = new Set(items.map((i) => i.id));
-      const baseScene = withCommitted(input.working, items);
-      const committedRows = baseScene.items.filter((i) => committedIds.has(i.id)).map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
-      const pre: typeof preSolveUnplaced = [];
-      const rest = instances.filter((i) => !committedIds.has(i.requestId));
-      let solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent: plan.record.intent });
-      if (solved.result.status === 'BASELINE_BLOCKED') {
-        // The other moved items still stand at their OLD poses in the base scene and may block the baseline check against the new
-        // group: solve again with them absent (pure requests); one that is then not placed is caught below and falls back.
-        const away = new Set(rest.filter((i) => i.moved).map((i) => i.requestId));
-        pre.length = 0;
-        solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre,
-          { baseScene: { ...baseScene, items: baseScene.items.filter((i) => !away.has(i.id)) }, intent: plan.record.intent });
-      }
-      const lost = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT'
-        || solved.result.unplaced.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved)) || pre.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved));
+      const { solved, pre, committedIds, lost } = await solveCommitted(items);
       if (!lost) {
         const report = quality.ofResult(solved);
         const rejected = quality.fails(report) && !accept?.(report!);
         quality.record('single', rank, report, rejected ? { action: 'rejected' } : {});
+        pool?.add(singleEntry(rank, solved, pre, committedIds, rejected ? 'rejected:QUALITY_FLOOR' : 'committed'));
         if (rejected) {
           attempts.push({ rank, reason: 'QUALITY_FLOOR' });
           belowFloor.push({ report: report!, value: { solved, pre, rank, committedIds } });
@@ -1421,6 +1500,7 @@ export class ProposalPipeline {
         return { ...solved, committedIds: [...committedIds], seating: { ...plan.record, ...committedCandidateFields(plan.record, rank, committedIds), committedRank: rank, attempts, ...(rank === 0 ? { notes: [...(plan.record.notes ?? []), 'INPUT_KEPT'] } : {}) } };
       }
       attempts.push({ rank, reason: solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED' });
+      pool?.add(singleEntry(rank, solved, pre, committedIds, 'rejected:REST_ITEM_UNPLACED'));
       return undefined;
     };
     for (const { rank, items } of tries) {
@@ -1458,6 +1538,8 @@ export class ProposalPipeline {
   ): Promise<SolvedArrangement> {
     const todayPre: PreUnplaced[] = [];
     const today = await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, todayPre);
+    const pool = quality.pool;
+    pool?.add({ origin: 'place:today', route: 'place', solved: today, pre: [...todayPre] });
     const requested = input.seatingIntent ?? 'auto';
     const categoryOf = (item: PlacedItem) => catalog.dims.get(item.productId)?.categorySlug ?? '';
     const intent = resolveIntent(requested, today.result.scene.items.map(categoryOf));
@@ -1558,6 +1640,8 @@ export class ProposalPipeline {
         attempts.push({ rank, reason: 'REST_VALIDATION_WORSE' });
         continue;
       }
+      // AI-33 Phase 3 (P7): a complete, valid rest-solve is comparable even when the dining-cost or floor checks below reject it.
+      pool?.add({ origin: `place:gen:${rank}`, route: 'place', rank, solved, pre: [...pre], committedIds: [...heldIds] });
       const scored = { ...baseline, scene: result.scene, relations: solved.relations };
       const finalGroup = mixedPlaceGeometry(scored);
       if (finalGroup.tables.length !== 1) { attempts.push({ rank, reason: 'NO_SINGLE_MIXED_GROUP' }); continue; }
@@ -1627,7 +1711,11 @@ export class ProposalPipeline {
     }
     const ghostFix = async (extra: Partial<SeatingRecord> = {}): Promise<SolvedArrangement> => {
       for (const g of Object.values(groups)) g.outcome = 'FALLBACK';
-      return { ...(await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true })), seating: { ...record, groups, ...extra } };
+      // AI-33 Phase 3 (P8): the ghost fix is the legacy winner wherever it is returned; offered under its own origin as well.
+      const mark = preSolveUnplaced.length;
+      const ghost = await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true });
+      quality.pool?.add({ origin: 'ghost', route: 'ghost', solved: ghost, pre: preSolveUnplaced.slice(mark) });
+      return { ...ghost, seating: { ...record, groups, ...extra } };
     };
     const gated = subs.filter((s) => s.plan.committed && s.plan.gate);
     // Never-worse guard (capture 013a8fe84f86bf93): a TV living group whose own plan fell back, or whose committed result scores worse than
@@ -1641,6 +1729,7 @@ export class ProposalPipeline {
     if (!gated.length && !(guardable && !seatingPlan.committed)) return ghostFix();
     const todayPre: typeof preSolveUnplaced = [];
     const today = await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, todayPre);
+    quality.pool?.add({ origin: 'mixed:today', route: 'mixed', solved: today, pre: [...todayPre] });
     const kept: { group: Group; plan: SeatingPlan; items: PlacedItem[] }[] = [];
     const generated: { group: Group; plan: SeatingPlan; options: { rank: number; items: PlacedItem[] }[] }[] = [];
     const solverLeft: { group: Group; plan: SeatingPlan }[] = [];
@@ -1673,7 +1762,7 @@ export class ProposalPipeline {
     // `guardable` needed, so armchair-only and TV-less groups are covered); a seating failure keeps LIVING_BELOW_FLOOR, a dining / zone-only
     // one is DINING_BELOW_FLOOR. Otherwise the legacy living floor decides as before and the gate (shadow) is only recorded next to it.
     const floorReason = (items: PlacedItem[], result: LayoutResult | undefined, rank: number): string | undefined => {
-      const legacy = guardable && !atInput(items) && livingFloorCheck(items, catalog.dims, polygon)?.pass === false;
+      const legacy = guardable && !atInput(items) && livingFloorCheck(items, catalog.dims, polygon, record.intent)?.pass === false;
       const report = quality.ofItems(items, result);
       if (!quality.enforce) {
         quality.record('mixed', rank, report, guardable ? { legacy: legacy ? 'fail' : 'pass' } : {});
@@ -1724,7 +1813,7 @@ export class ProposalPipeline {
     const belowFloor: { report: LayoutQualityReport; value: { solved: SolvedArrangement; picks: Pick[]; rank: number; committedIds: Set<string>; pre: PreUnplaced[] } }[] = [];
     /** One commit variant: rank-0 kept groups plus option i of each generated group, in rounds; `guard` is the never-worse living keep. */
     const commit = async (keptGroups: typeof kept, generatedGroups: typeof generated, leftGroups: typeof solverLeft, guard: boolean,
-      extraCheck?: (solved: SolvedArrangement) => string | undefined): Promise<{ solved: SolvedArrangement; picks: Pick[]; rank: number; committedIds: Set<string> } | undefined> => {
+      extraCheck?: (solved: SolvedArrangement) => string | undefined, tag = 'mixed:round'): Promise<{ solved: SolvedArrangement; picks: Pick[]; rank: number; committedIds: Set<string> } | undefined> => {
       if (!keptGroups.length && !generatedGroups.length) return undefined;
       const rounds = Math.max(1, ...generatedGroups.map((g) => g.options.length));
       for (let i = 0; i < rounds; i++) {
@@ -1755,6 +1844,8 @@ export class ProposalPipeline {
           attempts.push({ rank, reason: solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED' });
           continue;
         }
+        // AI-33 Phase 3 (P8): every rest-solve that kept its items is a candidate, whatever the checks below decide (origin per call site).
+        quality.pool?.add({ origin: tag === 'mixed:guard' ? tag : `${tag}:${rank}`, route: tag.startsWith('joint:') ? 'joint' : 'mixed', rank, solved, pre: [...pre], committedIds: [...committedIds] });
         // A group left to the solver was approved on today's layout; it ships with THIS solve, so it must still qualify there.
         const scored = sceneOf(solved.result);
         // A committed lone sofa keeps its circulation gap to the dining furniture of THIS solve (its plan only saw the dining input poses).
@@ -1816,7 +1907,7 @@ export class ProposalPipeline {
     if (guardable && !kept.some((k) => k.group === 'seating') && diningRequests.length > 0 && runner.timeLeftMs() >= this.solveReserveMs()) {
       const joint = await this.jointZoning(input, catalog, args, diningRequests, requests.filter((r) => !isDining(r)), today, quality, (pair, check) =>
         commit([], [{ group: 'dining', plan: pair.dining.plan, options: [{ rank: pair.dining.rank, items: pair.dining.items }] },
-          { group: 'seating', plan: pair.seating.plan, options: [{ rank: pair.seating.rank, items: pair.seating.items }] }], [], false, check));
+          { group: 'seating', plan: pair.seating.plan, options: [{ rank: pair.seating.rank, items: pair.seating.items }] }], [], false, check, `joint:${pair.split}`));
       if (joint) {
         const floorNote = attempts.some((x) => x.reason === 'LIVING_BELOW_FLOOR') ? ['LIVING_BELOW_FLOOR'] : [];
         const out = finish(joint.committed);
@@ -1829,7 +1920,7 @@ export class ProposalPipeline {
     if (guardable && !kept.some((k) => k.group === 'seating')) {
       const seatingGroup = groups.seating;
       const others = <T extends { group: Group }>(list: T[]) => list.filter((x) => x.group !== 'seating');
-      const guarded = await commit([...others(kept), { group: 'seating', plan: seatingPlan, items: livingInput }], others(generated), others(solverLeft), true);
+      const guarded = await commit([...others(kept), { group: 'seating', plan: seatingPlan, items: livingInput }], others(generated), others(solverLeft), true, undefined, 'mixed:guard');
       if (guarded) {
         const out = finish(guarded);
         // Why the input was kept: the seating plan's own fallback (NO_FEASIBLE_CANDIDATE, ...) or the first rejected attempt's reason.
@@ -1861,6 +1952,7 @@ export class ProposalPipeline {
       // The ghost-fix fallback is solved with its own unplaced list, so a rescued candidate leaves no trace of it.
       const ghostPre: PreUnplaced[] = [];
       const ghost = await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, ghostPre, { ghostFixOnly: true });
+      quality.pool?.add({ origin: 'ghost', route: 'ghost', solved: ghost, pre: [...ghostPre] });
       const rescued = leastBadOf(quality.ofResult(ghost));
       if (rescued) return rescued;
       for (const g of Object.values(groups)) g.outcome = 'FALLBACK';
@@ -1916,9 +2008,12 @@ export class ProposalPipeline {
   private async bedroomGate(
     runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
     brief: Brief | null, preSolveUnplaced: PreUnplaced[], bedroom: NonNullable<SeatingPlan['bedroom']>, record: SeatingRecord,
+    quality: QualityRun = qualityOff(),
   ): Promise<SolvedArrangement> {
     const todayPre: typeof preSolveUnplaced = [];
     const today = await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, todayPre, { ghostFixOnly: true });
+    // AI-33 Phase 3 (P9): today's flag-on result and (below) the kept-input rest-solve are the bedroom's candidates.
+    quality.pool?.add({ origin: 'bedroom:today', route: 'bedroom', solved: today, pre: [...todayPre] });
     const verdict = bedroom.gate([
       { label: 'input', items: input.working.items },
       ...(today.result.status === 'COMPLETE' || today.result.status === 'PARTIAL' ? [{ label: 'solver', items: today.result.scene.items }] : []),
@@ -1937,6 +2032,7 @@ export class ProposalPipeline {
     const lost = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT'
       || solved.result.unplaced.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved)) || pre.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved));
     if (lost) return keepToday();
+    quality.pool?.add({ origin: 'bedroom:input', route: 'bedroom', rank: 0, solved, pre: [...pre], committedIds: [...committedIds] });
     preSolveUnplaced.push(...pre);
     return { ...solved, committedIds: [...committedIds], seating: { ...record, notes: [...(record.notes ?? []), 'INPUT_KEPT'], bedroom: { ...verdict, margin: BEDROOM_INPUT_MARGIN, committed: 'input' } } };
   }
@@ -1954,6 +2050,8 @@ export class ProposalPipeline {
     const requested = input.seatingIntent ?? 'auto';
     const todayPre: typeof preSolveUnplaced = [];
     const today = await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, todayPre);
+    const pool = quality.pool;
+    pool?.add({ origin: 'full-room:today', route: 'full-room', solved: today, pre: [...todayPre] });
     const fallback = (reason: string, extra: Partial<SeatingRecord> = {}): SolvedArrangement => {
       preSolveUnplaced.push(...todayPre);
       const intent = resolveIntent(requested, instances.map((i) => i.category));
@@ -2005,15 +2103,20 @@ export class ProposalPipeline {
     // AI-32 (active only): generated candidates that placed every item but fail the functional floor (for the least-bad pick).
     const belowFloor: { report: LayoutQualityReport; value: { solved: SolvedArrangement; committedIds: Set<string>; pre: PreUnplaced[]; rank: number } }[] = [];
     const tries = [{ rank: 1, items: plan.committed }, ...(plan.alternatives ?? [])].slice(0, MAX_SEATING_ATTEMPTS);
+    // Review fix (lazy solves make no paid call): the relations answers of the eager rest-solves (experimental only), replayed by lazy ones.
+    const restReplay: RestRelations[] = [];
+    const captureRelations = pool?.mode === 'experimental' ? (r: RestRelations) => { restReplay.push(r); } : undefined;
     const solveCandidate = async (
       items: PlacedItem[], intent: SeatingRecord['intent'], restRelations?: { cached?: RestRelations }, captureLayout?: (layout: LayoutCapture) => void,
+      lazy?: LazySolveOptions,
     ) => {
       const committedIds = new Set(items.map((i) => i.id));
       const baseScene: SceneDocument = { ...input.working, items: [...input.working.items, ...items] };
       const committedRows = items.map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
       const pre: typeof preSolveUnplaced = [];
       const rest = instances.filter((i) => !committedIds.has(i.requestId));
-      const solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent, restRelations, captureLayout });
+      const solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre,
+        { baseScene, intent, restRelations, captureLayout, ...(lazy ? { lazy } : captureRelations ? { captureRelations } : {}) });
       const placedNow = new Set([...solved.result.placed.map((i) => i.id), ...committedIds]);
       const status = solved.result.status;
       const lostItem = [...todayPlaced].some((id) => !placedNow.has(id));
@@ -2022,6 +2125,20 @@ export class ProposalPipeline {
     };
     const relaxedRules = input.mode === 'FULL_ROOM' ? activeGeneratorRuleIds(plan.record.group) : [];
     const preExcluded = new Set([...preSolveUnplaced, ...todayPre].map((u) => u.itemId));
+    /** AI-33 Phase 3 (P10): the pool entry of one generated FULL_ROOM candidate (what the loop below returns had it committed it). */
+    const fullRoomEntry = (origin: string, rank: number, c: { solved: SolvedArrangement; committedIds: Set<string>; pre: PreUnplaced[] }, record: SeatingRecord = plan.record): PoolEntry => ({
+      origin, route: 'full-room', rank, solved: c.solved, pre: [...c.pre], committedIds: [...c.committedIds],
+      materialise: () => ({ ...c.solved, committedIds: [...c.committedIds], seating: { ...record, ...committedCandidateFields(record, rank, c.committedIds), committedRank: rank, attempts: [...attempts] } }),
+    });
+    // Experimental only: every try is also a lazy candidate (the pool skips ranks already solved).
+    if (pool?.mode === 'experimental') {
+      for (const t of tries) {
+        pool.addLazy(`full-room:gen:${t.rank}`, 'full-room', t.rank, async (ctx) => {
+          const c = await solveCandidate(t.items, plan.record.intent, relaxedRules.length ? {} : undefined, undefined, { replay: restReplay, note: (reason) => ctx.note(reason) });
+          return c.failure ? undefined : fullRoomEntry(`full-room:gen:${t.rank}`, t.rank, c);
+        });
+      }
+    }
     for (const { rank, items } of tries) {
       const restRelations = relaxedRules.length ? {} : undefined;
       let chosen = await solveCandidate(items, plan.record.intent, restRelations);
@@ -2029,6 +2146,7 @@ export class ProposalPipeline {
         attempts.push({ rank, reason: chosen.failure });
         continue;
       }
+      pool?.add(fullRoomEntry(`full-room:gen:${rank}`, rank, chosen));
       const chosenQuality = quality.ofResult(chosen.solved);
       quality.record('full-room', rank, chosenQuality, quality.fails(chosenQuality) ? { action: 'rejected' } : {});
       if (quality.fails(chosenQuality)) {
@@ -2047,6 +2165,9 @@ export class ProposalPipeline {
         let layout: LayoutCapture | undefined;
         const retry = await solveCandidate(relaxed.committed, relaxed.record.intent, restRelations, (capture) => { layout = capture; })
           .catch(() => { pipelineLogger.warn({ code: 'AI_RULE_RELAXATION_REST_SOLVE_FAILED' }); });
+        if (retry && !retry.failure) {
+          pool?.add(fullRoomEntry(`full-room:relaxed:${rank}`, 1, retry, { ...relaxed.record, relaxedRules, notes: [...(relaxed.record.notes ?? []), 'RULES_RELAXED_FOR_ITEM'] }));
+        }
         if (retry && !retry.failure && retry.placedNow.size > chosen.placedNow.size && !quality.fails(quality.ofResult(retry.solved))) {
           chosen = retry;
           committedRank = 1;
@@ -2123,6 +2244,8 @@ export class ProposalPipeline {
         attempts.push({ ...attempt, reason: 'REST_ITEM_UNPLACED' });
         continue;
       }
+      // AI-33 Phase 3 (P11): a valid rest-solve that placed every required item is a candidate, whatever the zone / floor checks decide.
+      quality.pool?.add({ origin: `kitchen:pair:${pair.rank}`, route: 'kitchen', rank: pair.rank, solved, pre: [...pre], committedIds: [...committedIds] });
       if (!plans.allowed(result.scene.items.filter((i) => !fixedIds.has(i.id)))) {
         attempts.push({ ...attempt, reason: 'KITCHEN_WORK_ZONE' });
         continue;
@@ -2152,6 +2275,10 @@ export class ProposalPipeline {
     seating?: {
       baseScene?: SceneDocument; intent?: 'tv' | 'conversation'; ghostFixOnly?: boolean;
       restRelations?: { cached?: RestRelations }; captureLayout?: (layout: LayoutCapture) => void;
+      /** AI-33 review fix: a pool lazy solve (no paid call: no repair, relations replayed or the solve is dropped). */
+      lazy?: LazySolveOptions;
+      /** AI-33 review fix (experimental eager rest-solves): receives a fresh relations answer, for lazy replay. Never changes this solve. */
+      captureRelations?: (relations: RestRelations) => void;
     },
   ): Promise<SolvedArrangement> {
     const { room } = input;
@@ -2276,14 +2403,20 @@ export class ProposalPipeline {
     let a5: RelationsParse;
     // The speculative solve can reuse A5 when the same requests and fixed items still have the same aliases.
     const restRelations = seating?.restRelations;
-    const aliases = restRelations && JSON.stringify([...map.alias]);
-    const cached = restRelations?.cached;
+    const lazy = seating?.lazy;
+    const aliases = restRelations || lazy || seating?.captureRelations ? JSON.stringify([...map.alias]) : undefined;
+    // A lazy solve replays an eager solve's answer with the same aliases (the speculative-solve reuse rule above).
+    const cached = restRelations?.cached ?? lazy?.replay.find((r) => r.aliases === aliases);
     const replay = cached && cached.aliases === aliases;
     if (replay) {
       a5 = cached.parsed;
     } else if (a5Instances.length === 0) {
       // With only code-placed items left there is nothing to ask (an `items: []` request could not satisfy `min(1)`; review M2a).
       a5 = { relations: [], dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 };
+    } else if (lazy) {
+      // AI-33 review fix: a lazy solve never pays for a relations call; without a replayable answer it is dropped.
+      lazy.note('RELATIONS_UNCACHED');
+      throw new LazyPaidCallError();
     } else if (!chunkPlan || chunkPlan.chunks.length < 2) {
       a5 = await runner.run({
         feature: 'relations', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low', typicalInputTokens: 3200 + (poseContext ? 20 * rows.filter((r) => r.now).length : 0),
@@ -2300,6 +2433,9 @@ export class ProposalPipeline {
       chunkExtras = { chunks: chunked.chunks, foreign: chunked.parse.foreign ?? 0, splitClosures: chunkPlan.splitClosures, cycleBreaks: chunked.cycleBreaks };
     }
     if (restRelations && aliases && !replay) restRelations.cached = { aliases, parsed: a5 };
+    if (seating?.captureRelations && aliases && !replay) {
+      try { seating.captureRelations({ aliases, parsed: a5 }); } catch { /* a capture never fails a solve */ }
+    }
     const byItem = new Map<string, RelationAlias>(a5.relations.map((r) => [r.item, r]));
     const logs: RelationsParse[] = [a5];
     try {
@@ -2376,7 +2512,9 @@ export class ProposalPipeline {
       // AI-17b (rev 2 item 5): the repair keeps the solve reserve too (its own floor plus the reserve must be left).
       const repairSpec = { firstMaxTokens: 2048, typicalInputTokens: 3400, reserveMs: this.solveReserveMs() };
       let patched: RelationsParse | null = null;
-      if (await runner.canRepair(repairSpec)) {
+      // AI-33 review fix: a pool lazy solve never asks for the paid repair (repairSkipped, noted for the trace).
+      if (lazy) lazy.note('REPAIR_DISABLED');
+      else if (await runner.canRepair(repairSpec)) {
         const lines = this.repairLines(first.result, a5Instances, byItem);
         // The repair is optional: an empty or fully dropped patch is "no patch", never a failure.
         const repairParser = relationsParserTolerant(sets, { minUsableShare: 0, max: 12 });

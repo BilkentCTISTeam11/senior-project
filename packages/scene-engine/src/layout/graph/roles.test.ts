@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AnchorType } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
@@ -166,12 +166,12 @@ describe('candidateRoles', () => {
 
 describe('roles.ts import rule (design 1.6, risk 3)', () => {
   const source = readFileSync(join(__dirname, 'roles.ts'), 'utf8');
-  it('imports only kinds, validation, itemDims, designStandards (types) and ./types', () => {
+  it('imports only kinds, validation, itemDims, designStandards (types), ./types and ./registry', () => {
     const specifiers = [...source.matchAll(/^\s*(?:import|export)\b[^'"]*?from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]);
     const dynamic = [...source.matchAll(/\b(?:import|require)\(\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
     expect(dynamic).toEqual([]);
     expect(specifiers.length).toBeGreaterThan(0);
-    const allowed = new Set(['../kinds', '../../validation', '../../itemDims', '../designStandards', './types']);
+    const allowed = new Set(['../kinds', '../../validation', '../../itemDims', '../designStandards', './types', './registry']);
     expect(specifiers.filter((s) => !allowed.has(s!))).toEqual([]);
     const ds = [...source.matchAll(/^\s*import\s+(type\s+)?[^'"]*from\s+['"]\.\.\/designStandards['"]/gm)];
     for (const m of ds) expect(m[1], 'designStandards may be imported for types only').toBeDefined();
@@ -180,5 +180,77 @@ describe('roles.ts import rule (design 1.6, risk 3)', () => {
     expect(source).not.toMatch(/\.get\([^()]*\bproductId\b/);
     expect(source).not.toMatch(/\[[^\]]*\bproductId\b[^\]]*\]/);
     expect(source).not.toMatch(/process\.env|import\.meta\.env/);
+  });
+});
+
+/**
+ * AI-33 Phase 3 B2: the legacy layout modules read POPULATIONS / POPULATION_SETS from ./registry. A runtime import cycle through the registry
+ * would make a module-level `const X = POPULATION_SETS.y` evaluation-order dependent (TDZ), so the registry must stay a leaf and nothing the
+ * registry (or roles.ts) loads at runtime may import it back. Type-only imports are erased and do not count.
+ */
+describe('registry import scan (B2: no runtime cycle through the role registry)', () => {
+  const SRC = join(__dirname, '../..');
+  const runtimeImports = (file: string): string[] => {
+    const text = readFileSync(file, 'utf8');
+    const out: string[] = [];
+    for (const m of text.matchAll(/^\s*(?:import|export)\s+([^'"]*?)\s*from\s+['"]([^'"]+)['"]/gm)) {
+      const [, clause, spec] = m as unknown as [string, string, string];
+      if (!spec.startsWith('.') || /^type\b/.test(clause)) continue;
+      const named = clause.match(/^\{([\s\S]*)\}$/);
+      if (named && named[1]!.split(',').map((x) => x.trim()).filter(Boolean).every((x) => x.startsWith('type '))) continue;
+      out.push(spec);
+    }
+    for (const m of text.matchAll(/^\s*import\s+['"](\.[^'"]+)['"]/gm)) out.push(m[1]!);
+    return out.map((spec) => {
+      const base = join(file, '..', spec);
+      return [`${base}.ts`, join(base, 'index.ts')].find((c) => existsSync(c)) ?? `${base}.ts`;
+    });
+  };
+  const closure = (start: string): Set<string> => {
+    const seen = new Set<string>();
+    const todo = [start];
+    while (todo.length) {
+      const f = todo.pop()!;
+      if (seen.has(f) || !existsSync(f)) continue;
+      seen.add(f);
+      todo.push(...runtimeImports(f));
+    }
+    return seen;
+  };
+  const registry = join(__dirname, 'registry.ts');
+  const roles = join(__dirname, 'roles.ts');
+  /** Every source module (not tests) that imports the registry or roles.ts at runtime. */
+  const importers = (target: string): string[] => {
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, name.name);
+        if (name.isDirectory()) walk(p);
+        else if (p.endsWith('.ts') && !/\.(test|spec|fixture)\.ts$/.test(p) && p !== target && runtimeImports(p).includes(target)) files.push(p);
+      }
+    };
+    walk(SRC);
+    return files;
+  };
+
+  it('registry.ts is a leaf: it imports only types from ./types', () => {
+    const source = readFileSync(registry, 'utf8');
+    const specifiers = [...source.matchAll(/^\s*(?:import|export)\b([^'"]*?)from\s+['"]([^'"]+)['"]/gm)];
+    expect(specifiers.map((m) => m[2])).toEqual(['./types']);
+    expect(specifiers.every((m) => /^\s*type\b/.test(m[1]!))).toBe(true);
+    expect(source).not.toMatch(/\b(?:import|require)\(/);
+    expect([...closure(registry)]).toEqual([registry]);
+  });
+
+  it('the re-pointed legacy modules import the registry leaf', () => {
+    const users = importers(registry).map((f) => f.slice(SRC.length + 1)).sort();
+    for (const f of ['layout/groups.ts', 'layout/effective.ts', 'layout/seatingArchetypes.ts', 'layout/orphanCoffee.ts', 'layout/accentPlacement.ts',
+      'layout/rules/tv.ts', 'layout/rules/rugCoversSeats.ts', 'layout/rules/allSeatsView.ts', 'layout/rules/zones.ts', 'layout/rules/evaluate.ts'])
+      expect(users, f).toContain(f);
+  });
+
+  it('no module that roles.ts loads at runtime imports roles.ts back (roles.ts is not a legacy import target)', () => {
+    const loaded = closure(roles);
+    expect(importers(roles).filter((f) => loaded.has(f))).toEqual([]);
   });
 });

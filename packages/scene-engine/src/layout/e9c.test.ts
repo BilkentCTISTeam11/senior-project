@@ -581,6 +581,55 @@ describe('dining chair slots', () => {
     expect(pairDistance(along(deepMid, 0.6), geometry)).toBeGreaterThan(0.1);
   });
 
+  it('Phase 3 decision 4: every tucked solver slot keeps its pulled-out alternative, appended after the tucked and deep slots', () => {
+    const input = fixedTable(4);
+    const table = product('e12', 'yemek-masasi', 1.3, 0.9, 0.75);
+    const pair = { ...diningSeatPair(CHAIR('a1'), table, 'e12'), diningSeats: { count: 4, pitchM: 0.6 } };
+    const geometry = pairGeometry(input, input.scene, pair, CHAIR('a1'))!;
+    const t = input.scene.items[0]!.position;
+    // Centre distance outside the nearest table edge (table 1.3 x 0.9 at (1.35, z), turn 0).
+    const outside = (p: Vec2) => Math.max(Math.abs(p[1] - t.z) - 0.45, Math.abs(p[0] - t.x) - 0.65);
+    const kinds = geometry.points.map((p) => (Math.abs(outside(p) - 0.31) < 1e-6 ? 'pulled' : outside(p) < 0.31 - 1e-6 ? 'tucked' : 'other'));
+    expect(kinds[0]).toBe('tucked');
+    const firstPulledOnly = kinds.findIndex((k, i) => k === 'pulled' && kinds.slice(i).every((x) => x === 'pulled'));
+    expect(firstPulledOnly).toBeGreaterThan(0);
+    // Every tucked slot (default and deep) has the same slot pulled out among the appended alternatives.
+    const tail = geometry.points.slice(firstPulledOnly);
+    for (const p of geometry.points.filter((_, i) => kinds[i] === 'tucked')) {
+      const sideZ = Math.abs(p[1] - t.z) > Math.abs(p[0] - t.x) - 0.2;
+      const twin = tail.find((q) => sideZ ? Math.abs(q[0] - p[0]) < 1e-6 && Math.sign(q[1] - t.z) === Math.sign(p[1] - t.z)
+        : Math.abs(q[1] - p[1]) < 1e-6 && Math.sign(q[0] - t.x) === Math.sign(p[0] - t.x));
+      expect(twin, JSON.stringify(p)).toBeDefined();
+    }
+    // The default (tucked) result is unchanged: the solver still seats a tucked neat row.
+    const result = solveLayout(input);
+    expect(result.unplaced).toEqual([]);
+    expectRows(result.placed, input.scene.items[0]!, [-0.3, 0.3]);
+  });
+
+  it('Phase 3 decision 4: when every tucked slot is blocked, the solver seats the chairs pulled out (before: NO_FIT, ITEM_OVERLAP)', () => {
+    // Thin fixed strips 0.5-4.5 cm outside every table edge block every tucked chair (front 8 cm under the top) but not a pulled-out
+    // one (front 6 cm out); 0.3 m blocks stand on the pulled-out end slots of the long sides (x = +-0.6, where D3 already pulled out).
+    const tx = 1.35, tz = 2.1;
+    const input = fixedTable(2, [{ item: 'a1', facing: 'e12' }, { item: 'a2', facing: 'e12' }], tz);
+    const fixed = (id: string, w: number, d: number, x: number, z: number, rotationY = 0): PlacedItem => ({
+      id, productId: id, variantId: null, assetVersion: 1, anchor: 'FLOOR', origin: 'MANUAL', position: { x, y: 0, z }, rotationY });
+    const extra: [ProductDims, PlacedItem][] = [
+      [product('sN', 'bitki', 1.3, 0.04, 0.3), fixed('sN', 1.3, 0.04, tx, tz - 0.475)], [product('sS', 'bitki', 1.3, 0.04, 0.3), fixed('sS', 1.3, 0.04, tx, tz + 0.475)],
+      [product('sW', 'bitki', 0.9, 0.04, 0.3), fixed('sW', 0.9, 0.04, tx - 0.675, tz, Math.PI / 2)], [product('sE', 'bitki', 0.9, 0.04, 0.3), fixed('sE', 0.9, 0.04, tx + 0.675, tz, Math.PI / 2)],
+      ...[[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, sz], i): [ProductDims, PlacedItem] => [product(`b${i}`, 'bitki', 0.3, 0.3, 0.5), fixed(`b${i}`, 0.3, 0.3, tx + sx! * 0.6, tz + sz! * 0.76)]),
+    ];
+    for (const [p, it] of extra) { (input.products as Map<string, ProductDims>).set(p.productId, p); input.scene.items.push(it); }
+    const result = solveLayout(input);
+    expect(result.unplaced).toEqual([]);
+    expect(result.placed.map((c) => c.id).sort()).toEqual(['a1', 'a2']);
+    for (const c of result.placed) {
+      // Centre 0.31 m outside the long edge (front 6 cm out = dining.chairFrontOffsetM.pulledOutTarget), on the centre slot.
+      expect(Math.abs(c.position.z - tz) - 0.45).toBeCloseTo(0.31, 6);
+      expect(c.position.x).toBeCloseTo(tx, 6);
+    }
+  });
+
   it('seats the captured beside and facing relations symmetrically even when their zones miss the slots', () => {
     const input = fixedTable(4, model);
     const parsed = LayoutRelationsSchema.parse(input.relations);

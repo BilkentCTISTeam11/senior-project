@@ -22,6 +22,17 @@ const budgetUsd = (fallback: number) => z.coerce.number().finite().nonnegative()
 const captureModel = (fallback: string) => z.string().trim().optional().transform((v) => v || fallback);
 const CAPTURE_MODEL_SETTINGS = ['AI_CAPTURE_PRECHECK_MODEL', 'AI_CAPTURE_BUILD_MODEL', 'AI_CAPTURE_JUDGE_MODEL'] as const;
 
+/**
+ * Phase 3 owner decision 5 (2026-12-02): a STRICT mode flag. Trimmed and lower-cased; unset or empty = `fallback`; any other value fails
+ * startup validation with a message naming the flag, the allowed values and the value given (e.g. "AI_RELATION_GRAPH must be one of
+ * off|shadow (got 'active')"). Never silently treated as off at boot. Used by AI_RELATION_GRAPH; AI_GLOBAL_LAYOUT_SCORE follows the same rule.
+ */
+export const strictModeFlag = <const T extends readonly [string, ...string[]]>(name: string, values: T, fallback: T[number]) =>
+  z.preprocess(
+    (v) => (typeof v === 'string' ? v.trim().toLowerCase() || undefined : v),
+    z.enum(values, { error: (iss) => `${name} must be one of ${values.join('|')} (got '${String(iss.input)}')` }).default(fallback as never),
+  );
+
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
@@ -239,11 +250,20 @@ export const envSchema = z.object({
   /**
    * AI-33 Phase 2 relation graph: `off` (default; nothing built) or `shadow` (the Spatial Relationship Graph is built and evaluated on the
    * final layout for a dev/bench observer only; it never changes placement, a score or the response). Any other value (including
-   * `active`, reserved for Phase 3) is rejected at startup, like AI_DESIGN_RULES. Read by `relationGraphMode`
-   * (apps/api/src/ai/propose/relation-graph.ts) from process.env, which additionally treats anything but `shadow` as off; independent of
-   * AI_DESIGN_RULES.
+   * `active`, reserved for Phase 3) is rejected at startup (`strictModeFlag`, owner decision 5: "AI_RELATION_GRAPH must be one of
+   * off|shadow (got 'active')"). Read by `relationGraphMode` (apps/api/src/ai/propose/relation-graph.ts) from the process.env this schema
+   * validated at boot; independent of AI_DESIGN_RULES.
    */
-  AI_RELATION_GRAPH: z.preprocess((v) => (typeof v === 'string' ? v.trim().toLowerCase() || undefined : v), z.enum(['off', 'shadow']).default('off')),
+  AI_RELATION_GRAPH: strictModeFlag('AI_RELATION_GRAPH', ['off', 'shadow'], 'off'),
+  /**
+   * AI-33 Phase 3 global layout score: `off` (default; no candidate pool is built, byte-identical behaviour), `shadow` (the route-level
+   * candidates of a proposal are ranked by the Global Layout Objective and traced for a dev/bench observer only; never changes the
+   * response) or `experimental` (the objective's winner replaces the legacy winner, with or without an observer). Strict
+   * (`strictModeFlag`): any other value fails startup ("AI_GLOBAL_LAYOUT_SCORE must be one of off|shadow|experimental (got '<value>')").
+   * `experimental` is dev / bench only (O1): rejected at startup when NODE_ENV=production. Read by `globalLayoutScoreMode`
+   * (apps/api/src/ai/propose/candidate-pool.ts); independent of AI_RELATION_GRAPH and AI_DESIGN_RULES.
+   */
+  AI_GLOBAL_LAYOUT_SCORE: strictModeFlag('AI_GLOBAL_LAYOUT_SCORE', ['off', 'shadow', 'experimental'], 'off'),
 
   /**
    * Worker threads that run the AI layout solver off the API event loop. Unset or empty = max(1, min(2, CPUs - 1)) (computed by
@@ -274,6 +294,9 @@ export const envSchema = z.object({
   }
   if (env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS && env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS === env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS'], message: 'must differ from CONSENT_EVIDENCE_HMAC_KEY' });
+  }
+  if (env.NODE_ENV === 'production' && env.AI_GLOBAL_LAYOUT_SCORE === 'experimental') {
+    ctx.addIssue({ code: 'custom', path: ['AI_GLOBAL_LAYOUT_SCORE'], message: "AI_GLOBAL_LAYOUT_SCORE=experimental is dev/bench only and is not allowed when NODE_ENV=production (use off or shadow)" });
   }
 });
 

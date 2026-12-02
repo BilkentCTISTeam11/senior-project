@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { seatingGeneratorEnabled, seatingGroupsEnabled } from '../ai/propose/seating-group';
 import { targetedMoveEnabled } from '../ai/propose/targeted-move';
 import { AppConfigService, defaultSolverWorkers } from './app-config.service';
-import { AI_BUDGET_MAX_USD, envSchema, unpricedCaptureModelSettings, validateEnv } from './env.schema';
+import { AI_BUDGET_MAX_USD, envSchema, strictModeFlag, unpricedCaptureModelSettings, validateEnv } from './env.schema';
 
 const BASE = {
   DATABASE_URL: 'postgresql://u:p@localhost:5432/x',
@@ -206,5 +206,37 @@ describe('AI-33 Phase 2 flag', () => {
     expect(() => validateEnv({ ...BASE, AI_RELATION_GRAPH: 'active' })).toThrow();
     expect(validateEnv({ ...BASE, AI_RELATION_GRAPH: '' }).AI_RELATION_GRAPH).toBe('off');
     expect(validateEnv({ ...BASE, AI_RELATION_GRAPH: ' Shadow ' }).AI_RELATION_GRAPH).toBe('shadow');
+  });
+  it('Phase 3 decision 5: an invalid AI_RELATION_GRAPH fails startup with a clear message (never silently off)', () => {
+    expect(() => validateEnv({ ...BASE, AI_RELATION_GRAPH: 'active' })).toThrow("AI_RELATION_GRAPH must be one of off|shadow (got 'active')");
+    expect(() => validateEnv({ ...BASE, AI_RELATION_GRAPH: ' ON ' })).toThrow("AI_RELATION_GRAPH must be one of off|shadow (got 'on')");
+    expect(() => validateEnv({ ...BASE, AI_RELATION_GRAPH: 'true' })).toThrow(/Invalid environment configuration:\n {2}AI_RELATION_GRAPH: AI_RELATION_GRAPH must be one of off\|shadow/);
+  });
+  it('strictModeFlag: the reusable strict flag (for AI_GLOBAL_LAYOUT_SCORE too): default, normalisation, message', () => {
+    const flag = strictModeFlag('AI_GLOBAL_LAYOUT_SCORE', ['off', 'shadow'], 'off');
+    expect(flag.parse(undefined)).toBe('off');
+    expect(flag.parse('  ')).toBe('off');
+    expect(flag.parse('SHADOW')).toBe('shadow');
+    const bad = flag.safeParse('active');
+    expect(bad.success).toBe(false);
+    expect(bad.error!.issues[0]!.message).toBe("AI_GLOBAL_LAYOUT_SCORE must be one of off|shadow (got 'active')");
+  });
+  it('AI_GLOBAL_LAYOUT_SCORE (Phase 3): defaults to off, accepts off|shadow|experimental, rejects anything else with a clear message', () => {
+    expect(validateEnv({ ...BASE }).AI_GLOBAL_LAYOUT_SCORE).toBe('off');
+    for (const mode of ['off', 'shadow', 'experimental'] as const) expect(validateEnv({ ...BASE, AI_GLOBAL_LAYOUT_SCORE: mode }).AI_GLOBAL_LAYOUT_SCORE).toBe(mode);
+    expect(validateEnv({ ...BASE, AI_GLOBAL_LAYOUT_SCORE: '' }).AI_GLOBAL_LAYOUT_SCORE).toBe('off');
+    expect(validateEnv({ ...BASE, AI_GLOBAL_LAYOUT_SCORE: ' Experimental ' }).AI_GLOBAL_LAYOUT_SCORE).toBe('experimental');
+    expect(() => validateEnv({ ...BASE, AI_GLOBAL_LAYOUT_SCORE: 'active' })).toThrow("AI_GLOBAL_LAYOUT_SCORE must be one of off|shadow|experimental (got 'active')");
+    expect(() => validateEnv({ ...BASE, AI_GLOBAL_LAYOUT_SCORE: 'foo' })).toThrow("AI_GLOBAL_LAYOUT_SCORE must be one of off|shadow|experimental (got 'foo')");
+    expect(() => validateEnv({ ...BASE, AI_GLOBAL_LAYOUT_SCORE: 'on' })).toThrow(/AI_GLOBAL_LAYOUT_SCORE: AI_GLOBAL_LAYOUT_SCORE must be one of/);
+  });
+  it('AI_GLOBAL_LAYOUT_SCORE=experimental is rejected at boot when NODE_ENV=production (O1); off and shadow are not', () => {
+    const issuesOf = (raw: Record<string, unknown>) => (envSchema.safeParse(raw).error?.issues ?? []).filter((i) => i.path[0] === 'AI_GLOBAL_LAYOUT_SCORE');
+    const prod = issuesOf({ ...BASE, NODE_ENV: 'production', AI_GLOBAL_LAYOUT_SCORE: 'experimental' });
+    expect(prod).toHaveLength(1);
+    expect(prod[0]!.message).toBe('AI_GLOBAL_LAYOUT_SCORE=experimental is dev/bench only and is not allowed when NODE_ENV=production (use off or shadow)');
+    expect(() => validateEnv({ ...BASE, NODE_ENV: 'production', AI_GLOBAL_LAYOUT_SCORE: 'experimental' })).toThrow(/AI_GLOBAL_LAYOUT_SCORE: AI_GLOBAL_LAYOUT_SCORE=experimental is dev\/bench only/);
+    for (const mode of ['off', 'shadow', ' SHADOW ', undefined]) expect(issuesOf({ ...BASE, NODE_ENV: 'production', AI_GLOBAL_LAYOUT_SCORE: mode })).toEqual([]);
+    for (const env of ['development', 'test']) expect(validateEnv({ ...BASE, NODE_ENV: env, AI_GLOBAL_LAYOUT_SCORE: 'experimental' }).AI_GLOBAL_LAYOUT_SCORE).toBe('experimental');
   });
 });

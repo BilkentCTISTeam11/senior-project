@@ -1,10 +1,12 @@
 import {
   DESIGN_STANDARDS as DS, DINING_CHAIR, DINING_TABLE, REGISTRY, createRuleCaches, evaluateRules, footprintCorners, footprintInsidePolygon, footprintOf,
-  itemDims, polygonDistance, ruleModes, type LayoutInput,
+  itemDims, polygonDistance, POPULATIONS, ruleModes, type LayoutInput,
 } from '@keyif/scene-engine';
 import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
 
-export const isLivingSeat = (category: string) => ['kanepe', 'moduler-kanepe', 'koltuk', 'berjer'].includes(category);
+/** AI-33 B2: the role registry's livingSeat4 population (parity in scene-engine graph/roles.parity.test.ts). */
+export const isLivingSeat = (category: string) => POPULATIONS.livingSeat4.includes(category);
+// B2 kept (not a registry population): the extra living members are a mixed list (poufs, TV, unit, rug, coffee, side), no single role predicate.
 export const isLivingMember = (category: string) => isLivingSeat(category)
   || ['puf', 'armut-koltuk', 'tv-unitesi', 'televizyon', 'hali', 'sehpa', 'yan-sehpa'].includes(category);
 

@@ -214,3 +214,31 @@ describe('AI-31 mixed kitchen zoning options of the dining generator', () => {
     expect(evaluateDiningLayout(input, plain.candidates[0]!.items, plain.candidates, { candidateAllowed: () => false })?.valid).toBe(false);
   }, 30_000);
 });
+
+describe('Phase 3 owner decision 4: the pulled-out pose stays an alternative when a tucked proposal is rejected', () => {
+  it('a hook that refuses any chair under the table top (unknown armrests): every candidate falls back to pulled-out chairs', () => {
+    const input = inputOf();
+    const noTuck = (items: readonly PlacedItem[]) => {
+      const table = items.find((i) => i.productId === TABLE);
+      return !table || items.filter((i) => i.productId === CHAIR).every((c) => !convexPolygonsOverlap(shape(input, c), shape(input, table)));
+    };
+    const plain = diningArchetypesWithReasons(input);
+    expect(plain.candidates[0]!.notes).not.toContain('PULLED_OUT_FALLBACK');
+    const g = diningArchetypesWithReasons(input, { candidateAllowed: noTuck });
+    expect(g.reasons).toEqual([]);
+    expect(g.candidates.length).toBeGreaterThan(0);
+    for (const c of g.candidates) {
+      const table = c.items.find((i) => i.productId === TABLE)!;
+      const frame = tableFrameOf(table, input.products.get(TABLE)!, input.room.floorPolygon);
+      for (const ch of c.items.filter((i) => i.productId === CHAIR)) {
+        // The conservative pose: front edge 6 cm out (dining.chairFrontOffsetM.pulledOutTarget), not under the top.
+        expect(chairAtTable(ch, input.products.get(CHAIR)!, frame, input.products.get(TABLE)!, input.room.floorPolygon).offsetM).toBeCloseTo(0.06, 6);
+      }
+      expect(validateScene(input.room, { ...input.scene, items: c.items }, input.products, { skipWalkway: true }).ok).toBe(true);
+    }
+    expect(g.candidates.some((c) => c.notes.includes('PULLED_OUT_FALLBACK'))).toBe(true);
+    // The tucked rejections are still counted; the fallback never weakens the hook (no candidate breaks it).
+    expect(g.rejected.kitchenWorkZone).toBeGreaterThan(0);
+    for (const c of g.candidates) expect(noTuck(c.items)).toBe(true);
+  }, 30_000);
+});

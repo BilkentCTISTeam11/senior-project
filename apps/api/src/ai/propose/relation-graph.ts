@@ -1,7 +1,7 @@
 import {
   baselineQuality, buildRelationGraph, diffQualityReports, evaluateLayoutQuality, evaluateRelationGraph,
   type GraphEntity, type GraphEvalContext, type GraphEvaluation, type GraphOptions, type LayoutQualityReport, type LayoutRelation,
-  type ProductDims, type QualityContext, type QualityDiff, type RelationGraph,
+  type ProductDims, type QualityContext, type QualityDiff, type QualityRuleId, type RelationGraph, templateById,
 } from '@keyif/scene-engine';
 import type { AnchorType, PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { qualityModeOf, type ArrangeIntent } from './arrange-intent';
@@ -10,7 +10,9 @@ import { qualityModeOf, type ArrangeIntent } from './arrange-intent';
  * AI-33 Phase 2 (design phase2/design.md section 7): the Spatial Relationship Graph in SHADOW mode for one proposal.
  *
  * Flag `AI_RELATION_GRAPH` = off (default) | shadow. The env schema rejects any other value (including `active`, reserved for Phase 3)
- * at startup; this reader additionally treats anything but `shadow` as off (a process.env not validated by it). The run is created
+ * at startup with "AI_RELATION_GRAPH must be one of off|shadow (got '<value>')" (owner decision 5: never silently off at boot). This
+ * reader only runs on that validated process.env; for a process.env no schema validated (unit tests, scripts) it treats anything but
+ * `shadow` as off. The run is created
  * only with a proposal observer (pipeline.ts), builds the graph ONCE on the final relations, evaluates the baseline and the final scene,
  * diffs the graph report against the legacy functional-quality report and returns a capture-safe trace for the 'hard-check' event.
  * It never changes placement, a score, a candidate order or the response, and it never throws (`{ error: 'GRAPH_FAILED' }`).
@@ -37,7 +39,12 @@ export interface GraphTrace {
   groups: { id: string; kind: string; anchors: string[]; members: [string, string][]; focal?: string }[];
   edges: { id: string; t: string; s: string; o: string; g?: string; x?: true; p: string; st: 'bound' | 'superseded'; ev: string[] }[];
   unresolved: { code: string; ids: string[]; cands: string[]; chosen?: string }[];
-  unsatisfied: { edge: string; t: string; ids: string[]; tier: Tier; measured: number | null; limit: number | readonly [number, number] | null; unit: string; magnitude: number; standard: string | null }[];
+  /**
+   * Unsatisfied edges. Phase 3 owner decision 1: discriminated by `k` — `'legacy'` (the template reproduces a Phase 1 FQ rule; `rule` is
+   * that real `QualityRuleId`) or `'graph'` (graph-only template: no legacy rule, identified by `t` = template id only).
+   */
+  unsatisfied: ({ edge: string; t: string; ids: string[]; tier: Tier; measured: number | null; limit: number | readonly [number, number] | null; unit: string; magnitude: number; standard: string | null }
+    & ({ k: 'legacy'; rule: QualityRuleId } | { k: 'graph' }))[];
   baseline: { floorCount: number; comfortCount: number };
   final: { ok: boolean; floorCount: number; comfortCount: number };
   diff: QualityDiff;
@@ -108,9 +115,11 @@ export function graphTraceOf(
     unresolved: graph.unresolved.map((u) => ({ code: u.code, ids: [...u.nodeIds], cands: [...u.candidates], ...(u.chosen ? { chosen: u.chosen } : {}) })),
     unsatisfied: cap(unsatisfied, GRAPH_TRACE_CAPS.unsatisfied).map((r) => {
       const e = edgeById.get(r.edgeId);
+      const legacy = e ? templateById(e.templateId).legacy : undefined;
       return {
         edge: r.edgeId, t: e?.templateId ?? '', ids: e ? [e.source, e.target] : [], tier: r.tier as Tier,
         measured: r.measured ?? null, limit: r.limit ?? null, unit: r.unit, magnitude: r.magnitude, standard: r.standard,
+        ...(legacy ? { k: 'legacy' as const, rule: legacy.ruleId } : { k: 'graph' as const }),
       };
     }),
     baseline: { floorCount: baseline.report.metrics.floorCount, comfortCount: baseline.report.metrics.comfortCount },

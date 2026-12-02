@@ -7,6 +7,7 @@ import { footprintOf, productKind, validateScene, type ProductDims } from '../va
 import { walkwayClearance } from '../walkway';
 import type { FixtureDims } from '../lighting';
 import { layoutFloorObstacles, layoutUnreachableOpenings } from './solve';
+import { POPULATION_SETS } from './graph/registry';
 
 /*
  * AI-31 C1 (spec docs/tasks/ai/AI-31-C-rules-spec.md): the orphan coffee table post-pass (rule `seating.orphanCoffee`).
@@ -19,14 +20,19 @@ import { layoutFloorObstacles, layoutUnreachableOpenings } from './solve';
  * rule's mode is `active`; shadow only reports.
  */
 
-const SEAT_SLUGS: ReadonlySet<string> = new Set(['kanepe', 'moduler-kanepe', 'koltuk', 'berjer', 'puf', 'armut-koltuk']);
+const SEAT_SLUGS: ReadonlySet<string> = POPULATION_SETS.seatingAll; // AI-33 B2: role registry population (parity in graph/roles.parity.test.ts)
+// AI-33 B2: the pass moves members of the coffee-table population; COFFEE_SLUG stays as the exported single-slug alias (= POPULATIONS.coffee).
+const COFFEE_TABLES = POPULATION_SETS.coffee;
 export const COFFEE_SLUG = 'sehpa';
+// B2 kept (not a registry population): the TV and the unit play different parts (the unit carries the TV); POPULATIONS.tvAny merges them.
 export const TV_SLUG = 'televizyon';
 export const TV_UNIT_SLUG = 'tv-unitesi';
+// B2 kept (not a registry population): s31-3 inflates only the sandalye and the yemek-masasi (diningSeatApi / diningTable are wider).
 const CHAIR_SLUG = 'sandalye';
 const DINING_TABLE_SLUG = 'yemek-masasi';
 /** Dining table and chairs count inflated: pulled-out chairs and a person at the table need the air. */
 const INFLATED = new Set([CHAIR_SLUG, DINING_TABLE_SLUG]);
+// B2 kept (not a registry population): a hali by slug (other rugs fall to productKind 'rug' at the use site).
 const RUG_SLUG = 'hali';
 
 /** Near-edge gap from the table to the TV unit's front, and gap from the table's far edge to the foreign footprint (m). */
@@ -180,7 +186,7 @@ export const orphanRoomTypeOk = (roomType: RoomType | null | undefined): boolean
  * rule and never moved by the pass.
  */
 export function movableCoffee(s: OrphanSized, scene: { items: readonly PlacedItem[] }, ids: ReadonlySet<string> | null, allowMoveManual: boolean): boolean {
-  return s.slug === COFFEE_SLUG && s.item.anchor === 'FLOOR'
+  return COFFEE_TABLES.has(s.slug) && s.item.anchor === 'FLOOR'
     && (ids === null || ids.has(s.item.id))
     && !(s.item.origin === 'MANUAL' && !allowMoveManual)
     && !scene.items.some((i) => i.parentItemId === s.item.id);

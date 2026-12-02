@@ -1,6 +1,6 @@
 import {
   chairAtTable, DESIGN_STANDARDS as DS, diningChairFacingRad, footprintCorners, footprintOf, itemDims, polygonDistance, segmentHitsConvex,
-  tableFrameOf, tvAvailableDepthM, tvScreenWidthM, tvViewingDistance, type ProductDims, type TvViewingDistance,
+  POPULATIONS, tableFrameOf, tvAvailableDepthM, tvScreenWidthM, tvViewingDistance, type ProductDims, type TvViewingDistance,
 } from '@keyif/scene-engine';
 import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
 
@@ -20,7 +20,8 @@ import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
  * `undefined` when the layout has no sofa or no TV (nothing to compare: the guard does not apply).
  */
 export const LIVING_GUARD_MARGIN = 0.5;
-const SOFAS = ['kanepe', 'moduler-kanepe'];
+const SOFAS = POPULATIONS.sofa; // AI-33 B2: role registry population (parity in scene-engine graph/roles.parity.test.ts)
+// B2 kept (not a registry population): a mixed yemek-masasi + sandalye blocker list; diningTable / diningSeatApi are wider.
 const DINING = ['yemek-masasi', 'sandalye'];
 
 export interface LivingScore { score: number; terms: Record<string, number>; metrics: Record<string, number> }
@@ -99,13 +100,21 @@ export const LIVING_FLOOR_LIMITS = {
 
 export interface LivingFloor { pass: boolean; failures: string[]; metrics: Record<string, number> }
 
-export function livingFloorCheck(items: readonly PlacedItem[], products: ReadonlyMap<string, ProductDims>, polygon: readonly Vec2[]): LivingFloor | undefined {
+/**
+ * Phase 3 owner decision 3 (2026-12-02): `intent` is the resolved seating intent. Under 'conversation' the TV distance is not a functional
+ * requirement (the gate and the graph judge `seating.focalDistance` under the tv intent only; the generator weighs TV terms at 0.2), so
+ * the distance check is skipped there (the metrics are still reported); a small TV's 3.0 m far floor no longer rejects a conversation
+ * group. Default 'tv' = the previous behaviour. Only the floor band is ever checked here; the preferred band is comfort (the relative
+ * guard `livingDesignerScore` charges it) and never a rejection.
+ */
+export function livingFloorCheck(items: readonly PlacedItem[], products: ReadonlyMap<string, ProductDims>, polygon: readonly Vec2[],
+  intent: 'tv' | 'conversation' = 'tv'): LivingFloor | undefined {
   const g = livingGeometry(items, products, polygon);
   if (!g) return undefined;
   const failures: string[] = [];
   const metrics: Record<string, number> = { sofaTvM: g.distance, sofaTvOffDeg: g.offDeg, sofaTvFloorMinM: g.view.floor[0], sofaTvFloorMaxM: g.view.floor[1] };
   if (g.offDeg > LIVING_FLOOR_LIMITS.facingDeg + 1e-6) failures.push('facing');
-  if (g.distance < g.view.floor[0] - 1e-6 || g.distance > g.view.floor[1] + 1e-6) failures.push('distance');
+  if (intent === 'tv' && (g.distance < g.view.floor[0] - 1e-6 || g.distance > g.view.floor[1] + 1e-6)) failures.push('distance');
   if (g.blocked) failures.push('sightLine');
   if (g.coffee) {
     const gap = polygonDistance(g.shape(g.sofa), g.shape(g.coffee));
@@ -133,6 +142,7 @@ export function livingFloorCheck(items: readonly PlacedItem[], products: Readonl
  * `undefined` without one dining table and at least one chair. `groupsDesignerScore` adds it to the living score.
  */
 export const DINING_GUARD_ZONE_GAP_M = DS.zones.separationM.preferred;
+// B2 kept (not a registry population): a mixed living-floor list (seats, coffee, side, TV unit, hali), no single role predicate.
 const LIVING_FLOOR = ['kanepe', 'moduler-kanepe', 'koltuk', 'berjer', 'puf', 'armut-koltuk', 'sehpa', 'yan-sehpa', 'tv-unitesi', 'hali'];
 
 export function diningGuardScore(items: readonly PlacedItem[], products: ReadonlyMap<string, ProductDims>, polygon: readonly Vec2[]): LivingScore | undefined {

@@ -84,6 +84,7 @@ export interface DiningLayoutEvaluation {
   walkwayWidthM: number; notes: string[]; rank: number | null; distinctCandidates: number;
 }
 
+// B2 kept (not a registry population): exported archetype slugs; the dining archetype is a yemek-masasi + sandalye set (populations are wider).
 export const DINING_TABLE = 'yemek-masasi', DINING_CHAIR = 'sandalye', DINING_RUG = 'hali';
 export const MIN_DINING_CHAIRS = 2, MAX_DINING_CHAIRS = 8;
 const PULLOUT_HARD = DS.dining.pulloutM.hard, PULLOUT_LOW = DS.dining.pulloutM.preferred,
@@ -358,7 +359,12 @@ function patterns(n: number, kmax: number): [number, number, number, number][] {
 }
 
 /** Table, chairs (and the rug when it fits the room) of one proposal. */
-function materialise(ctx: Ctx, c: Vec2, theta: number, pattern: readonly [number, number, number, number], rugTurn: 0 | 1): { table: PlacedItem; chairs: PlacedItem[]; rug?: PlacedItem } {
+/**
+ * Table, chairs (and the rug when it fits the room) of one proposal. `pulledOut` (Phase 3 owner decision 4): every chair at the
+ * conservative pulled-out pose (`chairFrontOffsetM.pulledOutTarget`) whatever the tuck geometry permits. `tucked` = some chair of the
+ * default proposal stands closer than that pose (so a pulled-out variant differs from it).
+ */
+function materialise(ctx: Ctx, c: Vec2, theta: number, pattern: readonly [number, number, number, number], rugTurn: 0 | 1, pulledOut = false): { table: PlacedItem; chairs: PlacedItem[]; rug?: PlacedItem; tucked: boolean } {
   const [nA, nB, eA, eB] = pattern;
   const a = ctx.table.dims.width / 2, b = ctx.table.dims.depth / 2;
   const table = pose(ctx.table, c[0], c[1], theta);
@@ -371,14 +377,19 @@ function materialise(ctx: Ctx, c: Vec2, theta: number, pattern: readonly [number
   };
   // D3: centre distance outside the edge = depth / 2 + the default front offset at this position along the side (`sideHalf`, `along`).
   const tucks = (m: Member) => productKind(m.dims, 'FLOOR') === 'chair' && productKind(ctx.table.dims, 'FLOOR') === 'table';
-  const reach = (m: Member, sideHalf: number, along: number) => m.dims.depth / 2 + diningChairFrontTargetM({
-    tucks: tucks(m), chairDepthM: m.dims.depth, tableHeightM: ctx.table.dims.height, lateralSlackM: sideHalf - (Math.abs(along) + m.dims.width / 2) });
+  let tucked = false;
+  const reach = (m: Member, sideHalf: number, along: number) => {
+    const front = pulledOut ? DS.dining.chairFrontOffsetM.pulledOutTarget : diningChairFrontTargetM({
+      tucks: tucks(m), chairDepthM: m.dims.depth, tableHeightM: ctx.table.dims.height, lateralSlackM: sideHalf - (Math.abs(along) + m.dims.width / 2) });
+    return m.dims.depth / 2 + front;
+  };
   const maxW = Math.max(...ctx.chairs.map((m) => m.dims.width));
   // A side is a neat row: it tucks only when every chair of it may, else the whole row stands pulled out.
   const spread = (count: number, sign: number, turn: number) => {
     const us = Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * Math.max(ctx.table.dims.width / count, maxW + DS.dining.chairSpacingExtraM));
     const members = us.map((_, i) => ctx.chairs[k + i]!);
     const row = members.every((m, i) => reach(m, a, us[i]!) - m.dims.depth / 2 < DS.dining.chairFrontOffsetM.pulledOutTarget);
+    if (row && count > 0 && !pulledOut) tucked = true;
     us.forEach((u, i) => {
       const m = members[i]!;
       place(u, sign * (b + (row ? reach(m, a, u) : m.dims.depth / 2 + DS.dining.chairFrontOffsetM.pulledOutTarget)), turn);
@@ -386,17 +397,28 @@ function materialise(ctx: Ctx, c: Vec2, theta: number, pattern: readonly [number
   };
   spread(nA, -1, 0);
   spread(nB, 1, Math.PI);
-  if (eA) place(-(a + reach(ctx.chairs[k]!, b, 0)), 0, Math.PI / 2);
-  if (eB) place(a + reach(ctx.chairs[k]!, b, 0), 0, -Math.PI / 2);
+  const end = (m: Member) => {
+    const r = reach(m, b, 0);
+    if (r - m.dims.depth / 2 < DS.dining.chairFrontOffsetM.pulledOutTarget - 1e-9) tucked = true;
+    return r;
+  };
+  if (eA) place(-(a + end(ctx.chairs[k]!)), 0, Math.PI / 2);
+  if (eB) place(a + end(ctx.chairs[k]!), 0, -Math.PI / 2);
   let rug: PlacedItem | undefined;
   if (ctx.rug) {
     const candidate = pose(ctx.rug, c[0], c[1], theta + (rugTurn ? Math.PI / 2 : 0));
     if (footprintInsidePolygon(ctx.shapeOf(candidate), ctx.polygon)) rug = candidate;
   }
-  return { table, chairs, ...(rug ? { rug } : {}) };
+  return { table, chairs, ...(rug ? { rug } : {}), tucked };
 }
 
-interface Pooled { score: number; tie: number; table: PlacedItem; chairs: PlacedItem[]; rug?: PlacedItem; scored: Scored }
+interface Pooled {
+  score: number; tie: number; table: PlacedItem; chairs: PlacedItem[]; rug?: PlacedItem; scored: Scored;
+  /** Phase 3 owner decision 4: the same proposal with every chair pulled out, tried when this (tucked) one fails validation. */
+  pulledOut?: () => ReturnType<typeof materialise>;
+  /** This entry IS the pulled-out fallback of a tucked proposal that failed (note `PULLED_OUT_FALLBACK`). */
+  fallback?: true;
+}
 
 export function diningArchetypesWithReasons(input: LayoutInput, options: DiningOptions = {}): DiningGeneration {
   const prepared = prepare(input, options);
@@ -411,6 +433,13 @@ export function diningArchetypesWithReasons(input: LayoutInput, options: DiningO
   const a = ctx.table.dims.width / 2, b = ctx.table.dims.depth / 2;
   let proposals = 0;
   const pool: Pooled[] = [];
+  /** The cheap pool checks of one proposal: the scored proposal, or the rejection reason. */
+  const screen = (g: { table: PlacedItem; chairs: PlacedItem[]; rug?: PlacedItem }): Scored | string => {
+    const members = [g.table, ...g.chairs, ...(g.rug ? [g.rug] : [])];
+    if (!ctx.fits(members)) return 'outsideOrBlocked';
+    if (options.candidateAllowed && !options.candidateAllowed(members)) return 'kitchenWorkZone';
+    return scoreDining(ctx, g.table, g.chairs, g.rug);
+  };
   for (const theta of [0, Math.PI / 2]) {
     const hx = theta === 0 ? a : b, hz = theta === 0 ? b : a;
     // Grid centres plus spots flush (3 cm) to each room edge of the bounding box (axis-aligned rooms; others filter by `fits`).
@@ -421,14 +450,23 @@ export function diningArchetypesWithReasons(input: LayoutInput, options: DiningO
     zs.push(ctx.box.minZ + hz + 0.03, ctx.box.maxZ - hz - 0.03);
     for (const x of xs) for (const z of zs) {
       for (const pattern of pats) for (const rugTurn of (ctx.rug ? [0, 1] : [0]) as (0 | 1)[]) {
-        const g = materialise(ctx, [x, z], theta, pattern, rugTurn);
-        const members = [g.table, ...g.chairs, ...(g.rug ? [g.rug] : [])];
-        if (!ctx.fits(members)) { count('outsideOrBlocked'); continue; }
-        if (options.candidateAllowed && !options.candidateAllowed(members)) { count('kitchenWorkZone'); continue; }
-        const scored = scoreDining(ctx, g.table, g.chairs, g.rug);
-        if (typeof scored === 'string') { count(scored); continue; }
+        const { tucked, ...g } = materialise(ctx, [x, z], theta, pattern, rugTurn);
+        const tie = Math.hypot(x - tableNow[0], z - tableNow[1]);
+        const first = screen(g);
+        if (typeof first === 'string') {
+          count(first);
+          // Phase 3 owner decision 4: a rejected tucked proposal falls back to the same proposal with every chair pulled out.
+          if (!tucked) continue;
+          const { tucked: _t, ...p } = materialise(ctx, [x, z], theta, pattern, rugTurn, true);
+          const second = screen(p);
+          if (typeof second === 'string') continue;
+          proposals++;
+          pool.push({ score: sum(second.costs), tie, ...p, scored: second, fallback: true });
+          continue;
+        }
         proposals++;
-        pool.push({ score: sum(scored.costs), tie: Math.hypot(x - tableNow[0], z - tableNow[1]), ...g, scored });
+        pool.push({ score: sum(first.costs), tie, ...g, scored: first,
+          ...(tucked ? { pulledOut: () => materialise(ctx, [x, z], theta, pattern, rugTurn, true) } : {}) });
       }
     }
   }
@@ -450,10 +488,27 @@ export function diningArchetypesWithReasons(input: LayoutInput, options: DiningO
     if (nearBy.some((q) => q.score <= entry.score + 1e-9)) continue;
     // A cluster challenger has its own budget, so one cluster cannot starve the search for other clusters.
     if (nearBy.length) { if (challenges >= 4 * limit) continue; challenges++; } else validations++;
+    const validates = (e: Pooled): number | string => {
+      const items = [e.table, ...e.chairs, ...(e.rug ? [e.rug] : [])];
+      const width = pathWidth(ctx, items, caches);
+      if (width === undefined) return 'walkway';
+      if (!validateScene(input.room, { ...input.scene, items: [...ctx.fixed, ...items] }, input.products, { skipWalkway: true }).ok) return 'validateScene';
+      return width;
+    };
+    let checked = validates(entry);
+    if (typeof checked === 'string') {
+      count(checked);
+      // Phase 3 owner decision 4: the tucked proposal failed validation; try the same proposal with every chair pulled out.
+      const pulled = entry.pulledOut?.();
+      const scoredPulled = pulled ? screen(pulled) : 'none';
+      if (!pulled || typeof scoredPulled === 'string') continue;
+      const { tucked: _t, ...p } = pulled;
+      Object.assign(entry, { ...p, scored: scoredPulled, score: sum(scoredPulled.costs), fallback: true as const });
+      checked = validates(entry);
+      if (typeof checked === 'string') continue;
+    }
+    const width = checked;
     const items = [entry.table, ...entry.chairs, ...(entry.rug ? [entry.rug] : [])];
-    const width = pathWidth(ctx, items, caches);
-    if (width === undefined) { count('walkway'); continue; }
-    if (!validateScene(input.room, { ...input.scene, items: [...ctx.fixed, ...items] }, input.products, { skipWalkway: true }).ok) { count('validateScene'); continue; }
     const path = (0.9 - width) * 10;
     const { servingLb, ...base } = entry.scored.costs;
     const costs: Record<string, number> = { ...base, path };
@@ -472,7 +527,7 @@ export function diningArchetypesWithReasons(input: LayoutInput, options: DiningO
     if (nearBy.some((q) => q.score <= score + 1e-9)) continue;
     for (const q of nearBy) accepted.splice(accepted.indexOf(q), 1);
     accepted.push({ archetype: entry.scored.notes.includes('TABLE_AGAINST_WALL') ? 'against-wall' : 'centred', items, wallIndex: wall, walkwayWidthM: width, costs, score,
-      metrics, notes: entry.scored.notes, movementTie: entry.tie });
+      metrics, notes: entry.fallback ? [...entry.scored.notes, 'PULLED_OUT_FALLBACK'] : entry.scored.notes, movementTie: entry.tie });
   }
   accepted.sort((p, q) => p.score - q.score || p.movementTie - q.movementTie);
   if (!accepted.length) return { candidates: [], reasons: ['NO_FEASIBLE_CANDIDATE'], rejected, proposals };

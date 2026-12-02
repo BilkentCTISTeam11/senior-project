@@ -3,6 +3,7 @@ import { placedItemRotationY } from '../../geometry';
 import { itemDims } from '../../itemDims';
 import { wallsOf, type WallSegment } from '../../polygon';
 import { DESIGN_STANDARDS as DS } from '../designStandards';
+import { POPULATIONS } from '../graph/registry';
 import type { RuleContext, RuleSpec } from './types';
 
 /*
@@ -85,10 +86,11 @@ export function screenGlare(input: GlareInput): GlareResult {
 
 // ---- item adapters (final layout) ------------------------------------------------------------------------------------------------
 
+// B2 kept (not a registry population): the TV and its unit are read separately (width / 1.5 for a unit), POPULATIONS.tvAny merges them.
 const TV_SLUG = 'televizyon', UNIT_SLUG = 'tv-unitesi';
-/** Same list as the seating generator's seat detection (kept here so the rule file does not import the generator). */
-const SEAT_SLUGS = ['kanepe', 'moduler-kanepe', 'koltuk', 'berjer', 'puf', 'armut-koltuk'];
-const SOFA_SLUGS = ['kanepe', 'moduler-kanepe'];
+/** The seating generator's seat list: AI-33 B2 role registry populations (graph/registry.ts, a leaf; parity in roles.parity.test.ts). */
+const SEAT_SLUGS = POPULATIONS.seatingAll;
+const SOFA_SLUGS = POPULATIONS.sofa;
 
 interface Sized { item: PlacedItem; slug: string; width: number; depth: number; height: number }
 

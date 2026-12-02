@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateLayoutQuality } from '../functionalQuality';
-import { evaluateRelationGraph } from './evaluate';
+import { evaluateRelationGraph, isGraphExtra } from './evaluate';
 import { bothReports, dims, E7_CASES, FQ_CASES, FQ_PRODUCTS, graphOf, item, LG_CASES, PI, room, scene, sorted, type ParityCase } from './evaluate.fixture';
 import { buildRelationGraph } from './graph';
+import { templateById } from './templates';
 import { LEGACY_GRAPH_OPTIONS } from './types';
 
 /*
@@ -107,5 +108,22 @@ describe('evaluator invariants (design 3.2, 3.4, I2)', () => {
     expect(e.extras.length).toBeGreaterThan(0);
     for (const x of e.extras) expect(e.report.functional.violations.concat(e.report.functional.ignored)).not.toContain(x);
     expect(e.extras.every((x) => x.templateId && !x.templateId.startsWith('faces:viewer'))).toBe(true);
+  });
+  it('Phase 3 decision 1: an extra is kind "graph" with its template id and NO legacy ruleId; report violations keep a real ruleId and no kind', () => {
+    const e = bothReports({ ...FQ_CASES.several!, options: LEGACY_GRAPH_OPTIONS }).e;
+    for (const x of e.extras) {
+      expect(isGraphExtra(x)).toBe(true);
+      expect(x.kind).toBe('graph');
+      expect('ruleId' in x).toBe(false);
+      expect(templateById(x.templateId).legacy).toBeUndefined();
+      expect(typeof x.edgeId).toBe('string');
+    }
+    const counted = e.report.functional.violations.concat(e.report.functional.ignored);
+    expect(counted.length).toBeGreaterThan(0);
+    for (const v of counted) {
+      expect('kind' in v).toBe(false);
+      expect(isGraphExtra(v)).toBe(false);
+      expect(templateById(v.templateId!).legacy?.ruleId).toBe(v.ruleId);
+    }
   });
 });

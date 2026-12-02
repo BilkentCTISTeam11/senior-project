@@ -115,13 +115,19 @@ export {
 // AI-33 Phase 2: the Spatial Relationship Graph (shadow only; nothing in the engine's placement reads it).
 export {
   buildRelationGraph, evaluateRelationGraph, capabilitiesOf, candidateRoles, roleEntryOf, populationOf, ROLE_REGISTRY, VALIDATOR_ONLY_SLUGS,
-  POPULATIONS, RELATION_TEMPLATES, TEMPLATE_INDEX, templateById, toLayoutGroups, edgeIdOf, diffQualityReports, type LegacyDiffContext,
+  POPULATIONS, POPULATION_SETS, RELATION_TEMPLATES, TEMPLATE_INDEX, templateById, toLayoutGroups, edgeIdOf, diffQualityReports, type LegacyDiffContext,
   PROVENANCE_RANK, LEGACY_GRAPH_OPTIONS, DEFAULT_GRAPH_OPTIONS,
   type Role, type SeatClass, type SupportClass, type RoleConfidence, type UnknownReason, type Capabilities, type RoleEntry, type CandidateRoles,
   type Provenance, type EvidenceCode, type RoleAssignment, type RelationTemplate, type GroupKind, type GraphMode, type GraphIntent,
   type GraphEntity, type NodeScope, type Pose2, type GraphNode, type IntendedEdge, type GraphGroup, type GraphGroupMember, type Unresolved,
   type UnresolvedCode, type GraphOptions, type RelationGraph, type BuildRelationGraphArgs, type EdgeResult, type EdgeEvaluation,
-  type GraphEvalContext, type GraphViolation, type GraphEvaluation, type DiffReason, type QualityDiff, type RegistryEntry,
+  type GraphEvalContext, type GraphViolation, type GraphExtraViolation, type AnyGraphViolation, isGraphExtra, type GraphEvaluation, type DiffReason, type QualityDiff, type RegistryEntry,
   type CandidateAnchor, type CandidateAnchorGenerator, type GroupMoveSet, type GroupTransform, type LayoutComparison, type LayoutObjective,
   type ObjectiveTerm, type PreservationPolicy,
+  // AI-33 Phase 3 (M0 contract; objective / selector are stubs until agents A / B land).
+  layoutObjectiveOf, compareLayouts, prepareObjective, OBJECTIVE_CONFIG, familyOf, selectLayout, poseHashOf, candidateIdOf,
+  compareObjectiveKeys, comfortTiebreakEpsilonOf, type SelectLayoutOptions, type GraphMismatch, type SelectionResultWithGraphs, type ObjectiveEpsilonExt,
+  type ObjectiveFamily, type ObjectiveDemotion, type ObjectiveKey, type ObjectiveCell, type ObjectiveBreakdown, type ObjectiveLevel,
+  type ObjectiveRationale, type ObjectiveConfig, type CompletenessSpec, type CandidateInput, type ObjectiveContext, type PreparedObjective,
+  type SelectionUnresolved, type RankedCandidate, type SelectionResult, type LockedSet,
 } from './graph';

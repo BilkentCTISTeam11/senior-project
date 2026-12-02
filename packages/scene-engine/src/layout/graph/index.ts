@@ -10,6 +10,10 @@ export {
 export { RELATION_TEMPLATES, TEMPLATE_INDEX, templateById, resolveDSPath, validateTemplates } from './templates';
 export { buildRelationGraph, edgeIdOf } from './graph';
 export { toLayoutGroups } from './adapter';
-export { evaluateRelationGraph } from './evaluate';
+export { evaluateRelationGraph, isGraphExtra } from './evaluate';
 export { diffQualityReports, type LegacyDiffContext } from './diff';
 export { fnv1a, stableJSON, hashOf } from './hash';
+// AI-33 Phase 3 (design phase3 2.4): objective and selector (M0 stubs until agents A / B land).
+export { layoutObjectiveOf, compareLayouts, prepareObjective, OBJECTIVE_CONFIG, familyOf } from './objective';
+export { selectLayout, poseHashOf, candidateIdOf, compareObjectiveKeys, type SelectLayoutOptions, type GraphMismatch, type SelectionResultWithGraphs } from './select';
+export { comfortTiebreakEpsilonOf, type ObjectiveEpsilonExt } from './objective.config';

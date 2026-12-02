@@ -3,6 +3,7 @@ import { footprintCorners, type Footprint } from '../../geometry';
 import { itemDims } from '../../itemDims';
 import { footprintOf } from '../../validation';
 import { layoutKinds } from '../kinds';
+import { POPULATION_SETS } from '../graph/registry';
 import type { LayoutInput } from '../types';
 import { useZoneShape } from '../useZones';
 
@@ -13,7 +14,7 @@ export interface ForeignZone {
   weight: number;
 }
 const lexical = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
-const SOFA_SLUGS = new Set(['kanepe', 'moduler-kanepe', 'koltuk', 'berjer']);
+const SOFA_SLUGS = POPULATION_SETS.livingSeat4; // AI-33 B2: role registry population (parity in graph/roles.parity.test.ts)
 interface Seat { id: string; fp: Footprint; sofa: boolean }
 const frontOf = (fp: Footprint): Vec2 => [fp.cx + Math.sin(fp.rotationY) * fp.depth / 2, fp.cz + Math.cos(fp.rotationY) * fp.depth / 2];
 function seatForTv(seats: readonly Seat[], tvFront: Vec2): Seat | undefined {
@@ -42,7 +43,7 @@ export function foreignZones(input: LayoutInput, items: readonly PlacedItem[] = 
     const fp = footprintOf(item, dims, input.room.floorPolygon);
     const use = useZoneShape(item, dims, input.room.floorPolygon);
     // Only real sofa-type seats face a TV; a pouf or a bean bag does not define the viewing axis.
-    if (SOFA_SLUGS.has(slug)) seats.push({ id: item.id, fp, sofa: slug === 'kanepe' || slug === 'moduler-kanepe' });
+    if (SOFA_SLUGS.has(slug)) seats.push({ id: item.id, fp, sofa: POPULATION_SETS.sofa.has(slug) });
     if (slug === 'tv-unitesi') tvs.push({ id: item.id, fp });
     if (SOFA_SLUGS.has(slug) && use?.front) zones.push({ id: `sofa:${item.id}`, kind: 'sofa', polygon: use.front, weight: 1 });
     if (slug === 'calisma-masasi' && use?.front) zones.push({ id: `desk:${item.id}`, kind: 'desk', polygon: use.front, weight: 1 });

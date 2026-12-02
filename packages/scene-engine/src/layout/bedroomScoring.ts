@@ -28,6 +28,7 @@ import { DESIGN_STANDARDS as DS } from './designStandards';
  *   doorCrowd      a solid bedroom item closer than 0.3 m to the (enlarged) door swing (10 pts/m, <= 3 each)
  */
 
+// B2 kept (not a registry population): exported bedroom slugs; scoring needs exactly a yatak (sleeping anchors also hold ranza, besik, ...).
 export const BEDROOM_BED = 'yatak', BEDROOM_NIGHTSTAND = 'komodin', BEDROOM_WARDROBE = 'gardirop';
 export interface BedroomEvaluation {
   valid: boolean; score: number; costs: Record<string, number>; metrics: Record<string, number>; walkwayWidthM: number;

@@ -2,6 +2,7 @@ import type { PlacedItem } from '@keyif/scene-schema';
 import { placedItemRotationY } from '../../geometry';
 import { itemDims } from '../../itemDims';
 import { DESIGN_STANDARDS as DS } from '../designStandards';
+import { POPULATIONS } from '../graph/registry';
 import type { RuleContext, RuleSpec } from './types';
 import { tvScreenOf } from './tv';
 
@@ -14,7 +15,7 @@ import { tvScreenOf } from './tv';
 
 /** Same list as the seating generator's seat detection. */
 /** Seats with a facing (the generator's seat list without `puf` / `armut-koltuk`, which have none). */
-const SEAT_SLUGS = ['kanepe', 'moduler-kanepe', 'koltuk', 'berjer'];
+const SEAT_SLUGS = POPULATIONS.livingSeat4; // AI-33 B2: role registry population (parity in graph/roles.parity.test.ts)
 /** A seat belongs to the TV group only in front of the screen, within this distance (m), and turned at most this far away (deg):
  *  a reading chair facing the window or a second group elsewhere is not judged. */
 const GROUP_MAX_DIST_M = 4.5, GROUP_MAX_ERR_DEG = 90;

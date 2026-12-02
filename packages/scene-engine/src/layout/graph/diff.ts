@@ -24,6 +24,10 @@
  * With `legacyCtx` (the scene, products and relations the legacy report was made from) the classifiers compare against legacy's own
  * `detectGroups` and best-view focal; without it they infer legacy bindings from the legacy violations themselves (table / focal ids in
  * `itemIds[1]`) and from the graph's provenance (scene-context members).
+ *
+ * Graph-only extras (`GraphEvaluation.extras`, `GraphExtraViolation`: `kind: 'graph'`, `templateId`, NO legacy `ruleId`) are never
+ * diffed: legacy has no rule for them. The keys below take a `QualityViolation` (a real `QualityRuleId`), so passing an extra is a type
+ * error (Phase 3 owner decision 1).
  */
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import type { ProductDims } from '../../validation';

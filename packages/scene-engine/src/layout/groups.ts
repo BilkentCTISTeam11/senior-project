@@ -1,6 +1,7 @@
 import type { AnchorType } from '@keyif/scene-schema';
 import { productKind, type ProductDims } from '../validation';
 import { BAR_STOOLS, layoutKinds } from './kinds';
+import { POPULATION_SETS } from './graph/registry';
 import { itemReferences, type LayoutRelation } from './relations';
 
 /**
@@ -29,12 +30,13 @@ export interface LayoutGroup {
   members: GroupMember[];
 }
 
-const SOFAS = new Set(['kanepe', 'moduler-kanepe']);
-const ARMCHAIRS = new Set(['koltuk', 'berjer']);
-const SEATING_MEMBERS = new Set(['koltuk', 'berjer', 'puf', 'armut-koltuk']);
-const DINING_TABLES = new Set(['yemek-masasi', 'toplanti-masasi']);
-const DESKS = new Set(['calisma-masasi']);
-const PENDANTS = new Set(['avize-sarkit']);
+// AI-33 B2: the slug tables are the role registry's populations (graph/registry.ts; parity pinned in graph/roles.parity.test.ts).
+const SOFAS = POPULATION_SETS.sofa;
+const ARMCHAIRS = POPULATION_SETS.armchair;
+const SEATING_MEMBERS = POPULATION_SETS.seatingMember;
+const DINING_TABLES = POPULATION_SETS.diningTable;
+const DESKS = POPULATION_SETS.desk;
+const PENDANTS = POPULATION_SETS.pendant;
 /** A desk takes one seat by the kind tables; any further seat needs an edge. */
 const DESK_SEATS = 1;
 const BED_NIGHTSTANDS = 2;

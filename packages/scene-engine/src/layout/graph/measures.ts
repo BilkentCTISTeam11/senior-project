@@ -174,7 +174,7 @@ export function bedMetrics(engineInput: Pick<LayoutInput, 'room' | 'scene' | 'pr
 }
 
 /** How far a violation's measure lies beyond its limit (a number limit is met on the other side, so the distance is the excess). */
-export function excessOf(v: QualityViolation): number {
+export function excessOf(v: Pick<QualityViolation, 'evidence'>): number {
   const { measured, limit, unit } = v.evidence;
   if (unit === 'bool') return 1;
   if (typeof limit === 'number') return Math.abs(measured - limit);

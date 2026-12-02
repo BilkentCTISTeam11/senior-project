@@ -1,4 +1,4 @@
-import type { RuleResult } from '@keyif/scene-engine';
+import { POPULATIONS, type RuleResult } from '@keyif/scene-engine';
 import type { SceneDocument } from '@keyif/scene-schema';
 import type { RelationsParse } from './stages/relations';
 import type { AiFeature, AiRequest, AiResult } from '../ai.types';
@@ -27,6 +27,11 @@ export interface ProposalTrace {
   quality?: unknown;
   /** AI-33 Phase 2 (env `AI_RELATION_GRAPH=shadow`, observer only): the relation graph shadow (`GraphTrace`); set on the 'hard-check' event. */
   graph?: unknown;
+  /**
+   * AI-33 Phase 3 (env `AI_GLOBAL_LAYOUT_SCORE` shadow | experimental, observer only): the candidate pool's selection
+   * (`LayoutScoreTrace` | `LayoutScoreFailure`, candidate-pool.ts); set on the 'hard-check' event.
+   */
+  layoutScore?: unknown;
 }
 
 /** Capture geometry/structured answers, never request messages, reference photos, credentials or display prose.
@@ -76,9 +81,10 @@ export function tracedAi(
           const block = request.messages[0]?.content[0];
           const data = block?.type === 'text' ? JSON.parse(block.text) : {};
           const rows = [...(data.items ?? []), ...(data.fixed ?? []), ...(data.part?.others ?? [])] as { alias?: string; category?: string }[];
+          // B2 kept (not a registry population): the trace warns on a TV unit only (POPULATIONS.tvAny would add a bare televizyon).
           const tv = rows.some(r => r.category === 'tv-unitesi');
           if (tv) for (const trim of result.trimmed) {
-            if (trim.fields.includes('facing') && rows.some(r => r.alias === trim.item && ['kanepe', 'moduler-kanepe', 'koltuk', 'berjer'].includes(r.category ?? ''))
+            if (trim.fields.includes('facing') && rows.some(r => r.alias === trim.item && POPULATIONS.livingSeat4.includes(r.category ?? ''))
               && !warnings.some(w => w.item === trim.item)) warnings.push({ code: 'SEATING_FACING_DROPPED_WITH_TV', item: trim.item });
           }
         } catch { /* missing metadata cannot affect placement or parsing */ }

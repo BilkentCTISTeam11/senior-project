@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyScene, RoomDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
-import type { ProductDims } from '@keyif/scene-engine';
+import { QUALITY_RULE_IDS, templateById, type ProductDims } from '@keyif/scene-engine';
 import { arrangeIntentOf } from './arrange-intent';
 import { FakeAi, FakeUsage, World, uuid, type Responder } from './__fixtures__/world';
 import { inlineLayoutRunner, ProposalPipeline, type PipelineInput } from './pipeline';
@@ -83,6 +83,20 @@ describe('RelationGraphRun', () => {
     expect(JSON.stringify(t)).not.toContain('Product name');
     expect(JSON.stringify(t)).not.toContain('@');
     expect((t as GraphTrace).unsatisfied.length).toBeGreaterThan(0);
+  });
+
+  it('Phase 3 decision 1: unsatisfied entries are discriminated (legacy: a real QualityRuleId; graph: template id only, no rule)', () => {
+    const t = runOf().finish({ ...working, items: living(0) }, null, undefined, false) as GraphTrace;
+    expect(t.unsatisfied.length).toBeGreaterThan(0);
+    for (const u of t.unsatisfied) {
+      const legacy = templateById(u.t).legacy;
+      if (legacy) expect(u).toMatchObject({ k: 'legacy', rule: legacy.ruleId });
+      else { expect(u.k).toBe('graph'); expect('rule' in u).toBe(false); }
+      if (u.k === 'legacy') expect(QUALITY_RULE_IDS).toContain(u.rule);
+    }
+    expect(t.unsatisfied.some((u) => u.k === 'legacy')).toBe(true);
+    // The extras count is the graph-only evaluation extras (kind 'graph', no ruleId).
+    expect(t.counts.extras).toBeGreaterThanOrEqual(0);
   });
 
   it('never throws: a failing build returns { error: GRAPH_FAILED }', () => {

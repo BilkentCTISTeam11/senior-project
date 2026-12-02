@@ -4,6 +4,7 @@ import {
 } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { qualityModeOf, type ArrangeIntent } from './arrange-intent';
+import type { CandidatePool } from './candidate-pool';
 
 /** One gate evaluation at a route decision (seating trace `qualityShadow`); `legacy` is the living floor's verdict where it still decides. */
 export interface QualityShadowEntry {
@@ -43,6 +44,11 @@ export class QualityRun {
   readonly timesMs: number[] = [];
   private readonly memo = new WeakMap<SceneDocument, LayoutQualityReport>();
   private base?: LayoutQualityReport;
+  /**
+   * AI-33 Phase 3 (design 6.3 P1): the proposal's candidate pool, set by the pipeline only when `AI_GLOBAL_LAYOUT_SCORE` is experimental, or
+   * shadow with a proposal observer. Unset otherwise (and always on `qualityOff()`), so every route's `quality.pool?.add(...)` is a no-op.
+   */
+  pool?: CandidatePool;
 
   constructor(
     readonly intent: ArrangeIntent,

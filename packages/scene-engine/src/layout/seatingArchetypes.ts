@@ -3,10 +3,11 @@ import { effectiveCapturedObjects } from '../capturedEdits';
 import { itemDims } from '../itemDims';
 import { defaultWallMountHeight } from '../mountRules';
 import { aabbOf, convexPolygonsOverlap, doorSwingPolygon, footprintCorners, footprintInsidePolygon, placedItemRotationY } from '../geometry';
-import { signedArea, validatePolygon, wallsOf, type WallSegment } from '../polygon';
+import { pointInPolygon, signedArea, validatePolygon, wallsOf, type WallSegment } from '../polygon';
 import { footprintOf, isCapturedFloorObstacle, slidingDoorIds, validateScene, type ProductDims } from '../validation';
 import { createWalkwayGrid } from '../walkway';
 import { detectGroups } from './groups';
+import { POPULATIONS } from './graph/registry';
 import { LayoutRelationsSchema } from './relations';
 import { structureCorners } from '../structures';
 import { seatViewCost, SEAT_VIEW_CAP_DEG, SEAT_VIEW_COST_PER_DEG } from './rules/allSeatsView';
@@ -177,8 +178,9 @@ export const GLARE_MOVE_THRESHOLD = 0.4;
 /** AI-31 T6: points a candidate pays when its TV unit leaves the current wall (only with `designRules.screenGlare`). */
 export const TV_WALL_CHANGE_COST = 1.5;
 
-const SEAT_SLUGS = ['kanepe', 'moduler-kanepe', 'koltuk', 'berjer', 'puf', 'armut-koltuk'];
-const SOFA_SLUGS = ['kanepe', 'moduler-kanepe'];
+// AI-33 B2: role registry populations (graph/registry.ts; parity pinned in graph/roles.parity.test.ts).
+const SEAT_SLUGS = POPULATIONS.seatingAll;
+const SOFA_SLUGS = POPULATIONS.sofa;
 const lexical = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 const dot = (a: Vec2, b: Vec2) => a[0] * b[0] + a[1] * b[1];
 const angleOf = (v: Vec2) => Math.atan2(v[0], v[1]);
@@ -376,13 +378,51 @@ export function rayDistance(poly: readonly Vec2[], o: Vec2, d: Vec2): number {
 }
 
 /**
+ * Phase 3 owner decision 2 (concave rooms): distance along the ray o + t d (unit d) to where the ray first LEAVES the floor polygon
+ * (Infinity when it never does). Unlike `rayDistance` (first boundary contact), a contact that does not exit is ignored: the ray grazing
+ * a reflex (inner) corner of an L / U / notched room, or running along a wall collinear with it, continues across the floor. Every
+ * boundary contact is a candidate; the ray exits at the first candidate after which the floor stops (probed between consecutive
+ * candidates; `pointInPolygon` counts the boundary as floor). On a convex room this equals `rayDistance`.
+ */
+export function rayExitDistance(poly: readonly Vec2[], o: Vec2, d: Vec2): number {
+  const ts: number[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!, b = poly[(i + 1) % poly.length]!;
+    const ex = b[0] - a[0], ez = b[1] - a[1], denom = d[0] * ez - d[1] * ex;
+    if (Math.abs(denom) < 1e-9) {
+      // Parallel: collinear with the ray -> both ends are candidates (the ray runs along this wall between them).
+      if (Math.abs((a[0] - o[0]) * d[1] - (a[1] - o[1]) * d[0]) < 1e-9) {
+        for (const p of [a, b]) { const t = (p[0] - o[0]) * d[0] + (p[1] - o[1]) * d[1]; if (t > 1e-9) ts.push(t); }
+      }
+      continue;
+    }
+    const t = ((a[0] - o[0]) * ez - (a[1] - o[1]) * ex) / denom;
+    const s = ((a[0] - o[0]) * d[1] - (a[1] - o[1]) * d[0]) / denom;
+    if (t > 1e-9 && s >= -1e-9 && s <= 1 + 1e-9) ts.push(t);
+  }
+  ts.sort((x, y) => x - y);
+  for (let i = 0; i < ts.length; i++) {
+    const t = ts[i]!;
+    const next = ts.slice(i + 1).find((u) => u > t + 1e-7);
+    const probe = next === undefined ? t + 1e-4 : (t + next) / 2;
+    if (!pointInPolygon([o[0] + d[0] * probe, o[1] + d[1] * probe], poly)) return t;
+  }
+  return Infinity;
+}
+
+/**
  * D4 (owner decision 2026-12-01): the seat-to-screen distance a room can offer along a TV focal's axis, for `tvViewingDistance`'s
  * `availableDepthM`: the room's extent through the screen front along the TV's facing (boundary behind the focal to the boundary in
  * front), minus the focal's own depth (it may stand against the wall behind it) and the viewing seat's depth. Independent of where the
  * focal stands now, so a TV unit pulled into the room does not shrink its own band.
+ *
+ * Phase 3 owner decision 2 (concave rooms): the extent is measured with `rayExitDistance` along the viewer's path (the TV axis from the
+ * screen across the seating area), so an L / U room whose inner corner the axis only grazes, or whose wall the axis runs along, is not
+ * cut short there; a wall the axis really meets (the near leg of an L) still bounds it. Identical to the D4 value on convex rooms. It
+ * only clips the PREFERRED band (`tvViewingDistance`); the floor band is never clipped.
  */
 export function tvAvailableDepthM(polygon: readonly Vec2[], screen: Vec2, facing: Vec2, focalDepthM: number, seatDepthM: number): number {
-  return rayDistance(polygon, screen, facing) + rayDistance(polygon, screen, [-facing[0], -facing[1]]) - focalDepthM - seatDepthM;
+  return rayExitDistance(polygon, screen, facing) + rayExitDistance(polygon, screen, [-facing[0], -facing[1]]) - focalDepthM - seatDepthM;
 }
 
 // ---- group geometry in the focal frame: u along the focal wall (0 = focal axis), v away from the wall --------------------
@@ -432,6 +472,7 @@ export const COFFEE_COMFORT_GAP_M = DS.coffeeTable.comfortTargetM, COFFEE_COMFOR
  */
 export const LONE_WALL_AIR_M = DS.wall.loneWallAirM, LONE_BACK_MAX_M = DS.wall.loneBackMaxM, LONE_FRONT_MIN_M = DS.zones.loneSofaFrontMinM,
   LONE_ZONE_CLEAR_M = DS.zones.separationM.preferred, LONE_RULE = 3, LONE_STEP_M = 0.25, LONE_CENTRE_PER_M = 0.25;
+// B2 kept (not a registry population): a mixed table + chair list (the dining obstacles); diningTable / diningSeatApi are wider.
 const DINING_SLUGS = ['yemek-masasi', 'sandalye'];
 /** Design review (c): an armchair sees the screen comfortably within 20 deg; it turns at most 35 deg, to 20 deg residual, in 5 deg steps down to 10. */
 export const ARMCHAIR_VIEW_FREE_DEG = DS.tvViewing.angleDeg.armchairFree, ARMCHAIR_TURN_MAX_DEG = 35, ARMCHAIR_TURN_MIN_DEG = 10, ARMCHAIR_TURN_STEP_DEG = 5;

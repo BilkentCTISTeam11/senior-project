@@ -148,18 +148,24 @@ export const GOOD_CLEAN: Script = (c) => {
  * 'on-gate-off' = 'on' with the gate switched off (`quality.floor:off`), the reference for "shadow changes nothing"; 'off' = code defaults;
  * 'on-context' = 'on' + AI_RELATIONS_CONTEXT=1 (the moved items' current poses in the relations message).
  * 'on-graph' / 'off-graph' = 'on' / 'off' + AI_RELATION_GRAPH=shadow (AI-33 Phase 2: the relation graph traced on 'hard-check'; placement unchanged).
+ * '<on|off>-score-shadow' / '<on|off>-score-exp' = 'on' / 'off' + AI_GLOBAL_LAYOUT_SCORE=shadow / experimental (AI-33 Phase 3: the candidate pool;
+ * shadow traces `layoutScore` on 'hard-check' and changes nothing, experimental ships the selector's winner).
  */
-export type FlagState = 'on' | 'off' | 'active' | 'on-gate-off' | 'on-context' | 'on-graph' | 'off-graph';
-const FLAG_KEYS = ['AI_SEATING_GROUPS', 'AI_DESIGN_RULES', 'AI_DESIGN_RULES_OVERRIDES', 'AI_SEATING_GENERATOR', 'AI_PLACE_VIA_GENERATOR', 'AI_PLACE_MIXED_DINING', 'AI_RELATIONS_CONTEXT', 'AI_RELATION_GRAPH'] as const;
+export type FlagState = 'on' | 'off' | 'active' | 'on-gate-off' | 'on-context' | 'on-graph' | 'off-graph' | 'off-score-shadow' | 'off-score-exp' | 'on-score-shadow' | 'on-score-exp';
+const FLAG_KEYS = ['AI_SEATING_GROUPS', 'AI_DESIGN_RULES', 'AI_DESIGN_RULES_OVERRIDES', 'AI_SEATING_GENERATOR', 'AI_PLACE_VIA_GENERATOR', 'AI_PLACE_MIXED_DINING', 'AI_RELATIONS_CONTEXT', 'AI_RELATION_GRAPH', 'AI_GLOBAL_LAYOUT_SCORE'] as const;
+/** The flags-on / flags-off base of a flag state (the score arms ride on 'on' / 'off'). */
+export const baseFlagsOf = (flags: FlagState): FlagState => (flags.startsWith('off') ? 'off' : flags.startsWith('on-score') ? 'on' : flags);
 const SHELL_OVERRIDES = process.env.AI_DESIGN_RULES_OVERRIDES;
 /** The process environment is global: runs are serialised through this chain. */
 let chain: Promise<unknown> = Promise.resolve();
 async function withFlags<T>(flags: FlagState, body: () => Promise<T>): Promise<T> {
   const saved = FLAG_KEYS.map((k) => [k, process.env[k]] as const);
   for (const k of FLAG_KEYS) delete process.env[k];
-  if (flags !== 'off' && flags !== 'off-graph') Object.assign(process.env, { AI_SEATING_GROUPS: 'true', AI_DESIGN_RULES: 'active' });
+  if (!flags.startsWith('off')) Object.assign(process.env, { AI_SEATING_GROUPS: 'true', AI_DESIGN_RULES: 'active' });
   if (flags === 'on-graph' || flags === 'off-graph') process.env.AI_RELATION_GRAPH = 'shadow';
-  if ((flags === 'on' || flags === 'on-graph') && SHELL_OVERRIDES) process.env.AI_DESIGN_RULES_OVERRIDES = SHELL_OVERRIDES;
+  if (flags.endsWith('-score-shadow')) process.env.AI_GLOBAL_LAYOUT_SCORE = 'shadow';
+  if (flags.endsWith('-score-exp')) process.env.AI_GLOBAL_LAYOUT_SCORE = 'experimental';
+  if ((flags === 'on' || flags === 'on-graph' || flags.startsWith('on-score')) && SHELL_OVERRIDES) process.env.AI_DESIGN_RULES_OVERRIDES = SHELL_OVERRIDES;
   if (flags === 'active') process.env.AI_DESIGN_RULES_OVERRIDES = 'quality.floor:active';
   if (flags === 'on-gate-off') process.env.AI_DESIGN_RULES_OVERRIDES = 'quality.floor:off';
   if (flags === 'on-context') process.env.AI_RELATIONS_CONTEXT = '1';
@@ -179,7 +185,8 @@ export interface Run {
   warnings: string[];
 }
 
-export function runCase(id: string, start: BenchItem[], script: Script, flags: FlagState): Promise<Run> {
+/** `observe: false` runs without any observer (no proposal or stage events; shadow modes then behave as off). */
+export function runCase(id: string, start: BenchItem[], script: Script, flags: FlagState, opts: { observe?: boolean } = {}): Promise<Run> {
   const next = chain.then(() => withFlags(flags, async () => {
     const room = ROOM();
     const scene: BenchScene = { id, flow: 'A', roomType: 'LIVING', room, items: start, fixed: [], pins: [], balconyOpeningIds: [], expectedReference: null, script: 'exact-7', expectedFailure: false };
@@ -187,7 +194,7 @@ export function runCase(id: string, start: BenchItem[], script: Script, flags: F
     const sent: ScriptRecord[] = [], stages: StageTrace[] = [], events: ProposalTrace[] = [], requests: RelationsRequestRow[][] = [];
     const ai = new FakeAi(usage, { brief: () => briefAnswer(scene), selection: selectionAnswer, relations: relationsResponder(script, sent, requests) as never, 'layout-repair': () => ({ relations: [] }) });
     const pipeline = new ProposalPipeline({ ai, usage, model: usage.model, products: world.productsPort as never, candidates: world.candidates, catalog: world.catalog,
-      layout: inlineLayoutRunner, observe: { proposal: (event) => events.push(event), stage: (event) => stages.push(event) } }, { ...DEFAULT_OPTIONS, existingSuggestions: false });
+      layout: inlineLayoutRunner, ...(opts.observe === false ? {} : { observe: { proposal: (event: ProposalTrace) => events.push(event), stage: (event: StageTrace) => stages.push(event) } }) }, { ...DEFAULT_OPTIONS, existingSuggestions: false });
     const input: PipelineInput = {
       roomId: uuid(1), designId: uuid(2), userId: 'exact7-user', baseVersion: 1, operationId: `prop-${id.padEnd(10, '0').slice(0, 24)}`,
       mode: 'PLACE_ONLY', allowMoveManual: true, room, working, stored: working, priceBand: null, brief: 'Arrange the furniture in this room logically.', startedAt: Date.now(),
@@ -332,3 +339,21 @@ export const shadowEntries = (run: Run): unknown[] => ((run.events.find((e) => e
 /** AI-33 Phase 2: the relation graph shadow the pipeline traced on 'hard-check' (absent unless AI_RELATION_GRAPH=shadow). */
 export const tracedGraph = (run: Run): Record<string, unknown> | null =>
   (run.events.find((e) => e.phase === 'hard-check')?.graph as Record<string, unknown> | undefined) ?? null;
+
+/** AI-33 Phase 3: the candidate pool's selection trace on 'hard-check' (absent unless AI_GLOBAL_LAYOUT_SCORE is shadow / experimental). */
+export const tracedScore = (run: Run): Record<string, any> | null =>
+  (run.events.find((e) => e.phase === 'hard-check')?.layoutScore as Record<string, any> | undefined) ?? null;
+
+/** Displacement of every start item in the final scene: max metres, max degrees, and the ids that moved more than 5 cm or turned more than 5 deg. */
+export const movementOf = (r: Pick<Run, 'start' | 'final'>) => {
+  const before = new Map(r.start.items.map((i) => [i.id, i]));
+  const moves = r.final.items.flatMap((i) => {
+    const b = before.get(i.id);
+    if (!b) return [];
+    const d = Math.hypot(i.position.x - b.position.x, i.position.z - b.position.z);
+    const rot = Math.abs(((i.rotationY - b.rotationY + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) * 180 / Math.PI;
+    return [{ id: i.id, m: Math.round(d * 1000) / 1000, deg: Math.round(rot * 10) / 10 }];
+  });
+  const moved = moves.filter((x) => x.m > 0.05 || x.deg > 5);
+  return { maxM: Math.max(0, ...moves.map((x) => x.m)), maxDeg: Math.max(0, ...moves.map((x) => x.deg)), moved: moved.map((x) => x.id).sort(), moves };
+};

@@ -1,4 +1,4 @@
-import { BEDROOM_BED, BEDROOM_NIGHTSTAND, BEDROOM_WARDROBE, LONE_ZONE_CLEAR_M, designRulesMode, diningArchetypesWithReasons, evaluateBedroomLayout, evaluateDiningLayout, hasBedroomBed, evaluateSeatingLayout, GLARE_COST_PER_FRACTION, ruleModes, seatingArchetypesWithReasons, type DiningOptions, type LayoutContext, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate, type SeatingOptions, type AccentTrace } from '@keyif/scene-engine';
+import { POPULATION_SETS, BEDROOM_BED, BEDROOM_NIGHTSTAND, BEDROOM_WARDROBE, LONE_ZONE_CLEAR_M, designRulesMode, diningArchetypesWithReasons, evaluateBedroomLayout, evaluateDiningLayout, hasBedroomBed, evaluateSeatingLayout, GLARE_COST_PER_FRACTION, ruleModes, seatingArchetypesWithReasons, type DiningOptions, type LayoutContext, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate, type SeatingOptions, type AccentTrace } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 
 /**
@@ -73,6 +73,12 @@ export interface SeatingRecord {
   bedroom?: GateVerdict & { margin: number; committed: 'input' | 'solver' };
   /** AI-29 step 5: floor-lamp corner rule and spot/lamp input-pose decisions (per-term costs), set only when an accent item exists. */
   accents?: AccentTrace;
+  /**
+   * AI-33 Phase 3 (env `AI_GLOBAL_LAYOUT_SCORE`, design 6.3 P13): set only when the global layout score replaced the legacy winner
+   * (experimental): the mode, and the winning / legacy candidate origins (`${route}:${kind}[:${rank}]`, candidate-pool.ts ORIGIN_RANK).
+   */
+  /** winner / legacy: route origins (legacy = the legacy winner's own route origin, e.g. 'single:gen:1'); legacyId: its pose id. */
+  globalScore?: { mode: 'shadow' | 'experimental'; winner: string; legacy: string; legacyId?: string };
 }
 
 /** Floor (m) a living group keeps to the fixed dining furniture of a MIXED_GROUPS rearrange (as the lone sofa, a comfortable walkway). */
@@ -403,7 +409,8 @@ export function withCommitted(scene: SceneDocument, committed: readonly PlacedIt
  */
 export interface VirtualInstance { requestId: string; productId: string; variantId: string | null; assetVersion: number; primaryAnchor: PlacedItem['anchor'] }
 
-export const VIRTUAL_SEATS: ReadonlySet<string> = new Set(['kanepe', 'moduler-kanepe', 'koltuk', 'berjer', 'puf', 'armut-koltuk']);
+/** AI-33 B2: the living seats = the role registry's seatingAll population (parity in scene-engine graph/roles.parity.test.ts). */
+export const VIRTUAL_SEATS: ReadonlySet<string> = POPULATION_SETS.seatingAll;
 const VIRTUAL_TV_UNIT = 'tv-unitesi', VIRTUAL_TV = 'televizyon';
 const byRequestId = (a: VirtualInstance, b: VirtualInstance) => (a.requestId < b.requestId ? -1 : a.requestId > b.requestId ? 1 : 0);
 

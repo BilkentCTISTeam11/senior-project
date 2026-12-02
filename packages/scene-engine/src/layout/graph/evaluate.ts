@@ -29,7 +29,7 @@ import { polygonDistance } from '../../geometry';
 import { BEDROOM_BED } from '../bedroomScoring';
 import { DESIGN_STANDARDS as DS } from '../designStandards';
 import { chairAtTable, seatSideOf, tableFrameOf } from '../diningMeasure';
-import { reportOf, type QualityContext, type QualityRuleId, type QualityViolation } from '../functionalQuality';
+import { reportOf, type QualityContext } from '../functionalQuality';
 import { tvAvailableDepthM } from '../seatingArchetypes';
 import type { LayoutInput } from '../types';
 import { edgeIdOf } from './graph';
@@ -42,7 +42,8 @@ import { ROLE_REGISTRY } from './roles';
 import { TEMPLATE_INDEX, templateById } from './templates';
 import { classify, type TierGeometry } from './tiers';
 import {
-  DEFAULT_GRAPH_OPTIONS, type EdgeResult, type GraphEvalContext, type GraphEvaluation, type GraphGroup, type GraphOptions, type GraphViolation,
+  DEFAULT_GRAPH_OPTIONS, type AnyGraphViolation, type EdgeResult, type GraphEvalContext, type GraphEvaluation, type GraphExtraViolation, type GraphGroup,
+  type GraphOptions, type GraphViolation,
   type IntendedEdge, type RelationGraph, type RelationTemplate, type TierOutcome,
 } from './types';
 
@@ -80,6 +81,9 @@ interface GroupCtx {
   solids: Piece[];
 }
 
+/** Narrows a graph violation: true for a graph-only extra (`kind: 'graph'`, `templateId`, no legacy `ruleId`). */
+export const isGraphExtra = (v: AnyGraphViolation): v is GraphExtraViolation => (v as { kind?: unknown }).kind === 'graph';
+
 /** Evaluates `scene` against the bound edges of `graph` (pure; the graph is never mutated or rebound). */
 export function evaluateRelationGraph(graph: RelationGraph, scene: SceneDocument, ctx: GraphEvalContext): GraphEvaluation {
   const options: GraphOptions = { ...DEFAULT_GRAPH_OPTIONS, ...graph.options, ...definedOf(ctx.options ?? {}) };
@@ -97,7 +101,7 @@ function definedOf<T extends object>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
-interface RawRun { edges: EdgeResult[]; legacy: GraphViolation[]; extras: GraphViolation[]; unknownItems: number; groups: number }
+interface RawRun { edges: EdgeResult[]; legacy: GraphViolation[]; extras: GraphExtraViolation[]; unknownItems: number; groups: number }
 
 function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<QualityContext, 'room' | 'products' | 'scope' | 'seatingIntent'>, options: GraphOptions): RawRun {
   const polygon = ctx.room.floorPolygon;
@@ -295,7 +299,7 @@ function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<Quali
   // ---- 3b. classify ---------------------------------------------------------------------------------------------------------------
   const results: EdgeResult[] = [];
   const candidates: { v: GraphViolation; key: string; chain: number }[] = [];
-  const extras: GraphViolation[] = [];
+  const extras: GraphExtraViolation[] = [];
   const ordered = edges.map((e, i) => ({ e, i })).sort((x, y) => (TEMPLATE_INDEX.get(x.e.templateId) ?? 1e9) - (TEMPLATE_INDEX.get(y.e.templateId) ?? 1e9)
     || lexical(x.e.source, y.e.source) || lexical(x.e.target, y.e.target) || x.i - y.i).map((x) => x.e);
   for (const e of ordered) {
@@ -303,20 +307,31 @@ function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<Quali
     const ends = [e.source, e.target].filter((id) => !isGroupId(id) && !NON_NODE.has(id));
     const absent = ends.some((id) => !pieces.has(id));
     const m: Measured = absent ? { kind: 'unplaced' } : measure(e, t);
-    if (m.kind !== 'value') { results.push({ edgeId: e.id, tier: m.kind, unit: t.unit, magnitude: 0, standard: t.standard }); continue; }
+    // Phase 3 (design phase3 2.1): `head` = the measured head (per-scene viewer for `pick: 'viewer'`), `chainKey` = the key the legacy
+    // else-if chains collapse on below (graph-only extras: the edge id). Additive and optional: the report and parity are unchanged.
+    if (m.kind !== 'value') {
+      results.push({ edgeId: e.id, tier: m.kind, unit: t.unit, magnitude: 0, standard: t.standard, chainKey: chainKeyOf(t, e, e.source) });
+      continue;
+    }
+    const measuredHead = m.head[0] ?? e.source;
+    const subject = { head: measuredHead, chainKey: chainKeyOf(t, e, measuredHead) };
     let outcome = m.override ?? classify(m.value, t.tiers, m.geo);
     if (outcome.tier === 'floor' && [...ends, ...m.head].some((id) => nodeById.get(id)?.confidence === 'heuristic')) outcome = { ...outcome, tier: 'comfort' };
-    if (outcome.tier === 'ok') { results.push({ edgeId: e.id, tier: 'ok', measured: m.value, unit: t.unit, magnitude: 0, standard: t.standard }); continue; }
+    if (outcome.tier === 'ok') { results.push({ edgeId: e.id, tier: 'ok', measured: m.value, unit: t.unit, magnitude: 0, standard: t.standard, ...subject }); continue; }
     const limit = outcome.limit ?? 0;
     const head = [...new Set(m.head)];
     const tail = [...new Set(m.tail)].filter((id) => !head.includes(id)).sort();
-    const base: QualityViolation = { ruleId: (t.legacy?.ruleId ?? t.id) as QualityRuleId, severity: outcome.tier, itemIds: [...head, ...tail], evidence: { measured: m.value, limit, unit: t.unit } };
-    const magnitude = Math.max(0, excessOf(base) / EXCESS_UNIT[t.unit]);
-    const v: GraphViolation = { ...base, templateId: t.id, ...(e.groupId ? { groupId: e.groupId } : {}), provenance: e.provenance,
+    const core = { severity: outcome.tier, itemIds: [...head, ...tail], evidence: { measured: m.value, limit, unit: t.unit } };
+    const magnitude = Math.max(0, excessOf(core) / EXCESS_UNIT[t.unit]);
+    const graphFields = { templateId: t.id, ...(e.groupId ? { groupId: e.groupId } : {}), provenance: e.provenance,
       ...(t.standard !== null ? { standard: t.standard } : {}), magnitude, edgeId: e.id };
-    results.push({ edgeId: e.id, tier: outcome.tier, measured: m.value, limit, unit: t.unit, magnitude, standard: t.standard });
-    if (t.legacy) candidates.push({ v, key: `${t.legacy.ruleId}|${head[0]}|${e.target}`, chain: t.legacy.chain ?? 0 });
-    else extras.push(v);
+    results.push({ edgeId: e.id, tier: outcome.tier, measured: m.value, limit, unit: t.unit, magnitude, standard: t.standard, ...subject });
+    // Phase 3 owner decision 1: only a legacy-mapped template carries a (real) `ruleId`; a graph-only template is a `GraphExtraViolation`
+    // identified by `templateId` (its id is never cast into the closed QualityRuleId union).
+    if (t.legacy) {
+      const v: GraphViolation = { ruleId: t.legacy.ruleId, ...core, ...graphFields };
+      candidates.push({ v, key: `${t.legacy.ruleId}|${head[0]}|${e.target}`, chain: t.legacy.chain ?? 0 });
+    } else extras.push({ kind: 'graph', ...core, ...graphFields });
   }
   // ---- 4. legacy chains: per key the lowest chain position wins (first one on a tie) ---------------------------------------------
   const winners = new Map<string, { v: GraphViolation; chain: number }>();
@@ -329,6 +344,9 @@ function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<Quali
     groups: graph.groups.filter((g) => g.legacyType !== undefined).length,
   };
 }
+
+/** Phase 3: the de-duplication key of an edge's subject (`${legacy.ruleId}|${head}|${target}` as the chain collapse below; extras: edge id). */
+const chainKeyOf = (t: RelationTemplate, e: IntendedEdge, head: string): string => (t.legacy ? `${t.legacy.ruleId}|${head}|${e.target}` : e.id);
 
 /** Templates whose source is a seat of a seating group (the anchor is a seat too). */
 const SEAT_SOURCE = new Set(['faces:seat>focal.comfort', 'faces:seat>groupTarget', 'distanceBand:seat>coffee', 'distanceBand:seat>coffee.comfort', 'near:member>anchor']);

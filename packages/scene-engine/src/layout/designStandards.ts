@@ -137,7 +137,11 @@ export const DESIGN_STANDARDS = deepFreeze({
      *   maxDepthFraction   at most this share of the chair depth goes under (arms / apron unknown);
      *   seatCentreMarginM  the chair centre stays this far outside the table edge (validator seat-centre rule, backrest clear);
      *   legInsetM          the chair's whole width lies at least this far inside the side's ends: leg positions are unknown, so the chair
-     *                      must at least clear a corner leg of a typical 4-6 cm section (a chair reaching the table end is pulled out);
+     *                      must at least clear a corner leg of a typical 4-6 cm section (a chair reaching the table end is pulled out).
+     *                      PROVISIONAL (Phase 3 owner decision 4, 2026-12-02): a judgement value, not a design standard; it stays until
+     *                      the catalogue carries leg / armrest / apron data. While those are unknown the conservative pulled-out pose
+     *                      (chairFrontOffsetM.pulledOutTarget) remains an alternative in the generator and the solver whenever the tucked
+     *                      pose is rejected (diningArchetypes / solve tests "pulled-out fallback");
      *   overTuckToleranceM measuring slack before a deeper tuck counts as a defect.
      */
     tuck: { minTableHeightM: 0.65, maxDepthFraction: 0.3, seatCentreMarginM: 0.05, legInsetM: 0.05, overTuckToleranceM: 0.02 },

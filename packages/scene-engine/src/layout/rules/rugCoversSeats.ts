@@ -2,6 +2,7 @@ import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
 import { footprintCorners, placedItemRotationY, polygonDistance } from '../../geometry';
 import { itemDims } from '../../itemDims';
 import { DESIGN_STANDARDS as DS } from '../designStandards';
+import { POPULATION_SETS, POPULATIONS } from '../graph/registry';
 import type { RuleContext, RuleSpec } from './types';
 
 /*
@@ -12,10 +13,12 @@ import type { RuleContext, RuleSpec } from './types';
  * the group on each side: group span + 2 x 0.5 per axis (was a stale + 0.3 m in total), and `rugOverhangM` reports a side reaching further.
  */
 
-/** Same list as the seating generator's seat detection (seatingArchetypes.ts, tv.ts keep their own copies so the rule files do not import the generator). */
-const SEAT_SLUGS = ['kanepe', 'moduler-kanepe', 'koltuk', 'berjer', 'puf', 'armut-koltuk'];
+/** The seating generator's seat list: AI-33 B2 role registry population (graph/registry.ts, a leaf; parity in roles.parity.test.ts). */
+const SEAT_SLUGS = POPULATIONS.seatingAll;
+// B2 kept (not a registry population): only a hali is the group rug here; the floorCovering population also holds kilim and paspas.
 const RUG_SLUG = 'hali';
-const COFFEE_SLUG = 'sehpa';
+/** AI-33 B2: the coffee-table population (was `COFFEE_SLUG = 'sehpa'`). */
+const COFFEE_TABLES = POPULATION_SETS.coffee;
 /** A rug belongs to the group when its footprint is within this distance of the seats' footprint union. */
 export const RUG_NEAR_M = 0.5;
 /** The generator's front-leg points (seatingArchetypes `scoreGroup`): lateral +-0.35 w, d/2 - 0.1 forward. */
@@ -133,7 +136,7 @@ export function measureRugCoversSeats(ctx: RuleContext): RugCoversSeatsMetrics |
   const undersize = Math.min(asIs, turned);
 
   // The group footprint (the group's seats and the coffee table next to them) in the rug frame, for the generator's oversize cap (<= footprint + 2 x 0.5).
-  const group = [...seatShapes, ...all.filter((s) => s.slug === COFFEE_SLUG).map((s) => cornersOf(s, ctx)).filter((c) => nearestDistance(c, seatShapes) <= RUG_NEAR_M + EPS)]
+  const group = [...seatShapes, ...all.filter((s) => COFFEE_TABLES.has(s.slug)).map((s) => cornersOf(s, ctx)).filter((c) => nearestDistance(c, seatShapes) <= RUG_NEAR_M + EPS)]
     .flatMap((c) => c.map(toRug));
   const span = (axis: 0 | 1) => Math.max(...group.map((p) => p[axis])) - Math.min(...group.map((p) => p[axis]));
   // C2a: the oversize overshoot per turn (the rug may be turned a quarter, as for the undersize), the smaller one counts.

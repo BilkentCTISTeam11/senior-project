@@ -1,8 +1,10 @@
 import { REGISTRY } from './registry';
+import { POPULATION_SETS } from '../graph/registry';
 import { servingSourcesOf } from './servingSources';
 import type { ContextNeed, RuleContext, RuleMode, RuleResult, RuleSpec } from './types';
 
-const TV_SLUGS = new Set(['tv-unitesi', 'televizyon']);
+const TV_SLUGS = POPULATION_SETS.tvAny; // AI-33 B2: role registry population (parity in graph/roles.parity.test.ts)
+// B2 kept (not a registry population): the dining rules need a yemek-masasi; POPULATIONS.diningTable also holds toplanti-masasi.
 const DINING_TABLE_SLUG = 'yemek-masasi';
 
 /** Does the layout/context hold what a rule needs? Cheap checks only; a rule with finer needs returns `null` from `measure`. */

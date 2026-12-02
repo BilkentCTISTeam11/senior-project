@@ -4,6 +4,7 @@ import { pointInPolygon, wallsOf } from '../polygon';
 import { footprintOf, productKind, type ProductDims } from '../validation';
 import { detectGroups, ROLE_ORDER, type GroupRole } from './groups';
 import { BAR_STOOLS, layoutKinds, type LayoutKind } from './kinds';
+import { POPULATION_SETS } from './graph/registry';
 import type { LayoutRelation, LayoutRelations } from './relations';
 import type { LayoutInput } from './types';
 import { DESIGN_STANDARDS as DS, degToRad, diningChairFrontTargetM, diningTuckLimitM } from './designStandards';
@@ -172,10 +173,11 @@ export const VIEWING_ANGLE_RAD = degToRad(DS.tvViewing.angleDeg.floor);
 /** Table order of the kind pairs (spec 3.2), used to break a mutual pair: the earlier row waits. */
 const RULE_RANK: Record<string, number> = { seat: 0, coffee: 1, ring: 2, focal: 3, front: 4, flank: 5 };
 
-const ARMCHAIRS = new Set(['koltuk', 'berjer', 'puf', 'armut-koltuk']);
+// AI-33 B2: role registry populations (graph/registry.ts; parity pinned in graph/roles.parity.test.ts).
+const ARMCHAIRS = POPULATION_SETS.seatingMember;
 /** AI-19 G: sofas are never flanking seats. */
-const SOFA_SLUGS = new Set(['kanepe', 'moduler-kanepe']);
-const COFFEE_TABLES = new Set(['sehpa']);
+const SOFA_SLUGS = POPULATION_SETS.sofa;
+const COFFEE_TABLES = POPULATION_SETS.coffee;
 
 /** Positional fields: an item with none of them is placed by the solver's free search. */
 export const hasPositionalField = (r: LayoutRelation | undefined): boolean =>
@@ -715,10 +717,11 @@ export function pairGeometry(
   const tucksAt = (side: (typeof sides)[number], x: number) => side.half - (Math.abs(x) + own.width / 2) >= DS.dining.tuck.legInsetM - 1e-9;
   /** `row`: the decision of a whole row (a neat row is tucked or pulled out together); else per slot. */
   const deepSides = pair.tuck?.deepOffsetM !== undefined ? sidesAt(pair.tuck.deepOffsetM) : undefined;
-  let variant: 'default' | 'deep' = 'default';
+  let variant: 'default' | 'deep' | 'pulled' = 'default';
   const slot = (side: (typeof sides)[number], x: number, row?: boolean): Vec2 => {
     const k = sides.indexOf(side);
-    const o = pulledSides && !(row ?? tucksAt(side, x)) ? pulledSides[k]! : variant === 'deep' && deepSides ? deepSides[k]! : side;
+    const o = pulledSides && (variant === 'pulled' || !(row ?? tucksAt(side, x))) ? pulledSides[k]!
+      : variant === 'deep' && deepSides ? deepSides[k]! : side;
     return at(o.origin, o.along, x, o.along, 0);
   };
   const [long, short] =
@@ -795,6 +798,21 @@ export function pairGeometry(
     };
     for (let i = 0; i < Math.max(points.length, deep.length); i++) { add(points[i]); add(deep[i]); }
     points.splice(0, points.length, ...merged);
+  }
+  // Phase 3 owner decision 4 (2026-12-02): armrests, legs and apron are unknown (the leg inset is provisional), so the conservative
+  // pulled-out pose stays a candidate: after every tucked (default and deep) slot, the same slots pulled out follow, so a chair whose
+  // tucked candidates all fail validation can still take the pulled-out pose instead of leaving its slot. Appended last: the tucked
+  // order (and every result where a tucked slot validates) is unchanged.
+  if (pulledSides) {
+    const pulled: Vec2[] = [];
+    variant = 'pulled';
+    generate(pulled);
+    variant = 'default';
+    const seen = new Set(points.map((p) => `${p[0].toFixed(6)},${p[1].toFixed(6)}`));
+    for (const p of pulled) {
+      const key = `${p[0].toFixed(6)},${p[1].toFixed(6)}`;
+      if (!seen.has(key)) { seen.add(key); points.push(p); }
+    }
   }
   // The first four segments are the default pose (front, back, right, left: `preferredFacingAngle` reads them); with a tuck the four
   // pulled-out and the four deepest-tuck segments follow, so the residual (`pairDistance`) accepts the whole permitted band. A tucked

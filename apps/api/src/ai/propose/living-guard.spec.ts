@@ -178,6 +178,21 @@ describe('livingFloorCheck (absolute floor, owner run 0a300935adf86212)', () => 
     expect(livingFloorCheck(sound().filter((i) => i.id !== 'k'), products, polygon)).toMatchObject({ pass: true });
   });
 
+  it('Phase 3 decision 3: only the floor band rejects; a preferred miss passes; under conversation the TV distance is not checked', () => {
+    const tvOf = (width: number) => new Map([...products, ['tv', { ...products.get('tv')!, width }]]);
+    const small = tvOf(32 * 0.0254 * 0.87);
+    // 43" at 3.12 m: outside its preferred band (1.64-2.73 m), inside its floor (1.5-3.82 m): passes the floor, charged by the relative score.
+    const pref = livingFloorCheck(sound(), tvOf(43 * 0.0254 * 0.87), polygon)!;
+    expect(pref).toMatchObject({ pass: true, failures: [] });
+    expect(livingDesignerScore(sound(), tvOf(43 * 0.0254 * 0.87), polygon)!.terms.distance).toBeGreaterThan(0);
+    // 32" at 3.12 m: beyond its 3.0 m far floor. tv intent (and the default): rejected; conversation: not a TV-distance requirement.
+    expect(livingFloorCheck(sound(), small, polygon)!.failures).toEqual(['distance']);
+    expect(livingFloorCheck(sound(), small, polygon, 'tv')!.failures).toEqual(['distance']);
+    expect(livingFloorCheck(sound(), small, polygon, 'conversation')!).toMatchObject({ pass: true, failures: [], metrics: { sofaTvFloorMaxM: 3.0 } });
+    // The other checks still apply under conversation (the run's facing + coffee failures).
+    expect(livingFloorCheck(run, products, polygon, 'conversation')!.failures).toEqual(['facing', 'coffee']);
+  });
+
   // AI-32 Phase 1 (design D2 section 9): on sofa + TV layouts the functional gate's seating.* floor verdict equals the legacy living floor.
   it('parity: the quality gate fails a seating.* floor exactly where livingFloorCheck fails', () => {
     const room = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'TEMPLATE', originClass: 'C', floorPolygon: polygon, ceilingHeight: 2.7, openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [] });

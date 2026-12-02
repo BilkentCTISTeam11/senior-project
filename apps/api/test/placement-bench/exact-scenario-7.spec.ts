@@ -4,7 +4,7 @@ import { evaluateLayoutQuality } from '@keyif/scene-engine';
 import { livingFloorCheck } from '../../src/ai/propose/living-guard';
 import { captureSafe } from '../../src/ai/propose/proposal-trace';
 import {
-  BAD_AS_SENT, BAD_CLEAN, BAD_START, GOOD_AS_SENT, GOOD_CLEAN, GOOD_START, GOOD_START_FLOOR, gateOf, metricsOf, parseRaw, runCase, shadowEntries, tracedGate, tracedGraph,
+  BAD_AS_SENT, BAD_CLEAN, BAD_START, GOOD_AS_SENT, GOOD_CLEAN, GOOD_START, GOOD_START_FLOOR, gateOf, metricsOf, movementOf, parseRaw, runCase, shadowEntries, tracedGate, tracedGraph, tracedScore,
   type FlagState, type Metrics, type Run, type Script,
 } from './exact-scenario-7';
 
@@ -255,18 +255,6 @@ describe.each(['good', 'bad'] as const)('relations context: %s start', (start) =
  * designer check. Then the real pipeline runs on it (flags on and off) and the movement is MEASURED: Phase 2 changes no placement, so this is
  * the "good input stays good" baseline for Phase 3, recorded honestly (KNOWN_MOVES lists what the code moves today).
  */
-const movementOf = (r: Run) => {
-  const before = new Map(r.start.items.map((i) => [i.id, i]));
-  const moves = r.final.items.flatMap((i) => {
-    const b = before.get(i.id);
-    if (!b) return [];
-    const d = Math.hypot(i.position.x - b.position.x, i.position.z - b.position.z);
-    const rot = Math.abs(((i.rotationY - b.rotationY + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) * 180 / Math.PI;
-    return [{ id: i.id, m: Math.round(d * 1000) / 1000, deg: Math.round(rot * 10) / 10 }];
-  });
-  const moved = moves.filter((x) => x.m > 0.05 || x.deg > 5);
-  return { maxM: Math.max(0, ...moves.map((x) => x.m)), maxDeg: Math.max(0, ...moves.map((x) => x.deg)), moved: moved.map((x) => x.id).sort(), moves };
-};
 /** Floor-start cases whose final scene moves pieces today (measured 2026-12-02; Phase 2 does not change placement). */
 // Flags off (greedy L1 only) throws the floor-passing start away like GOOD_START: every piece moves (TV unit 4.67 m to the other wall), and
 // the final fails the gate (chairPullout chair-1/chair-3 0.55, zones.separation 0.029 m). Flags on keeps every piece exactly where it was.
@@ -335,6 +323,83 @@ describe.each(graphPairs)('relation graph shadow: $start start, $graph vs $base'
     expect(typeof t!.ms.build).toBe('number');
     expect(captureSafe(t)).toEqual(t);
     (metrics[keyOf({ start, relations: 'as-sent', flags: graph })] as Record<string, unknown>).graph = t;
+  });
+});
+
+/*
+ * AI-33 Phase 3 (design 7.4): the global layout score arms. AI_GLOBAL_LAYOUT_SCORE=shadow ranks and traces only (placement identical to the
+ * base arm, trace on 'hard-check'); =experimental ships the selector's winner. MANDATORY ACCEPTANCE: the floor-passing good start with the
+ * flags off (the greedy solve wrecks it; KNOWN_MOVES above, still `it.fails` for the legacy arm) keeps the baseline in the experimental arm.
+ */
+const scoreRelations = ['as-sent', 'clean'] as const;
+describe.each(scoreRelations.flatMap((relations) => (['off-score-exp', 'on-score-exp'] as const).map((flags) => ({ start: 'floor' as const, relations, flags }))))(
+  'global layout score ACCEPTANCE: floor-passing good start, relations $relations, flags $flags', (c) => {
+    it('hard safety: every piece kept and placed, no BLOCK, no overlap, openings reachable', async () => {
+      const { r, m } = await run(c);
+      expect(r.failure).toBeNull();
+      expect(m.lost).toEqual([]);
+      expect(m.placed).toBe(8);
+      expect(m.blockIssues, m.issues.join(' ')).toEqual([]);
+      expect(m.overlapIssues, m.issues.join(' ')).toEqual([]);
+      expect(m.inaccessibleOpeningIds).toEqual([]);
+    });
+    it('good start preserved: no piece moves more than 5 cm or turns more than 5 deg (the selector keeps the baseline)', async () => {
+      const { r } = await run(c);
+      const mv = movementOf(r), t = tracedScore(r);
+      (metrics[keyOf(c)] as Record<string, unknown>).movement = mv;
+      (metrics[keyOf(c)] as Record<string, unknown>).score = t && { winner: t.winner, legacyWinner: t.legacyWinner, changed: t.changed, decidedBy: t.decidedBy, rationale: t.rationale, ms: t.ms };
+      expect(mv.moved, `${JSON.stringify(mv.moves)} score=${JSON.stringify(t && { winner: t.winner, decidedBy: t.decidedBy, rationale: t.rationale })}`).toEqual([]);
+      expect(gateOf(r).ok).toBe(true);
+    });
+    it('design risk 4: the baseline-winner response equals the legacy response of the run whose solver left everything at input (flags on)', async () => {
+      const exp = await run(c);
+      const legacy = await run({ start: 'floor', relations: c.relations, flags: 'on' });
+      expect(movementOf(legacy.r).moved).toEqual([]);
+      const poses = (x: Run) => Object.fromEntries(x.final.items.map((i) => [i.id, [i.productId, i.anchor, i.parentItemId ?? null, i.position, i.rotationY]]));
+      expect(poses(exp.r)).toEqual(poses(legacy.r));
+      expect(exp.r.unplaced).toEqual(legacy.r.unplaced);
+      expect(exp.r.warnings).toEqual(legacy.r.warnings);
+      expect(exp.r.final.items.map((i) => i.id).sort()).toEqual(legacy.r.final.items.map((i) => i.id).sort());
+    });
+  });
+
+const shadowPairs = (['good', 'bad', 'floor'] as const).flatMap((start) => ([['on', 'on-score-shadow'], ['off', 'off-score-shadow']] as const).map(([base, shadow]) => ({ start, base, shadow })));
+describe.each(shadowPairs)('global layout score SHADOW: $start start, $shadow vs $base', ({ start, base, shadow }) => {
+  it('placement and warnings unchanged; the hard-check event carries a complete, capture-safe layoutScore trace', async () => {
+    const without = await run({ start, relations: 'as-sent', flags: base });
+    const withScore = await run({ start, relations: 'as-sent', flags: shadow });
+    expect(tracedScore(without.r)).toBeNull();
+    expect(JSON.stringify(withScore.r.final)).toBe(JSON.stringify(without.r.final));
+    expect(withScore.r.warnings).toEqual(without.r.warnings);
+    expect(withScore.r.unplaced).toEqual(without.r.unplaced);
+    expect(withScore.r.failure).toBe(without.r.failure);
+    const t = tracedScore(withScore.r);
+    expect(t, 'layoutScore on hard-check').not.toBeNull();
+    expect(t!.error, JSON.stringify(t)).toBeUndefined();
+    expect(t).toMatchObject({ v: 1, mode: 'shadow' });
+    expect(t!.candidates.length).toBeGreaterThanOrEqual(2);
+    expect(t!.candidates.some((x: { legacy?: true }) => x.legacy)).toBe(true);
+    expect(t!.candidates.some((x: { baseline?: true }) => x.baseline)).toBe(true);
+    expect(typeof t!.winner).toBe('string');
+    expect(typeof t!.changed).toBe('boolean');
+    expect(typeof t!.ms.total).toBe('number');
+    expect(captureSafe(t)).toEqual(t);
+    (metrics[keyOf({ start, relations: 'as-sent', flags: shadow })] as Record<string, unknown>).score = t;
+  });
+});
+
+describe.each(scoreRelations.map((relations) => ({ relations })))('global layout score EXPERIMENTAL: bad start, relations $relations', ({ relations }) => {
+  it('hard safety holds and the legacy gate floor count is never worse than the flags-on legacy result', async () => {
+    const exp = await run({ start: 'bad', relations, flags: 'on-score-exp' });
+    const legacy = await run({ start: 'bad', relations, flags: 'on' });
+    expect(exp.r.failure).toBeNull();
+    expect(exp.m.lost).toEqual([]);
+    expect(exp.m.placed).toBe(8);
+    expect(exp.m.blockIssues, exp.m.issues.join(' ')).toEqual([]);
+    expect(exp.m.inaccessibleOpeningIds).toEqual([]);
+    expect(gateOf(exp.r).floor.length).toBeLessThanOrEqual(gateOf(legacy.r).floor.length);
+    const t = tracedScore(exp.r);
+    (metrics[keyOf({ start: 'bad', relations, flags: 'on-score-exp' })] as Record<string, unknown>).score = t && { winner: t.winner, changed: t.changed, decidedBy: t.decidedBy, rationale: t.rationale };
   });
 });
 

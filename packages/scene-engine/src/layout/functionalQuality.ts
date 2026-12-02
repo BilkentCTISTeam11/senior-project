@@ -97,6 +97,7 @@ export interface LayoutQualityReport {
 
 // The measures, gate constants (FOCAL_SEARCH_M, WORSE_EPS, EXCESS_UNIT, RANK, EPS) and excessOf / keyOf live in graph/measures.ts
 // (AI-33 Phase 2 design 2.5: extracted without behaviour change, shared with the graph evaluator).
+// B2 kept (not a registry population): FQ resolves unit and TV separately (tvFocals); POPULATIONS.tvAny merges them.
 const TV_UNIT = 'tv-unitesi', TV = 'televizyon';
 const TV_SLUGS = { unit: TV_UNIT, tv: TV };
 const now = () => globalThis.performance?.now?.() ?? Date.now();
