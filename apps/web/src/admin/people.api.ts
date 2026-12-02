@@ -18,6 +18,8 @@ export interface TeamMember {
   lastSignIn: string | null;
   /** M2: a sign-in code is set up (never the secret). */
   mfaEnabled?: boolean;
+  /** Bounce tracking: the mail provider reported this address as undeliverable (false while the flag is off). */
+  undeliverable?: boolean;
 }
 
 export interface TeamInvite {
@@ -28,6 +30,8 @@ export interface TeamInvite {
   expiresAt: string;
   createdAt: string;
   expired: boolean;
+  /** Bounce tracking: mail to this address bounced or was refused (false while the flag is off). */
+  undeliverable?: boolean;
 }
 
 export interface TeamOverview {
@@ -165,6 +169,10 @@ function useScopedMutation<T, R = unknown>(fn: (vars: T) => Promise<R>, scopes: 
 export const useTeam = () => useQuery({ queryKey: ['admin', 'team'], queryFn: () => api<TeamOverview>('/admin/admins') });
 export const useInviteAdmin = () =>
   useScopedMutation((body: { email: string; name: string; role: AdminRole }) => api<TeamInvite>('/admin/admins/invites', { method: 'POST', body }), ['team']);
+/** Bounce tracking: clear the "mail does not reach this address" mark of an invitation or a member (audited). */
+export const useClearUndeliverable = () =>
+  useScopedMutation(({ kind, id }: { kind: 'invite' | 'member'; id: string }) =>
+    api(kind === 'invite' ? `/admin/admins/invites/${id}/clear-undeliverable` : `/admin/admins/${id}/clear-undeliverable`, { method: 'POST' }), ['team']);
 export const useInviteAction = () =>
   useScopedMutation(({ id, action }: { id: string; action: 'revoke' | 'resend' }) => api(`/admin/admins/invites/${id}/${action}`, { method: 'POST' }), ['team']);
 export const useChangeRole = () =>

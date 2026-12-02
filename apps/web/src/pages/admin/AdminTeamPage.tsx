@@ -14,7 +14,7 @@ import { StatusChip } from '../../admin/components/StatusChip';
 import { SubNav } from '../../admin/components/SubNav';
 import { formatDate, formatDayTime } from '../../admin/format';
 import { usersNav } from '../../admin/nav';
-import { type TeamInvite, type TeamMember, type TeamOverview, useChangeRole, useInviteAction, useInviteAdmin, useMemberAction, useTeam } from '../../admin/people.api';
+import { type TeamInvite, type TeamMember, type TeamOverview, useChangeRole, useClearUndeliverable, useInviteAction, useInviteAdmin, useMemberAction, useTeam } from '../../admin/people.api';
 import { adminButton, adminControl } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
@@ -105,6 +105,7 @@ function Members({ members, selfId, canManage, onManage }: { members: TeamMember
                   {m.userId === selfId && <span className="ml-1 font-normal text-ink-500">({t('admin.team.you')})</span>}
                 </p>
                 <p className="truncate text-xs text-ink-500">{m.email}</p>
+                {m.undeliverable && <Undeliverable kind="member" id={m.userId} canManage={canManage} />}
               </div>
               <span className="text-ink-700">{t(`admin.roles.${m.role}`)}</span>
               <span className="text-xs text-ink-500">
@@ -141,6 +142,7 @@ function Invites({ invites, canManage }: { invites: TeamInvite[]; canManage: boo
             <div className="min-w-0">
               <p className="truncate font-semibold text-ink-950">{i.name}</p>
               <p className="truncate text-xs text-ink-500">{i.email}</p>
+              {i.undeliverable && <Undeliverable kind="invite" id={i.id} canManage={canManage} />}
             </div>
             <span className="text-ink-700">{t(`admin.roles.${i.role}`)}</span>
             <StatusChip tone={i.expired ? 'danger' : 'warning'}>{i.expired ? t('admin.team.inviteExpired') : t('admin.team.inviteUntil', { date: formatDate(i.expiresAt) })}</StatusChip>
@@ -172,6 +174,36 @@ function Invites({ invites, canManage }: { invites: TeamInvite[]; canManage: boo
         </p>
       )}
     </AdminCard>
+  );
+}
+
+/** Bounce tracking: "bu adrese mail ulaşmıyor", and for a super admin the audited "İşareti kaldır". */
+function Undeliverable({ kind, id, canManage }: { kind: 'invite' | 'member'; id: string; canManage: boolean }) {
+  const { t } = useTranslation();
+  const clear = useClearUndeliverable();
+  return (
+    <div className="mt-1 text-xs">
+      <p className="font-semibold text-danger-600" title={t('admin.team.undeliverableHint')}>
+        {t('admin.team.undeliverable')}
+      </p>
+      {canManage && (
+        <AdminWrite>
+          <button
+            type="button"
+            className="font-semibold text-copper-600 hover:underline"
+            disabled={clear.isPending}
+            onClick={() => window.confirm(t('admin.team.undeliverableConfirm')) && clear.mutate({ kind, id })}
+          >
+            {t('admin.team.undeliverableClear')}
+          </button>
+        </AdminWrite>
+      )}
+      {clear.isError && (
+        <p role="alert" className="text-danger-600">
+          {apiErrorMessage(t, clear.error)}
+        </p>
+      )}
+    </div>
   );
 }
 

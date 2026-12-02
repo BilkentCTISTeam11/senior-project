@@ -129,7 +129,7 @@ all_host() {
   check "$h" /assets/app.js asset 'cc=public, max-age=0, must-revalidate'
   check "$h" /search spa
   for p in /api/v1/admin/me /api/v1/admin /api/v1/vendor/products /api/v1/auth/register /api/v1/auth/register-vendor \
-    /api/v1/auth/vendor-invites/t /api/v1/auth/admin-invites/t /api/v1/auth/login /api/v1/health /docs /docs/swagger.json \
+    /api/v1/auth/vendor-invites/t /api/v1/auth/admin-invites/t /api/v1/auth/login /api/v1/health /api/v1/webhooks/resend /docs /docs/swagger.json \
     /robots.txt /sitemap.xml /p/some-product /v/some-vendor; do
     check "$h" "$p" api=all
   done
@@ -145,6 +145,7 @@ mobile_today() {
   check $M /api/v1/vendor/products api=all
   check $M /api/v1/auth/admin-invites/t api=all
   check $M /api/v1/auth/login api=all
+  check $M /api/v1/webhooks/resend api=all
   check $M /api/v1/auth/register 404
   check $M /api/v1/auth/register-vendor 404
   check $M /api/v1/auth/register/ 404
@@ -164,6 +165,7 @@ mobile_app() {
   check $M / spa xfo=SAMEORIGIN
   check $M /api/v1/vendor/products api=app
   check $M /api/v1/auth/login api=app
+  check $M /api/v1/webhooks/resend api=app
   check $M /api/v1/auth/register 404
   check $M /api/v1/auth/register-vendor 404
   check $M /api/v1/auth/vendor-invites/t api=app
@@ -199,6 +201,7 @@ admin_host() {
   check $A /api/v1/auth/admin-invites/accept api=admin
   check $A /api/v1/users/me api=admin
   check $A /api/v1/health api=admin
+  check $A /api/v1/webhooks/resend api=admin
   check $A /docs api=admin
   check $A /docs/swagger.json api=admin
   check $A /api/v1/vendor/products 404
@@ -235,6 +238,7 @@ partner_host() {
   check $P /api/v1/auth/vendor-invites/accept api=partner
   check $P /api/v1/auth/login api=partner
   check $P /api/v1/users/me api=partner
+  check $P /api/v1/webhooks/resend api=partner
   check $P /api/v1/admin/me 404
   check $P /api/v1/admin 404
   check $P /api/v1/admin/ 404
@@ -266,6 +270,8 @@ consumer_host() {
   check "$h" /sitemap.xml api=consumer
   check "$h" /api/v1/auth/register api=consumer
   check "$h" /api/v1/auth/login api=consumer
+  # Mail bounce tracking: Resend posts delivery events here; no host rule may block it on the consumer host.
+  check "$h" /api/v1/webhooks/resend api=consumer
   check "$h" /api/v1/admin/me 404
   check "$h" /api/v1/Admin/me 404
   check "$h" /api/v1/vendor/products 404

@@ -12,6 +12,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { AppConfigService } from '../config/app-config.service';
 import { AdminMemberStatus, AdminRole, Prisma, Role } from '../generated/prisma/client';
+import { MailSuppressionService } from '../mail/mail-suppression.service';
 import { MailService } from '../mail/mail.service';
 import { resetMfa } from '../auth/mfa/mfa-reset';
 import { PrismaService } from '../prisma/prisma.service';
@@ -95,6 +96,7 @@ export class AdminTeamController {
     private readonly audit: AuditService,
     private readonly mail: MailService,
     private readonly config: AppConfigService,
+    private readonly suppressions: MailSuppressionService,
   ) {}
 
   @Get('me')
@@ -127,6 +129,8 @@ export class AdminTeamController {
       this.prisma.userMfa.findMany({ where: { enabledAt: { not: null }, user: { role: Role.ADMIN } }, select: { userId: true } }),
     ]);
     const withFactor = new Set(factors.map((f) => f.userId));
+    // Bounce tracking: addresses the mail provider reported as undeliverable (always false while MAIL_BOUNCE_TRACKING=off).
+    const undeliverable = await this.suppressions.undeliverable([...members.map((m) => m.user.email), ...invites.map((i) => i.email)]);
     const sessionsBy = new Map(sessions.map((s) => [s.userId, s]));
     const rows = members.map((m) => ({
       userId: m.userId,
@@ -139,10 +143,11 @@ export class AdminTeamController {
       activeSessions: sessionsBy.get(m.userId)?._count._all ?? 0,
       lastSignIn: sessionsBy.get(m.userId)?._max.createdAt ?? null,
       mfaEnabled: withFactor.has(m.userId),
+      undeliverable: undeliverable.has(m.user.email.toLowerCase()),
     }));
     const active = rows.filter((r) => r.status === AdminMemberStatus.ACTIVE);
     const weekAgo = new Date(now.getTime() - 7 * 86_400_000);
-    const openInvites = invites.map(({ tokenHash: _hash, ...i }) => ({ ...i, expired: i.expiresAt <= now }));
+    const openInvites = invites.map(({ tokenHash: _hash, ...i }) => ({ ...i, expired: i.expiresAt <= now, undeliverable: undeliverable.has(i.email.toLowerCase()) }));
     return {
       members: rows,
       invites: openInvites,
@@ -241,6 +246,38 @@ export class AdminTeamController {
     void this.mail.sendAdminInvite(invite.email, invite.name, ROLE_LABELS[invite.role], inviter.name, token);
     const { tokenHash: _hash, ...row } = invite;
     return row;
+  }
+
+  /**
+   * Bounce tracking: "İşareti kaldır" on an invitation whose address the mail provider reported as undeliverable (e.g. the
+   * forwarding was set up afterwards). Mails to it go out again; Resend keeps its own suppression list, which the founder
+   * clears in the Resend dashboard as well (docs/ops/mail-bounces.md). Audited; the address is not written to the log.
+   */
+  @Post('admins/invites/:id/clear-undeliverable')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Clear the "mail does not reach this address" mark of an invitation (audited)' })
+  async clearInviteUndeliverable(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser) {
+    const invite = await this.prisma.adminInvite.findUnique({ where: { id }, select: { id: true, email: true, name: true } });
+    if (!invite) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Invitation not found.' });
+    return this.clearMark(invite.email, admin, { targetType: 'admin_invite', targetId: invite.id, targetLabel: invite.name });
+  }
+
+  /** The same for a team member's address. */
+  @Post('admins/:userId/clear-undeliverable')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Clear the "mail does not reach this address" mark of a team member (audited)' })
+  async clearMemberUndeliverable(@Param('userId', ParseUUIDPipe) userId: string, @CurrentUser() admin: AuthUser) {
+    const member = await this.prisma.adminMember.findUnique({ where: { userId }, include: { user: { select: { email: true, name: true } } } });
+    if (!member) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Admin not found.' });
+    return this.clearMark(member.user.email, admin, { targetType: 'admin', targetId: userId, targetLabel: member.user.name });
+  }
+
+  private async clearMark(email: string, admin: AuthUser, target: { targetType: string; targetId: string; targetLabel: string }) {
+    if (!this.suppressions.enabled) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Bounce tracking is off.' });
+    const was = await this.suppressions.clear(email);
+    if (!was) throw new ConflictException({ code: 'MAIL_NOT_MARKED', message: 'This address is not marked undeliverable.' });
+    await this.audit.record({ actorId: admin.id, action: 'mail.undeliverable_clear', ...target, metadata: { reason: was.reason, detail: was.detail } });
+    return { cleared: true, reason: was.reason };
   }
 
   @Patch('admins/:userId/role')
