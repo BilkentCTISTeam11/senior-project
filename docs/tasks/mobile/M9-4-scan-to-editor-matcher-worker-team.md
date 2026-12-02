@@ -1,0 +1,433 @@
+# M9-4: Scan-to-editor matcher worker — spec rev 2 (team version)
+
+Status: rev 2, architect-reviewed (APPROVE WITH CHANGES, all items applied, see §9). Docs only; no code, DB or bucket was touched.
+This is the team-readable version. Test-scan details, the product owner's own home inventory and personal answers were removed; the reference scan is called "scan A".
+Paths are repo-relative. "main" means origin/main as of 2026-11-11.
+
+## 0. Summary of the design choices
+
+1. **Proposal, not placement, on the server.** A new `room-match` job runs after Save and writes a *proposal* on the room (top-3 per
+   scanned object, scores, tier, reason). It **never writes a design**. The phone creates and edits the first design concurrently
+   (`apps/mobile/src/capture/flow.ts:96`), and the AI-window rule is "never auto-change existing items".
+2. **"Automatic" = the editor applies the proposal in one commit, with an undo.** When the editor opens a *fresh* design (no items, no
+   replacements), it applies every AUTO-tier entry as **one** commit (`origin: 'MATCH'`, `capturedEdits.replacedByItemId`), the same
+   shape as `applyAiProposal` (`apps/web/src/editor/editor.store.ts:467`). The save is guarded by a compare-and-set on the design
+   version (§3.8). One "Geri al" brings the boxes back. Otherwise it shows "Öneriler hazır · İncele" and changes nothing.
+3. **Four tiers per object:** AUTO (catalogue product at or above the owner-calibrated threshold), CHOOSE (top-3 shown, nothing
+   applied), GENERIC (the proxy-mesh template), KEEP (the box). No AUTO until the owner signs off a threshold on a real salon.
+   - **GENERIC is today's look.** The editor already draws the proxy template, tinted with `colorHex`, wherever one matches
+     (F7, `capturedProxyModel.ts:33-48`). This is most likely what the product owner calls "coloured boxes". The visible gain therefore comes
+     from three things: catalogue products (AUTO/CHOOSE), template coverage for the keys without one (P0 count), and better template
+     assets (a cv2/m9 asset task). It does not come from relabelling the fallback.
+4. **Two passes.** Crops arrive after Save (`flow.ts:79`, fire-and-forget): SIZE (size, category, colour) at Save, PHOTO at the crop
+   manifest PUT. Job ids are deterministic over (room, document hash, crop-set hash, matcher version).
+5. **A sibling `matcher` container.** The worker has no private-bucket token by design (`infra/docker-compose.prod.yml:148-152`) and
+   mounts the Docker socket (`:158`), so it must not read crops. The matcher runs the same image with its own entrypoint, no Docker
+   socket and no fal key. It has its **own read-only service-account key** (§3.1); the API's single private key set
+   (`apps/api/src/config/env.schema.ts:75-77`) is not shared with it.
+6. **Licence-clean embeddings.** SigLIP 2 base (Apache-2.0) via ONNX Runtime for Node (MIT) is preferred, decided by a P0 go/no-go
+   spike with a measured fallback (§3.4). Catalogue vectors move to a new pgvector table (a migration: waits for the main merge). No GPL/AGPL.
+7. **The matcher does not depend on generation.** fal/SAM 3D stays an optional, separately consented path (M9-3b).
+8. **Geometry before detector boxes:** skirting is a scene property from floor/wall geometry, openings get style and colour at the exact
+   scanned size, ceiling levels come from LV.
+
+## 1. Verified facts this spec builds on
+
+| # | Fact | Provenance |
+|---|---|---|
+| F1 | Matching and placement are not in the product: everything the owner saw came from offline scripts on a mirror DB. 40 of 72 matched, owner rating 2/5 | `docs/tasks/mobile/M9-cross-plan-review-2026-11-10.md:29,44` |
+| F2 | Offline B-path: group (C) then rank (B). Thresholds and weights: <br>• threshold 0.60, +0.10 when there is no photo <br>• weights photo {cat .10, app .40, mat .10, colour .10, size .30}, no photo {cat .15, colour .25, size .60} <br>• grouping tau 0.80, size tol 10 % <br>• SigLIP 2 chosen over DINOv2 for object cosine | `tools/m9-match/m9_match/trial/plan.py:32-33,178-201`, `trial/score.py:31-32`, `trial/group.py:15-18,41` |
+| F3 | The offline size score allows a uniform ±15 % scale (`score.py:22,61-79`), but a placed item is always scale 1 (`packages/scene-schema/src/index.ts:376-380`); the trial build forces `scale: 1` (`apps/api/src/scripts/m9-trial/trial-scene.ts:142-143`). Stretch `params` exists (`index.ts:340-352`) behind `ITEM_PARAMS_ENABLED=false` (`apps/api/src/config/env.schema.ts:46`) | code |
+| F4 | `thresholds.json` is absent, so the calibrated engine abstains everywhere. `calibrate` is leave-one-object-out with Clopper-Pearson; labels are appended by `review` | `tools/m9-match/README.md:76-79`, `m9_match/calibrate.py:28,81` |
+| F5 | The trial writes a **copy** design (duplicate + PUT) and `--undo` soft-deletes only copies it made | `apps/api/src/scripts/m9-trial/cli.ts:52-76,604-680` |
+| F6 | Replace already exists: <br>• `capturedEdits[].replacedByItemId` <br>• editor `startReplaceCaptured`/`replaceCaptured` <br>• refusal rules in `capturedReplaceRefusal` | `index.ts:545-558`; `editor.store.ts:3237,3244,1400` |
+| F7 | The generic model already exists: the proxy-mesh templates (`GET /proxy-meshes`, `apps/web/src/editor/editor.api.ts:288`) are picked by capture key, anchor and size range (`packages/scene-engine/src/proxyPicker.ts:35-60`); else the box (`apps/web/src/editor/three/capturedProxyModel.ts:137-148`) | code |
+| F8 | Room capture save: <br>• `createCapture` strips DETECTOR boxes without the DETECTOR consent (`apps/api/src/rooms/rooms.service.ts:233-237`) <br>• colour needs the colour consent version (`:240-243`) <br>• it enqueues `validate-room-capture` with a random job id (`:250,668-685`) <br>• worker queue options: `packages/jobs/src/index.ts:82-91`; consumer: `apps/worker/src/main.ts:67-70`; PENDING sweep: `room-capture.ts:96-110` | code |
+| F9 | Crops: <br>• `room_object_crops` MATCH 0-7 / GEN 0-3 in the private bucket, test accounts with ROOM_DETECTOR (`apps/api/prisma/schema.prisma:1512-1543`) <br>• upload endpoints `apps/api/src/capture/object-crops.controller.ts:38,49,81,110` <br>• consents DETECTOR / OBJECT_PHOTOS / OBJECT_PHOTOS_GEN / TRAINING (`schema.prisma:172-185`) | code |
+| F10 | `ProductImage.embedding` is `vector(512)` and unused; SigLIP 2 base is 768-d (`the local embeddings meta file`, revision 75de2d55, 17,832 images / 4,718 products) | `schema.prisma:1072-1073` |
+| F11 | Signals that **never reach the server**: <br>• C4 "Hangisi?" conflict groups are logged only, marks carry no field (`docs/tasks/mobile/M9-1d-C4-false-marks-spec.md:6,427`) <br>• `structure.skirting` and `openings.glass_door` are label-only and dropped on save (`apps/mobile/src/capture/detectorClasses.ts:94-96`) <br>• surface suggestions are phone-memory only, and so is the tray (`M9-1f-surface-suggestions-b2.md:193-203,232-238`) | docs + code |
+| F12 | RoomPlan object categories: storage, refrigerator, stove, bed, sink, washerDryer, toilet, bathtub, oven, dishwasher, table, sofa, chair, fireplace, television, stairs. **No radiator**. Surfaces give doors (`isOpen`), windows and openings; there is no glass type | `apps/mobile/src/capture/categoryLabel.ts:5`; scan A raw `doors[0]` keys |
+| F13 | Opening finish = `{productId?, variantId?, style?, color?}`, with no size params (`index.ts:534-543`). Products are fixed sizes, bound within 5 cm (`packages/scene-engine/src/openingProducts.ts:16`, `finishes.ts:144-210,292-370`). CV2-16g G2 ships discrete widths 0.6-1.8 m (main `docs/tasks/catalog/CV2-16g-realistic-openings-textiles.md` §2). Sliding is live (`slide_mode`, main `schema.prisma:671-680`) | code + main |
+| F14 | Skirting is one room-wide `baseboard {key, height 0.04-0.20, thickness?}` (`index.ts:466-481`); the presets spec CV2-10 is approved but not implemented (main `CV2-10-skirting-presets.md:3`); LV-FP gives the stepped floor profile along walls (roomplan `LV-FP-wall-floor-profile.md`) | code + docs |
+| F15 | Radiator: <br>• class `radiator` -> `climate.radiator` (`detectorClasses.ts:17`) -> slug `petek` (`packages/scene-schema/src/taxonomy/catalog.ts:54`) <br>• the ABO import manifest has **0** `petek` rows (`keyif-catalog-v2/docs/tasks/catalog/assets/abo-mapped.json`, 7,515 rows) <br>• radiators are a planned own-capture/generated item (main `CV2-00-catalog-plan.md:99,149,168`) | code + data |
+| F16 | Match-only slugs: CV2-22 W0b is live on main. `kitchen.*` and small decor get slugs **for M9 suggestions only** (editor replace stays off) through `MATCH_ONLY_CATEGORY_SLUG` / `matchCategoryForCaptureKey` | main `CV2-22-detector-expansion-categories.md` §0.6, §6.1 |
+| F17 | Ceiling/floor levels: <br>• LV-5c-m, LV-5e and LV-4m (manual) are code-complete with owner tests pending <br>• LV-2/3 (depth extractors) are not started <br>• a home scan saves `level: null` | roomplan `docs/tasks/mobile/LV-00-plan.md:22-30`; cross-plan review :17-23 |
+| F18 | Ground truth: the truth files hold **detector keys only** (scan A: chandelier 2, AC 1, mirror 1, spotlight 24, fan 0) | `tools/m9-replay/truth/scan A.json` |
+
+**Reference scan A facts (a real test scan, verified 2026-11-11 against its raw file and replay report):**
+
+- **(a) False range-hood mark:** a hood mark sat about 2.35 m high on a wall, 6 m from the only stove/oven; an `air_conditioner` shadow track lay 0.3 m away. It is almost certainly the wall AC. Needs a "near a hob" rule and a conflict card.
+- **(b) Chandeliers:** one chandelier cluster for two real ones; the ceiling-fan cluster is the same object read twice (C4 conflict group).
+- **(c) Radiators:** 0 radiator/heater clusters although the model has the class.
+- **(d) Skirting:** `skirting_board` clusters are all label-only, tiny and noisy, not skirting runs.
+- **(e) Ceiling level:** no detector input; it comes from LV (F17).
+- **(f) Spotlights:** far fewer marks than real spots (reflection rule L6).
+- **(g)** RoomPlan gives doors, windows, openings and many storage/table/chair boxes; marks are dominated by curtain, wall art, spotlight, plant, AC; the surface lane finds cushions, decorations, table lamps and small appliances.
+
+## 2. Coverage matrix
+
+The table header is in English and is kept short. Abbreviations:
+- **Sources:** RP = RoomPlan object or surface, DET = detector mark, LANE = M9-1f surface lane, DEP = LV depth, CROP = MATCH/GEN photo,
+  COL = RoomPlan `colorHex` and `surfaceColors`.
+- **Modes:** AUTO / CHOOSE / GEN(eric) / KEEP / Q (question card) / GEO (geometry proposal).
+- **Windows:** m9 = this window, cv2 = catalog-v2, rp = renoda-roomplan (P3), lv = kot-plan LV, el = editor-light.
+
+| Element | Evidence | Today (scan A / code) | Editor representation | Catalogue target | Mode | Gap | Owner |
+|---|---|---|---|---|---|---|---|
+| Sofa, armchair | RP sofa (+attributes), CROP, COL | 4 sofa boxes; B matched in trial | placed product replacing the box | `kanepe` 400, `koltuk` 398 | AUTO/CHOOSE | worker + UI | m9 |
+| Chairs (grouped) | RP chair, CROP; C grouping | 6 identical boxes = 1 group | N items of one product | `sandalye` 260 | AUTO (group) | worker | m9 |
+| Dining / coffee / side table | RP table | 7 boxes; dining table 0 fit (size) | product | `yemek-masasi` 61, `sehpa` 310 | CHOOSE/GEN | dining sizes are scarce; RoomPlan heights are inflated (abc plan O3) | m9, cv2 |
+| Bed, wardrobe, bookcase, TV unit, sideboard | RP bed/storage (+storage attributes) | 16 storage boxes of unknown role | product or GENERIC | `yatak`, `gardirop`, `kitaplik`, `tv-unitesi`, `konsol-dresuar` | CHOOSE/GEN | storage role is ambiguous; no wardrobe generator (CV3-09) | m9, cv2 |
+| Kitchen run (base/wall/tall) | RP storage in kitchen section, stove/oven/dishwasher/fridge | A-candidates flagged only (`objects.py:187`) | CV3 configured modules (`config`, `kitchenRuns`) | `mutfak-modulu` templates (hidden) | Q ("Mutfağı modüllerle kur?") | `CUSTOM_FURNITURE_ENABLED` off (`env.schema.ts:29`); depth/height nearly fixed | m9 + CV3 |
+| Fridge, oven, dishwasher, washer, hob | RP | 1 each; 0 fit for dishwasher | product, or a slot in the run | `buzdolabi` 6, `firin` 1, `bulasik-makinesi` 1 | CHOOSE/GEN | thin catalogue | cv2 |
+| Range hood | DET (WALL) + rule | 1 false hood = AC (fact a) | product above the hob | `davlumbaz` 4 | Q if no hob within 1.5 m | new plausibility rule R1 (§3.5) | m9 |
+| Wall AC | DET | 4 marks for truth 1; glass conflicts | product | `klima` 14 (portable only, CV2-00:168) | CHOOSE/GEN | no split units in the catalogue | cv2 |
+| TV | RP television, DET | | product | `televizyon` 1 | GEN | catalogue | cv2 |
+| Hinged doors | RP door (size, isOpen, wall) | 4; 0 products fit at 5 cm | `OpeningFinish {style,color}` at the exact size, or `productId` when within 5 cm | `kapi` (G1 widths 76/86/96) | AUTO style + CHOOSE product | no opening size params (F13) | m9, cv2 |
+| Sliding / balcony / glass door | RP door + DET `glass_door` (label-only, dropped) + Q | glass type unknown | finish + `slide_mode` product | `kapi` balcony/sliding (G2) | Q "Cam tipi?" | keep the glass_door cluster server-side (§3.4) | m9, cv2 |
+| Windows (incl. balcony glazing) | RP window, DET `window` (hard negative), Q | 2 windows; 0 fit | finish style DOUBLE/GRID/TRANSOM, colour | `pencere` (G2 PVC, tilt-turn) | AUTO style + Q glazing | cam balkon types and glass materials need a **cv2 request that has no owner or date yet** | cv2 |
+| Curtains, blinds | DET curtain runs (`plan.py:65-131`) | 10 marks; several tiny | product bound to rail or opening (`host` OPENING) | `perde`, `stor` (G3/G4) | CHOOSE | width is fixed until G5 stretch | m9, cv2 |
+| Chandelier / pendant | DET | 1 of 2; fan twin | CEILING product | `avize-sarkit` 74 | AUTO/CHOOSE + "Hangisi?" | conflict field not on the server (F11) | m9 |
+| Ceiling lights, spots | DET (`lighting.ceiling`, spotlight) | 5 of 24 spots | CEILING products, or default spots (CV2-16c2) | `plafonyer`, spot | CHOOSE count | detector recall; editor-light owns the light look | m9, el |
+| Wall sconce, floor and table lamps | DET, LANE (table_lamp 4) | lane only | product on a carrier or the floor | `duvar-aplik`, `lambader` 85, `masa-lambasi` 188 | CHOOSE / tray | needs B1 carriers | m9 |
+| Surface items (cushion, vase, decor, books, small appliances) | LANE, CROP (lane crops never uploaded) | 6 cushions, 6 decorations | SURFACE guest (`parentItemId`) or a tray chip | `kirlent`, `vazo-obje`, `kucuk-ev-aleti` (match-only) | CHOOSE / tray | server-side lane storage is an owner decision (Q3) | m9 |
+| Rug, mirror, wall art, plants | DET, CROP | rug 2, mirror 3 (truth 1), art 6, plant 5 | product | `hali` 279, `ayna` 76, `tablo` 363, `bitki` 72 | AUTO/CHOOSE | plants are small in the catalogue; mirror false marks | m9 |
+| Radiators (kalorifer) | DET (0 clusters), Q under each window | 0 found (fact c) | WALL product, stretchable later | `petek` (0 products) | Q + GEN | catalogue item missing; detector recall | cv2, m9 |
+| Skirting (süpürgelik) | geometry (floor/wall junction, LV-FP) | 4 noise clusters (fact d) | `scene.baseboard` (+ CV2-10 presets) | none: a scene property | GEO (on, 10 cm, colour) | presets not built; height not measured | cv2, m9 |
+| Ceiling levels, steps, slopes, types | DEP (LV), manual LV-5c/5e | 1 raised rectangle; no ceiling data | `ceilingAreas`, sloped transition | none | GEO from LV | LV-2/3 not started | lv |
+| Floor levels, platform | RP stairs box -> raised area, LV-4m | a 1.99 x 0.99 platform (cross-plan :19-23) | `raisedAreas` | none | GEO | LV | lv |
+| Floor finish zones | COL + section | one floor material only | `floorFinishes` (proposed) | parquet, tile (SURFACE products) | **not covered in P1–P4** | no schema (cross-plan :28) | editor owner open |
+| Wall and floor colours | COL (`surfaceColors`) | stored | paint, floor suggestion (`suggestFloors`, `finishes.ts:554`) | paint, parquet | CHOOSE | | m9 |
+| Stairs | RP stairs, P3 home | not drawn in the room editor | home stairs (P3) | none | **not covered in P1–P4** | P3 item 1 | rp |
+
+## 3. The matcher worker
+
+### 3.1 Topology
+- **Queue and consumer.**
+  - Queue `room-match` in `@keyif/jobs`: `ROOM_MATCH_QUEUE`, `RoomMatchJob {type:'match-room', roomId, pass:'SIZE'|'PHOTO'}`, and
+    `ROOM_MATCH_JOB_OPTIONS` with attempts 3, exponential backoff 5 s and the same remove rules as `jobs/src/index.ts:87-91`.
+  - The consumer is a new process `apps/worker/src/room-match/main.ts` with concurrency 1.
+- **Container.**
+  - Compose service `matcher` uses the api image with entrypoint `node /app/worker/dist/room-match/main.js`.
+  - It has no Docker socket, a read-only root filesystem, `cap_drop: ALL` and its own DB role (SELECT on rooms, crops, products and
+    vectors; INSERT/UPDATE on `room_match_runs` only).
+  - **Private-bucket key.** Today there is one private key set, used by the API (`env.schema.ts:75-77`). The matcher gets a **separate
+    R2 service-account token** with Object Read only, as new env vars `S3_MATCHER_ACCESS_KEY_ID` / `S3_MATCHER_SECRET_ACCESS_KEY`.
+    - If R2 can scope the token to the prefix `u/*/rooms/*/crops/`, use that; otherwise it is bucket-read only.
+    - The read-only boundary is real only because this key is separate: the API's read-write key never enters the matcher env.
+    - Rotation goes into the ops runbook.
+  - It has no fal key and no JWT secret.
+  - **Network.** The compose default network does not restrict egress. P1a adds an explicit step:
+    - put the matcher on an internal network with postgres and valkey;
+    - give it egress only to the bucket endpoint and `assets.renoda.app`, through a host firewall (nftables) rule on the matcher's
+      container network, written in `infra/` and verified with a curl test in the deploy check.
+    - Until that step ships, the spec claims **no** egress restriction.
+  - **Memory.** The limit is set from the P0 measurement (peak RSS of a 64-object room plus 50 % headroom). The 2 GB figure is a
+    placeholder; the ONNX model is about 375 MB fp32 (int8 about 95 MB, only if parity holds).
+- **Why not the API?** Embedding would block the request path. **Why not the worker?** F8/F9: the worker is the one place that should
+  never see private objects.
+
+### 3.2 Trigger, idempotency, retries
+- **Pass SIZE.** `RoomsService.createCapture` enqueues it next to `enqueueCapture` (`rooms.service.ts:250`), only when
+  `ROOM_MATCH_ENABLED` is on and the account has ROOM_DETECTOR.
+- **Pass PHOTO.** The manifest PUT is the completion signal: the phone sends it after the crops are uploaded
+  (`ObjectCropsService.setManifest`, `apps/api/src/capture/object-crops.service.ts:155`; route `object-crops.controller.ts:38`).
+  `setManifest` enqueues PHOTO after its transaction. A delayed PHOTO job (10 min after Save) is only the fallback for a manifest that
+  never arrives; it runs with whatever crops exist.
+- **Re-run.** A retype (`rooms.controller.ts:100`) or a room geometry edit enqueues SIZE again. Unchanged objects keep their entries
+  (keyed by `capturedId` + object hash).
+- **Job id.** `room-match-<roomId>-<pass>-<md5(document)>-<cropSetHash>-<MATCHER_VERSION>`. For the SIZE pass `cropSetHash` is the
+  literal `none`; for PHOTO it is the md5 of the sorted `storage_key:sha256` list of the room's crop rows. The id uses dashes like
+  `rooms.service.ts:673`, because custom ids must avoid `:` in BullMQ 6.3.4 (`apps/worker/package.json:34`). The hash follows the pattern
+  of `room-capture.ts:32`; the random UUID of `:673` is not used. A duplicate enqueue is a no-op.
+- **Supersede.** A newer run marks older READY runs of the room SUPERSEDED.
+- **Sweep.** Every 10 min, re-enqueue runs stuck QUEUED or RUNNING for more than 15 min (`room-capture.ts:96` pattern).
+- **Budget per room.**
+  - CPU: set from the P0 spike (ms per image × crops per room on the prod host's CPU count); no figure is claimed before it.
+  - At most 8 crops per object, 64 objects and 3 candidates kept per object.
+  - **Zero paid calls.**
+  - Over budget, the run ends PARTIAL with what it has.
+
+### 3.3 Run record and status (migration, after the main merge)
+- **Table `room_match_runs`.** Columns: `id uuid7`, `room_id` (FK cascade), `user_id` (FK cascade), `pass`,
+  `status QUEUED|RUNNING|READY|PARTIAL|FAILED|SUPERSEDED`, `doc_hash`, `crop_hash`, `matcher_version`, `catalogue_version`
+  (max `updated_at` of ACTIVE products + vector table version), `params jsonb` (thresholds and weights used), `proposal jsonb`
+  (≤ 256 KB, CHECK), `counts jsonb`, `error_code`, `created_at`, `finished_at`, and `decisions jsonb` (per design: accepted, rejected,
+  swapped, conflict answers).
+- **API.**
+  - `GET /rooms/:id/match` (owner only) returns the latest non-superseded run with its status and proposal.
+  - Crop thumbnails for the editor are a **separate** owner-only path: short signed URLs (60 s) made by the API's object-crops service
+    (`object-crops.controller.ts:110`). The matcher never makes or uses signed URLs.
+  - `PATCH /rooms/:id/match/decisions` with `{designId, entries}` is idempotent.
+- **Status surfaces.**
+  - Phone rooms list chip: "Eşleştiriliyor…", "Öneriler hazır (12)", "Eşleştirme yapılamadı".
+  - The editor polls every 5 s while the run is QUEUED or RUNNING, at most 5 min.
+
+### 3.4 Inputs
+- **Room document.**
+  - `capturedObjects` (role item/fixture, `visible`, `source` ROOMPLAN/DETECTOR/MANUAL, `userCorrected`, `colorHex`, `rawCategory`).
+  - `openings`, `surfaceColors`, `raisedAreas`/`ceilingAreas`, sections.
+  - RoomPlan attributes when present (the phone already sends them to the capture summary, `flow.ts:81-93`, but not to the room:
+    small DTO addition, optional).
+- **Crops.** `room_object_crops` MATCH and GEN, read directly from the private bucket with the matcher's own read-only key (§3.1).
+  GEN uses its mask for a tight crop (abc plan O8).
+- **Detection summary (new optional DTO field, Phase 3).** A compact `detectionSummary` on the capture payload, ≤ 16 KB:
+  - conflict groups `{rule, default, members[clusterId, key]}`;
+  - the `glass_door` and `window` cluster positions snapped to openings;
+  - lane items `{class, count, room-local x/z, carrier id}`.
+  It is keys and numbers only, never a photo, and gated by DETECTOR consent. Owner question Q3 decides the lane part, because M9-1f
+  promised lane positions never reach the server (F11).
+- **Catalogue.** ACTIVE products with a VALIDATED GLB, sizes, family ids, slug tree, dominant colour per image, and SigLIP 2 vectors
+  from table `product_image_vectors (image_id FK, model, revision, vec vector(768), lab real[3])`.
+  - Primary key `(image_id, model, revision)`.
+  - An HNSW index (`vector_cosine_ops`) is used for the cross-category "show all" search. The per-slug ranking filters by product
+    first and stays brute force (at most about 1.6k images per slug).
+  - The backfill is an ops CLI (`infra` profile `ops`, like `detector-register`). It fetches public catalogue images and embeds them
+    with the same model; every catalogue import run triggers it for new images.
+  - **Re-embed policy:** a new model revision is written as new rows next to the old ones (about 17.8k images, one ops run). The
+    matcher reads only `MATCHER_VERSION`'s revision. Old rows are deleted once no READY run references that revision.
+- **Embedding runtime: P0 spike with a go/no-go.**
+  - Export the SigLIP 2 vision tower to ONNX.
+  - On the prod host, record the CPU count, ms per image (fp32 and int8), peak RSS, and parity (cos ≥ 0.999 on 200 images vs
+    a local data directory).
+  - **Go:** ORT in the matcher.
+  - **No-go fallback 1:** a Python sidecar (torch BSD-3, transformers Apache-2.0, the pinned set of `tools/m9-match/README.md:51-64`;
+    pg8000 rather than LGPL psycopg).
+  - **No-go fallback 2:** vectors computed at crop ingest by the same sidecar, if the per-room latency is too high.
+
+### 3.5 Algorithm (port of `tools/m9-match/m9_match/trial` to TypeScript, golden-tested against scan A `plan.json`)
+- **L0 eligibility.**
+  - Skip `structure.*` and objects that are hidden or not replaceable (`capturedPermissions`, `packages/scene-engine/src/capturedEdits.ts:9`).
+  - Skip DETECTOR marks of tier low unless they are in a conflict group.
+  - `kitchen.*` and small decor are match-only (F16): they get CHOOSE at most, never AUTO.
+- **L1 category.**
+  - Capture key -> `matchCategoryForCaptureKey` (main), else `catalogCategoryForCaptureKey`. Candidates are the slug and its
+    descendants.
+  - The RoomPlan category and attributes refine it: table shape, storage type, chair type.
+  - A sink is decided by the kitchen section (class map step 0, `sink` row).
+- **L1b plausibility rules** (new; every rule only demotes to Q, it never deletes):
+  - **R1 hood.** `appliances.range_hood` needs a hob/stove/oven object within 1.5 m horizontally and above it (y gap 0.5-1.2 m).
+    Otherwise it becomes a "Hangisi? Davlumbaz / Klima / Hiçbiri" card, defaulting to the AC when an AC mark or shadow track lies within
+    0.8 m. Scan A fact (a) is the regression fixture.
+  - **R2** C4 conflict groups (fan/chandelier, vacuum/plant) become "Hangisi?" cards, each with its default.
+  - **R3** A curtain box over a door is dropped (`trial-scene.ts:376-420`).
+  - **R4** A DETECTOR item fully inside a RoomPlan box is demoted (C4 A1c).
+- **L2 grouping (C).** `group.py` rules: same category, every axis within 10 %, SigLIP 2 cosine ≥ tau (0.80). A group is chosen as one
+  product.
+- **L3 size.** Scale 1, w/d swap for non-wall items, `fits_raw` with tolerance (0.15, 0.50, 0.15) and height weight 0.6. RoomPlan heights
+  are inflated (F3), so heights are loose. Curtains compare width only (`score.py:36-38`). Stretchables use `params` only when
+  `ITEM_PARAMS_ENABLED` is on.
+- **L4 appearance.** SigLIP 2 cosine, crop vs catalogue images: mean of the top 3 views, mapped through the cosine range (0.45-0.80).
+  DINOv2 is not shipped (view-sensitive, `group.py:41`).
+- **L5 colour.** CIEDE2000 between the `colorHex` (or masked-crop Lab) and the product's dominant Lab, scale 30.
+- **L6 material.** Zero-shot text vectors, optional. Weight 0.10 only when both sides have it; otherwise it moves to appearance.
+- **Score.** F2 weights; family de-dup (`tools/m9-match/m9_match/families.py:103`).
+- **Tier.**
+  - AUTO: `score ≥ T_auto(cat)`, `fits_raw`, a photo-based score, and not match-only.
+  - CHOOSE: `score ≥ T_choose`.
+  - GENERIC: a category is known and a proxy template exists (F7).
+  - KEEP: otherwise.
+- **Explainability.** Every entry stores its components (category, app, colour, size, material), size deltas in cm, and the reason in
+  Turkish for the UI ("ölçü 18 cm farklı", "fotoğraf yok: sadece ölçü ve renk").
+
+### 3.6 Threshold and calibration (owner decision 4, cross-plan :76-78)
+- **Start values.**
+  - `T_choose` = 0.60, +0.10 without a photo (F2).
+  - `T_auto` = **disabled** (null) until step 4 below.
+- **Procedure.**
+  1. Run PHOTO on scan A (and two more scans for spread), test account, `keyif_m9`.
+  2. Show the owner a side-by-side page, an artifact or the extended `trial/html.py`, with one row per group:
+     - the scan photo;
+     - the box size;
+     - the top-3 products, each with its thumbnail, size delta and score;
+     - the GENERIC proxy render;
+     - "kutu kalsın".
+     He labels each row: "aynı / benzer / idare eder / kötü".
+  3. Labels go to `labels/<room>.jsonl` (the existing `review.py:46` format, extended with the tier).
+     `calibrate` (leave-one-object-out) returns `T_auto` per category family: the lowest score at which the **point** precision of
+     "aynı"|"benzer" is ≥ 0.90, with at least 5 labelled objects (a grouped decision such as 6 identical chairs counts once).
+     The Clopper-Pearson bound (`calibrate.py:28-39`) is printed beside each value **for information only**. A one-sided 95 % lower
+     bound ≥ 0.90 needs about 29 straight successes in one family, which a few salons cannot give. That bound becomes the gate for the
+     customer release, after more scans.
+  4. The owner approves the table (numbers per family). AUTO for any **non-test** account stays off behind the flag
+     `ROOM_MATCH_AUTO_PUBLIC` (default false). It may be turned on per family only when the one-sided Clopper-Pearson lower bound
+     is ≥ 0.90. The values are stored in `params` of the matcher config (a code constant with a
+     version, never a home-directory file). `MATCHER_VERSION` bumps, so all rooms re-run.
+- The GENERIC cut-off (decision 4, "belli bir eşiğe kadar") is set the same way: GENERIC is offered when the best product is below
+  `T_choose`. The owner chooses per family whether GENERIC is shown by default or only on request.
+
+### 3.7 Output model (`proposal` JSON, versioned)
+`{version, roomId, docHash, entries:[...]}`.
+
+Each entry: `capturedId`, `groupId`, `kind` (`replace` | `opening-finish` | `surface-guest` | `baseboard` | `kitchen-config` | `question`), `tier`,
+`candidates[≤3]` {`productId, variantId, score, components, sizeDeltaCm{w,d,h}, imageId`}, `generic {templateId}`,
+`conflict? {rule, default, alternatives[]}`, `question? {key, options[]}`, `reasonTr`.
+The proposal holds **no photo bytes and no world coordinates**, only ids, scores and room-local numbers.
+
+### 3.8 Editor decision UI (web, also inside the phone WebView)
+- **Fresh design auto-apply.**
+  - A design is fresh when it has no items, no `replacedByItemId` and no proposal decision yet.
+  - The editor applies all AUTO entries (and, if Q2 = a, the "yaklaşık" products) in **one commit**, via `buildPlacedItem` +
+    `withCapturedEdit` (`trial-scene.ts:214-310` mirrors the editor helpers).
+  - The new origin value is `PlacementOriginSchema` `'MATCH'` (today `['MANUAL','AI']`, `packages/scene-schema/src/index.ts:282`). This
+    is a schema enum addition with a capability key, so an older web refuses the scene rather than misreading it.
+  - **Race protection (BLOCK 1).**
+    1. Apply only when the editor store is clean (not dirty, no pending autosave).
+    2. Claim the apply on the server first: `POST /rooms/:id/match/apply {designId, runId, designVersion}`. It writes
+       `decisions[designId].applied = {runId, at}` only if no claim exists and `designs.version = designVersion` (one conditional
+       UPDATE). Otherwise it answers 409 and the editor shows "Öneriler hazır" instead.
+    3. Save through the existing compare-and-set PUT: `baseVersion` must equal the stored version, else `VERSION_CONFLICT`
+       (`apps/api/src/rooms/designs.service.ts:301-307,390-401`).
+    4. If that save fails, the claim stays. The editor reverts the local commit and shows the review sheet; nothing is applied twice.
+  - Two editors (phone WebView + web) on one design: only the editor that wins the claim applies. The other gets 409, reloads at the
+    new version and shows the badges.
+  - A banner then shows "12 eşya katalogdan yerleştirildi · İncele · Geri al". Undo is the normal undo (one step).
+  - It never runs while the user is editing; a proposal that arrives mid-session only shows "Öneriler hazır".
+- **Review sheet "Taranan eşyalar".**
+  - One row per group, sorted with conflicts first, then CHOOSE, AUTO, GENERIC, KEEP.
+  - Left: **the scanned object's photo**, or the box silhouette with its size when there is no photo (this answers the product owner's "what is
+    being matched?").
+  - Right: the 3 candidates, then "Genel model" and "Kutu kalsın".
+  - Tapping a candidate swaps it in one commit (the existing `replaceCaptured` flow).
+  - Selecting a row highlights the box or item in 3D.
+- **Badges.**
+  - Items placed by the matcher show an "önerildi" chip until the user taps "Tamam", swaps, or deletes. The state is in
+    `decisions[designId]`.
+  - Bulk actions: "Tümünü kabul" (keeps the current picks, clears the chips), "Tümünü geri al" (removes every matcher item in one
+    commit, so the boxes return).
+- **"Hangisi?" cards.** Chandelier vs ceiling fan, vacuum vs plant, hood vs AC (R1). Each card offers its two or three choices plus
+  "Hiçbiri" (hides the captured object in this design via `capturedEdits.hidden`, never a room change).
+- **Tray (M9-1f).**
+  - `surface-guest` entries with a carrier that the matcher placed are applied as SURFACE guests of the replaced carrier (B1).
+  - Entries without a carrier become `pendingPlacements` chips with the product pre-chosen (`editor.store.ts:2694-2705`).
+  - Because the tray is memory-only, the proposal is the durable source: a reload rebuilds the chips from undecided entries.
+- **Questions.** "Cam tipi?", "Bu pencerenin altında petek var mı?", "Mutfağı modüllerle kuralım mı?", "Süpürgelik ekleyelim mi?".
+  Each is a one-tap card; the answer is stored in `decisions`.
+- **Undo across sessions.** "Taramaya dön" removes every item whose capturedEdit came from the matcher (the decisions list) in one
+  commit. It replaces the trial's `--undo` for product use.
+
+## 4. Openings (doors, windows, glass)
+- **Phase 2a: exact size, no product (S-M).**
+  - For every RoomPlan door, window and opening, propose an `OpeningFinish {openingId, style, color}` without `productId`. The opening
+    stays at its scanned size and renders procedurally (`apps/web/src/editor/three/OpeningMesh.tsx:100-200`).
+  - Door style: PANEL by default; GLAZED when a `glass_door` cluster is on that opening (needs §3.4). An exterior wall + width ≥ 1.4 m +
+    a glass cluster means a sliding/balcony candidate.
+  - Window style: DOUBLE when width ≥ 1.2 m (`finishes.ts:269`), else SINGLE; GRID or TRANSOM only by choice.
+  - Colour: white, unless the crop or `colorHex` says otherwise.
+- **Phase 2b: product within 5 cm.** Bind the product with `bindDoors`/`bindWindows` (`finishes.ts:144,292`), shown as CHOOSE with the
+  size delta.
+- **Phase 2c: size-parametric openings (request to cv2).** The goal is an `OpeningFinish.params` (or opening `product_param_specs`) so a
+  catalogue look (G1/G2) is built at the scanned size. Until then the procedural finish is the honest answer, because more fixed SKUs do
+  not fit (F1, cross-plan :31-32).
+- **Glass and glazing question.** One card per window and balcony door: "Cam tipi?"
+  - Options: Düz (ısıcam) / Buzlu / Cam balkon katlanır / Cam balkon sürme / Giyotin / Bilmiyorum.
+  - The answers map to style plus a `glass` material key. Cam balkon types are not in the catalogue yet (cv2 request).
+  - Detector `window` is a hard negative; `glass_door` only presets the card.
+
+## 5. Geometry-derived features
+- **Skirting.**
+  - Propose `scene.baseboard = {key: <wall paint or white>, height: 0.10}` (default of `editor.store.ts` per CV2-10 §1) on a fresh
+    design, as a question card ("Süpürgelik ekleyelim mi?"). It is not auto-applied, because the skirting height is not measured.
+  - Detector `skirting_board` marks are ignored (fact d).
+  - When CV2-10 presets exist, the card offers the 7 materials and 3 profiles. LV-FP keeps strips correct on platforms.
+- **Radiators.**
+  - RoomPlan has none (F12) and the detector found 0 (fact c).
+  - Add a question per window on an exterior wall: "Altında petek var mı? (genişlik ≈ pencere)". A yes places a GENERIC radiator at the
+    window width, 0.6 m high, 0.10 m deep, centred, 0.10 m off the floor.
+  - Use a `petek` product once cv2 has one; a stretchable one per z8tj1hpgxy later.
+  - In parallel, file a detector-recall task: radiator frames exist in test footage (detector window, consent rules apply).
+- **Ceiling levels.** The matcher reads `ceilingAreas`/`raisedAreas` and does not produce them. LV owns the extraction; until LV-2/3 the
+  manual LV-5c/5e/4m tools are the path. Ceiling spots respect sloped regions (LV-5e refuses recessed spots on slopes).
+- **Stairs.** P3 item 1 (cross-plan :50-51); out of this spec.
+
+## 6. Privacy, consent, legal, flags
+- **Flags.**
+  - Env `ROOM_MATCH_ENABLED` (default false), plus the account feature ROOM_DETECTOR (test accounts only until M9-3 legal review and
+    consent v4).
+  - The web reads `match` capability from `GET /rooms/:id/match`; no proposal means no UI.
+- **Consent.**
+  - Pass SIZE uses only room geometry and `colorHex`, which already require CAPTURE plus the colour consent version (F8).
+  - Pass PHOTO requires OBJECT_PHOTOS (crops exist only then).
+  - Nothing needs OBJECT_PHOTOS_GEN; the matcher never calls fal.
+  - Labels from the owner's calibration are test data of the product owner. Re-using any customer's labels for training needs the separate TRAINING
+    consent.
+- **Retention.** Runs cascade with the room and user; thumbnails only via short owner-only signed URLs; the proposal holds ids only;
+  revoking OBJECT_PHOTOS re-runs SIZE and drops the photo components.
+- **Security review items:** the matcher key, the owner-only signed-URL endpoint, the proposal size cap, parameterised SQL (pg), and the ONNX
+  model pinned by sha256 in the image.
+- **Licences.**
+  - SigLIP 2 weights (Apache-2.0) and ONNX Runtime (MIT) go into `THIRD_PARTY_NOTICES`; so do the sidecar packages if the fallback
+    is used.
+  - Whether catalogue product images (ABO, vendor photos) may be used as embedding inputs is a **separate licence question**, to be
+    checked per source with catalog-v2 before P1a ships to live.
+
+## 7. Phasing
+
+| Phase | Content | Size | Depends on |
+|---|---|---|---|
+| P0 | <br>• Owner fills truth for scan A: furniture, openings, radiators and lights per category (Q1) <br>• count proxy-mesh template coverage per capture key <br>• ONNX spike with go/no-go (§3.4): prod-host CPU count, ms/image, peak RSS, parity; fallback chosen if no-go | S | none |
+| P1-interim | **Owner demo before the merge:** an ops CLI (extends `apps/api/src/scripts/m9-trial`) runs the matcher core on `keyif_m9` for a test account and stores the proposal JSON on the room (a JSON file next to the room id under a local data directory, served to the editor by a dev-only read route on the local API 3500; no migration. It is not stored in `rooms.capture_report`, because the capture worker rewrites that column, `room-capture.ts:67`). The editor UI (P1c) reads it the same way. It is replaced by the run table after the merge | M | P0; the P1b core |
+| P1a | Migration (`room_match_runs`, `product_image_vectors`), jobs constants, enqueue points, `matcher` service and compose, vector backfill CLI | M | **main merge** (M9 PR 1 API; migration timestamps renamed, cross-plan :62-63) |
+| P1b | TS port of group/score/plan with golden tests on scan A `plan.json`, R1-R4 rules, SIZE + PHOTO passes | L | P1a |
+| P1c | Editor: proposal fetch, fresh-design auto-apply, review sheet with photos, badges, bulk, undo, "Hangisi?" (R1 + chandelier/fan from the room only) | L | P1b; web deploy before the app |
+| P1d | Calibration session with the owner (§3.6), then `T_auto` on | S | P1c on the owner's account |
+| P2 | Openings: 2a procedural finishes + 2b products within 5 cm + glass card; cv2 request for opening params | M | P1c; cv2 for 2c |
+| P3 | Surface items + lights: `detectionSummary` DTO (after Q3), B1 carriers, tray rebuild, lamp and spot counts | M-L | M9-1f B1 spec, Q3 |
+| P4 | Geometry: skirting card (+ CV2-10 presets when live), radiator questions + GENERIC radiator, LV areas read | M | cv2 (CV2-10, `petek`), lv |
+
+**Fastest visible result.** P1 on a real salon: chairs, sofas, armchairs, coffee tables, rug and fridge/oven appear as products in
+the first editor open after a scan (AUTO after P1d, CHOOSE before it). Kitchen modules stay a question (`CUSTOM_FURNITURE_ENABLED`).
+
+**Acceptance on scan A (and one new scan by the owner).**
+- Per-category counts vs truth: every truth object is AUTO/CHOOSE/GENERIC/Q, or KEEP with a reason; no false hood (fact a); the
+  chandelier/fan question appears once.
+- Precision: AUTO "aynı/benzer" ≥ 90 % by the owner's labels.
+- Product-owner rating on a 1-5 scale ≥ 4 (today 2/5, F1).
+- Visible change: count the scan A objects that render differently from today (product instead of a template or box); P1 target is
+  ≥ 60 % of the replaceable objects.
+- Time: proposal READY ≤ 2 min after the crop upload ends.
+- Safety: zero writes to existing items or the room; "Tümünü geri al" restores every box (Playwright + phone).
+- The replay harness (`tools/m9-replay`) scores counts automatically.
+
+**Other windows:**
+- catalog-v2: `petek`, cam balkon, opening params, CV2-10.
+- roomplan/P3: home rooms get SIZE only (no detector or crops).
+- LV: levels.
+- editor-light: lights.
+- AI window: the review UI pattern and the "never change existing items" rule.
+
+**Risks:**
+- Inflated RoomPlan heights.
+- A thin catalogue (dining table, TV, dishwasher, AC, plants, curtains).
+- Only 23 of 64 objects had crops (abc plan :16).
+- ONNX parity, Apple Silicon vs x86.
+- GLB front vs scan yaw (abc plan O7): a per-category yaw offset.
+- Main moves about 80 commits a day: P1a must be in the first M9 API PR.
+
+## 8. Product decisions (recorded 2026-11-11)
+1. **Truth list:** built from a video inventory plus the owner's own counts, kept outside the repo; where they differ the owner's counts win.
+2. **Below threshold:** show the nearest-size catalogue product marked "yaklaşık", one tap to change; no coloured box.
+3. **Surface items on the server:** yes for test accounts (room-local positions, no photos).
+4. **Auto-apply on a fresh empty design:** yes with a single "Geri al", only after thresholds are approved; `ROOM_MATCH_AUTO_PUBLIC` stays off for others.
+5. **Glass type options:** Düz ısıcam / Buzlu / Cam balkon katlanır / Cam balkon sürme / Giyotin / Bilmiyorum.
+6. **Radiator question:** not asked; wait for detector recall.
+
+## 9. Rev 2 changes (architect review 2026-11-11: APPROVE WITH CHANGES)
+BLOCK:
+1. Auto-apply is a server claim plus the existing `baseVersion` compare-and-set, only on a clean store, and covers two editors (§3.8).
+2. The manifest PUT (`object-crops.service.ts:155`) triggers PHOTO; the delayed job is a fallback only (§3.2).
+3. An explicit egress step and a separate read-only matcher key (`env.schema.ts:75-77` holds one key set today) (§3.1).
+
+SHOULD:
+4. Crop reads and editor thumbnails are separate paths.
+5. ONNX P0 spike with go/no-go and fallbacks; no unmeasured budget.
+6. HNSW index and a re-embed policy for the vector table.
+7. New flag `ROOM_MATCH_AUTO_PUBLIC`.
+8. Interim pre-merge route for the owner demo.
+9. Stairs and floor zones marked "not covered"; the glass cv2 request marked as having no owner or date.
+10. Licence notes.
+
+NIT:
+11. `cropSetHash` defined for both passes.
+12. The memory limit is measured.
+13. Placed items get origin `'MATCH'`.
