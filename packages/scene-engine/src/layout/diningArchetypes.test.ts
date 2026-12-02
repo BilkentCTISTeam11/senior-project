@@ -5,6 +5,7 @@ import { RoomDocumentSchema, emptyScene, type PlacedItem } from '@keyif/scene-sc
 import { footprintCorners, convexPolygonsOverlap } from '../geometry';
 import { footprintOf, validateScene, type ProductDims } from '../validation';
 import { diningArchetypesWithReasons, evaluateDiningLayout } from './diningArchetypes';
+import { chairAtTable, tableFrameOf } from './diningMeasure';
 import type { LayoutInput } from './types';
 
 const fixture = JSON.parse(readFileSync(join(__dirname, '__fixtures__/dining-office.json'), 'utf8'));
@@ -47,7 +48,12 @@ describe('AI-29 step 3a dining group generator', () => {
     for (const c of chairs) {
       // table along x (turn 0): chairs north of it face +z (rotation 0), south of it face -z (rotation pi)
       expect(Math.cos(c.rotationY) * Math.sign(table.position.z - c.position.z)).toBeGreaterThan(0.99);
-      expect(convexPolygonsOverlap(shape(input, c), shape(input, table))).toBe(false);
+      // D3 (owner decision 2026-12-01): two chairs a side fit 10 cm inside the side ends, so each tucks 8 cm under the top (was 6 cm out),
+      // its centre outside the top (validator seat-centre rule) and no tuck beyond its geometric limit.
+      const at = chairAtTable(c, input.products.get(CHAIR)!, tableFrameOf(table, input.products.get(TABLE)!, input.room.floorPolygon), input.products.get(TABLE)!, input.room.floorPolygon);
+      expect(at.offsetM).toBeCloseTo(-0.08, 6);
+      expect(at.overTuckM).toBe(0);
+      expect(convexPolygonsOverlap(shape(input, c), shape(input, table))).toBe(true);
     }
     for (const i of best.items) expect(Math.sin(i.rotationY * 2)).toBeCloseTo(0, 7);
     expect(best.costs.symmetry).toBeCloseTo(0, 6);

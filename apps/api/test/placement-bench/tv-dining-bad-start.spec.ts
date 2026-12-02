@@ -237,7 +237,9 @@ describe('rearrange from a bad start: the absolute living floor (owner run 0a300
     expect(record.attempts).toEqual([{ rank: 0, reason: 'LIVING_BELOW_FLOOR' }, { rank: 1 }]);
     expect(record.notes).toEqual(['COMMITTED:dining:rank1', 'COMMITTED:seating:rank1', 'LIVING_BELOW_FLOOR', 'JOINT_ZONING:z-max:0.4']);
     expect(record).toMatchObject({ outcome: 'COMMITTED', group: 'mixed', groups: { dining: { outcome: 'GENERATED' }, seating: { outcome: 'GENERATED' } },
-      jointZoning: { split: 'z-max:0.4', keptDiningReason: 'NO_FEASIBLE_CANDIDATE', guard: { input: 8.686, result: 0 } } });
+      // D4 (owner decision 2026-12-01): the guard's preferred distance follows the 41" TV (1.56-2.60 m, was 1.8-3.5 m), so the bad input
+      // scores 10.479 (was 8.686); the committed joint plan is unchanged and still scores 0.
+      jointZoning: { split: 'z-max:0.4', keptDiningReason: 'NO_FEASIBLE_CANDIDATE', guard: { input: 10.479, result: 0 } } });
     // Absolute checks: sofa faces the TV, 1.5-3.5 m sofa front to TV front, sight line clear, coffee 0.30-0.55 m in front of the sofa.
     expect(floorCheck).toMatchObject({ pass: true, failures: [] });
     expect(floorCheck.metrics.sofaTvM).toBeGreaterThanOrEqual(1.5);

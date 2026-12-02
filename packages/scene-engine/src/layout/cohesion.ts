@@ -1,19 +1,19 @@
 import type { PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
+import { itemDims } from '../itemDims';
 import { footprintCorners, placedItemRotationY, polygonDistance } from '../geometry';
 import { polygonArea, signedArea } from '../polygon';
 import { footprintOf, productKind, type ProductDims } from '../validation';
-import { pairDistance, pairGeometry, PAIR_OFFSETS, preferredFacingAngle, VIEWING_ANGLE_RAD } from './effective';
+import { diningSeatPair, pairDistance, pairGeometry, PAIR_OFFSETS, preferredFacingAngle, VIEWING_ANGLE_RAD } from './effective';
+import { diningChairFacingRad } from './diningMeasure';
 import { detectGroups } from './groups';
 import type { LayoutRelation } from './relations';
 import { angleError, backToSomeWall } from './scoring';
 import type { LayoutInput } from './types';
-import { DESIGN_STANDARDS as DS, degToRad } from './designStandards';
+import { DESIGN_STANDARDS as DS, degToRad, tvScreenWidthM, tvViewingDistance } from './designStandards';
 
 /** AI-07 E9c `groupCohesion` predicates (spec 6.1). Diagnostic (S12): the solver's group rules use the same tables. */
 export const COHESION_LIMITS = Object.freeze({
   focalAngleRad: VIEWING_ANGLE_RAD,
-  focalMinM: DS.tvViewing.distanceM.floor[0],
-  focalMaxM: DS.tvViewing.distanceM.floor[1],
   coffeeMinM: DS.coffeeTable.gapM.metric[0],
   coffeeMaxM: DS.coffeeTable.gapM.metric[1],
   rugCoffeeShare: DS.rug.coverage.metric.coffeeShare,
@@ -73,10 +73,11 @@ export interface GroupCohesion {
 
 /**
  * Satisfied group predicates of a final scene (spec 6.1 `groupCohesion`). Groups come from `detectGroups` over the scene's items
- * and the model relations; only placed members are judged. Seating: a focal item within 30° of the sofa's front and 1.5-3.5 m
- * (edge gap) away; the coffee table 0.3-0.6 m (edge gap) from the sofa; the rug covering >= 80% of the coffee table and >= 15% of
+ * and the model relations; only placed members are judged. Seating: a focal item within 30° of the sofa's front and inside the
+ * screen-size-aware floor band (edge gap; `tvViewingDistance(...).floor`, owner decision 2026-12-01 D4, was a fixed 1.5-3.5 m); the coffee table 0.3-0.6 m (edge gap) from the sofa; the rug covering >= 80% of the coffee table and >= 15% of
  * the sofa; each armchair within 2.5 m of the coffee table and facing it within 45°; a pendant within 0.3 m of the coffee table's
- * centre. Dining and desk: each seat within 0.1 m of its spec 3.2 position (any edge) and facing the table within 30°; a pendant
+ * centre. Dining and desk: each seat within 0.1 m of its spec 3.2 position (any edge; a chair: the D3 default pose, partially tucked
+ * when permitted, or the pulled-out alternative, `diningSeatPair`) and facing the table within 30° (`diningChairFacingRad`); a pendant
  * within 0.3 m of the table's centre. Bed: its back to a wall; each nightstand within 0.15 m of the bed and with its back within
  * 0.3 m of the head.
  */
@@ -134,8 +135,11 @@ export function groupCohesion(
         if (m.role === 'focal') {
           const d = gap(anchor, m.item);
           const angle = towards(anchor, centre(m.item));
+          const focalSlug = dimsOf(m.item).categorySlug;
+          const tv = focalSlug === 'televizyon' ? m.item : scene.items.find((i) => i.parentItemId === m.item.id && itemDims(i, products)?.categorySlug === 'televizyon');
+          const [focalMinM, focalMaxM] = tvViewingDistance(tvScreenWidthM(tv && itemDims(tv, products)?.width, focalSlug === 'tv-unitesi' ? dimsOf(m.item).width : undefined)).floor;
           judge(
-            angle <= COHESION_LIMITS.focalAngleRad && d >= COHESION_LIMITS.focalMinM && d <= COHESION_LIMITS.focalMaxM,
+            angle <= COHESION_LIMITS.focalAngleRad && d >= focalMinM && d <= focalMaxM,
             'focal',
             m.id,
             { gapM: d, angleDeg: (angle * 180) / Math.PI },
@@ -183,20 +187,11 @@ export function groupCohesion(
       for (const m of members) {
         if (m.role === 'seat') {
           const seatDims = dimsOf(m.item);
-          const tucks =
-            productKind(seatDims, 'FLOOR') === 'chair' &&
-            productKind(tableDims, 'FLOOR') === 'table';
-          const pair = {
-            rule: 'seat' as const,
-            target: anchor.id,
-            offsetM: tucks ? PAIR_OFFSETS.tuck : seatDims.depth / 2 + PAIR_OFFSETS.solidSeatGap,
-          };
+          const pair = diningSeatPair(seatDims, tableDims, anchor.id);
           const geometry = pairGeometry(input as LayoutInput, scene, pair, seatDims);
-          // AI-19 A: a seat faces its table square (the nearest edge's normal), as the solver prefers it; the centre angle also counts.
-          const preferred = preferredFacingAngle(input as LayoutInput, scene, { facing: anchor.id, pair }, seatDims, centre(m.item));
-          const square = preferred === undefined ? Infinity : angleError(placedItemRotationY(m.item, polygon), preferred);
+          // D5 (owner decision 2026-12-01): the shared chair-facing measure, min(centre angle, square-to-side angle).
           const offsetM = geometry ? pairDistance(centre(m.item), geometry) : Infinity;
-          const facing = Math.min(towards(m.item, centre(anchor)), square);
+          const facing = diningChairFacingRad(input, scene, m.item, seatDims, anchor, tableDims);
           judge(
             !!geometry && offsetM <= COHESION_LIMITS.seatToleranceM && facing <= COHESION_LIMITS.seatAngleRad,
             'seat',

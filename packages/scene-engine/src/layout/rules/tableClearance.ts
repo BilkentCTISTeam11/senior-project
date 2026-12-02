@@ -115,7 +115,7 @@ export function sideClearance(
 
 const TABLE_SLUG = 'yemek-masasi', CHAIR_SLUG = 'sandalye', RUG_SLUG = 'hali';
 /** A chair belongs to the table when its footprint is within this distance (m); the same radius the generator uses for the serving bound. */
-const CHAIR_NEAR_M = DS.dining.chairEdgeGapM.floorMax;
+const CHAIR_NEAR_M = DS.dining.chairFrontOffsetM.floorMax;
 
 export interface TableClearanceMetrics extends Record<string, number> {
   /** Sides (of four) whose lane is shorter than 0.6 m and that are not flush. */

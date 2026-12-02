@@ -118,6 +118,64 @@ describe('AI-32 quality gate: single-group rearrange route', () => {
   });
 });
 
+describe('D3 follow-up: a today result that loses an item is never ALREADY_GOOD', () => {
+  it('single group: the gate keeps `input` with no input group and today lost the moved sofa: a generated candidate ships, not today', async () => {
+    (vi.spyOn(ProposalPipeline.prototype as never, 'arrangeAndSolveCore' as never) as unknown as ReturnType<typeof vi.fn>).mockImplementation((async (...a: unknown[]) => {
+      const base = (a[7] as { baseScene?: SceneDocument } | undefined)?.baseScene?.items.find((i) => i.id === 'sofa');
+      if (base) return solvedOf(base);
+      const lost = solvedOf(todaySofa);
+      return { ...lost, result: { ...lost.result, status: 'PARTIAL', scene: { ...working, items: tvItems }, unplaced: [{ itemId: 'sofa', reason: 'NO_FIT', issueCodes: [] }] } };
+    }) as never);
+    const gate = vi.fn((_candidates: { label: string }[]) => verdict(true, 'input'));
+    state.plan = { ...plan({ gate: verdict(true, 'input'), committed: [sofaAt(0)] }), gate };
+    const { out, sofa } = await run('off');
+    expect(gate.mock.calls[0]![0].map((c) => c.label)).toEqual(['input']);
+    expect(out.seating.outcome).not.toBe('ALREADY_GOOD');
+    expect(out.seating.committedRank).toBe(1);
+    expect(sofa).toEqual(sofaAt(0));
+  });
+  it('single group: the same `input` verdict with a today that keeps every item still returns today as ALREADY_GOOD', async () => {
+    state.plan = plan({ gate: verdict(true, 'input'), committed: [sofaAt(0)] });
+    const { out, sofa } = await run('off');
+    expect(out.seating.outcome).toBe('ALREADY_GOOD');
+    expect(sofa).toEqual(todaySofa);
+  });
+
+  // FULL_ROOM: sofa + TV unit + TV are the virtual group; a lamp is an optional extra the ordinary solver places.
+  const fullProducts = new Map<string, ProductDims>([...products, ['lamp', dims('lamp', 0.4, 0.4, 1.6, 'lambader')]]);
+  const fullInstances = [
+    { requestId: 'sofa', productId: 'sofa', category: 'kanepe' }, { requestId: 'unit', productId: 'unit', category: 'tv-unitesi' },
+    { requestId: 'tv', productId: 'tv', category: 'televizyon', primaryAnchor: 'SURFACE' }, { requestId: 'lamp', productId: 'lamp', category: 'lambader' },
+  ].map((i) => ({ variantId: null, assetVersion: 1, primaryAnchor: 'FLOOR', priority: 5, instance: 1, keep: false, ...i }));
+  const fullRun = async (todayUnplaced: string) => {
+    vi.stubEnv('AI_SEATING_GENERATOR', 'true');
+    const lampItem = item('lamp', 'lamp', 5.5, 4.5);
+    const all = [todaySofa, ...tvItems, lampItem];
+    (vi.spyOn(ProposalPipeline.prototype as never, 'arrangeAndSolveCore' as never) as unknown as ReturnType<typeof vi.fn>).mockImplementation((async (...a: unknown[]) => {
+      const base = (a[7] as { baseScene?: SceneDocument } | undefined)?.baseScene;
+      const items = base ? [...base.items, lampItem] : all.filter((i) => i.id !== todayUnplaced);
+      const solved = solvedOf(todaySofa);
+      return { ...solved, result: { ...solved.result, status: base ? 'COMPLETE' : 'PARTIAL', scene: { ...working, items }, placed: items,
+        unplaced: base ? [] : [{ itemId: todayUnplaced, reason: 'NO_FIT', issueCodes: [] }] } };
+    }) as never);
+    state.plan = plan({ gate: verdict(true, 'solver'), committed: [sofaAt(0), ...tvItems] });
+    const fullInput = { room, working: { ...working, items: [] }, mode: 'FULL_ROOM' } as never;
+    const quality = new QualityRun(arrangeIntentOf(fullInput, fullInstances as never), room, fullProducts, undefined, 'off');
+    const pipeline = new ProposalPipeline({} as never) as unknown as { arrangeAndSolveGroups: (...a: unknown[]) => Promise<Out> };
+    return pipeline.arrangeAndSolveGroups({ timeLeftMs: () => 60_000 }, fullInput, fullInstances, [], { dims: fullProducts, fixtures: new Map() }, null, [], quality);
+  };
+  it('FULL_ROOM: an optional item that fits nowhere does not stop a good today from being ALREADY_GOOD', async () => {
+    const out = await fullRun('lamp');
+    expect(out.seating.outcome).toBe('ALREADY_GOOD');
+    expect(out.result.scene.items.map((i) => i.id)).not.toContain('lamp');
+  });
+  it('FULL_ROOM: a today that left a seating-group item (the sofa) unplaced is not ALREADY_GOOD; the generated group ships', async () => {
+    const out = await fullRun('sofa');
+    expect(out.seating.outcome).toBe('COMMITTED');
+    expect(out.result.scene.items.map((i) => i.id)).toContain('sofa');
+  });
+});
+
 describe('AI-32 quality gate: mode flag and response warning', () => {
   it('qualityGateMode: off unless AI_DESIGN_RULES is set; shadow by default; active only through the quality.floor override', () => {
     expect(qualityGateMode({})).toBe('off');

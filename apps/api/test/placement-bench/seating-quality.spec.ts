@@ -129,11 +129,14 @@ describe('living-room seating quality under AI_DESIGN_RULES=active (design revie
     }
   });
   it('s31-3 (mixed kitchen zoning) stays byte-identical', async () => {
-    expect(hash(await arm('s31-3', ACTIVE))).toBe('aee9145da4616dfb');
+    // D3 (owner decision 2026-12-01): only the four dining chairs differ, each tucked 8 cm under the table (0.14 m closer: x 1.475 -> 1.615
+    // and 3.025 -> 2.885). Was aee9145da4616dfb.
+    expect(hash(await arm('s31-3', ACTIVE))).toBe('9060802f81390bd6');
   });
   it('shadow and flag-only runs are byte-identical to the layouts before the quality terms', async () => {
     // b-balcony: was a68dbabf8562cc76 before the rug limit change (RUG_PAST_GROUP_M 0.5 m a side, owner 2026-11-30), which is not flag-gated.
-    const before: Record<string, string> = { 'b-wide': 'c468d601034a2840', 'b-partly-furnished': '0c84a9bccb7aee02', 'b-balcony': 'e292891424a0daf2', 's31-3': '25311340dc647f18' };
+    // s31-3: was 25311340dc647f18 before D3 (owner decision 2026-12-01, not flag-gated): only its four chairs differ, tucked 8 cm (0.14 m in).
+    const before: Record<string, string> = { 'b-wide': 'c468d601034a2840', 'b-partly-furnished': '0c84a9bccb7aee02', 'b-balcony': 'e292891424a0daf2', 's31-3': 'd65028b646468bb6' };
     for (const [id, expected] of Object.entries(before)) {
       expect(hash(await arm(id, SHADOW)), `${id} shadow`).toBe(expected);
       expect(hash(await arm(id, FLAG_ONLY)), `${id} flag-only`).toBe(expected);

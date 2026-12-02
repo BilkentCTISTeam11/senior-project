@@ -413,7 +413,7 @@ describe('E9b.4: facing pulls (kind pairs, order-only edges)', () => {
     expect(result.validation.issues.filter((i) => i.code === 'ITEM_OVERLAP')).toEqual([]);
     // The seat stands on the desk's axis, in front of it.
     expect(at(result, 'seat').position.x).toBeCloseTo(at(result, 'desk').position.x, 6);
-    // The dining chair tucks: it overlaps the table top, with its centre 0.10 m outside the edge.
+    // The dining chair tucks (D3, owner decision 2026-12-01): its front 8 cm under the table top, the centre 0.25 - 0.08 = 0.17 m outside the edge.
     const chair = at(result, 'chair'),
       table = at(result, 'table');
     const overlap = convexPolygonsOverlap(
@@ -421,7 +421,7 @@ describe('E9b.4: facing pulls (kind pairs, order-only edges)', () => {
       footprintCorners(footprintOf(table, products.get('table')!, room.floorPolygon)),
     );
     expect(overlap).toBe(true);
-    expect(Math.abs(chair.position.z - table.position.z)).toBeCloseTo(0.45 + 0.1, 6);
+    expect(Math.abs(chair.position.z - table.position.z)).toBeCloseTo(0.45 + 0.17, 6);
     expect(validateScene(room, result.scene, products).ok).toBe(true);
   });
 

@@ -1,4 +1,7 @@
-import { DESIGN_STANDARDS as DS, footprintCorners, footprintOf, itemDims, polygonDistance, segmentHitsConvex, type ProductDims } from '@keyif/scene-engine';
+import {
+  chairAtTable, DESIGN_STANDARDS as DS, diningChairFacingRad, footprintCorners, footprintOf, itemDims, polygonDistance, segmentHitsConvex,
+  tableFrameOf, tvAvailableDepthM, tvScreenWidthM, tvViewingDistance, type ProductDims, type TvViewingDistance,
+} from '@keyif/scene-engine';
 import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
 
 /**
@@ -7,7 +10,9 @@ import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
  * score of the living group (lower is better, points as in the generator: 1 a mild defect, >= 3 a clear one) compares the input with a
  * result; the pipeline keeps the input living group when the result scores worse by more than LIVING_GUARD_MARGIN.
  *
- *   distance   sofa front-edge centre to the TV unit front outside 1.8-3.5 m: 2 points per metre
+ *   distance   sofa front-edge centre to the TV unit front outside the preferred band: 2 points per metre. Owner decision 2026-12-01
+ *              (D4): the screen-size-aware `tvViewingDistance(screen width, room depth along the TV axis).preferred`
+ *              (was a fixed 1.8-3.5 m; the room depth is `tvAvailableDepthM` along the TV axis)
  *   facing     sofa facing more than 30 deg off the TV: 3 points + 0.1 per degree beyond
  *   sightLine  a dining table or chair crosses the sofa-to-TV line: 5 points
  *   coffee     sofa front to coffee table gap outside 0.35-0.50 m: 4 points per metre; coffee centre off the sofa axis beyond 0.2 m: 2 per metre
@@ -32,6 +37,9 @@ function livingGeometry(items: readonly PlacedItem[], products: ReadonlyMap<stri
   const unit = floor.find((i) => slug(i) === 'tv-unitesi') ?? items.find((i) => slug(i) === 'televizyon');
   if (!sofa || !unit) return undefined;
   const sd = itemDims(sofa, products)!, ud = itemDims(unit, products)!;
+  // D4: the screen the unit carries (its TV, else unit width / 1.5) and the depth the room offers along the TV axis.
+  const tv = slug(unit) === 'televizyon' ? unit : items.find((i) => i.parentItemId === unit.id && slug(i) === 'televizyon');
+  const screenWidth = tvScreenWidthM(tv && itemDims(tv, products)?.width, slug(unit) === 'tv-unitesi' ? ud.width : undefined);
   const f: Vec2 = [Math.sin(sofa.rotationY), Math.cos(sofa.rotationY)];
   const front: Vec2 = [sofa.position.x + f[0] * sd.depth / 2, sofa.position.z + f[1] * sd.depth / 2];
   const screen: Vec2 = [unit.position.x + Math.sin(unit.rotationY) * ud.depth / 2, unit.position.z + Math.cos(unit.rotationY) * ud.depth / 2];
@@ -41,15 +49,16 @@ function livingGeometry(items: readonly PlacedItem[], products: ReadonlyMap<stri
   const shape = (i: PlacedItem) => footprintCorners(footprintOf(i, itemDims(i, products)!, polygon as Vec2[]));
   const blocked = floor.some((i) => DINING.includes(slug(i)) && segmentHitsConvex(front, screen, shape(i)));
   const coffee = floor.find((i) => slug(i) === 'sehpa');
-  return { sofa, f, front, to, distance, offDeg, shape, blocked, coffee };
+  const view: TvViewingDistance = tvViewingDistance(screenWidth, tvAvailableDepthM(polygon, screen, [Math.sin(unit.rotationY), Math.cos(unit.rotationY)], ud.depth, sd.depth));
+  return { sofa, f, front, to, distance, offDeg, shape, blocked, coffee, view };
 }
 
 export function livingDesignerScore(items: readonly PlacedItem[], products: ReadonlyMap<string, ProductDims>, polygon: readonly Vec2[]): LivingScore | undefined {
   const g = livingGeometry(items, products, polygon);
   if (!g) return undefined;
-  const { sofa, f, distance, offDeg, shape, blocked, coffee } = g;
+  const { sofa, f, distance, offDeg, shape, blocked, coffee, view } = g;
   const terms: Record<string, number> = {
-    distance: 2 * (Math.max(0, DS.tvViewing.distanceM.preferred[0] - distance) + Math.max(0, distance - DS.tvViewing.distanceM.preferred[1])),
+    distance: 2 * (Math.max(0, view.preferred[0] - distance) + Math.max(0, distance - view.preferred[1])),
     facing: offDeg > DS.tvViewing.angleDeg.floor ? 3 + 0.1 * (offDeg - DS.tvViewing.angleDeg.floor) : 0,
     sightLine: blocked ? 5 : 0,
     coffee: 0,
@@ -77,14 +86,15 @@ export function livingResultWorse(input: LivingScore | undefined, result: Living
  * (solver-left or generated) must pass these designer checks on its own, whatever the input scored:
  *
  *   facing    sofa facing within 30 deg of the TV (sofa front-edge centre to the TV unit front)
- *   distance  sofa front-edge centre to the TV unit front 1.5-3.5 m
+ *   distance  sofa front-edge centre to the TV unit front inside the screen-size-aware floor (owner decision 2026-12-01, D4:
+ *             `tvViewingDistance(screen width).floor`, never clipped by the room; was a fixed 1.5-3.5 m)
  *   sightLine no dining table or chair crosses the sofa-to-TV line
  *   coffee    (with a coffee table) sofa-to-coffee footprint gap 0.30-0.55 m, the coffee centre in front of the sofa front and short of the TV
  *
  * `undefined` without a sofa or a TV (nothing to check). `failures` names the failed checks.
  */
 export const LIVING_FLOOR_LIMITS = {
-  facingDeg: DS.tvViewing.angleDeg.floor, distanceM: DS.tvViewing.distanceM.floor, coffeeGapM: DS.coffeeTable.gapM.floor,
+  facingDeg: DS.tvViewing.angleDeg.floor, coffeeGapM: DS.coffeeTable.gapM.floor,
 } as const;
 
 export interface LivingFloor { pass: boolean; failures: string[]; metrics: Record<string, number> }
@@ -93,9 +103,9 @@ export function livingFloorCheck(items: readonly PlacedItem[], products: Readonl
   const g = livingGeometry(items, products, polygon);
   if (!g) return undefined;
   const failures: string[] = [];
-  const metrics: Record<string, number> = { sofaTvM: g.distance, sofaTvOffDeg: g.offDeg };
+  const metrics: Record<string, number> = { sofaTvM: g.distance, sofaTvOffDeg: g.offDeg, sofaTvFloorMinM: g.view.floor[0], sofaTvFloorMaxM: g.view.floor[1] };
   if (g.offDeg > LIVING_FLOOR_LIMITS.facingDeg + 1e-6) failures.push('facing');
-  if (g.distance < LIVING_FLOOR_LIMITS.distanceM[0] - 1e-6 || g.distance > LIVING_FLOOR_LIMITS.distanceM[1] + 1e-6) failures.push('distance');
+  if (g.distance < g.view.floor[0] - 1e-6 || g.distance > g.view.floor[1] + 1e-6) failures.push('distance');
   if (g.blocked) failures.push('sightLine');
   if (g.coffee) {
     const gap = polygonDistance(g.shape(g.sofa), g.shape(g.coffee));
@@ -113,8 +123,11 @@ export function livingFloorCheck(items: readonly PlacedItem[], products: Readonl
  * Joint zoning (owner decision A, 2026-11-30): the dining group is part of the never-worse comparison when it moves together with the living
  * group. Points as above (lower is better):
  *
- *   chairFacing  a dining chair facing more than 30 deg off the table centre: 3 points each
- *   chairTucked  a dining chair further than 0.30 m from the table edge: 4 points per metre beyond, each
+ *   chairFacing  a dining chair turned more than 30 deg from its table: 3 points each. Owner decision 2026-12-01 (D5, was open B3): the
+ *                shared measure min(angle to the table centre, angle to its table side's normal) (`diningChairFacingRad`, the same
+ *                helper as cohesion and the quality gate), so the outer chairs of a correctly arranged 3 + 3 table cost nothing.
+ *   chairTucked  owner decision 2026-12-01 (D3), the shared front offset (`chairAtTable`, `dining.chairFrontOffsetM`): a chair front
+ *                more than 0.30 m out from the table edge, or tucked deeper than its geometry permits: 4 points per metre beyond, each
  *   zoneGap      living floor items (sofa, coffee table, TV unit, rug, ...) closer than 0.9 m to a dining table or chair: 2 points per metre short
  *
  * `undefined` without one dining table and at least one chair. `groupsDesignerScore` adds it to the living score.
@@ -130,17 +143,17 @@ export function diningGuardScore(items: readonly PlacedItem[], products: Readonl
   if (tables.length !== 1 || !chairs.length) return undefined;
   const table = tables[0]!;
   const shape = (i: PlacedItem) => footprintCorners(footprintOf(i, itemDims(i, products)!, polygon as Vec2[]));
-  const tableShape = shape(table);
-  let facing = 0, tucked = 0, worstFacingDeg = 0, worstTuckM = 0;
+  const tableDims = itemDims(table, products)!, frame = tableFrameOf(table, tableDims, polygon);
+  const input = { room: { floorPolygon: polygon }, products } as unknown as Parameters<typeof diningChairFacingRad>[0];
+  let facing = 0, tucked = 0, worstFacingDeg = 0, worstTuckM = -Infinity;
   for (const chair of chairs) {
-    const f: Vec2 = [Math.sin(chair.rotationY), Math.cos(chair.rotationY)];
-    const to: Vec2 = [table.position.x - chair.position.x, table.position.z - chair.position.z];
-    const off = Math.acos(Math.max(-1, Math.min(1, (to[0] * f[0] + to[1] * f[1]) / (Math.hypot(to[0], to[1]) || 1)))) * 180 / Math.PI;
+    const chairDims = itemDims(chair, products)!;
+    const off = diningChairFacingRad(input, { items }, chair, chairDims, table, tableDims) * 180 / Math.PI;
     worstFacingDeg = Math.max(worstFacingDeg, off);
-    if (off > DS.dining.chairFacing.floorDeg) facing += 3; // centre-only measure kept (B3 open)
-    const gap = polygonDistance(shape(chair), tableShape);
-    worstTuckM = Math.max(worstTuckM, gap);
-    tucked += 4 * Math.max(0, gap - DS.dining.chairEdgeGapM.floorMax);
+    if (off > DS.dining.chairFacing.floorDeg) facing += 3;
+    const at = chairAtTable(chair, chairDims, frame, tableDims, polygon);
+    worstTuckM = Math.max(worstTuckM, at.offsetM);
+    tucked += 4 * (Math.max(0, at.offsetM - DS.dining.chairFrontOffsetM.floorMax) + at.overTuckM);
   }
   const dining = [table, ...chairs].map(shape);
   const living = floor.filter((i) => LIVING_FLOOR.includes(slug(i))).map(shape);

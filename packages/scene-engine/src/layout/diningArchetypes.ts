@@ -1,9 +1,10 @@
 import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
+import { itemDims } from '../itemDims';
 import { effectiveCapturedObjects } from '../capturedEdits';
 import { aabbOf, convexPolygonsOverlap, doorSwingPolygon, footprintCorners, footprintInsidePolygon, polygonDistance } from '../geometry';
 import { signedArea, validatePolygon, wallsOf } from '../polygon';
 import { structureCorners } from '../structures';
-import { footprintOf, isCapturedFloorObstacle, slidingDoorIds, validateScene, type ProductDims } from '../validation';
+import { footprintOf, isCapturedFloorObstacle, productKind, slidingDoorIds, validateScene, type ProductDims } from '../validation';
 import { createWalkwayGrid } from '../walkway';
 import { pathWidth, windowBlockCost } from './seatingArchetypes';
 import { evaluateRules } from './rules/evaluate';
@@ -12,7 +13,8 @@ import { servingSourcesOf } from './rules/servingSources';
 import { FLUSH_END_COST, isTableEnd, pinchCost, sideClearance } from './rules/tableClearance';
 import { createRuleCaches, type RuleCaches } from './rules/types';
 import type { LayoutInput } from './types';
-import { DESIGN_STANDARDS as DS } from './designStandards';
+import { DESIGN_STANDARDS as DS, diningChairFrontTargetM } from './designStandards';
+import { chairAtTable, tableFrameOf } from './diningMeasure';
 
 /*
  * AI-29 step 3a: pure dining-group generator (table + 2..8 chairs, optional rug), no pipeline wiring. Same style as
@@ -20,18 +22,23 @@ import { DESIGN_STANDARDS as DS } from './designStandards';
  *
  * Candidate family: table centre on a 20 cm grid (plus flush-to-wall spots) x table turn (0 / 90 deg) x chair pattern
  * (chairs on the long sides A/B and the short ends A/B, symmetric about the table axes) x optional rug turn. Chairs face the table,
- * 6 cm from its edge, evenly spread along the side. No layout is hard-coded; the cost decides per room.
+ * evenly spread along the side, at the shared default front offset (owner decision 2026-12-01, D3: `diningChairFrontTargetM`, partially
+ * tucked 8 cm under the top when the geometry permits at that position, else pulled out 6 cm from the edge). No layout is hard-coded;
+ * the cost decides per room.
  *
- * Hard gates (a candidate that fails one is not a candidate): everything inside the room and clear of the fixed items, 0.6 m pull-out
- * clearance behind every chair (to wall / furniture), walkway raster >= 0.6 m, the real `validateScene` (door swing, opening frames).
+ * Hard gates (a candidate that fails one is not a candidate): everything inside the room and clear of the fixed items (a chair may
+ * overlap its own table while its centre stays outside the top: the validator's rule; the depth is judged by the cost), 0.6 m pull-out
+ * clearance behind every chair (to wall / furniture) from the seated reference pose (D3: a tucked chair's travel back to it counts), walkway raster >= 0.6 m, the real `validateScene` (door swing, opening frames).
  *
  * Cost (additive, lower is better, points; 1 point mild, >= 5 serious). The per-term breakdown goes to the trace.
  *   symmetry   chairs of a side off the table axis (> 6 cm, 8 pts/m), unequal long sides (1 pt per chair of difference), only one short end
  *              (0.7); an empty side that stands against a wall / furniture is exempt (table against the wall, rulebook DR-B/DR-C)
  *   endChairs  0.4 per chair at a short end (long sides are preferred while they have room)
  *   crowd      chairs closer than width + 8 cm to each other (8 pts/m), chair centre beyond the table end
- *   facing     a chair that does not face the table centre (2.5 each); chair overlapping the table (2 each, validator allows it, the
- *              owner rated it a defect); chair front more than 12 cm from the table edge (5 pts/m, <= 2 each)
+ *   facing     a chair that does not face the table centre (2.5 each); `overlap`: a chair further under the table than its geometry permits
+ *              (2 each; D3, owner decision 2026-12-01: a permitted partial tuck is the preferred pose and free; an earlier owner rating
+ *              of chairs overlapping the table as a defect is kept for tucks the geometry does not permit); chair front more than 12 cm
+ *              from the table edge (5 pts/m, <= 2 each); all measured as `dining.chairFrontOffsetM` (diningMeasure.ts `chairAtTable`)
  *   pullout    clearance behind a chair (back edge to wall / furniture): ideal 0.75-0.9 m, below 0.75 m 10 pts/m (0.6 m is the hard minimum)
  *   centring   table centre off the dining zone (centroid of the free floor) beyond 25 cm (2 pts/m, <= 4)
  *   axis       table long side not parallel to the room's long axis (0.5, only in rooms with an aspect ratio > 1.15)
@@ -79,7 +86,7 @@ export interface DiningLayoutEvaluation {
 
 export const DINING_TABLE = 'yemek-masasi', DINING_CHAIR = 'sandalye', DINING_RUG = 'hali';
 export const MIN_DINING_CHAIRS = 2, MAX_DINING_CHAIRS = 8;
-const CHAIR_GAP = DS.dining.chairEdgeGapM.target, PULLOUT_HARD = DS.dining.pulloutM.hard, PULLOUT_LOW = DS.dining.pulloutM.preferred,
+const PULLOUT_HARD = DS.dining.pulloutM.hard, PULLOUT_LOW = DS.dining.pulloutM.preferred,
   PULLOUT_HIGH: number = DS.dining.pulloutM.target, RUG_MARGIN = DS.rug.diningMarginM, GRID = 0.2, FACES_AWAY = 2.5;
 
 interface Member { id: string; item: PlacedItem; dims: ProductDims }
@@ -157,10 +164,17 @@ function prepare(input: LayoutInput, options: DiningOptions = {}): { ctx?: Ctx; 
     ...effectiveCapturedObjects(input.room, input.scene).filter(isCapturedFloorObstacle).map((c) => footprintCorners({ cx: c.position.x, cz: c.position.z, width: c.width, depth: c.depth, rotationY: c.rotationY })),
     ...(input.room.structures ?? []).map(structureCorners),
   ];
+  // D3: a chair may overlap its own (moving) table while its centre stays outside the top (validator seat-centre rule).
+  const kindOf = (item: PlacedItem) => productKind(itemDims(item, input.products)!, 'FLOOR');
+  const tuckPair = (p: PlacedItem, q: PlacedItem) => {
+    const [chair, table] = kindOf(p) === 'chair' && kindOf(q) === 'table' ? [p, q] : kindOf(q) === 'chair' && kindOf(p) === 'table' ? [q, p] : [];
+    return !!chair && !!table && !inside([chair.position.x, chair.position.z], shapeOf(table));
+  };
   const fits = (items: PlacedItem[]) => {
     if (items.some((item) => !footprintInsidePolygon(shapeOf(item), polygon))) return false;
-    const solid = items.filter(isSolid).map(shapeOf);
-    return solid.every((shape, i) => !stationary.some((other) => convexPolygonsOverlap(shape, other)) && !solid.slice(i + 1).some((other) => convexPolygonsOverlap(shape, other)));
+    const solid = items.filter(isSolid);
+    return solid.every((item, i) => !stationary.some((other) => convexPolygonsOverlap(shapeOf(item), other))
+      && !solid.slice(i + 1).some((other) => convexPolygonsOverlap(shapeOf(item), shapeOf(other)) && !tuckPair(item, other)));
   };
   const sliding = slidingDoorIds(input.room, input.scene, input.products);
   const doorArcs = input.room.openings.filter((o) => o.type === 'DOOR' && !sliding.has(o.id)).flatMap((opening) => {
@@ -204,23 +218,25 @@ function servingOf(input: LayoutInput, fixed: PlacedItem[], solids: Vec2[][]): S
 }
 
 /** Clear length behind a chair (back edge, away from the table): the longest of 0.9 .. 0.6 m (5 cm steps) whose strip is clear, else 0.55 (blocked). */
-function pulloutOf(ctx: Ctx, chair: PlacedItem, others: PlacedItem[]): number {
+function pulloutOf(ctx: Ctx, chair: PlacedItem, others: PlacedItem[], travelM: number): number {
   const dims = dimsOf(ctx.input, chair)!;
   const blockers = [...ctx.stationary, ...others.filter((o) => o.id !== chair.id && ctx.isSolid(o)).map(ctx.shapeOf)];
-  return chairPulloutM(chair, dims, ctx.polygon, blockers);
+  return chairPulloutM(chair, dims, ctx.polygon, blockers, travelM);
 }
 
 /**
  * AI-32 Phase 1 (shared with the functional quality gate): the clear length behind a chair, from its back edge along its own back direction:
  * the longest of 0.9 .. 0.6 m (5 cm steps) whose strip (90% of the chair width) lies inside `polygon` and overlaps none of `blockers`, else
- * 0.55 (blocked). The generator's pull-out measure, unchanged.
+ * 0.55 (blocked). D3 (owner decision 2026-12-01): measured from the seated reference pose, so the strip starts at the back edge and runs
+ * `travelM` further (`diningPulloutTravelM`: the way a tucked chair moves back to that pose); the returned length excludes the travel.
+ * `travelM` 0 (a chair at or beyond the reference pose) is the old measure, unchanged.
  */
-export function chairPulloutM(chair: Pick<PlacedItem, 'position' | 'rotationY'>, dims: Pick<ProductDims, 'width' | 'depth'>, polygon: readonly Vec2[], blockers: readonly (readonly Vec2[])[]): number {
+export function chairPulloutM(chair: Pick<PlacedItem, 'position' | 'rotationY'>, dims: Pick<ProductDims, 'width' | 'depth'>, polygon: readonly Vec2[], blockers: readonly (readonly Vec2[])[], travelM = 0): number {
   const back: Vec2 = [-Math.sin(chair.rotationY), -Math.cos(chair.rotationY)];
   const side: Vec2 = [Math.cos(chair.rotationY), -Math.sin(chair.rotationY)];
   for (let length = PULLOUT_HIGH; length >= PULLOUT_HARD - 1e-9; length -= 0.05) {
-    const centre: Vec2 = [chair.position.x + back[0] * (dims.depth / 2 + length / 2), chair.position.z + back[1] * (dims.depth / 2 + length / 2)];
-    const hw = dims.width * 0.45, hl = length / 2;
+    const centre: Vec2 = [chair.position.x + back[0] * (dims.depth / 2 + (travelM + length) / 2), chair.position.z + back[1] * (dims.depth / 2 + (travelM + length) / 2)];
+    const hw = dims.width * 0.45, hl = (travelM + length) / 2;
     const strip: Vec2[] = [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]].map(([a, b]) => [centre[0] + side[0] * a! + back[0] * b!, centre[1] + side[1] * a! + back[1] * b!]);
     if (footprintInsidePolygon(strip, polygon) && !blockers.some((b) => convexPolygonsOverlap(strip, b))) return Math.round(length * 100) / 100;
   }
@@ -232,7 +248,7 @@ interface Scored { costs: Record<string, number>; metrics: Record<string, number
 /** Cost of a dining group given as placed items (candidate or existing layout). A string is a hard rejection. */
 function scoreDining(ctx: Ctx, table: PlacedItem, chairs: PlacedItem[], rug: PlacedItem | undefined): Scored | string {
   const input = ctx.input, td = dimsOf(input, table)!, theta = table.rotationY, c: Vec2 = [table.position.x, table.position.z];
-  const a = td.width / 2, b = td.depth / 2, tableShape = ctx.shapeOf(table);
+  const a = td.width / 2, b = td.depth / 2, tableShape = ctx.shapeOf(table), frame = tableFrameOf(table, td, ctx.polygon);
   const all = [table, ...chairs];
   const notes: string[] = [];
   const sides: Record<'A' | 'B' | 'EA' | 'EB', number[]> = { A: [], B: [], EA: [], EB: [] };
@@ -246,11 +262,12 @@ function scoreDining(ctx: Ctx, table: PlacedItem, chairs: PlacedItem[], rug: Pla
     const fv = Math.sin(chair.rotationY) * Math.sin(theta) + Math.cos(chair.rotationY) * Math.cos(theta);
     const toward = key === 'A' ? fv : key === 'B' ? -fv : key === 'EA' ? fu : -fu;
     if (toward < DS.dining.chairFacing.preferredMinCos) facing += FACES_AWAY;
-    const shape = ctx.shapeOf(chair);
-    if (convexPolygonsOverlap(shape, tableShape)) overlap += 2;
-    else frontGap += Math.min(2, Math.max(0, polygonDistance(shape, tableShape) - DS.dining.chairEdgeGapM.preferredMax) * 5);
+    // D3: the shared front-offset measure; a permitted partial tuck is free, a deeper one costs `overlap`.
+    const at = chairAtTable(chair, cd, frame, td, ctx.polygon);
+    if (at.overTuckM > 0) overlap += 2;
+    else frontGap += Math.min(2, Math.max(0, at.offsetM - DS.dining.chairFrontOffsetM.preferredMax) * 5);
     if (key === 'A' || key === 'B' ? Math.abs(u) > a - cd.width / 2 + 0.15 : Math.abs(v) > b - cd.width / 2 + 0.15) crowd += 1;
-    const p = pulloutOf(ctx, chair, all);
+    const p = pulloutOf(ctx, chair, all, at.travelM);
     if (p < PULLOUT_HARD) return 'PULLOUT_BLOCKED';
     minPullout = Math.min(minPullout, p);
     pullout += p < PULLOUT_LOW ? (PULLOUT_LOW - p) * 10 : 0;
@@ -352,18 +369,25 @@ function materialise(ctx: Ctx, c: Vec2, theta: number, pattern: readonly [number
     const p = toWorld(c, theta, u, v);
     chairs.push(pose(m, p[0], p[1], theta + turn));
   };
-  const reach = (m: Member) => CHAIR_GAP + m.dims.depth / 2;
+  // D3: centre distance outside the edge = depth / 2 + the default front offset at this position along the side (`sideHalf`, `along`).
+  const tucks = (m: Member) => productKind(m.dims, 'FLOOR') === 'chair' && productKind(ctx.table.dims, 'FLOOR') === 'table';
+  const reach = (m: Member, sideHalf: number, along: number) => m.dims.depth / 2 + diningChairFrontTargetM({
+    tucks: tucks(m), chairDepthM: m.dims.depth, tableHeightM: ctx.table.dims.height, lateralSlackM: sideHalf - (Math.abs(along) + m.dims.width / 2) });
   const maxW = Math.max(...ctx.chairs.map((m) => m.dims.width));
-  const spread = (count: number, v: (m: Member) => number, turn: number) => {
-    for (let i = 0; i < count; i++) {
-      const m = ctx.chairs[k]!;
-      place((i - (count - 1) / 2) * Math.max(ctx.table.dims.width / count, maxW + DS.dining.chairSpacingExtraM), v(m), turn);
-    }
+  // A side is a neat row: it tucks only when every chair of it may, else the whole row stands pulled out.
+  const spread = (count: number, sign: number, turn: number) => {
+    const us = Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * Math.max(ctx.table.dims.width / count, maxW + DS.dining.chairSpacingExtraM));
+    const members = us.map((_, i) => ctx.chairs[k + i]!);
+    const row = members.every((m, i) => reach(m, a, us[i]!) - m.dims.depth / 2 < DS.dining.chairFrontOffsetM.pulledOutTarget);
+    us.forEach((u, i) => {
+      const m = members[i]!;
+      place(u, sign * (b + (row ? reach(m, a, u) : m.dims.depth / 2 + DS.dining.chairFrontOffsetM.pulledOutTarget)), turn);
+    });
   };
-  spread(nA, (m) => -(b + reach(m)), 0);
-  spread(nB, (m) => b + reach(m), Math.PI);
-  if (eA) place(-(a + reach(ctx.chairs[k]!)), 0, Math.PI / 2);
-  if (eB) place(a + reach(ctx.chairs[k]!), 0, -Math.PI / 2);
+  spread(nA, -1, 0);
+  spread(nB, 1, Math.PI);
+  if (eA) place(-(a + reach(ctx.chairs[k]!, b, 0)), 0, Math.PI / 2);
+  if (eB) place(a + reach(ctx.chairs[k]!, b, 0), 0, -Math.PI / 2);
   let rug: PlacedItem | undefined;
   if (ctx.rug) {
     const candidate = pose(ctx.rug, c[0], c[1], theta + (rugTurn ? Math.PI / 2 : 0));

@@ -12,7 +12,7 @@ import {
 import { footprintCorners, polygonDistance } from '../geometry';
 import { footprintOf, type ProductDims } from '../validation';
 import { convexIntersectionArea, groupCohesion } from './cohesion';
-import { effectiveRelations, GROUP_OPTIONS } from './effective';
+import { diningSeatPair, effectiveRelations, GROUP_OPTIONS, pairDistance, pairGeometry } from './effective';
 import { detectGroups } from './groups';
 import { layoutQuality } from './quality';
 import { dependenciesOf, layoutRelationErrors, LayoutRelationsSchema } from './relations';
@@ -219,10 +219,12 @@ describe('E9c.2: group defaults are effective relations only', () => {
     // The second nightstand takes the free side.
     expect(effective.get('s2')!.beside).toMatchObject({ itemId: 'bed', side: 'left' });
     expect(effective.get('arm')!.pair).toMatchObject({ rule: 'ring', target: 'coffee' });
+    // D3: the chair's centre depth / 2 - 0.08 outside the table edge (partially tucked), with the pulled-out alternative.
     expect(effective.get('c1')!.pair).toMatchObject({
       rule: 'seat',
       target: 'table',
-      offsetM: 0.1,
+      offsetM: expect.closeTo(0.17, 9),
+      tuck: { pulledOffsetM: expect.closeTo(0.31, 9) },
     });
     expect(effective.get('c1')!.facing).toBe('table');
     expect(effective.get('pendant')!.above).toBe('table');
@@ -531,6 +533,10 @@ describe('dining chair slots', () => {
     return input;
   }
 
+  // D3 (owner decision 2026-12-01): a row of 0.45 x 0.5 chairs at the 1.3 m table tucks 8 cm (centre 0.25 - 0.08 = 0.17 m outside the
+  // edge) when every chair's width stays 0.05 m inside the side's ends (|x| + 0.225 <= 0.6), else the whole row stands pulled out
+  // (front 6 cm out: centre 0.31 m outside the edge).
+  const rowOut = (offsets: readonly number[]) => (offsets.every((x) => Math.abs(x) + 0.225 <= 0.6 + 1e-9) ? 0.17 : 0.31);
   function expectRows(chairs: PlacedItem[], table: PlacedItem, front: number[], back = front) {
     expect(chairs).toHaveLength(front.length + back.length);
     for (const side of [1, -1]) {
@@ -541,11 +547,39 @@ describe('dining chair slots', () => {
       expect(row).toHaveLength(offsets.length);
       row.forEach(({ position, rotationY }, i) => {
         expect(position.x - table.position.x).toBeCloseTo(offsets[i]!, 6);
-        expect(Math.abs(position.z - table.position.z) - 0.45).toBeCloseTo(0.1, 6);
+        expect(Math.abs(position.z - table.position.z) - 0.45).toBeCloseTo(rowOut(offsets), 6);
         expect(Math.cos(rotationY)).toBeCloseTo(-side, 6);
       });
     }
   }
+
+  it('D3 residual band: a tucked offset is on target only where the chair may tuck; the pulled-out offset along the whole side', () => {
+    const input = fixedTable(1);
+    const table = product('e12', 'yemek-masasi', 1.3, 0.9, 0.75);
+    const pair = diningSeatPair(CHAIR('a1'), table, 'e12');
+    expect(pair.tuck).toBeDefined();
+    const geometry = pairGeometry(input, input.scene, pair, CHAIR('a1'))!;
+    expect(geometry.segments).toHaveLength(12);
+    // Front side (long, half 0.65): default (tucked) segment 0, pulled out 4, deepest tuck 8.
+    const mid = ([a, b]: [Vec2, Vec2]): Vec2 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const [pa, pb] = geometry.segments[4]!;
+    const len = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
+    expect(len).toBeCloseTo(1.3, 9);
+    const dir: Vec2 = [(pb[0] - pa[0]) / len, (pb[1] - pa[1]) / len];
+    const along = (o: Vec2, x: number): Vec2 => [o[0] + dir[0] * x, o[1] + dir[1] * x];
+    const tuckedMid = mid(geometry.segments[0]!), pulledMid = mid(geometry.segments[4]!), deepMid = mid(geometry.segments[8]!);
+    // Tucked and deepest-tuck segments span |x| <= 0.65 - 0.225 - 0.05 = 0.375.
+    for (const k of [0, 8]) {
+      const [a, b] = geometry.segments[k]!;
+      expect(Math.hypot(b[0] - a[0], b[1] - a[1])).toBeCloseTo(0.75, 6);
+    }
+    expect(pairDistance(along(tuckedMid, 0.375), geometry)).toBeCloseTo(0, 6);
+    expect(pairDistance(along(deepMid, -0.3), geometry)).toBeCloseTo(0, 6);
+    expect(pairDistance(along(pulledMid, 0.6), geometry)).toBeCloseTo(0, 6);
+    // A pulled-out end slot (x = 0.6) is off target at the tucked offset: 0.14 m from the pulled-out segment.
+    expect(pairDistance(along(tuckedMid, 0.6), geometry)).toBeCloseTo(0.14, 6);
+    expect(pairDistance(along(deepMid, 0.6), geometry)).toBeGreaterThan(0.1);
+  });
 
   it('seats the captured beside and facing relations symmetrically even when their zones miss the slots', () => {
     const input = fixedTable(4, model);
@@ -602,7 +636,7 @@ describe('dining chair slots', () => {
       .sort((a, b) => a.position.x - b.position.x);
     expect(ends).toHaveLength(2);
     ends.forEach(({ position, rotationY }, i) => {
-      expect(Math.abs(position.x - table.position.x) - 0.65).toBeCloseTo(0.1, 6);
+      expect(Math.abs(position.x - table.position.x) - 0.65).toBeCloseTo(0.17, 6);
       expect(Math.sin(rotationY)).toBeCloseTo(i === 0 ? 1 : -1, 6);
     });
   });

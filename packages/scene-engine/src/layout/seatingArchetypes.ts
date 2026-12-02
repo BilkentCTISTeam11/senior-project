@@ -12,7 +12,7 @@ import { structureCorners } from '../structures';
 import { seatViewCost, SEAT_VIEW_CAP_DEG, SEAT_VIEW_COST_PER_DEG } from './rules/allSeatsView';
 import { screenGlare, GLARE_COST_PER_FRACTION, type GlareWindow } from './rules/tv';
 import type { LayoutInput } from './types';
-import { DESIGN_STANDARDS as DS, degToRad } from './designStandards';
+import { DESIGN_STANDARDS as DS, degToRad, tvScreenWidthM, tvViewingDistance } from './designStandards';
 
 /*
  * AI-29 step 1b: pure seating-group generator (no pipeline wiring).
@@ -164,6 +164,8 @@ interface Focal {
   edgeShift?: boolean;
   /** TV diagonal (m) when the focal is a TV. */
   diag?: number; isTv: boolean; halfWidth?: number;
+  /** D4 (owner decision 2026-12-01): `tvAvailableDepthM` of the TV focal before the seat depth is taken off (TV focals only). */
+  depthAhead?: number;
   /** Distance (m) of a generated 0.3 / 0.7 wall spot from the wall centre (design review (a), `tvWallCentre`); absent for the centre and the saved spot. */
   sideSpot?: number;
   /** No real focal: a free wall span or a window centre the group was merely aimed at. */
@@ -237,7 +239,7 @@ function focalCandidatesRaw(input: LayoutInput, members: Member[], options: Seat
     // Saved surface groups are indivisible, just like the ordinary solver's transactions.
     if (movable && children.some((child) => !requests.has(child.id) || (child.item.origin === 'MANUAL' && !input.allowMoveManual))) continue;
     // TV product width when there is one; else a typical unit carries a screen of unit width / 1.5.
-    const tvWidth = [m, ...children].find((child) => child.dims.categorySlug === 'televizyon')?.dims.width ?? m.dims.width / 1.5;
+    const tvWidth = tvScreenWidthM([m, ...children].find((child) => child.dims.categorySlug === 'televizyon')?.dims.width, m.dims.width)!;
     const diag = tvWidth / DS.tvViewing.distanceInDiagonals.widthPerDiagonal;
     for (const wall of walls) {
       const angle = angleOf(wall.inwardNormal);
@@ -276,7 +278,9 @@ function focalCandidatesRaw(input: LayoutInput, members: Member[], options: Seat
             z: point[1] - dx * Math.sin(delta) + dz * Math.cos(delta),
           }, rotationY: placedItemRotationY(child.item, input.room.floorPolygon) + delta });
         }
-        result.push({ wall, point, angle, items, front: movable ? m.dims.depth + 0.03 : depth + m.dims.depth / 2,
+        const front = movable ? m.dims.depth + 0.03 : depth + m.dims.depth / 2;
+        const screenPoint = at(wall, movable ? spot.along : along, front);
+        result.push({ wall, point, angle, items, front, depthAhead: tvAvailableDepthM(input.room.floorPolygon, screenPoint, wall.inwardNormal, m.dims.depth, 0),
           u0: dot([point[0] - wall.start[0], point[1] - wall.start[1]], wall.dir), diag, isTv: true, halfWidth: m.dims.width / 2, preference: spot.preference, current: !movable || onWall, ...(shallow && Math.min(spot.along, wall.length - spot.along) <= endInset + 1e-6 ? { edgeShift: true } : {}),
           ...(spot.side ? { sideSpot: Math.abs(spot.along - wall.length / 2) } : {}) });
       }
@@ -357,7 +361,8 @@ function entranceReachesInterior(input: LayoutInput, mask: Uint8Array, width: nu
 }
 
 /** Distance from an interior point to the polygon boundary along a unit direction. */
-function rayDistance(poly: readonly Vec2[], o: Vec2, d: Vec2): number {
+/** Distance along the ray o + t d (unit d) to the first crossing of the polygon's boundary (Infinity when none). */
+export function rayDistance(poly: readonly Vec2[], o: Vec2, d: Vec2): number {
   let best = Infinity;
   for (let i = 0; i < poly.length; i++) {
     const a = poly[i]!, b = poly[(i + 1) % poly.length]!;
@@ -368,6 +373,16 @@ function rayDistance(poly: readonly Vec2[], o: Vec2, d: Vec2): number {
     if (t > 1e-9 && s >= -1e-9 && s <= 1 + 1e-9 && t < best) best = t;
   }
   return best;
+}
+
+/**
+ * D4 (owner decision 2026-12-01): the seat-to-screen distance a room can offer along a TV focal's axis, for `tvViewingDistance`'s
+ * `availableDepthM`: the room's extent through the screen front along the TV's facing (boundary behind the focal to the boundary in
+ * front), minus the focal's own depth (it may stand against the wall behind it) and the viewing seat's depth. Independent of where the
+ * focal stands now, so a TV unit pulled into the room does not shrink its own band.
+ */
+export function tvAvailableDepthM(polygon: readonly Vec2[], screen: Vec2, facing: Vec2, focalDepthM: number, seatDepthM: number): number {
+  return rayDistance(polygon, screen, facing) + rayDistance(polygon, screen, [-facing[0], -facing[1]]) - focalDepthM - seatDepthM;
 }
 
 // ---- group geometry in the focal frame: u along the focal wall (0 = focal axis), v away from the wall --------------------
@@ -397,8 +412,8 @@ export const INTENT_WEIGHTS = {
   tv: { tv: 1, facing: 1, perp: 0.5, axis: 1, tvGap: 1, tvConeDeg: DS.tvViewing.angleDeg.floor },
   conversation: { tv: 0.2, facing: 2, perp: 1, axis: 0.2, tvGap: 0.2, tvConeDeg: DS.tvViewing.angleDeg.conversationFloor },
 } as const;
-/** Preferred main-seat TV distance (x diagonal, middle of the 1.5-2.5 band) and the cost per diagonal of deviation (AI-29 1c r5). */
-const TV_MID = DS.tvViewing.distanceInDiagonals.target, TV_MID_SLOPE = DS.tvViewing.distanceInDiagonals.targetSlope;
+/** Cost per diagonal of deviation from the preferred main-seat TV distance (AI-29 1c r5; the target is `tvViewingDistance(...).target`). */
+const TV_MID_SLOPE = DS.tvViewing.distanceInDiagonals.targetSlope;
 /** Depth centring applies in rooms whose free depth behind the TV wall is below this (m): a huge room keeps the group tight. */
 /** Points for an existing seat that faces neither the table nor the focal (same size as a seat with its back to the TV). */
 const FACES_AWAY = 2.5;
@@ -735,12 +750,18 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
   const wTv = W.tv;
   // ---- TV / focal
   const diag = F.diag ?? DS.tvViewing.distanceInDiagonals.defaultDiagonalM;
-  const band = DS.tvViewing.distanceInDiagonals, plain = DS.tvViewing.nonTvDistanceM;
-  const lo = F.isTv ? band.preferred[0] * diag : plain.preferred[0], hi = F.isTv ? band.preferred[1] * diag : plain.preferred[1];
-  const softLo = F.isTv ? band.soft[0] * diag : plain.soft[0], softHi = F.isTv ? band.soft[1] * diag : plain.soft[1];
+  const plain = DS.tvViewing.nonTvDistanceM;
+  // ---- viewer (needed first: the room depth left in front of the TV depends on the viewing seat's depth)
+  const viewer0 = seats.find((s) => s.id === ctx.preferredFar?.id) ?? mainSofa;
+  // Owner decision 2026-12-01 (D4): the screen-size-aware band (`tvViewingDistance`): floor = the soft band, preferred = the zero-cost
+  // band (clipped to the depth the room offers along the TV axis, minus the viewing seat), target = the mid-band pull.
+  const tvBand = F.isTv ? tvViewingDistance(diag * DS.tvViewing.distanceInDiagonals.widthPerDiagonal,
+    F.depthAhead === undefined ? undefined : F.depthAhead - viewer0.d) : undefined;
+  const lo = tvBand ? tvBand.preferred[0] : plain.preferred[0], hi = tvBand ? tvBand.preferred[1] : plain.preferred[1];
+  const softLo = tvBand ? tvBand.floor[0] : plain.soft[0], softHi = tvBand ? tvBand.floor[1] : plain.soft[1];
   const unit = F.isTv ? diag : 1;
   // The seat that is meant to watch the TV: the far-seat taste pick (the smaller sofa of a 2-sofa U, else the largest seat).
-  const viewer = seats.find((s) => s.id === ctx.preferredFar?.id) ?? mainSofa;
+  const viewer = viewer0;
   const viewerIdx = seats.indexOf(viewer);
   const mainView = deg(errs[viewerIdx]!) <= DS.tvViewing.angleDeg.floor + 1e-6 ? viewerIdx : bestIdx;
   const ms = seats[mainView]!;
@@ -752,7 +773,7 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
   metrics.tvDistanceM = tvDist; metrics.tvAngleDeg = deg(errs[mainView]!); metrics.tvDiagonalM = diag;
   // Within the rulebook band the cost is not flat: the main seat sits near the middle (about 2.0 x diagonal), not at the minimum,
   // so the group does not hug the TV wall by default (AI-29 1c r5).
-  const midBand = F.isTv ? TV_MID_SLOPE * Math.abs(tvDist / unit - TV_MID) : 0;
+  const midBand = tvBand ? TV_MID_SLOPE * Math.abs(tvDist - tvBand.target) / unit : 0;
   costs.tvDistance = wTv * midBand + wTv * (tvDist < softLo ? (lo - softLo) / unit * 2 + (softLo - tvDist) / unit * 6 : tvDist < lo ? (lo - tvDist) / unit * 2
     : tvDist <= hi ? 0 : tvDist <= softHi ? (tvDist - hi) / unit * 2 : (softHi - hi) / unit * 2 + (tvDist - softHi) / unit * 6);
   const viewerErr = deg(errs[viewerIdx]!);

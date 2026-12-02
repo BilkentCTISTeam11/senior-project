@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { SNAP_THRESHOLD } from '../snap';
 import type { ProductDims } from '../validation';
 import { COHESION_LIMITS } from './cohesion';
-import { DESIGN_STANDARDS as DS, degToRad, tvPreferredDistanceM, type Range, type TieredRange } from './designStandards';
+import {
+  DESIGN_STANDARDS as DS, degToRad, diningChairFrontTargetM, diningPulloutTravelM, diningTuckLimitM, tvScreenWidthM, tvViewingDistance, type Range, type TieredRange,
+} from './designStandards';
 import { AXIS_SNAP_RAD, PAIR_OFFSETS, VIEWING_ANGLE_RAD, VIEWING_BAND } from './effective';
 import { QUALITY_LIMITS } from './quality';
 import { SEAT_VIEW_CAP_DEG, SEAT_VIEW_FREE_DEG } from './rules/allSeatsView';
@@ -28,8 +30,9 @@ describe('DESIGN_STANDARDS (AI-32 Phase 1, design D1)', () => {
   it('pins every number (a change here is a behaviour change: update the callers and the bench on purpose)', () => {
     expect(DS).toEqual({
       tvViewing: {
-        distanceM: { floor: [1.5, 3.5], preferred: [1.8, 3.5], target: 2.0, toleranceM: 0.1 },
-        distanceInDiagonals: { preferred: [1.5, 2.5], soft: [1.2, 3.5], target: 2.0, targetSlope: 1.5, widthPerDiagonal: 0.87, defaultDiagonalM: 1.4 },
+        distanceInDiagonals: { floor: [1.2, 3.5], preferred: [1.5, 2.5], target: 2.0, targetSlope: 1.5, widthPerDiagonal: 0.87, defaultDiagonalM: 1.4, unitWidthPerScreen: 1.5 },
+        distanceClampM: { floorMin: [1.5, 2.0], floorMax: [3.0, 5.0] },
+        solverBandM: { floor: [1.5, 3.5], target: 2.0, toleranceM: 0.1 },
         nonTvDistanceM: { preferred: [2.0, 3.0], soft: [1.6, 3.6] },
         angleDeg: { floor: 30, conversationFloor: 60, facesAwayDeg: 60, armchairFree: 20, turnedAway: 90 },
         tableToUnitM: { hardMin: 0.35, preferredMin: 0.6 },
@@ -49,8 +52,9 @@ describe('DESIGN_STANDARDS (AI-32 Phase 1, design D1)', () => {
         diningMarginM: 0.6, coverage: { metric: { coffeeShare: 0.8, sofaShare: 0.15 } },
       },
       dining: {
-        chairEdgeGapM: { target: 0.06, preferredMax: 0.12, floorMax: 0.3 },
-        tuckCentreOutsideEdgeM: 0.1, seatToleranceM: 0.1,
+        chairFrontOffsetM: { tuckedTarget: -0.08, pulledOutTarget: 0.06, preferredMax: 0.12, floorMax: 0.3 },
+        tuck: { minTableHeightM: 0.65, maxDepthFraction: 0.3, seatCentreMarginM: 0.05, legInsetM: 0.05, overTuckToleranceM: 0.02 },
+        seatToleranceM: 0.1,
         chairFacing: { floorDeg: 30, preferredMinCos: 0.95 },
         pulloutM: { hard: 0.6, preferred: 0.75, target: 0.9 },
         laneM: 0.6, seatPitchM: 0.6, chairSpacingExtraM: 0.08,
@@ -70,6 +74,8 @@ describe('DESIGN_STANDARDS (AI-32 Phase 1, design D1)', () => {
         nightstandGapM: { target: 0.05, preferredMax: 0.1, metric: [0, 0.15] },
         nightstandHeadMetricM: 0.3, wardrobeFrontMinM: 0.6,
       },
+      reading: { lampReachM: 0.6 },
+      targeted: { nextToMaxGapM: 0.6 },
     });
   });
 
@@ -83,17 +89,17 @@ describe('DESIGN_STANDARDS (AI-32 Phase 1, design D1)', () => {
   describe('tier ordering', () => {
     it('every range is ordered (min <= max)', () => {
       const t = DS.tvViewing, c = DS.coffeeTable.gapM;
-      for (const r of [t.distanceM.floor, t.distanceM.preferred, t.distanceInDiagonals.preferred, t.distanceInDiagonals.soft, t.nonTvDistanceM.preferred,
+      for (const r of [t.solverBandM.floor, t.distanceClampM.floorMin, t.distanceClampM.floorMax, t.distanceInDiagonals.preferred, t.distanceInDiagonals.floor, t.nonTvDistanceM.preferred,
         t.nonTvDistanceM.soft, t.screenCentreHeightM, t.unitWidthRatio, c.hard, c.floor, c.preferred, c.metric, DS.bed.nightstandGapM.metric] as Range[]) {
         expect(ordered(r), String(r)).toBe(true);
       }
     });
-    it('TV distance: preferred inside floor, target and tolerance sane, generator band inside its soft band', () => {
+    it('TV distance: preferred inside floor (diagonals), target inside preferred, floor clamps ordered, solver band sane', () => {
       const t = DS.tvViewing;
-      expect(within(t.distanceM.preferred, t.distanceM.floor)).toBe(true);
-      expect(t.distanceM.target).toBeGreaterThanOrEqual(t.distanceM.floor[0]);
-      expect(t.distanceM.target).toBeLessThanOrEqual(t.distanceM.floor[1]);
-      expect(within(t.distanceInDiagonals.preferred, t.distanceInDiagonals.soft)).toBe(true);
+      expect(t.solverBandM.target).toBeGreaterThanOrEqual(t.solverBandM.floor[0]);
+      expect(t.solverBandM.target).toBeLessThanOrEqual(t.solverBandM.floor[1]);
+      expect(t.distanceClampM.floorMin[1]).toBeLessThanOrEqual(t.distanceClampM.floorMax[0]);
+      expect(within(t.distanceInDiagonals.preferred, t.distanceInDiagonals.floor)).toBe(true);
       expect(t.distanceInDiagonals.target).toBeGreaterThanOrEqual(t.distanceInDiagonals.preferred[0]);
       expect(t.distanceInDiagonals.target).toBeLessThanOrEqual(t.distanceInDiagonals.preferred[1]);
       expect(within(t.nonTvDistanceM.preferred, t.nonTvDistanceM.soft)).toBe(true);
@@ -118,9 +124,11 @@ describe('DESIGN_STANDARDS (AI-32 Phase 1, design D1)', () => {
       expect(c.comfortMinM).toBeLessThanOrEqual(c.comfortTargetM);
       for (const v of [c.comfortMinM, c.comfortTargetM, c.compactTargetM]) expect(within([v, v], g.preferred!)).toBe(true);
     });
-    it('dining: chair edge gap target <= preferredMax <= floorMax; pull-out hard <= preferred <= target', () => {
-      const e = DS.dining.chairEdgeGapM, p = DS.dining.pulloutM;
-      expect(e.target).toBeLessThanOrEqual(e.preferredMax);
+    it('dining: tucked target < 0 < pulled-out target <= preferredMax <= floorMax; pull-out hard <= preferred <= target', () => {
+      const e = DS.dining.chairFrontOffsetM, p = DS.dining.pulloutM;
+      expect(e.tuckedTarget).toBeLessThan(0);
+      expect(e.pulledOutTarget).toBeGreaterThan(0);
+      expect(e.pulledOutTarget).toBeLessThanOrEqual(e.preferredMax);
       expect(e.preferredMax).toBeLessThanOrEqual(e.floorMax);
       expect(p.hard).toBeLessThanOrEqual(p.preferred);
       expect(p.preferred).toBeLessThanOrEqual(p.target);
@@ -155,36 +163,86 @@ describe('DESIGN_STANDARDS (AI-32 Phase 1, design D1)', () => {
     expect(degToRad(45)).toBe((45 * Math.PI) / 180);
   });
 
-  it('tvPreferredDistanceM: the diagonal band clipped to the metre floor', () => {
-    // 1.218 m wide: diagonal 1.4 -> 2.1-3.5 m (upper end exactly at the floor)
-    const mid = tvPreferredDistanceM(1.218);
-    expect(mid[0]).toBeCloseTo(2.1, 9); expect(mid[1]).toBeCloseTo(3.5, 9);
-    // unknown TV: the default 1.4 m diagonal
-    expect(tvPreferredDistanceM(undefined)).toEqual([1.5 * 1.4, 2.5 * 1.4]);
-    // a big 1.8 m TV: 3.1-5.17 clipped to 3.1-3.5; a small 0.6 m TV: 1.03-1.72 clipped to 1.5-1.72
-    const big = tvPreferredDistanceM(1.8), small = tvPreferredDistanceM(0.6);
-    expect(big[1]).toBe(3.5); expect(big[0]).toBeCloseTo(1.5 * 1.8 / 0.87, 9);
-    expect(small[0]).toBe(1.5); expect(small[1]).toBeCloseTo(2.5 * 0.6 / 0.87, 9);
-    // a huge TV whose band starts past the floor falls back to the floor
-    expect(tvPreferredDistanceM(3)).toEqual([1.5, 3.5]);
+  describe('tvViewingDistance (owner decision 2026-12-01, D4): screen-size-aware, floor vs preferred, room depth', () => {
+    const inch = (d: number) => d * 0.0254 * 0.87; // screen width of a 16:9 TV of d inches
+    const close = (r: Range, e: Range) => { expect(r[0]).toBeCloseTo(e[0], 2); expect(r[1]).toBeCloseTo(e[1], 2); };
+    it('small (32"): floor min held at the old 1.5 m, floor max 3.0 m (absolute bounds), preferred 1.5-2.03', () => {
+      const v = tvViewingDistance(inch(32));
+      expect(v.diagonalM).toBeCloseTo(0.8128, 4);
+      close(v.floor, [1.5, 3.0]); close(v.preferred, [1.5, 2.032]); expect(v.target).toBeCloseTo(1.626, 2); expect(v.clipped).toBe(false);
+    });
+    it('medium (55"): floor 1.68-4.89, preferred 2.10-3.49, target 2.79', () => {
+      const v = tvViewingDistance(inch(55));
+      close(v.floor, [1.676, 4.890]); close(v.preferred, [2.096, 3.493]); expect(v.target).toBeCloseTo(2.794, 2);
+    });
+    it('large (75" / 85"): floor min capped at 2.0 m and max at 5.0 m; preferred inside the floor', () => {
+      const v75 = tvViewingDistance(inch(75)), v85 = tvViewingDistance(inch(85));
+      close(v75.floor, [2.0, 5.0]); close(v75.preferred, [2.858, 4.763]); expect(v75.target).toBeCloseTo(3.81, 2);
+      close(v85.floor, [2.0, 5.0]); close(v85.preferred, [3.239, 5.0]); expect(v85.target).toBeCloseTo(4.318, 2);
+    });
+    it('shallow room: preferred clipped to the available depth (not below the floor min), the floor unchanged', () => {
+      const free = tvViewingDistance(inch(65)), shallow = tvViewingDistance(inch(65), 2.2);
+      expect(shallow.floor).toEqual(free.floor);
+      expect(shallow.clipped).toBe(true);
+      close(shallow.preferred, [2.2, 2.2]); expect(shallow.target).toBeCloseTo(2.2, 9);
+      // deeper than the band: no clipping
+      expect(tvViewingDistance(inch(65), 6).preferred).toEqual(free.preferred);
+      // shallower than the floor minimum: preferred sits at the floor minimum, the floor still fails such a room
+      const tiny = tvViewingDistance(inch(65), 1.2);
+      close(tiny.preferred, [free.floor[0], free.floor[0]]);
+    });
+    it('every size: floor min <= preferred <= floor max and target inside preferred; unknown screen = 55"-ish default diagonal 1.4 m', () => {
+      for (const d of [20, 32, 43, 55, 65, 75, 85, 100, 120]) {
+        const v = tvViewingDistance(inch(d));
+        expect(within(v.preferred, v.floor), String(d)).toBe(true);
+        expect(v.target).toBeGreaterThanOrEqual(v.preferred[0]); expect(v.target).toBeLessThanOrEqual(v.preferred[1]);
+        expect(v.floor[0]).toBeGreaterThanOrEqual(1.5); expect(v.floor[1]).toBeLessThanOrEqual(5.0);
+      }
+      expect(tvViewingDistance(undefined).diagonalM).toBe(1.4);
+    });
+    it('tvScreenWidthM: the TV, else a unit carries unit width / 1.5, else unknown', () => {
+      expect(tvScreenWidthM(0.9, 1.8)).toBe(0.9);
+      expect(tvScreenWidthM(undefined, 1.8)).toBeCloseTo(1.2, 12);
+      expect(tvScreenWidthM(undefined)).toBeUndefined();
+    });
+  });
+
+  describe('dining tuck (owner decision 2026-12-01, D3)', () => {
+    const base = { tucks: true, chairDepthM: 0.5, tableHeightM: 0.75 };
+    it('a dining chair at a dining table tucks 8 cm (limit 0.3 x depth, centre >= 5 cm outside the edge)', () => {
+      expect(diningTuckLimitM(base)).toBeCloseTo(0.15, 12);
+      expect(diningChairFrontTargetM(base)).toBe(-0.08);
+      // a shallow stool: the depth fraction bounds the tuck
+      expect(diningChairFrontTargetM({ ...base, chairDepthM: 0.2 })).toBeCloseTo(-0.05, 12);
+    });
+    it('no tuck (pulled out 6 cm): low table, a non-chair seat, a chair whose width reaches the side ends (corner legs)', () => {
+      expect(diningChairFrontTargetM({ ...base, tableHeightM: 0.45 })).toBe(0.06);
+      expect(diningChairFrontTargetM({ ...base, tucks: false })).toBe(0.06);
+      expect(diningChairFrontTargetM({ ...base, lateralSlackM: 0.03 })).toBe(0.06);
+      expect(diningChairFrontTargetM({ ...base, lateralSlackM: 0.05 })).toBe(-0.08);
+    });
+    it('pull-out travel: a tucked chair first moves back to the seated reference pose (front 6 cm out)', () => {
+      expect(diningPulloutTravelM(-0.08)).toBeCloseTo(0.14, 12);
+      expect(diningPulloutTravelM(0.06)).toBe(0);
+      expect(diningPulloutTravelM(0.2)).toBe(0);
+    });
   });
 
   describe('parity: each migrated module still exports the standards value', () => {
     it('effective.ts (solver defaults)', () => {
-      expect(PAIR_OFFSETS).toMatchObject({ tuck: DS.dining.tuckCentreOutsideEdgeM, coffeeGap: DS.coffeeTable.gapM.target, viewGap: DS.tvViewing.distanceM.target,
+      expect(PAIR_OFFSETS).toMatchObject({ coffeeGap: DS.coffeeTable.gapM.target, viewGap: DS.tvViewing.solverBandM.target,
         seatPitch: DS.dining.seatPitchM, rugMargin: DS.rug.solverMarginM, nightstandGap: DS.bed.nightstandGapM.target });
-      expect(PAIR_OFFSETS).toMatchObject({ tuck: 0.1, solidSeatGap: 0.05, coffeeGap: 0.45, frontGap: 1.0, viewGap: 2.0, seatPitch: 0.6, flankGap: 0.3, rugMargin: 0.1, nightstandGap: 0.05 });
+      expect(PAIR_OFFSETS).toMatchObject({ solidSeatGap: 0.05, coffeeGap: 0.45, frontGap: 1.0, viewGap: 2.0, seatPitch: 0.6, flankGap: 0.3, rugMargin: 0.1, nightstandGap: 0.05 });
       expect(VIEWING_BAND).toEqual({ minM: 1.5, maxM: 3.5, toleranceM: 0.1 });
       expect(VIEWING_ANGLE_RAD).toBe((30 * Math.PI) / 180);
       expect(AXIS_SNAP_RAD).toBe((15 * Math.PI) / 180);
     });
-    it('cohesion.ts and the solver viewing band agree (was kept equal by hand)', () => {
+    it('cohesion.ts (the focal distance is screen-size-aware since D4: `tvViewingDistance`, no fixed limit)', () => {
       expect(COHESION_LIMITS).toEqual({
-        focalAngleRad: (30 * Math.PI) / 180, focalMinM: 1.5, focalMaxM: 3.5, coffeeMinM: 0.3, coffeeMaxM: 0.6, rugCoffeeShare: 0.8, rugSofaShare: 0.15,
+        focalAngleRad: (30 * Math.PI) / 180, coffeeMinM: 0.3, coffeeMaxM: 0.6, rugCoffeeShare: 0.8, rugSofaShare: 0.15,
         armchairReachM: 2.5, armchairAngleRad: (45 * Math.PI) / 180, seatToleranceM: 0.1, seatAngleRad: (30 * Math.PI) / 180, pendantReachM: 0.3,
         nightstandGapM: 0.15, nightstandHeadM: 0.3,
       });
-      expect([COHESION_LIMITS.focalMinM, COHESION_LIMITS.focalMaxM]).toEqual([VIEWING_BAND.minM, VIEWING_BAND.maxM]);
     });
     it('scoring.ts, quality.ts, useZones.ts', () => {
       expect(WALL_FLUSH_M).toBe(0.02);

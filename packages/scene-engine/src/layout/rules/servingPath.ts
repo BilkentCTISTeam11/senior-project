@@ -24,7 +24,7 @@ const DISTANCE_WIDTH = 0.6;
 /** A service point is a walkable cell at most this far beyond the clearance disc of the walker (0.6 m grid: 0.3 + 0.15 = 0.45 m from the table edge). */
 const SERVICE_BAND_M = 0.15;
 /** A chair this close (m) to the table edge belongs to the table. */
-const CHAIR_OF_TABLE_M = DS.dining.chairEdgeGapM.floorMax;
+const CHAIR_OF_TABLE_M = DS.dining.chairFrontOffsetM.floorMax;
 /** A free stretch of a table side shorter than this is no place to put a dish down (a side without any chair always counts). */
 const MIN_GAP_M = 0.6;
 const SAMPLE_STEP_M = 0.15;

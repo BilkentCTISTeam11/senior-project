@@ -3,7 +3,7 @@ import { emptyScene, RoomDocumentSchema, type RoomDocument } from '@keyif/scene-
 import type { ProductDims } from '../validation';
 import { wallsOf } from '../polygon';
 import { aimAlong, effectiveRelations, pairGeometry, PAIR_OFFSETS, VIEWING_BAND } from './effective';
-import { COHESION_LIMITS } from './cohesion';
+import { DESIGN_STANDARDS } from './designStandards';
 import type { LayoutRelations } from './relations';
 import { aimEdge, solveLayout } from './solve';
 import { curtainStripArea, curtainStrips } from './scoring';
@@ -344,9 +344,8 @@ describe('AI-16 B: the viewing band in focal and aimAlong', () => {
   });
   const walls = wallsOf(room.floorPolygon);
 
-  it('the band is the cohesion focal edge gap', () => {
-    expect(VIEWING_BAND.minM).toBe(COHESION_LIMITS.focalMinM);
-    expect(VIEWING_BAND.maxM).toBe(COHESION_LIMITS.focalMaxM);
+  it('the band is the legacy fixed solver band (owner decision 2026-12-01, D4: cohesion and the gates use the screen-size-aware band)', () => {
+    expect([VIEWING_BAND.minM, VIEWING_BAND.maxM]).toEqual([...DESIGN_STANDARDS.tvViewing.solverBandM.floor]);
   });
 
   it('aimAlong: an opposite wall in the band aims; a wall beside the seat or beyond the band does not', () => {

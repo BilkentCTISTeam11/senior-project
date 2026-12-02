@@ -236,6 +236,14 @@ export const envSchema = z.object({
    * it is context, not a constraint. Read from process.env by `relationsContextEnabled`; default off (the request is then byte-identical).
    */
   AI_RELATIONS_CONTEXT: z.string().optional(),
+  /**
+   * AI-33 Phase 2 relation graph: `off` (default; nothing built) or `shadow` (the Spatial Relationship Graph is built and evaluated on the
+   * final layout for a dev/bench observer only; it never changes placement, a score or the response). Any other value (including
+   * `active`, reserved for Phase 3) is rejected at startup, like AI_DESIGN_RULES. Read by `relationGraphMode`
+   * (apps/api/src/ai/propose/relation-graph.ts) from process.env, which additionally treats anything but `shadow` as off; independent of
+   * AI_DESIGN_RULES.
+   */
+  AI_RELATION_GRAPH: z.preprocess((v) => (typeof v === 'string' ? v.trim().toLowerCase() || undefined : v), z.enum(['off', 'shadow']).default('off')),
 
   /**
    * Worker threads that run the AI layout solver off the API event loop. Unset or empty = max(1, min(2, CPUs - 1)) (computed by

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyScene, RoomDocumentSchema, type PlacedItem, type RoomDocument } from '@keyif/scene-schema';
-import { footprintCorners, footprintOf, polygonDistance, type LayoutResult } from '@keyif/scene-engine';
+import { footprintCorners, footprintOf, polygonDistance, type LayoutResult, chairAtTable, tableFrameOf } from '@keyif/scene-engine';
 import { FakeAi, FakeUsage, toCandidate, uuid, World, type WorldProduct } from '../../src/ai/propose/__fixtures__/world';
 import { inlineLayoutRunner, ProposalPipeline, type PipelineInput } from '../../src/ai/propose/pipeline';
 import type { ProposalTrace } from '../../src/ai/propose/proposal-trace';
@@ -154,7 +154,9 @@ describe('chat PLACE_ONLY with living and dining furniture', () => {
     const gap = (items: PlacedItem[], a: string, b: string) => polygonDistance(shape(byProduct(items, a)), shape(byProduct(items, b)));
     expect(gap(before, table, sofa)).toBeCloseTo(0.003388, 5);
     expect(gap(before, table, rug)).toBe(0);
-    expect(clearance(plain).cost).toBe(5.9);
+    // D3 (owner decision 2026-12-01): the plain solver's chairs tuck 8 cm (were about 15 cm under the top), so a pinched empty side of the
+    // plain (reference) arm loses 0.1 m of lane: tableClearance 6.1 (was 5.9). The mixed arm below is what this spec judges.
+    expect(clearance(plain).cost).toBe(6.1);
     const nearestChair = (items: PlacedItem[], productId: string) => Math.min(...items
       .filter((item) => item.productId === chair)
       .map((item) => polygonDistance(shape(item), shape(byProduct(items, productId)))));
@@ -181,7 +183,10 @@ describe('chat PLACE_ONLY with living and dining furniture', () => {
       expect(pair).toHaveLength(2);
       for (const item of pair) {
         expect(Math.cos(item.rotationY)).toBe(-side);
-        expect(polygonDistance(diningShape, shape(item))).toBeCloseTo(0.06, 4);
+        // D3 (owner decision 2026-12-01): the generated chairs tuck 8 cm under the top (were 6 cm out), measured as `chairFrontOffsetM`.
+        const dims = (id: string) => mixed.catalog.dims.get(id)!;
+        expect(chairAtTable(item, dims(chair), tableFrameOf(diningTable, dims(table), room.floorPolygon), dims(table), room.floorPolygon).offsetM).toBeCloseTo(-0.08, 4);
+        expect(polygonDistance(diningShape, shape(item))).toBe(0);
       }
     }
   });

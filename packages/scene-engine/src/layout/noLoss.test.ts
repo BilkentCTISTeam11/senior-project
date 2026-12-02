@@ -634,9 +634,13 @@ describe('AI-07 E10b essential-aware retries (spec 4.4)', () => {
       };
       const { result, displacement } = traced(small);
       expect(result.search.displaceRetry).toBe('kept');
-      expect(result.placed.map((i) => i.id).sort()).toEqual(['chair-1', 'chair-2', 'coffee', 'sofa', 'table', 'wardrobe']);
+      // D3 (owner decision 2026-12-01): the chairs tuck 8 cm (centre 0.17 m outside the edge, was 0.10 m). The end chair then stands 7 cm
+      // further out and the optional coffee table no longer fits this 2.6 x 2.6 m room (before, it only fitted with that chair's back
+      // under the coffee table top). Every essential item and the dining group still follow the promoted wardrobe.
+      expect(result.placed.map((i) => i.id).sort()).toEqual(['chair-1', 'chair-2', 'sofa', 'table', 'wardrobe']);
+      expect(result.unplaced.map((u) => u.itemId)).toEqual(['coffee']);
       expect([...displacement!.defer]).toEqual(['chair-2', 'coffee', 'table']);
-      expect(displacement!.displaced.scene.items.map((i) => i.id)).toEqual(['wardrobe', 'sofa', 'table', 'chair-1', 'chair-2', 'coffee']);
+      expect(displacement!.displaced.scene.items.map((i) => i.id)).toEqual(['wardrobe', 'sofa', 'table', 'chair-1', 'chair-2']);
       expect(byId(solveLayout(reversed(small)))).toBe(byId(result));
       expect(JSON.stringify(solveLayout(structuredClone(small)))).toBe(JSON.stringify(result));
     });

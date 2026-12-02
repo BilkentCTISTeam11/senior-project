@@ -1,5 +1,9 @@
 export * from './types';
-export { DESIGN_STANDARDS, degToRad, tvPreferredDistanceM, type DesignStandards, type Range, type TieredRange } from './designStandards';
+export {
+  DESIGN_STANDARDS, degToRad, diningChairFrontTargetM, diningPulloutTravelM, diningTuckLimitM, tvScreenWidthM, tvViewingDistance,
+  type ChairTuckGeometry, type DesignStandards, type Range, type TieredRange, type TvViewingDistance,
+} from './designStandards';
+export { chairAtTable, diningChairFacingRad, seatSideOf, tableFrameOf, type ChairAtTable, type DiningTableFrame, type SeatSide } from './diningMeasure';
 export * from './relations';
 export { solveLayout } from './coffeeFront';
 export {
@@ -34,7 +38,7 @@ export {
   type UseZoneShape,
 } from './useZones';
 export { backWallIndex, pointRelationDistance } from './scoring';
-export { AXIS_SNAP_RAD, axisSnapped, preferredFacingAngle, VIEWING_ANGLE_RAD, VIEWING_BAND } from './effective';
+export { AXIS_SNAP_RAD, axisSnapped, diningSeatPair, preferredFacingAngle, VIEWING_ANGLE_RAD, VIEWING_BAND } from './effective';
 export {
   floatingSeatRetarget,
   livingPairRetarget,
@@ -49,6 +53,8 @@ export {
   LONE_ZONE_CLEAR_M,
   RUG_PAST_GROUP_M,
   evaluateSeatingLayout,
+  rayDistance,
+  tvAvailableDepthM,
   seatingArchetypesWithReasons,
   type SeatingCandidate,
   type SeatingGeneration,
@@ -106,3 +112,16 @@ export {
   type QualityUnit,
   type QualityViolation,
 } from './functionalQuality';
+// AI-33 Phase 2: the Spatial Relationship Graph (shadow only; nothing in the engine's placement reads it).
+export {
+  buildRelationGraph, evaluateRelationGraph, capabilitiesOf, candidateRoles, roleEntryOf, populationOf, ROLE_REGISTRY, VALIDATOR_ONLY_SLUGS,
+  POPULATIONS, RELATION_TEMPLATES, TEMPLATE_INDEX, templateById, toLayoutGroups, edgeIdOf, diffQualityReports, type LegacyDiffContext,
+  PROVENANCE_RANK, LEGACY_GRAPH_OPTIONS, DEFAULT_GRAPH_OPTIONS,
+  type Role, type SeatClass, type SupportClass, type RoleConfidence, type UnknownReason, type Capabilities, type RoleEntry, type CandidateRoles,
+  type Provenance, type EvidenceCode, type RoleAssignment, type RelationTemplate, type GroupKind, type GraphMode, type GraphIntent,
+  type GraphEntity, type NodeScope, type Pose2, type GraphNode, type IntendedEdge, type GraphGroup, type GraphGroupMember, type Unresolved,
+  type UnresolvedCode, type GraphOptions, type RelationGraph, type BuildRelationGraphArgs, type EdgeResult, type EdgeEvaluation,
+  type GraphEvalContext, type GraphViolation, type GraphEvaluation, type DiffReason, type QualityDiff, type RegistryEntry,
+  type CandidateAnchor, type CandidateAnchorGenerator, type GroupMoveSet, type GroupTransform, type LayoutComparison, type LayoutObjective,
+  type ObjectiveTerm, type PreservationPolicy,
+} from './graph';

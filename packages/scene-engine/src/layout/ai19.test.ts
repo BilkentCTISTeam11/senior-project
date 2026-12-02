@@ -7,7 +7,7 @@ import type { ProductDims } from '../validation';
 import { groupCohesion } from './cohesion';
 import { detectGroups, groupTypesOf } from './groups';
 import { BAR_STOOLS } from './kinds';
-import { AXIS_SNAP_RAD, axisSnapped, PAIR_OFFSETS, preferredFacingAngle } from './effective';
+import { AXIS_SNAP_RAD, axisSnapped, preferredFacingAngle } from './effective';
 import type { LayoutRelations } from './relations';
 import { angleError, candidateScore, curtainStripArea, curtainStrips, EXPLICIT_VIOLATION_WEIGHT } from './scoring';
 import { keepReseatFallback, reseatedSeats, solveLayout } from './solve';
@@ -61,7 +61,8 @@ describe('AI-19 A: preferredFacingAngle', () => {
   const base = inputOf(roomOf(6, 6), [], []);
   const scene = { ...emptyScene('ai19'), items: [table] };
   const chair = PRODUCTS.find((p) => p.productId === 'chair')!;
-  const pair = { rule: 'seat' as const, target: 'dt', offsetM: PAIR_OFFSETS.tuck };
+  // A seat pair 0.1 m outside the table edge (the pre-D3 solver tuck; only the side choice matters here).
+  const pair = { rule: 'seat' as const, target: 'dt', offsetM: 0.1 };
 
   it('a seat on a long side looks across the table, an end seat along it, whatever its offset along the side', () => {
     // Front long side (+Z) at x offsets 0, 0.3 (half pitch), 0.6: always facing -Z (rotation π), never the centre diagonal.

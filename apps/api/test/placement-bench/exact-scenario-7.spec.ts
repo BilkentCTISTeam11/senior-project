@@ -2,8 +2,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { evaluateLayoutQuality } from '@keyif/scene-engine';
 import { livingFloorCheck } from '../../src/ai/propose/living-guard';
+import { captureSafe } from '../../src/ai/propose/proposal-trace';
 import {
-  BAD_AS_SENT, BAD_CLEAN, BAD_START, GOOD_AS_SENT, GOOD_CLEAN, GOOD_START, gateOf, metricsOf, parseRaw, runCase, shadowEntries, tracedGate,
+  BAD_AS_SENT, BAD_CLEAN, BAD_START, GOOD_AS_SENT, GOOD_CLEAN, GOOD_START, GOOD_START_FLOOR, gateOf, metricsOf, parseRaw, runCase, shadowEntries, tracedGate, tracedGraph,
   type FlagState, type Metrics, type Run, type Script,
 } from './exact-scenario-7';
 
@@ -22,9 +23,10 @@ import {
  */
 const metrics: Record<string, unknown> = {};
 const runs = new Map<string, Promise<Run>>();
-interface Case { start: 'good' | 'bad'; relations: 'as-sent' | 'clean'; flags: FlagState }
-const startOf = { good: GOOD_START, bad: BAD_START };
-const scriptOf: Record<string, Script> = { 'good|as-sent': GOOD_AS_SENT, 'good|clean': GOOD_CLEAN, 'bad|as-sent': BAD_AS_SENT, 'bad|clean': BAD_CLEAN };
+interface Case { start: 'good' | 'bad' | 'floor'; relations: 'as-sent' | 'clean'; flags: FlagState }
+const startOf = { good: GOOD_START, bad: BAD_START, floor: GOOD_START_FLOOR };
+// The floor-passing good start (AI-33 Phase 2) is answered by the same scripted model as the good start.
+const scriptOf: Record<string, Script> = { 'good|as-sent': GOOD_AS_SENT, 'good|clean': GOOD_CLEAN, 'bad|as-sent': BAD_AS_SENT, 'bad|clean': BAD_CLEAN, 'floor|as-sent': GOOD_AS_SENT, 'floor|clean': GOOD_CLEAN };
 const keyOf = (c: Case) => `${c.start}|${c.relations}|flags-${c.flags}`;
 async function run(c: Case): Promise<{ r: Run; m: Metrics }> {
   const key = keyOf(c);
@@ -127,7 +129,9 @@ describe.each(cases)('quality gate verdict: $start start, relations $relations, 
       const known = KNOWN_GAPS[key] ?? {};
       if (known['every chair has >= 0.6 m pull-out clearance behind it']) expect(gate.floor.some((f) => f.startsWith('dining.chairPullout:'))).toBe(true);
       if (known['living and dining footprints keep >= 0.9 m'] && known['living and dining footprints keep >= 0.9 m'].includes('0.2421')) expect(gate.floor.some((f) => f.startsWith('zones.separation:'))).toBe(true);
-      if (Object.keys(known).length) expect(gate.ok || gate.comfort.length > 0).toBe(true);
+      // The gate reports the known gaps. (D3, owner decision 2026-12-01: this used to pass on 'gate.ok || comfort' only through the
+      // comfort over-tuck notes of the flags-off chairs, 21 cm under the top; they now tuck 8 cm and the gaps show as floor violations.)
+      if (Object.keys(known).length) expect(gate.floor.length + gate.comfort.length).toBeGreaterThan(0);
     } else {
       expect(traced).toMatchObject({ mode: SHELL_ACTIVE ? 'active' : 'shadow' });
       if (!SHELL_ACTIVE) expect(r.warnings).not.toContain('LAYOUT_QUALITY_FLOOR');
@@ -243,6 +247,94 @@ describe.each(['good', 'bad'] as const)('relations context: %s start', (start) =
     const { r } = await run({ start, relations: 'clean', flags: 'on' });
     expect(r.requests.length).toBeGreaterThan(0);
     for (const rows of r.requests) for (const row of rows) expect(row).not.toHaveProperty('now');
+  });
+});
+
+/*
+ * AI-33 Phase 2 (design 8.4): the floor-passing good start. Precondition: the start itself passes the gate with no violation at all and every
+ * designer check. Then the real pipeline runs on it (flags on and off) and the movement is MEASURED: Phase 2 changes no placement, so this is
+ * the "good input stays good" baseline for Phase 3, recorded honestly (KNOWN_MOVES lists what the code moves today).
+ */
+const movementOf = (r: Run) => {
+  const before = new Map(r.start.items.map((i) => [i.id, i]));
+  const moves = r.final.items.flatMap((i) => {
+    const b = before.get(i.id);
+    if (!b) return [];
+    const d = Math.hypot(i.position.x - b.position.x, i.position.z - b.position.z);
+    const rot = Math.abs(((i.rotationY - b.rotationY + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) * 180 / Math.PI;
+    return [{ id: i.id, m: Math.round(d * 1000) / 1000, deg: Math.round(rot * 10) / 10 }];
+  });
+  const moved = moves.filter((x) => x.m > 0.05 || x.deg > 5);
+  return { maxM: Math.max(0, ...moves.map((x) => x.m)), maxDeg: Math.max(0, ...moves.map((x) => x.deg)), moved: moved.map((x) => x.id).sort(), moves };
+};
+/** Floor-start cases whose final scene moves pieces today (measured 2026-12-02; Phase 2 does not change placement). */
+// Flags off (greedy L1 only) throws the floor-passing start away like GOOD_START: every piece moves (TV unit 4.67 m to the other wall), and
+// the final fails the gate (chairPullout chair-1/chair-3 0.55, zones.separation 0.029 m). Flags on keeps every piece exactly where it was.
+const FLOOR_OFF_MOVES = 'all 8 pieces move (max 4.672 m); final gate floor: chairPullout x2, zones.separation 0.029 m';
+const KNOWN_MOVES: Record<string, string> = { 'floor|as-sent|flags-off': FLOOR_OFF_MOVES, 'floor|clean|flags-off': FLOOR_OFF_MOVES };
+const floorCases: Case[] = (['as-sent', 'clean'] as const).flatMap((relations) => (['on', 'off'] as const).map((flags) => ({ start: 'floor' as const, relations, flags })));
+describe('floor-passing good start (GOOD_START_FLOOR): precondition', () => {
+  it('the start passes the gate (functional.ok, floorCount 0, no violation) and every designer check', async () => {
+    const { r } = await run({ start: 'floor', relations: 'clean', flags: 'off' });
+    const gate = evaluateLayoutQuality(r.start, { room: r.room, products: r.dims, mode: 'full' });
+    expect(gate.geometric.ok).toBe(true);
+    expect(gate.functional.ok).toBe(true);
+    expect(gate.metrics.floorCount).toBe(0);
+    expect(gate.functional.violations).toEqual([]);
+    const m = metricsOf(r, 'start');
+    for (const check of CHECKS) expect(check.ok(m), `${check.name}: ${check.show(m)}`).toBe(true);
+  });
+});
+describe.each(floorCases)('floor-passing good start: relations $relations, flags $flags', (c) => {
+  const key = keyOf(c);
+  it('hard safety: every piece kept and placed, no BLOCK, no overlap, openings reachable', async () => {
+    const { r, m } = await run(c);
+    expect(r.failure).toBeNull();
+    expect(m.lost).toEqual([]);
+    expect(m.placed).toBe(8);
+    expect(m.blockIssues, m.issues.join(' ')).toEqual([]);
+    expect(m.overlapIssues, m.issues.join(' ')).toEqual([]);
+    expect(m.inaccessibleOpeningIds).toEqual([]);
+  });
+  it('designer checks and the gate on the final scene are recorded', async () => {
+    const { r, m } = await run(c);
+    (metrics[key] as Record<string, unknown>).designerChecks = Object.fromEntries(CHECKS.map((x) => [x.name, { ok: x.ok(m), value: x.show(m) }]));
+    (metrics[key] as Record<string, unknown>).movement = movementOf(r);
+    expect(gateOf(r).geometricOk).toBe(true);
+  });
+  (KNOWN_MOVES[key] ? it.fails : it)('good start preserved: no piece moves more than 5 cm or turns more than 5 deg', async () => {
+    const { r } = await run(c);
+    const mv = movementOf(r);
+    expect(mv.moved, `${JSON.stringify(mv.moves)}${KNOWN_MOVES[key] ? ` (known: ${KNOWN_MOVES[key]})` : ''}`).toEqual([]);
+  });
+});
+
+/*
+ * AI-33 Phase 2 graph arm (design 7, 8.5 I5): AI_RELATION_GRAPH=shadow with the observer. The final scene and the warnings are identical to
+ * the same flags without the graph (placement unchanged), and the 'hard-check' event carries the graph trace (capture-safe).
+ */
+const graphPairs = (['good', 'bad', 'floor'] as const).flatMap((start) => ([['on', 'on-graph'], ['off', 'off-graph']] as const).map(([base, graph]) => ({ start, base, graph })));
+describe.each(graphPairs)('relation graph shadow: $start start, $graph vs $base', ({ start, base, graph }) => {
+  it('placement unchanged; the trace has nodes / roles / edges / groups / unresolved / unsatisfied / diff / ms', async () => {
+    const without = await run({ start, relations: 'as-sent', flags: base });
+    const withGraph = await run({ start, relations: 'as-sent', flags: graph });
+    expect(tracedGraph(without.r)).toBeNull();
+    expect(JSON.stringify(withGraph.r.final)).toBe(JSON.stringify(without.r.final));
+    expect(withGraph.r.warnings).toEqual(without.r.warnings);
+    expect(withGraph.r.failure).toBe(without.r.failure);
+    const t = tracedGraph(withGraph.r) as Record<string, any> | null;
+    expect(t, 'graph trace on hard-check').not.toBeNull();
+    expect(t!.error, JSON.stringify(t)).toBeUndefined();
+    expect(t).toMatchObject({ v: 1, mode: 'shadow' });
+    for (const k of ['nodes', 'edges', 'groups', 'unresolved', 'unsatisfied']) expect(Array.isArray(t![k]), k).toBe(true);
+    expect(t!.counts.nodes).toBe(8);
+    expect(t!.counts.roles).toBeGreaterThan(0);
+    expect(t!.counts.edges).toBeGreaterThan(0);
+    expect(t!.groups.map((g: { kind: string }) => g.kind).sort()).toEqual(['dining', 'seating']);
+    expect(t!.diff).toHaveProperty('unexplained');
+    expect(typeof t!.ms.build).toBe('number');
+    expect(captureSafe(t)).toEqual(t);
+    (metrics[keyOf({ start, relations: 'as-sent', flags: graph })] as Record<string, unknown>).graph = t;
   });
 });
 

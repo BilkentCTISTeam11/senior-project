@@ -1,16 +1,16 @@
-import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
-import { effectiveCapturedObjects } from '../capturedEdits';
-import { convexPolygonsOverlap, footprintCorners, placedItemRotationY, polygonDistance, segmentHitsConvex } from '../geometry';
-import { itemDims } from '../itemDims';
-import { structureCorners } from '../structures';
-import { footprintOf, isCapturedFloorObstacle, productKind, validateScene, type ProductDims, type ValidationResult } from '../validation';
-import { BEDROOM_BED, evaluateBedroomLayout } from './bedroomScoring';
-import { DESIGN_STANDARDS as DS, tvPreferredDistanceM, type Range } from './designStandards';
-import { chairPulloutM } from './diningArchetypes';
-import { PAIR_OFFSETS, preferredFacingAngle } from './effective';
+import type { RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
+import { polygonDistance } from '../geometry';
+import { validateScene, type ProductDims, type ValidationResult } from '../validation';
+import { BEDROOM_BED } from './bedroomScoring';
+import { DESIGN_STANDARDS as DS, type Range } from './designStandards';
+import { chairAtTable, tableFrameOf } from './diningMeasure';
+import {
+  bedMetrics, bestViewFocal, buildPieces, chairFacingDeg, closestSolids, coffeeAlong, coffeeAlongBreached, coffeeLateral, deg, EPS,
+  EXCESS_UNIT, excessOf, keyOf, outside, pickViewer, POSE_EPS, pulloutOf, RANK, screenOf, sightLineBlockers, stationaryShapes, towardsDeg,
+  tvDistanceBand, tvFocals, viewAngle, WORSE_EPS, type Piece,
+} from './graph/measures';
 import { detectGroups, type LayoutGroup } from './groups';
 import type { LayoutRelation } from './relations';
-import { angleError } from './scoring';
 import { layoutUnreachableOpenings } from './solve';
 import type { LayoutInput } from './types';
 
@@ -53,6 +53,22 @@ export interface QualityViolation {
   status?: 'new' | 'worse' | 'preexisting' | 'outOfScope';
   /** English, debug only (`captureSafe` redacts `message` keys in traces). */
   message?: string;
+  /*
+   * AI-33 Phase 2 (design 5.1): ADDITIVE graph fields, set only by the relation-graph evaluator (graph/evaluate.ts). This module never
+   * sets them, so legacy report JSON is unchanged (absent keys are omitted).
+   */
+  /** The relation template that produced the violation. */
+  templateId?: string;
+  /** The graph group of the edge (`'g:' + kind + ':' + hash`). */
+  groupId?: string;
+  /** Who asserted the intended edge (graph `Provenance`). */
+  provenance?: 'user' | 'llmRelation' | 'template' | 'sceneContext' | 'engine';
+  /** The template's DESIGN_STANDARDS path. */
+  standard?: string;
+  /** excess / EXCESS_UNIT[unit], >= 0. */
+  magnitude?: number;
+  /** The intended edge id (`'e:' + hash`). */
+  edgeId?: string;
 }
 
 export interface QualityContext {
@@ -79,32 +95,14 @@ export interface LayoutQualityReport {
   metrics: { floorCount: number; comfortCount: number; aestheticCount: number; floorExcess: number; groups: number; ms?: number };
 }
 
-const FOCAL_SEARCH_M = 6;
-const WORSE_EPS: Record<QualityUnit, number> = { m: 0.05, deg: 5, count: 0, bool: Infinity };
-const EXCESS_UNIT: Record<QualityUnit, number> = { m: 0.5, deg: 30, count: 1, bool: 1 };
-const RANK: Record<QualitySeverity, number> = { aesthetic: 1, comfort: 2, floor: 3 };
-const POSE_EPS = 1e-6, EPS = 1e-6;
+// The measures, gate constants (FOCAL_SEARCH_M, WORSE_EPS, EXCESS_UNIT, RANK, EPS) and excessOf / keyOf live in graph/measures.ts
+// (AI-33 Phase 2 design 2.5: extracted without behaviour change, shared with the graph evaluator).
 const TV_UNIT = 'tv-unitesi', TV = 'televizyon';
+const TV_SLUGS = { unit: TV_UNIT, tv: TV };
 const now = () => globalThis.performance?.now?.() ?? Date.now();
-const deg = (rad: number) => (rad * 180) / Math.PI;
-const outside = (v: number, [lo, hi]: Range) => v < lo - EPS || v > hi + EPS;
 
-interface Piece {
-  item: PlacedItem; dims: ProductDims; slug: string; floor: boolean; rug: boolean;
-  shape: Vec2[]; rot: number; face: Vec2; c: Vec2;
-}
-
-/** How far a violation's measure lies beyond its limit (a number limit is met on the other side, so the distance is the excess). */
-function excessOf(v: QualityViolation): number {
-  const { measured, limit, unit } = v.evidence;
-  if (unit === 'bool') return 1;
-  if (typeof limit === 'number') return Math.abs(measured - limit);
-  return Math.max(0, limit[0] - measured, measured - limit[1]);
-}
-/** Baseline matching key: rule + anchor / item; a pairwise rule uses the sorted anchor pair (its first two ids). */
-const keyOf = (v: QualityViolation) => `${v.ruleId}|${v.ruleId === 'zones.separation' ? v.itemIds.slice(0, 2).join(',') : v.itemIds[0]}`;
-
-function geometricOf(scene: SceneDocument, ctx: QualityContext): LayoutQualityReport['geometric'] {
+/** The hard check part of the report (BLOCK issues + unreachable openings); exported for the graph evaluator (same semantics). */
+export function geometricOf(scene: SceneDocument, ctx: QualityContext): LayoutQualityReport['geometric'] {
   if (ctx.geometric === false) return { ok: true, issues: [] };
   const validation = ctx.geometric?.validation ?? validateScene(ctx.room, scene, ctx.products);
   const unreachable = ctx.geometric?.unreachableOpeningIds ?? layoutUnreachableOpenings({ room: ctx.room, products: ctx.products }, scene);
@@ -124,20 +122,9 @@ function rawViolations(scene: SceneDocument, ctx: QualityContext): { violations:
     const tail = [...new Set(rest)].filter((id) => !head.includes(id)).sort();
     out.push({ ruleId, severity, itemIds: [...head, ...tail], evidence: { measured, limit, unit }, ...(message ? { message } : {}) });
   };
-  const pieces = new Map<string, Piece>();
-  for (const item of scene.items) {
-    const dims = itemDims(item, ctx.products);
-    if (!dims) continue;
-    const rot = placedItemRotationY(item, polygon);
-    pieces.set(item.id, {
-      item, dims, slug: dims.categorySlug ?? '', floor: item.anchor === 'FLOOR' && !item.parentItemId,
-      rug: item.anchor === 'FLOOR' && productKind(dims, 'FLOOR') === 'rug',
-      shape: footprintCorners(footprintOf(item, dims, polygon)), rot, face: [Math.sin(rot), Math.cos(rot)], c: [item.position.x, item.position.z],
-    });
-  }
+  const pieces = buildPieces(scene, ctx.room, ctx.products);
   const all = [...pieces.values()];
-  const towards = (p: Piece, target: Vec2) => deg(angleError(p.rot, Math.atan2(target[0] - p.c[0], target[1] - p.c[1])));
-  const frontOf = (p: Piece): Vec2 => [p.c[0] + (p.face[0] * p.dims.depth) / 2, p.c[1] + (p.face[1] * p.dims.depth) / 2];
+  const towards = towardsDeg;
   const groups = detectGroups(scene.items.map((i) => ({ id: i.id, productId: i.productId, anchor: i.anchor })), ctx.products, ctx.relations ?? []);
   const groupOf = new Map<string, LayoutGroup>();
   for (const g of groups) { groupOf.set(g.anchor, g); for (const m of g.members) groupOf.set(m.id, g); }
@@ -146,10 +133,7 @@ function rawViolations(scene: SceneDocument, ctx: QualityContext): { violations:
 
   // ---- seating -------------------------------------------------------------------------------------------------------------------------
   // TV focals: a FLOOR TV unit; a TV standing on a TV unit resolves to the unit; any other TV (on the wall, a sideboard or the floor) is one.
-  const tvFocals = all.filter((p) => (p.slug === TV_UNIT && p.floor)
-    || (p.slug === TV && !(p.item.parentItemId && pieces.get(p.item.parentItemId)?.slug === TV_UNIT)));
-  const screenOf = (f: Piece): Vec2 => frontOf(f);
-  const tvWidthOf = (f: Piece) => f.slug === TV ? f.dims.width : all.find((p) => p.slug === TV && p.item.parentItemId === f.item.id)?.dims.width;
+  const focals = tvFocals(all, pieces, TV_SLUGS);
   const seating = groups.filter((g) => g.type === 'seating' && pieces.get(g.anchor)?.floor);
   const seatsOf = (g: LayoutGroup) => [pieces.get(g.anchor)!, ...role(g, 'armchair')];
   // A group without an edge-joined focal takes the TV its anchor looks at best (within the search radius). Several groups sharing one TV:
@@ -160,18 +144,9 @@ function rawViolations(scene: SceneDocument, ctx: QualityContext): { violations:
     const anchor = pieces.get(g.anchor)!;
     const member = role(g, 'focal')[0];
     if (member) { focalOf.set(g, { focal: member, edge: true }); continue; }
-    const best = tvFocals
-      .filter((f) => Math.hypot(f.c[0] - anchor.c[0], f.c[1] - anchor.c[1]) <= FOCAL_SEARCH_M + EPS)
-      .map((f) => ({ f, a: towards(anchor, screenOf(f)) }))
-      .sort((x, y) => x.a - y.a || (x.f.item.id < y.f.item.id ? -1 : 1))[0];
-    if (best) focalOf.set(g, { focal: best.f, edge: false });
+    const best = bestViewFocal(anchor, focals);
+    if (best) focalOf.set(g, { focal: best, edge: false });
   }
-  const viewAngle = (s: Piece, f: Piece) => {
-    const front = frontOf(s), screen = screenOf(f), to: Vec2 = [screen[0] - front[0], screen[1] - front[1]];
-    const distance = Math.hypot(to[0], to[1]);
-    const off = deg(Math.acos(Math.max(-1, Math.min(1, (to[0] * s.face[0] + to[1] * s.face[1]) / (distance || 1)))));
-    return { front, screen, to, distance, off };
-  };
   const primary = new Set<LayoutGroup>();
   for (const f of new Set([...focalOf.values()].map((x) => x.focal))) {
     const claim = seating.filter((g) => focalOf.get(g)?.focal === f);
@@ -196,25 +171,20 @@ function rawViolations(scene: SceneDocument, ctx: QualityContext): { violations:
           if (anchorView.off > A.conversationFloor + EPS) add('seating.focalFacing', 'floor', [anchor.item.id], [focal.item.id], anchorView.off, A.conversationFloor, 'deg', 'main seat turned away from the TV');
         } else {
           // The viewer: the anchor when it watches within the cone, else the best-facing seat (generator `mainView`).
-          const viewer = anchorView.off <= A.floor + EPS ? anchor
-            : [...seats].sort((a, b) => views.get(a)!.off - views.get(b)!.off || b.dims.width * b.dims.depth - a.dims.width * a.dims.depth)[0]!;
+          const viewer = pickViewer(anchor, seats, views, A.floor);
           const v = views.get(viewer)!;
           if (v.off > A.floor + EPS) add('seating.focalFacing', 'floor', [viewer.item.id], [focal.item.id], v.off, A.floor, 'deg', 'no seat faces the TV');
           for (const s of seats) {
             const off = views.get(s)!.off;
             if (s !== viewer && off > A.floor + EPS) add('seating.focalFacing', 'comfort', [s.item.id], [focal.item.id], off, A.floor, 'deg', 'seat does not face the TV');
           }
-          if (outside(v.distance, DS.tvViewing.distanceM.floor)) add('seating.focalDistance', 'floor', [viewer.item.id], [focal.item.id], v.distance, DS.tvViewing.distanceM.floor, 'm');
-          else {
-            const band = tvPreferredDistanceM(tvWidthOf(focal)), pref = DS.tvViewing.distanceM.preferred;
-            const lo = Math.max(band[0], pref[0]), hi = Math.min(band[1], pref[1]);
-            const comfort: Range = lo <= hi ? [lo, hi] : pref;
-            if (outside(v.distance, comfort)) add('seating.focalDistance', 'comfort', [viewer.item.id], [focal.item.id], v.distance, comfort, 'm');
-          }
+          // Owner decision 2026-12-01 (D4): the screen-size-aware band. floor = the minimum functional requirement (never clipped);
+          // comfort = the preferred band, clipped to the depth the room offers along the TV's axis (`tvAvailableDepthM`).
+          const dist = tvDistanceBand(polygon, all, TV_SLUGS, focal, viewer, v);
+          if (outside(v.distance, dist.floor)) add('seating.focalDistance', 'floor', [viewer.item.id], [focal.item.id], v.distance, dist.floor, 'm');
+          else if (outside(v.distance, dist.preferred)) add('seating.focalDistance', 'comfort', [viewer.item.id], [focal.item.id], v.distance, dist.preferred, 'm');
           // A member of another group (never a rug) or a tall ungrouped item between the viewer and the screen.
-          const blockers = all.filter((p) => p.floor && !p.rug && !own.has(p.item.id) && p !== focal
-            && (groupOf.has(p.item.id) || p.dims.height >= DS.tvViewing.sightLineBlockerMinHeightM)
-            && segmentHitsConvex(v.front, v.screen, p.shape));
+          const blockers = sightLineBlockers(all, own, focal, v.front, v.screen, (id) => groupOf.has(id));
           if (blockers.length) add('seating.sightLine', 'floor', [viewer.item.id], [focal.item.id, ...blockers.map((p) => p.item.id)], 1, 0, 'bool', 'sight line to the TV blocked');
         }
       } else if (intent === 'tv') {
@@ -240,17 +210,14 @@ function rawViolations(scene: SceneDocument, ctx: QualityContext): { violations:
         let along: { value: number; limit: Range } | undefined;
         if (s === anchor && focal) {
           // Living floor (living-guard.ts): the coffee centre lies in front of the sofa front edge and short of the screen, along the sofa axis.
-          const front = frontOf(s), screen = screenOf(focal);
-          const value = (coffee.c[0] - front[0]) * s.face[0] + (coffee.c[1] - front[1]) * s.face[1];
-          const screenAlong = (screen[0] - front[0]) * s.face[0] + (screen[1] - front[1]) * s.face[1];
-          if (value <= 0 || value >= screenAlong) along = { value, limit: [0, screenAlong] };
+          const a = coffeeAlong(s, coffee, focal);
+          if (coffeeAlongBreached(a)) along = { value: a.value, limit: [0, a.screenAlong] };
         }
         if (outside(gap, gapM.floor)) add('seating.coffeeGap', 'floor', [s.item.id], [coffee.item.id], gap, gapM.floor, 'm');
         else if (along) add('seating.coffeeGap', 'floor', [s.item.id], [coffee.item.id], along.value, along.limit, 'm', 'coffee table not between the sofa and the TV');
         else if (outside(gap, gapM.preferred)) add('seating.coffeeGap', 'comfort', [s.item.id], [coffee.item.id], gap, gapM.preferred, 'm');
         else if (s === anchor) {
-          const rel: Vec2 = [coffee.c[0] - s.c[0], coffee.c[1] - s.c[1]];
-          const lateral = Math.abs(rel[0] * s.face[1] - rel[1] * s.face[0]);
+          const lateral = coffeeLateral(s, coffee);
           if (lateral > DS.coffeeTable.lateralFreeM + EPS) add('seating.coffeeGap', 'aesthetic', [s.item.id], [coffee.item.id], lateral, DS.coffeeTable.lateralFreeM, 'm', 'coffee table off the sofa axis');
         }
       }
@@ -259,31 +226,28 @@ function rawViolations(scene: SceneDocument, ctx: QualityContext): { violations:
 
   // ---- dining / desk ---------------------------------------------------------------------------------------------------------------------
   let stationary: Vec2[][] | undefined;
-  const stationaryShapes = () => stationary ??= [
-    ...effectiveCapturedObjects(ctx.room, scene).filter(isCapturedFloorObstacle)
-      .map((c) => footprintCorners({ cx: c.position.x, cz: c.position.z, width: c.width, depth: c.depth, rotationY: c.rotationY })),
-    ...(ctx.room.structures ?? []).map(structureCorners),
-  ];
+  const stationaryOnce = () => stationary ??= stationaryShapes(ctx.room, scene);
   const engineInput = { room: ctx.room, scene, products: ctx.products } as LayoutInput;
   const D = DS.dining;
   const preferredCosDeg = deg(Math.acos(D.chairFacing.preferredMinCos));
   for (const g of groups.filter((x) => (x.type === 'dining' || x.type === 'desk') && pieces.get(x.anchor)?.floor)) {
     const table = pieces.get(g.anchor)!;
+    const frame = tableFrameOf(table.item, table.dims, polygon);
     for (const s of role(g, 'seat')) {
-      // Cohesion measure (cohesion.ts): min(angle to the table centre, angle to the table side's normal), so a 3+3 table's outer chairs pass.
-      const tucks = productKind(s.dims, 'FLOOR') === 'chair' && productKind(table.dims, 'FLOOR') === 'table';
-      const pair = { rule: 'seat' as const, target: table.item.id, offsetM: tucks ? PAIR_OFFSETS.tuck : s.dims.depth / 2 + PAIR_OFFSETS.solidSeatGap };
-      const preferred = preferredFacingAngle(engineInput, scene, { facing: table.item.id, pair }, s.dims, s.c);
-      const facing = Math.min(towards(s, table.c), preferred === undefined ? Infinity : deg(angleError(s.rot, preferred)));
+      // D5 (owner decision 2026-12-01): the shared measure (diningMeasure.ts), min(angle to the table centre, angle to the table side's
+      // normal), so a 3+3 table's outer chairs pass; the API guard uses the same helper.
+      const facing = chairFacingDeg(engineInput, scene, s, table, 'legacyMin');
       if (facing > D.chairFacing.floorDeg + EPS) add('dining.chairFacing', 'floor', [s.item.id], [table.item.id], facing, D.chairFacing.floorDeg, 'deg');
       else if (facing > preferredCosDeg + EPS) add('dining.chairFacing', 'comfort', [s.item.id], [table.item.id], facing, preferredCosDeg, 'deg');
-      const gap = polygonDistance(s.shape, table.shape);
-      if (gap > D.chairEdgeGapM.floorMax + EPS) add('dining.chairTucked', 'floor', [s.item.id], [table.item.id], gap, D.chairEdgeGapM.floorMax, 'm');
-      else if (gap > D.chairEdgeGapM.preferredMax + EPS) add('dining.chairTucked', 'comfort', [s.item.id], [table.item.id], gap, D.chairEdgeGapM.preferredMax, 'm');
-      else if (convexPolygonsOverlap(s.shape, table.shape)) add('dining.chairTucked', 'comfort', [s.item.id], [table.item.id], 1, 0, 'bool', 'chair overlaps the table');
+      // D3 (owner decision 2026-12-01): the signed front offset (`dining.chairFrontOffsetM`): too far out is floor / comfort; a tuck within
+      // the geometric limit (`diningTuckLimitM`) is the preferred default and no violation; deeper than the limit is a comfort defect.
+      const at = chairAtTable(s.item, s.dims, frame, table.dims, polygon), o = D.chairFrontOffsetM;
+      if (at.offsetM > o.floorMax + EPS) add('dining.chairTucked', 'floor', [s.item.id], [table.item.id], at.offsetM, o.floorMax, 'm');
+      else if (at.offsetM > o.preferredMax + EPS) add('dining.chairTucked', 'comfort', [s.item.id], [table.item.id], at.offsetM, o.preferredMax, 'm');
+      else if (at.overTuckM > EPS) add('dining.chairTucked', 'comfort', [s.item.id], [table.item.id], at.offsetM, 0 - at.tuckLimitM, 'm', 'chair pushed further under the table than its geometry permits');
       if (g.type !== 'dining') continue;
-      const blockers = [...stationaryShapes(), ...all.filter((p) => p.floor && !p.rug && p !== s).map((p) => p.shape)];
-      const pullout = chairPulloutM(s.item, s.dims, polygon, blockers);
+      // Pull-out clearance from the seated reference pose (a tucked chair also needs its travel back to it clear).
+      const pullout = pulloutOf(s, all, stationaryOnce(), polygon, at.travelM);
       if (pullout < D.pulloutM.hard - EPS) add('dining.chairPullout', 'floor', [s.item.id], [table.item.id], pullout, D.pulloutM.hard, 'm');
       else if (pullout < D.pulloutM.preferred - EPS) add('dining.chairPullout', 'comfort', [s.item.id], [table.item.id], pullout, D.pulloutM.preferred, 'm');
     }
@@ -295,11 +259,7 @@ function rawViolations(scene: SceneDocument, ctx: QualityContext): { violations:
     for (let j = i + 1; j < groups.length; j++) {
       const a = groups[i]!, b = groups[j]!;
       if (a.type === b.type) continue;
-      let best = { gap: Infinity, ids: [] as string[] };
-      for (const p of solids.get(a)!) for (const q of solids.get(b)!) {
-        const gap = polygonDistance(p.shape, q.shape);
-        if (gap < best.gap) best = { gap, ids: [p.item.id, q.item.id] };
-      }
+      const best = closestSolids(solids.get(a)!, solids.get(b)!);
       if (!Number.isFinite(best.gap)) continue;
       const pair = [a.anchor, b.anchor].sort();
       const sep = DS.zones.separationM;
@@ -319,7 +279,7 @@ function rawViolations(scene: SceneDocument, ctx: QualityContext): { violations:
   const beds = all.filter((p) => p.slug === BEDROOM_BED);
   if (beds.length === 1 && (!ctx.scope || ctx.scope.has(beds[0]!.item.id))) {
     const bed = beds[0]!;
-    const evaluation = evaluateBedroomLayout({ ...engineInput, fixtures: new Map(), requests: [], relations: { items: [] } }, scene.items);
+    const evaluation = bedMetrics(engineInput, scene.items);
     if (evaluation) {
       // Counts of free bed sides (definitional, not standards): at least one is the floor, both the comfort tier.
       const open = evaluation.metrics.sideOpen ?? 0;
@@ -339,6 +299,17 @@ function rawViolations(scene: SceneDocument, ctx: QualityContext): { violations:
 export function evaluateLayoutQuality(scene: SceneDocument, context: QualityContext): LayoutQualityReport {
   const t0 = now();
   const { violations: raw, groups } = rawViolations(scene, context);
+  const report = reportOf(scene, context, raw, groups);
+  report.metrics.ms = Math.round((now() - t0) * 1000) / 1000;
+  return report;
+}
+
+/**
+ * Scope and baseline semantics of the gate (design D2 section 4) over raw violations: 'full' = in scope and not at input; 'targeted' /
+ * 'place' = in scope and new or worse than the baseline (`keyOf` matching). Exported (AI-33 Phase 2) so the graph evaluator applies the
+ * identical semantics to its legacy-mapped violations.
+ */
+export function applyScope(raw: readonly QualityViolation[], scene: SceneDocument, context: QualityContext): { counted: QualityViolation[]; ignored: QualityViolation[] } {
   const inScope = (v: QualityViolation) => !context.scope || v.itemIds.some((id) => context.scope!.has(id));
   const counted: QualityViolation[] = [], ignored: QualityViolation[] = [];
   if (context.mode === 'full') {
@@ -367,6 +338,12 @@ export function evaluateLayoutQuality(scene: SceneDocument, context: QualityCont
       else ignored.push({ ...v, status: 'preexisting' });
     }
   }
+  return { counted, ignored };
+}
+
+/** The report (without `ms`) of raw violations: `applyScope`, the geometric part and the metrics. Shared with the graph evaluator. */
+export function reportOf(scene: SceneDocument, context: QualityContext, raw: readonly QualityViolation[], groups: number): LayoutQualityReport {
+  const { counted, ignored } = applyScope(raw, scene, context);
   const floors = counted.filter((v) => v.severity === 'floor');
   const report: LayoutQualityReport = {
     geometric: geometricOf(scene, context),
@@ -379,7 +356,6 @@ export function evaluateLayoutQuality(scene: SceneDocument, context: QualityCont
       groups,
     },
   };
-  report.metrics.ms = Math.round((now() - t0) * 1000) / 1000;
   return report;
 }
 

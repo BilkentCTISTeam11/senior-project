@@ -40,6 +40,14 @@ function dining(tx: number, tz: number): BenchItem[] {
 export const GOOD_START = (): BenchItem[] => [
   ...dining(2.5, 1.8), item('sofa', P.sofa, 0.47861434195061814, 4.875, H), item('unit', P.tvUnit176, 4.7994743655359, 4.875, -H), tvOn('tv', 'unit', 4.7994743655359, 4.875, -H),
 ];
+/**
+ * AI-33 Phase 2 (design 8.4): a good start with NO gate violation and every designer check green. GOOD_START (sofa back on the west
+ * wall) is 3.64 m front-to-screen: inside the D4 floor band but a comfort focalDistance (band 1.56-2.60 m for the 0.906 m TV) and outside
+ * the bench's 1.5-3.5 m check. Here only the sofa moves: it floats at x 1.92 (same z 4.875, still facing east), 2.25 m from the screen;
+ * the dining group stays at (2.5, 1.8), the TV unit + TV stay on the east wall. Measured 2026-12-02: functional.ok, 0 violations, sofa 0 deg,
+ * sight line clear, chairs 21.6 deg / 0.060 m / pull-out 1.2 m, living-dining 1.43 m (asserted in exact-scenario-7.spec.ts).
+ */
+export const GOOD_START_FLOOR = (): BenchItem[] => GOOD_START().map((i) => (i.id === 'sofa' ? { ...i, position: { ...i.position, x: 1.92 } } : i));
 /** BAD start (capture 0a300935): dining group in the middle at (3.05, 3.05), sofa (1.25, 6.02, pi) on the window wall, TV unit + TV (2.7, 0.2, 0) on the door wall. */
 export const BAD_START = (): BenchItem[] => [
   item('table', P.table130, 3.0500236564455734, 3.0500011086463936, H),
@@ -139,17 +147,19 @@ export const GOOD_CLEAN: Script = (c) => {
  * a bench run with `quality.floor:active` arms the gate here too); 'active' = 'on' with the gate enforcing (`quality.floor:active`);
  * 'on-gate-off' = 'on' with the gate switched off (`quality.floor:off`), the reference for "shadow changes nothing"; 'off' = code defaults;
  * 'on-context' = 'on' + AI_RELATIONS_CONTEXT=1 (the moved items' current poses in the relations message).
+ * 'on-graph' / 'off-graph' = 'on' / 'off' + AI_RELATION_GRAPH=shadow (AI-33 Phase 2: the relation graph traced on 'hard-check'; placement unchanged).
  */
-export type FlagState = 'on' | 'off' | 'active' | 'on-gate-off' | 'on-context';
-const FLAG_KEYS = ['AI_SEATING_GROUPS', 'AI_DESIGN_RULES', 'AI_DESIGN_RULES_OVERRIDES', 'AI_SEATING_GENERATOR', 'AI_PLACE_VIA_GENERATOR', 'AI_PLACE_MIXED_DINING', 'AI_RELATIONS_CONTEXT'] as const;
+export type FlagState = 'on' | 'off' | 'active' | 'on-gate-off' | 'on-context' | 'on-graph' | 'off-graph';
+const FLAG_KEYS = ['AI_SEATING_GROUPS', 'AI_DESIGN_RULES', 'AI_DESIGN_RULES_OVERRIDES', 'AI_SEATING_GENERATOR', 'AI_PLACE_VIA_GENERATOR', 'AI_PLACE_MIXED_DINING', 'AI_RELATIONS_CONTEXT', 'AI_RELATION_GRAPH'] as const;
 const SHELL_OVERRIDES = process.env.AI_DESIGN_RULES_OVERRIDES;
 /** The process environment is global: runs are serialised through this chain. */
 let chain: Promise<unknown> = Promise.resolve();
 async function withFlags<T>(flags: FlagState, body: () => Promise<T>): Promise<T> {
   const saved = FLAG_KEYS.map((k) => [k, process.env[k]] as const);
   for (const k of FLAG_KEYS) delete process.env[k];
-  if (flags !== 'off') Object.assign(process.env, { AI_SEATING_GROUPS: 'true', AI_DESIGN_RULES: 'active' });
-  if (flags === 'on' && SHELL_OVERRIDES) process.env.AI_DESIGN_RULES_OVERRIDES = SHELL_OVERRIDES;
+  if (flags !== 'off' && flags !== 'off-graph') Object.assign(process.env, { AI_SEATING_GROUPS: 'true', AI_DESIGN_RULES: 'active' });
+  if (flags === 'on-graph' || flags === 'off-graph') process.env.AI_RELATION_GRAPH = 'shadow';
+  if ((flags === 'on' || flags === 'on-graph') && SHELL_OVERRIDES) process.env.AI_DESIGN_RULES_OVERRIDES = SHELL_OVERRIDES;
   if (flags === 'active') process.env.AI_DESIGN_RULES_OVERRIDES = 'quality.floor:active';
   if (flags === 'on-gate-off') process.env.AI_DESIGN_RULES_OVERRIDES = 'quality.floor:off';
   if (flags === 'on-context') process.env.AI_RELATIONS_CONTEXT = '1';
@@ -319,3 +329,6 @@ export function tracedGate(run: Run): { mode: string; ok: boolean; floor: string
 }
 /** The seating record's per-decision gate verdicts (`qualityShadow`). */
 export const shadowEntries = (run: Run): unknown[] => ((run.events.find((e) => e.phase === 'seating')?.seating as { qualityShadow?: unknown[] } | undefined)?.qualityShadow ?? []);
+/** AI-33 Phase 2: the relation graph shadow the pipeline traced on 'hard-check' (absent unless AI_RELATION_GRAPH=shadow). */
+export const tracedGraph = (run: Run): Record<string, unknown> | null =>
+  (run.events.find((e) => e.phase === 'hard-check')?.graph as Record<string, unknown> | undefined) ?? null;

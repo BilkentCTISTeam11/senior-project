@@ -224,7 +224,7 @@ async function generate(extra: Record<string, unknown>) {
 
 describe('rearrange: a TV living set next to a dining group (capture 013a8fe84f86bf93)', () => {
   /** Every designer check of a joint plan (owner decision A): numbers in the comments are the reference room's measured values. */
-  function expectJointPlan(items: PlacedItem[], dims: ReadonlyMap<string, ProductDims>, events: ProposalTrace[]) {
+  function expectJointPlan(items: PlacedItem[], dims: ReadonlyMap<string, ProductDims>, events: ProposalTrace[], guardResult = 0) {
     const m = livingMeasures(items, dims);
     const by = (id: string) => items.filter((i) => i.productId === id);
     const shape = (i: PlacedItem) => footprintCorners(footprintOf(i, dims.get(i.productId)!, room.floorPolygon));
@@ -265,7 +265,9 @@ describe('rearrange: a TV living set next to a dining group (capture 013a8fe84f8
     }
     const record = seatRecord(events)!;
     expect(record).toMatchObject({ outcome: 'COMMITTED', group: 'mixed', groups: { dining: { outcome: 'GENERATED' }, seating: { outcome: 'GENERATED' } },
-      jointZoning: { split: 'z-min:0.4', keptDiningReason: 'NO_FEASIBLE_CANDIDATE', guard: { result: 0 } } });
+      // D4 (owner decision 2026-12-01): the guard's preferred distance follows the 41" TV (1.56-2.60 m, was 1.8-3.5 m). The captured
+      // input's joint plan (unchanged) has its sofa 2.68 m from the TV, 8 cm past 2.60 m: 0.158 (was 0); the mirrored plan stays 0.
+      jointZoning: { split: 'z-min:0.4', keptDiningReason: 'NO_FEASIBLE_CANDIDATE', guard: { result: guardResult } } });
     expect(record.jointZoning!.guard.input).toBeGreaterThan(record.jointZoning!.guard.result);
     expect(record.notes).toContain('JOINT_ZONING:z-min:0.4');
     // The free re-solve with the dining group kept was tried first and rejected by the never-worse guard; the first joint pair then committed.
@@ -282,7 +284,7 @@ describe('rearrange: a TV living set next to a dining group (capture 013a8fe84f8
     expect(items.map((i) => i.id).sort()).toEqual([...spots, ...captured].map((i) => i.id).sort());
     // Before (FALLBACK_INPUT_KEPT): sofa on the west wall 3.64 m front to front from the TV, the dining group in the middle 0.09 m from the rug.
     // After: table (2.65, 1.45) with its chairs at the door end, sofa (1.41, 4.875) floating 0.93 m off the west wall, TV unit on the east wall.
-    expectJointPlan(items, dims, events);
+    expectJointPlan(items, dims, events, 0.158);
     expect(items.filter((i) => i.anchor !== 'CEILING')).toHaveLength(10);
   });
 

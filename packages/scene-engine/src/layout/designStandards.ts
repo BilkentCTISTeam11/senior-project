@@ -12,19 +12,23 @@
  *   metric     legacy diagnostic band that feeds a keep decision (cohesion, seat re-target). Kept as is so that no decision changes.
  *
  * Why differing numbers stay distinct (design D1 section 3; "consolidated" = one number, every copy now imports it):
- *   C1 TV distance     preserved as tiers: floor 1.5-3.5 m (living floor, solver VIEWING_BAND, cohesion), preferred 1.8-3.5 m (guard
- *                      comfort), generator band in TV diagonals (1.5-2.5 x d, soft 1.2-3.5 x d). The diagonal band can leave the metre
- *                      floor for TVs wider than 1.218 m or narrower than 0.87 m; clipping the generator is open decision B4. Only the
- *                      new gate's comfort tier uses the clipped band (`tvPreferredDistanceM`).
+ *   C1 TV distance     owner decision 2026-12-01 (D4, was open B4): screen-size-aware, see `tvViewingDistance`. The gate (focalDistance),
+ *                      the living guard (livingFloorCheck floor, livingDesignerScore preferred), cohesion (focal) and the generator
+ *                      (tvDistance cost: floor = soft band, preferred = zero-cost band, target = mid-band pull) all read it. Only the
+ *                      flags-off solver keeps the legacy fixed 1.5-3.5 m band (`solverBandM`: VIEWING_BAND / viewGap), because there it
+ *                      is a candidate heuristic (which wall can carry the TV, where a free TV stands) evaluated before the TV product
+ *                      is known to the pair, not a quality judgement.
  *   C2 Coffee gap      preserved as nested tiers of one range: hard >= 0.30 (generated), floor 0.30-0.55, preferred 0.35-0.50 (generator +
  *                      guard), target 0.45 (solver), metric 0.3-0.6 (cohesion: drives the seat re-target keep, so it is not narrowed).
  *   C3 Rug oversize    consolidated to the generator (owner decision 2026-11-30): at most 0.5 m past the group on each side, so at most
  *                      2 x 0.5 per axis. rugCoversSeats used a stale 0.3 m per axis total (B1, report-only change).
- *   C4 Chair facing    two tiers: floor 30 deg as min(angle to table centre, angle to side normal) (cohesion / new gate); preferred
- *                      cos >= 0.95 against the side normal (generator). The API guard keeps its centre-only angle (open decision B3).
- *   C5 Chair tuck      preserved: three different measures. Generator 0.06 m and guard 0.30 m are EDGE gaps (target / floorMax); the
- *                      solver's 0.1 m is the chair CENTRE outside the table edge (tucked). Unifying them changes every flag-off dining
- *                      layout (owner decision, not Phase 1).
+ *   C4 Chair facing    two tiers: floor 30 deg as min(angle to table centre, angle to its table side's normal), preferred cos >= 0.95
+ *                      against the side normal (generator). Owner decision 2026-12-01 (D5, was open B3): the API guard uses the same
+ *                      measure as cohesion and the gate (`diningChairFacingRad` in diningMeasure.ts, one helper for all three).
+ *   C5 Chair tuck      owner decision 2026-12-01 (D3): ONE measure everywhere, `dining.chairFrontOffsetM` (see there): the signed
+ *                      offset of the chair's front-edge centre from the table edge of its side (negative = under the table top).
+ *                      Solver default, generator pose, gate, guard and cohesion all use it; the pose target is partially tucked
+ *                      when the furniture geometry permits (`diningChairFrontTargetM`), else pulled out (the old generator pose).
  *   C6 Zone separation number consolidated (0.9 m preferred), populations preserved: generators measure solids only, the API guard
  *                      and joint zoning include the living rug. Chat place keeps its own 0.45 m (raising it rejects accepted layouts).
  *   C7 Walkway         consolidated: hard 0.6, comfort 0.8, generous 0.9 and the ladder 0.9/0.8/0.7/0.6. validation.ts (a lower
@@ -52,10 +56,16 @@ const deepFreeze = <T>(o: T): T => {
 
 export const DESIGN_STANDARDS = deepFreeze({
   tvViewing: {
-    /** Seat front-edge centre (or seat edge gap) to the TV unit front. floor = LIVING_FLOOR_LIMITS / VIEWING_BAND / COHESION focal. */
-    distanceM: { floor: [1.5, 3.5], preferred: [1.8, 3.5], target: 2.0, toleranceM: 0.1 },
-    /** Generator band in TV diagonals (diagonal = width / widthPerDiagonal; unknown TV: defaultDiagonalM). */
-    distanceInDiagonals: { preferred: [1.5, 2.5], soft: [1.2, 3.5], target: 2.0, targetSlope: 1.5, widthPerDiagonal: 0.87, defaultDiagonalM: 1.4 },
+    /**
+     * Owner decision 2026-12-01 (D4): the seat-to-TV distance (seat front-edge centre to the TV unit / screen front) in screen
+     * diagonals, see `tvViewingDistance`. diagonal = screen width / widthPerDiagonal (16:9); unknown screen: defaultDiagonalM (55");
+     * a TV unit without a TV carries a screen of unit width / unitWidthPerScreen. targetSlope: generator cost per diagonal off target.
+     */
+    distanceInDiagonals: { floor: [1.2, 3.5], preferred: [1.5, 2.5], target: 2.0, targetSlope: 1.5, widthPerDiagonal: 0.87, defaultDiagonalM: 1.4, unitWidthPerScreen: 1.5 },
+    /** Absolute bounds of the floor ends (tiny / huge screens): floor min within floorMin, floor max within floorMax. */
+    distanceClampM: { floorMin: [1.5, 2.0], floorMax: [3.0, 5.0] },
+    /** Legacy fixed band of the flags-off solver only (VIEWING_BAND, PAIR_OFFSETS.viewGap; see C1). Not a quality limit. */
+    solverBandM: { floor: [1.5, 3.5], target: 2.0, toleranceM: 0.1 },
     /** Fireplace / bare wall focal (generator). */
     nonTvDistanceM: { preferred: [2.0, 3.0], soft: [1.6, 3.6] },
     angleDeg: {
@@ -108,13 +118,37 @@ export const DESIGN_STANDARDS = deepFreeze({
     coverage: { metric: { coffeeShare: 0.8, sofaShare: 0.15 } },
   },
   dining: {
-    /** Chair front to table edge (edge gap). target = generator pose; preferredMax = cost-free; floorMax = membership and floor. */
-    chairEdgeGapM: { target: 0.06, preferredMax: 0.12, floorMax: 0.30 },
-    /** Solver default: the chair CENTRE this far outside the table edge (tucked; a different measure from chairEdgeGapM). */
-    tuckCentreOutsideEdgeM: 0.1,
+    /**
+     * Owner decision 2026-12-01 (D3): the ONE chair-to-table measure (solver, generator, gate, guard, cohesion). The signed offset of
+     * the chair's front-edge centre from the table edge of the chair's side, along that side's outward normal: positive = a gap in
+     * front of the chair, negative = the front edge that far under the table top.
+     *   tuckedTarget     default pose when the geometry permits (`diningTuckLimitM` > 0): neatly, partially tucked (8 cm under).
+     *   pulledOutTarget  the fallback pose and the seated reference pose of the pull-out clearance (the former generator gap 0.06).
+     *   preferredMax     cost-free up to here (pulled out stays a supported alternative); beyond it: comfort / generator cost.
+     *   floorMax         membership and floor: a chair further out is not at its table.
+     * The allowed band is [-diningTuckLimitM, preferredMax]; tucking deeper than the limit is a comfort defect (not a floor one: the
+     * validator's "chair centre outside the table top" rule is the geometric limit and stays in force).
+     */
+    chairFrontOffsetM: { tuckedTarget: -0.08, pulledOutTarget: 0.06, preferredMax: 0.12, floorMax: 0.30 },
+    /**
+     * Owner decision 2026-12-01 (D3): when the furniture geometry permits a tuck (`diningTuckLimitM`). Only catalogue data exists
+     * (width / depth / height, kinds); seat, arm and apron heights and the leg positions are unknown, so the rule is conservative:
+     *   minTableHeightM    the table is at dining / desk height (a coffee or side table never takes a chair seat);
+     *   maxDepthFraction   at most this share of the chair depth goes under (arms / apron unknown);
+     *   seatCentreMarginM  the chair centre stays this far outside the table edge (validator seat-centre rule, backrest clear);
+     *   legInsetM          the chair's whole width lies at least this far inside the side's ends: leg positions are unknown, so the chair
+     *                      must at least clear a corner leg of a typical 4-6 cm section (a chair reaching the table end is pulled out);
+     *   overTuckToleranceM measuring slack before a deeper tuck counts as a defect.
+     */
+    tuck: { minTableHeightM: 0.65, maxDepthFraction: 0.3, seatCentreMarginM: 0.05, legInsetM: 0.05, overTuckToleranceM: 0.02 },
     seatToleranceM: 0.1,
     /** Chair facing: min(angle to the table centre, angle to its side normal). preferredMinCos is the generator's `toward` test. */
     chairFacing: { floorDeg: 30, preferredMinCos: 0.95 },
+    /**
+     * Clear length behind the chair to pull it out to a seated position, measured from the chair's back edge AT THE SEATED REFERENCE
+     * POSE (front edge at chairFrontOffsetM.pulledOutTarget): a tucked chair also needs its travel back to that pose clear, so the
+     * table-edge-to-wall requirement is the same for a tucked and a pulled-out chair (owner decision 2026-12-01, D3).
+     */
     pulloutM: { hard: 0.6, preferred: 0.75, target: 0.9 },
     laneM: 0.6,
     seatPitchM: 0.6,
@@ -158,12 +192,103 @@ export const DESIGN_STANDARDS = deepFreeze({
     nightstandHeadMetricM: 0.3,
     wardrobeFrontMinM: 0.6,
   },
+  /** AI-33 Phase 2 (relation graph, shadow only; graph-only templates, design 2.4). */
+  reading: {
+    /** A reading lamp within reach of its reading seat (footprint edge gap): one hard walkway (circulation.walkwayM.hard). */
+    lampReachM: 0.6,
+  },
+  targeted: {
+    /** "Next to" in a targeted move (footprint edge gap): one hard walkway; anything farther has a walkway between the two items. */
+    nextToMaxGapM: 0.6,
+  },
 } as const);
 export type DesignStandards = typeof DESIGN_STANDARDS;
 
-/** The comfort viewing band of a TV of `widthM` in metres: the diagonal band clipped to the metre floor (gate comfort tier only). */
-export function tvPreferredDistanceM(widthM: number | undefined): Range {
-  const t = DESIGN_STANDARDS.tvViewing, d = widthM ? widthM / t.distanceInDiagonals.widthPerDiagonal : t.distanceInDiagonals.defaultDiagonalM;
-  const lo = Math.max(t.distanceM.floor[0], t.distanceInDiagonals.preferred[0] * d), hi = Math.min(t.distanceM.floor[1], t.distanceInDiagonals.preferred[1] * d);
-  return lo <= hi ? [lo, hi] : [t.distanceM.floor[0], t.distanceM.floor[1]];
+/**
+ * The screen width (m) a TV focal carries: the TV product's width, else a TV unit's width / unitWidthPerScreen (the generator's long-
+ * standing assumption), else undefined (unknown: `tvViewingDistance` then uses the default 55" diagonal).
+ */
+export function tvScreenWidthM(tvWidthM: number | undefined, unitWidthM?: number): number | undefined {
+  if (tvWidthM && tvWidthM > 0) return tvWidthM;
+  return unitWidthM && unitWidthM > 0 ? unitWidthM / DESIGN_STANDARDS.tvViewing.distanceInDiagonals.unitWidthPerScreen : undefined;
+}
+
+export interface TvViewingDistance {
+  diagonalM: number;
+  /** Minimum functional requirement (absolute gate). Never clipped by the room. */
+  floor: Range;
+  /** Comfort band (zero cost), inside the floor; clipped to the available depth when the room is shallower than it. */
+  preferred: Range;
+  /** The ideal distance, inside `preferred`. */
+  target: number;
+  /** True when `preferred` was clipped to `availableDepthM`. */
+  clipped: boolean;
+}
+
+/**
+ * Owner decision 2026-12-01 (D4): the seat-to-TV distance band of a screen `screenWidthM` wide (seat front-edge centre to the screen /
+ * TV unit front), optionally in a room that offers at most `availableDepthM` of it.
+ *
+ * Basis: the horizontal field of view the screen fills (16:9, width = 0.87 x diagonal D; angle = 2 atan(0.435 D / distance)):
+ *   floor      1.2 D .. 3.5 D  ~ 40 .. 14 deg. Closer than 1.2 D the screen exceeds THX's 40 deg maximum (eyes and head have to scan);
+ *              beyond 3.5 D it fills under 14 deg and detail is lost. Absolute bounds: the floor minimum stays within 1.5-2.0 m (1.5 m is
+ *              the former universal minimum, so a small screen is never judged weaker than before; a huge one never demands more than
+ *              2 m) and the floor maximum within 3.0-5.0 m (a small screen is not "watchable" from across a big room; no TV beyond 5 m).
+ *   preferred  1.5 D .. 2.5 D  ~ 32 .. 20 deg (the generator's long-standing band; SMPTE's 30 deg reference lies at 1.63 D), inside
+ *              the floor.
+ *   target     2.0 D (~24.5 deg), inside preferred.
+ * When the room cannot fit the preferred band (`availableDepthM` below its upper end) the preferred band is clipped to the available
+ * depth, never below the floor minimum; the floor itself stays (a room too shallow for the floor still fails it).
+ *
+ * | screen | D (m) | floor (m)   | preferred (m) | target | old universal floor / guard comfort |
+ * | 32"    | 0.81  | 1.50-3.00   | 1.50-2.03     | 1.63   | 1.5-3.5 / 1.8-3.5 |
+ * | 43"    | 1.09  | 1.50-3.82   | 1.64-2.73     | 2.18   |                   |
+ * | 55"    | 1.40  | 1.68-4.89   | 2.10-3.49     | 2.79   |                   |
+ * | 65"    | 1.65  | 1.98-5.00   | 2.48-4.13     | 3.30   |                   |
+ * | 75"    | 1.91  | 2.00-5.00   | 2.86-4.76     | 3.81   |                   |
+ * | 85"    | 2.16  | 2.00-5.00   | 3.24-5.00     | 4.32   |                   |
+ */
+export function tvViewingDistance(screenWidthM?: number, availableDepthM?: number): TvViewingDistance {
+  const t = DESIGN_STANDARDS.tvViewing.distanceInDiagonals, c = DESIGN_STANDARDS.tvViewing.distanceClampM;
+  const clamp = (v: number, [lo, hi]: Range) => Math.min(hi, Math.max(lo, v));
+  const diagonalM = screenWidthM && screenWidthM > 0 ? screenWidthM / t.widthPerDiagonal : t.defaultDiagonalM;
+  const floor: Range = [clamp(t.floor[0] * diagonalM, c.floorMin), clamp(t.floor[1] * diagonalM, c.floorMax)];
+  let lo = clamp(t.preferred[0] * diagonalM, floor), hi = clamp(t.preferred[1] * diagonalM, floor), clipped = false;
+  if (availableDepthM !== undefined && Number.isFinite(availableDepthM) && availableDepthM < hi) {
+    hi = Math.max(floor[0], availableDepthM);
+    lo = Math.min(lo, hi);
+    clipped = true;
+  }
+  return { diagonalM, floor, preferred: [lo, hi], target: clamp(t.target * diagonalM, [lo, hi]), clipped };
+}
+
+export interface ChairTuckGeometry {
+  /** Validator kinds permit a tuck at all: the seat is a 'chair' and the target a 'table' (`productKind`). */
+  tucks: boolean;
+  chairDepthM: number;
+  tableHeightM: number;
+  /**
+   * Side half-length minus (|chair centre along the side| + chair half width): how far the chair's width stays inside the side's ends.
+   * Undefined when the position along the side is not known yet (then only the depth / height bounds apply).
+   */
+  lateralSlackM?: number;
+}
+
+/** Owner decision 2026-12-01 (D3): how deep (m, >= 0) the chair front may go under the table top; 0 = no tuck (see `dining.tuck`). */
+export function diningTuckLimitM(g: ChairTuckGeometry): number {
+  const k = DESIGN_STANDARDS.dining.tuck;
+  if (!g.tucks || g.tableHeightM < k.minTableHeightM - 1e-9) return 0;
+  if (g.lateralSlackM !== undefined && g.lateralSlackM < k.legInsetM - 1e-9) return 0;
+  return Math.max(0, Math.min(k.maxDepthFraction * g.chairDepthM, g.chairDepthM / 2 - k.seatCentreMarginM));
+}
+
+/** Owner decision 2026-12-01 (D3): the default chair pose as a `chairFrontOffsetM` value: partially tucked when permitted, else pulled out. */
+export function diningChairFrontTargetM(g: ChairTuckGeometry): number {
+  const limit = diningTuckLimitM(g), o = DESIGN_STANDARDS.dining.chairFrontOffsetM;
+  return limit > 0 ? Math.max(o.tuckedTarget, -limit) : o.pulledOutTarget;
+}
+
+/** The travel (m) from a chair at front offset `offsetM` back to the seated reference pose; the pull-out strip starts behind it. */
+export function diningPulloutTravelM(offsetM: number): number {
+  return Math.max(0, DESIGN_STANDARDS.dining.chairFrontOffsetM.pulledOutTarget - offsetM);
 }

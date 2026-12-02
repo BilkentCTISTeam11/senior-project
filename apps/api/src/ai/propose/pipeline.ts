@@ -40,6 +40,7 @@ import { groupsDesignerScore, livingDesignerScore, livingFloorCheck, livingResul
 import { jointZonePlans, type JointPair } from './joint-zoning';
 import { arrangeIntentOf } from './arrange-intent';
 import { leastBad, qualityOff, qualityTrace, QualityRun } from './quality-gate';
+import { RelationGraphRun, graphEntitiesOf, relationGraphMode } from './relation-graph';
 import { ALREADY_GOOD_MARGIN, BEDROOM_INPUT_MARGIN, MAX_SEATING_ATTEMPTS, activeGeneratorRuleIds, committedCandidateFields, planSeatingGroup, resolveIntent, TV_WALL_MOVED_GLARE, MIXED_ZONE_CLEARANCE_M, seatingGeneratorEnabled, relationsContextEnabled, placeMixedDiningEnabled, placeViaGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingPlan, type SeatingPlanArgs, type SeatingRecord } from './seating-group';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
@@ -725,6 +726,8 @@ export class ProposalPipeline {
     let keptRelations: unknown = null;
     // AI-32 Phase 1: the functional quality gate of this proposal (off unless AI_DESIGN_RULES is set; see quality-gate.ts).
     let quality: QualityRun | undefined;
+    // AI-33 Phase 2: the relation graph shadow (AI_RELATION_GRAPH=shadow and a proposal observer only; see relation-graph.ts).
+    let graphRun: RelationGraphRun | undefined;
 
     if (mode === 'PICK_ONLY') {
       if (picks.length === 0) throw new AiProposalFailedException('NOTHING_PLACED');
@@ -737,8 +740,10 @@ export class ProposalPipeline {
       for (const inst of instances) instanceOf.set(inst.alias, inst);
       // Shadow mode only feeds observers: with no proposal observer it would be pure cost, so it behaves like off (review 2026-12-01).
       const gateMode = qualityGateMode();
-      quality = new QualityRun(arrangeIntentOf(input, instances), room, catalog.dims, input.seatingIntent === 'tv' || input.seatingIntent === 'conversation' ? input.seatingIntent : undefined,
-        gateMode === 'shadow' && !this.ports.observe?.proposal ? 'off' : gateMode);
+      const intent = arrangeIntentOf(input, instances);
+      const seatingIntent = input.seatingIntent === 'tv' || input.seatingIntent === 'conversation' ? input.seatingIntent : undefined;
+      quality = new QualityRun(intent, room, catalog.dims, seatingIntent, gateMode === 'shadow' && !this.ports.observe?.proposal ? 'off' : gateMode);
+      if (this.ports.observe?.proposal && relationGraphMode() === 'shadow') graphRun = new RelationGraphRun(intent, room, catalog.dims, graphEntitiesOf(working, instances), seatingIntent);
       if (instances.length > 0) {
         const solved = await this.arrangeAndSolve(runner, input, instances, existing.filter((e) => !movedIds.has(e.item.id)), catalog, brief, preSolveUnplaced, quality);
         // The orphan coffee outcome rides on the seating trace; a run without a seating record gets a minimal one so the outcome is never lost.
@@ -799,10 +804,13 @@ export class ProposalPipeline {
       : undefined;
     // AI-32 Phase 1: the single final report point of the functional quality gate (every route; shadow and active). Off computes nothing.
     const finalQuality = quality?.evaluate(scene, { relations: keptRelations, geometric: { validation: evaluated.validation, unreachableOpeningIds: unreachable } });
+    // AI-33 Phase 2: the graph shadow of the final layout (observer only; never throws, never reaches the response).
+    const graphTrace = graphRun?.finish(scene, keptRelations, finalQuality, { validation: evaluated.validation, unreachableOpeningIds: unreachable });
     notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'hard-check', finalScene: scene,
       hardCheck: { passed: blocks.length === 0 && unreachable.length === 0 && unpricedMine.length === 0,
         validation: evaluated.validation, unreachableOpeningIds: unreachable, unpricedItemIds: unpricedMine },
-      ...(rules ? { rules } : {}), ...(quality && finalQuality ? { quality: qualityTrace(finalQuality, quality.mode, quality.intent) } : {}) });
+      ...(rules ? { rules } : {}), ...(quality && finalQuality ? { quality: qualityTrace(finalQuality, quality.mode, quality.intent) } : {}),
+      ...(graphTrace ? { graph: graphTrace } : {}) });
     if (blocks.length > 0 || unreachable.length > 0 || unpricedMine.length > 0) {
       throw new AiProposalFailedException('SAVE_RULES', { stage: 'VALIDATION', issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachable: unreachable.length });
     }
@@ -1347,16 +1355,23 @@ export class ProposalPipeline {
     // generated group is kept. The result is exactly arm A's (flag-off) result; the generator then does not touch the room.
     const todayPre: typeof preSolveUnplaced = [];
     const today = await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, todayPre);
+    // D3 follow-up (2026-12-01): today's solver result qualifies only when it loses no moved item, the same test a generated candidate
+    // passes below (`lost`). Once the solver's tucked chairs stopped costing `overlap`, a today result that had dropped the sofa scored as
+    // good as the best dining candidate and was kept (s31-3, no-item-lost-by-rule.spec.ts).
+    const movedLost = (unplaced: readonly { itemId?: string | null }[]) => unplaced.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved));
+    const todayKeepsItems = (today.result.status === 'COMPLETE' || today.result.status === 'PARTIAL') && !movedLost(today.result.unplaced) && !movedLost(todayPre);
     const verdict = plan.gate?.([
       { label: 'input', items: input.working.items },
-      ...(today.result.status === 'COMPLETE' || today.result.status === 'PARTIAL' ? [{ label: 'solver', items: today.result.scene.items }] : []),
+      ...(todayKeepsItems ? [{ label: 'solver', items: today.result.scene.items }] : []),
     ]);
     // AI-29 step 3a (dining; seating since AI-31, owner 2026-11-24): the gate kept the INPUT layout, so its group poses are committed as
     // they are. Only a qualifying `solver` label returns today's result.
     const keepInput = !!verdict?.good && verdict.label === 'input' && !!plan.inputGroup?.length;
     // AI-32 (active quality gate): an ALREADY_GOOD today below the functional floor is not shipped; its generated candidates are tried.
     let todayBelowFloor = false;
-    if (verdict?.good && !keepInput) {
+    // A today result that lost a moved item is never ALREADY_GOOD, whichever label the gate kept (an `input` verdict without an input
+    // group would otherwise return it); it falls through to the generated candidates.
+    if (verdict?.good && !keepInput && todayKeepsItems) {
       const todayQuality = quality.ofResult(today);
       quality.record('single', 0, todayQuality, quality.fails(todayQuality) ? { action: 'rejected' } : {});
       if (!quality.fails(todayQuality)) {
@@ -1965,9 +1980,17 @@ export class ProposalPipeline {
     if (!plan.committed) { preSolveUnplaced.push(...todayPre); return { ...today, seating: plan.record }; }
     const known = new Set([...input.working.items.map((i) => i.id), ...virtualIds]);
     const verdict = plan.gate?.([{ label: 'solver', items: today.result.scene.items, extra: today.result.scene.items.filter((i) => !known.has(i.id)) }]);
+    // D3 follow-up (2026-12-01): a today result that left a seating-group item unplaced (one the virtual group of every request would
+    // hold, or a moved item; solver or pre-solve) is never ALREADY_GOOD; a generated group may still make room for it (see the rest-solve
+    // below). With the solver's chairs no longer charged `overlap`, s31-3's today result (sofa unplaced) scored as well as the best dining
+    // candidate and was kept. An optional item that fits nowhere does not disqualify today: candidates are only held to `todayPlaced`.
+    const groupIds = new Set(virtualSeatingItems(input.room, catalog.dims, instances.map((i) => ({
+      requestId: i.requestId, productId: i.productId, variantId: i.variantId, assetVersion: i.assetVersion, primaryAnchor: i.primaryAnchor }))).map((v) => v.id));
+    const groupLost = (unplaced: readonly { itemId?: string | null }[]) => unplaced.some((u) => instances.some((i) => i.requestId === u.itemId && (i.moved || groupIds.has(i.requestId))));
+    const todayLostItem = groupLost(today.result.unplaced) || groupLost(todayPre);
     // AI-32 (active quality gate): an ALREADY_GOOD today below the functional floor falls through to the generated candidates.
     let todayBelowFloor = false;
-    if (verdict?.good) {
+    if (verdict?.good && !todayLostItem) {
       const todayQuality = quality.ofResult(today);
       quality.record('full-room', 0, todayQuality, quality.fails(todayQuality) ? { action: 'rejected' } : {});
       if (!quality.fails(todayQuality)) {

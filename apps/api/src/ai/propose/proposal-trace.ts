@@ -25,6 +25,8 @@ export interface ProposalTrace {
   rules?: RuleResult[];
   /** AI-32 Phase 1 (env `AI_DESIGN_RULES` not off): the functional quality gate's report of the final layout; set on the 'hard-check' event. */
   quality?: unknown;
+  /** AI-33 Phase 2 (env `AI_RELATION_GRAPH=shadow`, observer only): the relation graph shadow (`GraphTrace`); set on the 'hard-check' event. */
+  graph?: unknown;
 }
 
 /** Capture geometry/structured answers, never request messages, reference photos, credentials or display prose.

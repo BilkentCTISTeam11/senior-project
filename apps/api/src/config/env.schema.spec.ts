@@ -198,3 +198,13 @@ describe('M9-4 P1d calibration flags', () => {
     expect(env.ROOM_MATCH_CALIBRATION_USER_IDS).toBeUndefined();
   });
 });
+
+describe('AI-33 Phase 2 flag', () => {
+  it('AI_RELATION_GRAPH defaults to off and accepts off|shadow only (active is reserved for Phase 3)', () => {
+    expect(validateEnv({ ...BASE }).AI_RELATION_GRAPH).toBe('off');
+    for (const mode of ['off', 'shadow'] as const) expect(validateEnv({ ...BASE, AI_RELATION_GRAPH: mode }).AI_RELATION_GRAPH).toBe(mode);
+    expect(() => validateEnv({ ...BASE, AI_RELATION_GRAPH: 'active' })).toThrow();
+    expect(validateEnv({ ...BASE, AI_RELATION_GRAPH: '' }).AI_RELATION_GRAPH).toBe('off');
+    expect(validateEnv({ ...BASE, AI_RELATION_GRAPH: ' Shadow ' }).AI_RELATION_GRAPH).toBe('shadow');
+  });
+});

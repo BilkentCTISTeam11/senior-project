@@ -55,7 +55,13 @@ describe('AI-31 T3b dining servingPath on the bench', () => {
   it('s31-4 (no serving source) is identical on and off, final layout and trace candidates', async () => {
     const shadow = await arm('s31-4', SHADOW), active = await arm('s31-4', ACTIVE);
     expect(poses(active)).toBe(poses(shadow));
-    expect(JSON.stringify(active.seating)).toBe(JSON.stringify(shadow.seating));
+    // D3 (owner decision 2026-12-01): the dining generator now finds candidates here (was NO_FEASIBLE_CANDIDATE), so the trace carries
+    // generator costs, and the active arm adds the AI-31 C4 tableClearance terms (`clearance`, `flushEnd`, `pinchedSides`, `minEmptyLaneM`;
+    // all at their zero / free values). With those keys removed the trace is identical: no serving term in either arm.
+    const C4 = new Set(['clearance', 'flushEnd', 'pinchedSides', 'minEmptyLaneM']);
+    const strip = (r: Row) => JSON.stringify(r.seating, (k, v) => (C4.has(k) ? undefined : v));
+    expect(strip(active)).toBe(strip(shadow));
+    expect(JSON.stringify(active.seating)).not.toContain('servingPath');
   });
 
   it('shadow and off change nothing: the dining trace has no serving term, the layout equals the flag-only run', async () => {

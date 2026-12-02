@@ -18,7 +18,7 @@ const dims = (productId: string, width: number, depth: number, height: number, c
 const products = new Map<string, ProductDims>([
   ['sofa', dims('sofa', 2.0, 0.9, 0.85, 'kanepe')], ['armchair', dims('armchair', 0.8, 0.8, 0.8, 'koltuk')], ['bigArmchair', dims('bigArmchair', 0.9, 0.9, 0.8, 'koltuk')],
   ['coffee', dims('coffee', 1.0, 0.6, 0.4, 'sehpa')], ['unit', { ...dims('unit', 1.6, 0.4, 0.5, 'tv-unitesi'), carriesItems: true }],
-  ['tv', dims('tv', 1.2, 0.08, 0.7, 'televizyon', 'SURFACE')], ['table', dims('table', 1.6, 0.9, 0.75, 'yemek-masasi')], ['chair', dims('chair', 0.45, 0.5, 0.9, 'sandalye')],
+  ['tv', dims('tv', 1.2, 0.08, 0.7, 'televizyon', 'SURFACE')], ['table', dims('table', 1.6, 0.9, 0.75, 'yemek-masasi')], ['longTable', dims('longTable', 2.4, 1.0, 0.75, 'yemek-masasi')], ['chair', dims('chair', 0.45, 0.5, 0.9, 'sandalye')],
   ['shelf', dims('shelf', 0.8, 0.35, 1.8, 'kitaplik')], ['plant', dims('plant', 0.4, 0.4, 0.5, 'bitki')],
   ['bed', dims('bed', 1.72, 2.14, 1.05, 'yatak')], ['ns', dims('ns', 0.48, 0.4, 0.55, 'komodin')], ['wardrobe', dims('wardrobe', 2.2, 0.62, 2.18, 'gardirop')],
 ]);
@@ -56,13 +56,37 @@ describe('functional quality gate: seating', () => {
     expect(rules(comfort.functional.violations, 'floor')).toEqual([]);
     expect(rules(comfort.functional.violations, 'comfort')).toContain('seating.focalFacing:arm');
   });
-  it('focalDistance: pass (3.35 m) / comfort (1.6 m, below the TV band) / floor (1.3 m)', () => {
+  // Owner decision 2026-12-01 (D4): the band follows the screen. The fixture TV is 1.2 m wide (diagonal 1.38 m, ~54"): floor 1.66-4.83 m,
+  // preferred 2.07-3.45 m (clipped to the room depth ahead of the screen minus the sofa when that is shorter).
+  it('focalDistance (54" TV): pass (3.35 m) / comfort (1.75 m) / floor (1.6 m, was comfort under the universal 1.5 m) / floor (1.3 m)', () => {
+    const focalOf = (r: ReturnType<typeof judge>) => r.functional.violations.find((v) => v.ruleId === 'seating.focalDistance');
     expect(rules(judge(living()).functional.violations)).not.toContain('seating.focalDistance:sofa');
-    const near = judge(living({ unitZ: 2.15 }));
-    expect(near.functional.violations.find((v) => v.ruleId === 'seating.focalDistance')).toMatchObject({ severity: 'comfort', evidence: { unit: 'm' } });
+    const near = judge(living({ unitZ: 2.0 }));
+    expect(focalOf(near)).toMatchObject({ severity: 'comfort', evidence: { unit: 'm', limit: [expect.closeTo(2.069, 2), expect.closeTo(3.448, 2)] } });
+    const closer = judge(living({ unitZ: 2.15 }));
+    expect(focalOf(closer)).toMatchObject({ severity: 'floor', evidence: { limit: [expect.closeTo(1.655, 2), expect.closeTo(4.828, 2)] } });
     const tooNear = judge(living({ unitZ: 2.45 }));
-    expect(tooNear.functional.violations.find((v) => v.ruleId === 'seating.focalDistance')).toMatchObject({ severity: 'floor', evidence: { limit: [1.5, 3.5] } });
-    expect(tooNear.functional.violations.find((v) => v.ruleId === 'seating.focalDistance')!.evidence.measured).toBeCloseTo(1.3, 6);
+    expect(focalOf(tooNear)).toMatchObject({ severity: 'floor' });
+    expect(focalOf(tooNear)!.evidence.measured).toBeCloseTo(1.3, 6);
+  });
+  it('focalDistance by screen size: a 32" TV at 2.8 m is comfort (beyond 2.03), a 75" TV at 1.75 m is floor (below 2.0); 3.35 m passes a 75"', () => {
+    const withTv = (width: number, unitZ?: number) => {
+      const p = new Map(products); p.set('tv', dims('tv', width, 0.08, 0.7, 'televizyon', 'SURFACE'));
+      return judge(living(unitZ === undefined ? {} : { unitZ }), { products: p }).functional.violations.find((v) => v.ruleId === 'seating.focalDistance');
+    };
+    const inch = (d: number) => d * 0.0254 * 0.87;
+    expect(withTv(inch(32), 1.15)).toMatchObject({ severity: 'comfort', evidence: { limit: [1.5, expect.closeTo(2.032, 2)] } });
+    expect(withTv(inch(75), 2.0)).toMatchObject({ severity: 'floor', evidence: { limit: [2.0, 5.0] } });
+    expect(withTv(inch(75))).toBeUndefined();
+  });
+  it('focalDistance in a shallow room: the preferred band is clipped to the depth the room offers, the floor is not', () => {
+    // 3.3 m deep room, TV unit against the north wall (screen z 0.4), sofa against the south wall: 2.0 m from the screen. The room offers
+    // 3.3 - 0.4 (unit) - 0.9 (sofa) = 2.0 m at most, below the 54" preferred minimum 2.07 m: preferred clipped to [2.0, 2.0].
+    const shallow = [item('sofa', 'sofa', 3, 2.85, PI), item('unit', 'unit', 3, 0.2, 0),
+      item('tv', 'tv', 3, 0.2, 0, { anchor: 'SURFACE', parentItemId: 'unit', position: { x: 3, y: 0.5, z: 0.2 } }), item('coffee', 'coffee', 3, 1.65)];
+    expect(judge(shallow, { room: room(6, 3.3) }).functional.violations.filter((v) => v.ruleId === 'seating.focalDistance')).toEqual([]);
+    // the same layout in a 5 m deep room could reach the band: comfort
+    expect(judge(shallow).functional.violations.find((v) => v.ruleId === 'seating.focalDistance')).toMatchObject({ severity: 'comfort' });
   });
   it('sightLine: a tall ungrouped bookcase blocks (floor), a low plant does not; a member of another group always blocks', () => {
     expect(rules(judge([...living({ coffee: null }), item('plant', 'plant', 3, 1.5)]).functional.violations)).toEqual([]);
@@ -117,6 +141,38 @@ describe('functional quality gate: dining', () => {
     const out = (dz: number) => judge(dining(2.5, (c) => (c.id === 's1' ? { ...c, position: { ...c.position, z: c.position.z + dz } } : c))).functional.violations.filter((v) => v.ruleId === 'dining.chairTucked');
     expect(out(0.2)).toMatchObject([{ severity: 'comfort' }]);
     expect(out(0.4)).toMatchObject([{ severity: 'floor', itemIds: ['s1', 'table'] }]);
+  });
+  // Owner decision 2026-12-01 (D3): the fixture chairs stand pulled out (front 6 cm from the edge). Tucked = front 8 cm under the top
+  // (centre 0.45 - 0.08 + 0.25 = 0.62 m from the table centre line). The corner chairs (u +-0.55: width ends 2.5 cm short of the side
+  // ends, less than the 5 cm leg inset) may not tuck.
+  const tuck = (ids: string[], under = 0.08) => (c: PlacedItem) => (ids.includes(c.id)
+    ? { ...c, position: { ...c.position, z: 2.5 + Math.sign(c.position.z - 2.5) * (0.45 - under + 0.25) } } : c);
+  const tucked = (ids: string[], under?: number) => judge(dining(2.5, tuck(ids, under))).functional.violations.filter((v) => v.ruleId === 'dining.chairTucked');
+  it('chairTucked (D3): a permitted partial tuck is no violation; deeper than the limit or at a corner is comfort', () => {
+    expect(tucked(['n1', 's1'])).toEqual([]);
+    // 0.15 m is the limit (0.3 x 0.5 m chair depth) plus 2 cm tolerance: 0.16 passes, 0.2 is over-tucked
+    expect(tucked(['n1'], 0.16)).toEqual([]);
+    expect(tucked(['n1'], 0.2)).toMatchObject([{ severity: 'comfort', itemIds: ['n1', 'table'], evidence: { measured: expect.closeTo(-0.2, 6), limit: expect.closeTo(-0.15, 6) } }]);
+    expect(tucked(['n0'])).toMatchObject([{ severity: 'comfort', itemIds: ['n0', 'table'], evidence: { limit: 0 } }]);
+    // a coffee-table-height table never takes a chair seat
+    const low = new Map(products); low.set('table', dims('table', 1.6, 0.9, 0.45, 'yemek-masasi'));
+    expect(judge(dining(2.5, tuck(['n1'])), { products: low }).functional.violations.filter((v) => v.ruleId === 'dining.chairTucked')).toMatchObject([{ severity: 'comfort' }]);
+  });
+  it('chairPullout (D3): measured from the seated reference pose, so a tucked chair needs the same table-to-wall distance', () => {
+    const pull = (tz: number, edit?: (c: PlacedItem) => PlacedItem) => judge(dining(tz, edit)).functional.violations.filter((v) => v.ruleId === 'dining.chairPullout' && v.itemIds[0] === 'n1');
+    const tuckN1 = (tz: number) => (c: PlacedItem) => (c.id === 'n1' ? { ...c, position: { ...c.position, z: tz - 0.62 } } : c);
+    // pulled out: back edge 0.70 m from the wall; tucked: 0.84 m, minus the 0.14 m travel back to the reference pose = 0.70 m
+    expect(pull(1.71)[0]!.evidence.measured).toBe(0.7);
+    expect(pull(1.71, tuckN1(1.71))[0]!.evidence.measured).toBe(0.7);
+    expect(pull(1.2, tuckN1(1.2))).toMatchObject([{ severity: 'floor' }]);
+  });
+  it('chairFacing (D5): correctly arranged 8-chair tables (4 + 4 and 3 + 3 + 1 + 1) have no chairFacing violation', () => {
+    const four = [item('table', 'longTable', 3, 2.5, 0), ...[-0.9, -0.3, 0.3, 0.9].flatMap((u, i) => [item(`n${i}`, 'chair', 3 + u, 2.5 - 0.81, 0), item(`s${i}`, 'chair', 3 + u, 2.5 + 0.81, PI)])];
+    const ends = [...dining(), item('e0', 'chair', 3 - 1.11, 2.5, PI / 2), item('e1', 'chair', 3 + 1.11, 2.5, -PI / 2)];
+    for (const layout of [four, ends, dining(2.5, tuck(['n1', 's1']))]) {
+      const r = judge(layout);
+      expect(r.functional.violations.filter((v) => v.ruleId === 'dining.chairFacing')).toEqual([]);
+    }
   });
   it('chairPullout: the wall behind the north chairs gives floor (0.55 m blocked) or comfort (0.70 m)', () => {
     const pull = (tz: number) => judge(dining(tz)).functional.violations.filter((v) => v.ruleId === 'dining.chairPullout');
