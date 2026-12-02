@@ -4,7 +4,6 @@ import { SkipThrottle } from '@nestjs/throttler';
 import { type Request } from 'express';
 import { Public } from '../common/decorators/public.decorator';
 import { AppConfigService } from '../config/app-config.service';
-import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { emailSha256, type SuppressionReason } from './mail-suppression.service';
 import { verifySvixSignature } from './svix-signature';
@@ -98,23 +97,23 @@ export class ResendWebhookController {
     const type = typeof event.type === 'string' ? event.type.slice(0, 60) : 'unknown';
     const mark = classifyResendEvent(event);
     const recipients = mark ? recipientsOf(event) : [];
-    try {
-      await this.prisma.$transaction(async (tx) => {
-        await tx.mailWebhookEvent.create({ data: { id: id!.slice(0, 120), provider: 'resend', type } });
-        for (const address of recipients) {
-          const key = emailSha256(address);
-          await tx.mailSuppression.upsert({
-            where: { emailSha256: key },
-            create: { emailSha256: key, reason: mark!.reason, detail: mark!.detail, lastEventId: id! },
-            update: { reason: mark!.reason, detail: mark!.detail, lastEventId: id! },
-          });
-          this.log.warn({ ref: key.slice(0, 12), reason: mark!.reason, detail: mark!.detail }, 'address marked undeliverable');
-        }
-      });
-    } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return { received: true, duplicate: true };
-      throw err;
-    }
+    // ON CONFLICT DO NOTHING on the event id: a retried (or concurrent) delivery of the same event inserts nothing and is
+    // answered as a duplicate. Any other failure rolls the event row back too, so Resend's retry applies it later.
+    const applied = await this.prisma.$transaction(async (tx) => {
+      const inserted = await tx.mailWebhookEvent.createMany({ data: [{ id: id!.slice(0, 120), provider: 'resend', type }], skipDuplicates: true });
+      if (inserted.count === 0) return false;
+      for (const address of recipients) {
+        const key = emailSha256(address);
+        await tx.mailSuppression.upsert({
+          where: { emailSha256: key },
+          create: { emailSha256: key, reason: mark!.reason, detail: mark!.detail, lastEventId: id! },
+          update: { reason: mark!.reason, detail: mark!.detail, lastEventId: id! },
+        });
+        this.log.warn({ ref: key.slice(0, 12), reason: mark!.reason, detail: mark!.detail }, 'address marked undeliverable');
+      }
+      return true;
+    });
+    if (!applied) return { received: true, duplicate: true };
     return { received: true };
   }
 }
