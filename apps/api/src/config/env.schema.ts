@@ -264,6 +264,14 @@ export const envSchema = z.object({
   SMTP_HOST: z.string().default('localhost'),
   SMTP_PORT: z.coerce.number().int().default(1025),
   RESEND_API_KEY: z.string().optional().default(''),
+  /**
+   * MAIL_BOUNCE_TRACKING: `on` opens POST /api/v1/webhooks/resend (signed with RESEND_WEBHOOK_SECRET; refused while the secret
+   * is unset), records hard bounces, complaints and provider suppressions, skips later mail to those addresses and shows the
+   * mark on the admin team screen. `off` (default): the endpoint answers 404, nothing is recorded or skipped.
+   */
+  MAIL_BOUNCE_TRACKING: z.enum(['off', 'on']).default('off'),
+  /** The Resend webhook signing secret (`whsec_…`, Svix format). Secret: only in the server's env, never in the repo. */
+  RESEND_WEBHOOK_SECRET: z.string().optional().default(''),
 
   MAPTILER_API_KEY: z.string().optional().default(''),
   AI_CHAT_ENABLED: bool.default(false),

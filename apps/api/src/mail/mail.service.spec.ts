@@ -41,20 +41,22 @@ const CALLS: Record<string, { audience: 'web' | 'partner' | 'admin' | 'none'; se
     { audience: 'web', send: (m) => m.sendEmailVerification('u@x.test', 'Ada', 'tok/+=', Role.END_USER) },
     { audience: 'partner', send: (m) => m.sendEmailVerification('u@x.test', 'Ada', 'tok/+=', Role.VENDOR_USER) },
     { audience: 'admin', send: (m) => m.sendEmailVerification('u@x.test', 'Ada', 'tok/+=', Role.ADMIN) },
+    { audience: 'web', send: (m) => m.sendEmailVerification('u@x.test', 'Ada', 'tok/+=', Role.END_USER, 'en') },
   ],
-  sendVendorApplicationReceived: [{ audience: 'none', send: (m) => m.sendVendorApplicationReceived('v@x.test', 'Acme') }],
+  sendVendorApplicationReceived: [{ audience: 'partner', send: (m) => m.sendVendorApplicationReceived('v@x.test', 'Acme') }],
   sendVendorApplicationToAdmin: [{ audience: 'admin', send: (m) => m.sendVendorApplicationToAdmin('Acme', 'v@x.test') }],
   sendVendorDecision: [
     { audience: 'partner', send: (m) => m.sendVendorDecision('v@x.test', 'Acme', true) },
-    { audience: 'none', send: (m) => m.sendVendorDecision('v@x.test', 'Acme', false, 'Eksik belge') },
+    { audience: 'partner', send: (m) => m.sendVendorDecision('v@x.test', 'Acme', false, 'Eksik belge') },
   ],
+  sendVendorReinstated: [{ audience: 'partner', send: (m) => m.sendVendorReinstated('v@x.test', 'Acme') }],
   sendAppealToAdmin: [{ audience: 'admin', send: (m) => m.sendAppealToAdmin('Acme') }],
   sendVendorSuspended: [{ audience: 'partner', send: (m) => m.sendVendorSuspended('v@x.test', 'Acme', 'Kural ihlali') }],
   sendVendorReopened: [{ audience: 'partner', send: (m) => m.sendVendorReopened('v@x.test', 'Acme') }],
   sendVendorDocumentsRequested: [{ audience: 'partner', send: (m) => m.sendVendorDocumentsRequested('v@x.test', 'Acme', 'Vergi levhası') }],
   sendProductChangesRequested: [{ audience: 'partner', send: (m) => m.sendProductChangesRequested('v@x.test', 'Koltuk', 'Fotoğraf') }],
   sendProductTakenDown: [{ audience: 'none', send: (m) => m.sendProductTakenDown('v@x.test', 'Koltuk', 'Telif') }],
-  sendProductRestored: [{ audience: 'none', send: (m) => m.sendProductRestored('v@x.test', 'Koltuk') }],
+  sendProductRestored: [{ audience: 'partner', send: (m) => m.sendProductRestored('v@x.test', 'Koltuk') }],
   sendVendorInvite: [{ audience: 'partner', send: (m) => m.sendVendorInvite('t@x.test', 'Can', 'Acme', 'Ada', 'inv/+=') }],
   sendAdminInvite: [{ audience: 'admin', send: (m) => m.sendAdminInvite('a@x.test', 'Can', 'Moderatör', 'Ada', 'adm/+=') }],
   sendAccountWarning: [{ audience: 'none', send: (m) => m.sendAccountWarning('u@x.test', 'Ada', 'Spam') }],
@@ -67,6 +69,7 @@ const CALLS: Record<string, { audience: 'web' | 'partner' | 'admin' | 'none'; se
     { audience: 'web', send: (m) => m.sendPasswordReset('u@x.test', 'Ada', 'rst/+=', Role.END_USER) },
     { audience: 'partner', send: (m) => m.sendPasswordReset('u@x.test', 'Ada', 'rst/+=', Role.VENDOR_USER) },
     { audience: 'admin', send: (m) => m.sendPasswordReset('u@x.test', 'Ada', 'rst/+=', Role.ADMIN) },
+    { audience: 'web', send: (m) => m.sendPasswordReset('u@x.test', 'Ada', 'rst/+=', Role.END_USER, 'en') },
   ],
   sendInquiryNotification: [
     { audience: 'web', send: (m) => m.sendInquiryNotification('u@x.test', 'Acme', 'Merhaba', 'th1', 'user') },
@@ -116,155 +119,322 @@ describe('MailService link bases (subdomains P2, docs/architecture/subdomains-pa
     expect(methods.sort()).toEqual(Object.keys(CALLS).sort());
   });
 
-  it('with PARTNER_PUBLIC_URL and ADMIN_PUBLIC_URL unset, every mail is byte-for-byte what it was before P2', async () => {
+  it('with PARTNER_PUBLIC_URL and ADMIN_PUBLIC_URL unset, every mail is exactly this (branded layout, 2026-12-02; links on WEB_PUBLIC_URL)', async () => {
     const out = await sendAll();
     expect(out.map(({ method, message }) => ({ method, ...message }))).toMatchInlineSnapshot(`
       [
         {
-          "html": "<p>Merhaba Ada,</p><p>Renoda hesabını doğrulamak için <a href="https://renoda.app/verify-email?token=tok%2F%2B%3D">buraya tıkla</a>.</p><p>Bu bağlantı 24 saat geçerlidir.</p>",
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — e-posta adresini doğrula</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Renoda hesabını tamamlamak için bu adresin sana ait olduğunu doğrula.</p><p style="margin:0 0 16px"><a href="https://renoda.app/verify-email?token=tok%2F%2B%3D" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Adresimi doğrula</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/verify-email?token=tok%2F%2B%3D</p><p style="margin:0 0 16px">Bağlantı 24 saat geçerli. Hesap açmadıysan bu e-postayı yok sayabilirsin.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendEmailVerification",
           "subject": "Renoda — e-posta adresini doğrula",
           "text": "Merhaba Ada,
 
-      Renoda hesabını doğrulamak için bağlantıya tıkla:
-      https://renoda.app/verify-email?token=tok%2F%2B%3D
+      Renoda hesabını tamamlamak için bu adresin sana ait olduğunu doğrula.
 
-      Bu bağlantı 24 saat geçerlidir.",
+      Adresimi doğrula: https://renoda.app/verify-email?token=tok%2F%2B%3D
+
+      Bağlantı 24 saat geçerli. Hesap açmadıysan bu e-postayı yok sayabilirsin.
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "u@x.test",
         },
         {
-          "html": "<p>Merhaba Ada,</p><p>Renoda hesabını doğrulamak için <a href="https://renoda.app/verify-email?token=tok%2F%2B%3D">buraya tıkla</a>.</p><p>Bu bağlantı 24 saat geçerlidir.</p>",
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — e-posta adresini doğrula</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Renoda hesabını tamamlamak için bu adresin sana ait olduğunu doğrula.</p><p style="margin:0 0 16px"><a href="https://renoda.app/verify-email?token=tok%2F%2B%3D" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Adresimi doğrula</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/verify-email?token=tok%2F%2B%3D</p><p style="margin:0 0 16px">Bağlantı 24 saat geçerli. Hesap açmadıysan bu e-postayı yok sayabilirsin.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendEmailVerification",
           "subject": "Renoda — e-posta adresini doğrula",
           "text": "Merhaba Ada,
 
-      Renoda hesabını doğrulamak için bağlantıya tıkla:
-      https://renoda.app/verify-email?token=tok%2F%2B%3D
+      Renoda hesabını tamamlamak için bu adresin sana ait olduğunu doğrula.
 
-      Bu bağlantı 24 saat geçerlidir.",
+      Adresimi doğrula: https://renoda.app/verify-email?token=tok%2F%2B%3D
+
+      Bağlantı 24 saat geçerli. Hesap açmadıysan bu e-postayı yok sayabilirsin.
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "u@x.test",
         },
         {
-          "html": "<p>Merhaba Ada,</p><p>Renoda hesabını doğrulamak için <a href="https://renoda.app/verify-email?token=tok%2F%2B%3D">buraya tıkla</a>.</p><p>Bu bağlantı 24 saat geçerlidir.</p>",
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — e-posta adresini doğrula</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Renoda hesabını tamamlamak için bu adresin sana ait olduğunu doğrula.</p><p style="margin:0 0 16px"><a href="https://renoda.app/verify-email?token=tok%2F%2B%3D" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Adresimi doğrula</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/verify-email?token=tok%2F%2B%3D</p><p style="margin:0 0 16px">Bağlantı 24 saat geçerli. Hesap açmadıysan bu e-postayı yok sayabilirsin.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendEmailVerification",
           "subject": "Renoda — e-posta adresini doğrula",
           "text": "Merhaba Ada,
 
-      Renoda hesabını doğrulamak için bağlantıya tıkla:
-      https://renoda.app/verify-email?token=tok%2F%2B%3D
+      Renoda hesabını tamamlamak için bu adresin sana ait olduğunu doğrula.
 
-      Bu bağlantı 24 saat geçerlidir.",
+      Adresimi doğrula: https://renoda.app/verify-email?token=tok%2F%2B%3D
+
+      Bağlantı 24 saat geçerli. Hesap açmadıysan bu e-postayı yok sayabilirsin.
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "u@x.test",
         },
         {
+          "html": "<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Renoda — verify your e-mail address</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Hello Ada,</p><p style="margin:0 0 16px">Confirm that this address is yours to finish setting up your Renoda account.</p><p style="margin:0 0 16px"><a href="https://renoda.app/verify-email?token=tok%2F%2B%3D" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Verify my address</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">If the button does not work, open this address:<br>https://renoda.app/verify-email?token=tok%2F%2B%3D</p><p style="margin:0 0 16px">The link is valid for 24 hours. If you did not create an account, you can ignore this e-mail.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>If something is wrong, write to info@renoda.app.<br>This e-mail was sent automatically after an action on Renoda.</p></div></body></html>",
+          "method": "sendEmailVerification",
+          "subject": "Renoda — verify your e-mail address",
+          "text": "Hello Ada,
+
+      Confirm that this address is yours to finish setting up your Renoda account.
+
+      Verify my address: https://renoda.app/verify-email?token=tok%2F%2B%3D
+
+      The link is valid for 24 hours. If you did not create an account, you can ignore this e-mail.
+
+      —
+      Renoda · renoda.app
+      If something is wrong, write to info@renoda.app.
+      This e-mail was sent automatically after an action on Renoda.",
+          "to": "u@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — satıcı başvurun alındı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba,</p><p style="margin:0 0 16px">Acme için satıcı başvurun bize ulaştı. Ekibimiz inceledikten sonra sonucu e-posta ile bildireceğiz.</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Başvurunu gör</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/vendor</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendVendorApplicationReceived",
           "subject": "Renoda — satıcı başvurun alındı",
-          "text": "Acme için satıcı başvurun alındı. Ekibimiz inceledikten sonra sonucu e-posta ile bildireceğiz.",
+          "text": "Merhaba,
+
+      Acme için satıcı başvurun bize ulaştı. Ekibimiz inceledikten sonra sonucu e-posta ile bildireceğiz.
+
+      Başvurunu gör: https://renoda.app/vendor
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "v@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — yeni satıcı başvurusu: Acme</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Acme (v@x.test) satıcı başvurusu yaptı.</p><p style="margin:0 0 16px"><a href="https://renoda.app/admin/vendors" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Başvuruları aç</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/admin/vendors</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendVendorApplicationToAdmin",
           "subject": "Renoda — yeni satıcı başvurusu: Acme",
-          "text": "Acme (v@x.test) satıcı başvurusu yaptı. Yönetim paneli: https://renoda.app/admin/vendors",
+          "text": "Acme (v@x.test) satıcı başvurusu yaptı.
+
+      Başvuruları aç: https://renoda.app/admin/vendors
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "info@renoda.app",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — Acme satıcı hesabın onaylandı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba,</p><p style="margin:0 0 16px">Acme satıcı hesabın onaylandı. Satıcı paneline girip ürünlerini ekleyebilirsin.</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Satıcı paneline git</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/vendor</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendVendorDecision",
           "subject": "Renoda — Acme satıcı hesabın onaylandı",
-          "text": "Tebrikler! Acme satıcı hesabın onaylandı. Satıcı paneline giriş yapıp ürünlerini ekleyebilirsin: https://renoda.app/vendor",
+          "text": "Merhaba,
+
+      Acme satıcı hesabın onaylandı. Satıcı paneline girip ürünlerini ekleyebilirsin.
+
+      Satıcı paneline git: https://renoda.app/vendor
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "v@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — Acme satıcı başvurun hakkında</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba,</p><p style="margin:0 0 16px">Acme için satıcı başvurun onaylanmadı.</p><p style="margin:0 0 16px">Gerekçe: Eksik belge</p><p style="margin:0 0 16px">Karara 30 gün içinde itiraz edebilirsin.</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor/appeal" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">İtiraz et</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/vendor/appeal</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendVendorDecision",
           "subject": "Renoda — Acme satıcı başvurun hakkında",
-          "text": "Acme için satıcı başvurun onaylanmadı.
+          "text": "Merhaba,
+
+      Acme için satıcı başvurun onaylanmadı.
 
       Gerekçe: Eksik belge
 
-      Sorularınız için bize yazabilirsiniz.",
+      Karara 30 gün içinde itiraz edebilirsin.
+
+      İtiraz et: https://renoda.app/vendor/appeal
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "v@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — Acme satıcı hesabın yeniden açıldı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba,</p><p style="margin:0 0 16px">Acme satıcı hesabındaki askı kaldırıldı. Ürünlerin yeniden müşterilere gösteriliyor ve paneli eskisi gibi kullanabilirsin.</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Satıcı paneline git</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/vendor</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
+          "method": "sendVendorReinstated",
+          "subject": "Renoda — Acme satıcı hesabın yeniden açıldı",
+          "text": "Merhaba,
+
+      Acme satıcı hesabındaki askı kaldırıldı. Ürünlerin yeniden müşterilere gösteriliyor ve paneli eskisi gibi kullanabilirsin.
+
+      Satıcı paneline git: https://renoda.app/vendor
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "v@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — yeni itiraz: Acme</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Acme hesap kararına itiraz etti.</p><p style="margin:0 0 16px"><a href="https://renoda.app/admin/moderation" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">İtiraz kuyruğunu aç</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/admin/moderation</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendAppealToAdmin",
           "subject": "Renoda — yeni itiraz: Acme",
-          "text": "Acme hesap kararına itiraz etti. İtiraz kuyruğu: https://renoda.app/admin/moderation",
+          "text": "Acme hesap kararına itiraz etti.
+
+      İtiraz kuyruğunu aç: https://renoda.app/admin/moderation
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "info@renoda.app",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — Acme satıcı hesabın askıya alındı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba,</p><p style="margin:0 0 16px">Acme satıcı hesabın askıya alındı. Ürünlerin şu an müşterilere gösterilmiyor ve panel salt okunur.</p><p style="margin:0 0 16px">Gerekçe: Kural ihlali</p><p style="margin:0 0 16px">Karara 30 gün içinde itiraz edebilirsin.</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor/appeal" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">İtiraz et</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/vendor/appeal</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendVendorSuspended",
           "subject": "Renoda — Acme satıcı hesabın askıya alındı",
-          "text": "Acme satıcı hesabın askıya alındı. Ürünlerin şu an müşterilere gösterilmiyor ve portal salt okunur.
+          "text": "Merhaba,
+
+      Acme satıcı hesabın askıya alındı. Ürünlerin şu an müşterilere gösterilmiyor ve panel salt okunur.
 
       Gerekçe: Kural ihlali
 
-      Karara 30 gün içinde itiraz edebilirsin: https://renoda.app/vendor/appeal",
+      Karara 30 gün içinde itiraz edebilirsin.
+
+      İtiraz et: https://renoda.app/vendor/appeal
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "v@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — Acme başvurun yeniden incelemede</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba,</p><p style="margin:0 0 16px">Acme için satıcı başvurun yeniden incelemeye alındı. Sonucu e-posta ile bildireceğiz. Bu sürede başvuru bilgilerini satıcı panelinden güncelleyebilirsin.</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Başvurunu güncelle</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/vendor</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendVendorReopened",
           "subject": "Renoda — Acme başvurun yeniden incelemede",
-          "text": "Acme için satıcı başvurun yeniden incelemeye alındı. Sonucu e-posta ile bildireceğiz. Bu sürede başvuru bilgilerini satıcı panelinden güncelleyebilirsin: https://renoda.app/vendor",
+          "text": "Merhaba,
+
+      Acme için satıcı başvurun yeniden incelemeye alındı. Sonucu e-posta ile bildireceğiz. Bu sürede başvuru bilgilerini satıcı panelinden güncelleyebilirsin.
+
+      Başvurunu güncelle: https://renoda.app/vendor
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "v@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — Acme başvurun için belge gerekiyor</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba,</p><p style="margin:0 0 16px">Acme başvurunu değerlendirebilmemiz için belge yüklemen gerekiyor.</p><p style="margin:0 0 16px">Not: Vergi levhası</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Belgeleri yükle</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/vendor</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendVendorDocumentsRequested",
           "subject": "Renoda — Acme başvurun için belge gerekiyor",
-          "text": "Acme başvurunu değerlendirebilmemiz için belge yüklemen gerekiyor.
+          "text": "Merhaba,
+
+      Acme başvurunu değerlendirebilmemiz için belge yüklemen gerekiyor.
 
       Not: Vergi levhası
 
-      Belgeleri satıcı panelinden yükleyebilirsin: https://renoda.app/vendor",
+      Belgeleri yükle: https://renoda.app/vendor
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "v@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — Koltuk için düzeltme isteği</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba,</p><p style="margin:0 0 16px">Ekibimiz Koltuk ilanında düzeltme istiyor. Ürün yayında kalıyor.</p><p style="margin:0 0 16px">Not: Fotoğraf</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor/products" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Ürünü düzenle</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/vendor/products</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendProductChangesRequested",
           "subject": "Renoda — Koltuk için düzeltme isteği",
-          "text": "Ekibimiz Koltuk ilanında düzeltme istiyor. Ürün yayında kalıyor.
+          "text": "Merhaba,
+
+      Ekibimiz Koltuk ilanında düzeltme istiyor. Ürün yayında kalıyor.
 
       Not: Fotoğraf
 
-      Ürünü satıcı panelinden düzenleyebilirsin: https://renoda.app/vendor/products",
+      Ürünü düzenle: https://renoda.app/vendor/products
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "v@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — Koltuk yayından kaldırıldı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba,</p><p style="margin:0 0 16px">Koltuk ilanı ekibimiz tarafından yayından kaldırıldı ve müşterilere gösterilmiyor.</p><p style="margin:0 0 16px">Gerekçe: Telif</p><p style="margin:0 0 16px">Sorunu giderdiğinde info@renoda.app adresine yaz; ürün yeniden incelenir.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendProductTakenDown",
           "subject": "Renoda — Koltuk yayından kaldırıldı",
-          "text": "Koltuk ilanı ekibimiz tarafından yayından kaldırıldı ve müşterilere gösterilmiyor.
+          "text": "Merhaba,
+
+      Koltuk ilanı ekibimiz tarafından yayından kaldırıldı ve müşterilere gösterilmiyor.
 
       Gerekçe: Telif
 
-      Sorunu giderdiğinde destek ekibimize yazabilirsin; ürün yeniden incelenir.",
+      Sorunu giderdiğinde info@renoda.app adresine yaz; ürün yeniden incelenir.
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "v@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — Koltuk yeniden yayında</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba,</p><p style="margin:0 0 16px">Koltuk ilanı yeniden müşterilere açıldı.</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor/products" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Ürünlerini gör</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/vendor/products</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendProductRestored",
           "subject": "Renoda — Koltuk yeniden yayında",
-          "text": "Koltuk ilanı yeniden müşterilere açıldı.",
+          "text": "Merhaba,
+
+      Koltuk ilanı yeniden müşterilere açıldı.
+
+      Ürünlerini gör: https://renoda.app/vendor/products
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "v@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — Acme seni ekibine davet etti</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Can,</p><p style="margin:0 0 16px">Ada, seni Renoda’da Acme satıcı ekibine davet etti.</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor-invite?token=inv%2F%2B%3D" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Daveti kabul et</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/vendor-invite?token=inv%2F%2B%3D</p><p style="margin:0 0 16px">Bağlantı 7 gün geçerli ve tek kullanımlık. Bu daveti beklemiyorsan bu e-postayı yok sayabilirsin.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendVendorInvite",
           "subject": "Renoda — Acme seni ekibine davet etti",
           "text": "Merhaba Can,
 
-      Ada, seni Acme satıcı ekibine davet etti. Hesabını oluşturmak için bağlantıya tıkla (7 gün geçerli, tek kullanımlık):
-      https://renoda.app/vendor-invite?token=inv%2F%2B%3D
+      Ada, seni Renoda’da Acme satıcı ekibine davet etti.
 
-      Bu daveti beklemiyorsan bu e-postayı yok sayabilirsin.",
+      Daveti kabul et: https://renoda.app/vendor-invite?token=inv%2F%2B%3D
+
+      Bağlantı 7 gün geçerli ve tek kullanımlık. Bu daveti beklemiyorsan bu e-postayı yok sayabilirsin.
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "t@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — yönetim paneline davet edildin</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Can,</p><p style="margin:0 0 16px">Ada, seni Renoda yönetim ekibine &quot;Moderatör&quot; rolüyle davet etti.</p><p style="margin:0 0 16px"><a href="https://renoda.app/admin-invite?token=adm%2F%2B%3D" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Daveti kabul et</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/admin-invite?token=adm%2F%2B%3D</p><p style="margin:0 0 16px">Bağlantı 7 gün geçerli ve tek kullanımlık. Bu daveti beklemiyorsan bu e-postayı yok sayabilirsin.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendAdminInvite",
           "subject": "Renoda — yönetim paneline davet edildin",
           "text": "Merhaba Can,
 
-      Ada, seni Renoda yönetim ekibine "Moderatör" rolüyle davet etti. Hesabını oluşturmak için bağlantıya tıkla (7 gün geçerli, tek kullanımlık):
-      https://renoda.app/admin-invite?token=adm%2F%2B%3D
+      Ada, seni Renoda yönetim ekibine "Moderatör" rolüyle davet etti.
 
-      Bu daveti beklemiyorsan bu e-postayı yok sayabilirsin.",
+      Daveti kabul et: https://renoda.app/admin-invite?token=adm%2F%2B%3D
+
+      Bağlantı 7 gün geçerli ve tek kullanımlık. Bu daveti beklemiyorsan bu e-postayı yok sayabilirsin.
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "a@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — hesabınla ilgili uyarı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Hesabının kullanımıyla ilgili bir uyarı aldın:</p><p style="margin:0 0 16px">Spam</p><p style="margin:0 0 16px">Tekrarlanırsa hesabın geçici olarak askıya alınabilir.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendAccountWarning",
           "subject": "Renoda — hesabınla ilgili uyarı",
           "text": "Merhaba Ada,
@@ -273,10 +443,16 @@ describe('MailService link bases (subdomains P2, docs/architecture/subdomains-pa
 
       Spam
 
-      Tekrarlanması hâlinde hesabın geçici olarak askıya alınabilir. Sorularınız için bize yazabilirsiniz.",
+      Tekrarlanırsa hesabın geçici olarak askıya alınabilir.
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "u@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — hesabın askıya alındı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Hesabın 1 Aralık 2026 12:30 tarihine kadar askıya alındı.</p><p style="margin:0 0 16px">Gerekçe: Spam</p><p style="margin:0 0 16px">Bu sürede giriş yapamazsın.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendAccountSuspended",
           "subject": "Renoda — hesabın askıya alındı",
           "text": "Merhaba Ada,
@@ -285,10 +461,16 @@ describe('MailService link bases (subdomains P2, docs/architecture/subdomains-pa
 
       Gerekçe: Spam
 
-      Bu sürede giriş yapamazsın. Sorularınız için bize yazabilirsiniz.",
+      Bu sürede giriş yapamazsın.
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "u@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — hesabın askıya alındı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Hesabın bir sonraki karara kadar askıya alındı.</p><p style="margin:0 0 16px">Gerekçe: Spam</p><p style="margin:0 0 16px">Bu sürede giriş yapamazsın.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendAccountSuspended",
           "subject": "Renoda — hesabın askıya alındı",
           "text": "Merhaba Ada,
@@ -297,10 +479,16 @@ describe('MailService link bases (subdomains P2, docs/architecture/subdomains-pa
 
       Gerekçe: Spam
 
-      Bu sürede giriş yapamazsın. Sorularınız için bize yazabilirsiniz.",
+      Bu sürede giriş yapamazsın.
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "u@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — #TLP-00042 görüşmesiyle ilgili uyarı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Bir görüşmedeki mesajların topluluk kurallarımıza uymadığı için uyarı aldın:</p><p style="margin:0 0 16px">Hakaret</p><p style="margin:0 0 16px">Tekrarlanırsa görüşmelerin kısıtlanabilir veya hesabın askıya alınabilir.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendMessageWarning",
           "subject": "Renoda — #TLP-00042 görüşmesiyle ilgili uyarı",
           "text": "Merhaba Ada,
@@ -309,110 +497,206 @@ describe('MailService link bases (subdomains P2, docs/architecture/subdomains-pa
 
       Hakaret
 
-      Tekrarlanması hâlinde görüşmeler kısıtlanabilir veya hesabın askıya alınabilir.",
+      Tekrarlanırsa görüşmelerin kısıtlanabilir veya hesabın askıya alınabilir.
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "u@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — şifre sıfırlama</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Renoda hesabının şifresini sıfırlamak için bir istek aldık.</p><p style="margin:0 0 16px"><a href="https://renoda.app/reset-password?token=rst%2F%2B%3D" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Yeni şifre belirle</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/reset-password?token=rst%2F%2B%3D</p><p style="margin:0 0 16px">Bağlantı 30 dakika geçerli ve tek kullanımlık. Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; şifren değişmez.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendPasswordReset",
           "subject": "Renoda — şifre sıfırlama",
           "text": "Merhaba Ada,
 
-      Şifreni sıfırlamak için bağlantıya tıkla (30 dakika geçerli, tek kullanımlık):
-      https://renoda.app/reset-password?token=rst%2F%2B%3D
+      Renoda hesabının şifresini sıfırlamak için bir istek aldık.
 
-      Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.",
+      Yeni şifre belirle: https://renoda.app/reset-password?token=rst%2F%2B%3D
+
+      Bağlantı 30 dakika geçerli ve tek kullanımlık. Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; şifren değişmez.
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "u@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — şifre sıfırlama</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Renoda hesabının şifresini sıfırlamak için bir istek aldık.</p><p style="margin:0 0 16px"><a href="https://renoda.app/reset-password?token=rst%2F%2B%3D" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Yeni şifre belirle</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/reset-password?token=rst%2F%2B%3D</p><p style="margin:0 0 16px">Bağlantı 30 dakika geçerli ve tek kullanımlık. Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; şifren değişmez.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendPasswordReset",
           "subject": "Renoda — şifre sıfırlama",
           "text": "Merhaba Ada,
 
-      Şifreni sıfırlamak için bağlantıya tıkla (30 dakika geçerli, tek kullanımlık):
-      https://renoda.app/reset-password?token=rst%2F%2B%3D
+      Renoda hesabının şifresini sıfırlamak için bir istek aldık.
 
-      Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.",
+      Yeni şifre belirle: https://renoda.app/reset-password?token=rst%2F%2B%3D
+
+      Bağlantı 30 dakika geçerli ve tek kullanımlık. Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; şifren değişmez.
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "u@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — şifre sıfırlama</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Renoda hesabının şifresini sıfırlamak için bir istek aldık.</p><p style="margin:0 0 16px"><a href="https://renoda.app/reset-password?token=rst%2F%2B%3D" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Yeni şifre belirle</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/reset-password?token=rst%2F%2B%3D</p><p style="margin:0 0 16px">Bağlantı 30 dakika geçerli ve tek kullanımlık. Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; şifren değişmez.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendPasswordReset",
           "subject": "Renoda — şifre sıfırlama",
           "text": "Merhaba Ada,
 
-      Şifreni sıfırlamak için bağlantıya tıkla (30 dakika geçerli, tek kullanımlık):
-      https://renoda.app/reset-password?token=rst%2F%2B%3D
+      Renoda hesabının şifresini sıfırlamak için bir istek aldık.
 
-      Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.",
+      Yeni şifre belirle: https://renoda.app/reset-password?token=rst%2F%2B%3D
+
+      Bağlantı 30 dakika geçerli ve tek kullanımlık. Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; şifren değişmez.
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "u@x.test",
         },
         {
+          "html": "<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Renoda — reset your password</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Hello Ada,</p><p style="margin:0 0 16px">Someone asked to reset the password of your Renoda account.</p><p style="margin:0 0 16px"><a href="https://renoda.app/reset-password?token=rst%2F%2B%3D" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Choose a new password</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">If the button does not work, open this address:<br>https://renoda.app/reset-password?token=rst%2F%2B%3D</p><p style="margin:0 0 16px">The link is valid for 30 minutes and works once. If you did not ask for this, you can ignore this e-mail; your password stays the same.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>If something is wrong, write to info@renoda.app.<br>This e-mail was sent automatically after an action on Renoda.</p></div></body></html>",
+          "method": "sendPasswordReset",
+          "subject": "Renoda — reset your password",
+          "text": "Hello Ada,
+
+      Someone asked to reset the password of your Renoda account.
+
+      Choose a new password: https://renoda.app/reset-password?token=rst%2F%2B%3D
+
+      The link is valid for 30 minutes and works once. If you did not ask for this, you can ignore this e-mail; your password stays the same.
+
+      —
+      Renoda · renoda.app
+      If something is wrong, write to info@renoda.app.
+      This e-mail was sent automatically after an action on Renoda.",
+          "to": "u@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — Acme sana yazdı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba,</p><p style="margin:0 0 16px">Acme:</p><p style="margin:0 0 16px">“Merhaba”</p><p style="margin:0 0 16px"><a href="https://renoda.app/messages/th1" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Cevapla</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/messages/th1</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendInquiryNotification",
           "subject": "Renoda — Acme sana yazdı",
-          "text": "Acme:
+          "text": "Merhaba,
 
-      "Merhaba"
+      Acme:
 
-      Cevaplamak için: https://renoda.app/messages/th1",
+      “Merhaba”
+
+      Cevapla: https://renoda.app/messages/th1
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "u@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — Ada sana yazdı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba,</p><p style="margin:0 0 16px">Ada:</p><p style="margin:0 0 16px">“xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…”</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor/inbox/th1" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Cevapla</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/vendor/inbox/th1</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendInquiryNotification",
           "subject": "Renoda — Ada sana yazdı",
-          "text": "Ada:
+          "text": "Merhaba,
 
-      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+      Ada:
 
-      Cevaplamak için: https://renoda.app/vendor/inbox/th1",
+      “xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…”
+
+      Cevapla: https://renoda.app/vendor/inbox/th1
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "v@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — hesabın silindi</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Renoda hesabın isteğin üzerine kapatıldı ve tüm oturumların sonlandırıldı. Odaların, tasarımların, nesne fotoğrafların ve oluşturulan 3D modeller silindi; kalan kayıtlar en geç 2026-12-01 tarihinde kalıcı olarak silinecek.</p><p style="margin:0 0 16px">Bu işlemi sen yapmadıysan hemen info@renoda.app adresine yaz.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendAccountDeleted",
           "subject": "Renoda — hesabın silindi",
           "text": "Merhaba Ada,
 
       Renoda hesabın isteğin üzerine kapatıldı ve tüm oturumların sonlandırıldı. Odaların, tasarımların, nesne fotoğrafların ve oluşturulan 3D modeller silindi; kalan kayıtlar en geç 2026-12-01 tarihinde kalıcı olarak silinecek.
 
-      Bu işlemi sen yapmadıysan hemen bize yaz.",
+      Bu işlemi sen yapmadıysan hemen info@renoda.app adresine yaz.
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "u@x.test",
         },
         {
+          "html": "<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Renoda — your account was deleted</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Hello,</p><p style="margin:0 0 16px">Your Renoda account was closed at your request and you were signed out everywhere. Your rooms, designs, object photos and generated 3D models are removed; the remaining records are erased for good by 2026-12-01.</p><p style="margin:0 0 16px">If this was not you, write to info@renoda.app right away.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>If something is wrong, write to info@renoda.app.<br>This e-mail was sent automatically after an action on Renoda.</p></div></body></html>",
           "method": "sendAccountDeleted",
           "subject": "Renoda — your account was deleted",
           "text": "Hello,
 
       Your Renoda account was closed at your request and you were signed out everywhere. Your rooms, designs, object photos and generated 3D models are removed; the remaining records are erased for good by 2026-12-01.
 
-      If this was not you, write to us right away.",
+      If this was not you, write to info@renoda.app right away.
+
+      —
+      Renoda · renoda.app
+      If something is wrong, write to info@renoda.app.
+      This e-mail was sent automatically after an action on Renoda.",
           "to": "u@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — hesabına yeni bir cihazdan giriş yapıldı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Renoda hesabına yeni bir cihazdan giriş yapıldı: iPhone (ülke: TR), 1 Aralık 2026 12:30 (İstanbul saati).</p><p style="margin:0 0 16px">Bu sensen bir şey yapmana gerek yok. Sen değilsen hemen şifreni değiştir ve tanımadığın oturumları kapat.</p><p style="margin:0 0 16px"><a href="https://renoda.app/settings" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Oturumlarımı gör</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/settings</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendNewDeviceSignIn",
           "subject": "Renoda — hesabına yeni bir cihazdan giriş yapıldı",
           "text": "Merhaba Ada,
 
       Renoda hesabına yeni bir cihazdan giriş yapıldı: iPhone (ülke: TR), 1 Aralık 2026 12:30 (İstanbul saati).
 
-      Bu sensen bir şey yapmana gerek yok. Sen değilsen hemen şifreni değiştir ve tanımadığın oturumları kapat: https://renoda.app/settings",
+      Bu sensen bir şey yapmana gerek yok. Sen değilsen hemen şifreni değiştir ve tanımadığın oturumları kapat.
+
+      Oturumlarımı gör: https://renoda.app/settings
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "u@x.test",
         },
         {
+          "html": "<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Renoda — new sign-in to your account</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Hello Ada,</p><p style="margin:0 0 16px">Your Renoda account was signed in from a new device: Mac, 1 December 2026 at 12:30 (Istanbul time).</p><p style="margin:0 0 16px">If this was you, there is nothing to do. If not, change your password now and close the sessions you do not recognise.</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor/settings" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Review my sessions</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">If the button does not work, open this address:<br>https://renoda.app/vendor/settings</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>If something is wrong, write to info@renoda.app.<br>This e-mail was sent automatically after an action on Renoda.</p></div></body></html>",
           "method": "sendNewDeviceSignIn",
           "subject": "Renoda — new sign-in to your account",
           "text": "Hello Ada,
 
       Your Renoda account was signed in from a new device: Mac, 1 December 2026 at 12:30 (Istanbul time).
 
-      If this was you, there is nothing to do. If not, change your password now and close the sessions you do not recognise: https://renoda.app/vendor/settings",
+      If this was you, there is nothing to do. If not, change your password now and close the sessions you do not recognise.
+
+      Review my sessions: https://renoda.app/vendor/settings
+
+      —
+      Renoda · renoda.app
+      If something is wrong, write to info@renoda.app.
+      This e-mail was sent automatically after an action on Renoda.",
           "to": "v@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — hesabına yeni bir cihazdan giriş yapıldı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Renoda hesabına yeni bir cihazdan giriş yapıldı: Mac (ülke: DE), 1 Aralık 2026 12:30 (İstanbul saati).</p><p style="margin:0 0 16px">Bu sensen bir şey yapmana gerek yok. Sen değilsen hemen şifreni değiştir ve tanımadığın oturumları kapat.</p><p style="margin:0 0 16px"><a href="https://renoda.app/admin/account" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Oturumlarımı gör</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/admin/account</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendNewDeviceSignIn",
           "subject": "Renoda — hesabına yeni bir cihazdan giriş yapıldı",
           "text": "Merhaba Ada,
 
       Renoda hesabına yeni bir cihazdan giriş yapıldı: Mac (ülke: DE), 1 Aralık 2026 12:30 (İstanbul saati).
 
-      Bu sensen bir şey yapmana gerek yok. Sen değilsen hemen şifreni değiştir ve tanımadığın oturumları kapat: https://renoda.app/admin/account",
+      Bu sensen bir şey yapmana gerek yok. Sen değilsen hemen şifreni değiştir ve tanımadığın oturumları kapat.
+
+      Oturumlarımı gör: https://renoda.app/admin/account
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "a@x.test",
         },
       ]

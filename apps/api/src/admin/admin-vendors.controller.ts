@@ -350,6 +350,8 @@ export class AdminVendorsController {
 
     if (action === 'suspend') void this.mail.sendVendorSuspended(vendor.user.email, vendor.companyName, note ?? undefined);
     else if (action === 'reopen') void this.mail.sendVendorReopened(vendor.user.email, vendor.companyName);
+    // A lifted suspension is not a first approval ("Tebrikler, onaylandı" was sent here before).
+    else if (action === 'reinstate') void this.mail.sendVendorReinstated(vendor.user.email, vendor.companyName);
     else void this.mail.sendVendorDecision(vendor.user.email, vendor.companyName, action !== 'reject', action === 'reject' ? (note ?? undefined) : undefined);
     return { id: vendor.id, status: vendor.status, decidedAt: vendor.decidedAt };
   }

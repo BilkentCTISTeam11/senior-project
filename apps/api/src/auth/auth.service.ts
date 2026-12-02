@@ -152,7 +152,7 @@ export class AuthService {
       },
     });
 
-    await this.issueEmailVerification(user.id, user.email, user.name, user.role);
+    await this.issueEmailVerification(user.id, user.email, user.name, user.role, user.locale);
     return this.issueTokens(await this.principal(user.id), userAgent, undefined, ctx);
   }
 
@@ -203,7 +203,7 @@ export class AuthService {
     await this.prisma.vendorMember.create({
       data: { vendorId: user.vendorProfile!.id, userId: user.id, role: VendorMemberRole.OWNER },
     });
-    await this.issueEmailVerification(user.id, user.email, user.name, user.role);
+    await this.issueEmailVerification(user.id, user.email, user.name, user.role, user.locale);
     void this.mail.sendVendorApplicationReceived(email, dto.companyName);
     if ((await this.settings.get('notify.newVendorApplication')) === 'email') {
       void this.mail.sendVendorApplicationToAdmin(dto.companyName, email);
@@ -516,7 +516,7 @@ export class AuthService {
         const raw = await this.prisma.$transaction((tx) =>
           this.issuePasswordResetToken(tx, user.id),
         );
-        await this.sendPasswordResetMail(user.email, user.name, raw, user.role);
+        await this.sendPasswordResetMail(user.email, user.name, raw, user.role, user.locale);
       })
       .catch((err: unknown) => this.log.error({ err }, 'password reset request failed'));
   }
@@ -548,8 +548,8 @@ export class AuthService {
   }
 
   /** Sends the reset link for a raw token from {@link issuePasswordResetToken}; `role` picks the link's site (subdomains P2). */
-  sendPasswordResetMail(email: string, name: string, rawToken: string, role: Role): Promise<void> {
-    return this.mail.sendPasswordReset(email, name, rawToken, role);
+  sendPasswordResetMail(email: string, name: string, rawToken: string, role: Role, locale = 'tr'): Promise<void> {
+    return this.mail.sendPasswordReset(email, name, rawToken, role, locale);
   }
 
   /** P3a: a link is accepted only on a surface that allows its owner's role (else the generic invalid-link answer, token kept). */
@@ -650,7 +650,7 @@ export class AuthService {
   async resendVerification(userId: string): Promise<void> {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     if (user.emailVerified) return;
-    await this.issueEmailVerification(user.id, user.email, user.name, user.role);
+    await this.issueEmailVerification(user.id, user.email, user.name, user.role, user.locale);
   }
 
   // ───────────────────────── second factor (M2) ─────────────────────────
@@ -895,7 +895,7 @@ export class AuthService {
     return verdict !== 'refuse';
   }
 
-  private async issueEmailVerification(userId: string, email: string, name: string, role: Role): Promise<void> {
+  private async issueEmailVerification(userId: string, email: string, name: string, role: Role, locale: string): Promise<void> {
     const raw = randomBytes(32).toString('base64url');
     await this.prisma.userToken.create({
       data: {
@@ -905,7 +905,7 @@ export class AuthService {
         expiresAt: new Date(Date.now() + EMAIL_VERIFY_TTL_MS),
       },
     });
-    await this.mail.sendEmailVerification(email, name, raw, role);
+    await this.mail.sendEmailVerification(email, name, raw, role, locale);
   }
 
   private async assertEmailFree(email: string): Promise<void> {

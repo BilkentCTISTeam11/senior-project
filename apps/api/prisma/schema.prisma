@@ -3102,3 +3102,35 @@ model ModularSystemProduct {
   @@index([variantId])
   @@map("modular_system_products")
 }
+
+// ───────────────────────────── Mail delivery (bounce tracking) ─────────────────────────────
+
+/// Addresses the mail provider reported as undeliverable: a hard bounce, a spam complaint or a provider-side suppression
+/// (Resend webhook, MAIL_BOUNCE_TRACKING=on). While a row exists, mails to that address are skipped and logged instead of
+/// sent. Minimal data: the SHA-256 of the normalised (trimmed, lower-case) address, never the address itself, and no bounce
+/// message text (it can quote the address). An admin clears a mark (audited) by deleting the row.
+model MailSuppression {
+  emailSha256 String   @id @map("email_sha256")
+  /// bounce | complaint | suppressed
+  reason      String
+  /// The provider's coarse classification, e.g. `Permanent/NoEmail` or `OnAccountSuppressionList`.
+  detail      String?
+  /// The webhook event id (svix-id) that created or last updated the mark.
+  lastEventId String   @map("last_event_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("mail_suppressions")
+}
+
+/// Webhook deliveries already handled, by the provider's event id (svix-id), so a retried delivery is answered without being
+/// applied twice. No personal data: id, type and time only.
+model MailWebhookEvent {
+  id         String   @id
+  provider   String
+  type       String
+  receivedAt DateTime @default(now()) @map("received_at")
+
+  @@index([receivedAt])
+  @@map("mail_webhook_events")
+}

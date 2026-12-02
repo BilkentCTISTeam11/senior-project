@@ -298,6 +298,8 @@ export class AppConfigService {
     smtpHost: string;
     smtpPort: number;
     resendApiKey: string;
+    bounceTracking: boolean;
+    resendWebhookSecret: string;
   } {
     return {
       provider: this.get('MAIL_PROVIDER'),
@@ -305,6 +307,8 @@ export class AppConfigService {
       smtpHost: this.get('SMTP_HOST'),
       smtpPort: this.get('SMTP_PORT'),
       resendApiKey: this.get('RESEND_API_KEY'),
+      bounceTracking: this.get('MAIL_BOUNCE_TRACKING') === 'on',
+      resendWebhookSecret: this.get('RESEND_WEBHOOK_SECRET'),
     };
   }
 
