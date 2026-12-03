@@ -24,6 +24,17 @@
 	header Cache-Control "public, max-age=0, must-revalidate"
 }
 
+# A blocked page or API path: status 404 with a body and a Content-Type. An empty untyped 404 under `nosniff` makes Safari
+# download it instead of showing it. The argument is the matcher (`*` for every request).
+(not_found_page) {
+	header {args[0]} Content-Type "text/html; charset=utf-8"
+	respond {args[0]} `<!doctype html><html lang="tr"><meta charset="utf-8"><title>Sayfa bulunamadı / Page not found</title><h1>Sayfa bulunamadı / Page not found</h1><p><a href="/">Ana sayfa / Home</a></p></html>` 404
+}
+(not_found_api) {
+	header {args[0]} Content-Type application/json
+	respond {args[0]} `{"statusCode":404,"code":"NOT_FOUND"}` 404
+}
+
 :80 {
 	encode zstd gzip
 
@@ -92,8 +103,8 @@
 			# Prefix match: also covers register-vendor and the trailing-slash form Express accepts.
 			path /api/v1/auth/register*
 		}
-		respond @signUp 404
-		respond @blockedApi 404
+		import not_found_api @signUp
+		import not_found_api @blockedApi
 		reverse_proxy api:3000 {
 			header_up X-Forwarded-For {client_ip}
 			header_up X-Forwarded-Proto https
@@ -102,9 +113,9 @@
 	}
 	handle /docs* {
 		@mobile host {$MOBILE_HOST}
-		respond @mobile 404
+		import not_found_page @mobile
 		# The API reference only on the admin console host (and on every host while the split is off).
-		respond @docsWrongSurface 404
+		import not_found_page @docsWrongSurface
 		reverse_proxy api:3000 {
 			header_up X-Forwarded-For {client_ip}
 			header_up X-Forwarded-Proto https
@@ -144,9 +155,9 @@ Disallow: /api/
 	}
 	handle /sitemap.xml {
 		@mobile host {$MOBILE_HOST}
-		respond @mobile 404
+		import not_found_page @mobile
 		@noSitemap vars {renoda_surface} admin partner
-		respond @noSitemap 404
+		import not_found_page @noSitemap
 		rewrite * /api/v1/seo/sitemap.xml
 		reverse_proxy api:3000 {
 			header_up X-Forwarded-For {client_ip}
@@ -162,7 +173,7 @@ Disallow: /api/
 	# P4: listed pages answer 404 on the wrong surface before the SPA shell or an SEO page is served (written before
 	# @seoPage on purpose: handle blocks without a plain path matcher keep their written order; surface-matrix.sh checks it).
 	handle @blockedPage {
-		respond 404
+		import not_found_page *
 	}
 
 	@seoPage path_regexp seoPage ^/(p|v)/[^/]+/?$
