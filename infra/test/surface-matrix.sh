@@ -88,7 +88,7 @@ start_web() {
 pass=0 fail=0
 # check HOST PATH EXPECT [HEADER=VALUE ...]
 #   EXPECT: spa | asset | api=SURFACE (proxied, stub saw SURFACE) | 404 | 302=LOCATION | robots=deny | robots=partner
-#   HEADER checks: xfo=VALUE (X-Frame-Options), cc=VALUE (Cache-Control)
+#   HEADER checks: xfo=VALUE (X-Frame-Options), cc=VALUE (Cache-Control), ct=VALUE (Content-Type)
 # Every request carries a forged `X-Renoda-Surface: forged`; api=SURFACE therefore also proves Caddy overwrote it.
 check() {
   local host=$1 path=$2 expect=$3; shift 3
@@ -96,11 +96,12 @@ check() {
   out=$(curl -s --path-as-is -o "$work/body" -D "$work/hdr" -w '%{http_code}' \
     -H "Host: $host" -H 'X-Renoda-Surface: forged' "http://127.0.0.1:$port$path")
   code=$out body=$(cat "$work/body") hdr=$(tr -d '\r' <"$work/hdr")
-  local loc stub xfo cc
+  local loc stub xfo cc ct
   loc=$(sed -n 's/^[Ll]ocation: //p' <<<"$hdr")
   stub=$(sed -n 's/^[Xx]-[Ss]tub-[Ss]urface: //p' <<<"$hdr")
   xfo=$(sed -n 's/^[Xx]-[Ff]rame-[Oo]ptions: //p' <<<"$hdr" | paste -sd, -)
   cc=$(sed -n 's/^[Cc]ache-[Cc]ontrol: //p' <<<"$hdr" | paste -sd, -)
+  ct=$(sed -n 's/^[Cc]ontent-[Tt]ype: //p' <<<"$hdr" | paste -sd, -)
   if [[ $body == STUB-API ]]; then got="api=$stub"
   elif [[ $code == 404 ]]; then got=404
   elif [[ $code == 302 ]]; then got="302=$loc"
@@ -116,6 +117,7 @@ check() {
     case $extra in
       xfo=*) [[ $xfo == "${extra#xfo=}" ]] || ok=0 ;;
       cc=*) [[ $cc == "${extra#cc=}" ]] || ok=0 ;;
+      ct=*) [[ $ct == "${extra#ct=}" ]] || ok=0 ;;
     esac
   done
   if ((ok)); then pass=$((pass + 1))
@@ -239,7 +241,7 @@ partner_host() {
   check $P /api/v1/auth/login api=partner
   check $P /api/v1/users/me api=partner
   check $P /api/v1/webhooks/resend api=partner
-  check $P /api/v1/admin/me 404
+  check $P /api/v1/admin/me 404 ct=application/json
   check $P /api/v1/admin 404
   check $P /api/v1/admin/ 404
   # Spelling variants of the admin API (Express matches case-insensitively and decodes %xx).
@@ -250,7 +252,8 @@ partner_host() {
   check $P /api/v1/auth/register 404
   check $P /api/v1/auth/admin-invites/t 404
   check $P /docs 404
-  check $P /admin 404
+  # A blocked page is a typed HTML 404, not an empty body a browser downloads under nosniff.
+  check $P /admin 404 'ct=text/html; charset=utf-8'
   check $P /admin/users 404
   check $P /ADMIN/users 404
   check $P /admin-invite 404
