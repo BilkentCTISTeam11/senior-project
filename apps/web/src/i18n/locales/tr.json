@@ -5305,6 +5305,7 @@
     },
     "storage": {
       "interior": {
+        "zoneLed": "Bu alanın LED'i",
         "title": "İç düzen",
         "elevation": "Ön görünüş",
         "zoneTitle": "{{bay}}. sütun, {{zone}}. alan",

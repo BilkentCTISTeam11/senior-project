@@ -133,6 +133,27 @@ describe('the wardrobe editor and its interior editor (desktop)', () => {
     s().flushRunSteps();
   });
 
+  it('with the LED option on, a section has its own LED switch (44 px label), one undo step each way; drawers have none', async () => {
+    await mount();
+    await click(by('storage-zone-b1z2'));
+    expect(by('storage-zone-led')).toBeNull();
+    await click(by('storage-led-toggle'));
+    const box = by('storage-zone-led') as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(box.closest('label')!.className).toContain('min-h-11');
+    expect(box.closest('label')!.textContent).toBe("Bu alanın LED'i");
+    const before = s().past.length;
+    await click(box);
+    expect(interior().bays[0]!.zones[1]!.led).toBe(false);
+    expect(interior().led).toBe(true);
+    expect(s().past).toHaveLength(before + 1);
+    await click(by('storage-zone-led'));
+    expect(interior().bays[0]!.zones[1]).not.toHaveProperty('led');
+    await click(by('storage-zone-b1z1'));
+    await click(chip('storage-kind', 'Çekmece'));
+    expect(by('storage-zone-led')).toBeNull();
+  });
+
   it('split, remove and presets change the zones; reset puts the template default back', async () => {
     await mount();
     act(() => void s().setModuleConfig(main().id, { interior: { bays: [{ zones: [{ kind: 'SHELVES', front: 'OPEN', n: 3, h: 600 }, { kind: 'SHELVES', front: 'OPEN', n: 3 }] }, interior().bays[1]!] } }));

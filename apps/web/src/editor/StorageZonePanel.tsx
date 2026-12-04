@@ -9,7 +9,7 @@
 import { useTranslation } from 'react-i18next';
 import type { StorageInterior, StorageZoneFront, StorageZoneKind } from '@keyif/scene-schema';
 import { Archive, Rows3, SeparatorHorizontal, SeparatorVertical, Shirt, Trash2 } from 'lucide-react';
-import { ChipRadios, Disclosure, PRESS } from './KitchenControls';
+import { ChipRadios, Disclosure, PRESS, Toggle } from './KitchenControls';
 import { cn } from '../lib/cn';
 import {
   BAY_PRESETS,
@@ -20,6 +20,7 @@ import {
   canRemoveBay,
   countRange,
   presetZones,
+  takesLed,
   type BayPreset,
   type InteriorView,
   type ZoneRef,
@@ -42,6 +43,8 @@ export interface ZoneActions {
   equalize: () => void;
   copyBay: () => void;
   setHinge: (side: 'L' | 'R') => void;
+  /** This zone's own LED (offered while the module's LED option is on). */
+  setLed: (on: boolean) => void;
   preset: (preset: BayPreset) => void;
 }
 
@@ -151,6 +154,9 @@ export function StorageZonePanel({ view, sel, actions }: { view: InteriorView; s
           testId="storage-height-stepper"
         />
       </div>
+      {view.interior.led === true && takesLed(view.moduleType) && zone.kind !== 'DRAWERS' && (
+        <Toggle label={t('editor.storage.interior.zoneLed')} checked={zone.led !== false} onChange={actions.setLed} testId="storage-zone-led" />
+      )}
       <div className="flex gap-1.5">
         <button type="button" className={ACTION} onClick={actions.addAbove} disabled={canAddZone(view.interior, sel.bay, view.ctx) !== null} data-testid="storage-add-zone">
           <SeparatorHorizontal className="size-4 shrink-0" aria-hidden />

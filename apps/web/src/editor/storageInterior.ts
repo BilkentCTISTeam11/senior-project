@@ -136,6 +136,7 @@ export function setKind(interior: StorageInterior, ref: ZoneRef, kind: StorageZo
   if (z.kind === kind) return ok(interior);
   const was = z.n;
   z.kind = kind;
+  if (kind === 'DRAWERS') delete z.led;
   if (kind === 'HANG') delete z.n;
   else if (kind === 'DRAWERS') z.n = was !== undefined && was >= 1 ? Math.min(was, 5) : 2;
   else z.n = was ?? 2;
@@ -533,6 +534,18 @@ export function setLed(interior: StorageInterior, on: boolean): InteriorEdit {
   if ((interior.led === true) === on) return ok(interior);
   const { led: _led, ...rest } = clone(interior);
   return sized(on ? { ...rest, led: true } : rest);
+}
+
+/** One zone's own LED on or off (the master `interior.led` stays). On drops the key; a drawer zone has no strip. */
+export function setZoneLed(interior: StorageInterior, ref: ZoneRef, on: boolean): InteriorEdit {
+  const zone = interior.bays[ref.bay]?.zones[ref.zone];
+  if (!zone || zone.kind === 'DRAWERS') return refuse('nothing');
+  if ((zone.led !== false) === on) return ok(interior);
+  const next = clone(interior);
+  const z = next.bays[ref.bay]!.zones[ref.zone]!;
+  if (on) delete z.led;
+  else z.led = false;
+  return sized(next);
 }
 
 /** CV3-09r-6: whether a bölüm of this type takes the LED option (a corner draws no strip and prices none, so it never does). */

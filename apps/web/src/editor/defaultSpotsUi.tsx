@@ -199,7 +199,7 @@ export function CapturedLightsControls() {
 }
 
 /**
- * CV3-10-4: the built-in LED strips of the design: one per lit panel edge, one per lit recess, one per storage module with `interior.led`.
+ * CV3-10-4: the built-in LED strips of the design: one per lit panel edge, one per lit recess, one per storage module with `interior.led` and a lit section.
  * Pure, for the "Gizli LED" switch's count.
  */
 export function builtInLedCount(scene: Pick<SceneDocument, 'items' | 'designZones'>): number {
@@ -209,7 +209,11 @@ export function builtInLedCount(scene: Pick<SceneDocument, 'items' | 'designZone
     if (zone.panel?.led) n += zone.panel.led === 'BOTH' ? 2 : 1;
     n += (zone.recesses ?? []).filter((r) => r.led).length;
   }
-  for (const item of scene.items) if ((item.config as { interior?: { led?: boolean } } | undefined)?.interior?.led === true) n++;
+  for (const item of scene.items) {
+    const interior = item.config?.interior;
+    // A module whose every section is switched off on its own draws no strip.
+    if (interior?.led === true && interior.bays.some((b) => b.zones.some((z) => z.kind !== 'DRAWERS' && z.led !== false))) n++;
+  }
   return n;
 }
 

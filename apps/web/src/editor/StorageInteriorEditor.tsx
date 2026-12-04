@@ -56,6 +56,7 @@ import {
   setFront,
   setHinge,
   setKind,
+  setZoneLed,
   setZoneHeight,
   splitBay,
   stepBayWidth,
@@ -256,6 +257,7 @@ export function StorageInteriorEditor({ id, scope = 'one', runId, sectionNo = 1,
         equalize: () => write((v) => equalizeBays(v.interior, v.ctx)),
         copyBay: () => write((v) => copyBayToAll(v.interior, sel.bay)),
         setHinge: (h) => write((v) => setHinge(v.interior, sel.bay, h)),
+        setLed: (on) => write((v) => setZoneLed(v.interior, sel, on)),
         preset: (p) => write((v) => applyPreset(v.interior, sel.bay, p, v.ctx)),
       }
     : null;

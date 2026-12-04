@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STORAGE_ZONES_TOTAL_MAX, type StorageInterior } from '@keyif/scene-schema';
 import {
-  setLed, setRunLed, takesLed,
+  setLed, setRunLed, setZoneLed, takesLed,
   addBay, addZoneAbove, allAlike, applyPreset, bayName, compatibleMembers, interiorShapeOf, sameShape, zoneTitle, applyPresetToAll, canAddZone, copyBayToAll, defaultInterior, equalizeBays, hitBox, interiorViewOf, moveBayDivider, moveSelection,
   moveZoneDivider, removeBay, zoneFrameOf, removeZone, setCount, setFront, setKind, setZoneHeight, splitBay, stepBayWidth, stepZoneHeight, type InteriorEdit,
 } from './storageInterior';
@@ -226,6 +226,19 @@ describe('setLed (CV3-09r-6)', () => {
     const off = setLed({ ...base, led: true }, false);
     expect(off.ok && off.interior).toEqual(base);
     expect(off.ok && off.interior).not.toHaveProperty('led');
+  });
+
+  it('one zone off writes `led: false`, on drops the key; a new kind of drawers drops it; a drawer zone refuses', () => {
+    const on = { ...base, led: true };
+    const off = setZoneLed(on, { bay: 0, zone: 0 }, false);
+    expect(off.ok && off.interior.bays[0]!.zones[0]).toEqual({ kind: 'HANG', front: 'DOOR', led: false });
+    expect(off.ok && off.interior.led).toBe(true);
+    const back = off.ok ? setZoneLed(off.interior, { bay: 0, zone: 0 }, true) : off;
+    expect(back.ok && back.interior).toEqual(on);
+    expect(setZoneLed({ bays: [{ zones: [{ kind: 'DRAWERS', n: 2, front: 'DOOR' }] }] }, { bay: 0, zone: 0 }, false).ok).toBe(false);
+    // The master off and on again keeps the zone choice.
+    const cycled = off.ok ? setLed(off.interior, false) : off;
+    expect(cycled.ok && cycled.interior.bays[0]!.zones[0]!.led).toBe(false);
   });
 
   it('"Tümü" never switches a corner bölüm on (no strip, no price) but still clears a stale one', () => {
