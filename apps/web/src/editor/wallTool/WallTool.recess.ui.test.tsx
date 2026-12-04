@@ -231,7 +231,9 @@ describe('"Gizli LED" switch', () => {
     await render(<BuiltInLedControls />);
     expect(q('built-in-led')).toBeNull();
     // A TV duvarı: the centre band's top strip and two lit recesses; plus a storage module with interior LED.
-    expect(builtInLedCount({ items: [{ id: 'i', config: { interior: { bays: [], led: true } } } as unknown as PlacedItem], designZones: [] })).toBe(1);
+    expect(builtInLedCount({ items: [{ id: 'i', config: { interior: { bays: [{ zones: [{ kind: 'SHELVES' }] }], led: true } } } as unknown as PlacedItem], designZones: [] })).toBe(1);
+    // A module whose every section is switched off draws no strip, so it is not counted.
+    expect(builtInLedCount({ items: [{ id: 'i', config: { interior: { bays: [{ zones: [{ kind: 'SHELVES', led: false }] }], led: true } } } as unknown as PlacedItem], designZones: [] })).toBe(0);
     useWallTool.getState().start('lambri', null, 'tv');
     act(() => root.unmount());
     container.remove();
