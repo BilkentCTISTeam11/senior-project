@@ -34,6 +34,8 @@ export interface ResolvedZone {
   /** Clear span in units, bottom (`y0`) to top (`y1`), relative to the clear box. */
   y0: number;
   y1: number;
+  /** The zone's own LED strip is switched off (only matters with the interior's `led`; absent = lit). */
+  ledOff?: true;
 }
 
 export interface ResolvedBay {
@@ -182,7 +184,7 @@ export function resolveInterior(input: ResolveInteriorInput): ResolveInteriorRes
         const max = zoneMaxUnits(zone.kind, n);
         if (h < zoneMinUnits(zone.kind, n, panelT) || (max !== null && h > max)) issue('zone-height', key);
       }
-      resolvedZones.push({ key, kind: zone.kind, front: zone.front, n, y0: y, y1: y + h });
+      resolvedZones.push({ key, kind: zone.kind, front: zone.front, n, y0: y, y1: y + h, ...(zone.led === false ? { ledOff: true as const } : {}) });
       y += h + panelT;
     });
     const w = bayW[bi] ?? 0;

@@ -232,7 +232,8 @@ export function storageInterior(b: Builder, f: Frame, sh: StorageShell, zFront: 
 }
 
 /**
- * CV3-09r-6: one LED strip under the ceiling of every shelf and hanging zone (the divider or top panel above it), near the front.
+ * CV3-09r-6: one LED strip under the ceiling of every shelf and hanging zone (the divider or top panel above it), near the front;
+ * a zone switched off on its own (`ledOff`) gets none, so geometry, price, glow and Render all follow it.
  * Only with the option on, so a module without it keeps its parts and goldens. Drawer zones and the top box get none.
  */
 export function ledStrips(b: Builder, d: Draw, sh: Pick<StorageShell, 'interior' | 'ox' | 'oy'>, zFront: number): void {
@@ -242,7 +243,7 @@ export function ledStrips(b: Builder, d: Draw, sh: Pick<StorageShell, 'interior'
   const z0 = z1 - evenUnits(LED_STRIP.depth);
   for (const bay of interior.bays)
     for (const zone of bay.zones) {
-      if (zone.kind === 'DRAWERS') continue;
+      if (zone.kind === 'DRAWERS' || zone.ledOff) continue;
       const top = oy + zone.y1;
       d.box(b.hardware, { zone: zone.key }, `led-${zone.key}`, 'LED_STRIP', 'metal', [ox + bay.x0 + inset, top - evenUnits(LED_STRIP.height), z0], [ox + bay.x1 - inset, top, z1], 'y', null, undefined, 'HARDWARE');
     }

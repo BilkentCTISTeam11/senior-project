@@ -251,6 +251,13 @@ describe('LED strips (CV3-09r-6, option interior.led)', () => {
     expect(role(kept, 'LED_STRIP').map((p) => p.key)).toEqual(['led-b1z2']);
     expect(role(parts, 'LED_STRIP')).toHaveLength(2);
   });
+  it('a zone switched off on its own draws none; the other strips and parts are unchanged', () => {
+    const all = layoutOf({ ...one(zones), led: true }, narrow);
+    const off = layoutOf({ ...one([zones[0]!, { ...zones[1]!, led: false }, zones[2]!]), led: true }, narrow);
+    expect(off).toEqual(all.filter((p) => p.key !== 'led-b1z2'));
+    // Without the master the zone flag changes nothing.
+    expect(layoutOf(one([zones[0]!, { ...zones[1]!, led: false }, zones[2]!]), narrow)).toEqual(layoutOf(one(zones), narrow));
+  });
   it('sliding modules draw them too', () => {
     const layout = storageLayout('STORAGE_SLIDING', { bays: [{ zones: [{ kind: 'HANG', front: 'OPEN' }] }], led: true }, {});
     expect(layout.issues).toEqual([]);

@@ -174,6 +174,10 @@ describe('hinged and shared lines (§5)', () => {
     near(on.parts!.led!, 2 * strip * (STORAGE_LED_PER_M_KURUS), 0.01);
     expect(Number.isInteger(on.parts!.led)).toBe(true);
     expect(on.kurus - off.kurus).toBe(on.parts!.led);
+    // A zone switched off on its own is not priced: one strip of the two is left.
+    const [drawers, hang, shelves] = interior.bays[0]!.zones;
+    const one = lineOf(price([wardrobe('m', {}, { interior: { bays: [{ zones: [drawers!, hang!, { ...shelves!, led: false }] }], led: true } })]), 'm');
+    near(one.parts!.led!, strip * STORAGE_LED_PER_M_KURUS, 0.01);
   });
 
   it('an internal drawer behind a door counts as a drawer, its set-back front is not front area; an external drawer front is', () => {
