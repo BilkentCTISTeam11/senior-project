@@ -228,15 +228,17 @@ export function storageInterior(b: Builder, f: Frame, sh: StorageShell, zFront: 
         d.box(b.hardware, { zone: zone.key }, `rail-${zone.key}`, 'HANGING_RAIL', 'metal', [x0, top - evenUnits(HANGING_RAIL.height), zc - half], [x1, top, zc + half], 'y', null, undefined, 'HARDWARE');
       }
     }
-  if (interior.led) ledStrips(b, d, sh, zFront);
+  if (interior.led) ledStrips(b, d, f, sh, zFront);
 }
 
 /**
- * CV3-09r-6: one LED strip under the ceiling of every shelf and hanging zone (the divider or top panel above it), near the front;
- * a zone switched off on its own (`ledOff`) gets none, so geometry, price, glow and Render all follow it.
- * Only with the option on, so a module without it keeps its parts and goldens. Drawer zones and the top box get none.
+ * CV3-09r-6: the LED strips, near the front. A hanging zone has one under its ceiling (the divider or top panel above it); a shelf
+ * zone one per cell, under the zone top and under each shelf. A zone switched off (`ledOff`) gets none and a single cell can be
+ * switched off (`ledCellsOff`, from the top), so geometry, price, glow and Render all follow. Only with the option on, so a module
+ * without it keeps its parts and goldens. Drawer zones and the top box get none. Keys: `led-b1z2` (top), `led-b1z2-c2` (second
+ * cell from the top), ...
  */
-export function ledStrips(b: Builder, d: Draw, sh: Pick<StorageShell, 'interior' | 'ox' | 'oy'>, zFront: number): void {
+export function ledStrips(b: Builder, d: Draw, f: Frame, sh: Pick<StorageShell, 'interior' | 'ox' | 'oy'>, zFront: number): void {
   const { interior, ox, oy } = sh;
   const inset = evenUnits(LED_STRIP.inset);
   const z1 = zFront - evenUnits(SHELF_SETBACK) - evenUnits(LED_STRIP.setback);
@@ -244,8 +246,13 @@ export function ledStrips(b: Builder, d: Draw, sh: Pick<StorageShell, 'interior'
   for (const bay of interior.bays)
     for (const zone of bay.zones) {
       if (zone.kind === 'DRAWERS' || zone.ledOff) continue;
-      const top = oy + zone.y1;
-      d.box(b.hardware, { zone: zone.key }, `led-${zone.key}`, 'LED_STRIP', 'metal', [ox + bay.x0 + inset, top - evenUnits(LED_STRIP.height), z0], [ox + bay.x1 - inset, top, z1], 'y', null, undefined, 'HARDWARE');
+      // The ceiling of every cell, top first.
+      const shelves = zone.kind === 'SHELVES' ? shelfBottoms(f.pT, zone, oy + zone.y0, oy + zone.y1) : [];
+      [oy + zone.y1, ...shelves.reverse()].forEach((top, i) => {
+        if (((zone.ledCellsOff ?? 0) >> i) & 1) return;
+        const key = i === 0 ? `led-${zone.key}` : `led-${zone.key}-c${i + 1}`;
+        d.box(b.hardware, { zone: zone.key }, key, 'LED_STRIP', 'metal', [ox + bay.x0 + inset, top - evenUnits(LED_STRIP.height), z0], [ox + bay.x1 - inset, top, z1], 'y', null, undefined, 'HARDWARE');
+      });
     }
 }
 
@@ -299,19 +306,21 @@ export function storageGenerator(b: Builder, f: Frame, o: CarcassOptions, input:
   topBoxDoors(f, sh);
 }
 
-/** `n` shelves in a zone at equal clear pitch (the shelf pitch rule of the kitchen generators). */
+/** The underside of each shelf of a zone, bottom first: `n` shelves at equal clear pitch (the rule of the kitchen generators). */
+function shelfBottoms(pT: number, zone: ResolvedZone, lo: number, hi: number): number[] {
+  const pitch = Math.floor((hi - lo - zone.n * pT) / (zone.n + 1));
+  return Array.from({ length: zone.n }, (_, i) => lo + (i + 1) * pitch + i * pT);
+}
+
 function shelvesOf(b: Builder, d: Draw, f: Frame, zone: ResolvedZone, [x0, x1]: [number, number], [lo, hi]: [number, number], zFront: number): void {
   const n = zone.n;
   if (n <= 0) return;
   const clear = hi - lo - n * f.pT;
   const pitch = Math.floor(clear / (n + 1));
   if (Math.min(pitch, clear - pitch * n) < units(SHELF_PITCH_MIN)) b.issue('shelf-pitch', zone.key);
-  let y = lo;
-  for (let i = 1; i <= n; i++) {
-    y += pitch;
-    d.box(b.carcass, { zone: zone.key }, `shelf-${zone.key}-${i}`, 'SHELF', 'carcass', [x0, y, f.zB + f.bT], [x1, y + f.pT, zFront - evenUnits(SHELF_SETBACK)], 'y', true, FRONT_EDGE);
-    y += f.pT;
-  }
+  shelfBottoms(f.pT, zone, lo, hi).forEach((y, i) =>
+    d.box(b.carcass, { zone: zone.key }, `shelf-${zone.key}-${i + 1}`, 'SHELF', 'carcass', [x0, y, f.zB + f.bT], [x1, y + f.pT, zFront - evenUnits(SHELF_SETBACK)], 'y', true, FRONT_EDGE),
+  );
 }
 
 /**

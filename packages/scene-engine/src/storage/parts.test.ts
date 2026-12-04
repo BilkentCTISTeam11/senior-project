@@ -226,11 +226,11 @@ describe('LED strips (CV3-09r-6, option interior.led)', () => {
   it('off by default: no LED part, the Part list is the one without the option', () => {
     expect(role(layoutOf(one(zones), narrow), 'LED_STRIP')).toHaveLength(0);
   });
-  it('one thin metal strip under the ceiling of every shelf and hanging zone, none in a drawer zone', () => {
+  it('one thin metal strip under the ceiling of every shelf cell and hanging zone, none in a drawer zone', () => {
     const base = layoutOf(one(zones), narrow);
     const parts = layoutOf({ ...one(zones), led: true }, narrow);
     const leds = role(parts, 'LED_STRIP');
-    expect(leds.map((p) => [p.key, p.zone])).toEqual([['led-b1z2', 'b1z2'], ['led-b1z3', 'b1z3']]);
+    expect(leds.map((p) => [p.key, p.zone])).toEqual([['led-b1z2', 'b1z2'], ['led-b1z2-c2', 'b1z2'], ['led-b1z3', 'b1z3']]);
     for (const led of leds) expect(led).toMatchObject({ kind: 'HARDWARE', slot: 'metal', thicknessAxis: 'y', visible: true, sizeMm: [5440, 160, 80] });
     // Every other part is unchanged.
     expect(parts.filter((p) => p.role !== 'LED_STRIP')).toEqual(base);
@@ -238,25 +238,34 @@ describe('LED strips (CV3-09r-6, option interior.led)', () => {
     const top = (p: Part) => extent(p)[1]![1];
     const bottomOf = (p: Part) => extent(p)[1]![0];
     expect(top(leds[0]!)).toBe(bottomOf(parts.find((p) => p.key === 'divider-b1-2')!));
-    expect(top(leds[1]!)).toBe(bottomOf(parts.find((p) => p.role === 'TOP')!));
+    expect(top(leds[1]!)).toBe(bottomOf(parts.find((p) => p.key === 'shelf-b1z2-1')!));
+    expect(top(leds[2]!)).toBe(bottomOf(parts.find((p) => p.role === 'TOP')!));
     // Behind the shelf front edge, in front of the hanging rail.
     const shelf = parts.find((p) => p.key === 'shelf-b1z2-1')!;
     expect(extent(leds[0]!)[2]![1]).toBeLessThan(extent(shelf)[2]![1]);
     const rail = role(parts, 'HANGING_RAIL')[0]!;
-    expect(extent(leds[1]!)[2]![0]).toBeGreaterThan(extent(rail)[2]![1]);
+    expect(extent(leds[2]!)[2]![0]).toBeGreaterThan(extent(rail)[2]![1]);
   });
   it('is interior: culled behind a closed door, kept in an open zone', () => {
     const parts = layoutOf({ ...one(zones), led: true }, narrow);
     const kept = parts.filter(closedStorageFilter(storageInput('STORAGE', { ...one(zones), led: true }, narrow).interior!));
-    expect(role(kept, 'LED_STRIP').map((p) => p.key)).toEqual(['led-b1z2']);
-    expect(role(parts, 'LED_STRIP')).toHaveLength(2);
+    expect(role(kept, 'LED_STRIP').map((p) => p.key)).toEqual(['led-b1z2', 'led-b1z2-c2']);
+    expect(role(parts, 'LED_STRIP')).toHaveLength(3);
   });
   it('a zone switched off on its own draws none; the other strips and parts are unchanged', () => {
     const all = layoutOf({ ...one(zones), led: true }, narrow);
     const off = layoutOf({ ...one([zones[0]!, { ...zones[1]!, led: false }, zones[2]!]), led: true }, narrow);
-    expect(off).toEqual(all.filter((p) => p.key !== 'led-b1z2'));
+    expect(off).toEqual(all.filter((p) => !p.key.startsWith('led-b1z2')));
     // Without the master the zone flag changes nothing.
     expect(layoutOf(one([zones[0]!, { ...zones[1]!, led: false }, zones[2]!]), narrow)).toEqual(layoutOf(one(zones), narrow));
+  });
+  it('single cells switch off by a mask counted from the top; bits past the shelf count are ignored', () => {
+    const shelves: StorageZone = { kind: 'SHELVES', n: 3, front: 'OPEN' };
+    const keys = (ledOff?: number) => role(layoutOf({ ...one([{ ...shelves, ...(ledOff ? { ledOff } : {}) }]), led: true }, narrow), 'LED_STRIP').map((p) => p.key);
+    expect(keys()).toEqual(['led-b1z1', 'led-b1z1-c2', 'led-b1z1-c3', 'led-b1z1-c4']);
+    expect(keys(0b0101)).toEqual(['led-b1z1-c2', 'led-b1z1-c4']);
+    expect(keys(0b110000)).toEqual(keys());
+    expect(role(layoutOf({ ...one([{ kind: 'SHELVES', n: 0, front: 'OPEN' }]), led: true }, narrow), 'LED_STRIP')).toHaveLength(1);
   });
   it('sliding modules draw them too', () => {
     const layout = storageLayout('STORAGE_SLIDING', { bays: [{ zones: [{ kind: 'HANG', front: 'OPEN' }] }], led: true }, {});

@@ -164,20 +164,23 @@ describe('hinged and shared lines (§5)', () => {
     const empty = parts([wardrobe('m', {}, { interior: { bays: [{ zones: [z({ kind: 'SHELVES', n: 0, front: 'OPEN' })] }] } })]);
     expect([empty.shelves, empty.rails, empty.drawers]).toEqual([0, 0, 0]);
   });
-  it('CV3-09r-6 LED option: a `led` line per metre of strip (one strip per shelf and hanging zone), absent without the option', () => {
+  it('CV3-09r-6 LED option: a `led` line per metre of strip (one strip per shelf cell and hanging zone), absent without the option', () => {
     const interior: StorageInterior = { bays: [{ zones: [z({ kind: 'DRAWERS', n: 3, h: 450, front: 'OPEN' }), z({ kind: 'HANG', h: 1000, front: 'OPEN' }), z({ kind: 'SHELVES', n: 4, front: 'OPEN' })] }] };
     const off = lineOf(price([wardrobe('m', {}, { interior })]), 'm');
     expect(off.parts).not.toHaveProperty('led');
     const on = lineOf(price([wardrobe('m', {}, { interior: { ...interior, led: true } })]), 'm');
-    // Two strips (the hanging and the shelf zone; none in the drawer zone), each the clear width less 10 mm a side.
+    // Six strips (one hanging, five shelf cells; none in the drawer zone), each the clear width less 10 mm a side.
     const strip = 0.9 - 2 * 0.018 - 0.02;
-    near(on.parts!.led!, 2 * strip * (STORAGE_LED_PER_M_KURUS), 0.01);
+    near(on.parts!.led!, 6 * strip * STORAGE_LED_PER_M_KURUS, 0.01);
     expect(Number.isInteger(on.parts!.led)).toBe(true);
     expect(on.kurus - off.kurus).toBe(on.parts!.led);
-    // A zone switched off on its own is not priced: one strip of the two is left.
+    // A zone switched off on its own is not priced: only the hanging strip is left.
     const [drawers, hang, shelves] = interior.bays[0]!.zones;
     const one = lineOf(price([wardrobe('m', {}, { interior: { bays: [{ zones: [drawers!, hang!, { ...shelves!, led: false }] }], led: true } })]), 'm');
     near(one.parts!.led!, strip * STORAGE_LED_PER_M_KURUS, 0.01);
+    // Single cells off are not priced either (top two of the five).
+    const some = lineOf(price([wardrobe('m', {}, { interior: { bays: [{ zones: [drawers!, hang!, { ...shelves!, ledOff: 0b11 }] }], led: true } })]), 'm');
+    near(some.parts!.led!, 4 * strip * STORAGE_LED_PER_M_KURUS, 0.01);
   });
 
   it('an internal drawer behind a door counts as a drawer, its set-back front is not front area; an external drawer front is', () => {
