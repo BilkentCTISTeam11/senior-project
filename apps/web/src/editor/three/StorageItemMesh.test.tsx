@@ -603,3 +603,29 @@ describe('one frame for the closed mesh, the open groups and the fill (review 09
     expect(view().motion.w1).toBeUndefined();
   });
 });
+
+describe('a hinge at a room wall', () => {
+  it('opens to 90° without crossing the wall, keeps the closed pose, and follows the item', async () => {
+    const wallX = Math.min(...PERF_ROOM.floorPolygon.map(([x]) => x));
+    const half = wardrobe.config!.width / 2;
+    await mountScene(storageScene({ ...wardrobe, position: { ...wardrobe.position, x: wallX + half } }));
+    const meshBox = () => new THREE.Box3().setFromObject(named(itemGroup('w1'), 'storage-open')!, true);
+    const g = view().motion.w1!.find((x) => x.kind === 'HINGE' && x.sign === -1)!;
+    const holder = () => named(itemGroup('w1'), `storage-group-${g.key}`)!;
+    await act(async () => view().toggleGroup('w1', g.key));
+    // Not yet swung: the leaf is where it is when closed, though its origin has moved inward.
+    itemGroup('w1').updateWorldMatrix(true, true);
+    const atRest = new THREE.Box3().setFromObject(holder(), true);
+    expect(holder().position.x).toBeGreaterThan(g.pivot![0] / 10_000 + 0.01);
+    await settle();
+    expect(holder().rotation.y).toBeCloseTo(-Math.PI / 2, 6);
+    itemGroup('w1').updateWorldMatrix(true, true);
+    expect(meshBox().min.x).toBeGreaterThanOrEqual(wallX - 1e-5);
+    expect(atRest.min.x).toBeCloseTo(wallX + half + g.pivot![0] / 10_000, 2);
+    // Moved away from the wall: the usual angle and pivot again.
+    await act(async () => useEditorStore.setState((s) => ({ scene: { ...s.scene!, items: s.scene!.items.map((i) => ({ ...i, position: { ...i.position, x: wallX + half + 1 } })) } })));
+    await settle();
+    expect(holder().rotation.y).toBeCloseTo(-g.maxAngle!, 6);
+    expect(holder().position.x).toBeCloseTo(g.pivot![0] / 10_000, 6);
+  });
+});

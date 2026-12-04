@@ -1,7 +1,7 @@
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Box3, type BufferAttribute, Group, type Mesh, type MeshBasicMaterial, type Ray } from 'three';
-import { carcassLayout, closedStorageFilter, EDGE_BAND_SLOTS, partAtFace, storageMotion, type MaterialSlot, type RecessCutout } from '@keyif/scene-engine';
+import { carcassLayout, closedStorageFilter, EDGE_BAND_SLOTS, limitHinges, partAtFace, placedItemRotationY, storageMotion, wallBlockedHinges, type MaterialSlot, type RecessCutout } from '@keyif/scene-engine';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { isEntryOpen, useStorageView } from '../storageView.store';
@@ -48,6 +48,14 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `geometryKey` names every input the layout reads
   }, [geometryKey]);
   const motion = useMemo(() => (layout ? storageMotion(layout, input.interior) : []), [layout, input.interior]);
+  // A hinge at a wall opens less, about a pivot moved inward. A string selector: the open build changes only when the set does.
+  const wallHingeKey = useEditorStore((s) => {
+    if (!layout || !s.room) return '';
+    const pose = { position: item.position, rotationY: placedItemRotationY(item, s.room.floorPolygon) };
+    return wallBlockedHinges(motion, layout.parts, pose, s.room).join(' ');
+  });
+  // The groups as drawn (same keys as `motion`, which the view store and the animator read).
+  const posed = useMemo(() => (layout && wallHingeKey ? limitHinges(motion, layout.parts, wallHingeKey.split(' ')) : motion), [layout, motion, wallHingeKey]);
   const entry = useStorageView((s) => s.open[item.id]);
   const wantOpen = isEntryOpen(entry);
 
@@ -115,7 +123,7 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
     const behindPanels = input.moduleType === 'STORAGE_SLIDING' && input.options.panelMix !== 'alt-glass';
     return buildClosed(layout.parts, closedStorageFilter(input.interior, behindPanels), materials, item.id);
   }, [layout, input.interior, input.moduleType, input.options.panelMix, materials, item.id]);
-  const openBuild = useMemo<StorageBuild | null>(() => (layout && showOpen ? buildOpen(layout.parts, motion, openMaterials, item.id) : null), [layout, showOpen, motion, openMaterials, item.id]);
+  const openBuild = useMemo<StorageBuild | null>(() => (layout && showOpen ? buildOpen(layout.parts, posed, openMaterials, item.id) : null), [layout, showOpen, posed, openMaterials, item.id]);
   useEffect(() => () => closedBuild?.geometries.forEach((g) => g.dispose()), [closedBuild]);
   useEffect(() => () => openBuild?.geometries.forEach((g) => g.dispose()), [openBuild]);
   // The lift lights the inside only: the static carcass box bounds the outward faces that stay unlit.
@@ -152,11 +160,11 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   useLayoutEffect(() => {
     if (!openBuild) return;
     const values = animator.step(performance.now());
-    for (const g of motion) {
+    for (const g of posed) {
       const holder = openBuild.groups.get(g.key);
       if (holder) applyPose(holder, g, values[g.key] ?? 0);
     }
-  }, [openBuild, animator, motion]);
+  }, [openBuild, animator, posed]);
 
   const openRef = useRef<StorageBuild | null>(null);
   const fillRef = useRef<StorageFill | null>(null);
@@ -172,11 +180,11 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
     if (animator.idle) {
       const values = animator.step(performance.now());
       const build = openRef.current;
-      if (build) for (const g of motion) applyPose(build.groups.get(g.key)!, g, values[g.key] ?? 0);
+      if (build) for (const g of posed) applyPose(build.groups.get(g.key)!, g, values[g.key] ?? 0);
       fillRef.current?.update(values);
     }
     invalidate();
-  }, [animator, motion, entry, invalidate]);
+  }, [animator, motion, posed, entry, invalidate]);
 
   useEffect(() => {
     storagePerf.attach(() => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles, textureBytes: textureBytesOf(scene) }));
@@ -190,7 +198,7 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
     }
     const values = animator.step(performance.now());
     poses.current = values;
-    if (openBuild) for (const g of motion) applyPose(openBuild.groups.get(g.key)!, g, values[g.key] ?? 0);
+    if (openBuild) for (const g of posed) applyPose(openBuild.groups.get(g.key)!, g, values[g.key] ?? 0);
     if (fill) {
       const before = fill.wanted;
       fill.update(values);
