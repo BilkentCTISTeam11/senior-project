@@ -54,3 +54,17 @@ describe('ProposeDto.viewHeadingRad (S1.2 view-relative targeted move)', () => {
     for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, '1.5', 5000]) expect(await errors({ viewHeadingRad: bad })).toContain('viewHeadingRad');
   });
 });
+
+describe('ProposeDto.destinationHint and keepItemIds (S1.3)', () => {
+  it('accepts a structured hint and refuses anything outside the vocabulary', async () => {
+    expect(await errors({ moveItemIds: ['a'], destinationHint: { kind: 'closer', referenceId: 'b', amount: 'little' } })).toEqual([]);
+    expect(await errors({ moveItemIds: ['a'], destinationHint: { kind: 'displacement', direction: 'left', frame: 'view', distanceM: 0.1 } })).toEqual([]);
+    for (const bad of [{ kind: 'between' }, { kind: 'closer', amount: 'tiny' }, { kind: 'displacement', direction: 'up' }, { kind: 'displacement', frame: 'camera' }, { kind: 'displacement', distanceM: -1 }, { kind: 'displacement', distanceM: 1000 }, { kind: 'closer', referenceId: '' }, {}]) {
+      expect(await errors({ moveItemIds: ['a'], destinationHint: bad }), JSON.stringify(bad)).toContain('destinationHint');
+    }
+  });
+  it('keepItemIds is optional and takes 1..8 unique non-empty ids', async () => {
+    expect(await errors({ moveItemIds: ['a'], keepItemIds: ['c'] })).toEqual([]);
+    for (const bad of [[], ['c', 'c'], [''], 'c', Array.from({ length: 9 }, (_, n) => `i${n}`)]) expect(await errors({ moveItemIds: ['a'], keepItemIds: bad }), JSON.stringify(bad)).toContain('keepItemIds');
+  });
+});

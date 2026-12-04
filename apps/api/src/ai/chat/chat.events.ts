@@ -1,3 +1,4 @@
+import type { DestinationHint } from '../propose/targeted-move';
 export type ChatTier = 'fast' | 'balanced' | 'strong';
 export type ChatMode = 'auto' | ChatTier;
 export interface ChatStatus {
@@ -30,7 +31,11 @@ export type WallFinishPaint =
 export type Placement =
   /** `quantity` (2..12) is how many of a product the card places; absent means one. */
   | { designId: string; kind?: 'place'; products: Array<ProductCard & { quantity?: number }>; note?: string }
-  | { designId: string; kind: 'rearrange'; arrangeVariant?: 'different'; products: Array<ProductCard & { quantity?: number }>; note?: string; seatingIntent?: 'auto' | 'tv' | 'conversation'; moveItemIds?: string[]; moveReferenceItemId?: string; /** S1.2.1: the two fixed items of a between request (instead of moveReferenceItemId). */ moveReferenceItemIds?: [string, string] }
+  | { designId: string; kind: 'rearrange'; arrangeVariant?: 'different'; products: Array<ProductCard & { quantity?: number }>; note?: string; seatingIntent?: 'auto' | 'tv' | 'conversation'; moveItemIds?: string[]; moveReferenceItemId?: string; /** S1.2.1: the two fixed items of a between request (instead of moveReferenceItemId). */ moveReferenceItemIds?: [string, string];
+      /** S1.3: the structured destination of a follow-up ("a bit more"), derived from the last applied operation; becomes the explicit destination of the moved items. */
+      destinationHint?: DestinationHint;
+      /** S1.3: objects the user explicitly forbade moving; locked, and the brief's "don't move" statements are about them. */
+      keepItemIds?: string[] }
   | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string; current?: ReplaceCurrent }
   /** Paint walls: `walls` are 1-based wall numbers as the editor shows them ("Duvar n"); `allWalls` repaints every wall and clears per-wall overrides. */
   | { designId: string; kind: 'wall_finish'; walls: number[]; allWalls: boolean; requestedHex: string | null; paint: WallFinishPaint }

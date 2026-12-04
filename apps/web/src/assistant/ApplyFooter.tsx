@@ -3,6 +3,7 @@ import { Check, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore } from '../editor/editor.store';
 import { useAiPanelStore } from '../editor/ai-panel/ai-panel.store';
+import { markUndone } from '../editor/ai-panel/interactionLog';
 import { describeDone, describePartial, describeReduced } from '../editor/ai/intentOutcome';
 import { ctaPrimary, ctaText } from './styles';
 
@@ -43,6 +44,7 @@ export function ApplyFooter({ outcomeKey, designId, cta, hint, applyingKey, done
   const onUndo = () => {
     if (!undoable) return;
     useEditorStore.getState().undo();
+    markUndone(outcomeKey); // also recognised from the editor history (a global undo), so this is the same transition said twice
     useAiPanelStore.getState().setReplaceOutcome(outcomeKey, null);
   };
 

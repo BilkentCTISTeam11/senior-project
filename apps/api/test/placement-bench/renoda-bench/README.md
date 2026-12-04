@@ -27,3 +27,19 @@ Known failures: none. The two bugs this set found in S1.1 are fixed and their ca
 - `zone-centering-with-reference`: an implicit `near(reference)` was added even when the answer carried an explicit positional clause,
   which made zone centering unsatisfiable (the mechanism behind capture 193068e6's NO_ACCEPTABLE_BEST).
 - `infeasible-touching-closer`: an infeasible request relocated the item for unrelated reasons; the admissible baseline is now kept.
+
+## S1.3: no fallback movement
+
+The deterministic fallback no longer creates movement clauses: the LLM understands the language, code validates structured intent, and a
+missing movement clause is not permission to move. An A5 answer without a movement clause (a bare relation, or only a zone / `facing` hint
+that the brief does not itself ask for) is a `MISSING_DESTINATION` recovery: the scene is returned unchanged and the user is asked.
+`assessTargetedIntent().suggested` and the trace field `suggestedIntent` record what the old fallback would have added (diagnostic only).
+
+`cases.ts` lists the cases that relied on the fallback in `NO_FALLBACK_IDS`; `withoutFallback` turns each into the recovery expectation
+(was: closer/farther/left/forward clause read out of the brief). Their explicit-answer twins (`amount-*-explicit-*`, `view-*-explicit`,
+`closer-explicit-*`) still cover the movement itself. Four negation cases (`w1-np-negation-positive-*`, `w1-closer-not-farther-en`,
+`w1-polite-question-tr`) and two `w1-not-left-but-right-*` cases now give the model's own clause (they test the analyser's reading of the
+negation, not the fallback). `capture-replay`: the archived A5 answer is `centeredOn: zone` only, so it is now `MISSING_DESTINATION`
+(table stays, 24 locks kept) instead of the 0.10 m closer the fallback made. A structured `destinationHint` (follow-ups) or the model's own
+clause is the only way a clause reaches the solver. The implicit "near the reference" requirement is off on every route (no structured
+"next to" signal exists, and a bare answer is a recovery before the solver runs).

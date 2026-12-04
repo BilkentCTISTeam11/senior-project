@@ -9,6 +9,11 @@ import { AiHttpException } from '../ai-http';
 import { AiChatCreditsError, AiError } from '../ai.errors';
 import type { AiChatRequest, AiChatResult } from '../ai.types';
 import { untrustedData } from './tools';
+import { ChatDesignTools } from './design-tools';
+import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
+import type { PrismaService } from '../../prisma/prisma.service';
+import type { ProductsService } from '../../catalog/products.service';
+import type { DesignsService } from '../../rooms/designs.service';
 
 const card: ProductCard = { id: '019a1122-1234-7123-8123-123456789abc', slug: 'sofa', name: 'Sofa', price: 10, currency: 'TRY', vendor: 'Vendor', category: 'Sofa', dimsCm: { width: 200, depth: 90, height: 80 }, colours: [], styleTags: [], image: null };
 const text = (value: string) => ({ type: 'text', text: value });
@@ -663,5 +668,91 @@ describe('AI-30 review fixes', () => {
   it('O7: anonymous visitors get the no-design-tools prompt', async () => {
     const h = setup(); await h.service.anonymous({ text: 'Hi' }, h.emit, h.abort.signal);
     expect(h.ai.streamChat.mock.calls[0]![0].system[0]!.text).toContain('Balanced mode');
+  });
+});
+
+describe('S1.3 interaction context in the chat turn', () => {
+  const designId = card.id;
+  const opBase = { status: 'applied' as const, kind: 'closer', amount: 'little', targetIds: ['lamp'], referenceIds: ['sofa'] };
+  const interaction = (operations: Record<string, unknown>[], over: Record<string, unknown> = {}) => ({ designId, designVersion: 2, selectedItemIds: ['sofa'], operations, ...over });
+  const balanced = (h: ReturnType<typeof setup>) => {
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    h.tools.definitionsFor.mockReturnValue([{ name: 'search_products' }, { name: 'get_my_design' }]);
+  };
+
+  it('hands a valid context of the OPEN design to the tools; another design or an invalid shape is ignored, never an error', async () => {
+    for (const [ctx, passed] of [
+      [interaction([{ id: 'o1', ...opBase }]), true],
+      [interaction([{ id: 'o1', ...opBase }], { designId: '019a1122-1234-7123-8123-000000000000' }), false],
+      [{ ...interaction([]), extra: 1 }, false],
+    ] as const) {
+      const h = setup(); balanced(h);
+      h.ai.streamChat.mockResolvedValueOnce(result([call('g', 'get_my_design', { designId })], 'tool_use'));
+      await h.service.send('u', 'c', { text: 'Biraz daha', designId, interaction: ctx as never }, h.emit, h.abort.signal);
+      if (passed) expect(h.tools.execute).toHaveBeenCalledWith('get_my_design', { designId }, 'u', expect.objectContaining({ designId, operations: [expect.objectContaining({ id: 'o1' })] }));
+      else expect(h.tools.execute).toHaveBeenCalledWith('get_my_design', { designId }, 'u');
+    }
+    // no open design: nothing to scope the context to
+    const none = setup(); balanced(none);
+    none.ai.streamChat.mockResolvedValueOnce(result([call('s', 'search_products', { limit: 1 })], 'tool_use'));
+    await none.service.send('u', 'c', { text: 'x', interaction: interaction([]) as never }, none.emit, none.abort.signal);
+    expect(none.tools.execute).toHaveBeenCalledWith('search_products', { limit: 1 }, 'u');
+  });
+
+  /** The real design tools behind the service: the digest the MODEL reads in the get_my_design tool result. */
+  function realTools(h: ReturnType<typeof setup>) {
+    process.env.AI_TARGETED_MOVE = '1';
+    const roomId = '019a1122-1234-7123-8123-123456789abe';
+    const document = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], ceilingHeight: 2.7 });
+    const scene = { ...emptyScene(roomId), items: [
+      { id: 'lamp', productId: 'lamp-product', variantId: null, assetVersion: 1, position: { x: 3, y: 0, z: 2 }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const },
+      { id: 'sofa', productId: 'sofa-product', variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const },
+    ] };
+    const designs = { get: vi.fn().mockResolvedValue({ id: designId, roomId, name: 'D', itemCount: 2, version: 2, scene, cost: { total: 1 } }),
+      catalogFor: vi.fn().mockResolvedValue({ dims: new Map([['lamp-product', { width: 0.4, depth: 0.4, height: 1.6, categorySlug: 'lambader' }], ['sofa-product', { width: 2, depth: 1, height: 1, categorySlug: 'kanepe' }]]),
+        priced: new Map([['lamp-product', { name: 'Floor lamp' }], ['sofa-product', { name: 'Corner sofa' }]]) }) };
+    const prisma = { room: { findFirst: vi.fn().mockResolvedValue({ id: roomId, name: 'R', document }) } };
+    const real = new ChatDesignTools(prisma as unknown as PrismaService, designs as unknown as DesignsService, {} as unknown as ProductsService);
+    h.tools.execute.mockImplementation((name: string, input: unknown, userId?: string, ctx?: never) => real.execute(name, input, userId, ctx) as never);
+  }
+  const lastToolResult = (h: ReturnType<typeof setup>) => {
+    const request = h.ai.streamChat.mock.calls.at(-1)![0];
+    const message = request.messages.at(-1)!;
+    const block = (message.content as { type: string; content: string }[]).find((b) => b.type === 'tool_result')!;
+    return JSON.parse(block.content.split('\n')[1]!) as { interaction?: Record<string, unknown> };
+  };
+  const readDesign = async (ctx: unknown) => {
+    const h = setup(); balanced(h); realTools(h);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('g', 'get_my_design', { designId })], 'tool_use'));
+    await h.service.send('u', 'c', { text: 'Biraz daha', designId, interaction: ctx as never }, h.emit, h.abort.signal);
+    return lastToolResult(h);
+  };
+
+  it('the digest rides inside the get_my_design tool result (no extra call): selection, the previous APPLIED movement with names, open operations', async () => {
+    const before = process.env.AI_TARGETED_MOVE;
+    try {
+      const out = await readDesign(interaction([{ id: 'o1', ...opBase, achievedM: 0.1 }, { id: 'o2', ...opBase, status: 'proposed', targetIds: ['sofa'], referenceIds: [] }]));
+      expect(out.interaction).toEqual({
+        designVersion: 2, currentVersion: 2,
+        selected: [{ itemId: 'sofa', name: 'Corner sofa', category: 'kanepe' }],
+        lastApplied: { operationId: 'o1', target: [{ itemId: 'lamp', name: 'Floor lamp', category: 'lambader' }], reference: [{ itemId: 'sofa', name: 'Corner sofa', category: 'kanepe' }], kind: 'closer', amount: 'little', achievedM: 0.1 },
+        pending: [{ operationId: 'o2', status: 'proposed', kind: 'closer', target: [{ itemId: 'sofa', name: 'Corner sofa', category: 'kanepe' }], reference: [] }],
+      });
+    } finally { if (before === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = before; }
+  });
+
+  it('proposed, previewing, rejected and undone operations are never "the previous movement"', async () => {
+    const before = process.env.AI_TARGETED_MOVE;
+    try {
+      const out = await readDesign(interaction(['proposed', 'previewing', 'rejected', 'undone'].map((status, n) => ({ id: `o${n}`, ...opBase, status }))));
+      expect(out.interaction).toMatchObject({ lastApplied: null });
+      expect((out.interaction!.pending as { status: string }[]).map((p) => p.status).sort()).toEqual(['previewing', 'proposed']);
+      expect(JSON.stringify(out.interaction)).not.toContain('"rejected"');
+      // an applied operation that was later undone (same id) is not the previous movement either; without a context the field is absent
+      expect((await readDesign(interaction([{ id: 'o1', ...opBase }, { id: 'o1', ...opBase, status: 'undone' }]))).interaction).toMatchObject({ lastApplied: null });
+      expect((await readDesign(undefined)).interaction).toBeUndefined();
+      // a context recorded for another design is not shown
+      expect((await readDesign(interaction([{ id: 'o1', ...opBase }], { designId: '019a1122-1234-7123-8123-000000000000' }))).interaction).toBeUndefined();
+    } finally { if (before === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = before; }
   });
 });

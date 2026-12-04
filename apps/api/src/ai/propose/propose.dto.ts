@@ -8,6 +8,7 @@ import { NOTE_LOCALES, type NoteLocale } from './stages/notes';
 import { SEATING_INTENTS, type SeatingIntent } from './seating-group';
 import { MOVE_ITEM_IDS_MAX } from './targeted-move';
 import { BRIEF_IMAGE_MAX_BASE64_LENGTH } from './brief-images';
+import { COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, type ComparativeAmount, type DisplacementDirection, type DisplacementFrame } from '@keyif/scene-engine';
 
 export class PriceBandDto {
   @ApiProperty({ description: 'TRY, advisory lower bound' }) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) min!: number;
@@ -20,6 +21,17 @@ export class BriefImageDto {
 
   @ApiProperty({ description: 'Base64 image bytes only (no data URL); at most 4 MB decoded input.', maxLength: BRIEF_IMAGE_MAX_BASE64_LENGTH })
   @IsString() @MaxLength(BRIEF_IMAGE_MAX_BASE64_LENGTH) data!: string;
+}
+
+/** S1.3: the structured destination of a follow-up ("a bit more"), resolved by the chat tool from the last applied operation. */
+export class DestinationHintDto {
+  @ApiProperty({ enum: ['closer', 'farther', 'near', 'displacement'] }) @IsIn(['closer', 'farther', 'near', 'displacement']) kind!: 'closer' | 'farther' | 'near' | 'displacement';
+  @ApiPropertyOptional({ description: 'Item id of the fixed reference (closer / farther / near, or a reference-frame displacement). Never one of moveItemIds.' })
+  @IsOptional() @IsString() @Length(1, 128) referenceId?: string;
+  @ApiPropertyOptional({ enum: DISPLACEMENT_DIRECTIONS }) @IsOptional() @IsIn(DISPLACEMENT_DIRECTIONS) direction?: DisplacementDirection;
+  @ApiPropertyOptional({ enum: DISPLACEMENT_FRAMES }) @IsOptional() @IsIn(DISPLACEMENT_FRAMES) frame?: DisplacementFrame;
+  @ApiPropertyOptional({ enum: COMPARATIVE_AMOUNTS }) @IsOptional() @IsIn(COMPARATIVE_AMOUNTS) amount?: ComparativeAmount;
+  @ApiPropertyOptional({ description: 'Displacement only; instead of amount.' }) @IsOptional() @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0.001) @Max(100) distanceM?: number;
 }
 
 export class ProposeDto {
@@ -64,6 +76,10 @@ export class ProposeDto {
   @IsOptional() @IsString() @Length(1, 128) moveReferenceItemId?: string;
   @ApiPropertyOptional({ type: [String], description: 'S1.2.1: the two fixed items of a "between" request ("between the sofa and the armchair"). Ids of items the user named, never in moveItemIds; two distinct ids. Needs moveItemIds. A single reference stays moveReferenceItemId.' })
   @IsOptional() @IsArray() @ArrayMinSize(2) @ArrayMaxSize(2) @ArrayUnique() @IsString({ each: true }) @Length(1, 128, { each: true }) moveReferenceItemIds?: string[];
+  @ApiPropertyOptional({ type: DestinationHintDto, description: 'S1.3: the structured destination of a follow-up request ("a bit more"), derived from the last applied operation. Becomes an explicit destination clause for the moved items. Needs moveItemIds.' })
+  @IsOptional() @ValidateNested() @Type(() => DestinationHintDto) destinationHint?: DestinationHintDto;
+  @ApiPropertyOptional({ type: [String], description: 'S1.3: objects the user explicitly forbade moving ("do not move the chair"). Never in moveItemIds; locked anyway. The brief\'s "do not move" statements are then about these objects, not about the moved items.' })
+  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MOVE_ITEM_IDS_MAX) @ArrayUnique() @IsString({ each: true }) @Length(1, 128, { each: true }) keepItemIds?: string[];
   @ApiPropertyOptional({ description: 'S1.2: the camera\'s floor-projected look direction when the request was made, radians (the angle convention of an item\'s rotationY: forward = (sin t, cos t) in plan x/z; the viewer\'s right hand is (-cos t, sin t)). Only for a PLACE_ONLY targeted move with a view-relative direction ("a bit to the left"); without it that direction is reported unsupported, never guessed.' })
   @IsOptional() @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(-1000) @Max(1000) viewHeadingRad?: number;
 }

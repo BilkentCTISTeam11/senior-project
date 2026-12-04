@@ -1,5 +1,6 @@
 import { RoomDocumentSchema, type PlacedItem } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
+import type { InteractionView } from './interaction-context';
 import { AMBIGUITY_M, doorCentres, nearestDoorM, openingCentres, resolveReference, resolveTargets, type ResolveContext } from './target-resolver';
 
 /** The owner's live-test room (capture eb3d3170): 4.8 x 5.6, door on wall 0 (z = 0) offset 0.3 width 0.95, window on wall 1. */
@@ -85,5 +86,59 @@ describe('resolveReference ("next to the other armchair")', () => {
     expect(resolveReference(ctx(), { category: 'berjer', selector: 'farthest_door' }, ['s2-2'])).toEqual({ ok: true, itemIds: ['s2-1'] });
     const three = [...items, item('s2-3', 'arm', 3.5, 4.5)];
     expect(resolveReference(ctx({ items: three }), { category: 'berjer', selector: 'other' }, ['s2-1'])).toMatchObject({ ok: false, error: 'ITEM_AMBIGUOUS' });
+  });
+});
+
+describe('S1.3 context selectors (last_moved, last_reference, selected, other target)', () => {
+  const view = (over: Partial<InteractionView> = {}): InteractionView => ({ versionMatches: true, selected: [], lastMoved: [], lastReference: [], ...over });
+  const withView = (over: Partial<InteractionView> = {}) => ctx({ interaction: view(over) });
+
+  it('selected: the selected items of the named category; items of other categories are not silently taken', () => {
+    expect(resolveTargets(withView({ selected: ['s2-2'] }), [{ category: 'berjer', selector: 'selected' }])).toEqual({ ok: true, itemIds: ['s2-2'] });
+    expect(resolveTargets(withView({ selected: ['s2-2', 's6'] }), [{ category: 'berjer', selector: 'selected' }])).toEqual({ ok: true, itemIds: ['s2-2'] });
+    expect(resolveTargets(withView({ selected: ['s6'] }), [{ category: 'berjer', selector: 'selected' }])).toMatchObject({ ok: false, error: 'TARGET_NOT_FOUND', categories: ['sehpa'] });
+    expect(resolveTargets(withView(), [{ category: 'berjer', selector: 'selected' }])).toMatchObject({ ok: false, error: 'CONTEXT_MISSING', reason: 'NOTHING_SELECTED' });
+  });
+
+  it('last_moved and last_reference come from the last applied operation; without one they are CONTEXT_MISSING, never a guess', () => {
+    const v = withView({ lastMoved: ['s6'], lastReference: ['s5'] });
+    expect(resolveTargets(v, [{ category: 'sehpa', selector: 'last_moved' }])).toEqual({ ok: true, itemIds: ['s6'] });
+    expect(resolveReference(v, { category: 'televizyon', selector: 'last_reference' }, ['s2-1'])).toEqual({ ok: true, itemIds: ['s5'] });
+    expect(resolveTargets(withView(), [{ category: 'sehpa', selector: 'last_moved' }])).toMatchObject({ ok: false, error: 'CONTEXT_MISSING', reason: 'NO_PREVIOUS_MOVEMENT' });
+    expect(resolveTargets(ctx(), [{ category: 'sehpa', selector: 'last_moved' }])).toMatchObject({ ok: false, error: 'CONTEXT_MISSING', reason: 'NO_CONTEXT' });
+    expect(resolveReference(ctx(), { category: 'sehpa', selector: 'last_reference' }, [])).toMatchObject({ ok: false, error: 'CONTEXT_MISSING' });
+  });
+
+  it('a reference that is the moved item is REFERENCE_IS_TARGET; a context selector naming two items is ambiguous as a reference', () => {
+    expect(resolveReference(withView({ lastMoved: ['s6'] }), { category: 'sehpa', selector: 'last_moved' }, ['s6'])).toEqual({ ok: false, error: 'REFERENCE_IS_TARGET' });
+    expect(resolveReference(withView({ selected: ['s2-1', 's2-2'] }), { category: 'berjer', selector: 'selected' }, ['s6'])).toMatchObject({ ok: false, error: 'ITEM_AMBIGUOUS', candidates: [{ itemId: 's2-1' }, { itemId: 's2-2' }] });
+  });
+
+  it('other (as a TARGET): the other item of the category than the last moved one, else the selected one; ambiguous unless exactly one', () => {
+    expect(resolveTargets(withView({ lastMoved: ['s2-1'] }), [{ category: 'berjer', selector: 'other' }])).toEqual({ ok: true, itemIds: ['s2-2'] });
+    expect(resolveTargets(withView({ selected: ['s2-2'] }), [{ category: 'berjer', selector: 'other' }])).toEqual({ ok: true, itemIds: ['s2-1'] });
+    // the last moved item wins over the selection
+    expect(resolveTargets(withView({ lastMoved: ['s2-1'], selected: ['s2-2'] }), [{ category: 'berjer', selector: 'other' }])).toEqual({ ok: true, itemIds: ['s2-2'] });
+    const three = [...items, item('s2-3', 'arm', 3.5, 4)];
+    expect(resolveTargets(ctx({ items: three, interaction: view({ lastMoved: ['s2-1'] }) }), [{ category: 'berjer', selector: 'other' }])).toMatchObject({ ok: false, error: 'ITEM_AMBIGUOUS', reason: 'SEVERAL', candidates: [{ itemId: 's2-2' }, { itemId: 's2-3' }] });
+    // a category with no anchor in the context is not guessed; a lone item has no other
+    expect(resolveTargets(withView({ lastMoved: ['s2-1'] }), [{ category: 'sehpa', selector: 'other' }])).toMatchObject({ ok: false, error: 'CONTEXT_MISSING', reason: 'NO_ANCHOR_OF_CATEGORY' });
+    expect(resolveTargets(withView(), [{ category: 'berjer', selector: 'other' }])).toMatchObject({ ok: false, error: 'CONTEXT_MISSING' });
+    expect(resolveTargets(ctx({ items: items.filter((i) => i.id !== 's2-2'), interaction: view({ lastMoved: ['s2-1'] }) }), [{ category: 'berjer', selector: 'other' }])).toMatchObject({ ok: false, error: 'TARGET_NOT_FOUND' });
+  });
+
+  it('a reference `other` keeps its old meaning (the other item of the category that is not moving), no context needed', () => {
+    expect(resolveReference(ctx(), { category: 'berjer', selector: 'other' }, ['s2-1'])).toEqual({ ok: true, itemIds: ['s2-2'] });
+  });
+
+  it('stale context (another version, the item is gone or moved elsewhere) is CONTEXT_STALE; an id that is simply absent in the same version is ITEM_NOT_FOUND', () => {
+    expect(resolveTargets(withView({ lastMoved: ['s6'], versionMatches: false, stale: { reason: 'POSE_CHANGED', itemId: 's6' } }), [{ category: 'sehpa', selector: 'last_moved' }]))
+      .toEqual({ ok: false, error: 'CONTEXT_STALE', selector: 'last_moved', reason: 'POSE_CHANGED', itemId: 's6' });
+    expect(resolveTargets(withView({ lastMoved: ['ghost'], versionMatches: false }), [{ category: 'sehpa', selector: 'last_moved' }])).toMatchObject({ ok: false, error: 'CONTEXT_STALE', reason: 'ITEM_DELETED', itemId: 'ghost' });
+    expect(resolveTargets(withView({ lastMoved: ['ghost'] }), [{ category: 'sehpa', selector: 'last_moved' }])).toEqual({ ok: false, error: 'ITEM_NOT_FOUND', selector: 'last_moved', itemIds: ['ghost'] });
+    expect(resolveTargets(withView({ selected: ['ghost'] }), [{ category: 'berjer', selector: 'selected' }])).toMatchObject({ ok: false, error: 'ITEM_NOT_FOUND', itemIds: ['ghost'] });
+    expect(resolveReference(withView({ lastReference: ['ghost'] }), { category: 'televizyon', selector: 'last_reference' }, [])).toMatchObject({ ok: false, error: 'ITEM_NOT_FOUND' });
+    // a stale last operation does not make the user's CURRENT selection unusable
+    expect(resolveTargets(withView({ selected: ['s2-2'], versionMatches: false, stale: { reason: 'ITEM_DELETED', itemId: 'x' } }), [{ category: 'berjer', selector: 'selected' }])).toEqual({ ok: true, itemIds: ['s2-2'] });
   });
 });

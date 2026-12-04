@@ -1,5 +1,6 @@
+import type { ComparativeAmount, DisplacementDirection, DisplacementFrame, SpatialDestination } from '@keyif/scene-engine';
 import type { PlacedItem, SceneDocument } from '@keyif/scene-schema';
-import { analyseBrief, fallbackFromBrief, type MoveFallback } from './intent-safety';
+import { analyseBrief, fallbackFromBrief, type MoveFallback, type RelationLike } from './intent-safety';
 
 /**
  * AI-30 Y2: env `AI_TARGETED_MOVE` (default off) enables the whole targeted move: the chat tool fields (`moveTargets`, `moveItemIds`,
@@ -40,18 +41,51 @@ export function targetedBriefNote(brief: string, movedAliases: readonly string[]
   return `${brief}\n[Targeted move: only ${moved} may move; every other item stays exactly where it is and is only a reference. Place ${moved} as the request says, relative to those fixed items.${destination}]`;
 }
 
-/** What the compatibility fallback may add for an answer without a destination clause (defined with the analyser, re-exported here). */
+/** What the analyser WOULD have suggested for an answer without a destination clause (defined with the analyser, re-exported here). */
 export type { MoveFallback } from './intent-safety';
 
 /**
- * S1.2 compatibility fallback for an A5 answer WITHOUT a destination clause (the caller never applies it when the model gave one).
- * Since S1.2.1 the brief is read by the clause-aware analyser of `intent-safety.ts` (negation scope per clause, TR + EN vocabulary,
- * structured prohibitions), not by a fixed word window. Rules, unchanged: (1) only NON-negated clauses can map, and never against a
- * prohibition of the same brief ("yaklaştırma", "not closer", "don't move it left" map to nothing); (2) a brief with a number and
- * unit is the model's (explicit numeric requests keep their exact meaning); (3) closer / farther need exactly one of the two;
- * (4) a vague amount word picks the amount (`intent-vocabulary.ts`); (5) a bare direction ("sola/sağa/ileri/geri kaydır", "move it
- * left/right/forward/back") maps to a view-frame displacement and is never combined with a comparative; a side-of-the-room phrase is
- * not a direction. Anything ambiguous maps to nothing (the pipeline then asks, see `assessTargetedIntent`).
+ * S1.3 W1: the STRUCTURED destination of a follow-up request ("a bit more", "undo that, the other way"), derived by the chat tool from the
+ * last APPLIED operation and the follow-up mode (`interaction-context.ts`). It is positive authorisation from structured model intent, never
+ * from a phrase: the pipeline turns it into an explicit destination clause for the target. `referenceId` is an item id of the design.
+ */
+export interface DestinationHint {
+  kind: 'closer' | 'farther' | 'near' | 'displacement';
+  referenceId?: string;
+  direction?: DisplacementDirection;
+  frame?: DisplacementFrame;
+  amount?: ComparativeAmount;
+  /** displacement only; replaces `amount` (exactly one of the two). */
+  distanceM?: number;
+}
+
+/** The explicit destination clause of a hint (the reference id replaced by its request-local alias), or undefined when the reference cannot be named. */
+export function destinationClauseOf(hint: DestinationHint, aliasOf: (itemId: string) => string | undefined): SpatialDestination | undefined {
+  const reference = hint.referenceId === undefined ? undefined : aliasOf(hint.referenceId);
+  if (hint.referenceId !== undefined && reference === undefined) return undefined;
+  if (hint.kind === 'near') return reference === undefined ? undefined : { kind: 'near', referenceId: reference };
+  if (hint.kind === 'closer' || hint.kind === 'farther') {
+    return reference === undefined ? undefined : { kind: hint.kind, referenceId: reference, ...(hint.amount ? { amount: hint.amount } : {}) };
+  }
+  return { kind: 'displacement', ...(hint.direction ? { direction: hint.direction } : {}), ...(hint.frame ? { frame: hint.frame } : {}),
+    ...(reference !== undefined ? { referenceId: reference } : {}), ...(hint.distanceM !== undefined ? { distanceM: hint.distanceM } : hint.amount ? { amount: hint.amount } : {}) };
+}
+
+/** Positional fields a structured destination replaces (a non-positional `facing` stays). */
+const POSITIONAL_FIELDS = ['zone', 'centeredOn', 'beside', 'against', 'under', 'above', 'onSurface', 'onWindow'] as const;
+/** The relation with exactly this destination clause: the structured hint is authoritative over the model's own positional hints. */
+export function withDestination<R extends RelationLike>(relation: R, clause: SpatialDestination): R {
+  const rest: Record<string, unknown> = { ...relation };
+  for (const field of POSITIONAL_FIELDS) delete rest[field];
+  return { ...rest, destination: [clause] } as unknown as R;
+}
+
+/**
+ * S1.2 compatibility analyser for an A5 answer WITHOUT a destination clause. Since S1.3 it NEVER creates a clause: a missing movement
+ * clause is not permission to move. What it would have suggested is kept as a DIAGNOSTIC only (`assessTargetedIntent().suggested`).
+ * Rules of the suggestion (unchanged): (1) only NON-negated clauses; never against a prohibition of the same brief; (2) a brief with a
+ * number and unit is the model's; (3) closer / farther need exactly one of the two; (4) a vague amount word picks the amount
+ * (`intent-vocabulary.ts`); (5) a bare view direction maps to a displacement and is never combined with a comparative.
  */
 export const intentFallbackOf = (brief: string): MoveFallback | undefined => fallbackFromBrief(brief);
 

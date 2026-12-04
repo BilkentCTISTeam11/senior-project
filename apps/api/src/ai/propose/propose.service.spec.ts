@@ -269,6 +269,30 @@ describe('AiProposeService.propose', () => {
       await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemIds: ['chair-b', 'table'] }));
       expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', moveReferenceItemIds: ['chair-b', 'table'] }));
     });
+    it('S1.3 destinationHint and keepItemIds: need moveItemIds, stay consistent and name scene items; they reach the pipeline and the input hash', async () => {
+      const h = make();
+      const rule = (over: Partial<ProposeDto>) => expect(h.service.propose('u1', designId, move(over)));
+      await rule({ destinationHint: { kind: 'closer', referenceId: 'chair-b' } }).rejects.toMatchObject({ response: { details: { rule: 'DESTINATION_HINT_NEEDS_TARGETS' } } });
+      await rule({ moveItemIds: ['chair-a'], destinationHint: { kind: 'closer' } }).rejects.toMatchObject({ response: { details: { rule: 'DESTINATION_HINT_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], destinationHint: { kind: 'closer', referenceId: 'chair-a' } }).rejects.toMatchObject({ response: { details: { rule: 'DESTINATION_HINT_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], destinationHint: { kind: 'near', referenceId: 'chair-b', direction: 'left' } }).rejects.toMatchObject({ response: { details: { rule: 'DESTINATION_HINT_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], destinationHint: { kind: 'displacement', direction: 'left', frame: 'view' } }).rejects.toMatchObject({ response: { details: { rule: 'DESTINATION_HINT_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], destinationHint: { kind: 'displacement', direction: 'left', frame: 'view', amount: 'little', distanceM: 0.1 } }).rejects.toMatchObject({ response: { details: { rule: 'DESTINATION_HINT_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], destinationHint: { kind: 'closer', referenceId: 'ghost' } }).rejects.toMatchObject({ response: { details: { rule: 'MOVE_ITEM_UNKNOWN' } } });
+      await rule({ keepItemIds: ['table'] }).rejects.toMatchObject({ response: { details: { rule: 'KEEP_ITEM_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], keepItemIds: ['chair-a'] }).rejects.toMatchObject({ response: { details: { rule: 'KEEP_ITEM_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], keepItemIds: ['ghost'] }).rejects.toMatchObject({ response: { details: { rule: 'MOVE_ITEM_UNKNOWN' } } });
+      expect(h.leases.acquire).not.toHaveBeenCalled();
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+      await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', destinationHint: { kind: 'closer', referenceId: 'chair-b', amount: 'little' }, keepItemIds: ['table'] }));
+      expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'], destinationHint: { kind: 'closer', referenceId: 'chair-b', amount: 'little' }, keepItemIds: ['table'] }));
+      const hashOf = (extra: object) => proposalInputHash({ designId, baseVersion: 3, scene: withItems, brief: normaliseBrief(dto().brief), priceBand: dto().priceBand!, mode: 'PLACE_ONLY', allowMoveManual: true, pinned: [], moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', ...extra });
+      expect(h.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hashOf({ destinationHint: { kind: 'closer', referenceId: 'chair-b', amount: 'little' }, keepItemIds: ['table'] }) });
+      const plain = make();
+      await plain.service.propose('u1', designId, move({ moveItemIds: ['chair-a'] }));
+      expect(plain.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('destinationHint');
+      expect(plain.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('keepItemIds');
+    });
     it('passes the ids to the pipeline and hashes them; absent leaves the input untouched', async () => {
       const h = make();
       await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'] }));

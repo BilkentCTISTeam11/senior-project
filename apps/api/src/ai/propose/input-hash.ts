@@ -39,6 +39,10 @@ export interface ProposalHashInput {
   moveReferenceItemId?: string;
   /** S1.2.1: the two fixed items of a between request (hashed sorted); absent hashes exactly as before. */
   moveReferenceItemIds?: readonly string[];
+  /** S1.3: the structured destination of a follow-up (canonical object); absent hashes exactly as before. */
+  destinationHint?: { kind: string; referenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number };
+  /** S1.3: objects the user forbade moving (hashed sorted); absent or empty hashes exactly as before. */
+  keepItemIds?: readonly string[];
   /** S1.2: the camera heading of a view-relative targeted move (rounded to 1e-3); absent hashes exactly as before. */
   viewHeadingRad?: number;
 }
@@ -67,6 +71,8 @@ export function proposalInputHash(input: ProposalHashInput): string {
     ...(input.moveItemIds?.length ? { moveItemIds: [...input.moveItemIds].sort() } : {}),
     ...(input.moveItemIds?.length && input.moveReferenceItemId ? { moveReferenceItemId: input.moveReferenceItemId } : {}),
     ...(input.moveItemIds?.length && input.moveReferenceItemIds?.length === 2 ? { moveReferenceItemIds: [...input.moveReferenceItemIds].sort() } : {}),
+    ...(input.moveItemIds?.length && input.destinationHint ? { destinationHint: input.destinationHint } : {}),
+    ...(input.moveItemIds?.length && input.keepItemIds?.length ? { keepItemIds: [...input.keepItemIds].sort() } : {}),
     ...(input.moveItemIds?.length && input.viewHeadingRad !== undefined ? { viewHeadingRad: Math.round(input.viewHeadingRad * 1000) / 1000 } : {}),
   };
   return createHash('sha256').update(canonicalJson(body)).digest('hex');

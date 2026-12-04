@@ -202,6 +202,9 @@ export interface BriefImage {
   data: string;
 }
 
+/** S1.3: the destination the chat tool resolved for a targeted move (never computed on the client). */
+export interface DestinationHint { kind: string; referenceId?: string; direction?: string; frame?: string; amount?: string; /** A metric displacement ('10 cm'): sent instead of `amount`. */ distanceM?: number }
+
 export interface ProposeBody {
   images?: BriefImage[];
   imageConsent?: true;
@@ -221,6 +224,10 @@ export interface ProposeBody {
   moveReferenceItemIds?: [string, string];
   /** AI-29: seating intent of a rearrange ('tv' | 'conversation'; absent = auto). */
   seatingIntent?: 'tv' | 'conversation';
+  /** S1.3: where the model resolved the destination of a targeted move (a follow-up such as "a little more"); passed through from the chat card as is. */
+  destinationHint?: DestinationHint;
+  /** S1.3: items the user said must not move ("do not move the chair"); they stay exactly where they are. */
+  keepItemIds?: string[];
   /** S1.2: the camera's floor-projected look direction at request time (`PlacedItem.rotationY` convention); chat placement only, omitted when unknown. */
   viewHeadingRad?: number;
   /** AI-15: the UI language for the designer notes; part of the server's request hash (tr hashes like no locale). */

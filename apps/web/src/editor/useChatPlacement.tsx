@@ -11,6 +11,7 @@ import { useAiStore } from './ai/ai.store';
 import { useEditorStore } from './editor.store';
 import { intentKey, useAiPanelStore } from './ai-panel/ai-panel.store';
 import { currentViewHeadingRad } from './viewHeading';
+import { markApplied, markPreviewing, markRejected, type CardMove } from './ai-panel/interactionLog';
 import { describeDone, describeReduced, isViewUnsupported, moveFacts, recoveryKey } from './ai/intentOutcome';
 import { isReplaceableProduct } from './replaceFit';
 import { fetchProductsBatch } from './editor.api';
@@ -21,7 +22,7 @@ import { openingFitContext, type ApplyOpeningProduct } from './newRoomDefaults';
 const context = { designId: z.string().uuid(), userId: z.string().min(1), cardId: z.string().min(1).max(128).optional() };
 const intentSchema = z.discriminatedUnion('kind', [
   z.object({ ...context, kind: z.literal('place'), note: z.string().max(200).optional(), productIds: z.array(z.string().uuid()).min(1).max(12) }),
-  z.object({ ...context, kind: z.literal('rearrange'), arrangeVariant: z.literal('different').optional(), productIds: z.array(z.string().uuid()).min(1).max(12).optional(), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional(), moveReferenceItemIds: z.tuple([z.string().min(1).max(128), z.string().min(1).max(128)]).optional(), seatingIntent: z.enum(['tv', 'conversation']).optional() }),
+  z.object({ ...context, kind: z.literal('rearrange'), arrangeVariant: z.literal('different').optional(), productIds: z.array(z.string().uuid()).min(1).max(12).optional(), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional(), moveReferenceItemIds: z.tuple([z.string().min(1).max(128), z.string().min(1).max(128)]).optional(), seatingIntent: z.enum(['tv', 'conversation']).optional(), destinationHint: z.object({ kind: z.string().min(1).max(64), referenceId: z.string().min(1).max(128).optional(), direction: z.string().min(1).max(64).optional(), frame: z.string().min(1).max(32).optional(), amount: z.string().min(1).max(64).optional(), distanceM: z.number().finite().positive().max(100).optional() }).optional(), keepItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional() }),
   z.object({ ...context, kind: z.literal('replace'), itemId: z.string().min(1).max(128), productId: z.string().uuid() }),
   z.object({ ...context, kind: z.literal('remove'), itemIds: z.array(z.string().min(1).max(128)).min(1).max(8).refine((ids) => new Set(ids).size === ids.length) }),
   z.object({ ...context, kind: z.literal('opening_product'), openingId: z.string().min(1).max(64), productId: z.string().uuid() }),
@@ -32,7 +33,15 @@ type Intent = z.infer<typeof intentSchema>;
 /** Every card (replace, remove, wall paint, door/window, place, rearrange) shows its result in the chat; a blocked or refused one leaves the card pending or failed with the reason. */
 const outcomeOf = (intent: Intent, outcome: Parameters<ReturnType<typeof useAiPanelStore.getState>['setReplaceOutcome']>[1]) =>
   useAiPanelStore.getState().setReplaceOutcome(intentKey(intent), outcome);
-const failedWith = (intent: Intent, reason: string) => outcomeOf(intent, { status: 'failed', reason });
+/** S1.3: the targeted move a rearrange card stands for (what the chat's interaction context tracks); null for every other card. */
+const cardMove = (intent: Intent): CardMove | null => {
+  if (intent.kind !== 'rearrange' || !intent.cardId || !intent.moveItemIds?.length) return null;
+  const referenceIds = intent.moveReferenceItemIds ? [...intent.moveReferenceItemIds] : intent.moveReferenceItemId ? [intent.moveReferenceItemId] : intent.destinationHint?.referenceId ? [intent.destinationHint.referenceId] : [];
+  return { designId: intent.designId, targetIds: intent.moveItemIds, referenceIds, ...(intent.destinationHint ? { hint: intent.destinationHint } : {}) };
+};
+/** The card ended without applying anything (rejected, discarded or failed): the interaction context says so, never 'applied'. */
+const rejectedMove = (intent: Intent) => { const move = cardMove(intent); if (move) markRejected(intentKey(intent), move); };
+const failedWith = (intent: Intent, reason: string) => { rejectedMove(intent); outcomeOf(intent, { status: 'failed', reason }); };
 const HIGHLIGHT_MS = 1500;
 /** How long a ready proposal may wait for its products and validation before it is thrown away and the card says it took too long. */
 const REVIEW_WAIT_MS = 15000;
@@ -66,7 +75,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     return () => {
       mounted.current = false; active.current?.abort(); watching.current?.(); watching.current = null; pending.current = null;
       // A preview nobody can approve any more is thrown away: the scene was never changed.
-      if (preview.current) { const waiting = preview.current; preview.current = null; useAiStore.getState().discard(); outcomeOf(waiting.intent, null); }
+      if (preview.current) { const waiting = preview.current; preview.current = null; useAiStore.getState().discard(); rejectedMove(waiting.intent); outcomeOf(waiting.intent, null); }
       useAiPanelStore.getState().clearApplying(); useAiPanelStore.getState().setInlinePlacement(false);
       const panel = useAiPanelStore.getState();
       if (panel.intent && panel.intent.value.designId === designId && panel.intent.value.userId === userId) panel.clearPlacement(panel.intent.id);
@@ -106,7 +115,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     const settle = (state: ReturnType<typeof useAiStore.getState>) => {
       if (finished) return;
       // A partial preview waits for the user; it only ends here when the proposal is discarded or applied from elsewhere.
-      if (awaitingDecision) { if (state.phase !== 'review') { stop(); preview.current = null; outcomeOf(intent, null); } return; }
+      if (awaitingDecision) { if (state.phase !== 'review') { stop(); preview.current = null; if (state.phase !== 'applied') rejectedMove(intent); outcomeOf(intent, null); } return; }
       if (state.phase === 'pending') return;
       if (state.phase === 'error') { stop(); failedWith(intent, 'assistant.design.proposalFailed'); return; }
       if (state.phase !== 'review') { stop(); outcomeOf(intent, null); return; } // discarded or applied by hand meanwhile: the card is pending again
@@ -149,6 +158,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
         awaitingDecision = true;
         if (timer) { clearTimeout(timer); timer = null; }
         preview.current = { intent, key: intentKey(intent), decide };
+        { const move = cardMove(intent); if (move) markPreviewing(intentKey(intent), move, state.proposal?.intentOutcome); }
         outcomeOf(intent, { status: 'preview', moves: moveFacts(state.proposal?.intentOutcome, editor.scene, editor.products, t('assistant.design.intent.itemFallback')) });
         return;
       }
@@ -157,7 +167,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     };
     /** Applies the checked proposal as ONE undoable step and tells the card (and the notice) what was done. */
     const applyReady = (approvedPreview: boolean) => {
-      if (!valid(intent)) { useAiStore.getState().discard(); outcomeOf(intent, null); return; }
+      if (!valid(intent)) { useAiStore.getState().discard(); rejectedMove(intent); outcomeOf(intent, null); return; }
       const before = useEditorStore.getState().scene;
       // AI-32 Phase 1: read the proposal's warnings before applying (applying may clear the review).
       const proposal = useAiStore.getState().proposal;
@@ -178,7 +188,9 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
       else if (partial) notice('assistant.design.placedPartial');
       else if (told === 'done') notice('assistant.design.placedInRoomMoved', { note: describeDone(t, language, facts) });
       else notice('assistant.design.placedInRoom');
-      outcomeOf(intent, { status: 'applied', itemId: first ?? '', before, after: useEditorStore.getState().scene, ...(told ? { note: told, moves: facts } : {}) });
+      const afterScene = useEditorStore.getState().scene;
+      { const move = cardMove(intent); if (move) markApplied(intentKey(intent), move, { before, after: afterScene }, intentOutcome); }
+      outcomeOf(intent, { status: 'applied', itemId: first ?? '', before, after: afterScene, ...(told ? { note: told, moves: facts } : {}) });
       if (first) highlightItem(first);
     };
     /** The user's answer to a partial preview: Approve applies it (one undo step); Reject throws it away and leaves the scene as it was. */
@@ -186,7 +198,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
       if (finished || !awaitingDecision) return;
       stop(); preview.current = null;
       if (accept) { applyReady(true); return; }
-      useAiStore.getState().discard(); notice('assistant.design.previewRejected'); outcomeOf(intent, null);
+      useAiStore.getState().discard(); notice('assistant.design.previewRejected'); rejectedMove(intent); outcomeOf(intent, null);
     };
     const unwatch = useAiStore.subscribe(settle);
     watching.current = unwatch;
@@ -306,6 +318,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     const currentAi = useAiStore.getState();
     const previous = currentAi.form;
     currentAi.setForm({ mode: 'PLACE_ONLY', pins: intent.productIds ?? [], moveConsent: intent.kind === 'rearrange', moveItemIds: targets, arrangeVariant: intent.kind === 'rearrange' ? intent.arrangeVariant : undefined, moveReferenceItemId: targets && intent.kind === 'rearrange' ? intent.moveReferenceItemId : undefined, moveReferenceItemIds: targets && intent.kind === 'rearrange' ? intent.moveReferenceItemIds : undefined, seatingIntent: intent.kind === 'rearrange' ? intent.seatingIntent : undefined,
+      destinationHint: targets && intent.kind === 'rearrange' ? intent.destinationHint : undefined, keepItemIds: targets && intent.kind === 'rearrange' ? intent.keepItemIds : undefined,
       // S1.2: where the user is looking right now (undefined without a usable view: the server then reports a view-relative command as unsupported).
       viewHeadingRad: currentViewHeadingRad(),
       brief: intent.kind === 'rearrange' ? intent.note?.trim() || t('assistant.design.rearrangeBrief') : intent.note?.trim() ? `${t('assistant.design.brief')} ${intent.note.trim()}` : t('assistant.design.brief'), min: null, max: null });

@@ -375,31 +375,31 @@ const w1Cases = (): BenchCase[] => [
   },
   // not every "not" is a prohibition of the requested movement
   {
-    ...W1_TABLE, id: 'w1-np-negation-positive-en', lang: 'en', style: 'old-style',
+    ...W1_TABLE, id: 'w1-np-negation-positive-en', lang: 'en', style: 'explicit',
     title: '"the table, not the chair, closer to the TV unit": the negation is about the chair, the table gets the default closer movement',
-    briefEn: 'Move the table, not the chair, closer to the TV unit.', briefTr: 'Sandalyeyi değil sehpayı TV ünitesine yaklaştır.', a5: w1Bare,
-    expectedClauses: [{ kind: 'closer', referenceId: 'tv-1', amount: 'default' }], expectedCentering: 'none', expectedOutcome: 'reduced', intentStatus: 'reduced', geometric: closerJudge,
+    briefEn: 'Move the table, not the chair, closer to the TV unit.', briefTr: 'Sandalyeyi değil sehpayı TV ünitesine yaklaştır.', a5: w1Closer,
+    expectedClauses: [{ kind: 'closer', referenceId: 'tv-1' }], expectedCentering: 'none', expectedOutcome: 'reduced', intentStatus: 'reduced', geometric: closerJudge,
   },
   {
-    ...W1_TABLE, id: 'w1-np-negation-positive-tr', lang: 'tr', style: 'old-style',
-    title: 'TR "sandalyeyi değil sehpayı yaklaştır": noun-phrase negation, positive closer', briefEn: 'Move the table, not the chair, closer to the TV unit.', briefTr: 'Sandalyeyi değil sehpayı TV ünitesine yaklaştır.', a5: w1Bare,
-    expectedClauses: [{ kind: 'closer', referenceId: 'tv-1', amount: 'default' }], expectedCentering: 'none', expectedOutcome: 'reduced', intentStatus: 'reduced', geometric: closerJudge,
+    ...W1_TABLE, id: 'w1-np-negation-positive-tr', lang: 'tr', style: 'explicit',
+    title: 'TR "sandalyeyi değil sehpayı yaklaştır": noun-phrase negation, positive closer', briefEn: 'Move the table, not the chair, closer to the TV unit.', briefTr: 'Sandalyeyi değil sehpayı TV ünitesine yaklaştır.', a5: w1Closer,
+    expectedClauses: [{ kind: 'closer', referenceId: 'tv-1' }], expectedCentering: 'none', expectedOutcome: 'reduced', intentStatus: 'reduced', geometric: closerJudge,
   },
   {
-    ...W1_TABLE, id: 'w1-closer-not-farther-en', lang: 'en', style: 'old-style',
-    title: '"closer, not farther": the positive closer is carried out, notFarther holds', briefEn: 'Move the table closer to the TV unit, not farther.', briefTr: 'Sehpayı TV ünitesine yaklaştır, uzaklaştırma.', a5: w1Bare,
-    expectedClauses: [{ kind: 'closer', referenceId: 'tv-1', amount: 'default' }], expectedCentering: 'none', expectedOutcome: 'reduced', intentStatus: 'reduced', geometric: closerJudge,
+    ...W1_TABLE, id: 'w1-closer-not-farther-en', lang: 'en', style: 'explicit',
+    title: '"closer, not farther": the positive closer is carried out, notFarther holds', briefEn: 'Move the table closer to the TV unit, not farther.', briefTr: 'Sehpayı TV ünitesine yaklaştır, uzaklaştırma.', a5: w1Closer,
+    expectedClauses: [{ kind: 'closer', referenceId: 'tv-1' }], expectedCentering: 'none', expectedOutcome: 'reduced', intentStatus: 'reduced', geometric: closerJudge,
   },
   {
-    ...W1_TABLE, id: 'w1-polite-question-tr', lang: 'tr', style: 'old-style',
-    title: 'TR polite request "yaklaştırmaz mısın" is NOT a negation', briefEn: 'Could you move the table closer to the TV unit?', briefTr: 'Sehpayı TV ünitesine yaklaştırmaz mısın?', a5: w1Bare,
-    expectedClauses: [{ kind: 'closer', referenceId: 'tv-1', amount: 'default' }], expectedCentering: 'none', expectedOutcome: 'reduced', intentStatus: 'reduced', geometric: closerJudge,
+    ...W1_TABLE, id: 'w1-polite-question-tr', lang: 'tr', style: 'explicit',
+    title: 'TR polite request "yaklaştırmaz mısın" is NOT a negation', briefEn: 'Could you move the table closer to the TV unit?', briefTr: 'Sehpayı TV ünitesine yaklaştırmaz mısın?', a5: w1Closer,
+    expectedClauses: [{ kind: 'closer', referenceId: 'tv-1' }], expectedCentering: 'none', expectedOutcome: 'reduced', intentStatus: 'reduced', geometric: closerJudge,
   },
-  viewCase({ id: 'w1-not-left-but-right-en', lang: 'en', style: 'old-style', heading: Math.PI / 2, direction: 'right', amount: 'default', brief: 'Move the floor lamp not to the left but to the right.', want: 0.20 }),
-  viewCase({ id: 'w1-not-left-but-right-tr', lang: 'tr', style: 'old-style', heading: 0, direction: 'right', amount: 'default', brief: 'Lambaderi sola kaydırma, sağa kaydır.', want: 0.20 }),
+  viewCase({ id: 'w1-not-left-but-right-en', lang: 'en', style: 'explicit', heading: Math.PI / 2, direction: 'right', amount: 'default', brief: 'Move the floor lamp not to the left but to the right.', want: 0.20 }),
+  viewCase({ id: 'w1-not-left-but-right-tr', lang: 'tr', style: 'explicit', heading: 0, direction: 'right', amount: 'default', brief: 'Lambaderi sola kaydırma, sağa kaydır.', want: 0.20 }),
 ];
 
-export const CASES: BenchCase[] = [
+const RAW_CASES: BenchCase[] = [
   {
     id: 'capture-replay', lang: 'tr', scene: 'living', style: 'zone',
     title: 'Archived failing capture proposal-193068e6de467e60 (fixture replay, scene and A5 from the capture)',
@@ -667,5 +667,24 @@ export const CASES: BenchCase[] = [
   // Unseen paraphrases (shared amount vocabulary), between with two references, numeric movement with a missing or wrong destination.
   ...w2Cases(),
 ];
+
+/**
+ * S1.3 principle: the deterministic fallback NO LONGER CREATES movement clauses; a missing movement clause is not permission to move.
+ * These cases gave the model a bare answer (or only a zone hint) and relied on the fallback to read "closer / farther / left / 0.1 m" out of
+ * the brief. Now the same request is a MISSING_DESTINATION recovery: the scene is returned unchanged and the user is asked. The explicit-answer twins
+ * of these cases (`amount-*-explicit-*`, `view-*-explicit`, `closer-explicit-*`) keep covering the movement itself.
+ */
+const NO_FALLBACK_IDS = new Set([
+  'closer-old-tr', 'closer-old-en', 'farther-old-en', 'unresolved-reference',
+  'amount-slight-fallback-tr', 'amount-slight-fallback-en', 'amount-little-fallback-tr', 'amount-little-fallback-en', 'amount-significant-fallback-tr', 'amount-significant-fallback-en',
+  'view-forward-tr-fallback', 'view-backward-en-fallback', 'view-left-default-tr-fallback', 'view-right-no-heading-fallback',
+  'fallback-overrides-zone-with-warning', 'w2-paraphrase-barely-en-fallback', 'w2-paraphrase-iyice-farther-tr-fallback',
+]);
+const withoutFallback = (c: BenchCase): BenchCase => {
+  const { achievedMetric: _metric, expectWarnings: _warnings, ...rest } = c;
+  return { ...rest, title: `S1.3 no fallback movement (was: ${c.title})`, expectedClauses: [], expectedCentering: 'none', expectedOutcome: 'recovery_needed', intentStatus: 'recovery_needed',
+    expectRecovery: 'MISSING_DESTINATION', expectWarnings: ['LAYOUT_INTENT_RECOVERY_NEEDED'], geometric: keptJudge, note: 'S1.3: the answer has no movement clause, so the scene is returned unchanged and the user is asked' };
+};
+export const CASES: BenchCase[] = RAW_CASES.map((c) => (NO_FALLBACK_IDS.has(c.id) ? withoutFallback(c) : c));
 
 export const START_GAP_M = START_GAP;

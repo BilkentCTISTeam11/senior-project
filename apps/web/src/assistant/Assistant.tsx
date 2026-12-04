@@ -44,6 +44,8 @@ import { ctaPrimary, ctaSecondary, ctaText, safeImage } from './styles';
 import { DictationControl } from './DictationControl';
 import { useDictation } from './useDictation';
 import { saveOpenDesignBeforeChat } from './saveBeforeChat';
+import { buildInteractionContext, markProposed } from '../editor/ai-panel/interactionLog';
+import { cardKey } from '../editor/ai-panel/ai-panel.store';
 
 const upgradeDetailsSchema = z.object({
   currentPlan: z
@@ -495,6 +497,7 @@ function AssistantSession({
         },
         { id: assistantId, role: 'assistant', text: '', products: [], fresh: true },
       ]);
+      const interaction = authenticated ? buildInteractionContext(designId) : undefined;
       const response = await chatFetch(
         authenticated
           ? `/conversations/${encodeURIComponent(id!)}/messages`
@@ -505,6 +508,8 @@ function AssistantSession({
               text,
               mode,
               ...(designId ? { designId } : {}),
+              // S1.3: read now, after the save above: the version that holds the applied moves, the selection and the last 5 move operations.
+              ...(interaction ? { interaction } : {}),
               ...(attachedPhoto ? { image: attachedPhoto, imageConsent: true } : {}),
             }
           : { text, mode: 'fast', history },
@@ -522,6 +527,11 @@ function AssistantSession({
         if (name === 'placement' && authenticated) {
           const placement = parsePlacement(data);
           if (placement) update((row) => ({ ...row, placement }));
+          // S1.3: a targeted move the chat just showed is "proposed" until the user acts on it (never applied by being shown).
+          if (placement?.kind === 'rearrange' && placement.moveItemIds?.length) {
+            const referenceIds = placement.moveReferenceItemIds ? [...placement.moveReferenceItemIds] : placement.moveReferenceItemId ? [placement.moveReferenceItemId] : placement.destinationHint?.referenceId ? [placement.destinationHint.referenceId] : [];
+            markProposed(cardKey(assistantId), { designId: placement.designId, targetIds: placement.moveItemIds, referenceIds, ...(placement.destinationHint ? { hint: placement.destinationHint } : {}) });
+          }
         }
         if (name === 'inquiry' && authenticated) {
           const inquiry = parseInquiry(data);

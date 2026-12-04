@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyseBrief, assessTargetedIntent, fallbackFromBrief, intentSafetyOf, primeIntentSafety, type RelationLike } from './intent-safety';
+import { analyseBrief, assessTargetedIntent, fallbackFromBrief, hasMovementClause, intentSafetyOf, primeIntentSafety, scopeKeepToItems, type RelationLike } from './intent-safety';
 
 /** "notCloser", "notDirection:left", "noMove" ... of the analysis. */
 const prohibitionsOf = (brief: string): string[] => analyseBrief(brief).prohibitions.map((p) => (p.kind === 'notDirection' ? `notDirection:${p.direction}` : p.kind)).sort();
@@ -112,7 +112,7 @@ describe('assessTargetedIntent', () => {
       const out = assess(brief, closer());
       expect(out.recovery?.reason, brief).toBe('PROHIBITED_BY_USER');
       expect(out.relation).toEqual({ item: 'a1' });
-      expect(out.fallbackApplied).toBeUndefined();
+      expect(out.suggested).toBeUndefined();
     }
   });
 
@@ -151,25 +151,55 @@ describe('assessTargetedIntent', () => {
     expect(out.recovery).toBeUndefined();
     expect(out.prohibitions).toEqual([{ kind: 'notCloser' }]);
     expect(out.relation.centeredOn).toEqual({ type: 'wall', wallIndex: 1 });
-    expect(out.fallbackApplied).toBeUndefined();
+    expect(out.suggested).toBeUndefined();
     // the same with a closer clause from the model is a violation
     expect(assess("don't move it closer, centre it on the wall", { ...closer(), centeredOn: { type: 'wall', wallIndex: 1 } }).recovery?.reason).toBe('PROHIBITED_BY_USER');
   });
 
-  it('the fallback adds a positive clause from a non-negated clause and never against a prohibition', () => {
+  it('S1.3: the analyser NEVER adds a clause. A bare answer is MISSING_DESTINATION; what it would have suggested is diagnostic only (never against a prohibition)', () => {
     const out = assess('Move it a little closer to the TV, but do not move it left');
-    expect(out.fallbackApplied).toEqual({ kind: 'closer', amount: 'little' });
-    expect(out.relation.destination).toEqual([{ kind: 'closer', referenceId: 'e1', amount: 'little' }]);
+    expect(out.recovery?.reason).toBe('MISSING_DESTINATION');
+    expect(out.suggested).toEqual({ kind: 'closer', amount: 'little' });
+    expect(out.relation).toEqual({ item: 'a1' });
     expect(out.prohibitions).toEqual([{ kind: 'notDirection', direction: 'left' }]);
-    expect(assess('Sehpayı biraz sağa kaydır, sola kaydırma').fallbackApplied).toEqual({ kind: 'displacement', direction: 'right', amount: 'little' });
-    expect(assess('Move it closer', bare(), false).fallbackApplied).toBeUndefined(); // closer needs the server-resolved reference
+    const right = assess('Sehpayı biraz sağa kaydır, sola kaydırma');
+    expect(right.suggested).toEqual({ kind: 'displacement', direction: 'right', amount: 'little' });
+    expect(right.recovery?.reason).toBe('MISSING_DESTINATION');
+    expect(assess('Move it closer', bare(), false).recovery?.reason).toBe('MISSING_DESTINATION');
   });
 
-  it('a fallback that replaces a model zone hint records what it overrode', () => {
-    const out = assess('Lambaderi biraz daha yaklaştır', { item: 'a1', centeredOn: { type: 'zone', zoneId: 'z' }, zone: 'z' });
-    expect(out.fallbackApplied).toEqual({ kind: 'closer', amount: 'little' });
-    expect(out.overridden).toEqual(['zone', 'centeredOn']);
-    expect(out.relation).not.toHaveProperty('zone');
+  it('S1.3: a zone-only (or facing-only) answer is a hint, not a movement: MISSING_DESTINATION unless the brief itself asks to centre / align / place / rotate', () => {
+    const zone: RelationLike = { item: 'a1', centeredOn: { type: 'zone', zoneId: 'z' }, zone: 'z' };
+    const out = assess('Lambaderi biraz daha yaklaştır', zone);
+    expect(out.recovery?.reason).toBe('MISSING_DESTINATION');
+    expect(out.suggested).toEqual({ kind: 'closer', amount: 'little' });
+    expect(out.relation).toEqual({ item: 'a1' });
+    expect(assess('Move it closer', { item: 'a1', facing: 'e1' }).recovery?.reason).toBe('MISSING_DESTINATION');
+    // corroborated by the brief: the model's own zone centring / facing is its clause
+    expect(assess('Centre it in the middle of the room', zone).recovery).toBeUndefined();
+    expect(assess('Turn it to face the sofa', { item: 'a1', facing: 'e1' }).recovery).toBeUndefined();
+    // a wall / item centring or a beside clause is always a clause
+    expect(assess('Move it closer', { item: 'a1', centeredOn: { type: 'wall', wallIndex: 0 } }).recovery).toBeUndefined();
+    expect(assess('Move it', { item: 'a1', beside: { itemId: 'e1', side: 'left', gapM: 0.1 } }).recovery).toBeUndefined();
+  });
+
+  it('S1.3: a model that was not asked at all (requireClause false) is not reported as missing a clause', () => {
+    expect(assessTargetedIntent({ brief: 'Put it between the sofa and the armchair', modelRelation: bare(), reference, requireClause: false }).recovery).toBeUndefined();
+  });
+
+  it('S1.3: with scopedKeep ("don\'t move the chair; move the table closer" + keepTargets) the noMove belongs to the kept object, not to the target', () => {
+    const brief = "Don't move the chair, move the table closer to the TV unit.";
+    expect(assess(brief, closer()).recovery?.reason).toBe('CONTRADICTORY');
+    const scoped = assessTargetedIntent({ brief, modelRelation: closer(), reference, scopedKeep: true });
+    expect(scoped.recovery).toBeUndefined();
+    expect(scoped.prohibitions.map((p) => p.kind)).not.toContain('noMove');
+    expect(scoped.keep).toBe(false);
+    expect(scoped.relation).toEqual(closer());
+    // still no movement without a clause
+    expect(assessTargetedIntent({ brief, modelRelation: bare(), reference, scopedKeep: true }).recovery?.reason).toBe('MISSING_DESTINATION');
+    // a prohibition that is about the TARGET survives the scope
+    const closerBan = assessTargetedIntent({ brief: "Don't move the chair, but don't move the table closer.", modelRelation: closer(), reference, scopedKeep: true });
+    expect(closerBan.recovery?.reason).toBe('PROHIBITED_BY_USER');
   });
 
   it('a permissive remark is neither a request nor a prohibition', () => {
@@ -179,10 +209,13 @@ describe('assessTargetedIntent', () => {
     expect(out.relation.destination).toEqual(closer().destination);
   });
 
-  it('a plain positive brief behaves as before S1.2.1', () => {
-    expect(assess('Sehpayı TV ünitesine biraz daha yaklaştır').fallbackApplied).toEqual({ kind: 'closer', amount: 'little' });
-    expect(assess('Move the table a bit to the left').fallbackApplied).toEqual({ kind: 'displacement', direction: 'left', amount: 'little' });
-    expect(assess('Move the table closer', closer()).fallbackApplied).toBeUndefined();
+  it('a plain positive brief: the model\'s own clause is kept as is; without one the answer is MISSING_DESTINATION (S1.3)', () => {
+    expect(assess('Sehpayı TV ünitesine biraz daha yaklaştır', closer()).relation).toEqual(closer());
+    expect(assess('Sehpayı TV ünitesine biraz daha yaklaştır', closer()).recovery).toBeUndefined();
+    expect(assess('Sehpayı TV ünitesine biraz daha yaklaştır').suggested).toEqual({ kind: 'closer', amount: 'little' });
+    expect(assess('Move the table a bit to the left').suggested).toEqual({ kind: 'displacement', direction: 'left', amount: 'little' });
+    expect(assess('Move the table a bit to the left').recovery?.reason).toBe('MISSING_DESTINATION');
+    expect(assess('Move the table closer', closer()).suggested).toBeUndefined();
   });
 });
 
@@ -197,7 +230,7 @@ describe('S1.2.1 W1b: anaphoric negation, concessive framing, keep vocabulary', 
     const out = assess(HELD_OUT);
     expect(out.prohibitions).toEqual([{ kind: 'notCloser' }, { kind: 'noMove' }]);
     expect(out.keep).toBe(true);
-    expect(out.fallbackApplied).toBeUndefined();
+    expect(out.suggested).toBeUndefined();
     expect(out.recovery).toBeUndefined();
     expect(out.relation).toEqual({ item: 'a1' });
     // the model answering "closer" is a violation, not obeyed
@@ -207,7 +240,7 @@ describe('S1.2.1 W1b: anaphoric negation, concessive framing, keep vocabulary', 
   it('the Turkish equivalent is unchanged', () => {
     const tr = 'Sehpayı TV ünitesine yaklaştırabilirdin ama bunu istemiyorum, olduğu yerde kalsın.';
     expect(prohibitionsOf(tr)).toEqual(['noMove', 'notCloser']);
-    expect(assess(tr).fallbackApplied).toBeUndefined();
+    expect(assess(tr).suggested).toBeUndefined();
     expect(assess(tr).keep).toBe(true);
     expect(prohibitionsOf('Yaklaştırma fikri güzel ama bunu yapma, yerinde kalsın.')).toEqual(['noMove', 'notCloser']);
     expect(analyseBrief('Yaklaştırma fikri güzel ama bunu yapma, yerinde kalsın.').unscoped).toEqual([]);
@@ -227,7 +260,7 @@ describe('S1.2.1 W1b: anaphoric negation, concessive framing, keep vocabulary', 
     expect(prohibitionsOf(brief)).toEqual([...prohibitions].sort());
     expect(positivesOf(brief)).toEqual([]);
     const out = assess(brief);
-    expect(out.fallbackApplied, brief).toBeUndefined();
+    expect(out.suggested, brief).toBeUndefined();
     expect(out.relation, brief).toEqual({ item: 'a1' });
   });
 
@@ -244,7 +277,7 @@ describe('S1.2.1 W1b: anaphoric negation, concessive framing, keep vocabulary', 
   it('concessive framing is dropped when the next clause keeps the item or forbids the same thing', () => {
     expect(positivesOf('I know you could move it closer, but I want it to stay where it is.')).toEqual([]);
     expect(assess('I know you could move it closer, but I want it to stay where it is.').recovery).toBeUndefined();
-    expect(assess('You could move it closer but leave it where it is').fallbackApplied).toBeUndefined();
+    expect(assess('You could move it closer but leave it where it is').suggested).toBeUndefined();
     // a different prohibition does not cancel the suggestion
     expect(positivesOf("You can move it closer, but don't move it left")).toEqual(['closer']);
   });
@@ -256,7 +289,7 @@ describe('S1.2.1 W1b: anaphoric negation, concessive framing, keep vocabulary', 
     const a = analyseBrief(brief);
     expect(a.keep, brief).toBe(true);
     expect(a.prohibitions.map((p) => p.kind), brief).toContain('noMove');
-    expect(assess(brief).fallbackApplied, brief).toBeUndefined();
+    expect(assess(brief).suggested, brief).toBeUndefined();
     expect(assess(brief).recovery, brief).toBeUndefined();
   });
 
@@ -265,15 +298,16 @@ describe('S1.2.1 W1b: anaphoric negation, concessive framing, keep vocabulary', 
   });
 
   it('non-regression: positive and compound briefs still map', () => {
-    expect(assess('move it a little closer').fallbackApplied).toEqual({ kind: 'closer', amount: 'little' });
-    expect(assess('biraz yaklaştır').fallbackApplied).toEqual({ kind: 'closer', amount: 'little' });
+    expect(assess('move it a little closer').suggested).toEqual({ kind: 'closer', amount: 'little' });
+    expect(assess('biraz yaklaştır').suggested).toEqual({ kind: 'closer', amount: 'little' });
+    expect(assess('biraz yaklaştır').recovery?.reason).toBe('MISSING_DESTINATION');
     const compound = assess("don't move it closer, centre it on the wall", { item: 'a1', centeredOn: { type: 'wall', wallIndex: 1 } });
     expect(compound.prohibitions).toEqual([{ kind: 'notCloser' }]);
     expect(compound.recovery).toBeUndefined();
     expect(compound.relation.centeredOn).toEqual({ type: 'wall', wallIndex: 1 });
     expect(positivesOf("don't move it closer, centre it on the wall")).toEqual(['centre']);
     expect(positivesOf('the table, not the chair, closer')).toEqual(['closer']);
-    expect(assess('the table, not the chair, closer').fallbackApplied).toEqual({ kind: 'closer', amount: 'default' });
+    expect(assess('the table, not the chair, closer').suggested).toEqual({ kind: 'closer', amount: 'default' });
     expect(positivesOf('No, closer')).toEqual(['closer']);
     expect(positivesOf('No, move it left')).toEqual(['direction:left']);
     expect(prohibitionsOf('Please do not, under any circumstances, move the coffee table even slightly closer to the TV unit.')).toEqual(['notCloser']);
@@ -289,5 +323,55 @@ describe('per-request safety state', () => {
     expect(state.keep).toBe(true);
     expect(primeIntentSafety(request, 'something else')).toBe(state);
     expect(intentSafetyOf({})).not.toBe(state);
+  });
+});
+
+describe('S1.3: keepItemIds scope the brief\'s noMove to the kept objects', () => {
+  const brief = "Don't move the chair; move the table closer.";
+  it('primeIntentSafety drops noMove / keep only when the request carries keepItemIds', () => {
+    const plain = primeIntentSafety({}, brief);
+    expect(plain.prohibitions.map((p) => p.kind)).toContain('noMove');
+    const scoped = primeIntentSafety({ keepItemIds: ['chair-1'] }, brief);
+    expect(scoped.prohibitions.map((p) => p.kind)).not.toContain('noMove');
+    expect(scoped.keep).toBe(false);
+    // other prohibitions still bind the target
+    expect(primeIntentSafety({ keepItemIds: ['chair-1'] }, "Don't move the chair, and don't move the table closer.").prohibitions).toEqual([{ kind: 'notCloser' }]);
+  });
+  it('scopeKeepToItems only removes noMove and keep', () => {
+    const a = analyseBrief("Don't move the chair, but don't move the table left.");
+    const scoped = scopeKeepToItems(a);
+    expect(scoped.prohibitions).toEqual([{ kind: 'notDirection', direction: 'left' }]);
+    expect(scoped.positives).toEqual(a.positives);
+  });
+  it('hasMovementClause: destination, wall / item centring and beside always move; zone and facing only with a corroborating positive action', () => {
+    const none = { positives: [] as never[] };
+    expect(hasMovementClause({ item: 'a1' }, none)).toBe(false);
+    expect(hasMovementClause({ item: 'a1', zone: 'z' }, none)).toBe(false);
+    expect(hasMovementClause({ item: 'a1', centeredOn: { type: 'zone', zoneId: 'z' } }, none)).toBe(false);
+    expect(hasMovementClause({ item: 'a1', destination: [{ kind: 'near', referenceId: 'e1' }] }, none)).toBe(true);
+    expect(hasMovementClause({ item: 'a1', centeredOn: { type: 'item', itemId: 'e1' } }, none)).toBe(true);
+    expect(hasMovementClause({ item: 'a1', zone: 'z' }, analyseBrief('centre it'))).toBe(true);
+  });
+});
+
+describe('S1.3 stop cues are a keep (TR + EN parity), never a movement', () => {
+  const assess = (brief: string, modelRelation: RelationLike = { item: 'a1' }) => assessTargetedIntent({ brief, modelRelation, reference: { alias: 'e1' } });
+  it.each([
+    'yeter, bırak şimdi', 'yeter', 'bu kadar', 'bırak', 'dur', 'tamam böyle kalsın', 'böyle kalsın',
+    'that is enough', "that's enough", 'enough', 'leave it now', 'stop', 'ok stop', 'that will do',
+  ])('%s', (brief) => {
+    const a = analyseBrief(brief);
+    expect(a.keep, brief).toBe(true);
+    expect(a.prohibitions.map((p) => p.kind), brief).toContain('noMove');
+    expect(a.positives, brief).toEqual([]);
+    expect(assess(brief).recovery, brief).toBeUndefined();
+    expect(assess(brief).keep, brief).toBe(true);
+    // a structured follow-up clause under a stop cue is not obeyed: the user is asked, nothing moves
+    expect(assess(brief, { item: 'a1', destination: [{ kind: 'closer', referenceId: 'e1', amount: 'little' }] }).recovery?.reason, brief).toBe('PROHIBITED_BY_USER');
+  });
+  it('a stop cue does not swallow an ordinary request', () => {
+    expect(analyseBrief('Move it closer to the TV').keep).toBe(false);
+    expect(analyseBrief('Sehpayı TV ünitesine yaklaştır').keep).toBe(false);
+    expect(analyseBrief('stop moving it closer').prohibitions.map((p) => p.kind)).toContain('notCloser');
   });
 });

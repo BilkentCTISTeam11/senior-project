@@ -30,9 +30,9 @@ import { activeDiningCost, clearLivingRugs, isLivingMember, isLivingSeat, mixedP
 import { pinnedPick, type PinnedProduct } from './pinned';
 import { assessTargetedIntent, intentSafetyOf, primeIntentSafety } from './intent-safety';
 import { finalProhibitionBreach } from './prohibition-check';
-import { enforceTargetedLock, targetedBriefNote, targetedMoveIds, type MoveFallback, type TargetedReference } from './targeted-move';
+import { destinationClauseOf, enforceTargetedLock, targetedBriefNote, targetedMoveIds, withDestination, type DestinationHint, type MoveFallback, type TargetedReference } from './targeted-move';
 import {
-  betweenAnswerCheck, betweenBriefNote, betweenReferenceCheck, numericMovementCheck, recoveryOutcomeOf, semanticReportOf, type IntentRecovery, type SemanticReport,
+  betweenAnswerCheck, betweenBriefNote, betweenReferenceCheck, numericMovementCheck, quantitiesOfBrief, recoveryOutcomeOf, semanticReportOf, type IntentRecovery, type SemanticReport,
 } from './semantic-contract';
 import { AiProposalFailedException } from './propose.errors';
 import {
@@ -219,6 +219,13 @@ export interface PipelineInput {
   moveReferenceItemId?: string;
   /** S1.2.1: the two fixed references of a between request (`moveReferenceItemId` is then the first of them). */
   moveReferenceItemIds?: readonly string[];
+  /**
+   * S1.3: the STRUCTURED destination of a follow-up ("a bit more"), derived by the chat tool from the last applied operation. It becomes an
+   * explicit destination clause for the targets (positive authorisation from structured model intent, never from a phrase).
+   */
+  destinationHint?: DestinationHint;
+  /** S1.3: objects the user explicitly forbade moving ("don't move the chair", `keepTargets`). Locked anyway; the brief's noMove statements are about them. */
+  keepItemIds?: readonly string[];
   /**
    * S1.2: the camera's floor-projected look direction at request time (radians; forward = (sin t, cos t), the angle convention of
    * `PlacedItem.rotationY`). Only for a view-relative targeted move ("a bit to the left"); without it that clause is unsupported.
@@ -438,6 +445,13 @@ function targetedReference(input: PipelineInput, instances: readonly Instance[],
   const moved = instances.filter((i) => i.moved);
   return { alias: entry.alias, category, sameCategory: moved.length > 0 && moved.every((i) => i.category === category) };
 }
+/**
+ * S1.3: the implicit "get near the reference" requirement of a targeted move is OFF on every route. The request carries no structured
+ * "next to" signal (only a reference), and a missing movement clause is not permission to move; an item without any clause now asks
+ * (MISSING_DESTINATION) before the solver runs, so the requirement could only fire for answers that already carry some other clause.
+ */
+const withoutImplicitNear = (policy: ReturnType<typeof preservationPolicyOf>): ReturnType<typeof preservationPolicyOf> =>
+  policy.targeted ? { ...policy, targeted: { ...policy.targeted, implicitNear: false } } : policy;
 const importanceOfInstance = (inst: Instance): { priority: number; essential: boolean } => ({
   priority: inst.moved ? 5 : inst.priority, essential: inst.keep || !!inst.moved,
 });
@@ -530,8 +544,8 @@ export const selectionTokens = (slots: number): { firstMaxTokens: number; retryM
 
 /** The orchestrator: stages and deterministic steps, no entitlement, lease-acquisition, limit or receipt logic (AI-07 reuses it). */
 export class ProposalPipeline {
-  /** S1.2: the compatibility-fallback records of each run (kept off the solver return so every route and pool alternative sees them). */
-  private readonly fallbackRecords = new WeakMap<object, { itemId: string; fallback: MoveFallback; overrode: string[] }[]>();
+  /** S1.3: what the old compatibility fallback WOULD have suggested for an item without a clause (diagnostic only, never applied; trace `suggestedIntent`). */
+  private readonly fallbackRecords = new WeakMap<object, { itemId: string; fallback: MoveFallback }[]>();
   private fallbackNotes(input: PipelineInput) {
     let list = this.fallbackRecords.get(input);
     if (!list) { list = []; this.fallbackRecords.set(input, list); }
@@ -786,7 +800,7 @@ export class ProposalPipeline {
       const global = globalLayoutScoreMode();
       const scoreMode = hierarchy === 'experimental' || global === 'experimental' ? 'experimental' : hierarchy === 'shadow' || global === 'shadow' ? 'shadow' : 'off';
       if (scoreMode === 'experimental' || (scoreMode === 'shadow' && this.ports.observe?.proposal)) {
-        quality.pool = new CandidatePool(intent, room, catalog.dims, graphEntitiesOf(working, instances), completenessOf(instances), preservationPolicyOf(intent, input), scoreMode, seatingIntent, hierarchy, hierarchy === 'off' ? [] : instances.map(i => i.moved ?? ({
+        quality.pool = new CandidatePool(intent, room, catalog.dims, graphEntitiesOf(working, instances), completenessOf(instances), withoutImplicitNear(preservationPolicyOf(intent, input)), scoreMode, seatingIntent, hierarchy, hierarchy === 'off' ? [] : instances.map(i => i.moved ?? ({
           id:i.requestId, productId:i.productId, variantId:i.variantId, assetVersion:i.assetVersion, anchor:i.primaryAnchor, origin:'AI', position:{x:0,y:0,z:0}, rotationY:0,
         })));
       }
@@ -885,8 +899,8 @@ export class ProposalPipeline {
       ...(rules ? { rules } : {}), ...(quality && finalQuality ? { quality: qualityTrace(finalQuality, quality.mode, quality.intent) } : {}),
       ...(graphTrace ? { graph: graphTrace } : {}), ...(scoreTrace ? { layoutScore: scoreTrace } : {}),
       ...(this.semanticRecords.get(input) ? { semantic: this.semanticRecords.get(input) } : {}),
-      ...(this.fallbackNotes(input).length ? { intentFallback: this.fallbackNotes(input).map(n => ({ itemId: n.itemId, kind: n.fallback.kind, amount: n.fallback.amount,
-        ...(n.fallback.kind === 'displacement' ? { direction: n.fallback.direction } : {}), overrode: n.overrode })) } : {}) });
+      ...(this.fallbackNotes(input).length ? { suggestedIntent: this.fallbackNotes(input).map(n => ({ itemId: n.itemId, kind: n.fallback.kind, amount: n.fallback.amount,
+        ...(n.fallback.kind === 'displacement' ? { direction: n.fallback.direction } : {}) })) } : {}) });
     if (blocks.length > 0 || unreachable.length > 0 || unpricedMine.length > 0) {
       throw new AiProposalFailedException('SAVE_RULES', { stage: 'VALIDATION', issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachable: unreachable.length });
     }
@@ -918,9 +932,6 @@ export class ProposalPipeline {
       core.warnings = core.warnings.filter((w) => !w.code.startsWith('LAYOUT_INTENT_'));
       core.warnings.push(recovery.warning);
     }
-    // S1.2: a compatibility fallback that replaced a model positional hint is never silent (trace only; the web shows nothing special).
-    const overrides = this.fallbackNotes(input).filter(n => n.overrode.length > 0);
-    if (overrides.length) core.warnings.push({ code: 'LAYOUT_INTENT_FALLBACK', itemIds: [...new Set(overrides.map(n => n.itemId))].slice(0, 20) });
     for (const warning of recovery || keptStill ? [] : searchReport?.warnings ?? []) {
       const existing = core.warnings.find(w => w.code === warning.code);
       if (existing) existing.itemIds = [...new Set([...existing.itemIds, ...warning.itemIds])].slice(0, 20);
@@ -2522,32 +2533,36 @@ export class ProposalPipeline {
       try { seating.captureRelations({ aliases, parsed: a5 }); } catch { /* a capture never fails a solve */ }
     }
     const byItem = new Map<string, RelationAlias>(a5.relations.map((r) => [r.item, r]));
-    // S1.2 / S1.2.1 semantic safety (documented in intent-safety.ts `assessTargetedIntent`): the brief is read by a clause-aware analyser.
+    // S1.2 / S1.2.1 / S1.3 semantic safety (documented in intent-safety.ts `assessTargetedIntent`): the brief is read by a clause-aware analyser.
     //  - a model clause that does what the brief forbids ("do not move it closer" answered with closer), a self-contradicting brief or an
     //    ambiguous one is NOT obeyed and NOT silently dropped: `intentSafetyOf(input).recovery` is set (the response reports
     //    `recovery_needed`), the relation becomes bare and the objective holds every target still (the scene is preserved);
-    //  - the S1.2 comparative fallback only adds a clause from a non-negated clause, never against a prohibition, only for a moved item whose
-    //    A5 answer carries NO destination clause; a closer / farther clause needs the server-resolved reference, a bare direction does not.
-    //    When it replaces a positional hint the model gave (a zone or a zone centring), the hint is dropped and the override is recorded,
-    //    never silent: a FALLBACK_OVERRIDE relation diagnostic, the trace record and a response warning.
+    //  - S1.3: the analyser never ADDS a clause. A moved item whose A5 answer carries no clause (and no structured destination hint) is a
+    //    MISSING_DESTINATION recovery; what the old fallback would have suggested is only traced (`suggestedIntent`).
     const safety = isTargeted ? primeIntentSafety(input, input.brief) : undefined;
+    // S1.3: a structured follow-up hint is explicit authorisation: it becomes the target's destination clause (replacing the model's positional
+    // hints; the user's numbers stay the model's, so a brief with a number and unit keeps the model's clause). With no hint and no model clause the
+    // assessment answers MISSING_DESTINATION: nothing is moved on the strength of a phrase.
+    const hintClause = isTargeted && input.destinationHint && !quantitiesOfBrief(input.brief).length
+      ? destinationClauseOf(input.destinationHint, (itemId) => fixed.find((f) => f.item.id === itemId)?.alias) : undefined;
+    if (safety && input.destinationHint && !quantitiesOfBrief(input.brief).length && !hintClause) {
+      safety.recovery ??= { reason: 'MISSING_REFERENCE', detail: 'the follow-up reference is not a fixed item of the design' };
+    }
     if (safety) {
       for (const inst of a5Instances) {
         if (!input.moveItemIds?.includes(inst.requestId)) continue;
-        const assessed = assessTargetedIntent({ brief: input.brief, modelRelation: byItem.get(inst.alias) ?? { item: inst.alias }, reference });
+        const own = byItem.get(inst.alias) ?? { item: inst.alias };
+        const modelRelation = hintClause ? withDestination(own, hintClause) : own;
+        const assessed = assessTargetedIntent({ brief: input.brief, modelRelation, reference, scopedKeep: !!input.keepItemIds?.length, requireClause: !preRecovery });
         if (assessed.recovery) {
           safety.recovery ??= assessed.recovery;
           byItem.set(inst.alias, assessed.relation);
-          continue;
+        } else if (hintClause) {
+          byItem.set(inst.alias, assessed.relation);
         }
-        if (!assessed.fallbackApplied) continue;
-        byItem.set(inst.alias, assessed.relation);
-        if (assessed.overridden.length) {
-          a5 = { ...a5, trimmed: [...a5.trimmed, { item: inst.alias, fields: assessed.overridden, code: 'FALLBACK_OVERRIDE' }] };
-        }
-        const notes = this.fallbackNotes(input);
-        if (!notes.some(n => n.itemId === inst.requestId && n.overrode.join() === assessed.overridden.join())) {
-          notes.push({ itemId: inst.requestId, fallback: assessed.fallbackApplied, overrode: assessed.overridden });
+        if (assessed.suggested) {
+          const notes = this.fallbackNotes(input);
+          if (!notes.some((n) => n.itemId === inst.requestId)) notes.push({ itemId: inst.requestId, fallback: assessed.suggested });
         }
       }
     }

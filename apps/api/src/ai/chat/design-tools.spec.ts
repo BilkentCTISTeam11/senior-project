@@ -341,6 +341,190 @@ describe('owner-scoped chat design tools', () => {
       if (before === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = before;
     }
   });
+  describe('S1.3 interaction context: selectors, follow-ups and keepTargets', () => {
+    const before = process.env.AI_TARGETED_MOVE;
+    const sofaProduct = 'sofa-product', lampProduct = 'lamp-product';
+    const ids = { lamp: 'lamp', sofa: 'sofa', chairA: 'chair-a', chairB: 'chair-b' };
+    const at = (id: string, product: string, x: number, z: number) => ({ id, productId: product, variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const });
+    function world() {
+      process.env.AI_TARGETED_MOVE = '1';
+      const on = setup();
+      (on.detail as unknown as { version: number }).version = 4;
+      on.detail.scene.items.push(at(ids.lamp, lampProduct, 3, 3), at(ids.sofa, sofaProduct, 1, 1), at(ids.chairA, productId, 4, 1), at(ids.chairB, productId, 2.2, 0.7));
+      on.designs.catalogFor.mockResolvedValue({ dims: new Map([[productId, { width: 1, depth: 1, height: 1, categorySlug: 'berjer' }], [sofaProduct, { width: 2, depth: 1, height: 1, categorySlug: 'kanepe' }], [lampProduct, { width: 0.4, depth: 0.4, height: 1.6, categorySlug: 'lambader' }]]), priced: new Map() });
+      return on;
+    }
+    type Ctx = Parameters<ChatDesignTools['execute']>[3];
+    const context = (operations: NonNullable<Ctx>['operations'], over: Partial<NonNullable<Ctx>> = {}): NonNullable<Ctx> => ({ designId, designVersion: 4, selectedItemIds: [], operations, ...over });
+    const applied = (over: Partial<NonNullable<Ctx>['operations'][number]> = {}): NonNullable<Ctx>['operations'][number] => ({ id: 'op1', status: 'applied', kind: 'closer', amount: 'little', targetIds: [ids.lamp], referenceIds: [ids.sofa], ...over });
+    const run = (on: ReturnType<typeof world>, input: Record<string, unknown>, interaction?: Ctx) => on.tools.execute('propose_rearrange', { designId, ...input }, 'owner', interaction);
+    const err = (r: { content: string; is_error?: boolean }) => (r.is_error ? decode(r.content) : undefined);
+    const afterEach_ = () => { if (before === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = before; };
+
+    it('the tool takes followUp and keepTargets only with AI_TARGETED_MOVE, and the larger optional set still builds a provider schema', () => {
+      try {
+        delete process.env.AI_TARGETED_MOVE;
+        expect(JSON.stringify(setup().tools.definitions.find((d) => d.name === 'propose_rearrange')!.input_schema)).not.toContain('followUp');
+        process.env.AI_TARGETED_MOVE = '1'; process.env.AI_SEATING_GROUPS = '1';
+        const definition = setup().tools.definitions.find((d) => d.name === 'propose_rearrange')!;
+        expect(definition.strict).toBe(false);
+        const schema = JSON.stringify(definition.input_schema);
+        for (const word of ['followUp', 'keepTargets', 'last_moved', 'last_reference', 'selected', 'more', 'reverse']) expect(schema).toContain(word);
+        expect(definition.description).toContain('lastApplied');
+        expect(definition.description).toContain('CONTEXT_STALE');
+      } finally { delete process.env.AI_SEATING_GROUPS; afterEach_(); }
+    });
+
+    it('selected / last_moved / last_reference / other resolve against the interaction context, on the current design', async () => {
+      try {
+        const on = world();
+        const note = 'put it next to the other armchair';
+        const twoChairs = context([applied({ targetIds: [ids.chairA], referenceIds: [ids.sofa] })], { selectedItemIds: [ids.chairB] });
+        // "this armchair" = selected, next to "the sofa I just used" = last_reference
+        expect((await run(on, { note, moveTargets: [{ category: 'berjer', selector: 'selected' }], moveReference: { category: 'kanepe', selector: 'last_reference' } }, twoChairs)).placement)
+          .toEqual({ kind: 'rearrange', designId, products: [], note, moveItemIds: [ids.chairB], moveReferenceItemId: ids.sofa });
+        // "move it again": the last moved item
+        expect((await run(on, { note, moveTargets: [{ category: 'berjer', selector: 'last_moved' }], moveReference: { category: 'kanepe', selector: 'only' } }, twoChairs)).placement)
+          .toMatchObject({ moveItemIds: [ids.chairA], moveReferenceItemId: ids.sofa });
+        // "the other armchair": not the last moved one
+        expect((await run(on, { note, moveTargets: [{ category: 'berjer', selector: 'other' }], moveReference: { category: 'kanepe', selector: 'only' } }, twoChairs)).placement)
+          .toMatchObject({ moveItemIds: [ids.chairB] });
+        // the context does not exist, or does not name anything of that category: ask, never guess
+        expect(err(await run(on, { note, moveTargets: [{ category: 'berjer', selector: 'selected' }] }))).toMatchObject({ error: 'CONTEXT_MISSING', hint: expect.stringContaining('Ask') });
+        expect(err(await run(on, { note, moveTargets: [{ category: 'berjer', selector: 'selected' }] }, context([])))).toMatchObject({ error: 'CONTEXT_MISSING', reason: 'NOTHING_SELECTED' });
+        expect(err(await run(on, { note, moveTargets: [{ category: 'berjer', selector: 'last_moved' }] }, context([applied({ status: 'proposed' })])))).toMatchObject({ error: 'CONTEXT_MISSING', reason: 'NO_PREVIOUS_MOVEMENT' });
+        expect(err(await run(on, { note, moveTargets: [{ category: 'kanepe', selector: 'selected' }] }, twoChairs))).toMatchObject({ error: 'TARGET_NOT_FOUND', categories: ['berjer'] });
+        // a context recorded for another design is ignored, as if it were absent
+        expect(err(await run(on, { note, moveTargets: [{ category: 'berjer', selector: 'selected' }] }, { ...twoChairs, designId: '019a1122-1234-7123-8123-000000000000' }))).toMatchObject({ error: 'CONTEXT_MISSING' });
+      } finally { afterEach_(); }
+    });
+
+    it('ambiguity: two selected items as a reference, and three armchairs for "other", ask with candidates', async () => {
+      try {
+        const on = world();
+        on.detail.scene.items.push(at('chair-c', productId, 3.3, 3.8));
+        const note = 'next to it';
+        const bothSelected = context([], { selectedItemIds: [ids.chairA, ids.chairB] });
+        const asked = err(await run(on, { note, moveTargets: [{ category: 'lambader', selector: 'only' }], moveReference: { category: 'berjer', selector: 'selected' } }, bothSelected));
+        expect(asked).toMatchObject({ error: 'ITEM_AMBIGUOUS', hint: expect.stringContaining('Do not guess'), candidates: [{ itemId: ids.chairA }, { itemId: ids.chairB }] });
+        const others = err(await run(on, { note, moveTargets: [{ category: 'berjer', selector: 'other' }] }, context([applied({ targetIds: [ids.chairA] })])));
+        expect(others).toMatchObject({ error: 'ITEM_AMBIGUOUS', reason: 'SEVERAL', candidates: [{ itemId: ids.chairB }, { itemId: 'chair-c' }] });
+        // the item cannot be its own reference
+        expect(err(await run(on, { note, moveTargets: [{ category: 'lambader', selector: 'only' }], moveReference: { category: 'lambader', selector: 'last_moved' } }, context([applied()])))).toMatchObject({ error: 'REFERENCE_IS_TARGET' });
+      } finally { afterEach_(); }
+    });
+
+    it('stale context: another saved version where the item is gone or no longer stands where the last movement left it is CONTEXT_STALE; the same version with a missing id is ITEM_NOT_FOUND', async () => {
+      try {
+        const on = world();
+        const op = applied({ afterPoses: { [ids.lamp]: { x: 3, z: 3, rotationY: 0 } } });
+        const note = 'again';
+        // unrelated edit elsewhere (version 5): still usable
+        expect((await run(on, { note, moveTargets: [{ category: 'lambader', selector: 'last_moved' }], moveReference: { category: 'kanepe', selector: 'last_reference' } }, context([op], { designVersion: 3 }))).placement).toMatchObject({ moveItemIds: [ids.lamp] });
+        // the lamp was moved on another device
+        const moved = context([applied({ afterPoses: { [ids.lamp]: { x: 0.5, z: 0.5, rotationY: 0 } } })], { designVersion: 3 });
+        expect(err(await run(on, { note, moveTargets: [{ category: 'lambader', selector: 'last_moved' }] }, moved))).toMatchObject({ error: 'CONTEXT_STALE', reason: 'POSE_CHANGED', itemId: ids.lamp, hint: expect.stringContaining('Ask') });
+        // the lamp was deleted on another device
+        on.detail.scene.items.splice(on.detail.scene.items.findIndex((i) => i.id === ids.lamp), 1);
+        expect(err(await run(on, { note, moveTargets: [{ category: 'lambader', selector: 'last_moved' }] }, context([op], { designVersion: 3 })))).toMatchObject({ error: 'CONTEXT_STALE', reason: 'ITEM_DELETED', itemId: ids.lamp });
+        expect(err(await run(on, { note, followUp: { mode: 'more' } }, context([op], { designVersion: 3 })))).toMatchObject({ error: 'CONTEXT_STALE', reason: 'ITEM_DELETED' });
+        // same version: nothing can have changed behind our back, so a missing id is a plain ITEM_NOT_FOUND
+        expect(err(await run(on, { note, moveTargets: [{ category: 'lambader', selector: 'last_moved' }] }, context([op])))).toMatchObject({ error: 'ITEM_NOT_FOUND', itemIds: [ids.lamp] });
+        expect(err(await run(on, { note, followUp: { mode: 'more' } }, context([op])))).toMatchObject({ error: 'ITEM_NOT_FOUND', itemIds: [ids.lamp] });
+      } finally { afterEach_(); }
+    });
+
+    it('followUp: more / less / reverse / repeat of the last APPLIED operation; target, reference and destinationHint come from it, the server supplies the note', async () => {
+      try {
+        const on = world();
+        const op = applied({ kind: 'closer', amount: 'default' });
+        const card = async (followUp: Record<string, unknown>, interaction = context([op])) => (await run(on, { followUp, ...(followUp.note ? {} : {}) }, interaction)).placement;
+        expect(await card({ mode: 'more' })).toEqual({ kind: 'rearrange', designId, products: [], note: 'Follow-up of the previous movement: more.', moveItemIds: [ids.lamp], moveReferenceItemId: ids.sofa, destinationHint: { kind: 'closer', referenceId: ids.sofa, amount: 'little' } });
+        expect(await card({ mode: 'more', amount: 'significant' })).toMatchObject({ destinationHint: { kind: 'closer', referenceId: ids.sofa, amount: 'significant' } });
+        expect(await card({ mode: 'less' })).toMatchObject({ moveItemIds: [ids.lamp], destinationHint: { kind: 'farther', referenceId: ids.sofa, amount: 'slight' } });
+        expect(await card({ mode: 'reverse' })).toMatchObject({ destinationHint: { kind: 'farther', referenceId: ids.sofa, amount: 'default' } });
+        expect(await card({ mode: 'repeat' })).toMatchObject({ destinationHint: { kind: 'closer', referenceId: ids.sofa, amount: 'default' } });
+        // a view displacement has no reference; the card carries none
+        const left = context([applied({ kind: 'displacement', direction: 'left', frame: 'view', amount: 'little', referenceIds: [] })]);
+        const view = await card({ mode: 'reverse' }, left);
+        expect(view).toEqual({ kind: 'rearrange', designId, products: [], note: 'Follow-up of the previous movement: reverse.', moveItemIds: [ids.lamp], destinationHint: { kind: 'displacement', direction: 'right', frame: 'view', amount: 'little' } });
+        expect(view).not.toHaveProperty('moveReferenceItemId');
+        // the model's own note is kept; it can name the same target with a selector, and the card is the same
+        const named = await run(on, { note: 'a bit more please', followUp: { mode: 'more' }, moveTargets: [{ category: 'lambader', selector: 'last_moved' }], moveReference: { category: 'kanepe', selector: 'last_reference' } }, context([op]));
+        expect(named.placement).toMatchObject({ note: 'a bit more please', moveItemIds: [ids.lamp], moveReferenceItemId: ids.sofa, destinationHint: { kind: 'closer', amount: 'little' } });
+      } finally { afterEach_(); }
+    });
+
+    it('followUp never uses an operation that was not applied: proposed, previewing, rejected and undone ones (or no context) are NO_PREVIOUS_MOVEMENT; an earlier applied one is used when the newer one was undone', async () => {
+      try {
+        const on = world();
+        for (const status of ['proposed', 'previewing', 'rejected', 'undone'] as const) {
+          expect(err(await run(on, { followUp: { mode: 'more' } }, context([applied({ status })]))), status).toMatchObject({ error: 'NO_PREVIOUS_MOVEMENT', hint: expect.stringContaining('Ask') });
+        }
+        expect(err(await run(on, { followUp: { mode: 'more' } }))).toMatchObject({ error: 'NO_PREVIOUS_MOVEMENT' });
+        expect(err(await run(on, { followUp: { mode: 'more' } }, { ...context([applied()]), designId: '019a1122-1234-7123-8123-000000000000' }))).toMatchObject({ error: 'NO_PREVIOUS_MOVEMENT' });
+        const earlier = context([applied({ id: 'a', targetIds: [ids.chairA], referenceIds: [ids.sofa] }), applied({ id: 'b' }), applied({ id: 'b', status: 'undone' }), applied({ id: 'c', status: 'previewing' })]);
+        expect((await run(on, { followUp: { mode: 'repeat' } }, earlier)).placement).toMatchObject({ moveItemIds: [ids.chairA], moveReferenceItemId: ids.sofa });
+      } finally { afterEach_(); }
+    });
+
+    it('followUp is the SAME item and reference as the last applied movement; other items, unsupported kinds and unknown modes are refused', async () => {
+      try {
+        const on = world();
+        const c = context([applied()]);
+        expect(err(await run(on, { followUp: { mode: 'more' }, note: 'x', moveTargets: [{ category: 'berjer', selector: 'nearest_door' }] }, c))).toBeDefined();
+        expect(err(await run(on, { followUp: { mode: 'more' }, note: 'x', moveItemIds: [ids.chairA] }, c))).toMatchObject({ error: 'FOLLOW_UP_MISMATCH', expectedTargets: [ids.lamp] });
+        expect(err(await run(on, { followUp: { mode: 'more' }, note: 'x', moveReference: { category: 'berjer', selector: 'nearest_door' } }, c))).toBeDefined();
+        expect(err(await run(on, { followUp: { mode: 'more' }, note: 'x', moveReferenceItemId: ids.chairA, moveReference: { category: 'berjer', selector: 'selected' } }, context([applied()], { selectedItemIds: [ids.chairA] })))).toMatchObject({ error: 'FOLLOW_UP_MISMATCH', expectedReferences: [ids.sofa] });
+        expect(err(await run(on, { followUp: { mode: 'more' } }, context([applied({ kind: 'between', referenceIds: [ids.sofa, ids.chairA] })])))).toMatchObject({ error: 'FOLLOW_UP_UNSUPPORTED', reason: expect.any(String) });
+        expect(err(await run(on, { followUp: { mode: 'again' } }, c))).toMatchObject({ error: 'INVALID_TOOL_INPUT', fields: expect.arrayContaining(['followUp.mode']) });
+      } finally { afterEach_(); }
+    });
+
+    it('keepTargets: explicit object-specific prohibitions become keepItemIds on the card; a kept item must not be moved; unclear ones ask', async () => {
+      try {
+        const on = world();
+        const note = "Don't move the sofa, move the lamp closer to the armchair.";
+        const lamp = [{ category: 'lambader', selector: 'only' }];
+        const placement = (await run(on, { note, moveTargets: lamp, keepTargets: [{ category: 'kanepe', selector: 'only' }] })).placement;
+        expect(placement).toMatchObject({ note, moveItemIds: [ids.lamp], keepItemIds: [ids.sofa] });
+        // the kept object may also be the reference ("don't move the sofa, move the lamp closer to it")
+        expect((await run(on, { note, moveTargets: lamp, moveReference: { category: 'kanepe', selector: 'only' }, keepTargets: [{ category: 'kanepe', selector: 'only' }] })).placement).toMatchObject({ moveItemIds: [ids.lamp], moveReferenceItemId: ids.sofa, keepItemIds: [ids.sofa] });
+        // moved and kept at once is an error, by id or by descriptor
+        expect(err(await run(on, { note, moveTargets: lamp, keepTargets: lamp }))).toMatchObject({ error: 'KEEP_IS_MOVE_TARGET', itemIds: [ids.lamp] });
+        expect(err(await run(on, { note, moveItemIds: [ids.sofa], keepTargets: [{ category: 'kanepe', selector: 'only' }] }))).toMatchObject({ error: 'KEEP_IS_MOVE_TARGET' });
+        // keepTargets alone, an ambiguous or unknown one: error, never a guess
+        expect(err(await run(on, { note, keepTargets: [{ category: 'kanepe', selector: 'only' }] }))).toMatchObject({ error: 'KEEP_NEEDS_TARGETS' });
+        expect(err(await run(on, { note, moveTargets: lamp, keepTargets: [{ category: 'berjer', selector: 'only' }] }))).toMatchObject({ error: 'ITEM_AMBIGUOUS', candidates: [{ itemId: ids.chairA }, { itemId: ids.chairB }] });
+        expect(err(await run(on, { note, moveTargets: lamp, keepTargets: [{ category: 'yatak', selector: 'only' }] }))).toMatchObject({ error: 'TARGET_NOT_FOUND' });
+        // keepTargets can use the context too (the item the user selected)
+        expect((await run(on, { note, moveTargets: lamp, keepTargets: [{ category: 'berjer', selector: 'selected' }] }, context([], { selectedItemIds: [ids.chairB] }))).placement).toMatchObject({ keepItemIds: [ids.chairB] });
+        // a follow-up with a keep list
+        expect((await run(on, { followUp: { mode: 'more' }, keepTargets: [{ category: 'kanepe', selector: 'only' }] }, context([applied({ referenceIds: [ids.chairA] })]))).placement).toMatchObject({ moveItemIds: [ids.lamp], keepItemIds: [ids.sofa], destinationHint: { kind: 'closer', referenceId: ids.chairA } });
+      } finally { afterEach_(); }
+    });
+
+    it('get_my_design carries a compact interaction digest (flag on, same design): selection, the previous APPLIED movement and open operations; nothing else counts', async () => {
+      try {
+        const on = world();
+        const digest = async (interaction?: Ctx) => decode((await on.tools.execute('get_my_design', { designId }, 'owner', interaction)).content).interaction as Record<string, unknown> | undefined;
+        expect(await digest()).toBeUndefined();
+        const c = context([applied({ id: 'a', kind: 'closer', amount: 'little', achievedM: 0.12 }), applied({ id: 'b', status: 'proposed', targetIds: [ids.chairA], referenceIds: [] }), applied({ id: 'c', status: 'rejected' }), applied({ id: 'd', status: 'undone' })], { selectedItemIds: [ids.chairB] });
+        expect(await digest(c)).toEqual({
+          designVersion: 4, currentVersion: 4,
+          selected: [{ itemId: ids.chairB, name: 'Unavailable product', category: 'berjer' }],
+          lastApplied: { operationId: 'a', target: [{ itemId: ids.lamp, name: 'Unavailable product', category: 'lambader' }], reference: [{ itemId: ids.sofa, name: 'Unavailable product', category: 'kanepe' }], kind: 'closer', amount: 'little', achievedM: 0.12 },
+          pending: [{ operationId: 'b', status: 'proposed', kind: 'closer', target: [{ itemId: ids.chairA, name: 'Unavailable product', category: 'berjer' }], reference: [] }],
+        });
+        // only non-applied operations: no previous movement
+        expect(await digest(context([applied({ status: 'undone' }), applied({ id: 'x', status: 'rejected' })]))).toMatchObject({ lastApplied: null, pending: [] });
+        // another design: ignored. Flag off: the get_my_design output is exactly as before.
+        expect(await digest({ ...c, designId: '019a1122-1234-7123-8123-000000000000' })).toBeUndefined();
+        delete process.env.AI_TARGETED_MOVE;
+        expect(await digest(c)).toBeUndefined();
+      } finally { afterEach_(); }
+    });
+  });
   it('refuses rearrangement of an empty design', async () => {
     const { tools, designs } = setup();
     const result = await tools.execute('propose_rearrange', { designId }, 'owner');
@@ -709,5 +893,34 @@ describe('AI-37 doors, windows and curtains (fixtures: the local catalogue has n
       expect(body.items.map((item) => [item.name, item.fit.verdict])).toEqual([['Fits', 'fits'], ['Wide', 'wider_than_rail']]);
       expect(body.items[0]!.curtain).toEqual({ type: 'SHEER' }); expect(body.excluded).toEqual({ NARROW: 1 }); expect(body.note).toContain('CURTAIN_LAYERS_ENABLED');
     });
+  });
+});
+
+describe('S1.3 staleness does not depend on the version', () => {
+  it('an item dragged after the apply (same saved version) is CONTEXT_STALE POSE_CHANGED for a selector and for followUp; unrelated changes are not', async () => {
+    const before = process.env.AI_TARGETED_MOVE;
+    try {
+      process.env.AI_TARGETED_MOVE = '1';
+      const on = setup();
+      (on.detail as unknown as { version: number }).version = 4;
+      const at = (id: string, product: string, x: number, z: number) => ({ id, productId: product, variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const });
+      on.detail.scene.items.push(at('lamp', 'lamp-product', 3, 3), at('sofa', 'sofa-product', 1, 1));
+      on.designs.catalogFor.mockResolvedValue({ dims: new Map([['sofa-product', { width: 2, depth: 1, height: 1, categorySlug: 'kanepe' }], ['lamp-product', { width: 0.4, depth: 0.4, height: 1.6, categorySlug: 'lambader' }]]), priced: new Map() });
+      const op = { id: 'op1', status: 'applied' as const, kind: 'closer', targetIds: ['lamp'], referenceIds: ['sofa'], afterPoses: { lamp: { x: 3, z: 3, rotationY: 0 } } };
+      const context = (poses: { x: number; z: number }) => ({ designId, designVersion: 4, selectedItemIds: [], operations: [{ ...op, afterPoses: { lamp: { ...poses, rotationY: 0 } } }] });
+      const run = (input: Record<string, unknown>, interaction: ReturnType<typeof context>) => on.tools.execute('propose_rearrange', { designId, note: 'again', ...input }, 'owner', interaction);
+      // recorded where the lamp stands now: usable
+      expect((await run({ followUp: { mode: 'more' } }, context({ x: 3, z: 3 }))).placement).toMatchObject({ moveItemIds: ['lamp'] });
+      // recorded elsewhere (the user dragged it since): stale, the model must ask
+      const dragged = context({ x: 2, z: 3 });
+      for (const input of [{ followUp: { mode: 'more' } }, { moveTargets: [{ category: 'lambader', selector: 'last_moved' }] }]) {
+        const r = await run(input, dragged);
+        expect(r.is_error).toBe(true);
+        expect(decode(r.content)).toMatchObject({ error: 'CONTEXT_STALE', reason: 'POSE_CHANGED', itemId: 'lamp', hint: expect.stringContaining('Ask') });
+      }
+      // an unrelated item moved: the context is still good
+      on.detail.scene.items.find((i) => i.id === 'sofa')!.position.x = 0.5;
+      expect((await run({ followUp: { mode: 'more' } }, context({ x: 3, z: 3 }))).placement).toMatchObject({ moveItemIds: ['lamp'] });
+    } finally { if (before === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = before; }
   });
 });

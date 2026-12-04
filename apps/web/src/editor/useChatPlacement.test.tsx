@@ -16,6 +16,7 @@ import { useEditorStore } from './editor.store';
 import { cardKey, openingKey, placeKey, rearrangeKey, removeKey, replaceKey, useAiPanelStore, wallFinishKey } from './ai-panel/ai-panel.store';
 import { useAiStore } from './ai/ai.store';
 import { registerViewCamera } from './viewHeading';
+import { buildInteractionContext, markUndone, resetInteractionLog } from './ai-panel/interactionLog';
 import { PerspectiveCamera } from 'three';
 
 vi.mock('./editor.api', async (original) => ({ ...(await original<typeof EditorApi>()), fetchProductsBatch: vi.fn() }));
@@ -799,4 +800,57 @@ it('a proposal discarded while it is being prepared puts the card back to pendin
   await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'place', designId, userId: 'u1', cardId: 'm1', productIds: [productId] }));
   act(() => useAiStore.setState({ phase: 'idle' }));
   expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toBeUndefined();
+});
+
+// S1.3: the conversation lifecycle of a targeted move, as the chat's interaction context reports it.
+const moveIntent = { designId, userId: 'u1', cardId: 'c1', kind: 'rearrange', moveItemIds: ['n0'], moveReferenceItemId: 'r1', destinationHint: { kind: 'closer', referenceId: 'r1', frame: 'reference', amount: 'little' }, keepItemIds: ['k1'] };
+const interactionOp = () => buildInteractionContext(designId)?.operations.find((o) => o.id === 'c1');
+const beforeMove = () => { resetInteractionLog(); useEditorStore.setState({ scene: { ...sceneWith(1), items: [{ ...sceneWith(1).items[0], position: { x: 0, y: 0, z: 0 } }] } as never, past: [], future: [], version: 4, dirty: false }); };
+it('S1.3 the destination hint and the kept items go to the proposal form with the targeted move (and to no other form)', async () => {
+  beforeMove(); startPending();
+  await mount({ chatPlacement: moveIntent });
+  expect(useAiStore.getState().form).toMatchObject({ moveItemIds: ['n0'], moveReferenceItemId: 'r1', destinationHint: moveIntent.destinationHint, keepItemIds: ['k1'] });
+  expect('destinationHint' in buildProposeBody({ requestKey: 'k', baseVersion: 4, scene: sceneWith(1) as never, form: useAiStore.getState().form })).toBe(true);
+});
+it('S1.3 lifecycle: waiting partial preview -> previewing; Reject -> rejected, never applied', async () => {
+  beforeMove(); applyStub(); startPending();
+  await mount({ chatPlacement: moveIntent });
+  await act(async () => { useAiStore.setState({ proposal: partialProposal() }); ready(); });
+  expect(interactionOp()).toMatchObject({ status: 'previewing', targetIds: ['n0'], referenceIds: ['r1'], kind: 'closer', frame: 'reference', amount: 'little', achievedM: 0.08 });
+  await decide(false);
+  expect(interactionOp()).toMatchObject({ status: 'rejected', targetIds: ['n0'] });
+  expect(interactionOp()?.afterPoses).toBeUndefined();
+});
+it('S1.3 lifecycle: Approve -> applied with the moved item pose from the applied scene; the undo of that step -> undone', async () => {
+  beforeMove(); applyStub(); startPending();
+  const sceneBefore = useEditorStore.getState().scene;
+  await mount({ chatPlacement: moveIntent });
+  await act(async () => { useAiStore.setState({ proposal: partialProposal() }); ready(); });
+  await decide(true);
+  expect(interactionOp()).toMatchObject({ status: 'applied', targetIds: ['n0'], referenceIds: ['r1'], achievedM: 0.08, afterPoses: { n0: { x: 0, z: 0, rotationY: 0 } } });
+  const afterScene = useEditorStore.getState().scene;
+  useEditorStore.setState({ scene: sceneBefore, past: [], future: [afterScene!] }); // the editor's undo
+  expect(interactionOp()?.status).toBe('undone');
+  markUndone(cardKey('c1'));
+  expect(interactionOp()?.status).toBe('undone');
+});
+it('S1.3 lifecycle: a satisfied move applied directly -> applied; a failed or recovery-needed request -> rejected (nothing moved)', async () => {
+  beforeMove(); applyStub(); startPending();
+  await mount({ chatPlacement: moveIntent });
+  await act(async () => { useAiStore.setState({ proposal: { warnings: [], intentOutcome: outcomeOf2('satisfied', moveItems) } as never }); ready(); });
+  expect(interactionOp()).toMatchObject({ status: 'applied', kind: 'closer', afterPoses: { n0: expect.any(Object) } });
+  beforeMove(); useAiPanelStore.setState({ replaceOutcomes: {} }); useAiStore.setState({ phase: 'idle', proposal: null });
+  await act(async () => root.unmount()); root = createRoot(host); startPending();
+  await mount({ chatPlacement: { ...moveIntent, cardId: 'c1' } });
+  await act(async () => { useAiStore.setState({ proposal: { warnings: [{ code: 'LAYOUT_INTENT_RECOVERY_NEEDED', itemIds: ['n0'] }], intentOutcome: { status: 'recovery_needed', items: [], recovery: { reason: 'MISSING_REFERENCE' } } } as never }); ready(); });
+  expect(interactionOp()).toMatchObject({ status: 'rejected' });
+  expect(interactionOp()?.afterPoses).toBeUndefined();
+});
+it('S1.3 lifecycle: a waiting preview thrown away when the editor is left is rejected', async () => {
+  beforeMove(); applyStub(); startPending();
+  await mount({ chatPlacement: moveIntent });
+  await act(async () => { useAiStore.setState({ proposal: partialProposal() }); ready(); });
+  await act(async () => root.unmount());
+  expect(interactionOp()).toMatchObject({ status: 'rejected' });
+  root = createRoot(host);
 });

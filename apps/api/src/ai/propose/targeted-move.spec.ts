@@ -20,6 +20,13 @@ vi.mock('./seating-group', async (importOriginal) => {
 const item = (id: string, productId: string, x: number, z: number, rotationY = 0, extra: Partial<PlacedItem> = {}): PlacedItem =>
   ({ id, productId, variantId: null, assetVersion: 2, position: { x, y: 0, z }, rotationY, anchor: 'FLOOR', origin: 'MANUAL', ...extra }) as PlacedItem;
 
+/** An A5 answer for the armchair `a1`: closer to the fixed item standing at (x, z); any other item is left bare. */
+const closerTo = (x: number, z: number): Responder => (request) => {
+  const trusted = JSON.parse((request.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[]; fixed: { alias: string; centreM: number[] }[] };
+  const target = trusted.fixed.find((f) => Math.abs(f.centreM[0]! - x) < 0.01 && Math.abs(f.centreM[1]! - z) < 0.01)!;
+  return { relations: trusted.items.map((i) => (i.alias === 'a1' ? { item: i.alias, destination: [{ kind: 'closer', referenceId: target.alias }] } : { item: i.alias })) };
+};
+
 function setup(options: { world?: World; relations?: Responder } = {}) {
   const world = options.world ?? new World();
   const armchair: WorldProduct = { id: uuid(910), name: 'Berjer Krem', category: 'berjer', kind: 'OBJECT', price: 12_000, dims: [0.8, 0.8, 0.9], anchor: 'FLOOR', allowed: ['FLOOR'], assetVersion: 2, tags: { style: ['modern'], colour: ['gri'], material: ['kumaş'] } };
@@ -325,7 +332,8 @@ describe('ProposalPipeline targeted move (PLACE_ONLY + moveItemIds)', () => {
     vi.stubEnv('AI_DESIGN_RULES', 'active');
     vi.stubEnv('AI_DESIGN_RULES_OVERRIDES', 'quality.floor:active');
     try {
-      const { pipeline, input, scene } = setup();
+      // S1.3: the model must say where the armchair goes (a bare answer is MISSING_DESTINATION): closer to the table.
+      const { pipeline, input, scene } = setup({ relations: closerTo(3.6, 2.1) });
       const turned = { ...scene, items: scene.items.map((i) => (i.id === 'chair-b' ? { ...i, rotationY: Math.PI } : i)) };
       const events: { phase: string; quality?: { mode: string; intent: string; functional: { ok: boolean; violations: { itemIds: string[]; status?: string }[]; ignored: { severity: string; itemIds: string[]; status?: string }[] } } }[] = [];
       (pipeline as unknown as { ports: { observe: Record<string, unknown> } }).ports.observe = { proposal: (e: (typeof events)[number]) => events.push(e) };
@@ -377,13 +385,107 @@ describe('S1.2.1 semantic safety through the pipeline (experimental selector: pr
     expect(poseOf(out.scene, 'chair-a')).toBe(poseOf(scene, 'chair-a'));
   });
 
-  it('a contradictory brief records CONTRADICTORY and moves nothing; a plain closer request records nothing', async () => {
+  it('a contradictory brief records CONTRADICTORY and moves nothing; a plain closer request needs the model\'s clause (a bare answer is MISSING_DESTINATION)', async () => {
     const bad = await run('Move the armchair closer to the table but do not move it closer.', 'bare');
     expect(bad.safety.recovery).toMatchObject({ reason: 'CONTRADICTORY' });
     expect(poseOf(bad.out.scene, 'chair-a')).toBe(poseOf(bad.scene, 'chair-a'));
-    const plain = await run('Move the armchair closer to the table.', 'bare');
+    // S1.3: a plain closer request needs the model's own closer clause; a bare answer is MISSING_DESTINATION (nothing moves)
+    const plain = await run('Move the armchair closer to the table.', 'closer');
     expect(plain.safety.recovery).toBeUndefined();
     expect(plain.safety.prohibitions).toEqual([]);
+    const silent = await run('Move the armchair closer to the table.', 'bare');
+    expect(silent.safety.recovery).toMatchObject({ reason: 'MISSING_DESTINATION' });
+    expect(poseOf(silent.out.scene, 'chair-a')).toBe(poseOf(silent.scene, 'chair-a'));
+  });
+});
+
+describe('S1.3: structured destinationHint, keepItemIds and no fallback movement', () => {
+  const before = { targeted: process.env.AI_TARGETED_MOVE, hier: process.env.AI_HIERARCHICAL_LAYOUT, global: process.env.AI_GLOBAL_LAYOUT_SCORE };
+  beforeEach(() => { process.env.AI_TARGETED_MOVE = '1'; process.env.AI_HIERARCHICAL_LAYOUT = 'experimental'; process.env.AI_GLOBAL_LAYOUT_SCORE = 'off'; });
+  afterEach(() => {
+    for (const [key, value] of [['AI_TARGETED_MOVE', before.targeted], ['AI_HIERARCHICAL_LAYOUT', before.hier], ['AI_GLOBAL_LAYOUT_SCORE', before.global]] as const) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+  const poseOf = (scene: SceneDocument, id: string) => JSON.stringify(scene.items.find((i) => i.id === id));
+  const at = (scene: SceneDocument, id: string) => scene.items.find((i) => i.id === id)!.position;
+  const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+  const go = async (over: Partial<PipelineInput>, relations?: Responder) => {
+    const { pipeline, input, scene, relationItems } = setup(relations ? { relations } : {});
+    const request = input({ moveItemIds: ['chair-a'], ...over });
+    const out = await pipeline.run(request);
+    return { out, scene, safety: intentSafetyOf(request), relationItems };
+  };
+
+  it('NO FALLBACK MOVEMENT: a bare answer to "move it closer" is MISSING_DESTINATION, the scene is returned unchanged and nothing is suggested to the solver', async () => {
+    const { out, scene, safety } = await go({ moveReferenceItemId: 'table-1', brief: 'Move the armchair closer to the table.' });
+    expect(safety.recovery).toMatchObject({ reason: 'MISSING_DESTINATION' });
+    expect(out.intentOutcome).toMatchObject({ status: 'recovery_needed', recovery: { reason: 'MISSING_DESTINATION' } });
+    for (const item of scene.items) expect(poseOf(out.scene, item.id)).toBe(poseOf(scene, item.id));
+  });
+
+  it('a structured closer hint is an explicit destination: a bare answer still moves the armchair closer, no recovery', async () => {
+    const { out, scene, safety } = await go({ brief: 'A bit more.', moveReferenceItemId: 'table-1', destinationHint: { kind: 'closer', referenceId: 'table-1', amount: 'little' } });
+    expect(safety.recovery).toBeUndefined();
+    expect(out.intentOutcome?.status).not.toBe('recovery_needed');
+    const table = at(scene, 'table-1');
+    expect(dist(at(out.scene, 'chair-a'), table)).toBeLessThan(dist(at(scene, 'chair-a'), table) - 0.02);
+    for (const id of ['sofa-1', 'chair-b', 'table-1']) expect(poseOf(out.scene, id)).toBe(poseOf(scene, id));
+  });
+
+  it('a structured view-displacement hint moves the armchair along the camera direction (heading needed), without any phrase', async () => {
+    const { out, scene, safety } = await go({ brief: 'Again.', viewHeadingRad: 0, destinationHint: { kind: 'displacement', direction: 'left', frame: 'view', amount: 'little' } });
+    expect(safety.recovery).toBeUndefined();
+    // heading 0: the viewer looks along +z, so left is +x
+    expect(at(out.scene, 'chair-a').x).toBeGreaterThan(at(scene, 'chair-a').x + 0.05);
+    expect(Math.abs(at(out.scene, 'chair-a').z - at(scene, 'chair-a').z)).toBeLessThan(0.02);
+  });
+
+  it('the hint replaces the model\'s own positional hint (zone centring) instead of adding to it', async () => {
+    const zoneAnswer: Responder = (request) => {
+      const trusted = JSON.parse((request.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[]; zones: { id: string }[] };
+      return { relations: trusted.items.map((i) => ({ item: i.alias, ...(trusted.zones[0] ? { centeredOn: { type: 'zone', zoneId: trusted.zones[0].id }, zone: trusted.zones[0].id } : {}) })) };
+    };
+    const { out, scene, safety } = await go({ brief: 'A bit more.', viewHeadingRad: 0, destinationHint: { kind: 'displacement', direction: 'left', frame: 'view', amount: 'little' } }, zoneAnswer);
+    expect(safety.recovery).toBeUndefined();
+    expect(at(out.scene, 'chair-a').x).toBeGreaterThan(at(scene, 'chair-a').x + 0.05);
+  });
+
+  it('a hint that does what the brief forbids is PROHIBITED_BY_USER (never obeyed), the armchair stays', async () => {
+    const { out, scene, safety } = await go({ brief: "No, don't move it closer.", moveReferenceItemId: 'table-1', destinationHint: { kind: 'closer', referenceId: 'table-1', amount: 'little' } });
+    expect(safety.recovery).toMatchObject({ reason: 'PROHIBITED_BY_USER' });
+    expect(poseOf(out.scene, 'chair-a')).toBe(poseOf(scene, 'chair-a'));
+  });
+
+  it('a hint whose reference is not a fixed item of the design is MISSING_REFERENCE, nothing moves', async () => {
+    const { out, scene, safety } = await go({ brief: 'More.', destinationHint: { kind: 'closer', referenceId: 'ghost', amount: 'little' } });
+    expect(safety.recovery).toMatchObject({ reason: 'MISSING_REFERENCE' });
+    expect(poseOf(out.scene, 'chair-a')).toBe(poseOf(scene, 'chair-a'));
+  });
+
+  it('a brief with a number and unit keeps the model\'s own clause: the hint (no quantity) does not override it', async () => {
+    const { safety, out, scene } = await go({ brief: '10 cm more.', moveReferenceItemId: 'table-1', destinationHint: { kind: 'closer', referenceId: 'table-1', amount: 'little' } });
+    expect(safety.recovery?.reason).toBe('MISSING_DESTINATION');
+    expect(poseOf(out.scene, 'chair-a')).toBe(poseOf(scene, 'chair-a'));
+  });
+
+  it('keepItemIds: "Don\'t move the sofa; move the armchair closer" is valid for the armchair; without keepItemIds it is CONTRADICTORY', async () => {
+    const brief = "Don't move the sofa, move the armchair closer to the table.";
+    const kept = await go({ brief, moveReferenceItemId: 'table-1', keepItemIds: ['sofa-1'] }, closerTo(3.6, 2.1));
+    expect(kept.safety.recovery).toBeUndefined();
+    expect(kept.safety.prohibitions.map((p) => p.kind)).not.toContain('noMove');
+    const table = at(kept.scene, 'table-1');
+    expect(dist(at(kept.out.scene, 'chair-a'), table)).toBeLessThan(dist(at(kept.scene, 'chair-a'), table) - 0.02);
+    for (const id of ['sofa-1', 'chair-b', 'table-1']) expect(poseOf(kept.out.scene, id)).toBe(poseOf(kept.scene, id));
+    const plain = await go({ brief, moveReferenceItemId: 'table-1' }, closerTo(3.6, 2.1));
+    expect(plain.safety.recovery).toMatchObject({ reason: 'CONTRADICTORY' });
+    expect(poseOf(plain.out.scene, 'chair-a')).toBe(poseOf(plain.scene, 'chair-a'));
+  });
+
+  it('keepItemIds with a bare answer still moves nothing: the negation of the kept object is not a movement clause for the target', async () => {
+    const { out, scene, safety } = await go({ brief: "Don't move the sofa.", keepItemIds: ['sofa-1'] });
+    expect(safety.recovery).toMatchObject({ reason: 'MISSING_DESTINATION' });
+    for (const item of scene.items) expect(poseOf(out.scene, item.id)).toBe(poseOf(scene, item.id));
   });
 });
 
@@ -424,30 +526,19 @@ describe('archived targeted A5 replay', () => {
       moveItemIds: [archive.movedId], moveReferenceItemId: archive.referenceId,
     });
 
+    // S1.3 (documented change): the archived A5 answer is `centeredOn: zone z-right` and NO destination clause. The deterministic fallback
+    // used to read "biraz daha yaklaştır" out of the brief and move the table 0.10 m closer; that made movement out of a phrase. Now the
+    // answer is a MISSING_DESTINATION recovery: the zone hint is not obeyed, nothing is invented, the table stays and the user is asked.
     expect(ai.calls.map(c => c.feature)).toEqual(['relations']);
-    expect(captures[0]!.input.relations).toEqual({ zones: [], items: [{
-      item: archive.movedId, destination: [{ kind: 'closer', referenceId: archive.referenceId, amount: 'little' }],
-    }] });
+    expect(captures[0]!.input.relations).toEqual({ zones: [], items: [{ item: archive.movedId }] });
     expect(events.find(e => e.phase === 'start')?.permissions?.lockedIds).toHaveLength(24);
     const returned = new Map(out.scene.items.map(i => [i.id, i]));
     expect(returned.size).toBe(25);
-    for (const original of scene.items) if (original.id !== archive.movedId) expect(returned.get(original.id)).toEqual(original);
-    const gap = (subject: PlacedItem, reference: PlacedItem) => polygonDistance(
-      footprintCorners(footprintOf(subject, itemDims(subject, dims)!, room.floorPolygon)),
-      footprintCorners(footprintOf(reference, itemDims(reference, dims)!, room.floorPolygon)),
-    );
-    const oldGap = gap(scene.items.find(i => i.id === archive.movedId)!, returned.get(archive.referenceId)!);
-    const newGap = gap(returned.get(archive.movedId)!, returned.get(archive.referenceId)!);
-    expect(newGap).toBeLessThan(oldGap - 0.005);
-    // S1.2: "biraz daha yaklaştır" = amount little (preferred 0.10 m); the fallback replaced the model's zone centring and says so.
-    expect(oldGap - newGap).toBeCloseTo(0.10, 2);
-    expect(out.warnings.map(w => w.code)).toEqual(['LAYOUT_INTENT_FALLBACK']);
-    expect(out.intentOutcome).toMatchObject({ status: 'satisfied', items: [{ itemId: archive.movedId, operation: 'closer', preferredM: 0.1, achievedM: expect.closeTo(0.1, 2) }] });
-    expect(events.find(e => e.phase === 'hard-check')).toMatchObject({
-      intentFallback: [{ itemId: archive.movedId, kind: 'closer', amount: 'little', overrode: ['zone', 'centeredOn'] }],
-      hardCheck: { passed: true, unreachableOpeningIds: [], unpricedItemIds: [] },
-      layoutScore: { hierarchical: { outcome: 'evaluated' }, policy: { locked: 24, scope: 1 } },
-    });
+    for (const original of scene.items) expect(returned.get(original.id)).toEqual(original);
+    expect(out.intentOutcome).toMatchObject({ status: 'recovery_needed', recovery: { reason: 'MISSING_DESTINATION' } });
+    expect(out.warnings.map(w => w.code)).toEqual(['LAYOUT_INTENT_RECOVERY_NEEDED']);
+    // what the old fallback would have added is traced as a diagnostic only
+    expect(events.find(e => e.phase === 'hard-check')).toMatchObject({ suggestedIntent: [{ itemId: archive.movedId, kind: 'closer', amount: 'little' }] });
     expect(events.find(e => e.phase === 'finish')?.hardCheck).toMatchObject({ passed: true, saveRulesPassed: true });
   });
 });

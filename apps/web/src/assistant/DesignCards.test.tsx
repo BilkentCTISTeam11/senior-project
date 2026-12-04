@@ -302,3 +302,12 @@ it('two identical opening cards in different messages do not share a result', as
   expect(host!.querySelectorAll('[data-testid="opening-result"]')).toHaveLength(1);
   expect([...host!.querySelectorAll('button')].filter((button) => button.textContent !== 'assistant.design.replaceUndo')).toHaveLength(1);
 });
+
+it('S1.3 keeps destinationHint and keepItemIds of a targeted move card; drops malformed ones', () => {
+  const base = { designId: '019a1122-1234-7123-8123-123456789abc', kind: 'rearrange', products: [], moveItemIds: ['sofa'] };
+  const hint = { kind: 'closer', referenceId: 'tv', direction: 'toward', frame: 'reference', amount: 'a little' };
+  expect(parsePlacement({ ...base, destinationHint: hint, keepItemIds: ['chair'] })).toMatchObject({ destinationHint: hint, keepItemIds: ['chair'] });
+  expect(parsePlacement({ ...base, destinationHint: { kind: 'displacement', direction: 'left', frame: 'view', distanceM: 0.1 } })).toMatchObject({ destinationHint: { distanceM: 0.1 } });
+  expect(parsePlacement({ ...base, destinationHint: { referenceId: 'tv' } })).toBeUndefined();
+  expect(parsePlacement({ ...base, keepItemIds: [] })).toBeUndefined();
+});

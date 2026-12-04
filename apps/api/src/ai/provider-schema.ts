@@ -69,7 +69,12 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-export function providerSchema(zod: z.ZodType): ProviderSchema {
+/**
+ * `maxOptionalParams`: the optional-property ceiling. The measured limit (10) is the strict-mode grammar's; a tool sent WITHOUT strict mode
+ * (`LOOSE_TOOLS` in chat/design-tools.ts, validated by zod in `execute`) compiles no grammar and may pass a higher one.
+ */
+export function providerSchema(zod: z.ZodType, options: { maxOptionalParams?: number } = {}): ProviderSchema {
+  const maxOptional = options.maxOptionalParams ?? MAX_OPTIONAL_PARAMS;
   const raw = z.toJSONSchema(zod, {
     target: 'draft-2020-12', io: 'output', reused: 'inline', cycles: 'throw', unrepresentable: 'throw',
   }) as Node;
@@ -148,8 +153,8 @@ export function providerSchema(zod: z.ZodType): ProviderSchema {
   if (counts.unions > MAX_UNION_PARAMS) {
     throw new ProviderSchemaError('anyOf', '', `${counts.unions} union-typed parameters exceed the measured limit of ${MAX_UNION_PARAMS}`);
   }
-  if (counts.optional > MAX_OPTIONAL_PARAMS) {
-    throw new ProviderSchemaError('required', '', `${counts.optional} optional properties exceed the measured limit of ${MAX_OPTIONAL_PARAMS}`);
+  if (counts.optional > maxOptional) {
+    throw new ProviderSchemaError('required', '', `${counts.optional} optional properties exceed the measured limit of ${maxOptional}`);
   }
   return { schema: deepFreeze(schema), unionParams: counts.unions, optionalParams: counts.optional };
 }

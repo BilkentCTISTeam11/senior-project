@@ -12,6 +12,7 @@ import {
   type AiSuggestion,
   type AlternativesRequest,
   type AlternativesResponse,
+  type DestinationHint,
   type ProposeBody,
 } from './ai.types';
 
@@ -49,6 +50,10 @@ export interface ProposeForm {
   moveReferenceItemIds?: readonly [string, string];
   /** Chat rearrange card: the seating intent the user asked for ('auto' is never stored); PLACE_ONLY + moveConsent only. */
   seatingIntent?: 'tv' | 'conversation';
+  /** S1.3: the destination the chat tool resolved (follow-ups); passed through to the body unchanged, with `moveItemIds`. */
+  destinationHint?: DestinationHint;
+  /** S1.3: items the user said not to move; passed through with `moveItemIds`. */
+  keepItemIds?: readonly string[];
   /** S1.2 chat placement: the camera's floor-projected look direction when the request is made (`PlacedItem.rotationY` convention); absent = no usable view direction. PLACE_ONLY only. */
   viewHeadingRad?: number;
 }
@@ -127,6 +132,9 @@ export function buildProposeBody(input: {
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length ? { moveItemIds: [...form.moveItemIds], ...(form.moveReferenceItemIds ? { moveReferenceItemIds: [...form.moveReferenceItemIds] as [string, string] } : form.moveReferenceItemId ? { moveReferenceItemId: form.moveReferenceItemId } : {}) } : {}),
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.arrangeVariant ? { arrangeVariant: form.arrangeVariant } : {}),
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.seatingIntent ? { seatingIntent: form.seatingIntent } : {}),
+    // S1.3: part of the body (so of the server hash), passed through exactly like moveItemIds: the same card gives the same body and the same key.
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.destinationHint ? { destinationHint: { ...form.destinationHint } } : {}),
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.keepItemIds?.length ? { keepItemIds: [...form.keepItemIds] } : {}),
     // S1.2: part of the body (so of the server hash): the same view gives the same body and the same key; absent when unknown (never guessed).
     ...(form.mode === 'PLACE_ONLY' && form.viewHeadingRad !== undefined && Number.isFinite(form.viewHeadingRad) ? { viewHeadingRad: form.viewHeadingRad } : {}),
     ...(pins.length > 0 ? { pinnedProductIds: pins } : {}),

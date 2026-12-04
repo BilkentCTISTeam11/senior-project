@@ -293,12 +293,16 @@ describe('RenodaBench targeted intent', () => {
     const startGap = gapOf(mv, ref), endGap = out ? gapOf(out.scene.items.find(i => i.id === archive.movedId)!, out.scene.items.find(i => i.id === archive.referenceId)!) : NaN;
     const result: CaseResult = {
       id: 'capture-replay', title: CASES[0]!.title, lang: 'tr', style: 'zone', brief,
-      semanticOk: JSON.stringify(clauses.clauses) === JSON.stringify([norm({ kind: 'closer', referenceId: archive.referenceId, amount: 'little' })]) && clauses.centeredOn === undefined && clauses.zone === undefined,
-      clausesExpected: [{ kind: 'closer', referenceId: archive.referenceId, amount: 'little' }], clausesActual: clauses.clauses, centeringOk: clauses.centeredOn === undefined,
-      geometricOk: endGap < startGap - 0.005, geometric: { ok: endGap < startGap - 0.005, metrics: { gapBefore: r3(startGap), gapAfter: r3(endGap) }, summary: `gap ${r3(startGap)} -> ${r3(endGap)} m` },
-      outcomeExpected: 'satisfied', outcomeActual: outcomeOf(run), outcomeOk: outcomeOf(run) === 'satisfied',
+      // S1.3: the archived A5 answer is zone / centeredOn only (no destination clause). The deterministic fallback used to read "closer" out of
+      // the brief and move the table; now that is a MISSING_DESTINATION recovery: no clause is invented, the zone hint is not obeyed, the
+      // table stays and the user is asked.
+      semanticOk: clauses.clauses.length === 0 && clauses.centeredOn === undefined && clauses.zone === undefined,
+      clausesExpected: [], clausesActual: clauses.clauses, centeringOk: clauses.centeredOn === undefined,
+      geometricOk: Math.abs(endGap - startGap) < 1e-6, geometric: { ok: Math.abs(endGap - startGap) < 1e-6, metrics: { gapBefore: r3(startGap), gapAfter: r3(endGap) }, summary: `gap ${r3(startGap)} -> ${r3(endGap)} m (kept)` },
+      outcomeExpected: 'recovery_needed', outcomeActual: outcomeOf(run), outcomeOk: outcomeOf(run) === 'recovery_needed' && out?.intentOutcome?.status === 'recovery_needed'
+        && (out.intentOutcome as { recovery?: { reason?: string } }).recovery?.reason === 'MISSING_DESTINATION',
       warnings: (out?.warnings ?? []).map(w => w.code), locksOk: changed.length === 0 && out?.scene.items.length === scene.items.length, unlockedChanged: changed,
-      targetKept: false, ...(run.thrown ? { thrown: run.thrown } : {}),
+      targetKept: true, ...(run.thrown ? { thrown: run.thrown } : {}),
     };
     expect(lockedIds).toHaveLength(24);
     results.unshift(result);

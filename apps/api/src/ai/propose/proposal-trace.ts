@@ -37,6 +37,8 @@ export interface ProposalTrace {
    * set on the 'hard-check' event when the compatibility fallback added a movement clause. Observer only.
    */
   intentFallback?: unknown;
+  /** S1.3: what the old compatibility fallback would have suggested for an item without a clause (diagnostic only, never applied). */
+  suggestedIntent?: unknown;
   /**
    * S1.2.1: schema-valid vs semantically complete of a targeted move ({ schemaValid, complete, missing, recovery? }); set on the
    * 'hard-check' event for a targeted move. Observer only; a request that is not complete returned its scene unchanged.

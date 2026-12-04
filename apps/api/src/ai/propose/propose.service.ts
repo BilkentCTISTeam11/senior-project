@@ -1,4 +1,4 @@
-import { designRulesMode, effectiveRoom, itemDims, layoutUnreachableOpenings, withSnappedLayer, type LayoutContext } from '@keyif/scene-engine';
+import { designRulesMode, destinationInconsistency, effectiveRoom, itemDims, layoutUnreachableOpenings, withSnappedLayer, type LayoutContext } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { EntitlementsService } from '../../entitlements/entitlements.service';
@@ -23,7 +23,7 @@ import { ProposalResponseSchema, StoredProposalSchema, type ProposalCore, type P
 import { newOperationId, PROPOSE_COST_CAP_MICRO_USD } from './stage-runner';
 import { AI_MAX_NEW_ITEMS } from './slots';
 import { seatingGroupsEnabled } from './seating-group';
-import { targetedMoveEnabled } from './targeted-move';
+import { targetedMoveEnabled, type DestinationHint } from './targeted-move';
 import { unfitFloorItemIds } from './fit-argument';
 import { StyleVocabularyService } from './style-vocabulary.service';
 
@@ -91,6 +91,23 @@ export class AiProposeService {
     if ([moveReferenceItemId, ...(moveReferenceItemIds ?? [])].some((id) => id && (!moveItemIds || moveItemIds.includes(id)))) {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'moveReferenceItemId needs moveItemIds and cannot be one of them.', details: { rule: 'MOVE_REFERENCE_INVALID' } });
     }
+    // S1.3: the follow-up hint and the keep list only make sense for a targeted move, and never name a moved item as the reference / the kept one.
+    const keepItemIds = dto.keepItemIds?.length ? [...dto.keepItemIds] : undefined;
+    if (keepItemIds && (!moveItemIds || keepItemIds.some((id) => moveItemIds.includes(id)))) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'keepItemIds needs moveItemIds and cannot overlap them.', details: { rule: 'KEEP_ITEM_INVALID' } });
+    }
+    let destinationHint: DestinationHint | undefined;
+    if (dto.destinationHint) {
+      const { kind, referenceId, direction, frame, amount, distanceM } = dto.destinationHint;
+      destinationHint = { kind, ...(referenceId !== undefined ? { referenceId } : {}), ...(direction ? { direction } : {}), ...(frame ? { frame } : {}), ...(amount ? { amount } : {}), ...(distanceM !== undefined ? { distanceM } : {}) };
+      const needsReference = kind !== 'displacement' || frame === 'reference' || direction === 'toward' || direction === 'away';
+      const invalid = !moveItemIds ? 'DESTINATION_HINT_NEEDS_TARGETS'
+        : needsReference && !referenceId ? 'DESTINATION_HINT_INVALID'
+        : referenceId && moveItemIds.includes(referenceId) ? 'DESTINATION_HINT_INVALID'
+        : kind === 'displacement' ? (destinationInconsistency({ kind: 'displacement', ...(direction ? { direction } : {}), ...(frame ? { frame } : {}), ...(amount ? { amount } : {}), ...(distanceM !== undefined ? { distanceM } : {}), ...(referenceId ? { referenceId } : {}) }) ? 'DESTINATION_HINT_INVALID' : undefined)
+        : distanceM !== undefined || direction || frame ? 'DESTINATION_HINT_INVALID' : undefined;
+      if (invalid) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'destinationHint is not consistent with the request.', details: { rule: invalid } });
+    }
     // AI-14 F8 (D1): no band is valid (no budget); a band that is sent must be a real one.
     const priceBand = dto.priceBand ? { min: dto.priceBand.min, max: dto.priceBand.max } : null;
     if (priceBand && (priceBand.min > priceBand.max || priceBand.max <= 0)) {
@@ -120,6 +137,7 @@ export class AiProposeService {
       moveItemIds,
       ...(moveReferenceItemIds ? { moveReferenceItemIds } : { moveReferenceItemId }),
       viewHeadingRad,
+      ...(destinationHint ? { destinationHint } : {}), ...(keepItemIds ? { keepItemIds } : {}),
     });
     const identity = { requestKey: dto.requestKey, inputHash };
 
@@ -138,7 +156,7 @@ export class AiProposeService {
     // AI-29 targeted move: an id that is not an item of the scene being rearranged is a client error, never silently dropped.
     if (moveItemIds) {
       const known = new Set(working.items.map((i) => i.id));
-      const unknown = [...moveItemIds, ...(moveReferenceItemIds ?? (moveReferenceItemId ? [moveReferenceItemId] : []))].filter((id) => !known.has(id));
+      const unknown = [...moveItemIds, ...(moveReferenceItemIds ?? (moveReferenceItemId ? [moveReferenceItemId] : [])), ...(keepItemIds ?? []), ...(destinationHint?.referenceId ? [destinationHint.referenceId] : [])].filter((id) => !known.has(id));
       if (unknown.length) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'moveItemIds names an item that is not in the design.', details: { rule: 'MOVE_ITEM_UNKNOWN' } });
     }
 
@@ -212,6 +230,8 @@ export class AiProposeService {
         ...(moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}),
         ...(moveItemIds && moveReferenceItemIds ? { moveReferenceItemIds } : {}),
         ...(moveItemIds && viewHeadingRad !== undefined ? { viewHeadingRad } : {}),
+        ...(moveItemIds && destinationHint ? { destinationHint } : {}),
+        ...(moveItemIds && keepItemIds ? { keepItemIds } : {}),
         curtainLayersEnabled: this.config.get('CURTAIN_LAYERS_ENABLED'),
         finalChecks: async (scene) => {
           await this.designs.assertProductRules(room, scene, stored);

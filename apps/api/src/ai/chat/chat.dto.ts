@@ -3,6 +3,7 @@ import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsObject, IsString, IsUUID, Length, Min, ValidateBy, ValidateNested } from 'class-validator';
 import type { ChatMode } from './chat.events';
 import { CHAT_IMAGE_MAX_BASE64 } from './visual-images';
+import { InteractionContextSchema, type InteractionContext } from '../propose/interaction-context';
 
 export class ChatImageDto {
   @ApiProperty({ enum: ['image/jpeg', 'image/png', 'image/webp'] })
@@ -23,6 +24,11 @@ export class ChatMessageDto {
   @IsString() @Length(1, 4000) text!: string;
   @ApiPropertyOptional({ format: 'uuid', description: 'Open design context, validated against the authenticated owner.' })
   @IsOptional() @IsUUID() designId?: string;
+  @ApiPropertyOptional({ description: 'S1.3: what the user selected and which movements they applied, previewed or rejected in the editor (max 5 operations, newest last). Validated strictly; ignored unless its designId is the open design. The API keeps no copy.' })
+  @Transform(({ obj }: { obj: Record<string, unknown> }) => obj.interaction)
+  @IsOptional() @IsObject()
+  @ValidateBy({ name: 'interactionContext', validator: { validate: (value: unknown) => InteractionContextSchema.safeParse(value).success } })
+  interaction?: InteractionContext;
   @ApiPropertyOptional({ enum: ['auto', 'fast', 'balanced', 'strong'], default: 'auto' })
   @IsOptional() @IsIn(['auto', 'fast', 'balanced', 'strong']) mode?: ChatMode;
 }

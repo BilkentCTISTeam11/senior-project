@@ -38,11 +38,19 @@ import { amountOfFolded, foldBrief } from './intent-vocabulary';
  * "leave it where it is") is `noMove`. A negated verb with a destination we cannot model ("don't push it past the sofa", "don't rotate it")
  * is `unscoped`: it blocks the compatibility fallback and, when the request would move something, asks the user (AMBIGUOUS_INSTRUCTION).
  *
- * KNOWN LIMIT: the analyser does not know which OBJECT a negation is about ("don't move the chair, move the table closer"). That reads as
- * noMove + closer, i.e. CONTRADICTORY, and the user is asked; it never moves anything against a "don't".
+ * KNOWN LIMIT: the analyser does not know which OBJECT a negation is about ("don't move the chair, move the table closer"). Without help that
+ * reads as noMove + closer, i.e. CONTRADICTORY, and the user is asked; it never moves anything against a "don't".
+ * S1.3: the CHAT MODEL knows which object ("keepTargets": the chair). When the request carries `keepItemIds`, the brief's `noMove` /
+ * keep statements are attributed to those locked objects (`scopeKeepToItems`), so "Don't move the chair; move the table closer" is valid
+ * for the table. Other prohibitions (not closer / farther / a direction) still apply to the target.
+ *
+ * S1.3 PRINCIPLE: the LLM understands the language, code validates structured intent. This module no longer CREATES movement: a missing
+ * movement clause is not permission to move. For an answer without any clause it returns recovery MISSING_DESTINATION (scene kept); what
+ * the old compatibility fallback would have suggested is reported as `suggested`, diagnostic only. Prohibitions, keep and contradictions
+ * are still detected here.
  */
 
-export type SafetyRecoveryReason = 'PROHIBITED_BY_USER' | 'CONTRADICTORY' | 'AMBIGUOUS_INSTRUCTION';
+export type SafetyRecoveryReason = 'PROHIBITED_BY_USER' | 'CONTRADICTORY' | 'AMBIGUOUS_INSTRUCTION' | 'MISSING_DESTINATION' | 'MISSING_REFERENCE';
 export interface SafetyRecovery { reason: SafetyRecoveryReason; detail?: string }
 
 /** What the compatibility fallback may add for an A5 answer without a destination clause. */
@@ -97,6 +105,14 @@ const EN_STAY_PHRASE = /\b(?:where (?:it|they|he|she) (?:is|are|was|were|stands?
 const EN_STAY_ONLY = /\b(?:stay|stays|remain|remains)(?:\s+(?:put|there|here|still))?\s*$/;
 const EN_KEEP_BARE = /^\s*(?:please\s+)?(?:just\s+)?(?:leave|keep)\s+(?:it|them|that|this)(?:\s+(?:be|there|here|alone|as is|put|where it is|as it is|in place))?\s*$/;
 const TR_KEEP = /\b(?:oldugu|ayni|simdiki|su anki|mevcut)\s+(?:yer|yerde|yerinde|konum\w*|pozisyon\w*|hal\w*)\b|\byerinde\s+(?:kals|durs|birak|kal)\w*|\byerinden\s+oynatma\w*|\bayni\s+(?:kals|durs)\w*|\bkimildama\w*|\boldugu gibi\b|\bhic\s+(?:dokun|oynat)\w*|^\s*(?:onu\s+|bunu\s+)?(?:oyle\s+)?(?:birak|birakin|kalsin|dursun)\s*$/;
+
+/**
+ * S1.3 STOP cues (TR + EN parity): a clause that ends the movement ("yeter", "bu kadar", "bırak", "dur", "tamam böyle kalsın"; "that is
+ * enough", "enough", "leave it now", a bare "stop") is a KEEP, like "leave it where it is": noMove, satisfied with no movement. Vocabulary
+ * entries of the same kind as TR_KEEP / EN_STAY_PHRASE; a follow-up or destination hint can never move an item under one.
+ */
+const STOP_KEEP_TR = /\b(?:yeter|bu kadar|birak\w*|dur|(?:tamam\s+)?boyle\s+kalsin)\b/;
+const STOP_KEEP_EN = /\b(?:that is enough|enough|that will do|leave (?:it|them|that|this) now)\b|^\s*(?:ok(?:ay)?\s+)?(?:please\s+)?stop(?:\s+(?:it|now|there|that|here|please))?\s*$/;
 
 /** Pro-form objects: a negated clause with only these (and fillers) refers back to an earlier clause. */
 const PROFORM = /\b(?:do|does|did)\s+(?:that|it|this|so)\b|\b(?:that|this|it|so)\b|\b(?:bunu|onu|sunu|oyle)\b/;
@@ -222,7 +238,7 @@ function analyseClause(text: string, sep: Sep, briefHasMoveVerb: boolean, carrie
   c.cue = enCues.length > 0 || c.tr;
   const negatedAt = (index: number): boolean => c.tr || enCues.some(([i]) => i < index);
 
-  c.keep = EN_KEEP_BARE.test(text) || (EN_KEEP_VERB.test(text) && (EN_STAY_PHRASE.test(text) || EN_STAY_ONLY.test(text)) && !ownEnCues) || TR_KEEP.test(text);
+  c.keep = EN_KEEP_BARE.test(text) || (EN_KEEP_VERB.test(text) && (EN_STAY_PHRASE.test(text) || EN_STAY_ONLY.test(text)) && !ownEnCues) || TR_KEEP.test(text) || STOP_KEEP_TR.test(text) || STOP_KEEP_EN.test(text);
 
   const consumed: [number, number][] = [];
   const free = (i: number, w: string) => !consumed.some(([a, b]) => i < b && i + w.length > a);
@@ -377,6 +393,14 @@ export function analyseBrief(brief: string): BriefAnalysis {
   };
 }
 
+/**
+ * S1.3: the brief's noMove / keep statements belong to the objects the chat model named in `keepTargets` (locked anyway), so they are not
+ * prohibitions of the TARGET. Every other prohibition (not closer, not farther, not a direction) still binds the target.
+ */
+export function scopeKeepToItems(analysis: BriefAnalysis): BriefAnalysis {
+  return { ...analysis, prohibitions: analysis.prohibitions.filter((p) => p.kind !== 'noMove'), keep: false };
+}
+
 // -- the decision ------------------------------------------------------------------------------------------------------------------------
 
 const label = (p: PositiveAction): string => p.kind === 'direction' ? `direction ${p.direction}` : p.kind;
@@ -426,19 +450,34 @@ export interface RelationLike {
 }
 
 export interface IntentAssessment<R extends RelationLike> {
-  /** The relation to solve with: the model's own, with the fallback clause added, or bare when a recovery is needed. */
+  /** The relation to solve with: the model's own, or bare when a recovery is needed. Never given a clause the model (or a structured hint) did not give. */
   relation: R;
   /** Hard restrictions from the brief (send them to the objective). */
   prohibitions: Prohibition[];
   /** Set when the request cannot be carried out safely: the scene must stay, the user is asked. */
   recovery?: SafetyRecovery;
-  /** The clause the fallback added (never contradicts a prohibition). */
-  fallbackApplied?: MoveFallback;
-  /** Model hints (zone / centeredOn) the fallback clause replaced; reported, never silent. */
-  overridden: string[];
+  /** What the old compatibility fallback would have suggested for an answer without a clause. DIAGNOSTIC ONLY: it is never applied (S1.3). */
+  suggested?: MoveFallback;
   /** The brief asks to leave the item where it is (nothing to do, no question). */
   keep: boolean;
   analysis: BriefAnalysis;
+}
+
+/** Relation fields that name where an item goes (a zone is not one: see `hasMovementClause`). */
+const POSITION_FIELDS = ['beside', 'against', 'under', 'above', 'onSurface', 'onWindow'] as const;
+/**
+ * True when the model (or a structured hint) gave this item a clause that MOVES it. An explicit destination, an item / wall / opening
+ * centring or a beside / against / under / above / on-surface clause always counts. A zone membership, a zone centring or a bare `facing`
+ * is only a hint about WHERE the item belongs, not a movement: it counts when the brief's positive actions corroborate it (a centre / align /
+ * place / rotate request, read by the analyser). The live capture answered a "move it closer" brief with `centeredOn: zone` and nothing else:
+ * that is MISSING_DESTINATION, not permission to jump to the zone.
+ */
+export function hasMovementClause(relation: RelationLike, analysis?: Pick<BriefAnalysis, 'positives'>): boolean {
+  if (relation.destination?.length) return true;
+  if (relation.centeredOn && relation.centeredOn.type !== 'zone') return true;
+  if (POSITION_FIELDS.some((field) => relation[field] !== undefined && relation[field] !== null)) return true;
+  const hinted = relation.centeredOn !== undefined || relation.zone !== undefined || relation.facing !== undefined;
+  return hinted && !!analysis?.positives.some((p) => p.kind === 'centre' || p.kind === 'align' || p.kind === 'place' || p.kind === 'rotate');
 }
 
 /** A model clause that does a forbidden thing, as a short label. */
@@ -459,20 +498,27 @@ function modelBreach(relation: RelationLike, prohibitions: readonly Prohibition[
  * Decides what to do with a targeted request for one moved item, from the brief and the model's relation (S1.2.1 W1 integration point).
  *  1. brief contradicts itself (a positive request that a prohibition of the same brief forbids)        -> recovery CONTRADICTORY
  *  2. the model's clause does what the brief forbids (e.g. closer under "don't move it closer")          -> recovery PROHIBITED_BY_USER
- *  3. an unscoped negation while something would move, or the fallback cannot choose between requests    -> recovery AMBIGUOUS_INSTRUCTION
+ *  3. an unscoped negation while something would move, or the brief asks for conflicting moves           -> recovery AMBIGUOUS_INSTRUCTION
  *  4. only prohibitions, nothing allowed to do (and not a keep request)                                  -> recovery PROHIBITED_BY_USER
- *  5. otherwise the fallback (S1.2 rules) may add its clause when the model gave no destination; it can never contradict a prohibition.
+ *  5. the brief asks to keep the item where it is                                                         -> keep (satisfied, nothing moves)
+ *  6. S1.3: the answer has NO clause for the item (and no structured destination hint was merged into it) -> recovery MISSING_DESTINATION.
+ *     The scene is kept and the user is asked; nothing is made up. `suggested` records what the old fallback would have added.
  * A recovery returns the bare relation `{ item }`: the caller keeps the scene (the objective treats every target as noMove).
+ * `scopedKeep`: the request names objects to keep (`keepItemIds`), so noMove / keep statements of the brief are theirs, not the target's.
  */
 export function assessTargetedIntent<R extends RelationLike>(args: {
-  brief: string; modelRelation: R; reference?: { alias: string; category?: string } | null; moveItemIds?: readonly string[];
+  brief: string; modelRelation: R; reference?: { alias: string; category?: string } | null; moveItemIds?: readonly string[]; scopedKeep?: boolean;
+  /** Default true. False when the model was not asked at all (a pre-recovery such as a between request without two references explains the bare answer). */
+  requireClause?: boolean;
 }): IntentAssessment<R> {
-  const analysis = analyseBrief(args.brief);
+  const analysis = args.scopedKeep ? scopeKeepToItems(analyseBrief(args.brief)) : analyseBrief(args.brief);
   const { prohibitions } = analysis;
   const model = args.modelRelation;
-  const base = { prohibitions, overridden: [] as string[], keep: analysis.keep && !analysis.positives.length, analysis };
-  const recover = (recovery: SafetyRecovery): IntentAssessment<R> => ({ ...base, relation: { item: model.item } as R, recovery });
+  const base = { prohibitions, keep: analysis.keep && !analysis.positives.length, analysis };
   const modelMoves = !!model.destination?.length || !!model.centeredOn || !!model.beside;
+  const decision = model.destination?.length ? {} : fallbackOf(analysis, args.brief);
+  const suggested = decision.fallback ? { suggested: decision.fallback } : {};
+  const recover = (recovery: SafetyRecovery): IntentAssessment<R> => ({ ...base, ...suggested, relation: { item: model.item } as R, recovery });
 
   const contradicted = analysis.positives.map((p) => [p, forbiddenBy(p, prohibitions)] as const).find(([, f]) => f);
   if (contradicted) return recover({ reason: 'CONTRADICTORY', detail: `${label(contradicted[0])} requested, but ${contradicted[1]!.kind}${contradicted[1]!.kind === 'notDirection' ? ` ${(contradicted[1] as { direction: string }).direction}` : ''} forbidden` });
@@ -480,7 +526,6 @@ export function assessTargetedIntent<R extends RelationLike>(args: {
   const breach = modelBreach(model, prohibitions);
   if (breach) return recover({ reason: 'PROHIBITED_BY_USER', detail: `the answer contradicts the brief: ${breach}` });
 
-  const decision = model.destination?.length ? {} : fallbackOf(analysis, args.brief);
   if (analysis.unscoped.length && (analysis.positives.length || modelMoves || decision.fallback)) {
     return recover({ reason: 'AMBIGUOUS_INSTRUCTION', detail: `a negation could not be applied: "${analysis.unscoped[0]}"`.slice(0, 160) });
   }
@@ -491,19 +536,11 @@ export function assessTargetedIntent<R extends RelationLike>(args: {
     return recover({ reason: 'PROHIBITED_BY_USER', detail: 'only prohibitions: nothing left to do' });
   }
 
-  const fallback = decision.fallback;
-  if (!fallback || model.destination?.length) return { ...base, relation: model };
-  // The fallback needs the server-resolved reference for closer / farther; a view direction does not.
-  if (fallback.kind !== 'displacement' && !args.reference) return { ...base, relation: model };
-  const { zone, centeredOn, ...rest } = model;
-  const dropped = [...(zone ? ['zone'] : []), ...(centeredOn?.type === 'zone' ? ['centeredOn'] : [])];
-  const clause = fallback.kind === 'displacement'
-    ? { kind: 'displacement', direction: fallback.direction, frame: 'view', amount: fallback.amount }
-    : { kind: fallback.kind, referenceId: args.reference!.alias, amount: fallback.amount };
-  return {
-    ...base, fallbackApplied: fallback, overridden: dropped,
-    relation: { ...rest, ...(centeredOn && centeredOn.type !== 'zone' ? { centeredOn } : {}), destination: [clause] } as unknown as R,
-  };
+  // S1.3: no clause from the model or a structured hint means nothing may move. A "leave it where it is" request is satisfied as it is.
+  if (args.requireClause !== false && !hasMovementClause(model, analysis) && !base.keep) {
+    return recover({ reason: 'MISSING_DESTINATION', detail: `the answer has no movement clause for ${model.item}${decision.fallback ? ` (the brief reads like ${decision.fallback.kind})` : ''}`.slice(0, 160) });
+  }
+  return { ...base, ...suggested, relation: model };
 }
 
 // -- per-request state shared with the layout objective -----------------------------------------------------------------------------------
@@ -527,7 +564,9 @@ export function intentSafetyOf(request: object): IntentSafetyState {
 export function primeIntentSafety(request: object, brief: string | undefined): IntentSafetyState {
   const state = intentSafetyOf(request);
   if (brief !== undefined && !state.prohibitions.length) {
-    const a = analyseBrief(brief);
+    // S1.3: with `keepItemIds` on the request the brief's noMove / keep statements are about those (locked) objects, not about the target.
+    const keeps = (request as { keepItemIds?: readonly string[] }).keepItemIds;
+    const a = keeps?.length ? scopeKeepToItems(analyseBrief(brief)) : analyseBrief(brief);
     state.prohibitions = a.prohibitions;
     state.keep = a.keep;
   }

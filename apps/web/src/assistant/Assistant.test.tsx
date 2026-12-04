@@ -12,6 +12,8 @@ import { AssistantDialog, FloatingAssistant } from './FloatingAssistant';
 import { ChatText } from './ChatText';
 import type { Recognition } from './useDictation';
 import type { ProductCard } from './chat.api';
+import { useEditorStore } from '../editor/editor.store';
+import { resetInteractionLog } from '../editor/ai-panel/interactionLog';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock('maplibre-gl', () => {
@@ -1373,5 +1375,45 @@ describe('assistant voice composer', () => {
     await act(async () => options.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
     expect(container.querySelector('[role="group"]')).toBeNull(); expect(document.activeElement).toBe(mic);
     expect(ComposerRecognition.instances).toHaveLength(0);
+  });
+});
+
+describe('S1.3 interaction context', () => {
+  const designId = '019a1122-1234-7123-8123-123456789abc';
+  const sentBody = (index = 0) => JSON.parse(String(messagePosts()[index]![1]?.body));
+  beforeEach(() => {
+    resetInteractionLog();
+    useEditorStore.setState({ designId, scene: { items: [] } as never, version: 5, dirty: false, readOnly: false, selectedId: 'chair-1', flushDesignSave: undefined });
+  });
+  afterEach(() => useEditorStore.setState({ designId: null, scene: null, selectedId: null, dirty: false }));
+  it('sends the saved design version, the selection and the operations with every message of the open design', async () => {
+    await mount(<Assistant designId={designId} />);
+    await click('Find comfortable sofas');
+    expect(sentBody().interaction).toEqual({ designId, designVersion: 5, selectedItemIds: ['chair-1'], operations: [] });
+    await emit('placement', { designId, kind: 'rearrange', products: [], moveItemIds: ['sofa-1'], moveReferenceItemId: 'tv-1', destinationHint: { kind: 'closer', referenceId: 'tv-1', frame: 'reference' }, keepItemIds: ['chair-1'] });
+    await emit('done', { messageId: 'a1' }, true);
+    await typeDraft('a little more'); await clickLabel('Send');
+    expect(sentBody(1).interaction).toMatchObject({ designVersion: 5, operations: [{ status: 'proposed', targetIds: ['sofa-1'], referenceIds: ['tv-1'], kind: 'closer', frame: 'reference' }] });
+    expect(sentBody(1).interaction.operations[0].afterPoses).toBeUndefined();
+    await emit('done', { messageId: 'a2' }, true);
+  });
+  it('reads the version after the pre-send save (the saved version, not the one before it)', async () => {
+    useEditorStore.setState({ dirty: true, flushDesignSave: async () => { useEditorStore.setState({ version: 6, dirty: false }); return null; } });
+    await mount(<Assistant designId={designId} />);
+    await click('Find comfortable sofas');
+    expect(sentBody().interaction.designVersion).toBe(6);
+    await emit('done', { messageId: 'a1' }, true);
+  });
+  it('omits it when no design is open, and when the editor holds another design', async () => {
+    await mount(<Assistant />);
+    await click('Find comfortable sofas');
+    expect('interaction' in sentBody()).toBe(false);
+    await emit('done', { messageId: 'a1' }, true);
+    await act(async () => root.unmount()); root = createRoot(container);
+    useEditorStore.setState({ designId: '019a1122-1234-7123-8123-000000000000' });
+    await mount(<Assistant designId={designId} />);
+    await click('Find comfortable sofas');
+    expect('interaction' in sentBody(1)).toBe(false);
+    await emit('done', { messageId: 'a2' }, true);
   });
 });

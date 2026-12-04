@@ -95,6 +95,29 @@ describe('buildProposeBody', () => {
     expect(sameBody(a, build({ mode: 'PLACE_ONLY' }))).toBe(false);
   });
 
+  it('S1.3 destinationHint / keepItemIds: passed through with a targeted move exactly like moveItemIds; same card, same body, same key; never without a targeted move', () => {
+    const hint = { kind: 'closer', referenceId: 'tv', direction: 'toward', frame: 'reference', amount: 'a little' };
+    const f = { mode: 'PLACE_ONLY' as const, moveConsent: true, moveItemIds: ['sofa'], moveReferenceItemId: 'tv', destinationHint: hint, keepItemIds: ['chair'] };
+    const body = build(f);
+    expect(body.destinationHint).toEqual(hint);
+    expect(body.keepItemIds).toEqual(['chair']);
+    expect(body.moveItemIds).toEqual(['sofa']);
+    const a = buildProposeBody({ requestKey: 'k1', baseVersion: 3, scene, form: { ...form, ...f } });
+    const b = buildProposeBody({ requestKey: 'k2', baseVersion: 3, scene, form: { ...form, ...f, destinationHint: { ...hint }, keepItemIds: ['chair'] } });
+    expect(sameBody(a, b)).toBe(true);
+    expect(JSON.stringify({ ...a, requestKey: '' })).toBe(JSON.stringify({ ...b, requestKey: '' }));
+    expect(sameBody(a, buildProposeBody({ requestKey: 'k3', baseVersion: 3, scene, form: { ...form, ...f, destinationHint: { ...hint, amount: 'much' } } }))).toBe(false);
+    expect(sameBody(a, buildProposeBody({ requestKey: 'k4', baseVersion: 3, scene, form: { ...form, ...f, keepItemIds: ['chair', 'lamp'] } }))).toBe(false);
+    // no hint / no keep: the exact body of before; none of them without a targeted move or consent; a mutation of the form never reaches a built body
+    expect(JSON.stringify(build({ ...f, destinationHint: undefined, keepItemIds: undefined }))).toBe(JSON.stringify(build({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: ['sofa'], moveReferenceItemId: 'tv' })));
+    expect('destinationHint' in build({ ...f, moveItemIds: undefined })).toBe(false);
+    expect('keepItemIds' in build({ ...f, moveItemIds: undefined })).toBe(false);
+    expect('destinationHint' in build({ ...f, moveConsent: false })).toBe(false);
+    expect('keepItemIds' in build({ ...f, mode: 'FULL_ROOM' })).toBe(false);
+    expect('keepItemIds' in build({ ...f, keepItemIds: [] })).toBe(false);
+    expect(Object.isFrozen(body.destinationHint)).toBe(true);
+  });
+
   it('AI-14 F8: an empty price range sends no priceBand; a max alone sends min 0', () => {
     const none = build({ max: null, min: null });
     expect('priceBand' in none).toBe(false);

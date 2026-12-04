@@ -1,5 +1,5 @@
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
-import { effectiveRoom, floorArea, openingProductRefs, roomOpenings, summarizeCost } from '@keyif/scene-engine';
+import { COMPARATIVE_AMOUNTS, effectiveRoom, floorArea, openingProductRefs, roomOpenings, summarizeCost } from '@keyif/scene-engine';
 import { effectiveAnchor, RoomDocumentSchema, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { z } from 'zod';
@@ -14,8 +14,9 @@ import { budgetKeyOf, CATEGORY_SLUGS, DEFAULT_BUDGET_SHARE, layerOf, ROOM_TYPES 
 import type { BudgetSplit, Fit, Placement, ProductCard, RemoveItemCard, ReplaceCurrent, WallFinishPaint } from './chat.events';
 import { curtainedWindowIds } from '../propose/code-placed';
 import { seatingGroupsEnabled } from '../propose/seating-group';
-import { doorCentres, nearestDoorM, REFERENCE_SELECTORS, resolveReference, resolveTargets, TARGET_SELECTORS, type ResolveContext, type ResolveFailure } from '../propose/target-resolver';
-import { MOVE_ITEM_IDS_MAX, targetedMoveEnabled } from '../propose/targeted-move';
+import { doorCentres, MOVE_TARGET_SELECTORS, nearestDoorM, REFERENCE_SELECTORS, resolveReference, resolveTargets, TARGET_SELECTORS, type ResolveContext, type ResolveFailure } from '../propose/target-resolver';
+import { FOLLOW_UP_MODES, followUpHintOf, interactionDigest, interactionViewOf, lastAppliedOperation, type InteractionContext } from '../propose/interaction-context';
+import { MOVE_ITEM_IDS_MAX, targetedMoveEnabled, type DestinationHint } from '../propose/targeted-move';
 import { betweenBrief } from '../propose/semantic-contract';
 import { REMOVE_ITEMS_MAX, resolveRemoval, restingOn } from './remove-items';
 import { fold, relevanceWords } from './search-expansion';
@@ -42,7 +43,7 @@ const targetedFields = {
   /** Targeted move, alternative to moveTargets: itemIds (from get_my_design) of the existing items the user named. */
   moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(MOVE_ITEM_IDS_MAX).refine((ids) => new Set(ids).size === ids.length).optional(),
   /** Targeted move (preferred): describe the items; the SERVER measures the room and picks them (or answers ITEM_AMBIGUOUS). All fields required: the provider caps optional parameters. */
-  moveTargets: z.array(z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(TARGET_SELECTORS) }).strict()).min(1).max(MOVE_ITEM_IDS_MAX).optional(),
+  moveTargets: z.array(z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(MOVE_TARGET_SELECTORS) }).strict()).min(1).max(MOVE_ITEM_IDS_MAX).optional(),
   /** The fixed item the move refers to, described the same way or by itemId. Never one of the moved items. */
   moveReference: z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(REFERENCE_SELECTORS) }).strict().optional(),
   /**
@@ -50,6 +51,15 @@ const targetedFields = {
    * Exactly two entries; the server resolves each one (never the same item twice, never a moved one) and never invents a missing one.
    */
   moveReferences: z.array(z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(REFERENCE_SELECTORS) }).strict()).min(1).max(2).optional(),
+  /**
+   * S1.3: a FOLLOW-UP of the last APPLIED movement ("a bit more", "less", "the other way", "again"). The server derives the target, the
+   * reference, the frame and the destination from that operation and the mode; the model only says which mode (and the amount when the user
+   * gave one). more = same direction, `amount` or little; less = opposite direction, `amount` or slight; reverse = opposite, same amount;
+   * repeat = the same movement.
+   */
+  followUp: z.object({ mode: z.enum(FOLLOW_UP_MODES), amount: z.enum(COMPARATIVE_AMOUNTS).optional() }).strict().optional(),
+  /** S1.3: objects the user explicitly forbade moving ("don't move the chair"), described like moveTargets. Never one of the moved items. */
+  keepTargets: z.array(z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(MOVE_TARGET_SELECTORS) }).strict()).min(1).max(MOVE_ITEM_IDS_MAX).optional(),
   /** An empty string from the model means "not given" (live test: "" made the whole call INVALID_TOOL_INPUT). */
   moveReferenceItemId: z.preprocess((value) => (typeof value === 'string' && value.trim() === '' ? undefined : value), z.string().min(1).max(128).optional()),
 };
@@ -118,7 +128,7 @@ const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
   RETAIL: ['dolap', 'yemek-masasi', 'sandalye', 'ray-spot'],
 };
 /** Targeted-move guidance, appended to the rearrange description only with AI_TARGETED_MOVE. */
-const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveTargets, a list of {category, selector}: category = the category value get_my_design shows for the item (berjer, kanepe, ...), selector = only (the single item of that category), all, nearest_door, farthest_door, nearest_window, farthest_window, nearest_tv or farthest_tv. Do NOT pick an itemId yourself and do not guess which of two identical items is meant: the server measures the room and resolves it. When the user says where it goes relative to another item ("next to the other armchair") also give moveReference {category, selector} (selector other = the other item of that category that is not moving). BETWEEN ("put the lamp between the sofa and the armchair"): give moveReferences, a list of exactly TWO {category, selector} for both items (never moveReference alone); if you cannot name the second item ask the user, do not guess. If the answer is ITEM_AMBIGUOUS, ask the user ONE short question using the candidates (atM, nearestDoorM) and call again after they answer. moveItemIds (itemId values from get_my_design) is only a fallback when no descriptor fits; when both are given the descriptor wins. ALWAYS put the user\'s instruction in note (required with moveTargets or moveItemIds, max 200 characters). Preserve comparisons, amounts, direction and all named references, for example "between the sofa and TV, closer to the TV". Only the resolved items move; every other item stays exactly where it is. Never use these for tidy or fix-layout requests of the whole room, and never list items the user did not name. For "in line with the window" moves, pass the wording verbatim in note (for example "table in line with the window") so the arrangement step can handle it.';
+const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveTargets, a list of {category, selector}: category = the category value get_my_design shows for the item (berjer, kanepe, ...), selector = only (the single item of that category), all, nearest_door, farthest_door, nearest_window, farthest_window, nearest_tv or farthest_tv. Do NOT pick an itemId yourself and do not guess which of two identical items is meant: the server measures the room and resolves it. When the user says where it goes relative to another item ("next to the other armchair") also give moveReference {category, selector} (selector other = the other item of that category that is not moving). BETWEEN ("put the lamp between the sofa and the armchair"): give moveReferences, a list of exactly TWO {category, selector} for both items (never moveReference alone); if you cannot name the second item ask the user, do not guess. FOLLOW-UPS AND CONTEXT: get_my_design returns `interaction` (selected items; lastApplied = the previous movement the user APPLIED; pending = not applied, never a previous movement). Selectors last_moved (targets of lastApplied), last_reference (its reference), selected (items selected in the editor) and other (the other item of that category than the last moved / selected one) name items by what the user just did. For a bit more, less, the other way, again about the last applied movement pass followUp {mode: more|less|reverse|repeat, amount only when the user gave one: slight|little|default|significant}; the server derives target, reference and direction from lastApplied. keepTargets [{category, selector}] lists objects the user explicitly forbade moving (for example do not move the chair, move the table closer: moveTargets table, keepTargets chair); never list a moved item there. On CONTEXT_STALE, CONTEXT_MISSING, NO_PREVIOUS_MOVEMENT or ITEM_AMBIGUOUS ask the user ONE short question; never guess an item or a direction. A movement the user did not describe (no destination in their words) is not a movement: ask where it goes. If the answer is ITEM_AMBIGUOUS, ask the user ONE short question using the candidates (atM, nearestDoorM) and call again after they answer. moveItemIds (itemId values from get_my_design) is only a fallback when no descriptor fits; when both are given the descriptor wins. ALWAYS put the user\'s instruction in note (required with moveTargets or moveItemIds, max 200 characters). Preserve comparisons, amounts, direction and all named references, for example "between the sofa and TV, closer to the TV". Only the resolved items move; every other item stays exactly where it is. Never use these for tidy or fix-layout requests of the whole room, and never list items the user did not name. For "in line with the window" moves, pass the wording verbatim in note (for example "table in line with the window") so the arrangement step can handle it.';
 const descriptionFor = (name: keyof typeof schemas) => (name === 'propose_rearrange' && targetedMoveEnabled() ? descriptions[name] + TARGETED_MOVE_HINT + ' If the user asks to move an existing item and add products in the same message, call propose_rearrange once with the move fields and addProductIds (public product UUIDs, repeat a UUID for quantity, at most 12 IDs and 6 distinct products).' : descriptions[name]);
 /** A paint this close to the requested colour counts as the same colour. */
 const EXACT_DELTA_E = 2.5;
@@ -145,6 +155,8 @@ export interface ChatDesignToolResult { content: string; is_error?: boolean; pla
  * whole turn with 400 "compiled grammar is too large" (live 2026-11-13, after propose_wall_finish was added). These large proposal
  * tools are still validated by their zod schema in `execute`, and an invalid call gets INVALID_TOOL_INPUT with the field names.
  */
+/** A loose tool compiles no grammar, so the strict-mode ceiling of optional properties does not apply to it (zod still validates every call). */
+const LOOSE_MAX_OPTIONAL_PARAMS = 20;
 export const LOOSE_TOOLS: ReadonlySet<string> = new Set(['propose_rearrange', 'propose_wall_finish', 'propose_opening_product', 'propose_remove', 'search_products', 'plan_budget']);
 
 /** Owner-scoped tools (reads, and propose_* tools that only prepare pending cards); no user identity is ever accepted from a model argument. */
@@ -153,7 +165,7 @@ export class ChatDesignTools {
   private readonly logger = new Logger(ChatDesignTools.name);
   readonly definitions: Tool[] = Object.entries(schemasFor()).map(([name, schema]) => ({
     name, description: descriptionFor(name as keyof typeof schemas), strict: !LOOSE_TOOLS.has(name),
-    input_schema: providerSchema(schema).schema as Tool['input_schema'],
+    input_schema: providerSchema(schema, LOOSE_TOOLS.has(name) ? { maxOptionalParams: LOOSE_MAX_OPTIONAL_PARAMS } : {}).schema as Tool['input_schema'],
   }));
   constructor(private readonly prisma: PrismaService, private readonly designs: DesignsService, private readonly products: ProductsService, @Optional() private readonly config?: AppConfigService) {}
 
@@ -247,7 +259,7 @@ export class ChatDesignTools {
     return { design, room: effectiveRoom(RoomDocumentSchema.parse(room.document), design.scene) };
   }
 
-  async execute(name: string, input: unknown, userId?: string): Promise<ChatDesignToolResult> {
+  async execute(name: string, input: unknown, userId?: string, interaction?: InteractionContext): Promise<ChatDesignToolResult> {
     if (!userId) return { content: untrustedData({ error: 'NOT_FOUND' }), is_error: true };
     if (!Object.hasOwn(schemas, name)) return { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
     const parsed = schemasFor()[name as keyof typeof schemas].safeParse(input);
@@ -319,32 +331,53 @@ export class ChatDesignTools {
           note: 'Pending card only: the wall changes when the user applies it in the editor. The scene has no free colour, so this is the nearest available paint (deltaE: 2 = just noticeable, 10 = clearly different shade). `match` is exact, close or rough: for a rough match tell the user plainly that the shade differs and offer to pick another.' }), placement };
       }
       if (name === 'propose_rearrange') {
-        const { note: givenNote, intent, arrangeVariant, moveItemIds: namedIds, moveTargets, moveReference: singleReference, moveReferences, moveReferenceItemId: givenReferenceId, addProductIds } = rearrangeFullInput.parse(parsed.data);
+        const { note: givenNote, intent, arrangeVariant, moveItemIds: namedIds, moveTargets, moveReference: singleReference, moveReferences, moveReferenceItemId: givenReferenceId, addProductIds, followUp, keepTargets } = rearrangeFullInput.parse(parsed.data);
         // S1.2.1: `moveReferences` (one or two descriptors) wins over the single `moveReference`; two of them are a between request.
         const referenceList = moveReferences ?? (singleReference ? [singleReference] : []);
         const moveReference = referenceList[0];
         const fail = (error: string, extra: Record<string, unknown> = {}) => ({ content: untrustedData({ error, ...extra }), is_error: true });
-        if (addProductIds?.length && !(namedIds || moveTargets)) {
+        if (addProductIds?.length && !(namedIds || moveTargets || followUp)) {
           return fail('ADD_NEEDS_TARGETS', { hint: 'Use propose_placement to add products alone. For a combined change, name the existing item to move and include its move target.' });
         }
         if (!design.scene.items.length) return fail('NOTHING_TO_ARRANGE');
         const seatingIntent = seatingGroupsEnabled() ? intent : undefined;
-        const refuse = ({ error, ...detail }: ResolveFailure) => fail(error, { ...detail, ...(error === 'ITEM_AMBIGUOUS' ? { hint: 'Ask the user one short question which one they mean, then call again. Do not guess.' } : {}) });
+        const refuse = ({ error, ...detail }: ResolveFailure) => fail(error, { ...detail, ...(error === 'ITEM_AMBIGUOUS' ? { hint: 'Ask the user one short question which one they mean, then call again. Do not guess.' }
+          : error === 'CONTEXT_STALE' || error === 'CONTEXT_MISSING' ? { hint: 'What the user did in the editor is not reliable here. Ask the user ONE short question which item they mean (read get_my_design again), then call again with a category selector. Do not guess.' } : {}) });
         const known = (itemId: string) => design.scene.items.some((candidate) => candidate.id === itemId);
+        // S1.3: the interaction context counts only for the design it was recorded for; the view checks it against the CURRENT design.
+        const scopedInteraction = interaction && interaction.designId === designId ? interaction : undefined;
+        const interactionView = scopedInteraction ? interactionViewOf(scopedInteraction, design.version, design.scene.items) : undefined;
+        // S1.3 follow-up: the last APPLIED operation, checked for staleness. The hint and the default target / reference come from it only.
+        let destinationHint: DestinationHint | undefined;
+        let followTargets: string[] | undefined;
+        let followReferences: string[] = [];
+        if (followUp) {
+          const last = scopedInteraction ? lastAppliedOperation(scopedInteraction) : undefined;
+          if (!scopedInteraction || !last) return fail('NO_PREVIOUS_MOVEMENT', { hint: 'No movement was applied yet in this design (a proposed, previewed, rejected or undone one does not count). Ask the user what to move and where; do not use followUp.' });
+          if (interactionView?.stale) return refuse({ error: 'CONTEXT_STALE', selector: 'followUp', reason: interactionView.stale.reason, itemId: interactionView.stale.itemId });
+          const gone = [...last.targetIds, ...last.referenceIds].filter((itemId) => !known(itemId));
+          if (gone.length) return fail('ITEM_NOT_FOUND', { itemIds: gone, selector: 'followUp' });
+          const result = followUpHintOf(last, followUp.mode, followUp.amount);
+          if (!result.ok) return fail(result.error, { reason: result.reason, hint: 'This kind of movement cannot be followed up. Ask the user where to move the item.' });
+          destinationHint = result.hint;
+          followTargets = last.targetIds;
+          followReferences = last.referenceIds;
+        }
         // With a reference descriptor the model's own reference id is only a hint; a non-item value ("other", "x") is ignored, not an error.
         const namedReferenceId = givenReferenceId && (known(givenReferenceId) || !moveReference) ? givenReferenceId : undefined;
         // The note is what the arrangement step reads ("next to the other armchair"). With a reference the server supplies it (live test: the
         // model looped on NOTE_REQUIRED); without one the model must say where, and the error tells it how.
-        const note = givenNote || ((moveReference || namedReferenceId) ? 'Move it next to the reference item.' : undefined);
-        if ((namedIds || moveTargets) && !note) return fail('NOTE_REQUIRED', { hint: 'Add "note": the user\'s instruction in a few words (e.g. "into the corner by the window"), then call again.' });
-        if ((moveReference || namedReferenceId) && !(namedIds || moveTargets)) return fail('REFERENCE_NEEDS_TARGETS');
+        const note = givenNote || (followUp ? `Follow-up of the previous movement: ${followUp.mode}.` : (moveReference || namedReferenceId) ? 'Move it next to the reference item.' : undefined);
+        if ((namedIds || moveTargets || followUp) && !note) return fail('NOTE_REQUIRED', { hint: 'Add "note": the user\'s instruction in a few words (e.g. "into the corner by the window"), then call again.' });
+        if ((moveReference || namedReferenceId) && !(namedIds || moveTargets || followUp)) return fail('REFERENCE_NEEDS_TARGETS');
+        if (keepTargets && !(namedIds || moveTargets || followUp)) return fail('KEEP_NEEDS_TARGETS', { hint: 'keepTargets goes with the item(s) that DO move: name them in moveTargets.' });
         // A named item must be an item of this design; never silently dropped.
         if (namedIds && !namedIds.every(known)) return fail('ITEM_NOT_FOUND');
-        let moveItemIds = namedIds;
+        let moveItemIds = namedIds ?? followTargets;
         let ctx: ResolveContext | undefined;
-        if (moveTargets || moveReference) {
+        if (moveTargets || moveReference || keepTargets) {
           const catalogue = await this.designs.catalogFor(design.scene);
-          ctx = { room, items: design.scene.items, categoryOf: (item) => catalogue.dims.get(item.productId)?.categorySlug };
+          ctx = { room, items: design.scene.items, categoryOf: (item) => catalogue.dims.get(item.productId)?.categorySlug, ...(interactionView ? { interaction: interactionView } : {}) };
         }
         if (moveTargets && ctx) {
           // The server decides which item is meant; the model's own ids only survive when no descriptor was given.
@@ -371,17 +404,37 @@ export class ChatDesignTools {
           if (resolvedIds.length === 2 && resolvedIds[0] === resolvedIds[1]) return fail('REFERENCES_NOT_DISTINCT', { hint: 'The two references resolve to the same item. Describe two different items (for example by category and nearest_door / nearest_tv) or ask the user which two they mean.' });
           if (resolvedIds.length === 2) moveReferenceItemIds = [resolvedIds[0]!, resolvedIds[1]!]; else moveReferenceItemId = resolvedIds[0];
         }
+        // S1.3 follow-up: same target, same reference as the last applied operation (a different one is a new request, not a follow-up).
+        if (followUp && destinationHint) {
+          const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((itemId) => b.includes(itemId));
+          const referenceIds = moveReferenceItemIds ? [...moveReferenceItemIds] : moveReferenceItemId ? [moveReferenceItemId] : [];
+          if (!moveItemIds || !sameSet(moveItemIds, followTargets ?? [])) return fail('FOLLOW_UP_MISMATCH', { expectedTargets: followTargets, hint: 'A follow-up repeats, reduces or reverses the LAST applied movement of the same item(s). For other items make a new request without followUp.' });
+          if (referenceIds.length && !sameSet(referenceIds, followReferences)) return fail('FOLLOW_UP_MISMATCH', { expectedReferences: followReferences, hint: 'A follow-up keeps the reference of the last applied movement. Drop the reference fields, or make a new request without followUp.' });
+          moveReferenceItemId = followReferences.length === 1 ? followReferences[0] : moveReferenceItemId;
+        }
+        // S1.3 keepTargets: objects the user explicitly forbade moving. They must not be moved items; they become keepItemIds (locked, and the
+        // brief's "don't move" statements are about them, so the moved items' own request is not read as contradictory).
+        let keepItemIds: string[] | undefined;
+        if (keepTargets) {
+          const resolved = ctx ? resolveTargets(ctx, keepTargets) : undefined;
+          if (resolved && !resolved.ok) return refuse(resolved);
+          const kept = resolved?.ok ? resolved.itemIds : [];
+          const overlap = kept.filter((itemId) => moveItemIds?.includes(itemId));
+          if (overlap.length) return fail('KEEP_IS_MOVE_TARGET', { itemIds: overlap, hint: 'An item cannot be both moved and kept in place. If the user wants it kept, drop it from moveTargets; if they want it moved, drop it from keepTargets.' });
+          keepItemIds = kept;
+        }
         if ([moveReferenceItemId, ...(moveReferenceItemIds ?? [])].some((id) => id && !known(id))) return fail('ITEM_NOT_FOUND');
         if ([moveReferenceItemId, ...(moveReferenceItemIds ?? [])].some((id) => id && moveItemIds?.includes(id))) return fail('REFERENCE_IS_TARGET');
         // A between request needs two references. With fewer the server cannot know the second: ask, never guess (live baseline 2026-12-04: the second reference was dropped).
-        if (moveItemIds && betweenBrief(note ?? '') && !moveReferenceItemIds) {
+        if (moveItemIds && !followUp && betweenBrief(note ?? '') && !moveReferenceItemIds) {
           return fail('BETWEEN_NEEDS_TWO_REFERENCES', { hint: 'The request puts the item BETWEEN two items but only one reference was given. Call again with moveReferences, a list of exactly two {category, selector} (the two items named), or ask the user which two items they mean.' });
         }
         const details = await Promise.all([...new Set(addProductIds)].map((productId) => this.products.detailForAiById(productId)));
         const asOpening = details.find((product) => product.opening);
         if (asOpening) return openingAsItem(asOpening.id);
         const products = details.map((product) => productCardWithQuantity(product, addProductIds ?? []));
-        const placement: Placement = { designId, kind: 'rearrange', products, ...(arrangeVariant ? { arrangeVariant } : {}), ...(note ? { note } : {}), ...(seatingIntent ? { seatingIntent } : {}), ...(moveItemIds ? { moveItemIds } : {}), ...(moveItemIds && moveReferenceItemIds ? { moveReferenceItemIds } : moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}) };
+        const placement: Placement = { designId, kind: 'rearrange', products, ...(arrangeVariant ? { arrangeVariant } : {}), ...(note ? { note } : {}), ...(seatingIntent ? { seatingIntent } : {}), ...(moveItemIds ? { moveItemIds } : {}), ...(moveItemIds && moveReferenceItemIds ? { moveReferenceItemIds } : moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}),
+          ...(moveItemIds && destinationHint ? { destinationHint } : {}), ...(moveItemIds && keepItemIds?.length ? { keepItemIds } : {}) };
         return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
       }
       if (name === 'propose_remove') {
@@ -502,7 +555,12 @@ export class ChatDesignTools {
         });
         return { content: untrustedData({ designId, name: text(design.name), widthM: bound?.width ?? 0, depthM: bound?.depth ?? 0, ceilingM: room.ceilingHeight,
           openingsCount: roomOpenings(room).length, openings: listOpenings(room, design.scene, (productId) => catalogue.priced.get(productId)?.name), ...(doors.length ? { doorsM: doors.map((door) => ({ x: round(door.x), z: round(door.z) })) } : {}),
-          items, itemCount: design.itemCount, totalTry: design.cost.total }) };
+          items, itemCount: design.itemCount, totalTry: design.cost.total,
+          // S1.3: what the user selected and which movements they applied (the previous movement) or left open; no extra model call.
+          ...(layout && interaction && interaction.designId === designId ? { interaction: interactionDigest(interaction, design.version, design.scene.items, (itemId) => {
+            const found = design.scene.items.find((candidate) => candidate.id === itemId);
+            return found ? { itemId, name: text(catalogue.priced.get(found.productId)?.name ?? 'Unavailable product'), category: text(catalogue.dims.get(found.productId)?.categorySlug ?? 'unknown') } : undefined;
+          }) } : {}) }) };
       }
       const { productId } = fitInput.parse(parsed.data);
       const product = await this.products.detailForAiById(productId);

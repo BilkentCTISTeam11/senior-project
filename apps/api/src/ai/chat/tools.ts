@@ -28,6 +28,7 @@ export interface ChatToolResult { content: string; is_error?: boolean; products?
 import { untrustedData } from './tool-data';
 export { untrustedData } from './tool-data';
 import { ChatDesignTools, LOOSE_TOOLS } from './design-tools';
+import type { InteractionContext } from '../propose/interaction-context';
 import { openingSpecView, type OpeningSpecRow } from './opening-chat';
 const compactText = (s: string, max = 160): string => s.slice(0, max);
 function card(p: CatalogCard, tags?: { colours: string[]; styleTags: string[] }): ProductCard {
@@ -52,8 +53,8 @@ export class ChatTools {
     await this.designTools.assertOwner(userId, designId);
   }
 
-  async execute(name: string, input: unknown, userId?: string): Promise<ChatToolResult> {
-    if (this.designTools?.definitions.some((tool) => tool.name === name)) return this.designTools.execute(name, input, userId);
+  async execute(name: string, input: unknown, userId?: string, interaction?: InteractionContext): Promise<ChatToolResult> {
+    if (this.designTools?.definitions.some((tool) => tool.name === name)) return interaction ? this.designTools.execute(name, input, userId, interaction) : this.designTools.execute(name, input, userId);
     if (!Object.hasOwn(schemas, name)) return { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
     const parsed = schemas[name as keyof typeof schemas].safeParse(input);
     // Name the offending fields (paths only, never values) so the model can correct the call.

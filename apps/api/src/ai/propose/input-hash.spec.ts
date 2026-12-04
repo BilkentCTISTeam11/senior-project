@@ -115,3 +115,21 @@ describe('S1.2 viewHeadingRad in the input hash', () => {
     expect(proposalInputHash({ ...base, viewHeadingRad: 3.142 })).toBe(proposalInputHash(base));
   });
 });
+
+describe('S1.3 destinationHint and keepItemIds in the input hash', () => {
+  const t = { ...base, moveItemIds: ['a'] };
+  const hint = { kind: 'closer', referenceId: 'b', amount: 'little' };
+  it('absent (or empty) hashes exactly as before; a hint or a keep list is its own request', () => {
+    expect(proposalInputHash({ ...t, destinationHint: undefined, keepItemIds: undefined })).toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, keepItemIds: [] })).toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, destinationHint: hint })).not.toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, destinationHint: { ...hint, amount: 'slight' } })).not.toBe(proposalInputHash({ ...t, destinationHint: hint }));
+    expect(proposalInputHash({ ...t, destinationHint: { kind: 'displacement', direction: 'left', frame: 'view', distanceM: 0.1 } })).not.toBe(proposalInputHash({ ...t, destinationHint: { kind: 'displacement', direction: 'left', frame: 'view', amount: 'little' } }));
+    expect(proposalInputHash({ ...t, keepItemIds: ['c'] })).not.toBe(proposalInputHash(t));
+  });
+  it('key order and the order of the keep list do not matter; both are ignored without moveItemIds', () => {
+    expect(proposalInputHash({ ...t, destinationHint: { amount: 'little', referenceId: 'b', kind: 'closer' } })).toBe(proposalInputHash({ ...t, destinationHint: hint }));
+    expect(proposalInputHash({ ...t, keepItemIds: ['d', 'c'] })).toBe(proposalInputHash({ ...t, keepItemIds: ['c', 'd'] }));
+    expect(proposalInputHash({ ...base, destinationHint: hint, keepItemIds: ['c'] })).toBe(proposalInputHash(base));
+  });
+});
