@@ -62,6 +62,10 @@ export class ProposeDto {
   @IsOptional() @ArrayMinSize(1) @ArrayMaxSize(MOVE_ITEM_IDS_MAX) @ArrayUnique() @IsString({ each: true }) @Length(1, 128, { each: true }) moveItemIds?: string[];
   @ApiPropertyOptional({ description: 'AI-29: targeted rearrange reference. Id of the fixed item the requested movement is relative to (never one of moveItemIds). Needs moveItemIds.' })
   @IsOptional() @IsString() @Length(1, 128) moveReferenceItemId?: string;
+  @ApiPropertyOptional({ type: [String], description: 'S1.2.1: the two fixed items of a "between" request ("between the sofa and the armchair"). Ids of items the user named, never in moveItemIds; two distinct ids. Needs moveItemIds. A single reference stays moveReferenceItemId.' })
+  @IsOptional() @IsArray() @ArrayMinSize(2) @ArrayMaxSize(2) @ArrayUnique() @IsString({ each: true }) @Length(1, 128, { each: true }) moveReferenceItemIds?: string[];
+  @ApiPropertyOptional({ description: 'S1.2: the camera\'s floor-projected look direction when the request was made, radians (the angle convention of an item\'s rotationY: forward = (sin t, cos t) in plan x/z; the viewer\'s right hand is (-cos t, sin t)). Only for a PLACE_ONLY targeted move with a view-relative direction ("a bit to the left"); without it that direction is reported unsupported, never guessed.' })
+  @IsOptional() @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(-1000) @Max(1000) viewHeadingRad?: number;
 }
 
 export class AppliedDto {

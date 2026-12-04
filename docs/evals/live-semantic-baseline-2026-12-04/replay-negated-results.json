@@ -1,0 +1,44 @@
+[
+  {
+    "key": "rel-negated-closer:tr",
+    "liveClauses": [],
+    "relationsRequests": 1,
+    "movedM": 0,
+    "otherItemsChanged": [],
+    "destinationReachingLayout": [],
+    "intentStatus": "unsupported",
+    "intentItems": [],
+    "warnings": [
+      "LAYOUT_QUALITY_FLOOR",
+      "LAYOUT_INTENT_UNRESOLVED",
+      "LAYOUT_INTENT_UNSUPPORTED"
+    ]
+  },
+  {
+    "key": "rel-negated-closer:en",
+    "liveClauses": [],
+    "relationsRequests": 1,
+    "movedM": 0.055902,
+    "otherItemsChanged": [],
+    "destinationReachingLayout": [
+      {
+        "kind": "closer",
+        "referenceId": "tv-1",
+        "amount": "default"
+      }
+    ],
+    "intentStatus": "reduced",
+    "intentItems": [
+      {
+        "itemId": "table-1",
+        "operation": "closer",
+        "preferredM": 0.2,
+        "achievedM": 0.05
+      }
+    ],
+    "warnings": [
+      "LAYOUT_QUALITY_FLOOR",
+      "LAYOUT_INTENT_REDUCED"
+    ]
+  }
+]

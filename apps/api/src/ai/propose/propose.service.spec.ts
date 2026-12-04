@@ -209,7 +209,7 @@ describe('AiProposeService.propose', () => {
 
   describe('AI-29 targeted move (moveItemIds)', () => {
     const item = (id: string) => ({ id, productId: uuid(60), variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' });
-    const withItems = { ...scene, items: [item('chair-a'), item('chair-b')] } as never;
+    const withItems = { ...scene, items: [item('chair-a'), item('chair-b'), item('table')] } as never;
     const move = (over: Partial<ProposeDto> = {}) => dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: withItems, ...over });
     const beforeFlag = process.env.AI_TARGETED_MOVE;
     beforeEach(() => { process.env.AI_TARGETED_MOVE = '1'; });
@@ -258,6 +258,16 @@ describe('AiProposeService.propose', () => {
       expect(h.pipeline.run).not.toHaveBeenCalled();
       await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b' }));
       expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b' }));
+    });
+    it('S1.2.1 moveReferenceItemIds: two distinct scene items that are not moved; both reach the pipeline (moveReferenceItemId = the first)', async () => {
+      const h = make();
+      await expect(h.service.propose('u1', designId, move({ moveReferenceItemIds: ['chair-a', 'chair-b'] }))).rejects.toMatchObject({ response: { details: { rule: 'MOVE_REFERENCE_INVALID' } } });
+      await expect(h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemIds: ['chair-a', 'chair-b'] }))).rejects.toMatchObject({ response: { details: { rule: 'MOVE_REFERENCE_INVALID' } } });
+      await expect(h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemIds: ['chair-b', 'chair-b'] }))).rejects.toMatchObject({ response: { details: { rule: 'MOVE_REFERENCE_INVALID' } } });
+      await expect(h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemIds: ['chair-b', 'ghost'] }))).rejects.toMatchObject({ response: { details: { rule: 'MOVE_ITEM_UNKNOWN' } } });
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+      await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemIds: ['chair-b', 'table'] }));
+      expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', moveReferenceItemIds: ['chair-b', 'table'] }));
     });
     it('passes the ids to the pipeline and hashes them; absent leaves the input untouched', async () => {
       const h = make();

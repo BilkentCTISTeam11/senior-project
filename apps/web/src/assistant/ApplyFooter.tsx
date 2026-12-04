@@ -3,6 +3,7 @@ import { Check, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore } from '../editor/editor.store';
 import { useAiPanelStore } from '../editor/ai-panel/ai-panel.store';
+import { describeDone, describePartial, describeReduced } from '../editor/ai/intentOutcome';
 import { ctaPrimary, ctaText } from './styles';
 
 /**
@@ -19,7 +20,7 @@ export function ApplyFooter({ outcomeKey, designId, cta, hint, applyingKey, done
   /** Shows placeholder lines while the result is being prepared (the place and rearrange cards, whose result takes seconds). */
   skeleton?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const outcome = useAiPanelStore((state) => state.replaceOutcomes[outcomeKey]);
   const applied = outcome?.status === 'applied' ? outcome : null;
   // The edit is the editor's latest history step and the scene is still exactly what it left; any later edit disables Undo.
@@ -34,6 +35,11 @@ export function ApplyFooter({ outcomeKey, designId, cta, hint, applyingKey, done
     if (current?.status === 'applying' || current?.status === 'applied') return;
     if (confirm()) useAiPanelStore.getState().setReplaceOutcome(outcomeKey, { status: 'applying' });
   };
+  // S1.2: a partial result waits as a preview in the room; Approve / Reject go to the editor hook (once, by this card's key).
+  const onDecide = (accept: boolean) => {
+    if (useAiPanelStore.getState().replaceOutcomes[outcomeKey]?.status !== 'preview') return;
+    useAiPanelStore.getState().decidePartial(outcomeKey, accept);
+  };
   const onUndo = () => {
     if (!undoable) return;
     useEditorStore.getState().undo();
@@ -46,7 +52,22 @@ export function ApplyFooter({ outcomeKey, designId, cta, hint, applyingKey, done
         <span className="flex items-center gap-1.5 font-semibold text-emerald-700"><Check aria-hidden className="size-4" />{t(doneKey)}</span>
         {undo && <button type="button" disabled={!undoable} className={`${ctaText} disabled:cursor-not-allowed disabled:opacity-50`} onClick={onUndo}>{t('assistant.design.replaceUndo')}</button>}
       </div>
+      {applied.note && applied.moves && applied.moves.length > 0 && (
+        <p data-testid={`${testId}-move-note`} className="mt-2 text-xs text-ink-700">{(applied.note === 'reduced' ? describeReduced : describeDone)(t, i18n.language, applied.moves)}</p>
+      )}
       {undo && !undoable && <p data-testid={`${testId}-undo-reason`} className="mt-2 text-xs text-ink-700">{t(inEditor ? 'assistant.design.undoStale' : 'assistant.design.undoInEditor')}</p>}
+    </div>
+  );
+  if (outcome?.status === 'preview') return (
+    <div className="mt-3" data-testid={`${testId}-preview`}>
+      <p role="status" data-testid={`${testId}-partial`} className="flex items-start gap-2 rounded-lg border border-warning-600/30 bg-warning-600/10 p-3 text-sm font-medium text-warning-800">
+        <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+        <span>{describePartial(t, i18n.language, outcome.moves)}</span>
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" data-testid={`${testId}-approve`} className={`${ctaPrimary} w-full sm:w-auto`} onClick={() => onDecide(true)}>{t('assistant.design.partialApprove')}</button>
+        <button type="button" data-testid={`${testId}-reject`} className={`${ctaText} min-h-11`} onClick={() => onDecide(false)}>{t('assistant.design.partialReject')}</button>
+      </div>
     </div>
   );
   const applying = outcome?.status === 'applying';

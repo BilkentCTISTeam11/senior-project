@@ -1,4 +1,5 @@
 import { tracedAi, type StageTrace } from '../proposal-trace';
+import { AMOUNT_GUIDANCE } from '../intent-vocabulary';
 import type { AiRequest } from '../../ai.types';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
@@ -29,13 +30,13 @@ describe('provider schemas', () => {
     expect(JSON.stringify(selectionProvider.schema)).not.toContain('pattern');
     expect(selectionProvider.schema).toMatchSnapshot();
   });
-  it('relations: typed destinations stay within the provider limits (5 unions, 10 optional parameters)', () => {
-    expect(relationsProvider.unionParams).toBe(5);
+  it('relations: typed destinations stay within the provider limits (10 unions, 10 optional parameters)', () => {
+    expect(relationsProvider.unionParams).toBe(10);
     expect(relationsProvider.optionalParams).toBe(10);
     expect(relationsProvider.schema).toMatchSnapshot();
   });
   it('repair: the same typed destination schema and provider limits', () => {
-    expect(repairProvider.unionParams).toBe(5);
+    expect(repairProvider.unionParams).toBe(10);
     expect(repairProvider.optionalParams).toBe(10);
     expect(repairProvider.schema).toMatchSnapshot();
   });
@@ -85,7 +86,12 @@ describe('AI-14: the relations prefix is pinned', () => {
     expect(relationsPrefix).toContain('never the dining table in z-centre when the sofa or the TV unit is in a zone that overlaps z-centre');
     expect(relationsPrefix).toContain('never leave the dining table between the sofa and the TV unit');
     expect(relationsPrefix).toContain('omit guessed "zone" or zone "centeredOn" hints');
-    expect(createHash('sha256').update(relationsPrefix).digest('hex')).toBe('e9695d924ebffa83bf232a6951a9d5c0801d34f39361f03f74be30424689b65d');
+    // S1.2.1: the shared TR+EN amount vocabulary, the numeric rule and the between rule (hash was ed86b859… before; updated deliberately).
+    expect(relationsPrefix).toContain(AMOUNT_GUIDANCE);
+    expect(relationsPrefix).toContain('"biraz" is "little", never "slight"');
+    expect(relationsPrefix).toContain('A number with a unit ("10 cm", "1,5 m", "20 santim") ALWAYS needs a clause with "distanceM" in metres');
+    expect(relationsPrefix).toContain('"between A and B" / "A ile B arasına" is one "between" clause');
+    expect(createHash('sha256').update(relationsPrefix).digest('hex')).toBe('d1d85adaf44fdc04bc4f114bf573b1dc37c8003dfe7e2da81dea1609a314304d');
   });
 });
 
@@ -536,8 +542,8 @@ describe('relations: tolerant parsing (AI-07 E6b)', () => {
     });
   });
 
-  it('the provider schemas are unchanged by tolerance (5 unions, 10 optional)', () => {
-    expect(relationsProvider.unionParams).toBe(5);
+  it('the provider schemas are unchanged by tolerance (10 unions, 10 optional)', () => {
+    expect(relationsProvider.unionParams).toBe(10);
     expect(relationsProvider.optionalParams).toBe(10);
     expect(repairProvider.optionalParams).toBe(10);
   });
@@ -577,6 +583,33 @@ describe('relations: spatial destinations', () => {
       { kind: 'displacement', distanceM: 0.4, referenceId: 'e1', direction: 'toward' },
     ]);
     expect(result.trimmed).toEqual([]);
+  });
+
+  it('S1.2: accepts amounts and view / world directions, strips null slots, rejects inconsistent clauses with SHAPE', () => {
+    const none = { referenceId: null, direction: null, frame: null, amount: null, distanceM: null };
+    const out = parse({ relations: [{ item: 'a1', destination: [
+      { kind: 'closer', referenceId: 'e1', amount: 'little' },
+      { kind: 'farther', referenceId: 'e1', amount: null },
+      { kind: 'displacement', ...none, direction: 'left', frame: 'view', amount: 'slight' },
+      { kind: 'displacement', ...none, direction: 'north', distanceM: 0.3 },
+    ] }] });
+    expect(out.relations[0]?.destination).toEqual([
+      { kind: 'closer', referenceId: 'e1', amount: 'little' },
+      { kind: 'farther', referenceId: 'e1' },
+      { kind: 'displacement', direction: 'left', frame: 'view', amount: 'slight' },
+      { kind: 'displacement', direction: 'north', distanceM: 0.3 },
+    ]);
+    expect(out.trimmed).toEqual([]);
+    const bad = [
+      { kind: 'displacement', ...none, direction: 'left', distanceM: 0.2, amount: 'little' },
+      { kind: 'displacement', ...none, direction: 'left', distanceM: 0.2, frame: 'world' },
+      { kind: 'displacement', ...none, direction: 'toward', distanceM: 0.2 },
+      { kind: 'displacement', ...none, amount: 'little' },
+      { kind: 'displacement', ...none, direction: 'right', distanceM: 0.2, referenceId: 'e1' },
+    ];
+    const rejected = parse({ relations: [{ item: 'a1', destination: bad.slice(0, 4) }] });
+    expect(rejected.relations[0]?.destination).toBeUndefined();
+    expect(rejected.trimmed).toEqual([{ item: 'a1', fields: ['destination'], code: 'SHAPE' }]);
   });
 });
 

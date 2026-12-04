@@ -1,12 +1,13 @@
 import { create } from 'zustand';
 import type { SceneDocument } from '@keyif/scene-schema';
 import { readChatResume, writeChatResume } from '../../assistant/chatResume';
+import type { MoveFact } from '../ai/intentOutcome';
 
 export type AiPanelView = 'home' | 'chat' | 'proposal';
 /** `cardId` is the id of the chat message that holds the card (one card per message); wall-paint, opening, place and rearrange results are keyed by it so a later identical card starts pending. */
 export type ChatPlacementIntent = { userId: string; designId: string; cardId?: string } & (
   | { kind: 'place'; productIds: string[]; note?: string }
-  | { kind: 'rearrange'; arrangeVariant?: 'different'; productIds?: string[]; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string; seatingIntent?: 'tv' | 'conversation' }
+  | { kind: 'rearrange'; arrangeVariant?: 'different'; productIds?: string[]; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string; moveReferenceItemIds?: [string, string]; seatingIntent?: 'tv' | 'conversation' }
   | { kind: 'replace'; itemId: string; productId: string }
   | { kind: 'opening_product'; openingId: string; productId: string }
   | { kind: 'remove'; itemIds: string[] }
@@ -15,7 +16,10 @@ export type ChatPlacementIntent = { userId: string; designId: string; cardId?: s
 /** Where a direct-apply card (replace, remove) stands. `before`/`after` are the scenes either side of the one undo step, so Undo is offered only while nothing else was edited. */
 export type ReplaceOutcome =
   | { status: 'applying' }
-  | { status: 'applied'; itemId: string; before: SceneDocument | null; after: SceneDocument | null }
+  /** `note` / `moves` (S1.2): what the move achieved, told under the result ('reduced': less than asked; 'done': a satisfied move). */
+  | { status: 'applied'; itemId: string; before: SceneDocument | null; after: SceneDocument | null; note?: 'reduced' | 'done'; moves?: MoveFact[] }
+  /** S1.2 partial result: the proposal is shown as a preview in the room and waits for Approve (one undo step) or Reject (nothing changes). */
+  | { status: 'preview'; moves: MoveFact[] }
   | { status: 'failed'; reason: string };
 export const replaceKey = (designId: string, itemId: string, productId: string) => `${designId}:${itemId}:${productId}`;
 /** The result key of a remove card: the design and the (sorted) ids it removes, so two cards for the same items share one result. */
@@ -55,6 +59,10 @@ interface AiPanelState {
   inlinePlacement: boolean;
   setInlinePlacement: (inline: boolean) => void;
   setBlockedPlacement: (value: ChatPlacementIntent | null) => void;
+  /** S1.2: the user's Approve / Reject of a partial preview (by the card's result key); the editor hook consumes it once. */
+  decision: { id: number; key: string; accept: boolean } | null;
+  decidePartial: (key: string, accept: boolean) => void;
+  clearDecision: (id: number) => void;
   intent: { id: number; value: ChatPlacementIntent } | null;
   show: (view: AiPanelView) => void;
   requestPlacement: (value: ChatPlacementIntent) => void;
@@ -69,6 +77,9 @@ export const useAiPanelStore = create<AiPanelState>((set, get) => ({
     return saved?.open ?? false;
   },
   rememberView: (userId, designId, open) => writeChatResume(userId, designId, { panel: { open, view: get().view === 'chat' ? 'chat' : 'home' } }),
+  decision: null,
+  decidePartial: (key, accept) => set({ decision: { id: ++nextIntent, key, accept } }),
+  clearDecision: (id) => set((state) => state.decision?.id === id ? { decision: null } : {}),
   view: 'home', intent: null, blockedPlacement: null, inlinePlacement: false, replaceOutcomes: {},
   setReplaceOutcome: (key, outcome) => set((state) => {
     const { [key]: _old, ...rest } = state.replaceOutcomes;

@@ -31,6 +31,13 @@ const proposeCalls = () => apiMock.mock.calls.filter(([path]) => String(path).en
 const proposeBodies = () => proposeCalls().map(([, options]) => (options as { body: { requestKey: string } }).body);
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
+it('S1.2.1: the between pair is per request too: any other form edit drops it', () => {
+  ai().setForm({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: ['a'], moveReferenceItemIds: ['b', 'c'] });
+  expect(ai().form.moveReferenceItemIds).toEqual(['b', 'c']);
+  ai().setForm({ brief: 'edited by hand' });
+  expect(ai().form.moveReferenceItemIds).toBeUndefined();
+});
+
 it('AI-29: a targeted move survives only the setForm that sets it; any other edit drops it', () => {
   ai().setForm({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: ['a'], moveReferenceItemId: 'b' });
   expect(ai().form.moveItemIds).toEqual(['a']);

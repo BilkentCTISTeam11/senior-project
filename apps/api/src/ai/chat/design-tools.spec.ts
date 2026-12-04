@@ -305,6 +305,42 @@ describe('owner-scoped chat design tools', () => {
       if (before === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = before;
     }
   });
+  it('S1.2.1 between: moveReferences resolves two distinct references; one reference for a between note asks, never guesses', async () => {
+    const before = process.env.AI_TARGETED_MOVE;
+    try {
+      process.env.AI_TARGETED_MOVE = '1';
+      const on = setup();
+      const sofaProduct = 'sofa-product';
+      const at = (id: string, product: string, x: number, z: number) => ({ id, productId: product, variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const });
+      on.detail.scene.items.push(at('lamp', 'lamp-product', 3, 3), at('sofa', sofaProduct, 1, 1), at('chair', productId, 4, 1));
+      on.designs.catalogFor.mockResolvedValue({ dims: new Map([[productId, { width: 1, depth: 1, height: 1, categorySlug: 'berjer' }], [sofaProduct, { width: 2, depth: 1, height: 1, categorySlug: 'kanepe' }], ['lamp-product', { width: 0.4, depth: 0.4, height: 1.6, categorySlug: 'lambader' }]]), priced: new Map() });
+      const definition = on.tools.definitions.find((d) => d.name === 'propose_rearrange')!;
+      expect(JSON.stringify(definition.input_schema)).toContain('moveReferences');
+      expect(definition.description).toContain('BETWEEN');
+      const note = 'Put the floor lamp between the sofa and the armchair.';
+      const lamp = [{ category: 'lambader', selector: 'only' }];
+      const sofaRef = { category: 'kanepe', selector: 'only' }, chairRef = { category: 'berjer', selector: 'only' };
+
+      const both = await on.tools.execute('propose_rearrange', { designId, note, moveTargets: lamp, moveReferences: [sofaRef, chairRef] }, 'owner');
+      expect(both.placement).toEqual({ kind: 'rearrange', designId, products: [], note, moveItemIds: ['lamp'], moveReferenceItemIds: ['sofa', 'chair'] });
+      // one descriptor is the old single reference; no moveReferenceItemIds
+      const single = await on.tools.execute('propose_rearrange', { designId, note: 'next to the sofa', moveTargets: lamp, moveReferences: [sofaRef] }, 'owner');
+      expect(single.placement).toEqual({ kind: 'rearrange', designId, products: [], note: 'next to the sofa', moveItemIds: ['lamp'], moveReferenceItemId: 'sofa' });
+      // the live baseline failure: a between note with one reference (or none) is a question, not a guess
+      for (const input of [{ moveReference: sofaRef }, { moveReferences: [sofaRef] }, {}]) {
+        const asked = await on.tools.execute('propose_rearrange', { designId, note, moveTargets: lamp, ...input }, 'owner');
+        expect(asked.is_error).toBe(true);
+        expect(decode(asked.content)).toMatchObject({ error: 'BETWEEN_NEEDS_TWO_REFERENCES', hint: expect.stringContaining('moveReferences') });
+        expect(asked.placement).toBeUndefined();
+      }
+      // the same item twice is not two references; a moved item is never a reference; an ambiguous one asks
+      expect(decode((await on.tools.execute('propose_rearrange', { designId, note, moveTargets: lamp, moveReferences: [sofaRef, sofaRef] }, 'owner')).content)).toMatchObject({ error: 'REFERENCES_NOT_DISTINCT' });
+      expect(decode((await on.tools.execute('propose_rearrange', { designId, note, moveTargets: lamp, moveReferences: [sofaRef, { category: 'lambader', selector: 'only' }] }, 'owner')).content)).toMatchObject({ error: 'TARGET_NOT_FOUND' });
+      expect((await on.tools.execute('propose_rearrange', { designId, note, moveTargets: lamp, moveReferences: [sofaRef, chairRef, chairRef] }, 'owner')).is_error).toBe(true);
+    } finally {
+      if (before === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = before;
+    }
+  });
   it('refuses rearrangement of an empty design', async () => {
     const { tools, designs } = setup();
     const result = await tools.execute('propose_rearrange', { designId }, 'owner');

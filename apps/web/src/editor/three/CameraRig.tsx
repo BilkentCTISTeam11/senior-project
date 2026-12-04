@@ -3,6 +3,7 @@ import { OrbitControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { registerKitchenCamera } from '../kitchenCamera';
+import { registerViewCamera } from '../viewHeading';
 import { MathUtils, type OrthographicCamera, type PerspectiveCamera, Vector3 } from 'three';
 import { type RoomDocument } from '@keyif/scene-schema';
 import { elevationCamera } from '@keyif/scene-engine';
@@ -89,6 +90,8 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const mutableCamera = useRef(camera);
   // CV3-05a3: the toolbar's and keys' screen direction along a run.
   useEffect(() => registerKitchenCamera(() => mutableCamera.current), []);
+  // S1.2: the chat placement request reads the view direction from the live camera.
+  useEffect(() => registerViewCamera(() => mutableCamera.current), []);
   const request = useEditorStore((s) => s.cameraRequest);
   const selectedId = useEditorStore((s) => s.selectedId);
   const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);

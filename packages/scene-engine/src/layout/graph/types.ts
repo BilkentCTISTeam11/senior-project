@@ -4,7 +4,7 @@ import type { Range } from '../designStandards';
 import type { LayoutQualityReport, QualityContext, QualityRuleId, QualityUnit, QualityViolation } from '../functionalQuality';
 import type { GroupType } from '../groups';
 import type { LayoutKind, UseZoneSpec } from '../kinds';
-import type { LayoutRelation } from '../relations';
+import type { LayoutRelation, Prohibition } from '../relations';
 import type { LayoutResult } from '../types';
 
 /**
@@ -774,6 +774,12 @@ export interface ObjectiveKey {
   regressions: number;
   /** L4: round(sum over cells of familyWeight * floorAgg / epsilon.floorExcess) (quantised saturated units). */
   floorExcessQ: number;
+  /**
+   * S1.2 (targeted mode): sum over the request's vague clauses of |achieved - preferred| movement, quantised to 1 cm. Compared after the
+   * floor and completeness levels and before comfort, so floor and safety always dominate and, among otherwise equal candidates, the
+   * movement closest to the preferred amount wins over the least movement. Absent = 0.
+   */
+  intentPreferenceQ?: number;
   /** L5 comfort + aesthetic: sum over cells of familyWeight * agg (saturated units, >= 0; floor terms included). Near-tie set, not lexicographic. */
   comfort: number;
   /** L6 movement: mean over in-scope items present in baseline and candidate of s(dist / unit.m + angleDeg / unit.deg); 0 if none. */
@@ -798,12 +804,29 @@ export interface ObjectiveCell {
   floor: number;
 }
 
+/**
+ * S1.2: what one movement clause achieved, measured against the baseline pose. Metres. `requestedM` is an explicit number the user
+ * gave, `preferredM` the provisional preference target of a vague amount; `achievedM` is the footprint-gap progress (closer / farther),
+ * the final gap (distance) or the movement along the clause's direction (displacement); 0 when it could not be measured.
+ */
+export interface IntentMeasure {
+  itemId: string;
+  operation: 'closer' | 'farther' | 'distance' | 'displacement';
+  frame?: 'view' | 'world' | 'reference';
+  direction?: string;
+  requestedM?: number;
+  preferredM?: number;
+  achievedM: number;
+}
+export type IntentStatus = 'satisfied' | 'reduced' | 'partial' | 'unsupported' | 'infeasible' | 'unresolved';
+export interface IntentOutcome { status: IntentStatus; items: IntentMeasure[] }
+
 /** Explainable breakdown of one candidate's objective, level by level (trace and honest report; never re-read by selection). */
 export interface ObjectiveBreakdown {
   /** L1: the solver status, lost baseline ids, new BLOCK keys and newly unreachable opening ids. */
   validity: { status: 'COMPLETE' | 'PARTIAL' | 'INVALID_INPUT' | 'BASELINE_BLOCKED'; lostIds: string[]; newBlocks: string[]; newUnreachable: string[] };
   /** L2: offending item ids per restriction. */
-  restrictions: { lockedMoved: string[]; targetedLeak: string[]; displacementCap: string[] };
+  restrictions: { lockedMoved: string[]; targetedLeak: string[]; displacementCap: string[]; /** S1.2.1: targets that violate a user prohibition (noMove / notCloser / notFarther / notDirection). */ prohibited?: string[] };
   /** L3: placed / total / missing ids per class; `excluded` = reserved compatibility field, empty. */
   completeness: {
     required: { placed: number; total: number; missing: string[] };
@@ -812,6 +835,8 @@ export interface ObjectiveBreakdown {
     requestUnmet?: 'TARGET_NOT_MOVED' | 'NO_CHANGE' | 'REFERENCE_UNSATISFIED' | 'UNSUPPORTED_DESTINATION' | 'INFEASIBLE_DESTINATION';
     targetStatus?: 'satisfied' | 'partial' | 'unsupported' | 'unmet' | 'infeasible';
     unsupportedPredicates?: readonly string[];
+    /** S1.2: the measured movement of each destination clause of the targeted items (absent when none). */
+    intent?: readonly IntentMeasure[];
   };
   /** L4: `cells` as `groupKey|family`; `regressions` as edge ids; `excess` = unquantised sum behind `floorExcessQ`. */
   floor: { cells: string[]; subjects: number; regressions: string[]; excess: number };
@@ -866,13 +891,13 @@ export interface LayoutObjective {
  * 'floor'. Then 'comfort' (outside the near-tie set), 'baselineNearTie' (good baseline kept inside its margin), 'displacement' (L6 inside
  * the near-tie set), 'id' (pose-hash id tiebreak), 'tie' (identical pose: same id).
  */
-export type ObjectiveLevel = 'validity' | 'restrictions' | 'completeness' | 'floor' | 'comfort' | 'baselineNearTie'
+export type ObjectiveLevel = 'validity' | 'restrictions' | 'completeness' | 'floor' | 'intent' | 'comfort' | 'baselineNearTie'
   | 'displacement' | 'id' | 'tie';
 
 /** Rationale codes of a selection (design 5.2). ASCII, capture-safe. */
 export type ObjectiveRationale =
   | 'ONLY_CANDIDATE' | 'LEVEL_VALIDITY' | 'LEVEL_RESTRICTIONS' | 'LEVEL_REQUEST' | 'LEVEL_COMPLETENESS' | 'LEVEL_FLOOR' | 'LEVEL_REGRESSION'
-  | 'LEVEL_COMFORT' | 'NEAR_TIE_BASELINE' | 'NEAR_TIE_DISPLACEMENT' | 'ID_TIEBREAK' | 'NO_ACCEPTABLE_BASELINE' | 'NO_ACCEPTABLE_BEST'
+  | 'LEVEL_INTENT' | 'LEVEL_COMFORT' | 'NEAR_TIE_BASELINE' | 'NEAR_TIE_DISPLACEMENT' | 'ID_TIEBREAK' | 'NO_ACCEPTABLE_BASELINE' | 'NO_ACCEPTABLE_BEST'
   | 'UNCERTAIN_DEMOTED' | 'LAZY_EXPANDED';
 
 /**
@@ -889,6 +914,17 @@ export interface LayoutComparison {
 }
 
 /**
+ * S1.2.1 contract: the semantic safety state of a targeted request. `prohibitions` come from the brief (see `Prohibition`); `recovery`
+ * is set by the API when the request cannot be carried out safely (a model clause contradicts a prohibition, the instruction is
+ * contradictory or ambiguous): the selector then treats every target as `noMove`, so the scene is preserved. The object is a LIVE
+ * holder owned by the API (created with the policy, completed when the relations answer is known); the engine only reads it.
+ */
+export interface IntentSafety {
+  prohibitions: readonly Prohibition[];
+  recovery?: { reason: string; detail?: string };
+}
+
+/**
  * Phase 3/4: what a selection or search must keep (design 2.3). Built by `preservationPolicyOf(intent, input)` in the API. Phase 2 fields
  * are kept unchanged; the Phase 3 fields follow.
  */
@@ -896,7 +932,8 @@ export interface PreservationPolicy {
   /** Never move (= intent.lockedIds). Moving one beyond `lockedPoseEpsM` / `lockedPoseEpsRad` is an L2 breach. */
   locked: ReadonlySet<string>;
   /** targeted mode: only `ids` (and their children) may move, judged against `referenceId`; any other move is an L2 `targetedLeak`. */
-  targeted?: { ids: ReadonlySet<string>; referenceId?: string };
+  /** `implicitNear: false` (S1.2): the request negated a movement, so the reference adds no implicit proximity requirement. */
+  targeted?: { ids: ReadonlySet<string>; referenceId?: string; implicitNear?: boolean; safety?: IntentSafety };
   /** An edge ok at baseline that turns floor counts in L4 `regressions` (= !requireChange). Not a veto (O4). */
   preserveSatisfiedEdges: boolean;
   /** Per-node displacement cap in metres. Reserved: Phase 3 never sets it. */
@@ -1011,6 +1048,12 @@ export interface CandidateInput<P = unknown> {
 
 /** Per-selection context of the objective (design 3.2). The graph itself is built by the caller with `DEFAULT_GRAPH_OPTIONS` (O6). */
 export interface ObjectiveContext {
+  /**
+   * S1.2: the camera's floor-projected look direction at request time, radians, same angle convention as `PlacedItem.rotationY`: the
+   * forward vector is (sin t, cos t) in plan (x, z), and the viewer's right hand is (-cos t, sin t) (facing +z, right is -x). Without it
+   * a view-frame destination ('left' / 'right' / 'forward' / 'backward') is unsupported; it is never guessed.
+   */
+  viewHeadingRad?: number;
   targetRelations?: readonly LayoutRelation[];
   targetZones?: readonly { id: string; polygon: Vec2[] }[];
   room: RoomDocument;

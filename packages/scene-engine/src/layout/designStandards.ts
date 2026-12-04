@@ -204,6 +204,16 @@ export const DESIGN_STANDARDS = deepFreeze({
   targeted: {
     /** "Next to" in a targeted move (footprint edge gap): one hard walkway; anything farther has a walkway between the two items. */
     nextToMaxGapM: 0.6,
+    /**
+     * S1.2 (owner decision): how far a VAGUE comparative or directional request moves, in metres of footprint-gap progress ("closer",
+     * "farther") or of displacement ("a bit to the left"), keyed by the clause's `amount` (absent = `default`). PROVISIONAL preference
+     * targets, NOT hard minimums: the request is met at TARGET_PROGRESS_M (5 mm) of progress; the selector merely prefers the candidate
+     * whose achieved movement is closest to the target, after restrictions, completeness and the floor, before comfort. Explicit numeric
+     * requests ("10 cm", "1.5 m away") never use these values.
+     */
+    comparativeStepM: { slight: 0.05, little: 0.10, default: 0.20, significant: 0.30 },
+    /** An achieved movement below this share of the preferred target is reported `reduced` (the request is still met). */
+    reducedBelowShare: 0.8,
   },
 } as const);
 export type DesignStandards = typeof DESIGN_STANDARDS;

@@ -567,8 +567,9 @@ export const useAiStore = create<AiState>()((set, get) => {
             ...(modeChanged ? { moveConsent: false, pins: [] } : {}),
             // A chat targeted move is per request: any other form edit drops it (the chat intent sets it with its own patch).
             moveItemIds: undefined,
-            arrangeVariant: undefined, moveReferenceItemId: undefined,
+            arrangeVariant: undefined, moveReferenceItemId: undefined, moveReferenceItemIds: undefined,
             seatingIntent: undefined,
+            viewHeadingRad: undefined,
             ...patch,
           },
         };
@@ -816,7 +817,7 @@ export const useAiStore = create<AiState>()((set, get) => {
         phase: 'idle',
         applied: null,
         proposal: null,
-        form: { ...s.form, mode: 'PLACE_ONLY', moveConsent: false, moveItemIds: undefined, arrangeVariant: undefined, moveReferenceItemId: undefined, seatingIntent: undefined, pins: unique.slice(0, PIN_MAX) },
+        form: { ...s.form, mode: 'PLACE_ONLY', moveConsent: false, moveItemIds: undefined, arrangeVariant: undefined, moveReferenceItemId: undefined, moveReferenceItemIds: undefined, seatingIntent: undefined, pins: unique.slice(0, PIN_MAX) },
       }));
     },
 

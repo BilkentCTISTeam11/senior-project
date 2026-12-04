@@ -16,6 +16,7 @@ import { curtainedWindowIds } from '../propose/code-placed';
 import { seatingGroupsEnabled } from '../propose/seating-group';
 import { doorCentres, nearestDoorM, REFERENCE_SELECTORS, resolveReference, resolveTargets, TARGET_SELECTORS, type ResolveContext, type ResolveFailure } from '../propose/target-resolver';
 import { MOVE_ITEM_IDS_MAX, targetedMoveEnabled } from '../propose/targeted-move';
+import { betweenBrief } from '../propose/semantic-contract';
 import { REMOVE_ITEMS_MAX, resolveRemoval, restingOn } from './remove-items';
 import { fold, relevanceWords } from './search-expansion';
 import { curtainAdvice, fitReport, isInterior, listOpenings, OPENING_WHICH, openingSpecView, resolveOpening, verdictRank, type AnyOpening, type OpeningSpecRow } from './opening-chat';
@@ -44,6 +45,11 @@ const targetedFields = {
   moveTargets: z.array(z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(TARGET_SELECTORS) }).strict()).min(1).max(MOVE_ITEM_IDS_MAX).optional(),
   /** The fixed item the move refers to, described the same way or by itemId. Never one of the moved items. */
   moveReference: z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(REFERENCE_SELECTORS) }).strict().optional(),
+  /**
+   * S1.2.1: a BETWEEN request ("put the lamp between the sofa and the armchair") names TWO fixed items, described like `moveReference`.
+   * Exactly two entries; the server resolves each one (never the same item twice, never a moved one) and never invents a missing one.
+   */
+  moveReferences: z.array(z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(REFERENCE_SELECTORS) }).strict()).min(1).max(2).optional(),
   /** An empty string from the model means "not given" (live test: "" made the whole call INVALID_TOOL_INPUT). */
   moveReferenceItemId: z.preprocess((value) => (typeof value === 'string' && value.trim() === '' ? undefined : value), z.string().min(1).max(128).optional()),
 };
@@ -112,7 +118,7 @@ const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
   RETAIL: ['dolap', 'yemek-masasi', 'sandalye', 'ray-spot'],
 };
 /** Targeted-move guidance, appended to the rearrange description only with AI_TARGETED_MOVE. */
-const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveTargets, a list of {category, selector}: category = the category value get_my_design shows for the item (berjer, kanepe, ...), selector = only (the single item of that category), all, nearest_door, farthest_door, nearest_window, farthest_window, nearest_tv or farthest_tv. Do NOT pick an itemId yourself and do not guess which of two identical items is meant: the server measures the room and resolves it. When the user says where it goes relative to another item ("next to the other armchair") also give moveReference {category, selector} (selector other = the other item of that category that is not moving). If the answer is ITEM_AMBIGUOUS, ask the user ONE short question using the candidates (atM, nearestDoorM) and call again after they answer. moveItemIds (itemId values from get_my_design) is only a fallback when no descriptor fits; when both are given the descriptor wins. ALWAYS put the user\'s instruction in note (required with moveTargets or moveItemIds, max 200 characters). Preserve comparisons, amounts, direction and all named references, for example "between the sofa and TV, closer to the TV". Only the resolved items move; every other item stays exactly where it is. Never use these for tidy or fix-layout requests of the whole room, and never list items the user did not name. For "in line with the window" moves, pass the wording verbatim in note (for example "table in line with the window") so the arrangement step can handle it.';
+const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveTargets, a list of {category, selector}: category = the category value get_my_design shows for the item (berjer, kanepe, ...), selector = only (the single item of that category), all, nearest_door, farthest_door, nearest_window, farthest_window, nearest_tv or farthest_tv. Do NOT pick an itemId yourself and do not guess which of two identical items is meant: the server measures the room and resolves it. When the user says where it goes relative to another item ("next to the other armchair") also give moveReference {category, selector} (selector other = the other item of that category that is not moving). BETWEEN ("put the lamp between the sofa and the armchair"): give moveReferences, a list of exactly TWO {category, selector} for both items (never moveReference alone); if you cannot name the second item ask the user, do not guess. If the answer is ITEM_AMBIGUOUS, ask the user ONE short question using the candidates (atM, nearestDoorM) and call again after they answer. moveItemIds (itemId values from get_my_design) is only a fallback when no descriptor fits; when both are given the descriptor wins. ALWAYS put the user\'s instruction in note (required with moveTargets or moveItemIds, max 200 characters). Preserve comparisons, amounts, direction and all named references, for example "between the sofa and TV, closer to the TV". Only the resolved items move; every other item stays exactly where it is. Never use these for tidy or fix-layout requests of the whole room, and never list items the user did not name. For "in line with the window" moves, pass the wording verbatim in note (for example "table in line with the window") so the arrangement step can handle it.';
 const descriptionFor = (name: keyof typeof schemas) => (name === 'propose_rearrange' && targetedMoveEnabled() ? descriptions[name] + TARGETED_MOVE_HINT + ' If the user asks to move an existing item and add products in the same message, call propose_rearrange once with the move fields and addProductIds (public product UUIDs, repeat a UUID for quantity, at most 12 IDs and 6 distinct products).' : descriptions[name]);
 /** A paint this close to the requested colour counts as the same colour. */
 const EXACT_DELTA_E = 2.5;
@@ -313,7 +319,10 @@ export class ChatDesignTools {
           note: 'Pending card only: the wall changes when the user applies it in the editor. The scene has no free colour, so this is the nearest available paint (deltaE: 2 = just noticeable, 10 = clearly different shade). `match` is exact, close or rough: for a rough match tell the user plainly that the shade differs and offer to pick another.' }), placement };
       }
       if (name === 'propose_rearrange') {
-        const { note: givenNote, intent, arrangeVariant, moveItemIds: namedIds, moveTargets, moveReference, moveReferenceItemId: givenReferenceId, addProductIds } = rearrangeFullInput.parse(parsed.data);
+        const { note: givenNote, intent, arrangeVariant, moveItemIds: namedIds, moveTargets, moveReference: singleReference, moveReferences, moveReferenceItemId: givenReferenceId, addProductIds } = rearrangeFullInput.parse(parsed.data);
+        // S1.2.1: `moveReferences` (one or two descriptors) wins over the single `moveReference`; two of them are a between request.
+        const referenceList = moveReferences ?? (singleReference ? [singleReference] : []);
+        const moveReference = referenceList[0];
         const fail = (error: string, extra: Record<string, unknown> = {}) => ({ content: untrustedData({ error, ...extra }), is_error: true });
         if (addProductIds?.length && !(namedIds || moveTargets)) {
           return fail('ADD_NEEDS_TARGETS', { hint: 'Use propose_placement to add products alone. For a combined change, name the existing item to move and include its move target.' });
@@ -347,21 +356,32 @@ export class ChatDesignTools {
           moveItemIds = resolved.itemIds;
         }
         let moveReferenceItemId = namedReferenceId;
-        if (moveReference && ctx) {
-          const resolved = resolveReference(ctx, moveReference, moveItemIds ?? []);
-          if (!resolved.ok) return refuse(resolved);
-          if (namedReferenceId && namedReferenceId !== resolved.itemIds[0]) {
-            this.logger.warn({ code: 'AI_MOVE_REFERENCE_DISAGREE', modelId: namedReferenceId, resolvedId: resolved.itemIds[0], descriptor: moveReference });
+        let moveReferenceItemIds: [string, string] | undefined;
+        if (referenceList.length && ctx) {
+          const resolvedIds: string[] = [];
+          for (const descriptor of referenceList) {
+            const resolved = resolveReference(ctx, descriptor, moveItemIds ?? []);
+            if (!resolved.ok) return refuse(resolved);
+            resolvedIds.push(resolved.itemIds[0]!);
           }
-          moveReferenceItemId = resolved.itemIds[0];
+          if (namedReferenceId && namedReferenceId !== resolvedIds[0]) {
+            this.logger.warn({ code: 'AI_MOVE_REFERENCE_DISAGREE', modelId: namedReferenceId, resolvedId: resolvedIds[0], descriptor: moveReference });
+          }
+          // Two descriptors that name the same item are not two references: say so, never pretend (and never drop one).
+          if (resolvedIds.length === 2 && resolvedIds[0] === resolvedIds[1]) return fail('REFERENCES_NOT_DISTINCT', { hint: 'The two references resolve to the same item. Describe two different items (for example by category and nearest_door / nearest_tv) or ask the user which two they mean.' });
+          if (resolvedIds.length === 2) moveReferenceItemIds = [resolvedIds[0]!, resolvedIds[1]!]; else moveReferenceItemId = resolvedIds[0];
         }
-        if (moveReferenceItemId && !known(moveReferenceItemId)) return fail('ITEM_NOT_FOUND');
-        if (moveReferenceItemId && moveItemIds?.includes(moveReferenceItemId)) return fail('REFERENCE_IS_TARGET');
+        if ([moveReferenceItemId, ...(moveReferenceItemIds ?? [])].some((id) => id && !known(id))) return fail('ITEM_NOT_FOUND');
+        if ([moveReferenceItemId, ...(moveReferenceItemIds ?? [])].some((id) => id && moveItemIds?.includes(id))) return fail('REFERENCE_IS_TARGET');
+        // A between request needs two references. With fewer the server cannot know the second: ask, never guess (live baseline 2026-12-04: the second reference was dropped).
+        if (moveItemIds && betweenBrief(note ?? '') && !moveReferenceItemIds) {
+          return fail('BETWEEN_NEEDS_TWO_REFERENCES', { hint: 'The request puts the item BETWEEN two items but only one reference was given. Call again with moveReferences, a list of exactly two {category, selector} (the two items named), or ask the user which two items they mean.' });
+        }
         const details = await Promise.all([...new Set(addProductIds)].map((productId) => this.products.detailForAiById(productId)));
         const asOpening = details.find((product) => product.opening);
         if (asOpening) return openingAsItem(asOpening.id);
         const products = details.map((product) => productCardWithQuantity(product, addProductIds ?? []));
-        const placement: Placement = { designId, kind: 'rearrange', products, ...(arrangeVariant ? { arrangeVariant } : {}), ...(note ? { note } : {}), ...(seatingIntent ? { seatingIntent } : {}), ...(moveItemIds ? { moveItemIds } : {}), ...(moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}) };
+        const placement: Placement = { designId, kind: 'rearrange', products, ...(arrangeVariant ? { arrangeVariant } : {}), ...(note ? { note } : {}), ...(seatingIntent ? { seatingIntent } : {}), ...(moveItemIds ? { moveItemIds } : {}), ...(moveItemIds && moveReferenceItemIds ? { moveReferenceItemIds } : moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}) };
         return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
       }
       if (name === 'propose_remove') {

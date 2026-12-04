@@ -79,6 +79,19 @@ describe('AI-29 moveReferenceItemId in the input hash', () => {
   });
 });
 
+describe('S1.2.1 moveReferenceItemIds (between) in the input hash', () => {
+  it('absent hashes as before; the pair is order-insensitive, a different pair is a different request; ignored without moveItemIds', () => {
+    const t = { ...base, mode: 'PLACE_ONLY', allowMoveManual: true, moveItemIds: ['a'] };
+    expect(proposalInputHash({ ...t, moveReferenceItemIds: undefined })).toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, moveReferenceItemIds: ['b', 'c'] })).not.toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, moveReferenceItemIds: ['b', 'c'] })).toBe(proposalInputHash({ ...t, moveReferenceItemIds: ['c', 'b'] }));
+    expect(proposalInputHash({ ...t, moveReferenceItemIds: ['b', 'c'] })).not.toBe(proposalInputHash({ ...t, moveReferenceItemIds: ['b', 'd'] }));
+    expect(proposalInputHash({ ...t, moveReferenceItemIds: ['b', 'c'] })).not.toBe(proposalInputHash({ ...t, moveReferenceItemId: 'b' }));
+    const whole = { ...base, mode: 'PLACE_ONLY', allowMoveManual: true };
+    expect(proposalInputHash({ ...whole, moveReferenceItemIds: ['b', 'c'] })).toBe(proposalInputHash(whole));
+  });
+});
+
 describe('AI-24 image hash boundary', () => {
   it('hashes ordered final-image digests only; absent/empty photos retain text-only receipt identity', () => {
     const a = 'a'.repeat(64), b = 'b'.repeat(64);
@@ -90,5 +103,15 @@ describe('AI-24 image hash boundary', () => {
     Object.defineProperty(untrusted, 'images', { get: () => { throw new Error('Image bytes must never be read by the hash'); } });
     expect(proposalInputHash(untrusted)).toBe(expected);
     expect(() => proposalInputHash({ ...base, imageDigests: ['RAW_PHOTO_BASE64'] })).toThrow('Invalid image digest');
+  });
+});
+
+describe('S1.2 viewHeadingRad in the input hash', () => {
+  const t = { ...base, moveItemIds: ['a'] };
+  it('changes the hash of a targeted move, is rounded to a millimetre of radian, and is ignored without moveItemIds', () => {
+    expect(proposalInputHash({ ...t, viewHeadingRad: undefined })).toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, viewHeadingRad: 3.142 })).not.toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, viewHeadingRad: 3.1420004 })).toBe(proposalInputHash({ ...t, viewHeadingRad: 3.142 }));
+    expect(proposalInputHash({ ...base, viewHeadingRad: 3.142 })).toBe(proposalInputHash(base));
   });
 });

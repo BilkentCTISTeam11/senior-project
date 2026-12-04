@@ -98,6 +98,27 @@ export interface AiSuggestion {
   priceDeltaTry: number;
 }
 
+export type AiIntentStatus = 'satisfied' | 'reduced' | 'partial' | 'unsupported' | 'infeasible' | 'unresolved' | 'recovery_needed';
+/** S1.2.1: why a targeted request needs a follow-up question (nothing moved). */
+export const RECOVERY_REASONS = ['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER'] as const;
+export type AiRecoveryReason = (typeof RECOVERY_REASONS)[number];
+export interface AiIntentOutcomeItem {
+  itemId: string;
+  operation: string;
+  frame?: 'view' | 'world' | 'reference';
+  direction?: string;
+  /** Metres. `requestedM` / `preferredM` (the target) and `achievedM` are the same quantity. */
+  requestedM?: number;
+  preferredM?: number;
+  achievedM: number;
+}
+export interface AiIntentOutcome {
+  status: AiIntentStatus;
+  items: AiIntentOutcomeItem[];
+  /** S1.2.1: set with `recovery_needed` only. */
+  recovery?: { reason: AiRecoveryReason; detail?: string };
+}
+
 export interface AiProposal {
   proposalId: string;
   replayed: boolean;
@@ -120,6 +141,8 @@ export interface AiProposal {
   slots: AiSlot[];
   unplaced: AiUnplaced[];
   warnings: { code: string; itemIds: string[] }[];
+  /** S1.2: what the layout did for the requested move (absent on older receipts and for requests without a move command). */
+  intentOutcome?: AiIntentOutcome;
   unlitFixtureItemIds: string[];
   /** AI-07 E6e: wishes the catalogue cannot express. Server-sanitised display text; always rendered as plain text. */
   unmet?: string[];
@@ -194,8 +217,12 @@ export interface ProposeBody {
   moveItemIds?: string[];
   arrangeVariant?: 'different';
   moveReferenceItemId?: string;
+  /** S1.2.1: the two fixed items of a between request (sent instead of `moveReferenceItemId`). */
+  moveReferenceItemIds?: [string, string];
   /** AI-29: seating intent of a rearrange ('tv' | 'conversation'; absent = auto). */
   seatingIntent?: 'tv' | 'conversation';
+  /** S1.2: the camera's floor-projected look direction at request time (`PlacedItem.rotationY` convention); chat placement only, omitted when unknown. */
+  viewHeadingRad?: number;
   /** AI-15: the UI language for the designer notes; part of the server's request hash (tr hashes like no locale). */
   locale?: AiNoteLocale;
   scene: SceneDocument;

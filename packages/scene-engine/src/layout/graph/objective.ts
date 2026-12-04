@@ -21,7 +21,7 @@ import { appendLayoutVolumeIssues, isUnsafeLayoutIssue, layoutUnreachableOpening
 import { evaluateRelationGraph } from './evaluate';
 import { edgeIdOf } from './graph';
 import { stableJSON } from './hash';
-import { evaluateDestination, TARGET_PROGRESS_M } from './intent';
+import { evaluateDestination, heldStill, prohibitionBreach, TARGET_PROGRESS_M } from './intent';
 import { RANK } from './measures';
 import { OBJECTIVE_CONFIG, validateObjectiveConfig } from './objective.config';
 import { comparePair } from './select';
@@ -29,12 +29,14 @@ import { TEMPLATE_INDEX, templateById } from './templates';
 import { classify } from './tiers';
 import type {
   CandidateInput, EdgeResult, EvidenceCode, GraphEvaluation, IntendedEdge, LayoutComparison, LayoutObjective, ObjectiveBreakdown,
-  ObjectiveCell, ObjectiveConfig, ObjectiveContext, ObjectiveDemotion, ObjectiveFamily, ObjectiveKey,
+  IntentMeasure, ObjectiveCell, ObjectiveConfig, ObjectiveContext, ObjectiveDemotion, ObjectiveFamily, ObjectiveKey,
   ObjectiveTerm, PreparedObjective, PreservationPolicy, RelationGraph, RelationTemplate,
 } from './types';
 
 export { OBJECTIVE_CONFIG, validateObjectiveConfig } from './objective.config';
 
+/** S1.2: the intent-preference level is quantised to 1 cm of |achieved - preferred| movement. */
+const INTENT_PREFERENCE_EPS_M = 0.01;
 const lexical = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const isGroupId = (id: string) => id.startsWith('g:');
 const NON_NODE = new Set(['room', 'wall']);
@@ -345,6 +347,17 @@ export function layoutObjectiveOf(
     for (const it of candidate.scene.items) if (!underTarget(ix.baseItems.get(it.id) ?? it) && !policy.locked.has(it.id) && moved(it.id, P.lockedPoseEpsM, P.lockedPoseEpsRad)) targetedLeak.push(it.id);
     targetedLeak.sort(lexical);
   }
+  // S1.2.1: a user prohibition (noMove / notCloser / notFarther / notDirection) is a restriction, never a preference: a candidate that
+  // violates one can never win, so the baseline (or a candidate that obeys) stays. Only targets are judged (the rest is locked).
+  const safety = policy.scopeMode === 'targeted' ? policy.targeted?.safety : undefined;
+  const prohibited: string[] = [];
+  if (safety && policy.targeted) {
+    for (const id of policy.targeted.ids) {
+      if (!ix.baseItems.has(id) || !items.has(id)) continue;
+      if (prohibitionBreach(ctx, candidate.scene, id, safety, policy.targeted.referenceId, moved(id, P.lockedPoseEpsM, P.lockedPoseEpsRad))) prohibited.push(id);
+    }
+    prohibited.sort(lexical);
+  }
   const displacementCap = Object.entries(policy.maxDisplacementM ?? {})
     .filter(([id, cap]) => { const a = ix.baseItems.get(id), b = items.get(id); return !!a && !!b && moveOf(a, b, polygon).m > cap + 1e-9; })
     .map(([id]) => id).sort(lexical);
@@ -361,10 +374,21 @@ export function layoutObjectiveOf(
   let requestUnmet: Completeness['requestUnmet'];
   let targetStatus: Completeness['targetStatus'];
   const unsupportedPredicates = new Set<string>();
+  const intentMeasures: IntentMeasure[] = [];
+  let preferenceErrorM = 0;
   if (policy.scopeMode === 'targeted' && policy.targeted) {
-    const targets = [...policy.targeted.ids].filter(id => ix.baseItems.has(id) && items.has(id));
-    const evaluations = targets.map(id => evaluateDestination(ctx, candidate.scene, id, policy.targeted?.referenceId));
-    for (const evaluation of evaluations) for (const field of evaluation.unsupportedPredicates) unsupportedPredicates.add(field);
+    const present = [...policy.targeted.ids].filter(id => ix.baseItems.has(id) && items.has(id));
+    // S1.2.1: a target that is held still (noMove / recovery) has no destination to evaluate; staying put is what was asked.
+    const held = heldStill(safety);
+    const targets = held ? [] : present;
+    // A prohibition removes the implicit proximity to the reference: "do not move it closer" must never add "near the reference".
+    const implicitNear = policy.targeted.implicitNear === false || !!safety?.prohibitions.length ? undefined : policy.targeted.referenceId;
+    const evaluations = targets.map(id => evaluateDestination(ctx, candidate.scene, id, implicitNear));
+    for (const evaluation of evaluations) {
+      for (const field of evaluation.unsupportedPredicates) unsupportedPredicates.add(field);
+      intentMeasures.push(...evaluation.measures);
+      preferenceErrorM += evaluation.preferenceErrorM;
+    }
     const statuses = evaluations.map(e => e.status);
     if (statuses.includes('infeasible')) {
       targetStatus = 'infeasible';
@@ -372,7 +396,7 @@ export function layoutObjectiveOf(
     } else if (statuses.includes('unsupported')) {
       targetStatus = 'unsupported';
       requestUnmet = 'UNSUPPORTED_DESTINATION';
-    } else if (statuses.some(status => status !== 'satisfied') || !targets.length) {
+    } else if (statuses.some(status => status !== 'satisfied') || (!targets.length && !held)) {
       targetStatus = statuses.some(status => status === 'satisfied' || status === 'partial') ? 'partial' : 'unmet';
       requestUnmet = 'REFERENCE_UNSATISFIED';
     } else if (policy.requireChange && targets.some(id => !ctx.targetRelations?.find(r => r.item === id)?.destination?.length
@@ -397,7 +421,7 @@ export function layoutObjectiveOf(
   const key: ObjectiveKey = {
     invalid,
     newHardIssues: newBlocks.length + newUnreachable.length,
-    restrictionBreaches: lockedMoved.length + targetedLeak.length + displacementCap.length,
+    restrictionBreaches: lockedMoved.length + targetedLeak.length + displacementCap.length + prohibited.length,
     requestUnmet: requestUnmet ? 1 : 0,
     missingRequired: missingRequired.length,
     missingOptional: missingOptional.length,
@@ -406,12 +430,13 @@ export function layoutObjectiveOf(
     floorSubjects: floorTerms.length,
     regressions: regressions.length,
     floorExcessQ: quantise(floorExcess, config.epsilon.floorExcess),
+    intentPreferenceQ: quantise(preferenceErrorM, INTENT_PREFERENCE_EPS_M),
     comfort: clean(comfort),
     displacement,
   };
   const breakdown: ObjectiveBreakdown = {
     validity: { status: candidate.status, lostIds, newBlocks, newUnreachable },
-    restrictions: { lockedMoved, targetedLeak, displacementCap },
+    restrictions: { lockedMoved, targetedLeak, displacementCap, ...(prohibited.length ? { prohibited } : {}) },
     completeness: {
       required: { placed: ix.required.length - missingRequired.length, total: ix.required.length, missing: missingRequired },
       optional: { placed: ix.optional.length - missingOptional.length, total: ix.optional.length, missing: missingOptional.map(([id]) => id) },
@@ -419,6 +444,7 @@ export function layoutObjectiveOf(
       ...(requestUnmet ? { requestUnmet } : {}),
       ...(targetStatus ? { targetStatus } : {}),
       ...(unsupportedPredicates.size ? { unsupportedPredicates: [...unsupportedPredicates].sort(lexical) } : {}),
+      ...(intentMeasures.length ? { intent: intentMeasures } : {}),
     },
     floor: { cells: floorCellKeys, subjects: floorTerms.length, regressions, excess: clean(floorExcess) },
     families: cells,

@@ -9,7 +9,8 @@ import type { SerialisedLayoutInput } from './layout-capture-serialise';
 import type { ProposalTrace } from './proposal-trace';
 import * as seating from './seating-group';
 import { DEFAULT_OPTIONS } from './stage-runner';
-import { comparativeMoveOf, enforceTargetedLock, targetedBriefNote, targetedMoveEnabled, targetedMoveIds } from './targeted-move';
+import { intentSafetyOf } from './intent-safety';
+import { comparativeMoveOf, enforceTargetedLock, intentFallbackOf, targetedBriefNote, targetedMoveEnabled, targetedMoveIds } from './targeted-move';
 
 vi.mock('./seating-group', async (importOriginal) => {
   const real = await importOriginal<typeof import('./seating-group')>();
@@ -95,6 +96,55 @@ describe('comparativeMoveOf', () => {
     ['Move it closer to the sofa and farther from the door', undefined],
   ])('reads a simple comparative brief (%s)', (brief, expected) => {
     expect(comparativeMoveOf(brief!)).toBe(expected);
+  });
+});
+
+describe('intentFallbackOf (S1.2)', () => {
+  it.each([
+    // amounts (TR + EN)
+    ['Sehpayı TV ünitesine çok az yaklaştır', { kind: 'closer', amount: 'slight' }],
+    ['Sehpayı hafifçe yaklaştır', { kind: 'closer', amount: 'slight' }],
+    ['Sehpayı azıcık uzaklaştır', { kind: 'farther', amount: 'slight' }],
+    ['Sehpayı TV ünitesine biraz daha yaklaştır', { kind: 'closer', amount: 'little' }],
+    ['Sehpayı TV ünitesine yaklaştır', { kind: 'closer', amount: 'default' }],
+    ['Sehpayı TV ünitesine çok daha yaklaştır', { kind: 'closer', amount: 'significant' }],
+    ['Sehpayı epey uzaklaştır', { kind: 'farther', amount: 'significant' }],
+    ['Sehpayı iyice yaklaştır', { kind: 'closer', amount: 'significant' }],
+    ['Move the table very slightly closer to the TV', { kind: 'closer', amount: 'slight' }],
+    ['Move the table a tiny bit closer to the TV', { kind: 'closer', amount: 'slight' }],
+    ['Move the table a little closer to the TV', { kind: 'closer', amount: 'little' }],
+    ['Move the table slightly farther from the TV', { kind: 'farther', amount: 'little' }],
+    ['Move the table closer to the TV', { kind: 'closer', amount: 'default' }],
+    ['Move the table much closer to the TV', { kind: 'closer', amount: 'significant' }],
+    ['Move the table significantly farther from the TV', { kind: 'farther', amount: 'significant' }],
+    // directions without a number
+    ['Sehpayı sola kaydır', { kind: 'displacement', direction: 'left', amount: 'default' }],
+    ['Sehpayı biraz sağa kaydır', { kind: 'displacement', direction: 'right', amount: 'little' }],
+    ['Sehpayı çok az ileri kaydır', { kind: 'displacement', direction: 'forward', amount: 'slight' }],
+    ['Sehpayı geri çek', { kind: 'displacement', direction: 'backward', amount: 'default' }],
+    ['Move the table a bit to the left', { kind: 'displacement', direction: 'left', amount: 'little' }],
+    ['Move the table a bit to the left side', undefined],
+    ['Shift the sofa slightly to the right', { kind: 'displacement', direction: 'right', amount: 'little' }],
+    ['Move the table forward', { kind: 'displacement', direction: 'forward', amount: 'default' }],
+    ['Push the table back a lot', { kind: 'displacement', direction: 'backward', amount: 'significant' }],
+    // never: negation, numbers, side-of-room, conflicts
+    ['Sehpayı yaklaştırma', undefined],
+    ['Sehpayı TV ünitesine yaklaştırmayın', undefined],
+    ['Sehpayı TV ünitesine daha yakın olmasın', undefined],
+    ['Sehpayı uzaklaştırma', undefined],
+    ['Sehpayı sola kaydırma', undefined],
+    ['Don\'t move it closer to the TV', undefined],
+    ['Move it, but not closer to the TV', undefined],
+    ['The table should be no closer than now', undefined],
+    ['Do not move the table farther from the sofa', undefined],
+    ['Don\'t move it left', undefined],
+    ['Sehpayı 10 cm sola kaydır', undefined],
+    ['Move it 20 cm to the left', undefined],
+    ['Put the table on the left side of the room', undefined],
+    ['Sehpayı sağ tarafa al', undefined],
+    ['Move the table closer to the TV and a bit to the left', undefined],
+  ] as const)('%s', (brief, expected) => {
+    expect(intentFallbackOf(brief)).toEqual(expected);
   });
 });
 
@@ -292,6 +342,51 @@ describe('ProposalPipeline targeted move (PLACE_ONLY + moveItemIds)', () => {
   });
 });
 
+describe('S1.2.1 semantic safety through the pipeline (experimental selector: prohibitions are L2 restrictions)', () => {
+  const before = { targeted: process.env.AI_TARGETED_MOVE, hier: process.env.AI_HIERARCHICAL_LAYOUT, global: process.env.AI_GLOBAL_LAYOUT_SCORE };
+  beforeEach(() => { process.env.AI_TARGETED_MOVE = '1'; process.env.AI_HIERARCHICAL_LAYOUT = 'experimental'; process.env.AI_GLOBAL_LAYOUT_SCORE = 'off'; });
+  afterEach(() => {
+    for (const [key, value] of [['AI_TARGETED_MOVE', before.targeted], ['AI_HIERARCHICAL_LAYOUT', before.hier], ['AI_GLOBAL_LAYOUT_SCORE', before.global]] as const) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+  const poseOf = (scene: SceneDocument, id: string) => JSON.stringify(scene.items.find((i) => i.id === id));
+  /** A5 answers for the armchair `a1`: bare, or a closer clause to the fixed alias standing at the table's centre. */
+  const answer = (kind: 'bare' | 'closer'): Responder => (request) => {
+    const trusted = JSON.parse((request.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[]; fixed: { alias: string; centreM: number[] }[] };
+    const table = trusted.fixed.find((f) => Math.abs(f.centreM[0]! - 3.6) < 0.01 && Math.abs(f.centreM[1]! - 2.1) < 0.01)!;
+    return { relations: trusted.items.map((i) => (kind === 'closer' && i.alias === 'a1' ? { item: i.alias, destination: [{ kind: 'closer', referenceId: table.alias }] } : { item: i.alias })) };
+  };
+  const run = async (brief: string, kind: 'bare' | 'closer') => {
+    const { pipeline, input, scene } = setup({ relations: answer(kind) });
+    const request = input({ moveItemIds: ['chair-a'], moveReferenceItemId: 'table-1', brief });
+    const out = await pipeline.run(request);
+    return { out, scene, safety: intentSafetyOf(request) };
+  };
+
+  it('"do not move it closer; leave it where it is" with a bare answer: no closer clause is invented, the armchair stays, no question', async () => {
+    const { out, scene, safety } = await run("Don't move the armchair closer to the table; leave it where it is.", 'bare');
+    expect(poseOf(out.scene, 'chair-a')).toBe(poseOf(scene, 'chair-a'));
+    expect(safety.prohibitions.map((p) => p.kind).sort()).toEqual(['noMove', 'notCloser']);
+    expect(safety.recovery).toBeUndefined();
+  });
+
+  it('the model answers closer although the brief forbids it: a PROHIBITED_BY_USER recovery is recorded for the response and the armchair stays', async () => {
+    const { out, scene, safety } = await run("Don't move the armchair closer to the table; leave it where it is.", 'closer');
+    expect(safety.recovery).toMatchObject({ reason: 'PROHIBITED_BY_USER' });
+    expect(poseOf(out.scene, 'chair-a')).toBe(poseOf(scene, 'chair-a'));
+  });
+
+  it('a contradictory brief records CONTRADICTORY and moves nothing; a plain closer request records nothing', async () => {
+    const bad = await run('Move the armchair closer to the table but do not move it closer.', 'bare');
+    expect(bad.safety.recovery).toMatchObject({ reason: 'CONTRADICTORY' });
+    expect(poseOf(bad.out.scene, 'chair-a')).toBe(poseOf(bad.scene, 'chair-a'));
+    const plain = await run('Move the armchair closer to the table.', 'bare');
+    expect(plain.safety.recovery).toBeUndefined();
+    expect(plain.safety.prohibitions).toEqual([]);
+  });
+});
+
 describe('archived targeted A5 replay', () => {
   afterEach(() => vi.unstubAllEnvs());
   it('replays the archived response, moves closer to the resolved TV unit and keeps all 24 locks', async () => {
@@ -331,7 +426,7 @@ describe('archived targeted A5 replay', () => {
 
     expect(ai.calls.map(c => c.feature)).toEqual(['relations']);
     expect(captures[0]!.input.relations).toEqual({ zones: [], items: [{
-      item: archive.movedId, destination: [{ kind: 'closer', referenceId: archive.referenceId }],
+      item: archive.movedId, destination: [{ kind: 'closer', referenceId: archive.referenceId, amount: 'little' }],
     }] });
     expect(events.find(e => e.phase === 'start')?.permissions?.lockedIds).toHaveLength(24);
     const returned = new Map(out.scene.items.map(i => [i.id, i]));
@@ -344,8 +439,12 @@ describe('archived targeted A5 replay', () => {
     const oldGap = gap(scene.items.find(i => i.id === archive.movedId)!, returned.get(archive.referenceId)!);
     const newGap = gap(returned.get(archive.movedId)!, returned.get(archive.referenceId)!);
     expect(newGap).toBeLessThan(oldGap - 0.005);
-    expect(out.warnings).toEqual([]);
+    // S1.2: "biraz daha yaklaştır" = amount little (preferred 0.10 m); the fallback replaced the model's zone centring and says so.
+    expect(oldGap - newGap).toBeCloseTo(0.10, 2);
+    expect(out.warnings.map(w => w.code)).toEqual(['LAYOUT_INTENT_FALLBACK']);
+    expect(out.intentOutcome).toMatchObject({ status: 'satisfied', items: [{ itemId: archive.movedId, operation: 'closer', preferredM: 0.1, achievedM: expect.closeTo(0.1, 2) }] });
     expect(events.find(e => e.phase === 'hard-check')).toMatchObject({
+      intentFallback: [{ itemId: archive.movedId, kind: 'closer', amount: 'little', overrode: ['zone', 'centeredOn'] }],
       hardCheck: { passed: true, unreachableOpeningIds: [], unpricedItemIds: [] },
       layoutScore: { hierarchical: { outcome: 'evaluated' }, policy: { locked: 24, scope: 1 } },
     });

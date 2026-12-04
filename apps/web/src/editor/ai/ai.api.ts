@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { api } from '../../api/client';
 import {
   AI_NOTE_KINDS,
+  RECOVERY_REASONS,
   type AcceptRequest,
   type AiDesignerNote,
   type AiMode,
@@ -44,8 +45,12 @@ export interface ProposeForm {
   /** The fixed item the targeted move goes next to (named in the arrangement step); only with moveItemIds. */
   arrangeVariant?: 'different';
   moveReferenceItemId?: string;
+  /** S1.2.1: the two fixed items of a between request (the single `moveReferenceItemId` is not sent with it). */
+  moveReferenceItemIds?: readonly [string, string];
   /** Chat rearrange card: the seating intent the user asked for ('auto' is never stored); PLACE_ONLY + moveConsent only. */
   seatingIntent?: 'tv' | 'conversation';
+  /** S1.2 chat placement: the camera's floor-projected look direction when the request is made (`PlacedItem.rotationY` convention); absent = no usable view direction. PLACE_ONLY only. */
+  viewHeadingRad?: number;
 }
 
 export const EMPTY_FORM: ProposeForm = {
@@ -119,9 +124,11 @@ export function buildProposeBody(input: {
     mode: form.mode,
     // Never sent with another mode: the server answers 400 ALLOW_MOVE_ONLY_PLACE_ONLY.
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent ? { allowMoveManual: true as const } : {}),
-    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length ? { moveItemIds: [...form.moveItemIds], ...(form.moveReferenceItemId ? { moveReferenceItemId: form.moveReferenceItemId } : {}) } : {}),
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length ? { moveItemIds: [...form.moveItemIds], ...(form.moveReferenceItemIds ? { moveReferenceItemIds: [...form.moveReferenceItemIds] as [string, string] } : form.moveReferenceItemId ? { moveReferenceItemId: form.moveReferenceItemId } : {}) } : {}),
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.arrangeVariant ? { arrangeVariant: form.arrangeVariant } : {}),
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.seatingIntent ? { seatingIntent: form.seatingIntent } : {}),
+    // S1.2: part of the body (so of the server hash): the same view gives the same body and the same key; absent when unknown (never guessed).
+    ...(form.mode === 'PLACE_ONLY' && form.viewHeadingRad !== undefined && Number.isFinite(form.viewHeadingRad) ? { viewHeadingRad: form.viewHeadingRad } : {}),
     ...(pins.length > 0 ? { pinnedProductIds: pins } : {}),
     ...(input.locale ? { locale: input.locale } : {}),
     scene: structuredClone(input.scene),
@@ -139,6 +146,25 @@ export function sameBody(a: ProposeBody, b: ProposeBody): boolean {
 /** AI-07 E6f: an opening's size and offset in a suggestion. */
 const Vec3Guard = z.object({ x: z.number(), y: z.number(), z: z.number() });
 const OpeningSpanGuard = z.object({ width: z.number().positive(), height: z.number().positive(), offset: z.number().nonnegative() });
+
+const IntentOutcomeGuard = z.object({
+  status: z.enum(['satisfied', 'reduced', 'partial', 'unsupported', 'infeasible', 'unresolved', 'recovery_needed']),
+  // S1.2.1: the typed question of a recovery_needed outcome; a malformed or unknown value is dropped, never crashes the panel.
+  recovery: z.object({ reason: z.enum(RECOVERY_REASONS), detail: z.string().optional().catch(undefined) }).optional().catch(undefined),
+  items: z
+    .array(
+      z.object({
+        itemId: z.string(),
+        operation: z.string(),
+        frame: z.enum(['view', 'world', 'reference']).optional().catch(undefined),
+        direction: z.string().optional().catch(undefined),
+        requestedM: z.number().finite().optional().catch(undefined),
+        preferredM: z.number().finite().optional().catch(undefined),
+        achievedM: z.number().finite(),
+      }),
+    )
+    .default([]),
+});
 
 /** Lenient guard for the response (an older server's receipt must never crash the panel): a bad shape gives `null`. */
 const ProposalGuard = z.object({
@@ -207,6 +233,8 @@ const ProposalGuard = z.object({
     )
     .default([]),
   warnings: z.array(z.object({ code: z.string(), itemIds: z.array(z.string()).default([]) })).default([]),
+  /** S1.2: what the layout did for the requested move; lenient and optional (an older server sends none; a malformed value is dropped, never the whole proposal). */
+  intentOutcome: IntentOutcomeGuard.optional().catch(undefined),
   unlitFixtureItemIds: z.array(z.string()).default([]),
   /** AI-16 E (S5): the server's added total; a malformed value is dropped, never the whole proposal. */
   addedTotalTry: z.number().optional().catch(undefined),

@@ -37,6 +37,10 @@ export interface ProposalHashInput {
   /** AI-29: the fixed item a targeted move goes next to; absent hashes exactly as before. */
   arrangeVariant?: 'different';
   moveReferenceItemId?: string;
+  /** S1.2.1: the two fixed items of a between request (hashed sorted); absent hashes exactly as before. */
+  moveReferenceItemIds?: readonly string[];
+  /** S1.2: the camera heading of a view-relative targeted move (rounded to 1e-3); absent hashes exactly as before. */
+  viewHeadingRad?: number;
 }
 
 /**
@@ -62,6 +66,8 @@ export function proposalInputHash(input: ProposalHashInput): string {
     ...(input.seatingIntent && input.seatingIntent !== 'auto' ? { seatingIntent: input.seatingIntent } : {}),
     ...(input.moveItemIds?.length ? { moveItemIds: [...input.moveItemIds].sort() } : {}),
     ...(input.moveItemIds?.length && input.moveReferenceItemId ? { moveReferenceItemId: input.moveReferenceItemId } : {}),
+    ...(input.moveItemIds?.length && input.moveReferenceItemIds?.length === 2 ? { moveReferenceItemIds: [...input.moveReferenceItemIds].sort() } : {}),
+    ...(input.moveItemIds?.length && input.viewHeadingRad !== undefined ? { viewHeadingRad: Math.round(input.viewHeadingRad * 1000) / 1000 } : {}),
   };
   return createHash('sha256').update(canonicalJson(body)).digest('hex');
 }

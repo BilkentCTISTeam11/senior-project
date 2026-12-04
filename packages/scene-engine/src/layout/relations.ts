@@ -6,16 +6,77 @@ import type { LayoutInput } from './types';
 
 const ItemId = z.string().min(1).max(128);
 const WallIndex = z.number().int().nonnegative();
+/**
+ * S1.2: how much a vague comparative or directional request moves ("a little closer", "a bit to the left"). `default` is also what
+ * an absent amount means. The metre values are the PROVISIONAL preference targets of `DESIGN_STANDARDS.targeted.comparativeStepM`.
+ */
+export const COMPARATIVE_AMOUNTS = ['slight', 'little', 'default', 'significant'] as const;
+export type ComparativeAmount = (typeof COMPARATIVE_AMOUNTS)[number];
+/** Directions measured in the camera frame (needs the request's view heading), the plan frame, or relative to a reference item. */
+export const VIEW_DIRECTIONS = ['left', 'right', 'forward', 'backward'] as const;
+export const WORLD_DIRECTIONS = ['north', 'south', 'east', 'west'] as const;
+export const REFERENCE_DIRECTIONS = ['toward', 'away'] as const;
+export const DISPLACEMENT_DIRECTIONS = [...VIEW_DIRECTIONS, ...WORLD_DIRECTIONS, ...REFERENCE_DIRECTIONS] as const;
+export const DISPLACEMENT_FRAMES = ['view', 'world', 'reference'] as const;
+export type DisplacementDirection = (typeof DISPLACEMENT_DIRECTIONS)[number];
+export type DisplacementFrame = (typeof DISPLACEMENT_FRAMES)[number];
+
+/**
+ * S1.2.1 contract: what the user FORBADE in a targeted movement request, as hard restrictions (never preferences). Produced from the
+ * brief by the API's clause-aware analyser (apps/api intent-safety.ts), enforced by the graph objective as an L2 restriction breach
+ * (a candidate that violates one can never win; the baseline stays). Footprint-gap progress uses the same TARGET_PROGRESS_M as
+ * `closer` / `farther` clauses.
+ *  - noMove: the item keeps its pose (any translation or rotation beyond the locked-pose epsilon is a breach).
+ *  - notCloser / notFarther: the footprint gap to `referenceId` (default: the request's reference item) must not shrink / grow.
+ *  - notDirection: no progress along that direction (view-frame directions need the request's view heading; without it they cannot be measured).
+ */
+export const PROHIBITION_KINDS = ['noMove', 'notCloser', 'notFarther', 'notDirection'] as const;
+export type Prohibition =
+  | { kind: 'noMove' }
+  | { kind: 'notCloser' | 'notFarther'; referenceId?: string }
+  | { kind: 'notDirection'; direction: (typeof DISPLACEMENT_DIRECTIONS)[number] };
+
+/** The frame a direction lives in. */
+export function frameOfDirection(direction: DisplacementDirection): DisplacementFrame {
+  return (VIEW_DIRECTIONS as readonly string[]).includes(direction) ? 'view'
+    : (WORLD_DIRECTIONS as readonly string[]).includes(direction) ? 'world' : 'reference';
+}
+
+/** The frame of a displacement clause: the stated one, else inferred from the direction; undefined without a direction. */
+export function displacementFrame(d: { direction?: DisplacementDirection; frame?: DisplacementFrame }): DisplacementFrame | undefined {
+  return d.frame ?? (d.direction ? frameOfDirection(d.direction) : undefined);
+}
+
+/**
+ * Cross-field rules of one clause that a plain object schema cannot hold (a refined zod object cannot be extended for the provider
+ * schema). Returns a short code, or undefined when the clause is consistent. Used by the tolerant parser (trimmed code SHAPE).
+ */
+export function destinationInconsistency(d: SpatialDestination): string | undefined {
+  if (d.kind !== 'displacement') return undefined;
+  const hasAmount = d.amount !== undefined, hasDistance = d.distanceM !== undefined;
+  if (hasAmount === hasDistance) return 'DISTANCE_XOR_AMOUNT';
+  if (hasAmount && !d.direction) return 'AMOUNT_NEEDS_DIRECTION';
+  if (d.frame && !d.direction) return 'FRAME_NEEDS_DIRECTION';
+  if (!d.direction) return undefined;
+  const frame = frameOfDirection(d.direction);
+  if (d.frame && d.frame !== frame) return 'FRAME_DIRECTION_MISMATCH';
+  if (frame === 'reference' && d.referenceId === undefined) return 'REFERENCE_NEEDS_REFERENCE';
+  if (frame !== 'reference' && d.referenceId !== undefined) return 'FRAME_REFERENCE_MISMATCH';
+  return undefined;
+}
+
 /** Explicit destinations. Relative distance uses horizontal footprint separation against the starting scene. */
 export function makeDestinationSchema(ref: z.ZodType<string>) {
   const distanceM = z.number().finite().min(0).max(100);
+  const amount = z.enum(COMPARATIVE_AMOUNTS);
   return z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('closer'), referenceId: ref }).strict(),
-    z.object({ kind: z.literal('farther'), referenceId: ref }).strict(),
+    z.object({ kind: z.literal('closer'), referenceId: ref, amount: amount.optional() }).strict(),
+    z.object({ kind: z.literal('farther'), referenceId: ref, amount: amount.optional() }).strict(),
     z.object({ kind: z.literal('near'), referenceId: ref }).strict(),
     z.object({ kind: z.literal('distance'), referenceId: ref, distanceM }).strict(),
-    z.object({ kind: z.literal('displacement'), distanceM: distanceM.positive(),
-      referenceId: ref.optional(), direction: z.enum(['toward', 'away']).optional() }).strict(),
+    z.object({ kind: z.literal('displacement'), distanceM: distanceM.positive().optional(),
+      referenceId: ref.optional(), direction: z.enum(DISPLACEMENT_DIRECTIONS).optional(),
+      frame: z.enum(DISPLACEMENT_FRAMES).optional(), amount: amount.optional() }).strict(),
     z.object({ kind: z.literal('between'), referenceId: ref, otherReferenceId: ref }).strict(),
   ]);
 }
@@ -86,6 +147,10 @@ const Relation = z
       ctx.addIssue({ code: 'custom', message: 'Conflicting walls.' });
     if (itemReferences(r).includes(r.item))
       ctx.addIssue({ code: 'custom', message: 'Self reference.' });
+    for (const d of r.destination ?? []) {
+      const problem = destinationInconsistency(d);
+      if (problem) ctx.addIssue({ code: 'custom', message: `Inconsistent destination: ${problem}.` });
+    }
   });
 
 export const LayoutRelationsSchema = z

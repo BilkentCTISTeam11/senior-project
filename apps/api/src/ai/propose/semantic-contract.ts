@@ -1,0 +1,133 @@
+import { foldBrief } from './intent-vocabulary';
+
+/**
+ * S1.2.1 semantic contract of a targeted movement request. A model answer can be schema-valid and still not say what the user asked
+ * (live baseline 2026-12-04: a numeric brief answered without a destination clause, "between" answered with one reference). This module
+ * decides, deterministically and only from the brief and the answer, whether the answer is SEMANTICALLY COMPLETE. When it is not, the
+ * pipeline asks the user (`recovery_needed`) and leaves the scene untouched; it never invents the missing clause or reference.
+ */
+
+/** Why the request needs a follow-up question (a frozen response contract, mirrored by the web i18n keys). */
+export const RECOVERY_REASONS = ['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER'] as const;
+export type RecoveryReason = (typeof RECOVERY_REASONS)[number];
+export interface IntentRecovery { reason: RecoveryReason; detail?: string }
+
+/** Response warning code of a recovery-needed outcome. */
+export const RECOVERY_WARNING = 'LAYOUT_INTENT_RECOVERY_NEEDED';
+/** The outcome status added to `intentOutcome.status`. */
+export const RECOVERY_STATUS = 'recovery_needed' as const;
+
+/** Schema-valid and semantically complete are recorded separately (diagnostics / trace only, never a response field). */
+export interface SemanticReport { schemaValid: true; complete: boolean; missing: string[]; recovery?: IntentRecovery }
+
+/** A movement clause as the semantic check needs it (structural subset of `SpatialDestination`). */
+export interface ClauseView { kind: string; referenceId?: string | undefined; otherReferenceId?: string | undefined; distanceM?: number | undefined }
+
+// -- between ----------------------------------------------------------------------------------------------------------------------------
+
+const BETWEEN = /\bbetween\b|\barasi(?:na|nda|ndan|ni)\b|\baralari(?:na|nda|ndan|ni)\b/;
+/** True when the brief asks for a position between two things ("between the sofa and the armchair", "kanepe ile berjerin arasına"). */
+export const betweenBrief = (brief: string): boolean => BETWEEN.test(foldBrief(brief));
+
+/**
+ * The server-made line of a between request: both fixed references are named by their request-local aliases (the same fixed aliases
+ * `eN` the A5 message lists), so the model only has to copy them into one "between" clause.
+ */
+export function betweenBriefNote(movedAliases: readonly string[], first: string, second: string): string {
+  const moved = movedAliases.join(', ');
+  return `[Between: the request puts ${moved} between the two fixed items ${first} and ${second}. Answer it with one "between" clause naming exactly these two aliases (referenceId ${first}, otherReferenceId ${second}).]`;
+}
+
+/** A comparative or numeric movement the single resolved reference can serve ("between the sofa and the TV, a bit closer to the TV"). */
+const OWN_MOVEMENT = /\b(?:closer|nearer|farther|further|yaklastir\w*|uzaklastir\w*|daha\s+yakin|daha\s+uzak)\b/;
+
+/**
+ * What a between request needs: two distinct references. Never invents the second one. A brief that ALSO carries a comparative
+ * ("... and move it a bit closer to the TV") still has a movement the one resolved reference can serve, so it is not a pure between.
+ */
+export function betweenReferenceCheck(brief: string, references: readonly string[]): IntentRecovery | undefined {
+  const distinct = new Set(references);
+  if (distinct.size >= 2) return undefined;
+  if (!betweenBrief(brief)) return undefined;
+  if (distinct.size === 1 && OWN_MOVEMENT.test(foldBrief(brief))) return undefined;
+  return { reason: 'MISSING_REFERENCE', detail: `between needs two references, ${distinct.size} resolved` };
+}
+
+/** The moved item's clauses name exactly the two resolved references (any order) in one `between` clause. */
+export function betweenAnswerCheck(clauses: readonly ClauseView[] | undefined, references: readonly [string, string]): IntentRecovery | undefined {
+  const between = (clauses ?? []).filter((c) => c.kind === 'between');
+  if (!between.length) return { reason: 'MISSING_DESTINATION', detail: 'no between clause' };
+  const wanted = [...references].sort().join('|');
+  if (between.some((c) => [c.referenceId, c.otherReferenceId].sort().join('|') === wanted)) return undefined;
+  return { reason: 'MISSING_REFERENCE', detail: 'between clause names other items than the resolved references' };
+}
+
+// -- numeric quantities -----------------------------------------------------------------------------------------------------------------
+
+export interface BriefQuantity { text: string; metres: number }
+/** Metres of a unit word (folded): mm, cm, santim(etre), metre / meter / m. */
+const UNIT_M: readonly [RegExp, number][] = [[/^(?:mm|milim\w*)$/, 0.001], [/^(?:cm|santim\w*|centim\w*)$/, 0.01], [/^(?:m|metre\w*|meter\w*|mt)$/, 1]];
+const QUANTITY = /(\d+(?:[.,]\d+)?)\s*(mm|milim\w*|cm|santim\w*|centim\w*|metre\w*|meter\w*|mt|m)(?![a-z0-9])/g;
+/** A length that describes a thing ("a 3 m long wall") is not a movement. */
+const DESCRIBES = /^\s*(?:long|wide|high|tall|deep|uzun\w*|genis\w*|yuksek\w*|derin\w*|boyunda|eninde)\b/;
+export const QUANTITY_TOLERANCE_M = 1e-6;
+
+/** Every number+unit of the brief in metres (decimal comma or point). Used only to VALIDATE an answer, never to build a clause. */
+export function quantitiesOfBrief(brief: string): BriefQuantity[] {
+  const text = foldBrief(brief);
+  const out: BriefQuantity[] = [];
+  for (const m of text.matchAll(QUANTITY)) {
+    const unit = UNIT_M.find(([re]) => re.test(m[2]!));
+    const value = Number.parseFloat(m[1]!.replace(',', '.'));
+    if (!unit || !Number.isFinite(value) || value <= 0) continue;
+    if (DESCRIBES.test(text.slice((m.index ?? 0) + m[0].length))) continue;
+    out.push({ text: m[0].trim(), metres: value * unit[1] });
+  }
+  return out;
+}
+
+const hasDistance = (c: ClauseView): c is ClauseView & { distanceM: number } => (c.kind === 'displacement' || c.kind === 'distance') && typeof c.distanceM === 'number';
+
+/**
+ * The brief carries a number+unit movement but the answer does not say it. `clausesOf` = the destination clauses of each moved item.
+ *  - no clause at all for any moved item            -> MISSING_DESTINATION
+ *  - clauses, but none carries `distanceM`          -> MISSING_QUANTITY
+ *  - a `distanceM` that is not a brief quantity      -> MISSING_QUANTITY (the number or the unit disagrees)
+ */
+export function numericMovementCheck(brief: string, clausesOf: readonly (readonly ClauseView[] | undefined)[]): IntentRecovery | undefined {
+  const wanted = quantitiesOfBrief(brief);
+  if (!wanted.length) return undefined;
+  const all = clausesOf.flatMap((c) => c ?? []);
+  if (!all.length) return { reason: 'MISSING_DESTINATION', detail: `brief has ${wanted.map((q) => q.text).join(', ')} but the answer has no destination` };
+  const numeric = all.filter(hasDistance);
+  if (!numeric.length) return { reason: 'MISSING_QUANTITY', detail: `brief has ${wanted.map((q) => q.text).join(', ')} but no clause carries a distance` };
+  const off = numeric.find((c) => !wanted.some((q) => Math.abs(q.metres - c.distanceM) <= QUANTITY_TOLERANCE_M));
+  return off ? { reason: 'MISSING_QUANTITY', detail: `answer distance ${off.distanceM} m is not one of ${wanted.map((q) => `${q.metres} m`).join(', ')}` } : undefined;
+}
+
+// -- the report and the outcome ---------------------------------------------------------------------------------------------------------
+
+/** Schema-valid vs semantically complete, as one diagnostics record. */
+export function semanticReportOf(recovery: IntentRecovery | undefined, missing: readonly string[] = []): SemanticReport {
+  return { schemaValid: true, complete: !recovery, missing: [...missing], ...(recovery ? { recovery } : {}) };
+}
+
+/** Everything the response needs for a recovery: the typed outcome and the warning. */
+export interface RecoveryOutcome {
+  outcome: { status: typeof RECOVERY_STATUS; items: []; recovery: IntentRecovery };
+  warning: { code: typeof RECOVERY_WARNING; itemIds: string[] };
+}
+
+/**
+ * The single place that decides which recovery (if any) the response reports. Precedence: a prohibition or ambiguity found by the
+ * layout safety check (W1: `safety`, the integration point of intent-safety.ts) beats this module's own findings, because acting
+ * against "do not move it" is the worst outcome; then this module's own (`own`: missing destination / reference / quantity).
+ */
+export function recoveryOutcomeOf(movedItemIds: readonly string[], own: IntentRecovery | undefined, safety?: IntentRecovery | undefined): RecoveryOutcome | undefined {
+  const recovery = safety ?? own;
+  if (!recovery) return undefined;
+  return {
+    outcome: { status: RECOVERY_STATUS, items: [], recovery: { reason: recovery.reason, ...(recovery.detail ? { detail: recovery.detail.slice(0, 160) } : {}) } },
+    warning: { code: RECOVERY_WARNING, itemIds: movedItemIds.slice(0, 20) },
+  };
+}

@@ -75,7 +75,7 @@ describe('DESIGN_STANDARDS (AI-32 Phase 1, design D1)', () => {
         nightstandHeadMetricM: 0.3, wardrobeFrontMinM: 0.6,
       },
       reading: { lampReachM: 0.6 },
-      targeted: { nextToMaxGapM: 0.6 },
+      targeted: { nextToMaxGapM: 0.6, comparativeStepM: { slight: 0.05, little: 0.10, default: 0.20, significant: 0.30 }, reducedBelowShare: 0.8 },
     });
   });
 

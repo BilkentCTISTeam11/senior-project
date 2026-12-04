@@ -34,3 +34,23 @@ describe('ProposeDto.moveReferenceItemId (AI-29 targeted move destination)', () 
     for (const bad of ['', 'x'.repeat(129), 1]) expect(await errors({ moveItemIds: ['a'], moveReferenceItemId: bad })).toContain('moveReferenceItemId');
   });
 });
+
+describe('ProposeDto.moveReferenceItemIds (S1.2.1 between)', () => {
+  it('is optional and exactly two distinct 1..128 char strings', async () => {
+    expect(await errors({ moveItemIds: ['a'], moveReferenceItemIds: ['b', 'c'] })).toEqual([]);
+    for (const bad of [[], ['b'], ['b', 'b'], ['b', 'c', 'd'], ['b', ''], ['b', 'x'.repeat(129)], [1, 2], 'b']) {
+      expect(await errors({ moveItemIds: ['a'], moveReferenceItemIds: bad }), JSON.stringify(bad)).toContain('moveReferenceItemIds');
+    }
+  });
+});
+
+describe('ProposeDto.viewHeadingRad (S1.2 view-relative targeted move)', () => {
+  it('is optional and accepts a finite number, for PLACE_ONLY with or without allowMoveManual', async () => {
+    expect(await errors({})).toEqual([]);
+    for (const viewHeadingRad of [0, 3.142, -1.571, 12.5]) expect(await errors({ moveItemIds: ['a'], viewHeadingRad })).toEqual([]);
+    expect(await errors({ allowMoveManual: false, viewHeadingRad: 3.142 })).toEqual([]);
+  });
+  it('refuses NaN, infinity, a string and an absurd magnitude', async () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, '1.5', 5000]) expect(await errors({ viewHeadingRad: bad })).toContain('viewHeadingRad');
+  });
+});

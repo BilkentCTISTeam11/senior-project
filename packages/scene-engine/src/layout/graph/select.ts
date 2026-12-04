@@ -50,17 +50,17 @@ export function candidateIdOf(scene: SceneDocument): string {
 // Head, admissibility, acceptability (design 3.5)
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-/** The 11 head integers in contract order (L1..L4). */
+/** The head integers in contract order (L1..L4, then S1.2's intent-preference level, still before comfort). */
 const HEAD_FIELDS = [
   'invalid', 'newHardIssues', 'restrictionBreaches', 'requestUnmet', 'missingRequired', 'floorCells', 'floorSubjects', 'regressions', 'floorExcessQ',
-  'missingOptional', 'missingOptionalWeightQ',
+  'missingOptional', 'missingOptionalWeightQ', 'intentPreferenceQ',
 ] as const satisfies readonly (keyof ObjectiveKey)[];
 const HEAD_LEVEL: readonly ObjectiveLevel[] = [
-  'validity', 'validity', 'restrictions', 'completeness', 'completeness', 'floor', 'floor', 'floor', 'floor', 'completeness', 'completeness',
+  'validity', 'validity', 'restrictions', 'completeness', 'completeness', 'floor', 'floor', 'floor', 'floor', 'completeness', 'completeness', 'intent',
 ];
 const REQUEST_INDEX = 3, REGRESSION_INDEX = HEAD_FIELDS.indexOf('regressions');
 
-const headOf = (k: ObjectiveKey): number[] => HEAD_FIELDS.map((f) => k[f]);
+const headOf = (k: ObjectiveKey): number[] => HEAD_FIELDS.map((f) => k[f] ?? 0);
 /** Lexicographic comparison of two integer heads; returns the first differing index (or -1) and the sign. */
 function compareHeads(a: readonly number[], b: readonly number[]): { index: number; sign: number } {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return { index: i, sign: a[i]! < b[i]! ? -1 : 1 };
@@ -105,7 +105,7 @@ export function compareObjectiveKeys(a: ObjectiveKey, b: ObjectiveKey): number {
 // The decision core (design 4.2), shared by set selection and pairwise comparison
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-type Branch = 'nearTieBaseline' | 'noAcceptableBaseline' | 'plain';
+type Branch = 'nearTieBaseline' | 'noAcceptableBaseline' | 'unmetTarget' | 'plain';
 interface Decision<P> {
   winner: Entry<P>;
   decidedBy: ObjectiveLevel;
@@ -151,7 +151,14 @@ function decide<P>(entries: readonly Entry<P>[], policy: PreservationPolicy, pre
   // The ordinary winner: argmin over the anchored near-tie set WITHOUT the baseline's extra margin.
   const plain = [...N0].sort(nearTieOrder)[0]!;
   let winner: Entry<P>, branch: Branch;
-  if (b && !S.some((e) => e.acceptable) && b.admissible && b.obj.key.requestUnmet === 0 && b.obj.key.missingRequired === 0) {
+  // A targeted request no candidate can meet must not relocate the item for unrelated reasons: keep an admissible baseline.
+  const base = entries.find((e) => e.cand.isBaseline);
+  // A 'partial' target status is measurable progress toward the request, so such a candidate may still win.
+  const noProgress = (e: Entry<P>) => e.obj.key.requestUnmet > 0 && e.obj.breakdown.completeness.targetStatus !== 'partial';
+  const nobodyMeetsTarget = policy.scopeMode === 'targeted' && !!base && base.admissible && entries.every((e) => e === base || noProgress(e));
+  if (nobodyMeetsTarget) {
+    winner = base!; branch = 'unmetTarget';
+  } else if (b && !S.some((e) => e.acceptable) && b.admissible && b.obj.key.requestUnmet === 0 && b.obj.key.missingRequired === 0) {
     winner = b; branch = 'noAcceptableBaseline';                 // O5: keep the user's layout on a head tie, report honestly
   } else if (b && bGood && N.includes(b)) {
     winner = b; branch = 'nearTieBaseline';                      // no meaningful improvement over a good baseline (hysteresis tauB)
@@ -173,7 +180,8 @@ function decide<P>(entries: readonly Entry<P>[], policy: PreservationPolicy, pre
   else if (isBadBaseline(r) && contenders.length < entries.length) decidedBy = 'validity';
   else {
     const h = compareHeads(winner.head, r.head);
-    if (h.index >= 0) { decidedBy = HEAD_LEVEL[h.index]!; headIndex = h.index; }
+    if (branch === 'unmetTarget') decidedBy = 'baselineNearTie';             // kept on purpose although a candidate scores better elsewhere
+    else if (h.index >= 0) { decidedBy = HEAD_LEVEL[h.index]!; headIndex = h.index; }
     else if (!inS.has(r.cand.id)) decidedBy = 'baselineNearTie';            // fallbackOnly baseline set aside on a head tie
     else if (branch !== 'plain' && plain !== winner) decidedBy = 'baselineNearTie';
     else if (!inN.has(r.cand.id)) decidedBy = 'comfort';
@@ -189,6 +197,7 @@ function decide<P>(entries: readonly Entry<P>[], policy: PreservationPolicy, pre
     case 'restrictions': rationale.push('LEVEL_RESTRICTIONS'); break;
     case 'completeness': rationale.push(headIndex === REQUEST_INDEX ? 'LEVEL_REQUEST' : 'LEVEL_COMPLETENESS'); break;
     case 'floor': rationale.push(headIndex === REGRESSION_INDEX ? 'LEVEL_REGRESSION' : 'LEVEL_FLOOR'); break;
+    case 'intent': rationale.push('LEVEL_INTENT'); break;
     case 'comfort': rationale.push('LEVEL_COMFORT'); break;
     case 'baselineNearTie': if (branch === 'nearTieBaseline') rationale.push('NEAR_TIE_BASELINE'); break;
     case 'displacement': rationale.push('NEAR_TIE_DISPLACEMENT'); break;

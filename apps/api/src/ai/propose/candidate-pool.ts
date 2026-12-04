@@ -1,3 +1,5 @@
+import { primeIntentSafety } from './intent-safety';
+import { negatedMoveBrief } from './targeted-move';
 import { AiProposalFailedException } from './propose.errors';
 /**
  * AI-33 Phase 3 (design phase3/design.md sections 5, 6.1, 6.2, 6.4, 6.5), owned by agent C: the per-proposal candidate pool that feeds the
@@ -27,11 +29,11 @@ import { AiProposalFailedException } from './propose.errors';
  * dropped). Each such event is reported through `LazySolveContext.note` and traced in `lazy.noPaid`.
  */
 import {
-  buildRelationGraph, candidateIdOf, DEFAULT_GRAPH_OPTIONS, layoutUnreachableOpenings, OBJECTIVE_CONFIG, previousAnchorsOf,
+  buildRelationGraph, candidateIdOf, DESIGN_STANDARDS, intentOutcomeOf, DEFAULT_GRAPH_OPTIONS, layoutUnreachableOpenings, OBJECTIVE_CONFIG, previousAnchorsOf,
   previousSurfaceBindingsOf, selectLayout, validateScene,
   templateById, type OptimizationRequest, type OptimizationResult, type SearchStats, type CandidateInput, type CompletenessSpec, type GraphEntity, type LayoutQualityReport, type LayoutRelation, type LayoutRelations, type LayoutResult,
   type ObjectiveBreakdown, type ObjectiveContext, type ObjectiveKey, type ObjectiveLevel, type ObjectiveTerm, type PreservationPolicy, type ProductDims,
-  type QualityContext, type RelationGraph, type SelectionResult, type SelectionResultWithGraphs,
+  type IntentOutcome, type QualityContext, type RelationGraph, type SelectionResult, type SelectionResultWithGraphs,
 } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { qualityModeOf, type ArrangeIntent } from './arrange-intent';
@@ -179,7 +181,7 @@ export interface LayoutScoreFailure {
 }
 
 /** The placement request facts `preservationPolicyOf` reads besides the intent. */
-export interface PreservationInput { arrangeVariant?: 'different'; moveItemIds?: readonly string[] }
+export interface PreservationInput { arrangeVariant?: 'different'; moveItemIds?: readonly string[]; brief?: string }
 
 /**
  * The preservation policy of a proposal (design 2.3): scopeMode = qualityModeOf(intent); baseline 'candidate' (rearrange, full, place) or
@@ -187,10 +189,15 @@ export interface PreservationInput { arrangeVariant?: 'different'; moveItemIds?:
  */
 export function preservationPolicyOf(intent: ArrangeIntent, input: PreservationInput): PreservationPolicy {
   const targeted = intent.mode === 'targeted';
+  // S1.2.1 contract: `safety` is the per-request live holder of the brief's prohibitions (hard L2 restrictions in the objective) and,
+  // once the relations stage knows the model's answer, of a `recovery` that makes every target noMove. Same object the response reads.
+  const safety = targeted && input.brief !== undefined ? primeIntentSafety(input, input.brief) : undefined;
   const requireChange = targeted || input.arrangeVariant === 'different';
   return {
     locked: new Set(intent.lockedIds),
-    ...(targeted ? { targeted: { ids: new Set(input.moveItemIds ?? intent.scopeIds), ...(intent.referenceId ? { referenceId: intent.referenceId } : {}) } } : {}),
+    // S1.2: a negated brief ("yaklaştırma", "not closer") must not receive the implicit proximity to the reference.
+    ...(targeted ? { targeted: { ids: new Set(input.moveItemIds ?? intent.scopeIds), ...(intent.referenceId ? { referenceId: intent.referenceId } : {}),
+      ...(input.brief !== undefined && negatedMoveBrief(input.brief) ? { implicitNear: false } : {}), ...(safety ? { safety } : {}) } } : {}),
     preserveSatisfiedEdges: !requireChange,
     scopeMode: qualityModeOf(intent),
     scope: new Set(intent.scopeIds),
@@ -457,9 +464,16 @@ export class CandidatePool {
     });
   }
 
+  /** S1.2: the camera heading of the request (see `ObjectiveContext.viewHeadingRad`); set once by the pipeline before `decide`. */
+  private viewHeadingRad?: number;
+  setViewHeading(rad: number | undefined): void {
+    this.viewHeadingRad = rad !== undefined && Number.isFinite(rad) ? rad : undefined;
+  }
+
   private objectiveContext(relations: unknown): ObjectiveContext {
     const zones = (relations as Partial<LayoutRelations> | undefined)?.zones;
     return {
+      ...(this.viewHeadingRad !== undefined ? { viewHeadingRad: this.viewHeadingRad } : {}),
       room: this.room, products: this.products, baseline: this.intent.baseline, completeness: this.completeness,
       ...(this.policy.scopeMode === 'targeted' ? {
         targetRelations: relationItems(relations), ...(Array.isArray(zones) ? { targetZones: zones } : {}),
@@ -632,7 +646,16 @@ export class CandidatePool {
 
   /** Evaluate the scene returned by the API after finishes, lock restoration and schema normalization. */
   finalSearchWarnings(scene: SceneDocument, geometric: CandidateInput['geometric']): { code: string; itemIds: string[] }[] {
-    if (this.hierarchy !== 'experimental' || !this.decided) return [];
+    return this.finalSearchReport(scene, geometric).warnings;
+  }
+
+  /**
+   * `finalSearchWarnings` plus the S1.2 intent outcome of the targeted request (status and measured movement per clause). A request met
+   * with less than 80 % of a vague preferred amount is `reduced` and warns LAYOUT_INTENT_REDUCED; a measurable but unmet one is `partial`
+   * (LAYOUT_INTENT_PARTIAL) and its progressed scene stays the preview. `intentOutcome` is absent without a targeted movement clause.
+   */
+  finalSearchReport(scene: SceneDocument, geometric: CandidateInput['geometric']): { warnings: { code: string; itemIds: string[] }[]; intentOutcome?: IntentOutcome } {
+    if (this.hierarchy !== 'experimental' || !this.decided) return { warnings: [] };
     const d = this.decided;
     const candidate: CandidateInput<null> = { id:candidateIdOf(scene), origins:['final'], scene, geometric,
       status:d.sel.winner.status, unplaced:d.sel.winner.unplaced, payload:null };
@@ -646,17 +669,23 @@ export class CandidatePool {
     if (graphFloors.length) {
       warnings.push({ code: 'LAYOUT_QUALITY_FLOOR', itemIds: [...new Set(graphFloors.flatMap(v => v.itemIds))].slice(0, 20) });
     }
+    const { targetStatus, requestUnmet, intent } = obj.breakdown.completeness;
+    const rawOutcome = this.policy.scopeMode === 'targeted' ? intentOutcomeOf(targetStatus, intent ?? []) : undefined;
+    const intentOutcome = rawOutcome && { ...rawOutcome, items: rawOutcome.items.slice(0, 40) };
     if (obj.key.requestUnmet) {
       const itemIds = [...this.policy.scope].slice(0, 20);
-      const { targetStatus, requestUnmet } = obj.breakdown.completeness;
       warnings.push({ code: 'LAYOUT_INTENT_UNRESOLVED', itemIds });
       if (targetStatus === 'partial') warnings.push({ code: 'LAYOUT_INTENT_PARTIAL', itemIds });
       else if (targetStatus === 'unsupported' || requestUnmet === 'UNSUPPORTED_DESTINATION') warnings.push({ code: 'LAYOUT_INTENT_UNSUPPORTED', itemIds });
       else if (targetStatus === 'infeasible' || requestUnmet === 'INFEASIBLE_DESTINATION') warnings.push({ code: 'LAYOUT_INTENT_INFEASIBLE', itemIds });
+    } else if (intentOutcome?.status === 'reduced') {
+      const share = DESIGN_STANDARDS.targeted.reducedBelowShare;
+      const itemIds = [...new Set(intentOutcome.items.filter(m => m.preferredM !== undefined && m.achievedM + 1e-9 < share * m.preferredM).map(m => m.itemId))].slice(0, 20);
+      warnings.push({ code: 'LAYOUT_INTENT_REDUCED', itemIds });
     }
     if (obj.coverage.outcome === 'partial') warnings.push({ code:'LAYOUT_PARTIALLY_EVALUATED', itemIds:obj.coverage.unsupportedIds.slice(0,20) });
     if (obj.key.missingRequired) warnings.push({ code:'LAYOUT_REQUIRED_MISSING', itemIds:obj.breakdown.completeness.required.missing.slice(0,20) });
-    return warnings;
+    return { warnings, ...(intentOutcome ? { intentOutcome } : {}) };
   }
 
   recordFinalScene(scene: SceneDocument): void {

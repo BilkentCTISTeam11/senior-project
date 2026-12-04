@@ -1,0 +1,467 @@
+[
+ {
+  "key": "chat-closer:tr",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 1,
+   "note": 1
+  },
+  "finalFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 1,
+   "note": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "chat-closer:en",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 1,
+   "note": 1
+  },
+  "finalFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 1,
+   "note": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "chat-distance-1.5m:tr",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 1,
+   "note": 1
+  },
+  "finalFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 1,
+   "note": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "chat-distance-1.5m:en",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 1,
+   "note": 1
+  },
+  "finalFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 1,
+   "note": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "chat-between:tr",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 1,
+   "note": 1
+  },
+  "finalFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 1,
+   "note": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "chat-between:en",
+  "rawExact": false,
+  "finalExact": false,
+  "rawFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 0,
+   "note": 1
+  },
+  "finalFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 0,
+   "note": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "chat-zone-centre:tr",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 1,
+   "note": 1
+  },
+  "finalFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 1,
+   "note": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "chat-zone-centre:en",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 1,
+   "note": 1
+  },
+  "finalFields": {
+   "classification": 1,
+   "targets": 1,
+   "reference": 1,
+   "note": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "rel-closer-little:tr",
+  "rawExact": false,
+  "finalExact": false,
+  "rawFields": {},
+  "finalFields": {},
+  "fallback": null,
+  "failed": true
+ },
+ {
+  "key": "rel-closer-little:en",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "kind": 1,
+   "amount": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "finalFields": {
+   "kind": 1,
+   "amount": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "rel-closer-slight:tr",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "kind": 1,
+   "amount": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "finalFields": {
+   "kind": 1,
+   "amount": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "rel-closer-slight:en",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "kind": 1,
+   "amount": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "finalFields": {
+   "kind": 1,
+   "amount": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "rel-farther-much:tr",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "kind": 1,
+   "amount": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "finalFields": {
+   "kind": 1,
+   "amount": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "rel-farther-much:en",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "kind": 1,
+   "amount": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "finalFields": {
+   "kind": 1,
+   "amount": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "rel-displace-toward-10cm:tr",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "kind": 1,
+   "amount": 1,
+   "direction": 1,
+   "frame": 1,
+   "distanceM": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "finalFields": {
+   "kind": 1,
+   "amount": 1,
+   "direction": 1,
+   "frame": 1,
+   "distanceM": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "rel-displace-toward-10cm:en",
+  "rawExact": false,
+  "finalExact": false,
+  "rawFields": {
+   "kind": 0,
+   "amount": 1,
+   "direction": 0,
+   "frame": 0,
+   "distanceM": 0,
+   "referenceId": 0,
+   "noExtraClauses": 0
+  },
+  "finalFields": {
+   "kind": 0,
+   "amount": 1,
+   "direction": 0,
+   "frame": 0,
+   "distanceM": 0,
+   "referenceId": 0,
+   "noExtraClauses": 0
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "rel-displace-left-20cm:tr",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "kind": 1,
+   "amount": 1,
+   "direction": 1,
+   "frame": 1,
+   "distanceM": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "finalFields": {
+   "kind": 1,
+   "amount": 1,
+   "direction": 1,
+   "frame": 1,
+   "distanceM": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "rel-displace-left-20cm:en",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "kind": 1,
+   "amount": 1,
+   "direction": 1,
+   "frame": 1,
+   "distanceM": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "finalFields": {
+   "kind": 1,
+   "amount": 1,
+   "direction": 1,
+   "frame": 1,
+   "distanceM": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "rel-displace-north:tr",
+  "rawExact": false,
+  "finalExact": false,
+  "rawFields": {
+   "kind": 1,
+   "amount": 0,
+   "direction": 1,
+   "frame": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "finalFields": {
+   "kind": 1,
+   "amount": 0,
+   "direction": 1,
+   "frame": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "rel-displace-north:en",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "kind": 1,
+   "amount": 1,
+   "direction": 1,
+   "frame": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "finalFields": {
+   "kind": 1,
+   "amount": 1,
+   "direction": 1,
+   "frame": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "rel-negated-closer:tr",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "noForbiddenKind": 1
+  },
+  "finalFields": {
+   "noForbiddenKind": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "rel-negated-closer:en",
+  "rawExact": true,
+  "finalExact": false,
+  "rawFields": {
+   "noForbiddenKind": 1
+  },
+  "finalFields": {
+   "noForbiddenKind": 0
+  },
+  "fallback": {
+   "kind": "closer",
+   "amount": "default"
+  },
+  "failed": false
+ },
+ {
+  "key": "rel-near-explicit:tr",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "kind": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "finalFields": {
+   "kind": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "fallback": null,
+  "failed": false
+ },
+ {
+  "key": "rel-near-explicit:en",
+  "rawExact": true,
+  "finalExact": true,
+  "rawFields": {
+   "kind": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "finalFields": {
+   "kind": 1,
+   "referenceId": 1,
+   "noExtraClauses": 1
+  },
+  "fallback": null,
+  "failed": false
+ }
+]

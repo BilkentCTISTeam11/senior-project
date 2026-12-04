@@ -1,7 +1,8 @@
 import type { AnchorType } from '@keyif/scene-schema';
-import { makeDestinationSchema, type SpatialDestination } from '@keyif/scene-engine';
+import { destinationInconsistency, makeDestinationSchema, type SpatialDestination } from '@keyif/scene-engine';
 import { z } from 'zod';
 import { providerSchema } from '../../provider-schema';
+import { AMOUNT_GUIDANCE } from '../intent-vocabulary';
 import { RELATION_CONVENTIONS, RELATION_VOCABULARY, UNTRUSTED_CLAUSE, twoBlockMessage } from './common';
 
 const wall = z.number().int().min(0).max(63);
@@ -38,12 +39,14 @@ export type RelationAlias = z.infer<typeof RelationA5>;
 export const RelationsOutput = z.object({ relations: z.array(RelationA5).min(1).max(64) }).strict();
 export const RepairOutput = z.object({ relations: z.array(RelationA5).max(12) }).strict();
 // The provider allows only ten optional properties across each schema. Use required nullable
-// slots for the three new slots on the wire, and normalize them before tolerant parsing.
-const ProviderDestination = z.union(Destination.options.map((option) =>
-  'direction' in option.shape
-    ? option.extend({ referenceId: option.shape.referenceId.unwrap().nullable(), direction: option.shape.direction.unwrap().nullable() })
-    : option,
-));
+// slots for the optional destination fields on the wire, and normalize them before tolerant parsing.
+const NULLABLE_SLOTS = ['referenceId', 'direction', 'frame', 'amount', 'distanceM'] as const;
+const ProviderDestination = z.union(Destination.options.map((option) => {
+  const shape = option.shape as Record<string, z.ZodType>;
+  const slots = NULLABLE_SLOTS.filter((key) => shape[key] instanceof z.ZodOptional);
+  return slots.length === 0 ? option
+    : option.extend(Object.fromEntries(slots.map((key) => [key, (shape[key] as z.ZodOptional<z.ZodType>).unwrap().nullable()])) as never);
+}));
 const ProviderRelation = RelationA5.extend({
   destination: z.array(ProviderDestination).min(1).max(MAX_DESTINATIONS).nullable(),
 });
@@ -83,9 +86,10 @@ export function checkRelationAliases(r: RelationAlias, sets: RelationAliasSets):
 /**
  * Why a relation, or one field of it, was discarded by the tolerant parser (AI-07 E6b). A second object for the same item is no
  * longer dropped (the former `DUPLICATE`): it is merged, and only a field that cannot merge is trimmed as `MERGE_CONFLICT`.
+ * S1.2: `FALLBACK_OVERRIDE` is set by the server, not the parser: the compatibility fallback replaced a positional hint the model gave.
  */
 export const DROP_CODES = ['SHAPE', 'UNKNOWN_ITEM', 'UNKNOWN_REF', 'UNKNOWN_WALL', 'UNKNOWN_ZONE', 'UNKNOWN_OPENING',
-  'CONFLICT', 'SELF_REF', 'ANCHOR_MISMATCH', 'OVER_LIMIT', 'MERGE_CONFLICT'] as const;
+  'CONFLICT', 'SELF_REF', 'ANCHOR_MISMATCH', 'OVER_LIMIT', 'MERGE_CONFLICT', 'FALLBACK_OVERRIDE'] as const;
 export type DropCode = (typeof DROP_CODES)[number];
 
 export interface RelationsParse {
@@ -130,13 +134,13 @@ function parseDestinations(value: unknown, item: string, refs: ReadonlySet<strin
   else {
     if (value.length > MAX_DESTINATIONS) codes.add('OVER_LIMIT');
     for (const clause of value.slice(0, MAX_DESTINATIONS)) {
-      let input: unknown = clause;
-      if (clause && typeof clause === 'object' && clause.kind === 'displacement') {
-        const { referenceId, direction, ...rest } = clause;
-        input = { ...rest, ...(referenceId !== null ? { referenceId } : {}), ...(direction !== null ? { direction } : {}) };
-      }
+      // The wire format carries null for every unused optional slot; absent and null mean the same.
+      const input: unknown = clause && typeof clause === 'object' && !Array.isArray(clause)
+        ? Object.fromEntries(Object.entries(clause).filter(([, v]) => v !== null)) : clause;
       const parsed = Destination.safeParse(input);
       if (!parsed.success) { codes.add('SHAPE'); continue; }
+      // S1.2: cross-field rules (distance xor amount, frame vs direction, toward/away need a reference) reject the clause, never repair it.
+      if (destinationInconsistency(parsed.data)) { codes.add('SHAPE'); continue; }
       const targets = destinationRefs(parsed.data);
       if (targets.some((ref) => !refs.has(ref))) { codes.add('UNKNOWN_REF'); continue; }
       if (targets.includes(item)) { codes.add('SELF_REF'); continue; }
@@ -399,7 +403,7 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
 }
 
 const SHARED = [RELATION_VOCABULARY, RELATION_CONVENTIONS].join('\n');
-const DESTINATION_LINE = 'For an explicit movement request, use "destination" as a list of clauses: "closer" or "farther" change the distance to "referenceId" from today; "near" requests proximity; "distance" sets the gap in "distanceM" to "referenceId"; "displacement" moves "distanceM" from today, with optional "referenceId" and "direction" ("toward" or "away", null when unused); "between" names "referenceId" and "otherReferenceId". Each clause has a "kind" and uses only supplied item aliases. Use a null destination when none is requested. When using a typed destination, omit guessed "zone" or zone "centeredOn" hints.';
+const DESTINATION_LINE = `For an explicit movement request, use "destination" as a list of clauses: "closer" or "farther" change the distance to "referenceId" from today, with "amount" ("slight" for very little, "little" for a bit, "default", "significant" for much; null when the user gave no degree); "near" requests proximity; "distance" sets the gap in "distanceM" to "referenceId"; "displacement" moves from today by either "distanceM" (the user gave a number) or "amount" (a vague degree, "distanceM" null), with "direction": "toward" or "away" (needs "referenceId"), "left", "right", "forward" or "backward" (the user\'s own view, "frame" "view"), or "north", "south", "east" or "west" (plan compass, "frame" "world"); "referenceId", "frame" and unused slots are null otherwise; "between" names "referenceId" and "otherReferenceId". Each clause has a "kind" and uses only supplied item aliases. Use a null destination when none is requested. When using a typed destination, omit guessed "zone" or zone "centeredOn" hints. ${AMOUNT_GUIDANCE} A number with a unit ("10 cm", "1,5 m", "20 santim") ALWAYS needs a clause with "distanceM" in metres (cm / 100, decimal comma = point); never answer a numeric movement without one. "between A and B" / "A ile B arasına" is one "between" clause with both fixed aliases named in the request.`;
 
 const SEATING_LINE = 'Seating and the TV unit always face each other: give the sofa (and armchairs) "facing" the TV unit and the TV unit "facing" the sofa. Choose the TV wall first and put the TV unit "against" it; leave the sofa in front of it, facing it, without "against" (a zone is fine): the server keeps the sofa and the TV about 2 m apart (1.5-3.5 m). Give the sofa "against" a wall only when that wall is in the TV wall\'s "opposite" list about 3-5 m away. Never put the TV unit on a wall beside the sofa or across another area (dining, kitchen).';
 

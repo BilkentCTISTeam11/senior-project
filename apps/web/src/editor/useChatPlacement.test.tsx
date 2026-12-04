@@ -15,11 +15,13 @@ import { useAuthStore } from '../auth/auth.store';
 import { useEditorStore } from './editor.store';
 import { cardKey, openingKey, placeKey, rearrangeKey, removeKey, replaceKey, useAiPanelStore, wallFinishKey } from './ai-panel/ai-panel.store';
 import { useAiStore } from './ai/ai.store';
+import { registerViewCamera } from './viewHeading';
+import { PerspectiveCamera } from 'three';
 
 vi.mock('./editor.api', async (original) => ({ ...(await original<typeof EditorApi>()), fetchProductsBatch: vi.fn() }));
 vi.mock('react-i18next', async (original) => ({
   ...(await original<typeof ReactI18next>()),
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string, values?: Record<string, unknown>) => (values ? `${key}|${JSON.stringify(values)}` : key), i18n: { language: 'en' } }),
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const designId = '019a1122-1234-7123-8123-123456789abc';
@@ -144,7 +146,6 @@ it.each([
 });
 it.each([
   ['LAYOUT_INTENT_UNRESOLVED', 'intentUnresolved'],
-  ['LAYOUT_INTENT_PARTIAL', 'intentPartial'],
   ['LAYOUT_INTENT_UNSUPPORTED', 'intentUnsupported'],
   ['LAYOUT_INTENT_INFEASIBLE', 'intentInfeasible'],
 ])('keeps the room intact and explains %s', async (code, reason) => {
@@ -154,6 +155,158 @@ it.each([
   await act(async () => { useAiStore.setState({ proposal: { warnings: [{ code, itemIds:[] }] } as never }); ready(); });
   expect(apply).not.toHaveBeenCalled();
   expect(placed()).toMatchObject({ status:'failed', reason:`assistant.design.${reason}` });
+});
+// S1.2.1: a recovery-needed proposal moved nothing; the card asks the typed question of its reason and nothing is applied.
+it.each([
+  ['MISSING_REFERENCE', 'MISSING_REFERENCE'], ['MISSING_DESTINATION', 'MISSING_DESTINATION'], ['MISSING_QUANTITY', 'MISSING_QUANTITY'],
+  ['CONTRADICTORY', 'CONTRADICTORY'], ['AMBIGUOUS_INSTRUCTION', 'AMBIGUOUS_INSTRUCTION'], ['PROHIBITED_BY_USER', 'PROHIBITED_BY_USER'], [undefined, 'GENERIC'],
+])('recovery_needed (%s): the room stays as it was and the card asks the %s question', async (reason, key) => {
+  const apply = vi.spyOn(useAiStore.getState(), 'applySelected');
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  await act(async () => { useAiStore.setState({ proposal: { warnings: [{ code: 'LAYOUT_INTENT_RECOVERY_NEEDED', itemIds: ['n0'] }], intentOutcome: { status: 'recovery_needed', items: [], ...(reason ? { recovery: { reason } } : {}) } } as never }); ready(); });
+  expect(apply).not.toHaveBeenCalled();
+  expect(placed()).toMatchObject({ status: 'failed', reason: `assistant.design.intentRecovery.${key}` });
+});
+const outcomeOf2 = (status: string, items: object[]) => ({ status, items });
+const moveItems = [{ itemId: 'n0', operation: 'closer', frame: 'reference', requestedM: 1.5, achievedM: 0.08 }];
+const partialProposal = (extra: object = {}) => ({ warnings: [{ code: 'LAYOUT_INTENT_PARTIAL', itemIds: ['n0'] }], intentOutcome: outcomeOf2('partial', moveItems), ...extra }) as never;
+const applyStub = () => vi.spyOn(useAiStore.getState(), 'applySelected').mockImplementation(() => { useAiStore.setState({ applied: { itemIds: ['n0'] } as never, proposal: null }); useEditorStore.setState({ scene: sceneWith(1) as never }); return { ok: true }; });
+const decide = (accept: boolean) => act(async () => { useAiPanelStore.getState().decidePartial(cardKey('c1'), accept); });
+it('S1.2 partial: the proposal is kept as a preview (never applied, never discarded) and the card waits for the user', async () => {
+  const apply = applyStub();
+  const discard = vi.spyOn(useAiStore.getState(), 'discard');
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  await act(async () => { useAiStore.setState({ proposal: partialProposal() }); ready(); });
+  expect(apply).not.toHaveBeenCalled();
+  expect(discard).not.toHaveBeenCalled();
+  expect(useAiStore.getState().phase).toBe('review');
+  expect(placed()).toMatchObject({ status: 'preview', moves: [{ verb: 'closer', achievedM: 0.08, targetM: 1.5 }] });
+  expect(useAiPanelStore.getState().inlinePlacement).toBe(true); // the card, not the AI panel, owns the decision
+});
+it('S1.2 partial: Approve applies it once as one undo step; a second Approve does nothing', async () => {
+  const apply = applyStub();
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  await act(async () => { useAiStore.setState({ proposal: partialProposal() }); ready(); });
+  await decide(true);
+  await decide(true);
+  expect(apply).toHaveBeenCalledOnce();
+  expect(placed()).toMatchObject({ status: 'applied', itemId: 'n0', note: 'done', moves: [{ achievedM: 0.08 }] });
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.placedPreview');
+  expect(useAiPanelStore.getState().inlinePlacement).toBe(false);
+  expect(useAiPanelStore.getState().decision).toBeNull();
+});
+it('S1.2 partial: Reject discards the proposal and leaves the scene as it was', async () => {
+  const apply = applyStub();
+  const discard = vi.spyOn(useAiStore.getState(), 'discard');
+  const sceneBefore = useEditorStore.getState().scene;
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  await act(async () => { useAiStore.setState({ proposal: partialProposal() }); ready(); });
+  await decide(false);
+  expect(apply).not.toHaveBeenCalled();
+  expect(discard).toHaveBeenCalledOnce();
+  expect(useEditorStore.getState().scene).toBe(sceneBefore);
+  expect(placed()).toBeUndefined(); // the card is pending again
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.previewRejected');
+  expect(useAiPanelStore.getState().inlinePlacement).toBe(false);
+});
+it('S1.2 partial: an answer for another card is ignored, and the 15 s review wait never applies or discards a partial', async () => {
+  vi.useFakeTimers();
+  try {
+    const apply = applyStub();
+    const discard = vi.spyOn(useAiStore.getState(), 'discard');
+    startPending();
+    await mount({ chatPlacement: placeIntent });
+    await act(async () => { useAiStore.setState({ proposal: partialProposal() }); ready(); });
+    await act(async () => { useAiPanelStore.getState().decidePartial(cardKey('other'), true); });
+    await act(async () => { vi.advanceTimersByTime(60000); });
+    expect(apply).not.toHaveBeenCalled();
+    expect(discard).not.toHaveBeenCalled();
+    expect(placed()).toMatchObject({ status: 'preview' });
+    await decide(true);
+    expect(apply).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+it('S1.2 partial: a preview that is discarded elsewhere puts the card back to pending; leaving the editor throws a waiting preview away', async () => {
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  await act(async () => { useAiStore.setState({ proposal: partialProposal() }); ready(); });
+  await act(async () => { useAiStore.setState({ phase: 'idle' }); });
+  expect(placed()).toBeUndefined();
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  startPending();
+  await mount({ chatPlacement: { ...placeIntent, cardId: 'c1' } });
+  await act(async () => { useAiStore.setState({ phase: 'pending' }); useAiStore.setState({ proposal: partialProposal() }); ready(); });
+  expect(placed()).toMatchObject({ status: 'preview' });
+  const discard = vi.spyOn(useAiStore.getState(), 'discard');
+  await act(async () => root.unmount());
+  expect(discard).toHaveBeenCalledOnce();
+  expect(placed()).toBeUndefined();
+  root = createRoot(host);
+});
+it('S1.2 partial without an outcome (older server) still waits as a preview with no facts', async () => {
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  await act(async () => { useAiStore.setState({ proposal: { warnings: [{ code: 'LAYOUT_INTENT_PARTIAL', itemIds: [] }] } as never }); ready(); });
+  expect(placed()).toEqual({ status: 'preview', moves: [] });
+});
+it('S1.2 reduced: applied as usual, with a note that tells how far it went and the target', async () => {
+  const apply = applyStub();
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  const outcome = outcomeOf2('reduced', [{ itemId: 'n0', operation: 'closer', preferredM: 0.2, achievedM: 0.06 }]);
+  await act(async () => { useAiStore.setState({ proposal: { warnings: [{ code: 'LAYOUT_INTENT_REDUCED', itemIds: ['n0'] }, { code: 'LAYOUT_INTENT_FALLBACK', itemIds: [] }], intentOutcome: outcome } as never }); ready(); });
+  expect(apply).toHaveBeenCalledOnce();
+  expect(placed()).toMatchObject({ status: 'applied', note: 'reduced', moves: [{ verb: 'closer', achievedM: 0.06, targetM: 0.2 }] });
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.placedReduced');
+  expect(useEditorStore.getState().placementNoticeParams?.values.note).toContain('reducedTarget');
+});
+it('S1.2 satisfied: the achieved movement is added to the applied card and notice only when the outcome is present', async () => {
+  applyStub();
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  await act(async () => { useAiStore.setState({ proposal: { warnings: [], intentOutcome: outcomeOf2('satisfied', [{ itemId: 'n0', operation: 'closer', requestedM: 0.2, achievedM: 0.2 }]) } as never }); ready(); });
+  expect(placed()).toMatchObject({ status: 'applied', note: 'done', moves: [{ achievedM: 0.2 }] });
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.placedInRoomMoved');
+});
+it('S1.2 a FALLBACK trace warning alone shows nothing extra', async () => {
+  applyStub();
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  await act(async () => { useAiStore.setState({ proposal: { warnings: [{ code: 'LAYOUT_INTENT_FALLBACK', itemIds: [] }] } as never }); ready(); });
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.placedInRoom');
+  expect((placed() as { note?: string }).note).toBeUndefined();
+});
+it('S1.2 an unsupported view-relative command says the direction could not be taken from the camera; other unsupported ones keep their message', async () => {
+  const apply = applyStub();
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  await act(async () => { useAiStore.setState({ proposal: { warnings: [{ code: 'LAYOUT_INTENT_UNSUPPORTED', itemIds: [] }], intentOutcome: outcomeOf2('unsupported', [{ itemId: 'n0', operation: 'move', frame: 'view', direction: 'left', achievedM: 0 }]) } as never }); ready(); });
+  expect(apply).not.toHaveBeenCalled();
+  expect(placed()).toMatchObject({ status: 'failed', reason: 'assistant.design.intentViewUnsupported' });
+});
+it('S1.2 the request carries the camera heading when one is available and none otherwise (never guessed)', async () => {
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 1.5, 0);
+  camera.lookAt(1, 1.5, 0);
+  camera.updateMatrixWorld(true);
+  const off = registerViewCamera(() => camera);
+  try {
+    startPending();
+    await mount({ chatPlacement: placeIntent });
+    expect(useAiStore.getState().form.viewHeadingRad).toBeCloseTo(Math.PI / 2, 3);
+  } finally { off(); }
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  useAiStore.getState().discard();
+  startPending();
+  await mount({ chatPlacement: { ...placeIntent, cardId: 'c2' } });
+  expect(useAiStore.getState().form.viewHeadingRad).toBeUndefined();
+  expect(useAiStore.getState().form.mode).toBe('PLACE_ONLY');
 });
 it.each([
   ['a new blocking issue', () => ready({ previewValidation: { issues: [{ code: 'OVERLAP', severity: 'BLOCK', itemIds: ['n0'] }] } as never }), 'assistant.design.placeBlocked'],
@@ -255,6 +408,15 @@ it('targeted move: the named items go to the form and the request body, nothing 
   expect(form).toMatchObject({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: [itemId], moveReferenceItemId: 'other-item', brief: 'next to the other armchair' });
   const body = buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 });
   expect(body.allowMoveManual).toBe(true); expect(body.moveItemIds).toEqual([itemId]); expect(body.moveReferenceItemId).toBe('other-item');
+});
+it('S1.2.1 between: both references reach the form and the request body (instead of the single one)', async () => {
+  withItem();
+  await mount(intent('rearrange', { note: 'between the sofa and the armchair', moveItemIds: [itemId], moveReferenceItemIds: ['sofa-item', 'chair-item'] }));
+  expect(submit).toHaveBeenCalledOnce();
+  const form = useAiStore.getState().form;
+  expect(form).toMatchObject({ moveItemIds: [itemId], moveReferenceItemIds: ['sofa-item', 'chair-item'] });
+  const body = buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 });
+  expect(body.moveReferenceItemIds).toEqual(['sofa-item', 'chair-item']); expect('moveReferenceItemId' in body).toBe(false);
 });
 it('AI-29: a rearrange intent with seatingIntent reaches the form and the body; one without leaves the body unchanged', async () => {
   withItem();

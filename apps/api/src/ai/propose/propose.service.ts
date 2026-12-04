@@ -78,8 +78,17 @@ export class AiProposeService {
     if (moveItemIds && !allowMoveManual) {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'moveItemIds needs PLACE_ONLY with allowMoveManual.', details: { rule: 'MOVE_IDS_NEED_ALLOW_MOVE' } });
     }
-    const moveReferenceItemId = dto.moveReferenceItemId || undefined;
-    if (moveReferenceItemId && (!moveItemIds || moveItemIds.includes(moveReferenceItemId))) {
+    // S1.2.1: a between request carries two fixed references; `moveReferenceItemId` stays the single-reference field. The pair is
+    // normalised once here: `moveReferenceItemIds` (exactly two distinct ids) or the single id, never both.
+    const pair = dto.moveReferenceItemIds?.length === 2 ? [...dto.moveReferenceItemIds] : undefined;
+    if (pair && (pair[0] === pair[1] || (dto.moveReferenceItemId && !pair.includes(dto.moveReferenceItemId)))) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'moveReferenceItemIds must be two distinct items.', details: { rule: 'MOVE_REFERENCE_INVALID' } });
+    }
+    const moveReferenceItemIds = pair;
+    const moveReferenceItemId = pair ? pair[0] : dto.moveReferenceItemId || undefined;
+    // S1.2: the camera heading rides only with a PLACE_ONLY request (with or without allowMoveManual) and matters only to a targeted move.
+    const viewHeadingRad = dto.mode === 'PLACE_ONLY' && dto.viewHeadingRad !== undefined && Number.isFinite(dto.viewHeadingRad) ? dto.viewHeadingRad : undefined;
+    if ([moveReferenceItemId, ...(moveReferenceItemIds ?? [])].some((id) => id && (!moveItemIds || moveItemIds.includes(id)))) {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'moveReferenceItemId needs moveItemIds and cannot be one of them.', details: { rule: 'MOVE_REFERENCE_INVALID' } });
     }
     // AI-14 F8 (D1): no band is valid (no budget); a band that is sent must be a real one.
@@ -109,7 +118,8 @@ export class AiProposeService {
       arrangeVariant: dto.mode === 'PLACE_ONLY' && dto.allowMoveManual ? dto.arrangeVariant : undefined,
       seatingIntent: seatingGroupsEnabled() && dto.mode === 'PLACE_ONLY' ? dto.seatingIntent : undefined,
       moveItemIds,
-      moveReferenceItemId,
+      ...(moveReferenceItemIds ? { moveReferenceItemIds } : { moveReferenceItemId }),
+      viewHeadingRad,
     });
     const identity = { requestKey: dto.requestKey, inputHash };
 
@@ -128,7 +138,7 @@ export class AiProposeService {
     // AI-29 targeted move: an id that is not an item of the scene being rearranged is a client error, never silently dropped.
     if (moveItemIds) {
       const known = new Set(working.items.map((i) => i.id));
-      const unknown = [...moveItemIds, ...(moveReferenceItemId ? [moveReferenceItemId] : [])].filter((id) => !known.has(id));
+      const unknown = [...moveItemIds, ...(moveReferenceItemIds ?? (moveReferenceItemId ? [moveReferenceItemId] : []))].filter((id) => !known.has(id));
       if (unknown.length) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'moveItemIds names an item that is not in the design.', details: { rule: 'MOVE_ITEM_UNKNOWN' } });
     }
 
@@ -200,6 +210,8 @@ export class AiProposeService {
         ...(seatingGroupsEnabled() && dto.seatingIntent ? { seatingIntent: dto.seatingIntent } : {}),
         ...(moveItemIds ? { moveItemIds } : {}),
         ...(moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}),
+        ...(moveItemIds && moveReferenceItemIds ? { moveReferenceItemIds } : {}),
+        ...(moveItemIds && viewHeadingRad !== undefined ? { viewHeadingRad } : {}),
         curtainLayersEnabled: this.config.get('CURTAIN_LAYERS_ENABLED'),
         finalChecks: async (scene) => {
           await this.designs.assertProductRules(room, scene, stored);

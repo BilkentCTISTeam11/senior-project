@@ -58,7 +58,7 @@ vi.mock('./objective', async (importOriginal) => {
     layoutObjectiveOf: (...args: Parameters<typeof real.layoutObjectiveOf>) => {
       const [graph, cand] = args;
       if (!dbl.isDouble(graph)) return real.layoutObjectiveOf(...args);
-      const p = cand.payload as { key?: Record<string, number>; terms?: Record<string, unknown>[]; missing?: string[]; keyByGraph?: Record<string, Record<string, number>>; measuredWeight?: number };
+      const p = cand.payload as { key?: Record<string, number>; terms?: Record<string, unknown>[]; missing?: string[]; keyByGraph?: Record<string, Record<string, number>>; measuredWeight?: number; targetStatus?: string };
       const key = {
         invalid: 0, newHardIssues: 0, restrictionBreaches: 0, requestUnmet: 0, missingRequired: 0, missingOptional: 0, missingOptionalWeightQ: 0,
         floorCells: 0, floorSubjects: 0, regressions: 0, floorExcessQ: 0, comfort: 0, displacement: 0, ...p.key, ...(p.keyByGraph?.[graph.hash] ?? {}),
@@ -73,7 +73,7 @@ vi.mock('./objective', async (importOriginal) => {
         breakdown: {
           validity: { status: cand.status, lostIds: [], newBlocks: [], newUnreachable: [] },
           restrictions: { lockedMoved: [], targetedLeak: [], displacementCap: [] },
-          completeness: { required: { placed: 0, total: 0, missing: p.missing ?? [] }, optional: { placed: 0, total: 0, missing: [] }, excluded: [] },
+          completeness: { required: { placed: 0, total: 0, missing: p.missing ?? [] }, optional: { placed: 0, total: 0, missing: [] }, excluded: [], ...(p.targetStatus ? { targetStatus: p.targetStatus } : {}) },
           floor: { cells: [], subjects: key.floorSubjects, regressions: [], excess: 0 }, families: p.measuredWeight ? [{ groupKey: 'u', family: 'zones', n: 1, max: 0, mean: 0, agg: 0, floor: 0, weight: p.measuredWeight }] : [], comfort: key.comfort, aesthetic: 0,
           displacement: key.displacement, counts: { edges: 0, scored: 0, na: 0, unplaced: 0, outOfScope: 0, preexisting: 0, extras: 0, demoted: 0 },
         },
@@ -101,16 +101,16 @@ const BASE_SCENE = { ...emptyScene('00000000-0000-4000-8000-000000000001'), item
 const DCTX = { room: {}, products: new Map(), baseline: BASE_SCENE, completeness: { required: new Set(), optional: new Map() } } as unknown as ObjectiveContext;
 const DCTX_BLOCKED = { ...DCTX, baselineBlocked: true } as ObjectiveContext;
 
-interface DPayload { name: string; key?: Partial<ObjectiveKey>; terms?: Partial<ObjectiveTerm>[]; missing?: string[]; keyByGraph?: Record<string, Partial<ObjectiveKey>> }
+interface DPayload { name: string; targetStatus?: string; key?: Partial<ObjectiveKey>; terms?: Partial<ObjectiveTerm>[]; missing?: string[]; keyByGraph?: Record<string, Partial<ObjectiveKey>> }
 let poseSeq = 0;
 /** A double candidate: a unique pose (one chair at a unique x) unless `pose` is given; the payload carries the objective. */
-function dc(name: string, key: Partial<ObjectiveKey> = {}, o: { pose?: number; baseline?: true; legacy?: true; terms?: Partial<ObjectiveTerm>[]; missing?: string[]; origins?: string[]; measuredWeight?: number } = {}): CandidateInput<DPayload> {
+function dc(name: string, key: Partial<ObjectiveKey> = {}, o: { pose?: number; baseline?: true; legacy?: true; terms?: Partial<ObjectiveTerm>[]; missing?: string[]; origins?: string[]; measuredWeight?: number; targetStatus?: string } = {}): CandidateInput<DPayload> {
   const x = o.pose ?? ++poseSeq;
   return {
     id: '', origins: o.origins ?? [name], scene: { ...BASE_SCENE, items: [item('chair', 'chair', x, 1)] }, status: 'COMPLETE',
     geometric: { validation: { ok: true, issues: [] } as never, unreachableOpeningIds: [] }, unplaced: [],
     ...(o.baseline ? { isBaseline: true as const } : {}), ...(o.legacy ? { isLegacyWinner: true as const } : {}),
-    payload: { name, key, ...(o.terms ? { terms: o.terms } : {}), ...(o.missing ? { missing: o.missing } : {}), measuredWeight: o.measuredWeight },
+    payload: { name, key, ...(o.targetStatus ? { targetStatus: o.targetStatus } : {}), ...(o.terms ? { terms: o.terms } : {}), ...(o.missing ? { missing: o.missing } : {}), measuredWeight: o.measuredWeight },
   };
 }
 const policy = (o: Partial<PreservationPolicy> = {}): PreservationPolicy => ({
@@ -232,6 +232,15 @@ describe('selectLayout: priority order (the loser is massively better at every l
     expect(winnerName(r)).toBe('dropped');
     expect(r.decidedBy).toBe('floor');
   });
+  it('S1.2: the intent-preference level sits after the floor and before comfort and displacement', () => {
+    const r = sel([dc('minimal', { intentPreferenceQ: 20, comfort: 0.1, displacement: 0 }), dc('preferred', { intentPreferenceQ: 0, comfort: 0.9, displacement: 0.8 })]);
+    expect(winnerName(r)).toBe('preferred');
+    expect(r.decidedBy).toBe('intent');
+    expect(r.rationale).toEqual(['LEVEL_INTENT']);
+    const floor = sel([dc('onTarget', { intentPreferenceQ: 0, floorCells: 1, floorSubjects: 1, floorExcessQ: 3 }), dc('safe', { intentPreferenceQ: 20 })]);
+    expect(winnerName(floor)).toBe('safe');
+    expect(floor.decidedBy).toBe('floor');
+  });
   it('comfort outside the near-tie set beats displacement', () => {
     const r = sel([dc('still', { comfort: 1.0, displacement: 0 }), dc('better', { comfort: 0.5, displacement: 0.9 })]);
     expect(winnerName(r)).toBe('better');
@@ -327,6 +336,31 @@ describe('selectLayout: baseline preservation (design 4.3 / 4.4, O4 / O5)', () =
     const r = sel([dc('base', { requestUnmet: 1 }, { baseline: true }), dc('alt', { floorCells: 1, floorSubjects: 1, displacement: 0.4 })], policy({ requireChange: true, preserveSatisfiedEdges: false }));
     expect(winnerName(r)).toBe('alt');
     expect(r.rationale).toEqual(['LEVEL_REQUEST', 'NO_ACCEPTABLE_BEST']);
+  });
+  describe('targeted request that no candidate meets', () => {
+    const targeted = (o: Partial<PreservationPolicy> = {}) => policy({ scopeMode: 'targeted', targeted: { ids: new Set(['chair']) }, requireChange: true, preserveSatisfiedEdges: false, ...o });
+    it('keeps the admissible baseline when every other candidate is also requestUnmet, even if one scores better elsewhere', () => {
+      const r = sel([dc('base', { requestUnmet: 1, comfort: 0.9 }, { baseline: true }), dc('alt', { requestUnmet: 1, comfort: 0.1, displacement: 1.4 })], targeted());
+      expect(winnerName(r)).toBe('base');
+      expect(r.acceptable).toBe(false);
+      expect(r.rationale).toEqual(['NO_ACCEPTABLE_BASELINE']);
+    });
+    it('does not apply when one candidate meets the request (it wins at L3)', () => {
+      const r = sel([dc('base', { requestUnmet: 1 }, { baseline: true }), dc('bad', { requestUnmet: 1, comfort: 0.1 }), dc('good', { displacement: 0.4 })], targeted());
+      expect(winnerName(r)).toBe('good');
+    });
+    it('does not apply when a candidate makes partial progress toward the request', () => {
+      const r = sel([dc('base', { requestUnmet: 1, comfort: 0.9 }, { baseline: true, targetStatus: 'unmet' }), dc('progress', { requestUnmet: 1, comfort: 0.1, displacement: 0.5 }, { targetStatus: 'partial' })], targeted());
+      expect(winnerName(r)).toBe('progress');
+    });
+    it('does not apply in full mode', () => {
+      const r = sel([dc('base', { requestUnmet: 1, comfort: 0.9 }, { baseline: true }), dc('alt', { requestUnmet: 1, comfort: 0.1, displacement: 1.4 })], targeted({ scopeMode: 'full', targeted: undefined }));
+      expect(winnerName(r)).toBe('alt');
+    });
+    it('does not keep an inadmissible baseline', () => {
+      const r = sel([dc('base', { requestUnmet: 1 }, { baseline: true }), dc('alt', { requestUnmet: 1, displacement: 0.5 })], targeted(), DCTX_BLOCKED);
+      expect(winnerName(r)).toBe('alt');
+    });
   });
   it('fallbackOnly: on a head tie the baseline is set aside; as the sole head-set member it wins', () => {
     const p = policy({ baseline: 'fallbackOnly' });

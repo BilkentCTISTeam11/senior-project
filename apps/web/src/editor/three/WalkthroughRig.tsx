@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { type Camera, MathUtils, type PerspectiveCamera } from 'three';
 import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
+import { registerViewCamera } from '../viewHeading';
 import {
   clampMoveToPolygon,
   floorElevationAt,
@@ -100,7 +101,9 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
   // P3-2g-i: a hanging wall stays above head height (headroom >= 1.8 m), so the walker passes under it.
   const obstacles = useMemo(() => walkObstacles(room.structures), [room]);
   const lookHold = useRef<{ dir: -1 | 1; until: number } | null>(null);
-  const { gl } = useThree();
+  const { gl, camera: viewCamera } = useThree();
+  // S1.2: the chat placement request reads the view direction from the live camera.
+  useEffect(() => registerViewCamera(() => viewCamera), [viewCamera]);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {

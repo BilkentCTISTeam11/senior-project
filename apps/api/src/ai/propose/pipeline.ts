@@ -28,7 +28,12 @@ import { mixedKitchenPlans } from './mixed-kitchen-zoning';
 import { rankOpeningProducts } from './opening-resize';
 import { activeDiningCost, clearLivingRugs, isLivingMember, isLivingSeat, mixedPlaceGeometry } from './place-mixed-dining';
 import { pinnedPick, type PinnedProduct } from './pinned';
-import { comparativeMoveOf, enforceTargetedLock, targetedBriefNote, targetedMoveIds, type TargetedReference } from './targeted-move';
+import { assessTargetedIntent, intentSafetyOf, primeIntentSafety } from './intent-safety';
+import { finalProhibitionBreach } from './prohibition-check';
+import { enforceTargetedLock, targetedBriefNote, targetedMoveIds, type MoveFallback, type TargetedReference } from './targeted-move';
+import {
+  betweenAnswerCheck, betweenBriefNote, betweenReferenceCheck, numericMovementCheck, recoveryOutcomeOf, semanticReportOf, type IntentRecovery, type SemanticReport,
+} from './semantic-contract';
 import { AiProposalFailedException } from './propose.errors';
 import {
   MAX_OPENING_RESIZES, type OpeningResize, type ProposalCore, type ProposeMode, type RationaleReason, type SlotTarget, type UnplacedCause, type UnplacedCode,
@@ -212,6 +217,13 @@ export interface PipelineInput {
   /** AI-29 targeted move: the fixed reference item, resolved by the server and named in the A5 note. */
   arrangeVariant?: 'different';
   moveReferenceItemId?: string;
+  /** S1.2.1: the two fixed references of a between request (`moveReferenceItemId` is then the first of them). */
+  moveReferenceItemIds?: readonly string[];
+  /**
+   * S1.2: the camera's floor-projected look direction at request time (radians; forward = (sin t, cos t), the angle convention of
+   * `PlacedItem.rotationY`). Only for a view-relative targeted move ("a bit to the left"); without it that clause is unsupported.
+   */
+  viewHeadingRad?: number;
   /** CV2-21: `CURTAIN_LAYERS_ENABLED`. Off (the default) a layered rail counts as full: the AI never adds a curtain to one. */
   curtainLayersEnabled?: boolean;
 }
@@ -518,6 +530,16 @@ export const selectionTokens = (slots: number): { firstMaxTokens: number; retryM
 
 /** The orchestrator: stages and deterministic steps, no entitlement, lease-acquisition, limit or receipt logic (AI-07 reuses it). */
 export class ProposalPipeline {
+  /** S1.2: the compatibility-fallback records of each run (kept off the solver return so every route and pool alternative sees them). */
+  private readonly fallbackRecords = new WeakMap<object, { itemId: string; fallback: MoveFallback; overrode: string[] }[]>();
+  private fallbackNotes(input: PipelineInput) {
+    let list = this.fallbackRecords.get(input);
+    if (!list) { list = []; this.fallbackRecords.set(input, list); }
+    return list;
+  }
+  /** S1.2.1: the semantic-completeness record of each run (schema-valid vs complete; a recovery keeps the scene and asks the user). */
+  private readonly semanticRecords = new WeakMap<object, SemanticReport>();
+
   constructor(
     private readonly ports: PipelinePorts,
     private readonly options: PipelineOptions = DEFAULT_OPTIONS,
@@ -768,6 +790,7 @@ export class ProposalPipeline {
           id:i.requestId, productId:i.productId, variantId:i.variantId, assetVersion:i.assetVersion, anchor:i.primaryAnchor, origin:'AI', position:{x:0,y:0,z:0}, rotationY:0,
         })));
       }
+      if (input.viewHeadingRad !== undefined) quality.pool?.setViewHeading(input.viewHeadingRad);
       if (instances.length > 0) {
         const solved = await this.arrangeAndSolve(runner, input, instances, existing.filter((e) => !movedIds.has(e.item.id)), catalog, brief, preSolveUnplaced, quality);
         // The orphan coffee outcome rides on the seating trace; a run without a seating record gets a minimal one so the outcome is never lost.
@@ -810,6 +833,27 @@ export class ProposalPipeline {
         scene = lock.scene;
       }
     }
+    // S1.2.1: a recovery-needed request returns the scene exactly as it came in (an empty targeted set locks every existing item).
+    // W1 integration point: intent-safety.ts hands over a prohibition / contradiction / ambiguity decision (`intentSafetyOf(input).recovery`, set by
+    // the relations stage); it takes precedence over this module's own findings in `recoveryOutcomeOf`.
+    const safetyState = targeted ? intentSafetyOf(input) : undefined;
+    let safetyRecovery: IntentRecovery | undefined = safetyState?.recovery;
+    // Flag-independent guarantee: the objective enforces the prohibitions only in the experimental selector pool, so the FINAL scene of every
+    // route (legacy included) is measured here. A breach never ships: the start poses return, as PROHIBITED_BY_USER, or, for a "leave it where
+    // it is" request (`keep`), silently as a satisfied no-op.
+    let keptStill = false;
+    if (targeted && safetyState && !safetyRecovery && safetyState.prohibitions.length) {
+      const breach = finalProhibitionBreach({
+        baseline: working, final: scene, targetIds: targeted, prohibitions: safetyState.prohibitions, products: baseCatalog.dims, floorPolygon: room.floorPolygon,
+        referenceIds: input.moveReferenceItemIds ?? (input.moveReferenceItemId ? [input.moveReferenceItemId] : []), ...(input.viewHeadingRad !== undefined ? { heading: input.viewHeadingRad } : {}),
+      });
+      if (breach) {
+        pipelineLogger.warn({ code: 'AI_PROHIBITION_BREACH_RESTORED', breach: breach.split(':')[0] });
+        if (safetyState.keep) keptStill = true; else safetyRecovery = { reason: 'PROHIBITED_BY_USER', detail: `final scene breached ${breach}` };
+      }
+    }
+    const recovery = targeted ? recoveryOutcomeOf([...targeted], this.semanticRecords.get(input)?.recovery, safetyRecovery) : undefined;
+    if (recovery || keptStill) scene = enforceTargetedLock(working, scene, new Set()).scene;
     const parsedScene = SceneDocumentSchema.safeParse(scene);
     if (!parsedScene.success) throw new AiProposalFailedException('SAVE_RULES', { stage: 'SCHEMA' });
     scene = parsedScene.data;
@@ -839,7 +883,10 @@ export class ProposalPipeline {
       hardCheck: { passed: blocks.length === 0 && unreachable.length === 0 && unpricedMine.length === 0,
         validation: evaluated.validation, unreachableOpeningIds: unreachable, unpricedItemIds: unpricedMine },
       ...(rules ? { rules } : {}), ...(quality && finalQuality ? { quality: qualityTrace(finalQuality, quality.mode, quality.intent) } : {}),
-      ...(graphTrace ? { graph: graphTrace } : {}), ...(scoreTrace ? { layoutScore: scoreTrace } : {}) });
+      ...(graphTrace ? { graph: graphTrace } : {}), ...(scoreTrace ? { layoutScore: scoreTrace } : {}),
+      ...(this.semanticRecords.get(input) ? { semantic: this.semanticRecords.get(input) } : {}),
+      ...(this.fallbackNotes(input).length ? { intentFallback: this.fallbackNotes(input).map(n => ({ itemId: n.itemId, kind: n.fallback.kind, amount: n.fallback.amount,
+        ...(n.fallback.kind === 'displacement' ? { direction: n.fallback.direction } : {}), overrode: n.overrode })) } : {}) });
     if (blocks.length > 0 || unreachable.length > 0 || unpricedMine.length > 0) {
       throw new AiProposalFailedException('SAVE_RULES', { stage: 'VALIDATION', issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachable: unreachable.length });
     }
@@ -858,7 +905,23 @@ export class ProposalPipeline {
       preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total, openingResizes, overCapacity, tvRetargeted,
       ...(quality?.enforce && finalQuality ? { qualityFloor: finalQuality } : scoreFloor && !scoreFloor.functional.ok ? { qualityFloor: scoreFloor } : {}),
     });
-    for (const warning of quality?.pool?.finalSearchWarnings(scene, { validation: evaluated.validation, unreachableOpeningIds: unreachable }) ?? []) {
+    const searchReport = quality?.pool?.finalSearchReport(scene, { validation: evaluated.validation, unreachableOpeningIds: unreachable });
+    // S1.2: the measured outcome of a targeted movement request (additive; absent otherwise and on older receipts).
+    if (searchReport?.intentOutcome) core.intentOutcome = searchReport.intentOutcome;
+    // S1.2.1: a recovery replaces the measured outcome and every engine intent warning (nothing moved; the user is asked instead).
+    if (keptStill && !recovery) {
+      core.intentOutcome = { status: 'satisfied', items: [] };
+      core.warnings = core.warnings.filter((w) => !w.code.startsWith('LAYOUT_INTENT_'));
+    }
+    if (recovery) {
+      core.intentOutcome = recovery.outcome;
+      core.warnings = core.warnings.filter((w) => !w.code.startsWith('LAYOUT_INTENT_'));
+      core.warnings.push(recovery.warning);
+    }
+    // S1.2: a compatibility fallback that replaced a model positional hint is never silent (trace only; the web shows nothing special).
+    const overrides = this.fallbackNotes(input).filter(n => n.overrode.length > 0);
+    if (overrides.length) core.warnings.push({ code: 'LAYOUT_INTENT_FALLBACK', itemIds: [...new Set(overrides.map(n => n.itemId))].slice(0, 20) });
+    for (const warning of recovery || keptStill ? [] : searchReport?.warnings ?? []) {
       const existing = core.warnings.find(w => w.code === warning.code);
       if (existing) existing.itemIds = [...new Set([...existing.itemIds, ...warning.itemIds])].slice(0, 20);
       else core.warnings.push(warning);
@@ -2402,10 +2465,18 @@ export class ProposalPipeline {
     };
     const isTargeted = input.mode === 'PLACE_ONLY' && input.allowMoveManual && !!targetedMoveIds(input.working.items, input.moveItemIds);
     const reference = isTargeted ? targetedReference(input, instances, fixed, catalog) : null;
+    // S1.2.1: a between request names two fixed references by their request-local aliases (a single reference keeps the one-line note).
+    const betweenRefs = isTargeted ? (input.moveReferenceItemIds ?? []).flatMap((id) => fixed.filter((f) => f.item.id === id).map((f) => f.alias)) : [];
+    const movedAliases = instances.filter((i) => i.moved).map((i) => i.alias);
+    const targetedBriefOf = () => betweenRefs.length === 2
+      ? `${targetedBriefNote(input.brief, movedAliases, null)}\n${betweenBriefNote(movedAliases, betweenRefs[0]!, betweenRefs[1]!)}`
+      : targetedBriefNote(input.brief, movedAliases, reference);
+    // A between brief with fewer than two resolved references asks the user; the missing one is never invented, and A5 is not paid for.
+    const preRecovery = isTargeted ? betweenReferenceCheck(input.brief, [...(input.moveReferenceItemIds ?? (input.moveReferenceItemId ? [input.moveReferenceItemId] : []))]) : undefined;
     const messageBase = () => ({
       style: brief?.style ?? [], room: roomSummary(room, { plan: true, opposite: true }), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
       fixed: fixed.map((f) => existingItemRow(f, catalog.dims)),
-      brief: isTargeted ? targetedBriefNote(input.brief, instances.filter((i) => i.moved).map((i) => i.alias), reference) : input.brief,
+      brief: isTargeted ? targetedBriefOf() : input.brief,
     });
     // AI-17b: above the chunk threshold A5 runs as parallel chunks (each <= 20 items, pairs kept together); otherwise unchanged.
     const chunkPlan = a5Instances.length > (this.options.relationsChunkMaxItems ?? CHUNK_MAX_ITEMS)
@@ -2422,6 +2493,8 @@ export class ProposalPipeline {
     const replay = cached && cached.aliases === aliases;
     if (replay) {
       a5 = cached.parsed;
+    } else if (preRecovery) {
+      a5 = { relations: [], dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 };
     } else if (a5Instances.length === 0) {
       // With only code-placed items left there is nothing to ask (an `items: []` request could not satisfy `min(1)`; review M2a).
       a5 = { relations: [], dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 };
@@ -2449,20 +2522,51 @@ export class ProposalPipeline {
       try { seating.captureRelations({ aliases, parsed: a5 }); } catch { /* a capture never fails a solve */ }
     }
     const byItem = new Map<string, RelationAlias>(a5.relations.map((r) => [r.item, r]));
-    const comparative = reference && comparativeMoveOf(input.brief);
-    if (reference && comparative) {
+    // S1.2 / S1.2.1 semantic safety (documented in intent-safety.ts `assessTargetedIntent`): the brief is read by a clause-aware analyser.
+    //  - a model clause that does what the brief forbids ("do not move it closer" answered with closer), a self-contradicting brief or an
+    //    ambiguous one is NOT obeyed and NOT silently dropped: `intentSafetyOf(input).recovery` is set (the response reports
+    //    `recovery_needed`), the relation becomes bare and the objective holds every target still (the scene is preserved);
+    //  - the S1.2 comparative fallback only adds a clause from a non-negated clause, never against a prohibition, only for a moved item whose
+    //    A5 answer carries NO destination clause; a closer / farther clause needs the server-resolved reference, a bare direction does not.
+    //    When it replaces a positional hint the model gave (a zone or a zone centring), the hint is dropped and the override is recorded,
+    //    never silent: a FALLBACK_OVERRIDE relation diagnostic, the trace record and a response warning.
+    const safety = isTargeted ? primeIntentSafety(input, input.brief) : undefined;
+    if (safety) {
       for (const inst of a5Instances) {
         if (!input.moveItemIds?.includes(inst.requestId)) continue;
-        const relation = byItem.get(inst.alias) ?? { item: inst.alias };
-        if (relation.destination) continue;
-        // Older A5 answers could approximate comparative movement with a zone.
-        const { zone: _zone, centeredOn, ...rest } = relation;
-        byItem.set(inst.alias, {
-          ...rest,
-          ...(centeredOn && centeredOn.type !== 'zone' ? { centeredOn } : {}),
-          destination: [{ kind: comparative, referenceId: reference.alias }],
-        });
+        const assessed = assessTargetedIntent({ brief: input.brief, modelRelation: byItem.get(inst.alias) ?? { item: inst.alias }, reference });
+        if (assessed.recovery) {
+          safety.recovery ??= assessed.recovery;
+          byItem.set(inst.alias, assessed.relation);
+          continue;
+        }
+        if (!assessed.fallbackApplied) continue;
+        byItem.set(inst.alias, assessed.relation);
+        if (assessed.overridden.length) {
+          a5 = { ...a5, trimmed: [...a5.trimmed, { item: inst.alias, fields: assessed.overridden, code: 'FALLBACK_OVERRIDE' }] };
+        }
+        const notes = this.fallbackNotes(input);
+        if (!notes.some(n => n.itemId === inst.requestId && n.overrode.join() === assessed.overridden.join())) {
+          notes.push({ itemId: inst.requestId, fallback: assessed.fallbackApplied, overrode: assessed.overridden });
+        }
       }
+    }
+    // S1.2.1 semantic completeness (schema-valid is not enough): a numeric movement must carry its distance, a between request must
+    // name both resolved references. A gap is a recovery (scene kept, user asked), never a clause the server makes up.
+    if (isTargeted) {
+      const movedInstances = a5Instances.filter((i) => input.moveItemIds?.includes(i.requestId));
+      const clausesOf = movedInstances.map((i) => byItem.get(i.alias)?.destination);
+      const missing: string[] = [];
+      let own: IntentRecovery | undefined = preRecovery;
+      if (!own) own = numericMovementCheck(input.brief, clausesOf);
+      if (!own && betweenRefs.length === 2) {
+        const gaps = clausesOf.map((c) => betweenAnswerCheck(c, [betweenRefs[0]!, betweenRefs[1]!])).filter((g): g is IntentRecovery => !!g);
+        if (movedInstances.length > 0 && gaps.length === movedInstances.length) own = gaps[0];
+      }
+      if (own) missing.push(own.reason);
+      this.semanticRecords.set(input, semanticReportOf(own, missing));
+      // The moved items' relations are made bare so the solver does not chase an answer that is being discarded; the final lock restores them.
+      if (own) for (const inst of movedInstances) byItem.set(inst.alias, { item: inst.alias });
     }
     const logs: RelationsParse[] = [a5];
     try {

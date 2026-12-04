@@ -6,10 +6,10 @@ import { pointInPolygon, wallsOf } from '../../polygon';
 import { footprintOf } from '../../validation';
 import { DESIGN_STANDARDS } from '../designStandards';
 import { VIEWING_ANGLE_RAD } from '../effective';
-import type { LayoutRelation, LayoutRelations, SpatialDestination } from '../relations';
+import { displacementFrame, type DisplacementFrame, type LayoutRelation, type LayoutRelations, type Prohibition, type SpatialDestination } from '../relations';
 import { pointRelationDistance, polygonCentre, wallFit, WALL_ANGLE_RAD, WALL_FLUSH_M, OPENING_ALIGNMENT_M } from '../scoring';
 import type { LayoutInput } from '../types';
-import type { ObjectiveContext } from './types';
+import type { IntentMeasure, IntentOutcome, IntentSafety, IntentStatus, ObjectiveContext } from './types';
 
 export const TARGET_PROGRESS_M = 0.005;
 const DISTANCE_TOLERANCE_M = 0.015;
@@ -19,7 +19,15 @@ type Check = 'satisfied' | 'partial' | 'unmet' | 'unsupported' | 'infeasible';
 export interface DestinationResult {
   status: Check;
   unsupportedPredicates: string[];
+  /** S1.2: measured movement per movement clause (closer / farther / distance / displacement). */
+  measures: IntentMeasure[];
+  /** S1.2: sum of |achieved - preferred| over the clauses that carry a preferred (vague-amount) target, metres. 0 without one. */
+  preferenceErrorM: number;
 }
+
+/** The provisional preference target (m) of a vague amount; an absent amount is `default`. */
+export const preferredStepM = (amount?: keyof typeof DESIGN_STANDARDS.targeted.comparativeStepM): number =>
+  DESIGN_STANDARDS.targeted.comparativeStepM[amount ?? 'default'];
 
 const centre = ({ position }: PlacedItem): Vec2 => [position.x, position.z];
 const itemOf = (scene: SceneDocument, id: string) => scene.items.find(i => i.id === id);
@@ -32,7 +40,39 @@ export function destinationGap(ctx: ObjectiveContext, scene: SceneDocument, a: P
   return polygonDistance(footprintCorners(footprintOf(a, ad, polygon)), footprintCorners(footprintOf(b, bd, polygon)));
 }
 
-function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: PlacedItem, d: SpatialDestination): Check {
+/**
+ * The unit vector (plan x, z) a directional displacement moves along. View frame: needs the request's heading, forward = (sin t, cos t),
+ * right = (-cos t, sin t) (a viewer facing +z has -x on the right hand), left = (cos t, -sin t). World frame: the room summary's compass,
+ * north = -z, south = +z, east = +x, west = -x (the plan has no real heading). Reference frame: from the item's start toward the
+ * reference's start centre ('away' reversed). Undefined when the direction cannot be known (never guessed).
+ */
+export function directionVector(ctx: ObjectiveContext, d: Extract<SpatialDestination, { kind: 'displacement' }>, start: PlacedItem): Vec2 | undefined {
+  const frame = displacementFrame(d);
+  switch (d.direction) {
+    case undefined: return undefined;
+    case 'north': return [0, -1];
+    case 'south': return [0, 1];
+    case 'east': return [1, 0];
+    case 'west': return [-1, 0];
+    case 'toward':
+    case 'away': {
+      const reference = d.referenceId ? itemOf(ctx.baseline, d.referenceId) : undefined;
+      if (!reference || frame !== 'reference') return undefined;
+      const x = reference.position.x - start.position.x, z = reference.position.z - start.position.z, length = Math.hypot(x, z);
+      if (length <= EPS) return undefined;
+      const sign = d.direction === 'toward' ? 1 : -1;
+      return [sign * x / length, sign * z / length];
+    }
+    default: {
+      const t = ctx.viewHeadingRad;
+      if (t === undefined || !Number.isFinite(t) || frame !== 'view') return undefined;
+      const s = Math.sin(t), c = Math.cos(t);
+      return d.direction === 'forward' ? [s, c] : d.direction === 'backward' ? [-s, -c] : d.direction === 'right' ? [-c, s] : [c, -s];
+    }
+  }
+}
+
+function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: PlacedItem, d: SpatialDestination, sink?: IntentMeasure[]): Check {
   const start = itemOf(ctx.baseline, item.id);
   const target = d.referenceId ? itemOf(scene, d.referenceId) : undefined;
   const at = centre(item);
@@ -40,26 +80,34 @@ function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: P
   const diameter = Math.hypot(room.maxX - room.minX, room.maxZ - room.minZ);
   const result = (ok: boolean, progress = false): Check => ok ? 'satisfied' : progress ? 'partial' : 'unmet';
   if (d.kind === 'displacement') {
-    if (!start || (d.direction && !target)) return 'unsupported';
-    if (d.distanceM - DISTANCE_TOLERANCE_M > diameter && start.anchor === 'FLOOR' && item.anchor === 'FLOOR') return 'infeasible';
+    const frame = displacementFrame(d);
+    const note = (achievedM: number) => sink?.push({
+      itemId: item.id, operation: 'displacement', ...(frame ? { frame } : {}), ...(d.direction ? { direction: d.direction } : {}),
+      ...(d.distanceM !== undefined ? { requestedM: d.distanceM } : { preferredM: preferredStepM(d.amount) }), achievedM,
+    });
+    if (!start || (d.distanceM === undefined && !d.amount)) { note(0); return 'unsupported'; }
+    if (d.direction && frame === 'reference' && !target) { note(0); return 'unsupported'; }
+    if (d.distanceM !== undefined && d.distanceM - DISTANCE_TOLERANCE_M > diameter && start.anchor === 'FLOOR' && item.anchor === 'FLOOR') { note(0); return 'infeasible'; }
     const dx = at[0] - start.position.x, dz = at[1] - start.position.z;
     const moved = Math.hypot(dx, dz);
-    if (d.direction && target) {
-      const baseTarget = itemOf(ctx.baseline, target.id);
-      if (!baseTarget) return 'unsupported';
-      const gx = baseTarget.position.x - start.position.x, gz = baseTarget.position.z - start.position.z;
-      const axis = Math.hypot(gx, gz);
-      if (axis <= EPS) return 'unsupported';
-      const sign = d.direction === 'toward' ? 1 : -1;
-      const along = sign * (dx * gx + dz * gz) / axis;
-      const lateral = Math.abs(dx * gz - dz * gx) / axis;
+    if (d.direction) {
+      const u = directionVector(ctx, d, start);
+      if (!u) { note(0); return 'unsupported'; }
+      const along = dx * u[0] + dz * u[1];
+      const lateral = Math.abs(dx * u[1] - dz * u[0]);
+      note(along);
+      if (d.distanceM === undefined) {
+        // Vague amount: any clean movement of at least TARGET_PROGRESS_M along the direction meets it; the preferred amount only ranks.
+        return result(along + EPS >= TARGET_PROGRESS_M && lateral <= DISTANCE_TOLERANCE_M, along > EPS);
+      }
       return result(Math.abs(along - d.distanceM) <= Math.min(DISTANCE_TOLERANCE_M, d.distanceM / 4) && lateral <= DISTANCE_TOLERANCE_M,
         along > EPS && Math.hypot(along - d.distanceM, lateral) < d.distanceM - EPS);
     }
-    return result(Math.abs(moved - d.distanceM) <= Math.min(DISTANCE_TOLERANCE_M, d.distanceM / 4), moved > EPS && moved < 2 * d.distanceM);
+    note(moved);
+    return result(Math.abs(moved - d.distanceM!) <= Math.min(DISTANCE_TOLERANCE_M, d.distanceM! / 4), moved > EPS && moved < 2 * d.distanceM!);
   }
 
-  if (!target) return 'unsupported';
+  if (!target) { if (d.kind === 'closer' || d.kind === 'farther') sink?.push({ itemId: item.id, operation: d.kind, preferredM: preferredStepM(d.amount), achievedM: 0 }); return 'unsupported'; }
   if (d.kind === 'between') {
     const other = itemOf(scene, d.otherReferenceId);
     if (!other || other.id === target.id) return 'unsupported';
@@ -77,27 +125,81 @@ function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: P
   const baseTarget = itemOf(ctx.baseline, target.id);
   const oldGap = start && baseTarget ? destinationGap(ctx, ctx.baseline, start, baseTarget) : undefined;
   if (d.kind === 'distance') {
+    sink?.push({ itemId: item.id, operation: 'distance', requestedM: d.distanceM, achievedM: gap });
     if (d.distanceM - DISTANCE_TOLERANCE_M > diameter && item.anchor === 'FLOOR' && target.anchor === 'FLOOR') return 'infeasible';
     const error = Math.abs(gap - d.distanceM);
     return result(error <= DISTANCE_TOLERANCE_M, oldGap !== undefined && error < Math.abs(oldGap - d.distanceM) - EPS);
   }
-  if (!start || oldGap === undefined) return 'unsupported';
-  if (d.kind === 'closer' && oldGap + EPS < TARGET_PROGRESS_M) return 'infeasible';
+  if (!start || oldGap === undefined) { sink?.push({ itemId: item.id, operation: d.kind, preferredM: preferredStepM(d.amount), achievedM: 0 }); return 'unsupported'; }
   const progress = d.kind === 'closer' ? oldGap - gap : gap - oldGap;
+  sink?.push({ itemId: item.id, operation: d.kind, preferredM: preferredStepM(d.amount), achievedM: progress });
+  if (d.kind === 'closer' && oldGap + EPS < TARGET_PROGRESS_M) return 'infeasible';
   const translated = Math.hypot(item.position.x - start.position.x, item.position.z - start.position.z);
   return result(progress + EPS >= TARGET_PROGRESS_M && translated + EPS >= TARGET_PROGRESS_M, progress > EPS && translated > EPS);
 }
+
+/**
+ * S1.2.1: the prohibitions that bind a target. A recovery (the API could not carry the request out safely) acts as `noMove`.
+ */
+export function effectiveProhibitions(safety: IntentSafety | undefined): readonly Prohibition[] {
+  if (!safety) return [];
+  return safety.recovery ? [{ kind: 'noMove' }, ...safety.prohibitions] : safety.prohibitions;
+}
+
+/** True when a target is held still (an explicit noMove or a recovery): its destination is not evaluated, nothing may move it. */
+export const heldStill = (safety: IntentSafety | undefined): boolean => effectiveProhibitions(safety).some(p => p.kind === 'noMove');
+
+/**
+ * S1.2.1: the first user prohibition a candidate scene violates for target `id`, as a short label, else undefined. Measured against
+ * the baseline (`ctx.baseline`) with the same TARGET_PROGRESS_M as the closer / farther clauses.
+ *  - noMove: `poseChanged` (the caller's locked-pose test: any translation, rotation or anchor change).
+ *  - notCloser / notFarther: the footprint gap to the reference shrank / grew by more than TARGET_PROGRESS_M. The reference is the
+ *    prohibition's own, else the request's reference item and every item the target's own clauses name. No measurable reference = no breach.
+ *  - notDirection: movement along the direction exceeds TARGET_PROGRESS_M. A view-frame direction without a heading cannot be measured.
+ */
+export function prohibitionBreach(
+  ctx: ObjectiveContext, scene: SceneDocument, id: string, safety: IntentSafety | undefined, referenceId: string | undefined, poseChanged: boolean,
+): string | undefined {
+  const prohibitions = effectiveProhibitions(safety);
+  if (!prohibitions.length) return undefined;
+  const start = itemOf(ctx.baseline, id), item = itemOf(scene, id);
+  if (!start || !item) return undefined;
+  const relation = ctx.targetRelations?.find(entry => entry.item === id);
+  const clauseRefs = (relation?.destination ?? []).flatMap(d => [d.referenceId, d.kind === 'between' ? d.otherReferenceId : undefined]);
+  for (const p of prohibitions) {
+    if (p.kind === 'noMove') { if (poseChanged) return 'noMove'; continue; }
+    if (p.kind === 'notDirection') {
+      const u = directionVector(ctx, { kind: 'displacement', direction: p.direction }, start);
+      if (!u) continue;
+      if ((item.position.x - start.position.x) * u[0] + (item.position.z - start.position.z) * u[1] > TARGET_PROGRESS_M) return `notDirection:${p.direction}`;
+      continue;
+    }
+    const refs = new Set((p.referenceId ? [p.referenceId] : [referenceId, ...clauseRefs]).filter((r): r is string => r !== undefined && r !== id));
+    for (const ref of refs) {
+      const now = itemOf(scene, ref), before = itemOf(ctx.baseline, ref);
+      if (!now || !before) continue;
+      const gap = destinationGap(ctx, scene, item, now), oldGap = destinationGap(ctx, ctx.baseline, start, before);
+      if (gap === undefined || oldGap === undefined) continue;
+      if (p.kind === 'notCloser' ? oldGap - gap > TARGET_PROGRESS_M : gap - oldGap > TARGET_PROGRESS_M) return `${p.kind}:${ref}`;
+    }
+  }
+  return undefined;
+}
+
+/** True when the relation carries a positional clause of its own. `facing` and plain `zone` membership are not positional. */
+const hasExplicitPosition = (r: LayoutRelation) =>
+  !!r.destination?.length || !!(r.centeredOn || r.beside || r.against || r.under || r.above || r.onSurface || r.onWindow);
 
 /** Evaluate every accepted explicit clause. Missing geometry and unknown predicates stay visible. */
 export function evaluateDestination(ctx: ObjectiveContext, scene: SceneDocument, id: string, implicitNear?: string): DestinationResult {
   const item = itemOf(scene, id);
   const relation = ctx.targetRelations?.find(entry => entry.item === id);
   const dims = item && itemDims(item, ctx.products);
-  if (!item || !dims) return { status: 'unsupported', unsupportedPredicates: ['subject'] };
+  if (!item || !dims) return { status: 'unsupported', unsupportedPredicates: ['subject'], measures: [], preferenceErrorM: 0 };
   const r: LayoutRelation = relation ?? { item: id };
   const relations: LayoutRelations = { items: [r], zones: [...(ctx.targetZones ?? [])] };
   const input: LayoutInput = { room: ctx.room, scene, products: new Map(ctx.products), fixtures: new Map(), requests: [], relations };
-  const checks: Check[] = [], unsupportedPredicates: string[] = [];
+  const checks: Check[] = [], unsupportedPredicates: string[] = [], measures: IntentMeasure[] = [];
   const check = (field: string, value: Check | boolean | undefined) => {
     if (value === undefined || value === 'unsupported') unsupportedPredicates.push(field);
     checks.push(value === true ? 'satisfied' : value === false ? 'unmet' : value ?? 'unsupported');
@@ -106,7 +208,7 @@ export function evaluateDestination(ctx: ObjectiveContext, scene: SceneDocument,
     if (value === undefined || field === 'item') continue;
     switch (field) {
       case 'destination':
-        for (const d of r.destination ?? []) check(d.kind, measureDestination(ctx, scene, item, d));
+        for (const d of r.destination ?? []) check(d.kind, measureDestination(ctx, scene, item, d, measures));
         break;
       case 'against': {
         const wall = wallsOf(ctx.room.floorPolygon)[r.against!.wallIndex];
@@ -171,12 +273,65 @@ export function evaluateDestination(ctx: ObjectiveContext, scene: SceneDocument,
       default: check(field, undefined);
     }
   }
-  if (implicitNear && !r.destination?.length) check('near', measureDestination(ctx, scene, item, { kind: 'near', referenceId: implicitNear }));
+  // An implicit proximity never overrides an explicit positional request (destination, centring, beside/against/under/above/on-surface/window).
+  if (implicitNear && !hasExplicitPosition(r)) check('near', measureDestination(ctx, scene, item, { kind: 'near', referenceId: implicitNear }));
   if (!checks.length) check('destination', undefined);
   const status = (['infeasible', 'unsupported'] as const).find(s => checks.includes(s))
     ?? (checks.every(s => s === 'satisfied') ? 'satisfied'
       : checks.some(s => s === 'partial' || s === 'satisfied') ? 'partial' : 'unmet');
-  return { status, unsupportedPredicates };
+  const preferenceErrorM = measures.reduce((sum, m) => m.preferredM === undefined ? sum : sum + Math.abs(m.achievedM - m.preferredM), 0);
+  return { status, unsupportedPredicates, measures, preferenceErrorM };
+}
+
+/** Round to the millimetre so reports and traces stay stable. */
+const mm = (x: number) => Math.round(x * 1000) / 1000;
+
+/**
+ * S1.2: the outcome of a targeted request from the winner's `targetStatus` and its clause measures. `reduced` = the request is met
+ * (satisfied) but a vague clause achieved less than `reducedBelowShare` of its preferred amount. Explicit numeric clauses are never
+ * `reduced`: they are met or `partial`. Undefined when the request has no movement clause and nothing to report.
+ */
+export function intentOutcomeOf(
+  targetStatus: 'satisfied' | 'partial' | 'unsupported' | 'unmet' | 'infeasible' | undefined, measures: readonly IntentMeasure[],
+): IntentOutcome | undefined {
+  if (!targetStatus || (!measures.length && targetStatus === 'satisfied')) return undefined;
+  const items = measures.map(m => ({ ...m, achievedM: mm(m.achievedM), ...(m.requestedM !== undefined ? { requestedM: mm(m.requestedM) } : {}),
+    ...(m.preferredM !== undefined ? { preferredM: mm(m.preferredM) } : {}) }));
+  const share = DESIGN_STANDARDS.targeted.reducedBelowShare;
+  const status: IntentStatus = targetStatus === 'unmet' ? 'unresolved' : targetStatus === 'satisfied'
+    ? (items.some(m => m.preferredM !== undefined && m.achievedM + 1e-9 < share * m.preferredM) ? 'reduced' : 'satisfied')
+    : targetStatus;
+  return { status, items };
+}
+
+/** Lengths around a preferred amount: the amount itself first, then +-2.5 cm and +-5 cm (positive only). */
+const aroundPreferred = (p: number): number[] => [p, p - 0.025, p + 0.025, p - 0.05, p + 0.05].filter(n => n > 0.004);
+
+/** Footprint gap between `item` shifted by `delta` and `target` (baseline poses). */
+function shiftedGap(ctx: ObjectiveContext, item: PlacedItem, target: PlacedItem, delta: Vec2): number | undefined {
+  return destinationGap(ctx, ctx.baseline, { ...item, position: { ...item.position, x: item.position.x + delta[0], z: item.position.z + delta[1] } }, target);
+}
+
+/**
+ * The shortest translation length along unit vector `u` (toward the target for closer, away for farther) after which the footprint-gap
+ * progress equals `wanted`. Progress is monotone along a straight line toward the target centre (the footprints overlap there) and
+ * away from it up to the room's extent, so this bisects. A closer progress beyond the starting gap is clamped to the touching length;
+ * a farther progress the room cannot give returns undefined.
+ */
+function lengthForProgress(ctx: ObjectiveContext, item: PlacedItem, target: PlacedItem, u: Vec2, sign: 1 | -1, wanted: number, oldGap: number, toCentre: number): number | undefined {
+  const room = aabbOf(ctx.room.floorPolygon);
+  const progressAt = (t: number) => {
+    const gap = shiftedGap(ctx, item, target, [sign * u[0] * t, sign * u[1] * t]);
+    return gap === undefined ? 0 : sign === 1 ? oldGap - gap : gap - oldGap;
+  };
+  const goal = sign === 1 ? Math.min(wanted, oldGap) : wanted;
+  let low = 0, high = sign === 1 ? toCentre : Math.hypot(room.maxX - room.minX, room.maxZ - room.minZ);
+  if (progressAt(high) + 1e-9 < goal) return undefined;
+  for (let i = 0; i < 40; i++) {
+    const mid = (low + high) / 2;
+    if (progressAt(mid) >= goal) high = mid; else low = mid;
+  }
+  return high;
 }
 
 /** Reference-directed translations from the original pose, ordered ahead of general search. */
@@ -189,10 +344,17 @@ export function destinationOffsets(ctx: ObjectiveContext, item: PlacedItem): Vec
     if (!lengths) offsets.push([x,z]);
     else if (magnitude > EPS) for (const d of lengths) offsets.push([x * d / magnitude, z * d / magnitude]);
   };
+  const along = (u: Vec2, lengths: number[]) => { for (const d of lengths) offsets.push([u[0] * d, u[1] * d]); };
   for (const d of r.destination ?? []) {
+    if (d.kind === 'displacement' && d.direction) {
+      const u = directionVector(ctx, d, item);
+      if (!u) continue;
+      along(u, d.distanceM !== undefined ? [d.distanceM] : aroundPreferred(preferredStepM(d.amount)));
+      continue;
+    }
     const target = d.referenceId ? itemOf(ctx.baseline, d.referenceId) : undefined;
     if (d.kind === 'displacement' && !target) {
-      if (!d.direction) offsets.push([d.distanceM,0], [-d.distanceM,0], [0,d.distanceM], [0,-d.distanceM]);
+      if (d.distanceM !== undefined) offsets.push([d.distanceM,0], [-d.distanceM,0], [0,d.distanceM], [0,-d.distanceM]);
       continue;
     }
     if (!target) continue;
@@ -202,7 +364,7 @@ export function destinationOffsets(ctx: ObjectiveContext, item: PlacedItem): Vec
         (1-t) * target.position.x + t * other.position.x, (1-t) * target.position.z + t * other.position.z,
       ]);
     } else if (d.kind === 'displacement') {
-      aim(centre(target), [(d.direction === 'away' ? -1 : 1) * d.distanceM]);
+      if (d.distanceM !== undefined) aim(centre(target), [d.distanceM]);
     } else if (d.kind === 'distance') {
       const gap = destinationGap(ctx, ctx.baseline, item, target);
       if (gap !== undefined) {
@@ -213,7 +375,21 @@ export function destinationOffsets(ctx: ObjectiveContext, item: PlacedItem): Vec
       const step = (d.kind === 'farther' ? -1 : 1);
       const gap = destinationGap(ctx, ctx.baseline, item, target);
       const nearStep = d.kind === 'near' && gap !== undefined ? gap - DESIGN_STANDARDS.targeted.nextToMaxGapM : 0;
-      aim(centre(target), [...(nearStep > 0 ? [nearStep + 0.01] : []), ...[0.05, 0.10, 0.025, 0.15, 0.25, 0.50].map(n => n * step)]);
+      const legacy = [0.05, 0.10, 0.025, 0.15, 0.25, 0.50];
+      let preferred: number[] = [];
+      if (d.kind !== 'near' && gap !== undefined) {
+        // Lengths that give the preferred footprint-gap progress (and +-2.5 / 5 cm around it) on the line through the reference centre.
+        const x = target.position.x - at[0], z = target.position.z - at[1], magnitude = Math.hypot(x, z);
+        if (magnitude > EPS) {
+          const u: Vec2 = [x / magnitude, z / magnitude];
+          preferred = aroundPreferred(preferredStepM(d.amount))
+            .map(p => lengthForProgress(ctx, item, target, u, d.kind === 'farther' ? -1 : 1, p, gap, magnitude))
+            .filter((n): n is number => n !== undefined);
+        }
+      }
+      const lengths: number[] = [];
+      for (const n of [...(nearStep > 0 ? [nearStep + 0.01] : []), ...preferred, ...legacy]) if (!lengths.some(l => Math.abs(l - n) < 0.002)) lengths.push(n);
+      aim(centre(target), lengths.map(n => n * step));
     }
   }
   const center = r.centeredOn;

@@ -1,0 +1,10 @@
+{
+  "relIn": 3554,
+  "chatPrefix": 7717,
+  "chatMsgs": 618,
+  "chatFirst": 0.029029,
+  "chatCached": 0.01128,
+  "relCost": 0.000581,
+  "total": 0.117285,
+  "totalNoCache": 0.210656
+}

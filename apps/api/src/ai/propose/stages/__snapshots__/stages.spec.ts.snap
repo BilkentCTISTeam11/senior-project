@@ -398,7 +398,7 @@ exports[`provider schemas > brief: pinned by a snapshot, 0 union-typed and 1 opt
 }
 `;
 
-exports[`provider schemas > relations: typed destinations stay within the provider limits (5 unions, 10 optional parameters) 1`] = `
+exports[`provider schemas > relations: typed destinations stay within the provider limits (10 unions, 10 optional parameters) 1`] = `
 {
   "additionalProperties": false,
   "properties": {
@@ -524,6 +524,22 @@ exports[`provider schemas > relations: typed destinations stay within the provid
                     {
                       "additionalProperties": false,
                       "properties": {
+                        "amount": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "slight",
+                                "little",
+                                "default",
+                                "significant",
+                              ],
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
                         "kind": {
                           "const": "closer",
                           "type": "string",
@@ -535,12 +551,29 @@ exports[`provider schemas > relations: typed destinations stay within the provid
                       "required": [
                         "kind",
                         "referenceId",
+                        "amount",
                       ],
                       "type": "object",
                     },
                     {
                       "additionalProperties": false,
                       "properties": {
+                        "amount": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "slight",
+                                "little",
+                                "default",
+                                "significant",
+                              ],
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
                         "kind": {
                           "const": "farther",
                           "type": "string",
@@ -552,6 +585,7 @@ exports[`provider schemas > relations: typed destinations stay within the provid
                       "required": [
                         "kind",
                         "referenceId",
+                        "amount",
                       ],
                       "type": "object",
                     },
@@ -596,10 +630,34 @@ exports[`provider schemas > relations: typed destinations stay within the provid
                     {
                       "additionalProperties": false,
                       "properties": {
+                        "amount": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "slight",
+                                "little",
+                                "default",
+                                "significant",
+                              ],
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
                         "direction": {
                           "anyOf": [
                             {
                               "enum": [
+                                "left",
+                                "right",
+                                "forward",
+                                "backward",
+                                "north",
+                                "south",
+                                "east",
+                                "west",
                                 "toward",
                                 "away",
                               ],
@@ -611,7 +669,29 @@ exports[`provider schemas > relations: typed destinations stay within the provid
                           ],
                         },
                         "distanceM": {
-                          "type": "number",
+                          "anyOf": [
+                            {
+                              "type": "number",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
+                        "frame": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "view",
+                                "world",
+                                "reference",
+                              ],
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
                         },
                         "kind": {
                           "const": "displacement",
@@ -633,6 +713,8 @@ exports[`provider schemas > relations: typed destinations stay within the provid
                         "distanceM",
                         "referenceId",
                         "direction",
+                        "frame",
+                        "amount",
                       ],
                       "type": "object",
                     },
@@ -830,6 +912,22 @@ exports[`provider schemas > repair: the same typed destination schema and provid
                     {
                       "additionalProperties": false,
                       "properties": {
+                        "amount": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "slight",
+                                "little",
+                                "default",
+                                "significant",
+                              ],
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
                         "kind": {
                           "const": "closer",
                           "type": "string",
@@ -841,12 +939,29 @@ exports[`provider schemas > repair: the same typed destination schema and provid
                       "required": [
                         "kind",
                         "referenceId",
+                        "amount",
                       ],
                       "type": "object",
                     },
                     {
                       "additionalProperties": false,
                       "properties": {
+                        "amount": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "slight",
+                                "little",
+                                "default",
+                                "significant",
+                              ],
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
                         "kind": {
                           "const": "farther",
                           "type": "string",
@@ -858,6 +973,7 @@ exports[`provider schemas > repair: the same typed destination schema and provid
                       "required": [
                         "kind",
                         "referenceId",
+                        "amount",
                       ],
                       "type": "object",
                     },
@@ -902,10 +1018,34 @@ exports[`provider schemas > repair: the same typed destination schema and provid
                     {
                       "additionalProperties": false,
                       "properties": {
+                        "amount": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "slight",
+                                "little",
+                                "default",
+                                "significant",
+                              ],
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
                         "direction": {
                           "anyOf": [
                             {
                               "enum": [
+                                "left",
+                                "right",
+                                "forward",
+                                "backward",
+                                "north",
+                                "south",
+                                "east",
+                                "west",
                                 "toward",
                                 "away",
                               ],
@@ -917,7 +1057,29 @@ exports[`provider schemas > repair: the same typed destination schema and provid
                           ],
                         },
                         "distanceM": {
-                          "type": "number",
+                          "anyOf": [
+                            {
+                              "type": "number",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
+                        "frame": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "view",
+                                "world",
+                                "reference",
+                              ],
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
                         },
                         "kind": {
                           "const": "displacement",
@@ -939,6 +1101,8 @@ exports[`provider schemas > repair: the same typed destination schema and provid
                         "distanceM",
                         "referenceId",
                         "direction",
+                        "frame",
+                        "amount",
                       ],
                       "type": "object",
                     },

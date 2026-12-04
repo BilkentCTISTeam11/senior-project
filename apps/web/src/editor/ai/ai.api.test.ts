@@ -57,6 +57,13 @@ describe('buildProposeBody', () => {
     expect(build({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: ['a'], moveReferenceItemId: 'b' }).moveReferenceItemId).toBe('b');
     expect('moveReferenceItemId' in build({ mode: 'PLACE_ONLY', moveConsent: true, moveReferenceItemId: 'b' })).toBe(false);
   });
+  it('S1.2.1 between: the two references go as moveReferenceItemIds (instead of the single one) and only with a targeted move', () => {
+    const two = build({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: ['lamp'], moveReferenceItemIds: ['sofa', 'chair'], moveReferenceItemId: 'sofa' });
+    expect(two.moveReferenceItemIds).toEqual(['sofa', 'chair']);
+    expect('moveReferenceItemId' in two).toBe(false);
+    expect('moveReferenceItemIds' in build({ mode: 'PLACE_ONLY', moveConsent: true, moveReferenceItemIds: ['sofa', 'chair'] })).toBe(false);
+    expect('moveReferenceItemIds' in build({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: ['lamp'], moveReferenceItemId: 'sofa' })).toBe(false);
+  });
 
   it('preserves an explicit variant only on a consented rearrangement', () => {
     expect(build({ mode: 'PLACE_ONLY', moveConsent: true, arrangeVariant: 'different' }).arrangeVariant).toBe('different');
@@ -72,6 +79,20 @@ describe('buildProposeBody', () => {
     expect('seatingIntent' in build({ mode: 'FULL_ROOM', moveConsent: true, seatingIntent: 'tv' })).toBe(false);
     const plain = build({ mode: 'PLACE_ONLY', moveConsent: true });
     expect(JSON.stringify(build({ mode: 'PLACE_ONLY', moveConsent: true, seatingIntent: undefined }))).toBe(JSON.stringify(plain));
+  });
+
+  it('S1.2 viewHeadingRad: sent only for PLACE_ONLY when the camera gave one; absent otherwise; the same view keeps the same body (and key)', () => {
+    expect(build({ mode: 'PLACE_ONLY', viewHeadingRad: 1.571 }).viewHeadingRad).toBe(1.571);
+    expect(build({ mode: 'PLACE_ONLY', viewHeadingRad: 0 }).viewHeadingRad).toBe(0);
+    expect('viewHeadingRad' in build({ mode: 'PLACE_ONLY' })).toBe(false);
+    expect('viewHeadingRad' in build({ mode: 'PLACE_ONLY', viewHeadingRad: Number.NaN })).toBe(false);
+    expect('viewHeadingRad' in build({ mode: 'FULL_ROOM', viewHeadingRad: 1 })).toBe(false);
+    const a = buildProposeBody({ requestKey: 'k1', baseVersion: 3, scene, form: { ...form, mode: 'PLACE_ONLY', viewHeadingRad: 2.5 } });
+    const b = buildProposeBody({ requestKey: 'k2', baseVersion: 3, scene, form: { ...form, mode: 'PLACE_ONLY', viewHeadingRad: 2.5 } });
+    const c = buildProposeBody({ requestKey: 'k3', baseVersion: 3, scene, form: { ...form, mode: 'PLACE_ONLY', viewHeadingRad: 0.5 } });
+    expect(sameBody(a, b)).toBe(true);
+    expect(sameBody(a, c)).toBe(false);
+    expect(sameBody(a, build({ mode: 'PLACE_ONLY' }))).toBe(false);
   });
 
   it('AI-14 F8: an empty price range sends no priceBand; a max alone sends min 0', () => {
@@ -170,6 +191,36 @@ describe('parseProposal (contract fixture)', () => {
     expect(parseProposal(raw)?.slots[0]?.unitPrice).toBeNull();
     expect(parseProposal({ ...raw, scene: { nope: true } })).toBeNull();
     expect(parseProposal(null)).toBeNull();
+  });
+});
+
+describe('S1.2.1 recovery_needed outcome', () => {
+  it('keeps the typed recovery; an unknown reason drops only the recovery, a receipt without one still parses', () => {
+    const outcome = { status: 'recovery_needed', items: [], recovery: { reason: 'MISSING_REFERENCE', detail: 'between needs two references, 1 resolved' } };
+    const warnings = [{ code: 'LAYOUT_INTENT_RECOVERY_NEEDED', itemIds: ['i1'] }];
+    expect(parseProposal({ ...clone(proposalOf()), warnings, intentOutcome: outcome })?.intentOutcome).toEqual(outcome);
+    const unknown = parseProposal({ ...clone(proposalOf()), warnings, intentOutcome: { ...outcome, recovery: { reason: 'SOMETHING_NEW' } } });
+    expect(unknown?.intentOutcome?.status).toBe('recovery_needed');
+    expect(unknown?.intentOutcome?.recovery).toBeUndefined();
+    expect(parseProposal({ ...clone(proposalOf()), warnings })?.intentOutcome).toBeUndefined();
+  });
+});
+
+describe('S1.2 intentOutcome', () => {
+  const outcome = { status: 'partial', items: [{ itemId: 'i1', operation: 'closer', frame: 'reference', direction: 'toward', requestedM: 1.5, preferredM: 1.2, achievedM: 0.08 }] };
+  it('keeps a well-formed intentOutcome and the new warning codes; a receipt without it parses without one', () => {
+    const raw = { ...clone(proposalOf()), warnings: [{ code: 'LAYOUT_INTENT_REDUCED', itemIds: ['i1'] }, { code: 'LAYOUT_INTENT_FALLBACK', itemIds: [] }], intentOutcome: outcome };
+    const parsed = parseProposal(raw);
+    expect(parsed?.intentOutcome).toEqual(outcome);
+    expect(parsed?.warnings.map((w) => w.code)).toEqual(['LAYOUT_INTENT_REDUCED', 'LAYOUT_INTENT_FALLBACK']);
+    expect(parseProposal(clone(proposalOf()))?.intentOutcome).toBeUndefined();
+  });
+  it('is lenient: optional item fields may be missing or malformed; a malformed outcome is dropped, never the whole proposal', () => {
+    const lenient = parseProposal({ ...clone(proposalOf()), intentOutcome: { status: 'unsupported', items: [{ itemId: 'i1', operation: 'move', frame: 'sideways', requestedM: 'far', achievedM: 0 }] } });
+    expect(lenient?.intentOutcome).toEqual({ status: 'unsupported', items: [{ itemId: 'i1', operation: 'move', achievedM: 0 }] });
+    expect(parseProposal({ ...clone(proposalOf()), intentOutcome: { status: 'great', items: [] } })).not.toBeNull();
+    expect(parseProposal({ ...clone(proposalOf()), intentOutcome: { status: 'great', items: [] } })?.intentOutcome).toBeUndefined();
+    expect(parseProposal({ ...clone(proposalOf()), intentOutcome: { status: 'satisfied', items: [{ itemId: 'i1', operation: 'closer' }] } })?.intentOutcome).toBeUndefined();
   });
 });
 

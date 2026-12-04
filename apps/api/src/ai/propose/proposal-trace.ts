@@ -32,6 +32,16 @@ export interface ProposalTrace {
    * (`LayoutScoreTrace` | `LayoutScoreFailure`, candidate-pool.ts); set on the 'hard-check' event.
    */
   layoutScore?: unknown;
+  /**
+   * S1.2: the comfortable-fallback records of a targeted move ({ itemId, kind, amount, direction?, overrode: dropped model hints });
+   * set on the 'hard-check' event when the compatibility fallback added a movement clause. Observer only.
+   */
+  intentFallback?: unknown;
+  /**
+   * S1.2.1: schema-valid vs semantically complete of a targeted move ({ schemaValid, complete, missing, recovery? }); set on the
+   * 'hard-check' event for a targeted move. Observer only; a request that is not complete returned its scene unchanged.
+   */
+  semantic?: unknown;
 }
 
 /** Capture geometry/structured answers, never request messages, reference photos, credentials or display prose.

@@ -5,6 +5,7 @@ import {
   type CandidateInput, type LayoutObjective, type LayoutResult, type ProductDims, type SelectionResult,
 } from '@keyif/scene-engine';
 import { arrangeIntentOf } from './arrange-intent';
+import { intentSafetyOf } from './intent-safety';
 import {
   CandidatePool, compareOrigins, completenessOf, defaultMaterialise, globalLayoutScoreMode, ORIGIN_RANK, originKindIndex,
   preservationPolicyOf, type LayoutScoreFailure, type LayoutScoreTrace, type PoolEntry,
@@ -149,6 +150,29 @@ describe('preservationPolicyOf / completenessOf', () => {
     expect(p.targeted).toBeUndefined();
     expect(preservationPolicyOf(intent, { arrangeVariant: 'different' })).toMatchObject({ requireChange: true, preserveSatisfiedEdges: false, baseline: 'candidate' });
   });
+  it('S1.2: a negated targeted brief drops the implicit proximity to the reference; a plain or comparative brief keeps it', () => {
+    const t = { ...intent, mode: 'targeted' as const, scopeIds: new Set(['sofa']), lockedIds: new Set(['unit']), referenceId: 'unit' };
+    for (const brief of ['Kanepeyi TV ünitesine yaklaştırma', "Don't move the sofa closer to the TV"]) {
+      expect(preservationPolicyOf(t, { brief }).targeted).toMatchObject({ referenceId: 'unit', implicitNear: false });
+    }
+    for (const brief of ['Kanepeyi TV ünitesine yaklaştır', 'Move the sofa next to the TV unit', undefined]) {
+      expect(preservationPolicyOf(t, { brief }).targeted!.implicitNear).toBeUndefined();
+    }
+  });
+
+  it('S1.2.1: a targeted policy carries the brief\'s prohibitions as a live safety holder (same object the response reads); other modes carry none', () => {
+    const t = { ...intent, mode: 'targeted' as const, scopeIds: new Set(['sofa']), lockedIds: new Set(['unit']), referenceId: 'unit' };
+    const request = { brief: "Don't move the sofa closer to the TV; leave it where it is.", moveItemIds: ['sofa'] };
+    const policy = preservationPolicyOf(t, request);
+    expect(policy.targeted!.safety!.prohibitions.map((p) => p.kind).sort()).toEqual(['noMove', 'notCloser']);
+    expect(policy.targeted!.implicitNear).toBe(false);
+    // the relations stage completes the same holder later; the policy sees it without being rebuilt
+    intentSafetyOf(request).recovery = { reason: 'PROHIBITED_BY_USER' };
+    expect(policy.targeted!.safety!.recovery).toEqual({ reason: 'PROHIBITED_BY_USER' });
+    expect(preservationPolicyOf(t, { brief: 'Move the sofa next to the TV unit' }).targeted!.safety!.prohibitions).toEqual([]);
+    expect(preservationPolicyOf({ ...intent, mode: 'place' }, { brief: "Don't move it" }).targeted).toBeUndefined();
+  });
+
   it('targeted: fallbackOnly baseline, change required, targeted ids + reference; place / full keep the baseline as a candidate', () => {
     const t = preservationPolicyOf({ ...intent, mode: 'targeted', scopeIds: new Set(['sofa']), lockedIds: new Set(['unit', 'tv', 'coffee']), referenceId: 'unit' }, {});
     expect(t).toMatchObject({ scopeMode: 'targeted', baseline: 'fallbackOnly', requireChange: true, preserveSatisfiedEdges: false });

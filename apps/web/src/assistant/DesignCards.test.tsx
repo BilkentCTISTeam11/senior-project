@@ -18,7 +18,7 @@ let locationKey = '';
 function Location() { const location = useLocation(); useEffect(() => { locationKey = location.key; }); return null; }
 let root: ReturnType<typeof createRoot> | undefined;
 let host: HTMLDivElement | undefined;
-afterEach(() => { act(() => root?.unmount()); host?.remove(); useAiPanelStore.setState({ view: 'home', intent: null, blockedPlacement: null, replaceOutcomes: {} }); vi.restoreAllMocks(); });
+afterEach(() => { act(() => root?.unmount()); host?.remove(); useAiPanelStore.setState({ view: 'home', intent: null, blockedPlacement: null, replaceOutcomes: {}, decision: null }); vi.restoreAllMocks(); });
 it.each(['rearrange', 'replace', 'place'] as const)('queues an editor %s card without navigation or execution before confirmation', async (kind) => {
   useAuthStore.setState({ principal: { id: 'u', role: 'END_USER', email: 'u@test' } });
   useEditorStore.setState({ designId, scene: emptyScene('r'), readOnly: false, aiPhase: 'idle' });
@@ -62,6 +62,15 @@ it('a place card with a note shows it and confirms with it (where the user wants
   expect(host!.textContent).toContain('pencerenin önüne');
   await act(async () => host!.querySelector('button')!.click());
   expect(useAiPanelStore.getState().intent?.value).toMatchObject({ kind: 'place', note: 'pencerenin önüne', productIds: [productId] });
+});
+it('S1.2.1: a between rearrange card carries both references into the intent (and not the single one)', async () => {
+  useAuthStore.setState({ principal: { id: 'u', role: 'END_USER', email: 'u@test' } });
+  useEditorStore.setState({ designId, scene: emptyScene('r'), readOnly: false, aiPhase: 'idle' });
+  const placement: Placement = { kind: 'rearrange', designId, products: [], note: 'between the sofa and the armchair', moveItemIds: ['lamp'], moveReferenceItemIds: ['sofa', 'chair'] };
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+  await act(async () => root!.render(<MemoryRouter initialEntries={[`/editor/${designId}`]}><Location /><DesignCards message={{ id: 'm', role: 'assistant', text: '', products: [], placement }} /></MemoryRouter>));
+  await act(async () => host!.querySelector('button')!.click());
+  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'rearrange', cardId: 'm', designId, userId: 'u', note: 'between the sofa and the armchair', moveItemIds: ['lamp'], moveReferenceItemIds: ['sofa', 'chair'] });
 });
 it('maps a targeted rearrange card to an intent carrying only the named item ids', async () => {
   useAuthStore.setState({ principal: { id: 'u', role: 'END_USER', email: 'u@test' } });
@@ -220,6 +229,32 @@ it('place card: a double click starts one proposal; once placed the card says so
   expect(host!.querySelector('[data-testid="proposal-result"] [role="status"]')!.textContent).toContain('assistant.design.proposalPlaced');
   const buttons = [...host!.querySelectorAll('button')];
   expect(buttons.map((button) => button.textContent)).toEqual(['assistant.design.replaceUndo']); // no Apply again; Undo is there (disabled here: this edit is not the editor's last step)
+});
+it('S1.2 partial result: the card shows the preview text with Approve and Reject, no apply button; Approve and Reject ask the editor once for this card', async () => {
+  const product = { id: productId, slug: 'sofa', name: 'Sofa', price: 10, currency: 'TRY', vendor: 'V', category: 'sofa', dimsCm: {}, colours: [], styleTags: [], image: null };
+  await render({ kind: 'rearrange', designId, products: [product], moveItemIds: ['table-a'] });
+  act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m'), { status: 'preview', moves: [{ name: 'Masa', verb: 'closer', achievedM: 0.08, targetM: 1.5 }] }));
+  expect(host!.querySelector('[data-testid="proposal-partial"]')!.textContent).toContain('assistant.design.intent.partialMovedCloser');
+  expect(host!.querySelector('[data-testid="proposal-partial"]')!.textContent).toContain('assistant.design.intent.partialAsk');
+  expect([...host!.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['assistant.design.partialApprove', 'assistant.design.partialReject']);
+  const decide = vi.spyOn(useAiPanelStore.getState(), 'decidePartial');
+  await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="proposal-approve"]')!.click());
+  expect(decide).toHaveBeenLastCalledWith(cardKey('m'), true);
+  expect(useAiPanelStore.getState().decision).toMatchObject({ key: cardKey('m'), accept: true });
+  await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="proposal-reject"]')!.click());
+  expect(useAiPanelStore.getState().decision).toMatchObject({ key: cardKey('m'), accept: false });
+  // No placement is requested from the card itself: the preview is already running in the editor.
+  expect(useAiPanelStore.getState().intent).toBeNull();
+});
+it('S1.2 an applied card tells the achieved movement (reduced or done) under the result, and nothing without it', async () => {
+  const product = { id: productId, slug: 'sofa', name: 'Sofa', price: 10, currency: 'TRY', vendor: 'V', category: 'sofa', dimsCm: {}, colours: [], styleTags: [], image: null };
+  await render({ kind: 'place', designId, products: [product] });
+  act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m'), { ...applied, note: 'reduced', moves: [{ name: 'TV', verb: 'closer', achievedM: 0.06, targetM: 0.2 }] }));
+  expect(host!.querySelector('[data-testid="proposal-move-note"]')!.textContent).toContain('assistant.design.intent.reducedLead');
+  act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m'), { ...applied, note: 'done', moves: [{ name: 'TV', verb: 'closer', achievedM: 0.2 }] }));
+  expect(host!.querySelector('[data-testid="proposal-move-note"]')!.textContent).toContain('assistant.design.intent.doneCloser');
+  act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m'), applied));
+  expect(host!.querySelector('[data-testid="proposal-move-note"]')).toBeNull();
 });
 
 const renderMessages = async (...messages: Array<{ id: string; placement: Placement }>) => {

@@ -157,6 +157,27 @@ export const ProposalResponseSchema = z.object({
    * items bound it. Absent when skipped, off or empty; optional for older receipts.
    */
   existingSuggestions: z.array(ExistingSuggestionSchema).optional(),
+  /**
+   * S1.2: the measured outcome of a targeted movement request (satisfied, reduced = met with less than 80 % of a vague preferred
+   * amount, partial = measurable progress but unmet, unsupported / infeasible / unresolved, recovery_needed = S1.2.1: nothing was
+   * moved and the user is asked, see `recovery`). `items` carry metres: `requestedM` an explicit
+   * number, `preferredM` the provisional target of a vague amount, `achievedM` what the returned scene did. Optional for older receipts.
+   */
+  intentOutcome: z.object({
+    status: z.enum(['satisfied', 'reduced', 'partial', 'unsupported', 'infeasible', 'unresolved', 'recovery_needed']),
+    items: z.array(z.object({
+      itemId: z.string(), operation: z.string(), frame: z.enum(['view', 'world', 'reference']).optional(), direction: z.string().optional(),
+      requestedM: z.number().optional(), preferredM: z.number().optional(), achievedM: z.number(),
+    }).strict()).max(40),
+    /**
+     * S1.2.1: set with status `recovery_needed` only. The request could not be carried out as asked (a missing destination, reference
+     * or quantity, a contradiction, an ambiguity, a prohibition); the scene is returned unchanged and the user is asked. Absent otherwise.
+     */
+    recovery: z.object({
+      reason: z.enum(['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER']),
+      detail: z.string().max(160).optional(),
+    }).strict().optional(),
+  }).strict().optional(),
   usage: z.object({
     replayed: z.boolean(), calls: z.number(), inputTokens: z.number(), outputTokens: z.number(), cacheReadTokens: z.number(),
     cacheWriteTokens: z.number(), costMicroUsd: z.string(), durationMs: z.number(),

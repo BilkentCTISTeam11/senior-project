@@ -1,4 +1,5 @@
 import type { PlacedItem, SceneDocument } from '@keyif/scene-schema';
+import { analyseBrief, fallbackFromBrief, type MoveFallback } from './intent-safety';
 
 /**
  * AI-30 Y2: env `AI_TARGETED_MOVE` (default off) enables the whole targeted move: the chat tool fields (`moveTargets`, `moveItemIds`,
@@ -39,14 +40,28 @@ export function targetedBriefNote(brief: string, movedAliases: readonly string[]
   return `${brief}\n[Targeted move: only ${moved} may move; every other item stays exactly where it is and is only a reference. Place ${moved} as the request says, relative to those fixed items.${destination}]`;
 }
 
+/** What the compatibility fallback may add for an answer without a destination clause (defined with the analyser, re-exported here). */
+export type { MoveFallback } from './intent-safety';
+
+/**
+ * S1.2 compatibility fallback for an A5 answer WITHOUT a destination clause (the caller never applies it when the model gave one).
+ * Since S1.2.1 the brief is read by the clause-aware analyser of `intent-safety.ts` (negation scope per clause, TR + EN vocabulary,
+ * structured prohibitions), not by a fixed word window. Rules, unchanged: (1) only NON-negated clauses can map, and never against a
+ * prohibition of the same brief ("yaklaştırma", "not closer", "don't move it left" map to nothing); (2) a brief with a number and
+ * unit is the model's (explicit numeric requests keep their exact meaning); (3) closer / farther need exactly one of the two;
+ * (4) a vague amount word picks the amount (`intent-vocabulary.ts`); (5) a bare direction ("sola/sağa/ileri/geri kaydır", "move it
+ * left/right/forward/back") maps to a view-frame displacement and is never combined with a comparative; a side-of-the-room phrase is
+ * not a direction. Anything ambiguous maps to nothing (the pipeline then asks, see `assessTargetedIntent`).
+ */
+export const intentFallbackOf = (brief: string): MoveFallback | undefined => fallbackFromBrief(brief);
+
+/** True when the brief negates a movement ("yaklaştırma", "not closer", "leave it where it is"): no implied proximity or movement may be added for it. */
+export const negatedMoveBrief = (brief: string): boolean => analyseBrief(brief).negated;
+
 /** Compatibility for old A5 answers to simple comparative briefs with a server-resolved reference. */
 export function comparativeMoveOf(brief: string): 'closer' | 'farther' | undefined {
-  const text = brief.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replaceAll('ı', 'i');
-  if (/\d\s*(?:m|cm|mm|meters?|metres?|metreye|santimetre)\b/.test(text)) return undefined;
-  const closer = /\b(?:closer|nearer|yaklastir[a-z]*|daha yakin[a-z]*)\b/.test(text);
-  const farther = /\b(?:farther|further away|away from|uzaklastir[a-z]*|daha uzak[a-z]*)\b/.test(text);
-  if (closer === farther) return undefined;
-  return closer ? 'closer' : 'farther';
+  const fallback = intentFallbackOf(brief);
+  return fallback && fallback.kind !== 'displacement' ? fallback.kind : undefined;
 }
 
 const POSE_EPS = 1e-9;
