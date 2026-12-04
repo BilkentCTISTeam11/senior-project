@@ -166,7 +166,7 @@ export class WebSim {
     if (!e) { e = { op: { id, status: 'proposed', targetIds: [], referenceIds: [] }, seq: ++this.seq, before: null, after: null, pendingVersion: false }; this.entries.push(e); }
     e.op.targetIds = [...(placement.moveItemIds ?? [])];
     e.op.referenceIds = placement.moveReferenceItemIds ? [...placement.moveReferenceItemIds] : placement.moveReferenceItemId ? [placement.moveReferenceItemId] : [];
-    const hint = placement.destinationHint;
+    const hint = (placement.canonicalDestination?.[0] ?? placement.destinationHint) as { kind: InteractionOperation['kind']; direction?: string; frame?: 'view' | 'world' | 'reference'; amount?: string } | undefined;
     if (hint) {
       if (e.op.kind === undefined) e.op.kind = hint.kind;
       if (hint.direction) e.op.direction = hint.direction;
@@ -262,6 +262,9 @@ export class WebSim {
       moveItemIds: placement.moveItemIds,
       ...(references ? { moveReferenceItemId: references[0]!, moveReferenceItemIds: [...references] } : placement.moveReferenceItemId ? { moveReferenceItemId: placement.moveReferenceItemId } : {}),
       ...(placement.destinationHint ? { destinationHint: placement.destinationHint as never } : {}),
+      ...(placement.canonicalDestination?.length ? { canonicalDestination: placement.canonicalDestination as never } : {}),
+      ...(placement.userRequest ? { userRequest: placement.userRequest } : {}),
+      ...(placement.extraConstraints?.length ? { extraConstraints: placement.extraConstraints } : {}),
       ...(placement.keepItemIds?.length ? { keepItemIds: placement.keepItemIds } : {}),
       ...(turn.viewHeadingRad !== undefined ? { viewHeadingRad: turn.viewHeadingRad } : {}),
     };

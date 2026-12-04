@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  betweenAnswerCheck, betweenBrief, betweenBriefNote, betweenReferenceCheck, numericMovementCheck, quantitiesOfBrief, recoveryOutcomeOf, semanticReportOf,
+  betweenAnswerCheck, betweenBrief, betweenBriefNote, betweenReferenceCheck, canonicalQuantityCheck, numericMovementCheck, quantitiesOfBrief, recoveryOutcomeOf, semanticReportOf,
 } from './semantic-contract';
 import { amountOfBrief, AMOUNT_GUIDANCE, AMOUNT_VOCABULARY } from './intent-vocabulary';
 
@@ -114,5 +114,28 @@ describe('shared amount vocabulary (TR + EN, prompt and code)', () => {
       expect(AMOUNT_GUIDANCE).toContain(v.enText);
     }
     expect(AMOUNT_GUIDANCE).toContain('"biraz" is "little"');
+  });
+});
+
+describe('S1.4 canonicalQuantityCheck (veto only)', () => {
+  const metric = (distanceM: number) => [{ kind: 'displacement', distanceM }];
+  it('no quantity in the request: nothing to check', () => {
+    expect(canonicalQuantityCheck('a little closer', [{ kind: 'closer' }])).toBeUndefined();
+    expect(canonicalQuantityCheck('the 3 m long wall, a little closer', metric(0.5))).toBeUndefined();
+  });
+  it('a quantity needs a metric clause (MISSING_QUANTITY) that matches it (CONTRADICTORY), unit-converted at 1e-6', () => {
+    expect(canonicalQuantityCheck('10 cm closer', [{ kind: 'closer' }])?.reason).toBe('MISSING_QUANTITY');
+    expect(canonicalQuantityCheck('10 cm closer', [{ kind: 'between', referenceId: 'a', otherReferenceId: 'b' }])?.reason).toBe('MISSING_QUANTITY');
+    expect(canonicalQuantityCheck('10 cm closer', metric(0.2))?.reason).toBe('CONTRADICTORY');
+    expect(canonicalQuantityCheck('10 cm closer', metric(0.1))).toBeUndefined();
+    expect(canonicalQuantityCheck('10 cm closer', metric(0.1000005))).toBeUndefined();
+    expect(canonicalQuantityCheck('10 cm closer', metric(0.10001))?.reason).toBe('CONTRADICTORY');
+    expect(canonicalQuantityCheck('1,5 metre sola', metric(1.5))).toBeUndefined();
+    expect(canonicalQuantityCheck('50 mm toward the TV', metric(0.05))).toBeUndefined();
+    expect(canonicalQuantityCheck('10 cm closer', [{ kind: 'distance', referenceId: 'a', distanceM: 0.1 }])).toBeUndefined();
+  });
+  it('two quantities: every metric clause must match one of them', () => {
+    expect(canonicalQuantityCheck('10 cm left and 20 cm forward', [...metric(0.1), ...metric(0.2)])).toBeUndefined();
+    expect(canonicalQuantityCheck('10 cm left and 20 cm forward', [...metric(0.1), ...metric(0.3)])?.reason).toBe('CONTRADICTORY');
   });
 });

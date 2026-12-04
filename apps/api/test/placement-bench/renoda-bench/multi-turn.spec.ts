@@ -74,7 +74,7 @@ describe('RenodaBench multi-turn', () => {
       expect(sent.afterPoses!['sofa-1']).toEqual({ x: itemOf(t1.after, 'sofa-1').position.x, z: itemOf(t1.after, 'sofa-1').position.z, rotationY: itemOf(t1.after, 'sofa-1').rotationY });
       expect(t2.context.designVersion).toBe(sent.appliedAtVersion);
       expect(t2.toolError).toBeUndefined();
-      expect(t2.placement).toMatchObject({ moveItemIds: ['sofa-1'], moveReferenceItemId: 'tv-1', destinationHint: { kind: 'closer', referenceId: 'tv-1', amount: 'little' } });
+      expect(t2.placement).toMatchObject({ moveItemIds: ['sofa-1'], moveReferenceItemId: 'tv-1', canonicalDestination: [{ kind: 'closer', referenceId: 'tv-1', amount: 'little' }] });
       expect(t2.outcome).toBe('satisfied');
       const g2 = gapBetween(sim, t2.after, 'sofa-1', 'tv-1');
       expect(g1 - g2).toBeGreaterThan(0.10 - TOL); expect(g1 - g2).toBeLessThan(0.10 + TOL);
@@ -82,7 +82,7 @@ describe('RenodaBench multi-turn', () => {
       note(say2, `gap ${r3(g1)}->${r3(g2)} (little=0.10)`);
 
       const t3 = await sim.turn({ say: 'again', tool: { followUp: { mode: 'repeat' }, note: 'again' } });
-      expect(t3.placement).toMatchObject({ moveItemIds: ['sofa-1'], moveReferenceItemId: 'tv-1', destinationHint: { kind: 'closer', referenceId: 'tv-1' } });
+      expect(t3.placement).toMatchObject({ moveItemIds: ['sofa-1'], moveReferenceItemId: 'tv-1', canonicalDestination: [expect.objectContaining({ kind: 'closer', referenceId: 'tv-1' })] });
       const g3 = gapBetween(sim, t3.after, 'sofa-1', 'tv-1');
       expect(g2 - g3).toBeGreaterThan(0.05);
       onlyMoved(t3, ['sofa-1']);
@@ -105,7 +105,7 @@ describe('RenodaBench multi-turn', () => {
 
     const t2 = await sim.turn({ say: 'now move it right', tool: { followUp: { mode: 'reverse' }, note: 'now move it right' }, viewHeadingRad: heading });
     expect(t2.toolError).toBeUndefined();
-    expect(t2.placement).toMatchObject({ moveItemIds: ['table-1'], destinationHint: { kind: 'displacement', direction: 'right', frame: 'view' } });
+    expect(t2.placement).toMatchObject({ moveItemIds: ['table-1'], canonicalDestination: [expect.objectContaining({ kind: 'displacement', direction: 'right', frame: 'view' })] });
     expect(t2.placement!.moveReferenceItemId).toBeUndefined();
     expect(t2.outcome).toBe('satisfied');
     const m2 = movementAlong(poseOfItem(itemOf(t1.after, 'table-1')), poseOfItem(itemOf(t2.after, 'table-1')), right);

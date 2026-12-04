@@ -266,6 +266,13 @@ export const envSchema = z.object({
   AI_GLOBAL_LAYOUT_SCORE: strictModeFlag('AI_GLOBAL_LAYOUT_SCORE', ['off', 'shadow', 'experimental'], 'off'),
   /** Hierarchical search defaults to off. Production allows shadow evaluation only. */
   AI_HIERARCHICAL_LAYOUT: strictModeFlag('AI_HIERARCHICAL_LAYOUT', ['off', 'shadow', 'experimental'], 'off'),
+  /**
+   * S1.4 targeted executor (apps/api/src/ai/propose/targeted-executor.ts): `off` (default; byte-identical behaviour), `shadow` (the legacy
+   * path decides, the executor runs on the side and only a trace comparison is recorded) or `on` (a fully specified canonical targeted move
+   * is executed directly: no A5 call, independent of AI_HIERARCHICAL_LAYOUT). Strict: any other value fails startup. Unlike the experimental
+   * flags above, `on` is allowed in production (it is the production execution path for structured destinations); nothing enables it by default.
+   */
+  AI_TARGETED_EXECUTOR: strictModeFlag('AI_TARGETED_EXECUTOR', ['off', 'shadow', 'on'], 'off'),
 
   /**
    * Worker threads that run the AI layout solver off the API event loop. Unset or empty = max(1, min(2, CPUs - 1)) (computed by

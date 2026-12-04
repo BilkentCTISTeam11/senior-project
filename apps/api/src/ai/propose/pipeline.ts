@@ -4,7 +4,7 @@ import {
   BAR_STOOLS, CURTAIN_CATEGORIES, POPULATION_SETS, DINING_CHAIR, DINING_TABLE, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
   compareLayoutQuality, createRuleCaches, designRulesMode, evaluateRules, qualityGateMode, ruleModes,
   convexPolygonsOverlap, footprintCorners, footprintOf, itemDims, openingHoleOf, orphanRoomTypeOk, placeAccents, placeOrphanCoffee, polygonDistance, previousAnchorsOf, previousSurfaceBindingsOf, roomOpenings, solveLayout, validateScene,
-  optimizeLayout, type OptimizationRequest, type OptimizationResult, type CostSummary, type LayoutContext, type LayoutInput, type LayoutQualityReport, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
+  candidateIdOf, optimizeLayout, type SpatialDestination, type OptimizationRequest, type OptimizationResult, type CostSummary, type LayoutContext, type LayoutInput, type LayoutQualityReport, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
 import { explainFit, explainNoSpace, fitArgument, type FitCode, type FitExplanation } from './fit-argument';
@@ -28,9 +28,12 @@ import { mixedKitchenPlans } from './mixed-kitchen-zoning';
 import { rankOpeningProducts } from './opening-resize';
 import { activeDiningCost, clearLivingRugs, isLivingMember, isLivingSeat, mixedPlaceGeometry } from './place-mixed-dining';
 import { pinnedPick, type PinnedProduct } from './pinned';
-import { assessTargetedIntent, intentSafetyOf, primeIntentSafety } from './intent-safety';
+import { assessTargetedIntent, intentSafetyOf, primeIntentSafety, type SafetyRecovery } from './intent-safety';
 import { finalProhibitionBreach } from './prohibition-check';
-import { destinationClauseOf, enforceTargetedLock, targetedBriefNote, targetedMoveIds, withDestination, type DestinationHint, type MoveFallback, type TargetedReference } from './targeted-move';
+import { canonicalReferenceIds, canonicalVeto, destinationClauseOf, enforceTargetedLock, targetedBriefNote, targetedMoveIds, withDestination, type DestinationHint, type MoveFallback, type TargetedReference } from './targeted-move';
+import {
+  A5_EXTRA_FIELDS, canonicalExtrasCompatible, executorEligibility, runTargetedExecutor, targetedExecutorMode, type ExecutorTrace, type TargetedExecution,
+} from './targeted-executor';
 import {
   betweenAnswerCheck, betweenBriefNote, betweenReferenceCheck, numericMovementCheck, quantitiesOfBrief, recoveryOutcomeOf, semanticReportOf, type IntentRecovery, type SemanticReport,
 } from './semantic-contract';
@@ -224,6 +227,17 @@ export interface PipelineInput {
    * explicit destination clause for the targets (positive authorisation from structured model intent, never from a phrase).
    */
   destinationHint?: DestinationHint;
+  /**
+   * S1.4 (W1 contract, frozen): the CANONICAL destination of the targeted move, 1-2 engine clauses with real scene item ids
+   * (`referenceId` / `otherReferenceId` = FIXED items, validated by the service). The only representation: the service maps a legacy
+   * `destinationHint` onto it and no longer sets `destinationHint`. Present = positive authorisation for the targets (regex analysers
+   * may only veto it, see `assessTargetedIntent({ canonicalDestination })` and `canonicalVeto`).
+   */
+  canonicalDestination?: import('@keyif/scene-engine').SpatialDestination[];
+  /** S1.4: the user's own last chat message, verbatim (at most 2000 characters); NOT the model's note. What the veto analysers read. */
+  userRequest?: string;
+  /** S1.4: short phrases of spatial constraints the model could not express as a clause (set with `canonicalDestination`); the pipeline must not skip A5 for them. */
+  extraConstraints?: readonly string[];
   /** S1.3: objects the user explicitly forbade moving ("don't move the chair", `keepTargets`). Locked anyway; the brief's noMove statements are about them. */
   keepItemIds?: readonly string[];
   /**
@@ -553,6 +567,11 @@ export class ProposalPipeline {
   }
   /** S1.2.1: the semantic-completeness record of each run (schema-valid vs complete; a recovery keeps the scene and asks the user). */
   private readonly semanticRecords = new WeakMap<object, SemanticReport>();
+  /**
+   * S1.4 (env `AI_TARGETED_EXECUTOR`): what the targeted executor did for a request. `applied` = its winner is the shipped result (mode `on`,
+   * eligible request); shadow only records `trace`. Absent for mode `off` and for a request that is not a targeted move.
+   */
+  private readonly executorRecords = new WeakMap<object, { exec?: TargetedExecution; applied: boolean; trace: ExecutorTrace }>();
 
   constructor(
     private readonly ports: PipelinePorts,
@@ -796,6 +815,8 @@ export class ProposalPipeline {
       if (this.ports.observe?.proposal && relationGraphMode() === 'shadow') graphRun = new RelationGraphRun(intent, room, catalog.dims, graphEntitiesOf(working, instances), seatingIntent);
       // AI-33 Phase 3 (P2): the global layout score's candidate pool. Off (default) constructs nothing, so every `quality.pool?.add` is a no-op;
       // shadow needs an observer (it only traces); experimental replaces the legacy winner with the selector's winner (dev / bench only).
+      // S1.4: a request that carries a canonical destination reads its prohibitions from the user's own words (`userRequest`), not the model's note.
+      if (targeted && input.canonicalDestination?.length && input.userRequest) primeIntentSafety(input, input.userRequest);
       const hierarchy = hierarchicalLayoutMode();
       const global = globalLayoutScoreMode();
       const scoreMode = hierarchy === 'experimental' || global === 'experimental' ? 'experimental' : hierarchy === 'shadow' || global === 'shadow' ? 'shadow' : 'off';
@@ -893,12 +914,20 @@ export class ProposalPipeline {
     const scoreFloor = quality?.pool?.mode === 'experimental' ? quality.pool.finalFloorReport(scene, { validation: evaluated.validation, unreachableOpeningIds: unreachable }) : undefined;
     quality?.pool?.recordFinalScene(scene);
     const scoreTrace = this.ports.observe?.proposal ? quality?.pool?.trace() : undefined;
+    const executorRun = this.executorRecords.get(input);
+    const executorTrace = (run: NonNullable<typeof executorRun>, ev: { validation: ValidationResult }) => {
+      if (run.applied && run.exec && run.trace.outcome === undefined) {
+        try { run.trace.outcome = run.exec.report(scene, { validation: ev.validation, unreachableOpeningIds: unreachable }).intentOutcome?.status ?? 'satisfied'; } catch { run.trace.outcome = 'unsafe'; }
+      }
+      return run.trace;
+    };
     notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'hard-check', finalScene: scene,
       hardCheck: { passed: blocks.length === 0 && unreachable.length === 0 && unpricedMine.length === 0,
         validation: evaluated.validation, unreachableOpeningIds: unreachable, unpricedItemIds: unpricedMine },
       ...(rules ? { rules } : {}), ...(quality && finalQuality ? { quality: qualityTrace(finalQuality, quality.mode, quality.intent) } : {}),
       ...(graphTrace ? { graph: graphTrace } : {}), ...(scoreTrace ? { layoutScore: scoreTrace } : {}),
       ...(this.semanticRecords.get(input) ? { semantic: this.semanticRecords.get(input) } : {}),
+      ...(executorRun ? { targetedExecutor: executorTrace(executorRun, evaluated) } : {}),
       ...(this.fallbackNotes(input).length ? { suggestedIntent: this.fallbackNotes(input).map(n => ({ itemId: n.itemId, kind: n.fallback.kind, amount: n.fallback.amount,
         ...(n.fallback.kind === 'displacement' ? { direction: n.fallback.direction } : {}) })) } : {}) });
     if (blocks.length > 0 || unreachable.length > 0 || unpricedMine.length > 0) {
@@ -919,7 +948,10 @@ export class ProposalPipeline {
       preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total, openingResizes, overCapacity, tvRetargeted,
       ...(quality?.enforce && finalQuality ? { qualityFloor: finalQuality } : scoreFloor && !scoreFloor.functional.ok ? { qualityFloor: scoreFloor } : {}),
     });
-    const searchReport = quality?.pool?.finalSearchReport(scene, { validation: evaluated.validation, unreachableOpeningIds: unreachable });
+    // S1.4: an applied executor result carries its own S1.2 report (same logic as the pool's `finalSearchReport`, which only runs in experimental).
+    const searchReport = executorRun?.applied && executorRun.exec
+      ? executorRun.exec.report(scene, { validation: evaluated.validation, unreachableOpeningIds: unreachable })
+      : quality?.pool?.finalSearchReport(scene, { validation: evaluated.validation, unreachableOpeningIds: unreachable });
     // S1.2: the measured outcome of a targeted movement request (additive; absent otherwise and on older receipts).
     if (searchReport?.intentOutcome) core.intentOutcome = searchReport.intentOutcome;
     // S1.2.1: a recovery replaces the measured outcome and every engine intent warning (nothing moved; the user is asked instead).
@@ -1354,11 +1386,98 @@ export class ProposalPipeline {
     // AI-33 Phase 3 (P3): the unified selection point. The legacy winner of every route (and the input baseline) joins the candidates the
     // routes offered; shadow only ranks and traces, experimental ships the selector's winner with that candidate's own pre-solve list.
     // The post-passes below run on whichever winner, unchanged. No pool (off): exactly the legacy result.
+    // S1.4 (env AI_TARGETED_EXECUTOR): `on` + a fully specified canonical request = the executor's winner is the answer (no A5, no solver, no
+    // pool, no post-pass); `shadow` runs the legacy path unchanged and only records a comparison. `off` (default) reaches none of this.
+    const executorMode = input.mode === 'PLACE_ONLY' && input.allowMoveManual && targetedMoveIds(input.working.items, input.moveItemIds) ? targetedExecutorMode() : 'off';
+    if (executorMode === 'on') {
+      const direct = this.targetedExecutorOn(input, instances, catalog);
+      if (direct) return direct;
+    }
     const preMark = preSolveUnplaced.length;
     let solved = await this.arrangeAndSolveGroups(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, quality);
     if (quality.pool) solved = await this.globalScoreDecide(quality.pool, solved, preSolveUnplaced, preMark, runner);
+    if (executorMode === 'shadow') this.targetedExecutorShadow(input, instances, catalog, solved);
     if (!seatingGroupsEnabled() || solved.seating?.globalScore?.winner.startsWith('hierarchical:')) return solved;
     return this.accentPass(input, instances, catalog, this.orphanCoffeePass(input, instances, catalog, solved, brief));
+  }
+
+  /**
+   * S1.4: runs the targeted executor for a request (eligibility, veto, candidates, selection). `key` is the object the preservation policy's
+   * safety state hangs on: the request itself when the result is applied (a veto becomes the request's recovery), a copy in shadow mode (the
+   * legacy path's own state is never touched). Returns undefined when the request is not fully specified (the trace says why).
+   */
+  private executeTargeted(input: PipelineInput, instances: Instance[], catalog: CatalogSnapshot, key: PipelineInput, trace: ExecutorTrace): TargetedExecution | undefined {
+    const eligibility = executorEligibility({
+      canonicalDestination: input.canonicalDestination, extraConstraints: input.extraConstraints, moveItemIds: input.moveItemIds, working: input.working,
+    });
+    trace.eligible = eligibility.eligible;
+    if (!eligibility.eligible) {
+      if (eligibility.reason) trace.ineligible = eligibility.reason;
+      return undefined;
+    }
+    // The veto reads the user's own words (`userRequest`), else the brief; it can only STOP a move, never create one.
+    const text = input.userRequest ?? input.brief;
+    primeIntentSafety(key, text);
+    const intent = arrangeIntentOf(input, instances);
+    const policy = withoutImplicitNear(preservationPolicyOf(intent, key));
+    const veto = canonicalVeto({ userRequest: text, destination: eligibility.clauses, keepItemIds: input.keepItemIds });
+    if (veto && policy.targeted?.safety) policy.targeted.safety.recovery ??= veto;
+    const seatingIntent = input.seatingIntent === 'tv' || input.seatingIntent === 'conversation' ? input.seatingIntent : undefined;
+    return runTargetedExecutor({
+      room: input.room, products: catalog.dims, baseline: input.working, intent, policy, entities: graphEntitiesOf(input.working, instances),
+      completeness: completenessOf(instances), targets: eligibility.targets, clauses: eligibility.clauses,
+      ...(input.viewHeadingRad !== undefined ? { viewHeadingRad: input.viewHeadingRad } : {}), ...(seatingIntent ? { seatingIntent } : {}),
+      ...(policy.targeted?.safety?.recovery ? { maxCandidates: 2 } : {}),
+    });
+  }
+
+  /** S1.4 mode `on`: the executor's winner as this request's solved arrangement; undefined = not eligible or failed, run the legacy path. */
+  private targetedExecutorOn(input: PipelineInput, instances: Instance[], catalog: CatalogSnapshot): SolvedArrangement | undefined {
+    const trace: ExecutorTrace = { mode: 'on', eligible: false };
+    this.executorRecords.set(input, { applied: false, trace });
+    try {
+      const exec = this.executeTargeted(input, instances, catalog, input, trace);
+      if (!exec) return undefined;
+      this.executorRecords.set(input, { exec, applied: true, trace });
+      Object.assign(trace, { winnerId: exec.winnerId, baselineId: exec.baselineId, heldStill: exec.winnerId === exec.baselineId, candidates: exec.candidates, refined: exec.refined, ms: exec.ms });
+      // The executor decided completeness itself (a canonical clause is complete by construction); a recovery comes from the veto.
+      this.semanticRecords.set(input, semanticReportOf(undefined, []));
+      try {
+        const requests = instances.filter((i) => i.moved).map((i) => ({
+          itemId: i.requestId, productId: i.productId, variantId: i.variantId, assetVersion: i.assetVersion, anchor: i.moved!.anchor, ...importanceOfInstance(i),
+        }));
+        this.ports.observe?.layout?.({
+          input: { room: input.room, scene: input.working, products: catalog.dims, fixtures: catalog.fixtures, requests, relations: exec.relations, allowMoveManual: true, deviceTier: 'touch', dropMovedGhosts: true },
+          result: exec.result, solveMs: exec.ms, operationId: input.operationId,
+        });
+      } catch { /* an observer never fails a proposal */ }
+      return { result: exec.result, repairSkipped: false, relationLog: { dropped: [], trimmed: [] }, tvRetargeted: [], relations: exec.relations };
+    } catch (error) {
+      trace.failed = error instanceof Error ? error.constructor.name : 'ERROR';
+      pipelineLogger.warn({ code: 'AI_TARGETED_EXECUTOR_FAILED', error: trace.failed });
+      this.executorRecords.set(input, { applied: false, trace });
+      return undefined;
+    }
+  }
+
+  /** S1.4 mode `shadow`: the executor on the side of the legacy solve; records a comparison, changes nothing (no state of the request is touched). */
+  private targetedExecutorShadow(input: PipelineInput, instances: Instance[], catalog: CatalogSnapshot, legacy: SolvedArrangement): void {
+    const trace: ExecutorTrace = { mode: 'shadow', eligible: false };
+    this.executorRecords.set(input, { applied: false, trace });
+    try {
+      const exec = this.executeTargeted(input, instances, catalog, { ...input }, trace);
+      if (!exec) return;
+      let outcome = 'satisfied';
+      try {
+        outcome = exec.report(exec.result.scene, { validation: exec.result.validation, unreachableOpeningIds: exec.result.unreachableOpeningIds }).intentOutcome?.status ?? 'satisfied';
+      } catch { outcome = 'unsafe'; }
+      Object.assign(trace, {
+        winnerId: exec.winnerId, baselineId: exec.baselineId, legacyId: candidateIdOf(legacy.result.scene), heldStill: exec.winnerId === exec.baselineId,
+        outcome, candidates: exec.candidates, refined: exec.refined, ms: exec.ms,
+      });
+    } catch (error) {
+      trace.failed = error instanceof Error ? error.constructor.name : 'ERROR';
+    }
   }
 
   /**
@@ -2483,7 +2602,11 @@ export class ProposalPipeline {
       ? `${targetedBriefNote(input.brief, movedAliases, null)}\n${betweenBriefNote(movedAliases, betweenRefs[0]!, betweenRefs[1]!)}`
       : targetedBriefNote(input.brief, movedAliases, reference);
     // A between brief with fewer than two resolved references asks the user; the missing one is never invented, and A5 is not paid for.
-    const preRecovery = isTargeted ? betweenReferenceCheck(input.brief, [...(input.moveReferenceItemIds ?? (input.moveReferenceItemId ? [input.moveReferenceItemId] : []))]) : undefined;
+    // S1.4: a canonical destination is AUTHORITATIVE for its targets on this (A5) path: no regex "missing / contradictory clause" check reads
+    // the brief against it (the veto below can still stop it), A5 never overrides, repairs or neutralises it.
+    const canonicalClauses = isTargeted && input.canonicalDestination?.length ? [...input.canonicalDestination] : undefined;
+    const canonicalByAlias = new Map<string, SpatialDestination[]>();
+    const preRecovery = isTargeted && !canonicalClauses ? betweenReferenceCheck(input.brief, [...(input.moveReferenceItemIds ?? (input.moveReferenceItemId ? [input.moveReferenceItemId] : []))]) : undefined;
     const messageBase = () => ({
       style: brief?.style ?? [], room: roomSummary(room, { plan: true, opposite: true }), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
       fixed: fixed.map((f) => existingItemRow(f, catalog.dims)),
@@ -2543,15 +2666,49 @@ export class ProposalPipeline {
     // S1.3: a structured follow-up hint is explicit authorisation: it becomes the target's destination clause (replacing the model's positional
     // hints; the user's numbers stay the model's, so a brief with a number and unit keeps the model's clause). With no hint and no model clause the
     // assessment answers MISSING_DESTINATION: nothing is moved on the strength of a phrase.
-    const hintClause = isTargeted && input.destinationHint && !quantitiesOfBrief(input.brief).length
+    const hintClause = isTargeted && !canonicalClauses && input.destinationHint && !quantitiesOfBrief(input.brief).length
       ? destinationClauseOf(input.destinationHint, (itemId) => fixed.find((f) => f.item.id === itemId)?.alias) : undefined;
-    if (safety && input.destinationHint && !quantitiesOfBrief(input.brief).length && !hintClause) {
+    if (safety && !canonicalClauses && input.destinationHint && !quantitiesOfBrief(input.brief).length && !hintClause) {
       safety.recovery ??= { reason: 'MISSING_REFERENCE', detail: 'the follow-up reference is not a fixed item of the design' };
     }
+    if (safety && canonicalClauses) {
+      if (canonicalClauses.some((c) => c.kind === 'between' && c.referenceId === c.otherReferenceId)) {
+        safety.recovery ??= { reason: 'MISSING_REFERENCE', detail: 'between needs two different references' };
+      } else if (!canonicalReferenceIds(canonicalClauses).every((id) => fixed.some((f) => f.item.id === id))) {
+        safety.recovery ??= { reason: 'MISSING_REFERENCE', detail: 'a destination reference is not a fixed item of the design' };
+      } else {
+        const veto = canonicalVeto({ userRequest: input.userRequest ?? input.brief, destination: canonicalClauses, keepItemIds: input.keepItemIds });
+        if (veto) safety.recovery ??= veto as SafetyRecovery;
+      }
+    }
     if (safety) {
+      const dropped: { itemId: string; fields: string[] }[] = [];
       for (const inst of a5Instances) {
         if (!input.moveItemIds?.includes(inst.requestId)) continue;
         const own = byItem.get(inst.alias) ?? { item: inst.alias };
+        if (canonicalClauses) {
+          if (safety.recovery) { byItem.set(inst.alias, { item: inst.alias }); continue; }
+          // The canonical clause replaces A5's destination. A5's positional extras (zone, beside, ...) stay only when they do not make the
+          // canonical request less satisfiable than it is alone (`evaluateDestination` over the executor's own candidate set); else they are dropped.
+          const { item: _item, destination: _destination, ...extras } = own as RelationAlias & Record<string, unknown>;
+          const extraFields = Object.keys(extras).filter((k) => (A5_EXTRA_FIELDS as readonly string[]).includes(k));
+          let kept: Record<string, unknown> = extras;
+          if (extraFields.length) {
+            const built = this.translate([{ item: inst.alias, ...extras } as RelationAlias], [inst], map);
+            const { item: _builtItem, ...ids } = (built.relations.items[0] ?? { item: inst.requestId }) as Record<string, unknown>;
+            const compatible = canonicalExtrasCompatible({
+              room, products: catalog.dims, baseline: input.working, itemId: inst.requestId, clauses: canonicalClauses, extras: ids as never,
+              zones: built.relations.zones as { id: string; polygon: [number, number][] }[], ...(input.viewHeadingRad !== undefined ? { viewHeadingRad: input.viewHeadingRad } : {}),
+            });
+            if (!compatible) {
+              kept = Object.fromEntries(Object.entries(extras).filter(([k]) => !(A5_EXTRA_FIELDS as readonly string[]).includes(k)));
+              dropped.push({ itemId: inst.requestId, fields: extraFields });
+            }
+          }
+          byItem.set(inst.alias, { item: inst.alias, ...kept, destination: canonicalClauses } as RelationAlias);
+          canonicalByAlias.set(inst.alias, canonicalClauses);
+          continue;
+        }
         const modelRelation = hintClause ? withDestination(own, hintClause) : own;
         const assessed = assessTargetedIntent({ brief: input.brief, modelRelation, reference, scopedKeep: !!input.keepItemIds?.length, requireClause: !preRecovery });
         if (assessed.recovery) {
@@ -2565,6 +2722,11 @@ export class ProposalPipeline {
           if (!notes.some((n) => n.itemId === inst.requestId)) notes.push({ itemId: inst.requestId, fallback: assessed.suggested });
         }
       }
+      if (dropped.length) {
+        const record = this.executorRecords.get(input) ?? { applied: false, trace: { mode: targetedExecutorMode(), eligible: false } as ExecutorTrace };
+        record.trace.extrasDropped = dropped;
+        this.executorRecords.set(input, record);
+      }
     }
     // S1.2.1 semantic completeness (schema-valid is not enough): a numeric movement must carry its distance, a between request must
     // name both resolved references. A gap is a recovery (scene kept, user asked), never a clause the server makes up.
@@ -2573,8 +2735,8 @@ export class ProposalPipeline {
       const clausesOf = movedInstances.map((i) => byItem.get(i.alias)?.destination);
       const missing: string[] = [];
       let own: IntentRecovery | undefined = preRecovery;
-      if (!own) own = numericMovementCheck(input.brief, clausesOf);
-      if (!own && betweenRefs.length === 2) {
+      if (!own && !canonicalClauses) own = numericMovementCheck(input.brief, clausesOf);
+      if (!own && !canonicalClauses && betweenRefs.length === 2) {
         const gaps = clausesOf.map((c) => betweenAnswerCheck(c, [betweenRefs[0]!, betweenRefs[1]!])).filter((g): g is IntentRecovery => !!g);
         if (movedInstances.length > 0 && gaps.length === movedInstances.length) own = gaps[0];
       }
@@ -2679,7 +2841,9 @@ export class ProposalPipeline {
         for (const r of patched.relations) {
           if (Object.keys(r).length <= 1 && emptied.has(r.item)) continue;
           const destination = byItem.get(r.item)?.destination;
-          merged.set(r.item, destination && !r.destination ? { ...r, destination } : r);
+          // S1.4: a repair patch never replaces or removes a canonical clause (it may still change positional fields to make the solve work).
+          const canonical = canonicalByAlias.get(r.item);
+          merged.set(r.item, canonical ? { ...r, destination: canonical } : destination && !r.destination ? { ...r, destination } : r);
         }
         const check = this.translate([...merged.values()], instances.filter((i) => !excluded.has(i.alias)), map, code.relations);
         if (!LayoutRelationsSchema.safeParse(check.relations).success) repairSkipped = true;
@@ -2694,7 +2858,7 @@ export class ProposalPipeline {
       const neutral = new Map<string, RelationAlias>(byItem);
       for (const e of best.result.relationErrors) {
         const inst = e.itemId ? a5Instances.find((i) => i.requestId === e.itemId) : undefined;
-        if (inst) neutral.set(inst.alias, { item: inst.alias });
+        if (inst) neutral.set(inst.alias, canonicalByAlias.has(inst.alias) ? { item: inst.alias, destination: canonicalByAlias.get(inst.alias)! } : { item: inst.alias });
       }
       const again = await solve(neutral, excluded);
       if (keepLayoutSolve(again, best, true)) best = again;

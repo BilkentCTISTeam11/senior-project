@@ -264,3 +264,25 @@ describe('AI_HIERARCHICAL_LAYOUT', () => {
     for (const env of ['development', 'test']) expect(validateEnv({ ...BASE, NODE_ENV: env, AI_HIERARCHICAL_LAYOUT: 'experimental' }).AI_HIERARCHICAL_LAYOUT).toBe('experimental');
   });
 });
+
+describe('AI_TARGETED_EXECUTOR', () => {
+  it.each([
+    [undefined, 'off'], ['', 'off'], ['   ', 'off'], [' Off ', 'off'], [' Shadow ', 'shadow'], [' ON ', 'on'],
+  ])('normalizes %j to %s independently of the layout flags', (raw, mode) => {
+    const env = validateEnv({ ...BASE, AI_TARGETED_EXECUTOR: raw });
+    expect(env.AI_TARGETED_EXECUTOR).toBe(mode);
+    expect(env.AI_HIERARCHICAL_LAYOUT).toBe('off');
+    expect(env.AI_GLOBAL_LAYOUT_SCORE).toBe('off');
+  });
+
+  it('rejects invalid modes at startup and names the offending setting', () => {
+    expect(() => validateEnv({ ...BASE, AI_TARGETED_EXECUTOR: 'experimental' }))
+      .toThrow("AI_TARGETED_EXECUTOR must be one of off|shadow|on (got 'experimental')");
+  });
+
+  it('allows every mode in production (on is the production execution path), default off', () => {
+    const production = { ...BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'k'.repeat(32) };
+    for (const mode of ['off', 'shadow', 'on']) expect(validateEnv({ ...production, AI_TARGETED_EXECUTOR: mode }).AI_TARGETED_EXECUTOR).toBe(mode);
+    expect(validateEnv(production).AI_TARGETED_EXECUTOR).toBe('off');
+  });
+});

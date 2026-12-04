@@ -529,8 +529,10 @@ function AssistantSession({
           if (placement) update((row) => ({ ...row, placement }));
           // S1.3: a targeted move the chat just showed is "proposed" until the user acts on it (never applied by being shown).
           if (placement?.kind === 'rearrange' && placement.moveItemIds?.length) {
-            const referenceIds = placement.moveReferenceItemIds ? [...placement.moveReferenceItemIds] : placement.moveReferenceItemId ? [placement.moveReferenceItemId] : placement.destinationHint?.referenceId ? [placement.destinationHint.referenceId] : [];
-            markProposed(cardKey(assistantId), { designId: placement.designId, targetIds: placement.moveItemIds, referenceIds, ...(placement.destinationHint ? { hint: placement.destinationHint } : {}) });
+            const canonical = placement.canonicalDestination?.[0];
+            const referenceIds = placement.moveReferenceItemIds ? [...placement.moveReferenceItemIds] : placement.moveReferenceItemId ? [placement.moveReferenceItemId] : canonical?.referenceId ? [canonical.referenceId] : placement.destinationHint?.referenceId ? [placement.destinationHint.referenceId] : [];
+            const hint = canonical ?? placement.destinationHint;
+            markProposed(cardKey(assistantId), { designId: placement.designId, targetIds: placement.moveItemIds, referenceIds, ...(hint ? { hint } : {}) });
           }
         }
         if (name === 'inquiry' && authenticated) {

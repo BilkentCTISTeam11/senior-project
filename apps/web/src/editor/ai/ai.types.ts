@@ -205,6 +205,12 @@ export interface BriefImage {
 /** S1.3: the destination the chat tool resolved for a targeted move (never computed on the client). */
 export interface DestinationHint { kind: string; referenceId?: string; direction?: string; frame?: string; amount?: string; /** A metric displacement ('10 cm'): sent instead of `amount`. */ distanceM?: number }
 
+/**
+ * S1.4: one clause of the CANONICAL destination of a targeted move (the engine's destination clause: closer, farther, near, distance,
+ * displacement, between; item ids of FIXED items). Resolved by the chat tool; passed through to the body unchanged, never computed here.
+ */
+export interface CanonicalClause { kind: string; referenceId?: string; otherReferenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number }
+
 export interface ProposeBody {
   images?: BriefImage[];
   imageConsent?: true;
@@ -226,6 +232,12 @@ export interface ProposeBody {
   seatingIntent?: 'tv' | 'conversation';
   /** S1.3: where the model resolved the destination of a targeted move (a follow-up such as "a little more"); passed through from the chat card as is. */
   destinationHint?: DestinationHint;
+  /** S1.4: the canonical destination (1-2 engine clauses, item ids of fixed items) the chat tool resolved; the single representation of where the item goes. Needs moveItemIds. */
+  canonicalDestination?: CanonicalClause[];
+  /** S1.4: the user's own chat message that asked for the move, verbatim; read only by the server's veto checks. Needs moveItemIds. */
+  userRequest?: string;
+  /** S1.4: spatial constraints the chat model could not express as a clause; the server must still honour them. Needs canonicalDestination. */
+  extraConstraints?: string[];
   /** S1.3: items the user said must not move ("do not move the chair"); they stay exactly where they are. */
   keepItemIds?: string[];
   /** S1.2: the camera's floor-projected look direction at request time (`PlacedItem.rotationY` convention); chat placement only, omitted when unknown. */

@@ -375,3 +375,37 @@ describe('S1.3 stop cues are a keep (TR + EN parity), never a movement', () => {
     expect(analyseBrief('stop moving it closer').prohibitions.map((p) => p.kind)).toContain('notCloser');
   });
 });
+
+describe('S1.4 canonical destination: the analysers only VETO', () => {
+  const closer = [{ kind: 'closer', referenceId: 'e1', amount: 'little' }];
+  const model = { item: 'a1' } as RelationLike;
+  const assess = (brief: string, canonicalDestination: readonly { kind: string; direction?: string; [k: string]: unknown }[] | undefined = closer, scopedKeep = false) =>
+    assessTargetedIntent({ brief, modelRelation: model, canonicalDestination, scopedKeep });
+
+  it('a valid canonical clause is never turned into CONTRADICTORY / AMBIGUOUS / MISSING_DESTINATION from regex positives, and nothing is created', () => {
+    for (const brief of ['move it closer to the TV', 'yaklaştır', 'move it left and closer', 'move it closer, then farther, then centre it', 'make it nicer', '']) {
+      const result = assess(brief);
+      expect(result.recovery, brief).toBeUndefined();
+      expect(result.relation).toBe(model);
+      expect(result.relation).not.toHaveProperty('destination');
+    }
+    // without a canonical clause the old rules are unchanged (contradiction, missing destination)
+    expect(assess('move it closer, then farther', []).recovery?.reason).toBe('AMBIGUOUS_INSTRUCTION');
+    expect(assess('make it nicer', []).recovery?.reason).toBe('MISSING_DESTINATION');
+  });
+  it('a stop / keep cue, a violated prohibition and an unscoped negation still veto', () => {
+    expect(assess("Don't move it").recovery?.reason).toBe('PROHIBITED_BY_USER');
+    expect(assess('Leave it where it is').recovery?.reason).toBe('PROHIBITED_BY_USER');
+    expect(assess('Do not move the table closer to the TV').recovery?.reason).toBe('PROHIBITED_BY_USER');
+    expect(assess('do not move it any farther', [{ kind: 'farther', referenceId: 'e1' }]).recovery?.reason).toBe('PROHIBITED_BY_USER');
+    expect(assess('do not move it left', [{ kind: 'displacement', direction: 'left', frame: 'view', amount: 'little' }]).recovery?.reason).toBe('PROHIBITED_BY_USER');
+    expect(assess('do not move it closer', [{ kind: 'displacement', direction: 'toward', frame: 'reference', referenceId: 'e1', distanceM: 0.1 }]).recovery?.reason).toBe('PROHIBITED_BY_USER');
+    expect(assess("don't rotate it").recovery?.reason).toBe('AMBIGUOUS_INSTRUCTION');
+    // a prohibition of another kind does not veto (not farther vs closer), and a vetoed answer is the bare relation
+    expect(assess('do not move it farther away').recovery).toBeUndefined();
+    expect(assess("Don't move it").relation).toEqual({ item: 'a1' });
+    // keepItemIds scopes noMove to the kept objects
+    expect(assess("Don't move the chair, move the table closer", closer, true).recovery).toBeUndefined();
+    expect(assess("Don't move the chair, move the table closer", closer, false).recovery?.reason).toBe('PROHIBITED_BY_USER');
+  });
+});

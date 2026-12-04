@@ -1,0 +1,323 @@
+import {
+  buildRelationGraph, candidateIdOf, DEFAULT_GRAPH_OPTIONS, DESIGN_STANDARDS, destinationOffsets, evaluateDestination, intentOutcomeOf, layoutUnreachableOpenings,
+  previousAnchorsOf, previousSurfaceBindingsOf, selectLayout, templateById, validateScene,
+  type CandidateInput, type CompletenessSpec, type GraphEntity, type IntentOutcome, type LayoutRelation, type LayoutResult, type ObjectiveContext,
+  type PreservationPolicy, type ProductDims, type RelationGraph, type SpatialDestination,
+} from '@keyif/scene-engine';
+import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
+import type { ArrangeIntent } from './arrange-intent';
+import { AiProposalFailedException } from './propose.errors';
+
+/**
+ * S1.4 W2: the TARGETED EXECUTOR. Direct, bounded execution of a fully specified targeted move, with NO relations (A5) call and NO
+ * dependence on the experimental hierarchical optimizer (`AI_HIERARCHICAL_LAYOUT`).
+ *
+ * Why: the legacy solver never reads `destination`; destinations are realised only by the hierarchical optimizer, which the env schema
+ * forbids in production. So a structured destination that the chat tool already resolved (`canonicalDestination`) was not executed at all
+ * outside dev/bench. The executor closes that gap with existing pieces only: `destinationOffsets` (reference-directed translations), the
+ * engine's own validation (`validateScene` + `layoutUnreachableOpenings`), the objective (`prepareObjective` through `selectLayout`)
+ * and the same targeted `PreservationPolicy` (locks, prohibitions, requireChange) the pool uses. Candidates are the baseline plus the
+ * target(s) (and everything resting on them) translated; every other item keeps its exact pose by construction.
+ *
+ * Env `AI_TARGETED_EXECUTOR` = off (default) | shadow | on. off: nothing runs. shadow: the legacy path decides, the executor runs on the side
+ * and only a trace comparison is recorded. on: for an ELIGIBLE request the executor's winner is the applied result (A5 is skipped).
+ * Production-allowed on purpose (it is the production answer to the experimental-only destinations); nothing enables it by default.
+ */
+export type TargetedExecutorMode = 'off' | 'shadow' | 'on';
+export function targetedExecutorMode(env: NodeJS.ProcessEnv = process.env): TargetedExecutorMode {
+  const v = (env.AI_TARGETED_EXECUTOR ?? '').trim().toLowerCase();
+  return v === 'shadow' || v === 'on' ? v : 'off';
+}
+
+/** The destination kinds the executor realises. (`DestinationSchema` has no zone / centeredOn-item clause: those stay with A5.) */
+export const EXECUTOR_KINDS: ReadonlySet<string> = new Set(['closer', 'farther', 'near', 'distance', 'displacement', 'between']);
+/** Hard bound on the candidates one execution may evaluate (baseline included). */
+export const EXECUTOR_MAX_CANDIDATES = 96;
+/** Candidates reserved for the +-1 / 2.5 cm refinement around the first winner (per target). */
+const REFINE_STEPS_M: readonly number[] = [-0.025, -0.01, 0.01, 0.025];
+const BASELINE_WALKWAY_M = 0.6;
+
+const now = () => globalThis.performance?.now?.() ?? Date.now();
+const r2 = (ms: number) => Math.round(ms * 100) / 100;
+type Vec2 = [number, number];
+
+export type ExecutorIneligible = 'NO_CANONICAL' | 'EXTRA_CONSTRAINTS' | 'UNSUPPORTED_KIND' | 'NO_TARGET' | 'TARGET_NOT_MOVABLE' | 'REFERENCE_MISSING' | 'REFERENCE_IS_TARGET' | 'BETWEEN_SAME_REFERENCE';
+export interface ExecutorEligibility { eligible: boolean; reason?: ExecutorIneligible; clauses: SpatialDestination[]; targets: string[] }
+
+const referenceIdsOf = (clauses: readonly SpatialDestination[]): string[] =>
+  [...new Set(clauses.flatMap((c) => [('referenceId' in c ? c.referenceId : undefined), ('otherReferenceId' in c ? c.otherReferenceId : undefined)]).filter((x): x is string => typeof x === 'string'))];
+
+/** The moving set of a target: itself and everything resting on it (parentItemId chain). */
+export function movingSetOf(scene: SceneDocument, id: string): Set<string> {
+  const ids = new Set([id]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const i of scene.items) if (i.parentItemId && ids.has(i.parentItemId) && !ids.has(i.id)) { ids.add(i.id); grew = true; }
+  }
+  return ids;
+}
+
+/**
+ * Whether the request is FULLY SPECIFIED for the executor: a canonical destination of supported kinds for every target, no spatial
+ * constraint left over (`extraConstraints` needs A5), every reference a present item that is not itself moving, and targets the engine's
+ * own translation may move (a FLOOR item that is not part of a run / slot / host / composition). Pure.
+ */
+export function executorEligibility(args: {
+  canonicalDestination?: readonly SpatialDestination[]; extraConstraints?: readonly string[]; moveItemIds?: readonly string[]; working: SceneDocument;
+}): ExecutorEligibility {
+  const clauses = [...(args.canonicalDestination ?? [])];
+  const out = (reason: ExecutorIneligible, targets: string[] = []): ExecutorEligibility => ({ eligible: false, reason, clauses, targets });
+  if (!clauses.length) return out('NO_CANONICAL');
+  if (args.extraConstraints?.length) return out('EXTRA_CONSTRAINTS');
+  if (clauses.some((c) => !EXECUTOR_KINDS.has(c.kind))) return out('UNSUPPORTED_KIND');
+  const targets = [...new Set(args.moveItemIds ?? [])].filter((id) => args.working.items.some((i) => i.id === id));
+  if (!targets.length || targets.length !== new Set(args.moveItemIds ?? []).size) return out('NO_TARGET', targets);
+  const moving = new Set(targets.flatMap((t) => [...movingSetOf(args.working, t)]));
+  for (const id of targets) {
+    const item = args.working.items.find((i) => i.id === id)!;
+    if (item.anchor !== 'FLOOR' || item.runId || item.slot || item.host || item.compositionId) return out('TARGET_NOT_MOVABLE', targets);
+  }
+  for (const id of moving) {
+    const item = args.working.items.find((i) => i.id === id)!;
+    if (!targets.includes(id) && !(item.anchor === 'SURFACE' && item.parentItemId && moving.has(item.parentItemId))) return out('TARGET_NOT_MOVABLE', targets);
+  }
+  for (const ref of referenceIdsOf(clauses)) {
+    if (!args.working.items.some((i) => i.id === ref)) return out('REFERENCE_MISSING', targets);
+    if (moving.has(ref)) return out('REFERENCE_IS_TARGET', targets);
+  }
+  if (clauses.some((c) => c.kind === 'between' && c.referenceId === c.otherReferenceId)) return out('BETWEEN_SAME_REFERENCE', targets);
+  return { eligible: true, clauses, targets };
+}
+
+function translate(scene: SceneDocument, moving: ReadonlySet<string>, dx: number, dz: number): SceneDocument {
+  if (!dx && !dz) return scene;
+  return { ...scene, items: scene.items.map((i) => (moving.has(i.id) ? { ...i, position: { x: i.position.x + dx, y: i.position.y, z: i.position.z + dz } } : i)) };
+}
+
+/** Footprint-free projection of `p` onto the line through `a` and `b` (centres). */
+function projectOnLine(p: Vec2, a: Vec2, b: Vec2): Vec2 {
+  const ax = b[0] - a[0], az = b[1] - a[1], len2 = ax * ax + az * az;
+  if (len2 < 1e-12) return p;
+  const t = ((p[0] - a[0]) * ax + (p[1] - a[1]) * az) / len2;
+  return [a[0] + t * ax, a[1] + t * az];
+}
+
+export interface ExecutorArgs {
+  room: RoomDocument;
+  products: ReadonlyMap<string, ProductDims>;
+  baseline: SceneDocument;
+  intent: ArrangeIntent;
+  policy: PreservationPolicy;
+  entities: readonly GraphEntity[];
+  completeness: CompletenessSpec;
+  targets: readonly string[];
+  clauses: readonly SpatialDestination[];
+  viewHeadingRad?: number;
+  seatingIntent?: 'tv' | 'conversation';
+  maxCandidates?: number;
+}
+
+export interface ExecutorTrace {
+  mode?: TargetedExecutorMode;
+  eligible: boolean;
+  ineligible?: ExecutorIneligible;
+  winnerId?: string;
+  baselineId?: string;
+  legacyId?: string;
+  /** The winner IS the baseline (nothing moved). */
+  heldStill?: boolean;
+  outcome?: string;
+  candidates?: number;
+  refined?: number;
+  ms?: number;
+  extrasDropped?: { itemId: string; fields: string[] }[];
+  failed?: string;
+}
+
+export interface ExecutorReport { warnings: { code: string; itemIds: string[] }[]; intentOutcome?: IntentOutcome }
+
+export interface TargetedExecution {
+  result: LayoutResult;
+  relations: { zones: []; items: LayoutRelation[] };
+  winnerId: string;
+  baselineId: string;
+  /** Candidates validated and scored (baseline included). */
+  candidates: number;
+  refined: number;
+  ms: number;
+  /** The S1.2 report (warnings and `intentOutcome`) of the SHIPPED scene (after finishes and the lock): same logic as `CandidatePool.finalSearchReport`. */
+  report(scene: SceneDocument, geometric: CandidateInput['geometric']): ExecutorReport;
+}
+
+/**
+ * Runs the executor. Never mutates its inputs. Throws only on a programming error (the pipeline catches and falls back to the legacy path).
+ * A request nothing in the room can satisfy returns the baseline as the winner (the objective's `fallbackOnly` baseline rule), exactly
+ * like the experimental pool: the report then says infeasible / unsupported / partial and the scene is unchanged.
+ */
+export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
+  const started = now();
+  const { room, products, baseline, policy, intent } = args;
+  const cap = Math.max(2, Math.min(args.maxCandidates ?? EXECUTOR_MAX_CANDIDATES, EXECUTOR_MAX_CANDIDATES));
+  const relationItems: LayoutRelation[] = args.targets.map((id) => ({ item: id, destination: [...args.clauses] }) as LayoutRelation);
+  const graph: RelationGraph = buildRelationGraph({
+    entities: args.entities, products, baseline, relations: relationItems,
+    intent: { mode: intent.mode, scopeIds: intent.scopeIds, lockedIds: intent.lockedIds, ...(intent.referenceId ? { referenceId: intent.referenceId } : {}), ...(args.seatingIntent ? { seatingIntent: args.seatingIntent } : {}) },
+    options: DEFAULT_GRAPH_OPTIONS,
+  });
+  const ctx: ObjectiveContext = {
+    ...(args.viewHeadingRad !== undefined ? { viewHeadingRad: args.viewHeadingRad } : {}),
+    room, products, baseline, completeness: args.completeness, targetRelations: relationItems, targetZones: [],
+    ...(args.seatingIntent ? { seatingIntent: args.seatingIntent } : {}),
+  };
+  const productMap = products as Map<string, ProductDims>;
+  const previousAnchors = previousAnchorsOf(baseline), previousSurfaceBindings = previousSurfaceBindingsOf(baseline);
+  const geometricOf = (scene: SceneDocument, walkwayWidth?: number) => ({
+    validation: validateScene(room, scene, productMap, { previousAnchors, previousSurfaceBindings, ...(walkwayWidth !== undefined ? { walkwayWidth } : {}) }),
+    unreachableOpeningIds: layoutUnreachableOpenings({ room, products: productMap }, scene),
+  });
+  const base = geometricOf(baseline, BASELINE_WALKWAY_M);
+  const baselineId = candidateIdOf(baseline);
+  const candidate = (id: string, origin: string, scene: SceneDocument, geometric: CandidateInput['geometric'], isBaseline = false): CandidateInput<null> => ({
+    id, origins: [origin], scene, status: 'COMPLETE', geometric, unplaced: [], ...(isBaseline ? { isBaseline: true as const } : {}), payload: null,
+  });
+  const pool = new Map<string, CandidateInput<null>>([[baselineId, candidate(baselineId, 'baseline', baseline, base, true)]]);
+  const offer = (scene: SceneDocument, origin: string): boolean => {
+    if (pool.size >= cap) return false;
+    const id = candidateIdOf(scene);
+    if (pool.has(id)) return false;
+    pool.set(id, candidate(id, origin, scene, geometricOf(scene)));
+    return true;
+  };
+
+  const byId = new Map(baseline.items.map((i) => [i.id, i]));
+  const movingOf = new Map(args.targets.map((t) => [t, movingSetOf(baseline, t)] as const));
+  const sorted = [...args.targets].sort();
+  const offsetsOf = new Map<string, Vec2[]>();
+  for (const id of sorted) {
+    const item = byId.get(id);
+    if (item) offsetsOf.set(id, destinationOffsets(ctx, item) as Vec2[]);
+  }
+  // A between clause keeps the target on the reference axis: every generated point also gets an axis-snapped twin, so a compound request
+  // ("keep it between the sofa and the TV, a bit closer to the TV") cannot drift off the axis it was told to keep.
+  const between = args.clauses.find((c): c is Extract<SpatialDestination, { kind: 'between' }> => c.kind === 'between');
+  const axis = between && byId.get(between.referenceId) && byId.get(between.otherReferenceId)
+    ? [[byId.get(between.referenceId)!.position.x, byId.get(between.referenceId)!.position.z], [byId.get(between.otherReferenceId)!.position.x, byId.get(between.otherReferenceId)!.position.z]] as [Vec2, Vec2]
+    : undefined;
+  const reserve = Math.min(cap - 1, args.targets.length * REFINE_STEPS_M.length);
+  const generationCap = Math.max(1, cap - reserve);
+  const offerOffset = (id: string, dx: number, dz: number, origin: string) => {
+    if (pool.size >= generationCap) return;
+    const item = byId.get(id)!;
+    const moving = movingOf.get(id)!;
+    offer(translate(baseline, moving, dx, dz), origin);
+    if (axis) {
+      const p = projectOnLine([item.position.x + dx, item.position.z + dz], axis[0], axis[1]);
+      if (pool.size < generationCap) offer(translate(baseline, moving, p[0] - item.position.x, p[1] - item.position.z), `${origin}:axis`);
+    }
+  };
+  // 1. every target's own offsets, one target at a time (everything else stays at its input pose).
+  for (const id of sorted) {
+    const offsets = offsetsOf.get(id) ?? [];
+    for (let k = 0; k < offsets.length; k++) offerOffset(id, offsets[k]![0], offsets[k]![1], `executor:offset:${id}:${k}`);
+  }
+  // 2. several targets: the combination of every target's first (preferred) offset, as the optimizer's directed prefix does.
+  if (sorted.length > 1) {
+    let combined = baseline;
+    for (const id of sorted) {
+      const first = offsetsOf.get(id)?.[0];
+      if (first) combined = translate(combined, movingOf.get(id)!, first[0], first[1]);
+    }
+    if (combined !== baseline) offer(combined, 'executor:combined');
+  }
+  const select = () => selectLayout([...pool.values()], graph, policy, ctx);
+  let sel = select();
+  // 3. a small bounded refinement (+-1 / 2.5 cm along the direction already chosen) around the first winner.
+  let refined = 0;
+  if (!sel.winner.isBaseline) {
+    const winnerScene = sel.winner.scene;
+    for (const id of sorted) {
+      const start = byId.get(id), now2 = winnerScene.items.find((i) => i.id === id);
+      if (!start || !now2) continue;
+      const dx = now2.position.x - start.position.x, dz = now2.position.z - start.position.z, len = Math.hypot(dx, dz);
+      if (len < 1e-6) continue;
+      for (const step of REFINE_STEPS_M) {
+        if (len + step <= 0.004) continue;
+        const k = (len + step) / len;
+        const scene = translate(baseline, movingOf.get(id)!, dx * k, dz * k);
+        if (offer(scene, `executor:refine:${id}`)) refined++;
+      }
+    }
+    if (refined) sel = select();
+  }
+  const winner = sel.winner;
+  const scope = policy.scope;
+  const result: LayoutResult = {
+    status: 'COMPLETE', scene: winner.scene, placed: winner.scene.items.filter((i) => scope.has(i.id)), unplaced: [],
+    validation: winner.geometric.validation, unreachableOpeningIds: [...winner.geometric.unreachableOpeningIds], relationErrors: [],
+    litFixtureItemIds: [], unlitFixtureItemIds: [], search: { cost: 0, total: 0 },
+  };
+  const ms = r2(now() - started);
+
+  // Mirrors `CandidatePool.finalSearchReport` for the scene that is finally returned (after finishes / lock / schema normalisation).
+  const report = (scene: SceneDocument, geometric: CandidateInput['geometric']): ExecutorReport => {
+    const final: CandidateInput<null> = { id: candidateIdOf(scene), origins: ['final'], scene, geometric, status: winner.status, unplaced: winner.unplaced, payload: null };
+    const picked = selectLayout([final], graph, policy, ctx);
+    const obj = picked.winner.objective;
+    const warnings: ExecutorReport['warnings'] = [];
+    if (obj.key.invalid || obj.key.newHardIssues || obj.key.restrictionBreaches) {
+      throw new AiProposalFailedException('SAVE_RULES', { stage: 'VALIDATION', issueCodes: ['LAYOUT_UNSAFE_FINAL_SCENE'] });
+    }
+    const graphFloors = picked.unresolved.filter((v) => v.kind === 'floor' && v.templateId && !templateById(v.templateId).legacy);
+    if (graphFloors.length) warnings.push({ code: 'LAYOUT_QUALITY_FLOOR', itemIds: [...new Set(graphFloors.flatMap((v) => v.itemIds))].slice(0, 20) });
+    const { targetStatus, requestUnmet, intent: measures } = obj.breakdown.completeness;
+    const raw = intentOutcomeOf(targetStatus, measures ?? []);
+    const outcome = raw && { ...raw, items: raw.items.slice(0, 40) };
+    if (obj.key.requestUnmet) {
+      const itemIds = [...scope].slice(0, 20);
+      warnings.push({ code: 'LAYOUT_INTENT_UNRESOLVED', itemIds });
+      if (targetStatus === 'partial') warnings.push({ code: 'LAYOUT_INTENT_PARTIAL', itemIds });
+      else if (targetStatus === 'unsupported' || requestUnmet === 'UNSUPPORTED_DESTINATION') warnings.push({ code: 'LAYOUT_INTENT_UNSUPPORTED', itemIds });
+      else if (targetStatus === 'infeasible' || requestUnmet === 'INFEASIBLE_DESTINATION') warnings.push({ code: 'LAYOUT_INTENT_INFEASIBLE', itemIds });
+    } else if (outcome?.status === 'reduced') {
+      const share = DESIGN_STANDARDS.targeted.reducedBelowShare;
+      const itemIds = [...new Set(outcome.items.filter((m) => m.preferredM !== undefined && m.achievedM + 1e-9 < share * m.preferredM).map((m) => m.itemId))].slice(0, 20);
+      warnings.push({ code: 'LAYOUT_INTENT_REDUCED', itemIds });
+    }
+    if (obj.coverage.outcome === 'partial') warnings.push({ code: 'LAYOUT_PARTIALLY_EVALUATED', itemIds: obj.coverage.unsupportedIds.slice(0, 20) });
+    if (obj.key.missingRequired) warnings.push({ code: 'LAYOUT_REQUIRED_MISSING', itemIds: obj.breakdown.completeness.required.missing.slice(0, 20) });
+    return { warnings, ...(outcome ? { intentOutcome: outcome } : {}) };
+  };
+  return { result, relations: { zones: [], items: relationItems }, winnerId: winner.id, baselineId, candidates: pool.size, refined, ms, report };
+}
+
+// -- canonical authority over A5 (the non-eligible path) -------------------------------------------------------------------------------------
+
+const ENTRY_RANK = { satisfied: 2, partial: 1, unmet: 0, infeasible: 0, unsupported: 0 } as const;
+
+/**
+ * Whether A5's positional extras for a canonical item (zone, beside, against, under, facing ...) can stand next to the canonical
+ * clauses: over the same bounded candidate set the executor would use (the baseline and the canonical offsets), the best verdict of
+ * `evaluateDestination` with the extras must be as good as without them. An extra that makes the request strictly less satisfiable
+ * everywhere contradicts it and is dropped (the canonical clause is authoritative). `extras` is a relation in REAL ids with `zones`.
+ */
+export function canonicalExtrasCompatible(args: {
+  room: RoomDocument; products: ReadonlyMap<string, ProductDims>; baseline: SceneDocument; itemId: string; clauses: readonly SpatialDestination[];
+  extras: Omit<LayoutRelation, 'item' | 'destination'>; zones: readonly { id: string; polygon: Vec2[] }[]; viewHeadingRad?: number;
+}): boolean {
+  const item = args.baseline.items.find((i) => i.id === args.itemId);
+  if (!item) return true;
+  const alone: LayoutRelation = { item: args.itemId, destination: [...args.clauses] } as LayoutRelation;
+  const completeness: CompletenessSpec = { required: new Set([args.itemId]), optional: new Map() };
+  const ctxOf = (relation: LayoutRelation): ObjectiveContext => ({
+    ...(args.viewHeadingRad !== undefined ? { viewHeadingRad: args.viewHeadingRad } : {}),
+    room: args.room, products: args.products, baseline: args.baseline, completeness, targetRelations: [relation], targetZones: [...args.zones],
+  });
+  const moving = movingSetOf(args.baseline, args.itemId);
+  const scenes = [args.baseline, ...(destinationOffsets(ctxOf(alone), item) as Vec2[]).slice(0, 24).map(([dx, dz]) => translate(args.baseline, moving, dx, dz))];
+  const best = (relation: LayoutRelation) => Math.max(...scenes.map((s) => ENTRY_RANK[evaluateDestination(ctxOf(relation), s, args.itemId).status]));
+  const combined = { ...args.extras, item: args.itemId, destination: [...args.clauses] } as LayoutRelation;
+  return best(combined) >= best(alone);
+}
+
+/** The positional / structural fields A5 may carry besides `destination` (what a canonical clause makes authoritative). */
+export const A5_EXTRA_FIELDS = ['zone', 'centeredOn', 'beside', 'against', 'under', 'above', 'onSurface', 'onWindow', 'facing'] as const;

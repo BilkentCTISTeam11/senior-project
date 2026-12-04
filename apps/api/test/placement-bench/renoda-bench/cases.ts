@@ -90,6 +90,11 @@ export interface BenchCase {
   /** What a correct model returns for A5 (`old` = the pre-destination style without a destination, where relevant). */
   a5: (h: A5Helpers) => { item: string; [k: string]: unknown };
   style: 'explicit' | 'old-style' | 'zone';
+  /**
+   * S1.4: the CANONICAL destination the chat tool would send (`PipelineInput.canonicalDestination`: engine clauses with real scene item ids).
+   * A case that has it runs with the targeted executor on and must make ZERO A5 (relations) calls.
+   */
+  canonical?: Clause[];
   expectedClauses: Clause[];
   /** Expected centering/zone that must reach LayoutInput for the moved item. `none` = the item has neither. */
   expectedCentering: 'none' | { zoneId: string };
@@ -680,11 +685,25 @@ const NO_FALLBACK_IDS = new Set([
   'view-forward-tr-fallback', 'view-backward-en-fallback', 'view-left-default-tr-fallback', 'view-right-no-heading-fallback',
   'fallback-overrides-zone-with-warning', 'w2-paraphrase-barely-en-fallback', 'w2-paraphrase-iyice-farther-tr-fallback',
 ]);
+/** The 2 S1.3 recovery cases that stay recovery in S1.4: no reference at all (`unresolved-reference`) and a view direction without a heading. */
+const STAYS_RECOVERY = new Set(['unresolved-reference', 'view-right-no-heading-fallback']);
+/**
+ * S1.4: the other 15 gave A5 a bare answer and relied on the fallback to read the movement out of the brief. The chat model states the same
+ * movement as a canonical destination (what `propose_rearrange` now carries), so the request is fully specified: the executor moves the item,
+ * A5 is never called, and the answer A5 would have given (bare, or a zone hint that used to be overridden) is irrelevant.
+ */
+const withCanonical = (c: BenchCase): BenchCase => {
+  const { expectWarnings: _warnings, ...rest } = c;
+  return { ...rest, title: `S1.4 canonical destination, no A5 call (S1.3 recovery before): ${c.title}`, canonical: c.expectedClauses,
+    note: 'S1.4: canonical destination executed directly; zero relations (A5) calls' };
+};
 const withoutFallback = (c: BenchCase): BenchCase => {
   const { achievedMetric: _metric, expectWarnings: _warnings, ...rest } = c;
   return { ...rest, title: `S1.3 no fallback movement (was: ${c.title})`, expectedClauses: [], expectedCentering: 'none', expectedOutcome: 'recovery_needed', intentStatus: 'recovery_needed',
     expectRecovery: 'MISSING_DESTINATION', expectWarnings: ['LAYOUT_INTENT_RECOVERY_NEEDED'], geometric: keptJudge, note: 'S1.3: the answer has no movement clause, so the scene is returned unchanged and the user is asked' };
 };
-export const CASES: BenchCase[] = RAW_CASES.map((c) => (NO_FALLBACK_IDS.has(c.id) ? withoutFallback(c) : c));
+export const CASES: BenchCase[] = RAW_CASES.map((c) => (!NO_FALLBACK_IDS.has(c.id) ? c : STAYS_RECOVERY.has(c.id) ? withoutFallback(c) : withCanonical(c)));
+/** The 15 cases S1.3 regressed to recovery and S1.4 restores through a canonical destination. */
+export const RESTORED_IDS: readonly string[] = [...NO_FALLBACK_IDS].filter((id) => !STAYS_RECOVERY.has(id));
 
 export const START_GAP_M = START_GAP;

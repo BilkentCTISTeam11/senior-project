@@ -1,3 +1,4 @@
+import type { SpatialDestination } from '@keyif/scene-engine';
 import type { DestinationHint } from '../propose/targeted-move';
 export type ChatTier = 'fast' | 'balanced' | 'strong';
 export type ChatMode = 'auto' | ChatTier;
@@ -33,7 +34,14 @@ export type Placement =
   | { designId: string; kind?: 'place'; products: Array<ProductCard & { quantity?: number }>; note?: string }
   | { designId: string; kind: 'rearrange'; arrangeVariant?: 'different'; products: Array<ProductCard & { quantity?: number }>; note?: string; seatingIntent?: 'auto' | 'tv' | 'conversation'; moveItemIds?: string[]; moveReferenceItemId?: string; /** S1.2.1: the two fixed items of a between request (instead of moveReferenceItemId). */ moveReferenceItemIds?: [string, string];
       /** S1.3: the structured destination of a follow-up ("a bit more"), derived from the last applied operation; becomes the explicit destination of the moved items. */
+      /** Legacy spelling of a one-clause canonical destination; only read from OLD stored cards (the chat tool now sets `canonicalDestination`). */
       destinationHint?: DestinationHint;
+      /** S1.4: the CANONICAL destination (1-2 engine clauses, real item ids of fixed items) the chat tool resolved from the model's slots, or from the last applied operation for a follow-up. Passed to the proposal as is. */
+      canonicalDestination?: SpatialDestination[];
+      /** S1.4: the user's own chat message that triggered the call, verbatim (at most 2000 characters); read only by the deterministic veto checks. */
+      userRequest?: string;
+      /** S1.4: spatial constraints the model could not express as a clause (short phrases); the arrangement step must still honour them. */
+      extraConstraints?: string[];
       /** S1.3: objects the user explicitly forbade moving; locked, and the brief's "don't move" statements are about them. */
       keepItemIds?: string[] }
   | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string; current?: ReplaceCurrent }

@@ -2,12 +2,13 @@ import { create } from 'zustand';
 import type { SceneDocument } from '@keyif/scene-schema';
 import { readChatResume, writeChatResume } from '../../assistant/chatResume';
 import type { MoveFact } from '../ai/intentOutcome';
+import type { CanonicalClause } from '../ai/ai.types';
 
 export type AiPanelView = 'home' | 'chat' | 'proposal';
 /** `cardId` is the id of the chat message that holds the card (one card per message); wall-paint, opening, place and rearrange results are keyed by it so a later identical card starts pending. */
 export type ChatPlacementIntent = { userId: string; designId: string; cardId?: string } & (
   | { kind: 'place'; productIds: string[]; note?: string }
-  | { kind: 'rearrange'; arrangeVariant?: 'different'; productIds?: string[]; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string; moveReferenceItemIds?: [string, string]; seatingIntent?: 'tv' | 'conversation'; destinationHint?: { kind: string; referenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number }; keepItemIds?: string[] }
+  | { kind: 'rearrange'; arrangeVariant?: 'different'; productIds?: string[]; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string; moveReferenceItemIds?: [string, string]; seatingIntent?: 'tv' | 'conversation'; destinationHint?: { kind: string; referenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number }; canonicalDestination?: CanonicalClause[]; userRequest?: string; extraConstraints?: string[]; keepItemIds?: string[] }
   | { kind: 'replace'; itemId: string; productId: string }
   | { kind: 'opening_product'; openingId: string; productId: string }
   | { kind: 'remove'; itemIds: string[] }

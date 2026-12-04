@@ -118,6 +118,31 @@ describe('buildProposeBody', () => {
     expect(Object.isFrozen(body.destinationHint)).toBe(true);
   });
 
+  it('S1.4 canonicalDestination / userRequest / extraConstraints: passed through with a targeted move; same card, same body, same key; the body without them is exactly the old one', () => {
+    const canonical = [{ kind: 'between', referenceId: 'sofa', otherReferenceId: 'tv' }, { kind: 'closer', referenceId: 'tv', amount: 'slight' }];
+    const f = { mode: 'PLACE_ONLY' as const, moveConsent: true, moveItemIds: ['lamp'], moveReferenceItemIds: ['sofa', 'tv'] as [string, string], canonicalDestination: canonical, userRequest: 'Put the lamp between the sofa and the TV, a little closer to the TV', extraConstraints: ['in the corner'] };
+    const body = build(f);
+    expect(body.canonicalDestination).toEqual(canonical);
+    expect(body.userRequest).toBe(f.userRequest);
+    expect(body.extraConstraints).toEqual(['in the corner']);
+    const a = buildProposeBody({ requestKey: 'k1', baseVersion: 3, scene, form: { ...form, ...f } });
+    const b = buildProposeBody({ requestKey: 'k2', baseVersion: 3, scene, form: { ...form, ...f, canonicalDestination: canonical.map((c) => ({ ...c })), extraConstraints: ['in the corner'] } });
+    expect(sameBody(a, b)).toBe(true);
+    expect(JSON.stringify({ ...a, requestKey: '' })).toBe(JSON.stringify({ ...b, requestKey: '' }));
+    expect(sameBody(a, buildProposeBody({ requestKey: 'k3', baseVersion: 3, scene, form: { ...form, ...f, canonicalDestination: [canonical[0]!] } }))).toBe(false);
+    expect(sameBody(a, buildProposeBody({ requestKey: 'k4', baseVersion: 3, scene, form: { ...form, ...f, userRequest: 'other words' } }))).toBe(false);
+    expect(sameBody(a, buildProposeBody({ requestKey: 'k5', baseVersion: 3, scene, form: { ...form, ...f, extraConstraints: undefined } }))).toBe(false);
+    const plain = { mode: 'PLACE_ONLY' as const, moveConsent: true, moveItemIds: ['lamp'], moveReferenceItemIds: ['sofa', 'tv'] as [string, string] };
+    expect(JSON.stringify(build({ ...f, canonicalDestination: undefined, userRequest: undefined, extraConstraints: undefined }))).toBe(JSON.stringify(build(plain)));
+    // extraConstraints only travel with a destination; none of them without a targeted move or consent; the body is a copy
+    expect('extraConstraints' in build({ ...f, canonicalDestination: undefined })).toBe(false);
+    for (const gone of [{ moveItemIds: undefined }, { moveConsent: false }, { mode: 'FULL_ROOM' as const }]) {
+      const none = build({ ...f, ...gone });
+      expect('canonicalDestination' in none || 'userRequest' in none || 'extraConstraints' in none).toBe(false);
+    }
+    expect(body.canonicalDestination?.[0]).not.toBe(canonical[0]);
+  });
+
   it('AI-14 F8: an empty price range sends no priceBand; a max alone sends min 0', () => {
     const none = build({ max: null, min: null });
     expect('priceBand' in none).toBe(false);

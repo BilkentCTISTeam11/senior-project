@@ -50,7 +50,7 @@ import { amountOfFolded, foldBrief } from './intent-vocabulary';
  * are still detected here.
  */
 
-export type SafetyRecoveryReason = 'PROHIBITED_BY_USER' | 'CONTRADICTORY' | 'AMBIGUOUS_INSTRUCTION' | 'MISSING_DESTINATION' | 'MISSING_REFERENCE';
+export type SafetyRecoveryReason = 'PROHIBITED_BY_USER' | 'CONTRADICTORY' | 'AMBIGUOUS_INSTRUCTION' | 'MISSING_DESTINATION' | 'MISSING_REFERENCE' | 'MISSING_QUANTITY';
 export interface SafetyRecovery { reason: SafetyRecoveryReason; detail?: string }
 
 /** What the compatibility fallback may add for an A5 answer without a destination clause. */
@@ -495,6 +495,27 @@ function modelBreach(relation: RelationLike, prohibitions: readonly Prohibition[
 }
 
 /**
+ * S1.4: the VETO of a canonical (structured) destination by the user's own words. Veto-only: it never reads a positive request, never
+ * raises CONTRADICTORY / MISSING from regex positives and never creates a clause.
+ *  - a keep / stop cue ("leave it where it is", "don't move it", noMove)                 -> PROHIBITED_BY_USER
+ *  - a prohibition the clause violates (notCloser vs closer / near / toward, notFarther vs farther / away, notDirection vs displacement)
+ *                                                                                         -> PROHIBITED_BY_USER
+ *  - an unscoped negation we cannot apply ("don't rotate it", "don't push it past the sofa") -> AMBIGUOUS_INSTRUCTION (ask, never act)
+ * `scopedKeep`: the request names objects to keep (`keepItemIds`), so noMove / keep statements are theirs, not the target's.
+ */
+export function canonicalProhibitionVeto(text: string, destination: readonly { kind: string; direction?: string; [key: string]: unknown }[], opts: { scopedKeep?: boolean } = {}): SafetyRecovery | undefined {
+  const analysis = opts.scopedKeep ? scopeKeepToItems(analyseBrief(text)) : analyseBrief(text);
+  return canonicalVetoOf(analysis, destination);
+}
+function canonicalVetoOf(analysis: BriefAnalysis, destination: readonly { kind: string; direction?: string; [key: string]: unknown }[]): SafetyRecovery | undefined {
+  if (analysis.prohibitions.some((p) => p.kind === 'noMove') || analysis.keep) return { reason: 'PROHIBITED_BY_USER', detail: 'the request asks to keep the item where it is' };
+  const breach = modelBreach({ item: '', destination }, analysis.prohibitions);
+  if (breach) return { reason: 'PROHIBITED_BY_USER', detail: `the destination contradicts the request: ${breach}`.slice(0, 160) };
+  if (analysis.unscoped.length) return { reason: 'AMBIGUOUS_INSTRUCTION', detail: `a negation could not be applied: "${analysis.unscoped[0]}"`.slice(0, 160) };
+  return undefined;
+}
+
+/**
  * Decides what to do with a targeted request for one moved item, from the brief and the model's relation (S1.2.1 W1 integration point).
  *  1. brief contradicts itself (a positive request that a prohibition of the same brief forbids)        -> recovery CONTRADICTORY
  *  2. the model's clause does what the brief forbids (e.g. closer under "don't move it closer")          -> recovery PROHIBITED_BY_USER
@@ -510,10 +531,21 @@ export function assessTargetedIntent<R extends RelationLike>(args: {
   brief: string; modelRelation: R; reference?: { alias: string; category?: string } | null; moveItemIds?: readonly string[]; scopedKeep?: boolean;
   /** Default true. False when the model was not asked at all (a pre-recovery such as a between request without two references explains the bare answer). */
   requireClause?: boolean;
+  /**
+   * S1.4: the structured destination the chat tool resolved. When present the answer is only VETOED (keep / stop cue, a violated
+   * prohibition, an unscoped negation): CONTRADICTORY / AMBIGUOUS (from regex positives) / MISSING_DESTINATION are never raised from the
+   * brief, and no clause is created. The relation is returned unchanged (the caller merges the canonical clause).
+   */
+  canonicalDestination?: readonly { kind: string; direction?: string; [key: string]: unknown }[];
 }): IntentAssessment<R> {
   const analysis = args.scopedKeep ? scopeKeepToItems(analyseBrief(args.brief)) : analyseBrief(args.brief);
   const { prohibitions } = analysis;
   const model = args.modelRelation;
+  if (args.canonicalDestination?.length) {
+    const veto = canonicalVetoOf(analysis, args.canonicalDestination);
+    const base = { prohibitions, keep: false, analysis };
+    return veto ? { ...base, relation: { item: model.item } as R, recovery: veto } : { ...base, relation: model };
+  }
   const base = { prohibitions, keep: analysis.keep && !analysis.positives.length, analysis };
   const modelMoves = !!model.destination?.length || !!model.centeredOn || !!model.beside;
   const decision = model.destination?.length ? {} : fallbackOf(analysis, args.brief);

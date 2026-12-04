@@ -1,4 +1,4 @@
-import { designRulesMode, destinationInconsistency, effectiveRoom, itemDims, layoutUnreachableOpenings, withSnappedLayer, type LayoutContext } from '@keyif/scene-engine';
+import { designRulesMode, DestinationSchema, destinationInconsistency, effectiveRoom, itemDims, layoutUnreachableOpenings, withSnappedLayer, type LayoutContext, type SpatialDestination } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { EntitlementsService } from '../../entitlements/entitlements.service';
@@ -23,7 +23,7 @@ import { ProposalResponseSchema, StoredProposalSchema, type ProposalCore, type P
 import { newOperationId, PROPOSE_COST_CAP_MICRO_USD } from './stage-runner';
 import { AI_MAX_NEW_ITEMS } from './slots';
 import { seatingGroupsEnabled } from './seating-group';
-import { targetedMoveEnabled, type DestinationHint } from './targeted-move';
+import { canonicalOfHint, canonicalReferenceIds, targetedMoveEnabled, targetedMoveIds, type DestinationHint } from './targeted-move';
 import { unfitFloorItemIds } from './fit-argument';
 import { StyleVocabularyService } from './style-vocabulary.service';
 
@@ -108,6 +108,20 @@ export class AiProposeService {
         : distanceM !== undefined || direction || frame ? 'DESTINATION_HINT_INVALID' : undefined;
       if (invalid) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'destinationHint is not consistent with the request.', details: { rule: invalid } });
     }
+    // S1.4: ONE representation of the destination. The canonical clauses (1-2 engine clauses with item ids) are what the pipeline reads; the
+    // legacy one-clause `destinationHint` is mapped onto them here and never reaches the pipeline. Both together are a client error.
+    let canonicalDestination: SpatialDestination[] | undefined;
+    if (dto.canonicalDestination?.length) {
+      const reject = (rule: string): never => { throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'canonicalDestination is not consistent with the request.', details: { rule } }); };
+      if (!moveItemIds) reject('CANONICAL_NEEDS_TARGETS');
+      if (destinationHint) reject('CANONICAL_AND_HINT');
+      const parsed = dto.canonicalDestination.map((clause) => DestinationSchema.safeParse(clause));
+      if (parsed.some((p) => !p.success)) reject('CANONICAL_INVALID');
+      canonicalDestination = parsed.flatMap((p) => (p.success ? [p.data] : []));
+      if (canonicalDestination.some((clause) => destinationInconsistency(clause) || (clause.kind === 'between' && clause.referenceId === clause.otherReferenceId))) reject('CANONICAL_INVALID');
+    } else if (destinationHint) canonicalDestination = canonicalOfHint(destinationHint);
+    const userRequest = moveItemIds ? dto.userRequest?.trim() || undefined : undefined;
+    const extraConstraints = moveItemIds && dto.extraConstraints?.length ? dto.extraConstraints.map((phrase) => phrase.trim()).filter(Boolean) : undefined;
     // AI-14 F8 (D1): no band is valid (no budget); a band that is sent must be a real one.
     const priceBand = dto.priceBand ? { min: dto.priceBand.min, max: dto.priceBand.max } : null;
     if (priceBand && (priceBand.min > priceBand.max || priceBand.max <= 0)) {
@@ -138,6 +152,9 @@ export class AiProposeService {
       ...(moveReferenceItemIds ? { moveReferenceItemIds } : { moveReferenceItemId }),
       viewHeadingRad,
       ...(destinationHint ? { destinationHint } : {}), ...(keepItemIds ? { keepItemIds } : {}),
+      // S1.4: hashed as the DTO carried them (the hint-derived canonical is not hashed twice); absent hashes exactly as before.
+      ...(dto.canonicalDestination?.length ? { canonicalDestination: dto.canonicalDestination } : {}),
+      ...(userRequest ? { userRequest } : {}), ...(extraConstraints?.length ? { extraConstraints } : {}),
     });
     const identity = { requestKey: dto.requestKey, inputHash };
 
@@ -156,8 +173,13 @@ export class AiProposeService {
     // AI-29 targeted move: an id that is not an item of the scene being rearranged is a client error, never silently dropped.
     if (moveItemIds) {
       const known = new Set(working.items.map((i) => i.id));
-      const unknown = [...moveItemIds, ...(moveReferenceItemIds ?? (moveReferenceItemId ? [moveReferenceItemId] : [])), ...(keepItemIds ?? []), ...(destinationHint?.referenceId ? [destinationHint.referenceId] : [])].filter((id) => !known.has(id));
+      const unknown = [...moveItemIds, ...(moveReferenceItemIds ?? (moveReferenceItemId ? [moveReferenceItemId] : [])), ...(keepItemIds ?? []), ...(canonicalDestination ? canonicalReferenceIds(canonicalDestination) : [])].filter((id) => !known.has(id));
       if (unknown.length) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'moveItemIds names an item that is not in the design.', details: { rule: 'MOVE_ITEM_UNKNOWN' } });
+      // S1.4: a canonical clause may only name FIXED items: not a moved one, nor one resting on a moved one (it travels with it).
+      const travelling = targetedMoveIds(working.items, moveItemIds) ?? new Set<string>();
+      if (canonicalDestination && canonicalReferenceIds(canonicalDestination).some((id) => travelling.has(id))) {
+        throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'canonicalDestination names an item that moves.', details: { rule: 'CANONICAL_REFERENCE_NOT_FIXED' } });
+      }
     }
 
     await this.entitlements.assertUser(userId, 'ai.propose');
@@ -230,7 +252,9 @@ export class AiProposeService {
         ...(moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}),
         ...(moveItemIds && moveReferenceItemIds ? { moveReferenceItemIds } : {}),
         ...(moveItemIds && viewHeadingRad !== undefined ? { viewHeadingRad } : {}),
-        ...(moveItemIds && destinationHint ? { destinationHint } : {}),
+        ...(moveItemIds && canonicalDestination?.length ? { canonicalDestination } : {}),
+        ...(moveItemIds && userRequest ? { userRequest } : {}),
+        ...(moveItemIds && extraConstraints?.length ? { extraConstraints } : {}),
         ...(moveItemIds && keepItemIds ? { keepItemIds } : {}),
         curtainLayersEnabled: this.config.get('CURTAIN_LAYERS_ENABLED'),
         finalChecks: async (scene) => {

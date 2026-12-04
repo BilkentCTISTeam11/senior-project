@@ -12,6 +12,7 @@ import {
   type AiSuggestion,
   type AlternativesRequest,
   type AlternativesResponse,
+  type CanonicalClause,
   type DestinationHint,
   type ProposeBody,
 } from './ai.types';
@@ -52,6 +53,12 @@ export interface ProposeForm {
   seatingIntent?: 'tv' | 'conversation';
   /** S1.3: the destination the chat tool resolved (follow-ups); passed through to the body unchanged, with `moveItemIds`. */
   destinationHint?: DestinationHint;
+  /** S1.4: the canonical destination the chat tool resolved; passed through to the body unchanged, with `moveItemIds`. */
+  canonicalDestination?: readonly CanonicalClause[];
+  /** S1.4: the user's own chat message (verbatim); passed through with `moveItemIds`. */
+  userRequest?: string;
+  /** S1.4: constraints the model could not express as a clause; passed through with `canonicalDestination`. */
+  extraConstraints?: readonly string[];
   /** S1.3: items the user said not to move; passed through with `moveItemIds`. */
   keepItemIds?: readonly string[];
   /** S1.2 chat placement: the camera's floor-projected look direction when the request is made (`PlacedItem.rotationY` convention); absent = no usable view direction. PLACE_ONLY only. */
@@ -134,6 +141,10 @@ export function buildProposeBody(input: {
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.seatingIntent ? { seatingIntent: form.seatingIntent } : {}),
     // S1.3: part of the body (so of the server hash), passed through exactly like moveItemIds: the same card gives the same body and the same key.
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.destinationHint ? { destinationHint: { ...form.destinationHint } } : {}),
+    // S1.4: the canonical destination, the user's own message and the extra constraints: part of the body (so of the server hash), passed through exactly like the hint.
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.canonicalDestination?.length ? { canonicalDestination: form.canonicalDestination.map((clause) => ({ ...clause })) } : {}),
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.userRequest ? { userRequest: form.userRequest } : {}),
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.canonicalDestination?.length && form.extraConstraints?.length ? { extraConstraints: [...form.extraConstraints] } : {}),
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.keepItemIds?.length ? { keepItemIds: [...form.keepItemIds] } : {}),
     // S1.2: part of the body (so of the server hash): the same view gives the same body and the same key; absent when unknown (never guessed).
     ...(form.mode === 'PLACE_ONLY' && form.viewHeadingRad !== undefined && Number.isFinite(form.viewHeadingRad) ? { viewHeadingRad: form.viewHeadingRad } : {}),

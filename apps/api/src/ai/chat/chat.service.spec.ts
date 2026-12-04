@@ -305,6 +305,28 @@ describe('P2 design context boundary', () => {
     expect(h.tools.execute).toHaveBeenCalledWith('propose_placement', expect.anything(), 'u');
     expect(h.events).toContainEqual({ event: 'placement', data: placement });
   });
+  it('S1.4: propose_rearrange gets the user\'s own message (verbatim, at most 2000 characters) as the turn; other tools do not; the canonical card passes through', async () => {
+    const h = setup(); h.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }, { name: 'propose_placement' }]);
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    const placement = { designId: card.id, kind: 'rearrange', products: [], note: 'closer', moveItemIds: ['lamp'], moveReferenceItemId: 'sofa', canonicalDestination: [{ kind: 'closer', referenceId: 'sofa', amount: 'little' }], userRequest: 'Lambayı kanepeye biraz yaklaştır' };
+    h.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_rearrange', { designId: card.id, note: 'closer' })], 'tool_use'));
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement }), placement } as never);
+    await h.service.send('u', 'c', { text: '  Lambayı kanepeye biraz yaklaştır ', designId: card.id }, h.emit, h.abort.signal);
+    expect(h.tools.execute).toHaveBeenCalledWith('propose_rearrange', { designId: card.id, note: 'closer' }, 'u', undefined, { userRequest: 'Lambayı kanepeye biraz yaklaştır' });
+    expect(h.events).toContainEqual({ event: 'placement', data: placement });
+    // an interaction context still rides as the 4th argument; a long message is cut at 2000 characters
+    const long = setup(); long.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }]);
+    long.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    long.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_rearrange', { designId: card.id, note: 'x' })], 'tool_use'));
+    await long.service.send('u', 'c', { text: 'y'.repeat(3000), designId: card.id }, long.emit, long.abort.signal);
+    expect(long.tools.execute.mock.calls[0]![4]).toEqual({ userRequest: 'y'.repeat(2000) });
+    // no other tool receives the turn
+    const other = setup();
+    other.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    other.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_placement', { designId: card.id, productIds: [card.id] })], 'tool_use'));
+    await other.service.send('u', 'c', { text: 'Yerleştir', designId: card.id }, other.emit, other.abort.signal);
+    expect(other.tools.execute.mock.calls[0]).toHaveLength(3);
+  });
   it('never accepts design context or exposes design definitions to anonymous calls', async () => {
     const h = setup();
     await h.service.anonymous({ text: 'Hi', designId: card.id }, h.emit, h.abort.signal);

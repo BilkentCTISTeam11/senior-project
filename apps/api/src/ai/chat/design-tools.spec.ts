@@ -434,24 +434,24 @@ describe('owner-scoped chat design tools', () => {
       } finally { afterEach_(); }
     });
 
-    it('followUp: more / less / reverse / repeat of the last APPLIED operation; target, reference and destinationHint come from it, the server supplies the note', async () => {
+    it('followUp: more / less / reverse / repeat of the last APPLIED operation; target, reference and canonicalDestination come from it, the server supplies the note', async () => {
       try {
         const on = world();
         const op = applied({ kind: 'closer', amount: 'default' });
         const card = async (followUp: Record<string, unknown>, interaction = context([op])) => (await run(on, { followUp, ...(followUp.note ? {} : {}) }, interaction)).placement;
-        expect(await card({ mode: 'more' })).toEqual({ kind: 'rearrange', designId, products: [], note: 'Follow-up of the previous movement: more.', moveItemIds: [ids.lamp], moveReferenceItemId: ids.sofa, destinationHint: { kind: 'closer', referenceId: ids.sofa, amount: 'little' } });
-        expect(await card({ mode: 'more', amount: 'significant' })).toMatchObject({ destinationHint: { kind: 'closer', referenceId: ids.sofa, amount: 'significant' } });
-        expect(await card({ mode: 'less' })).toMatchObject({ moveItemIds: [ids.lamp], destinationHint: { kind: 'farther', referenceId: ids.sofa, amount: 'slight' } });
-        expect(await card({ mode: 'reverse' })).toMatchObject({ destinationHint: { kind: 'farther', referenceId: ids.sofa, amount: 'default' } });
-        expect(await card({ mode: 'repeat' })).toMatchObject({ destinationHint: { kind: 'closer', referenceId: ids.sofa, amount: 'default' } });
+        expect(await card({ mode: 'more' })).toEqual({ kind: 'rearrange', designId, products: [], note: 'Follow-up of the previous movement: more.', moveItemIds: [ids.lamp], moveReferenceItemId: ids.sofa, canonicalDestination: [{ kind: 'closer', referenceId: ids.sofa, amount: 'little' }] });
+        expect(await card({ mode: 'more', amount: 'significant' })).toMatchObject({ canonicalDestination: [{ kind: 'closer', referenceId: ids.sofa, amount: 'significant' }] });
+        expect(await card({ mode: 'less' })).toMatchObject({ moveItemIds: [ids.lamp], canonicalDestination: [{ kind: 'farther', referenceId: ids.sofa, amount: 'slight' }] });
+        expect(await card({ mode: 'reverse' })).toMatchObject({ canonicalDestination: [{ kind: 'farther', referenceId: ids.sofa, amount: 'default' }] });
+        expect(await card({ mode: 'repeat' })).toMatchObject({ canonicalDestination: [{ kind: 'closer', referenceId: ids.sofa, amount: 'default' }] });
         // a view displacement has no reference; the card carries none
         const left = context([applied({ kind: 'displacement', direction: 'left', frame: 'view', amount: 'little', referenceIds: [] })]);
         const view = await card({ mode: 'reverse' }, left);
-        expect(view).toEqual({ kind: 'rearrange', designId, products: [], note: 'Follow-up of the previous movement: reverse.', moveItemIds: [ids.lamp], destinationHint: { kind: 'displacement', direction: 'right', frame: 'view', amount: 'little' } });
+        expect(view).toEqual({ kind: 'rearrange', designId, products: [], note: 'Follow-up of the previous movement: reverse.', moveItemIds: [ids.lamp], canonicalDestination: [{ kind: 'displacement', direction: 'right', frame: 'view', amount: 'little' }] });
         expect(view).not.toHaveProperty('moveReferenceItemId');
         // the model's own note is kept; it can name the same target with a selector, and the card is the same
         const named = await run(on, { note: 'a bit more please', followUp: { mode: 'more' }, moveTargets: [{ category: 'lambader', selector: 'last_moved' }], moveReference: { category: 'kanepe', selector: 'last_reference' } }, context([op]));
-        expect(named.placement).toMatchObject({ note: 'a bit more please', moveItemIds: [ids.lamp], moveReferenceItemId: ids.sofa, destinationHint: { kind: 'closer', amount: 'little' } });
+        expect(named.placement).toMatchObject({ note: 'a bit more please', moveItemIds: [ids.lamp], moveReferenceItemId: ids.sofa, canonicalDestination: [{ kind: 'closer', amount: 'little' }] });
       } finally { afterEach_(); }
     });
 
@@ -500,8 +500,132 @@ describe('owner-scoped chat design tools', () => {
         // keepTargets can use the context too (the item the user selected)
         expect((await run(on, { note, moveTargets: lamp, keepTargets: [{ category: 'berjer', selector: 'selected' }] }, context([], { selectedItemIds: [ids.chairB] }))).placement).toMatchObject({ keepItemIds: [ids.chairB] });
         // a follow-up with a keep list
-        expect((await run(on, { followUp: { mode: 'more' }, keepTargets: [{ category: 'kanepe', selector: 'only' }] }, context([applied({ referenceIds: [ids.chairA] })]))).placement).toMatchObject({ moveItemIds: [ids.lamp], keepItemIds: [ids.sofa], destinationHint: { kind: 'closer', referenceId: ids.chairA } });
+        expect((await run(on, { followUp: { mode: 'more' }, keepTargets: [{ category: 'kanepe', selector: 'only' }] }, context([applied({ referenceIds: [ids.chairA] })]))).placement).toMatchObject({ moveItemIds: [ids.lamp], keepItemIds: [ids.sofa], canonicalDestination: [{ kind: 'closer', referenceId: ids.chairA }] });
       } finally { afterEach_(); }
+    });
+
+    describe('S1.4 canonical destination (the model states WHERE, the server resolves the slots and vetoes)', () => {
+      const lamp = [{ category: 'lambader', selector: 'only' }];
+      const sofa = { category: 'kanepe', selector: 'only' };
+      const chair = { category: 'berjer', selector: 'selected' };
+      const turn = (userRequest: string) => ({ userRequest });
+      const go = (on: ReturnType<typeof world>, input: Record<string, unknown>, userRequest?: string, interaction?: Ctx) =>
+        on.tools.execute('propose_rearrange', { designId, moveTargets: lamp, ...input }, 'owner', interaction, userRequest === undefined ? undefined : turn(userRequest));
+
+      it('the tool exposes destination and extraConstraints with AI_TARGETED_MOVE only, within the provider ceiling, and the description teaches the contract', () => {
+        try {
+          delete process.env.AI_TARGETED_MOVE;
+          const off = setup().tools.definitions.find((d) => d.name === 'propose_rearrange')!;
+          expect(JSON.stringify(off.input_schema)).not.toContain('extraConstraints');
+          const on = world();
+          const definition = on.tools.definitions.find((d) => d.name === 'propose_rearrange')!;
+          const schema = JSON.stringify(definition.input_schema);
+          expect(schema).toContain('destination'); expect(schema).toContain('extraConstraints'); expect(schema).toContain('ref1'); expect(schema).toContain('otherRef');
+          expect(definition.description).toContain('DESTINATION'); expect(definition.description).toContain('extraConstraints');
+          expect(definition.strict).toBe(false);
+        } finally { afterEach_(); }
+      });
+
+      it('first turn: slots become the resolved ids on the card (canonicalDestination), with the user\'s own message (userRequest) and no destinationHint', async () => {
+        try {
+          const on = world();
+          const card = (await go(on, { note: 'a bit closer to the sofa', moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1', amount: 'little' }] }, 'Lambayı kanepeye biraz yaklaştır')).placement;
+          expect(card).toEqual({ kind: 'rearrange', designId, products: [], note: 'a bit closer to the sofa', moveItemIds: [ids.lamp], moveReferenceItemId: ids.sofa,
+            canonicalDestination: [{ kind: 'closer', referenceId: ids.sofa, amount: 'little' }], userRequest: 'Lambayı kanepeye biraz yaklaştır' });
+          // every kind; a view displacement carries no reference and the frame is derived; the note is optional with a destination
+          const view = (await go(on, { destination: [{ kind: 'displacement', direction: 'left', distanceM: 0.1 }] }, 'move the lamp 10 cm to the left')).placement;
+          expect(view).toMatchObject({ canonicalDestination: [{ kind: 'displacement', direction: 'left', frame: 'view', distanceM: 0.1 }], note: 'move the lamp 10 cm to the left' });
+          expect(view).not.toHaveProperty('moveReferenceItemId');
+          expect((await go(on, { moveReference: sofa, destination: [{ kind: 'near', ref: 'ref1' }] })).placement).toMatchObject({ canonicalDestination: [{ kind: 'near', referenceId: ids.sofa }], note: 'Move it as specified.' });
+          expect((await go(on, { moveReference: sofa, destination: [{ kind: 'distance', ref: 'ref1', distanceM: 0.5 }] }, 'keep the lamp 50 cm from the sofa')).placement).toMatchObject({ canonicalDestination: [{ kind: 'distance', referenceId: ids.sofa, distanceM: 0.5 }] });
+          expect((await go(on, { moveReference: sofa, destination: [{ kind: 'displacement', direction: 'toward', ref: 'ref1', amount: 'slight' }] }, 'a tiny bit toward the sofa')).placement).toMatchObject({ canonicalDestination: [{ kind: 'displacement', direction: 'toward', frame: 'reference', referenceId: ids.sofa, amount: 'slight' }] });
+          // without the turn (no user message known) nothing is vetoed and the card carries no userRequest
+          const bare = (await go(on, { note: 'closer', moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1' }] })).placement;
+          expect(bare).toMatchObject({ canonicalDestination: [{ kind: 'closer', referenceId: ids.sofa }] }); expect(bare).not.toHaveProperty('userRequest');
+        } finally { afterEach_(); }
+      });
+
+      it('between uses ref1 / ref2 = moveReferences in order, also compounded with a closer clause; extraConstraints rides with the destination only', async () => {
+        try {
+          const on = world();
+          const between = { kind: 'between', ref: 'ref1', otherRef: 'ref2' };
+          const refs = [sofa, chair];
+          const ctx = context([], { selectedItemIds: [ids.chairB] });
+          const one = (await go(on, { note: 'between', moveReferences: refs, destination: [between] }, 'put the lamp between the sofa and the armchair', ctx)).placement;
+          expect(one).toMatchObject({ moveReferenceItemIds: [ids.sofa, ids.chairB], canonicalDestination: [{ kind: 'between', referenceId: ids.sofa, otherReferenceId: ids.chairB }] });
+          const compound = (await go(on, { note: 'between, closer to the chair', moveReferences: refs, destination: [between, { kind: 'closer', ref: 'ref2', amount: 'slight' }] }, 'put the lamp between the sofa and the armchair, a little closer to the armchair', ctx)).placement;
+          expect(compound).toMatchObject({ canonicalDestination: [{ kind: 'between', referenceId: ids.sofa, otherReferenceId: ids.chairB }, { kind: 'closer', referenceId: ids.chairB, amount: 'slight' }] });
+          expect(err(await go(on, { moveReference: sofa, destination: [between] }, undefined, ctx))).toMatchObject({ error: 'DESTINATION_SLOT_UNRESOLVED' });
+          const extra = (await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1' }], extraConstraints: ['in the corner'] })).placement;
+          expect(extra).toMatchObject({ extraConstraints: ['in the corner'] });
+          expect((await go(on, { moveReference: sofa, note: 'closer', extraConstraints: ['in the corner'] })).placement).not.toHaveProperty('extraConstraints');
+        } finally { afterEach_(); }
+      });
+
+      it('a follow-up and the same first-turn request produce the IDENTICAL canonical structure', async () => {
+        try {
+          const on = world();
+          const follow = async (op: Parameters<typeof applied>[0], followUp: Record<string, unknown>) => (await run(on, { followUp }, context([applied(op)]))).placement as { canonicalDestination: unknown };
+          const more = await follow({ kind: 'closer', amount: 'default' }, { mode: 'more' });
+          const first = (await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1', amount: 'little' }] })).placement as { canonicalDestination: unknown };
+          expect(first.canonicalDestination).toEqual(more.canonicalDestination);
+          const reverse = await follow({ kind: 'displacement', direction: 'left', frame: 'view', amount: 'little', referenceIds: [] }, { mode: 'reverse' });
+          const right = (await go(on, { destination: [{ kind: 'displacement', direction: 'right', amount: 'little' }] })).placement as { canonicalDestination: unknown };
+          expect(right.canonicalDestination).toEqual(reverse.canonicalDestination);
+          const repeat = await follow({ kind: 'displacement', direction: 'toward', frame: 'reference', achievedM: 0.1, amount: undefined }, { mode: 'repeat' });
+          const metric = (await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1', distanceM: 0.1 }] }, 'closer by 10 cm')).placement as { canonicalDestination: unknown };
+          expect(metric.canonicalDestination).toEqual(repeat.canonicalDestination);
+          expect(err(await run(on, { followUp: { mode: 'more' }, destination: [{ kind: 'closer', ref: 'ref1' }] }, context([applied()])))).toMatchObject({ error: 'FOLLOW_UP_WITH_DESTINATION' });
+        } finally { afterEach_(); }
+      });
+
+      it('wrong but schema-valid: a missing or unresolved slot, a reference that moves (or rests on a mover), kind-inconsistent members and compound contradictions are tool errors', async () => {
+        try {
+          const on = world();
+          on.detail.scene.items.push({ ...at('shade', 'shade-product', 3, 3), parentItemId: ids.lamp });
+          expect(err(await go(on, { destination: [{ kind: 'closer', ref: 'ref1' }] }))).toMatchObject({ error: 'DESTINATION_SLOT_UNRESOLVED' });
+          expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref2' }] }))).toMatchObject({ error: 'DESTINATION_SLOT_UNRESOLVED' });
+          expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'closer' }] }))).toMatchObject({ error: 'DESTINATION_INVALID' });
+          expect(err(await go(on, { moveReferenceItemId: ids.lamp, destination: [{ kind: 'closer', ref: 'ref1' }] }))).toMatchObject({ error: 'REFERENCE_IS_TARGET' });
+          expect(err(await go(on, { moveReferenceItemId: 'shade', destination: [{ kind: 'closer', ref: 'ref1' }] }))).toMatchObject({ error: 'REFERENCE_IS_TARGET' });
+          expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'near', ref: 'ref1', amount: 'little' }] }))).toMatchObject({ error: 'DESTINATION_INVALID' });
+          expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1', amount: 'little', distanceM: 0.1 }] }))).toMatchObject({ error: 'DESTINATION_INVALID' });
+          expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1' }, { kind: 'farther', ref: 'ref1' }] }))).toMatchObject({ error: 'DESTINATION_CONTRADICTORY' });
+          expect(err(await go(on, { destination: [{ kind: 'displacement', direction: 'left' }] }))).toMatchObject({ error: 'DESTINATION_INVALID' });
+          expect(err(await go(on, { destination: [{ kind: 'displacement', direction: 'left', amount: 'little', ref: 'ref1' }], moveReference: sofa }))).toMatchObject({ error: 'DESTINATION_INVALID' });
+          expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'centeredOn', ref: 'ref1' }] }))).toMatchObject({ error: 'INVALID_TOOL_INPUT' });
+          expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1' }, { kind: 'near', ref: 'ref1' }, { kind: 'near', ref: 'ref1' }] }))).toMatchObject({ error: 'INVALID_TOOL_INPUT' });
+          expect(err(await on.tools.execute('propose_rearrange', { designId, destination: [{ kind: 'displacement', direction: 'left', amount: 'little' }] }, 'owner'))).toMatchObject({ error: 'DESTINATION_NEEDS_TARGETS' });
+        } finally { afterEach_(); }
+      });
+
+      it('quantities are checked against the user\'s own words: "10 cm" with distanceM 0.2 is CONTRADICTORY, a request number without a metric clause is MISSING_QUANTITY, a match passes (unit-converted)', async () => {
+        try {
+          const on = world();
+          const ask = '10 cm closer to the sofa please';
+          expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1', distanceM: 0.2 }] }, ask))).toMatchObject({ error: 'CONTRADICTORY' });
+          expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1', amount: 'little' }] }, ask))).toMatchObject({ error: 'MISSING_QUANTITY' });
+          expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'near', ref: 'ref1' }] }, ask))).toMatchObject({ error: 'MISSING_QUANTITY' });
+          expect((await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1', distanceM: 0.1 }] }, ask)).placement).toMatchObject({ canonicalDestination: [{ kind: 'displacement', direction: 'toward', frame: 'reference', referenceId: ids.sofa, distanceM: 0.1 }] });
+          expect((await go(on, { destination: [{ kind: 'displacement', direction: 'left', distanceM: 1.5 }] }, 'lambayı 1,5 metre sola kaydır')).placement).toMatchObject({ canonicalDestination: [{ distanceM: 1.5 }] });
+          expect((await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1', amount: 'little' }] }, 'lambayı kanepeye biraz yaklaştır')).placement).toBeDefined();
+        } finally { afterEach_(); }
+      });
+
+      it('a stop / keep cue or a violated prohibition in the user\'s own words is PROHIBITED_BY_USER (veto only); keepTargets scopes "don\'t move X" to X; a follow-up cannot bypass it', async () => {
+        try {
+          const on = world();
+          const closer = { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1', amount: 'little' }] };
+          for (const request of ["Don't move the lamp closer to the sofa", 'Leave the lamp where it is', 'lambayı kanepeye yaklaştırma', "Please don't move it"]) {
+            expect(err(await go(on, closer, request)), request).toMatchObject({ error: 'PROHIBITED_BY_USER' });
+          }
+          expect((await go(on, { destination: [{ kind: 'displacement', direction: 'right', amount: 'little' }] }, 'move the lamp to the right, not to the left')).placement).toBeDefined();
+          expect(err(await go(on, { destination: [{ kind: 'displacement', direction: 'left', amount: 'little' }] }, "move the lamp left, don't move it to the left"))).toMatchObject({ error: 'PROHIBITED_BY_USER' });
+          expect(err(await go(on, closer, "Don't move the sofa, move the lamp closer to it"))).toMatchObject({ error: 'PROHIBITED_BY_USER' });
+          expect((await go(on, { ...closer, keepTargets: [sofa] }, "Don't move the sofa, move the lamp closer to it")).placement).toMatchObject({ keepItemIds: [ids.sofa], canonicalDestination: [{ kind: 'closer', referenceId: ids.sofa }] });
+          expect(err(await on.tools.execute('propose_rearrange', { designId, followUp: { mode: 'more' } }, 'owner', context([applied()]), turn("don't move it any more")))).toMatchObject({ error: 'PROHIBITED_BY_USER' });
+        } finally { afterEach_(); }
+      });
     });
 
     it('get_my_design carries a compact interaction digest (flag on, same design): selection, the previous APPLIED movement and open operations; nothing else counts', async () => {

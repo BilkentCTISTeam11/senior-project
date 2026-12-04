@@ -1,6 +1,8 @@
-import type { ComparativeAmount, DisplacementDirection, DisplacementFrame, SpatialDestination } from '@keyif/scene-engine';
+import { COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, destinationInconsistency, frameOfDirection, type ComparativeAmount, type DisplacementDirection, type DisplacementFrame, type SpatialDestination } from '@keyif/scene-engine';
 import type { PlacedItem, SceneDocument } from '@keyif/scene-schema';
-import { analyseBrief, fallbackFromBrief, type MoveFallback, type RelationLike } from './intent-safety';
+import { z } from 'zod';
+import { analyseBrief, canonicalProhibitionVeto, fallbackFromBrief, type MoveFallback, type RelationLike } from './intent-safety';
+import { canonicalQuantityCheck, type IntentRecovery } from './semantic-contract';
 
 /**
  * AI-30 Y2: env `AI_TARGETED_MOVE` (default off) enables the whole targeted move: the chat tool fields (`moveTargets`, `moveItemIds`,
@@ -69,6 +71,130 @@ export function destinationClauseOf(hint: DestinationHint, aliasOf: (itemId: str
   }
   return { kind: 'displacement', ...(hint.direction ? { direction: hint.direction } : {}), ...(hint.frame ? { frame: hint.frame } : {}),
     ...(reference !== undefined ? { referenceId: reference } : {}), ...(hint.distanceM !== undefined ? { distanceM: hint.distanceM } : hint.amount ? { amount: hint.amount } : {}) };
+}
+
+// -- S1.4 W1: the CANONICAL destination ------------------------------------------------------------------------------------------------
+
+/**
+ * S1.4: the ONE structured representation of where a targeted move goes. The chat model states it as slot-referenced flat clauses
+ * (`DestinationSlotClause`, refs `ref1` / `ref2` = the resolved `moveReference(s)`), the chat tool resolves the slots to real scene item
+ * ids and produces `canonicalDestination` (engine `SpatialDestination[]`, 1-2 clauses). A follow-up fills the SAME structure from the last
+ * applied operation (`canonicalOfHint`); the legacy `destinationHint` is only a wire-compatible spelling of a one-clause canonical.
+ * `referenceId` / `otherReferenceId` are item ids of FIXED items (never a moved item or one resting on it).
+ * Not expressible here (so the model omits `destination` and the arrangement step A5 reads the note): centeredOn an item or a zone,
+ * beside / against / under / on a surface, facing, a corner.
+ */
+export const CANONICAL_DESTINATION_MAX = 2;
+export const DESTINATION_SLOT_KINDS = ['closer', 'farther', 'near', 'distance', 'displacement', 'between'] as const;
+export const DESTINATION_SLOT_REFS = ['ref1', 'ref2'] as const;
+export type DestinationSlotRef = (typeof DESTINATION_SLOT_REFS)[number];
+export interface DestinationSlotClause {
+  kind: (typeof DESTINATION_SLOT_KINDS)[number];
+  ref?: DestinationSlotRef; otherRef?: 'ref2';
+  distanceM?: number; direction?: DisplacementDirection; frame?: DisplacementFrame; amount?: ComparativeAmount;
+}
+/** The flat clause the chat tool takes (strict: an unknown member is an INVALID_TOOL_INPUT, never silently dropped). */
+export const DestinationSlotClauseSchema = z.object({
+  kind: z.enum(DESTINATION_SLOT_KINDS),
+  ref: z.enum(DESTINATION_SLOT_REFS).optional(), otherRef: z.literal('ref2').optional(),
+  distanceM: z.number().finite().positive().max(100).optional(),
+  direction: z.enum(DISPLACEMENT_DIRECTIONS).optional(), frame: z.enum(DISPLACEMENT_FRAMES).optional(), amount: z.enum(COMPARATIVE_AMOUNTS).optional(),
+}).strict();
+/** Short phrases of spatial constraints the model could not express as a clause (carried with a destination; the pipeline then needs A5). */
+export const EXTRA_CONSTRAINTS_MAX = 4;
+export const ExtraConstraintsSchema = z.array(z.string().trim().min(1).max(60)).min(1).max(EXTRA_CONSTRAINTS_MAX);
+/** The user's own chat message, verbatim (the model's `note` is not it). */
+export const USER_REQUEST_MAX = 2000;
+
+export type CanonicalFailure = { ok: false; error: 'DESTINATION_SLOT_UNRESOLVED' | 'DESTINATION_INVALID' | 'DESTINATION_CONTRADICTORY'; reason: string };
+export type CanonicalResult = { ok: true; destination: SpatialDestination[] } | CanonicalFailure;
+const bad = (error: CanonicalFailure['error'], reason: string): CanonicalFailure => ({ ok: false, error, reason });
+
+/** Members a kind may carry (anything else is refused, never dropped). */
+const SLOT_MEMBERS: Readonly<Record<DestinationSlotClause['kind'], readonly (keyof Omit<DestinationSlotClause, 'kind'>)[]>> = {
+  closer: ['ref', 'amount', 'distanceM'], farther: ['ref', 'amount', 'distanceM'], near: ['ref'], distance: ['ref', 'distanceM'],
+  displacement: ['ref', 'direction', 'frame', 'amount', 'distanceM'], between: ['ref', 'otherRef'],
+};
+
+/**
+ * Slot clauses -> engine clauses, with `refs` = the resolved reference item ids in slot order ([ref1, ref2?]). Deterministic, no
+ * reading of words. closer / farther WITH a metric distance are the displacement toward / away from that reference (the engine has no
+ * metric closer); the clause is spelled exactly as a follow-up spells it. A missing slot, a member the kind does not take, a clause the
+ * engine finds inconsistent or two clauses that cancel out is a failure (the model asks), never a repair.
+ */
+export function canonicalFromSlots(clauses: readonly DestinationSlotClause[], refs: readonly string[]): CanonicalResult {
+  if (!clauses.length || clauses.length > CANONICAL_DESTINATION_MAX) return bad('DESTINATION_INVALID', `1 to ${CANONICAL_DESTINATION_MAX} clauses`);
+  const slot = (name: DestinationSlotRef | 'ref2' | undefined): string | CanonicalFailure => {
+    if (name === undefined) return bad('DESTINATION_INVALID', 'a reference slot is missing');
+    const itemId = refs[name === 'ref1' ? 0 : 1];
+    return itemId ?? bad('DESTINATION_SLOT_UNRESOLVED', `${name} names no resolved reference (give moveReference / moveReferences)`);
+  };
+  const out: SpatialDestination[] = [];
+  for (const clause of clauses) {
+    const given = (Object.keys(clause) as (keyof DestinationSlotClause)[]).filter((key) => key !== 'kind' && clause[key] !== undefined);
+    const extra = given.filter((key) => !(SLOT_MEMBERS[clause.kind] as readonly string[]).includes(key));
+    if (extra.length) return bad('DESTINATION_INVALID', `${clause.kind} does not take ${extra.join(', ')}`);
+    let next: SpatialDestination;
+    if (clause.kind === 'displacement') {
+      if (!clause.direction) return bad('DESTINATION_INVALID', 'displacement needs a direction');
+      const frame = clause.frame ?? frameOfDirection(clause.direction);
+      let referenceId: string | undefined;
+      if (clause.ref !== undefined) { const r = slot(clause.ref); if (typeof r !== 'string') return r; referenceId = r; }
+      next = { kind: 'displacement', direction: clause.direction, frame, ...(referenceId !== undefined ? { referenceId } : {}),
+        ...(clause.distanceM !== undefined ? { distanceM: clause.distanceM } : {}), ...(clause.amount ? { amount: clause.amount } : {}) };
+    } else {
+      const reference = slot(clause.ref);
+      if (typeof reference !== 'string') return reference;
+      if (clause.kind === 'between') {
+        const other = slot(clause.otherRef);
+        if (typeof other !== 'string') return other;
+        if (other === reference) return bad('DESTINATION_INVALID', 'between needs two different references');
+        next = { kind: 'between', referenceId: reference, otherReferenceId: other };
+      } else if (clause.kind === 'near') next = { kind: 'near', referenceId: reference };
+      else if (clause.kind === 'distance') {
+        if (clause.distanceM === undefined) return bad('DESTINATION_INVALID', 'distance needs distanceM');
+        next = { kind: 'distance', referenceId: reference, distanceM: clause.distanceM };
+      } else if (clause.distanceM !== undefined) {
+        if (clause.amount) return bad('DESTINATION_INVALID', `${clause.kind} takes a distance or an amount, not both`);
+        next = { kind: 'displacement', direction: clause.kind === 'closer' ? 'toward' : 'away', frame: 'reference', referenceId: reference, distanceM: clause.distanceM };
+      } else next = { kind: clause.kind, referenceId: reference, ...(clause.amount ? { amount: clause.amount } : {}) };
+    }
+    const inconsistent = destinationInconsistency(next);
+    if (inconsistent) return bad('DESTINATION_INVALID', inconsistent);
+    out.push(next);
+  }
+  const wants = (kind: string, id: string) => out.some((c) => c.kind === kind && 'referenceId' in c && c.referenceId === id);
+  for (const c of out) {
+    if ((c.kind === 'closer' && wants('farther', c.referenceId)) || (c.kind === 'near' && wants('farther', c.referenceId))) return bad('DESTINATION_CONTRADICTORY', 'closer and farther of the same item');
+  }
+  return { ok: true, destination: out };
+}
+
+/** The canonical (one-clause) form of a follow-up / legacy hint: the same structure `canonicalFromSlots` makes (item ids, not aliases). */
+export const canonicalOfHint = (hint: DestinationHint): SpatialDestination[] => {
+  const clause = destinationClauseOf(hint, (itemId) => itemId);
+  return clause ? [clause] : [];
+};
+
+/** Every item id a canonical destination names. */
+export const canonicalReferenceIds = (destination: readonly SpatialDestination[]): string[] =>
+  [...new Set(destination.flatMap((c) => ('referenceId' in c && c.referenceId !== undefined ? [c.referenceId] : []).concat('otherReferenceId' in c ? [c.otherReferenceId] : [])))];
+
+/** A view-frame clause cannot be measured without the request's camera heading (the pipeline recovers when it is absent). */
+export const canonicalNeedsHeading = (destination: readonly SpatialDestination[]): boolean =>
+  destination.some((c) => c.kind === 'displacement' && (c.frame ?? (c.direction ? frameOfDirection(c.direction) : undefined)) === 'view');
+
+/**
+ * S1.4 deterministic, VETO-ONLY validation of a canonical destination against the user's own words. It never creates or changes a clause.
+ *  - quantities: a number+unit in the request must be matched by every metric `distanceM` (CONTRADICTORY otherwise) and needs one
+ *    (MISSING_QUANTITY otherwise);
+ *  - authorisation: a stop / keep cue or a prohibition the clause violates (notCloser vs closer ...) is PROHIBITED_BY_USER; an
+ *    unscoped negation is AMBIGUOUS_INSTRUCTION. `keepItemIds` scopes the brief's "do not move X" to those objects.
+ * `userRequest` absent: no veto (nothing to compare against). Precedence: prohibition before quantity (acting against "no" is worse).
+ */
+export function canonicalVeto(args: { userRequest: string | undefined; destination: readonly SpatialDestination[]; keepItemIds?: readonly string[] | undefined }): IntentRecovery | undefined {
+  if (!args.userRequest?.trim()) return undefined;
+  return canonicalProhibitionVeto(args.userRequest, args.destination, { scopedKeep: !!args.keepItemIds?.length }) ?? canonicalQuantityCheck(args.userRequest, args.destination);
 }
 
 /** Positional fields a structured destination replaces (a non-positional `facing` stays). */

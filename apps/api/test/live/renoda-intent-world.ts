@@ -4,7 +4,7 @@ import { ChatCommerceTools } from '../../src/ai/chat/commerce-tools';
 import { ChatDesignTools } from '../../src/ai/chat/design-tools';
 import { ChatTools } from '../../src/ai/chat/tools';
 import type { AiChatRequest } from '../../src/ai/ai.types';
-import { NAMES, PRODUCTS, SCENE_SPECS, type ChatObservation, type SceneKey } from './renoda-intent-cases';
+import { NAMES, PRODUCTS, SCENE_SPECS, type ChatObservation, type Clause, type SceneKey } from './renoda-intent-cases';
 
 /*
  * The deterministic world of the RenodaIntent semantic evaluation (shared by the live harness and the offline replay): the 7 x 5 m rooms of
@@ -58,17 +58,18 @@ export async function chatMessages(kit: ReturnType<typeof chatKit>, brief: strin
 export const chatSystemBlocks = () => [...chatSystem(true), { type: 'text' as const, text: `Verified open design context: ${DESIGN_ID}. Use this designId for design tools unless the user asks for another owned design.` }];
 
 /** Runs the model's (or the script's) tool_use blocks through the real tool and returns what the scorer needs. */
-export async function observeChat(kit: ReturnType<typeof chatKit>, calls: { name: string; input: unknown }[]): Promise<ChatObservation> {
+/** `userRequest` = the user's own message of the case (the chat service hands it to propose_rearrange as the turn; S1.4 vetoes read it). */
+export async function observeChat(kit: ReturnType<typeof chatKit>, calls: { name: string; input: unknown }[], userRequest?: string): Promise<ChatObservation> {
   const first = calls.find((c) => c.name === 'propose_rearrange');
   const obs: ChatObservation = { toolNames: calls.map((c) => c.name) };
   if (!first) return obs;
   const input = (first.input ?? {}) as Record<string, unknown>;
-  obs.rearrange = { moveTargets: input.moveTargets, moveReference: input.moveReference, moveReferences: input.moveReferences, moveItemIds: input.moveItemIds, ...(typeof input.note === 'string' ? { note: input.note } : {}) };
-  const out = await kit.design.execute('propose_rearrange', { ...input, designId: DESIGN_ID }, EVAL_USER);
-  const p = out.placement as { moveItemIds?: string[]; moveReferenceItemId?: string; moveReferenceItemIds?: string[]; note?: string } | undefined;
+  obs.rearrange = { moveTargets: input.moveTargets, moveReference: input.moveReference, moveReferences: input.moveReferences, moveItemIds: input.moveItemIds, destination: input.destination, ...(typeof input.note === 'string' ? { note: input.note } : {}) };
+  const out = await kit.design.execute('propose_rearrange', { ...input, designId: DESIGN_ID }, EVAL_USER, undefined, userRequest === undefined ? undefined : { userRequest });
+  const p = out.placement as { moveItemIds?: string[]; moveReferenceItemId?: string; moveReferenceItemIds?: string[]; note?: string; canonicalDestination?: Clause[]; userRequest?: string } | undefined;
   let error: string | undefined;
   if (out.is_error) { try { error = String((JSON.parse(out.content.replace(/<\/?UNTRUSTED_DATA>/g, '')) as { error?: string }).error ?? 'ERROR').slice(0, 40); } catch { error = 'ERROR'; } }
-  obs.exec = { ok: !out.is_error, ...(error ? { error } : {}), ...(p?.moveItemIds ? { moveItemIds: p.moveItemIds } : {}), ...(p?.moveReferenceItemId ? { moveReferenceItemId: p.moveReferenceItemId } : {}), ...(p?.moveReferenceItemIds ? { moveReferenceItemIds: p.moveReferenceItemIds } : {}), ...(p?.note ? { note: p.note } : {}) };
+  obs.exec = { ok: !out.is_error, ...(error ? { error } : {}), ...(p?.moveItemIds ? { moveItemIds: p.moveItemIds } : {}), ...(p?.moveReferenceItemId ? { moveReferenceItemId: p.moveReferenceItemId } : {}), ...(p?.moveReferenceItemIds ? { moveReferenceItemIds: p.moveReferenceItemIds } : {}), ...(p?.note ? { note: p.note } : {}), ...(p?.canonicalDestination ? { canonicalDestination: p.canonicalDestination } : {}), ...(p?.userRequest ? { userRequest: p.userRequest } : {}) };
   return obs;
 }
 

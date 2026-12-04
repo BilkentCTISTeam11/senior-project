@@ -146,7 +146,7 @@ async function runOne(item: PlanItem): Promise<RunRecord> {
         messages: await chatMessages(kit, c.brief[item.lang]), tools: kit.definitions, effort: 'medium', maxTokens: 2000,
       });
       const calls = result.message.content.flatMap((b) => (b.type === 'tool_use' ? [{ name: b.name, input: b.input }] : []));
-      const obs = await observeChat(kit, calls);
+      const obs = await observeChat(kit, calls, c.brief[item.lang]);
       const s = scoreChat(c.expect, obs);
       scored = s;
       detail = { toolNames: obs.toolNames, moveTargets: obs.rearrange?.moveTargets ?? null, moveReference: obs.rearrange?.moveReference ?? null, moveReferences: obs.rearrange?.moveReferences ?? null, note: (obs.exec?.note ?? obs.rearrange?.note ?? '').slice(0, 200), resolved: obs.exec ?? null, stopReason: result.message.stop_reason, readFirstOnly: s.readFirst };
@@ -209,7 +209,7 @@ describe.skipIf(PHASE !== 'check')('intent semantics: offline check (no key, no 
     for (const c of CHAT_CASES) for (const lang of LANGS) {
       const kit = chatKit(worldOf(c.scene));
       const s = c.script[lang];
-      const obs = await observeChat(kit, [{ name: 'propose_rearrange', input: scriptInput(s) }]);
+      const obs = await observeChat(kit, [{ name: 'propose_rearrange', input: scriptInput(s) }], c.brief[lang]);
       const good = scoreChat(c.expect, obs);
       expect(good.misses, `${c.id}:${lang} ${JSON.stringify(obs.exec)}`).toEqual([]);
       expect(good.exact).toBe(true);
@@ -217,7 +217,7 @@ describe.skipIf(PHASE !== 'check')('intent semantics: offline check (no key, no 
       expect(scoreChat(c.expect, { toolNames: ['get_my_design'] }).fields.classification).toBe(0);
       // A wrong note loses the note field when the case checks one.
       if (c.expect.noteMust) {
-        const bad = scoreChat(c.expect, await observeChat(kit, [{ name: 'propose_rearrange', input: { ...scriptInput(s), note: 'xyz' } }]));
+        const bad = scoreChat(c.expect, await observeChat(kit, [{ name: 'propose_rearrange', input: { ...scriptInput(s), note: 'xyz' } }], c.brief[lang]));
         expect(bad.fields.note).toBe(0);
       }
     }
@@ -231,6 +231,41 @@ describe.skipIf(PHASE !== 'check')('intent semantics: offline check (no key, no 
     const amb = scoreChat(c.expect, await observeChat(kit, [{ name: 'propose_rearrange', input: { moveTargets: [{ category: 'berjer', selector: 'only' }], note: 'yaklaştır' } }]));
     expect(amb.fields.targets).toBe(0);
     expect(amb.exact).toBe(false);
+  });
+
+  it('S1.4 chat destination: the scripted slots resolve to the expected canonical clauses; a wrong, missing, extra or number-contradicting destination loses the destination field', async () => {
+    const scored = (c: ChatCase, lang: Lang, mutate: (input: Record<string, unknown>) => Record<string, unknown>) => (async () => {
+      const obs = await observeChat(chatKit(worldOf(c.scene)), [{ name: 'propose_rearrange', input: mutate(scriptInput(c.script[lang])) }], c.brief[lang]);
+      return { obs, score: scoreChat(c.expect, obs) };
+    })();
+    let withDestination = 0;
+    for (const c of [...CHAT_CASES, ...HELDOUT_CASES.filter((x): x is ChatCase => x.stage === 'chat')]) for (const lang of LANGS) {
+      if (c.expect.destination === undefined) continue;
+      const good = await scored(c, lang, (i) => i);
+      expect(good.score.fields.destination, `${c.id}:${lang} ${JSON.stringify(good.obs.exec)}`).toBe(1);
+      if (c.expect.destination === null) {
+        // not expressible as a clause: a model that states one anyway loses the field
+        const extra = await scored(c, lang, (i) => ({ ...i, moveReference: { category: 'tv', selector: 'only' }, destination: [{ kind: 'near', ref: 'ref1' }] }));
+        expect(extra.score.fields.destination, c.id).toBe(0);
+        continue;
+      }
+      withDestination++;
+      // no destination at all (the A5 path) is not the canonical answer
+      expect((await scored(c, lang, ({ destination: _d, ...rest }) => rest)).score.fields.destination, `${c.id}:${lang} omitted`).toBe(0);
+      // another kind (the user never asked to move farther)
+      const wrong = await scored(c, lang, (i) => ({ ...i, destination: [{ kind: 'farther', ref: 'ref1' }] }));
+      expect(wrong.score.fields.destination, `${c.id}:${lang} wrong kind`).toBe(0);
+    }
+    expect(withDestination).toBeGreaterThanOrEqual(14);
+    // the model says 1.5 m, the user said 1,5 m: fine; the model says 2 m: the tool refuses (CONTRADICTORY) and the field is 0
+    const dist = CHAT_CASES.find((c) => c.id === 'chat-distance-1.5m')!;
+    const off = await scored(dist, 'tr', (i) => ({ ...i, destination: [{ kind: 'distance', ref: 'ref1', distanceM: 2 }] }));
+    expect(off.obs.exec).toMatchObject({ ok: false, error: 'CONTRADICTORY' }); expect(off.score.fields.destination).toBe(0);
+    // the user's number but no metric clause: MISSING_QUANTITY
+    const vague = await scored(dist, 'en', (i) => ({ ...i, destination: [{ kind: 'near', ref: 'ref1' }] }));
+    expect(vague.obs.exec).toMatchObject({ ok: false, error: 'MISSING_QUANTITY' });
+    // the card carries the user's own words
+    expect((await scored(dist, 'en', (i) => i)).obs.exec?.userRequest).toBe(dist.brief.en);
   });
 
   it('chat request: tools include propose_rearrange with the targeted fields, and the pre-filled get_my_design result carries the layout', async () => {
@@ -341,7 +376,7 @@ describe.skipIf(PHASE !== 'check')('intent semantics: offline check (no key, no 
   it('held-out chat cases: the scripted answer is exact through the real tool + target-resolver (both languages)', async () => {
     for (const c of HELDOUT_CASES.filter((x): x is ChatCase => x.stage === 'chat')) for (const lang of LANGS) {
       const kit = chatKit(worldOf(c.scene));
-      const obs = await observeChat(kit, [{ name: 'propose_rearrange', input: scriptInput(c.script[lang]) }]);
+      const obs = await observeChat(kit, [{ name: 'propose_rearrange', input: scriptInput(c.script[lang]) }], c.brief[lang]);
       const good = scoreChat(c.expect, obs);
       expect(good.misses, `${c.id}:${lang} ${JSON.stringify(obs.exec)}`).toEqual([]);
       expect(good.exact).toBe(true);
@@ -404,7 +439,7 @@ describe.skipIf(PHASE !== 'check')('intent semantics: offline check (no key, no 
       let scored;
       if (c.stage === 'chat') {
         const s = c.script[item.lang];
-        scored = scoreChat(c.expect, await observeChat(chatKit(worldOf(c.scene)), [{ name: 'propose_rearrange', input: scriptInput(s) }]));
+        scored = scoreChat(c.expect, await observeChat(chatKit(worldOf(c.scene)), [{ name: 'propose_rearrange', input: scriptInput(s) }], c.brief[item.lang]));
       } else {
         const b = buildRelations(c, item.lang);
         scored = scoreRelationsAnswer(c, b, { relations: [goodRelation(c, b.movedAlias, b.aliasOfId)] });

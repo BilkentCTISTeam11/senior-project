@@ -9,7 +9,7 @@ export {
 } from './roles';
 export { RELATION_TEMPLATES, TEMPLATE_INDEX, templateById, resolveDSPath, validateTemplates } from './templates';
 export { buildRelationGraph, edgeIdOf } from './graph';
-export { intentOutcomeOf, preferredStepM, TARGET_PROGRESS_M } from './intent';
+export { intentOutcomeOf, preferredStepM, TARGET_PROGRESS_M, destinationOffsets, evaluateDestination } from './intent';
 export { toLayoutGroups } from './adapter';
 export { evaluateRelationGraph, isGraphExtra } from './evaluate';
 export { diffQualityReports, type LegacyDiffContext } from './diff';

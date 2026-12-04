@@ -105,6 +105,21 @@ export function numericMovementCheck(brief: string, clausesOf: readonly (readonl
   return off ? { reason: 'MISSING_QUANTITY', detail: `answer distance ${off.distanceM} m is not one of ${wanted.map((q) => `${q.metres} m`).join(', ')}` } : undefined;
 }
 
+/**
+ * S1.4: the VETO of a canonical (structured) destination against the number+unit quantities of the user's own words. Never creates a
+ * clause. A quantity in the request needs a metric clause (`displacement` / `distance` with `distanceM`): without one MISSING_QUANTITY;
+ * a metric clause whose distance is none of the request's quantities (unit-converted, 1e-6 m) is CONTRADICTORY. No quantity in the request:
+ * nothing to check (a model-chosen metric distance for a vague request is the model's, validated by the engine ranges only).
+ */
+export function canonicalQuantityCheck(userRequest: string, destination: readonly ClauseView[]): IntentRecovery | undefined {
+  const wanted = quantitiesOfBrief(userRequest);
+  if (!wanted.length) return undefined;
+  const numeric = destination.filter(hasDistance);
+  if (!numeric.length) return { reason: 'MISSING_QUANTITY', detail: `the request has ${wanted.map((q) => q.text).join(', ')} but no clause carries a distance` };
+  const off = numeric.find((c) => !wanted.some((q) => Math.abs(q.metres - c.distanceM) <= QUANTITY_TOLERANCE_M));
+  return off ? { reason: 'CONTRADICTORY', detail: `distance ${off.distanceM} m is none of ${wanted.map((q) => `${q.metres} m`).join(', ')}` } : undefined;
+}
+
 // -- the report and the outcome ---------------------------------------------------------------------------------------------------------
 
 /** Schema-valid vs semantically complete, as one diagnostics record. */

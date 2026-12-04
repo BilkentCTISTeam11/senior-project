@@ -285,13 +285,41 @@ describe('AiProposeService.propose', () => {
       expect(h.leases.acquire).not.toHaveBeenCalled();
       expect(h.pipeline.run).not.toHaveBeenCalled();
       await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', destinationHint: { kind: 'closer', referenceId: 'chair-b', amount: 'little' }, keepItemIds: ['table'] }));
-      expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'], destinationHint: { kind: 'closer', referenceId: 'chair-b', amount: 'little' }, keepItemIds: ['table'] }));
+      expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'closer', referenceId: 'chair-b', amount: 'little' }], keepItemIds: ['table'] }));
       const hashOf = (extra: object) => proposalInputHash({ designId, baseVersion: 3, scene: withItems, brief: normaliseBrief(dto().brief), priceBand: dto().priceBand!, mode: 'PLACE_ONLY', allowMoveManual: true, pinned: [], moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', ...extra });
       expect(h.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hashOf({ destinationHint: { kind: 'closer', referenceId: 'chair-b', amount: 'little' }, keepItemIds: ['table'] }) });
       const plain = make();
       await plain.service.propose('u1', designId, move({ moveItemIds: ['chair-a'] }));
       expect(plain.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('destinationHint');
+      expect(plain.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('canonicalDestination');
       expect(plain.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('keepItemIds');
+    });
+    it('S1.4 canonicalDestination: needs moveItemIds, names only fixed scene items, excludes the legacy hint; a legacy hint is mapped onto it (one representation); userRequest and extraConstraints ride along and are hashed', async () => {
+      const h = make();
+      const rule = (over: Partial<ProposeDto>) => expect(h.service.propose('u1', designId, move(over)));
+      const closer = { kind: 'closer', referenceId: 'chair-b', amount: 'little' } as const;
+      await rule({ canonicalDestination: [closer] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_NEEDS_TARGETS' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [closer], destinationHint: { kind: 'closer', referenceId: 'chair-b' } }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_AND_HINT' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'closer', referenceId: 'chair-a' }] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_REFERENCE_NOT_FIXED' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'between', referenceId: 'chair-b', otherReferenceId: 'chair-b' }] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'displacement', direction: 'left', frame: 'view' }] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'closer', referenceId: 'ghost' }] }).rejects.toMatchObject({ response: { details: { rule: 'MOVE_ITEM_UNKNOWN' } } });
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+      await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', canonicalDestination: [closer], userRequest: ' tv yi biraz yaklastir ', extraConstraints: ['in the corner'] }));
+      expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'], canonicalDestination: [closer], userRequest: 'tv yi biraz yaklastir', extraConstraints: ['in the corner'] }));
+      expect(h.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('destinationHint');
+      const hashOf = (extra: object) => proposalInputHash({ designId, baseVersion: 3, scene: withItems, brief: normaliseBrief(dto().brief), priceBand: dto().priceBand!, mode: 'PLACE_ONLY', allowMoveManual: true, pinned: [], moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', ...extra });
+      expect(h.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hashOf({ canonicalDestination: [closer], userRequest: 'tv yi biraz yaklastir', extraConstraints: ['in the corner'] }) });
+      // the legacy hint reaches the pipeline ONLY as the equivalent canonical clause, and still hashes as the hint (old receipts replay)
+      const legacy = make();
+      await legacy.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', destinationHint: { kind: 'closer', referenceId: 'chair-b', amount: 'little' } }));
+      expect(legacy.pipeline.run.mock.calls[0]![0]).toMatchObject({ canonicalDestination: [closer] });
+      expect(legacy.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('destinationHint');
+      expect(legacy.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hashOf({ destinationHint: { kind: 'closer', referenceId: 'chair-b', amount: 'little' } }) });
+      // a request without any of them is untouched; userRequest / extraConstraints without moveItemIds are ignored
+      const plain = make();
+      await plain.service.propose('u1', designId, move({ userRequest: 'x', extraConstraints: ['y'] }));
+      for (const key of ['canonicalDestination', 'userRequest', 'extraConstraints', 'destinationHint']) expect(plain.pipeline.run.mock.calls[0]![0]).not.toHaveProperty(key);
     });
     it('passes the ids to the pipeline and hashes them; absent leaves the input untouched', async () => {
       const h = make();

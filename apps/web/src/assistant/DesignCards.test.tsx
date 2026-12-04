@@ -311,3 +311,14 @@ it('S1.3 keeps destinationHint and keepItemIds of a targeted move card; drops ma
   expect(parsePlacement({ ...base, destinationHint: { referenceId: 'tv' } })).toBeUndefined();
   expect(parsePlacement({ ...base, keepItemIds: [] })).toBeUndefined();
 });
+
+it('S1.4 keeps canonicalDestination, userRequest and extraConstraints of a targeted move card; drops malformed ones', () => {
+  const base = { designId: '019a1122-1234-7123-8123-123456789abc', kind: 'rearrange', products: [], moveItemIds: ['lamp'] };
+  const between = [{ kind: 'between', referenceId: 'sofa', otherReferenceId: 'chair' }, { kind: 'closer', referenceId: 'chair', amount: 'slight' }];
+  expect(parsePlacement({ ...base, canonicalDestination: between, userRequest: 'Lambayı kanepe ile berjerin arasına koy', extraConstraints: ['in the corner'] }))
+    .toMatchObject({ canonicalDestination: between, userRequest: 'Lambayı kanepe ile berjerin arasına koy', extraConstraints: ['in the corner'] });
+  expect(parsePlacement({ ...base, canonicalDestination: [{ kind: 'displacement', direction: 'toward', frame: 'reference', referenceId: 'sofa', distanceM: 0.1 }] })).toMatchObject({ canonicalDestination: [{ distanceM: 0.1 }] });
+  for (const bad of [{ canonicalDestination: [] }, { canonicalDestination: [{ referenceId: 'sofa' }] }, { canonicalDestination: [between[0], between[0], between[0]] }, { userRequest: '' }, { userRequest: 'x'.repeat(2001) }, { extraConstraints: [] }, { extraConstraints: ['x'.repeat(61)] }]) {
+    expect(parsePlacement({ ...base, ...bad }), JSON.stringify(bad)).toBeUndefined();
+  }
+});

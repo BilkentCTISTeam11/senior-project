@@ -68,3 +68,20 @@ describe('ProposeDto.destinationHint and keepItemIds (S1.3)', () => {
     for (const bad of [[], ['c', 'c'], [''], 'c', Array.from({ length: 9 }, (_, n) => `i${n}`)]) expect(await errors({ moveItemIds: ['a'], keepItemIds: bad }), JSON.stringify(bad)).toContain('keepItemIds');
   });
 });
+
+describe('ProposeDto S1.4 canonicalDestination, userRequest, extraConstraints', () => {
+  const t = { moveItemIds: ['a'] };
+  it('accepts one or two engine destination clauses, a user request up to 2000 characters and up to four short constraints', async () => {
+    expect(await errors({ ...t, canonicalDestination: [{ kind: 'closer', referenceId: 'b', amount: 'little' }] })).toEqual([]);
+    expect(await errors({ ...t, canonicalDestination: [{ kind: 'between', referenceId: 'b', otherReferenceId: 'c' }, { kind: 'closer', referenceId: 'c' }] })).toEqual([]);
+    expect(await errors({ ...t, canonicalDestination: [{ kind: 'displacement', direction: 'left', frame: 'view', distanceM: 0.1 }], userRequest: 'x'.repeat(2000), extraConstraints: ['in the corner'] })).toEqual([]);
+  });
+  it('refuses empty, more than two, unknown kinds or members, bad numbers, an empty or oversized request and bad constraints', async () => {
+    for (const bad of [[], [{ kind: 'closer', referenceId: 'b' }, { kind: 'closer', referenceId: 'b' }, { kind: 'near', referenceId: 'b' }], [{ kind: 'centeredOn', referenceId: 'b' }], [{ kind: 'closer' }],
+      [{ kind: 'closer', referenceId: 'b', extra: 1 }], [{ kind: 'distance', referenceId: 'b', distanceM: -1 }], 'closer', [null]]) {
+      expect(await errors({ ...t, canonicalDestination: bad }), JSON.stringify(bad)).toContain('canonicalDestination');
+    }
+    for (const bad of ['', 'x'.repeat(2001), 5]) expect(await errors({ ...t, userRequest: bad })).toContain('userRequest');
+    for (const bad of [[], ['a', 'b', 'c', 'd', 'e'], [''], ['x'.repeat(61)], [1]]) expect(await errors({ ...t, extraConstraints: bad })).toContain('extraConstraints');
+  });
+});

@@ -1,14 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested,
+  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateBy, ValidateNested,
 } from 'class-validator';
 import { PROPOSE_MODES, type ProposeMode } from './propose.types';
 import { NOTE_LOCALES, type NoteLocale } from './stages/notes';
 import { SEATING_INTENTS, type SeatingIntent } from './seating-group';
-import { MOVE_ITEM_IDS_MAX } from './targeted-move';
+import { CANONICAL_DESTINATION_MAX, EXTRA_CONSTRAINTS_MAX, MOVE_ITEM_IDS_MAX, USER_REQUEST_MAX } from './targeted-move';
 import { BRIEF_IMAGE_MAX_BASE64_LENGTH } from './brief-images';
-import { COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, type ComparativeAmount, type DisplacementDirection, type DisplacementFrame } from '@keyif/scene-engine';
+import { COMPARATIVE_AMOUNTS, DestinationSchema, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, type ComparativeAmount, type DisplacementDirection, type DisplacementFrame, type SpatialDestination } from '@keyif/scene-engine';
 
 export class PriceBandDto {
   @ApiProperty({ description: 'TRY, advisory lower bound' }) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) min!: number;
@@ -78,6 +78,15 @@ export class ProposeDto {
   @IsOptional() @IsArray() @ArrayMinSize(2) @ArrayMaxSize(2) @ArrayUnique() @IsString({ each: true }) @Length(1, 128, { each: true }) moveReferenceItemIds?: string[];
   @ApiPropertyOptional({ type: DestinationHintDto, description: 'S1.3: the structured destination of a follow-up request ("a bit more"), derived from the last applied operation. Becomes an explicit destination clause for the moved items. Needs moveItemIds.' })
   @IsOptional() @ValidateNested() @Type(() => DestinationHintDto) destinationHint?: DestinationHintDto;
+  @ApiPropertyOptional({ description: 'S1.4: the CANONICAL destination of a targeted move: 1 or 2 engine destination clauses (closer, farther, near, distance, displacement, between) whose item ids are FIXED items of the design (never in moveItemIds). Positive authorisation for the moved items. Not together with destinationHint (the legacy one-clause spelling). Needs moveItemIds.' })
+  @Transform(({ obj }: { obj: Record<string, unknown> }) => obj.canonicalDestination)
+  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(CANONICAL_DESTINATION_MAX)
+  @ValidateBy({ name: 'canonicalDestination', validator: { validate: (value: unknown) => Array.isArray(value) && value.every((clause) => DestinationSchema.safeParse(clause).success) } })
+  canonicalDestination?: SpatialDestination[];
+  @ApiPropertyOptional({ description: 'S1.4: the user\'s own chat message that asked for the move, verbatim (1..2000 characters). Read only by the deterministic veto checks (stop / keep / prohibition / quantity), never as an instruction. Needs moveItemIds.' })
+  @IsOptional() @IsString() @Length(1, USER_REQUEST_MAX) userRequest?: string;
+  @ApiPropertyOptional({ type: [String], description: 'S1.4: short phrases of spatial constraints the chat model could not express as a destination clause ("in the corner"). With canonicalDestination the arrangement step still has to honour them. Needs moveItemIds.' })
+  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(EXTRA_CONSTRAINTS_MAX) @IsString({ each: true }) @Length(1, 60, { each: true }) extraConstraints?: string[];
   @ApiPropertyOptional({ type: [String], description: 'S1.3: objects the user explicitly forbade moving ("do not move the chair"). Never in moveItemIds; locked anyway. The brief\'s "do not move" statements are then about these objects, not about the moved items.' })
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MOVE_ITEM_IDS_MAX) @ArrayUnique() @IsString({ each: true }) @Length(1, 128, { each: true }) keepItemIds?: string[];
   @ApiPropertyOptional({ description: 'S1.2: the camera\'s floor-projected look direction when the request was made, radians (the angle convention of an item\'s rotationY: forward = (sin t, cos t) in plan x/z; the viewer\'s right hand is (-cos t, sin t)). Only for a PLACE_ONLY targeted move with a view-relative direction ("a bit to the left"); without it that direction is reported unsupported, never guessed.' })

@@ -133,3 +133,21 @@ describe('S1.3 destinationHint and keepItemIds in the input hash', () => {
     expect(proposalInputHash({ ...base, destinationHint: hint, keepItemIds: ['c'] })).toBe(proposalInputHash(base));
   });
 });
+
+describe('S1.4 canonicalDestination, userRequest and extraConstraints in the input hash', () => {
+  const t = { ...base, moveItemIds: ['a'] };
+  const clause = { kind: 'closer', referenceId: 'b', amount: 'little' };
+  it('absent (or empty) hashes exactly as before; each is its own request', () => {
+    expect(proposalInputHash({ ...t, canonicalDestination: undefined, userRequest: undefined, extraConstraints: undefined })).toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, canonicalDestination: [], extraConstraints: [] })).toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, canonicalDestination: [clause] })).not.toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, canonicalDestination: [{ ...clause, amount: 'slight' }] })).not.toBe(proposalInputHash({ ...t, canonicalDestination: [clause] }));
+    expect(proposalInputHash({ ...t, userRequest: 'tv yi biraz yaklastir' })).not.toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, userRequest: 'a' })).not.toBe(proposalInputHash({ ...t, userRequest: 'b' }));
+    expect(proposalInputHash({ ...t, canonicalDestination: [clause], extraConstraints: ['in the corner'] })).not.toBe(proposalInputHash({ ...t, canonicalDestination: [clause] }));
+  });
+  it('key order does not matter; all three are ignored without moveItemIds', () => {
+    expect(proposalInputHash({ ...t, canonicalDestination: [{ amount: 'little', referenceId: 'b', kind: 'closer' }] })).toBe(proposalInputHash({ ...t, canonicalDestination: [clause] }));
+    expect(proposalInputHash({ ...base, canonicalDestination: [clause], userRequest: 'x', extraConstraints: ['y'] })).toBe(proposalInputHash(base));
+  });
+});

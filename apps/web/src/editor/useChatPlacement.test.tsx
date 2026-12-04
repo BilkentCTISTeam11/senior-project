@@ -812,6 +812,20 @@ it('S1.3 the destination hint and the kept items go to the proposal form with th
   expect(useAiStore.getState().form).toMatchObject({ moveItemIds: ['n0'], moveReferenceItemId: 'r1', destinationHint: moveIntent.destinationHint, keepItemIds: ['k1'] });
   expect('destinationHint' in buildProposeBody({ requestKey: 'k', baseVersion: 4, scene: sceneWith(1) as never, form: useAiStore.getState().form })).toBe(true);
 });
+it('S1.4 the canonical destination, the user\'s own message and the extra constraints go to the proposal form and body with the targeted move; the interaction log reads the canonical clause', async () => {
+  beforeMove(); applyStub(); startPending();
+  const canonical = [{ kind: 'closer', referenceId: 'r1', amount: 'little' }];
+  const intent = { designId, userId: 'u1', cardId: 'c1', kind: 'rearrange', moveItemIds: ['n0'], moveReferenceItemId: 'r1', canonicalDestination: canonical, userRequest: 'move it a little closer', extraConstraints: ['in the corner'], keepItemIds: ['k1'] };
+  await mount({ chatPlacement: intent });
+  const form = useAiStore.getState().form;
+  expect(form).toMatchObject({ moveItemIds: ['n0'], canonicalDestination: canonical, userRequest: 'move it a little closer', extraConstraints: ['in the corner'] });
+  expect(form.destinationHint).toBeUndefined();
+  const body = buildProposeBody({ requestKey: 'k', baseVersion: 4, scene: sceneWith(1) as never, form });
+  expect(body).toMatchObject({ canonicalDestination: canonical, userRequest: 'move it a little closer', extraConstraints: ['in the corner'] });
+  expect('destinationHint' in body).toBe(false);
+  await act(async () => { useAiStore.setState({ proposal: partialProposal() }); ready(); });
+  expect(interactionOp()).toMatchObject({ status: 'previewing', targetIds: ['n0'], referenceIds: ['r1'], kind: 'closer', amount: 'little' });
+});
 it('S1.3 lifecycle: waiting partial preview -> previewing; Reject -> rejected, never applied', async () => {
   beforeMove(); applyStub(); startPending();
   await mount({ chatPlacement: moveIntent });

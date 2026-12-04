@@ -43,3 +43,19 @@ negation, not the fallback). `capture-replay`: the archived A5 answer is `center
 (table stays, 24 locks kept) instead of the 0.10 m closer the fallback made. A structured `destinationHint` (follow-ups) or the model's own
 clause is the only way a clause reaches the solver. The implicit "near the reference" requirement is off on every route (no structured
 "next to" signal exists, and a bare answer is a recovery before the solver runs).
+
+## S1.4: canonical destination and the targeted executor
+
+`BenchCase.canonical` is the destination the chat tool would send (`PipelineInput.canonicalDestination`, engine clauses with real item ids).
+A case that has it runs with `AI_TARGETED_EXECUTOR=on` (via `harness.ts` `execute`) and must make **zero relations (A5) calls**.
+`cases.ts` restores the 15 S1.3 regressions (`RESTORED_IDS`) this way; `unresolved-reference` and `view-right-no-heading-fallback` stay
+recovery (no canonical clause exists for them). `fallback-overrides-zone-with-warning` no longer warns `LAYOUT_INTENT_FALLBACK`: A5 is not
+asked, so there is nothing to override.
+
+`executor.spec.ts` (writes `executor-results.json` next to `bench-results.json`): every supported destination op with
+`AI_HIERARCHICAL_LAYOUT=off`; off / shadow / on independence (off byte-identical, shadow equals off plus a trace, on skips A5); canonical
+authority over A5 (conflicting answer, positional extras, repair merge, neutralise); no canonical = `MISSING_DESTINATION`; wrong-but-valid
+canonical = infeasible with no movement; vetoes; a shadow sweep over every case in this folder (applied answer unchanged, locks and inventory
+kept); capture 193068e6 with `[between(sofa, tv), closer(tv, little)]` (0.100 m progress, t = 0.358 on the sofa-TV axis, lateral 0, 24 locks).
+`harness.ts` holds the scenes and the scripted pipeline run shared with `targeted-intent.spec.ts`. Multi-turn now carries the card's
+`canonicalDestination` / `userRequest` / `extraConstraints` into the pipeline.

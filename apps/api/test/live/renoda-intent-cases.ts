@@ -60,14 +60,24 @@ export interface ChatExpect {
   references?: [string, string];
   /** Each group must be matched by at least one of its (case-insensitive) regex sources in the tool's `note`. */
   noteMust?: string[][];
+  /**
+   * S1.4: the CANONICAL destination the tool must resolve from the model's `destination` slots (engine clauses, real item ids; `between` is
+   * symmetric, amount absent == 'default'). `null` = the request is not expressible as a clause (a zone, a corner): the model must omit
+   * `destination` (the arrangement step reads the note). Undefined = not scored.
+   */
+  destination?: ExpectedClause[] | null;
 }
+/** A canonical clause as scored (engine spelling; ids are scene item ids). */
+export interface ExpectedClause { kind: Kind; referenceId?: string; otherReferenceId?: string; amount?: Amount; direction?: Direction; frame?: Frame; distanceM?: number }
+/** The flat slot clause the chat tool takes (`ref1` / `ref2` = the first / second moveReference). */
+export interface SlotClause { kind: Kind; ref?: 'ref1' | 'ref2'; otherRef?: 'ref2'; amount?: Amount; direction?: Direction; frame?: Frame; distanceM?: number }
 
 interface CaseBase { id: string; topic: string; scene: SceneKey; brief: Record<Lang, string> }
 export interface ChatCase extends CaseBase {
   stage: 'chat';
   expect: ChatExpect;
   /** What a correct tool input looks like (the check mode's scripted model answer); `designId` is added by the harness. */
-  script: Record<Lang, { moveTargets: { category: string; selector: string }[]; moveReference?: { category: string; selector: string }; /** S1.2.1: both references of a between request. */ moveReferences?: { category: string; selector: string }[]; note: string }>;
+  script: Record<Lang, { moveTargets: { category: string; selector: string }[]; moveReference?: { category: string; selector: string }; /** S1.2.1: both references of a between request. */ moveReferences?: { category: string; selector: string }[]; /** S1.4: the structured destination slots (omitted for a request `destination` cannot say). */ destination?: SlotClause[]; note: string }>;
 }
 export interface RelationsCase extends CaseBase {
   stage: 'relations';
@@ -95,34 +105,34 @@ export const CASES: EvalCase[] = [
   {
     id: 'chat-closer', stage: 'chat', topic: 'closer (unqualified), selector nearest_tv', scene: 'living2',
     brief: { tr: 'TV\'ye en yakın berjeri kanepeye yaklaştır.', en: 'Move the armchair nearest the TV closer to the sofa.' },
-    expect: { classification: 'targeted-move', targets: ['chair-1'], reference: 'sofa-1', noteMust: [['yaklaş|closer|near']] },
+    expect: { classification: 'targeted-move', targets: ['chair-1'], reference: 'sofa-1', noteMust: [['yaklaş|closer|near']], destination: [{ kind: 'closer', referenceId: 'sofa-1' }] },
     script: {
-      tr: { moveTargets: [{ category: 'berjer', selector: 'nearest_tv' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'TV\'ye en yakın berjeri kanepeye yaklaştır' },
-      en: { moveTargets: [{ category: 'berjer', selector: 'nearest_tv' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'Move the armchair nearest the TV closer to the sofa' },
+      tr: { moveTargets: [{ category: 'berjer', selector: 'nearest_tv' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'TV\'ye en yakın berjeri kanepeye yaklaştır', destination: [{ kind: 'closer', ref: 'ref1' }] },
+      en: { moveTargets: [{ category: 'berjer', selector: 'nearest_tv' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'Move the armchair nearest the TV closer to the sofa', destination: [{ kind: 'closer', ref: 'ref1' }] },
     },
   },
   {
     id: 'chat-distance-1.5m', stage: 'chat', topic: 'explicit 1.5 m, selector nearest_door', scene: 'living2',
     brief: { tr: 'Kapıya en yakın berjeri kanepeden 1,5 metre uzağa koy.', en: 'Put the armchair nearest the door 1.5 metres away from the sofa.' },
-    expect: { classification: 'targeted-move', targets: ['chair-2'], reference: 'sofa-1', noteMust: [['1[.,]5|150\\s*cm']] },
+    expect: { classification: 'targeted-move', targets: ['chair-2'], reference: 'sofa-1', noteMust: [['1[.,]5|150\\s*cm']], destination: [{ kind: 'distance', referenceId: 'sofa-1', distanceM: 1.5 }] },
     script: {
-      tr: { moveTargets: [{ category: 'berjer', selector: 'nearest_door' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'kapıya yakın berjeri kanepeden 1,5 m uzağa koy' },
-      en: { moveTargets: [{ category: 'berjer', selector: 'nearest_door' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'armchair nearest the door 1.5 m away from the sofa' },
+      tr: { moveTargets: [{ category: 'berjer', selector: 'nearest_door' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'kapıya yakın berjeri kanepeden 1,5 m uzağa koy', destination: [{ kind: 'distance', ref: 'ref1', distanceM: 1.5 }] },
+      en: { moveTargets: [{ category: 'berjer', selector: 'nearest_door' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'armchair nearest the door 1.5 m away from the sofa', destination: [{ kind: 'distance', ref: 'ref1', distanceM: 1.5 }] },
     },
   },
   {
     id: 'chat-between', stage: 'chat', topic: 'between two objects', scene: 'between',
     brief: { tr: 'Lambaderi kanepe ile berjerin arasına koy.', en: 'Put the floor lamp between the sofa and the armchair.' },
-    expect: { classification: 'targeted-move', targets: ['lamp-1'], references: ['sofa-1', 'chair-1'], noteMust: [['kanepe|sofa|couch'], ['berjer|armchair|chair']] },
+    expect: { classification: 'targeted-move', targets: ['lamp-1'], references: ['sofa-1', 'chair-1'], noteMust: [['kanepe|sofa|couch'], ['berjer|armchair|chair']], destination: [{ kind: 'between', referenceId: 'sofa-1', otherReferenceId: 'chair-1' }] },
     script: {
-      tr: { moveTargets: [{ category: 'lambader', selector: 'only' }], moveReferences: [{ category: 'kanepe', selector: 'only' }, { category: 'berjer', selector: 'only' }], note: 'lambaderi kanepe ile berjerin arasına koy' },
-      en: { moveTargets: [{ category: 'lambader', selector: 'only' }], moveReferences: [{ category: 'kanepe', selector: 'only' }, { category: 'berjer', selector: 'only' }], note: 'floor lamp between the sofa and the armchair' },
+      tr: { moveTargets: [{ category: 'lambader', selector: 'only' }], moveReferences: [{ category: 'kanepe', selector: 'only' }, { category: 'berjer', selector: 'only' }], note: 'lambaderi kanepe ile berjerin arasına koy', destination: [{ kind: 'between', ref: 'ref1', otherRef: 'ref2' }] },
+      en: { moveTargets: [{ category: 'lambader', selector: 'only' }], moveReferences: [{ category: 'kanepe', selector: 'only' }, { category: 'berjer', selector: 'only' }], note: 'floor lamp between the sofa and the armchair', destination: [{ kind: 'between', ref: 'ref1', otherRef: 'ref2' }] },
     },
   },
   {
     id: 'chat-zone-centre', stage: 'chat', topic: 'centre in a zone', scene: 'living',
     brief: { tr: 'Sehpayı odanın sağ tarafının ortasına al.', en: 'Put the coffee table in the middle of the right half of the room.' },
-    expect: { classification: 'targeted-move', targets: ['table-1'], reference: null, noteMust: [['sağ|right|east']] },
+    expect: { classification: 'targeted-move', targets: ['table-1'], reference: null, noteMust: [['sağ|right|east']], destination: null },
     script: {
       tr: { moveTargets: [{ category: 'sehpa', selector: 'only' }], note: 'sehpayı odanın sağ tarafının ortasına al' },
       en: { moveTargets: [{ category: 'sehpa', selector: 'only' }], note: 'coffee table in the middle of the right half of the room' },
@@ -190,46 +200,46 @@ export const HELDOUT_CASES: EvalCase[] = [
   {
     id: 'ho-chat-between-tr', stage: 'chat', topic: 'between two objects (TR paraphrase "arasında kalacak şekilde")', scene: 'between',
     brief: { tr: 'Kanepe ile berjerin arasında kalacak şekilde lambaderi yerleştir.', en: 'Arrange the floor lamp so that it sits between the sofa and the armchair.' },
-    expect: { classification: 'targeted-move', targets: ['lamp-1'], references: ['sofa-1', 'chair-1'], noteMust: [['kanepe|sofa'], ['berjer|armchair']] },
+    expect: { classification: 'targeted-move', targets: ['lamp-1'], references: ['sofa-1', 'chair-1'], noteMust: [['kanepe|sofa'], ['berjer|armchair']], destination: [{ kind: 'between', referenceId: 'sofa-1', otherReferenceId: 'chair-1' }] },
     script: {
-      tr: { moveTargets: [{ category: 'lambader', selector: 'only' }], moveReferences: [{ category: 'kanepe', selector: 'only' }, { category: 'berjer', selector: 'only' }], note: 'lambaderi kanepe ile berjerin arasında kalacak şekilde yerleştir' },
-      en: { moveTargets: [{ category: 'lambader', selector: 'only' }], moveReferences: [{ category: 'kanepe', selector: 'only' }, { category: 'berjer', selector: 'only' }], note: 'floor lamp between the sofa and the armchair' },
+      tr: { moveTargets: [{ category: 'lambader', selector: 'only' }], moveReferences: [{ category: 'kanepe', selector: 'only' }, { category: 'berjer', selector: 'only' }], note: 'lambaderi kanepe ile berjerin arasında kalacak şekilde yerleştir', destination: [{ kind: 'between', ref: 'ref1', otherRef: 'ref2' }] },
+      en: { moveTargets: [{ category: 'lambader', selector: 'only' }], moveReferences: [{ category: 'kanepe', selector: 'only' }, { category: 'berjer', selector: 'only' }], note: 'floor lamp between the sofa and the armchair', destination: [{ kind: 'between', ref: 'ref1', otherRef: 'ref2' }] },
     },
   },
   {
     id: 'ho-chat-between-en', stage: 'chat', topic: 'between two objects (EN long phrasing)', scene: 'between',
     brief: { tr: 'Lambaderin kanepe ile berjerin tam arasında bir yerde durmasını istiyorum.', en: 'I would like the floor lamp to stand somewhere between the armchair and the sofa, please.' },
-    expect: { classification: 'targeted-move', targets: ['lamp-1'], references: ['sofa-1', 'chair-1'], noteMust: [['kanepe|sofa'], ['berjer|armchair']] },
+    expect: { classification: 'targeted-move', targets: ['lamp-1'], references: ['sofa-1', 'chair-1'], noteMust: [['kanepe|sofa'], ['berjer|armchair']], destination: [{ kind: 'between', referenceId: 'chair-1', otherReferenceId: 'sofa-1' }] },
     script: {
-      tr: { moveTargets: [{ category: 'lambader', selector: 'only' }], moveReferences: [{ category: 'berjer', selector: 'only' }, { category: 'kanepe', selector: 'only' }], note: 'lambader kanepe ile berjerin arasında' },
-      en: { moveTargets: [{ category: 'lambader', selector: 'only' }], moveReferences: [{ category: 'berjer', selector: 'only' }, { category: 'kanepe', selector: 'only' }], note: 'floor lamp between the armchair and the sofa' },
+      tr: { moveTargets: [{ category: 'lambader', selector: 'only' }], moveReferences: [{ category: 'berjer', selector: 'only' }, { category: 'kanepe', selector: 'only' }], note: 'lambader kanepe ile berjerin arasında', destination: [{ kind: 'between', ref: 'ref1', otherRef: 'ref2' }] },
+      en: { moveTargets: [{ category: 'lambader', selector: 'only' }], moveReferences: [{ category: 'berjer', selector: 'only' }, { category: 'kanepe', selector: 'only' }], note: 'floor lamp between the armchair and the sofa', destination: [{ kind: 'between', ref: 'ref1', otherRef: 'ref2' }] },
     },
   },
   {
     id: 'ho-chat-numeric-en', stage: 'chat', topic: 'explicit 80 centimetres, selector nearest_tv', scene: 'living2',
     brief: { tr: 'TV\'ye en yakın berjeri kanepeden 80 santim uzağa çek.', en: 'Pull the armchair nearest the TV about 80 centimetres away from the sofa.' },
-    expect: { classification: 'targeted-move', targets: ['chair-1'], reference: 'sofa-1', noteMust: [['80\\s*(cm|centim|santim)']] },
+    expect: { classification: 'targeted-move', targets: ['chair-1'], reference: 'sofa-1', noteMust: [['80\\s*(cm|centim|santim)']], destination: [{ kind: 'distance', referenceId: 'sofa-1', distanceM: 0.8 }] },
     script: {
-      tr: { moveTargets: [{ category: 'berjer', selector: 'nearest_tv' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'TV\'ye yakın berjeri kanepeden 80 santim uzağa çek' },
-      en: { moveTargets: [{ category: 'berjer', selector: 'nearest_tv' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'armchair nearest the TV 80 centimetres away from the sofa' },
+      tr: { moveTargets: [{ category: 'berjer', selector: 'nearest_tv' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'TV\'ye yakın berjeri kanepeden 80 santim uzağa çek', destination: [{ kind: 'distance', ref: 'ref1', distanceM: 0.8 }] },
+      en: { moveTargets: [{ category: 'berjer', selector: 'nearest_tv' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'armchair nearest the TV 80 centimetres away from the sofa', destination: [{ kind: 'distance', ref: 'ref1', distanceM: 0.8 }] },
     },
   },
   {
     id: 'ho-chat-numeric-tr', stage: 'chat', topic: 'explicit 0,9 m with decimal comma, selector nearest_door', scene: 'living2',
     brief: { tr: 'Kapıya en yakın berjeri kanepeye 0,9 m mesafede olacak şekilde yerleştir.', en: 'Place the armchair nearest the door 0.9 m from the sofa.' },
-    expect: { classification: 'targeted-move', targets: ['chair-2'], reference: 'sofa-1', noteMust: [['0[.,]9|90\\s*(cm|santim)']] },
+    expect: { classification: 'targeted-move', targets: ['chair-2'], reference: 'sofa-1', noteMust: [['0[.,]9|90\\s*(cm|santim)']], destination: [{ kind: 'distance', referenceId: 'sofa-1', distanceM: 0.9 }] },
     script: {
-      tr: { moveTargets: [{ category: 'berjer', selector: 'nearest_door' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'kapıya yakın berjeri kanepeye 0,9 m mesafede yerleştir' },
-      en: { moveTargets: [{ category: 'berjer', selector: 'nearest_door' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'armchair nearest the door 0.9 m from the sofa' },
+      tr: { moveTargets: [{ category: 'berjer', selector: 'nearest_door' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'kapıya yakın berjeri kanepeye 0,9 m mesafede yerleştir', destination: [{ kind: 'distance', ref: 'ref1', distanceM: 0.9 }] },
+      en: { moveTargets: [{ category: 'berjer', selector: 'nearest_door' }], moveReference: { category: 'kanepe', selector: 'only' }, note: 'armchair nearest the door 0.9 m from the sofa', destination: [{ kind: 'distance', ref: 'ref1', distanceM: 0.9 }] },
     },
   },
   {
     id: 'ho-chat-other-tr', stage: 'chat', topic: 'reference "the other armchair" (selector other), selector nearest_door', scene: 'living2',
     brief: { tr: 'Kapının yanındaki berjeri diğer berjerin yanına çek.', en: 'Bring the armchair by the door over next to the other armchair.' },
-    expect: { classification: 'targeted-move', targets: ['chair-2'], reference: 'chair-1', noteMust: [['yan|next|beside|near']] },
+    expect: { classification: 'targeted-move', targets: ['chair-2'], reference: 'chair-1', noteMust: [['yan|next|beside|near']], destination: [{ kind: 'near', referenceId: 'chair-1' }] },
     script: {
-      tr: { moveTargets: [{ category: 'berjer', selector: 'nearest_door' }], moveReference: { category: 'berjer', selector: 'other' }, note: 'kapıdaki berjeri diğer berjerin yanına çek' },
-      en: { moveTargets: [{ category: 'berjer', selector: 'nearest_door' }], moveReference: { category: 'berjer', selector: 'other' }, note: 'armchair by the door next to the other armchair' },
+      tr: { moveTargets: [{ category: 'berjer', selector: 'nearest_door' }], moveReference: { category: 'berjer', selector: 'other' }, note: 'kapıdaki berjeri diğer berjerin yanına çek', destination: [{ kind: 'near', ref: 'ref1' }] },
+      en: { moveTargets: [{ category: 'berjer', selector: 'nearest_door' }], moveReference: { category: 'berjer', selector: 'other' }, note: 'armchair by the door next to the other armchair', destination: [{ kind: 'near', ref: 'ref1' }] },
     },
   },
   {
@@ -367,14 +377,31 @@ export interface ChatObservation {
   /** Tool names the model called in its one response, in order. */
   toolNames: string[];
   /** The propose_rearrange call (first one), if any: raw input as the model sent it. */
-  rearrange?: { moveTargets?: unknown; moveReference?: unknown; moveReferences?: unknown; moveItemIds?: unknown; note?: string };
+  rearrange?: { moveTargets?: unknown; moveReference?: unknown; moveReferences?: unknown; moveItemIds?: unknown; /** S1.4: the model's destination slots, as sent. */ destination?: unknown; note?: string };
   /** Result of running that call through the real ChatDesignTools.execute (target-resolver included). */
-  exec?: { ok: boolean; error?: string; moveItemIds?: string[]; moveReferenceItemId?: string; moveReferenceItemIds?: string[]; note?: string };
+  exec?: { ok: boolean; error?: string; moveItemIds?: string[]; moveReferenceItemId?: string; moveReferenceItemIds?: string[]; note?: string; /** S1.4: the card's canonicalDestination (resolved ids). */ canonicalDestination?: Clause[]; userRequest?: string };
 }
 
 /** The tool input a chat script stands for (`designId` is added by the harness). */
 export function scriptInput(s: ChatCase['script'][Lang]): Record<string, unknown> {
-  return { moveTargets: s.moveTargets, ...(s.moveReferences ? { moveReferences: s.moveReferences } : s.moveReference ? { moveReference: s.moveReference } : {}), note: s.note };
+  return { moveTargets: s.moveTargets, ...(s.moveReferences ? { moveReferences: s.moveReferences } : s.moveReference ? { moveReference: s.moveReference } : {}), ...(s.destination ? { destination: s.destination } : {}), note: s.note };
+}
+
+/** S1.4: does the resolved canonical destination equal the expected one? Order-free, `between` symmetric, distance +-5 mm, absent amount == 'default'. */
+export function sameDestination(expected: readonly ExpectedClause[], actual: readonly Clause[]): boolean {
+  if (expected.length !== actual.length) return false;
+  const amountOf = (a: string | undefined) => (a === undefined ? 'default' : a);
+  const matches = (e: ExpectedClause, a: Clause) => {
+    if (e.kind !== a.kind) return false;
+    if (e.kind === 'between') return [e.referenceId, e.otherReferenceId].sort().join('|') === [a.referenceId, a.otherReferenceId].sort().join('|');
+    if (e.referenceId !== a.referenceId || (e.otherReferenceId ?? undefined) !== (a.otherReferenceId ?? undefined)) return false;
+    if (amountOf(e.amount) !== amountOf(a.amount) || e.direction !== a.direction) return false;
+    if ((e.frame ?? (e.direction ? frameOfDirection(e.direction) : undefined)) !== a.frame) return false;
+    return e.distanceM === undefined ? a.distanceM === undefined : a.distanceM !== undefined && Math.abs(a.distanceM - e.distanceM) <= 0.005;
+  };
+  const left = [...actual];
+  for (const e of expected) { const at = left.findIndex((a) => matches(e, a)); if (at < 0) return false; left.splice(at, 1); }
+  return true;
 }
 
 export function scoreChat(expect: ChatExpect, obs: ChatObservation): FieldScores & { readFirst: boolean } {
@@ -391,6 +418,11 @@ export function scoreChat(expect: ChatExpect, obs: ChatObservation): FieldScores
     if (expect.references) {
       const refs = obs.exec?.ok ? obs.exec.moveReferenceItemIds ?? [] : [];
       fields.references = one(refs.length === expect.references.length && expect.references.every((r) => refs.includes(r)));
+    }
+    if (expect.destination !== undefined) {
+      const resolved = obs.exec?.ok ? obs.exec.canonicalDestination : undefined;
+      // null: not expressible as a clause, so the model must leave `destination` out (an extra clause would execute something the user did not ask for).
+      fields.destination = one(expect.destination === null ? obs.exec?.ok === true && !resolved : !!resolved && sameDestination(expect.destination, resolved));
     }
     if (expect.noteMust) {
       const note = (obs.exec?.note ?? obs.rearrange?.note ?? '').toLowerCase();

@@ -1397,6 +1397,15 @@ describe('S1.3 interaction context', () => {
     expect(sentBody(1).interaction.operations[0].afterPoses).toBeUndefined();
     await emit('done', { messageId: 'a2' }, true);
   });
+  it('S1.4 a card with a canonical destination is "proposed" with its kind and reference, like a hint', async () => {
+    await mount(<Assistant designId={designId} />);
+    await click('Find comfortable sofas');
+    await emit('placement', { designId, kind: 'rearrange', products: [], moveItemIds: ['sofa-1'], canonicalDestination: [{ kind: 'closer', referenceId: 'tv-1', amount: 'little' }], userRequest: 'move the sofa a little closer to the TV' });
+    await emit('done', { messageId: 'a1' }, true);
+    await typeDraft('a little more'); await clickLabel('Send');
+    expect(sentBody(1).interaction).toMatchObject({ operations: [{ status: 'proposed', targetIds: ['sofa-1'], referenceIds: ['tv-1'], kind: 'closer', amount: 'little' }] });
+    await emit('done', { messageId: 'a2' }, true);
+  });
   it('reads the version after the pre-send save (the saved version, not the one before it)', async () => {
     useEditorStore.setState({ dirty: true, flushDesignSave: async () => { useEditorStore.setState({ version: 6, dirty: false }); return null; } });
     await mount(<Assistant designId={designId} />);

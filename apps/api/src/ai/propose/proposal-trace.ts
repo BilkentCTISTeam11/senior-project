@@ -44,6 +44,11 @@ export interface ProposalTrace {
    * 'hard-check' event for a targeted move. Observer only; a request that is not complete returned its scene unchanged.
    */
   semantic?: unknown;
+  /**
+   * S1.4 (env `AI_TARGETED_EXECUTOR` shadow | on): `{ mode, eligible, winnerId, legacyId, outcome, ms, ... }` of the targeted executor; set on the
+   * 'hard-check' event. Shadow records a comparison only; the result is the legacy path's. Observer only.
+   */
+  targetedExecutor?: unknown;
 }
 
 /** Capture geometry/structured answers, never request messages, reference photos, credentials or display prose.
