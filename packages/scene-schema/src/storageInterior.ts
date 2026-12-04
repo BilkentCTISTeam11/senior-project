@@ -35,6 +35,8 @@ export const StorageZoneSchema = z
     n: z.number().int().min(0).max(8).optional(),
     /** Review R13: required (spec rev 2 had a `DOOR` default), so a parsed value equals the stored JSON. */
     front: StorageZoneFrontSchema,
+    /** `false`: this zone's LED strip is left out while the interior's `led` is on. Absent = lit; editors write `false` or drop the key. */
+    led: z.boolean().optional(),
   })
   .strict();
 export type StorageZone = z.infer<typeof StorageZoneSchema>;
@@ -64,7 +66,7 @@ export function storageInteriorSizeIssues(interior: { bays: readonly { zones: re
 
 /**
  * Left to right. At most `STORAGE_BAYS_MAX` bays, `STORAGE_ZONES_TOTAL_MAX` zones and `STORAGE_INTERIOR_MAX_BYTES` bytes.
- * `led` (CV3-09r-6): the priced LED strip option, a thin strip at the top of every shelf and hanging zone. Absent = off
+ * `led` (CV3-09r-6): the priced LED strip option, a thin strip at the top of every shelf and hanging zone (a zone's own `led: false` leaves its strip out). Absent = off
  * (saved scenes without it parse unchanged); editors write `true` or drop the key, never `false`.
  */
 export const StorageInteriorSchema = z

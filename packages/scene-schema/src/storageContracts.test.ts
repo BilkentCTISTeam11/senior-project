@@ -109,6 +109,15 @@ describe('CV3-09a storage interior schema (§3.2)', () => {
   });
 });
 
+describe('CV3-09 per-zone LED switch', () => {
+  it('a zone takes an optional boolean `led`; nothing else', () => {
+    const zone = { kind: 'HANG', front: 'DOOR' };
+    expect(StorageInteriorSchema.parse({ led: true, bays: [{ zones: [{ ...zone, led: false }] }] }).bays[0]!.zones[0]!.led).toBe(false);
+    expect(StorageInteriorSchema.parse({ bays: [{ zones: [zone] }] }).bays[0]!.zones[0]).not.toHaveProperty('led');
+    expect(StorageInteriorSchema.safeParse({ bays: [{ zones: [{ ...zone, led: 'off' }] }] }).success).toBe(false);
+  });
+});
+
 describe('CV3-09a capability custom-furniture-v3 (§3.5)', () => {
   const placed = (config?: object) =>
     PlacedItemSchema.parse({ id: 'i1', productId: 'p1', assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', ...(config ? { config } : {}) });
