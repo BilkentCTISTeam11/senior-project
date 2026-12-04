@@ -324,6 +324,13 @@ A lighter, slightly rounded band along every panel edge, drawn in the fragment s
   web `storageInteriorLight.test.ts`, `storageInterior.test.ts` (`setLed`), `StorageSheet.ui.test.tsx` (toggle). Not done: GPU / Mac
   screenshot of an open dark wardrobe (the "done when" check), phone gate (LED strips off on phone is the §5 fallback), owner price.
 
+### 6g.1 Owner feedback (2026-12-04): soft glow and per-section LED
+
+- Glow: `three/ledGlow.ts` adds a warm emissive term to the carcass shader from each strip down over its cell (no light, geometry, texture or
+  draw call; uniforms only for the switch). Wall treatments widen and extend their wash quads in the same merged geometry (reach 0.4 m).
+- Per section: `StorageZone.led: false` leaves that zone's strip out of geometry, price, glow and Render while `interior.led` stays the master.
+  A strip belongs to a zone (shelf or hanging section), not to each shelf board inside a zone.
+
 ## 6h. 09r-7 as built (2026-12-01): glass and mirror
 
 Kitchen and storage glass share `createCabinetMaterial`, so both got the upgrade.
