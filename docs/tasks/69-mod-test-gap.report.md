@@ -94,10 +94,22 @@ applied, then purged. `E2E_REQUIRE_MODULAR=1 --workers=1 --timeout=120000`.
   about 10 cm from the left wall, "Modülü çıkar". Both survivors moved 0 m (< 1e-9) and did not turn; before/after
   screenshots agree. Arrow-key nudges inside the snap distance return to the wall, so the 10 cm pose was set in the
   editor store (items and the group's `position`).
-- Not run: `modular-editor.spec.ts`, `modular-entry.spec.ts`. Seen on the way: the editor catalogue search for
-  "Cfg Armless Chair, Dove" shows the series card, not a module product card, so `modular-editor.spec.ts`
-  (`openChoice`) may be stale.
-- Still open: N1/N2 on the simulator (§2).
+
+### Follow-up run (2026-12-04): editor and entry specs, flag off
+Same stack on the existing `keyif_modpr_e2e`, fixture applied per run and purged at the end.
+
+- `modular-editor.spec.ts`: first run 2 failed (first test, mobile and desktop), 10 did not run. Cause: stale test. Since
+  MOD-8 §3.3 the editor catalogue shows one series card and its tap opens the configurator without the "single or
+  configure" choice. Test fixed (a1a3b2133); 12/12 passed (6 desktop, 6 mobile).
+- `modular-entry.spec.ts`: first run 2 failed (shop listing, mobile and desktop), 2 did not run, 4 passed. Same cause (MOD-8:
+  the shop shows a series card linking to `/configure/<slug>`; the editor tap as above). Fixed; 8/8 passed.
+- `modular-configurator.spec.ts` with the API at `MODULAR_ENABLED=false` and `E2E_MODULAR_OFF=1`: 2 flag-off cases passed
+  (mobile, desktop), 4 flag-on cases skipped by design.
+- No app bug found; no app code changed.
+- **N1/N2 not run.** This Mac has no Xcode (`xcode-select -p` is the Command Line Tools; no Xcode.app in
+  /Applications, no CoreSimulator, so no `simctl`), no `~/.maestro` and no JDK. No dev client could be built or driven;
+  `apps/mobile/.env.local` was not created. Only the data precondition of N1 was checked: the API returns `modular` for
+  `e2e-bagley-config-armless-chair-dove`. §2 stays open and needs a machine with Xcode.
 
 ## 4. Verification on this branch
 - vitest (targeted, `--maxWorkers=2`): `src/editor/editor.modular.store.test.ts` 70/70.
