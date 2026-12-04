@@ -13,6 +13,7 @@ import { shelfGuestUnderRay } from './shelfGuestRay';
 import { colorLuminance, createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
 import { applyInteriorLift, createLedMaterial, setLiftShell } from './storageInteriorLight';
 import { builtInLedOn, setLedOn } from './ledLook';
+import { applyLedGlow, ledGlowCells, setLedGlow } from './ledGlow';
 import { requestLampShadowRefresh } from './lampShadows';
 import { useRecessMasks } from './useRecessMasks';
 import { prefersReducedMotion, StorageAnimator, targetsOf } from './storageAnimation';
@@ -100,6 +101,8 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
       const look = variant === 'inset' ? plan.extraLooks?.inset : variant === 'mirror' ? plan.extraLooks?.mirror : plan.looks[variant as MaterialSlot];
       if (look) out[variant] = createCabinetMaterial(look, environment, variant === 'carcass', EDGE_BAND_SLOTS.includes(slotOfVariant(variant)));
     }
+    // The strips' soft light on the carcass around them (open and glass zones show it while closed too).
+    if (out.carcass && used.includes('led')) applyLedGlow(out.carcass);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `finishKey` names every input the materials read
   }, [finishKey, used, environment]);
@@ -118,13 +121,21 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   if (showOpen && !liftWanted) setLiftWanted(true);
   const liftedCarcass = useMemo(() => {
     const look = plan.looks.carcass;
-    return liftWanted && look && used.includes('carcass') ? applyInteriorLift(createCabinetMaterial(look, environment, true, EDGE_BAND_SLOTS.includes('carcass')), colorLuminance(look.def.color), led) : null;
+    if (!liftWanted || !look || !used.includes('carcass')) return null;
+    const lifted = applyInteriorLift(createCabinetMaterial(look, environment, true, EDGE_BAND_SLOTS.includes('carcass')), colorLuminance(look.def.color), led);
+    return used.includes('led') ? applyLedGlow(lifted) : lifted;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `finishKey` names every input the materials read
   }, [finishKey, used, environment, led, liftWanted]);
   const lifted = useMemo(() => ({ carcass: liftedCarcass ?? undefined }), [liftedCarcass]);
   useCabinetEnvIntensity(lifted);
   useEffect(() => () => liftedCarcass?.dispose(), [liftedCarcass]);
   const openMaterials = useMemo<VariantMaterials>(() => (liftedCarcass ? { ...materials, carcass: liftedCarcass } : materials), [materials, liftedCarcass]);
+
+  const glowCells = useMemo(() => (layout ? ledGlowCells(layout.parts) : []), [layout]);
+  useLayoutEffect(() => {
+    for (const m of [materials.carcass, liftedCarcass]) if (m) setLedGlow(m, glowCells, ledSwitchOn);
+    invalidate();
+  }, [materials, liftedCarcass, glowCells, ledSwitchOn, invalidate]);
 
   // The representation: the open one is built while any group is open or still moving (read from the animator, so the closing
   // swing finishes before the swap back; the frame loop re-renders once when it has; `showOpen` is above, with the lift).
