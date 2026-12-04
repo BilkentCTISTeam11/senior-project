@@ -1,7 +1,7 @@
 /**
  * Owner decision (CV3-09 bug fix): a hinged leaf whose hinge edge stands at a wall must not swing into it. The hinge side is kept;
- * such a leaf opens to 90° only, and its pivot moves inward (along the leaf plane) by the depth of the leaf as it opens (panel
- * plus handle), so that open, nothing of it is beyond its hinge edge. The closed pose is unchanged (the geometry is pivot-local).
+ * such a leaf opens to 85° only, and its pivot moves inward (along the leaf plane) just far enough that, open, nothing of it
+ * (panel or handle) is beyond its hinge edge. The closed pose is unchanged (the geometry is pivot-local).
  * Pure; view only (the open state is never validated, §7.4 I1). Units: 0.1 mm for parts, metres for the world.
  */
 import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
@@ -11,7 +11,7 @@ import { isHangingWall, structureCorners } from '../structures';
 import type { ShelfHostPose } from './cells';
 import type { MotionGroup } from './motion';
 
-export const WALL_HINGE_MAX_ANGLE = Math.PI / 2;
+export const WALL_HINGE_MAX_ANGLE = (85 * Math.PI) / 180;
 const U = 10_000;
 /** The probe starts this far inside the hinge edge, so a module flush with (or a hair inside) the wall is still found. */
 const PROBE_INSET = 0.02;
@@ -33,14 +33,22 @@ function leafOf(g: MotionGroup, parts: readonly Part[]) {
   const front: Vec2 = xPlane ? [1, 0] : [0, 1];
   let width = 0;
   let depth = 0;
+  // The least inward pivot shift that keeps every corner on the leaf's side of the hinge edge at `WALL_HINGE_MAX_ANGLE`:
+  // a corner at (u inward, v in front) ends at `shift + (u - shift) cos - v sin` inward.
+  const c = Math.cos(WALL_HINGE_MAX_ANGLE);
+  const s = Math.sin(WALL_HINGE_MAX_ANGLE);
+  let shift = 0;
   for (const e of own.map(extentOf))
     for (const x of e[0]!)
       for (const z of e[2]!) {
         const d: Vec2 = [x - g.pivot![0], z - g.pivot![1]];
-        width = Math.max(width, d[0] * inward[0] + d[1] * inward[1]);
-        depth = Math.max(depth, d[0] * front[0] + d[1] * front[1]);
+        const u = d[0] * inward[0] + d[1] * inward[1];
+        const v = d[0] * front[0] + d[1] * front[1];
+        width = Math.max(width, u);
+        depth = Math.max(depth, v);
+        shift = Math.max(shift, (v * s - u * c) / (1 - c));
       }
-  return { inward, front, width, depth };
+  return { inward, front, width, depth, shift };
 }
 
 /**
@@ -75,12 +83,12 @@ export function wallBlockedHinges(
     .map((g) => g.key);
 }
 
-/** `groups` with the `blocked` hinges at 90° and their pivot moved inward; the same array when none is blocked. */
+/** `groups` with the `blocked` hinges at 85° with their pivot moved inward; the same array when none is blocked. */
 export function limitHinges(groups: readonly MotionGroup[], parts: readonly Part[], blocked: readonly string[]): readonly MotionGroup[] {
   if (!blocked.length) return groups;
   return groups.map((g) => {
     if (!blocked.includes(g.key) || g.kind !== 'HINGE' || !g.pivot) return g;
-    const { inward, depth } = leafOf(g, parts);
-    return { ...g, maxAngle: WALL_HINGE_MAX_ANGLE, pivot: [g.pivot[0] + inward[0] * depth, g.pivot[1] + inward[1] * depth] as [number, number] };
+    const { inward, shift } = leafOf(g, parts);
+    return { ...g, maxAngle: WALL_HINGE_MAX_ANGLE, pivot: [g.pivot[0] + inward[0] * shift, g.pivot[1] + inward[1] * shift] as [number, number] };
   });
 }

@@ -32,7 +32,7 @@ function openBounds(g: MotionGroup, parts: Part[]) {
 const room = (x0: number, x1: number, z0: number, z1: number): Pick<RoomDocument, 'floorPolygon' | 'structures'> => ({ floorPolygon: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]] });
 const origin = { position: { x: 0, y: 0, z: 0 }, rotationY: 0 };
 
-describe('a hinge at a wall opens to 90° with its pivot moved inward', () => {
+describe('a hinge at a wall opens to 85° with its pivot moved inward', () => {
   const { parts, groups } = build('STORAGE', { bays: [{ zones: [{ kind: 'HANG', front: 'DOOR' }] }] }, { size: { width: 0.9, height: 2.2, depth: 0.6 } });
   const [left, right] = groups as [MotionGroup, MotionGroup];
 

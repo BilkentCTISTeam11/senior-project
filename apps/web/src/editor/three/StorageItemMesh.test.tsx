@@ -605,7 +605,7 @@ describe('one frame for the closed mesh, the open groups and the fill (review 09
 });
 
 describe('a hinge at a room wall', () => {
-  it('opens to 90° without crossing the wall, keeps the closed pose, and follows the item', async () => {
+  it('opens to 85° without crossing the wall, keeps the closed pose, and follows the item', async () => {
     const wallX = Math.min(...PERF_ROOM.floorPolygon.map(([x]) => x));
     const half = wardrobe.config!.width / 2;
     await mountScene(storageScene({ ...wardrobe, position: { ...wardrobe.position, x: wallX + half } }));
@@ -618,7 +618,7 @@ describe('a hinge at a room wall', () => {
     const atRest = new THREE.Box3().setFromObject(holder(), true);
     expect(holder().position.x).toBeGreaterThan(g.pivot![0] / 10_000 + 0.01);
     await settle();
-    expect(holder().rotation.y).toBeCloseTo(-Math.PI / 2, 6);
+    expect(holder().rotation.y).toBeCloseTo(-(85 * Math.PI) / 180, 6);
     itemGroup('w1').updateWorldMatrix(true, true);
     expect(meshBox().min.x).toBeGreaterThanOrEqual(wallX - 1e-5);
     expect(atRest.min.x).toBeCloseTo(wallX + half + g.pivot![0] / 10_000, 2);
