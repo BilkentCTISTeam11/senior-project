@@ -1,9 +1,10 @@
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Box3, type BufferAttribute, Group, type Mesh, type MeshBasicMaterial, type Ray } from 'three';
-import { carcassLayout, closedStorageFilter, EDGE_BAND_SLOTS, limitHinges, partAtFace, placedItemRotationY, storageMotion, wallBlockedHinges, type MaterialSlot, type RecessCutout } from '@keyif/scene-engine';
+import { carcassLayout, closedStorageFilter, EDGE_BAND_SLOTS, hingeLimits, limitHinges, partAtFace, placedItemRotationY, storageMotion, type MaterialSlot, type FittedOpeningSize, type HingeLimit, type RecessCutout } from '@keyif/scene-engine';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
+import { resolveOpeningProduct } from '../openings';
 import { isEntryOpen, useStorageView } from '../storageView.store';
 import { installShelfExposure } from '../storageShelfExposure';
 import { type ConfiguredModulePlan } from './ConfiguredItemMesh';
@@ -48,14 +49,23 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `geometryKey` names every input the layout reads
   }, [geometryKey]);
   const motion = useMemo(() => (layout ? storageMotion(layout, input.interior) : []), [layout, input.interior]);
-  // A hinge at a wall opens less, about a pivot moved inward. A string selector: the open build changes only when the set does.
-  const wallHingeKey = useEditorStore((s) => {
-    if (!layout || !s.room) return '';
-    const pose = { position: item.position, rotationY: placedItemRotationY(item, s.room.floorPolygon) };
-    return wallBlockedHinges(motion, layout.parts, pose, s.room).join(' ');
-  });
+  // A hinge at a wall or a door/window casing opens less (at a wall about a pivot moved inward). Computed from the stored pose; the
+  // string keeps the open build until the limits themselves change.
+  const room = useEditorStore((s) => s.room);
+  const openingChoices = useEditorStore((s) => s.scene?.openings);
+  const products = useEditorStore((s) => s.products);
+  const limitsKey = useMemo(() => {
+    if (!layout || !room) return '[]';
+    const fitted = new Map<string, FittedOpeningSize>();
+    for (const o of room.openings) {
+      const product = resolveOpeningProduct({ openings: openingChoices ?? [] }, o, products)?.product;
+      if (product) fitted.set(o.id, { width: product.width, depth: product.depth, ...(product.opening?.operation === 'SLIDING' ? { slideDepth: product.opening.slideDepth ?? 0 } : {}) });
+    }
+    const pose = { position: item.position, rotationY: placedItemRotationY(item, room.floorPolygon) };
+    return JSON.stringify(hingeLimits(motion, layout.parts, pose, room, fitted));
+  }, [layout, motion, item, room, openingChoices, products]);
   // The groups as drawn (same keys as `motion`, which the view store and the animator read).
-  const posed = useMemo(() => (layout && wallHingeKey ? limitHinges(motion, layout.parts, wallHingeKey.split(' ')) : motion), [layout, motion, wallHingeKey]);
+  const posed = useMemo(() => limitHinges(motion, JSON.parse(limitsKey) as HingeLimit[]), [motion, limitsKey]);
   const entry = useStorageView((s) => s.open[item.id]);
   const wantOpen = isEntryOpen(entry);
 

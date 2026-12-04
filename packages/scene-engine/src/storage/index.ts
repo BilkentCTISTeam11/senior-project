@@ -3,7 +3,7 @@ export { type CornerLegs, cornerGenerator, cornerLegsOf } from './corner';
 export * from './front';
 export * from './interior';
 export * from './motion';
-export { WALL_HINGE_MAX_ANGLE, limitHinges, wallBlockedHinges } from './wallHinge';
+export { type FittedOpeningSize, type HingeLimit, OPENING_CLEARANCE, WALL_HINGE_MAX_ANGLE, hingeLimits, limitHinges, openingObstacles, wallBlockedHinges } from './wallHinge';
 // The drawing helpers of `parts` (Draw, clamp, cuts, shell and front steps) stay internal to `storage/`.
 export { type FrontSet, closedStorageFilter, frontSetsOf, storageEndPanelGenerator, storageFillerGenerator, storageGenerator } from './parts';
 export * from './resolve';

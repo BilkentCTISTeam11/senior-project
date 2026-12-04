@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type RoomDocument } from '@keyif/scene-schema';
 import { carcassLayout, type Part } from '../carcass/parts';
 import { HINGE_MAX_ANGLE, storageMotion, type MotionGroup } from './motion';
-import { limitHinges, wallBlockedHinges, WALL_HINGE_MAX_ANGLE } from './wallHinge';
+import { hingeLimits, limitHinges, wallBlockedHinges, WALL_HINGE_MAX_ANGLE } from './wallHinge';
 import { CORNER_PRESET, extent, storageInput } from './storageLine.testkit';
 
 const U = 10_000;
@@ -44,7 +44,7 @@ describe('a hinge at a wall opens to 85° with its pivot moved inward', () => {
     const beyond = (b: ReturnType<typeof openBounds>) => (side === 'L' ? wallX - b.x[0] : b.x[1] - wallX);
     expect(beyond(openBounds(g, parts))).toBeGreaterThan(0.03); // the bug
     expect(wallBlockedHinges(groups, parts, origin, walls)).toEqual([g.key]);
-    const limited = limitHinges(groups, parts, [g.key]);
+    const limited = limitHinges(groups, hingeLimits(groups, parts, origin, walls));
     const fixed = limited.find((x) => x.key === g.key)!;
     expect(fixed.maxAngle).toBe(WALL_HINGE_MAX_ANGLE);
     expect(beyond(openBounds(fixed, parts))).toBeLessThanOrEqual(1e-9);
@@ -55,7 +55,8 @@ describe('a hinge at a wall opens to 85° with its pivot moved inward', () => {
 
   it('keeps 95° and the pivot away from walls, and follows the pose', () => {
     expect(wallBlockedHinges(groups, parts, origin, room(-3, 3, -0.3, 3))).toEqual([]);
-    expect(limitHinges(groups, parts, [])).toBe(groups);
+    expect(hingeLimits(groups, parts, origin, room(-3, 3, -0.3, 3))).toEqual([]);
+    expect(limitHinges(groups, [])).toBe(groups);
     expect(left.maxAngle).toBe(HINGE_MAX_ANGLE);
     // Turned half round against the wall behind: the module's left end is now at +x.
     const turned = { position: { x: 0, y: 0, z: 0 }, rotationY: Math.PI };
@@ -81,9 +82,35 @@ describe('a hinge at a wall opens to 85° with its pivot moved inward', () => {
       const wallZ = g.pivot![1] / U;
       const walls = out === 1 ? room(-3, 3, -3, wallZ) : room(-3, 3, wallZ, 3);
       expect(wallBlockedHinges([g], corner.parts, origin, walls)).toEqual([g.key]);
-      const fixed = limitHinges([g], corner.parts, [g.key])[0]!;
+      const fixed = limitHinges([g], hingeLimits([g], corner.parts, origin, walls))[0]!;
       const b = openBounds(fixed, corner.parts);
       expect(out === 1 ? b.z[1] - wallZ : wallZ - b.z[0]).toBeLessThanOrEqual(1e-9);
     }
+  });
+});
+
+describe('openings are obstacles', () => {
+  const { parts, groups } = build('STORAGE', { bays: [{ zones: [{ kind: 'HANG', front: 'DOOR' }] }] }, { size: { width: 0.9, height: 2.2, depth: 0.25 } });
+  const left = groups[0]!;
+  const walls = room(-0.45, 3, -0.125, 3);
+  /** A door in the side wall at the module's left end, its casing starting `gap` metres in front of the module's back. */
+  const withDoor = (gap: number) => ({ ...walls, openings: [{ id: 'd', type: 'DOOR' as const, wallIndex: 3, offset: 2.125 - gap, width: 1, height: 2.1, sillHeight: 0, swing: 'INWARD_LEFT' as const }] });
+  const degrees = (a: number) => Math.round((a * 180) / Math.PI);
+
+  it('limits the leaf at the wall to the largest whole degree that clears the casing all the way', () => {
+    const [limit] = hingeLimits(groups, parts, origin, withDoor(0.4));
+    expect(limit!.key).toBe(left.key);
+    expect(degrees(limit!.maxAngle)).toBeLessThan(85);
+    expect(degrees(limit!.maxAngle)).toBeGreaterThanOrEqual(30);
+    expect(limit!.obstructed).toBeUndefined();
+    expect(limit!.pivot[0]).toBeGreaterThan(left.pivot![0]);
+  });
+
+  it('keeps 85° when the casing is out of reach, and flags a module standing in the casing', () => {
+    const far = hingeLimits(groups, parts, origin, withDoor(1.5));
+    expect(far.map((l) => [l.key, degrees(l.maxAngle)])).toEqual([[left.key, 85]]);
+    // The casing starts beside the module itself.
+    const inside = hingeLimits(groups, parts, origin, withDoor(0.1));
+    expect(inside.find((l) => l.key === left.key)!.obstructed).toBe(true);
   });
 });
