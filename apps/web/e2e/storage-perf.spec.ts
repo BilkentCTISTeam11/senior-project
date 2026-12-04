@@ -38,11 +38,18 @@ const root = <T>(page: Page, fn: string, arg?: unknown): Promise<T> =>
     { fn, arg },
   ) as Promise<T>;
 
-/** A settled reading of the renderer's last frame: invalidate, let two frames pass, read. */
+/**
+ * A settled reading of the renderer's last frame: invalidate, let two frames pass, read. A shadow-map refresh can land in any one frame and
+ * add a whole extra pass to it, so the cheapest of three readings is the frame itself.
+ */
 async function read(page: Page): Promise<Reading> {
-  await root(page, 'r.invalidate(); await new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d))); r.invalidate(); await new Promise((d) => setTimeout(d, 250));');
-  const { calls, triangles, textureBytes } = await page.evaluate(() => (window as unknown as { __storagePerf: Reading }).__storagePerf);
-  return { calls, triangles, textureBytes: textureBytes ?? 0 };
+  let best: Reading | undefined;
+  for (let k = 0; k < 3; k++) {
+    await root(page, 'r.invalidate(); await new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d))); r.invalidate(); await new Promise((d) => setTimeout(d, 250));');
+    const { calls, triangles, textureBytes } = await page.evaluate(() => (window as unknown as { __storagePerf: Reading }).__storagePerf);
+    if (!best || calls < best.calls) best = { calls, triangles, textureBytes: textureBytes ?? 0 };
+  }
+  return best!;
 }
 
 /** Azimuths of the orbit camera (rad): the editor's default view, then the four sides, so every wall's storage is in front once. */
