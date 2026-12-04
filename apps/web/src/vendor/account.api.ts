@@ -19,8 +19,17 @@ export interface PlanCard {
   visualSearchQuota: number | null;
 }
 
+/** P7 (D3): the plan a self-registered vendor holds while listing terms do not exist yet. */
+export const VENDOR_APPLICATION_PLAN = 'vendor_application';
+export const isApplicationPlan = (plan: { code: string } | null | undefined): boolean =>
+  plan?.code === VENDOR_APPLICATION_PLAN;
+
 export interface PlanOverview {
   currentPlanId: string;
+  currentPlanCode: string;
+  /** True for an applicant: `plans` is empty and the page shows the application state, no prices. */
+  application: boolean;
+  vendorStatus: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
   period: { start: string; end: string };
   usage: { key: QuotaKey; used: number; limit: number | null }[];
   plans: PlanCard[];

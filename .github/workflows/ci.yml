@@ -202,8 +202,9 @@ jobs:
         # Only the keyif-ci project; the developer stack `keyif` is never addressed.
         run: docker compose -p keyif-ci -f infra/docker-compose.yml -f infra/docker-compose.ci.yml down -v --remove-orphans || true
 
-      - name: Start Postgres (PostGIS + pgvector), Valkey and object storage
-        run: docker compose -p keyif-ci -f infra/docker-compose.yml -f infra/docker-compose.ci.yml up -d --wait postgres valkey s3
+      - name: Start Postgres (PostGIS + pgvector), Valkey, object storage and the mail sink
+        # Mailpit only collects mail on loopback (apps/api/test/mail-flows.e2e.ts reads it); nothing is delivered anywhere.
+        run: docker compose -p keyif-ci -f infra/docker-compose.yml -f infra/docker-compose.ci.yml up -d --wait postgres valkey s3 mailpit
 
       - name: Wait for object storage to accept requests
         run: |

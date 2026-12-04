@@ -6,6 +6,7 @@ import { type Env } from './env.schema';
 import { type AdminArea, DEFAULT_APP_ADMIN_AREAS, parseAdminAreas } from '../admin/admin-areas';
 import { evidenceProbeUrlBases } from './evidence-storage';
 import { privateBucketCredentials, type PrivateS3Options } from './private-storage.config';
+import { type SurfaceOrigins } from '../common/surface';
 
 export interface ConsentEvidenceKey {
   /** First 8 hex characters of the key's SHA-256: names the key in `consent_evidence.key_id` without revealing it. */
@@ -128,6 +129,21 @@ export class AppConfigService {
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+  }
+
+  /** Subdomains P3b: the asset bucket's CORS origins. ASSET_CORS_ORIGINS, or CORS_ORIGINS while it is unset (today's rule). */
+  get assetCorsOrigins(): string[] {
+    const raw = this.get('ASSET_CORS_ORIGINS');
+    if (raw === undefined) return this.corsOrigins;
+    return raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  /** Subdomains P3b: the public origin of each surface, for the Origin check on cookie refresh and logout. */
+  get surfaceOrigins(): SurfaceOrigins {
+    return { web: this.webUrl, partner: this.publicUrlFor('partner'), admin: this.publicUrlFor('admin'), cors: this.corsOrigins };
   }
 
   get redisUrl(): string {
@@ -282,6 +298,8 @@ export class AppConfigService {
     smtpHost: string;
     smtpPort: number;
     resendApiKey: string;
+    bounceTracking: boolean;
+    resendWebhookSecret: string;
   } {
     return {
       provider: this.get('MAIL_PROVIDER'),
@@ -289,6 +307,8 @@ export class AppConfigService {
       smtpHost: this.get('SMTP_HOST'),
       smtpPort: this.get('SMTP_PORT'),
       resendApiKey: this.get('RESEND_API_KEY'),
+      bounceTracking: this.get('MAIL_BOUNCE_TRACKING') === 'on',
+      resendWebhookSecret: this.get('RESEND_WEBHOOK_SECRET'),
     };
   }
 

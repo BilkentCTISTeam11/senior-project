@@ -122,6 +122,7 @@
     "user_free": "Free",
     "user_premium_monthly": "Premium (Monthly)",
     "user_premium_annual": "Premium (Annual)",
+    "vendor_application": "Application",
     "vendor_free": "Vendor Starter",
     "vendor_pro_monthly": "Vendor Pro (Monthly)",
     "vendor_pro_annual": "Vendor Pro (Annual)"
@@ -2045,6 +2046,10 @@
       "manage": "Manage",
       "openInvites": "Open invitations",
       "inviteExpired": "Expired",
+      "undeliverable": "Mail does not reach this address",
+      "undeliverableHint": "A mail to it bounced or the recipient complained; no new mail is sent to this address.",
+      "undeliverableClear": "Clear the mark",
+      "undeliverableConfirm": "Can the address receive mail now? Once cleared, mails are sent again. Remove it from the Resend suppression list as well.",
       "inviteUntil": "Until {{date}}",
       "resend": "Invite again",
       "revoke": "Withdraw",
@@ -7807,7 +7812,22 @@
     "toSettings": "Go to team and notification settings",
     "errors": {
       "PLAN_UNKNOWN": "That plan does not exist.",
-      "VENDOR_OWNER_ONLY": "Only the account owner can change the plan."
+      "VENDOR_OWNER_ONLY": "Only the account owner can change the plan.",
+      "PLAN_APPLICATION_PENDING": "You cannot choose a plan while your application is open. Listing terms will be announced separately."
+    },
+    "application": {
+      "title_pending": "Your application is under review",
+      "title_approved": "Your application is approved",
+      "title_closed": "Listing is not open",
+      "terms": "Listing terms will be announced separately. You do not need to choose a plan or pay anything now.",
+      "body_pending": "Our team is reviewing your application and will tell you the result by e-mail. Meanwhile you can prepare your store details and documents.",
+      "body_approved": "Publishing products opens once the listing terms are settled. We will write to you about them separately.",
+      "body_closed": "See the overview page for the status of your account.",
+      "card": "Application stage",
+      "listingsClosed": "Not open yet",
+      "toHome": "Back to overview",
+      "subtitle": "Your application and the listing terms.",
+      "bannerApproved": "Your account is approved. Publishing products opens once the listing terms are settled."
     }
   },
   "vendorTeam": {

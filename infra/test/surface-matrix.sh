@@ -88,7 +88,7 @@ start_web() {
 pass=0 fail=0
 # check HOST PATH EXPECT [HEADER=VALUE ...]
 #   EXPECT: spa | asset | api=SURFACE (proxied, stub saw SURFACE) | 404 | 302=LOCATION | robots=deny | robots=partner
-#   HEADER checks: xfo=VALUE (X-Frame-Options), cc=VALUE (Cache-Control)
+#   HEADER checks: xfo=VALUE (X-Frame-Options), cc=VALUE (Cache-Control), ct=VALUE (Content-Type)
 # Every request carries a forged `X-Renoda-Surface: forged`; api=SURFACE therefore also proves Caddy overwrote it.
 check() {
   local host=$1 path=$2 expect=$3; shift 3
@@ -96,11 +96,12 @@ check() {
   out=$(curl -s --path-as-is -o "$work/body" -D "$work/hdr" -w '%{http_code}' \
     -H "Host: $host" -H 'X-Renoda-Surface: forged' "http://127.0.0.1:$port$path")
   code=$out body=$(cat "$work/body") hdr=$(tr -d '\r' <"$work/hdr")
-  local loc stub xfo cc
+  local loc stub xfo cc ct
   loc=$(sed -n 's/^[Ll]ocation: //p' <<<"$hdr")
   stub=$(sed -n 's/^[Xx]-[Ss]tub-[Ss]urface: //p' <<<"$hdr")
   xfo=$(sed -n 's/^[Xx]-[Ff]rame-[Oo]ptions: //p' <<<"$hdr" | paste -sd, -)
   cc=$(sed -n 's/^[Cc]ache-[Cc]ontrol: //p' <<<"$hdr" | paste -sd, -)
+  ct=$(sed -n 's/^[Cc]ontent-[Tt]ype: //p' <<<"$hdr" | paste -sd, -)
   if [[ $body == STUB-API ]]; then got="api=$stub"
   elif [[ $code == 404 ]]; then got=404
   elif [[ $code == 302 ]]; then got="302=$loc"
@@ -116,6 +117,7 @@ check() {
     case $extra in
       xfo=*) [[ $xfo == "${extra#xfo=}" ]] || ok=0 ;;
       cc=*) [[ $cc == "${extra#cc=}" ]] || ok=0 ;;
+      ct=*) [[ $ct == "${extra#ct=}" ]] || ok=0 ;;
     esac
   done
   if ((ok)); then pass=$((pass + 1))
@@ -129,7 +131,7 @@ all_host() {
   check "$h" /assets/app.js asset 'cc=public, max-age=0, must-revalidate'
   check "$h" /search spa
   for p in /api/v1/admin/me /api/v1/admin /api/v1/vendor/products /api/v1/auth/register /api/v1/auth/register-vendor \
-    /api/v1/auth/vendor-invites/t /api/v1/auth/admin-invites/t /api/v1/auth/login /api/v1/health /docs /docs/swagger.json \
+    /api/v1/auth/vendor-invites/t /api/v1/auth/admin-invites/t /api/v1/auth/login /api/v1/health /api/v1/webhooks/resend /docs /docs/swagger.json \
     /robots.txt /sitemap.xml /p/some-product /v/some-vendor; do
     check "$h" "$p" api=all
   done
@@ -145,6 +147,7 @@ mobile_today() {
   check $M /api/v1/vendor/products api=all
   check $M /api/v1/auth/admin-invites/t api=all
   check $M /api/v1/auth/login api=all
+  check $M /api/v1/webhooks/resend api=all
   check $M /api/v1/auth/register 404
   check $M /api/v1/auth/register-vendor 404
   check $M /api/v1/auth/register/ 404
@@ -164,6 +167,7 @@ mobile_app() {
   check $M / spa xfo=SAMEORIGIN
   check $M /api/v1/vendor/products api=app
   check $M /api/v1/auth/login api=app
+  check $M /api/v1/webhooks/resend api=app
   check $M /api/v1/auth/register 404
   check $M /api/v1/auth/register-vendor 404
   check $M /api/v1/auth/vendor-invites/t api=app
@@ -199,6 +203,7 @@ admin_host() {
   check $A /api/v1/auth/admin-invites/accept api=admin
   check $A /api/v1/users/me api=admin
   check $A /api/v1/health api=admin
+  check $A /api/v1/webhooks/resend api=admin
   check $A /docs api=admin
   check $A /docs/swagger.json api=admin
   check $A /api/v1/vendor/products 404
@@ -235,7 +240,8 @@ partner_host() {
   check $P /api/v1/auth/vendor-invites/accept api=partner
   check $P /api/v1/auth/login api=partner
   check $P /api/v1/users/me api=partner
-  check $P /api/v1/admin/me 404
+  check $P /api/v1/webhooks/resend api=partner
+  check $P /api/v1/admin/me 404 ct=application/json
   check $P /api/v1/admin 404
   check $P /api/v1/admin/ 404
   # Spelling variants of the admin API (Express matches case-insensitively and decodes %xx).
@@ -246,7 +252,8 @@ partner_host() {
   check $P /api/v1/auth/register 404
   check $P /api/v1/auth/admin-invites/t 404
   check $P /docs 404
-  check $P /admin 404
+  # A blocked page is a typed HTML 404, not an empty body a browser downloads under nosniff.
+  check $P /admin 404 'ct=text/html; charset=utf-8'
   check $P /admin/users 404
   check $P /ADMIN/users 404
   check $P /admin-invite 404
@@ -266,6 +273,8 @@ consumer_host() {
   check "$h" /sitemap.xml api=consumer
   check "$h" /api/v1/auth/register api=consumer
   check "$h" /api/v1/auth/login api=consumer
+  # Mail bounce tracking: Resend posts delivery events here; no host rule may block it on the consumer host.
+  check "$h" /api/v1/webhooks/resend api=consumer
   check "$h" /api/v1/admin/me 404
   check "$h" /api/v1/Admin/me 404
   check "$h" /api/v1/vendor/products 404

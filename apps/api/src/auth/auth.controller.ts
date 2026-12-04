@@ -1,11 +1,19 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Logger, Param, Post, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { type Request, type Response } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
 import { Public } from '../common/decorators/public.decorator';
-import { requestSurface, strictRequestSurface, type Surface } from '../common/surface';
+import {
+  cookieOriginAllowed,
+  originRefusedError,
+  requestSurface,
+  strictRequestSurface,
+  type Surface,
+  surfaceExpectedOrigins,
+  surfaceVerdict,
+} from '../common/surface';
 import { AppConfigService } from '../config/app-config.service';
 import { AuthService } from './auth.service';
 import { clientInfo } from './events/client-info';
@@ -32,6 +40,8 @@ function surfaces(req: Request): { surface: Surface; strictSurface: Surface | nu
 @ApiDefaultResponse({ type: ApiErrorDto })
 @Controller('auth')
 export class AuthController {
+  private readonly log = new Logger(AuthController.name);
+
   constructor(
     private readonly auth: AuthService,
     private readonly config: AppConfigService,
@@ -143,6 +153,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
+    this.checkCookieOrigin(req, dto, 'refresh'); // before rotation: a refused request does not burn the token
     const presented = dto.refreshToken ?? (req.cookies?.[REFRESH_COOKIE] as string | undefined) ?? '';
     const tokens = await this.auth.refresh(presented, req.headers['user-agent'], {
       ...surfaces(req),
@@ -163,6 +174,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
+    this.checkCookieOrigin(req, dto, 'logout'); // before the revoke and before the cookie is cleared
     await this.auth.logout(dto.refreshToken ?? (req.cookies?.[REFRESH_COOKIE] as string | undefined));
     res.clearCookie(REFRESH_COOKIE, { path: REFRESH_COOKIE_PATH });
   }
@@ -290,6 +302,34 @@ export class AuthController {
   @ApiOkResponse({ type: MfaStatusResponse })
   mfaStatus(@CurrentUser() user: AuthUser) {
     return this.mfa.status(user.id, user.role);
+  }
+
+  /**
+   * Subdomains P3b (docs/architecture/subdomains-partner-admin.md 3.4): a refresh or logout without a token in the body (so the
+   * cookie is what counts, and logout clears it) must come from the page of its own surface: an `Origin` equal to the surface's public origin, or
+   * `Sec-Fetch-Site: same-origin`. The three hosts are the same site, so `SameSite=Lax` does not stop a sibling host. A body token
+   * (the native app) is not checked. Under SURFACE_ENFORCEMENT: `off` nothing is evaluated, `log` logs, `enforce` answers
+   * 403 ORIGIN_REFUSED.
+   */
+  private checkCookieOrigin(req: Request, dto: RefreshDto, route: 'refresh' | 'logout'): void {
+    // Checked with or without the cookie: a cross-site form post carries no Lax cookie, and logout would still clear it.
+    if (dto.refreshToken != null) return;
+    const mode = this.config.surfaceRule.mode;
+    if (mode === 'off') return;
+    const surface = strictRequestSurface(req);
+    const verdict = surfaceVerdict(mode, () =>
+      cookieOriginAllowed(
+        { origin: req.headers.origin, secFetchSite: req.headers['sec-fetch-site'] },
+        surfaceExpectedOrigins(surface, this.config.surfaceOrigins),
+      ),
+    );
+    if (verdict === 'allow') return;
+    const origin = req.headers.origin ?? 'none';
+    if (verdict === 'log') {
+      this.log.warn({ route, surface: surface ?? 'none', origin }, 'surface origin rule would refuse this cookie request');
+      return;
+    }
+    throw originRefusedError();
   }
 
   private setRefreshCookie(res: Response, token: string): void {

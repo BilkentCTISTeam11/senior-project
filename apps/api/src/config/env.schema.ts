@@ -53,6 +53,13 @@ export const envSchema = z.object({
   PARTNER_PUBLIC_URL: optionalString.pipe(publicBaseUrl),
   ADMIN_PUBLIC_URL: optionalString.pipe(publicBaseUrl),
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
+  /**
+   * Subdomains P3b (docs/architecture/subdomains-partner-admin.md 3.3): the allowed origins of the asset bucket's CORS rule (the
+   * panels and the editor load GLB files by XHR), comma-separated. Unset or empty = CORS_ORIGINS, i.e. the rule written today.
+   * With the partner and admin hosts it must list all four web origins. Where the asset token is object-scoped the API cannot
+   * write the rule and it is kept by hand in the R2 dashboard (docs/ops/deploy-ai-server.md).
+   */
+  ASSET_CORS_ORIGINS: optionalString,
   /** Set to false only on a developer machine to run browser E2E suites; ignored in production. */
   RATE_LIMIT_ENABLED: bool.default(true),
   /** SEO-01: false until launch → robots.txt disallows everything and the sitemap is empty. */
@@ -230,6 +237,9 @@ export const envSchema = z.object({
    * APP_SURFACE_ADMIN: `true` (default, empty = true; kept true by D1) lets admins hold a session on the phone (`app`); `false` is
    * the API's kill switch next to Caddy's APP_ADMIN. Like the rest of the rule it refuses only under SURFACE_ENFORCEMENT=enforce (under
    * `log` it is only logged); until then Caddy's APP_ADMIN is the switch that takes admin off the phone.
+   * P3b (3.3, 3.4) runs under the same switch: in `enforce` the API's CORS list is per surface (none on consumer, partner and
+   * admin, which are same-origin; CORS_ORIGINS on app and all; none without the header), and a refresh or logout that uses the
+   * cookie (no body token) must come from the surface's own origin (403 ORIGIN_REFUSED). `log` only logs both.
    */
   SURFACE_ENFORCEMENT: z.enum(['off', 'log', 'enforce']).default('off'),
   APP_SURFACE_ADMIN: optionalString.pipe(z.enum(['true', 'false']).optional()),
@@ -266,6 +276,14 @@ export const envSchema = z.object({
   SMTP_HOST: z.string().default('localhost'),
   SMTP_PORT: z.coerce.number().int().default(1025),
   RESEND_API_KEY: z.string().optional().default(''),
+  /**
+   * MAIL_BOUNCE_TRACKING: `on` opens POST /api/v1/webhooks/resend (signed with RESEND_WEBHOOK_SECRET; refused while the secret
+   * is unset), records hard bounces, complaints and provider suppressions, skips later mail to those addresses and shows the
+   * mark on the admin team screen. `off` (default): the endpoint answers 404, nothing is recorded or skipped.
+   */
+  MAIL_BOUNCE_TRACKING: z.enum(['off', 'on']).default('off'),
+  /** The Resend webhook signing secret (`whsec_…`, Svix format). Secret: only in the server's env, never in the repo. */
+  RESEND_WEBHOOK_SECRET: z.string().optional().default(''),
 
   MAPTILER_API_KEY: z.string().optional().default(''),
   AI_CHAT_ENABLED: bool.default(false),

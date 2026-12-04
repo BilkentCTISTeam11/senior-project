@@ -22763,6 +22763,35 @@
         ]
       }
     },
+    "/api/v1/admin/admins/invites/{id}/clear-undeliverable": {
+      "post": {
+        "operationId": "AdminTeamController_clearInviteUndeliverable_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Clear the \"mail does not reach this address\" mark of an invitation (audited)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/admins/invites/{id}/resend": {
       "post": {
         "operationId": "AdminTeamController_resendInvite_v1",
@@ -22816,6 +22845,35 @@
           }
         ],
         "summary": "Withdraw an open invitation; its link stops working",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/{userId}/clear-undeliverable": {
+      "post": {
+        "operationId": "AdminTeamController_clearMemberUndeliverable_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Clear the \"mail does not reach this address\" mark of a team member (audited)",
         "tags": [
           "admin"
         ]

@@ -86,11 +86,13 @@ interface Preconditions {
 export async function checkPreconditions(prisma: PrismaService, data: SeedLineData, actorEmail: string): Promise<Preconditions> {
   const problems: string[] = [];
 
-  // Bootstrap plans: the platform line owner is created with the default vendor plan (ensurePlatformLineOwner).
+  // Bootstrap plans: registration needs one default per audience; the platform line owner gets vendor_free (ensurePlatformLineOwner).
   for (const audience of ['END_USER', 'VENDOR'] as const) {
     const defaults = await prisma.planDefinition.count({ where: { audience, isDefault: true } });
     if (defaults !== 1) problems.push(`plans: ${defaults} default ${audience} plans, expected 1 (run the bootstrap first)`);
   }
+  if (!(await prisma.planDefinition.findUnique({ where: { code: 'vendor_free' }, select: { id: true } })))
+    problems.push('plans: vendor_free is missing (run the bootstrap first)');
 
   // The template leaf of the line's kind (CV3-09 R4): mutfak-modulu for a kitchen line, dolap-modulu for a storage line.
   const leafSlug = CONFIG_MODULE_CATEGORY_SLUGS[data.line.kind];

@@ -1,11 +1,33 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { AppConfigService, type MailAudience } from '../config/app-config.service';
 import { Role } from '../generated/prisma/client';
-import { MailerPort } from './mailer.port';
+import { MailSuppressionService } from './mail-suppression.service';
+import { type MailMessage, MailerPort } from './mailer.port';
+
+/** The address people write to when something in a mail is wrong (placeholder until a dedicated support inbox exists). */
+export const SUPPORT_ADDRESS = 'info@renoda.app';
+
+type Locale = 'tr' | 'en';
+
+/** One transactional mail before layout: who it greets, what it says, at most one action link. */
+interface Content {
+  /** The recipient's name; empty or missing greets without a name. `null`: no greeting (mails to the team mailbox). */
+  name?: string | null;
+  paragraphs: string[];
+  action?: { label: string; url: string };
+  /** Paragraphs after the action (validity, "ignore this if…"). */
+  after?: string[];
+}
+
+const FOOTER: Record<Locale, string[]> = {
+  tr: [`Renoda · renoda.app`, `Bir sorun varsa ${SUPPORT_ADDRESS} adresine yazabilirsin.`, 'Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.'],
+  en: [`Renoda · renoda.app`, `If something is wrong, write to ${SUPPORT_ADDRESS}.`, 'This e-mail was sent automatically after an action on Renoda.'],
+};
 
 /**
- * Transactional templates. Plain text first (works everywhere), minimal HTML second.
- * Sending never throws into request handlers: a mail outage must not block registration.
+ * Transactional templates: every mail has a plain-text part and a plain HTML part from the same content, sender "Renoda",
+ * the footer above and no marketing. Brand voice: "sen", short sentences. Links open on the recipient's own site (subdomains
+ * P2). Sending never throws into request handlers: a mail outage must not block registration. Logs never carry the address.
  */
 @Injectable()
 export class MailService {
@@ -14,244 +36,289 @@ export class MailService {
   constructor(
     private readonly mailer: MailerPort,
     private readonly config: AppConfigService,
+    /** Bounce tracking (MAIL_BOUNCE_TRACKING); absent in unit tests that build the service by hand. */
+    @Optional() private readonly suppressions?: MailSuppressionService,
   ) {}
 
   /** `role`: the recipient's role; the link opens on that role's own site (subdomains P2). */
-  async sendEmailVerification(to: string, name: string, token: string, role: Role): Promise<void> {
+  async sendEmailVerification(to: string, name: string, token: string, role: Role, locale = 'tr'): Promise<void> {
     const url = `${this.base(audienceForRole(role))}/verify-email?token=${encodeURIComponent(token)}`;
-    await this.safeSend({
-      to,
-      subject: 'Renoda — e-posta adresini doğrula',
-      text: `Merhaba ${name},\n\nRenoda hesabını doğrulamak için bağlantıya tıkla:\n${url}\n\nBu bağlantı 24 saat geçerlidir.`,
-      html: `<p>Merhaba ${escape(name)},</p><p>Renoda hesabını doğrulamak için <a href="${url}">buraya tıkla</a>.</p><p>Bu bağlantı 24 saat geçerlidir.</p>`,
-    });
+    const en = locale === 'en';
+    await this.deliver(
+      'verify-email',
+      this.compose(
+        to,
+        en ? 'Renoda — verify your e-mail address' : 'Renoda — e-posta adresini doğrula',
+        en
+          ? { name, paragraphs: ['Confirm that this address is yours to finish setting up your Renoda account.'], action: { label: 'Verify my address', url }, after: ['The link is valid for 24 hours. If you did not create an account, you can ignore this e-mail.'] }
+          : { name, paragraphs: ['Renoda hesabını tamamlamak için bu adresin sana ait olduğunu doğrula.'], action: { label: 'Adresimi doğrula', url }, after: ['Bağlantı 24 saat geçerli. Hesap açmadıysan bu e-postayı yok sayabilirsin.'] },
+        en ? 'en' : 'tr',
+      ),
+    );
   }
 
   async sendVendorApplicationReceived(to: string, companyName: string): Promise<void> {
-    await this.safeSend({
-      to,
-      subject: 'Renoda — satıcı başvurun alındı',
-      text: `${companyName} için satıcı başvurun alındı. Ekibimiz inceledikten sonra sonucu e-posta ile bildireceğiz.`,
-    });
+    await this.deliver(
+      'vendor-application-received',
+      this.compose(to, 'Renoda — satıcı başvurun alındı', {
+        paragraphs: [`${companyName} için satıcı başvurun bize ulaştı. Ekibimiz inceledikten sonra sonucu e-posta ile bildireceğiz.`],
+        action: { label: 'Başvurunu gör', url: `${this.base('partner')}/vendor` },
+      }),
+    );
   }
 
   async sendVendorApplicationToAdmin(companyName: string, applicantEmail: string): Promise<void> {
-    await this.safeSend({
-      to: this.config.get('ADMIN_EMAIL'),
-      subject: `Renoda — yeni satıcı başvurusu: ${companyName}`,
-      text: `${companyName} (${applicantEmail}) satıcı başvurusu yaptı. Yönetim paneli: ${this.base('admin')}/admin/vendors`,
-    });
+    await this.deliver(
+      'vendor-application-admin',
+      this.compose(this.config.get('ADMIN_EMAIL'), `Renoda — yeni satıcı başvurusu: ${companyName}`, {
+        name: null,
+        paragraphs: [`${companyName} (${applicantEmail}) satıcı başvurusu yaptı.`],
+        action: { label: 'Başvuruları aç', url: `${this.base('admin')}/admin/vendors` },
+      }),
+    );
   }
 
-  async sendVendorDecision(
-    to: string,
-    companyName: string,
-    approved: boolean,
-    reason?: string,
-  ): Promise<void> {
-    await this.safeSend({
-      to,
-      subject: approved
-        ? `Renoda — ${companyName} satıcı hesabın onaylandı`
-        : `Renoda — ${companyName} satıcı başvurun hakkında`,
-      text: approved
-        ? `Tebrikler! ${companyName} satıcı hesabın onaylandı. Satıcı paneline giriş yapıp ürünlerini ekleyebilirsin: ${this.base('partner')}/vendor`
-        : `${companyName} için satıcı başvurun onaylanmadı.${reason ? `\n\nGerekçe: ${reason}` : ''}\n\nSorularınız için bize yazabilirsiniz.`,
-    });
+  /** A first decision on an application: approved, or rejected with an optional reason (the vendor may appeal it). */
+  async sendVendorDecision(to: string, companyName: string, approved: boolean, reason?: string): Promise<void> {
+    await this.deliver(
+      approved ? 'vendor-approved' : 'vendor-rejected',
+      approved
+        ? this.compose(to, `Renoda — ${companyName} satıcı hesabın onaylandı`, {
+            paragraphs: [`${companyName} satıcı hesabın onaylandı. Satıcı paneline girip ürünlerini ekleyebilirsin.`],
+            action: { label: 'Satıcı paneline git', url: `${this.base('partner')}/vendor` },
+          })
+        : this.compose(to, `Renoda — ${companyName} satıcı başvurun hakkında`, {
+            paragraphs: [`${companyName} için satıcı başvurun onaylanmadı.`, ...(reason ? [`Gerekçe: ${reason}`] : []), 'Karara 30 gün içinde itiraz edebilirsin.'],
+            action: { label: 'İtiraz et', url: `${this.base('partner')}/vendor/appeal` },
+          }),
+    );
+  }
+
+  /** A04 "Yeniden aç" on a suspended account: the suspension is lifted (not a first approval). */
+  async sendVendorReinstated(to: string, companyName: string): Promise<void> {
+    await this.deliver(
+      'vendor-reinstated',
+      this.compose(to, `Renoda — ${companyName} satıcı hesabın yeniden açıldı`, {
+        paragraphs: [`${companyName} satıcı hesabındaki askı kaldırıldı. Ürünlerin yeniden müşterilere gösteriliyor ve paneli eskisi gibi kullanabilirsin.`],
+        action: { label: 'Satıcı paneline git', url: `${this.base('partner')}/vendor` },
+      }),
+    );
   }
 
   /** A18 notify.newAppeal: a vendor appealed an account decision (A15 queue). */
   async sendAppealToAdmin(companyName: string): Promise<void> {
-    await this.safeSend({
-      to: this.config.get('ADMIN_EMAIL'),
-      subject: `Renoda — yeni itiraz: ${companyName}`,
-      text: `${companyName} hesap kararına itiraz etti. İtiraz kuyruğu: ${this.base('admin')}/admin/moderation`,
-    });
+    await this.deliver(
+      'appeal-admin',
+      this.compose(this.config.get('ADMIN_EMAIL'), `Renoda — yeni itiraz: ${companyName}`, {
+        name: null,
+        paragraphs: [`${companyName} hesap kararına itiraz etti.`],
+        action: { label: 'İtiraz kuyruğunu aç', url: `${this.base('admin')}/admin/moderation` },
+      }),
+    );
   }
 
   /** V02: the account was suspended; listings are hidden and the portal is read-only until a decision changes. */
   async sendVendorSuspended(to: string, companyName: string, reason?: string): Promise<void> {
-    await this.safeSend({
-      to,
-      subject: `Renoda — ${companyName} satıcı hesabın askıya alındı`,
-      text: `${companyName} satıcı hesabın askıya alındı. Ürünlerin şu an müşterilere gösterilmiyor ve portal salt okunur.${reason ? `\n\nGerekçe: ${reason}` : ''}\n\nKarara 30 gün içinde itiraz edebilirsin: ${this.base('partner')}/vendor/appeal`,
-    });
+    await this.deliver(
+      'vendor-suspended',
+      this.compose(to, `Renoda — ${companyName} satıcı hesabın askıya alındı`, {
+        paragraphs: [
+          `${companyName} satıcı hesabın askıya alındı. Ürünlerin şu an müşterilere gösterilmiyor ve panel salt okunur.`,
+          ...(reason ? [`Gerekçe: ${reason}`] : []),
+          'Karara 30 gün içinde itiraz edebilirsin.',
+        ],
+        action: { label: 'İtiraz et', url: `${this.base('partner')}/vendor/appeal` },
+      }),
+    );
   }
 
   /** A04: a rejected application is back in the review queue. */
   async sendVendorReopened(to: string, companyName: string): Promise<void> {
-    await this.safeSend({
-      to,
-      subject: `Renoda — ${companyName} başvurun yeniden incelemede`,
-      text: `${companyName} için satıcı başvurun yeniden incelemeye alındı. Sonucu e-posta ile bildireceğiz. Bu sürede başvuru bilgilerini satıcı panelinden güncelleyebilirsin: ${this.base('partner')}/vendor`,
-    });
+    await this.deliver(
+      'vendor-reopened',
+      this.compose(to, `Renoda — ${companyName} başvurun yeniden incelemede`, {
+        paragraphs: [`${companyName} için satıcı başvurun yeniden incelemeye alındı. Sonucu e-posta ile bildireceğiz. Bu sürede başvuru bilgilerini satıcı panelinden güncelleyebilirsin.`],
+        action: { label: 'Başvurunu güncelle', url: `${this.base('partner')}/vendor` },
+      }),
+    );
   }
 
   /** A27 "Belge iste": the team needs (more) documents before deciding on the application. */
   async sendVendorDocumentsRequested(to: string, companyName: string, note: string): Promise<void> {
-    await this.safeSend({
-      to,
-      subject: `Renoda — ${companyName} başvurun için belge gerekiyor`,
-      text: `${companyName} başvurunu değerlendirebilmemiz için belge yüklemen gerekiyor.
-
-Not: ${note}
-
-Belgeleri satıcı panelinden yükleyebilirsin: ${this.base('partner')}/vendor`,
-    });
+    await this.deliver(
+      'vendor-documents-requested',
+      this.compose(to, `Renoda — ${companyName} başvurun için belge gerekiyor`, {
+        paragraphs: [`${companyName} başvurunu değerlendirebilmemiz için belge yüklemen gerekiyor.`, `Not: ${note}`],
+        action: { label: 'Belgeleri yükle', url: `${this.base('partner')}/vendor` },
+      }),
+    );
   }
 
   /** A11 "Düzeltme iste": the listing stays live; the team asks the vendor to fix it. */
   async sendProductChangesRequested(to: string, productName: string, note: string): Promise<void> {
-    await this.safeSend({
-      to,
-      subject: `Renoda — ${productName} için düzeltme isteği`,
-      text: `Ekibimiz ${productName} ilanında düzeltme istiyor. Ürün yayında kalıyor.\n\nNot: ${note}\n\nÜrünü satıcı panelinden düzenleyebilirsin: ${this.base('partner')}/vendor/products`,
-    });
+    await this.deliver(
+      'product-changes-requested',
+      this.compose(to, `Renoda — ${productName} için düzeltme isteği`, {
+        paragraphs: [`Ekibimiz ${productName} ilanında düzeltme istiyor. Ürün yayında kalıyor.`, `Not: ${note}`],
+        action: { label: 'Ürünü düzenle', url: `${this.base('partner')}/vendor/products` },
+      }),
+    );
   }
 
   /** A11 "Yayından kaldır": hidden from customers until the team restores it. */
   async sendProductTakenDown(to: string, productName: string, reason: string): Promise<void> {
-    await this.safeSend({
-      to,
-      subject: `Renoda — ${productName} yayından kaldırıldı`,
-      text: `${productName} ilanı ekibimiz tarafından yayından kaldırıldı ve müşterilere gösterilmiyor.\n\nGerekçe: ${reason}\n\nSorunu giderdiğinde destek ekibimize yazabilirsin; ürün yeniden incelenir.`,
-    });
+    await this.deliver(
+      'product-taken-down',
+      this.compose(to, `Renoda — ${productName} yayından kaldırıldı`, {
+        paragraphs: [
+          `${productName} ilanı ekibimiz tarafından yayından kaldırıldı ve müşterilere gösterilmiyor.`,
+          `Gerekçe: ${reason}`,
+          `Sorunu giderdiğinde ${SUPPORT_ADDRESS} adresine yaz; ürün yeniden incelenir.`,
+        ],
+      }),
+    );
   }
 
   async sendProductRestored(to: string, productName: string): Promise<void> {
-    await this.safeSend({
-      to,
-      subject: `Renoda — ${productName} yeniden yayında`,
-      text: `${productName} ilanı yeniden müşterilere açıldı.`,
-    });
+    await this.deliver(
+      'product-restored',
+      this.compose(to, `Renoda — ${productName} yeniden yayında`, {
+        paragraphs: [`${productName} ilanı yeniden müşterilere açıldı.`],
+        action: { label: 'Ürünlerini gör', url: `${this.base('partner')}/vendor/products` },
+      }),
+    );
   }
 
   /** V19: invitation for a colleague to join a vendor team; the link is single-use and expires in 7 days. */
   async sendVendorInvite(to: string, name: string, companyName: string, inviterName: string, token: string): Promise<void> {
-    const url = `${this.base('partner')}/vendor-invite?token=${encodeURIComponent(token)}`;
-    await this.safeSend({
-      to,
-      subject: `Renoda — ${companyName} seni ekibine davet etti`,
-      text: `Merhaba ${name},\n\n${inviterName}, seni ${companyName} satıcı ekibine davet etti. Hesabını oluşturmak için bağlantıya tıkla (7 gün geçerli, tek kullanımlık):\n${url}\n\nBu daveti beklemiyorsan bu e-postayı yok sayabilirsin.`,
-    });
+    await this.deliver(
+      'vendor-invite',
+      this.compose(to, `Renoda — ${companyName} seni ekibine davet etti`, {
+        name,
+        paragraphs: [`${inviterName}, seni Renoda’da ${companyName} satıcı ekibine davet etti.`],
+        action: { label: 'Daveti kabul et', url: `${this.base('partner')}/vendor-invite?token=${encodeURIComponent(token)}` },
+        after: ['Bağlantı 7 gün geçerli ve tek kullanımlık. Bu daveti beklemiyorsan bu e-postayı yok sayabilirsin.'],
+      }),
+    );
   }
 
   /** A14: an invitation to the admin team (7 days, single use). */
   async sendAdminInvite(to: string, name: string, roleLabel: string, inviterName: string, token: string): Promise<void> {
-    const url = `${this.base('admin')}/admin-invite?token=${encodeURIComponent(token)}`;
-    await this.safeSend({
-      to,
-      subject: 'Renoda — yönetim paneline davet edildin',
-      text: `Merhaba ${name},
-
-${inviterName}, seni Renoda yönetim ekibine "${roleLabel}" rolüyle davet etti. Hesabını oluşturmak için bağlantıya tıkla (7 gün geçerli, tek kullanımlık):
-${url}
-
-Bu daveti beklemiyorsan bu e-postayı yok sayabilirsin.`,
-    });
+    await this.deliver(
+      'admin-invite',
+      this.compose(to, 'Renoda — yönetim paneline davet edildin', {
+        name,
+        paragraphs: [`${inviterName}, seni Renoda yönetim ekibine "${roleLabel}" rolüyle davet etti.`],
+        action: { label: 'Daveti kabul et', url: `${this.base('admin')}/admin-invite?token=${encodeURIComponent(token)}` },
+        after: ['Bağlantı 7 gün geçerli ve tek kullanımlık. Bu daveti beklemiyorsan bu e-postayı yok sayabilirsin.'],
+      }),
+    );
   }
 
   /** A24 "Uyarı gönder": a written warning about the account's behaviour. */
   async sendAccountWarning(to: string, name: string, note: string): Promise<void> {
-    await this.safeSend({
-      to,
-      subject: 'Renoda — hesabınla ilgili uyarı',
-      text: `Merhaba ${name},
-
-Hesabının kullanımıyla ilgili bir uyarı aldın:
-
-${note}
-
-Tekrarlanması hâlinde hesabın geçici olarak askıya alınabilir. Sorularınız için bize yazabilirsiniz.`,
-    });
+    await this.deliver(
+      'account-warning',
+      this.compose(to, 'Renoda — hesabınla ilgili uyarı', {
+        name,
+        paragraphs: ['Hesabının kullanımıyla ilgili bir uyarı aldın:', note, 'Tekrarlanırsa hesabın geçici olarak askıya alınabilir.'],
+      }),
+    );
   }
 
   /** A24 "Geçici askı": sign-in is blocked until the date (or until lifted). */
   async sendAccountSuspended(to: string, name: string, note: string, until: Date | null): Promise<void> {
     const end = until ? until.toLocaleString('tr-TR', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Istanbul' }) : null;
-    await this.safeSend({
-      to,
-      subject: 'Renoda — hesabın askıya alındı',
-      text: `Merhaba ${name},
-
-Hesabın ${end ? `${end} tarihine kadar` : 'bir sonraki karara kadar'} askıya alındı.
-
-Gerekçe: ${note}
-
-Bu sürede giriş yapamazsın. Sorularınız için bize yazabilirsiniz.`,
-    });
+    await this.deliver(
+      'account-suspended',
+      this.compose(to, 'Renoda — hesabın askıya alındı', {
+        name,
+        paragraphs: [`Hesabın ${end ? `${end} tarihine kadar` : 'bir sonraki karara kadar'} askıya alındı.`, `Gerekçe: ${note}`, 'Bu sürede giriş yapamazsın.'],
+      }),
+    );
   }
 
   /** A28 "Uyarı": the reported side of an inquiry thread is warned. */
   async sendMessageWarning(to: string, name: string, threadNumber: number, note: string): Promise<void> {
-    await this.safeSend({
-      to,
-      subject: `Renoda — #TLP-${String(threadNumber).padStart(5, '0')} görüşmesiyle ilgili uyarı`,
-      text: `Merhaba ${name},
-
-Bir görüşmedeki mesajların topluluk kurallarımıza uymadığı için uyarı aldın:
-
-${note}
-
-Tekrarlanması hâlinde görüşmeler kısıtlanabilir veya hesabın askıya alınabilir.`,
-    });
+    await this.deliver(
+      'message-warning',
+      this.compose(to, `Renoda — #TLP-${String(threadNumber).padStart(5, '0')} görüşmesiyle ilgili uyarı`, {
+        name,
+        paragraphs: [
+          'Bir görüşmedeki mesajların topluluk kurallarımıza uymadığı için uyarı aldın:',
+          note,
+          'Tekrarlanırsa görüşmelerin kısıtlanabilir veya hesabın askıya alınabilir.',
+        ],
+      }),
+    );
   }
 
   /** `role`: the recipient's role; the link opens on that role's own site (subdomains P2). */
-  async sendPasswordReset(to: string, name: string, token: string, role: Role): Promise<void> {
+  async sendPasswordReset(to: string, name: string, token: string, role: Role, locale = 'tr'): Promise<void> {
     const url = `${this.base(audienceForRole(role))}/reset-password?token=${encodeURIComponent(token)}`;
-    await this.safeSend({
-      to,
-      subject: 'Renoda — şifre sıfırlama',
-      text: `Merhaba ${name},\n\nŞifreni sıfırlamak için bağlantıya tıkla (30 dakika geçerli, tek kullanımlık):\n${url}\n\nBu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.`,
-    });
+    const en = locale === 'en';
+    await this.deliver(
+      'password-reset',
+      this.compose(
+        to,
+        en ? 'Renoda — reset your password' : 'Renoda — şifre sıfırlama',
+        en
+          ? { name, paragraphs: ['Someone asked to reset the password of your Renoda account.'], action: { label: 'Choose a new password', url }, after: ['The link is valid for 30 minutes and works once. If you did not ask for this, you can ignore this e-mail; your password stays the same.'] }
+          : { name, paragraphs: ['Renoda hesabının şifresini sıfırlamak için bir istek aldık.'], action: { label: 'Yeni şifre belirle', url }, after: ['Bağlantı 30 dakika geçerli ve tek kullanımlık. Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; şifren değişmez.'] },
+        en ? 'en' : 'tr',
+      ),
+    );
   }
 
   /** FR-MSG-03: new-message notification by e-mail (push is Second Increment). */
   async sendInquiryNotification(to: string, fromName: string, excerpt: string, threadId: string, recipient: 'user' | 'vendor'): Promise<void> {
     const path = recipient === 'vendor' ? `/vendor/inbox/${threadId}` : `/messages/${threadId}`;
-    await this.safeSend({
-      to,
-      subject: `Renoda — ${fromName} sana yazdı`,
-      text: `${fromName}:\n\n"${excerpt.slice(0, 300)}${excerpt.length > 300 ? '…' : ''}"\n\nCevaplamak için: ${this.base(recipient === 'vendor' ? 'partner' : 'web')}${path}`,
-    });
+    await this.deliver(
+      'inquiry',
+      this.compose(to, `Renoda — ${fromName} sana yazdı`, {
+        paragraphs: [`${fromName}:`, `“${excerpt.slice(0, 300)}${excerpt.length > 300 ? '…' : ''}”`],
+        action: { label: 'Cevapla', url: `${this.base(recipient === 'vendor' ? 'partner' : 'web')}${path}` },
+      }),
+    );
   }
 
   /**
    * M9-3D: the farewell mail to the address of an account that is being deleted (sent before the address is anonymised). Outside
    * production it only goes to the local sink (Mailpit) or nowhere (noop): a developer's database must never mail real addresses.
-   * The failure log never carries the address.
    */
   async sendAccountDeleted(to: string, name: string, hardDeleteAt: Date, locale: string): Promise<void> {
-    const { provider, smtpHost } = this.config.mail;
-    const local = ['localhost', '127.0.0.1', '::1'].includes(smtpHost);
-    if (!this.config.isProduction && !(provider === 'noop' || (provider === 'smtp' && local))) return;
+    if (!this.localOrProduction()) return;
     const en = locale === 'en';
     const date = hardDeleteAt.toISOString().slice(0, 10);
-    const hello = name.trim() ? (en ? `Hello ${name.trim()},` : `Merhaba ${name.trim()},`) : en ? 'Hello,' : 'Merhaba,';
-    try {
-      await this.mailer.send(
-        en
-          ? {
-              to,
-              subject: 'Renoda — your account was deleted',
-              text: `${hello}\n\nYour Renoda account was closed at your request and you were signed out everywhere. Your rooms, designs, object photos and generated 3D models are removed; the remaining records are erased for good by ${date}.\n\nIf this was not you, write to us right away.`,
-            }
-          : {
-              to,
-              subject: 'Renoda — hesabın silindi',
-              text: `${hello}\n\nRenoda hesabın isteğin üzerine kapatıldı ve tüm oturumların sonlandırıldı. Odaların, tasarımların, nesne fotoğrafların ve oluşturulan 3D modeller silindi; kalan kayıtlar en geç ${date} tarihinde kalıcı olarak silinecek.\n\nBu işlemi sen yapmadıysan hemen bize yaz.`,
+    await this.deliver(
+      'account-deleted',
+      en
+        ? this.compose(
+            to,
+            'Renoda — your account was deleted',
+            {
+              name,
+              paragraphs: [
+                `Your Renoda account was closed at your request and you were signed out everywhere. Your rooms, designs, object photos and generated 3D models are removed; the remaining records are erased for good by ${date}.`,
+                `If this was not you, write to ${SUPPORT_ADDRESS} right away.`,
+              ],
             },
-      );
-    } catch (err) {
-      this.log.error({ err: (err as Error).message.replaceAll(to, '<address>') }, 'account-deleted mail failed');
-    }
+            'en',
+          )
+        : this.compose(to, 'Renoda — hesabın silindi', {
+            name,
+            paragraphs: [
+              `Renoda hesabın isteğin üzerine kapatıldı ve tüm oturumların sonlandırıldı. Odaların, tasarımların, nesne fotoğrafların ve oluşturulan 3D modeller silindi; kalan kayıtlar en geç ${date} tarihinde kalıcı olarak silinecek.`,
+              `Bu işlemi sen yapmadıysan hemen ${SUPPORT_ADDRESS} adresine yaz.`,
+            ],
+          }),
+    );
   }
 
   /**
    * M3: a sign-in from a device this account has not used in the last 90 days. Same rule as {@link sendAccountDeleted} outside
    * production (only the local sink or nowhere). Carries no address, no IP and no link that signs anyone in; the link opens the
-   * page with the session list. The failure log never carries the address.
+   * page with the session list.
    */
   async sendNewDeviceSignIn(
     to: string,
@@ -259,30 +326,36 @@ Tekrarlanması hâlinde görüşmeler kısıtlanabilir veya hesabın askıya al�
     info: { at: Date; device: string; country: string | null; settingsPath: string; role: Role },
     locale: string,
   ): Promise<void> {
-    const { provider, smtpHost } = this.config.mail;
-    const local = ['localhost', '127.0.0.1', '::1'].includes(smtpHost);
-    if (!this.config.isProduction && !(provider === 'noop' || (provider === 'smtp' && local))) return;
+    if (!this.localOrProduction()) return;
     const en = locale === 'en';
     const when = info.at.toLocaleString(en ? 'en-GB' : 'tr-TR', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Istanbul' });
     const url = `${this.base(audienceForRole(info.role))}${info.settingsPath}`;
-    const hello = name.trim() ? (en ? `Hello ${name.trim()},` : `Merhaba ${name.trim()},`) : en ? 'Hello,' : 'Merhaba,';
     const where = info.country ? (en ? ` (country: ${info.country})` : ` (ülke: ${info.country})`) : '';
-    const message = en
-      ? {
-          to,
-          subject: 'Renoda — new sign-in to your account',
-          text: `${hello}\n\nYour Renoda account was signed in from a new device: ${info.device}${where}, ${when} (Istanbul time).\n\nIf this was you, there is nothing to do. If not, change your password now and close the sessions you do not recognise: ${url}`,
-        }
-      : {
-          to,
-          subject: 'Renoda — hesabına yeni bir cihazdan giriş yapıldı',
-          text: `${hello}\n\nRenoda hesabına yeni bir cihazdan giriş yapıldı: ${info.device}${where}, ${when} (İstanbul saati).\n\nBu sensen bir şey yapmana gerek yok. Sen değilsen hemen şifreni değiştir ve tanımadığın oturumları kapat: ${url}`,
-        };
-    try {
-      await this.mailer.send(message);
-    } catch (err) {
-      this.log.error({ err: (err as Error).message.replaceAll(to, '<address>') }, 'new-device mail failed');
-    }
+    await this.deliver(
+      'new-device',
+      en
+        ? this.compose(
+            to,
+            'Renoda — new sign-in to your account',
+            {
+              name,
+              paragraphs: [
+                `Your Renoda account was signed in from a new device: ${info.device}${where}, ${when} (Istanbul time).`,
+                'If this was you, there is nothing to do. If not, change your password now and close the sessions you do not recognise.',
+              ],
+              action: { label: 'Review my sessions', url },
+            },
+            'en',
+          )
+        : this.compose(to, 'Renoda — hesabına yeni bir cihazdan giriş yapıldı', {
+            name,
+            paragraphs: [
+              `Renoda hesabına yeni bir cihazdan giriş yapıldı: ${info.device}${where}, ${when} (İstanbul saati).`,
+              'Bu sensen bir şey yapmana gerek yok. Sen değilsen hemen şifreni değiştir ve tanımadığın oturumları kapat.',
+            ],
+            action: { label: 'Oturumlarımı gör', url },
+          }),
+    );
   }
 
   /** The link base for a mail audience; unset partner/admin URLs fall back to WEB_PUBLIC_URL (today's links). */
@@ -290,11 +363,58 @@ Tekrarlanması hâlinde görüşmeler kısıtlanabilir veya hesabın askıya al�
     return this.config.publicUrlFor(audience);
   }
 
-  private async safeSend(message: Parameters<MailerPort['send']>[0]): Promise<void> {
+  /** Outside production the guarded mails go only to a local sink (SMTP on loopback) or nowhere (noop). */
+  private localOrProduction(): boolean {
+    const { provider, smtpHost } = this.config.mail;
+    const local = ['localhost', '127.0.0.1', '::1'].includes(smtpHost);
+    return this.config.isProduction || provider === 'noop' || (provider === 'smtp' && local);
+  }
+
+  /** Plain text and plain HTML from one content; every value from people or records is escaped in the HTML part. */
+  private compose(to: string, subject: string, c: Content, locale: Locale = 'tr'): MailMessage {
+    const name = c.name?.trim();
+    const greeting = c.name === null ? null : name ? (locale === 'en' ? `Hello ${name},` : `Merhaba ${name},`) : locale === 'en' ? 'Hello,' : 'Merhaba,';
+    const before = [...(greeting ? [greeting] : []), ...c.paragraphs];
+    const after = c.after ?? [];
+    const footer = FOOTER[locale];
+    const text = [
+      ...before,
+      ...(c.action ? [`${c.action.label}: ${c.action.url}`] : []),
+      ...after,
+      ['—', ...footer].join('\n'),
+    ].join('\n\n');
+    const p = (s: string) => `<p style="margin:0 0 16px">${escape(s).replace(/\n/g, '<br>')}</p>`;
+    const button = c.action
+      ? `<p style="margin:0 0 16px"><a href="${escape(c.action.url)}" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">${escape(c.action.label)}</a></p>` +
+        `<p style="margin:0 0 16px;font-size:13px;color:#6b7280">${locale === 'en' ? 'If the button does not work, open this address:' : 'Düğme çalışmazsa bu adresi aç:'}<br>${escape(c.action.url)}</p>`
+      : '';
+    const html =
+      `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><title>${escape(subject)}</title></head>` +
+      `<body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5">` +
+      `<div style="max-width:560px;margin:0 auto">` +
+      `<p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p>` +
+      before.map(p).join('') +
+      button +
+      after.map(p).join('') +
+      `<hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px">` +
+      `<p style="margin:0;font-size:12px;color:#6b7280">${footer.map(escape).join('<br>')}</p>` +
+      `</div></body></html>`;
+    return { to, subject, text, html };
+  }
+
+  /**
+   * The one place a mail leaves: skipped (and logged without the address) when bounce tracking marked the address
+   * undeliverable, otherwise handed to the provider. Never throws.
+   */
+  private async deliver(kind: string, message: MailMessage): Promise<void> {
     try {
+      if (await this.suppressions?.shouldSkip(message.to)) {
+        this.log.warn({ kind, ref: this.suppressions!.ref(message.to) }, 'mail skipped: address marked undeliverable');
+        return;
+      }
       await this.mailer.send(message);
     } catch (err) {
-      this.log.error({ to: message.to, subject: message.subject, err }, 'mail send failed');
+      this.log.error({ kind, err: ((err as Error)?.message ?? String(err)).replaceAll(message.to, '<address>') }, 'mail send failed');
     }
   }
 }

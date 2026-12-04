@@ -122,6 +122,7 @@
     "user_free": "Ücretsiz",
     "user_premium_monthly": "Premium (Aylık)",
     "user_premium_annual": "Premium (Yıllık)",
+    "vendor_application": "Başvuru",
     "vendor_free": "Satıcı Başlangıç",
     "vendor_pro_monthly": "Satıcı Pro (Aylık)",
     "vendor_pro_annual": "Satıcı Pro (Yıllık)"
@@ -2044,6 +2045,10 @@
       "manage": "Yönet",
       "openInvites": "Açık davetler",
       "inviteExpired": "Süresi doldu",
+      "undeliverable": "Bu adrese mail ulaşmıyor",
+      "undeliverableHint": "Gönderilen mail geri döndü veya alıcı şikâyet etti; bu adrese yeni mail gönderilmiyor.",
+      "undeliverableClear": "İşareti kaldır",
+      "undeliverableConfirm": "Adres artık mail alabiliyor mu? İşaret kaldırılınca mailler yeniden gönderilir. Resend panelindeki engel listesinden (Suppressions) de kaldırılmalı.",
       "inviteUntil": "{{date}} tarihine kadar",
       "resend": "Yeniden davet et",
       "revoke": "Geri al",
@@ -7799,7 +7804,22 @@
     "toSettings": "Ekip ve bildirim ayarlarına git",
     "errors": {
       "PLAN_UNKNOWN": "Bu plan bulunamadı.",
-      "VENDOR_OWNER_ONLY": "Planı yalnızca hesap sahibi değiştirebilir."
+      "VENDOR_OWNER_ONLY": "Planı yalnızca hesap sahibi değiştirebilir.",
+      "PLAN_APPLICATION_PENDING": "Başvurun sürerken plan seçilemez. Listeleme koşulları ayrıca bildirilecek."
+    },
+    "application": {
+      "title_pending": "Başvurun inceleniyor",
+      "title_approved": "Başvurun onaylandı",
+      "title_closed": "Listeleme açık değil",
+      "terms": "Listeleme koşulları ayrıca bildirilecek. Şu an bir plan seçmen ya da ödeme yapman gerekmiyor.",
+      "body_pending": "Ekibimiz başvurunu inceliyor; sonucu e-postayla bildireceğiz. Bu sürede mağaza bilgilerini ve belgelerini hazırlayabilirsin.",
+      "body_approved": "Ürün yayınlama, listeleme koşulları netleştiğinde açılacak. Koşulları sana ayrıca yazacağız.",
+      "body_closed": "Hesabının durumu için genel bakış sayfasına bak.",
+      "card": "Başvuru aşamasında",
+      "listingsClosed": "Henüz açık değil",
+      "toHome": "Genel bakışa dön",
+      "subtitle": "Başvurunun durumu ve listeleme koşulları.",
+      "bannerApproved": "Hesabın onaylandı. Ürün yayınlama, listeleme koşulları netleştiğinde açılacak."
     }
   },
   "vendorTeam": {

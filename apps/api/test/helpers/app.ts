@@ -7,7 +7,9 @@ import { resolve } from 'node:path';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { configureBodyParsers } from '../../src/body-parsers';
+import { configureCors } from '../../src/common/cors';
 import { HttpExceptionFilter } from '../../src/common/http-exception.filter';
+import { AppConfigService } from '../../src/config/app-config.service';
 import { NoopMailer } from '../../src/mail/adapters';
 import { MailerPort } from '../../src/mail/mailer.port';
 import { PrismaService } from '../../src/prisma/prisma.service';
@@ -28,8 +30,15 @@ export interface TestApp {
   close: () => Promise<void>;
 }
 
-/** Boots AppModule against DATABASE_URL; use the isolated e2e DB/Redis from docs/ops/mobile.md. */
-export async function createTestApp(overrides: { token: InjectionToken; useValue: unknown }[] = []): Promise<TestApp> {
+/**
+ * Boots AppModule against DATABASE_URL; use the isolated e2e DB/Redis from docs/ops/mobile.md.
+ * `cors: true` adds main.ts's CORS middleware (subdomains P3b), so preflights and `Access-Control-*` headers are tested for real.
+ * Off by default: the other suites keep the app they were written against.
+ */
+export async function createTestApp(
+  overrides: { token: InjectionToken; useValue: unknown }[] = [],
+  options: { cors?: boolean } = {},
+): Promise<TestApp> {
   const problems = e2eGuardProblems(process.env, 'global');
   if (problems.length) throw new Error(`e2e refused (run: node test/run-e2e-m9.cjs <files>): ${problems.join('; ')}`);
   const builder = Test.createTestingModule({ imports: [AppModule] });
@@ -38,6 +47,7 @@ export async function createTestApp(overrides: { token: InjectionToken; useValue
   const app = moduleRef.createNestApplication({ logger: false, bodyParser: false });
   app.use(cookieParser());
   configureBodyParsers(app);
+  if (options.cors) configureCors(app, app.get(AppConfigService));
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   app.useGlobalFilters(new HttpExceptionFilter());
@@ -74,7 +84,16 @@ export async function registerUser(t: TestApp, overrides: Partial<{ name: string
   return { ...body, accessToken: res.body.accessToken as string, refreshToken: res.body.refreshToken as string };
 }
 
-export async function registerVendor(t: TestApp, companyName = `Test Vendor ${unique('')}`) {
+/**
+ * Registers a vendor through the public sign-up. Since P7 (D3) a sign-up lands on the zero-listing application plan;
+ * the suites that publish listings model a vendor that has a plan, so by default the helper moves it to the platform
+ * plan (`vendor_free`) in the database, as an operator would. `{ plan: 'application' }` keeps the sign-up as is.
+ */
+export async function registerVendor(
+  t: TestApp,
+  companyName = `Test Vendor ${unique('')}`,
+  options: { plan?: 'application' | 'platform' } = {},
+) {
   const body = {
     name: 'Vendor Contact',
     email: `${unique('vendor')}@test.local`,
@@ -92,6 +111,10 @@ export async function registerVendor(t: TestApp, companyName = `Test Vendor ${un
     },
   };
   const res = await t.http().post('/api/v1/auth/register-vendor').send(body).expect(201);
+  if ((options.plan ?? 'platform') === 'platform') {
+    const plan = await t.prisma.planDefinition.findUniqueOrThrow({ where: { code: 'vendor_free' }, select: { id: true } });
+    await t.prisma.vendorProfile.updateMany({ where: { user: { email: body.email } }, data: { planId: plan.id } });
+  }
   return { ...body, accessToken: res.body.accessToken as string, refreshToken: res.body.refreshToken as string };
 }
 

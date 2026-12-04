@@ -9,6 +9,7 @@ import { cn } from '../../lib/cn';
 import { useVendorAccess } from '../../vendor/access';
 import {
   type PlanCard,
+  type PlanOverview,
   type QuotaKey,
   useSwitchPlan,
   useVendorPlan,
@@ -61,8 +62,11 @@ export function VendorPlanPage() {
           <h1 className="text-[32px] font-bold leading-10 tracking-tight text-ink-950">
             {t('vendorPlan.title')}
           </h1>
-          <p className="text-sm text-ink-500">{t('vendorPlan.subtitle')}</p>
+          <p className="text-sm text-ink-500">
+            {t(data?.application ? 'vendorPlan.application.subtitle' : 'vendorPlan.subtitle')}
+          </p>
         </div>
+        {!data?.application && (
         <Button
           size="sm"
           disabled={!isOwner || !canWrite}
@@ -71,6 +75,7 @@ export function VendorPlanPage() {
         >
           {t('vendorPlan.change')}
         </Button>
+        )}
       </div>
 
       {plan.isError && (
@@ -83,9 +88,11 @@ export function VendorPlanPage() {
       )}
       {plan.isPending && <p className="text-sm text-ink-500">{t('common.loading')}</p>}
       {change.isError && <Alert tone="danger">{errorText(change.error)}</Alert>}
-      {!isOwner && data && <Alert tone="info">{t('vendorPlan.ownerOnly')}</Alert>}
+      {!isOwner && data && !data.application && <Alert tone="info">{t('vendorPlan.ownerOnly')}</Alert>}
 
-      {data && (
+      {data?.application && <ApplicationState status={data.vendorStatus} />}
+
+      {data && !data.application && (
         <>
           <div
             ref={cards}
@@ -209,6 +216,33 @@ export function VendorPlanPage() {
           </p>
         </>
       )}
+    </section>
+  );
+}
+
+/**
+ * P7 (D3): an applicant is offered no plan and no price. Listing terms are written separately once the company is
+ * incorporated, so the page only says where the application stands.
+ */
+function ApplicationState({ status }: { status: PlanOverview['vendorStatus'] }) {
+  const { t } = useTranslation();
+  const key = status === 'PENDING' ? 'pending' : status === 'APPROVED' ? 'approved' : 'closed';
+  return (
+    <section
+      className="rounded-xl border border-ink-200 bg-white p-6"
+      data-testid="plan-application"
+      aria-labelledby="plan-application-title"
+    >
+      <h2 id="plan-application-title" className="text-xl font-semibold text-ink-950">
+        {t(`vendorPlan.application.title_${key}`)}
+      </h2>
+      <p className="mt-2 text-sm text-ink-700">{t('vendorPlan.application.terms')}</p>
+      <p className="mt-2 text-sm text-ink-500">{t(`vendorPlan.application.body_${key}`)}</p>
+      <p className="mt-5 text-xs text-ink-500">
+        <Link to="/vendor" className="font-semibold text-emerald-600 hover:underline">
+          {t('vendorPlan.application.toHome')}
+        </Link>
+      </p>
     </section>
   );
 }

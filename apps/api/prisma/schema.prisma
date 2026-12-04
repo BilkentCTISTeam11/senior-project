@@ -424,6 +424,9 @@ model PlanDefinition {
   /// Visual searches that may hit a vendor's products per month (V27); null = unlimited.
   visualSearchQuota Int?       @map("visual_search_quota")
   isDefault       Boolean      @default(false) @map("is_default")
+  /// P7 (D3): false keeps the plan off the public plan list and the vendor plan cards (`vendor_free` for imported and
+  /// platform vendors, `vendor_application` for vendors waiting for approval). A vendor still sees its own current plan.
+  isPublic        Boolean      @default(true) @map("is_public")
   sortOrder       Int          @default(0) @map("sort_order")
   createdAt       DateTime     @default(now()) @map("created_at")
 
@@ -3104,4 +3107,36 @@ model ModularSystemProduct {
   @@index([productId])
   @@index([variantId])
   @@map("modular_system_products")
+}
+
+// ───────────────────────────── Mail delivery (bounce tracking) ─────────────────────────────
+
+/// Addresses the mail provider reported as undeliverable: a hard bounce, a spam complaint or a provider-side suppression
+/// (Resend webhook, MAIL_BOUNCE_TRACKING=on). While a row exists, mails to that address are skipped and logged instead of
+/// sent. Minimal data: the SHA-256 of the normalised (trimmed, lower-case) address, never the address itself, and no bounce
+/// message text (it can quote the address). An admin clears a mark (audited) by deleting the row.
+model MailSuppression {
+  emailSha256 String   @id @map("email_sha256")
+  /// bounce | complaint | suppressed
+  reason      String
+  /// The provider's coarse classification, e.g. `Permanent/NoEmail` or `OnAccountSuppressionList`.
+  detail      String?
+  /// The webhook event id (svix-id) that created or last updated the mark.
+  lastEventId String   @map("last_event_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("mail_suppressions")
+}
+
+/// Webhook deliveries already handled, by the provider's event id (svix-id), so a retried delivery is answered without being
+/// applied twice. No personal data: id, type and time only.
+model MailWebhookEvent {
+  id         String   @id
+  provider   String
+  type       String
+  receivedAt DateTime @default(now()) @map("received_at")
+
+  @@index([receivedAt])
+  @@map("mail_webhook_events")
 }

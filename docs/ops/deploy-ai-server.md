@@ -41,10 +41,11 @@ The domain `renoda.app` is registered with Cloudflare Registrar, so its DNS is a
    forwards; there are no mailboxes to sign in to.
 3. **R2**: create the bucket `renoda-demo`. Settings → _Custom Domains_ → `assets.renoda.app`.
    _Manage API tokens_ → create a token for this bucket and note the access key, secret and the
-   S3 endpoint. The API applies the bucket's CORS rule from `CORS_ORIGINS` on every start (the
+   S3 endpoint. The API applies the bucket's CORS rule from `ASSET_CORS_ORIGINS` (unset = `CORS_ORIGINS`) on every start (the
    editor loads GLBs with XHR); that needs an **Admin Read & Write** token. With an _Object Read &
    Write_ token, add the rule by hand instead: origins `https://renoda.app` and
-   `https://m.renoda.app`, methods `GET`, `HEAD`.
+   `https://m.renoda.app`, methods `GET`, `HEAD` (with the partner and admin hosts also `https://partner.renoda.app` and
+   `https://admin.renoda.app`; keep the same list in `ASSET_CORS_ORIGINS`).
    Create a second bucket `renoda-backups` for database dumps: no custom domain, public access
    (r2.dev) left disabled, a lifecycle rule that deletes objects after 30 days and a bucket lock
    rule that keeps them for 7 days (an Admin token used by the API covers every bucket, so the

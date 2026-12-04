@@ -11,6 +11,11 @@ import { Refusal } from './refusal';
  * bootstrap (`src/bootstrap/cli.ts`), so the two cannot drift. Registration needs the default END_USER and VENDOR
  * plan (`AuthService.defaultPlan`), the importer needs `vendor_free`.
  */
+
+/** P7 (D3): the default VENDOR plan of a self-registered vendor; zero listings, the account waits for approval. */
+export const VENDOR_APPLICATION_PLAN = 'vendor_application';
+/** The plan of the imported and platform vendors (catalogue importer, platform line owner). Not public. */
+export const VENDOR_PLATFORM_PLAN = 'vendor_free';
 export type PlanDefinitionSeed = Omit<
   Prisma.PlanDefinitionUncheckedCreateInput,
   'id' | 'createdAt'
@@ -97,7 +102,25 @@ export function planDefinitions(env: NodeJS.ProcessEnv = process.env): PlanDefin
       sortOrder: 2,
     },
     {
-      code: 'vendor_free',
+      // P7 (D3): what a self-registered vendor gets. Not a plan offer: nothing to list, no AI, no model requests,
+      // hidden from every plan list. Explicit zeros, because null means unlimited.
+      code: VENDOR_APPLICATION_PLAN,
+      audience: PlanAudience.VENDOR,
+      name: 'Başvuru',
+      period: PlanPeriod.NONE,
+      price: 0,
+      listingQuota: 0,
+      modelQuota: 0,
+      aiEnabled: false,
+      aiAllowance: 0,
+      visualSearchQuota: 0,
+      isDefault: true,
+      isPublic: false,
+      sortOrder: -1,
+    },
+    {
+      // Imported and platform vendors only (the catalogue importer, the platform line owner). Never offered.
+      code: VENDOR_PLATFORM_PLAN,
       audience: PlanAudience.VENDOR,
       name: 'Satıcı Başlangıç',
       period: PlanPeriod.NONE,
@@ -107,7 +130,8 @@ export function planDefinitions(env: NodeJS.ProcessEnv = process.env): PlanDefin
       aiEnabled: true,
       aiAllowance: 10,
       visualSearchQuota: 100,
-      isDefault: true,
+      isDefault: false,
+      isPublic: false,
       sortOrder: 0,
     },
     {
@@ -154,8 +178,15 @@ export function planDefinitionProblems(plans: readonly PlanDefinitionSeed[]): st
     if (defaults.length !== 1)
       problems.push(`${audience} needs exactly one default plan, found ${defaults.length}`);
   }
-  if (!codes.has('vendor_free'))
+  if (!codes.has(VENDOR_PLATFORM_PLAN))
     problems.push('vendor_free is missing (the catalogue importer needs it)');
+  // D3: no free plan is offered and a sign-up is an application, so the VENDOR default must be the application plan.
+  const vendorDefault = plans.find((p) => p.audience === PlanAudience.VENDOR && p.isDefault);
+  if (vendorDefault && vendorDefault.code !== VENDOR_APPLICATION_PLAN)
+    problems.push(`the VENDOR default must be ${VENDOR_APPLICATION_PLAN}, found ${vendorDefault.code}`);
+  for (const p of plans)
+    if (p.isDefault && p.audience === PlanAudience.VENDOR && (p.isPublic ?? true))
+      problems.push(`${p.code} is the VENDOR default and must not be public`);
   return problems;
 }
 

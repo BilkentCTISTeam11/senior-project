@@ -53,6 +53,8 @@ const config: ExpoConfig = {
   extra: {
     apiUrl: process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000/api/v1',
     webUrl: process.env.EXPO_PUBLIC_WEB_URL ?? 'http://localhost:5173',
+    // P9: partner site for "Satıcı ol". Unset or empty = today's in-app vendor registration.
+    partnerUrl: process.env.EXPO_PUBLIC_PARTNER_URL || undefined,
   },
 };
 

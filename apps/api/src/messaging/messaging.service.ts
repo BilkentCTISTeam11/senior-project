@@ -130,7 +130,8 @@ export class MessagingService {
     });
     void this.mail.sendInquiryNotification(
       vendor.user.email,
-      sender?.name ?? user.email,
+      // Never the customer's address: the vendor sees the name only.
+      sender?.name?.trim() || 'Bir müşteri',
       input.body,
       thread.id,
       'vendor',
