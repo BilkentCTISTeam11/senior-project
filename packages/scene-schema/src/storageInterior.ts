@@ -37,6 +37,11 @@ export const StorageZoneSchema = z
     front: StorageZoneFrontSchema,
     /** `false`: this zone's LED strip is left out while the interior's `led` is on. Absent = lit; editors write `false` or drop the key. */
     led: z.boolean().optional(),
+    /**
+     * SHELVES: single cells switched off, a bit mask counted from the top (bit 0 = the cell under the zone top, bit i = under the
+     * i-th shelf from the top). Absent = every cell lit. Bits past the zone's shelf count are ignored; `led: false` turns all off.
+     */
+    ledOff: z.number().int().min(1).max(511).optional(),
   })
   .strict();
 export type StorageZone = z.infer<typeof StorageZoneSchema>;
@@ -66,7 +71,7 @@ export function storageInteriorSizeIssues(interior: { bays: readonly { zones: re
 
 /**
  * Left to right. At most `STORAGE_BAYS_MAX` bays, `STORAGE_ZONES_TOTAL_MAX` zones and `STORAGE_INTERIOR_MAX_BYTES` bytes.
- * `led` (CV3-09r-6): the priced LED strip option, a thin strip at the top of every shelf and hanging zone (a zone's own `led: false` leaves its strip out). Absent = off
+ * `led` (CV3-09r-6): the priced LED strip option, a thin strip at the top of every hanging zone and of every cell of a shelf zone (a zone's `led: false` leaves its strips out, `ledOff` single cells). Absent = off
  * (saved scenes without it parse unchanged); editors write `true` or drop the key, never `false`.
  */
 export const StorageInteriorSchema = z

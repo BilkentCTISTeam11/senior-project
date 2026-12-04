@@ -116,6 +116,11 @@ describe('CV3-09 per-zone LED switch', () => {
     expect(StorageInteriorSchema.parse({ bays: [{ zones: [zone] }] }).bays[0]!.zones[0]).not.toHaveProperty('led');
     expect(StorageInteriorSchema.safeParse({ bays: [{ zones: [{ ...zone, led: 'off' }] }] }).success).toBe(false);
   });
+  it('a zone takes an optional cell mask `ledOff` (1..511)', () => {
+    const zone = { kind: 'SHELVES', n: 3, front: 'OPEN' };
+    const parse = (ledOff: unknown) => StorageInteriorSchema.safeParse({ led: true, bays: [{ zones: [{ ...zone, ledOff }] }] }).success;
+    expect([parse(1), parse(511), parse(0), parse(512), parse(1.5), parse([1])]).toEqual([true, true, false, false, false, false]);
+  });
 });
 
 describe('CV3-09a capability custom-furniture-v3 (§3.5)', () => {
