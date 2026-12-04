@@ -331,6 +331,26 @@ A lighter, slightly rounded band along every panel edge, drawn in the fragment s
 - Per section: `StorageZone.led: false` leaves that zone's strip out of geometry, price, glow and Render while `interior.led` stays the master.
   A strip belongs to a zone (shelf or hanging section), not to each shelf board inside a zone.
 
+### 6g.2 Owner decision (2026-12-04): a strip under every shelf level
+
+Supersedes "one strip per shelf zone" in 6g and 6g.1 (hanging zones keep one; drawer zones and the top box none; corner none).
+
+- Geometry: a shelf zone with `n` shelves has `n + 1` strips (under its top and under each shelf board), any front. Keys `led-b1z2` (top),
+  `led-b1z2-c2` ... counted from the top. All lit by default, so saved designs with `led: true` now show and price more strips.
+- Schema (optional, no DB migration): `StorageZone.ledOff`, an integer 1..511, bit i = level i from the top switched off. `led: false`
+  still turns the whole zone off. The engine ignores bits past the shelf count.
+- Edits (`storageInterior.ts`): `setCellLed`; levels are numbered from the top, so a new shelf appears lit at the bottom and a removed one
+  drops the bottom bit. All levels off is stored as `led: false` (so adding shelves then keeps the zone off). Changing the kind drops the mask.
+- Editor: "all LEDs of this section" checkbox (half set when partly lit) and one 44 px button per level, "1 · top" to "N · bottom", TR and EN.
+- Price: unchanged rule (metres of lit strip x 450 TL). Default 0.9 m bookcase with 4 shelves: 0.844 m before, 4.22 m now, about 380 TL to
+  1,899 TL. The hidden-LED switch still counts modules, not strips.
+- Glow: the 24-strip uniform loop is replaced by one column per bay with its levels in a 72 x 6 float texture, found by bisection (at most 7
+  fetches per column the fragment is in). Capacity is the schema's maximum, so no strip is dropped. No light, no extra draw call.
+- Checked on the Mac GPU (headless, temporary harness, closed open-front units): 5 strips, two levels off, a dark filled bookcase, and 4 bays
+  with 48 strips. Frame time about 1.1 to 1.7 ms with or without LED (within noise); LED adds one draw call and 12 triangles per strip.
+- Limits: Render view and phones not checked by eye; the glow does not light the books (their own material); `STORAGE_INTERIOR_MAX_BYTES`
+  (1536) is unchanged, so an extremely large interior with many masks can be refused with the size message.
+
 ## 6h. 09r-7 as built (2026-12-01): glass and mirror
 
 Kitchen and storage glass share `createCabinetMaterial`, so both got the upgrade.
