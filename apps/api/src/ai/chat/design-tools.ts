@@ -28,6 +28,7 @@ const fitInput = designInput.extend({ productId: id });
 /** An empty string or empty list from the model means "not given". */
 const given = (value: unknown) => (value === '' || (Array.isArray(value) && value.length === 0) ? undefined : value);
 const rearrangeInput = designInput.extend({
+  arrangeVariant: z.literal('different').optional().describe('Only when the user explicitly wants a different arrangement. Omit for generic logical arrangement.'),
   note: z.string().trim().max(200).optional(),
   addProductIds: z.preprocess(given, z.array(id).max(12).refine((ids) => new Set(ids).size <= 6).optional()).optional(),
 });
@@ -312,7 +313,7 @@ export class ChatDesignTools {
           note: 'Pending card only: the wall changes when the user applies it in the editor. The scene has no free colour, so this is the nearest available paint (deltaE: 2 = just noticeable, 10 = clearly different shade). `match` is exact, close or rough: for a rough match tell the user plainly that the shade differs and offer to pick another.' }), placement };
       }
       if (name === 'propose_rearrange') {
-        const { note: givenNote, intent, moveItemIds: namedIds, moveTargets, moveReference, moveReferenceItemId: givenReferenceId, addProductIds } = rearrangeFullInput.parse(parsed.data);
+        const { note: givenNote, intent, arrangeVariant, moveItemIds: namedIds, moveTargets, moveReference, moveReferenceItemId: givenReferenceId, addProductIds } = rearrangeFullInput.parse(parsed.data);
         const fail = (error: string, extra: Record<string, unknown> = {}) => ({ content: untrustedData({ error, ...extra }), is_error: true });
         if (addProductIds?.length && !(namedIds || moveTargets)) {
           return fail('ADD_NEEDS_TARGETS', { hint: 'Use propose_placement to add products alone. For a combined change, name the existing item to move and include its move target.' });
@@ -360,7 +361,7 @@ export class ChatDesignTools {
         const asOpening = details.find((product) => product.opening);
         if (asOpening) return openingAsItem(asOpening.id);
         const products = details.map((product) => productCardWithQuantity(product, addProductIds ?? []));
-        const placement: Placement = { designId, kind: 'rearrange', products, ...(note ? { note } : {}), ...(seatingIntent ? { seatingIntent } : {}), ...(moveItemIds ? { moveItemIds } : {}), ...(moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}) };
+        const placement: Placement = { designId, kind: 'rearrange', products, ...(arrangeVariant ? { arrangeVariant } : {}), ...(note ? { note } : {}), ...(seatingIntent ? { seatingIntent } : {}), ...(moveItemIds ? { moveItemIds } : {}), ...(moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}) };
         return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
       }
       if (name === 'propose_remove') {

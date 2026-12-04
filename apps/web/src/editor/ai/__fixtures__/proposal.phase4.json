@@ -1,0 +1,608 @@
+{
+  "start": {
+    "schemaVersion": 1,
+    "roomId": "00000000-0000-4000-8000-000000000001",
+    "items": [
+      {
+        "id": "table",
+        "productId": "checklist-yemek-masasi-130",
+        "position": {
+          "x": 3.0500236564455734,
+          "y": 0,
+          "z": 3.0500011086463936
+        },
+        "rotationY": 1.5707963267948966,
+        "anchor": "FLOOR",
+        "origin": "MANUAL",
+        "variantId": null,
+        "assetVersion": 1
+      },
+      {
+        "id": "chair-1",
+        "productId": "checklist-sandalye-062",
+        "position": {
+          "x": 2.2301011073520574,
+          "y": 0,
+          "z": 3.37500166296959
+        },
+        "rotationY": 1.5707963267948966,
+        "anchor": "FLOOR",
+        "origin": "MANUAL",
+        "variantId": null,
+        "assetVersion": 1
+      },
+      {
+        "id": "chair-2",
+        "productId": "checklist-sandalye-062",
+        "position": {
+          "x": 2.2301011073520574,
+          "y": 0,
+          "z": 2.725000554323197
+        },
+        "rotationY": 1.5707963267948966,
+        "anchor": "FLOOR",
+        "origin": "MANUAL",
+        "variantId": null,
+        "assetVersion": 1
+      },
+      {
+        "id": "chair-3",
+        "productId": "checklist-sandalye-062",
+        "position": {
+          "x": 3.8699462055390894,
+          "y": 0,
+          "z": 3.37500166296959
+        },
+        "rotationY": -1.5707963267948966,
+        "anchor": "FLOOR",
+        "origin": "MANUAL",
+        "variantId": null,
+        "assetVersion": 1
+      },
+      {
+        "id": "chair-4",
+        "productId": "checklist-sandalye-062",
+        "position": {
+          "x": 3.8699462055390894,
+          "y": 0,
+          "z": 2.725000554323197
+        },
+        "rotationY": -1.5707963267948966,
+        "anchor": "FLOOR",
+        "origin": "MANUAL",
+        "variantId": null,
+        "assetVersion": 1
+      },
+      {
+        "id": "sofa",
+        "productId": "golden-sofa",
+        "position": {
+          "x": 1.25,
+          "y": 0,
+          "z": 6.021385658049382
+        },
+        "rotationY": -3.141592653589793,
+        "anchor": "FLOOR",
+        "origin": "MANUAL",
+        "variantId": null,
+        "assetVersion": 1
+      },
+      {
+        "id": "unit",
+        "productId": "checklist-tv-unitesi-176",
+        "position": {
+          "x": 2.7,
+          "y": 0,
+          "z": 0.20052563446410002
+        },
+        "rotationY": 0,
+        "anchor": "FLOOR",
+        "origin": "MANUAL",
+        "variantId": null,
+        "assetVersion": 1
+      },
+      {
+        "id": "tv",
+        "productId": "golden-tv",
+        "position": {
+          "x": 2.7,
+          "y": 0.5799346872472846,
+          "z": 0.20052563446410002
+        },
+        "rotationY": 0,
+        "anchor": "SURFACE",
+        "origin": "MANUAL",
+        "variantId": null,
+        "assetVersion": 1,
+        "parentItemId": "unit"
+      }
+    ],
+    "floor": {
+      "key": "floor/oak-light"
+    },
+    "defaultWall": {
+      "key": "wall/paint-white"
+    },
+    "walls": [],
+    "openings": [],
+    "lighting": {
+      "preset": "DAYLIGHT",
+      "fixtureItemId": null
+    }
+  },
+  "room": {
+    "schemaVersion": 1,
+    "source": "TEMPLATE",
+    "originClass": "C",
+    "floorPolygon": [
+      [
+        0,
+        0
+      ],
+      [
+        5,
+        0
+      ],
+      [
+        5,
+        6.5
+      ],
+      [
+        0,
+        6.5
+      ]
+    ],
+    "ceilingHeight": 2.7,
+    "openings": [
+      {
+        "id": "entry",
+        "wallIndex": 0,
+        "type": "DOOR",
+        "width": 0.9,
+        "height": 2.1,
+        "sillHeight": 0,
+        "offset": 0.9,
+        "swing": "INWARD_LEFT"
+      },
+      {
+        "id": "window",
+        "wallIndex": 2,
+        "type": "WINDOW",
+        "width": 1.2,
+        "height": 1.2,
+        "sillHeight": 0.9,
+        "offset": 2,
+        "swing": "NONE"
+      }
+    ],
+    "capturedObjects": [],
+    "raisedAreas": [],
+    "ceilingAreas": []
+  },
+  "products": [
+    {
+      "id": "golden-tv",
+      "slug": "golden-tv",
+      "name": "golden-tv",
+      "price": 10000,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "televizyon",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 0.906,
+      "depth": 0.298,
+      "height": 0.554,
+      "anchorType": "SURFACE",
+      "allowedAnchors": [
+        "SURFACE",
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-golden-tv",
+        "version": 1,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      },
+      "carriesItems": false
+    },
+    {
+      "id": "golden-sofa",
+      "slug": "golden-sofa",
+      "name": "golden-sofa",
+      "price": 10000,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "kanepe",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 1.987,
+      "depth": 0.956,
+      "height": 0.847,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-golden-sofa",
+        "version": 1,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      },
+      "carriesItems": false
+    },
+    {
+      "id": "checklist-yemek-masasi-130",
+      "slug": "checklist-yemek-masasi-130",
+      "name": "checklist-yemek-masasi-130",
+      "price": 12000,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "yemek-masasi",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 1.300002217292786,
+      "depth": 0.9000473128911449,
+      "height": 0.75,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-checklist-yemek-masasi-130",
+        "version": 1,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      },
+      "carriesItems": false
+    },
+    {
+      "id": "checklist-tv-unitesi-176",
+      "slug": "checklist-tv-unitesi-176",
+      "name": "checklist-tv-unitesi-176",
+      "price": 8000,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "tv-unitesi",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 1.759999990463256,
+      "depth": 0.40005126892820003,
+      "height": 0.5799346872472846,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-checklist-tv-unitesi-176",
+        "version": 1,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      },
+      "carriesItems": true
+    },
+    {
+      "id": "checklist-sandalye-062",
+      "slug": "checklist-sandalye-062",
+      "name": "checklist-sandalye-062",
+      "price": 3000,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "sandalye",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 0.5004116697358261,
+      "depth": 0.619797785295887,
+      "height": 0.9296399354934692,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-checklist-sandalye-062",
+        "version": 1,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      },
+      "carriesItems": false
+    }
+  ],
+  "core": {
+    "designId": "00000000-0000-4000-8000-000000000002",
+    "baseVersion": 1,
+    "mode": "PLACE_ONLY",
+    "summary": {
+      "roomType": null,
+      "style": [],
+      "title": "Yerleşim önerisi"
+    },
+    "scene": {
+      "schemaVersion": 1,
+      "roomId": "00000000-0000-4000-8000-000000000001",
+      "items": [
+        {
+          "id": "table",
+          "productId": "checklist-yemek-masasi-130",
+          "variantId": null,
+          "assetVersion": 1,
+          "position": {
+            "x": 2.5,
+            "y": 0,
+            "z": 4.875
+          },
+          "rotationY": 1.5707963267948966,
+          "anchor": "FLOOR",
+          "origin": "AI"
+        },
+        {
+          "id": "chair-1",
+          "productId": "checklist-sandalye-062",
+          "variantId": null,
+          "assetVersion": 1,
+          "position": {
+            "x": 3.179922549093516,
+            "y": 0,
+            "z": 5.175
+          },
+          "rotationY": -1.570796326794897,
+          "anchor": "FLOOR",
+          "origin": "AI"
+        },
+        {
+          "id": "chair-2",
+          "productId": "checklist-sandalye-062",
+          "variantId": null,
+          "assetVersion": 1,
+          "position": {
+            "x": 1.820077450906484,
+            "y": 0,
+            "z": 4.575
+          },
+          "rotationY": 1.5707963267948963,
+          "anchor": "FLOOR",
+          "origin": "AI"
+        },
+        {
+          "id": "chair-3",
+          "productId": "checklist-sandalye-062",
+          "variantId": null,
+          "assetVersion": 1,
+          "position": {
+            "x": 3.179922549093516,
+            "y": 0,
+            "z": 4.575
+          },
+          "rotationY": -1.570796326794897,
+          "anchor": "FLOOR",
+          "origin": "AI"
+        },
+        {
+          "id": "chair-4",
+          "productId": "checklist-sandalye-062",
+          "variantId": null,
+          "assetVersion": 1,
+          "position": {
+            "x": 1.820077450906484,
+            "y": 0,
+            "z": 5.175
+          },
+          "rotationY": 1.5707963267948963,
+          "anchor": "FLOOR",
+          "origin": "AI"
+        },
+        {
+          "id": "sofa",
+          "productId": "golden-sofa",
+          "variantId": null,
+          "assetVersion": 1,
+          "position": {
+            "x": 2.9,
+            "y": 0,
+            "z": 2.7080512689282
+          },
+          "rotationY": 3.141592653589793,
+          "anchor": "FLOOR",
+          "origin": "AI"
+        },
+        {
+          "id": "unit",
+          "productId": "checklist-tv-unitesi-176",
+          "variantId": null,
+          "assetVersion": 1,
+          "position": {
+            "x": 3.25,
+            "y": 0,
+            "z": 0.23002563446410002
+          },
+          "rotationY": 0,
+          "anchor": "FLOOR",
+          "origin": "AI"
+        },
+        {
+          "id": "tv",
+          "productId": "golden-tv",
+          "variantId": null,
+          "assetVersion": 1,
+          "position": {
+            "x": 3.25,
+            "y": 0.5799346872472846,
+            "z": 0.23002563446410002
+          },
+          "rotationY": 0,
+          "anchor": "SURFACE",
+          "parentItemId": "unit",
+          "origin": "AI"
+        }
+      ],
+      "floor": {
+        "key": "floor/oak-light"
+      },
+      "defaultWall": {
+        "key": "wall/paint-white"
+      },
+      "walls": [],
+      "openings": [],
+      "lighting": {
+        "preset": "DAYLIGHT",
+        "fixtureItemId": null
+      }
+    },
+    "aiItemIds": [
+      "table",
+      "chair-1",
+      "chair-2",
+      "chair-3",
+      "chair-4",
+      "sofa",
+      "unit",
+      "tv"
+    ],
+    "cost": {
+      "currency": "TRY",
+      "surfaceLines": [],
+      "lines": [
+        {
+          "itemId": "table",
+          "productId": "checklist-yemek-masasi-130",
+          "name": "checklist-yemek-masasi-130",
+          "variantName": null,
+          "unitPrice": 12000,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "chair-1",
+          "productId": "checklist-sandalye-062",
+          "name": "checklist-sandalye-062",
+          "variantName": null,
+          "unitPrice": 3000,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "chair-2",
+          "productId": "checklist-sandalye-062",
+          "name": "checklist-sandalye-062",
+          "variantName": null,
+          "unitPrice": 3000,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "chair-3",
+          "productId": "checklist-sandalye-062",
+          "name": "checklist-sandalye-062",
+          "variantName": null,
+          "unitPrice": 3000,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "chair-4",
+          "productId": "checklist-sandalye-062",
+          "name": "checklist-sandalye-062",
+          "variantName": null,
+          "unitPrice": 3000,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "sofa",
+          "productId": "golden-sofa",
+          "name": "golden-sofa",
+          "variantName": null,
+          "unitPrice": 10000,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "unit",
+          "productId": "checklist-tv-unitesi-176",
+          "name": "checklist-tv-unitesi-176",
+          "variantName": null,
+          "unitPrice": 8000,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "tv",
+          "productId": "golden-tv",
+          "name": "golden-tv",
+          "variantName": null,
+          "unitPrice": 10000,
+          "vendorId": "v1"
+        }
+      ],
+      "configuredLines": [],
+      "runLines": [],
+      "vendors": [
+        {
+          "vendorId": "v1",
+          "vendorSlug": "v1",
+          "companyName": "Vendor",
+          "itemCount": 8,
+          "subtotal": 52000
+        }
+      ],
+      "total": 52000,
+      "itemCount": 8,
+      "unpriced": []
+    },
+    "addedTotalTry": 0,
+    "band": null,
+    "slots": [],
+    "unplaced": [],
+    "warnings": [],
+    "unlitFixtureItemIds": [],
+    "unmet": [],
+    "openingResizes": [],
+    "notes": [
+      {
+        "kind": "COLOR_LIGHT",
+        "text": "Açık duvarlar ve sıcak beyaz ışık odayı daha geniş gösterir; tavan armatürünü loş ayarda kullanın."
+      },
+      {
+        "kind": "LAYOUT",
+        "text": "Kanepe ile orta sehpa arasında rahat bir geçiş, kapı önünde en az 90 cm boşluk bırakın."
+      },
+      {
+        "kind": "IDEA",
+        "text": "Okuma köşesi için kanepenin yanına bir lambader eklenebilir."
+      }
+    ]
+  },
+  "selected": "c:190840fd"
+}

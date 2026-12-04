@@ -103,7 +103,7 @@ function definedOf<T extends object>(o: T): Partial<T> {
 
 interface RawRun { edges: EdgeResult[]; legacy: GraphViolation[]; extras: GraphExtraViolation[]; unknownItems: number; groups: number }
 
-function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<QualityContext, 'room' | 'products' | 'scope' | 'seatingIntent'>, options: GraphOptions): RawRun {
+function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<GraphEvalContext, 'room' | 'products' | 'scope' | 'seatingIntent' | 'intendedSubjects'>, options: GraphOptions): RawRun {
   const polygon = ctx.room.floorPolygon;
   const pieces = buildPieces(scene, ctx.room, ctx.products);
   const all = [...pieces.values()];
@@ -140,7 +140,7 @@ function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<Quali
       const coffee = floorPiece(coffeeId);
       if (coffee) c.coffee = coffee;
       let focalId = g.focalId;
-      if (focalId === undefined && graph.focalBinding === 'deferred') {
+      if (!ctx.intendedSubjects && focalId === undefined && graph.focalBinding === 'deferred') {
         const best = bestViewFocal(anchor, sceneFocals);
         if (best) { focalId = best.item.id; edges.push(...virtualFocalEdges(g, best.item.id, c.seats.map((s) => s.item.id), coffeeId)); }
       }
@@ -159,6 +159,11 @@ function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<Quali
   const seatingCtx = [...gctx.values()].filter((c) => c.g.kind === 'seating' && c.anchor);
   for (const f of new Set(seatingCtx.map((c) => c.focal).filter((f): f is Piece => !!f))) {
     const claim = seatingCtx.filter((c) => c.focal === f);
+    if (ctx.intendedSubjects) {
+      // Group membership and focalId come from the reference hypothesis, independent of current viewing angles.
+      for (const c of claim) c.primary = true;
+      continue;
+    }
     const joined = claim.filter((c) => c.focalJoined);
     if (joined.length) { joined.forEach((c) => (c.primary = true)); continue; }
     const best = claim.map((c) => ({ c, a: Math.min(...c.seats.map((s) => viewAngle(s, f).off)) })).sort((x, y) => x.a - y.a)[0];
@@ -167,7 +172,7 @@ function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<Quali
   for (const c of seatingCtx) {
     if (!c.focal) continue;
     c.views = new Map(c.seats.map((s) => [s, viewAngle(s, c.focal!)]));
-    if (c.primary && intent !== 'conversation') c.viewer = pickViewer(c.anchor!, c.seats, c.views, A.floor);
+    if (c.primary && intent !== 'conversation') c.viewer = ctx.intendedSubjects ? c.anchor : pickViewer(c.anchor!, c.seats, c.views, A.floor);
   }
 
   // ---- 3. measures ---------------------------------------------------------------------------------------------------------------

@@ -2,7 +2,7 @@ import { evaluateLayoutQuality, footprintCorners, footprintOf, placedItemRotatio
 import type { PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { FakeAi, FakeUsage, uuid } from '../../src/ai/propose/__fixtures__/world';
 import { segmentHitsConvex } from '../../src/ai/propose/living-guard';
-import { inlineLayoutRunner, ProposalPipeline, type PipelineInput } from '../../src/ai/propose/pipeline';
+import { inlineLayoutRunner, ProposalPipeline, type PipelineInput, type LayoutRunner } from '../../src/ai/propose/pipeline';
 import { AiProposalFailedException } from '../../src/ai/propose/propose.errors';
 import type { ProposalTrace, StageTrace } from '../../src/ai/propose/proposal-trace';
 import { DEFAULT_OPTIONS } from '../../src/ai/propose/stage-runner';
@@ -183,10 +183,11 @@ export interface Run {
   requests: RelationsRequestRow[][];
   /** Response warning codes (AI-32: LAYOUT_QUALITY_FLOOR when the enforced gate could not resolve a floor violation). */
   warnings: string[];
+  core?: Awaited<ReturnType<ProposalPipeline['run']>>;
 }
 
 /** `observe: false` runs without any observer (no proposal or stage events; shadow modes then behave as off). */
-export function runCase(id: string, start: BenchItem[], script: Script, flags: FlagState, opts: { observe?: boolean } = {}): Promise<Run> {
+export function runCase(id: string, start: BenchItem[], script: Script, flags: FlagState, opts: { observe?: boolean; layout?: LayoutRunner } = {}): Promise<Run> {
   const next = chain.then(() => withFlags(flags, async () => {
     const room = ROOM();
     const scene: BenchScene = { id, flow: 'A', roomType: 'LIVING', room, items: start, fixed: [], pins: [], balconyOpeningIds: [], expectedReference: null, script: 'exact-7', expectedFailure: false };
@@ -194,7 +195,7 @@ export function runCase(id: string, start: BenchItem[], script: Script, flags: F
     const sent: ScriptRecord[] = [], stages: StageTrace[] = [], events: ProposalTrace[] = [], requests: RelationsRequestRow[][] = [];
     const ai = new FakeAi(usage, { brief: () => briefAnswer(scene), selection: selectionAnswer, relations: relationsResponder(script, sent, requests) as never, 'layout-repair': () => ({ relations: [] }) });
     const pipeline = new ProposalPipeline({ ai, usage, model: usage.model, products: world.productsPort as never, candidates: world.candidates, catalog: world.catalog,
-      layout: inlineLayoutRunner, ...(opts.observe === false ? {} : { observe: { proposal: (event: ProposalTrace) => events.push(event), stage: (event: StageTrace) => stages.push(event) } }) }, { ...DEFAULT_OPTIONS, existingSuggestions: false });
+      layout: opts.layout ?? inlineLayoutRunner, ...(opts.observe === false ? {} : { observe: { proposal: (event: ProposalTrace) => events.push(event), stage: (event: StageTrace) => stages.push(event) } }) }, { ...DEFAULT_OPTIONS, existingSuggestions: false });
     const input: PipelineInput = {
       roomId: uuid(1), designId: uuid(2), userId: 'exact7-user', baseVersion: 1, operationId: `prop-${id.padEnd(10, '0').slice(0, 24)}`,
       mode: 'PLACE_ONLY', allowMoveManual: true, room, working, stored: working, priceBand: null, brief: 'Arrange the furniture in this room logically.', startedAt: Date.now(),
@@ -213,7 +214,7 @@ export function runCase(id: string, start: BenchItem[], script: Script, flags: F
     const unplaced = core?.unplaced ?? [];
     const m = measure(scene, working, final, catalog.dims, { items: [] }, unplaced, !!core, new Set(core?.aiItemIds ?? []));
     return { scene, start: working, final, dims: catalog.dims, room, unplaced, completed: !!core, failure, mandatory: m.mandatory, inaccessibleOpeningIds: m.inaccessibleOpeningIds, events, sent, stages, solveMs, requests,
-      warnings: core?.warnings.map((w) => w.code) ?? [] };
+      core, warnings: core?.warnings.map((w) => w.code) ?? [] };
   }));
   chain = next.catch(() => undefined);
   return next;

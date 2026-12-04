@@ -78,6 +78,7 @@ const objectiveOf = (floor: number): LayoutObjective => ({
     comfort: 0.12, aesthetic: 0, displacement: 0.1,
     counts: { edges: 12, scored: 12, na: 0, unplaced: 0, outOfScope: 0, preexisting: 0, extras: 0, demoted: 0 },
   },
+  coverage: { outcome: 'acceptable', measuredTerms: 1, unsupportedIds: [], unresolvedAssignments: 0, provenInfeasible: [], notFound: [] },
   comfortScore: 0.12, aestheticScore: 0, total: 0.12, presentation: 70,
 });
 function fakeSelection(cands: readonly CandidateInput<PoolEntry>[], pick: Pick): SelectionResult<PoolEntry> {
@@ -500,30 +501,32 @@ describe.skipIf(!engineReady)('CandidatePool with the real objective and selecto
       { ...preservationPolicyOf(intent2, {}), baseline: 'none' }, 'experimental', 'tv');
     const solved2 = (items: PlacedItem[], relations: unknown) => solvedOf(items, 'COMPLETE', relations);
 
-    it('wins only under the reference graph but has a floor under its own graph: the legacy winner is kept, traced GRAPH_MISMATCH', async () => {
+    it('ranks and scores the same pose identically under the reference assignment and traces the worse alternative', async () => {
       // Control: the same alternative solved under the reference relations wins (coffee 0.4 m closer to the sofa).
       const control = pool2();
       control.add({ origin: 'single:gen:2', route: 'single', solved: solved2(twoSeats(3, 3.4), TO_SOFA), pre: [] });
       expect((await control.decide(solved2(twoSeats(3, 3), TO_SOFA), [], runner(), 0)).changed).toBe(true);
       expect((control.trace() as LayoutScoreTrace).graphMismatch).toBeUndefined();
-      // Solved under relations that bind the coffee table to the other seat: under its own graph it breaks two floors (worse) -> legacy kept.
+      // Solved under relations that bind the coffee table to the other seat: the own hypothesis is diagnostic.
       const pool = pool2();
       pool.add({ origin: 'single:gen:2', route: 'single', solved: solved2(twoSeats(3, 3.4), TO_SOFA2), pre: [] });
       const legacy = solved2(twoSeats(3, 3), TO_SOFA);
       const d = await pool.decide(legacy, [], runner(), 0);
-      expect(d.changed).toBe(false);
-      expect(d.selected).toBe(legacy);
+      expect(d.changed).toBe(true);
+      expect(d.selected.result.scene).toEqual(solved2(twoSeats(3, 3.4), TO_SOFA2).result.scene);
       const t = pool.trace() as LayoutScoreTrace;
       expect(isTrace(t) && captureSafe(t)).toEqual(t);
       const altId = t.candidates.find((c) => c.origins.includes('single:gen:2'))!.id;
       expect(t.graphMismatch).toEqual([{ id: altId, ref: t.graphHash, own: expect.any(String), worse: 'own' }]);
       expect(t.graphMismatch![0]!.own).not.toBe(t.graphHash);
       expect(t.rationale).toContain('GRAPH_MISMATCH');
-      expect(t.candidates.find((c) => c.id === altId)!.key.floorSubjects).toBe(2);
-      expect(t.decidedBy).toBe('floor');
+      const reference = control.trace() as LayoutScoreTrace;
+      expect(t.candidates.find(c => c.id === altId)!.key).toEqual(reference.candidates.find(c => c.id === altId)!.key);
+      expect(t.winner).toBe(reference.winner);
+      expect(t.decidedBy).toBe(reference.decidedBy);
     });
 
-    it('finalFloorReport: absolute, the union of the reference graph and the shipped pose\'s own graph floors (graphs cached by relations)', async () => {
+    it('finalFloorReport: absolute, the reference assignment floors after materialization (graphs cached by relations)', async () => {
       const pool = pool2();
       pool.add({ origin: 'single:today', route: 'single', solved: solved2(twoSeats(3, 3.4), TO_SOFA), pre: [] });
       const legacy = solved2(twoSeats(3, 3.4), TO_SOFA2); // same pose, solved under the other relations
@@ -533,7 +536,8 @@ describe.skipIf(!engineReady)('CandidatePool with the real objective and selecto
       const report = pool.finalFloorReport(legacy.result.scene, false)!;
       expect(report.functional.ok).toBe(false);
       const subjects = report.functional.violations.map((v) => `${v.ruleId}:${[...v.itemIds].sort().join(',')}`).sort();
-      expect(subjects).toEqual(expect.arrayContaining(['seating.coffeeGap:coffee,sofa', 'seating.coffeeGap:coffee,sofa2']));
+      expect(subjects).toContain('seating.coffeeGap:coffee,sofa');
+      expect(subjects).not.toContain('seating.coffeeGap:coffee,sofa2');
       expect(report.metrics.floorCount).toBe(report.functional.violations.length);
       expect(new Set(subjects).size).toBe(subjects.length);
       expect(state.builds.length).toBe(builds); // cached

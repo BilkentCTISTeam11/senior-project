@@ -168,6 +168,22 @@ describe('L1 validity / L2 restrictions', () => {
     expect(objOf(s, s.c.freeMove!).key.restrictionBreaches).toBe(0);
   });
 
+  it('charges inherited geometry to full-room candidates', () => {
+    const base = livingRoom({ coffee: true });
+    const overlapped = placeItem(base, 'coffee', -5, -5);
+    const s = scenario('inherited', overlapped);
+    expect(objOf(s, candidate('same', overlapped, s.room)).key.newHardIssues).toBeGreaterThan(0);
+  });
+
+  it('locks vertical position and support binding at identical horizontal poses', () => {
+    const s = lockedScene();
+    for (const change of [{ parentItemId: 'sofa' }, { anchor: 'SURFACE' as const }, { wallIndex: 0 }, { raised: true }]) {
+      const altered = s.baseline.map(x => x.id !== 'armchair-1' ? x : 'raised' in change
+        ? { ...x, position: { ...x.position, y: x.position.y + 0.1 } } : { ...x, ...change });
+      expect(objOf(s, candidate('altered', altered, s.room)).breakdown.restrictions.lockedMoved).toContain('armchair-1');
+    }
+  });
+
   it('targeted: a non-target move leaks (L2); the target and its children may move', () => {
     const s = targetedScene();
     expect(objOf(s, s.c.moved!).key.restrictionBreaches).toBe(0);
@@ -187,9 +203,29 @@ describe('L3 completeness and unplaced edges', () => {
     expect(objOf(s, candidate('nudge', moveItem(s.baseline, 'armchair-2', 0, 0.1), s.room)).key.requestUnmet).toBe(1);
     const turned = objOf(s, candidate('turn', moveItem(s.baseline, 'armchair-2', 0, 0, (16 * P) / 180), s.room));
     expect(turned.key.requestUnmet).toBe(0);
+    const wrong = candidate('wrong destination', placeItem(s.baseline, 'armchair-2', 0.4, 0.5), s.room);
+    expect(objOf(s, wrong).breakdown.completeness.requestUnmet).toBe('REFERENCE_UNSATISFIED');
     // Without targets (a "different arrangement" request): no in-scope change => NO_CHANGE.
     const r = scenario('different', livingRoom({ coffee: true }), { policy: { requireChange: true } });
     expect(objOf(r, candidate('same', r.baseline, r.room)).breakdown.completeness.requestUnmet).toBe('NO_CHANGE');
+  });
+
+  it('rejects an overlapping floor pair even though editor validation classifies it as a warning', () => {
+    const s = exact7Floor();
+    const sofa = s.baseline.find(i => i.id === 'sofa')!;
+    const overlap = candidate('overlap', placeItem(s.baseline, 'table', sofa.position.x, sofa.position.z), s.room);
+    expect(overlap.geometric.validation.issues).toContainEqual(expect.objectContaining({ code: 'ITEM_OVERLAP', severity: 'WARNING' }));
+    expect(objOf(s, overlap).breakdown.validity.newBlocks.some(key => key.includes('ITEM_OVERLAP'))).toBe(true);
+  });
+
+  it('requires an additional facing destination even when the explicit reference is already close', () => {
+    const s = targetedScene();
+    const id = 'armchair-2';
+    const subject = s.c.moved!.scene.items.find(i => i.id === id)!;
+    const sofa = s.c.moved!.scene.items.find(i => i.id === 'sofa')!;
+    const yawAway = Math.atan2(sofa.position.x-subject.position.x, sofa.position.z-subject.position.z) + Math.PI;
+    const c = candidate('close but reversed', placeItem(s.c.moved!.scene.items, id, subject.position.x, subject.position.z, yawAway), s.room);
+    expect(objOf({ ...s, ctx: { ...s.ctx, targetRelations: [{ item: id, facing: 'sofa' }] } }, c).key.requestUnmet).toBe(1);
   });
 
   it('a missing required item is L3 and its edges are unplaced (value 1, never floor)', () => {
@@ -227,13 +263,19 @@ describe('L3 completeness and unplaced edges', () => {
     expect(o.key).toMatchObject({ missingOptional: 1, missingOptionalWeightQ: 2, missingRequired: 0 });
   });
 
-  it('intrinsically unplaceable everywhere (WINDOW_FULL in every solved candidate) is excluded: not missing, its edges na', () => {
+  it('identical search failures still count in requested inventory', () => {
     const s = unplaceableScene();
     const pool = [s.c.a!, s.c.b!];
     const o = objOf(s, s.c.a!, pool);
-    expect(o.breakdown.completeness.excluded).toEqual(['lamp']);
-    expect(o.key.missingOptional).toBe(0);
-    expect(o.terms.some((t) => t.itemIds.includes('lamp'))).toBe(false);
+    expect(o.breakdown.completeness.excluded).toEqual([]);
+    expect(o.key.missingOptional).toBe(1);
+    expect(o.coverage.notFound).toEqual(['lamp']);
+    expect(o.coverage.provenInfeasible).toEqual([]);
+    const mandatory = { ...s, ctx: { ...s.ctx, completeness: { required: new Set(['lamp']), optional: new Map<string, number>() } } };
+    expect(objOf(mandatory, s.c.a!, pool).breakdown.completeness.required).toEqual({ placed: 0, total: 1, missing: ['lamp'] });
+    const tooTall = { ...mandatory, graph: { ...s.graph, nodes: s.graph.nodes.map(n => n.id === 'lamp'
+      ? { ...n, caps: { ...n.caps, h: s.room.ceilingHeight + 1 } } : n) } };
+    expect(objOf(tooTall, s.c.a!, pool).coverage).toMatchObject({ outcome: 'infeasible', provenInfeasible: ['lamp'], notFound: [] });
     // ROOM_FULL in only ONE candidate is not intrinsic for the selection: it counts as missing there.
     const roomFull = { ...s.c.a!, unplaced: [{ itemId: 'lamp', reason: 'ROOM_FULL' }] };
     const other = candidate('withLamp', [...s.baseline, item('lamp', 'lamp', 5.5, 4.5)], s.room);
@@ -268,8 +310,22 @@ describe('de-duplication (chains, nightstands, extras, superseded)', () => {
     const byId = new Map(s.graph.edges.map((e) => [e.id, e.templateId]));
     const chainOf = (edgeId: string) => RELATION_TEMPLATES.find((t) => t.id === byId.get(edgeId))!.legacy!.chain!;
     expect(chainOf(terms[0]!.edgeId)).toBe(Math.min(...nonOk.map((r) => chainOf(r.edgeId))));
+    const later = nonOk.find(r => chainOf(r.edgeId) !== chainOf(terms[0]!.edgeId))!;
+    const injected = { ...ev, edges: ev.edges.map(r => r.chainKey !== later.chainKey ? r
+      : { ...r, tier: r === later ? 'floor' as const : 'comfort' as const }) };
+    const worst = layoutObjectiveOf(s.graph, c, prepareObjective(s.graph, s.policy, s.ctx, [c]), injected);
+    expect(worst.terms.find(t => t.chainKey === later.chainKey)?.edgeId).toBe(later.edgeId);
     // Every chain key appears at most once among the terms.
     expect(new Set(o.terms.map((t) => t.chainKey)).size).toBe(o.terms.length);
+  });
+
+  it('reports an unmeasured unsupported item as partially evaluated', () => {
+    const unknowns = unknownScene();
+    const items = unknowns.baseline.filter(i => i.id === 'tall');
+    const s = scenario('solo unknown', items);
+    const result = objOf(s, candidate('solo', items, s.room));
+    expect(result.coverage).toMatchObject({ outcome: 'partial', measuredTerms: 0, unsupportedIds: ['tall'] });
+    expect(result.presentation).toBe(0);
   });
 
   it('a nightstand pair gives one bed.nightstand subject per bed', () => {
@@ -398,8 +454,7 @@ describe('uncertain roles and policies', () => {
     expect(prep.deferredFocal).toBe(true);
     const o = layoutObjectiveOf(g, turned, prep);
     const focal = o.terms.filter((t) => ['faces:viewer>focal', 'distanceBand:viewer>focal', 'sightLine:viewer>focal', 'faces:seat>focal.comfort'].includes(t.templateId));
-    expect(focal.length).toBeGreaterThan(0);
-    expect(focal.some((t) => t.demoted === 'deferredFocal')).toBe(true);
+    expect(focal.filter(t => t.measured !== undefined)).toHaveLength(0);
     expect(focal.some((t) => t.tier === 'floor')).toBe(false);
   });
 
@@ -471,6 +526,7 @@ describe('legacy parity hook, presentation, compareLayouts', () => {
     expect(presentationOf({ ...k, floorSubjects: 1 }, 1)).toBe(59);
     expect(presentationOf({ ...k, comfort: 0.999 }, 1)).toBeGreaterThanOrEqual(60);
     expect(presentationOf(k, 1)).toBe(100);
+    expect(presentationOf(k, 0)).toBe(0);
     const s = exact7Floor();
     const ob = objOf(s, s.c.baseline!), of = objOf(s, s.c.floorOff!);
     expect(ob.presentation).toBeGreaterThanOrEqual(60);

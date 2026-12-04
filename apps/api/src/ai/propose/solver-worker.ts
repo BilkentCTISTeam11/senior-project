@@ -6,14 +6,20 @@
  * modules are loaded it sends `{ ready: true }` once, so the pool can tell a worker that cannot start from one that crashed on a task.
  */
 import { parentPort } from 'node:worker_threads';
-import { solveLayout, type LayoutInput } from '@keyif/scene-engine';
+import { optimizeLayout, solveLayout, type LayoutInput, type OptimizationRequest } from '@keyif/scene-engine';
+
+/** Plain layout inputs retain the solve protocol. Optimization runs as one task on the same worker. */
+export type OptimizeTask = { operation: 'optimize'; request: OptimizationRequest };
+export type SolverTask = LayoutInput | OptimizeTask;
 
 if (!parentPort) throw new Error('solver-worker must run in a worker thread');
 const port = parentPort;
 
-port.on('message', (message: { id: number; input: LayoutInput }) => {
+port.on('message', (message: { id: number; input: SolverTask }) => {
   try {
-    port.postMessage({ id: message.id, ok: true, result: solveLayout(message.input) });
+    const { input } = message;
+    const result = 'operation' in input ? optimizeLayout(input.request) : solveLayout(input);
+    port.postMessage({ id: message.id, ok: true, result });
   } catch (error) {
     const e = error instanceof Error ? error : new Error(String(error));
     port.postMessage({ id: message.id, ok: false, error: { name: e.name, message: e.message } });

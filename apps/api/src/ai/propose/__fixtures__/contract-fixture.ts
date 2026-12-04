@@ -73,7 +73,7 @@ const relations: Responder = (request) => {
 const EDITOR_VENDOR = { id: 'v1', slug: 'lal-ev', companyName: 'Lâl Ev' };
 
 /** The web's `EditorProduct` for a world product (what `GET /products/batch` would answer for it). */
-function editorProduct(p: WorldProduct): Record<string, unknown> {
+export function editorProduct(p: WorldProduct): Record<string, unknown> {
   const base = {
     id: p.id, slug: p.id, name: p.name, price: p.price, currency: 'TRY', kind: p.kind, categorySlug: p.category, fixtureType: p.fixtureType ?? 'NONE',
     thumbnailUrl: null, available: true, vendor: EDITOR_VENDOR, assetVersions: [],

@@ -1,7 +1,8 @@
-import { existsSync } from 'node:fs';
+import recovered from './capture-rug.json';
+import { createRuleCaches, evaluateRules } from '@keyif/scene-engine';
+import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runScene } from './run';
-import { importCaptures } from './runner';
 import { catalogue, loadHeldoutScenes, loadScenes, type BenchScene } from './scenes';
 
 /*
@@ -11,17 +12,25 @@ import { catalogue, loadHeldoutScenes, loadScenes, type BenchScene } from './sce
  *  C1   `seating.orphanCoffee`: s31-3's coffee table goes between the TV and the dining table when the rule is active
  */
 afterEach(() => { vi.unstubAllEnvs(); });
-const CAPTURES = '/Users/utkukaya/renoda-captures/layout';
-const captureScenes = (): BenchScene[] => (
-  process.env.BENCH_SKIP_CAPTURES !== '1' && existsSync(CAPTURES) ? importCaptures(CAPTURES).scenes : []
-);
-const scenes = (): BenchScene[] => [...loadScenes(), ...loadHeldoutScenes(), ...captureScenes()];
+// Frozen ai31-c2-on/fixtures.json input: enumeration of a local directory is not a fixture identity.
+const recoveredScene = { ...recovered.scene, room: RoomDocumentSchema.parse(recovered.scene.room) } as BenchScene;
+const scenes = (): BenchScene[] => [...loadScenes(), ...loadHeldoutScenes()];
 type Row = Awaited<ReturnType<typeof runScene>>;
 async function arm(id: string, env: Record<string, string>, edit: (scene: BenchScene) => BenchScene = (scene) => scene): Promise<Row> {
   vi.unstubAllEnvs();
   for (const k of ['AI_SEATING_GROUPS', 'AI_DESIGN_RULES', 'AI_DESIGN_RULES_OVERRIDES']) vi.stubEnv(k, '');
   for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
-  return runScene(edit(scenes().find((s) => s.id === id)!), true);
+  if (id !== recovered.scene.id) return runScene(edit(scenes().find(s => s.id === id)!), true);
+  const previous = new Map(Object.keys(recovered.products).map(key => [key, catalogue[key]]));
+  try {
+    Object.assign(catalogue, recovered.products);
+    return await runScene(edit(recoveredScene), true);
+  } finally {
+    for (const [key, product] of previous) {
+      if (product) catalogue[key] = product;
+      else delete catalogue[key];
+    }
+  }
 }
 /**
  * s31-3 without its sofa: the orphan-coffee situation (a coffee table and no seat to serve) made explicit. Until 2026-11-29 the bench
@@ -80,9 +89,15 @@ describe('AI-31 C1 orphan coffee table on s31-3', () => {
 });
 
 describe('AI-31 C2b rugCoversSeats and C6 glare advice on the bench', () => {
-  it.skipIf(captureScenes().length === 0)('a-capture-1 reports a rug about 0.2 m short and an advised size (report only: placement equals the run with the rule off)', async () => {
+  it('a-capture-1 reports a rug about 0.2 m short and an advised size (report only: placement equals the run with the rule off)', async () => {
     const r = await arm('a-capture-1', ACTIVE), off = await arm('a-capture-1', { ...ACTIVE, AI_DESIGN_RULES_OVERRIDES: 'seating.rugCoversSeats:off' });
-    const m = rule(r, 'seating.rugCoversSeats')!;
+    // Re-solving the room can legitimately change the seat span. The 20.5 cm archived
+    // measurement belongs to the archived FINAL poses. Also test today's whole pipeline below.
+    const scene = SceneDocumentSchema.parse(recovered.finalScene);
+    const m = evaluateRules({ input: { room: recoveredScene.room, scene, products: new Map(r.products),
+      requests: [], fixtures: new Map(), relations: { items: [] } }, items: scene.items, caches: createRuleCaches() },
+      { 'seating.rugCoversSeats': 'shadow' }).find(x => x.id === 'seating.rugCoversSeats')!;
+    expect(rule(r, 'seating.rugCoversSeats')?.mode).toBe('shadow');
     expect(m.mode).toBe('shadow');
     expect(m.status).toBe('penalty');
     expect(m.metrics.rugUndersizeM).toBeGreaterThanOrEqual(0.15); expect(m.metrics.rugUndersizeM).toBeLessThanOrEqual(0.3);

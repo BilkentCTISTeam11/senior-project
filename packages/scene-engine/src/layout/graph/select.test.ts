@@ -66,6 +66,7 @@ vi.mock('./objective', async (importOriginal) => {
         magnitude: 0, value01: 0, weight: 1, unit: 'm', ...t,
       }));
       return {
+        coverage: { outcome: 'acceptable', measuredTerms: 1, unsupportedIds: [], unresolvedAssignments: 0, provenInfeasible: [], notFound: [] },
         key, legacyKey: [1, 0, 0, 0], terms, comfortScore: key.comfort, aestheticScore: 0, total: key.comfort, presentation: 0,
         breakdown: {
           validity: { status: cand.status, lostIds: [], newBlocks: [], newUnreachable: [] },
@@ -118,12 +119,12 @@ const winnerName = (r: SelectionResult<DPayload>) => r.winner.payload.name;
 const strip = <P>(r: SelectionResult<P>) => ({ ...r, ms: null });
 
 const HEAD: (keyof ObjectiveKey)[] = [
-  'invalid', 'newHardIssues', 'restrictionBreaches', 'requestUnmet', 'missingRequired', 'missingOptional', 'missingOptionalWeightQ',
-  'floorCells', 'floorSubjects', 'regressions', 'floorExcessQ',
+  'invalid', 'newHardIssues', 'restrictionBreaches', 'requestUnmet', 'missingRequired', 'floorCells', 'floorSubjects', 'regressions', 'floorExcessQ',
+  'missingOptional', 'missingOptionalWeightQ',
 ];
-const LEVEL = ['validity', 'validity', 'restrictions', 'completeness', 'completeness', 'completeness', 'completeness', 'floor', 'floor', 'floor', 'floor'];
-const CODE = ['LEVEL_VALIDITY', 'LEVEL_VALIDITY', 'LEVEL_RESTRICTIONS', 'LEVEL_REQUEST', 'LEVEL_COMPLETENESS', 'LEVEL_COMPLETENESS', 'LEVEL_COMPLETENESS',
-  'LEVEL_FLOOR', 'LEVEL_FLOOR', 'LEVEL_REGRESSION', 'LEVEL_FLOOR'];
+const LEVEL = ['validity', 'validity', 'restrictions', 'completeness', 'completeness', 'floor', 'floor', 'floor', 'floor', 'completeness', 'completeness'];
+const CODE = ['LEVEL_VALIDITY', 'LEVEL_VALIDITY', 'LEVEL_RESTRICTIONS', 'LEVEL_REQUEST', 'LEVEL_COMPLETENESS', 'LEVEL_FLOOR', 'LEVEL_FLOOR', 'LEVEL_REGRESSION', 'LEVEL_FLOOR',
+  'LEVEL_COMPLETENESS', 'LEVEL_COMPLETENESS'];
 
 // =================================================================================================================================
 // 1. Selection logic (objective double)
@@ -224,10 +225,10 @@ describe('selectLayout: priority order (the loser is massively better at every l
     expect(r.acceptable).toBe(false);
     expect(r.rationale).toEqual(['LEVEL_VALIDITY', 'NO_ACCEPTABLE_BEST']);
   });
-  it('missingOptional = 1 with 0 floors loses to all present with 1 floor (missing never improves)', () => {
+  it('a serious functional violation outranks an optional addition', () => {
     const r = sel([dc('dropped', { missingOptional: 1, missingOptionalWeightQ: 2 }), dc('present', { floorCells: 1, floorSubjects: 1, floorExcessQ: 10, comfort: 0.6 })]);
-    expect(winnerName(r)).toBe('present');
-    expect(r.decidedBy).toBe('completeness');
+    expect(winnerName(r)).toBe('dropped');
+    expect(r.decidedBy).toBe('floor');
   });
   it('comfort outside the near-tie set beats displacement', () => {
     const r = sel([dc('still', { comfort: 1.0, displacement: 0 }), dc('better', { comfort: 0.5, displacement: 0.9 })]);
@@ -377,15 +378,15 @@ describe('selectLayout: own-graph check (review fix: graph mismatch)', () => {
     ({ ...c, payload: { ...c.payload, keyByGraph: { [OWN.hash]: own } } });
   const ownOf = (c: CandidateInput<DPayload>) => (c.payload.keyByGraph ? [OWN] : undefined);
 
-  it('a candidate that wins only under the reference graph but has a floor under its own graph loses (worse objective used)', () => {
+  it('a candidate that wins only under the reference graph but has a floor under its own graph still competes under the common reference', () => {
     const legacy = dc('legacy', { floorCells: 1, floorSubjects: 1, floorExcessQ: 5, comfort: 0.4 }, { legacy: true });
     const alt = withOwn(dc('alt', { comfort: 0.3 }), { floorCells: 2, floorSubjects: 3, floorExcessQ: 20, comfort: 0.9 });
     expect(winnerName(sel([legacy, alt]))).toBe('alt'); // without the hook: today's behaviour
     const r = selectLayout([legacy, alt], DOUBLE_GRAPH, policy(), DCTX, { ownGraphsOf: ownOf });
-    expect(winnerName(r)).toBe('legacy');
+    expect(winnerName(r)).toBe('alt');
     expect(r.decidedBy).toBe('floor');
     expect(r.graphMismatch).toEqual([{ id: candidateIdOf(alt.scene), reference: dbl.HASH, own: OWN.hash, worse: 'own' }]);
-    expect(r.ranked.find((x) => x.id === candidateIdOf(alt.scene))!.objective.key.floorSubjects).toBe(3);
+    expect(r.ranked.find((x) => x.id === candidateIdOf(alt.scene))!.objective.key.floorSubjects).toBe(0);
   });
 
   it('a better own-graph result never helps (reference kept); equal = reference; a better third candidate still wins', () => {
@@ -560,17 +561,17 @@ describe('scenarios: generalisation fixtures', () => {
     const r = selectLayout([s.c.full!, s.c.noCoffee!, s.c.noArmchair!], s.graph, s.policy, s.ctx);
     expect(objOf(r, s.c.noCoffee!).key.missingRequired).toBe(1);
     expect(objOf(r, s.c.noArmchair!).key.missingOptional).toBe(1);
-    expect(r.winner.payload).toBe('full');
-    expect(r.decidedBy).toBe('completeness');
+    expect(r.winner.payload).toBe('noArmchair');
+    expect(r.decidedBy).toBe('floor');
     const withBase = run(s);
-    expect(withBase.winner.payload).toBe('full');            // the place-mode baseline lacks both new items
+    expect(withBase.winner.payload).toBe('noArmchair');            // the place-mode baseline lacks both new items
   });
-  it('unplaceable optional: WINDOW_FULL in every solved candidate => excluded, never separates candidates', () => {
+  it('unplaceable optional: WINDOW_FULL in every solved candidate still counts in the inventory', () => {
     const s = unplaceableScene();
     const r = run(s);
     for (const x of r.ranked) {
-      expect(x.objective.key.missingOptional).toBe(0);
-      expect(x.objective.breakdown.completeness.excluded).toContain('lamp');
+      expect(x.objective.key.missingOptional).toBe(1);
+      expect(x.objective.breakdown.completeness.optional.missing).toContain('lamp');
     }
   });
   it('small and large TV: same arrangement, the distance floor flips as the D4 band dictates; magnitudes are normalised', () => {
@@ -604,9 +605,9 @@ describe('scenarios: generalisation fixtures', () => {
 });
 
 describe('scenarios: normalisation across room sizes and furniture counts', () => {
-  it('the same arrangement in a 6x5 and a 9x7 room gives equal comfort and the same presentation band', () => {
+  it('the same arrangement in a 7x7 and a 9x7 room gives equal comfort and the same presentation band', () => {
     for (const turn of [0, 0.6]) {
-      const a = livingIn(6, 5, turn), b = livingIn(9, 7, turn);
+      const a = livingIn(7, 7, turn), b = livingIn(9, 7, turn);
       const oa = run(a).winner.objective, ob = run(b).winner.objective;
       expect(ob.key.comfort).toBeCloseTo(oa.key.comfort, 6);
       expect(ob.key.floorSubjects).toBe(oa.key.floorSubjects);

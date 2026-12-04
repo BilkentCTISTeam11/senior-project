@@ -192,6 +192,7 @@ export interface ProposeBody {
   pinnedProductIds?: string[];
   /** AI-29 targeted move: ids of the design's own items that may move (with allowMoveManual); all others stay fixed. */
   moveItemIds?: string[];
+  arrangeVariant?: 'different';
   moveReferenceItemId?: string;
   /** AI-29: seating intent of a rearrange ('tv' | 'conversation'; absent = auto). */
   seatingIntent?: 'tv' | 'conversation';

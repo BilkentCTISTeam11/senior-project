@@ -133,6 +133,7 @@ it('a ready proposal is applied straight into the room as one undoable step, wit
 });
 it.each([
   ['with LAYOUT_QUALITY_FLOOR', [{ code: 'LAYOUT_QUALITY_FLOOR', itemIds: ['n0'] }], 'assistant.design.placedWithQualityNote'],
+  ['with incomplete evaluation', [{ code:'LAYOUT_PARTIALLY_EVALUATED', itemIds:[] }], 'assistant.design.placedPartial'],
   ['without it', [{ code: 'TV_RETARGETED', itemIds: [] }], 'assistant.design.placedInRoom'],
 ])('AI-32: a proposal %s is applied with the matching notice (read before applying)', async (_label, warnings, expected) => {
   vi.spyOn(useAiStore.getState(), 'applySelected').mockImplementation(() => { useAiStore.setState({ applied: { itemIds: ['n0'] } as never, proposal: null }); return { ok: true }; });
@@ -140,6 +141,14 @@ it.each([
   await mount({ chatPlacement: placeIntent });
   await act(async () => { useAiStore.setState({ proposal: { warnings } as never }); ready(); });
   expect(useEditorStore.getState().placementNotice).toBe(expected);
+});
+it('keeps the room intact when the proposal misses the requested destination', async () => {
+  const apply = vi.spyOn(useAiStore.getState(), 'applySelected');
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  await act(async () => { useAiStore.setState({ proposal: { warnings: [{ code:'LAYOUT_INTENT_UNRESOLVED', itemIds:[] }] } as never }); ready(); });
+  expect(apply).not.toHaveBeenCalled();
+  expect(placed()).toMatchObject({ status:'failed', reason:'assistant.design.intentUnresolved' });
 });
 it.each([
   ['a new blocking issue', () => ready({ previewValidation: { issues: [{ code: 'OVERLAP', severity: 'BLOCK', itemIds: ['n0'] }] } as never }), 'assistant.design.placeBlocked'],

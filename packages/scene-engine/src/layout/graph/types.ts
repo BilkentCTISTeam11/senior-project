@@ -549,6 +549,8 @@ export type EdgeEvaluation = EdgeResult;
 
 /** Evaluator context: the gate's `QualityContext` without `relations` (the graph already holds them), plus option overrides. */
 export interface GraphEvalContext extends Omit<QualityContext, 'relations'> {
+  /** Compare the intended graph subjects across poses; Phase 2 parity reports may still use legacy viewer choice. */
+  intendedSubjects?: boolean;
   options?: Partial<GraphOptions>;
 }
 
@@ -704,7 +706,7 @@ export type ObjectiveDemotion = 'heuristic' | 'unresolved' | 'deferredFocal';
  * `value01` dimensionless in [0, 1].
  */
 export interface ObjectiveTerm {
-  /** Representative edge of the chain: the non-ok edge with the lowest `legacy.chain` (ties: registry index, then edge id), else one ok edge. */
+  /** Representative edge of the chain: highest severity then largest magnitude, with legacy chain order as a deterministic tiebreak. */
   edgeId: string;
   templateId: string;
   family: ObjectiveFamily;
@@ -742,22 +744,22 @@ export interface ObjectiveTerm {
 
 /**
  * The lexicographic objective key of one candidate (design 3.5). Lower is better everywhere. The HEAD is the 11 integers L1..L4 in this
- * order: `invalid, newHardIssues, restrictionBreaches, requestUnmet, missingRequired, missingOptional, missingOptionalWeightQ, floorCells,
- * floorSubjects, regressions, floorExcessQ`; integers only, so head comparison is exact and transitive. `comfort` (L5) is compared through
+ * order: `invalid, newHardIssues, restrictionBreaches, requestUnmet, missingRequired, floorCells, floorSubjects, regressions, floorExcessQ,
+ * missingOptional, missingOptionalWeightQ`; integers only, so head comparison is exact and transitive. `comfort` (L5) is compared through
  * an anchored near-tie set, never pairwise with an epsilon; `displacement` (L6) only breaks ties inside that set.
  */
 export interface ObjectiveKey {
   /** L1 validity: 1 when status is INVALID_INPUT / BASELINE_BLOCKED or a baseline item id is missing from the candidate (lost item). */
   invalid: 0 | 1;
-  /** L1: BLOCK issues whose blockKey is not in the baseline's set + openings unreachable now but not in the baseline (count). */
+  /** Full-room BLOCKs and unreachable openings; scoped operations may inherit unrelated defects. */
   newHardIssues: number;
   /** L2 restrictions: #lockedMoved + #targetedLeak + #displacementCap (count). A locked item moved by 1 mm is a breach. */
   restrictionBreaches: number;
   /** L3: 1 when `policy.requireChange` and no in-scope item moved >= minChangeM or turned >= minChangeDeg; targeted: any target not moved. */
   requestUnmet: 0 | 1;
-  /** L3: required ids (not intrinsically excluded) absent from the candidate (count). */
+  /** L3: required ids absent from the candidate (count). */
   missingRequired: number;
-  /** L3: optional ids (not intrinsically excluded) absent from the candidate (count). */
+  /** L3: optional ids absent from the candidate (count). */
   missingOptional: number;
   /** L3: round(sum of the missing optional ids' priority / epsilon.optionalWeight) (quantised priority units). */
   missingOptionalWeightQ: number;
@@ -802,12 +804,12 @@ export interface ObjectiveBreakdown {
   validity: { status: 'COMPLETE' | 'PARTIAL' | 'INVALID_INPUT' | 'BASELINE_BLOCKED'; lostIds: string[]; newBlocks: string[]; newUnreachable: string[] };
   /** L2: offending item ids per restriction. */
   restrictions: { lockedMoved: string[]; targetedLeak: string[]; displacementCap: string[] };
-  /** L3: placed / total / missing ids per class; `excluded` = intrinsically unplaceable ids ignored for every candidate. */
+  /** L3: placed / total / missing ids per class; `excluded` = reserved compatibility field, empty. */
   completeness: {
     required: { placed: number; total: number; missing: string[] };
     optional: { placed: number; total: number; missing: string[] };
     excluded: string[];
-    requestUnmet?: 'TARGET_NOT_MOVED' | 'NO_CHANGE';
+    requestUnmet?: 'TARGET_NOT_MOVED' | 'NO_CHANGE' | 'REFERENCE_UNSATISFIED';
   };
   /** L4: `cells` as `groupKey|family`; `regressions` as edge ids; `excess` = unquantised sum behind `floorExcessQ`. */
   floor: { cells: string[]; subjects: number; regressions: string[]; excess: number };
@@ -830,7 +832,16 @@ export interface ObjectiveBreakdown {
  * regressions, floorExcessQ) for any candidate; the head is therefore compared on the same subject set for all candidates. Those terms
  * still contribute to L5 comfort (traced, honest), where only the near-tie set uses them.
  */
+export interface EvaluationCoverage {
+  outcome: 'acceptable' | 'partial' | 'unresolved' | 'infeasible';
+  measuredTerms: number;
+  unsupportedIds: string[];
+  unresolvedAssignments: number;
+  provenInfeasible: string[];
+  notFound: string[];
+}
 export interface LayoutObjective {
+  coverage: EvaluationCoverage;
   key: ObjectiveKey;
   /** [geometricOk, floorCount, floorExcess, comfortCount] of GraphEvaluation.report: the compareLayoutQuality order (parity / trace only). */
   legacyKey: readonly [geometricOk: 0 | 1, floorCount: number, floorExcess: number, comfortCount: number];
@@ -986,8 +997,7 @@ export interface CandidateInput<P = unknown> {
   geometric: { validation: ValidationResult; unreachableOpeningIds: readonly string[] };
   /**
    * Solver unplaced + this candidate's pre-solve list. `reason` is the UnplacedReason / pre-solve code; `fit` the fit code when the item
-   * was proven not to fit (screenFit NO_FIT). Ids every solved candidate leaves out intrinsically (WINDOW_FULL, HOST_MISSING,
-   * BED_HAS_HEADBOARD, ROOM_FULL, or `fit`) are excluded from completeness and their edges count as na.
+   * was proven not to fit (screenFit NO_FIT). Reason codes preserve provenance. Every requested instance remains in its completeness denominator.
    */
   unplaced: readonly { itemId: string | null; reason: string; fit?: string }[];
   isBaseline?: true;
@@ -997,6 +1007,7 @@ export interface CandidateInput<P = unknown> {
 
 /** Per-selection context of the objective (design 3.2). The graph itself is built by the caller with `DEFAULT_GRAPH_OPTIONS` (O6). */
 export interface ObjectiveContext {
+  targetRelations?: readonly LayoutRelation[];
   room: RoomDocument;
   products: ReadonlyMap<string, ProductDims>;
   seatingIntent?: SeatingIntent;
@@ -1018,7 +1029,7 @@ export interface PreparedObjective {
   readonly ctx: ObjectiveContext;
   /** `ctx.config ?? OBJECTIVE_CONFIG`. */
   readonly config: ObjectiveConfig;
-  /** Intrinsically unplaceable request ids (identical for every candidate). */
+  /** Reserved compatibility field. Search outcomes never remove inventory from the denominator. */
   readonly excluded: ReadonlySet<string>;
   /** Baseline `EdgeResult` per edge id (new-or-worse and regressions match on exact edgeId). */
   readonly baseEdges: ReadonlyMap<string, EdgeResult>;

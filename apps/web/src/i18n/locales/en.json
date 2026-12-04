@@ -9659,6 +9659,8 @@
       "placeBlocked": "This placement does not fit the room (an overlap or a blocked way). Try again with a different request.",
       "placeTimeout": "Placing took longer than expected. Try again.",
       "placeHint": "On confirm it is placed in the best spot straight away; you can undo it.",
+      "intentUnresolved": "No layout met the requested destination. Your furniture stayed in place.",
+      "placedPartial": "Layout applied. Some furnishing or functional requirements could not be confirmed.",
       "placedInRoom": "Placed in the room.",
       "placedWithQualityNote": "Placed in the room. Some furniture could not be arranged to the usual comfort standards (viewing distance, clearances); you may want to adjust it.",
       "proposalFailed": "Could not prepare the proposal. Try again.",

@@ -1,11 +1,12 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import type { LayoutInput, LayoutResult } from '@keyif/scene-engine';
+import { optimizeLayout, type LayoutInput, type LayoutResult, type OptimizationRequest, type OptimizationResult } from '@keyif/scene-engine';
 import { AiError } from '../ai.errors';
 import { inlineLayoutRunner, type LayoutRunner } from './pipeline';
 import { AiProposalFailedException } from './propose.errors';
 import { SolverPool, SolverPoolError, type SolverPoolOptions } from './solver-pool';
+import type { OptimizeTask, SolverTask } from './solver-worker';
 
 export interface SolverRunnerOptions {
   /** Worker threads; 0 solves inline on the event loop (tests, the eval harness, a one-CPU box that prefers it). */
@@ -21,6 +22,8 @@ export function solverWorkerSpec(dir: string = __dirname): Pick<SolverPoolOption
   const compiled = join(dir, 'solver-worker.js');
   return existsSync(compiled) ? { workerFile: compiled, execArgv: [] } : { workerFile: join(dir, 'solver-worker.ts'), execArgv: ['--import', 'tsx'] };
 }
+
+type LayoutPool = SolverPool<SolverTask, LayoutResult | OptimizationResult>;
 
 const logger = new Logger('AiSolverPool');
 
@@ -44,11 +47,11 @@ export function mapSolverError(error: unknown): unknown {
  * exactly when blocking the event loop hurts most.
  */
 export class PooledLayoutRunner implements LayoutRunner, OnModuleInit, OnModuleDestroy {
-  private readonly pool: SolverPool<LayoutInput, LayoutResult> | null;
+  private readonly pool: LayoutPool | null;
 
   constructor(options: SolverRunnerOptions, spec: Pick<SolverPoolOptions, 'workerFile' | 'execArgv'> = solverWorkerSpec()) {
     this.pool = options.workers > 0
-      ? new SolverPool<LayoutInput, LayoutResult>({
+      ? new SolverPool<SolverTask, LayoutResult | OptimizationResult>({
         ...spec, size: options.workers, timeoutMs: options.timeoutMs, maxQueue: options.maxQueue ?? options.workers * 8,
         onEvent: (event, detail) => logger.warn({ code: `AI_SOLVER_${event.toUpperCase().replace('-', '_')}`, ...(detail ? { detail } : {}) }),
       })
@@ -63,8 +66,19 @@ export class PooledLayoutRunner implements LayoutRunner, OnModuleInit, OnModuleD
 
   async run(input: LayoutInput): Promise<LayoutResult> {
     if (!this.pool) return inlineLayoutRunner.run(input);
+    return this.dispatch(this.pool, input);
+  }
+
+  async optimize(request: OptimizationRequest): Promise<OptimizationResult> {
+    if (!this.pool) return optimizeLayout(request);
+    return this.dispatch(this.pool, { operation: 'optimize', request });
+  }
+
+  private dispatch(pool: LayoutPool, task: LayoutInput): Promise<LayoutResult>;
+  private dispatch(pool: LayoutPool, task: OptimizeTask): Promise<OptimizationResult>;
+  private async dispatch(pool: LayoutPool, task: SolverTask) {
     try {
-      return await this.pool.run(input);
+      return await pool.run(task, 'operation' in task ? task.request.deadlineMs : undefined);
     } catch (error) {
       throw mapSolverError(error);
     }

@@ -42,6 +42,7 @@ export interface ProposeForm {
   /** Chat targeted move: ids of the user's own items that may move (PLACE_ONLY + moveConsent only); everything else stays fixed. */
   moveItemIds?: readonly string[];
   /** The fixed item the targeted move goes next to (named in the arrangement step); only with moveItemIds. */
+  arrangeVariant?: 'different';
   moveReferenceItemId?: string;
   /** Chat rearrange card: the seating intent the user asked for ('auto' is never stored); PLACE_ONLY + moveConsent only. */
   seatingIntent?: 'tv' | 'conversation';
@@ -119,6 +120,7 @@ export function buildProposeBody(input: {
     // Never sent with another mode: the server answers 400 ALLOW_MOVE_ONLY_PLACE_ONLY.
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent ? { allowMoveManual: true as const } : {}),
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length ? { moveItemIds: [...form.moveItemIds], ...(form.moveReferenceItemId ? { moveReferenceItemId: form.moveReferenceItemId } : {}) } : {}),
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.arrangeVariant ? { arrangeVariant: form.arrangeVariant } : {}),
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.seatingIntent ? { seatingIntent: form.seatingIntent } : {}),
     ...(pins.length > 0 ? { pinnedProductIds: pins } : {}),
     ...(input.locale ? { locale: input.locale } : {}),

@@ -106,6 +106,7 @@ export class AiProposeService {
       // AI-20a: the flag is ignored in PLACE_ONLY, so it is hashed only where it changes the answer.
       existingSuggestions: dto.mode === 'PLACE_ONLY' ? undefined : dto.existingSuggestions,
       // AI-29: hashed only where it can change the answer (flag on, a rearrange).
+      arrangeVariant: dto.mode === 'PLACE_ONLY' && dto.allowMoveManual ? dto.arrangeVariant : undefined,
       seatingIntent: seatingGroupsEnabled() && dto.mode === 'PLACE_ONLY' ? dto.seatingIntent : undefined,
       moveItemIds,
       moveReferenceItemId,
@@ -195,6 +196,7 @@ export class AiProposeService {
         ...(photos.images.length ? { images: photos.images } : {}),
         room, ...(roomContext ? { roomContext } : {}), working, stored, maxNewItems, styles: await this.styles.styles(), locale, catalogueCategories: await this.styles.categories(),
         existingSuggestions: dto.existingSuggestions !== false,
+        ...(dto.allowMoveManual && dto.mode === 'PLACE_ONLY' && dto.arrangeVariant ? { arrangeVariant: dto.arrangeVariant } : {}),
         ...(seatingGroupsEnabled() && dto.seatingIntent ? { seatingIntent: dto.seatingIntent } : {}),
         ...(moveItemIds ? { moveItemIds } : {}),
         ...(moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}),

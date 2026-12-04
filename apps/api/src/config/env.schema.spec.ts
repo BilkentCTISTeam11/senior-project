@@ -221,6 +221,12 @@ describe('AI-33 Phase 2 flag', () => {
     expect(bad.success).toBe(false);
     expect(bad.error!.issues[0]!.message).toBe("AI_GLOBAL_LAYOUT_SCORE must be one of off|shadow (got 'active')");
   });
+  it('isolates the hierarchical experimental mode from production and rejects typos', () => {
+    expect(validateEnv(BASE).AI_HIERARCHICAL_LAYOUT).toBe('off');
+    expect(validateEnv({ ...BASE, AI_HIERARCHICAL_LAYOUT: ' Shadow ' }).AI_HIERARCHICAL_LAYOUT).toBe('shadow');
+    expect(() => validateEnv({ ...BASE, AI_HIERARCHICAL_LAYOUT: 'automatic' })).toThrow(/AI_HIERARCHICAL_LAYOUT/);
+    expect(() => validateEnv({ ...BASE, NODE_ENV:'production', AI_HIERARCHICAL_LAYOUT:'experimental' })).toThrow(/dev\/bench only/);
+  });
   it('AI_GLOBAL_LAYOUT_SCORE (Phase 3): defaults to off, accepts off|shadow|experimental, rejects anything else with a clear message', () => {
     expect(validateEnv({ ...BASE }).AI_GLOBAL_LAYOUT_SCORE).toBe('off');
     for (const mode of ['off', 'shadow', 'experimental'] as const) expect(validateEnv({ ...BASE, AI_GLOBAL_LAYOUT_SCORE: mode }).AI_GLOBAL_LAYOUT_SCORE).toBe(mode);

@@ -26,6 +26,7 @@ import {
   isCapturedFloorObstacle,
   productKind,
   validateScene,
+  type ProductDims,
   type ValidationResult,
 } from '../validation';
 import { createWalkwayGrid, walkwayClearance } from '../walkway';
@@ -93,6 +94,64 @@ const unsafeCodes = new Set([
   'WALL_TOO_SHORT',
   'CURTAIN_NOT_ON_WINDOW',
 ]);
+/** The solver treats these editor warnings as unsafe placements. All layout selectors share its policy. */
+export function isUnsafeLayoutIssue(issue: ValidationResult['issues'][number]): boolean {
+  return issue.severity === 'BLOCK' || unsafeCodes.has(issue.code);
+}
+
+/** Supplement editor validation with the same cross-anchor volume checks used in solveLayout. */
+export function appendLayoutVolumeIssues(
+  trial: SceneDocument, products: ReadonlyMap<string, ProductDims>, polygon: Vec2[], issues: ValidationResult['issues'],
+): void {
+  // The shared validator compares floor pairs and same-host guests. Other anchor pairs still
+  // occupy physical volumes (in particular a pendant projected over a tall wardrobe).
+  for (let a = 0; a < trial.items.length; a++)
+    for (let b = a + 1; b < trial.items.length; b++) {
+      const first = trial.items[a]!,
+        second = trial.items[b]!;
+      if (first.anchor === 'FLOOR' && second.anchor === 'FLOOR') continue;
+      if (
+        first.anchor === 'SURFACE' &&
+        second.anchor === 'SURFACE' &&
+        first.parentItemId === second.parentItemId
+      )
+        continue;
+      const ad = products.get(first.productId),
+        bd = products.get(second.productId);
+      if (
+        !ad ||
+        !bd ||
+        productKind(ad, first.anchor) === 'rug' ||
+        productKind(bd, second.anchor) === 'rug'
+      )
+        continue;
+      if (
+        Math.min(first.position.y + ad.height, second.position.y + bd.height) -
+          Math.max(first.position.y, second.position.y) <=
+        1e-6
+      )
+        continue;
+      // A supported recessed guest legitimately occupies part of its own host volume.
+      if (
+        (first.parentItemId === second.id && (ad.resolvedRecessDepth ?? 0) > 0) ||
+        (second.parentItemId === first.id && (bd.resolvedRecessDepth ?? 0) > 0)
+      )
+        continue;
+      if (
+        convexPolygonsOverlap(
+          footprintCorners(footprintOf(first, ad, polygon)),
+          footprintCorners(footprintOf(second, bd, polygon)),
+        )
+      )
+        issues.push({
+          code: 'ITEM_OVERLAP',
+          severity: 'WARNING',
+          itemIds: [first.id, second.id],
+          message: 'Two item volumes overlap.',
+          details: { kind: 'layout-volume' },
+        });
+    }
+}
 /** Admissible candidates examined before the best one is taken (a perfect score stops sooner). */
 const ADMISSIBLE_ALTERNATIVES = 8;
 /** E9c: how many more admissible candidates a zone-bound group member may look at while all of them miss its zone. */
@@ -1171,54 +1230,7 @@ function solveWith(
       ...options,
       skipWalkway: walkway !== 'validator',
     });
-    // The shared validator compares floor pairs and same-host guests. Other anchor pairs still
-    // occupy physical volumes (in particular a pendant projected over a tall wardrobe).
-    for (let a = 0; a < trial.items.length; a++)
-      for (let b = a + 1; b < trial.items.length; b++) {
-        const first = trial.items[a]!,
-          second = trial.items[b]!;
-        if (first.anchor === 'FLOOR' && second.anchor === 'FLOOR') continue;
-        if (
-          first.anchor === 'SURFACE' &&
-          second.anchor === 'SURFACE' &&
-          first.parentItemId === second.parentItemId
-        )
-          continue;
-        const ad = input.products.get(first.productId),
-          bd = input.products.get(second.productId);
-        if (
-          !ad ||
-          !bd ||
-          productKind(ad, first.anchor) === 'rug' ||
-          productKind(bd, second.anchor) === 'rug'
-        )
-          continue;
-        if (
-          Math.min(first.position.y + ad.height, second.position.y + bd.height) -
-            Math.max(first.position.y, second.position.y) <=
-          1e-6
-        )
-          continue;
-        // A supported recessed guest legitimately occupies part of its own host volume.
-        if (
-          (first.parentItemId === second.id && (ad.resolvedRecessDepth ?? 0) > 0) ||
-          (second.parentItemId === first.id && (bd.resolvedRecessDepth ?? 0) > 0)
-        )
-          continue;
-        if (
-          convexPolygonsOverlap(
-            footprintCorners(footprintOf(first, ad, polygon)),
-            footprintCorners(footprintOf(second, bd, polygon)),
-          )
-        )
-          result.issues.push({
-            code: 'ITEM_OVERLAP',
-            severity: 'WARNING',
-            itemIds: [first.id, second.id],
-            message: 'Two item volumes overlap.',
-            details: { kind: 'layout-volume' },
-          });
-      }
+    appendLayoutVolumeIssues(trial, input.products, polygon, result.issues);
     const unreachable =
       walkway === 'validator'
         ? layoutUnreachableOpenings(input, trial)

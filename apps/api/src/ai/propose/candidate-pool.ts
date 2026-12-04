@@ -1,3 +1,4 @@
+import { AiProposalFailedException } from './propose.errors';
 /**
  * AI-33 Phase 3 (design phase3/design.md sections 5, 6.1, 6.2, 6.4, 6.5), owned by agent C: the per-proposal candidate pool that feeds the
  * engine's `selectLayout`. Pipeline wiring (P2-P13) lives in pipeline.ts.
@@ -18,7 +19,7 @@
  *
  * Graph mismatch (review fix): candidates are solved under DIFFERENT relations (each entry's `solved.relations` is the relation set its kept
  * solve used), but the selection runs on one reference graph. Every candidate whose own relations build a graph of another hash is also
- * evaluated under that own graph and the lexicographically WORSE objective is used (engine `ownGraphsOf`); graphs are cached by relation
+ * evaluated for a separately identified diagnostic hypothesis. Only the reference graph decides; graphs are cached by relation
  * key and deduped by hash, so the cost is bounded by the distinct relation sets of the pool (<= maxEager + maxLazySolves).
  *
  * Lazy solves (review fix): a lazy solve never makes a paid model call. The pipeline runs it with the layout-repair stage disabled and with
@@ -28,11 +29,11 @@
 import {
   buildRelationGraph, candidateIdOf, DEFAULT_GRAPH_OPTIONS, layoutUnreachableOpenings, OBJECTIVE_CONFIG, previousAnchorsOf,
   previousSurfaceBindingsOf, selectLayout, validateScene,
-  type CandidateInput, type CompletenessSpec, type GraphEntity, type LayoutQualityReport, type LayoutRelation, type LayoutResult,
+  type OptimizationRequest, type OptimizationResult, type SearchStats, type CandidateInput, type CompletenessSpec, type GraphEntity, type LayoutQualityReport, type LayoutRelation, type LayoutResult,
   type ObjectiveContext, type ObjectiveKey, type ObjectiveLevel, type ObjectiveTerm, type PreservationPolicy, type ProductDims,
-  type QualityContext, type QualityViolation, type RelationGraph, type SelectionResult, type SelectionResultWithGraphs,
+  type QualityContext, type RelationGraph, type SelectionResult, type SelectionResultWithGraphs,
 } from '@keyif/scene-engine';
-import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
+import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { qualityModeOf, type ArrangeIntent } from './arrange-intent';
 import type { PreUnplaced, SolvedArrangement } from './pipeline';
 import type { StageRunner } from './stage-runner';
@@ -49,8 +50,23 @@ export function globalLayoutScoreMode(env: NodeJS.ProcessEnv = process.env): Glo
   return v === 'shadow' || v === 'experimental' ? v : 'off';
 }
 
+export function hierarchicalLayoutMode(env: NodeJS.ProcessEnv = process.env): GlobalLayoutScoreMode {
+  const mode = env.AI_HIERARCHICAL_LAYOUT?.trim().toLowerCase();
+  return mode === 'experimental' || mode === 'shadow' ? mode : 'off';
+}
+
+interface SearchDiagnostic {
+  mode: GlobalLayoutScoreMode;
+  seedId: string;
+  winnerId?: string;
+  appliedId?: string;
+  outcome: 'evaluated' | 'deadline' | 'worker-unavailable';
+  stats?: SearchStats;
+}
+
 /** The route that produced a pool entry. */
 export type CandidateRoute =
+  | 'hierarchical'
   | 'single' | 'mixed' | 'joint' | 'full-room' | 'kitchen' | 'place' | 'bedroom' | 'plain' | 'ghost' | 'legacy' | 'baseline';
 
 /**
@@ -99,6 +115,7 @@ export interface PoolDecision {
 export interface LayoutScoreTrace {
   v: 1;
   mode: 'shadow' | 'experimental';
+  hierarchical?: SearchDiagnostic;
   graphHash: string;
   /** Origin whose relations built the graph. */
   graphFrom: string;
@@ -106,7 +123,7 @@ export interface LayoutScoreTrace {
   ms: { graph: number; prepare: number; evaluate: number; select: number; lazySolves: number; total: number };
   candidates: {
     id: string; origins: string[]; legacy?: true; baseline?: true; status: string;
-    key: ObjectiveKey; legacyKey: [number, number, number, number]; presentation: number;
+    key: ObjectiveKey; legacyKey: [number, number, number, number]; presentation: number; coverage: { outcome: string; measuredTerms: number; unsupportedIds: string[]; unresolvedAssignments: number; provenInfeasible: string[]; notFound: string[] };
     /** [placed, total]. */
     required: [number, number];
     optional: [number, number];
@@ -144,8 +161,7 @@ export interface LayoutScoreTrace {
     noPaid?: { repairSkipped: string[]; relationsUncached: string[] };
   };
   /**
-   * Candidates whose own relations build a graph of another hash than `graphHash` (capped 16): `worse` says which evaluation the selection
-   * used ('own' = the own graph found more problems; 'equal' / 'reference' = the reference evaluation kept). Absent when none.
+   * Candidates whose own relations build a graph of another hash than `graphHash` (capped 16): `worse` indicates which evaluation found more problems under its assignment. Absent when none.
    */
   graphMismatch?: { id: string; ref: string; own: string; worse: 'reference' | 'own' | 'equal' }[];
   truncated?: true;
@@ -293,6 +309,7 @@ export class CandidatePool {
   private decided?: Decided;
   private failure?: LayoutScoreFailure;
   private readonly bounds = poolBounds();
+  private searchDiagnostic?: SearchDiagnostic;
 
   constructor(
     private readonly intent: ArrangeIntent,
@@ -303,6 +320,8 @@ export class CandidatePool {
     private readonly policy: PreservationPolicy,
     mode: 'shadow' | 'experimental',
     private readonly seatingIntent?: 'tv' | 'conversation',
+    private readonly hierarchy: GlobalLayoutScoreMode = 'off',
+    private readonly inventory: readonly PlacedItem[] = [],
   ) {
     this.mode = mode;
   }
@@ -340,7 +359,7 @@ export class CandidatePool {
       known.isBaseline ||= isBaseline;
       return id;
     }
-    if (this.records.size >= this.bounds.maxEager && !isLegacy && !isBaseline) {
+    if (this.records.size >= this.bounds.maxEager && !isLegacy && !isBaseline && e.route !== 'hierarchical') {
       const worst = [...this.records.values()].filter((r) => !r.isLegacy && !r.isBaseline).sort((a, b) => compareEntries(b.entries[0]!, a.entries[0]!))[0];
       if (!worst || compareEntries(e, worst.entries[0]!) >= 0) {
         this.evictedList.push(e.origin);
@@ -437,6 +456,7 @@ export class CandidatePool {
   private objectiveContext(): ObjectiveContext {
     return {
       room: this.room, products: this.products, baseline: this.intent.baseline, completeness: this.completeness,
+      ...(this.policy.scopeMode === 'targeted' ? { targetRelations: relationItems(this.offered.get(this.referenceOrigin())) } : {}),
       ...(this.seatingIntent ? { seatingIntent: this.seatingIntent } : {}),
     };
   }
@@ -467,7 +487,7 @@ export class CandidatePool {
    * once, selects, expands lazily (experimental, while not acceptable, at most maxLazySolves, while `runner` has `reserveMs` left), and
    * returns the decision. Never throws (failure => legacy winner kept, `LayoutScoreFailure` trace).
    */
-  async decide(legacy: SolvedArrangement, legacyPre: readonly PreUnplaced[], runner: StageRunner, reserveMs: number): Promise<PoolDecision> {
+  async decide(legacy: SolvedArrangement, legacyPre: readonly PreUnplaced[], runner: StageRunner, reserveMs: number, optimize?: (request: OptimizationRequest) => Promise<OptimizationResult>): Promise<PoolDecision> {
     const keep: PoolDecision = { selected: legacy, pre: legacyPre, changed: false };
     const fail = (stage: LayoutScoreFailure['stage'], reason?: LayoutScoreFailure['reason']): PoolDecision => {
       this.failure = { v: 1, mode: this.mode, error: 'SCORE_FAILED', stage, ...(reason ? { reason } : {}) };
@@ -529,6 +549,34 @@ export class CandidatePool {
         }
       }
 
+      if (this.hierarchy !== 'off') {
+        const seed = sel.winner;
+        const remaining = Math.min(2000, runner.timeLeftMs() - reserveMs);
+        this.searchDiagnostic = { mode: this.hierarchy, seedId: seed.id, outcome: remaining <= 0 ? 'deadline' : 'worker-unavailable' };
+        if (remaining > 0 && optimize) {
+          try {
+            const retryable = new Set(seed.payload.solved.result.unplaced.filter(u =>
+              ['BLOCKED','WALKWAY_BLOCKED','SEARCH_LIMIT','DEPENDENCY_UNPLACED','NO_SUPPORT'].includes(u.reason)).map(u => u.itemId));
+            const inventory = this.inventory.filter(i => retryable.has(i.id));
+            const { objective: _score, ...seedInput } = seed;
+            const output = await optimize({ seed:{ ...seedInput,payload:null }, graph, ctx, policy:this.policy, inventory, deadlineMs:Date.now()+remaining });
+            for (const c of output.candidates.slice(0, 16)) {
+              const entry = seed.payload;
+              const placedIds = new Set(entry.solved.result.placed.map(i => i.id));
+              const present = new Set(c.scene.items.map(i => i.id));
+              for (const i of inventory) if (present.has(i.id)) placedIds.add(i.id);
+              const result = { ...entry.solved.result, status:c.status, unplaced:entry.solved.result.unplaced.filter(u => !present.has(u.itemId)), scene: c.scene, placed: c.scene.items.filter(i => placedIds.has(i.id)),
+                validation: c.geometric.validation, unreachableOpeningIds: [...c.geometric.unreachableOpeningIds] };
+              this.addInternal({ origin: c.origins[0] ?? 'hierarchical:local', route: 'hierarchical',
+                solved: { ...entry.solved, result }, committedIds: entry.committedIds ?? entry.solved.committedIds, pre: entry.pre }, false, false);
+            }
+            const alternative = output.candidates.length ? this.select(graph, ctx) : sel;
+            this.searchDiagnostic = { mode: this.hierarchy, seedId: seed.id, winnerId: alternative.winner.id, stats: output.stats, outcome: 'evaluated' };
+            if (this.hierarchy === 'experimental') sel = alternative;
+          } catch { /* Preserve the completed pre-search decision when the worker is unavailable. */ }
+        }
+      }
+
       const changed = sel.winner.id !== legacyId;
       const lazyWon = sel.winner.origins.some((o) => lazyOrigins.has(o));
       this.decided = { sel, graph, graphFrom, legacyId, changed, lazy, lazyWon, ms: { graph: graphMs, lazySolves: lazyMs, total: 0 } };
@@ -550,8 +598,7 @@ export class CandidatePool {
   /**
    * Experimental: the ABSOLUTE floor report of the shipped scene after post-passes, for LAYOUT_QUALITY_FLOOR. Absolute = scopeMode 'full'
    * over every item of the scene (no scope filter, no at-input exemption, no baseline, no change requirement). The scene is evaluated under
-   * the reference graph AND under every own graph of the selected pose (graph-mismatch fix), and the report is the union of their floor
-   * violations (deduped by rule, template and items; reference first). Undefined when nothing is below the floor or on any failure.
+   * the reference assignment used for ranking. Other assignment hypotheses are diagnostic only. Undefined when nothing is below the floor or on any failure.
    */
   finalFloorReport(scene: SceneDocument, geometric: QualityContext['geometric']): LayoutQualityReport | undefined {
     if (this.mode !== 'experimental' || !this.decided) return undefined;
@@ -569,13 +616,32 @@ export class CandidatePool {
       const absolute: PreservationPolicy = {
         locked: new Set(), preserveSatisfiedEdges: false, scopeMode: 'full', scope: new Set(scene.items.map((i) => i.id)), baseline: 'none', requireChange: false,
       };
-      const graphs = [this.decided.graph, ...(this.ownGraphsOf(winner.id) ?? []).filter((g) => g.hash !== this.decided!.graph.hash)];
-      const reports = graphs.map((g) => selectLayout([final], g, absolute, this.objectiveContext()).floorReport)
-        .filter((r): r is LayoutQualityReport => !!r);
-      return unionFloorReports(reports);
+      return selectLayout([final], this.decided.graph, absolute, this.objectiveContext()).floorReport;
     } catch {
       return undefined;
     }
+  }
+
+  /** Evaluate the scene returned by the API after finishes, lock restoration and schema normalization. */
+  finalSearchWarnings(scene: SceneDocument, geometric: CandidateInput['geometric']): { code: string; itemIds: string[] }[] {
+    if (this.hierarchy !== 'experimental' || !this.decided) return [];
+    const d = this.decided;
+    const candidate: CandidateInput<null> = { id:candidateIdOf(scene), origins:['final'], scene, geometric,
+      status:d.sel.winner.status, unplaced:d.sel.winner.unplaced, payload:null };
+    const result = selectLayout([candidate], d.graph, this.policy, this.objectiveContext());
+    const obj = result.winner.objective;
+    const warnings: { code: string; itemIds: string[] }[] = [];
+    if (obj.key.invalid || obj.key.newHardIssues || obj.key.restrictionBreaches) {
+      throw new AiProposalFailedException('SAVE_RULES', { stage: 'VALIDATION', issueCodes: ['LAYOUT_UNSAFE_FINAL_SCENE'] });
+    }
+    if (obj.key.requestUnmet) warnings.push({ code:'LAYOUT_INTENT_UNRESOLVED', itemIds:[...this.policy.scope].slice(0,20) });
+    if (obj.coverage.outcome === 'partial') warnings.push({ code:'LAYOUT_PARTIALLY_EVALUATED', itemIds:obj.coverage.unsupportedIds.slice(0,20) });
+    if (obj.key.missingRequired) warnings.push({ code:'LAYOUT_REQUIRED_MISSING', itemIds:obj.breakdown.completeness.required.missing.slice(0,20) });
+    return warnings;
+  }
+
+  recordFinalScene(scene: SceneDocument): void {
+    if (this.searchDiagnostic) this.searchDiagnostic.appliedId = candidateIdOf(scene);
   }
 
   /** The capture-safe trace (only read when an observer exists); undefined before `decide`. */
@@ -604,7 +670,10 @@ export class CandidatePool {
       (TIER_ORDER[a.tier] ?? 5) - (TIER_ORDER[b.tier] ?? 5) || b.weight * b.value01 - a.weight * a.value01 || b.value01 - a.value01
       || (a.edgeId < b.edgeId ? -1 : a.edgeId > b.edgeId ? 1 : 0);
     const ranked = [...sel.ranked].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const candidates = cap(ranked, this.bounds.traceCandidates).map((rc) => {
+    const essential = (id: string) => id === sel.winner.id || id === d.legacyId || byId.get(id)?.isBaseline;
+    const priority = [...ranked.filter(r => essential(r.id)), ...ranked.filter(r => !essential(r.id))];
+    const visible = new Set(cap(priority, this.bounds.traceCandidates).map(r => r.id));
+    const candidates = ranked.filter(r => visible.has(r.id)).map((rc) => {
       const c = byId.get(rc.id);
       const o = rc.objective;
       const bd = o.breakdown;
@@ -617,6 +686,7 @@ export class CandidatePool {
         key: { ...o.key, comfort: r4(o.key.comfort), displacement: r4(o.key.displacement) },
         legacyKey: [o.legacyKey[0], o.legacyKey[1], r4(o.legacyKey[2]), o.legacyKey[3]] as [number, number, number, number],
         presentation: o.presentation,
+        coverage: { ...o.coverage, unsupportedIds: cap(o.coverage.unsupportedIds, 10), notFound: cap(o.coverage.notFound, 10), provenInfeasible: cap(o.coverage.provenInfeasible, 10) },
         required: [bd.completeness.required.placed, bd.completeness.required.total] as [number, number],
         optional: [bd.completeness.optional.placed, bd.completeness.optional.total] as [number, number],
         floorCells: cap(bd.floor.cells, TRACE_CAPS.floorCells),
@@ -632,10 +702,10 @@ export class CandidatePool {
     const rationale: string[] = [...sel.rationale];
     if (d.lazyWon && !rationale.includes('LAZY_EXPANDED')) rationale.push('LAZY_EXPANDED');
     const mismatch = sel.graphMismatch ?? [];
-    // API-side code (the engine rationale union is frozen): some candidate was judged under its own graph because it was worse there.
+    // Indicate a worse alternate-hypothesis diagnostic without changing the ranking graph.
     if (mismatch.some((m) => m.worse === 'own')) rationale.push('GRAPH_MISMATCH');
     const trace: LayoutScoreTrace = {
-      v: 1, mode: this.mode, graphHash: sel.graphHash || d.graph.hash, graphFrom: d.graphFrom,
+      v: 1, mode: this.mode, ...(this.searchDiagnostic ? { hierarchical: this.searchDiagnostic } : {}), graphHash: sel.graphHash || d.graph.hash, graphFrom: d.graphFrom,
       policy: {
         scopeMode: this.policy.scopeMode, baseline: this.policy.baseline, requireChange: this.policy.requireChange,
         locked: this.policy.locked.size, scope: this.policy.scope.size,
@@ -659,37 +729,6 @@ export class CandidatePool {
     };
     return truncated ? { ...trace, truncated: true } : trace;
   }
-}
-
-/**
- * Union of floor reports of one scene under several graphs: violations deduped by (ruleId, templateId, sorted itemIds), first kept
- * (reference graph first); metrics recomputed for the union. Undefined for no report.
- */
-export function unionFloorReports(reports: readonly LayoutQualityReport[]): LayoutQualityReport | undefined {
-  if (!reports.length) return undefined;
-  if (reports.length === 1) return reports[0];
-  const seen = new Set<string>();
-  const violations: QualityViolation[] = [];
-  for (const r of reports) {
-    for (const v of r.functional.violations) {
-      const key = [v.ruleId, v.templateId ?? '', [...v.itemIds].sort().join(',')].join('|');
-      if (seen.has(key)) continue;
-      seen.add(key);
-      violations.push(v);
-    }
-  }
-  const first = reports[0]!;
-  return {
-    geometric: first.geometric,
-    functional: { ok: violations.length === 0, violations, ignored: [] },
-    metrics: {
-      floorCount: violations.length,
-      comfortCount: Math.max(...reports.map((r) => r.metrics.comfortCount)),
-      aestheticCount: Math.max(...reports.map((r) => r.metrics.aestheticCount)),
-      floorExcess: violations.reduce((sum, v) => sum + (v.magnitude ?? 0), 0),
-      groups: Math.max(...reports.map((r) => r.metrics.groups)),
-    },
-  };
 }
 
 /** Engine candidate type as the pool feeds it (payload = the pool entry). */

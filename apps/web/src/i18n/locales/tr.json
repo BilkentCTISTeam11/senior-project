@@ -9652,6 +9652,8 @@
       "placeBlocked": "Bu yerleşim odaya uymuyor (çakışma ya da geçiş sorunu). Farklı bir istekle tekrar dene.",
       "placeTimeout": "Yerleştirme beklenenden uzun sürdü. Tekrar dene.",
       "placeHint": "Onaylarsan en uygun yere hemen yerleştirilir; beğenmezsen geri alabilirsin.",
+      "intentUnresolved": "İstenen konumu sağlayan bir düzen bulunamadı. Eşyalar yerinde kaldı.",
+      "placedPartial": "Yerleşim uygulandı. Bazı eşya veya kullanım gereksinimleri karşılanamamış olabilir.",
       "placedInRoom": "Odaya yerleştirildi.",
       "placedWithQualityNote": "Odaya yerleştirildi. Bazı mobilyalar olağan konfor ölçülerine (izleme mesafesi, boşluklar) göre yerleştirilemedi; elle düzeltmek isteyebilirsin.",
       "proposalFailed": "Öneri hazırlanamadı. Tekrar dene.",

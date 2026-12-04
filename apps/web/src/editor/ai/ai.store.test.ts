@@ -1,4 +1,8 @@
 // @vitest-environment jsdom
+import { candidateIdOf } from '@keyif/scene-engine';
+import phase4 from './__fixtures__/proposal.phase4.json';
+import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
+import type { EditorProduct } from '../editor.api';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError } from '../../api/client';
@@ -64,6 +68,25 @@ afterEach(() => {
 });
 
 describe('success path', () => {
+  it('previews and applies the worker-selected eight-piece replay; undo restores the input', async () => {
+    const start = SceneDocumentSchema.parse(phase4.start);
+    const products = phase4.products as unknown as EditorProduct[];
+    editor().load({ designId:phase4.core.designId, roomId:start.roomId, name:'Replay', version:phase4.core.baseVersion,
+      room:RoomDocumentSchema.parse(phase4.room), scene:start, products });
+    vi.mocked(fetchProductsBatch).mockResolvedValue(products);
+    apiMock.mockImplementation(async path => String(path).endsWith('/accept') ? { ok:true } : proposalJson(phase4.core));
+    fillForm({ mode:'PLACE_ONLY', moveConsent:true });
+    expect(ai().submit()).toBe(true);
+    await settle();
+    expect(ai().phase).toBe('review');
+    expect(ai().previewScene).not.toBeNull();
+    expect(candidateIdOf(ai().previewScene!)).toBe(phase4.selected);
+    expect(ai().applySelected().ok).toBe(true);
+    expect(candidateIdOf(editor().scene!)).toBe(phase4.selected);
+    expect(editor().scene!.items).toHaveLength(8);
+    editor().undo();
+    expect(editor().scene).toEqual(start);
+  });
   it('sends the editor scene and version, locks the editor, then reviews and updates the allowance', async () => {
     const qc = new QueryClient();
     qc.setQueryData(meQueryKey, { id: 'u1', entitlements: { aiAllowanceRemaining: 3 } } as unknown as Me);

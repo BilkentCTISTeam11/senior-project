@@ -58,6 +58,12 @@ describe('buildProposeBody', () => {
     expect('moveReferenceItemId' in build({ mode: 'PLACE_ONLY', moveConsent: true, moveReferenceItemId: 'b' })).toBe(false);
   });
 
+  it('preserves an explicit variant only on a consented rearrangement', () => {
+    expect(build({ mode: 'PLACE_ONLY', moveConsent: true, arrangeVariant: 'different' }).arrangeVariant).toBe('different');
+    expect(build({ mode: 'PLACE_ONLY', moveConsent: false, arrangeVariant: 'different' }).arrangeVariant).toBeUndefined();
+    expect(build({ mode: 'PLACE_ONLY', moveConsent: true }).arrangeVariant).toBeUndefined();
+  });
+
   it('AI-29 seatingIntent: sent only for PLACE_ONLY + consent and only when set; a request without it keeps the exact body', () => {
     expect(build({ mode: 'PLACE_ONLY', moveConsent: true, seatingIntent: 'tv' }).seatingIntent).toBe('tv');
     expect(build({ mode: 'PLACE_ONLY', moveConsent: true, seatingIntent: 'conversation' }).seatingIntent).toBe('conversation');

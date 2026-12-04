@@ -165,6 +165,8 @@ describe('owner-scoped chat design tools', () => {
       const on = setup();
       on.detail.scene.items.push({ id: itemId, productId, variantId: null, assetVersion: 1, position: { x: 0, y: 0, z: 0 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' });
       expect(JSON.stringify(on.tools.definitions.find((d) => d.name === 'propose_rearrange')!.input_schema)).toContain('intent');
+      const variant = await on.tools.execute('propose_rearrange', { designId, arrangeVariant: 'different' }, 'owner');
+      expect(variant.placement).toMatchObject({ arrangeVariant: 'different' });
       const result = await on.tools.execute('propose_rearrange', { designId, intent: 'conversation' }, 'owner');
       expect(result.placement).toEqual({ kind: 'rearrange', designId, products: [], seatingIntent: 'conversation' });
       expect((await on.tools.execute('propose_rearrange', { designId, intent: 'sideways' }, 'owner')).is_error).toBe(true);

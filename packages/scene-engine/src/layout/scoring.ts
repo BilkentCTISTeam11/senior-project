@@ -121,7 +121,7 @@ function openingAlignmentDistance(item: PlacedItem, opening: ReturnType<typeof c
 /** AI-07 E9b (spec 3.3): a wall-anchored item counts as flush within this gap and as back to the wall within this angle. */
 export const WALL_FLUSH_M = DS.wall.flushM;
 export const WALL_ANGLE_RAD = degToRad(DS.wall.angleDeg);
-const OPENING_ALIGNMENT_M = 0.01;
+export const OPENING_ALIGNMENT_M = 0.01;
 /**
  * A broken model field outweighs a missed code default (an item has at most one wall default; a seat, never wall-hugging, at most
  * facing default, `FACING_VIOLATION_WEIGHT` counted once for F1 and F3 together, and none in the no-loss retry).

@@ -263,6 +263,7 @@ export const envSchema = z.object({
    * `experimental` is dev / bench only (O1): rejected at startup when NODE_ENV=production. Read by `globalLayoutScoreMode`
    * (apps/api/src/ai/propose/candidate-pool.ts); independent of AI_RELATION_GRAPH and AI_DESIGN_RULES.
    */
+  AI_HIERARCHICAL_LAYOUT: strictModeFlag('AI_HIERARCHICAL_LAYOUT', ['off', 'shadow', 'experimental'], 'off'),
   AI_GLOBAL_LAYOUT_SCORE: strictModeFlag('AI_GLOBAL_LAYOUT_SCORE', ['off', 'shadow', 'experimental'], 'off'),
 
   /**
@@ -294,6 +295,9 @@ export const envSchema = z.object({
   }
   if (env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS && env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS === env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS'], message: 'must differ from CONSENT_EVIDENCE_HMAC_KEY' });
+  }
+  if (env.NODE_ENV === 'production' && env.AI_HIERARCHICAL_LAYOUT === 'experimental') {
+    ctx.addIssue({ code: 'custom', path: ['AI_HIERARCHICAL_LAYOUT'], message: 'AI_HIERARCHICAL_LAYOUT=experimental is dev/bench only' });
   }
   if (env.NODE_ENV === 'production' && env.AI_GLOBAL_LAYOUT_SCORE === 'experimental') {
     ctx.addIssue({ code: 'custom', path: ['AI_GLOBAL_LAYOUT_SCORE'], message: "AI_GLOBAL_LAYOUT_SCORE=experimental is dev/bench only and is not allowed when NODE_ENV=production (use off or shadow)" });

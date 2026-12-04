@@ -4,7 +4,7 @@ import {
   BAR_STOOLS, CURTAIN_CATEGORIES, POPULATION_SETS, DINING_CHAIR, DINING_TABLE, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
   compareLayoutQuality, createRuleCaches, designRulesMode, evaluateRules, qualityGateMode, ruleModes,
   convexPolygonsOverlap, footprintCorners, footprintOf, itemDims, openingHoleOf, orphanRoomTypeOk, placeAccents, placeOrphanCoffee, polygonDistance, previousAnchorsOf, previousSurfaceBindingsOf, roomOpenings, solveLayout, validateScene,
-  type CostSummary, type LayoutContext, type LayoutInput, type LayoutQualityReport, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
+  optimizeLayout, type OptimizationRequest, type OptimizationResult, type CostSummary, type LayoutContext, type LayoutInput, type LayoutQualityReport, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
 import { explainFit, explainNoSpace, fitArgument, type FitCode, type FitExplanation } from './fit-argument';
@@ -41,7 +41,7 @@ import { jointZonePlans, type JointPair } from './joint-zoning';
 import { arrangeIntentOf } from './arrange-intent';
 import { leastBad, qualityOff, qualityTrace, QualityRun } from './quality-gate';
 import { RelationGraphRun, graphEntitiesOf, relationGraphMode } from './relation-graph';
-import { CandidatePool, completenessOf, globalLayoutScoreMode, preservationPolicyOf, type LazyNote, type PoolEntry } from './candidate-pool';
+import { CandidatePool, completenessOf, globalLayoutScoreMode, hierarchicalLayoutMode, preservationPolicyOf, type LazyNote, type PoolEntry } from './candidate-pool';
 import { ALREADY_GOOD_MARGIN, BEDROOM_INPUT_MARGIN, MAX_SEATING_ATTEMPTS, activeGeneratorRuleIds, committedCandidateFields, planSeatingGroup, resolveIntent, TV_WALL_MOVED_GLARE, MIXED_ZONE_CLEARANCE_M, seatingGeneratorEnabled, relationsContextEnabled, placeMixedDiningEnabled, placeViaGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingPlan, type SeatingPlanArgs, type SeatingRecord } from './seating-group';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
@@ -89,8 +89,8 @@ export class LazyPaidCallError extends Error {
 }
 
 /** Seam over the pure solver; inline in v1, a worker thread later (the worst case bounds the event loop near 3 s). */
-export interface LayoutRunner { run(input: LayoutInput): Promise<LayoutResult> }
-export const inlineLayoutRunner: LayoutRunner = { run: async (input) => solveLayout(input) };
+export interface LayoutRunner { run(input: LayoutInput): Promise<LayoutResult>; optimize?(request: OptimizationRequest): Promise<OptimizationResult> }
+export const inlineLayoutRunner: LayoutRunner = { run: async (input) => solveLayout(input), optimize: async request => optimizeLayout(request) };
 
 type EditorRow = Awaited<ReturnType<ProductsService['editorBatch']>>[number];
 
@@ -210,6 +210,7 @@ export interface PipelineInput {
   /** AI-29 targeted move: with PLACE_ONLY + allowMoveManual only these items (and the ones resting on them) may move; all others are fixed. */
   moveItemIds?: readonly string[];
   /** AI-29 targeted move: the fixed item the moved ones go next to ("next to the other armchair"), resolved by the server; named in the A5 note. */
+  arrangeVariant?: 'different';
   moveReferenceItemId?: string;
   /** CV2-21: `CURTAIN_LAYERS_ENABLED`. Off (the default) a layered rail counts as full: the AI never adds a curtain to one. */
   curtainLayersEnabled?: boolean;
@@ -759,9 +760,13 @@ export class ProposalPipeline {
       if (this.ports.observe?.proposal && relationGraphMode() === 'shadow') graphRun = new RelationGraphRun(intent, room, catalog.dims, graphEntitiesOf(working, instances), seatingIntent);
       // AI-33 Phase 3 (P2): the global layout score's candidate pool. Off (default) constructs nothing, so every `quality.pool?.add` is a no-op;
       // shadow needs an observer (it only traces); experimental replaces the legacy winner with the selector's winner (dev / bench only).
-      const scoreMode = globalLayoutScoreMode();
+      const hierarchy = hierarchicalLayoutMode();
+      const global = globalLayoutScoreMode();
+      const scoreMode = hierarchy === 'experimental' || global === 'experimental' ? 'experimental' : hierarchy === 'shadow' || global === 'shadow' ? 'shadow' : 'off';
       if (scoreMode === 'experimental' || (scoreMode === 'shadow' && this.ports.observe?.proposal)) {
-        quality.pool = new CandidatePool(intent, room, catalog.dims, graphEntitiesOf(working, instances), completenessOf(instances), preservationPolicyOf(intent, {}), scoreMode, seatingIntent);
+        quality.pool = new CandidatePool(intent, room, catalog.dims, graphEntitiesOf(working, instances), completenessOf(instances), preservationPolicyOf(intent, input), scoreMode, seatingIntent, hierarchy, hierarchy === 'off' ? [] : instances.map(i => i.moved ?? ({
+          id:i.requestId, productId:i.productId, variantId:i.variantId, assetVersion:i.assetVersion, anchor:i.primaryAnchor, origin:'AI', position:{x:0,y:0,z:0}, rotationY:0,
+        })));
       }
       if (instances.length > 0) {
         const solved = await this.arrangeAndSolve(runner, input, instances, existing.filter((e) => !movedIds.has(e.item.id)), catalog, brief, preSolveUnplaced, quality);
@@ -828,6 +833,7 @@ export class ProposalPipeline {
     // AI-33 Phase 3 (P12): experimental only, the final scene's absolute floor report drives LAYOUT_QUALITY_FLOOR (unless the active gate
     // already reports); the score trace rides on 'hard-check' for an observer. Off / no pool: both undefined, nothing changes.
     const scoreFloor = quality?.pool?.mode === 'experimental' ? quality.pool.finalFloorReport(scene, { validation: evaluated.validation, unreachableOpeningIds: unreachable }) : undefined;
+    quality?.pool?.recordFinalScene(scene);
     const scoreTrace = this.ports.observe?.proposal ? quality?.pool?.trace() : undefined;
     notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'hard-check', finalScene: scene,
       hardCheck: { passed: blocks.length === 0 && unreachable.length === 0 && unpricedMine.length === 0,
@@ -852,6 +858,7 @@ export class ProposalPipeline {
       preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total, openingResizes, overCapacity, tvRetargeted,
       ...(quality?.enforce && finalQuality ? { qualityFloor: finalQuality } : scoreFloor && !scoreFloor.functional.ok ? { qualityFloor: scoreFloor } : {}),
     });
+    if (quality?.pool) core.warnings.push(...quality.pool.finalSearchWarnings(scene, { validation: evaluated.validation, unreachableOpeningIds: unreachable }));
     // ── AI-15 designer notes and AI-20a existing-item suggestions (optional, in parallel, after the finished proposal) ─────
     const [notes, existingSuggestions] = await Promise.all([
       this.options.notes === false ? Promise.resolve([] as DesignerNote[]) : this.designerNotes(runner, input, brief, core, evaluated.dims, picks),
@@ -1272,7 +1279,7 @@ export class ProposalPipeline {
     const preMark = preSolveUnplaced.length;
     let solved = await this.arrangeAndSolveGroups(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, quality);
     if (quality.pool) solved = await this.globalScoreDecide(quality.pool, solved, preSolveUnplaced, preMark, runner);
-    if (!seatingGroupsEnabled()) return solved;
+    if (!seatingGroupsEnabled() || solved.seating?.globalScore?.winner.startsWith('hierarchical:')) return solved;
     return this.accentPass(input, instances, catalog, this.orphanCoffeePass(input, instances, catalog, solved, brief));
   }
 
@@ -1282,7 +1289,7 @@ export class ProposalPipeline {
    * record carries `GLOBAL_SCORE:<origin>` and `globalScore`. `decide` never throws; a failure keeps the legacy winner.
    */
   private async globalScoreDecide(pool: CandidatePool, legacy: SolvedArrangement, preSolveUnplaced: PreUnplaced[], preMark: number, runner: StageRunner): Promise<SolvedArrangement> {
-    const d = await pool.decide(legacy, preSolveUnplaced.slice(preMark), runner, this.solveReserveMs());
+    const d = await pool.decide(legacy, preSolveUnplaced.slice(preMark), runner, this.solveReserveMs(), hierarchicalLayoutMode() === 'off' ? undefined : this.ports.layout.optimize?.bind(this.ports.layout));
     if (pool.mode !== 'experimental' || !d.changed) return legacy;
     preSolveUnplaced.length = preMark;
     preSolveUnplaced.push(...d.pre);

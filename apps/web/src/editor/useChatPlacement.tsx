@@ -19,7 +19,7 @@ import { openingFitContext, type ApplyOpeningProduct } from './newRoomDefaults';
 const context = { designId: z.string().uuid(), userId: z.string().min(1), cardId: z.string().min(1).max(128).optional() };
 const intentSchema = z.discriminatedUnion('kind', [
   z.object({ ...context, kind: z.literal('place'), note: z.string().max(200).optional(), productIds: z.array(z.string().uuid()).min(1).max(12) }),
-  z.object({ ...context, kind: z.literal('rearrange'), productIds: z.array(z.string().uuid()).min(1).max(12).optional(), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional(), seatingIntent: z.enum(['tv', 'conversation']).optional() }),
+  z.object({ ...context, kind: z.literal('rearrange'), arrangeVariant: z.literal('different').optional(), productIds: z.array(z.string().uuid()).min(1).max(12).optional(), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional(), seatingIntent: z.enum(['tv', 'conversation']).optional() }),
   z.object({ ...context, kind: z.literal('replace'), itemId: z.string().min(1).max(128), productId: z.string().uuid() }),
   z.object({ ...context, kind: z.literal('remove'), itemIds: z.array(z.string().min(1).max(128)).min(1).max(8).refine((ids) => new Set(ids).size === ids.length) }),
   z.object({ ...context, kind: z.literal('opening_product'), openingId: z.string().min(1).max(64), productId: z.string().uuid() }),
@@ -100,6 +100,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
       if (state.phase !== 'review') { stop(); outcomeOf(intent, null); return; } // discarded or applied by hand meanwhile: the card is pending again
       if (state.productsStatus === 'error') { giveUp('assistant.design.placeFailed', { at: 'products' }); return; }
       if (state.productsStatus !== 'ready' || !state.review) return; // the product batch of the review is still loading
+      if (state.proposal?.warnings.some(w => w.code === 'LAYOUT_INTENT_UNRESOLVED')) { giveUp('assistant.design.intentUnresolved'); return; }
       if (state.previewError) { giveUp('assistant.design.placeFailed', { at: 'preview', error: state.previewError }); return; }
       if (!state.previewScene) {
         // The store sets the review first and computes the preview right after, inside the same call: a null scene here is "not computed yet".
@@ -126,11 +127,13 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
         if (!valid(intent)) { useAiStore.getState().discard(); outcomeOf(intent, null); return; }
         const before = useEditorStore.getState().scene;
         // AI-32 Phase 1: read the proposal's warnings before applying (applying may clear the review).
-        const qualityNote = useAiStore.getState().proposal?.warnings.some((w) => w.code === 'LAYOUT_QUALITY_FLOOR') ?? false;
+        const warnings = useAiStore.getState().proposal?.warnings ?? [];
+        const qualityNote = warnings.some(w => w.code === 'LAYOUT_QUALITY_FLOOR');
+        const partial = warnings.some(w => w.code === 'LAYOUT_PARTIALLY_EVALUATED' || w.code === 'LAYOUT_REQUIRED_MISSING');
         const result = useAiStore.getState().applySelected();
         if (!result.ok) { useAiStore.getState().discard(); failedWith(intent, 'assistant.design.placeFailed'); return; }
         const first = useAiStore.getState().applied?.itemIds[0];
-        notice(qualityNote ? 'assistant.design.placedWithQualityNote' : 'assistant.design.placedInRoom');
+        notice(qualityNote ? 'assistant.design.placedWithQualityNote' : partial ? 'assistant.design.placedPartial' : 'assistant.design.placedInRoom');
         outcomeOf(intent, { status: 'applied', itemId: first ?? '', before, after: useEditorStore.getState().scene });
         if (first) highlightItem(first);
       });
@@ -252,7 +255,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     outcomeOf(intent, { status: 'applying' });
     const currentAi = useAiStore.getState();
     const previous = currentAi.form;
-    currentAi.setForm({ mode: 'PLACE_ONLY', pins: intent.productIds ?? [], moveConsent: intent.kind === 'rearrange', moveItemIds: targets, moveReferenceItemId: targets && intent.kind === 'rearrange' ? intent.moveReferenceItemId : undefined, seatingIntent: intent.kind === 'rearrange' ? intent.seatingIntent : undefined,
+    currentAi.setForm({ mode: 'PLACE_ONLY', pins: intent.productIds ?? [], moveConsent: intent.kind === 'rearrange', moveItemIds: targets, arrangeVariant: intent.kind === 'rearrange' ? intent.arrangeVariant : undefined, moveReferenceItemId: targets && intent.kind === 'rearrange' ? intent.moveReferenceItemId : undefined, seatingIntent: intent.kind === 'rearrange' ? intent.seatingIntent : undefined,
       brief: intent.kind === 'rearrange' ? intent.note?.trim() || t('assistant.design.rearrangeBrief') : intent.note?.trim() ? `${t('assistant.design.brief')} ${intent.note.trim()}` : t('assistant.design.brief'), min: null, max: null });
     if (currentAi.submit()) watchProposal(intent);
     else if (unresolved()) { currentAi.setForm(previous); block(intent); }

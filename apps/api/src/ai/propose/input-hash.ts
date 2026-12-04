@@ -35,6 +35,7 @@ export interface ProposalHashInput {
   /** AI-29: a targeted rearrange (the items that may move); absent hashes exactly as before. */
   moveItemIds?: readonly string[];
   /** AI-29: the fixed item a targeted move goes next to; absent hashes exactly as before. */
+  arrangeVariant?: 'different';
   moveReferenceItemId?: string;
 }
 
@@ -57,6 +58,7 @@ export function proposalInputHash(input: ProposalHashInput): string {
     pinned: [...input.pinned].sort(),
     ...(input.locale && input.locale !== 'tr' ? { locale: input.locale } : {}),
     ...(input.existingSuggestions === false ? { existingSuggestions: false } : {}),
+    ...(input.arrangeVariant ? { arrangeVariant: input.arrangeVariant } : {}),
     ...(input.seatingIntent && input.seatingIntent !== 'auto' ? { seatingIntent: input.seatingIntent } : {}),
     ...(input.moveItemIds?.length ? { moveItemIds: [...input.moveItemIds].sort() } : {}),
     ...(input.moveItemIds?.length && input.moveReferenceItemId ? { moveReferenceItemId: input.moveReferenceItemId } : {}),

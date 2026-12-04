@@ -1,0 +1,142 @@
+{
+  "ex7-good-on": [
+    "search",
+    "global",
+    "legacy"
+  ],
+  "ex7-good-off": [
+    "legacy",
+    "search",
+    "global"
+  ],
+  "ex7-bad-on": [
+    "legacy",
+    "search",
+    "global"
+  ],
+  "ex7-bad-off": [
+    "global",
+    "search",
+    "legacy"
+  ],
+  "ex7-floor-on": [
+    "global",
+    "search",
+    "legacy"
+  ],
+  "ex7-floor-off": [
+    "search",
+    "legacy",
+    "global"
+  ],
+  "ex7-floor-tv65-on": [
+    "global",
+    "legacy",
+    "search"
+  ],
+  "ex7-floor-tv65-off": [
+    "legacy",
+    "search",
+    "global"
+  ],
+  "cl-1": [
+    "legacy",
+    "search",
+    "global"
+  ],
+  "cl-2": [
+    "global",
+    "legacy",
+    "search"
+  ],
+  "cl-3": [
+    "global",
+    "search",
+    "legacy"
+  ],
+  "cl-4": [
+    "global",
+    "legacy",
+    "search"
+  ],
+  "cl-5": [
+    "search",
+    "global",
+    "legacy"
+  ],
+  "cl-6": [
+    "global",
+    "search",
+    "legacy"
+  ],
+  "cl-7": [
+    "search",
+    "global",
+    "legacy"
+  ],
+  "cl-8": [
+    "legacy",
+    "global",
+    "search"
+  ],
+  "cl-9b": [
+    "global",
+    "legacy",
+    "search"
+  ],
+  "cl-10": [
+    "legacy",
+    "search",
+    "global"
+  ],
+  "two-tables": [
+    "legacy",
+    "global",
+    "search"
+  ],
+  "a-bedroom": [
+    "global",
+    "search",
+    "legacy"
+  ],
+  "a-small-bedroom": [
+    "global",
+    "search",
+    "legacy"
+  ],
+  "a-irregular": [
+    "global",
+    "search",
+    "legacy"
+  ],
+  "b-irregular": [
+    "search",
+    "legacy",
+    "global"
+  ],
+  "a-dining-office": [
+    "search",
+    "legacy",
+    "global"
+  ],
+  "a-owner": [
+    "legacy",
+    "global",
+    "search"
+  ],
+  "s31-3": [
+    "legacy",
+    "search",
+    "global"
+  ],
+  "study-guest": [
+    "search",
+    "global",
+    "legacy"
+  ],
+  "reading-work-dining": [
+    "search",
+    "global",
+    "legacy"
+  ]
+}

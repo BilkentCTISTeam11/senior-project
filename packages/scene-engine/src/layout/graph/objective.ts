@@ -8,8 +8,7 @@
  * Per candidate (design 3.3-3.5):
  *   1. terms: one per bound edge result (na / out of scope skipped; targeted / place: new-or-worse by exact edgeId against the baseline
  *      evaluation; floor demoted to comfort for uncertain bindings / a deferred focal; `unplaced` is never floor);
- *   2. chain de-duplication by `EdgeResult.chainKey` (the key FQ's else-if chains collapse on): the non-ok term with the lowest
- *      `legacy.chain` represents the subject, so a 4-step coffeeGap chain counts once;
+ *   2. chain de-duplication by `EdgeResult.chainKey` (the key FQ's else-if chains collapse on): highest severity and magnitude represent each subject, with legacy order resolving ties;
  *   3. saturation s(m) = m / (m + k) over normalised excess units (raw magnitude kept on the term);
  *   4. cells = (groupKey, family): agg = alpha * max + (1 - alpha) * mean, so more chairs never dominate and one bad chair never hides;
  *   5. key: L1 validity, L2 restrictions, L3 completeness, L4 floor (cells, subjects, regressions, quantised excess), L5 comfort,
@@ -18,9 +17,11 @@
 import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
 import { placedItemRotationY } from '../../geometry';
 import { validateScene, type ValidationResult } from '../../validation';
-import { layoutUnreachableOpenings } from '../solve';
+import { appendLayoutVolumeIssues, isUnsafeLayoutIssue, layoutUnreachableOpenings } from '../solve';
 import { evaluateRelationGraph } from './evaluate';
 import { edgeIdOf } from './graph';
+import { stableJSON } from './hash';
+import { matchesDestination } from './intent';
 import { RANK } from './measures';
 import { OBJECTIVE_CONFIG, validateObjectiveConfig } from './objective.config';
 import { comparePair } from './select';
@@ -37,8 +38,6 @@ export { OBJECTIVE_CONFIG, validateObjectiveConfig } from './objective.config';
 const lexical = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const isGroupId = (id: string) => id.startsWith('g:');
 const NON_NODE = new Set(['room', 'wall']);
-/** Pre-solve / unplaced reasons that are product or room facts (identical for every solved candidate): never separate candidates. */
-const INTRINSIC = new Set(['WINDOW_FULL', 'HOST_MISSING', 'BED_HAS_HEADBOARD', 'ROOM_FULL']);
 /** Focal evidence that pins WHICH focal a group watches (USER_INTENT_* only says "a TV", not which one). */
 const FOCAL_PINNING = (c: EvidenceCode) => c === 'BASELINE_VIEW' || c === 'USER_REFERENCE' || c.startsWith('LLM_');
 /** Rounding applied before quantisation and to the continuous levels: float summation noise below 1e-9 never moves a key. */
@@ -88,6 +87,12 @@ const INDEX = new WeakMap<PreparedObjective, Index>();
 
 const blockKey = (issue: ValidationResult['issues'][number]) =>
   JSON.stringify([issue.code, [...issue.itemIds].sort(), (issue as { details?: { kind?: unknown } }).details?.kind]);
+
+function unsafeIssues(ctx: ObjectiveContext, scene: CandidateInput['scene'], validation: ValidationResult) {
+  const issues = validation.issues.filter(isUnsafeLayoutIssue);
+  appendLayoutVolumeIssues(scene, ctx.products, ctx.room.floorPolygon, issues);
+  return issues;
+}
 
 function buildIndex(prep: PreparedObjective, baseGeo: { validation: ValidationResult; unreachableOpeningIds: readonly string[] }): Index {
   const { graph, config } = prep;
@@ -141,13 +146,12 @@ function buildIndex(prep: PreparedObjective, baseGeo: { validation: ValidationRe
   const heuristic = new Set(graph.nodes.filter((n) => n.confidence === 'heuristic').map((n) => n.id));
   const groupAnchors = new Map(graph.groups.map((g) => [g.id, g.anchorIds]));
   const baseItems = new Map(prep.ctx.baseline.items.map((i) => [i.id, i]));
-  const E = (id: string) => !prep.excluded.has(id);
   return {
     edges, heuristic, groupAnchors, baseItems,
-    baseBlocks: new Set(baseGeo.validation.issues.filter((i) => i.severity === 'BLOCK').map(blockKey)),
+    baseBlocks: new Set(unsafeIssues(prep.ctx, prep.ctx.baseline, baseGeo.validation).map(blockKey)),
     baseUnreachable: new Set(baseGeo.unreachableOpeningIds),
-    required: [...prep.ctx.completeness.required].filter(E).sort(lexical),
-    optional: [...prep.ctx.completeness.optional].filter(([id]) => E(id) && !prep.ctx.completeness.required.has(id)).sort((a, b) => lexical(a[0], b[0])),
+    required: [...prep.ctx.completeness.required].sort(lexical),
+    optional: [...prep.ctx.completeness.optional].filter(([id]) => !prep.ctx.completeness.required.has(id)).sort((a, b) => lexical(a[0], b[0])),
   };
 }
 
@@ -163,24 +167,17 @@ export function prepareObjective(
     const problems = validateObjectiveConfig(config);
     if (problems.length) throw new Error(`objective: invalid ObjectiveContext.config: ${problems.join('; ')}`);
   }
-  // Excluded: ids every SOLVED (non-baseline) candidate leaves out for an intrinsic reason (product / room fact).
-  const solved = candidates.filter((c) => !c.isBaseline);
-  let excluded = new Set<string>();
-  if (solved.length) {
-    const intrinsic = (c: CandidateInput) => new Set(c.unplaced.filter((u) => u.itemId !== null && (INTRINSIC.has(u.reason) || u.fit !== undefined))
-      .map((u) => u.itemId!));
-    excluded = intrinsic(solved[0]!);
-    for (const c of solved.slice(1)) { const s = intrinsic(c); excluded = new Set([...excluded].filter((id) => s.has(id))); }
-  }
+  // Search exhaustion is not a geometric impossibility certificate.
+  const excluded = new Set<string>();
   const base = evaluateRelationGraph(graph, ctx.baseline, {
-    room: ctx.room, products: ctx.products, mode: 'full', geometric: false, ...(ctx.seatingIntent ? { seatingIntent: ctx.seatingIntent } : {}),
+    room: ctx.room, products: ctx.products, mode: 'full', intendedSubjects: true, geometric: false, ...(ctx.seatingIntent ? { seatingIntent: ctx.seatingIntent } : {}),
   });
   const baselineCand = [...candidates].filter((c) => c.isBaseline).sort((a, b) => lexical(a.id, b.id))[0];
   const baseGeo = baselineCand?.geometric ?? {
     validation: validateScene(ctx.room, ctx.baseline, ctx.products as Map<string, never>),
     unreachableOpeningIds: layoutUnreachableOpenings({ room: ctx.room, products: ctx.products as Map<string, never> }, ctx.baseline),
   };
-  const baselineAdmissible = !baseGeo.validation.issues.some((i) => i.severity === 'BLOCK') && baseGeo.unreachableOpeningIds.length === 0;
+  const baselineAdmissible = unsafeIssues(ctx, ctx.baseline, baseGeo.validation).length === 0 && baseGeo.unreachableOpeningIds.length === 0;
   const prep: PreparedObjective = Object.freeze({
     graph, policy, ctx, config,
     excluded: excluded as ReadonlySet<string>,
@@ -222,7 +219,7 @@ interface RawTerm extends ObjectiveTerm { info: EdgeInfo; scored: boolean }
 
 /**
  * The objective of one candidate (design 3.3-3.5). `evaluation` = `evaluateRelationGraph(graph, candidate.scene, {room, products,
- * mode: 'full', geometric: candidate.geometric, seatingIntent})`; when omitted the objective computes it (the selector passes it so it can
+ * mode: 'full', intendedSubjects: true, geometric: candidate.geometric, seatingIntent})`; when omitted the objective computes it (the selector passes it so it can
  * time evaluation separately).
  */
 export function layoutObjectiveOf(
@@ -232,7 +229,7 @@ export function layoutObjectiveOf(
   const { policy, ctx, config } = prep;
   const ix = indexOf(prep);
   const ev = evaluation ?? evaluateRelationGraph(graph, candidate.scene, {
-    room: ctx.room, products: ctx.products, mode: 'full', geometric: candidate.geometric, ...(ctx.seatingIntent ? { seatingIntent: ctx.seatingIntent } : {}),
+    room: ctx.room, products: ctx.products, mode: 'full', intendedSubjects: true, geometric: candidate.geometric, ...(ctx.seatingIntent ? { seatingIntent: ctx.seatingIntent } : {}),
   });
   const k = config.saturationK;
   const s = (m: number) => (m > 0 ? m / (m + k) : 0);
@@ -282,10 +279,11 @@ export function layoutObjectiveOf(
 
   // ---- step 2: chain de-duplication -----------------------------------------------------------------------------------------------
   const chains = new Map<string, RawTerm>();
-  /** Non-ok first; then the lowest legacy chain position, registry index, edge id (design 3.3 step 2). */
+  /** Severity and magnitude take precedence over legacy chain order. */
   const better = (a: RawTerm, b: RawTerm): boolean => {
-    const an = a.tier !== 'ok', bn = b.tier !== 'ok';
-    if (an !== bn) return an;
+    const severity = { ok: 0, unplaced: 1, aesthetic: 2, comfort: 3, floor: 4 };
+    if (a.tier !== b.tier) return severity[a.tier] > severity[b.tier];
+    if (a.magnitude !== b.magnitude) return a.magnitude > b.magnitude;
     return (a.info.chain - b.info.chain || a.info.templateIndex - b.info.templateIndex || lexical(a.edgeId, b.edgeId)) < 0;
   };
   for (const t of raw) { const had = chains.get(t.chainKey); if (!had || better(t, had)) chains.set(t.chainKey, t); }
@@ -316,11 +314,10 @@ export function layoutObjectiveOf(
 
   // ---- L1 validity ----------------------------------------------------------------------------------------------------------------
   const lostIds = [...ix.baseItems.keys()].filter((id) => !items.has(id)).sort(lexical);
-  const ownBlocks = candidate.geometric.validation.issues.filter((i) => i.severity === 'BLOCK').map(blockKey);
-  // Relative to the baseline's own hard check (so the baseline itself has 0); an invalid baseline is kept from winning by
-  // `PreparedObjective.baselineAdmissible` in the selector (design 4.3), not by this count.
-  const newBlocks = [...new Set(ownBlocks.filter((b) => !ix.baseBlocks.has(b)))].sort(lexical);
-  const newUnreachable = [...new Set(candidate.geometric.unreachableOpeningIds.filter((id) => !ix.baseUnreachable.has(id)))].sort(lexical);
+  const ownBlocks = unsafeIssues(ctx, candidate.scene, candidate.geometric.validation);
+  // Full-room candidates pay every hard issue. Scoped changes can inherit issues on unrelated furniture.
+  const newBlocks = [...new Set(ownBlocks.filter(issue => !relative || !ix.baseBlocks.has(blockKey(issue)) || issue.itemIds.some(id => policy.scope.has(id))).map(blockKey))].sort(lexical);
+  const newUnreachable = [...new Set(candidate.geometric.unreachableOpeningIds.filter((id) => !relative || !ix.baseUnreachable.has(id)))].sort(lexical);
   const invalid: 0 | 1 = candidate.status === 'INVALID_INPUT' || candidate.status === 'BASELINE_BLOCKED' || lostIds.length > 0 ? 1 : 0;
 
   // ---- L2 restrictions ------------------------------------------------------------------------------------------------------------
@@ -329,7 +326,10 @@ export function layoutObjectiveOf(
     const a = ix.baseItems.get(id), b = items.get(id);
     if (!a || !b) return false;
     const mv = moveOf(a, b, polygon);
-    return mv.m > epsM || mv.rad > epsRad;
+    return mv.m > epsM || Math.abs(a.position.y - b.position.y) > epsM || mv.rad > epsRad
+      || a.anchor !== b.anchor || a.parentItemId !== b.parentItemId || a.wallIndex !== b.wallIndex
+      || a.runId !== b.runId || a.runOffset !== b.runOffset
+      || stableJSON(a.host ?? null) !== stableJSON(b.host ?? null) || stableJSON(a.slot ?? null) !== stableJSON(b.slot ?? null);
   };
   const lockedMoved = [...policy.locked].filter((id) => moved(id, P.lockedPoseEpsM, P.lockedPoseEpsRad)).sort(lexical);
   const targetedLeak: string[] = [];
@@ -338,11 +338,11 @@ export function layoutObjectiveOf(
     const underTarget = (it: PlacedItem): boolean => {
       for (let cur: PlacedItem | undefined = it, guard = 0; cur && guard < 16; guard++) {
         if (targets.has(cur.id)) return true;
-        cur = cur.parentItemId ? items.get(cur.parentItemId) : undefined;
+        cur = cur.parentItemId ? ix.baseItems.get(cur.parentItemId) : undefined;
       }
       return false;
     };
-    for (const it of candidate.scene.items) if (!underTarget(it) && !policy.locked.has(it.id) && moved(it.id, P.lockedPoseEpsM, P.lockedPoseEpsRad)) targetedLeak.push(it.id);
+    for (const it of candidate.scene.items) if (!underTarget(ix.baseItems.get(it.id) ?? it) && !policy.locked.has(it.id) && moved(it.id, P.lockedPoseEpsM, P.lockedPoseEpsRad)) targetedLeak.push(it.id);
     targetedLeak.sort(lexical);
   }
   const displacementCap = Object.entries(policy.maxDisplacementM ?? {})
@@ -356,6 +356,18 @@ export function layoutObjectiveOf(
     const targets = policy.scopeMode === 'targeted' && policy.targeted ? [...policy.targeted.ids].filter((id) => ix.baseItems.has(id) && items.has(id)) : [];
     if (targets.length) { if (targets.some((id) => !changed(id))) requestUnmet = 'TARGET_NOT_MOVED'; }
     else if (![...policy.scope].some(changed)) requestUnmet = 'NO_CHANGE';
+  }
+  if (policy.targeted?.referenceId) {
+    const byId = new Map(ev.edges.map(edge => [edge.edgeId, edge]));
+    for (const id of policy.targeted.ids) {
+      const edge = graph.edges.find(e => e.status === 'bound' && e.source === id
+        && e.target === policy.targeted!.referenceId && e.templateId === 'near:moved>reference');
+      const destination = ctx.targetRelations?.find(r => r.item === id);
+      if (!edge || byId.get(edge.id)?.tier !== 'ok' || (destination && Object.keys(destination).some(k => k !== 'item' && k !== 'zone') && !matchesDestination(ctx, candidate.scene, id))) requestUnmet = 'REFERENCE_UNSATISFIED';
+    }
+  }
+  if (policy.scopeMode === 'targeted' && policy.targeted && !policy.targeted.referenceId) {
+    if ([...policy.targeted.ids].some(id => !matchesDestination(ctx, candidate.scene, id))) requestUnmet = 'REFERENCE_UNSATISFIED';
   }
   const missingRequired = ix.required.filter((id) => !items.has(id));
   const missingOptional = ix.optional.filter(([id]) => !items.has(id));
@@ -395,21 +407,33 @@ export function layoutObjectiveOf(
     comfort: key.comfort, aesthetic: clean(aesthetic), displacement,
     counts,
   };
+  const measuredTerms = deduped.filter(t => t.scored && t.measured !== undefined && !t.demoted).length;
+  const unsupportedIds = graph.nodes.filter(n => policy.scope.has(n.id) && (!n.caps.registered || n.unknown)).map(n => n.id).sort(lexical);
+  const unresolvedAssignments = graph.unresolved.filter(u => u.nodeIds.some(id => policy.scope.has(id))).length;
+  const missing = new Set([...missingRequired, ...missingOptional.map(([id]) => id)]);
+  // Necessary condition for any upright pose, independent of search discretization or candidate count.
+  const provenInfeasible = graph.nodes.filter(n => missing.has(n.id) && n.caps.h > ctx.room.ceilingHeight + 1e-6).map(n => n.id).sort(lexical);
+  const notFound = [...missing].filter(id => !provenInfeasible.includes(id)).sort(lexical);
+  const outcome = provenInfeasible.some(id => ix.required.includes(id)) ? 'infeasible'
+    : key.invalid || key.newHardIssues || key.restrictionBreaches || key.requestUnmet || key.missingRequired || key.floorSubjects ? 'unresolved'
+    : !measuredTerms || unsupportedIds.length || unresolvedAssignments ? 'partial' : 'acceptable';
   const m = ev.report.metrics;
   return {
     key,
+    coverage: { outcome, measuredTerms, unsupportedIds, unresolvedAssignments, provenInfeasible, notFound },
     legacyKey: [ev.report.geometric.ok ? 1 : 0, m.floorCount, m.floorExcess, m.comfortCount],
     terms: deduped.map(({ info: _i, scored: _s, ...t }) => t),
     breakdown,
     comfortScore: key.comfort,
     aestheticScore: breakdown.aesthetic,
     total: key.comfort,
-    presentation: presentationOf(key, totalWeight),
+    presentation: presentationOf(key, measuredTerms ? totalWeight : 0),
   };
 }
 
 /** Design 3.9: 0..100, banded by level (0 invalid / restricted, 1-39 request or required unmet, 40-59 floor, 60-100 acceptable). */
 export function presentationOf(key: ObjectiveKey, totalCellWeight: number): number {
+  if (totalCellWeight <= 0) return 0; // no measured quality evidence; see coverage.outcome
   const cNorm = Math.min(1, Math.max(0, key.comfort / Math.max(1e-9, totalCellWeight)));
   const q = 1 - cNorm;
   if (key.invalid || key.newHardIssues > 0 || key.restrictionBreaches > 0) return 0;

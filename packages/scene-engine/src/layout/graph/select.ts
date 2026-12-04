@@ -37,7 +37,7 @@ const round4 = (v: number) => {
 export function poseHashOf(scene: SceneDocument): string {
   const rows = [...scene.items]
     .sort((a, b) => lexical(a.id, b.id))
-    .map((i) => [i.id, i.productId, i.anchor, i.parentItemId ?? null, round4(i.position.x), round4(i.position.y), round4(i.position.z), round4(i.rotationY)]);
+    .map((i) => [i.id, i.productId, i.anchor, i.parentItemId ?? null, i.wallIndex ?? null, i.host ?? null, i.runId ?? null, i.runOffset ?? null, i.slot ?? null, round4(i.position.x), round4(i.position.y), round4(i.position.z), round4(i.rotationY)]);
   return stableJSON(rows);
 }
 
@@ -52,13 +52,13 @@ export function candidateIdOf(scene: SceneDocument): string {
 
 /** The 11 head integers in contract order (L1..L4). */
 const HEAD_FIELDS = [
-  'invalid', 'newHardIssues', 'restrictionBreaches', 'requestUnmet', 'missingRequired', 'missingOptional', 'missingOptionalWeightQ',
-  'floorCells', 'floorSubjects', 'regressions', 'floorExcessQ',
+  'invalid', 'newHardIssues', 'restrictionBreaches', 'requestUnmet', 'missingRequired', 'floorCells', 'floorSubjects', 'regressions', 'floorExcessQ',
+  'missingOptional', 'missingOptionalWeightQ',
 ] as const satisfies readonly (keyof ObjectiveKey)[];
 const HEAD_LEVEL: readonly ObjectiveLevel[] = [
-  'validity', 'validity', 'restrictions', 'completeness', 'completeness', 'completeness', 'completeness', 'floor', 'floor', 'floor', 'floor',
+  'validity', 'validity', 'restrictions', 'completeness', 'completeness', 'floor', 'floor', 'floor', 'floor', 'completeness', 'completeness',
 ];
-const REQUEST_INDEX = 3, REGRESSION_INDEX = 9;
+const REQUEST_INDEX = 3, REGRESSION_INDEX = HEAD_FIELDS.indexOf('regressions');
 
 const headOf = (k: ObjectiveKey): number[] => HEAD_FIELDS.map((f) => k[f]);
 /** Lexicographic comparison of two integer heads; returns the first differing index (or -1) and the sign. */
@@ -85,7 +85,7 @@ function entryOf<P>(cand: CandidateInput<P>, obj: LayoutObjective, prep: Prepare
   const admissible = k.invalid === 0 && k.newHardIssues === 0 && k.restrictionBreaches === 0 && (!cand.isBaseline || prep.baselineAdmissible);
   return {
     cand, obj, head: headOf(k), admissible,
-    acceptable: admissible && k.requestUnmet === 0 && k.missingRequired === 0 && k.floorSubjects === 0,
+    acceptable: obj.coverage.outcome === 'acceptable' && admissible && k.requestUnmet === 0 && k.missingRequired === 0 && k.floorSubjects === 0,
     dispQ: Math.round(k.displacement / eps.displacement),
     comfortQ: Math.round(k.comfort / comfortTiebreakEpsilonOf(prep.config)),
   };
@@ -93,7 +93,7 @@ function entryOf<P>(cand: CandidateInput<P>, obj: LayoutObjective, prep: Prepare
 
 /**
  * Total order of two objective keys (lower = better): the 11 head integers lexicographically, then comfort, then displacement (raw values,
- * no epsilon). Used only to pick the WORSE of a candidate's objectives under two graphs (conservative, deterministic).
+ * no epsilon). Used for diagnostic hypothesis comparisons and search incumbents.
  */
 export function compareObjectiveKeys(a: ObjectiveKey, b: ObjectiveKey): number {
   const h = compareHeads(headOf(a), headOf(b));
@@ -120,9 +120,9 @@ const nearTieOrder = <P>(a: Entry<P>, b: Entry<P>) => a.dispQ - b.dispQ || a.com
 /** `entries` are deduped and sorted by id. */
 function decide<P>(entries: readonly Entry<P>[], policy: PreservationPolicy, prep: PreparedObjective): Decision<P> {
   const cfg = prep.config;
-  // An inadmissible baseline (its own BLOCKs / unreachable openings) never wins: it is out of contention unless it is all there is.
+  // Exclude an unsafe baseline when a safe alternative exists. Otherwise compare residual defects on equal terms.
   const isBadBaseline = (e: Entry<P>) => !!e.cand.isBaseline && !prep.baselineAdmissible;
-  const contenders = entries.some((e) => !isBadBaseline(e)) ? entries.filter((e) => !isBadBaseline(e)) : [...entries];
+  const contenders = entries.some((e) => e.admissible) ? entries.filter((e) => !isBadBaseline(e)) : [...entries];
 
   let hmin = contenders[0]!.head;
   for (const e of contenders) if (compareHeads(e.head, hmin).sign < 0) hmin = e.head;
@@ -205,7 +205,8 @@ function demotionChangedWinner<P>(contenders: readonly Entry<P>[], winner: Entry
     if (!extra.length) return h;
     const cells = new Set(e.obj.terms.filter((t) => t.tier === 'floor').map((t) => `${t.groupKey}|${t.family}`));
     const added = new Set(extra.map((t) => `${t.groupKey}|${t.family}`).filter((c) => !cells.has(c)));
-    h[7] = e.head[7]! + added.size; h[8] = e.head[8]! + extra.length;
+    h[HEAD_FIELDS.indexOf('floorCells')]! += added.size;
+    h[HEAD_FIELDS.indexOf('floorSubjects')]! += extra.length;
     return h;
   };
   const heads = new Map(contenders.map((e) => [e, counterfactual(e)]));
@@ -319,10 +320,8 @@ function comparisonOf<P>(a: Entry<P>, b: Entry<P>, policy: PreservationPolicy, p
 /**
  * AI-33 Phase 3 review fix (graph mismatch). Optional selector inputs that are not part of the frozen contract (./types.ts).
  *   ownGraphsOf  the graph(s) a candidate was SOLVED under (its own relations), when they can differ from the selection's reference graph.
- *                A candidate with an own graph of a different hash is evaluated under it too, and the lexicographically WORSE objective
- *                (compareObjectiveKeys) is the one the selection uses at every level (conservative: a candidate never wins because the
- *                reference graph binds its items differently and so skips a check its own relations imply). Preparations are cached by
- *                graph hash, so the cost is one extra evaluation per mismatched candidate and one preparation per distinct graph.
+ *                Mismatching assignment hashes produce independent diagnostics. The reference assignment ranks every candidate.
+ *                Preparations are cached by hash for the duration of this selection.
  */
 export interface SelectLayoutOptions<P> {
   ownGraphsOf?: (candidate: CandidateInput<P>) => readonly RelationGraph[] | undefined;
@@ -335,7 +334,7 @@ export interface GraphMismatch {
   reference: string;
   /** Hash of the candidate's own graph. */
   own: string;
-  /** Which evaluation was worse (and so used); 'equal' keeps the reference one. */
+  /** Which evaluation found worse defects. Ranking always uses the reference graph. */
   worse: 'reference' | 'own' | 'equal';
 }
 
@@ -363,7 +362,7 @@ export function selectLayout<P>(
   const objectiveUnder = (g: RelationGraph, p: PreparedObjective, cand: CandidateInput<P>): LayoutObjective => {
     const te = now();
     const ev: GraphEvaluation = evaluateRelationGraph(g, cand.scene, {
-      room: objective.room, products: objective.products, mode: 'full', geometric: cand.geometric,
+      room: objective.room, products: objective.products, mode: 'full', intendedSubjects: true, geometric: cand.geometric,
       ...(objective.seatingIntent ? { seatingIntent: objective.seatingIntent } : {}),
     });
     evalMs += now() - te;
@@ -372,11 +371,9 @@ export function selectLayout<P>(
   // Own-graph preparations, one per distinct hash (same candidate set, so `excluded` and the baseline index match the reference's).
   const preps = new Map<string, PreparedObjective>([[graph.hash, prep]]);
   const mismatches: GraphMismatch[] | undefined = options?.ownGraphsOf ? [] : undefined;
-  /** The graph whose objective each entry uses (for the winner's floor report edge lookup). */
-  const graphOfEntry = new Map<string, RelationGraph>();
+
   const entries = candidates.map((cand) => {
-    let obj = objectiveUnder(graph, prep, cand);
-    let used = graph;
+    const obj = objectiveUnder(graph, prep, cand);
     const owns = options?.ownGraphsOf?.(cand) ?? [];
     const seen = new Set<string>([graph.hash]);
     for (const own of [...owns].sort((a, b) => lexical(a.hash, b.hash))) {
@@ -387,9 +384,9 @@ export function selectLayout<P>(
       const alt = objectiveUnder(own, p, cand);
       const c = compareObjectiveKeys(alt.key, obj.key);
       mismatches!.push({ id: cand.id, reference: graph.hash, own: own.hash, worse: c > 0 ? 'own' : c < 0 ? 'reference' : 'equal' });
-      if (c > 0) { obj = alt; used = own; }
+      // Alternate graph hashes name diagnostic hypotheses. Only the common reference ranks poses.
     }
-    graphOfEntry.set(cand.id, used);
+
     return entryOf(cand, obj, prep);
   });
   const t2 = now();
@@ -405,7 +402,7 @@ export function selectLayout<P>(
     unresolved: unresolvedOf(w.obj, policy),
     ...(baseline && baseline !== w ? { vsBaseline: comparisonOf(baseline, w, policy, prep) } : {}),
     ...(legacy && legacy !== w ? { vsLegacy: comparisonOf(legacy, w, policy, prep) } : {}),
-    ...(w.obj.key.floorSubjects > 0 ? { floorReport: floorReportOf(w.obj, w.cand, graphOfEntry.get(w.cand.id) ?? graph) } : {}),
+    ...(w.obj.key.floorSubjects > 0 ? { floorReport: floorReportOf(w.obj, w.cand, graph) } : {}),
     graphHash: graph.hash,
     ms: { prepare: t1 - t0, evaluate: evalMs, select: 0 },
     ...(mismatches ? { graphMismatch: mismatches } : {}),

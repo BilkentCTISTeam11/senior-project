@@ -3,7 +3,7 @@ import type { SceneDocument } from '@keyif/scene-schema';
 import type { BenchResult } from './run';
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const poly = (points: readonly (readonly number[])[]) => points.map((p) => p.join(',')).join(' ');
-export function svg(result: BenchResult, scene: SceneDocument, index: string): string {
+export function svg(result: Pick<BenchResult, 'id' | 'products' | 'room'>, scene: SceneDocument, index: string): string {
   const box = aabbOf(result.room.floorPolygon), products = new Map(result.products), walls = wallsOf(result.room.floorPolygon);
   const items = [...scene.items].sort((a, b) => Number(products.get(b.productId)?.categorySlug === 'hali') - Number(products.get(a.productId)?.categorySlug === 'hali'));
   return `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(result.id)} floor plan" viewBox="${box.minX - 0.9} ${box.minZ - 0.9} ${box.maxX - box.minX + 1.8} ${box.maxZ - box.minZ + 1.8}">

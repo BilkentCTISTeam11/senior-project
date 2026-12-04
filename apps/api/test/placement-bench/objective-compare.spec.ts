@@ -1,9 +1,12 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { svg } from './render';
 import { evaluateLayoutQuality, footprintCorners, footprintOf, placedItemRotationY, polygonDistance, validateScene, type ProductDims } from '@keyif/scene-engine';
 import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { segmentHitsConvex } from '../../src/ai/propose/living-guard';
+import type { LayoutScoreTrace, LayoutScoreFailure } from '../../src/ai/propose/candidate-pool';
 import type { ProposalTrace } from '../../src/ai/propose/proposal-trace';
 import {
   P, chairsAtTable, diningAwayFromSofa, doorSwingFree, item, openingAccess, rectRoom, relationsFrom, runPlan, viewOf,
@@ -150,7 +153,21 @@ const sceneNorm = async (id: string, arm: Arm): Promise<Norm> => {
 };
 const available = new Set(loadScenes().map((s) => s.id));
 const sceneScenarios: Scenario[] = Object.entries(SCENE_IDS).filter(([id]) => available.has(id)).map(([id, label]) => ({ id, label, run: (arm) => sceneNorm(id, arm) }));
-const SCENARIOS: Scenario[] = [...exact7, ...planScenarios, ...sceneScenarios];
+const EVIDENCE_DIR = process.env.PHASE4_EVIDENCE_DIR;
+const holdoutPlans: Plan[] = EVIDENCE_DIR ? [
+  { id: 'study-guest', roomType: 'BEDROOM', room: rectRoom(5.6, 6.8, { wall: 3, offset: 0.6, width: 0.85 }, { wall: 0, offset: 1.2, width: 1.5 }),
+    mode: 'PLACE_ONLY', allowMoveManual: true, items: [item('desk', P.desk, 1.2, 2, 0), item('chair', P.deskChair, 2.8, 1, 0), item('bed', P.bed, 3.9, 4.3, Math.PI), item('nightstand', P.nightstand, 1.9, 5.4, 0), item('wardrobe', P.wardrobe, 1.3, 4.2, 0)],
+    relations: relationsFrom({ 'calisma-koltugu': (_s,c) => ({ facing: c.ref('calisma-masasi') }) }) },
+  { id: 'reading-work-dining', roomType: 'LIVING', room: { ...room5x65(), floorPolygon: [[0,0],[7,0],[7,6.5],[3.8,6.5],[3.8,4.8],[0,4.8]] },
+    mode: 'PLACE_ONLY', allowMoveManual: true, items: [item('desk', P.desk, 1.1, 2.7, 0), item('work', P.deskChair, 2.7, 3.5, 0), item('table', P.table130, 5, 3.1, 0), item('chair', P.chair, 4.9, 4.2, 0), item('reader', P.armchair, 4.7, 5.7, Math.PI)],
+    relations: relationsFrom({ ...diningRules(), 'calisma-koltugu': (_s,c) => ({ facing: c.ref('calisma-masasi') }) }) },
+] : [];
+const heldouts: Scenario[] = holdoutPlans.map(plan => ({ id: plan.id, label: 'untuned mixed-use replay', run: async arm => {
+  scoreEnv(arm);
+  const start = performance.now();
+  return { ...await runPlan(plan), ms: performance.now() - start };
+} }));
+const SCENARIOS: Scenario[] = [...exact7, ...planScenarios, ...sceneScenarios, ...heldouts];
 
 // -- independent metrics ---------------------------------------------------------------------------------------------------------------------
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -167,6 +184,7 @@ interface Metrics {
   completed: boolean; failure: string | null; placed: number; unplaced: number; lost: string[];
   gateFloor: string[]; gateComfort: number; blockIssues: string[]; overlapIssues: number; inaccessibleOpenings: string[];
   viewAngleDeg: number | null; viewDistanceM: number | null; sightLineClear: boolean | null;
+  storageFrontM: number | null; workSeatPullOutM: number | null; tvSurfaceSupported: boolean | null;
   minPullOutM: number | null; chairsAtTable: boolean | null; doorSwingFree: boolean; openingAccess: boolean;
   livingDiningGapM: number | null; diningAwayFromSofa: boolean | null;
   displacement: { maxM: number; maxDeg: number; moved: string[] } | null; runMs: number;
@@ -192,15 +210,19 @@ function metricsOf(n: Norm): Metrics {
     sight = !pieces.some((p) => DINING.includes(p.slug) && p.it.anchor === 'FLOOR' && segmentHitsConvex(from, to, p.poly));
   }
   const chairsP = pieces.filter((p) => p.slug === 'sandalye');
-  const pullOut = (c: (typeof pieces)[number]) => {
-    const back: Vec2 = [c.c[0] - c.face[0] * c.d.depth / 2, c.c[1] - c.face[1] * c.d.depth / 2];
+  const pullOut = (c: (typeof pieces)[number], sign = -1) => {
+    const back: Vec2 = [c.c[0] + sign * c.face[0] * c.d.depth / 2, c.c[1] + sign * c.face[1] * c.d.depth / 2];
     let free = 0;
     for (let t = 0.02; t <= 1.2 + 1e-9; t += 0.02) {
-      const at: Vec2 = [back[0] - c.face[0] * t, back[1] - c.face[1] * t];
+      const at: Vec2 = [back[0] + sign * c.face[0] * t, back[1] + sign * c.face[1] * t];
       if (!inside(at, polygon) || pieces.some((o) => o !== c && o.it.anchor === 'FLOOR' && o.slug !== 'hali' && inside(at, o.poly))) break;
       free = t;
     }
     return free;
+  };
+  const minLane = (slugs: string[], sign: number) => {
+    const lanes = pieces.filter(p => slugs.includes(p.slug)).map(p => pullOut(p,sign));
+    return lanes.length ? r3(Math.min(...lanes)) : null;
   };
   const living = pieces.filter((p) => LIVING.includes(p.slug)), diners = pieces.filter((p) => DINING.includes(p.slug));
   const validation = validateScene(room, n.final, n.dims);
@@ -215,7 +237,10 @@ function metricsOf(n: Norm): Metrics {
     blockIssues: validation.issues.filter((i) => i.severity === 'BLOCK').map((i) => `${i.code}(${[...i.itemIds].sort().join(',')})`).sort(),
     overlapIssues: validation.issues.filter((i) => /OVERLAP/.test(i.code)).length, inaccessibleOpenings: [...n.inaccessibleOpeningIds].sort(),
     viewAngleDeg, viewDistanceM, sightLineClear: sight,
-    minPullOutM: chairsP.length ? r3(Math.min(...chairsP.map(pullOut))) : null, chairsAtTable: hasTable ? chairsAtTable(v, chairsP.length).ok : null,
+    storageFrontM:minLane(['gardirop','kitaplik'],1), workSeatPullOutM:minLane(['calisma-koltugu'],-1),
+    tvSurfaceSupported:screen?.it.anchor === 'SURFACE' ? !!screen.it.parentItemId && finalIds.has(screen.it.parentItemId) &&
+      !validation.issues.some(issue => issue.severity === 'BLOCK' && issue.itemIds.includes(screen.it.id)) : null,
+    minPullOutM: chairsP.length ? r3(Math.min(...chairsP.map(p => pullOut(p)))) : null, chairsAtTable: hasTable ? chairsAtTable(v, chairsP.length).ok : null,
     doorSwingFree: doorSwingFree(v).ok, openingAccess: openingAccess(v).ok,
     livingDiningGapM: living.length && diners.length ? r3(Math.min(...living.flatMap((a) => diners.map((b) => polygonDistance(a.poly, b.poly))))) : null,
     diningAwayFromSofa: hasTable && sofa ? diningAwayFromSofa(v, 0.9).ok : null,
@@ -246,25 +271,61 @@ function deltas(l: Metrics, e: Metrics): Record<string, string> {
   return out;
 }
 
-const traceOf = (n: Norm) => (n.events.find((e) => e.phase === 'hard-check')?.layoutScore as Record<string, any> | undefined) ?? null;
-const rows: Record<string, unknown>[] = [];
+function traceOf(n: Norm): LayoutScoreTrace | null {
+  const t = n.events.find(e => e.phase === 'hard-check')?.layoutScore as LayoutScoreTrace | LayoutScoreFailure | undefined;
+  if (t && 'error' in t) throw new Error(JSON.stringify(t));
+  return t ?? null;
+}
+interface ComparisonRow {
+  id: string; label: string; legacy: Metrics; experimental: Metrics; delta: Record<string,string>; why: string;
+  trace: ({ ms:LayoutScoreTrace['ms'] } & Record<string,unknown>) | null; paidStages: unknown; warnings: unknown;
+}
+const rows: ComparisonRow[] = [];
 const memo = new Map<string, Promise<{ legacy: Norm; exp: Norm }>>();
 const pair = (s: Scenario) => {
   if (!memo.has(s.id)) memo.set(s.id, (async () => ({ legacy: await s.run('legacy'), exp: await s.run('experimental') }))());
   return memo.get(s.id)!;
 };
 
+const phase4Rows: unknown[] = [];
+const blindKey: Record<string, string[]> = {};
+const blindPanels: string[] = [];
+async function compareSearch(s: Scenario, legacy: Norm, phase3: Norm) {
+  if (!EVIDENCE_DIR) return;
+  vi.stubEnv('AI_HIERARCHICAL_LAYOUT', 'experimental');
+  let result: Norm;
+  try { result = await s.run('experimental'); } finally { vi.unstubAllEnvs(); }
+  const trace = traceOf(result);
+  const a = metricsOf(legacy), b = metricsOf(phase3), c = metricsOf(result);
+  const arms = [{ name: 'legacy', norm: legacy }, { name: 'global', norm: phase3 }, { name: 'search', norm: result }];
+  const randomized = arms.map(arm => ({ ...arm, order: createHash('sha256').update('review-04/'+s.id+'/'+arm.name).digest('hex') })).sort((x,y) => x.order.localeCompare(y.order));
+  blindKey[s.id] = randomized.map(x => x.name);
+  blindPanels.push('<section><h2>'+s.id+'</h2><div>'+randomized.map(({norm},i) => '<figure><figcaption>'+String.fromCharCode(65+i)+'</figcaption>'+
+    svg({ id:s.id, room:norm.plan.room, products:[...norm.dims] }, norm.final, s.id+'-'+i)+'</figure>').join('')+'</div></section>');
+  phase4Rows.push({ id:s.id, legacy:a, global:b, search:c, diagnostic:trace?.hierarchical, winner:trace?.winner, unresolved:trace?.unresolved,
+    seedQuality:trace?.candidates?.find((x:{id:string}) => x.id === trace?.hierarchical?.seedId)?.floorCells,
+    budget:trace?.ms, finalOutcome:trace?.acceptable });
+  if (!phase3.failure) expect(result.failure).toBeNull();
+  expect(c.blockIssues).toEqual([]);
+  expect(c.inaccessibleOpenings).toEqual([]);
+  if (b.openingAccess) expect(c.openingAccess).toBe(true);
+  expect(c.lost).toEqual(b.lost);
+  expect(c.placed).toBeGreaterThanOrEqual(b.placed);
+  if (s.acceptance) expect(c.displacement?.moved).toEqual([]);
+  if (!result.failure) expect(trace?.hierarchical?.outcome).toBe('evaluated');
+}
 describe.each(SCENARIOS.map((s) => ({ s, id: s.id, label: s.label })))('legacy vs experimental: $id ($label)', ({ s }) => {
   it('safety invariants hold for the experimental winner; independent metrics recorded', async () => {
     const { legacy, exp } = await pair(s);
+    await compareSearch(s, legacy, exp);
     const l = metricsOf(legacy), e = metricsOf(exp), t = traceOf(exp);
-    const why = !t ? 'NO_TRACE' : t.error ? `SCORE_FAILED:${t.stage}${t.reason ? `:${t.reason}` : ''}` : t.changed ? `CHANGED:${t.decidedBy}`
+    const why = !t ? 'NO_TRACE' : t.changed ? `CHANGED:${t.decidedBy}`
       : !(t.candidates ?? []).some((c: { legacy?: true; baseline?: true }) => !c.legacy && !c.baseline) ? 'NO_ALTERNATIVE_IN_POOL (only the legacy winner and the baseline; Phase 4: solver variants)'
       : `LEGACY_BEST_IN_POOL:${t.decidedBy}`;
     rows.push({ id: s.id, label: s.label, legacy: l, experimental: e, delta: deltas(l, e), why,
-      trace: t && !t.error ? { changed: t.changed, decidedBy: t.decidedBy, rationale: t.rationale, acceptable: t.acceptable, graphFrom: t.graphFrom,
-        candidates: t.candidates.map((c: any) => ({ origins: c.origins, legacy: !!c.legacy, baseline: !!c.baseline, floorCells: c.floorCells.length, presentation: c.presentation })),
-        winnerOrigins: t.candidates.find((c: any) => c.id === t.winner)?.origins ?? [], lazy: t.lazy, ms: t.ms, rejected: t.rejected.length, evicted: t.evicted?.length ?? 0,
+      trace: t ? { changed: t.changed, decidedBy: t.decidedBy, rationale: t.rationale, acceptable: t.acceptable, graphFrom: t.graphFrom,
+        candidates: t.candidates.map((c) => ({ origins: c.origins, legacy: !!c.legacy, baseline: !!c.baseline, floorCells: c.floorCells.length, presentation: c.presentation })),
+        winnerOrigins: t.candidates.find((c) => c.id === t.winner)?.origins ?? [], lazy: t.lazy, ms: t.ms, rejected: t.rejected.length, evicted: t.evicted?.length ?? 0,
         graphMismatch: t.graphMismatch ?? [], unresolved: t.unresolved } : t,
       paidStages: { legacy: legacy.paidStages ?? null, experimental: exp.paidStages ?? null },
       warnings: { legacy: (legacy as { warnings?: unknown }).warnings ?? null, experimental: (exp as { warnings?: unknown }).warnings ?? null } });
@@ -284,7 +345,6 @@ describe.each(SCENARIOS.map((s) => ({ s, id: s.id, label: s.label })))('legacy v
       }).map((i) => i.id);
       expect(moved, 'a targeted move locks every other item').toEqual([]);
     }
-    if (t) expect(t.error, JSON.stringify(t)).toBeUndefined();
     // Review fix (lazy solves): the pool's lazy solves make no paid call, so the relations / layout-repair calls equal legacy's.
     if (legacy.paidStages && exp.paidStages) {
       const paid = (n: Norm) => ({ relations: n.paidStages!.relations ?? 0, repair: n.paidStages!['layout-repair'] ?? 0 });
@@ -304,12 +364,18 @@ describe.each(SCENARIOS.map((s) => ({ s, id: s.id, label: s.label })))('legacy v
 });
 
 afterAll(() => {
+  if (EVIDENCE_DIR) {
+    mkdirSync(EVIDENCE_DIR, { recursive:true });
+    writeFileSync(resolve(EVIDENCE_DIR,'comparison.json'), JSON.stringify(phase4Rows,null,2)+'\n');
+    writeFileSync(resolve(EVIDENCE_DIR,'review-key.json'), JSON.stringify(blindKey,null,2)+'\n');
+    writeFileSync(resolve(EVIDENCE_DIR,'blind-plans.html'), '<!doctype html><meta charset="utf-8"><title>Room layout comparisons</title><style>body{font:16px system-ui}section{break-inside:avoid}section div{display:flex}figure{width:33%;margin:.4em}svg{width:100%}</style><h1>Room layout comparisons</h1><p>Record your preferred letter and the reason for each room. Each row uses the same scale and orientation.</p>'+blindPanels.join(''));
+  }
   mkdirSync(COMPARE_DIR, { recursive: true });
   writeFileSync(resolve(COMPARE_DIR, 'objective-compare.json'), JSON.stringify(rows, null, 1));
   const f = (m: Metrics) => `floor ${m.gateFloor.length} / view ${m.viewAngleDeg ?? '-'}deg ${m.viewDistanceM ?? '-'}m / sight ${m.sightLineClear ?? '-'} / pull ${m.minPullOutM ?? '-'} / sep ${m.livingDiningGapM ?? '-'} / placed ${m.placed} / blocks ${m.blockIssues.length} / disp ${m.displacement ? `${m.displacement.maxM}m (${m.displacement.moved.length})` : '-'} / ${m.runMs}ms`;
   const md = ['# Legacy vs experimental (AI_GLOBAL_LAYOUT_SCORE), independent metrics', '',
     '| scenario | legacy | experimental | better | worse | why | score ms |', '|---|---|---|---|---|---|---|',
-    ...rows.map((r: any) => {
+    ...rows.map((r) => {
       const better = Object.entries(r.delta).filter(([, v]) => v === 'better').map(([k]) => k).join(', ') || '-';
       const worse = Object.entries(r.delta).filter(([, v]) => v === 'worse').map(([k]) => k).join(', ') || '-';
       return `| ${r.id} | ${f(r.legacy)} | ${f(r.experimental)} | ${better} | ${worse} | ${r.why} | ${r.trace?.ms?.total ?? '-'} |`;
