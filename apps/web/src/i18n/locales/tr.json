@@ -5305,7 +5305,13 @@
     },
     "storage": {
       "interior": {
-        "zoneLed": "Bu alanın LED'i",
+        "zoneLed": "Bu alanın tüm LED'leri",
+        "ledCells": "Her göz için LED, yukarıdan aşağı numaralı",
+        "ledCellTop": "{{n}} · en üst",
+        "ledCell": "{{n}}. göz",
+        "ledCellBottom": "{{n}} · en alt",
+        "ledOn": "Açık",
+        "ledOffState": "Kapalı",
         "title": "İç düzen",
         "elevation": "Ön görünüş",
         "zoneTitle": "{{bay}}. sütun, {{zone}}. alan",
@@ -5644,7 +5650,7 @@
         "oneHint": "Sadece {{n}}. bölüm",
         "lookAllScope": "Tüm bölümler değişir",
         "lookOneScope": "Sadece {{n}}. bölüm değişir",
-        "ledHint": "Raf ve askı alanlarının tavanına ince LED şerit; ücretli seçenek, tahmini fiyata eklenir.",
+        "ledHint": "Her raf gözüne ve askı alanına ince LED şerit; ücretli seçenek, tahmini fiyata eklenir.",
         "lookReset": "Dolabın görünümüne dön",
         "lookResetDone": "{{n}}. bölüm dolabın görünümüne döndü",
         "tabsLabel": "Düzenleme sekmeleri",

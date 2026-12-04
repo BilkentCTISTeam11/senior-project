@@ -9,7 +9,7 @@
 import { useTranslation } from 'react-i18next';
 import type { StorageInterior, StorageZoneFront, StorageZoneKind } from '@keyif/scene-schema';
 import { Archive, Rows3, SeparatorHorizontal, SeparatorVertical, Shirt, Trash2 } from 'lucide-react';
-import { ChipRadios, Disclosure, PRESS, Toggle } from './KitchenControls';
+import { ChipRadios, Disclosure, PRESS } from './KitchenControls';
 import { cn } from '../lib/cn';
 import {
   BAY_PRESETS,
@@ -21,6 +21,8 @@ import {
   countRange,
   presetZones,
   takesLed,
+  cellLit,
+  ledCellCount,
   type BayPreset,
   type InteriorView,
   type ZoneRef,
@@ -43,8 +45,10 @@ export interface ZoneActions {
   equalize: () => void;
   copyBay: () => void;
   setHinge: (side: 'L' | 'R') => void;
-  /** This zone's own LED (offered while the module's LED option is on). */
+  /** All of this zone's LEDs (offered while the module's LED option is on). */
   setLed: (on: boolean) => void;
+  /** One shelf cell's LED, counted from the top (0-based). */
+  setCellLed: (cell: number, on: boolean) => void;
   preset: (preset: BayPreset) => void;
 }
 
@@ -155,7 +159,7 @@ export function StorageZonePanel({ view, sel, actions }: { view: InteriorView; s
         />
       </div>
       {view.interior.led === true && takesLed(view.moduleType) && zone.kind !== 'DRAWERS' && (
-        <Toggle label={t('editor.storage.interior.zoneLed')} checked={zone.led !== false} onChange={actions.setLed} testId="storage-zone-led" />
+        <ZoneLed zone={zone} actions={actions} />
       )}
       <div className="flex gap-1.5">
         <button type="button" className={ACTION} onClick={actions.addAbove} disabled={canAddZone(view.interior, sel.bay, view.ctx) !== null} data-testid="storage-add-zone">
@@ -206,6 +210,57 @@ export function StorageZonePanel({ view, sel, actions }: { view: InteriorView; s
         </label>
         <StorageBayPanel view={view} bay={sel.bay} actions={actions} />
       </Disclosure>
+    </div>
+  );
+}
+
+/**
+ * The zone's LEDs: one switch for all of them and, in a shelf zone with shelves, one 44 px button per cell, numbered from the top.
+ * A partly lit zone shows the switch half set; pressing it lights every cell.
+ */
+function ZoneLed({ zone, actions }: { zone: StorageInterior['bays'][number]['zones'][number]; actions: ZoneActions }) {
+  const { t } = useTranslation();
+  const cells = zone.kind === 'SHELVES' ? ledCellCount(zone) : 1;
+  const lit = Array.from({ length: cells }, (_, i) => cellLit(zone, i));
+  const all = lit.every(Boolean);
+  const some = lit.some(Boolean);
+  const name = (i: number) =>
+    t(i === 0 ? 'editor.storage.interior.ledCellTop' : i === cells - 1 ? 'editor.storage.interior.ledCellBottom' : 'editor.storage.interior.ledCell', { n: i + 1 });
+  return (
+    <div data-testid="storage-zone-leds">
+      <label className="flex min-h-11 items-center gap-2.5 text-[13px] text-ink-950">
+        <input
+          type="checkbox"
+          className="size-5 accent-emerald-600"
+          checked={all}
+          ref={(el) => {
+            if (el) el.indeterminate = some && !all;
+          }}
+          onChange={() => actions.setLed(!all)}
+          data-testid="storage-zone-led"
+        />
+        {t('editor.storage.interior.zoneLed')}
+      </label>
+      {cells > 1 && (
+        <div role="group" aria-label={t('editor.storage.interior.ledCells')}>
+          <p className="mb-1.5 text-xs text-ink-700">{t('editor.storage.interior.ledCells')}</p>
+          <div className="grid grid-cols-2 gap-1.5">
+            {lit.map((on, i) => (
+              <button
+                key={i}
+                type="button"
+                aria-pressed={on}
+                className={cn('flex h-11 min-w-11 items-center justify-between gap-2 rounded-lg border px-3 text-[13px] font-medium', on ? 'border-emerald-600 bg-emerald-50' : 'border-ink-200 text-ink-700', PRESS)}
+                onClick={() => actions.setCellLed(i, !on)}
+                data-testid={`storage-led-cell-${i + 1}`}
+              >
+                <span>{name(i)}</span>
+                <span aria-hidden className="text-xs">{t(on ? 'editor.storage.interior.ledOn' : 'editor.storage.interior.ledOffState')}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

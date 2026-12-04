@@ -126,6 +126,23 @@ function fitHeight(zone: StorageZone, panelMm: number): void {
   if (b.min <= b.max) zone.h = clamp(zone.h, b.min, b.max);
 }
 
+/** The shelf cells of a SHELVES zone: under its top and under each shelf. */
+export const ledCellCount = (zone: StorageZone): number => (zone.n ?? 0) + 1;
+/** Whether cell `cell` (from the top, 0-based) of a zone is lit while the module's LED option is on. */
+export const cellLit = (zone: StorageZone, cell: number): boolean => zone.led !== false && !(((zone.ledOff ?? 0) >> cell) & 1);
+
+/** The zone's LED keys made canonical for its kind and count: no stale bits, and every cell off is `led: false`. */
+function fitLed(zone: StorageZone): void {
+  if (zone.kind === 'DRAWERS') delete zone.led;
+  if (zone.kind !== 'SHELVES' || zone.led === false) delete zone.ledOff;
+  if (zone.ledOff === undefined) return;
+  const all = (1 << ledCellCount(zone)) - 1;
+  const mask = zone.ledOff & all;
+  if (mask === 0 || mask === all) delete zone.ledOff;
+  else zone.ledOff = mask;
+  if (mask === all) zone.led = false;
+}
+
 // ───────────────────────────── one zone ─────────────────────────────
 
 export function setKind(interior: StorageInterior, ref: ZoneRef, kind: StorageZoneKind, ctx: InteriorContext): InteriorEdit {
@@ -136,12 +153,12 @@ export function setKind(interior: StorageInterior, ref: ZoneRef, kind: StorageZo
   if (z.kind === kind) return ok(interior);
   const was = z.n;
   z.kind = kind;
-  if (kind === 'DRAWERS') delete z.led;
   if (kind === 'HANG') delete z.n;
   else if (kind === 'DRAWERS') z.n = was !== undefined && was >= 1 ? Math.min(was, 5) : 2;
   else z.n = was ?? 2;
   if (!ctx.declared.fronts.includes(z.front)) z.front = ctx.declared.fronts[0]!;
   fitHeight(z, ctx.panelMm);
+  fitLed(z);
   return sized(next);
 }
 
@@ -154,6 +171,7 @@ export function setCount(interior: StorageInterior, ref: ZoneRef, n: number, ctx
   if (z.n === n) return ok(interior);
   z.n = n;
   fitHeight(z, ctx.panelMm);
+  fitLed(z);
   return sized(next);
 }
 
@@ -536,15 +554,30 @@ export function setLed(interior: StorageInterior, on: boolean): InteriorEdit {
   return sized(on ? { ...rest, led: true } : rest);
 }
 
-/** One zone's own LED on or off (the master `interior.led` stays). On drops the key; a drawer zone has no strip. */
+/** All of one zone's LEDs on or off (the master `interior.led` stays). On drops the keys; a drawer zone has no strip. */
 export function setZoneLed(interior: StorageInterior, ref: ZoneRef, on: boolean): InteriorEdit {
   const zone = interior.bays[ref.bay]?.zones[ref.zone];
   if (!zone || zone.kind === 'DRAWERS') return refuse('nothing');
-  if ((zone.led !== false) === on) return ok(interior);
+  if (on ? zone.led !== false && zone.ledOff === undefined : zone.led === false) return ok(interior);
   const next = clone(interior);
   const z = next.bays[ref.bay]!.zones[ref.zone]!;
+  delete z.ledOff;
   if (on) delete z.led;
   else z.led = false;
+  return sized(next);
+}
+
+/** One shelf cell's LED, counted from the top (0-based). A zone of a "Tümü" bölüm without that cell stays as it is. */
+export function setCellLed(interior: StorageInterior, ref: ZoneRef, cell: number, on: boolean): InteriorEdit {
+  const zone = interior.bays[ref.bay]?.zones[ref.zone];
+  if (!zone || zone.kind !== 'SHELVES') return refuse('nothing');
+  if (cell < 0 || cell >= ledCellCount(zone) || cellLit(zone, cell) === on) return ok(interior);
+  const next = clone(interior);
+  const z = next.bays[ref.bay]!.zones[ref.zone]!;
+  const mask = z.led === false ? (1 << ledCellCount(z)) - 1 : (z.ledOff ?? 0);
+  delete z.led;
+  z.ledOff = on ? mask & ~(1 << cell) : mask | (1 << cell);
+  fitLed(z);
   return sized(next);
 }
 

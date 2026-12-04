@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STORAGE_ZONES_TOTAL_MAX, type StorageInterior } from '@keyif/scene-schema';
 import {
-  setLed, setRunLed, setZoneLed, takesLed,
+  setCellLed, setLed, setRunLed, setZoneLed, takesLed,
   addBay, addZoneAbove, allAlike, applyPreset, bayName, compatibleMembers, interiorShapeOf, sameShape, zoneTitle, applyPresetToAll, canAddZone, copyBayToAll, defaultInterior, equalizeBays, hitBox, interiorViewOf, moveBayDivider, moveSelection,
   moveZoneDivider, removeBay, zoneFrameOf, removeZone, setCount, setFront, setKind, setZoneHeight, splitBay, stepBayWidth, stepZoneHeight, type InteriorEdit,
 } from './storageInterior';
@@ -228,6 +228,23 @@ describe('setLed (CV3-09r-6)', () => {
     expect(off.ok && off.interior).not.toHaveProperty('led');
   });
 
+  it('single cells write a mask from the top; all off becomes `led: false`; a new shelf count keeps it sane', () => {
+    const shelves: StorageInterior = { led: true, bays: [{ zones: [{ kind: 'SHELVES', n: 3, front: 'OPEN' }] }] };
+    const ref = { bay: 0, zone: 0 };
+    const { ctx } = view('gardirop-kapakli');
+    const zoneOf = (e: ReturnType<typeof setCellLed>) => (e.ok ? e.interior.bays[0]!.zones[0]! : undefined);
+    const run = (cells: number[]) => cells.reduce<StorageInterior>((i, c) => { const e = setCellLed(i, ref, c, false); return e.ok ? e.interior : i; }, shelves);
+    expect(run([1, 3]).bays[0]!.zones[0]!.ledOff).toBe(0b1010);
+    expect(zoneOf(setCellLed(run([1]), ref, 1, true))).toEqual(shelves.bays[0]!.zones[0]);
+    expect(run([0, 1, 2, 3]).bays[0]!.zones[0]).toEqual({ kind: 'SHELVES', n: 3, front: 'OPEN', led: false });
+    expect(zoneOf(setCellLed(run([0, 1, 2, 3]), ref, 2, true))).toEqual({ kind: 'SHELVES', n: 3, front: 'OPEN', ledOff: 0b1011 });
+    expect(zoneOf(setZoneLed(run([1]), ref, true))).toEqual(shelves.bays[0]!.zones[0]);
+    expect(zoneOf(setCount(run([0, 3]), ref, 1, ctx))).toMatchObject({ n: 1, ledOff: 0b01 });
+    expect(zoneOf(setCount(run([0, 1]), ref, 1, ctx))).toMatchObject({ n: 1, led: false });
+    expect(zoneOf(setCount(run([3]), ref, 1, ctx))).not.toHaveProperty('ledOff');
+    expect(zoneOf(setKind(run([1]), ref, 'HANG', ctx))).not.toHaveProperty('ledOff');
+    expect(setCellLed(shelves, ref, 7, false)).toEqual({ ok: true, interior: shelves });
+  });
   it('one zone off writes `led: false`, on drops the key; a new kind of drawers drops it; a drawer zone refuses', () => {
     const on = { ...base, led: true };
     const off = setZoneLed(on, { bay: 0, zone: 0 }, false);

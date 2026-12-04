@@ -5312,7 +5312,13 @@
     },
     "storage": {
       "interior": {
-        "zoneLed": "LED in this section",
+        "zoneLed": "All LEDs in this section",
+        "ledCells": "LED under each level, numbered from the top",
+        "ledCellTop": "{{n}} · top",
+        "ledCell": "Level {{n}}",
+        "ledCellBottom": "{{n}} · bottom",
+        "ledOn": "On",
+        "ledOffState": "Off",
         "title": "Interior",
         "elevation": "Front view",
         "zoneTitle": "Bay {{bay}}, zone {{zone}}",
@@ -5652,7 +5658,7 @@
         "oneHint": "Only section {{n}}",
         "lookAllScope": "Every section changes",
         "lookOneScope": "Only section {{n}} changes",
-        "ledHint": "A thin LED strip under the top of each shelf and hanging section; a priced option, added to the estimate.",
+        "ledHint": "A thin LED strip under every shelf level and each hanging section; a priced option, added to the estimate.",
         "lookReset": "Back to the wardrobe's look",
         "lookResetDone": "Section {{n}} is back to the wardrobe's look",
         "tabsLabel": "Editing tabs",

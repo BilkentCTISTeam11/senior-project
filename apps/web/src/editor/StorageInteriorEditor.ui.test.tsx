@@ -141,9 +141,9 @@ describe('the wardrobe editor and its interior editor (desktop)', () => {
     const box = by('storage-zone-led') as HTMLInputElement;
     expect(box.checked).toBe(true);
     expect(box.closest('label')!.className).toContain('min-h-11');
-    expect(box.closest('label')!.textContent).toBe("Bu alanın LED'i");
+    expect(box.closest('label')!.textContent).toBe("Bu alanın tüm LED'leri");
     const before = s().past.length;
-    await click(box);
+    await click(by('storage-zone-led'));
     expect(interior().bays[0]!.zones[1]!.led).toBe(false);
     expect(interior().led).toBe(true);
     expect(s().past).toHaveLength(before + 1);
@@ -152,6 +152,23 @@ describe('the wardrobe editor and its interior editor (desktop)', () => {
     await click(by('storage-zone-b1z1'));
     await click(chip('storage-kind', 'Çekmece'));
     expect(by('storage-zone-led')).toBeNull();
+  });
+
+  it('a shelf zone has one 44 px LED button per level, numbered from the top, and the all switch', async () => {
+    await mount();
+    act(() => void s().setModuleConfig(main().id, { interior: { led: true, bays: [{ zones: [{ kind: 'SHELVES', front: 'OPEN', n: 2, h: 600 }, { kind: 'SHELVES', front: 'OPEN', n: 3 }] }, interior().bays[1]!] } }));
+    await click(by('storage-zone-b1z2'));
+    expect(by('storage-led-cell-1').textContent).toContain('1 · en üst');
+    expect(by('storage-led-cell-4').textContent).toContain('4 · en alt');
+    expect(by('storage-led-cell-5')).toBeNull();
+    expect(by('storage-led-cell-2').className).toContain('h-11');
+    await click(by('storage-led-cell-2'));
+    expect(interior().bays[0]!.zones[1]!.ledOff).toBe(0b10);
+    expect(by('storage-led-cell-2').getAttribute('aria-pressed')).toBe('false');
+    expect((by('storage-zone-led') as HTMLInputElement).indeterminate).toBe(true);
+    await click(by('storage-zone-led'));
+    expect(interior().bays[0]!.zones[1]).not.toHaveProperty('ledOff');
+    expect(interior().bays[0]!.zones[1]).not.toHaveProperty('led');
   });
 
   it('split, remove and presets change the zones; reset puts the template default back', async () => {
