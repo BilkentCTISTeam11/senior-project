@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MeshStandardMaterial, ShaderLib, UniformsUtils } from 'three';
 import type { Part } from '@keyif/scene-engine';
-import { LED_GLOW, applyLedGlow, ledGlowCells, patchLedGlowShader, setLedGlow } from './ledGlow';
+import { LED_GLOW, LED_GLOW_COLUMNS, LED_GLOW_ROWS, applyLedGlow, ledGlowCells, ledGlowColumns, patchLedGlowShader, setLedGlow } from './ledGlow';
 
 // 0.1 mm units: a floor panel, a shelf at 1.4 m and a top panel at 2 m; one bay with a strip under the top and one under the shelf.
 const part = (key: string, role: Part['role'], size: [number, number, number], position: [number, number, number], kind: Part['kind'] = 'PANEL'): Part =>
@@ -42,11 +42,24 @@ describe('ledGlow', () => {
     expect(shader.fragmentShader.match(/uGlowColour \*/g)).toHaveLength(1);
     const uniforms = shader.uniforms as unknown as Record<string, { value: number }>;
     setLedGlow(material, ledGlowCells(parts(true)), true);
-    expect(uniforms.uGlowCount!.value).toBe(2);
+    expect(uniforms.uGlowCount!.value).toBe(1); // one column (bay) of two cells
     expect(uniforms.uGlowStrength!.value).toBe(LED_GLOW.strength);
     setLedGlow(material, ledGlowCells(parts(true)), false);
     expect(uniforms.uGlowStrength!.value).toBe(0);
     expect(material.version).toBe(0);
+    material.dispose();
+  });
+
+  it('drops no strip of the largest bookcase: every bay is a column, sorted by height in the cell texture', () => {
+    const cells = Array.from({ length: LED_GLOW_COLUMNS }, (_, bay) => Array.from({ length: LED_GLOW_ROWS }, (__, k) => ({ x0: bay, x1: bay + 0.5, y: k + 0.5, z: 0.1, floor: k, ceiling: k + 0.5 })).reverse()).flat();
+    const columns = ledGlowColumns(cells);
+    expect(columns.map((c) => c.length)).toEqual(Array(LED_GLOW_COLUMNS).fill(LED_GLOW_ROWS));
+    const material = applyLedGlow(new MeshStandardMaterial());
+    const uniforms = compiled(material).uniforms as unknown as { uGlowCol: { value: { w: number }[] }; uGlowCells: { value: { image: { data: Float32Array } } } };
+    setLedGlow(material, cells, true);
+    expect(uniforms.uGlowCol.value.map((v) => v.w)).toEqual(Array(LED_GLOW_COLUMNS).fill(LED_GLOW_ROWS));
+    const data = uniforms.uGlowCells.value.image.data;
+    expect([data[0], data[1], data[4], data[data.length - 4]]).toEqual([0, 0.5, 1, LED_GLOW_ROWS - 1]);
     material.dispose();
   });
 
