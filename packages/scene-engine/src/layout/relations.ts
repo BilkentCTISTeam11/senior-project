@@ -6,6 +6,23 @@ import type { LayoutInput } from './types';
 
 const ItemId = z.string().min(1).max(128);
 const WallIndex = z.number().int().nonnegative();
+/** Explicit destinations. Relative distance uses horizontal footprint separation against the starting scene. */
+export function makeDestinationSchema(ref: z.ZodType<string>) {
+  const distanceM = z.number().finite().min(0).max(100);
+  return z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('closer'), referenceId: ref }).strict(),
+    z.object({ kind: z.literal('farther'), referenceId: ref }).strict(),
+    z.object({ kind: z.literal('near'), referenceId: ref }).strict(),
+    z.object({ kind: z.literal('distance'), referenceId: ref, distanceM }).strict(),
+    z.object({ kind: z.literal('displacement'), distanceM: distanceM.positive(),
+      referenceId: ref.optional(), direction: z.enum(['toward', 'away']).optional() }).strict(),
+    z.object({ kind: z.literal('between'), referenceId: ref, otherReferenceId: ref }).strict(),
+  ]);
+}
+
+export const DestinationSchema = makeDestinationSchema(ItemId);
+export type SpatialDestination = z.infer<typeof DestinationSchema>;
+
 const Target = z.discriminatedUnion('type', [
   z.object({ type: z.literal('wall'), wallIndex: WallIndex }).strict(),
   z.object({ type: z.literal('item'), itemId: ItemId }).strict(),
@@ -50,6 +67,7 @@ const Relation = z
     above: ItemId.optional(),
     onSurface: ItemId.optional(),
     zone: ItemId.optional(),
+    destination: z.array(DestinationSchema).min(1).max(4).optional(),
   })
   .strict()
   .superRefine((r, ctx) => {
@@ -127,6 +145,7 @@ export function itemReferences(
     r.above,
     r.beside?.itemId,
     r.facing,
+    ...(r.destination ?? []).flatMap(d => [d.referenceId, d.kind === 'between' ? d.otherReferenceId : undefined]),
     ...(r.under ?? []),
     r.centeredOn?.type === 'item' ? r.centeredOn.itemId : undefined,
   ].filter((id): id is string => id !== undefined);

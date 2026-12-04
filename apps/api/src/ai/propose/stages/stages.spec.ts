@@ -29,13 +29,13 @@ describe('provider schemas', () => {
     expect(JSON.stringify(selectionProvider.schema)).not.toContain('pattern');
     expect(selectionProvider.schema).toMatchSnapshot();
   });
-  it('relations: 1 union and 10 optional parameters (a later field cannot silently cross the measured limits)', () => {
-    expect(relationsProvider.unionParams).toBe(1);
+  it('relations: typed destinations stay within the provider limits (5 unions, 10 optional parameters)', () => {
+    expect(relationsProvider.unionParams).toBe(5);
     expect(relationsProvider.optionalParams).toBe(10);
     expect(relationsProvider.schema).toMatchSnapshot();
   });
-  it('repair: the same 1 union and 10 optional parameters', () => {
-    expect(repairProvider.unionParams).toBe(1);
+  it('repair: the same typed destination schema and provider limits', () => {
+    expect(repairProvider.unionParams).toBe(5);
     expect(repairProvider.optionalParams).toBe(10);
     expect(repairProvider.schema).toMatchSnapshot();
   });
@@ -84,7 +84,8 @@ describe('AI-14: the relations prefix is pinned', () => {
     expect(relationsPrefix).toContain('give the dining table and the sofa/TV pair zones that do not overlap');
     expect(relationsPrefix).toContain('never the dining table in z-centre when the sofa or the TV unit is in a zone that overlaps z-centre');
     expect(relationsPrefix).toContain('never leave the dining table between the sofa and the TV unit');
-    expect(createHash('sha256').update(relationsPrefix).digest('hex')).toBe('5bdb0832f836087457a55cb1c74bc3932155983d0a68271b87bd099896ebf487');
+    expect(relationsPrefix).toContain('omit guessed "zone" or zone "centeredOn" hints');
+    expect(createHash('sha256').update(relationsPrefix).digest('hex')).toBe('e9695d924ebffa83bf232a6951a9d5c0801d34f39361f03f74be30424689b65d');
   });
 });
 
@@ -535,10 +536,47 @@ describe('relations: tolerant parsing (AI-07 E6b)', () => {
     });
   });
 
-  it('the provider schemas are unchanged by tolerance (1 union, 10 optional)', () => {
-    expect(relationsProvider.unionParams).toBe(1);
+  it('the provider schemas are unchanged by tolerance (5 unions, 10 optional)', () => {
+    expect(relationsProvider.unionParams).toBe(5);
     expect(relationsProvider.optionalParams).toBe(10);
     expect(repairProvider.optionalParams).toBe(10);
+  });
+});
+
+describe('relations: spatial destinations', () => {
+  const sets: TolerantSets = {
+    items: new Set(['a1']), refs: new Set(['a1', 'e1', 'e2']), openings: new Set(), zones: new Set(['z-centre']),
+    wallCount: 4, anchors: new Map([['a1', ['FLOOR']]]), curtains: new Set(),
+  };
+  const parse = relationsParserTolerant(sets, { minUsableShare: 0, max: 12 });
+  it('keeps valid clauses and reports malformed, unknown and self references independently', () => {
+    const between = { kind: 'between', referenceId: 'e1', otherReferenceId: 'e2' };
+    const out = parse({ relations: [{ item: 'a1', zone: 'z-centre', destination: [
+      between,
+      { kind: 'distance', referenceId: 'e1', distanceM: -1 },
+      { kind: 'between', referenceId: 'e1', otherReferenceId: 'e3' },
+      { kind: 'closer', referenceId: 'a1' },
+    ] }] });
+    expect(out.relations).toEqual([{ item: 'a1', zone: 'z-centre', destination: [between] }]);
+    expect(out.trimmed).toEqual(['SHAPE', 'UNKNOWN_REF', 'SELF_REF'].map(code => ({ item: 'a1', fields: ['destination'], code })));
+    checkRelationAliases(out.relations[0]!, sets);
+    const unknown = RelationsOutput.parse({ relations: [{ item: 'a1', destination: [{ ...between, otherReferenceId: 'e3' }] }] });
+    expect(() => checkRelationAliases(unknown.relations[0]!, sets)).toThrow('unknown reference alias');
+  });
+
+  it('normalizes nullable provider slots and accepts old payloads with omitted slots', () => {
+    const bare = parse({ relations: [{ item: 'a1', destination: null }] });
+    expect(bare).toEqual(parse({ relations: [{ item: 'a1' }] }));
+    expect(bare.bare).toBe(1);
+    const result = parse({ relations: [{ item: 'a1', destination: [
+      { kind: 'displacement', distanceM: 0.4, referenceId: null, direction: null },
+      { kind: 'displacement', distanceM: 0.4, referenceId: 'e1', direction: 'toward' },
+    ] }] });
+    expect(result.relations[0]?.destination).toEqual([
+      { kind: 'displacement', distanceM: 0.4 },
+      { kind: 'displacement', distanceM: 0.4, referenceId: 'e1', direction: 'toward' },
+    ]);
+    expect(result.trimmed).toEqual([]);
   });
 });
 

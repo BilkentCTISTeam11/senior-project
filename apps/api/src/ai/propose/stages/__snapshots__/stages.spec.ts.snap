@@ -398,7 +398,7 @@ exports[`provider schemas > brief: pinned by a snapshot, 0 union-typed and 1 opt
 }
 `;
 
-exports[`provider schemas > relations: 1 union and 10 optional parameters (a later field cannot silently cross the measured limits) 1`] = `
+exports[`provider schemas > relations: typed destinations stay within the provider limits (5 unions, 10 optional parameters) 1`] = `
 {
   "additionalProperties": false,
   "properties": {
@@ -516,6 +516,156 @@ exports[`provider schemas > relations: 1 union and 10 optional parameters (a lat
               },
             ],
           },
+          "destination": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "closer",
+                          "type": "string",
+                        },
+                        "referenceId": {
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "referenceId",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "farther",
+                          "type": "string",
+                        },
+                        "referenceId": {
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "referenceId",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "near",
+                          "type": "string",
+                        },
+                        "referenceId": {
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "referenceId",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "distanceM": {
+                          "type": "number",
+                        },
+                        "kind": {
+                          "const": "distance",
+                          "type": "string",
+                        },
+                        "referenceId": {
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "referenceId",
+                        "distanceM",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "direction": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "toward",
+                                "away",
+                              ],
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
+                        "distanceM": {
+                          "type": "number",
+                        },
+                        "kind": {
+                          "const": "displacement",
+                          "type": "string",
+                        },
+                        "referenceId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "distanceM",
+                        "referenceId",
+                        "direction",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "between",
+                          "type": "string",
+                        },
+                        "otherReferenceId": {
+                          "type": "string",
+                        },
+                        "referenceId": {
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "referenceId",
+                        "otherReferenceId",
+                      ],
+                      "type": "object",
+                    },
+                  ],
+                },
+                "type": "array",
+              },
+              {
+                "type": "null",
+              },
+            ],
+          },
           "facing": {
             "type": "string",
           },
@@ -540,6 +690,7 @@ exports[`provider schemas > relations: 1 union and 10 optional parameters (a lat
         },
         "required": [
           "item",
+          "destination",
         ],
         "type": "object",
       },
@@ -553,7 +704,7 @@ exports[`provider schemas > relations: 1 union and 10 optional parameters (a lat
 }
 `;
 
-exports[`provider schemas > repair: the same 1 union and 10 optional parameters 1`] = `
+exports[`provider schemas > repair: the same typed destination schema and provider limits 1`] = `
 {
   "additionalProperties": false,
   "properties": {
@@ -671,6 +822,156 @@ exports[`provider schemas > repair: the same 1 union and 10 optional parameters 
               },
             ],
           },
+          "destination": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "closer",
+                          "type": "string",
+                        },
+                        "referenceId": {
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "referenceId",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "farther",
+                          "type": "string",
+                        },
+                        "referenceId": {
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "referenceId",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "near",
+                          "type": "string",
+                        },
+                        "referenceId": {
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "referenceId",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "distanceM": {
+                          "type": "number",
+                        },
+                        "kind": {
+                          "const": "distance",
+                          "type": "string",
+                        },
+                        "referenceId": {
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "referenceId",
+                        "distanceM",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "direction": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "toward",
+                                "away",
+                              ],
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
+                        "distanceM": {
+                          "type": "number",
+                        },
+                        "kind": {
+                          "const": "displacement",
+                          "type": "string",
+                        },
+                        "referenceId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "distanceM",
+                        "referenceId",
+                        "direction",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "between",
+                          "type": "string",
+                        },
+                        "otherReferenceId": {
+                          "type": "string",
+                        },
+                        "referenceId": {
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "referenceId",
+                        "otherReferenceId",
+                      ],
+                      "type": "object",
+                    },
+                  ],
+                },
+                "type": "array",
+              },
+              {
+                "type": "null",
+              },
+            ],
+          },
           "facing": {
             "type": "string",
           },
@@ -695,6 +996,7 @@ exports[`provider schemas > repair: the same 1 union and 10 optional parameters 
         },
         "required": [
           "item",
+          "destination",
         ],
         "type": "object",
       },

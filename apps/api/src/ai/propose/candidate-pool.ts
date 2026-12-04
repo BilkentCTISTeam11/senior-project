@@ -29,8 +29,8 @@ import { AiProposalFailedException } from './propose.errors';
 import {
   buildRelationGraph, candidateIdOf, DEFAULT_GRAPH_OPTIONS, layoutUnreachableOpenings, OBJECTIVE_CONFIG, previousAnchorsOf,
   previousSurfaceBindingsOf, selectLayout, validateScene,
-  type OptimizationRequest, type OptimizationResult, type SearchStats, type CandidateInput, type CompletenessSpec, type GraphEntity, type LayoutQualityReport, type LayoutRelation, type LayoutResult,
-  type ObjectiveContext, type ObjectiveKey, type ObjectiveLevel, type ObjectiveTerm, type PreservationPolicy, type ProductDims,
+  templateById, type OptimizationRequest, type OptimizationResult, type SearchStats, type CandidateInput, type CompletenessSpec, type GraphEntity, type LayoutQualityReport, type LayoutRelation, type LayoutRelations, type LayoutResult,
+  type ObjectiveBreakdown, type ObjectiveContext, type ObjectiveKey, type ObjectiveLevel, type ObjectiveTerm, type PreservationPolicy, type ProductDims,
   type QualityContext, type RelationGraph, type SelectionResult, type SelectionResultWithGraphs,
 } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
@@ -127,6 +127,9 @@ export interface LayoutScoreTrace {
     /** [placed, total]. */
     required: [number, number];
     optional: [number, number];
+    targetStatus?: ObjectiveBreakdown['completeness']['targetStatus'];
+    requestUnmet?: ObjectiveBreakdown['completeness']['requestUnmet'];
+    unsupportedPredicates?: string[];
     /** Capped 10 each. */
     floorCells: string[];
     regressions: string[];
@@ -175,8 +178,8 @@ export interface LayoutScoreFailure {
   v: 1; mode: string; error: 'SCORE_FAILED'; stage: 'graph' | 'evaluate' | 'select' | 'trace'; reason?: 'LEGACY_UNSOLVABLE';
 }
 
-/** The request facts `preservationPolicyOf` reads besides the intent. `arrangeVariant` unset = false (detection is owner decision O3). */
-export interface PreservationInput { arrangeVariant?: 'different' }
+/** The placement request facts `preservationPolicyOf` reads besides the intent. */
+export interface PreservationInput { arrangeVariant?: 'different'; moveItemIds?: readonly string[] }
 
 /**
  * The preservation policy of a proposal (design 2.3): scopeMode = qualityModeOf(intent); baseline 'candidate' (rearrange, full, place) or
@@ -187,7 +190,7 @@ export function preservationPolicyOf(intent: ArrangeIntent, input: PreservationI
   const requireChange = targeted || input.arrangeVariant === 'different';
   return {
     locked: new Set(intent.lockedIds),
-    ...(targeted ? { targeted: { ids: new Set(intent.scopeIds), ...(intent.referenceId ? { referenceId: intent.referenceId } : {}) } } : {}),
+    ...(targeted ? { targeted: { ids: new Set(input.moveItemIds ?? intent.scopeIds), ...(intent.referenceId ? { referenceId: intent.referenceId } : {}) } } : {}),
     preserveSatisfiedEdges: !requireChange,
     scopeMode: qualityModeOf(intent),
     scope: new Set(intent.scopeIds),
@@ -268,6 +271,7 @@ interface LazyEntry { origin: string; route: CandidateRoute; rank: number; thunk
 interface Decided {
   sel: SelectionResultWithGraphs<PoolEntry>;
   graph: RelationGraph;
+  ctx: ObjectiveContext;
   graphFrom: string;
   legacyId: string;
   changed: boolean;
@@ -453,10 +457,13 @@ export class CandidatePool {
     });
   }
 
-  private objectiveContext(): ObjectiveContext {
+  private objectiveContext(relations: unknown): ObjectiveContext {
+    const zones = (relations as Partial<LayoutRelations> | undefined)?.zones;
     return {
       room: this.room, products: this.products, baseline: this.intent.baseline, completeness: this.completeness,
-      ...(this.policy.scopeMode === 'targeted' ? { targetRelations: relationItems(this.offered.get(this.referenceOrigin())) } : {}),
+      ...(this.policy.scopeMode === 'targeted' ? {
+        targetRelations: relationItems(relations), ...(Array.isArray(zones) ? { targetZones: zones } : {}),
+      } : {}),
       ...(this.seatingIntent ? { seatingIntent: this.seatingIntent } : {}),
     };
   }
@@ -506,11 +513,12 @@ export class CandidatePool {
       stage = 'graph';
       const graphFrom = this.referenceOrigin();
       const tg = now();
-      const graph = this.graphOf(this.offered.get(graphFrom) ?? legacy.relations);
+      const relations = this.offered.get(graphFrom) ?? legacy.relations;
+      const graph = this.graphOf(relations);
       const graphMs = now() - tg;
 
       stage = 'select';
-      const ctx = this.objectiveContext();
+      const ctx = this.objectiveContext(relations);
       let sel = this.select(graph, ctx);
 
       // Lazy expansion (design 6.5): experimental only, deterministic order, bounded by count and by the time left.
@@ -579,7 +587,7 @@ export class CandidatePool {
 
       const changed = sel.winner.id !== legacyId;
       const lazyWon = sel.winner.origins.some((o) => lazyOrigins.has(o));
-      this.decided = { sel, graph, graphFrom, legacyId, changed, lazy, lazyWon, ms: { graph: graphMs, lazySolves: lazyMs, total: 0 } };
+      this.decided = { sel, graph, ctx, graphFrom, legacyId, changed, lazy, lazyWon, ms: { graph: graphMs, lazySolves: lazyMs, total: 0 } };
       const legacyInfo = { id: legacyId, origin: this.records.get(legacyId)?.entries.find((e) => e.origin !== 'legacy')?.origin ?? 'legacy' };
       if (this.mode !== 'experimental' || !changed) {
         this.decided.ms.total = now() - t0;
@@ -616,7 +624,7 @@ export class CandidatePool {
       const absolute: PreservationPolicy = {
         locked: new Set(), preserveSatisfiedEdges: false, scopeMode: 'full', scope: new Set(scene.items.map((i) => i.id)), baseline: 'none', requireChange: false,
       };
-      return selectLayout([final], this.decided.graph, absolute, this.objectiveContext()).floorReport;
+      return selectLayout([final], this.decided.graph, absolute, this.decided.ctx).floorReport;
     } catch {
       return undefined;
     }
@@ -628,13 +636,24 @@ export class CandidatePool {
     const d = this.decided;
     const candidate: CandidateInput<null> = { id:candidateIdOf(scene), origins:['final'], scene, geometric,
       status:d.sel.winner.status, unplaced:d.sel.winner.unplaced, payload:null };
-    const result = selectLayout([candidate], d.graph, this.policy, this.objectiveContext());
+    const result = selectLayout([candidate], d.graph, this.policy, d.ctx);
     const obj = result.winner.objective;
     const warnings: { code: string; itemIds: string[] }[] = [];
     if (obj.key.invalid || obj.key.newHardIssues || obj.key.restrictionBreaches) {
       throw new AiProposalFailedException('SAVE_RULES', { stage: 'VALIDATION', issueCodes: ['LAYOUT_UNSAFE_FINAL_SCENE'] });
     }
-    if (obj.key.requestUnmet) warnings.push({ code:'LAYOUT_INTENT_UNRESOLVED', itemIds:[...this.policy.scope].slice(0,20) });
+    const graphFloors = result.unresolved.filter(v => v.kind === 'floor' && v.templateId && !templateById(v.templateId).legacy);
+    if (graphFloors.length) {
+      warnings.push({ code: 'LAYOUT_QUALITY_FLOOR', itemIds: [...new Set(graphFloors.flatMap(v => v.itemIds))].slice(0, 20) });
+    }
+    if (obj.key.requestUnmet) {
+      const itemIds = [...this.policy.scope].slice(0, 20);
+      const { targetStatus, requestUnmet } = obj.breakdown.completeness;
+      warnings.push({ code: 'LAYOUT_INTENT_UNRESOLVED', itemIds });
+      if (targetStatus === 'partial') warnings.push({ code: 'LAYOUT_INTENT_PARTIAL', itemIds });
+      else if (targetStatus === 'unsupported' || requestUnmet === 'UNSUPPORTED_DESTINATION') warnings.push({ code: 'LAYOUT_INTENT_UNSUPPORTED', itemIds });
+      else if (targetStatus === 'infeasible' || requestUnmet === 'INFEASIBLE_DESTINATION') warnings.push({ code: 'LAYOUT_INTENT_INFEASIBLE', itemIds });
+    }
     if (obj.coverage.outcome === 'partial') warnings.push({ code:'LAYOUT_PARTIALLY_EVALUATED', itemIds:obj.coverage.unsupportedIds.slice(0,20) });
     if (obj.key.missingRequired) warnings.push({ code:'LAYOUT_REQUIRED_MISSING', itemIds:obj.breakdown.completeness.required.missing.slice(0,20) });
     return warnings;
@@ -677,6 +696,7 @@ export class CandidatePool {
       const c = byId.get(rc.id);
       const o = rc.objective;
       const bd = o.breakdown;
+      const { targetStatus, requestUnmet, unsupportedPredicates } = bd.completeness;
       const terms = o.terms.filter((t) => t.tier !== 'ok').sort(worstFirst);
       return {
         id: rc.id, origins: [...(c?.origins ?? [])],
@@ -689,6 +709,9 @@ export class CandidatePool {
         coverage: { ...o.coverage, unsupportedIds: cap(o.coverage.unsupportedIds, 10), notFound: cap(o.coverage.notFound, 10), provenInfeasible: cap(o.coverage.provenInfeasible, 10) },
         required: [bd.completeness.required.placed, bd.completeness.required.total] as [number, number],
         optional: [bd.completeness.optional.placed, bd.completeness.optional.total] as [number, number],
+        ...(targetStatus ? { targetStatus } : {}),
+        ...(requestUnmet ? { requestUnmet } : {}),
+        ...(unsupportedPredicates?.length ? { unsupportedPredicates: cap(unsupportedPredicates, 10) } : {}),
         floorCells: cap(bd.floor.cells, TRACE_CAPS.floorCells),
         regressions: cap(bd.floor.regressions, TRACE_CAPS.regressions),
         families: cap(bd.families, TRACE_CAPS.families).map((f): [string, string, number, number] => [f.groupKey, f.family, r4(f.agg), r4(f.floor)]),

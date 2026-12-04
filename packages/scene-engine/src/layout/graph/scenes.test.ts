@@ -258,7 +258,7 @@ describe('scene 6: desk + work chair + bookcase + lamp', () => {
     expect(summary(g).groups).toEqual(['work[desk]{deskChair:workSeat,lamp:lighting,shelf:storage}']);
     expect(boundEdges(g)).toContain('supportedBy:guest>host|lamp|desk');
   });
-  it('poor (desk chair turned 90 deg): chairFacing floor in both; desk seats are not judged for pull-out', () => {
+  it('poor (desk chair turned 90 deg): chairFacing floor in both; the legacy report only covers dining pull-out', () => {
     const s = shadow(spec, poor);
     for (const r of [s.legacy, s.graph.report]) {
       expect(keys(r.functional.violations, 'floor')).toEqual(['dining.chairFacing:deskChair:floor']);

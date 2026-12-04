@@ -7,6 +7,7 @@ import { previousSurfaceBindingsOf } from '../../surfaceBindings';
 import { validateScene } from '../../validation';
 import { isUnsafeLayoutIssue, layoutUnreachableOpenings } from '../solve';
 import { evaluateRelationGraph } from '../graph/evaluate';
+import { destinationOffsets } from '../graph/intent';
 import { layoutObjectiveOf, prepareObjective } from '../graph/objective';
 import { candidateIdOf, compareObjectiveKeys } from '../graph/select';
 import type { CandidateInput, ObjectiveContext, ObjectiveKey, PreservationPolicy, RelationGraph } from '../graph/types';
@@ -187,6 +188,42 @@ export function optimizeLayout(request: OptimizationRequest): OptimizationResult
     best.sort(order);
     if (best.length > budget.beamWidth) best.pop();
   }
+  // Reserve a small, operation-bounded prefix for precise targeted translations.
+  if (policy.targeted) {
+    let directedBudget = Math.min(12, Math.ceil(budget.maxEvaluations / 3));
+    const referenceScene = ctx.baseline;
+    const subjects = [...policy.targeted.ids].sort(lexical);
+    let combined = referenceScene;
+    const moves: { item: PlacedItem; offsets: ReturnType<typeof destinationOffsets> }[] = [];
+    for (const id of subjects) {
+      const item = referenceScene.items.find(i => i.id === id && !policy.locked.has(i.id));
+      if (!item) continue;
+      const offsets = destinationOffsets(ctx, item);
+      const first = offsets[0];
+      if (!first) continue;
+      combined = transform(combined, { ids: [id], anchorId: id, centre: [item.position.x, item.position.z] }, first[0], first[1], 0, policy);
+      moves.push({ item, offsets });
+    }
+    const base = new Map(referenceScene.items.map(i => [i.id, i]));
+    // The seed can also contain explicitly requested new items. Retain them and restore only existing poses.
+    const withSeedInventory = (layout: SceneDocument) => {
+      const replacement = new Map(layout.items.map(i => [i.id, i]));
+      return { ...seed.scene, items: seed.scene.items.map(i => replacement.get(i.id) ?? i) };
+    };
+    if (moves.length > 1) {
+      offer(withSeedInventory(combined), 'hierarchical:targeted');
+      directedBudget--;
+    }
+    for (const { item, offsets } of moves) {
+      for (const [dx, dz] of offsets) {
+        if (directedBudget <= 0 || expired()) break;
+        const candidate = transform(withSeedInventory(referenceScene), { ids: [item.id], anchorId: item.id, centre: [item.position.x, item.position.z] }, dx, dz, 0, policy);
+        if (candidate.items.find(i => i.id === item.id) === base.get(item.id)) continue;
+        offer(candidate, 'hierarchical:targeted');
+        directedBudget--;
+      }
+    }
+  }
   let startScene = seed.scene;
   const missed = [...(request.inventory ?? [])].filter(i => policy.scope.has(i.id) && !policy.locked.has(i.id) && !seed.scene.items.some(x => x.id === i.id));
   missed.sort((a,b) => Number(ctx.completeness.required.has(b.id))-Number(ctx.completeness.required.has(a.id)) ||
@@ -262,7 +299,7 @@ export function optimizeLayout(request: OptimizationRequest): OptimizationResult
   for (let pass = 0; pass < budget.localIterations && !expired() && stats.evaluations < budget.maxEvaluations; pass++) {
     stats.localIterations++;
     const starts = [best[0]?.candidate.scene ?? seed.scene, best[1]?.candidate.scene ?? seed.scene];
-    const step = 0.25 / (pass + 1);
+    const step = (policy.targeted ? 0.05 : 0.25) / (pass + 1);
     for (const scene of new Set(starts)) {
       if (groups.length > 1) offer(swapCentres(scene, groups[pass % groups.length]!, groups[(pass+1) % groups.length]!, policy), 'hierarchical:swap');
       for (const g of groups) {

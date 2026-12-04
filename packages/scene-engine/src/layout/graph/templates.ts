@@ -179,6 +179,15 @@ export const RELATION_TEMPLATES: readonly RelationTemplate[] = [
     measure: 'chairEdgeGap', measureKind: 'alongAxis', unit: 'm', standard: 'dining.tuck',
     tiers: { preferred: { computed: 'diningTuckBand' } }, magnitude: 'excessPerUnit', groupForming: false, purposes: ALL, legacy: legacy('dining.chairTucked', 2),
   },
+  {
+    // A bound work chair needs the same swept strip from its seated reference pose as a dining chair.
+    // This contributes to the work objective. Phase 1 only reported pull-out for dining chairs.
+    id: 'clearance:workSeat.back', primitive: 'clearance', source: WORK_SEAT, target: 'room', groupKinds: ['work'],
+    cardinality: { perSource: 'one' }, binding: 'groupMember',
+    measure: 'chairPullout', measureKind: 'pullout', unit: 'm', standard: 'dining.pulloutM',
+    tiers: { floor: { min: 'dining.pulloutM.hard' }, preferred: { min: 'dining.pulloutM.preferred' }, target: 'dining.pulloutM.target' },
+    magnitude: 'excessPerUnit', groupForming: false, purposes: SHADOW,
+  },
   // ---- zones.separation (cross-group, legacy-typed groups of different kind; source = the lexically smaller group id) ----------------
   {
     id: 'separation:group<>group', primitive: 'separation', source: GROUP, target: 'otherGroup',

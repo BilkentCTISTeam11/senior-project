@@ -1,10 +1,15 @@
-import { emptyScene, RoomDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
+import { footprintCorners, footprintOf, itemDims, polygonDistance, type PricedProduct } from '@keyif/scene-engine';
+import { emptyScene, RoomDocumentSchema, SceneDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeAi, FakeUsage, World, uuid, type Responder, type WorldProduct } from './__fixtures__/world';
-import { inlineLayoutRunner, ProposalPipeline, type PipelineInput } from './pipeline';
+import { inlineLayoutRunner, ProposalPipeline, type LayoutCapture, type PipelineInput } from './pipeline';
+import type { SerialisedLayoutInput } from './layout-capture-serialise';
+import type { ProposalTrace } from './proposal-trace';
 import * as seating from './seating-group';
 import { DEFAULT_OPTIONS } from './stage-runner';
-import { enforceTargetedLock, targetedBriefNote, targetedMoveEnabled, targetedMoveIds } from './targeted-move';
+import { comparativeMoveOf, enforceTargetedLock, targetedBriefNote, targetedMoveEnabled, targetedMoveIds } from './targeted-move';
 
 vi.mock('./seating-group', async (importOriginal) => {
   const real = await importOriginal<typeof import('./seating-group')>();
@@ -71,9 +76,25 @@ describe('targetedMoveIds', () => {
   });
   it('names the reference item explicitly when one is resolved', () => {
     const note = targetedBriefNote('Kapının yanındaki berjeri diğer berjerin yanına taşı', ['a1'], { alias: 'e3', category: 'berjer', sameCategory: true });
-    expect(note).toContain('Move a1 next to e3 (the other berjer)');
-    expect(note).toContain('e3 is fixed');
-    expect(targetedBriefNote('x', ['a1'], { alias: 'e2', category: 'sehpa', sameCategory: false })).toContain('Move a1 next to e2 (sehpa)');
+    expect(note).toContain('fixed item e3 (the other berjer)');
+    expect(note).not.toContain('next to e3');
+    expect(targetedBriefNote('x', ['a1'], { alias: 'e2', category: 'sehpa', sameCategory: false })).toContain('fixed item e2 (sehpa)');
+  });
+});
+
+describe('comparativeMoveOf', () => {
+  it.each([
+    ['Move the chair closer to the desk', 'closer'],
+    ['Berjeri kanepeye biraz daha yakına taşı', 'closer'],
+    ['Sehpayı televizyona YAKLAŞTIR', 'closer'],
+    ['Move the table farther from the chair', 'farther'],
+    ['Move the table further away from the chair', 'farther'],
+    ['Berjeri kanepeden uzaklaştırır mısın?', 'farther'],
+    ['Move the chair next to the sofa', undefined],
+    ['Move it 0.5 m closer', undefined],
+    ['Move it closer to the sofa and farther from the door', undefined],
+  ])('reads a simple comparative brief (%s)', (brief, expected) => {
+    expect(comparativeMoveOf(brief!)).toBe(expected);
   });
 });
 
@@ -217,7 +238,22 @@ describe('ProposalPipeline targeted move (PLACE_ONLY + moveItemIds)', () => {
     const [call] = relationItems();
     const fixed = call!.fixed as { alias: string; category: string; centreM: number[] }[];
     const reference = fixed.find((f) => f.centreM[0] === 2.2 && f.centreM[1] === 0.7)!;
-    expect(call!.brief).toContain(`Move a1 next to ${reference.alias} (the other berjer)`);
+    expect(call!.brief).toContain(`fixed item ${reference.alias} (the other berjer)`);
+  });
+
+  it('translates both between aliases and keeps model-supplied clauses and zones', async () => {
+    const { pipeline, input } = setup({
+      relations: () => ({ relations: [{ item: 'a1', zone: 'z-centre', centeredOn: { type: 'zone', zoneId: 'z-centre' },
+        destination: [{ kind: 'between', referenceId: 'e1', otherReferenceId: 'e3' }] }] }),
+    });
+    const captures: LayoutCapture[] = [];
+    (pipeline as unknown as { ports: { observe: object } }).ports.observe = { layout: (c: LayoutCapture) => captures.push(c) };
+    await pipeline.run(input({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', brief: 'Move the chair closer to the other one' }));
+    expect(captures[0]!.input.relations).toMatchObject({
+      zones: [{ id: 'z-centre' }],
+      items: [{ item: 'chair-a', zone: 'z-centre', centeredOn: { type: 'zone', zoneId: 'z-centre' },
+        destination: [{ kind: 'between', referenceId: 'sofa-1', otherReferenceId: 'chair-b' }] }],
+    });
   });
 
   it('restores a non-target item that the solver moved anyway (final invariant) and logs it content-free', async () => {
@@ -253,5 +289,66 @@ describe('ProposalPipeline targeted move (PLACE_ONLY + moveItemIds)', () => {
       expect(quality.functional.ok).toBe(true);
       expect(JSON.stringify(out.scene.items.find((i) => i.id === 'chair-a'))).not.toBe(JSON.stringify(turned.items.find((i) => i.id === 'chair-a')));
     } finally { vi.unstubAllEnvs(); }
+  });
+});
+
+describe('archived targeted A5 replay', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it('replays the archived response, moves closer to the resolved TV unit and keeps all 24 locks', async () => {
+    // proposal-193068e6de467e60 retains the scene, catalogue and exact A5 JSON. The brief is redacted.
+    const archive = JSON.parse(readFileSync(join(__dirname, '__fixtures__/targeted-closer-capture.json'), 'utf8')) as
+      Pick<SerialisedLayoutInput, 'room' | 'products' | 'fixtures'> & {
+        initialScene: SceneDocument; a5: unknown; movedId: string; referenceId: string;
+      };
+    const scene = SceneDocumentSchema.parse(archive.initialScene);
+    const room = RoomDocumentSchema.parse(archive.room);
+    const dims = new Map(archive.products);
+    const fixtures = new Map(archive.fixtures);
+    const world = new World(room);
+    const priced = new Map<string, PricedProduct>(archive.products.map(([id, product]) => [id, {
+      productId: id, name: product.categorySlug ?? id, price: 1, currency: 'TRY', variants: [],
+      vendor: { id: 'fixture-vendor', slug: 'fixture-vendor', companyName: 'Fixture vendor' },
+    }]));
+    world.catalog.catalogForProductIds = async () => ({ dims, fixtures, priced, recess: new Map() });
+    const usage = new FakeUsage();
+    const ai = new FakeAi(usage, { relations: () => archive.a5 });
+    const captures: LayoutCapture[] = [];
+    const events: ProposalTrace[] = [];
+    vi.stubEnv('AI_TARGETED_MOVE', '1');
+    vi.stubEnv('AI_HIERARCHICAL_LAYOUT', 'experimental');
+    vi.stubEnv('AI_GLOBAL_LAYOUT_SCORE', 'off');
+    const pipeline = new ProposalPipeline({
+      ai, usage, candidates: world.candidates, products: world.productsPort as never, model: usage.model,
+      layout: inlineLayoutRunner, catalog: world.catalog,
+      observe: { layout: c => captures.push(c), proposal: e => events.push(e) },
+    }, { ...DEFAULT_OPTIONS, notes: false, existingSuggestions: false });
+    const out = await pipeline.run({
+      roomId: scene.roomId, userId: 'u1', designId: uuid(2), baseVersion: 3, operationId: 'prop-capture-replay',
+      lease: ai.lease, startedAt: Date.now(), mode: 'PLACE_ONLY', brief: 'Sehpayı koltukla TV ünitesinin arasında tut ve TV ünitesine biraz daha yaklaştır.',
+      priceBand: null, allowMoveManual: true, pinned: [], room, working: scene, stored: scene, maxNewItems: 15, styles: [],
+      moveItemIds: [archive.movedId], moveReferenceItemId: archive.referenceId,
+    });
+
+    expect(ai.calls.map(c => c.feature)).toEqual(['relations']);
+    expect(captures[0]!.input.relations).toEqual({ zones: [], items: [{
+      item: archive.movedId, destination: [{ kind: 'closer', referenceId: archive.referenceId }],
+    }] });
+    expect(events.find(e => e.phase === 'start')?.permissions?.lockedIds).toHaveLength(24);
+    const returned = new Map(out.scene.items.map(i => [i.id, i]));
+    expect(returned.size).toBe(25);
+    for (const original of scene.items) if (original.id !== archive.movedId) expect(returned.get(original.id)).toEqual(original);
+    const gap = (subject: PlacedItem, reference: PlacedItem) => polygonDistance(
+      footprintCorners(footprintOf(subject, itemDims(subject, dims)!, room.floorPolygon)),
+      footprintCorners(footprintOf(reference, itemDims(reference, dims)!, room.floorPolygon)),
+    );
+    const oldGap = gap(scene.items.find(i => i.id === archive.movedId)!, returned.get(archive.referenceId)!);
+    const newGap = gap(returned.get(archive.movedId)!, returned.get(archive.referenceId)!);
+    expect(newGap).toBeLessThan(oldGap - 0.005);
+    expect(out.warnings).toEqual([]);
+    expect(events.find(e => e.phase === 'hard-check')).toMatchObject({
+      hardCheck: { passed: true, unreachableOpeningIds: [], unpricedItemIds: [] },
+      layoutScore: { hierarchical: { outcome: 'evaluated' }, policy: { locked: 24, scope: 1 } },
+    });
+    expect(events.find(e => e.phase === 'finish')?.hardCheck).toMatchObject({ passed: true, saveRulesPassed: true });
   });
 });

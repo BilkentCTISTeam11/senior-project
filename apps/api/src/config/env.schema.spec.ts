@@ -221,12 +221,6 @@ describe('AI-33 Phase 2 flag', () => {
     expect(bad.success).toBe(false);
     expect(bad.error!.issues[0]!.message).toBe("AI_GLOBAL_LAYOUT_SCORE must be one of off|shadow (got 'active')");
   });
-  it('isolates the hierarchical experimental mode from production and rejects typos', () => {
-    expect(validateEnv(BASE).AI_HIERARCHICAL_LAYOUT).toBe('off');
-    expect(validateEnv({ ...BASE, AI_HIERARCHICAL_LAYOUT: ' Shadow ' }).AI_HIERARCHICAL_LAYOUT).toBe('shadow');
-    expect(() => validateEnv({ ...BASE, AI_HIERARCHICAL_LAYOUT: 'automatic' })).toThrow(/AI_HIERARCHICAL_LAYOUT/);
-    expect(() => validateEnv({ ...BASE, NODE_ENV:'production', AI_HIERARCHICAL_LAYOUT:'experimental' })).toThrow(/dev\/bench only/);
-  });
   it('AI_GLOBAL_LAYOUT_SCORE (Phase 3): defaults to off, accepts off|shadow|experimental, rejects anything else with a clear message', () => {
     expect(validateEnv({ ...BASE }).AI_GLOBAL_LAYOUT_SCORE).toBe('off');
     for (const mode of ['off', 'shadow', 'experimental'] as const) expect(validateEnv({ ...BASE, AI_GLOBAL_LAYOUT_SCORE: mode }).AI_GLOBAL_LAYOUT_SCORE).toBe(mode);
@@ -244,5 +238,29 @@ describe('AI-33 Phase 2 flag', () => {
     expect(() => validateEnv({ ...BASE, NODE_ENV: 'production', AI_GLOBAL_LAYOUT_SCORE: 'experimental' })).toThrow(/AI_GLOBAL_LAYOUT_SCORE: AI_GLOBAL_LAYOUT_SCORE=experimental is dev\/bench only/);
     for (const mode of ['off', 'shadow', ' SHADOW ', undefined]) expect(issuesOf({ ...BASE, NODE_ENV: 'production', AI_GLOBAL_LAYOUT_SCORE: mode })).toEqual([]);
     for (const env of ['development', 'test']) expect(validateEnv({ ...BASE, NODE_ENV: env, AI_GLOBAL_LAYOUT_SCORE: 'experimental' }).AI_GLOBAL_LAYOUT_SCORE).toBe('experimental');
+  });
+});
+
+describe('AI_HIERARCHICAL_LAYOUT', () => {
+  it.each([
+    [undefined, 'off'], ['', 'off'], ['   ', 'off'], [' Off ', 'off'],
+    [' Shadow ', 'shadow'], [' EXPERIMENTAL ', 'experimental'],
+  ])('normalizes %j to %s independently of the global score mode', (raw, mode) => {
+    const env = validateEnv({ ...BASE, AI_HIERARCHICAL_LAYOUT: raw });
+    expect(env.AI_HIERARCHICAL_LAYOUT).toBe(mode);
+    expect(env.AI_GLOBAL_LAYOUT_SCORE).toBe('off');
+  });
+
+  it('rejects invalid modes at startup and names the offending setting', () => {
+    expect(() => validateEnv({ ...BASE, AI_HIERARCHICAL_LAYOUT: 'active' }))
+      .toThrow("AI_HIERARCHICAL_LAYOUT must be one of off|shadow|experimental (got 'active')");
+  });
+
+  it('allows off and shadow in production and restricts experimental to development and test', () => {
+    const production = { ...BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'k'.repeat(32) };
+    for (const mode of ['off', 'shadow']) expect(validateEnv({ ...production, AI_HIERARCHICAL_LAYOUT: mode }).AI_HIERARCHICAL_LAYOUT).toBe(mode);
+    expect(() => validateEnv({ ...production, AI_HIERARCHICAL_LAYOUT: ' Experimental ' }))
+      .toThrow('AI_HIERARCHICAL_LAYOUT=experimental is dev/bench only');
+    for (const env of ['development', 'test']) expect(validateEnv({ ...BASE, NODE_ENV: env, AI_HIERARCHICAL_LAYOUT: 'experimental' }).AI_HIERARCHICAL_LAYOUT).toBe('experimental');
   });
 });

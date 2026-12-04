@@ -233,14 +233,14 @@ function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<Graph
       }
       case 'faces:diningSeat>table': case 'faces:workSeat>desk':
       case 'distanceBand:diningSeat>table': case 'distanceBand:workSeat>desk':
-      case 'near:diningSeat>table.overTuck': case 'near:workSeat>desk.overTuck': case 'clearance:diningSeat.back': {
+      case 'near:diningSeat>table.overTuck': case 'near:workSeat>desk.overTuck':
+      case 'clearance:diningSeat.back': case 'clearance:workSeat.back': {
         if (!c?.anchor || !src) return { kind: 'unplaced' };
         if (!c.seats.includes(src)) return NA;
         const table = c.anchor;
         if (t.measure === 'chairFacingDeg') return value(chairFacingDeg(engineInput, scene, src, table, options.chairFacing), [src.item.id], [table.item.id]);
         const at = chairAtTable(src.item, src.dims, tableFrameOf(table.item, table.dims, polygon), table.dims, polygon);
         if (t.measure === 'chairPullout') {
-          if (c.g.kind !== 'dining') return NA;
           return value(pulloutOf(src, all, stationary ??= stationaryShapes(ctx.room, scene), polygon, at.travelM), [src.item.id], [table.item.id]);
         }
         return value(at.offsetM, [src.item.id], [table.item.id], { geo: { tuck: at.geometry } });

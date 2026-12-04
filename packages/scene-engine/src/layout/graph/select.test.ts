@@ -1,3 +1,5 @@
+import type * as ObjectiveModule from './objective';
+import type * as EvaluateModule from './evaluate';
 /**
  * AI-33 Phase 3, agent B (design phase3/design.md 4, 7.1, 7.2): selector tests.
  *
@@ -35,7 +37,7 @@ const dbl = vi.hoisted(() => {
     version: 1, saturationK: 1, aggregationAlpha: 0.5, tierWeight: { floor: 1, comfort: 1, aesthetic: 0.25, unplaced: 1 }, familyOf: {},
     familyWeight: {}, demoteUnresolved: [],
     epsilon: { floorExcess: 0.02, optionalWeight: 0.5, comfortAbs: 0.05, comfortRel: 0.02, displacement: 0.02 },
-    preservation: { baselineMarginAbs: 0.15, baselineMarginRel: 0.05, minChangeM: 0.25, minChangeDeg: 15, lockedPoseEpsM: 1e-4, lockedPoseEpsRad: 1e-4, displacementUnit: { m: 0.5, deg: 30 } },
+    preservation: { baselineMarginAbs: 0.15, baselineMarginRel: 0.05, goodBaselineComfort: { maxTotal: 0.5, maxFraction: 0.15 }, minChangeM: 0.25, minChangeDeg: 15, lockedPoseEpsM: 1e-4, lockedPoseEpsRad: 1e-4, displacementUnit: { m: 0.5, deg: 30 } },
     worseEps: { m: 0.1, deg: 1 / 6, count: 0, bool: Infinity }, noAcceptable: 'baselineIfNotWorse',
     pool: { maxEager: 16, maxLazySolves: 3, traceCandidates: 16, traceTerms: 8 },
   };
@@ -45,7 +47,7 @@ const dbl = vi.hoisted(() => {
 });
 
 vi.mock('./objective', async (importOriginal) => {
-  const real = await importOriginal<typeof import('./objective')>();
+  const real = await importOriginal<typeof ObjectiveModule>();
   return {
     ...real,
     prepareObjective: (graph: RelationGraph, policy: PreservationPolicy, ctx: ObjectiveContext, candidates: readonly CandidateInput[]) => {
@@ -56,7 +58,7 @@ vi.mock('./objective', async (importOriginal) => {
     layoutObjectiveOf: (...args: Parameters<typeof real.layoutObjectiveOf>) => {
       const [graph, cand] = args;
       if (!dbl.isDouble(graph)) return real.layoutObjectiveOf(...args);
-      const p = cand.payload as { key?: Record<string, number>; terms?: Record<string, unknown>[]; missing?: string[]; keyByGraph?: Record<string, Record<string, number>> };
+      const p = cand.payload as { key?: Record<string, number>; terms?: Record<string, unknown>[]; missing?: string[]; keyByGraph?: Record<string, Record<string, number>>; measuredWeight?: number };
       const key = {
         invalid: 0, newHardIssues: 0, restrictionBreaches: 0, requestUnmet: 0, missingRequired: 0, missingOptional: 0, missingOptionalWeightQ: 0,
         floorCells: 0, floorSubjects: 0, regressions: 0, floorExcessQ: 0, comfort: 0, displacement: 0, ...p.key, ...(p.keyByGraph?.[graph.hash] ?? {}),
@@ -72,7 +74,7 @@ vi.mock('./objective', async (importOriginal) => {
           validity: { status: cand.status, lostIds: [], newBlocks: [], newUnreachable: [] },
           restrictions: { lockedMoved: [], targetedLeak: [], displacementCap: [] },
           completeness: { required: { placed: 0, total: 0, missing: p.missing ?? [] }, optional: { placed: 0, total: 0, missing: [] }, excluded: [] },
-          floor: { cells: [], subjects: key.floorSubjects, regressions: [], excess: 0 }, families: [], comfort: key.comfort, aesthetic: 0,
+          floor: { cells: [], subjects: key.floorSubjects, regressions: [], excess: 0 }, families: p.measuredWeight ? [{ groupKey: 'u', family: 'zones', n: 1, max: 0, mean: 0, agg: 0, floor: 0, weight: p.measuredWeight }] : [], comfort: key.comfort, aesthetic: 0,
           displacement: key.displacement, counts: { edges: 0, scored: 0, na: 0, unplaced: 0, outOfScope: 0, preexisting: 0, extras: 0, demoted: 0 },
         },
       };
@@ -81,7 +83,7 @@ vi.mock('./objective', async (importOriginal) => {
 });
 
 vi.mock('./evaluate', async (importOriginal) => {
-  const real = await importOriginal<typeof import('./evaluate')>();
+  const real = await importOriginal<typeof EvaluateModule>();
   return {
     ...real,
     evaluateRelationGraph: (...args: Parameters<typeof real.evaluateRelationGraph>) => (dbl.isDouble(args[0])
@@ -102,13 +104,13 @@ const DCTX_BLOCKED = { ...DCTX, baselineBlocked: true } as ObjectiveContext;
 interface DPayload { name: string; key?: Partial<ObjectiveKey>; terms?: Partial<ObjectiveTerm>[]; missing?: string[]; keyByGraph?: Record<string, Partial<ObjectiveKey>> }
 let poseSeq = 0;
 /** A double candidate: a unique pose (one chair at a unique x) unless `pose` is given; the payload carries the objective. */
-function dc(name: string, key: Partial<ObjectiveKey> = {}, o: { pose?: number; baseline?: true; legacy?: true; terms?: Partial<ObjectiveTerm>[]; missing?: string[]; origins?: string[] } = {}): CandidateInput<DPayload> {
+function dc(name: string, key: Partial<ObjectiveKey> = {}, o: { pose?: number; baseline?: true; legacy?: true; terms?: Partial<ObjectiveTerm>[]; missing?: string[]; origins?: string[]; measuredWeight?: number } = {}): CandidateInput<DPayload> {
   const x = o.pose ?? ++poseSeq;
   return {
     id: '', origins: o.origins ?? [name], scene: { ...BASE_SCENE, items: [item('chair', 'chair', x, 1)] }, status: 'COMPLETE',
     geometric: { validation: { ok: true, issues: [] } as never, unreachableOpeningIds: [] }, unplaced: [],
     ...(o.baseline ? { isBaseline: true as const } : {}), ...(o.legacy ? { isLegacyWinner: true as const } : {}),
-    payload: { name, key, ...(o.terms ? { terms: o.terms } : {}), ...(o.missing ? { missing: o.missing } : {}) },
+    payload: { name, key, ...(o.terms ? { terms: o.terms } : {}), ...(o.missing ? { missing: o.missing } : {}), measuredWeight: o.measuredWeight },
   };
 }
 const policy = (o: Partial<PreservationPolicy> = {}): PreservationPolicy => ({
@@ -275,6 +277,17 @@ describe('selectLayout: baseline preservation (design 4.3 / 4.4, O4 / O5)', () =
     expect(winnerName(far)).toBe('alt');
     expect(far.decidedBy).toBe('comfort');
     expect(far.vsBaseline?.winner).toBe('b');                    // a = baseline, b = winner
+  });
+  it('preserves measured low-cost input, while substantial defects and explicit requests still justify movement', () => {
+    const better = dc('alternative', { comfort: 0, displacement: 0.8 });
+    const smallGain = dc('input', { comfort: 0.24 }, { baseline: true, measuredWeight: 2 });
+    expect(winnerName(sel([smallGain, better]))).toBe('input');
+    const concentratedDefect = dc('input', { comfort: 0.24 }, { baseline: true, measuredWeight: 1 });
+    expect(winnerName(sel([concentratedDefect, better]))).toBe('alternative');
+    const largeGain = dc('input', { comfort: 0.6 }, { baseline: true, measuredWeight: 20 });
+    expect(winnerName(sel([largeGain, better]))).toBe('alternative');
+    const requestedChange = dc('input', { comfort: 0.24, requestUnmet: 1 }, { baseline: true, measuredWeight: 2 });
+    expect(winnerName(sel([requestedChange, better], policy({ requireChange: true })))).toBe('alternative');
   });
   it('a good baseline that is simply best wins by the ordinary levels (no margin needed)', () => {
     const r = sel([dc('base', { comfort: 0.1 }, { baseline: true }), dc('alt', { comfort: 0.5, displacement: 0.3 })]);

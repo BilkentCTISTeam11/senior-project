@@ -119,7 +119,7 @@ export function buildRelationGraph(args: BuildRelationGraphArgs): RelationGraph 
           pair(dining ? 'faces:diningSeat>table' : 'faces:workSeat>desk', s, anchor);
           pair(dining ? 'distanceBand:diningSeat>table' : 'distanceBand:workSeat>desk', s, anchor);
           pair(dining ? 'near:diningSeat>table.overTuck' : 'near:workSeat>desk.overTuck', s, anchor);
-          if (dining) pair('clearance:diningSeat.back', s, 'room');
+          pair(dining ? 'clearance:diningSeat.back' : 'clearance:workSeat.back', s, 'room');
         }
         if (dining && seats.length) add('around:seats>table', g.id, anchor, 'template', TEMPLATE_EVIDENCE, g);
         for (const r of byRole('rug')) pair('centeredOn:rug>group', r, g.id);
@@ -166,7 +166,10 @@ export function buildRelationGraph(args: BuildRelationGraphArgs): RelationGraph 
     if (n.caps.layoutKinds.includes('wallHugging') || against.has(n.id))
       add('againstWall:storage', n.id, 'wall', against.has(n.id) ? 'llmRelation' : 'template', against.has(n.id) ? [] : TEMPLATE_EVIDENCE, g);
   }
-  for (const r of b.references) add('near:moved>reference', r.source, r.target, 'user', ['USER_REFERENCE']);
+  const explicitDestinations = new Set((args.relations ?? []).filter(r => r.destination?.length).map(r => r.item));
+  for (const r of b.references) {
+    if (!explicitDestinations.has(r.source)) add('near:moved>reference', r.source, r.target, 'user', ['USER_REFERENCE']);
+  }
 
   // Superseded proposals (design 3.3): kept for audit, never evaluated.
   for (const l of b.lost) {

@@ -263,8 +263,9 @@ export const envSchema = z.object({
    * `experimental` is dev / bench only (O1): rejected at startup when NODE_ENV=production. Read by `globalLayoutScoreMode`
    * (apps/api/src/ai/propose/candidate-pool.ts); independent of AI_RELATION_GRAPH and AI_DESIGN_RULES.
    */
-  AI_HIERARCHICAL_LAYOUT: strictModeFlag('AI_HIERARCHICAL_LAYOUT', ['off', 'shadow', 'experimental'], 'off'),
   AI_GLOBAL_LAYOUT_SCORE: strictModeFlag('AI_GLOBAL_LAYOUT_SCORE', ['off', 'shadow', 'experimental'], 'off'),
+  /** Hierarchical search defaults to off. Production allows shadow evaluation only. */
+  AI_HIERARCHICAL_LAYOUT: strictModeFlag('AI_HIERARCHICAL_LAYOUT', ['off', 'shadow', 'experimental'], 'off'),
 
   /**
    * Worker threads that run the AI layout solver off the API event loop. Unset or empty = max(1, min(2, CPUs - 1)) (computed by

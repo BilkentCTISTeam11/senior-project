@@ -20,7 +20,7 @@ export interface ArrangeIntent {
   lockedIds: ReadonlySet<string>;
   /** The scene before the proposal (`input.working`). */
   baseline: SceneDocument;
-  /** targeted: the fixed item the moved ones go next to. */
+  /** targeted: the fixed item the movement is relative to. */
   referenceId?: string;
 }
 

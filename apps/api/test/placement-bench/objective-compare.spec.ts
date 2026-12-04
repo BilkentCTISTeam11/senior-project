@@ -312,6 +312,8 @@ async function compareSearch(s: Scenario, legacy: Norm, phase3: Norm) {
   expect(c.lost).toEqual(b.lost);
   expect(c.placed).toBeGreaterThanOrEqual(b.placed);
   if (s.acceptance) expect(c.displacement?.moved).toEqual([]);
+  if (s.id === 'ex7-good-off' || s.id === 'ex7-floor-tv65-off') expect(c.displacement?.moved).toEqual([]);
+  if (s.id === 'cl-8' || s.id === 'study-guest') expect(c.workSeatPullOutM).toBeGreaterThanOrEqual(0.9);
   if (!result.failure) expect(trace?.hierarchical?.outcome).toBe('evaluated');
 }
 describe.each(SCENARIOS.map((s) => ({ s, id: s.id, label: s.label })))('legacy vs experimental: $id ($label)', ({ s }) => {

@@ -1,4 +1,4 @@
-import type { AnchorType, PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
+import type { AnchorType, PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import type { ProductDims, ProductKind, ValidationResult } from '../../validation';
 import type { Range } from '../designStandards';
 import type { LayoutQualityReport, QualityContext, QualityRuleId, QualityUnit, QualityViolation } from '../functionalQuality';
@@ -809,7 +809,9 @@ export interface ObjectiveBreakdown {
     required: { placed: number; total: number; missing: string[] };
     optional: { placed: number; total: number; missing: string[] };
     excluded: string[];
-    requestUnmet?: 'TARGET_NOT_MOVED' | 'NO_CHANGE' | 'REFERENCE_UNSATISFIED';
+    requestUnmet?: 'TARGET_NOT_MOVED' | 'NO_CHANGE' | 'REFERENCE_UNSATISFIED' | 'UNSUPPORTED_DESTINATION' | 'INFEASIBLE_DESTINATION';
+    targetStatus?: 'satisfied' | 'partial' | 'unsupported' | 'unmet' | 'infeasible';
+    unsupportedPredicates?: readonly string[];
   };
   /** L4: `cells` as `groupKey|family`; `regressions` as edge ids; `excess` = unquantised sum behind `floorExcessQ`. */
   floor: { cells: string[]; subjects: number; regressions: string[]; excess: number };
@@ -956,6 +958,8 @@ export interface ObjectiveConfig {
     /** Extra near-tie margin for a GOOD baseline only (hysteresis; default 0.15 absolute, 0.05 relative). */
     baselineMarginAbs: number;
     baselineMarginRel: number;
+    /** Keep an acceptable, head-tied input when its entire residual comfort cost fits both limits. */
+    goodBaselineComfort?: { maxTotal: number; maxFraction: number };
     /** requireChange: a scoped item must move at least minChangeM metres (0.25) or turn at least minChangeDeg degrees (15). */
     minChangeM: number;
     minChangeDeg: number;
@@ -1008,6 +1012,7 @@ export interface CandidateInput<P = unknown> {
 /** Per-selection context of the objective (design 3.2). The graph itself is built by the caller with `DEFAULT_GRAPH_OPTIONS` (O6). */
 export interface ObjectiveContext {
   targetRelations?: readonly LayoutRelation[];
+  targetZones?: readonly { id: string; polygon: Vec2[] }[];
   room: RoomDocument;
   products: ReadonlyMap<string, ProductDims>;
   seatingIntent?: SeatingIntent;

@@ -26,17 +26,27 @@ export function targetedMoveIds(items: readonly Pick<PlacedItem, 'id' | 'parentI
   return moved;
 }
 
-/** The destination reference of a targeted move: the fixed item (request-local alias `eN`) the moved items go next to. */
+/** The fixed reference item of a targeted move, identified by its request-local `eN` alias. */
 export interface TargetedReference { alias: string; category: string; /** the moved items are of this category too ("the other armchair") */ sameCategory: boolean }
 
 /**
  * Server-made line appended to the A5 brief of a targeted move so the relations stay on the named items (aliases are request-local).
- * With a resolved reference the destination is named, not guessed from the user's words: "move a1 next to e3 (the other berjer)".
+ * A resolved reference tells A5 which fixed item the user means.
  */
 export function targetedBriefNote(brief: string, movedAliases: readonly string[], reference?: TargetedReference | null): string {
   const moved = movedAliases.join(', ');
-  const destination = reference ? ` Move ${moved} next to ${reference.alias} (${reference.sameCategory ? 'the other ' : ''}${reference.category}); ${reference.alias} is fixed and is the destination.` : '';
+  const destination = reference ? ` The request refers to the fixed item ${reference.alias} (${reference.sameCategory ? 'the other ' : ''}${reference.category}). Use that alias for the requested spatial relation.` : '';
   return `${brief}\n[Targeted move: only ${moved} may move; every other item stays exactly where it is and is only a reference. Place ${moved} as the request says, relative to those fixed items.${destination}]`;
+}
+
+/** Compatibility for old A5 answers to simple comparative briefs with a server-resolved reference. */
+export function comparativeMoveOf(brief: string): 'closer' | 'farther' | undefined {
+  const text = brief.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replaceAll('ı', 'i');
+  if (/\d\s*(?:m|cm|mm|meters?|metres?|metreye|santimetre)\b/.test(text)) return undefined;
+  const closer = /\b(?:closer|nearer|yaklastir[a-z]*|daha yakin[a-z]*)\b/.test(text);
+  const farther = /\b(?:farther|further away|away from|uzaklastir[a-z]*|daha uzak[a-z]*)\b/.test(text);
+  if (closer === farther) return undefined;
+  return closer ? 'closer' : 'farther';
 }
 
 const POSE_EPS = 1e-9;

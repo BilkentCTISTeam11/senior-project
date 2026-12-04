@@ -1,7 +1,7 @@
 /**
  * AI-33 Phase 3, agent A (design phase3/design.md section 3.1): the objective calibration. Deep-frozen and validated at module init:
  * every RELATION_TEMPLATES id must map to a family, every mapped id must exist, a legacy-mapped template can never be `extra` and a
- * graph-only (SHADOW / GEN) template is always `extra`. An unknown or unmapped template is a LOUD init failure (module load throws), so
+ * graph-only template retains its explicitly calibrated family. An unknown or unmapped template is a LOUD init failure (module load throws), so
  * a new template can never be silently scored with weight 0 or a stale id silently kept.
  *
  * PROVISIONAL (owner decision O2): every weight, epsilon and margin below is a judgement value to be rated from the shadow bench report.
@@ -46,6 +46,7 @@ const FAMILY_OF: Record<string, ObjectiveFamily> = {
   'faces:workSeat>desk': 'work.seat',
   'distanceBand:workSeat>desk': 'work.seat',
   'near:workSeat>desk.overTuck': 'work.seat',
+  'clearance:workSeat.back': 'work.seat',
   // zones / support / bedroom.
   'separation:group<>group': 'zones',
   'supportedBy:guest>host': 'support',
@@ -88,7 +89,8 @@ export function validateObjectiveConfig(config: ObjectiveConfig, templates: read
     if (f === undefined) { problems.push(`template ${t.id} has no objective family (map it in objective.config.ts familyOf)`); continue; }
     if (!OBJECTIVE_FAMILIES.includes(f)) problems.push(`template ${t.id}: unknown family ${String(f)}`);
     if (t.legacy && f === 'extra') problems.push(`template ${t.id} is legacy-mapped (${t.legacy.ruleId}) but mapped to 'extra'`);
-    if (!t.legacy && f !== 'extra') problems.push(`template ${t.id} is graph-only (not owner-rated) but mapped to '${f}' (must be 'extra')`);
+    const graphFamily = FAMILY_OF[t.id] ?? 'extra';
+    if (!t.legacy && f !== graphFamily) problems.push(`graph-only template ${t.id} must use its calibrated family '${graphFamily}' (got '${f}')`);
   }
   for (const id of Object.keys(config.familyOf ?? {})) if (!ids.has(id)) problems.push(`familyOf maps unknown template ${id}`);
   for (const c of config.demoteUnresolved ?? []) if (!UNRESOLVED_CODES.includes(c)) problems.push(`demoteUnresolved: unknown code ${String(c)}`);
@@ -98,6 +100,11 @@ export function validateObjectiveConfig(config: ObjectiveConfig, templates: read
   nonNeg('epsilon.comfortRel', config.epsilon?.comfortRel);
   const p = config.preservation;
   for (const k of ['baselineMarginAbs', 'baselineMarginRel', 'lockedPoseEpsM', 'lockedPoseEpsRad'] as const) nonNeg(`preservation.${k}`, p?.[k]);
+  if (p?.goodBaselineComfort !== undefined) {
+    nonNeg('preservation.goodBaselineComfort.maxTotal', p.goodBaselineComfort?.maxTotal);
+    const fraction = p.goodBaselineComfort?.maxFraction;
+    if (!finite(fraction) || fraction < 0 || fraction > 1) problems.push('preservation.goodBaselineComfort.maxFraction must be in [0, 1]');
+  }
   for (const k of ['minChangeM', 'minChangeDeg'] as const) pos(`preservation.${k}`, p?.[k]);
   pos('preservation.displacementUnit.m', p?.displacementUnit?.m);
   pos('preservation.displacementUnit.deg', p?.displacementUnit?.deg);
@@ -168,6 +175,8 @@ export const OBJECTIVE_CONFIG: Readonly<ObjectiveConfig> = deepFreeze<ObjectiveC
   epsilon: { floorExcess: 0.02, optionalWeight: 0.5, comfortAbs: 0.05, comfortRel: 0.02, displacement: 0.02, comfortTiebreak: 0.02 } as ObjectiveConfig['epsilon'],
   preservation: {
     baselineMarginAbs: 0.15, baselineMarginRel: 0.05,
+    // At most half a primary family point and 15% of this room's measured comfort range.
+    goodBaselineComfort: { maxTotal: 0.5, maxFraction: 0.15 },
     minChangeM: 0.25, minChangeDeg: 15,
     lockedPoseEpsM: 1e-4, lockedPoseEpsRad: 1e-4,
     displacementUnit: { m: EXCESS_UNIT.m, deg: EXCESS_UNIT.deg },

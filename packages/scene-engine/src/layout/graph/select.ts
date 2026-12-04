@@ -133,9 +133,18 @@ function decide<P>(entries: readonly Entry<P>[], policy: PreservationPolicy, pre
   let cmin = Infinity;
   for (const e of S) cmin = Math.min(cmin, e.obj.key.comfort);
   const tau = Math.max(cfg.epsilon.comfortAbs, cfg.epsilon.comfortRel * cmin);
-  const tauB = Math.max(cfg.preservation.baselineMarginAbs, cfg.preservation.baselineMarginRel * cmin);
   const b = S.find((e) => e.cand.isBaseline);
   const bGood = !!b && b.acceptable;
+  let tauB = Math.max(cfg.preservation.baselineMarginAbs, cfg.preservation.baselineMarginRel * cmin);
+  const polish = cfg.preservation.goodBaselineComfort;
+  if (bGood && polish && !policy.requireChange) {
+    // Comfort is a sum of weighted family cells. Keep the input if even a perfect
+    // challenger could only remove a small fraction of that room's measured comfort range.
+    // The absolute cap prevents unrelated satisfied cells from hiding a substantial defect.
+    const weight = b.obj.breakdown.families.reduce((sum, cell) => sum + cell.weight, 0);
+    const allowance = Math.min(polish.maxTotal, polish.maxFraction * weight);
+    if (b.obj.key.comfort <= allowance) tauB = Math.max(tauB, allowance);
+  }
   const N0 = S.filter((e) => e.obj.key.comfort <= cmin + tau);
   const N = b && bGood && !N0.includes(b) && b.obj.key.comfort <= cmin + tauB ? [...N0, b].sort((x, y) => lexical(x.cand.id, y.cand.id)) : N0;
 

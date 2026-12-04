@@ -142,13 +142,18 @@ it.each([
   await act(async () => { useAiStore.setState({ proposal: { warnings } as never }); ready(); });
   expect(useEditorStore.getState().placementNotice).toBe(expected);
 });
-it('keeps the room intact when the proposal misses the requested destination', async () => {
+it.each([
+  ['LAYOUT_INTENT_UNRESOLVED', 'intentUnresolved'],
+  ['LAYOUT_INTENT_PARTIAL', 'intentPartial'],
+  ['LAYOUT_INTENT_UNSUPPORTED', 'intentUnsupported'],
+  ['LAYOUT_INTENT_INFEASIBLE', 'intentInfeasible'],
+])('keeps the room intact and explains %s', async (code, reason) => {
   const apply = vi.spyOn(useAiStore.getState(), 'applySelected');
   startPending();
   await mount({ chatPlacement: placeIntent });
-  await act(async () => { useAiStore.setState({ proposal: { warnings: [{ code:'LAYOUT_INTENT_UNRESOLVED', itemIds:[] }] } as never }); ready(); });
+  await act(async () => { useAiStore.setState({ proposal: { warnings: [{ code, itemIds:[] }] } as never }); ready(); });
   expect(apply).not.toHaveBeenCalled();
-  expect(placed()).toMatchObject({ status:'failed', reason:'assistant.design.intentUnresolved' });
+  expect(placed()).toMatchObject({ status:'failed', reason:`assistant.design.${reason}` });
 });
 it.each([
   ['a new blocking issue', () => ready({ previewValidation: { issues: [{ code: 'OVERLAP', severity: 'BLOCK', itemIds: ['n0'] }] } as never }), 'assistant.design.placeBlocked'],

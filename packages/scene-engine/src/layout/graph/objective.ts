@@ -21,7 +21,7 @@ import { appendLayoutVolumeIssues, isUnsafeLayoutIssue, layoutUnreachableOpening
 import { evaluateRelationGraph } from './evaluate';
 import { edgeIdOf } from './graph';
 import { stableJSON } from './hash';
-import { matchesDestination } from './intent';
+import { evaluateDestination, TARGET_PROGRESS_M } from './intent';
 import { RANK } from './measures';
 import { OBJECTIVE_CONFIG, validateObjectiveConfig } from './objective.config';
 import { comparePair } from './select';
@@ -350,24 +350,40 @@ export function layoutObjectiveOf(
     .map(([id]) => id).sort(lexical);
 
   // ---- L3 completeness ------------------------------------------------------------------------------------------------------------
-  const changed = (id: string) => { const a = ix.baseItems.get(id), b = items.get(id); if (!a || !b) return false; const mv = moveOf(a, b, polygon); return mv.m >= P.minChangeM - 1e-9 || mv.deg >= P.minChangeDeg - 1e-9; };
-  let requestUnmet: ObjectiveBreakdown['completeness']['requestUnmet'];
-  if (policy.requireChange) {
-    const targets = policy.scopeMode === 'targeted' && policy.targeted ? [...policy.targeted.ids].filter((id) => ix.baseItems.has(id) && items.has(id)) : [];
-    if (targets.length) { if (targets.some((id) => !changed(id))) requestUnmet = 'TARGET_NOT_MOVED'; }
-    else if (![...policy.scope].some(changed)) requestUnmet = 'NO_CHANGE';
-  }
-  if (policy.targeted?.referenceId) {
-    const byId = new Map(ev.edges.map(edge => [edge.edgeId, edge]));
-    for (const id of policy.targeted.ids) {
-      const edge = graph.edges.find(e => e.status === 'bound' && e.source === id
-        && e.target === policy.targeted!.referenceId && e.templateId === 'near:moved>reference');
-      const destination = ctx.targetRelations?.find(r => r.item === id);
-      if (!edge || byId.get(edge.id)?.tier !== 'ok' || (destination && Object.keys(destination).some(k => k !== 'item' && k !== 'zone') && !matchesDestination(ctx, candidate.scene, id))) requestUnmet = 'REFERENCE_UNSATISFIED';
+  const changed = (id: string, minM: number, minDeg: number) => {
+    const before = ix.baseItems.get(id), after = items.get(id);
+    if (!before || !after) return false;
+    const move = moveOf(before, after, polygon);
+    return move.m >= minM - 1e-9 || move.deg >= minDeg - 1e-9 || Math.abs(before.position.y - after.position.y) >= minM - 1e-9
+      || before.anchor !== after.anchor || before.parentItemId !== after.parentItemId || before.wallIndex !== after.wallIndex;
+  };
+  type Completeness = ObjectiveBreakdown['completeness'];
+  let requestUnmet: Completeness['requestUnmet'];
+  let targetStatus: Completeness['targetStatus'];
+  const unsupportedPredicates = new Set<string>();
+  if (policy.scopeMode === 'targeted' && policy.targeted) {
+    const targets = [...policy.targeted.ids].filter(id => ix.baseItems.has(id) && items.has(id));
+    const evaluations = targets.map(id => evaluateDestination(ctx, candidate.scene, id, policy.targeted?.referenceId));
+    for (const evaluation of evaluations) for (const field of evaluation.unsupportedPredicates) unsupportedPredicates.add(field);
+    const statuses = evaluations.map(e => e.status);
+    if (statuses.includes('infeasible')) {
+      targetStatus = 'infeasible';
+      requestUnmet = 'INFEASIBLE_DESTINATION';
+    } else if (statuses.includes('unsupported')) {
+      targetStatus = 'unsupported';
+      requestUnmet = 'UNSUPPORTED_DESTINATION';
+    } else if (statuses.some(status => status !== 'satisfied') || !targets.length) {
+      targetStatus = statuses.some(status => status === 'satisfied' || status === 'partial') ? 'partial' : 'unmet';
+      requestUnmet = 'REFERENCE_UNSATISFIED';
+    } else if (policy.requireChange && targets.some(id => !ctx.targetRelations?.find(r => r.item === id)?.destination?.length
+        && !changed(id, TARGET_PROGRESS_M, 1))) {
+      targetStatus = 'unmet';
+      requestUnmet = 'TARGET_NOT_MOVED';
+    } else {
+      targetStatus = 'satisfied';
     }
-  }
-  if (policy.scopeMode === 'targeted' && policy.targeted && !policy.targeted.referenceId) {
-    if ([...policy.targeted.ids].some(id => !matchesDestination(ctx, candidate.scene, id))) requestUnmet = 'REFERENCE_UNSATISFIED';
+  } else if (policy.requireChange && ![...policy.scope].some(id => changed(id, P.minChangeM, P.minChangeDeg))) {
+    requestUnmet = 'NO_CHANGE';
   }
   const missingRequired = ix.required.filter((id) => !items.has(id));
   const missingOptional = ix.optional.filter(([id]) => !items.has(id));
@@ -401,6 +417,8 @@ export function layoutObjectiveOf(
       optional: { placed: ix.optional.length - missingOptional.length, total: ix.optional.length, missing: missingOptional.map(([id]) => id) },
       excluded: [...prep.excluded].sort(lexical),
       ...(requestUnmet ? { requestUnmet } : {}),
+      ...(targetStatus ? { targetStatus } : {}),
+      ...(unsupportedPredicates.size ? { unsupportedPredicates: [...unsupportedPredicates].sort(lexical) } : {}),
     },
     floor: { cells: floorCellKeys, subjects: floorTerms.length, regressions, excess: clean(floorExcess) },
     families: cells,

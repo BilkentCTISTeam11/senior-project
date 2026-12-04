@@ -28,7 +28,7 @@ import { mixedKitchenPlans } from './mixed-kitchen-zoning';
 import { rankOpeningProducts } from './opening-resize';
 import { activeDiningCost, clearLivingRugs, isLivingMember, isLivingSeat, mixedPlaceGeometry } from './place-mixed-dining';
 import { pinnedPick, type PinnedProduct } from './pinned';
-import { enforceTargetedLock, targetedBriefNote, targetedMoveIds, type TargetedReference } from './targeted-move';
+import { comparativeMoveOf, enforceTargetedLock, targetedBriefNote, targetedMoveIds, type TargetedReference } from './targeted-move';
 import { AiProposalFailedException } from './propose.errors';
 import {
   MAX_OPENING_RESIZES, type OpeningResize, type ProposalCore, type ProposeMode, type RationaleReason, type SlotTarget, type UnplacedCause, type UnplacedCode,
@@ -209,7 +209,7 @@ export interface PipelineInput {
   seatingIntent?: SeatingIntent;
   /** AI-29 targeted move: with PLACE_ONLY + allowMoveManual only these items (and the ones resting on them) may move; all others are fixed. */
   moveItemIds?: readonly string[];
-  /** AI-29 targeted move: the fixed item the moved ones go next to ("next to the other armchair"), resolved by the server; named in the A5 note. */
+  /** AI-29 targeted move: the fixed reference item, resolved by the server and named in the A5 note. */
   arrangeVariant?: 'different';
   moveReferenceItemId?: string;
   /** CV2-21: `CURTAIN_LAYERS_ENABLED`. Off (the default) a layered rail counts as full: the AI never adds a curtain to one. */
@@ -418,7 +418,7 @@ export function stoolsWithoutHost(
  * AI-07 E10a1 (spec 3.1, 4.2.2): the importance a solver request carries. A moved item keeps `priority: 0, keep: true` on its
  * instance (the density drop never ranks a kept item) but reaches the solver as 5 and essential.
  */
-/** The fixed item a targeted move goes next to, as the request-local alias A5 reads (absent when none was resolved or it has no alias). */
+/** The fixed reference item of a targeted move, as the request-local alias A5 reads. */
 function targetedReference(input: PipelineInput, instances: readonly Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot): TargetedReference | null {
   const entry = input.moveReferenceItemId ? fixed.find((f) => f.item.id === input.moveReferenceItemId) : undefined;
   if (!entry) return null;
@@ -858,7 +858,11 @@ export class ProposalPipeline {
       preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total, openingResizes, overCapacity, tvRetargeted,
       ...(quality?.enforce && finalQuality ? { qualityFloor: finalQuality } : scoreFloor && !scoreFloor.functional.ok ? { qualityFloor: scoreFloor } : {}),
     });
-    if (quality?.pool) core.warnings.push(...quality.pool.finalSearchWarnings(scene, { validation: evaluated.validation, unreachableOpeningIds: unreachable }));
+    for (const warning of quality?.pool?.finalSearchWarnings(scene, { validation: evaluated.validation, unreachableOpeningIds: unreachable }) ?? []) {
+      const existing = core.warnings.find(w => w.code === warning.code);
+      if (existing) existing.itemIds = [...new Set([...existing.itemIds, ...warning.itemIds])].slice(0, 20);
+      else core.warnings.push(warning);
+    }
     // ── AI-15 designer notes and AI-20a existing-item suggestions (optional, in parallel, after the finished proposal) ─────
     const [notes, existingSuggestions] = await Promise.all([
       this.options.notes === false ? Promise.resolve([] as DesignerNote[]) : this.designerNotes(runner, input, brief, core, evaluated.dims, picks),
@@ -2396,11 +2400,12 @@ export class ProposalPipeline {
       usable = usableRelations(raw);
       return conformRelations(raw, build, aliasOfRequest);
     };
+    const isTargeted = input.mode === 'PLACE_ONLY' && input.allowMoveManual && !!targetedMoveIds(input.working.items, input.moveItemIds);
+    const reference = isTargeted ? targetedReference(input, instances, fixed, catalog) : null;
     const messageBase = () => ({
       style: brief?.style ?? [], room: roomSummary(room, { plan: true, opposite: true }), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
       fixed: fixed.map((f) => existingItemRow(f, catalog.dims)),
-      brief: input.mode === 'PLACE_ONLY' && input.allowMoveManual && targetedMoveIds(input.working.items, input.moveItemIds)
-        ? targetedBriefNote(input.brief, instances.filter((i) => i.moved).map((i) => i.alias), targetedReference(input, instances, fixed, catalog)) : input.brief,
+      brief: isTargeted ? targetedBriefNote(input.brief, instances.filter((i) => i.moved).map((i) => i.alias), reference) : input.brief,
     });
     // AI-17b: above the chunk threshold A5 runs as parallel chunks (each <= 20 items, pairs kept together); otherwise unchanged.
     const chunkPlan = a5Instances.length > (this.options.relationsChunkMaxItems ?? CHUNK_MAX_ITEMS)
@@ -2444,6 +2449,21 @@ export class ProposalPipeline {
       try { seating.captureRelations({ aliases, parsed: a5 }); } catch { /* a capture never fails a solve */ }
     }
     const byItem = new Map<string, RelationAlias>(a5.relations.map((r) => [r.item, r]));
+    const comparative = reference && comparativeMoveOf(input.brief);
+    if (reference && comparative) {
+      for (const inst of a5Instances) {
+        if (!input.moveItemIds?.includes(inst.requestId)) continue;
+        const relation = byItem.get(inst.alias) ?? { item: inst.alias };
+        if (relation.destination) continue;
+        // Older A5 answers could approximate comparative movement with a zone.
+        const { zone: _zone, centeredOn, ...rest } = relation;
+        byItem.set(inst.alias, {
+          ...rest,
+          ...(centeredOn && centeredOn.type !== 'zone' ? { centeredOn } : {}),
+          destination: [{ kind: comparative, referenceId: reference.alias }],
+        });
+      }
+    }
     const logs: RelationsParse[] = [a5];
     try {
       if (!replay) this.ports.observe?.relations?.({
@@ -2537,7 +2557,11 @@ export class ProposalPipeline {
         const merged = new Map(byItem);
         // A patch entry the parser trimmed down to `{ item }` lost its content: it must not erase the model's first relation.
         const emptied = new Set(patched.trimmed.map((t) => t.item));
-        for (const r of patched.relations) if (Object.keys(r).length > 1 || !emptied.has(r.item)) merged.set(r.item, r);
+        for (const r of patched.relations) {
+          if (Object.keys(r).length <= 1 && emptied.has(r.item)) continue;
+          const destination = byItem.get(r.item)?.destination;
+          merged.set(r.item, destination && !r.destination ? { ...r, destination } : r);
+        }
         const check = this.translate([...merged.values()], instances.filter((i) => !excluded.has(i.alias)), map, code.relations);
         if (!LayoutRelationsSchema.safeParse(check.relations).success) repairSkipped = true;
         else {
@@ -2698,6 +2722,11 @@ export class ProposalPipeline {
         ...(r.above ? { above: id(r.above) } : {}),
         ...(r.onSurface ? { onSurface: id(r.onSurface) } : {}),
         ...(r.zone ? { zone: r.zone } : {}),
+        ...(r.destination ? { destination: r.destination.map((d) => ({
+          ...d,
+          ...(d.referenceId !== undefined ? { referenceId: id(d.referenceId) } : {}),
+          ...(d.kind === 'between' ? { otherReferenceId: id(d.otherReferenceId) } : {}),
+        })) } : {}),
       });
     }
     const zones = [...usedZones].filter((z) => map.zone.has(z)).map((z) => ({ id: z, polygon: map.zone.get(z)! }));

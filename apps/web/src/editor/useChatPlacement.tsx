@@ -100,7 +100,12 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
       if (state.phase !== 'review') { stop(); outcomeOf(intent, null); return; } // discarded or applied by hand meanwhile: the card is pending again
       if (state.productsStatus === 'error') { giveUp('assistant.design.placeFailed', { at: 'products' }); return; }
       if (state.productsStatus !== 'ready' || !state.review) return; // the product batch of the review is still loading
-      if (state.proposal?.warnings.some(w => w.code === 'LAYOUT_INTENT_UNRESOLVED')) { giveUp('assistant.design.intentUnresolved'); return; }
+      const intentWarnings = state.proposal?.warnings ?? [];
+      const intentFailure = intentWarnings.some(w => w.code === 'LAYOUT_INTENT_INFEASIBLE') ? 'assistant.design.intentInfeasible'
+        : intentWarnings.some(w => w.code === 'LAYOUT_INTENT_UNSUPPORTED') ? 'assistant.design.intentUnsupported'
+          : intentWarnings.some(w => w.code === 'LAYOUT_INTENT_PARTIAL') ? 'assistant.design.intentPartial'
+            : intentWarnings.some(w => w.code === 'LAYOUT_INTENT_UNRESOLVED') ? 'assistant.design.intentUnresolved' : null;
+      if (intentFailure) { giveUp(intentFailure); return; }
       if (state.previewError) { giveUp('assistant.design.placeFailed', { at: 'preview', error: state.previewError }); return; }
       if (!state.previewScene) {
         // The store sets the review first and computes the preview right after, inside the same call: a null scene here is "not computed yet".

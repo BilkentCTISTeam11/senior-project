@@ -14,7 +14,7 @@ import {
 import { comfortTiebreakEpsilonOf, OBJECTIVE_FAMILIES } from './objective.config';
 import {
   SCENE_PRODUCTS, bedroomScene, candidate, exact7Bad, exact7Floor, exact7Good, livingIn, lockedScene, missingScene, moveItem, multipleTables,
-  placeItem, scenario, targetedScene, twoFocalsNew, unknownScene, unplaceableScene, without, type Cand, type Scenario,
+  placeItem, scenario, studyScene, targetedScene, twoFocalsNew, unknownScene, unplaceableScene, without, type Cand, type Scenario,
 } from './objective.scenes.fixture';
 import { comparePair } from './select';
 import { RELATION_TEMPLATES } from './templates';
@@ -53,11 +53,11 @@ describe('OBJECTIVE_CONFIG (design 3.1)', () => {
       'bed.access': 1, 'bed.nightstand': 0.5, extra: 0 });
   });
 
-  it('every registry template maps to a family; legacy-mapped never extra, graph-only always extra', () => {
+  it('every registry template maps to a family; uncalibrated graph-only edges are trace-only', () => {
     for (const t of RELATION_TEMPLATES) {
       const f = familyOf(t.id);
       expect(OBJECTIVE_FAMILIES).toContain(f);
-      expect(f === 'extra').toBe(!t.legacy);
+      expect(f === 'extra').toBe(!t.legacy && t.id !== 'clearance:workSeat.back');
     }
     expect(Object.keys(OBJECTIVE_CONFIG.familyOf).sort()).toEqual(RELATION_TEMPLATES.map((t) => t.id).sort());
   });
@@ -196,11 +196,11 @@ describe('L1 validity / L2 restrictions', () => {
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 describe('L3 completeness and unplaced edges', () => {
-  it('requireChange: the targeted baseline is request-unmet (TARGET_NOT_MOVED); moving the target by >= minChange meets it', () => {
+  it('requireChange: the targeted baseline is request-unmet and a small valid movement meets it', () => {
     const s = targetedScene();
     expect(objOf(s, s.c.baseline!)).toMatchObject({ key: { requestUnmet: 1 }, breakdown: { completeness: { requestUnmet: 'TARGET_NOT_MOVED' } } });
     expect(objOf(s, s.c.moved!).key.requestUnmet).toBe(0);
-    expect(objOf(s, candidate('nudge', moveItem(s.baseline, 'armchair-2', 0, 0.1), s.room)).key.requestUnmet).toBe(1);
+    expect(objOf(s, candidate('nudge', moveItem(s.baseline, 'armchair-2', 0, 0.1), s.room)).key.requestUnmet).toBe(0);
     const turned = objOf(s, candidate('turn', moveItem(s.baseline, 'armchair-2', 0, 0, (16 * P) / 180), s.room));
     expect(turned.key.requestUnmet).toBe(0);
     const wrong = candidate('wrong destination', placeItem(s.baseline, 'armchair-2', 0.4, 0.5), s.room);
@@ -226,6 +226,23 @@ describe('L3 completeness and unplaced edges', () => {
     const yawAway = Math.atan2(sofa.position.x-subject.position.x, sofa.position.z-subject.position.z) + Math.PI;
     const c = candidate('close but reversed', placeItem(s.c.moved!.scene.items, id, subject.position.x, subject.position.z, yawAway), s.room);
     expect(objOf({ ...s, ctx: { ...s.ctx, targetRelations: [{ item: id, facing: 'sofa' }] } }, c).key.requestUnmet).toBe(1);
+  });
+
+  it('scores work-seat pull-out from the swept lane even when its orientation and desk gap pass', () => {
+    const study = studyScene();
+    const blocker = item('blocker', 'side', 2, 2.0, 0);
+    const scenarioWithBlocker = scenario('blocked work lane', [...study.baseline, blocker], { room: study.room });
+    const obstructed = candidate('obstructed', scenarioWithBlocker.baseline, study.room);
+    const clear = candidate('clear', placeItem(scenarioWithBlocker.baseline, 'blocker', 3.6, 2, 0), study.room);
+    expect(obstructed.geometric.validation.issues).toEqual([]);
+    const scores = [obstructed, clear].map(layout => objOf(scenarioWithBlocker, layout));
+    expect(scores[0]!.terms).toContainEqual(expect.objectContaining({
+      templateId: 'clearance:workSeat.back', family: 'work.seat', subjectId: 'deskChair', tier: 'floor', limit: 0.6,
+    }));
+    expect(scores[1]!.terms).toContainEqual(expect.objectContaining({
+      templateId: 'clearance:workSeat.back', tier: 'ok', measured: 0.9,
+    }));
+    expect(scores[0]!.key.floorSubjects).toBeGreaterThan(scores[1]!.key.floorSubjects);
   });
 
   it('a missing required item is L3 and its edges are unplaced (value 1, never floor)', () => {

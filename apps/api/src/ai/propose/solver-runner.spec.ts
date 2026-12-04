@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
+import { buildRelationGraph, candidateIdOf, type OptimizationRequest } from '@keyif/scene-engine';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadScenes } from '../../../test/placement-bench/scenes';
 import { runScene } from '../../../test/placement-bench/run';
@@ -45,6 +46,37 @@ describe('PooledLayoutRunner', () => {
     expect(runner.workers).toBe(0);
     const input = (await captureInputs(1))[0]!;
     expect(await runner.run(input)).toStrictEqual(await inlineLayoutRunner.run(input));
+  });
+
+  it('shares the solve queue with optimization and preserves results and absolute deadlines across threads', async () => {
+    const input = (await captureInputs(1))[0]!;
+    const solved = await inlineLayoutRunner.run(input);
+    const { scene, status, validation, unreachableOpeningIds, unplaced } = solved;
+    const scope = new Set(scene.items.map(item => item.id));
+    const locked = new Set<string>();
+    const request: OptimizationRequest = {
+      seed: { id: candidateIdOf(scene), origins: ['legacy'], payload: null, scene, status, geometric: { validation, unreachableOpeningIds }, unplaced },
+      graph: buildRelationGraph({
+        baseline: scene, entities: scene.items, products: input.products, relations: [],
+        intent: { mode: 'rearrange', scopeIds: scope, lockedIds: locked },
+      }),
+      ctx: { room: input.room, products: input.products, baseline: scene, completeness: { required: scope, optional: new Map() } },
+      policy: { scopeMode: 'full', scope, locked, preserveSatisfiedEdges: true, baseline: 'candidate', requireChange: false },
+    };
+
+    const worker = pooled({ workers: 1, timeoutMs: 15_000, maxQueue: 0 });
+    const solving = worker.run(input);
+    await expect(worker.optimize(request)).rejects.toMatchObject({ code: 'AI_UNAVAILABLE' });
+    expect(await solving).toStrictEqual(solved);
+
+    const inline = await pooled({ workers: 0, timeoutMs: 15_000 }).optimize(request);
+    const result = await worker.optimize(request);
+    expect(inline.stats.evaluations).toBeGreaterThan(0);
+    expect(result.candidates).toStrictEqual(inline.candidates);
+    expect(result.stats).toStrictEqual({ ...inline.stats, runtimeMs: expect.any(Number) });
+
+    const expired = await worker.optimize({ ...request, deadlineMs: Date.now() - 1 });
+    expect(expired).toMatchObject({ candidates: [], stats: { exhausted: ['deadline'], evaluations: 0 } });
   });
 
   it('a stuck worker surfaces as WALL_TIME, a crash and a refused solve as AI_UNAVAILABLE, a thrown error unchanged; the runner keeps working', async () => {
