@@ -97,7 +97,7 @@ export async function checkPreconditions(prisma: PrismaService, data: SeedLineDa
   // The template leaf of the line's kind (CV3-09 R4): mutfak-modulu for a kitchen line, dolap-modulu for a storage line.
   const leafSlug = CONFIG_MODULE_CATEGORY_SLUGS[data.line.kind];
   const leaf = await prisma.category.findUnique({ where: { slug: leafSlug }, select: { id: true, _count: { select: { children: true } } } });
-  if (!leaf) problems.push(`category: the ${leafSlug} leaf is missing (migration ${data.line.kind === 'STORAGE' ? '20261202120100' : '20261030120100'})`);
+  if (!leaf) problems.push(`category: the ${leafSlug} leaf is missing (migration ${data.line.kind === 'STORAGE' ? '20261204120100' : '20261030120100'})`);
   else if (leaf._count.children) problems.push(`category: ${leafSlug} is not a leaf`);
 
   // Appliance categories named by the slots: present, leaves, visible, not the module leaf (as the revision write checks).

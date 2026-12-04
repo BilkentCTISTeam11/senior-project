@@ -55,8 +55,8 @@ All worktrees are under `/Users/dilara/Developer/Senior Project-worktrees/`; all
 
 ## 4. Migrations on the stack (tell Ulaş before any deploy)
 
-- `apps/api/prisma/migrations/20261202120000_cv3_storage_module_types/migration.sql` (09a: enum values only)
-- `apps/api/prisma/migrations/20261202120100_cv3_storage_module_leaf/migration.sql`
+- `apps/api/prisma/migrations/20261204120000_cv3_storage_module_types/migration.sql` (09a: enum values only)
+- `apps/api/prisma/migrations/20261204120100_cv3_storage_module_leaf/migration.sql`
 
 Stack size: 197 files, +18 648 / −800.
 

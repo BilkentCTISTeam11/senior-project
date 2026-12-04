@@ -121,7 +121,7 @@ describe('migrated host assignment on the real category rules (read only)', () =
       `SELECT c.slug FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE r.accepts_recessed ORDER BY 1`,
     );
     // CV3-01b §3.4: the HIDDEN mutfak-modulu leaf (migration 20261030120100) is created as a recess host too, and so is
-    // CV3-09f's dolap-modulu leaf (migration 20261202120100).
+    // CV3-09f's dolap-modulu leaf (migration 20261204120100).
     expect(hosts.rows.map((r) => r.slug)).toEqual(['dolap-modulu', 'lavabo-dolabi', 'mutfak-dolabi', 'mutfak-modulu', 'tezgah']);
     const defaults = await db.query<{ n: string }>('SELECT count(*) AS n FROM category_placement_rules WHERE default_recess_depth IS NOT NULL');
     expect(defaults.rows[0]!.n).toBe('0');

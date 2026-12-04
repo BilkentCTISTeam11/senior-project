@@ -273,7 +273,7 @@ async function s2(base) {
     // CV2-22 M2/M3 (W0b), base + delta: when the base does not carry them yet, +28 categories, +20 rules, +2 roots, +4 children under dekorasyon.
     const baseHasCv222 = existsSync(join(baseMigrations, '20261110120100_catalog_cv222_tree'));
     const headCounts = await catalogueCounts(after);
-    const baseHasStorageLeaf = existsSync(join(baseMigrations, '20261202120100_cv3_storage_module_leaf'));
+    const baseHasStorageLeaf = existsSync(join(baseMigrations, '20261204120100_cv3_storage_module_leaf'));
     // CV3-09f: the `dolap-modulu` leaf and its placement rule: +1 category and +1 rule when the base does not carry the migration.
     const delta = (baseHasCv222 ? [0, 0, 0, 0] : [28, 20, 2, 4]).map((n, i) => n + (baseHasStorageLeaf || i > 1 ? 0 : 1));
     const gotDelta = [headCounts.categories - baseCounts.categories, headCounts.rules - baseCounts.rules, headCounts.roots - baseCounts.roots, headCounts.dekorasyonChildren - baseCounts.dekorasyonChildren];
@@ -533,7 +533,7 @@ async function s3(name) {
 }
 
 /**
- * CV3-09a: the five storage values of "ConfigModuleType" (20261202120000_cv3_storage_module_types) exist after the head migration, in
+ * CV3-09a: the five storage values of "ConfigModuleType" (20261204120000_cv3_storage_module_types) exist after the head migration, in
  * the order of the Prisma enum and the scene-schema list (kitchen types first), and the values are castable.
  */
 async function s3StorageModuleTypes(client) {
@@ -747,7 +747,7 @@ async function s3ConfigTemplates(client, refused, accepted) {
 }
 
 /**
- * CV3-09f (20261202120100_cv3_storage_module_leaf, §16 R4): the second reserved leaf `dolap-modulu` under `depolama` (HIDDEN, childless, with
+ * CV3-09f (20261204120100_cv3_storage_module_leaf, §16 R4): the second reserved leaf `dolap-modulu` under `depolama` (HIDDEN, childless, with
  * its placement rule) and the two functions now keyed on both leaves. A template's category is the leaf of its line's kind (both
  * directions refused), each leaf holds template products only, and the guard fixes the identity of both leaves.
  */
