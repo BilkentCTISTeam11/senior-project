@@ -106,6 +106,25 @@ describe('openings are obstacles', () => {
     expect(limit!.pivot[0]).toBeGreaterThan(left.pivot![0]);
   });
 
+  it('applies the same rule to a leaf that only a door reaches (no wall within its overswing), and leaves free leaves at 95°', () => {
+    const away = { position: { x: 0.12, y: 0, z: 0 }, rotationY: 0 };
+    const door = withDoor(0.4);
+    expect(wallBlockedHinges(groups, parts, away, door)).toEqual([]);
+    // A fitted door standing 20 cm proud of the wall.
+    const limits = hingeLimits(groups, parts, away, door, new Map([['d', { width: 1, depth: 0.5 }]]));
+    expect(limits.map((l) => l.key)).toEqual([left.key]);
+    expect(degrees(limits[0]!.maxAngle)).toBeLessThanOrEqual(85);
+    expect(limits[0]!.pivot[0]).toBeGreaterThan(left.pivot![0]);
+    const right = groups[1]!;
+    expect(limitHinges(groups, limits)[1]).toBe(right);
+    expect(right.maxAngle).toBe(HINGE_MAX_ANGLE);
+  });
+
+  it('limits every leaf that is flush: both ends of a module between two walls', () => {
+    const limits = hingeLimits(groups, parts, origin, room(-0.45, 0.45, -0.125, 3));
+    expect(limits.map((l) => [l.key, degrees(l.maxAngle)])).toEqual(groups.map((g) => [g.key, 85]));
+  });
+
   it('keeps 85° when the casing is out of reach, and flags a module standing in the casing', () => {
     const far = hingeLimits(groups, parts, origin, withDoor(1.5));
     expect(far.map((l) => [l.key, degrees(l.maxAngle)])).toEqual([[left.key, 85]]);

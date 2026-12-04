@@ -3,7 +3,8 @@
  * such a leaf opens to 85° only, and its pivot moves inward (along the leaf plane) just far enough that, open, nothing of it
  * (panel or handle) is beyond its hinge edge. The closed pose is unchanged (the geometry is pivot-local).
  * Openings (door and window casings, the shut room door and its handle, the window sill, a fitted door or window product) are
- * obstacles too: a leaf whose swing would meet one opens to the largest whole degree (85° at most) that stays clear all the way.
+ * obstacles too: a leaf whose swing would meet one follows the same rule, opening to the largest whole degree (85° at most) that
+ * stays clear all the way, with the pivot moved inward for that angle. A leaf with free space keeps 95° and its pivot.
  * Pure; view only (the open state is never validated, §7.4 I1). Units: 0.1 mm for parts, metres for the world.
  */
 import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
@@ -185,8 +186,9 @@ export function hingeLimits(
     const blocked = atWall.has(g.key);
     if (!blocked && !obstacles.length) continue;
     const { own, inward, shiftAt } = leafOf(g, parts);
+    // The one rule for a leaf at a wall and at a casing: open less, about the pivot moved inward for that angle.
     const pivotAt = (angle: number): [number, number] => {
-      const shift = blocked ? shiftAt(angle) : 0;
+      const shift = shiftAt(angle);
       return [g.pivot![0] + inward[0] * shift, g.pivot![1] + inward[1] * shift];
     };
     const boxes = own.map((p) => {
@@ -194,8 +196,7 @@ export function hingeLimits(
       return { y: [pose.position.y + y[0] / U, pose.position.y + y[1] / U], corners: [[x[0], z[0]], [x[1], z[0]], [x[1], z[1]], [x[0], z[1]]] as Vec2[] };
     });
     /** Whether the swing from shut to `max`, about the pivot of `max`, stays clear of every opening. */
-    const clear = (max: number): boolean => {
-      const pivot = pivotAt(max);
+    const clear = (max: number, pivot: [number, number] = pivotAt(max)): boolean => {
       const near = obstacles.filter((o) => boxes.some((b) => Math.min(o.y[1], b.y[1]!) > Math.max(o.y[0], b.y[0]!)));
       if (!near.length) return true;
       const steps = Math.ceil((max * 180) / Math.PI - 1e-9);
@@ -214,12 +215,12 @@ export function hingeLimits(
       return true;
     };
     const usual = g.maxAngle ?? 0;
-    if (!blocked && clear(usual)) continue;
+    if (!blocked && clear(usual, g.pivot)) continue;
     const cap = Math.round((WALL_HINGE_MAX_ANGLE * 180) / Math.PI);
     let degrees = cap;
     while (degrees >= MIN_USEFUL_DEGREES && !clear((degrees * Math.PI) / 180)) degrees--;
     if (degrees >= MIN_USEFUL_DEGREES) out.push({ key: g.key, maxAngle: (degrees * Math.PI) / 180, pivot: pivotAt((degrees * Math.PI) / 180) });
-    else out.push({ key: g.key, maxAngle: blocked ? WALL_HINGE_MAX_ANGLE : usual, pivot: pivotAt(WALL_HINGE_MAX_ANGLE), obstructed: true });
+    else out.push({ key: g.key, maxAngle: blocked ? WALL_HINGE_MAX_ANGLE : usual, pivot: blocked ? pivotAt(WALL_HINGE_MAX_ANGLE) : g.pivot, obstructed: true });
   }
   return out;
 }
