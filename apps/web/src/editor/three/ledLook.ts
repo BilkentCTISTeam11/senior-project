@@ -1,8 +1,8 @@
 /**
  * CV3-10-2 (spec §4.2) — the one hidden-LED look of the scene: storage `interior.led` strips (09r-6), wall panel strips and recess strips all use
  * `LED_LOOK` through `createLedMaterial`, and the "Gizli LED" switch (`lighting.builtInLedOn`, absent = on) darkens all of them the same way
- * (`setLedOn`). Wall strips add a fake light wash (`createLedWashMaterial`): an additive quad with a procedural vertical gradient, no real-time
- * light; its opacity follows the ambient level (`ledWashOpacity`). The Render view drops the wash (`userData.ledWash`) and lets a capped
+ * (`setLedOn`). Wall strips add a fake light wash (`createLedWashMaterial`): additive quads on the surfaces around the strip with a procedural
+ * gradient (storage carcasses get theirs in the shader, `ledGlow.ts`), no real-time light; its opacity follows the ambient level (`ledWashOpacity`). The Render view drops the wash (`userData.ledWash`) and lets a capped
  * emitter on the strip's diffuser face light the room instead (`buildRenderScene`).
  */
 import {
@@ -46,28 +46,35 @@ export function ledWashOpacity(preset: LightingPreset | undefined, mode: Exterio
   return LED_WASH_OPACITY.day;
 }
 
-/** How far the wash reaches from the strip, metres (spec §4.2: 25 cm). */
-export const LED_WASH_REACH = 0.25;
-/** Texels of the 1 × N wash gradient. */
+/** How far the wash reaches from the strip, metres (owner feedback: a softer, wider spread than the first 25 cm). */
+export const LED_WASH_REACH = 0.4;
+/** Texels of the wash gradient across the strip (v) and along it (u). */
 export const LED_WASH_TEXELS = 64;
+export const LED_WASH_TEXELS_U = 32;
 /** The wash colour (3000 K warm, the LED emissive). */
 export const LED_WASH_COLOUR = LED_LOOK.emissive;
 
 let washGradient: DataTexture | null = null;
 
 /**
- * The shared 1 × 64 wash gradient (procedural, cached for the session, never disposed by a material): bright at v = 0 (the strip) and falling off
- * smoothly to black at v = 1. Additive, so black adds nothing. A DataTexture: no canvas needed, same on phone.
+ * The shared 32 × 64 wash gradient (procedural, cached for the session, never disposed by a material). v: bright at 0 (the strip), falling off
+ * smoothly to black at 1. u: full in the middle, fading to black at 0 and 1, so a wash has no hard side edge. Additive: black adds nothing.
+ * A DataTexture: no canvas needed, same on phone.
  */
 export function ledWashGradient(): DataTexture {
   if (washGradient) return washGradient;
-  const data = new Uint8Array(LED_WASH_TEXELS * 4);
+  const data = new Uint8Array(LED_WASH_TEXELS_U * LED_WASH_TEXELS * 4);
   for (let j = 0; j < LED_WASH_TEXELS; j++) {
     const t = j / (LED_WASH_TEXELS - 1);
-    const value = Math.round(255 * (1 - t) * (1 - t) * (1 - t * 0.3));
-    data.set([value, value, value, 255], j * 4);
+    const across = (1 - t) * (1 - t) * (1 - t * 0.3);
+    for (let i = 0; i < LED_WASH_TEXELS_U; i++) {
+      const u = i / (LED_WASH_TEXELS_U - 1);
+      const e = Math.min(1, 2.15 * Math.min(u, 1 - u));
+      const value = Math.round(255 * across * e * e * (3 - 2 * e));
+      data.set([value, value, value, 255], (j * LED_WASH_TEXELS_U + i) * 4);
+    }
   }
-  const texture = new DataTexture(data, 1, LED_WASH_TEXELS, RGBAFormat, UnsignedByteType);
+  const texture = new DataTexture(data, LED_WASH_TEXELS_U, LED_WASH_TEXELS, RGBAFormat, UnsignedByteType);
   texture.colorSpace = SRGBColorSpace;
   texture.magFilter = texture.minFilter = LinearFilter;
   texture.generateMipmaps = false;

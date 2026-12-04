@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry } from 'three';
-import { ledRuns, recessParts, wallPanelDepth, wallPanelParts, type LedRun, type TreatmentZone, type WallBox, type WallHole } from '@keyif/scene-engine';
+import { LED_STRIP, ledRuns, recessParts, wallPanelDepth, wallPanelParts, type LedRun, type TreatmentZone, type WallBox, type WallHole } from '@keyif/scene-engine';
 import type { MaterialRef } from '@keyif/scene-schema';
 import { wallZonePieces, type Rect } from '../designWalls/wallFrame';
 import { LED_WASH_REACH } from './ledLook';
@@ -14,7 +14,8 @@ import type { WallFrameLike } from './designWallGeometry';
  *   (sides, top, floor), its back (unless it has its own `backFinish`) and its shelves;
  * - `recessBacks`: backs with a `backFinish`, one geometry per finish (only when set);
  * - `strips`: every LED strip of the zone (8 × 16 mm boxes); `diffuser`: one quad per strip on its 16 mm face (hidden live, the Render
- *   view's emitter); `wash`: one additive gradient quad per lit edge, 25 cm on the wall / ceiling / floor / recess back next to the strip.
+ *   view's emitter); `wash`: one merged geometry of additive gradient quads (`LED_WASH_REACH`) on the surfaces next to each strip: the wall /
+ *   ceiling / floor behind it and a fainter spill on the panel face; in a recess the back, both sides, the top and the shelf under it.
  * Every geometry carries metre UVs with U along a face's longer side (the wood grain runs along U, like the storage fronts) and the
  * edge-band attribute `aEdge` (09r-2), so the cabinet materials (grain, relief, env map, edge band) apply unchanged.
  */
@@ -136,43 +137,84 @@ export interface WallTreatmentOptions {
 const holeOf = (r: Rect): WallHole => ({ offset: r.u0, width: r.u1 - r.u0, sillHeight: r.y0, height: r.y1 - r.y0 });
 const EPS = 1e-6;
 
-/** The LED wash quads of one run (spec §4.2), into `q`: v = 0 at the strip, 1 at `LED_WASH_REACH`. */
-function washOf(q: QuadBuilder, run: LedRun, zone: TreatmentZone, ceilingHeight: number): void {
+/** The wash fades out over this much of each end of a strip (m). */
+const WASH_END_FADE = 0.12;
+/** Where in the gradient a secondary surface starts (v), so it is fainter than the surface behind the strip. */
+const SPILL_V = { face: 0.35, floor: 0.45, side: 0.2 } as const;
+/** A spill on the panel face reaches this far (m). */
+const SPILL_REACH = 0.22;
+
+type Span = readonly [number, number];
+interface Glow {
+  /** The side of `b` the strip is on. */
+  from: 'lo' | 'hi';
+  /** The gradient position at the strip side (0 = brightest). */
+  v?: number;
+  /** Fade towards the ends of `a` (not on the short side walls of a recess). */
+  fade?: boolean;
+}
+
+/** One gradient patch spanning `a` × `b` (see `QuadBuilder.face`), cut around `holes` (s/y rectangles; d faces only). */
+function glow(q: QuadBuilder, axis: Axis, sign: 1 | -1, at: number, a: Span, b: Span, { from, v = 0, fade = true }: Glow, holes: readonly Rect[] = []): void {
+  const length = a[1] - a[0];
+  const width = b[1] - b[0];
+  if (length <= EPS || width <= EPS) return;
+  const e = Math.min(WASH_END_FADE, length / 2);
+  const uAt = (x: number) => (!fade ? 0.5 : x < a[0] + e ? (0.5 * (x - a[0])) / e : x > a[1] - e ? 1 - (0.5 * (a[1] - x)) / e : 0.5);
+  const vAt = (y: number) => {
+    const t = (y - b[0]) / width;
+    return v + (1 - v) * (from === 'lo' ? t : 1 - t);
+  };
+  const cuts = fade ? [a[0], a[0] + e, a[1] - e, a[1]] : [a[0], a[1]];
+  const rect: Rect = { u0: a[0], u1: a[1], y0: b[0], y1: b[1] };
+  for (const piece of holes.length ? wallZonePieces(rect, [...holes]) : [rect])
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      const p: Span = [Math.max(piece.u0, cuts[i]!), Math.min(piece.u1, cuts[i + 1]!)];
+      const r: Span = [piece.y0, piece.y1];
+      if (p[1] - p[0] <= EPS) continue;
+      q.face(axis, sign, at, p, r, [
+        [uAt(p[0]), vAt(r[0])],
+        [uAt(p[1]), vAt(r[0])],
+        [uAt(p[1]), vAt(r[1])],
+        [uAt(p[0]), vAt(r[1])],
+      ]);
+    }
+}
+
+/** The LED wash of one run (spec §4.2), into `q`. Openings and recesses are holes in the wall and panel faces it lies on. */
+function washOf(q: QuadBuilder, run: LedRun, zone: TreatmentZone, ceilingHeight: number, openings: readonly Rect[], recessRects: readonly Rect[]): void {
   const front = zone.protrusion ?? 0;
   const lift = WALL_LED_SURFACE_LIFT;
   const s = run.box.s;
   const y0 = zone.bottom ?? 0;
   const y1 = zone.top;
-  // uv corners in the face's (a, b) order: a = s along the wall, b = the second axis of the face.
-  const vAlongB = (bStripSide: 'lo' | 'hi'): [number, number][] =>
-    bStripSide === 'lo'
-      ? [
-          [0.5, 0],
-          [0.5, 0],
-          [0.5, 1],
-          [0.5, 1],
-        ]
-      : [
-          [0.5, 1],
-          [0.5, 1],
-          [0.5, 0],
-          [0.5, 0],
-        ];
+  const holes = [...openings, ...recessRects];
   if (run.kind === 'PANEL_TOP') {
-    const room = ceilingHeight - y1;
     // On the wall above the lining; a lining up to the ceiling washes the ceiling in front of it instead.
-    if (room >= 0.02) q.face('d', 1, lift, s, [y1, Math.min(ceilingHeight, y1 + LED_WASH_REACH)], vAlongB('lo'));
-    else q.face('y', -1, ceilingHeight - lift, s, [front, front + LED_WASH_REACH], vAlongB('lo'));
+    if (ceilingHeight - y1 >= 0.02) glow(q, 'd', 1, lift, s, [y1, Math.min(ceilingHeight, y1 + LED_WASH_REACH)], { from: 'lo' }, openings);
+    else glow(q, 'y', -1, ceilingHeight - lift, s, [front, front + LED_WASH_REACH], { from: 'lo' });
+    glow(q, 'd', 1, front + lift, s, [Math.max(y0, y1 - SPILL_REACH), y1 - LED_STRIP.height], { from: 'hi', v: SPILL_V.face }, holes);
   } else if (run.kind === 'PANEL_BOTTOM') {
     // On the wall below a raised lining; a lining on the floor washes the floor in front of it.
-    if (y0 >= 0.02) q.face('d', 1, lift, s, [Math.max(0, y0 - LED_WASH_REACH), y0], vAlongB('hi'));
-    else q.face('y', 1, lift, s, [front, front + LED_WASH_REACH], vAlongB('lo'));
+    if (y0 >= 0.02) glow(q, 'd', 1, lift, s, [Math.max(0, y0 - LED_WASH_REACH), y0], { from: 'hi' }, openings);
+    else glow(q, 'y', 1, lift, s, [front, front + LED_WASH_REACH], { from: 'lo' });
+    glow(q, 'd', 1, front + lift, s, [y0 + LED_STRIP.height, Math.min(y1, y0 + SPILL_REACH)], { from: 'lo', v: SPILL_V.face }, holes);
   } else {
-    const recess = zone.recesses?.find((r) => r.id === run.recessId);
+    const index = zone.recesses?.findIndex((r) => r.id === run.recessId) ?? -1;
+    const recess = zone.recesses?.[index];
     if (!recess) return;
     const back = front - recess.depth;
-    const reach = Math.min(LED_WASH_REACH, recess.top - recess.bottom);
-    q.face('d', 1, back + lift, [recess.from, recess.to], [recess.top - reach, recess.top], vAlongB('hi'));
+    // The first shelf under the strip stops the light; without one the recess floor does.
+    const shelves = recessParts(zone)[index]?.boxes.filter((b) => b.role !== 'RECESS_BACK') ?? [];
+    const floor = Math.max(recess.bottom, ...shelves.map((b) => b.y[1]).filter((y) => y < recess.top - 0.02));
+    const down: Span = [Math.max(floor, recess.top - LED_WASH_REACH), recess.top];
+    const across: Span = [recess.from, recess.to];
+    glow(q, 'd', 1, back + lift, across, down, { from: 'hi' });
+    glow(q, 's', 1, recess.from + lift, [back, front], down, { from: 'hi', v: SPILL_V.side, fade: false });
+    glow(q, 's', -1, recess.to - lift, [back, front], down, { from: 'hi', v: SPILL_V.side, fade: false });
+    // The recess top: brightest at the strip, towards the back.
+    glow(q, 'y', -1, recess.top - lift, across, [back, run.box.d[0]], { from: 'hi', v: SPILL_V.side });
+    if (recess.top - floor <= LED_WASH_REACH) glow(q, 'y', 1, floor + lift, across, [back, front], { from: 'hi', v: SPILL_V.floor });
   }
 }
 
@@ -240,7 +282,7 @@ export function wallTreatmentGeometry(zone: TreatmentZone, wall: WallFrameLike, 
   for (const run of runs) {
     stripQ.box(run.box);
     diffuserOf(diffuserQ, run);
-    washOf(washQ, run, zone, options.ceilingHeight);
+    washOf(washQ, run, zone, options.ceilingHeight, options.openings ?? [], recessRects);
   }
   return {
     panel: panelQ.build(),

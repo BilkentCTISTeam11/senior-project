@@ -107,20 +107,25 @@ describe('CV3-10-2 wall treatment meshes', () => {
 
   it('washes: TOP on the wall above a half-height lining, on the ceiling over a full one; BOTTOM on the floor; a recess on its back', () => {
     const half = wallTreatmentGeometry(zone({ top: 1.0, panel: { style: 'FLAT', led: 'TOP' } }), wall, opts)!;
-    expect(range(half.wash, 'y')).toEqual([1.0, expect.closeTo(1.0 + LED_WASH_REACH, 6)]);
-    expect(range(half.wash, 'z')[0]).toBeCloseTo(WALL_LED_SURFACE_LIFT, 6);
+    // The wall above, and a fainter spill on the panel face under the strip.
+    expect(range(half.wash, 'y')).toEqual([expect.closeTo(1.0 - 0.22, 6), expect.closeTo(1.0 + LED_WASH_REACH, 6)]);
+    expect(range(half.wash, 'z')).toEqual([expect.closeTo(WALL_LED_SURFACE_LIFT, 6), expect.closeTo(0.04 + WALL_LED_SURFACE_LIFT, 6)]);
     const full = wallTreatmentGeometry(zone({ panel: { style: 'FLAT', led: 'TOP' } }), wall, opts)!;
-    expect(range(full.wash, 'y')[0]).toBeCloseTo(2.6 - WALL_LED_SURFACE_LIFT, 6);
-    expect(range(full.wash, 'z')).toEqual([expect.closeTo(0.04, 6), expect.closeTo(0.04 + LED_WASH_REACH, 6)]);
+    expect(range(full.wash, 'y')[1]).toBeCloseTo(2.6 - WALL_LED_SURFACE_LIFT, 6);
+    expect(range(full.wash, 'z')[1]).toBeCloseTo(0.04 + LED_WASH_REACH, 6);
     const floor = wallTreatmentGeometry(zone({ panel: { style: 'FLAT', led: 'BOTTOM' } }), wall, opts)!;
-    expect(range(floor.wash, 'y')[1]).toBeCloseTo(WALL_LED_SURFACE_LIFT, 6);
+    expect(range(floor.wash, 'y')[0]).toBeCloseTo(WALL_LED_SURFACE_LIFT, 6);
     const niche = wallTreatmentGeometry(zone({ protrusion: 0.15, panel: undefined, recesses: [{ id: 'r', from: 1, to: 1.6, bottom: 0.8, top: 1.4, depth: 0.1, led: true }] }), wall, opts)!;
-    expect(range(niche.wash, 'z')[0]).toBeCloseTo(0.05 + WALL_LED_SURFACE_LIFT, 6);
-    expect(range(niche.wash, 'y')).toEqual([expect.closeTo(1.4 - LED_WASH_REACH, 6), expect.closeTo(1.4, 6)]);
-    // The wash gradient starts (v = 0) at the strip.
+    // Back, both sides, top and floor of the recess, all inside it.
+    expect(range(niche.wash, 'z')).toEqual([expect.closeTo(0.05, 6), expect.closeTo(0.15, 6)]);
+    expect(range(niche.wash, 'x')).toEqual([expect.closeTo(1, 6), expect.closeTo(1.6, 6)]);
+    expect(range(niche.wash, 'y')[0]).toBeCloseTo(1.4 - LED_WASH_REACH, 6);
+    expect(range(niche.wash, 'y')[1]).toBeCloseTo(1.4, 6);
+    expect(wallTreatmentStats(niche).triangles - wallTreatmentStats(niche, false).triangles).toBeLessThanOrEqual(100);
+    // The wash fades at both ends of the strip (u = 0 / 1 there).
     const uv = niche.wash!.getAttribute('uv');
-    const p = niche.wash!.getAttribute('position');
-    for (let i = 0; i < p.count; i++) expect(uv.getY(i)).toBeCloseTo(p.getY(i) > 1.3 ? 0 : 1, 6);
+    const us = Array.from({ length: uv.count }, (_, i) => uv.getX(i));
+    expect([Math.min(...us), Math.max(...us)]).toEqual([0, 1]);
     // The diffuser of a recess strip faces down, under the strip.
     const dn = niche.diffuser!.getAttribute('normal');
     expect(dn.getY(0)).toBe(-1);

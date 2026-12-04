@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AdditiveBlending } from 'three';
-import { LED_LOOK, LED_WASH_OPACITY, LED_WASH_TEXELS, builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashGradient, ledWashOpacity, setLedOn } from './ledLook';
+import { LED_LOOK, LED_WASH_OPACITY, LED_WASH_TEXELS, LED_WASH_TEXELS_U, builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashGradient, ledWashOpacity, setLedOn } from './ledLook';
 import * as storageLight from './storageInteriorLight';
 
 describe('CV3-10-2 ledLook', () => {
@@ -40,15 +40,19 @@ describe('CV3-10-2 ledLook', () => {
     expect(m.emissiveIntensity).toBe(LED_LOOK.intensity);
   });
 
-  it('the wash: one shared 1 x 64 gradient, bright at the strip, black at the far end; additive, opacity in userData.base', () => {
+  it('the wash: one shared 32 x 64 gradient, bright at the strip, black at the far end and at both sides; additive, opacity in userData.base', () => {
     const g = ledWashGradient();
     expect(ledWashGradient()).toBe(g);
-    expect(g.image.width).toBe(1);
+    expect(g.image.width).toBe(LED_WASH_TEXELS_U);
     expect(g.image.height).toBe(LED_WASH_TEXELS);
     const data = g.image.data as Uint8Array;
-    expect(data[0]).toBe(255);
-    expect(data[(LED_WASH_TEXELS - 1) * 4]).toBe(0);
-    for (let j = 1; j < LED_WASH_TEXELS; j++) expect(data[j * 4]!).toBeLessThanOrEqual(data[(j - 1) * 4]!);
+    const at = (u: number, v: number) => data[(v * LED_WASH_TEXELS_U + u) * 4]!;
+    const mid = LED_WASH_TEXELS_U / 2;
+    expect(at(mid, 0)).toBe(255);
+    expect(at(mid, LED_WASH_TEXELS - 1)).toBe(0);
+    expect(at(0, 0)).toBe(0);
+    expect(at(LED_WASH_TEXELS_U - 1, 0)).toBe(0);
+    for (let j = 1; j < LED_WASH_TEXELS; j++) expect(at(mid, j)).toBeLessThanOrEqual(at(mid, j - 1));
     const w = createLedWashMaterial(0.6);
     expect(w.blending).toBe(AdditiveBlending);
     expect(w.depthWrite).toBe(false);
