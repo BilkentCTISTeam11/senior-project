@@ -81,13 +81,23 @@ Run when the Mac is otherwise idle (one heavy job at a time); the native build i
 7. Optional automation: a Maestro flow modelled on `e2e/maestro/place.yaml` + `product.yaml`
    (`maestro --device <udid> test …`, `JAVA_HOME` = JDK 17, `PATH+=$HOME/.maestro/bin`). Not written in this task.
 
-## 3. Still needs a browser / Playwright run
-Not started here (no servers, no Playwright on this run):
-- `apps/web/e2e/modular-configurator.spec.ts` and `admin-modular.spec.ts` against the MOD e2e stack
-  (`E2E_REQUIRE_MODULAR=1`, `--timeout=120000` on this Mac, fixture `modular-bagley.sql` applied and purged after).
-- A manual E6 re-check in the editor (left end removed with the sofa ≈ 10 cm from a wall) as the visual confirmation of
-  the unit guard.
-- N1/N2 on the simulator (§2).
+## 3. Browser verification (run 2026-12-04)
+Stack: new local DB `keyif_modpr_e2e` (the old one no longer existed; `prisma migrate deploy` + dev seed), bucket
+`keyif-modpr`, API 3101 (`MODULAR_ENABLED=true`, `RATE_LIMIT_ENABLED=false`), web 5274. Fixture `modular-bagley.sql`
+applied, then purged. `E2E_REQUIRE_MODULAR=1 --workers=1 --timeout=120000`.
+
+- `modular-configurator.spec.ts`: first run 2 failed, 2 did not run, 2 skipped. Cause: stale expectation of the
+  "1 modülde yok" notice; since MOD-7 7a-2 a module mapped in one finish only (the fixture's corner) is not counted.
+  Test fixed (b93b90b46); rerun 4 passed, 2 skipped (flag-off cases; the flag-off run was not done).
+- `admin-modular.spec.ts`: 4/4 passed.
+- E6 visual (temporary desktop spec, not committed): three-module straight sofa in a 6 × 6 m room, left end (the anchor)
+  about 10 cm from the left wall, "Modülü çıkar". Both survivors moved 0 m (< 1e-9) and did not turn; before/after
+  screenshots agree. Arrow-key nudges inside the snap distance return to the wall, so the 10 cm pose was set in the
+  editor store (items and the group's `position`).
+- Not run: `modular-editor.spec.ts`, `modular-entry.spec.ts`. Seen on the way: the editor catalogue search for
+  "Cfg Armless Chair, Dove" shows the series card, not a module product card, so `modular-editor.spec.ts`
+  (`openChoice`) may be stale.
+- Still open: N1/N2 on the simulator (§2).
 
 ## 4. Verification on this branch
 - vitest (targeted, `--maxWorkers=2`): `src/editor/editor.modular.store.test.ts` 70/70.
