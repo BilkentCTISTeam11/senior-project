@@ -393,6 +393,7 @@ export class AiClient {
       let counted: number;
       try {
         const { max_tokens: _maxTokens, ...countBody } = body;
+        request.beforeProviderRequest?.('count');
         const count = await this.bounded(request.signal, endAt, DEFAULT_SDK_TIMEOUT_MS,
           (options) => sdk.messages.countTokens(countBody, options));
         counted = count.input_tokens;
@@ -407,6 +408,7 @@ export class AiClient {
       let response: Message;
       // What the stream has shown so far, so an abort can be booked at what was really used (Y4), not at the reservation.
       const seen: { input?: AiUsage; outputTokens?: number; streamedChars: number; firstEventAt?: number } = { streamedChars: 0 };
+      request.beforeProviderRequest?.('generation');
       try {
         response = await this.bounded(request.signal, endAt, DEFAULT_SDK_TIMEOUT_MS, async (options) => {
           stream = sdk.messages.stream(body, options);

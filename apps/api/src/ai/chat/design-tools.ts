@@ -100,6 +100,8 @@ const planAdvertised = () => targetedMoveEnabled() && actionPlanMode() !== 'off'
 /** Every rearrange field; used to type the parsed input (the schema the model sees is `rearrangeFor()`). */
 /** What the chat turn knows besides the tool arguments (S1.4). */
 export interface ChatTurn {
+  /** Internal owner-checked verifier read. This field is absent from every model tool schema. */
+  semanticRead?: boolean;
   /** The user's own message of this turn, verbatim (at most 2000 characters); the model's `note` is not it. */ userRequest?: string;
   /** S3.1: the stored chat message `userRequest` came from; copied into the plan card so the server can bind the plan to it. Never invented here. */
   source?: { conversationId: string; messageId: string };
@@ -740,7 +742,7 @@ export class ChatDesignTools {
             dimsCm: dims ? { width: dims.width * 100, depth: dims.depth * 100, height: dims.height * 100 } : null, ...where };
         };
         const items = design.scene.items.slice(0, 40).map(describeItem);
-        return { content: untrustedData({ designId, name: text(design.name), widthM: bound?.width ?? 0, depthM: bound?.depth ?? 0, ceilingM: room.ceilingHeight,
+        return { content: untrustedData({ designId, ...(turn?.semanticRead ? { designVersion: design.version } : {}), name: text(design.name), widthM: bound?.width ?? 0, depthM: bound?.depth ?? 0, ceilingM: room.ceilingHeight,
           openingsCount: roomOpenings(room).length, openings: listOpenings(room, design.scene, (productId) => catalogue.priced.get(productId)?.name), ...(doors.length ? { doorsM: doors.map((door) => ({ x: round(door.x), z: round(door.z) })) } : {}),
           items, itemCount: design.itemCount, totalTry: design.cost.total,
           // S1.3: what the user selected and which movements they applied (the previous movement) or left open; no extra model call.

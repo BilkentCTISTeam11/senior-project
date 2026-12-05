@@ -1,4 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { vi } from 'vitest';
+import { issuedPlanCardOf, storePlanCard } from '../../../src/ai/propose/plan-card-integrity';
+import { PlanTurnSourceSchema, type PlanProposal } from '../../../src/ai/propose/plan-proposal';
 
 /**
  * S3.1 test fixture: a fake `prisma.aiChatMessage` that honours the exact filter the plan path uses (message id, conversation id, role,
@@ -8,7 +11,7 @@ export const CONV_ID = '00000000-0000-4000-8000-0000000000c1';
 export const MSG_ID = '00000000-0000-4000-8000-0000000000e1';
 export const CONV_SOURCE = { conversationId: CONV_ID, messageId: MSG_ID } as const;
 
-export interface FakeChatRow { id: string; conversationId: string; role: string; text: string; userId: string; deletedAt: Date | null }
+export interface FakeChatRow { id: string; conversationId: string; role: string; text: string; content?: unknown[]; userId: string; deletedAt: Date | null }
 export const chatRow = (text: string, over: Partial<FakeChatRow> = {}): FakeChatRow =>
   ({ id: MSG_ID, conversationId: CONV_ID, role: 'user', text, userId: 'owner', deletedAt: null, ...over });
 
@@ -17,7 +20,7 @@ export function chatMessages(rows: FakeChatRow[]) {
     findFirst: vi.fn(async ({ where }: { where: { id: string; conversationId: string; role: string; conversation: { id?: string; userId: string; deletedAt: null } } }) => {
       const row = rows.find((r) => r.id === where.id && r.conversationId === where.conversationId && r.role === where.role
         && r.conversationId === (where.conversation.id ?? r.conversationId) && r.userId === where.conversation.userId && r.deletedAt === where.conversation.deletedAt);
-      return row ? { content: [{ type: 'text', text: row.text }] } : null;
+      return row ? { content: row.content ?? [{ type: 'text', text: row.text }] } : null;
     }),
   };
 }
@@ -31,14 +34,25 @@ export function chatBinder(owner: string) {
   const rows: FakeChatRow[] = [];
   let n = 0;
   const bound = new WeakMap<object, unknown>();
-  const bind = <P extends { userRequest: string; source?: { conversationId: string; messageId: string } }>(plan: P): P => {
-    if (plan.source) return plan;
-    if (bound.has(plan)) return bound.get(plan) as P;
+  const bind = (plan: PlanProposal): PlanProposal => {
+    if (plan.source) return issueFixturePlan(plan, rows, owner);
+    if (bound.has(plan)) return bound.get(plan) as PlanProposal;
     const id = `00000000-0000-4000-8000-${String(0x1000 + ++n).padStart(12, '0')}`;
     rows.push(chatRow(plan.userRequest, { id, userId: owner }));
-    const out = { ...plan, source: { conversationId: CONV_ID, messageId: id } };
+    const out = issueFixturePlan({ ...plan, source: { conversationId: CONV_ID, messageId: id } }, rows, owner);
     bound.set(plan, out);
     return out;
   };
   return { rows, bind, aiChatMessage: chatMessages(rows) };
+}
+
+export function issueFixturePlan(plan: PlanProposal, rows: FakeChatRow[], owner: string): PlanProposal {
+  const source = PlanTurnSourceSchema.safeParse(plan.source);
+  if (!source.success) return plan;
+  const id = randomUUID();
+  const block = storePlanCard({ attemptId: randomUUID(), proposal: { ...plan, source: source.data } }, undefined);
+  const card = block && issuedPlanCardOf([block], id);
+  if (!card) return plan;
+  rows.push(chatRow('Plan ready.', { id, role: 'assistant', content: [block], userId: owner, conversationId: source.data.conversationId }));
+  return card.planProposal;
 }

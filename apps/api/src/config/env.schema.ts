@@ -279,6 +279,7 @@ export const envSchema = z.object({
    * is validated and executed on the server and the trace observed, but the response carries no scene) or `on` (the plan result is
    * returned). Strict: any other value fails startup. `on` is NOT allowed when NODE_ENV=production in S2.3 (dev / test only).
    */
+  AI_SEMANTIC_CORRECTION: strictModeFlag('AI_SEMANTIC_CORRECTION', ['off', 'on'], 'off'),
   AI_ACTION_PLAN_EXECUTOR: strictModeFlag('AI_ACTION_PLAN_EXECUTOR', ['off', 'shadow', 'on'], 'off'),
 
   /**
@@ -313,6 +314,9 @@ export const envSchema = z.object({
   }
   if (env.NODE_ENV === 'production' && env.AI_HIERARCHICAL_LAYOUT === 'experimental') {
     ctx.addIssue({ code: 'custom', path: ['AI_HIERARCHICAL_LAYOUT'], message: 'AI_HIERARCHICAL_LAYOUT=experimental is dev/bench only' });
+  }
+  if (env.NODE_ENV === 'production' && env.AI_SEMANTIC_CORRECTION === 'on') {
+    ctx.addIssue({ code: 'custom', path: ['AI_SEMANTIC_CORRECTION'], message: 'AI_SEMANTIC_CORRECTION=on is dev/test only' });
   }
   if (env.NODE_ENV === 'production' && env.AI_ACTION_PLAN_EXECUTOR === 'on') {
     ctx.addIssue({ code: 'custom', path: ['AI_ACTION_PLAN_EXECUTOR'], message: "AI_ACTION_PLAN_EXECUTOR=on is dev/test only and is not allowed when NODE_ENV=production (use off or shadow)" });

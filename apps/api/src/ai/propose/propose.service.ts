@@ -14,7 +14,7 @@ import { AiUserLimitsService, centsToMicroUsd } from '../ai-user-limits.service'
 import { AiError } from '../ai.errors';
 import { CandidateQueryService, displayText } from '../candidate-query.service';
 import { prepareBriefImages } from './brief-images';
-import { proposalInputHash } from './input-hash';
+import { canonicalJson, proposalInputHash } from './input-hash';
 import { buildLayoutContext } from './room-context';
 import { ProposalPipeline, type PipelineInput } from './pipeline';
 import { resolvePinned } from './pinned';
@@ -22,7 +22,8 @@ import type { ProposeDto } from './propose.dto';
 import { AiProposalFailedException } from './propose.errors';
 import { ProposalResponseSchema, StoredProposalSchema, type ProposalCore, type ProposalResponse, type StoredProposal } from './propose.types';
 import { failureOfCode } from './plan-failures';
-import { actionPlanMode, buildServerPlan, executeServerPlan, forgedPlanField, intentStatusOfPlan, planReportOf, PlanProposalSchema, refusedPlanReport, type PlanProposal, reverifyLedger, unreachableOpeningIdsOf } from './plan-proposal';
+import { actionPlanMode, buildServerPlan, executeServerPlan, forgedPlanField, intentStatusOfPlan, PlanCardSourceSchema, planReportOf, PlanProposalSchema, refusedPlanReport, type PlanProposal, reverifyLedger, unreachableOpeningIdsOf } from './plan-proposal';
+import { issuedPlanCardOf } from './plan-card-integrity';
 import { sceneDigestOf } from './action-plan';
 import { finalPhysicalSafetyGate, finalSaveGate } from './save-gate';
 import { RECOVERY_WARNING } from './semantic-contract';
@@ -332,8 +333,7 @@ export class AiProposeService {
     // A replay of a stored receipt (same caller, key and input hash) is answered first, even if the chat turn was deleted since (review fix).
     const replay = await this.replayOf(userId, identity);
     if (replay) return replay;
-    // S3.1: the user's own words come from the STORED chat turn of this caller, never from the client. The card must name that turn, and its
-    // text must be exactly what was stored (so the hash above is the hash of the bound proposal); every veto and the plan build read the stored text.
+    // New proposals execute only the exact plan the server issued for this caller's stored turn.
     const proposal = await this.boundProposal(userId, clientProposal);
     if (dto.baseVersion !== design.version) {
       throw new ConflictException({ code: 'VERSION_CONFLICT', message: 'This design was changed elsewhere. Reload to continue.', details: { currentVersion: design.version, failure: failureOfCode('VERSION_CONFLICT') } });
@@ -442,22 +442,41 @@ export class AiProposeService {
     }
   }
 
-  /**
-   * S3.1: binds a plan card to the stored chat turn it was produced for. `source` is required; the message must be a USER message of a live
-   * conversation owned by the caller. Returns the proposal with the STORED text as `userRequest`; a client text that differs is refused.
-   */
   private async boundProposal(userId: string, proposal: PlanProposal): Promise<PlanProposal> {
     const unbound = (message: string) => new BadRequestException({ code: 'USER_REQUEST_UNBOUND', message });
     const { source } = proposal;
     if (!source) throw unbound('The plan is not bound to a chat message.');
+    const scope = { conversationId: source.conversationId, conversation: { id: source.conversationId, userId, deletedAt: null } };
     const row = await this.prisma.aiChatMessage.findFirst({
-      where: { id: source.messageId, conversationId: source.conversationId, role: 'user', conversation: { id: source.conversationId, userId, deletedAt: null } },
+      where: { ...scope, id: source.messageId, role: 'user' },
       select: { content: true },
     });
     const authoritative = row ? userRequestOfStored(textOfStoredContent(row.content)) : '';
     if (!authoritative) throw unbound('The chat message of this plan was not found.');
-    if (proposal.userRequest.trim() !== authoritative) throw new BadRequestException({ code: 'USER_REQUEST_MISMATCH', message: 'The request text does not match the chat message.' });
-    return { ...proposal, userRequest: authoritative };
+    if (proposal.userRequest !== authoritative) throw new BadRequestException({ code: 'USER_REQUEST_MISMATCH', message: 'The request text does not match the chat message.' });
+
+    const identity = PlanCardSourceSchema.safeParse(source);
+    const noCard = () => new BadRequestException({ code: 'PLAN_CARD_UNBOUND', message: 'The issued plan card was not found.' });
+    if (!identity.success) throw noCard();
+    const assistant = await this.prisma.aiChatMessage.findFirst({
+      where: { ...scope, id: identity.data.assistantMessageId, role: 'assistant', truncated: false },
+      select: { content: true },
+    });
+    const stored = assistant && issuedPlanCardOf(assistant.content, identity.data.assistantMessageId)?.planProposal;
+    if (!stored) throw noCard();
+    if (canonicalJson(proposal) !== canonicalJson(stored)) {
+      throw new BadRequestException({ code: 'PLAN_CARD_MISMATCH', message: 'The plan does not match the issued card.' });
+    }
+    const parentId = stored.source.parentAttemptId;
+    if (parentId) {
+      const parent = await this.prisma.aiChatMessage.findFirst({
+        where: { ...scope, id: parentId, role: 'assistant', truncated: false },
+        select: { content: true },
+      });
+      if (!Array.isArray(parent?.content) || !parent.content.some((block) => block && typeof block === 'object'
+        && 'type' in block && block.type === 'tool_use' && 'name' in block && block.name === 'propose_rearrange')) throw noCard();
+    }
+    return stored;
   }
 
   /**

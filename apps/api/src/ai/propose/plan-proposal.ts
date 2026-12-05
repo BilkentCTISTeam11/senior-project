@@ -42,14 +42,18 @@ const Id = z.string().min(1).max(128);
 const Ids = z.array(Id).max(PLAN_ACTIONS_MAX);
 /** S3.1: the engine clauses plus the one plan-only clause, `original_pose_of` (position exchange; the server lowers it from the SAVED scene). */
 const Destination = z.array(z.union([DestinationSchema, OriginalPoseClauseSchema])).min(1).max(2);
+export const PlanTurnSourceSchema = z.object({ conversationId: z.string().uuid(), messageId: z.string().uuid() }).strict();
+export const PlanCardSourceSchema = PlanTurnSourceSchema.extend({
+  assistantMessageId: z.string().uuid(), attemptId: z.string().uuid(), parentAttemptId: z.string().uuid().optional(), semanticAssessment: z.literal('model_attributed').optional(),
+});
 
 /** The untrusted plan a chat card carries and the editor sends back. Strict at every level: an unknown key is a rejection, never ignored. */
 export const PlanProposalSchema = z.object({
   designId: Id,
   designVersion: z.number().int().nonnegative(),
   userRequest: z.string().trim().min(1).max(PLAN_USER_REQUEST_MAX),
-  /** S3.1: the stored chat turn the card was produced for. The server reads the user's own words from it; the client text above must match. */
-  source: z.object({ conversationId: z.string().uuid(), messageId: z.string().uuid() }).strict().optional(),
+  /** The tool attaches the user turn. Chat adds persisted card identity when issuing a plan. */
+  source: z.union([PlanCardSourceSchema, PlanTurnSourceSchema]).optional(),
   actions: z.array(z.object({
     id: Id, targetId: Id, mode: z.enum(PLAN_MODES), destination: Destination, dependsOn: Ids.optional(), jointWith: Ids.optional(),
   }).strict()).min(1).max(PLAN_ACTIONS_MAX),
@@ -174,7 +178,9 @@ export function buildServerPlan(args: {
     lowered.set(action.id, [clause.clause]);
     exchangeActionIds.add(action.id);
   }
-  const attributed = attributeActions(proposal.userRequest, proposal.actions.map(a => ({ id: a.id, clauses: a.destination.filter(c => !isOriginalPoseClause(c)) as SpatialDestination[] })));
+  const attributed = attributeActions(proposal.userRequest,
+    proposal.actions.map(a => ({ id: a.id, clauses: a.destination.filter(c => !isOriginalPoseClause(c)) as SpatialDestination[] })),
+    proposal.source && 'semanticAssessment' in proposal.source && proposal.source.semanticAssessment === 'model_attributed');
 
   // One authority entry per action: the clauses, the keep rows and the user's own prohibitions (scoped by keepItemIds), all rebuilt here.
   const authority: { id: string; intent: AuthoritativeIntent }[] = [];

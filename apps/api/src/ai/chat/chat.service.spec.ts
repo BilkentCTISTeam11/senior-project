@@ -1,4 +1,5 @@
 import { userRequestOfStored } from '../propose/user-turn';
+import type { PlanProposal } from '../propose/plan-proposal';
 import { describe, expect, it, vi } from 'vitest';
 import { NotFoundException } from '@nestjs/common';
 import sharp from 'sharp';
@@ -604,6 +605,103 @@ describe('P2b pending edit cards', () => {
     expect(h.ai.streamChat.mock.calls[0]![0].tools).not.toContainEqual({ name });
     expect(h.tools.execute).not.toHaveBeenCalled();
     expect(JSON.stringify(h.saved.map((row) => row.content))).toContain('UNKNOWN_TOOL');
+  });
+});
+
+describe('coordinated plan card persistence', () => {
+  const conversationId = '00000000-0000-4000-8000-0000000000c1';
+  const idOf = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+  const userRequest = 'Move the two chairs west.';
+  const proposal: PlanProposal = {
+    designId: card.id, designVersion: 8, userRequest, source: { conversationId, messageId: idOf(1) },
+    actions: [{ id: 'a1', targetId: 'chair', mode: 'move', destination: [{ kind: 'displacement', direction: 'west', frame: 'world', distanceM: 0.2 }] }],
+    deferred: ['paint the wall'],
+  };
+  const planTurn = (end: AiChatResult = result(), planProposal = proposal) => {
+    const rows: { id: string; role: string; content: unknown; truncated?: boolean }[] = [];
+    const h = setup(rows);
+    h.db.aiChatMessage.create.mockImplementation(async ({ data }) => {
+      const id = idOf(rows.length + 1);
+      rows.push({ id, role: String(data.role), content: data.content, truncated: data.truncated === true });
+      return { id };
+    });
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    h.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }]);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('plan', 'propose_rearrange')], 'tool_use')).mockResolvedValueOnce(end);
+    const placement = { designId: card.id, kind: 'rearrange' as const, designVersion: 8, products: [], note: 'Chairs', planProposal };
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement }), placement } as never);
+    const send = () => h.service.send('u', conversationId, { text: userRequest, designId: card.id }, h.emit, h.abort.signal);
+    return { ...h, rows, placement, send };
+  };
+
+  it.each([false, true])('verifies one corrected attempt and holds on verifier disagreement (%s)', async (disagreement) => {
+    const instruction = 'Move the chair 20 cm west and paint the wall.';
+    const corrected: PlanProposal = { ...proposal, userRequest: instruction };
+    const wrong = structuredClone(corrected);
+    wrong.actions[0]!.destination = [{ kind: 'displacement', direction: 'east', frame: 'world', distanceM: 0.2 }];
+    const h = planTurn();
+    h.ai.streamChat.mockReset();
+    h.tools.execute.mockReset();
+    const asCard = (planProposal: PlanProposal) => {
+      const placement = { designId: card.id, kind: 'rearrange' as const, designVersion: 8, products: [], note: instruction, planProposal };
+      return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
+    };
+    const context = { content: untrustedData({ designId: card.id, designVersion: 8, itemCount: 1, items: [{ itemId: 'chair', category: 'sandalye' }] }) };
+    const extraction = (direction: 'west' | 'east') => result([text(JSON.stringify({
+      moves: [{ targetId: 'chair', mode: 'move', quote: 'Move the chair 20 cm west', clauses: [{ destination: { kind: 'displacement', direction, frame: 'world', distanceM: 0.2 }, quote: '20 cm west' }] }],
+      keep: [], prohibitions: [], residuals: [{ status: 'deferred', quote: 'paint the wall' }], unknowns: [],
+    }))]);
+    h.tools.execute.mockResolvedValueOnce(asCard(wrong)).mockResolvedValueOnce(context)
+      .mockResolvedValueOnce(asCard(corrected)).mockResolvedValueOnce(context);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('initial', 'propose_rearrange')], 'tool_use')).mockResolvedValueOnce(extraction('west'))
+      .mockResolvedValueOnce(result([call('correction', 'propose_rearrange')], 'tool_use')).mockResolvedValueOnce(extraction(disagreement ? 'east' : 'west'))
+      .mockResolvedValueOnce(result());
+    vi.stubEnv('AI_SEMANTIC_CORRECTION', 'on');
+    try { await h.service.send('u', conversationId, { text: instruction, designId: card.id }, h.emit, h.abort.signal); }
+    finally { vi.unstubAllEnvs(); }
+    expect(JSON.stringify(h.ai.streamChat.mock.calls[2]![0].messages)).toContain('SEMANTIC_CORRECTION_REQUIRED');
+    expect(h.tools.execute.mock.calls.filter(([name]) => name === 'propose_rearrange')).toHaveLength(2);
+    expect(h.ai.streamChat.mock.calls.filter(([request]) => request.outputSchema !== undefined)).toHaveLength(2);
+    const emitted = h.events.find(event => event.event === 'placement');
+    if (disagreement) {
+      expect(emitted).toBeUndefined();
+      expect(h.ai.streamChat).toHaveBeenCalledTimes(4);
+    } else {
+      expect(emitted).toMatchObject({ data: { planProposal: { source: { ...proposal.source, parentAttemptId: idOf(2), attemptId: idOf(4) },
+        deferred: ['paint the wall'] } } });
+      expect(h.ai.streamChat).toHaveBeenCalledTimes(5);
+    }
+  });
+
+  it('streams and restores the same persisted card identity without replaying server metadata to the provider', async () => {
+    const h = planTurn();
+    await h.send();
+    const issued = { ...h.placement, planProposal: { ...proposal, source: { ...proposal.source, attemptId: idOf(2), assistantMessageId: idOf(4) } } };
+    expect(h.events).toContainEqual({ event: 'placement', data: issued });
+    expect(h.events).toContainEqual({ event: 'done', data: { messageId: idOf(4) } });
+    expect((await h.service.detail('u', conversationId)).messages.at(-1)?.placement).toEqual(issued);
+    await h.send();
+    const messages = h.ai.streamChat.mock.calls[2]![0].messages;
+    expect(messages).toContainEqual({ role: 'assistant', content: [text('Merhaba')] });
+    expect(JSON.stringify(messages)).not.toContain('renoda_plan_card');
+  });
+
+  it.each(['max_tokens', 'refusal'])('does not issue or restore a plan after %s', async (stop) => {
+    const h = planTurn(result([text('Incomplete')], stop));
+    await h.send();
+    expect(h.events.some((event) => event.event === 'placement')).toBe(false);
+    expect((await h.service.detail('u', conversationId)).messages.at(-1)?.placement).toBeUndefined();
+    expect(JSON.stringify(h.rows)).not.toContain('renoda_plan_card');
+  });
+
+  it('rejects a candidate from a different stored turn and never restores an old raw plan tool result', async () => {
+    const h = planTurn(result(), { ...proposal, source: { conversationId, messageId: idOf(99) } });
+    await h.send();
+    expect(h.events.some((event) => event.event === 'placement')).toBe(false);
+    expect(JSON.stringify(h.rows)).toContain('PLAN_CARD_NOT_ISSUED');
+    const raw = [{ type: 'tool_result', tool_use_id: 'old', content: untrustedData({ kind: 'placement', placement: h.placement }) }];
+    h.rows[2]!.content = raw;
+    expect((await h.service.detail('u', conversationId)).messages.at(-1)?.placement).toBeUndefined();
   });
 });
 

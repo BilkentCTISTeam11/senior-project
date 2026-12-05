@@ -125,11 +125,17 @@ export function deepFreeze<T>(value: T): T {
  * validation, authority, scope, binding or digest field: they are not copied, and the server refuses them anyway.
  */
 export function planWire(plan: PlanProposalWire): PlanProposalWire {
+  const turn = plan.source && { conversationId: plan.source.conversationId, messageId: plan.source.messageId };
+  const source: PlanProposalWire['source'] = turn && plan.source?.assistantMessageId !== undefined
+    ? { ...turn, assistantMessageId: plan.source.assistantMessageId, attemptId: plan.source.attemptId,
+      ...(plan.source.parentAttemptId !== undefined ? { parentAttemptId: plan.source.parentAttemptId } : {}),
+      ...(plan.source.semanticAssessment ? { semanticAssessment: plan.source.semanticAssessment } : {}) }
+    : turn;
   return {
     designId: plan.designId,
     designVersion: plan.designVersion,
     userRequest: plan.userRequest,
-    ...(plan.source ? { source: { conversationId: plan.source.conversationId, messageId: plan.source.messageId } } : {}),
+    ...(source ? { source } : {}),
     actions: plan.actions.map((action) => ({
       id: action.id, targetId: action.targetId, mode: action.mode,
       destination: action.destination.map((clause) => ({
@@ -141,8 +147,8 @@ export function planWire(plan: PlanProposalWire): PlanProposalWire {
         ...(clause.amount !== undefined ? { amount: clause.amount } : {}),
         ...(clause.distanceM !== undefined ? { distanceM: clause.distanceM } : {}),
       })),
-      ...(action.dependsOn?.length ? { dependsOn: [...action.dependsOn] } : {}),
-      ...(action.jointWith?.length ? { jointWith: [...action.jointWith] } : {}),
+      ...(action.dependsOn !== undefined ? { dependsOn: [...action.dependsOn] } : {}),
+      ...(action.jointWith !== undefined ? { jointWith: [...action.jointWith] } : {}),
     })),
     ...(plan.unsupported?.length ? { unsupported: [...plan.unsupported] } : {}),
     ...(plan.deferred?.length ? { deferred: [...plan.deferred] } : {}),

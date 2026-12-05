@@ -226,8 +226,11 @@ export interface PlanProposalWire {
   designId: string;
   designVersion: number;
   userRequest: string;
-  /** S3.1: the stored chat turn the card was produced for; the server reads the user's own words from it. Carried through unchanged. */
-  source?: { conversationId: string; messageId: string };
+  /** The user turn and, for issued cards, the server's persisted assistant message and planning rounds. */
+  source?: { conversationId: string; messageId: string } & (
+    | { assistantMessageId: string; attemptId: string; parentAttemptId?: string; semanticAssessment?: 'model_attributed' }
+    | { assistantMessageId?: never; attemptId?: never; parentAttemptId?: never; semanticAssessment?: never }
+  );
   actions: { id: string; targetId: string; mode: 'move' | 'achieve' | 'maintain'; destination: CanonicalClause[]; dependsOn?: string[]; jointWith?: string[] }[];
   unsupported?: string[];
   deferred?: string[];

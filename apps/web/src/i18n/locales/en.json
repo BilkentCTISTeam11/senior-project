@@ -9721,6 +9721,7 @@
           "PLAN_EXECUTOR_DISABLED": "Coordinated moves are not available yet. Your furniture stayed in place.",
           "PLAN_VETO": "The plan goes against something you said (for example a move you asked not to make), so nothing was moved.",
           "PLAN_INVALID": "The plan is not valid, so nothing was moved.",
+          "PLAN_CARD_INVALID": "This plan card could not be verified. Ask the assistant to prepare a new plan.",
           "PLAN_ITEM_UNKNOWN": "One of the items is no longer in the design, so nothing was moved.",
           "PLAN_DESIGN_MISMATCH": "This plan belongs to a different design, so nothing was moved.",
           "PLAN_FIELD_FORBIDDEN": "The plan is not valid, so nothing was moved.",

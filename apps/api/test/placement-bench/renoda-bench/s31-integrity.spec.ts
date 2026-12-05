@@ -9,7 +9,7 @@ import type { PlanProposal } from '../../../src/ai/propose/plan-proposal';
 import { AiProposeService } from '../../../src/ai/propose/propose.service';
 import { storedUserText } from '../../../src/ai/propose/user-turn';
 import { BASE_VERSION, DESIGN_ID, PLAN_CASES, PRODUCTS, productDimsOf, roomDocumentOf, sceneOf, type PlanCase } from './plan-cases';
-import { CONV_ID, chatMessages, chatRow, type FakeChatRow } from './s31-chat-fixture';
+import { issueFixturePlan, CONV_ID, chatMessages, chatRow, type FakeChatRow } from './s31-chat-fixture';
 
 /*
  * S3.1 intent integrity (WB): (1) the user's request is bound to the stored chat turn; (2) AI accept is bound to the receipt and the saved
@@ -96,7 +96,8 @@ function apiWorld(c: Pick<PlanCase, 'items' | 'room'>, opts: { version?: number;
     consumeAiProposal: vi.fn((u: string, ctx: { requestKey: string; inputHash: string }, snap: unknown) => store.consume(u, ctx, snap)),
   };
   const lease = { subject: 'user:u1', renew: vi.fn(), release: vi.fn(async () => undefined) };
-  const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn(async () => ({})), findUnique: vi.fn(async () => null) }, aiChatMessage: chatMessages(opts.chat ?? [chatRow(PAIR_REQUEST)]), ...(opts.prisma ?? {}) };
+  const chat = opts.chat ?? [chatRow(PAIR_REQUEST)];
+  const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn(async () => ({})), findUnique: vi.fn(async () => null) }, aiChatMessage: chatMessages(chat), ...(opts.prisma ?? {}) };
   const service = new AiProposeService(
     designs as never, entitlements as never, { pinnedFor: vi.fn(async () => []) } as never, { acquire: vi.fn(async () => lease) } as never,
     { operationUsage: vi.fn(async () => ({ rows: [], calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costMicroUsd: 0n, durationMs: 0 })) } as never,
@@ -104,7 +105,7 @@ function apiWorld(c: Pick<PlanCase, 'items' | 'room'>, opts: { version?: number;
     { styles: async () => ['modern'], categories: async () => ['lambader'] } as never,
     { run: vi.fn(async () => { throw new Error('plan path must not run the S1 pipeline'); }) } as never, prisma as never, { get: () => false } as never, { contextForRoom: vi.fn(async () => null) } as never,
   );
-  return { service, designs, entitlements, store, prisma, scene };
+  return { service, designs, entitlements, store, prisma, scene, issue: (plan: PlanProposal) => issueFixturePlan(plan, chat, OWNER) };
 }
 const dtoOf = (plan: PlanProposal, over: Record<string, unknown> = {}) =>
   ({ requestKey: 'rk-1', baseVersion: BASE_VERSION, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan, ...over }) as never;
@@ -115,7 +116,7 @@ describe('S3.1 intent integrity: the user request is bound to the stored chat tu
   const run = async (chat: FakeChatRow[], mutate: (plan: PlanProposal) => PlanProposal = p => p) => {
     const plan = mutate(await planCard(P01, PAIR_REQUEST, PAIR));
     const w = apiWorld(P01, { chat });
-    return { w, code: await codeOf(w.service.propose(OWNER, DESIGN_ID, dtoOf(plan))), plan };
+    return { w, code: await codeOf(w.service.propose(OWNER, DESIGN_ID, dtoOf(w.issue(plan)))), plan };
   };
 
   it('the stored text equals the card text: the plan executes, and the stored (authoritative) text is what the build used', async () => {
@@ -128,7 +129,7 @@ describe('S3.1 intent integrity: the user request is bound to the stored chat tu
     const stored = 'Do not move the armchair. ' + PAIR_REQUEST;
     const plan = await planCard(P01, PAIR_REQUEST, PAIR);
     const w = apiWorld(P01, { chat: [chatRow(stored)] });
-    expect(await codeOf(w.service.propose(OWNER, DESIGN_ID, dtoOf(plan)))).toBe('USER_REQUEST_MISMATCH');
+    expect(await codeOf(w.service.propose(OWNER, DESIGN_ID, dtoOf(w.issue(plan))))).toBe('USER_REQUEST_MISMATCH');
     expect(w.entitlements.consumeAiProposal).not.toHaveBeenCalled();
     expect(w.designs.evaluate).not.toHaveBeenCalled();
   });
@@ -137,7 +138,7 @@ describe('S3.1 intent integrity: the user request is bound to the stored chat tu
     const stored = 'Do not move the armchair. ' + PAIR_REQUEST;
     const plan = { ...(await planCard(P01, PAIR_REQUEST, PAIR)), userRequest: stored };
     const w = apiWorld(P01, { chat: [chatRow(stored)] });
-    expect(await codeOf(w.service.propose(OWNER, DESIGN_ID, dtoOf(plan)))).toBe('PLAN_VETO');
+    expect(await codeOf(w.service.propose(OWNER, DESIGN_ID, dtoOf(w.issue(plan))))).toBe('PLAN_VETO');
   });
 
   it('no source, an unknown message, another user\'s conversation, a deleted conversation, a non-user message, a message of another conversation: 400 USER_REQUEST_UNBOUND', async () => {
@@ -164,7 +165,7 @@ describe('S3.1 approval integrity: AI accept is bound to the receipt and the sav
     const plan = await planCard(c, text, actions);
     setEnv({ AI_TARGETED_MOVE: '1', AI_ACTION_PLAN_EXECUTOR: flag });
     const world = apiWorld(c, { chat: [chatRow(text)] });
-    const out = await world.service.propose(OWNER, DESIGN_ID, dtoOf(plan));
+    const out = await world.service.propose(OWNER, DESIGN_ID, dtoOf(world.issue(plan)));
     return { out, world, c };
   }
   /** A design whose saved scene is `savedScene` at `version`, holding the receipt of `s`. */
@@ -320,7 +321,7 @@ describe('S3.1 editor merge integrity: a plan that changes a composition member 
     const grouped = sceneOf(c);
     grouped.items = grouped.items.map(i => (i.id === 'lamp-2' ? { ...i, compositionId: 'comp-1' } as never : i));
     const w = apiWorld(c, { chat: [chatRow(c.requestEn)], designScene: grouped });
-    expect(await codeOf(w.service.propose(OWNER, DESIGN_ID, dtoOf(plan)))).toBe('COMPOSITION_MEMBER_UNSUPPORTED');
+    expect(await codeOf(w.service.propose(OWNER, DESIGN_ID, dtoOf(w.issue(plan))))).toBe('COMPOSITION_MEMBER_UNSUPPORTED');
     expect(w.entitlements.consumeAiProposal).not.toHaveBeenCalled();
   });
 
@@ -329,7 +330,7 @@ describe('S3.1 editor merge integrity: a plan that changes a composition member 
     setEnv({ AI_TARGETED_MOVE: '1', AI_ACTION_PLAN_EXECUTOR: 'on' });
     hooks.compositionOnFirstChange = true;
     const w = apiWorld(P01, { chat: [chatRow(PAIR_REQUEST)] });
-    const out = await w.service.propose(OWNER, DESIGN_ID, dtoOf(plan));
+    const out = await w.service.propose(OWNER, DESIGN_ID, dtoOf(w.issue(plan)));
     expect(out.plan).toMatchObject({ outcome: 'unsafe', applicable: false, requiresApproval: false, refusal: { code: 'EDITOR_MERGE_UNSUPPORTED' } });
     expect(out.aiItemIds).toEqual([]);
     expect(out.scene).toEqual(w.scene);
@@ -343,7 +344,7 @@ describe('S3.1 editor merge integrity: a plan that changes a composition member 
     const plan = await planCard(c, c.requestEn, actions);
     setEnv({ AI_TARGETED_MOVE: '1', AI_ACTION_PLAN_EXECUTOR: 'on' });
     const w = apiWorld(c, { chat: [chatRow(c.requestEn)] });
-    const out = await w.service.propose(OWNER, DESIGN_ID, dtoOf(plan));
+    const out = await w.service.propose(OWNER, DESIGN_ID, dtoOf(w.issue(plan)));
     expect(out.plan?.refusal?.code).not.toBe('EDITOR_MERGE_UNSUPPORTED');
     expect(out.aiItemIds.length).toBeGreaterThan(0);
   });

@@ -202,6 +202,8 @@ export interface AiChatRequest {
   onToolUse?: () => void;
   outputSchema?: Record<string, unknown>;
   maxCostMicroUsd?: bigint;
+  /** Called immediately before each provider request. A caller may refuse the request by throwing. */
+  beforeProviderRequest?: (kind: 'count' | 'generation') => void;
 }
 
 export interface AiChatResult {

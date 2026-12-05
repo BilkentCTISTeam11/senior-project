@@ -12,9 +12,11 @@ import type { AiPlanReport, PlanProposalWire } from './ai.types';
 /** S2.3: the card's untrusted plan; strict at every level so an unknown field never rides along (the wire copy is whitelisted again in `planWire`). */
 const planClause = z.object({ kind: z.string().min(1).max(64), referenceId: z.string().min(1).max(128).optional(), otherReferenceId: z.string().min(1).max(128).optional(), direction: z.string().min(1).max(64).optional(), frame: z.string().min(1).max(32).optional(), amount: z.string().min(1).max(64).optional(), distanceM: z.number().finite().min(0).max(100).optional() }).strict();
 const planIds = z.array(z.string().min(1).max(128)).max(8);
+const planTurn = z.object({ conversationId: z.string().uuid(), messageId: z.string().uuid() }).strict();
+const issuedPlanSource = planTurn.extend({ assistantMessageId: z.string().uuid(), attemptId: z.string().uuid(), parentAttemptId: z.string().uuid().optional(), semanticAssessment: z.literal('model_attributed').optional() });
 export const planProposalSchema = z.object({
   designId: z.string().min(1).max(128), designVersion: z.number().int().min(0), userRequest: z.string().trim().min(1).max(2000),
-  source: z.object({ conversationId: z.string().uuid(), messageId: z.string().uuid() }).strict().optional(),
+  source: z.union([issuedPlanSource, planTurn]).optional(),
   actions: z.array(z.object({ id: z.string().min(1).max(128), targetId: z.string().min(1).max(128), mode: z.enum(['move', 'achieve', 'maintain']), destination: z.array(planClause).min(1).max(2), dependsOn: planIds.optional(), jointWith: planIds.optional() }).strict()).min(1).max(8),
   unsupported: z.array(z.string().min(1).max(120)).min(1).max(4).optional(),
   /** S3.1: what the model will do with another tool or turn; carried to the server as a residual, never dropped. */
@@ -59,11 +61,13 @@ export function planReasonKey(plan: Pick<AiPlanReport, 'outcome' | 'refusal' | '
 }
 
 const ERROR_CODES = new Set(['PLAN_EXECUTOR_DISABLED', 'PLAN_VETO', 'PLAN_INVALID', 'PLAN_ITEM_UNKNOWN', 'PLAN_DESIGN_MISMATCH', 'PLAN_FIELD_FORBIDDEN', 'PLAN_EXCLUSIVE', 'PLAN_NEEDS_MOVE_CONSENT']);
+const CARD_INTEGRITY_CODES = new Set(['PLAN_CARD_UNBOUND', 'PLAN_CARD_MISMATCH', 'USER_REQUEST_UNBOUND', 'USER_REQUEST_MISMATCH']);
 /** Server codes of a refused plan REQUEST (an HTTP error, no receipt) that mean "the card is out of date" (the card is stale, ask again). */
 export const PLAN_STALE_CODES: ReadonlySet<string> = new Set(['VERSION_CONFLICT', 'SCENE_STALE', 'PLAN_STALE']);
 /** The i18n key of an HTTP error of a plan request, or null when it is not a plan-specific error (the generic proposal failure then applies). */
 export function planErrorKey(code: string, details?: unknown): string | null {
   if (PLAN_STALE_CODES.has(code)) return 'assistant.design.staleMoveCard';
+  if (CARD_INTEGRITY_CODES.has(code)) return `${KEY}.error.PLAN_CARD_INVALID`;
   const rule = details && typeof details === 'object' && typeof (details as { rule?: unknown }).rule === 'string' ? (details as { rule: string }).rule : undefined;
   const effective = code === 'VALIDATION_FAILED' && rule ? rule : code;
   return ERROR_CODES.has(effective) ? `${KEY}.error.${effective}` : null;

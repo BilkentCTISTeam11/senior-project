@@ -24,7 +24,7 @@ const quantityKey = (metres: readonly number[]) => [...metres].map((m) => Math.r
 const hasDistance = (c: ClauseView): c is ClauseView & { distanceM: number } => (c.kind === 'displacement' || c.kind === 'distance') && typeof c.distanceM === 'number';
 
 /** `clauses` of an action = its ledger clauses WITHOUT exchange clauses (they carry no stated number or direction). */
-export function attributeActions(userRequest: string, actions: readonly { id: string; clauses: readonly (ClauseView & { direction?: string | undefined })[] }[]): AttributionResult {
+export function attributeActions(userRequest: string, actions: readonly { id: string; clauses: readonly (ClauseView & { direction?: string | undefined })[] }[], modelAssessed = false): AttributionResult {
   const stated = quantityCounts(userRequest);
   const metres = new Map(actions.map((a) => [a.id, a.clauses.filter(hasDistance).map((c) => c.distanceM)]));
   const directions = new Map(actions.map((a) => [a.id, [...new Set(a.clauses.flatMap((c) => (c.kind === 'displacement' && c.direction ? [c.direction] : [])))].sort()]));
@@ -47,8 +47,8 @@ export function attributeActions(userRequest: string, actions: readonly { id: st
   const byAction = new Map<string, ActionAttribution>();
   for (const action of actions) {
     byAction.set(action.id, {
-      quantity: (metres.get(action.id) ?? []).length ? (quantityVerified ? 'source_verified' : 'model_attributed') : 'none',
-      direction: (directions.get(action.id) ?? []).length ? (directionVerified ? 'source_verified' : 'model_attributed') : 'none',
+      quantity: (metres.get(action.id) ?? []).length ? (quantityVerified && !modelAssessed ? 'source_verified' : 'model_attributed') : 'none',
+      direction: (directions.get(action.id) ?? []).length ? (directionVerified && !modelAssessed ? 'source_verified' : 'model_attributed') : 'none',
     });
   }
   const modelAttributed = statedButUnused || [...byAction.values()].some((a) => a.quantity === 'model_attributed' || a.direction === 'model_attributed');

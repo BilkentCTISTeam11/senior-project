@@ -26,8 +26,12 @@ import { ChatCommerceTools } from './commerce-tools';
 import { ChatVisualSearch } from './visual-search';
 import { prepareChatImage } from './visual-images';
 import { InteractionContextSchema, type InteractionContext } from '../propose/interaction-context';
+import { isPlanCardBlock, issuedPlanCardOf, startPlanCardAttempt, storePlanCard, type PlanCardAttempt } from '../propose/plan-card-integrity';
 import { PlanProposalSchema } from '../propose/plan-proposal';
 import { storedUserText, userRequestOfStored } from '../propose/user-turn';
+import { semanticCorrectionEnabled, SemanticCorrectionTurn, SemanticTurnBudget } from './semantic-correction';
+import { assessCard, semanticSceneOf, SEMANTIC_CLARIFY, SEMANTIC_CLARIFY_EN, SEMANTIC_RETRY, unavailableSemanticCheck } from './semantic-chat';
+
 import { completeToolHistory, DETAIL_ROW_LIMIT, fitHistory, FETCH_ROW_LIMIT, omittedNote, usableRows } from './history-window';
 
 /**
@@ -174,7 +178,11 @@ export function designCardsFromHistory(content: unknown): DesignCards {
       const inquiry = designCardSchemas.inquiry.safeParse(raw);
       const modular = designCardSchemas.modular.safeParse(raw);
       if (placement.success) {
-        if ('placement' in placement.data) out.placement = placement.data.placement;
+        if ('placement' in placement.data) {
+          const card = placement.data.placement;
+          // Coordinated plans are authorized by the terminal assistant message.
+          if (!(card.kind === 'rearrange' && card.planProposal)) out.placement = card;
+        }
         else { const { kind: _kind, ...value } = placement.data; out.placement = value; }
       }
       if (fit.success) { const { kind: _kind, ...value } = fit.data; out.fit = value; }
@@ -247,6 +255,7 @@ export class ChatService {
     const products = new Map<string, ProductCard>();
     let pendingMap: StoreMap | undefined;
     let pendingDesignCards: DesignCards = {};
+    let userMessageId: string | undefined;
     return { id, title: conversation.title, messages: rows.flatMap((row) => {
       for (const product of productsFromHistory(row.content)) products.set(product.id, product);
       pendingMap = mapFromHistory(row.content) ?? pendingMap;
@@ -257,10 +266,17 @@ export class ChatService {
       if (row.role === 'assistant' && !terminalAssistant) return [];
       const text = textOf(row.content);
       if (!text) return [];
+      if (row.role === 'user') userMessageId = row.id;
       // Only real user text and the final assistant text are exposed. A store map belongs to the first assistant answer
       // after the tool round that found it.
       const map = row.role === 'assistant' ? pendingMap : undefined;
       const designCards = terminalAssistant && !row.truncated && text !== REFUSAL ? pendingDesignCards : {};
+      if (terminalAssistant && !row.truncated && text !== REFUSAL) {
+        const plan = issuedPlanCardOf(row.content, row.id);
+        const source = plan?.planProposal.source;
+        if (plan && source?.conversationId === id && source.messageId === userMessageId) designCards.placement = plan;
+      }
+      if (terminalAssistant) userMessageId = undefined;
       // Intermediate tool-use prose does not establish action success. Keep cards pending until a terminal answer;
       // refusal/truncation or the next real user turn drops them instead of resurrecting an unconfirmed action.
       if (terminalAssistant || row.role === 'user') pendingDesignCards = {};
@@ -290,7 +306,7 @@ export class ChatService {
       const status = await this.credits.assertTurn(userId, dto.mode ?? 'auto');
       // Newest rows only; whole turns, with a crashed (unmatched tool_use) turn skipped instead of ending the conversation.
       const stored = (await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: FETCH_ROW_LIMIT })).reverse();
-      const history = usableRows(stored);
+      const history = usableRows(stored.map((row) => ({ ...row, content: blocks(row.content).filter((block) => !isPlanCardBlock(block)) })));
       await this.limits.assertUserMonthlyBudget(userId, reservation(this.config.chat.fast), status.monthlyCostCapMicroUsd);
       // Image decoding (sharp) is CPU work, so it only runs once the credit, history and budget checks have passed.
       const image = await prepareChatImage(dto.image, dto.imageConsent);
@@ -349,17 +365,39 @@ export class ChatService {
     let outputTokens = 0;
     let turnMap: StoreMap | undefined;
     const turnCards: DesignCards = {};
+    let pendingPlanCard: ReturnType<typeof storePlanCard>;
+    // The semantic retry can retain the first rejected attempt for the corrected card's provenance.
+    let rejectedPlanAttempt: PlanCardAttempt | undefined;
     const canUseOwnerTools = Boolean(ctx.userId && ctx.tier !== 'fast');
-    const canDelegate = canUseOwnerTools;
+    const semantic = canUseOwnerTools && ctx.source && ctx.designId && semanticCorrectionEnabled()
+      ? { turn: new SemanticCorrectionTurn(), budget: new SemanticTurnBudget(), remembered: {} } : undefined;
+    const clarify = async () => {
+      // Locale is not part of this chat DTO. Offer both concise versions instead of guessing the language.
+      const text = `${SEMANTIC_CLARIFY}\n\n${SEMANTIC_CLARIFY_EN}`;
+      ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
+      ctx.emit({ event: 'delta', data: { text } });
+      if (semantic) semantic.budget.confirmations++;
+      const id = await this.save(ctx, [{ type: 'text', text }], undefined, false);
+      await this.finish(ctx, id);
+    };
+    const canDelegate = canUseOwnerTools && !semantic;
+
     const publicTools = new Set(['search_products', 'get_product', 'compare_products', 'vendor_locations']);
     const catalogueTools = this.tools.definitionsFor(canUseOwnerTools ? ctx.userId : undefined).filter((tool) => canUseOwnerTools || publicTools.has(tool.name));
     // Same condition as the design tools above: without them the prompt says design changes need Balanced mode (O7).
     const system = chatSystem(canUseOwnerTools);
-    const definitions = [...catalogueTools, ...(canUseOwnerTools ? this.commerce.definitions : []), ...(ctx.userId && ctx.image ? [this.visual.definition] : []), ...(canDelegate ? [this.delegate.definition] : [])];
-    for (;;) {
+    const definitions = [...catalogueTools, ...(canUseOwnerTools ? this.commerce.definitions : []), ...(ctx.userId && ctx.image && !semantic ? [this.visual.definition] : []), ...(canDelegate ? [this.delegate.definition] : [])];
+    try { for (;;) {
       if (ctx.signal.aborted) throw new AiError('AI_ABORTED');
       // The cap is checked before the call: with the budget used up the model answers once more, without tools, from what it has.
       const wrapUp = rounds >= TOOL_ROUNDS || (rounds > 0 && 4000 - outputTokens < WRAP_UP_FLOOR);
+      const correctionRound = semantic?.turn.pending === true;
+      if (semantic && ((correctionRound && wrapUp) || !semantic.budget.begin(correctionRound ? 'correction' : 'planner'))) {
+        await clarify();
+        return;
+      }
+      if (correctionRound) semantic?.turn.startCorrection();
+
       let partial = '';
       /** True once this round started a tool call: the prose it streamed is scratch text. */
       let toolRound = false;
@@ -379,9 +417,12 @@ export class ChatService {
             ...(note ? [{ type: 'text' as const, text: note }] : []),
             ...(ctx.designId ? [{ type: 'text' as const, text: `Verified open design context: ${ctx.designId}. Use this designId for design tools unless the user asks for another owned design.` }] : []),
             ...(wrapUp ? [{ type: 'text' as const, text: WRAP_UP_HINT }] : []),
+            ...(correctionRound ? [{ type: 'text' as const, text: SEMANTIC_RETRY }] : []),
           ], messages: window.messages, tools: definitions, effort: ctx.tier === 'fast' || wrapUp ? 'low' : 'medium',
           ...(wrapUp ? { toolChoice: 'none' as const } : {}),
           maxTokens: wrapUp ? WRAP_UP_TOKENS : Math.max(1, 4000 - outputTokens), lease: ctx.lease, signal: ctx.signal, maxCostMicroUsd: status?.remainingMicroUsd,
+          ...(semantic ? { beforeProviderRequest: semantic.budget.providerRequest,
+            maxCostMicroUsd: status && status.remainingMicroUsd < semantic.budget.remaining ? status.remainingMicroUsd : semantic.budget.remaining } : {}),
           onToolUse: () => { toolRound = true; },
           onText: (text) => { partial += text; if (!ctx.signal.aborted) ctx.emit({ event: 'delta', data: { text } }); },
         });
@@ -410,6 +451,7 @@ export class ChatService {
         }
         throw error;
       }
+      if (semantic) semantic.budget.costMicroUsd += result.costMicroUsd;
       outputTokens += result.usage.outputTokens;
       const reason = result.message.stop_reason;
       if (reason === 'refusal') { // Fake/alternate clients may return refusals instead of throwing.
@@ -443,10 +485,14 @@ export class ChatService {
         // assistant message stays exactly as the provider returned it (thinking, text, tool_use): dropping the text block is
         // unverified against interleaved thinking and could make the provider reject every later request.
         if (partial.trim() || blocks(result.message.content).some((block) => block.type === 'text' && block.text.trim())) ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
-        await this.save(ctx, result.message.content, result, false);
+        const toolRoundMessageId = await this.save(ctx, result.message.content, result, false);
         ctx.messages.push({ role: 'assistant', content: result.message.content });
         const results: ToolResultBlockParam[] = [];
         let fatalToolError: unknown;
+        let semanticStop = false;
+        let correctedCard = false;
+        let examined = false;
+
         for (const call of calls) {
           const toolName = definitions.some((tool) => tool.name === call.name) ? call.name : 'unknown';
           ctx.emit({ event: 'tool', data: { name: toolName, status: 'started' } });
@@ -454,6 +500,9 @@ export class ChatService {
           try {
             if (ctx.signal.aborted || calls.length > 10 || fatalToolError) {
               output = { content: untrustedData({ error: 'TOOL_CANCELLED' }), is_error: true };
+            } else if ((correctionRound && (call.name !== 'propose_rearrange' || examined))
+                || (examined && (semanticStop || semantic?.turn.pending || call.name.startsWith('propose_')))) {
+              output = { content: untrustedData({ error: 'SEMANTIC_ONE_CARD_PER_ROUND' }), is_error: true };
             } else if (toolName === 'unknown') {
               output = { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
             } else if (call.name === 'visual_search') {
@@ -472,7 +521,7 @@ export class ChatService {
                 delegated += 1;
                 output = await this.delegate.execute(call.input, { userId: ctx.userId, operationId: ctx.operationId, lease: ctx.lease, signal: ctx.signal });
               }
-            } else if (call.name.startsWith('propose_') && cardTaken(turnCards)) {
+            } else if (call.name.startsWith('propose_') && (pendingPlanCard || cardTaken(turnCards))) {
               // Y1: one change card per turn. The first card stays; this call is not executed.
               output = { content: untrustedData({ error: 'ONE_CARD_PER_TURN', hint: ONE_CARD_HINT }), is_error: true };
             } else {
@@ -484,11 +533,62 @@ export class ChatService {
             if (isFatalToolError(error)) fatalToolError = error;
             output = { content: untrustedData({ error: 'TOOL_FAILED' }), is_error: true };
           }
+          const placement = output.placement;
+          const rearranged = placement?.kind === 'rearrange' ? placement : undefined;
+          const candidate = rearranged?.planProposal;
+          const planAttempt = candidate && ctx.userId && !output.is_error && toolName === 'propose_rearrange'
+            && rearranged?.designVersion === candidate.designVersion
+            ? startPlanCardAttempt(toolRoundMessageId, candidate, { ...turnOf(ctx), designId: rearranged?.designId })
+            : undefined;
+          if (semantic && (correctionRound || (toolName === 'propose_rearrange' && placement?.kind === 'rearrange' && !output.is_error))) {
+            // Additional calls in the same tool batch cannot replace the card or create another retry.
+            if (!examined && toolName === 'propose_rearrange') {
+              examined = true;
+              let decision: Awaited<ReturnType<SemanticCorrectionTurn['inspect']>> = { kind: 'clarify', failures: [] };
+              if (!output.is_error && placement?.kind === 'rearrange' && ctx.userId && ctx.userRequest
+                  && ctx.designId === placement.designId && (!candidate || planAttempt) && (!correctionRound || planAttempt)) {
+                const originalRequest = ctx.userRequest;
+                const ownerId = ctx.userId;
+                decision = await semantic.turn.inspect(placement, toolRoundMessageId, async () => {
+                  const read = await this.tools.execute('get_my_design', { designId: placement.designId }, ownerId, ctx.interaction, { semanticRead: true });
+                  const scene = read.is_error ? undefined : semanticSceneOf(read.content);
+                  if (!scene) return unavailableSemanticCheck('SEMANTIC_CONTEXT_UNAVAILABLE');
+                  return assessCard(originalRequest, placement, scene, async (request) => {
+                    const status = await this.credits.status(ownerId);
+                    const remaining = status.remainingMicroUsd < semantic.budget.remaining ? status.remainingMicroUsd : semantic.budget.remaining;
+                    if (remaining <= 0n || !semantic.budget.begin('verifier')) throw new Error('Semantic verification limit');
+                    const worst = aiCostMicroUsd(ctx.model, { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 80_000, outputTokens: request.maxTokens ?? 4000 });
+                    await this.limits.assertUserMonthlyBudget(ownerId, worst, status.monthlyCostCapMicroUsd);
+                    const verification = await this.ai.streamChat({
+                      ...request, feature: 'chat', model: ctx.model, userId: ownerId, operationId: ctx.operationId, lease: ctx.lease,
+                      signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(20_000)]), maxCostMicroUsd: remaining,
+                      beforeProviderRequest: semantic.budget.providerRequest,
+                    });
+                    semantic.budget.costMicroUsd += verification.costMicroUsd;
+                    return verification;
+                  }, semantic.remembered);
+                });
+              }
+              if (decision.kind === 'accept') correctedCard = Boolean(decision.parentAttemptId && rejectedPlanAttempt);
+              else {
+                const retry = decision.kind === 'retry' && Boolean(planAttempt);
+                if (retry) rejectedPlanAttempt = planAttempt;
+                else semanticStop = true;
+                output = { content: untrustedData({ error: retry ? 'SEMANTIC_CORRECTION_REQUIRED' : 'SEMANTIC_CLARIFICATION_REQUIRED',
+                  failures: decision.failures.map(({ category, code, actionId, requirementId }) => ({ category, code, actionId, requirementId })) }), is_error: true };
+              }
+            }
+          }
+
+          if (candidate && !output.is_error) {
+            pendingPlanCard = planAttempt ? storePlanCard(planAttempt, rearranged?.note, rejectedPlanAttempt, Boolean(semantic)) : undefined;
+            if (!pendingPlanCard) output = { content: untrustedData({ error: 'PLAN_CARD_NOT_ISSUED' }), is_error: true };
+          }
           results.push({ type: 'tool_result', tool_use_id: call.id, content: output.content, ...(output.is_error ? { is_error: true } : {}) });
           for (const product of output.products ?? []) products.set(product.id, product);
           if (output.map) turnMap = output.map;
           if (ctx.userId && !output.is_error) {
-            if (output.placement) turnCards.placement = output.placement;
+            if (output.placement && !candidate) turnCards.placement = output.placement;
             if (output.fit) turnCards.fit = output.fit;
             if (output.budget) turnCards.budget = output.budget;
             if (output.inquiry) turnCards.inquiries = mergeDesignCards(turnCards, { inquiries: [output.inquiry] }).inquiries;
@@ -503,8 +603,10 @@ export class ChatService {
           await this.save(ctx, [{ type: 'text', text: 'Yanıt kesildi.' }], undefined, true);
           return;
         }
+        if (semanticStop || (correctionRound && !correctedCard)) { await clarify(); return; }
         rounds += 1; continue;
       }
+      if (correctionRound) { await clarify(); return; }
       if (calls.length) throw new ChatError('CHAT_FAILED');
       const text = textOf(result.message.content);
       if (!text.trim() && wrapUp) {
@@ -515,15 +617,24 @@ export class ChatService {
       }
       if (!text.trim()) throw new ChatError('CHAT_FAILED');
       if (!partial && text) ctx.emit({ event: 'delta', data: { text } });
-      const lastMessageId = await this.save(ctx, result.message.content, result, false);
+      const lastMessageId = await this.save(ctx, pendingPlanCard ? [...result.message.content, pendingPlanCard] : result.message.content, result, false);
       ctx.emit({ event: 'products', data: { items: referencedProducts(text, products.values()) } });
-      if (turnCards.placement) ctx.emit({ event: 'placement', data: turnCards.placement });
+      const placement = pendingPlanCard ? issuedPlanCardOf([pendingPlanCard], lastMessageId) : turnCards.placement;
+      if (placement) ctx.emit({ event: 'placement', data: placement });
       if (turnCards.fit) ctx.emit({ event: 'fit', data: turnCards.fit });
       if (turnCards.budget) ctx.emit({ event: 'budget', data: turnCards.budget });
       for (const inquiry of turnCards.inquiries ?? []) ctx.emit({ event: 'inquiry', data: inquiry });
       if (turnCards.modular) ctx.emit({ event: 'modular', data: turnCards.modular });
       if (turnMap?.locations.length) ctx.emit({ event: 'map', data: turnMap });
       await this.finish(ctx, lastMessageId); return;
+    } } finally {
+      if (semantic) {
+        const budget = semantic.budget;
+        const ledger = await this.usage.operationUsage(ctx.operationId).catch(() => undefined);
+        this.logger.log({ code: 'SEMANTIC_TURN_USAGE', plannerCalls: budget.planner, verifierCalls: budget.verifier,
+          correctionCalls: budget.correction, httpRequests: budget.http, confirmationRequests: budget.confirmations,
+          costMicroUsd: (ledger?.costMicroUsd ?? budget.costMicroUsd).toString(), ms: Math.round(performance.now() - budget.started) });
+      }
     }
   }
 

@@ -9714,6 +9714,7 @@
           "PLAN_EXECUTOR_DISABLED": "Koordineli taşımalar henüz kullanılamıyor. Mobilyaların yerinde kaldı.",
           "PLAN_VETO": "Plan söylediğin bir şeye aykırı (örneğin taşıma dediğin bir eşya), bu yüzden hiçbir şey taşınmadı.",
           "PLAN_INVALID": "Plan geçerli değil, bu yüzden hiçbir şey taşınmadı.",
+          "PLAN_CARD_INVALID": "Bu plan kartı doğrulanamadı. Asistandan yeni bir plan hazırlamasını iste.",
           "PLAN_ITEM_UNKNOWN": "Eşyalardan biri artık tasarımda yok, bu yüzden hiçbir şey taşınmadı.",
           "PLAN_DESIGN_MISMATCH": "Bu plan başka bir tasarıma ait, bu yüzden hiçbir şey taşınmadı.",
           "PLAN_FIELD_FORBIDDEN": "Plan geçerli değil, bu yüzden hiçbir şey taşınmadı.",

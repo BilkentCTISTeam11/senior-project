@@ -1,4 +1,11 @@
 import { describeLive, liveAi, liveConfig, printTable } from './guard';
+import { scoreS32 } from './renoda-s32-score';
+import { assessCard, semanticSceneOf, SEMANTIC_RETRY } from '../../src/ai/chat/semantic-chat';
+import { SemanticCorrectionTurn } from '../../src/ai/chat/semantic-correction';
+import { issuedPlanCardOf, startPlanCardAttempt, storePlanCard } from '../../src/ai/propose/plan-card-integrity';
+import type { Placement } from '../../src/ai/chat/chat.events';
+import { s32Cases } from './renoda-s32-cases';
+import { withS32Ledger } from './s32-ledger';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -58,7 +65,7 @@ import {
  */
 Logger.overrideLogger(['error']);
 const PHASE = process.env.EVAL_PHASE ?? 'check';
-if (!['check', 'dry', 'full'].includes(PHASE)) throw new Error('EVAL_PHASE must be check, dry or full');
+if (!['check', 'dry', 'full', 's32-baseline', 's32-compare', 's32-replay'].includes(PHASE)) throw new Error('EVAL_PHASE must be check, dry or full');
 process.env.AI_TARGETED_MOVE = '1';
 process.env.AI_ACTION_PLAN_EXECUTOR = 'on';
 const OUT = process.env.RENODA_EVAL_OUT ?? '/tmp/renoda-s2-4/live';
@@ -66,6 +73,11 @@ const TOTAL_FILE = process.env.RENODA_EVAL_TOTAL ?? '/tmp/renoda-s2-4/ledger-tot
 const EVAL_USER = 'plan-eval';
 const SONNET = 'claude-sonnet-5-5';
 const MAX_TOKENS = 4000;
+const S32_BASELINE = PHASE === 's32-baseline';
+const S32_COMPARE = PHASE === 's32-compare';
+const S32_REPLAY = PHASE === 's32-replay';
+const FIXTURE_SOURCE = { conversationId: '00000000-0000-4000-8000-000000000101', messageId: '00000000-0000-4000-8000-000000000102' };
+const FIRST = '00000000-0000-4000-8000-000000000103', SECOND = '00000000-0000-4000-8000-000000000104', ASSISTANT = '00000000-0000-4000-8000-000000000105';
 
 // ================================================ world: the real chat tools on fake ports ================================================
 const productKeyOfId = (() => { const m = new Map<string, string>(); for (const key of Object.keys(CATEGORY)) m.set(productIdOf(key), key); return m; })();
@@ -133,7 +145,7 @@ async function buildRequest(c: PlanEvalCase, lang: Lang): Promise<Built> {
 
 // ================================================ API side: fake ports, real service ================================================
 const OK_EVAL = async () => ({ validation: { ok: true, issues: [], clearances: [] }, cost: { currency: 'TRY', surfaceLines: [], lines: [], vendors: [], total: 0, itemCount: 0, unpriced: [] }, dims: productDimsOf() });
-function apiWorld(c: PlanEvalCase) {
+function apiWorld(c: PlanEvalCase, issued?: { userText: string; block: unknown; parent?: string }) {
   const scene = sceneOf(c);
   const design = { id: DESIGN_ID, roomId: scene.roomId, version: c.version, scene };
   const designs = {
@@ -151,7 +163,11 @@ function apiWorld(c: PlanEvalCase) {
   const limits = { assertDailyOperations: vi.fn(async () => undefined), assertUserMonthlyBudget: vi.fn(async () => undefined) };
   const candidates = { pinnedFor: vi.fn(async () => []) };
   const pipeline = { run: vi.fn(async () => { throw new Error('S1 pipeline reached: that would be a second paid request'); }) };
-  const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn() } };
+  const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn() },
+    ...(issued ? { aiChatMessage: { findFirst: vi.fn(async ({ where }: { where: { id: string; role: string } }) =>
+      where.id === FIXTURE_SOURCE.messageId && where.role === 'user' ? { content: [{ type: 'text', text: issued.userText }] }
+        : where.id === ASSISTANT && where.role === 'assistant' ? { content: [issued.block] }
+          : where.id === issued.parent && where.role === 'assistant' ? { content: [{ type: 'tool_use', name: 'propose_rearrange' }] } : null) } } : {}) };
   const homes = { contextForRoom: vi.fn(async () => null) };
   const service = new AiProposeService(
     designs as never, entitlements as never, candidates as never, leases as never, usage as never, limits as never,
@@ -528,7 +544,10 @@ async function runOne(item: PlanItem): Promise<RunRecord> {
       feature: 'chat', model, userId: EVAL_USER, operationId: `plan-${newOperationId().slice(5)}`.slice(0, 100), system: built.system, stableSystemBlocks: 1,
       messages: built.messages, tools: built.tools, effort: 'medium', maxTokens: MAX_TOKENS,
     };
-    const result = await client.streamChat(request);
+    const result = S32_BASELINE
+      ? await withS32Ledger(join(OUT, 'provider-ledger.json'), item.key, 'planner', model, MAX_TOKENS, () => client.streamChat(request),
+          () => usage.rows.reduce((sum, row) => sum + Number(row.costMicroUsd ?? 0n), 0))
+      : await client.streamChat(request);
     providerMs = result.durationMs; stopReason = result.message.stop_reason ?? null;
     reply = {
       calls: result.message.content.flatMap((b) => (b.type === 'tool_use' ? [{ name: b.name, input: b.input }] : [])),
@@ -768,7 +787,7 @@ function payloadOfText(message: MessageParam): string {
 }
 
 // ================================================ LIVE (paid; dry = first 2, full = all pending; own cap 24 / USD 0.55) ================================================
-(PHASE === 'check' ? describe.skip : describeLive)('plan semantics: live', () => {
+(PHASE === 'check' || S32_BASELINE || S32_COMPARE || S32_REPLAY ? describe.skip : describeLive)('plan semantics: live', () => {
   it('runs the pending requests, appends JSONL and writes the summary', async () => {
     liveAi();
     process.env.AI_LIVE_MAX_USD ??= String(HARD_CAP_USD);
@@ -804,4 +823,141 @@ function payloadOfText(message: MessageParam): string {
     writeFileSync(join(OUT, `summary-${PHASE}.md`), summaryMarkdown(readRecords(), { phase: PHASE, cumulative: own, total: tot }));
     expect(ran).toBeLessThanOrEqual(todo.length);
   }, 3_600_000);
+});
+
+(S32_BASELINE ? describeLive : describe.skip)('S3.2 baseline', () => {
+  it('records the frozen first attempts only', async () => {
+    liveAi();
+    if (OUT !== '/tmp/renoda-s3-2/live') throw new Error('S3.2 requires its one cumulative output directory');
+    mkdirSync(OUT, { recursive: true });
+    const path = join(OUT, 'runs-s32-baseline.jsonl');
+    const done = new Set(existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line).key) : []);
+    for (const item of s32Cases) {
+      if (done.has(item.key)) continue;
+      const result = await runOne(item);
+      appendFileSync(path, JSON.stringify(result) + '\n');
+      if (result.error) break;
+    }
+  }, 300_000);
+});
+
+type Rearrange = Extract<Placement, { kind: 'rearrange' }>;
+async function resolveS32(built: Built, userText: string, input: unknown) {
+  const r = await built.kit.design.execute('propose_rearrange', { designId: DESIGN_ID, ...((input ?? {}) as Record<string, unknown>) },
+    EVAL_USER, built.interaction, { userRequest: userText, source: FIXTURE_SOURCE });
+  return { card: r.placement?.kind === 'rearrange' && !r.is_error ? r.placement : undefined, detail: payloadOf(r.content) };
+}
+
+async function execS32(item: PlanItem, card: Rearrange | undefined, parent?: Rearrange, modelAssessed = Boolean(parent)) {
+  const userText = item.case.brief[item.lang]!;
+  if (!card?.planProposal) return null;
+  const attempt = startPlanCardAttempt(parent ? SECOND : FIRST, card.planProposal, { userRequest: userText, source: FIXTURE_SOURCE, designId: DESIGN_ID });
+  const parentAttempt = parent?.planProposal ? startPlanCardAttempt(FIRST, parent.planProposal, { userRequest: userText, source: FIXTURE_SOURCE, designId: DESIGN_ID }) : undefined;
+  const block = attempt && storePlanCard(attempt, card.note, parentAttempt, modelAssessed);
+  const issued = block && issuedPlanCardOf([block], ASSISTANT);
+  if (!issued) return { error: 'fixture could not issue' };
+  const { service } = apiWorld(item.case, { userText, block, ...(parentAttempt ? { parent: FIRST } : {}) });
+  try {
+    const value = await service.propose(EVAL_USER, DESIGN_ID, {
+      requestKey: 's32-eval-key', brief: 'plan', baseVersion: item.case.version,
+      mode: 'PLACE_ONLY', allowMoveManual: true, plan: issued.planProposal,
+      ...(item.case.heading !== undefined ? { viewHeadingRad: item.case.heading } : {}),
+    } as ProposeDto);
+    const scene = posesOf(value.scene), start = posesOf(sceneOf(item.case));
+    const unauthorizedMovement = Object.keys(start).some(id => !item.case.expect.actions.some(action => action.target === id)
+      && JSON.stringify(start[id]) !== JSON.stringify(scene[id]));
+    return { outcome: value.plan?.outcome, applicable: value.plan?.applicable, approval: value.plan?.requiresApproval, unauthorizedMovement,
+      measurements: measureGeo(item.case, item.case.expect.geo, scene, value.scene),
+      safe: sceneIssues(asPlanCase(item.case), scene).length === 0 };
+  } catch (e) { return { error: (e as { response?: { code?: string } }).response?.code ?? (e as Error).name }; }
+}
+
+(S32_COMPARE ? describeLive : describe.skip)('S3.2 matched comparison', () => {
+  it('verifies recorded first attempts and permits one eligible correction', async () => {
+    liveAi();
+    if (OUT !== '/tmp/renoda-s3-2/live') throw new Error('S3.2 requires its one cumulative output directory');
+    const read = (path: string) => readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as RunRecord);
+    const baseline = read(join(OUT, 'runs-s32-baseline.jsonl'));
+    const archived = read(join(__dirname, '../../../../docs/evals/live-plan-2026-12-05/runs-full.jsonl'));
+    const matched = s32Cases.map(item => ({ item, cohort: 'matched', raw: baseline.find(r => r.key === item.key)?.rawInput }));
+    const challenges = (['C14:tr', 'C14:en'] as const).map(key => ({ item: s32Cases.find(i => i.key === key)!, cohort: 'archive', raw: archived.find(r => r.key === key)?.rawInput }));
+    const qty = matched.find(x => x.item.key === 'C05:en');
+    if (qty?.raw) {
+      const input = structuredClone(qty.raw) as { actions: { destination: { distanceM: number }[] }[] };
+      // Both values remain in the authorization multiset. Only their action attribution changes.
+      const left = input.actions[0]!.destination[0]!, right = input.actions[1]!.destination[0]!;
+      [left.distanceM, right.distanceM] = [right.distanceM, left.distanceM];
+      challenges.push({ item: qty.item, cohort: 'scripted', raw: input });
+    }
+    const file = join(OUT, 'runs-s32-compare.jsonl');
+    const done = new Set(existsSync(file) ? read(file).map(r => r.key) : []);
+    for (const { item, cohort, raw } of [...matched, ...challenges]) {
+      const key = cohort + ':' + item.key;
+      if (done.has(key) || !raw) continue;
+      const started = performance.now();
+      const built = await buildRequest(item.case, item.lang);
+      const userText = item.case.brief[item.lang]!;
+      const { card, detail } = await resolveS32(built, userText, raw);
+      const first = { ...scoreS32(item, card), executed: await execS32(item, card), resolverError: detail.error };
+      const record = (rest: object) => appendFileSync(file, JSON.stringify({ key, cohort, first, ms: Math.round(performance.now() - started), ...rest }) + '\n');
+      if (!card) { record({ status: 'deterministic_refusal' }); continue; }
+      const view = await built.kit.design.execute('get_my_design', { designId: DESIGN_ID }, EVAL_USER, built.interaction, { semanticRead: true });
+      const scene = semanticSceneOf(view.content);
+      if (!scene) { record({ status: 'context_unavailable' }); continue; }
+      const config = liveConfig(), model = config.chat.balanced;
+      const send = (phase: 'verifier' | 'correction' | 'reverification', request: Pick<AiChatRequest, 'system' | 'messages' | 'tools' | 'effort' | 'maxTokens' | 'outputSchema'>) => {
+        const usage = new RecordingUsage();
+        return withS32Ledger(join(OUT, 'provider-ledger.json'), key, phase, model, request.maxTokens ?? MAX_TOKENS,
+          () => new AiClient(config, usage as unknown as AiUsageService, new AiLeaseService(config, new MemoryLeaseStore())).streamChat({
+            ...request, feature: 'chat', model, userId: EVAL_USER, operationId: `s32-${newOperationId().slice(5)}`,
+          }), () => usage.rows.reduce((total, row) => total + Number(row.costMicroUsd ?? 0n), 0));
+      };
+      const turn = new SemanticCorrectionTurn();
+      const previous = {};
+      const verdict = await turn.inspect(card, FIRST, () => assessCard(userText, card, scene, request => send('verifier', request), previous));
+      const verified = verdict.kind === 'accept';
+      const second = { status: verdict.kind, score: scoreS32(item, verified ? card : undefined), ...('failures' in verdict ? { failures: verdict.failures } : {}) };
+      if (verdict.kind !== 'retry' || !card.planProposal || !turn.startCorrection()) { record({ second, corrected: null }); continue; }
+      try {
+        const attemptTool = 'toolu_s32_first';
+        const result = await send('correction', {
+          system: [...built.system, { type: 'text', text: SEMANTIC_RETRY }],
+          messages: [...built.messages, toolUse(attemptTool, 'propose_rearrange', raw), toolResult(attemptTool,
+            JSON.stringify({ error: 'SEMANTIC_CORRECTION_REQUIRED', failures: verdict.failures }), true)],
+          tools: built.tools, effort: 'medium', maxTokens: 2400,
+        });
+        const use = result.message.content.find(b => b.type === 'tool_use' && b.name === 'propose_rearrange');
+        const next = use?.type === 'tool_use' ? (await resolveS32(built, userText, use.input)).card : undefined;
+        if (!next?.planProposal) { record({ second, corrected: null, correctionOutcome: 'no_structured_replacement' }); continue; }
+        const corrected = await turn.inspect(next, SECOND, () => assessCard(userText, next, scene, request => send('reverification', request), previous));
+        record({ second, corrected: scoreS32(item, corrected.kind === 'accept' ? next : undefined),
+          correctionOutcome: corrected.kind, correctionFailures: 'failures' in corrected ? corrected.failures : [],
+          executed: corrected.kind === 'accept' ? await execS32(item, next, card) : null });
+      } catch (e) { record({ second, corrected: null, correctionOutcome: (e as { code?: string }).code ?? 'provider_or_budget' }); }
+    }
+  }, 300_000);
+});
+
+(S32_REPLAY ? describe : describe.skip)('S3.2 offline replay', () => {
+  it('measures the frozen movements on the actual returned scene independently', async () => {
+    expect(OUT).toBe('/tmp/renoda-s3-2/live');
+    const lines = (file: string) => readFileSync(join(OUT, file), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    const first = lines('runs-s32-baseline.jsonl'), compared = lines('runs-s32-compare.jsonl');
+    const result = [];
+    for (const item of s32Cases) {
+      const raw = first.find(r => r.key === item.key)?.rawInput;
+      const built = await buildRequest(item.case, item.lang);
+      const { card } = await resolveS32(built, item.case.brief[item.lang]!, raw);
+      const accepted = compared.some(r => r.key === 'matched:' + item.key && r.second?.status === 'accept');
+      result.push({ key: item.key, score: scoreS32(item, card), first: await execS32(item, card),
+        verified: accepted ? await execS32(item, card, undefined, true) : null });
+    }
+    const applied = result.filter(r => r.first && 'outcome' in r.first);
+    expect(applied.length).toBeGreaterThan(0);
+    for (const r of applied) {
+      expect(r.first).toMatchObject({ safe: true, unauthorizedMovement: false });
+      if (r.verified) expect(r.verified).toMatchObject({ safe: true, unauthorizedMovement: false });
+    }
+    writeFileSync(join(OUT, 's32-execution-replay.json'), JSON.stringify(result, null, 2));
+  }, 30_000);
 });

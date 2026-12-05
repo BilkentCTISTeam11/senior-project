@@ -15,7 +15,8 @@ import { proposalInputHash } from './input-hash';
 import { NotFoundException } from '@nestjs/common';
 import { BASE_VERSION as PLAN_VERSION, RA, SCENE_ROOM_ID, productDimsOf, roomDocumentOf, sceneOf } from '../../../test/placement-bench/renoda-bench/plan-cases';
 import type { PlanProposal } from './plan-proposal';
-import { CONV_SOURCE, chatMessages, chatRow } from '../../../test/placement-bench/renoda-bench/s31-chat-fixture';
+import { issuedPlanCardOf, storePlanCard } from './plan-card-integrity';
+import { CONV_SOURCE, chatRow, type FakeChatRow } from '../../../test/placement-bench/renoda-bench/s31-chat-fixture';
 
 const world = new World();
 const roomId = uuid(1);
@@ -36,7 +37,9 @@ type PlanLimits = { aiDailyAttempts: number; aiMonthlyCostCapCents: number };
 const FREE: PlanLimits = { aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 };
 const PREMIUM: PlanLimits = { aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 };
 
-function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown; homeCtx?: unknown; designScene?: typeof scene; designRoomId?: string; ownedError?: Error; chat?: ReturnType<typeof chatRow>[] } = {}) {
+type CardChatRow = FakeChatRow & { content?: unknown[]; truncated?: boolean };
+
+function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown; homeCtx?: unknown; designScene?: typeof scene; designRoomId?: string; ownedError?: Error; chat?: CardChatRow[] } = {}) {
   const order: string[] = [];
   const design = { id: designId, roomId: opts.designRoomId ?? roomId, version: opts.design?.version ?? 3, scene: opts.designScene ?? scene };
   const designs = {
@@ -67,7 +70,13 @@ function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInL
   };
   const candidates = { pinnedFor: vi.fn(async () => { order.push('pinned'); return opts.pinned ?? []; }) };
   const pipeline = { run: vi.fn(async (_input: PipelineInput) => { order.push('run'); return (opts.run ?? (async () => core()))(); }) };
-  const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn(), findUnique: vi.fn(async () => null) }, aiChatMessage: chatMessages(opts.chat ?? []) };
+  const aiChatMessage = { findFirst: vi.fn(async ({ where }: { where: { id: string; conversationId: string; role: string; truncated?: boolean; conversation: { id: string; userId: string; deletedAt: null } } }) => {
+    const row = opts.chat?.find((r) => r.id === where.id && r.conversationId === where.conversationId && r.role === where.role
+      && r.conversationId === where.conversation.id && r.userId === where.conversation.userId && r.deletedAt === where.conversation.deletedAt
+      && (where.truncated === undefined || (r.truncated ?? false) === where.truncated));
+    return row ? { content: row.content ?? [{ type: 'text', text: row.text }] } : null;
+  }) };
+  const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn(), findUnique: vi.fn(async () => null) }, aiChatMessage };
   const homes = { contextForRoom: vi.fn(async (_roomId: string) => opts.homeCtx ?? null) };
   const service = new AiProposeService(
     designs as never, entitlements as never, candidates as never, leases as never, usage as never, limits as never,
@@ -633,14 +642,31 @@ describe('AiProposeService.propose with a coordinated plan (S2.3)', () => {
   ];
   const planScene = sceneOf({ items: planItems });
   const west = (distanceM: number) => ({ kind: 'displacement' as const, direction: 'west' as const, frame: 'world' as const, distanceM });
-  const planOf = (over: Partial<PlanProposal> = {}): PlanProposal => ({
-    designId, designVersion: PLAN_VERSION, userRequest: 'Move one armchair 50 cm west and the other 50 cm west.', source: { ...CONV_SOURCE },
+  const attemptId = uuid(80);
+  const assistantMessageId = uuid(81);
+  const parentAttemptId = uuid(82);
+  const candidateOf = (over: Partial<PlanProposal> = {}): PlanProposal & { source: typeof CONV_SOURCE } => ({
+    designId, designVersion: PLAN_VERSION, userRequest: 'Move one armchair 50 cm west and the other 50 cm west.',
     actions: [{ id: 'a1', targetId: 'chair-1', mode: 'move', destination: [west(0.5)] }, { id: 'a2', targetId: 'chair-2', mode: 'move', destination: [west(0.5)] }], ...over,
+    source: { ...CONV_SOURCE },
   });
+  const issued = (over: Partial<PlanProposal> = {}, corrected = false, assessed = false) => {
+    const proposal = candidateOf(over);
+    const parent = corrected ? { attemptId: parentAttemptId, proposal: candidateOf() } : undefined;
+    const content = [{ type: 'text', text: 'Plan ready.' }, storePlanCard({ attemptId, proposal }, undefined, parent, assessed)];
+    const plan = issuedPlanCardOf(content, assistantMessageId)!.planProposal;
+    const rows: CardChatRow[] = [
+      chatRow(proposal.userRequest, { userId: 'u1' }),
+      { ...chatRow('', { id: assistantMessageId, role: 'assistant', userId: 'u1' }), content },
+      ...(corrected ? [{ ...chatRow('', { id: parentAttemptId, role: 'assistant', userId: 'u1' }), content: [{ type: 'tool_use', name: 'propose_rearrange', id: 'first' }] }] : []),
+    ];
+    return { plan, rows };
+  };
+  const planOf = (over: Partial<PlanProposal> = {}) => issued(over).plan;
   const planDto = (over: Partial<ProposeDto> = {}): ProposeDto => ({ requestKey: 'plan-1', baseVersion: PLAN_VERSION, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan: planOf(), ...over });
-  const makePlan = (extra: { evaluate?: () => unknown; ownedError?: Error; chat?: ReturnType<typeof chatRow>[] } = {}) => make({
-    chat: extra.chat ?? [chatRow(planOf().userRequest, { userId: 'u1' })],
-    design: { version: PLAN_VERSION }, designScene: planScene, designRoomId: SCENE_ROOM_ID, room: roomDocumentOf(RA),
+  const makePlan = (extra: { evaluate?: () => unknown; ownedError?: Error; chat?: CardChatRow[]; designVersion?: number } = {}) => make({
+    chat: extra.chat ?? issued().rows,
+    design: { version: extra.designVersion ?? PLAN_VERSION }, designScene: planScene, designRoomId: SCENE_ROOM_ID, room: roomDocumentOf(RA),
     evaluate: extra.evaluate ?? (async () => ({ validation: { ok: true, issues: [], clearances: [] }, cost: { currency: 'TRY', surfaceLines: [], lines: [], vendors: [], total: 0, itemCount: 0, unpriced: [] }, dims: productDimsOf() })),
     ...(extra.ownedError ? { ownedError: extra.ownedError } : {}),
   });
@@ -687,9 +713,82 @@ describe('AiProposeService.propose with a coordinated plan (S2.3)', () => {
       await first.service.propose('u1', designId, planDto());
       const hashOf = (h: typeof first) => (h.entitlements.aiProposalReceipt.mock.calls[0]![1] as { inputHash: string }).inputHash;
       const please = 'Move one armchair 50 cm west and the other 50 cm west please.';
-      const second = makePlan({ chat: [chatRow(please, { userId: 'u1' })] });
-      await second.service.propose('u1', designId, planDto({ plan: planOf({ userRequest: please }) }));
+      const other = issued({ userRequest: please });
+      const second = makePlan({ chat: other.rows });
+      await second.service.propose('u1', designId, planDto({ plan: other.plan }));
       expect(hashOf(first)).not.toEqual(hashOf(second));
+    });
+  });
+
+  it('rejects any change to the issued plan before evaluation or allowance consumption', async () => {
+    await withFlag('on', async () => {
+      const { plan, rows } = issued({ unsupported: ['in the corner'], deferred: ['paint the wall'], keepItemIds: ['lamp-1'] });
+      const h = makePlan({ chat: rows });
+      const mutations: PlanProposal[] = [
+        { ...plan, designId: uuid(90) },
+        { ...plan, designVersion: PLAN_VERSION + 1 },
+        { ...plan, unsupported: undefined },
+        { ...plan, deferred: undefined },
+        { ...plan, keepItemIds: ['table-1'] },
+        { ...plan, actions: [...plan.actions].reverse() },
+        { ...plan, actions: plan.actions.map((action) => ({ ...action, targetId: 'lamp-1', destination: [west(0.2)], jointWith: ['a2'] })) },
+        { ...plan, source: { ...plan.source, attemptId: uuid(91) } },
+        { ...plan, source: { ...plan.source, parentAttemptId: uuid(92) } },
+      ];
+      for (const tampered of mutations) {
+        await expect(h.service.propose('u1', designId, planDto({ plan: tampered }))).rejects.toMatchObject({ response: { code: 'PLAN_CARD_MISMATCH' } });
+      }
+      expect(h.designs.evaluate).not.toHaveBeenCalled();
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+      expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled();
+    });
+  });
+
+  it('fails closed for an unissued card, an inaccessible assistant message, or another turn with identical text', async () => {
+    await withFlag('on', async () => {
+      const { plan, rows } = issued();
+      await expect(makePlan().service.propose('u1', designId, planDto({ plan: { ...plan, source: CONV_SOURCE } }))).rejects.toMatchObject({ response: { code: 'PLAN_CARD_UNBOUND' } });
+      for (const rowsOfCase of [[rows[0]!], [rows[0]!, { ...rows[1]!, truncated: true }], [rows[0]!, { ...rows[1]!, userId: 'u2' }]]) {
+        await expect(makePlan({ chat: rowsOfCase }).service.propose('u1', designId, planDto({ plan }))).rejects.toMatchObject({ response: { code: 'PLAN_CARD_UNBOUND' } });
+      }
+      const next = chatRow(plan.userRequest, { id: uuid(91), userId: 'u1' });
+      const fromNext = { ...plan, source: { ...plan.source, messageId: next.id } };
+      await expect(makePlan({ chat: [...rows, next] }).service.propose('u1', designId, planDto({ plan: fromNext }))).rejects.toMatchObject({ response: { code: 'PLAN_CARD_MISMATCH' } });
+    });
+  });
+
+  it('binds a corrected card to its persisted rejected planning round', async () => {
+    await withFlag('on', async () => {
+      const { plan, rows } = issued({}, true);
+      expect(plan.source.parentAttemptId).toBe(parentAttemptId);
+      await expect(makePlan({ chat: rows }).service.propose('u1', designId, planDto({ plan }))).resolves.toMatchObject({ plan: { applicable: true } });
+      await expect(makePlan({ chat: rows.slice(0, 2) }).service.propose('u1', designId, planDto({ plan }))).rejects.toMatchObject({ response: { code: 'PLAN_CARD_UNBOUND' } });
+    });
+  });
+
+  it('a model-assessed correction retains deferred work and still requires explicit approval', async () => {
+    await withFlag('on', async () => {
+      const { plan, rows } = issued({ deferred: ['paint the wall blue'] }, true, true);
+      const outcome = await makePlan({ chat: rows }).service.propose('u1', designId, planDto({ plan }));
+      expect(outcome.plan).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true,
+        residual: [{ text: 'paint the wall blue', status: 'deferred' }] });
+      const actions = outcome.plan?.actions ?? [];
+      expect(actions.length).toBe(2);
+      for (const action of actions) expect(action.attribution).toEqual({ direction: 'model_attributed', quantity: 'model_attributed' });
+    });
+  });
+
+  it('replays an exact receipt after the stored chat has been deleted', async () => {
+    await withFlag('on', async () => {
+      const { plan, rows } = issued();
+      const h = makePlan({ chat: rows });
+      const body = planDto({ plan });
+      const first = await h.service.propose('u1', designId, body);
+      rows.splice(0);
+      h.prisma.aiChatMessage.findFirst.mockClear();
+      await expect(h.service.propose('u1', designId, body)).resolves.toMatchObject({ replayed: true, proposalId: first.proposalId });
+      expect(h.prisma.aiChatMessage.findFirst).not.toHaveBeenCalled();
+      expect(h.entitlements.consumeAiProposal).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -707,8 +806,9 @@ describe('AiProposeService.propose with a coordinated plan (S2.3)', () => {
   it('stale version: existing 409 VERSION_CONFLICT; a proposal version that differs: 409 PLAN_STALE; wrong designId: 400', async () => {
     await withFlag('on', async () => {
       await expect(makePlan().service.propose('u1', designId, planDto({ baseVersion: PLAN_VERSION - 1 }))).rejects.toMatchObject({ response: { code: 'VERSION_CONFLICT' } });
-      await expect(makePlan().service.propose('u1', designId, planDto({ plan: planOf({ designVersion: PLAN_VERSION - 1 }) }))).rejects.toMatchObject({ response: { code: 'PLAN_STALE' } });
-      await expect(makePlan().service.propose('u1', designId, planDto({ plan: planOf({ designId: uuid(99) }) }))).rejects.toMatchObject({ response: { code: 'PLAN_DESIGN_MISMATCH' } });
+      await expect(makePlan({ designVersion: PLAN_VERSION + 1 }).service.propose('u1', designId, planDto({ baseVersion: PLAN_VERSION + 1 }))).rejects.toMatchObject({ response: { code: 'PLAN_STALE' } });
+      const other = issued({ designId: uuid(99) });
+      await expect(makePlan({ chat: other.rows }).service.propose('u1', designId, planDto({ plan: other.plan }))).rejects.toMatchObject({ response: { code: 'PLAN_DESIGN_MISMATCH' } });
     });
   });
 
@@ -731,7 +831,8 @@ describe('AiProposeService.propose with a coordinated plan (S2.3)', () => {
 
   it('unsupported text (S3.1, was: a whole-plan unsupported refusal): the executable actions run, the outcome is partial and needs approval, the text is residual and never satisfied', async () => {
     await withFlag('on', async () => {
-      const out = await makePlan().service.propose('u1', designId, planDto({ plan: planOf({ unsupported: ['in the corner'] }) }));
+      const card = issued({ unsupported: ['in the corner'] });
+      const out = await makePlan({ chat: card.rows }).service.propose('u1', designId, planDto({ plan: card.plan }));
       expect(out.plan).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true, residual: [{ text: 'in the corner', status: 'unsupported' }] });
       expect(out.intentOutcome?.status).toBe('partial');
     });
@@ -740,11 +841,11 @@ describe('AiProposeService.propose with a coordinated plan (S2.3)', () => {
   it('a partial plan: scene returned, intent status partial, requires approval', async () => {
     await withFlag('on', async () => {
       const partialText = 'Move one armchair 50 cm west and put the other 12 m from the coffee table.';
-      const partial = planOf({
+      const partial = issued({
         userRequest: partialText,
         actions: [{ id: 'a1', targetId: 'chair-1', mode: 'move', destination: [west(0.5)] }, { id: 'a2', targetId: 'chair-2', mode: 'achieve', destination: [{ kind: 'distance', referenceId: 'table-1', distanceM: 12 }] }],
       });
-      const out = await makePlan({ chat: [chatRow(partialText, { userId: 'u1' })] }).service.propose('u1', designId, planDto({ plan: partial }));
+      const out = await makePlan({ chat: partial.rows }).service.propose('u1', designId, planDto({ plan: partial.plan }));
       expect(out.intentOutcome?.status).toBe('partial');
       expect(out.plan).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true });
       expect(out.plan!.actions.map((a) => a.status)).toEqual(['satisfied', 'unmet']);

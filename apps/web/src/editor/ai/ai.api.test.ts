@@ -320,6 +320,16 @@ describe('S3.1: plan card source and the additive plan report fields', () => {
     expect(Object.keys(planWire({ ...wire, source: { ...SRC, evil: 1 } as never }).source!).sort()).toEqual(['conversationId', 'messageId']);
   });
 
+  it('round-trips issued and corrected card identities and preserves explicitly empty action links', () => {
+    const source = { ...SRC, assistantMessageId: '00000000-0000-4000-8000-0000000000a1', attemptId: '00000000-0000-4000-8000-0000000000a2' };
+    const corrected = { ...source, parentAttemptId: '00000000-0000-4000-8000-0000000000a3' };
+    for (const identity of [source, corrected]) {
+      const card = { ...wire, source: identity, actions: [{ ...wire.actions[0]!, dependsOn: [], jointWith: [] }] };
+      expect(planWire(planProposalSchema.parse(card))).toEqual(card);
+    }
+    expect(planProposalSchema.safeParse({ ...wire, source: { ...SRC, attemptId: source.attemptId } }).success).toBe(false);
+  });
+
   it('a card with deferred and an exchange clause parses and planWire carries both (a residual is never dropped on the way back)', () => {
     const card = { ...wire, actions: [{ id: 'a1', targetId: 't', mode: 'move' as const, destination: [{ kind: 'original_pose_of', referenceId: 'u' }], jointWith: ['a2'] },
       { id: 'a2', targetId: 'u', mode: 'move' as const, destination: [{ kind: 'original_pose_of', referenceId: 't' }], jointWith: ['a1'] }], deferred: ['paint the wall'] };
