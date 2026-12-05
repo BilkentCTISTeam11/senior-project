@@ -18,7 +18,7 @@
 import { create } from 'zustand';
 import type { SceneDocument } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
-import type { AiIntentOutcome } from '../ai/ai.types';
+import type { AiIntentOutcome, CanonicalClause } from '../ai/ai.types';
 
 export type OperationStatus = 'proposed' | 'previewing' | 'applied' | 'rejected' | 'undone';
 export interface InteractionOperation {
@@ -27,6 +27,8 @@ export interface InteractionOperation {
   kind?: string;
   targetIds: string[];
   referenceIds: string[];
+  canonicalDestination?: CanonicalClause[];
+  extraConstraints?: string[];
   direction?: string;
   amount?: string;
   frame?: 'view' | 'world' | 'reference';
@@ -47,6 +49,8 @@ export interface CardMove {
   targetIds: readonly string[];
   referenceIds?: readonly string[];
   hint?: DestinationHintLike;
+  canonicalDestination?: readonly CanonicalClause[];
+  extraConstraints?: readonly string[];
 }
 
 export const MAX_OPERATIONS = 5;
@@ -114,7 +118,35 @@ const withOutcome = (op: InteractionOperation, outcome: AiIntentOutcome | undefi
     // A "now back" / "again" repeats the distance actually moved: the server reads it from achievedM (S1.3 contract).
   };
 };
-const withMove = (op: InteractionOperation, move: CardMove | undefined): InteractionOperation => move ? withHint({ ...op, targetIds: [...move.targetIds], referenceIds: [...(move.referenceIds ?? [])] }, move.hint) : op;
+const withMove = (op: InteractionOperation, move: CardMove | undefined): InteractionOperation => move ? withHint({
+  ...op,
+  targetIds: [...move.targetIds],
+  referenceIds: [...(move.referenceIds ?? [])],
+  ...(move.canonicalDestination ? { canonicalDestination: move.canonicalDestination.map((clause) => ({ ...clause })) } : {}),
+  ...(move.extraConstraints ? { extraConstraints: [...move.extraConstraints] } : {}),
+}, move.hint) : op;
+
+/** Shared by the chat receipt and editor execution so both record the same references and clauses. */
+export function cardMoveOf(card: {
+  designId: string;
+  moveItemIds?: readonly string[];
+  moveReferenceItemId?: string;
+  moveReferenceItemIds?: readonly string[];
+  destinationHint?: DestinationHintLike;
+  canonicalDestination?: readonly CanonicalClause[];
+  extraConstraints?: readonly string[];
+}): CardMove | null {
+  if (!card.moveItemIds?.length) return null;
+  const referenceIds = card.canonicalDestination
+    ? [...new Set(card.canonicalDestination.flatMap((clause) =>
+        [clause.referenceId, clause.otherReferenceId].filter((id): id is string => id !== undefined)))]
+    : card.moveReferenceItemIds ?? [card.moveReferenceItemId ?? card.destinationHint?.referenceId].filter((id): id is string => id !== undefined);
+  return {
+    designId: card.designId, targetIds: card.moveItemIds, referenceIds,
+    hint: card.canonicalDestination?.[0] ?? card.destinationHint,
+    canonicalDestination: card.canonicalDestination, extraConstraints: card.extraConstraints,
+  };
+}
 
 /** The card was shown (a fresh chat answer): it is only proposed. A card that is already further along keeps its state. */
 export function markProposed(key: string, move: CardMove): void {
@@ -128,7 +160,7 @@ export function markPreviewing(key: string, move: CardMove, outcome?: AiIntentOu
 export function markApplied(key: string, move: CardMove, scenes: { before: SceneDocument | null; after: SceneDocument | null }, outcome?: AiIntentOutcome): void {
   upsert(key, move, (entry) => {
     const op = withOutcome(withMove({ ...entry.op, status: 'applied' }, move), outcome);
-    return { ...entry, before: scenes.before, after: scenes.after, versionPending: true, op: { ...op, afterPoses: posesOf(scenes.after, op.targetIds) } };
+    return { ...entry, before: scenes.before, after: scenes.after, versionPending: true, op: { ...op, afterPoses: posesOf(scenes.after, op.canonicalDestination ? [...op.targetIds, ...op.referenceIds] : op.targetIds) } };
   });
 }
 /** Rejected, discarded or failed: nothing was applied. A card that was already applied is not touched (an undo is `markUndone`). */
@@ -170,7 +202,9 @@ export function buildInteractionContext(designId: string | undefined): Interacti
     .filter((entry) => entry.designId === designId)
     .sort((a, b) => a.seq - b.seq)
     .slice(-MAX_OPERATIONS)
-    .map(({ op }) => ({ ...op, targetIds: [...op.targetIds], referenceIds: [...op.referenceIds] }));
+    .map(({ op }) => ({ ...op, targetIds: [...op.targetIds], referenceIds: [...op.referenceIds],
+      ...(op.canonicalDestination ? { canonicalDestination: op.canonicalDestination.map((clause) => ({ ...clause })) } : {}),
+      ...(op.extraConstraints ? { extraConstraints: [...op.extraConstraints] } : {}) }));
   return { designId, designVersion: editor.version, selectedItemIds: editor.selectedId ? [editor.selectedId] : [], operations };
 }
 

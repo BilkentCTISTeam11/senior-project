@@ -169,12 +169,16 @@ export const ProposalResponseSchema = z.object({
       itemId: z.string(), operation: z.string(), frame: z.enum(['view', 'world', 'reference']).optional(), direction: z.string().optional(),
       requestedM: z.number().optional(), preferredM: z.number().optional(), achievedM: z.number(),
     }).strict()).max(40),
+    requirements: z.array(z.object({
+      id: z.string(), itemId: z.string(), source: z.enum(['canonical', 'followup_hint', 'user_extra', 'keep', 'prohibition', 'legacy_a5', 'pinned']),
+      predicate: z.string(), status: z.enum(['satisfied', 'partial', 'unmet', 'unsupported', 'infeasible', 'unverified']),
+    }).strict()).max(64).optional(),
     /**
      * S1.2.1: set with status `recovery_needed` only. The request could not be carried out as asked (a missing destination, reference
      * or quantity, a contradiction, an ambiguity, a prohibition); the scene is returned unchanged and the user is asked. Absent otherwise.
      */
     recovery: z.object({
-      reason: z.enum(['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER']),
+      reason: z.enum(['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER', 'UNVERIFIED_REQUIREMENTS']),
       detail: z.string().max(160).optional(),
     }).strict().optional(),
   }).strict().optional(),

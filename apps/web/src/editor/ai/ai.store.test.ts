@@ -141,6 +141,24 @@ describe('success path', () => {
     expect(localStorage.getItem(resumeStorageKey('u1', 'design-1'))).toBeNull();
   });
 
+  it('requires explicit approval for a partial intent and refuses blocked intent outcomes', async () => {
+    apiMock.mockImplementation(async path => String(path).endsWith('/accept') ? { ok: true } : proposalJson({
+      intentOutcome: { status: 'partial', items: [] },
+    }));
+    fillForm();
+    ai().submit();
+    await settle();
+    const before = editor().scene;
+    expect(ai().applySelected().ok).toBe(false);
+    expect(editor().scene).toBe(before);
+    const proposal = ai().proposal!;
+    useAiStore.setState({ proposal: { ...proposal, intentOutcome: { status: 'unsupported', items: [] } } });
+    expect(ai().applySelected(true).ok).toBe(false);
+    expect(editor().scene).toBe(before);
+    useAiStore.setState({ proposal });
+    expect(ai().applySelected(true).ok).toBe(true);
+  });
+
   it('AI-20b: approved existing-item suggestions apply in the SAME commit; one undo restores the exact scene; accept counts them', async () => {
     const from = { productId: '00000000-0000-4000-8000-000000000073', position: { x: 4.6, y: 0, z: 3.4 }, rotationY: 0 };
     const suggestions = [

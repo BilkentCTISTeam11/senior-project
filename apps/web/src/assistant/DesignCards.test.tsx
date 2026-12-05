@@ -314,6 +314,8 @@ it('S1.3 keeps destinationHint and keepItemIds of a targeted move card; drops ma
 
 it('S1.4 keeps canonicalDestination, userRequest and extraConstraints of a targeted move card; drops malformed ones', () => {
   const base = { designId: '019a1122-1234-7123-8123-123456789abc', kind: 'rearrange', products: [], moveItemIds: ['lamp'] };
+  expect(parsePlacement({ ...base, designVersion: 8, extraConstraints: ['in the corner'] }))
+    .toMatchObject({ designVersion: 8, extraConstraints: ['in the corner'] });
   const between = [{ kind: 'between', referenceId: 'sofa', otherReferenceId: 'chair' }, { kind: 'closer', referenceId: 'chair', amount: 'slight' }];
   expect(parsePlacement({ ...base, canonicalDestination: between, userRequest: 'Lambayı kanepe ile berjerin arasına koy', extraConstraints: ['in the corner'] }))
     .toMatchObject({ canonicalDestination: between, userRequest: 'Lambayı kanepe ile berjerin arasına koy', extraConstraints: ['in the corner'] });

@@ -9657,6 +9657,7 @@
       "moveNothing": "The item could not be moved there: that spot does not fit the room (for example it would block a window or a walkway), so it was left where it was. You can move it by hand or ask for a different spot.",
       "placeQuota": "It would go over the product limit of your plan.",
       "placeBlocked": "This placement does not fit the room (an overlap or a blocked way). Try again with a different request.",
+      "staleMoveCard": "The design changed since this move was proposed. Ask for the move again.",
       "placeTimeout": "Placing took longer than expected. Try again.",
       "placeHint": "On confirm it is placed in the best spot straight away; you can undo it.",
       "intentUnsupported": "This destination could not be evaluated. Your furniture stayed in place.",
@@ -9668,6 +9669,7 @@
         "MISSING_REFERENCE": "I could not tell which two items to put it between; could you name both? Your furniture stayed in place.",
         "MISSING_QUANTITY": "I could not pin down the distance; how many centimetres or metres should it be? Your furniture stayed in place.",
         "CONTRADICTORY": "The request seems to contradict itself; which one do you want? Your furniture stayed in place.",
+        "UNVERIFIED_REQUIREMENTS": "I couldn’t verify every requested placement requirement, so your furniture stayed in place. Can you describe the placement more precisely?",
         "AMBIGUOUS_INSTRUCTION": "I could read the request in more than one way; could you say it more precisely? Your furniture stayed in place.",
         "PROHIBITED_BY_USER": "You asked me not to move it, so your furniture stayed in place. Just say so if you do want it moved.",
         "GENERIC": "I could not carry the request out as asked; could you give a bit more detail? Your furniture stayed in place."

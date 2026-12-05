@@ -1,7 +1,7 @@
 import { RoomDocumentSchema, emptyScene, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { vi } from 'vitest';
 import { FakeAi, FakeUsage, World, uuid, type Responder, type WorldProduct } from '../../../src/ai/propose/__fixtures__/world';
-import { inlineLayoutRunner, ProposalPipeline, type LayoutCapture, type PipelineInput } from '../../../src/ai/propose/pipeline';
+import { inlineLayoutRunner, ProposalPipeline, type LayoutCapture, type LayoutRunner, type PipelineInput } from '../../../src/ai/propose/pipeline';
 import type { ProposalTrace } from '../../../src/ai/propose/proposal-trace';
 import { DEFAULT_OPTIONS } from '../../../src/ai/propose/stage-runner';
 import { PRODUCTS, SCENES, type A5Helpers, type Measure } from './cases';
@@ -27,6 +27,9 @@ export async function execute(opts: {
   executor?: 'off' | 'shadow' | 'on'; hierarchical?: 'off' | 'shadow' | 'experimental';
   /** Scripted answer of the paid repair stage (absent: the stage has no responder and is skipped). */
   repair?: Responder;
+  layout?: LayoutRunner;
+  /** Products added by the same request (a move-plus-add request): pinned instances that the solver places or leaves unplaced. */
+  pinned?: PipelineInput['pinned'];
 }): Promise<Run> {
   if (opts.catalog) opts.world.catalog.catalogForProductIds = opts.catalog;
   const usage = new FakeUsage();
@@ -39,16 +42,16 @@ export async function execute(opts: {
   vi.stubEnv('AI_GLOBAL_LAYOUT_SCORE', 'off');
   const pipeline = new ProposalPipeline({
     ai, usage, candidates: opts.world.candidates, products: opts.world.productsPort as never, model: usage.model,
-    layout: inlineLayoutRunner, catalog: opts.world.catalog,
+    layout: opts.layout ?? inlineLayoutRunner, catalog: opts.world.catalog,
     observe: { layout: c => run.captures.push(c), proposal: e => run.events.push(e) },
   }, { ...DEFAULT_OPTIONS, notes: false, existingSuggestions: false });
   const input: PipelineInput = {
     roomId: opts.scene.roomId, userId: 'u1', designId: uuid(2), baseVersion: 3, operationId: 'prop-renodabench01', lease: ai.lease, startedAt: Date.now(),
-    mode: 'PLACE_ONLY', brief: opts.brief, priceBand: null, allowMoveManual: true, pinned: [], room: opts.world.room, working: opts.scene, stored: opts.scene,
+    mode: 'PLACE_ONLY', brief: opts.brief, priceBand: null, allowMoveManual: true, pinned: opts.pinned ?? [], room: opts.world.room, working: opts.scene, stored: opts.scene,
     maxNewItems: 15, styles: [], moveItemIds: opts.moveItemIds, ...(opts.reference ? { moveReferenceItemId: opts.reference } : {}),
     ...(opts.references ? { moveReferenceItemId: opts.references[0]!, moveReferenceItemIds: [...opts.references] } : {}),
     ...(opts.viewHeadingRad !== undefined ? { viewHeadingRad: opts.viewHeadingRad } : {}),
-    ...(opts.canonical ? { canonicalDestination: opts.canonical as never, userRequest: opts.userRequest ?? opts.brief } : {}),
+    ...(opts.canonical ? { canonicalDestination: opts.canonical as never, userRequest: opts.userRequest ?? opts.brief } : opts.userRequest ? { userRequest: opts.userRequest } : {}),
     ...(opts.extraConstraints ? { extraConstraints: opts.extraConstraints } : {}),
   };
   const t0 = performance.now();

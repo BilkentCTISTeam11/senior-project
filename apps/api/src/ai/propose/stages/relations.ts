@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { providerSchema } from '../../provider-schema';
 import { AMOUNT_GUIDANCE } from '../intent-vocabulary';
 import { RELATION_CONVENTIONS, RELATION_VOCABULARY, UNTRUSTED_CLAUSE, twoBlockMessage } from './common';
+import type { intentPromptOf } from '../authoritative-intent';
 
 const wall = z.number().int().min(0).max(63);
 export const PlaceAlias = z.string().regex(/^a[0-9]{1,3}$/);
@@ -443,8 +444,11 @@ export const PART_RULE = '"part.others" are placed by another request at the sam
 
 export interface RelationOtherRow { alias: string; category: string; anchor: string; sizeM: readonly number[] }
 
+export const AUTHORITATIVE_INTENT_LINE = 'For targeted moves, the server-owned requirements are listed in authoritativeIntent. Do not replace, reinterpret or drop a required predicate, keep or unresolved user constraint. Your additional relation fields are placement suggestions. The server verifies requirements independently.';
+
 export function relationsMessage(input: {
   style: readonly string[]; room: unknown; zones: unknown; fixed: unknown[]; items: RelationItemRow[]; brief: string;
+  authoritativeIntent?: ReturnType<typeof intentPromptOf>;
   /** AI-17b: set for a chunked request only; absent keeps the unchunked request byte-identical. */
   part?: { others: RelationOtherRow[] };
 }) {
@@ -453,7 +457,7 @@ export function relationsMessage(input: {
       task: 'arrange', style: input.style, room: input.room, zones: input.zones, fixed: input.fixed, items: input.items,
       ...(input.part ? { part: { rule: PART_RULE, others: input.part.others } } : {}),
     },
-    { brief: input.brief },
+    { brief: input.brief, ...(input.authoritativeIntent ? { authoritativeIntent: input.authoritativeIntent } : {}) },
   );
 }
 
@@ -462,8 +466,9 @@ export interface RepairLine {
   blockers: { code: string; with: string }[]; relation: unknown;
 }
 
-export function repairMessage(input: { lines: RepairLine[]; related: unknown[] }) {
-  return twoBlockMessage({ task: 'repair', failing: input.lines, related: input.related }, {});
+export function repairMessage(input: { lines: RepairLine[]; related: unknown[]; authoritativeIntent?: ReturnType<typeof intentPromptOf> }) {
+  return twoBlockMessage({ task: 'repair', failing: input.lines, related: input.related },
+    input.authoritativeIntent ? { authoritativeIntent: input.authoritativeIntent } : {});
 }
 
 /**

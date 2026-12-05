@@ -1,6 +1,6 @@
-import { COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, destinationInconsistency, frameOfDirection, type ComparativeAmount, type DisplacementDirection, type DisplacementFrame, type SpatialDestination } from '@keyif/scene-engine';
+import { COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, DestinationSchema, destinationInconsistency, frameOfDirection, type ComparativeAmount, type DisplacementDirection, type DisplacementFrame, type SpatialDestination } from '@keyif/scene-engine';
 import { z } from 'zod';
-import type { DestinationHint } from './targeted-move';
+import { canonicalOfHint, canonicalReferenceIds, ExtraConstraintsSchema, type DestinationHint } from './targeted-move';
 
 /**
  * S1.3 W1: the INTERACTION CONTEXT of a chat turn (what the user has selected and which movements they applied, previewed or rejected in the
@@ -22,13 +22,15 @@ export const InteractionOperationSchema = z.object({
   status: z.enum(OPERATION_STATUSES),
   kind: z.string().min(1).max(40).optional(),
   targetIds: z.array(id).max(8),
-  referenceIds: z.array(id).max(2),
+  referenceIds: z.array(id).max(4),
+  canonicalDestination: z.array(DestinationSchema.refine((clause) => !destinationInconsistency(clause) && (clause.kind !== 'between' || clause.referenceId !== clause.otherReferenceId))).min(1).max(2).optional(),
+  extraConstraints: ExtraConstraintsSchema.optional(),
   direction: z.string().min(1).max(20).optional(),
   amount: z.string().min(1).max(40).optional(),
   frame: z.enum(DISPLACEMENT_FRAMES).optional(),
   achievedM: z.number().finite().min(0).max(1000).optional(),
   appliedAtVersion: z.number().int().min(0).optional(),
-  afterPoses: z.record(id, pose).refine((poses) => Object.keys(poses).length <= 8).optional(),
+  afterPoses: z.record(id, pose).refine((poses) => Object.keys(poses).length <= 12).optional(),
 }).strict();
 export type InteractionOperation = z.infer<typeof InteractionOperationSchema>;
 
@@ -79,11 +81,12 @@ const angleDiff = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b),
  */
 export function interactionViewOf(context: InteractionContext, currentVersion: number, items: readonly { id: string; position: { x: number; z: number }; rotationY: number }[]): InteractionView {
   const last = lastAppliedOperation(context);
-  const view: InteractionView = { versionMatches: context.designVersion === currentVersion, selected: context.selectedItemIds, lastMoved: last?.targetIds ?? [], lastReference: last?.referenceIds ?? [] };
+  const references = last ? operationReferenceIds(last) : [];
+  const view: InteractionView = { versionMatches: context.designVersion === currentVersion, selected: context.selectedItemIds, lastMoved: last?.targetIds ?? [], lastReference: references };
   const byId = new Map(items.map((item) => [item.id, item]));
   // A deleted item only makes the context stale when the design moved on (with the same version a missing id is a plain ITEM_NOT_FOUND).
   if (!view.versionMatches) {
-    for (const itemId of [...(last?.targetIds ?? []), ...(last?.referenceIds ?? [])]) {
+    for (const itemId of [...(last?.targetIds ?? []), ...references]) {
       if (!byId.has(itemId)) return { ...view, stale: { reason: 'ITEM_DELETED', itemId } };
     }
   }
@@ -109,7 +112,7 @@ export interface InteractionDigest {
   stale?: { reason: StaleReason; itemId: string };
   selected: ItemLabel[];
   /** The previous movement: the last operation that was APPLIED. Proposed, previewing, rejected and undone operations are never it. */
-  lastApplied: { operationId: string; target: ItemLabel[]; reference: ItemLabel[]; kind?: string; direction?: string; amount?: string; frame?: string; achievedM?: number } | null;
+  lastApplied: { operationId: string; target: ItemLabel[]; reference: ItemLabel[]; kind?: string; direction?: string; amount?: string; frame?: string; achievedM?: number; canonicalDestination?: SpatialDestination[]; extraConstraints?: string[] } | null;
   /** Open operations (not applied yet): context only, never a previous movement. */
   pending: { operationId: string; status: OperationStatus; kind?: string; target: ItemLabel[]; reference: ItemLabel[] }[];
 }
@@ -122,8 +125,10 @@ export function interactionDigest(context: InteractionContext, currentVersion: n
     designVersion: context.designVersion, currentVersion, ...(view.stale ? { stale: view.stale } : {}),
     selected: labels(context.selectedItemIds),
     lastApplied: last ? {
-      operationId: last.id, target: labels(last.targetIds), reference: labels(last.referenceIds),
+      operationId: last.id, target: labels(last.targetIds), reference: labels(view.lastReference),
       ...(last.kind ? { kind: last.kind } : {}), ...(last.direction ? { direction: last.direction } : {}), ...(last.amount ? { amount: last.amount } : {}),
+      ...(last.canonicalDestination ? { canonicalDestination: last.canonicalDestination } : {}),
+      ...(last.extraConstraints ? { extraConstraints: last.extraConstraints } : {}),
       ...(last.frame ? { frame: last.frame } : {}), ...(last.achievedM !== undefined ? { achievedM: last.achievedM } : {}),
     } : null,
     pending: pendingOperations(context).map((operation) => ({ operationId: operation.id, status: operation.status, ...(operation.kind ? { kind: operation.kind } : {}), target: labels(operation.targetIds), reference: labels(operation.referenceIds) })),
@@ -186,4 +191,38 @@ export function followUpHintOf(op: InteractionOperation, mode: FollowUpMode, use
   const inconsistent = hint.kind === 'displacement' ? destinationInconsistency(hint as SpatialDestination) : undefined;
   if (inconsistent) return fail(`inconsistent follow-up (${inconsistent})`);
   return { ok: true, hint };
+}
+
+export function operationReferenceIds(op: InteractionOperation): string[] {
+  return op.canonicalDestination ? canonicalReferenceIds(op.canonicalDestination) : op.referenceIds;
+}
+
+/** Keep all clauses. A directional follow-up needs a single clause that can supply the direction. */
+export function followUpDestinationOf(op: InteractionOperation, mode: FollowUpMode, amount?: ComparativeAmount):
+  { ok: true; destination: SpatialDestination[] } | ({ ok: false } & FollowUpFailure) {
+  const clauses = op.canonicalDestination;
+  if (!clauses) {
+    const result = followUpHintOf(op, mode, amount);
+    return result.ok ? { ok: true, destination: canonicalOfHint(result.hint) } : result;
+  }
+  if (mode === 'repeat' && !amount) return { ok: true, destination: clauses };
+
+  const directional = clauses.filter((clause) => clause.kind !== 'between' && clause.kind !== 'distance');
+  const [clause] = directional;
+  if (directional.length !== 1 || !clause) {
+    return { ok: false, error: 'FOLLOW_UP_UNSUPPORTED', reason: 'The previous movement does not identify a single direction to adjust.' };
+  }
+  const result = followUpHintOf({
+    ...op, kind: clause.kind, referenceIds: canonicalReferenceIds([clause]),
+    direction: clause.kind === 'displacement' ? clause.direction : undefined,
+    frame: clause.kind === 'displacement' ? clause.frame : undefined,
+    amount: 'amount' in clause ? clause.amount : undefined, achievedM: undefined,
+  }, mode, amount);
+  if (!result.ok) return result;
+  const [adjusted] = canonicalOfHint(result.hint);
+  if (!adjusted) return { ok: false, error: 'FOLLOW_UP_UNSUPPORTED', reason: 'The adjusted movement is incomplete.' };
+  const replacement = mode === 'reverse' && !amount && clause.kind === 'displacement' && adjusted.kind === 'displacement' && clause.distanceM !== undefined
+    ? { ...adjusted, amount: undefined, distanceM: clause.distanceM }
+    : adjusted;
+  return { ok: true, destination: clauses.map((entry) => entry === clause ? replacement : entry) };
 }

@@ -137,5 +137,7 @@ describe('S1.4 canonicalQuantityCheck (veto only)', () => {
   it('two quantities: every metric clause must match one of them', () => {
     expect(canonicalQuantityCheck('10 cm left and 20 cm forward', [...metric(0.1), ...metric(0.2)])).toBeUndefined();
     expect(canonicalQuantityCheck('10 cm left and 20 cm forward', [...metric(0.1), ...metric(0.3)])?.reason).toBe('CONTRADICTORY');
+    expect(canonicalQuantityCheck('10 cm left and 20 cm forward', metric(0.1))?.reason).toBe('MISSING_QUANTITY');
+    expect(numericMovementCheck('10 cm left and 20 cm forward', [metric(0.1)])?.reason).toBe('MISSING_QUANTITY');
   });
 });

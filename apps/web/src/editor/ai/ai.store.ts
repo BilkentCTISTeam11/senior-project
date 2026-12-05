@@ -160,7 +160,7 @@ export interface AiState {
   discard: () => void;
   retryProducts: () => void;
   setSelection: (next: AiSelection) => void;
-  applySelected: () => { ok: true } | { ok: false; reason: string };
+  applySelected: (approvedPartialIntent?: boolean) => { ok: true } | { ok: false; reason: string };
   loadAlternatives: (rowId: string, more?: boolean) => Promise<void>;
   chooseAlternative: (rowId: string, productId: string | null) => void;
   closeAlternatives: (rowId: string) => void;
@@ -671,10 +671,15 @@ export const useAiStore = create<AiState>()((set, get) => {
       recomputePreview();
     },
 
-    applySelected: () => {
+    applySelected: (approvedPartialIntent = false) => {
       const { proposal, selection, request, review } = get();
       const ed = editor();
       if (!proposal || !ed.scene) return { ok: false, reason: 'editor.ai.blocked' };
+      const intentStatus = proposal.intentOutcome?.status;
+      if (intentStatus === 'recovery_needed' || intentStatus === 'unsupported' || intentStatus === 'infeasible'
+        || intentStatus === 'unresolved' || (intentStatus === 'partial' && approvedPartialIntent !== true)) {
+        return { ok: false, reason: 'editor.ai.blocked' };
+      }
       const before = costOf(ed.scene, ed.products, ed.room).total;
       const result = ed.applyAiProposal(proposal, selection, {
         allowMove: allowMoveOf(request),

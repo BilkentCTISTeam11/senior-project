@@ -585,7 +585,7 @@ export function assessTargetedIntent<R extends RelationLike>(args: {
  *    noMove (the scene is preserved) and the response must report `intentOutcome.status = 'recovery_needed'` with this `recovery`.
  * It is also the `PreservationPolicy.targeted.safety` object (a live holder: same reference).
  */
-export interface IntentSafetyState { prohibitions: Prohibition[]; recovery?: SafetyRecovery; keep: boolean }
+export interface IntentSafetyState { prohibitions: Prohibition[]; recovery?: SafetyRecovery; keep: boolean; keepOnly?: boolean }
 const STATES = new WeakMap<object, IntentSafetyState>();
 export function intentSafetyOf(request: object): IntentSafetyState {
   let state = STATES.get(request);
@@ -601,6 +601,7 @@ export function primeIntentSafety(request: object, brief: string | undefined): I
     const a = keeps?.length ? scopeKeepToItems(analyseBrief(brief)) : analyseBrief(brief);
     state.prohibitions = a.prohibitions;
     state.keep = a.keep;
+    state.keepOnly = a.keep && !a.positives.length;
   }
   return state;
 }

@@ -120,8 +120,24 @@ export class AiProposeService {
       canonicalDestination = parsed.flatMap((p) => (p.success ? [p.data] : []));
       if (canonicalDestination.some((clause) => destinationInconsistency(clause) || (clause.kind === 'between' && clause.referenceId === clause.otherReferenceId))) reject('CANONICAL_INVALID');
     } else if (destinationHint) canonicalDestination = canonicalOfHint(destinationHint);
+    const canonicalRefs = canonicalDestination?.length ? canonicalReferenceIds(canonicalDestination) : undefined;
+    const legacyRefs = moveReferenceItemIds ?? (moveReferenceItemId ? [moveReferenceItemId] : []);
+    if (canonicalRefs && legacyRefs.length && legacyRefs.some((id) => !canonicalRefs.includes(id))) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'The reference fields disagree with the destination.', details: { rule: 'CANONICAL_REFERENCE_MISMATCH' } });
+    }
+    const between = canonicalDestination?.find((clause) => clause.kind === 'between');
+    const pipelineReferencePair = canonicalRefs
+      ? between?.kind === 'between' ? [between.referenceId, between.otherReferenceId] : undefined
+      : moveReferenceItemIds;
+    const pipelineReference = canonicalRefs
+      ? pipelineReferencePair?.[0] ?? (canonicalRefs.length === 1 ? canonicalRefs[0] : undefined)
+      : moveReferenceItemId;
     const userRequest = moveItemIds ? dto.userRequest?.trim() || undefined : undefined;
-    const extraConstraints = moveItemIds && dto.extraConstraints?.length ? dto.extraConstraints.map((phrase) => phrase.trim()).filter(Boolean) : undefined;
+    const extraConstraints = dto.extraConstraints?.map(phrase => phrase.trim());
+    if (extraConstraints?.length && (!moveItemIds || extraConstraints.some(phrase => !phrase))) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Explicit placement requirements need a target and nonempty wording.',
+        details: { rule: 'EXTRA_CONSTRAINTS_INVALID' } });
+    }
     // AI-14 F8 (D1): no band is valid (no budget); a band that is sent must be a real one.
     const priceBand = dto.priceBand ? { min: dto.priceBand.min, max: dto.priceBand.max } : null;
     if (priceBand && (priceBand.min > priceBand.max || priceBand.max <= 0)) {
@@ -249,10 +265,10 @@ export class AiProposeService {
         ...(dto.allowMoveManual && dto.mode === 'PLACE_ONLY' && dto.arrangeVariant ? { arrangeVariant: dto.arrangeVariant } : {}),
         ...(seatingGroupsEnabled() && dto.seatingIntent ? { seatingIntent: dto.seatingIntent } : {}),
         ...(moveItemIds ? { moveItemIds } : {}),
-        ...(moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}),
-        ...(moveItemIds && moveReferenceItemIds ? { moveReferenceItemIds } : {}),
+        ...(moveItemIds && pipelineReference ? { moveReferenceItemId: pipelineReference } : {}),
+        ...(moveItemIds && pipelineReferencePair ? { moveReferenceItemIds: pipelineReferencePair } : {}),
         ...(moveItemIds && viewHeadingRad !== undefined ? { viewHeadingRad } : {}),
-        ...(moveItemIds && canonicalDestination?.length ? { canonicalDestination } : {}),
+        ...(moveItemIds && canonicalDestination?.length ? { canonicalDestination, ...(destinationHint ? { canonicalSource: 'followup_hint' as const } : {}) } : {}),
         ...(moveItemIds && userRequest ? { userRequest } : {}),
         ...(moveItemIds && extraConstraints?.length ? { extraConstraints } : {}),
         ...(moveItemIds && keepItemIds ? { keepItemIds } : {}),

@@ -48,9 +48,16 @@ function direction(d: string, heading: number | undefined): Vec2 | undefined {
   return undefined;
 }
 
-/** The first prohibition the final scene breaches, as a short label; undefined when none (or when it cannot be measured). */
-export function finalProhibitionBreach(c: ProhibitionCheck): string | undefined {
-  if (!c.prohibitions.length) return undefined;
+interface ProhibitionVerdict {
+  itemId: string;
+  index: number;
+  status: 'satisfied' | 'unmet' | 'unverified';
+  label: string;
+}
+
+/** An unmeasurable prohibition must not be treated as satisfied by a changed scene. */
+export function checkFinalProhibitions(c: ProhibitionCheck): ProhibitionVerdict[] {
+  if (!c.prohibitions.length) return [];
   const before = byId(c.baseline), after = byId(c.final);
   const gap = (scene: Map<string, PlacedItem>, a: string, b: string): number | undefined => {
     const x = scene.get(a), y = scene.get(b);
@@ -58,22 +65,34 @@ export function finalProhibitionBreach(c: ProhibitionCheck): string | undefined 
     if (!x || !y || !dx || !dy) return undefined;
     return polygonDistance(footprintCorners(footprintOf(x, dx, c.floorPolygon as Vec2[])), footprintCorners(footprintOf(y, dy, c.floorPolygon as Vec2[])));
   };
-  for (const id of c.targetIds) {
-    const start = before.get(id), now = after.get(id);
-    if (!start || !now) continue;
-    for (const p of c.prohibitions) {
-      if (p.kind === 'noMove') { if (poseChanged(start, now)) return 'noMove'; continue; }
-      if (p.kind === 'notDirection') {
-        const u = direction(p.direction, c.heading);
-        if (u && (now.position.x - start.position.x) * u[0] + (now.position.z - start.position.z) * u[1] > PROHIBITION_PROGRESS_M) return `notDirection:${p.direction}`;
-        continue;
-      }
-      for (const ref of (p.referenceId ? [p.referenceId] : c.referenceIds).filter((r) => r !== id)) {
-        const g0 = gap(before, id, ref), g1 = gap(after, id, ref);
-        if (g0 === undefined || g1 === undefined) continue;
-        if (p.kind === 'notCloser' ? g0 - g1 > PROHIBITION_PROGRESS_M : g1 - g0 > PROHIBITION_PROGRESS_M) return `${p.kind}:${ref}`;
+  return [...c.targetIds].flatMap(itemId => c.prohibitions.map((p, index): ProhibitionVerdict => {
+    const start = before.get(itemId), now = after.get(itemId);
+    const result = (status: ProhibitionVerdict['status'], label: string = p.kind): ProhibitionVerdict => ({ itemId, index, status, label });
+    if (!start || !now) return result('unverified');
+    const changed = poseChanged(start, now);
+    if (p.kind === 'noMove') return result(changed ? 'unmet' : 'satisfied');
+    if (p.kind === 'notDirection') {
+      const dx = now.position.x - start.position.x, dz = now.position.z - start.position.z;
+      if (Math.hypot(dx, dz) <= POSE_EPS_M) return result('satisfied');
+      const u = direction(p.direction, c.heading);
+      if (!u) return result('unverified', `notDirection:${p.direction}`);
+      return dx * u[0] + dz * u[1] > PROHIBITION_PROGRESS_M
+        ? result('unmet', `notDirection:${p.direction}`) : result('satisfied');
+    }
+    const refs = (p.referenceId ? [p.referenceId] : c.referenceIds).filter(r => r !== itemId);
+    let unknown = !refs.length;
+    for (const ref of refs) {
+      const g0 = gap(before, itemId, ref), g1 = gap(after, itemId, ref);
+      if (g0 === undefined || g1 === undefined) { unknown = true; continue; }
+      if (p.kind === 'notCloser' ? g0 - g1 > PROHIBITION_PROGRESS_M : g1 - g0 > PROHIBITION_PROGRESS_M) {
+        return result('unmet', `${p.kind}:${ref}`);
       }
     }
-  }
-  return undefined;
+    return result(unknown && changed ? 'unverified' : 'satisfied');
+  }));
+}
+
+/** Compatibility helper for callers interested only in a proven breach. */
+export function finalProhibitionBreach(c: ProhibitionCheck): string | undefined {
+  return checkFinalProhibitions(c).find(v => v.status === 'unmet')?.label;
 }

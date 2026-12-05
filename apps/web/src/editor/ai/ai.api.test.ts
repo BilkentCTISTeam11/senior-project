@@ -134,8 +134,8 @@ describe('buildProposeBody', () => {
     expect(sameBody(a, buildProposeBody({ requestKey: 'k5', baseVersion: 3, scene, form: { ...form, ...f, extraConstraints: undefined } }))).toBe(false);
     const plain = { mode: 'PLACE_ONLY' as const, moveConsent: true, moveItemIds: ['lamp'], moveReferenceItemIds: ['sofa', 'tv'] as [string, string] };
     expect(JSON.stringify(build({ ...f, canonicalDestination: undefined, userRequest: undefined, extraConstraints: undefined }))).toBe(JSON.stringify(build(plain)));
-    // extraConstraints only travel with a destination; none of them without a targeted move or consent; the body is a copy
-    expect('extraConstraints' in build({ ...f, canonicalDestination: undefined })).toBe(false);
+    // Residuals travel on their own with a targeted move and consent. The body is a copy.
+    expect(build({ ...f, canonicalDestination: undefined }).extraConstraints).toEqual(['in the corner']);
     for (const gone of [{ moveItemIds: undefined }, { moveConsent: false }, { mode: 'FULL_ROOM' as const }]) {
       const none = build({ ...f, ...gone });
       expect('canonicalDestination' in none || 'userRequest' in none || 'extraConstraints' in none).toBe(false);
@@ -243,6 +243,11 @@ describe('parseProposal (contract fixture)', () => {
 });
 
 describe('S1.2.1 recovery_needed outcome', () => {
+  it('parses unverified requirements alongside optional outcome details', () => {
+    const outcome = { status: 'recovery_needed', items: [], recovery: { reason: 'UNVERIFIED_REQUIREMENTS' },
+      requirements: [{ id: 'extra:1', itemId: 'i1', predicate: 'user_extra', source: 'user_extra', status: 'unverified' }] };
+    expect(parseProposal({ ...clone(proposalOf()), intentOutcome: outcome })?.intentOutcome).toEqual(outcome);
+  });
   it('keeps the typed recovery; an unknown reason drops only the recovery, a receipt without one still parses', () => {
     const outcome = { status: 'recovery_needed', items: [], recovery: { reason: 'MISSING_REFERENCE', detail: 'between needs two references, 1 resolved' } };
     const warnings = [{ code: 'LAYOUT_INTENT_RECOVERY_NEEDED', itemIds: ['i1'] }];

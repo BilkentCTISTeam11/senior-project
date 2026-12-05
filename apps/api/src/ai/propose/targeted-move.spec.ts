@@ -177,10 +177,10 @@ describe('enforceTargetedLock (final invariant)', () => {
       expect(enforceTargetedLock(base, withItems([base.items[0]!, base.items[1]!, { ...base.items[2]!, ...change } as PlacedItem, base.items[3]!]), moved).restored).toEqual(['c']);
     }
   });
-  it('brings back a dropped non-target item in its input position in the list; a missing target stays missing', () => {
+  it('brings back missing targeted and non-targeted items in their input positions', () => {
     const lock = enforceTargetedLock(base, withItems([base.items[0]!, base.items[3]!]), moved);
-    expect(lock.restored).toEqual(['c']);
-    expect(lock.scene.items.map((i) => i.id)).toEqual(['a', 'c', 'd']);
+    expect(lock.restored).toEqual(['b', 'c']);
+    expect(lock.scene.items).toEqual(base.items);
   });
 });
 

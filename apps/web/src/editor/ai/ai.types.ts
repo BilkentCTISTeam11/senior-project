@@ -100,7 +100,7 @@ export interface AiSuggestion {
 
 export type AiIntentStatus = 'satisfied' | 'reduced' | 'partial' | 'unsupported' | 'infeasible' | 'unresolved' | 'recovery_needed';
 /** S1.2.1: why a targeted request needs a follow-up question (nothing moved). */
-export const RECOVERY_REASONS = ['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER'] as const;
+export const RECOVERY_REASONS = ['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER', 'UNVERIFIED_REQUIREMENTS'] as const;
 export type AiRecoveryReason = (typeof RECOVERY_REASONS)[number];
 export interface AiIntentOutcomeItem {
   itemId: string;
@@ -115,6 +115,11 @@ export interface AiIntentOutcomeItem {
 export interface AiIntentOutcome {
   status: AiIntentStatus;
   items: AiIntentOutcomeItem[];
+  requirements?: {
+    id: string; itemId: string; predicate: string;
+    source: 'canonical' | 'followup_hint' | 'user_extra' | 'keep' | 'prohibition' | 'legacy_a5' | 'pinned';
+    status: 'satisfied' | 'partial' | 'unmet' | 'unsupported' | 'infeasible' | 'unverified';
+  }[];
   /** S1.2.1: set with `recovery_needed` only. */
   recovery?: { reason: AiRecoveryReason; detail?: string };
 }
@@ -236,7 +241,7 @@ export interface ProposeBody {
   canonicalDestination?: CanonicalClause[];
   /** S1.4: the user's own chat message that asked for the move, verbatim; read only by the server's veto checks. Needs moveItemIds. */
   userRequest?: string;
-  /** S1.4: spatial constraints the chat model could not express as a clause; the server must still honour them. Needs canonicalDestination. */
+  /** S1.4: spatial constraints the chat model could not express as a clause; the server must still honour them. Requires a targeted move. */
   extraConstraints?: string[];
   /** S1.3: items the user said must not move ("do not move the chair"); they stay exactly where they are. */
   keepItemIds?: string[];

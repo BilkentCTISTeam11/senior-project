@@ -209,7 +209,7 @@ describe('B. AI_TARGETED_EXECUTOR off / shadow / on', () => {
     expect(hardCheck(run)?.targetedExecutor).toMatchObject({ mode: 'on', eligible: true });
   });
 
-  it('on but not fully specified (extra constraints): A5 is called, canonical stays authoritative', async () => {
+  it('on with an unverified extra: A5 sees the request, the canonical clause stays authoritative, and nothing is applied', async () => {
     const { built, run } = await go({
       move: ['lamp-1'], canonical: closerLittle, executor: 'on', extraConstraints: ['köşeye yakın'], reference: 'tv-1', brief: 'Lambaderi TV ünitesine biraz yaklaştır, köşeye yakın.',
       a5: h => ({ item: h.moved, destination: [{ kind: 'farther', referenceId: h.fixed('tv-1'), amount: 'significant' }] }),
@@ -218,7 +218,8 @@ describe('B. AI_TARGETED_EXECUTOR off / shadow / on', () => {
     expect(a5Calls(run)).toBe(1);
     expect(hardCheck(run)?.targetedExecutor).toMatchObject({ mode: 'on', eligible: false, ineligible: 'EXTRA_CONSTRAINTS' });
     expect(clausesReaching(run, 'lamp-1')).toEqual([{ kind: 'closer', referenceId: 'tv-1', amount: 'little' }]);
-    expect(Math.abs((gap(built, built.scene, 'lamp-1', 'tv-1') - gap(built, finalOf(built, run), 'lamp-1', 'tv-1')) - 0.10)).toBeLessThanOrEqual(0.015);
+    expect(run.out?.intentOutcome).toMatchObject({ status: 'recovery_needed', recovery: { reason: 'UNVERIFIED_REQUIREMENTS' } });
+    expect(run.out?.scene).toEqual(built.scene);
   });
 
   it('executorEligibility: unsupported kind, missing / moving reference, identical between references, no canonical', () => {
@@ -275,6 +276,11 @@ describe('C. canonical wins over A5 (executor off, hierarchical experimental: th
         relations: request => { const h = helpersFor(request, built.scene); tvAlias = h.fixed('tv-1'); return { relations: [brokenUnder(h)] }; },
         repair: request => {
           const failing = (JSON.parse((request.messages[0]!.content[0] as { text: string }).text) as { failing: { alias: string }[] }).failing.map(f => f.alias);
+          const { authoritativeIntent } = JSON.parse((request.messages[0]!.content[1] as { text: string }).text.split('\n')[1]!);
+          expect(authoritativeIntent).toMatchObject({
+            originalRequest: 'Sehpayı TV ünitesine biraz yaklaştır.',
+            requirements: [{ id: 'destination:1', source: 'canonical', predicate: { kind: 'closer', referenceId: tvAlias } }],
+          });
           return { relations: failing.map(alias => patch === 'farther' ? { item: alias, destination: [{ kind: 'farther', referenceId: tvAlias, amount: 'significant' }] } : { item: alias }) };
         },
       });
@@ -440,6 +446,10 @@ describe('F. capture 193068e6: "keep the table between the sofa and the TV unit,
       expect(p.lateral).toBeLessThanOrEqual(0.10);
       expect(outcomeOf(run)).toBe('satisfied');
       expect(run.out!.intentOutcome?.status).toMatch(/^(satisfied|reduced)$/);
+      expect(run.out!.intentOutcome?.requirements).toMatchObject([
+        { id: 'destination:1', itemId: archive.movedId, predicate: 'between', status: 'satisfied' },
+        { id: 'destination:2', itemId: archive.movedId, predicate: 'closer', status: 'satisfied' },
+      ]);
       const lockedIds = scene.items.filter(i => i.id !== archive.movedId).map(i => i.id);
       expect(lockedIds).toHaveLength(24);
       expect(lockedIds.filter(id => JSON.stringify(end.get(id)) !== JSON.stringify(byId.get(id)))).toEqual([]);

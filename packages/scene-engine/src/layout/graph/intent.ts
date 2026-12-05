@@ -3,6 +3,7 @@ import { railAt, windowRailSpan } from '../../curtainRails';
 import { aabbOf, footprintCorners, placedItemRotationY, polygonDistance } from '../../geometry';
 import { itemDims } from '../../itemDims';
 import { pointInPolygon, wallsOf } from '../../polygon';
+import { itemWallSegment } from '../../runs/walls';
 import { footprintOf } from '../../validation';
 import { DESIGN_STANDARDS } from '../designStandards';
 import { VIEWING_ANGLE_RAD } from '../effective';
@@ -237,7 +238,7 @@ export function evaluateDestination(ctx: ObjectiveContext, scene: SceneDocument,
         break;
       case 'onWindow': {
         const opening = ctx.room.openings.find(o => o.id === r.onWindow && o.type === 'WINDOW');
-        const wall = item.wallIndex === undefined ? undefined : wallsOf(ctx.room.floorPolygon)[item.wallIndex];
+        const wall = itemWallSegment(item, ctx.room, null, wallsOf(ctx.room.floorPolygon));
         if (!opening) { check(field, undefined); break; }
         if (!wall || item.anchor !== 'WALL' || item.wallIndex !== opening.wallIndex) { check(field, false); break; }
         const along = (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
@@ -401,4 +402,96 @@ export function destinationOffsets(ctx: ObjectiveContext, item: PlacedItem): Vec
     if (reference) aim(centre(reference));
   }
   return offsets;
+}
+
+const ADAPTIVE_BEARINGS = 32;
+// Coarse directions first, followed by the intervals between those directions.
+const ADAPTIVE_STEPS = [
+  0, 4, -4, 8, -8, 12, -12, 16,
+  2, -2, 6, -6, 10, -10, 14, -14,
+  1, -1, 3, -3, 5, -5, 7, -7, 9, -9, 11, -11, 13, -13, 15, -15,
+];
+const GAP_REFINEMENT_STEPS = 18;
+
+/**
+ * A bounded repair pass for an unmet targeted move. This produces translations only. The caller validates
+ * the complete scene, including obstacles and circulation, and ranks it with the ordinary objective.
+ * The probe callback covers missed rays as well as yielded poses.
+ */
+export function* adaptiveDestinationOffsets(
+  ctx: ObjectiveContext, item: PlacedItem, probe: () => boolean,
+): Generator<Vec2> {
+  const clauses = ctx.targetRelations?.find(r => r.item === item.id)?.destination ?? [];
+  const at = centre(item);
+  const bounds = aabbOf(ctx.room.floorPolygon);
+  const dims = itemDims(item, ctx.products);
+  if (!dims) return;
+  const shape = footprintCorners(footprintOf(item, dims, ctx.room.floorPolygon)).map(([x, z]): Vec2 => [x - at[0], z - at[1]]);
+  const inBounds = ([x, z]: Vec2) => x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ;
+  const offset = ([x, z]: Vec2): Vec2 => [x - at[0], z - at[1]];
+  const between = clauses.find(d => d.kind === 'between');
+  for (const clause of clauses) {
+    if (clause.kind === 'displacement') {
+      // A directed request never authorises a new direction.
+      if (clause.direction || clause.distanceM === undefined) continue;
+      const distance = clause.distanceM;
+      for (const step of ADAPTIVE_STEPS) {
+        if (!probe()) return;
+        const angle = step * (2 * Math.PI / ADAPTIVE_BEARINGS);
+        const p: Vec2 = [at[0] + Math.cos(angle) * distance, at[1] + Math.sin(angle) * distance];
+        if (inBounds(p)) yield offset(p);
+      }
+      continue;
+    }
+    const target = itemOf(ctx.baseline, clause.referenceId);
+    if (!target) continue;
+    const anchor = centre(target);
+    if (clause.kind === 'between') {
+      const second = itemOf(ctx.baseline, clause.otherReferenceId);
+      if (!second) continue;
+      // Fill in the parts of the segment left by the three fast-path samples.
+      for (const f of [0.375, 0.625, 0.125, 0.875, 0.1875, 0.8125, 0.3125, 0.6875, 0.4375, 0.5625]) {
+        if (!probe()) return;
+        const p: Vec2 = [anchor[0] + (second.position.x - anchor[0]) * f, anchor[1] + (second.position.z - anchor[1]) * f];
+        if (inBounds(p)) yield offset(p);
+      }
+      continue;
+    }
+
+    const targetDims = itemDims(target, ctx.products);
+    if (!targetDims || !inBounds(anchor)) continue;
+    const targetShape = footprintCorners(footprintOf(target, targetDims, ctx.room.floorPolygon));
+    const gapAt = (p: Vec2) => polygonDistance(shape.map(([x, z]) => [x + p[0], z + p[1]]), targetShape);
+    const originalGap = gapAt(at);
+    const wantedStep = clause.kind === 'closer' || clause.kind === 'farther' ? preferredStepM(clause.amount) : 0;
+    const gapGoals = clause.kind === 'distance' ? [clause.distanceM]
+      : clause.kind === 'near' ? [DESIGN_STANDARDS.targeted.nextToMaxGapM, DESIGN_STANDARDS.targeted.nextToMaxGapM / 2]
+        : clause.kind === 'closer' ? [Math.max(originalGap - wantedStep, 0), originalGap - TARGET_PROGRESS_M - 0.001]
+          : [originalGap + wantedStep, originalGap + TARGET_PROGRESS_M + 0.001];
+    const paired = between && (between.referenceId === target.id || between.otherReferenceId === target.id)
+      ? itemOf(ctx.baseline, between.referenceId === target.id ? between.otherReferenceId : between.referenceId)
+      : undefined;
+    // On a radial request constrained to an axis, try the other endpoint's bearing first.
+    const bearing = Math.atan2((paired?.position.z ?? at[1]) - anchor[1], (paired?.position.x ?? at[0]) - anchor[0]);
+    for (const goal of new Set(gapGoals)) {
+      if (goal < 0) continue;
+      for (const step of ADAPTIVE_STEPS) {
+        if (!probe()) return;
+        const angle = bearing + step * (2 * Math.PI / ADAPTIVE_BEARINGS);
+        const x = Math.cos(angle), z = Math.sin(angle);
+        const limit = (v: number, origin: number, min: number, max: number) =>
+          Math.abs(v) < EPS ? Infinity : ((v > 0 ? max : min) - origin) / v;
+        let high = Math.min(limit(x, anchor[0], bounds.minX, bounds.maxX), limit(z, anchor[1], bounds.minZ, bounds.maxZ));
+        const point = (r: number): Vec2 => [anchor[0] + r * x, anchor[1] + r * z];
+        if (high <= EPS || gapAt(point(high)) < goal) continue;
+        // The footprints overlap at the reference centre. Separation is nondecreasing along a ray from there.
+        let low = 0;
+        for (let i = 0; i < GAP_REFINEMENT_STEPS; i++) {
+          const mid = (low + high) / 2;
+          if (gapAt(point(mid)) > goal) high = mid; else low = mid;
+        }
+        yield offset(point(clause.kind === 'near' ? low : (low + high) / 2));
+      }
+    }
+  }
 }

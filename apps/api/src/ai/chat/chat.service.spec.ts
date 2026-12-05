@@ -308,7 +308,7 @@ describe('P2 design context boundary', () => {
   it('S1.4: propose_rearrange gets the user\'s own message (verbatim, at most 2000 characters) as the turn; other tools do not; the canonical card passes through', async () => {
     const h = setup(); h.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }, { name: 'propose_placement' }]);
     h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
-    const placement = { designId: card.id, kind: 'rearrange', products: [], note: 'closer', moveItemIds: ['lamp'], moveReferenceItemId: 'sofa', canonicalDestination: [{ kind: 'closer', referenceId: 'sofa', amount: 'little' }], userRequest: 'Lambayı kanepeye biraz yaklaştır' };
+    const placement = { designId: card.id, kind: 'rearrange', designVersion: 8, products: [], note: 'closer', moveItemIds: ['lamp'], moveReferenceItemId: 'sofa', canonicalDestination: [{ kind: 'closer', referenceId: 'sofa', amount: 'little' }], userRequest: 'Lambayı kanepeye biraz yaklaştır' };
     h.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_rearrange', { designId: card.id, note: 'closer' })], 'tool_use'));
     h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement }), placement } as never);
     await h.service.send('u', 'c', { text: '  Lambayı kanepeye biraz yaklaştır ', designId: card.id }, h.emit, h.abort.signal);

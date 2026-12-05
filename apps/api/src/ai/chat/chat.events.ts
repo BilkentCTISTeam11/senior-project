@@ -32,7 +32,7 @@ export type WallFinishPaint =
 export type Placement =
   /** `quantity` (2..12) is how many of a product the card places; absent means one. */
   | { designId: string; kind?: 'place'; products: Array<ProductCard & { quantity?: number }>; note?: string }
-  | { designId: string; kind: 'rearrange'; arrangeVariant?: 'different'; products: Array<ProductCard & { quantity?: number }>; note?: string; seatingIntent?: 'auto' | 'tv' | 'conversation'; moveItemIds?: string[]; moveReferenceItemId?: string; /** S1.2.1: the two fixed items of a between request (instead of moveReferenceItemId). */ moveReferenceItemIds?: [string, string];
+  | { designId: string; kind: 'rearrange'; designVersion?: number; arrangeVariant?: 'different'; products: Array<ProductCard & { quantity?: number }>; note?: string; seatingIntent?: 'auto' | 'tv' | 'conversation'; moveItemIds?: string[]; moveReferenceItemId?: string; /** S1.2.1: the two fixed items of a between request (instead of moveReferenceItemId). */ moveReferenceItemIds?: [string, string];
       /** S1.3: the structured destination of a follow-up ("a bit more"), derived from the last applied operation; becomes the explicit destination of the moved items. */
       /** Legacy spelling of a one-clause canonical destination; only read from OLD stored cards (the chat tool now sets `canonicalDestination`). */
       destinationHint?: DestinationHint;

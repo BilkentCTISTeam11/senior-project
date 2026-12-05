@@ -29,7 +29,8 @@ import { rankOpeningProducts } from './opening-resize';
 import { activeDiningCost, clearLivingRugs, isLivingMember, isLivingSeat, mixedPlaceGeometry } from './place-mixed-dining';
 import { pinnedPick, type PinnedProduct } from './pinned';
 import { assessTargetedIntent, intentSafetyOf, primeIntentSafety, type SafetyRecovery } from './intent-safety';
-import { finalProhibitionBreach } from './prohibition-check';
+import { checkFinalProhibitions } from './prohibition-check';
+import { authoritativeIntentOf, canonicalRequirementRelations, intentPromptOf, preservesVerifiedRequirements, verifyAuthoritativeIntent } from './authoritative-intent';
 import { canonicalReferenceIds, canonicalVeto, destinationClauseOf, enforceTargetedLock, targetedBriefNote, targetedMoveIds, withDestination, type DestinationHint, type MoveFallback, type TargetedReference } from './targeted-move';
 import {
   A5_EXTRA_FIELDS, canonicalExtrasCompatible, executorEligibility, runTargetedExecutor, targetedExecutorMode, type ExecutorTrace, type TargetedExecution,
@@ -54,7 +55,7 @@ import { ALREADY_GOOD_MARGIN, BEDROOM_INPUT_MARGIN, MAX_SEATING_ATTEMPTS, active
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
-  a5MinUsableShare, relationsMessage, relationsParserTolerant, relationsPrefixFor, relationsProvider, repairMessage, repairPrefix, repairProvider,
+  a5MinUsableShare, AUTHORITATIVE_INTENT_LINE, relationsMessage, relationsParserTolerant, relationsPrefixFor, relationsProvider, repairMessage, repairPrefix, repairProvider,
   type RelationAlias, type RelationItemRow, type RelationsParse, type RepairLine, type TolerantSets, usableRelations,
 } from './stages/relations';
 import {
@@ -234,6 +235,7 @@ export interface PipelineInput {
    * may only veto it, see `assessTargetedIntent({ canonicalDestination })` and `canonicalVeto`).
    */
   canonicalDestination?: import('@keyif/scene-engine').SpatialDestination[];
+  canonicalSource?: 'followup_hint';
   /** S1.4: the user's own last chat message, verbatim (at most 2000 characters); NOT the model's note. What the veto analysers read. */
   userRequest?: string;
   /** S1.4: short phrases of spatial constraints the model could not express as a clause (set with `canonicalDestination`); the pipeline must not skip A5 for them. */
@@ -619,6 +621,7 @@ export class ProposalPipeline {
     const pinnedPicks = input.pinned.map((p, i) => pinnedPick(p, i));
     const pinnedTotal = proposalTotal(input.roomId, room, pinnedPicks).total;
     const targeted = mode === 'PLACE_ONLY' && input.allowMoveManual ? targetedMoveIds(working.items, input.moveItemIds) : null;
+    const authoritative = targeted ? authoritativeIntentOf(input, primeIntentSafety(input, input.userRequest ?? input.brief).prohibitions) : undefined;
     const moved = mode === 'PLACE_ONLY' && input.allowMoveManual ? (targeted ? working.items.filter((i) => targeted.has(i.id)) : working.items) : [];
     const movedIds = new Set(moved.map((i) => i.id));
 
@@ -816,7 +819,12 @@ export class ProposalPipeline {
       // AI-33 Phase 3 (P2): the global layout score's candidate pool. Off (default) constructs nothing, so every `quality.pool?.add` is a no-op;
       // shadow needs an observer (it only traces); experimental replaces the legacy winner with the selector's winner (dev / bench only).
       // S1.4: a request that carries a canonical destination reads its prohibitions from the user's own words (`userRequest`), not the model's note.
-      if (targeted && input.canonicalDestination?.length && input.userRequest) primeIntentSafety(input, input.userRequest);
+      if (authoritative) {
+        const safety = primeIntentSafety(input, authoritative.originalRequest);
+        if (authoritative.requirements.some(r => 'itemId' in r && targeted?.has(r.itemId))) {
+          safety.recovery ??= { reason: 'CONTRADICTORY', detail: 'the same item is required to move and stay fixed' };
+        }
+      }
       const hierarchy = hierarchicalLayoutMode();
       const global = globalLayoutScoreMode();
       const scoreMode = hierarchy === 'experimental' || global === 'experimental' ? 'experimental' : hierarchy === 'shadow' || global === 'shadow' ? 'shadow' : 'off';
@@ -826,6 +834,7 @@ export class ProposalPipeline {
         })));
       }
       if (input.viewHeadingRad !== undefined) quality.pool?.setViewHeading(input.viewHeadingRad);
+      if (authoritative) quality.pool?.setTargetRequirements(canonicalRequirementRelations(authoritative));
       if (instances.length > 0) {
         const solved = await this.arrangeAndSolve(runner, input, instances, existing.filter((e) => !movedIds.has(e.item.id)), catalog, brief, preSolveUnplaced, quality);
         // The orphan coffee outcome rides on the seating trace; a run without a seating record gets a minimal one so the outcome is never lost.
@@ -846,19 +855,10 @@ export class ProposalPipeline {
       }
       // Owner decision (AI-07): finishes alone are a proposal; the unplaced objects are listed with their reason and cause.
       // AI-29 3b: with fit claims the answer is the explanation, not an error.
-      if (placedIds.length === 0 && surfaceAndOpening.length === 0 && !preSolveUnplaced.some((u) => u.fit)) throw new AiProposalFailedException('NOTHING_PLACED');
+      if (!targeted && placedIds.length === 0 && surfaceAndOpening.length === 0 && !preSolveUnplaced.some((u) => u.fit)) throw new AiProposalFailedException('NOTHING_PLACED');
     }
 
     // ── final validation (code) ───────────────────────────────────────────────────────────────────────────────────
-    const placedBySlot = new Map<string, string[]>();
-    for (const inst of instanceOf.values()) {
-      if (inst.moved || !placedIds.includes(inst.requestId)) continue;
-      placedBySlot.set(inst.slotId, [...(placedBySlot.get(inst.slotId) ?? []), inst.requestId]);
-    }
-    const finalPicks = picks.map((p) => (mode === 'PICK_ONLY' || p.slot.kind !== 'OBJECT' || p.slot.openingId ? p : { ...p, instances: placedBySlot.get(p.slot.slotId)?.length ?? 0 }))
-      .filter((p) => (p.instances ?? 1) > 0 || p.slot.kind !== 'OBJECT');
-    const added = proposalTotal(input.roomId, room, mode === 'PICK_ONLY' ? picks : finalPicks);
-    if (band && added.total > band.max + 1e-9) throw new AiProposalFailedException('SAVE_RULES', { stage: 'BAND' });
     // AI-29 targeted move, final invariant: only the named items (and what rests on them) may differ from the input. Whatever else
     // changed or vanished is put back before validation (content-free log: counts only), so a bug elsewhere cannot move the user's items.
     if (targeted) {
@@ -876,22 +876,75 @@ export class ProposalPipeline {
     // Flag-independent guarantee: the objective enforces the prohibitions only in the experimental selector pool, so the FINAL scene of every
     // route (legacy included) is measured here. A breach never ships: the start poses return, as PROHIBITED_BY_USER, or, for a "leave it where
     // it is" request (`keep`), silently as a satisfied no-op.
-    let keptStill = false;
-    if (targeted && safetyState && !safetyRecovery && safetyState.prohibitions.length) {
-      const breach = finalProhibitionBreach({
+    const keptStill = Boolean(authoritative && safetyState?.keepOnly && !safetyRecovery
+      && !authoritative.requirements.some(r => 'clause' in r || 'text' in r));
+    let unverifiedProhibition: IntentRecovery | undefined;
+    if (targeted && authoritative && safetyState && !safetyRecovery && !keptStill && safetyState.prohibitions.length) {
+      const checks = checkFinalProhibitions({
         baseline: working, final: scene, targetIds: targeted, prohibitions: safetyState.prohibitions, products: baseCatalog.dims, floorPolygon: room.floorPolygon,
-        referenceIds: input.moveReferenceItemIds ?? (input.moveReferenceItemId ? [input.moveReferenceItemId] : []), ...(input.viewHeadingRad !== undefined ? { heading: input.viewHeadingRad } : {}),
+        referenceIds: authoritative.references, ...(input.viewHeadingRad !== undefined ? { heading: input.viewHeadingRad } : {}),
       });
+      const breach = checks.find(check => check.status === 'unmet')?.label;
       if (breach) {
         pipelineLogger.warn({ code: 'AI_PROHIBITION_BREACH_RESTORED', breach: breach.split(':')[0] });
-        if (safetyState.keep) keptStill = true; else safetyRecovery = { reason: 'PROHIBITED_BY_USER', detail: `final scene breached ${breach}` };
+        safetyRecovery = { reason: 'PROHIBITED_BY_USER', detail: `final scene breached ${breach}` };
+      } else if (checks.some(check => check.status === 'unverified')) {
+        unverifiedProhibition = { reason: 'UNVERIFIED_REQUIREMENTS', detail: 'a prohibition could not be measured for the proposed move' };
       }
     }
-    const recovery = targeted ? recoveryOutcomeOf([...targeted], this.semanticRecords.get(input)?.recovery, safetyRecovery) : undefined;
-    if (recovery || keptStill) scene = enforceTargetedLock(working, scene, new Set()).scene;
-    const parsedScene = SceneDocumentSchema.safeParse(scene);
-    if (!parsedScene.success) throw new AiProposalFailedException('SAVE_RULES', { stage: 'SCHEMA' });
-    scene = parsedScene.data;
+    const unresolvedExtras = authoritative?.requirements.filter(r => r.source === 'user_extra') ?? [];
+    const semanticRecovery: IntentRecovery | undefined = unresolvedExtras.length
+      ? { reason: 'UNVERIFIED_REQUIREMENTS', detail: unresolvedExtras.map(r => r.id).join(', ') }
+      : unverifiedProhibition ?? this.semanticRecords.get(input)?.recovery;
+    const recovery = targeted ? recoveryOutcomeOf([...targeted], semanticRecovery, safetyRecovery) : undefined;
+    const finalIntent = authoritative && keptStill && !recovery ? {
+      ...authoritative,
+      requirements: [...authoritative.requirements, ...authoritative.targets.map((itemId, index) => ({
+        id: `hold:${index + 1}`, source: 'keep' as const, itemId,
+      }))],
+    } : authoritative;
+    const legacyIntent = authoritative && !input.canonicalDestination?.length ? LayoutRelationsSchema.safeParse(keptRelations) : undefined;
+    const parseScene = (candidate: SceneDocument) => {
+      const parsed = SceneDocumentSchema.safeParse(candidate);
+      if (!parsed.success) throw new AiProposalFailedException('SAVE_RULES', { stage: 'SCHEMA' });
+      return parsed.data;
+    };
+    const verify = (candidate: SceneDocument) => finalIntent && verifyAuthoritativeIntent({
+      intent: finalIntent, baseline: working, scene: candidate, room, products: baseCatalog.dims,
+      legacy: legacyIntent?.success ? legacyIntent.data : undefined, viewHeadingRad: input.viewHeadingRad, holdOnly: keptStill && !recovery,
+    });
+    let reverted = Boolean(recovery || keptStill);
+    scene = parseScene(reverted ? working : scene);
+    let verified = verify(scene);
+    if (!reverted && (verified?.status === 'unsupported' || verified?.status === 'infeasible' || verified?.status === 'unresolved')) {
+      scene = parseScene(working);
+      verified = verify(scene);
+      reverted = true;
+    }
+    if (reverted) placedIds = [];
+    const missingAdds: string[] = [];
+    if (verified) {
+      const byId = new Map(scene.items.map(i => [i.id, i]));
+      const additions = [...instanceOf.values()].filter(i => i.userPinned && !i.moved).map(i => {
+        const present = byId.get(i.requestId)?.productId === i.productId;
+        if (!present) missingAdds.push(i.requestId);
+        return { id: `addition:${i.slotId}:${i.instance}`, itemId: i.requestId, source: 'pinned' as const,
+          predicate: 'placed', status: present ? 'satisfied' as const : 'unmet' as const };
+      });
+      const incomplete = missingAdds.length > 0 && (verified.status === 'satisfied' || verified.status === 'reduced');
+      const status = incomplete ? (reverted ? 'unresolved' : 'partial') : verified.status;
+      verified = { ...verified, status, requirements: [...verified.requirements, ...additions].slice(0, 64) };
+    }
+    const placedBySlot = new Map<string, string[]>();
+    for (const inst of instanceOf.values()) {
+      if (inst.moved || !placedIds.includes(inst.requestId)) continue;
+      placedBySlot.set(inst.slotId, [...(placedBySlot.get(inst.slotId) ?? []), inst.requestId]);
+    }
+    const finalPicks = reverted ? [] : picks
+      .map((p) => (mode === 'PICK_ONLY' || p.slot.kind !== 'OBJECT' || p.slot.openingId ? p : { ...p, instances: placedBySlot.get(p.slot.slotId)?.length ?? 0 }))
+      .filter((p) => (p.instances ?? 1) > 0 || p.slot.kind !== 'OBJECT');
+    const added = proposalTotal(input.roomId, room, mode === 'PICK_ONLY' ? picks : finalPicks);
+    if (band && added.total > band.max + 1e-9) throw new AiProposalFailedException('SAVE_RULES', { stage: 'BAND' });
     const evaluated = await this.ports.catalog.evaluate(input.roomId, scene, input.stored);
     const blocks = evaluated.validation.issues.filter((i) => i.severity === 'BLOCK');
     const unreachable = layoutUnreachableOpenings({ room, products: evaluated.dims }, scene);
@@ -915,9 +968,9 @@ export class ProposalPipeline {
     quality?.pool?.recordFinalScene(scene);
     const scoreTrace = this.ports.observe?.proposal ? quality?.pool?.trace() : undefined;
     const executorRun = this.executorRecords.get(input);
-    const executorTrace = (run: NonNullable<typeof executorRun>, ev: { validation: ValidationResult }) => {
+    const executorTrace = (run: NonNullable<typeof executorRun>) => {
       if (run.applied && run.exec && run.trace.outcome === undefined) {
-        try { run.trace.outcome = run.exec.report(scene, { validation: ev.validation, unreachableOpeningIds: unreachable }).intentOutcome?.status ?? 'satisfied'; } catch { run.trace.outcome = 'unsafe'; }
+        run.trace.outcome = blocks.length || unreachable.length ? 'unsafe' : recovery?.outcome.status ?? verified?.status;
       }
       return run.trace;
     };
@@ -927,7 +980,7 @@ export class ProposalPipeline {
       ...(rules ? { rules } : {}), ...(quality && finalQuality ? { quality: qualityTrace(finalQuality, quality.mode, quality.intent) } : {}),
       ...(graphTrace ? { graph: graphTrace } : {}), ...(scoreTrace ? { layoutScore: scoreTrace } : {}),
       ...(this.semanticRecords.get(input) ? { semantic: this.semanticRecords.get(input) } : {}),
-      ...(executorRun ? { targetedExecutor: executorTrace(executorRun, evaluated) } : {}),
+      ...(executorRun ? { targetedExecutor: executorTrace(executorRun) } : {}),
       ...(this.fallbackNotes(input).length ? { suggestedIntent: this.fallbackNotes(input).map(n => ({ itemId: n.itemId, kind: n.fallback.kind, amount: n.fallback.amount,
         ...(n.fallback.kind === 'displacement' ? { direction: n.fallback.direction } : {}) })) } : {}) });
     if (blocks.length > 0 || unreachable.length > 0 || unpricedMine.length > 0) {
@@ -948,23 +1001,32 @@ export class ProposalPipeline {
       preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total, openingResizes, overCapacity, tvRetargeted,
       ...(quality?.enforce && finalQuality ? { qualityFloor: finalQuality } : scoreFloor && !scoreFloor.functional.ok ? { qualityFloor: scoreFloor } : {}),
     });
+    if (missingAdds.length) core.warnings.push({ code: 'LAYOUT_REQUIRED_MISSING', itemIds: missingAdds.slice(0, 20) });
     // S1.4: an applied executor result carries its own S1.2 report (same logic as the pool's `finalSearchReport`, which only runs in experimental).
-    const searchReport = executorRun?.applied && executorRun.exec
+    const searchReport = reverted ? undefined : executorRun?.applied && executorRun.exec
       ? executorRun.exec.report(scene, { validation: evaluated.validation, unreachableOpeningIds: unreachable })
       : quality?.pool?.finalSearchReport(scene, { validation: evaluated.validation, unreachableOpeningIds: unreachable });
     // S1.2: the measured outcome of a targeted movement request (additive; absent otherwise and on older receipts).
-    if (searchReport?.intentOutcome) core.intentOutcome = searchReport.intentOutcome;
+    if (verified) {
+      core.intentOutcome = verified;
+      const items = authoritative!.targets.slice(0, 20);
+      const outcomeCode = {
+        satisfied: undefined, reduced: 'LAYOUT_INTENT_REDUCED', partial: 'LAYOUT_INTENT_PARTIAL',
+        unsupported: 'LAYOUT_INTENT_UNSUPPORTED', infeasible: 'LAYOUT_INTENT_INFEASIBLE', unresolved: 'LAYOUT_INTENT_UNRESOLVED',
+      }[verified.status];
+      if (outcomeCode) core.warnings.push({ code: outcomeCode, itemIds: items });
+      if (outcomeCode && verified.status !== 'reduced' && verified.status !== 'unresolved') {
+        core.warnings.push({ code: 'LAYOUT_INTENT_UNRESOLVED', itemIds: items });
+      }
+    } else if (searchReport?.intentOutcome) core.intentOutcome = searchReport.intentOutcome;
     // S1.2.1: a recovery replaces the measured outcome and every engine intent warning (nothing moved; the user is asked instead).
-    if (keptStill && !recovery) {
-      core.intentOutcome = { status: 'satisfied', items: [] };
-      core.warnings = core.warnings.filter((w) => !w.code.startsWith('LAYOUT_INTENT_'));
-    }
     if (recovery) {
-      core.intentOutcome = recovery.outcome;
+      core.intentOutcome = { ...recovery.outcome, ...(verified ? { requirements: verified.requirements } : {}) };
       core.warnings = core.warnings.filter((w) => !w.code.startsWith('LAYOUT_INTENT_'));
       core.warnings.push(recovery.warning);
     }
     for (const warning of recovery || keptStill ? [] : searchReport?.warnings ?? []) {
+      if (verified && warning.code.startsWith('LAYOUT_INTENT_')) continue;
       const existing = core.warnings.find(w => w.code === warning.code);
       if (existing) existing.itemIds = [...new Set([...existing.itemIds, ...warning.itemIds])].slice(0, 20);
       else core.warnings.push(warning);
@@ -1390,15 +1452,24 @@ export class ProposalPipeline {
     // pool, no post-pass); `shadow` runs the legacy path unchanged and only records a comparison. `off` (default) reaches none of this.
     const executorMode = input.mode === 'PLACE_ONLY' && input.allowMoveManual && targetedMoveIds(input.working.items, input.moveItemIds) ? targetedExecutorMode() : 'off';
     if (executorMode === 'on') {
-      const direct = this.targetedExecutorOn(input, instances, catalog);
+      const direct = this.targetedExecutorOn(input, instances, catalog, () => runner.timeLeftMs());
       if (direct) return direct;
     }
     const preMark = preSolveUnplaced.length;
     let solved = await this.arrangeAndSolveGroups(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, quality);
     if (quality.pool) solved = await this.globalScoreDecide(quality.pool, solved, preSolveUnplaced, preMark, runner);
-    if (executorMode === 'shadow') this.targetedExecutorShadow(input, instances, catalog, solved);
+    if (executorMode === 'shadow') this.targetedExecutorShadow(input, instances, catalog, solved, () => runner.timeLeftMs());
     if (!seatingGroupsEnabled() || solved.seating?.globalScore?.winner.startsWith('hierarchical:')) return solved;
-    return this.accentPass(input, instances, catalog, this.orphanCoffeePass(input, instances, catalog, solved, brief));
+    const polished = this.accentPass(input, instances, catalog, this.orphanCoffeePass(input, instances, catalog, solved, brief));
+    if (polished.result.scene === solved.result.scene || input.mode !== 'PLACE_ONLY' || !input.allowMoveManual || !input.moveItemIds?.length) return polished;
+    const legacy = LayoutRelationsSchema.safeParse(solved.relations);
+    const context = {
+      intent: authoritativeIntentOf(input, intentSafetyOf(input).prohibitions), baseline: input.working, room: input.room, products: catalog.dims,
+      legacy: legacy.success ? legacy.data : undefined, viewHeadingRad: input.viewHeadingRad,
+    };
+    const before = verifyAuthoritativeIntent({ ...context, scene: solved.result.scene });
+    const after = verifyAuthoritativeIntent({ ...context, scene: polished.result.scene });
+    return preservesVerifiedRequirements(before, after) ? polished : solved;
   }
 
   /**
@@ -1406,9 +1477,11 @@ export class ProposalPipeline {
    * safety state hangs on: the request itself when the result is applied (a veto becomes the request's recovery), a copy in shadow mode (the
    * legacy path's own state is never touched). Returns undefined when the request is not fully specified (the trace says why).
    */
-  private executeTargeted(input: PipelineInput, instances: Instance[], catalog: CatalogSnapshot, key: PipelineInput, trace: ExecutorTrace): TargetedExecution | undefined {
+  private executeTargeted(input: PipelineInput, instances: Instance[], catalog: CatalogSnapshot, key: PipelineInput,
+    trace: ExecutorTrace, timeLeftMs: () => number): TargetedExecution | undefined {
     const eligibility = executorEligibility({
       canonicalDestination: input.canonicalDestination, extraConstraints: input.extraConstraints, moveItemIds: input.moveItemIds, working: input.working,
+      requestedAdditions: input.pinned.length > 0,
     });
     trace.eligible = eligibility.eligible;
     if (!eligibility.eligible) {
@@ -1426,20 +1499,22 @@ export class ProposalPipeline {
     return runTargetedExecutor({
       room: input.room, products: catalog.dims, baseline: input.working, intent, policy, entities: graphEntitiesOf(input.working, instances),
       completeness: completenessOf(instances), targets: eligibility.targets, clauses: eligibility.clauses,
+      timeLeftMs,
       ...(input.viewHeadingRad !== undefined ? { viewHeadingRad: input.viewHeadingRad } : {}), ...(seatingIntent ? { seatingIntent } : {}),
       ...(policy.targeted?.safety?.recovery ? { maxCandidates: 2 } : {}),
     });
   }
 
   /** S1.4 mode `on`: the executor's winner as this request's solved arrangement; undefined = not eligible or failed, run the legacy path. */
-  private targetedExecutorOn(input: PipelineInput, instances: Instance[], catalog: CatalogSnapshot): SolvedArrangement | undefined {
+  private targetedExecutorOn(input: PipelineInput, instances: Instance[], catalog: CatalogSnapshot, timeLeftMs: () => number): SolvedArrangement | undefined {
     const trace: ExecutorTrace = { mode: 'on', eligible: false };
     this.executorRecords.set(input, { applied: false, trace });
     try {
-      const exec = this.executeTargeted(input, instances, catalog, input, trace);
+      const exec = this.executeTargeted(input, instances, catalog, input, trace, timeLeftMs);
       if (!exec) return undefined;
       this.executorRecords.set(input, { exec, applied: true, trace });
-      Object.assign(trace, { winnerId: exec.winnerId, baselineId: exec.baselineId, heldStill: exec.winnerId === exec.baselineId, candidates: exec.candidates, refined: exec.refined, ms: exec.ms });
+      Object.assign(trace, { winnerId: exec.winnerId, baselineId: exec.baselineId, heldStill: exec.winnerId === exec.baselineId,
+        candidates: exec.candidates, refined: exec.refined, ms: exec.ms, adaptive: exec.adaptive });
       // The executor decided completeness itself (a canonical clause is complete by construction); a recovery comes from the veto.
       this.semanticRecords.set(input, semanticReportOf(undefined, []));
       try {
@@ -1461,11 +1536,11 @@ export class ProposalPipeline {
   }
 
   /** S1.4 mode `shadow`: the executor on the side of the legacy solve; records a comparison, changes nothing (no state of the request is touched). */
-  private targetedExecutorShadow(input: PipelineInput, instances: Instance[], catalog: CatalogSnapshot, legacy: SolvedArrangement): void {
+  private targetedExecutorShadow(input: PipelineInput, instances: Instance[], catalog: CatalogSnapshot, legacy: SolvedArrangement, timeLeftMs: () => number): void {
     const trace: ExecutorTrace = { mode: 'shadow', eligible: false };
     this.executorRecords.set(input, { applied: false, trace });
     try {
-      const exec = this.executeTargeted(input, instances, catalog, { ...input }, trace);
+      const exec = this.executeTargeted(input, instances, catalog, { ...input }, trace, timeLeftMs);
       if (!exec) return;
       let outcome = 'satisfied';
       try {
@@ -1473,7 +1548,7 @@ export class ProposalPipeline {
       } catch { outcome = 'unsafe'; }
       Object.assign(trace, {
         winnerId: exec.winnerId, baselineId: exec.baselineId, legacyId: candidateIdOf(legacy.result.scene), heldStill: exec.winnerId === exec.baselineId,
-        outcome, candidates: exec.candidates, refined: exec.refined, ms: exec.ms,
+        outcome, candidates: exec.candidates, refined: exec.refined, ms: exec.ms, adaptive: exec.adaptive,
       });
     } catch (error) {
       trace.failed = error instanceof Error ? error.constructor.name : 'ERROR';
@@ -2580,7 +2655,6 @@ export class ProposalPipeline {
       alias: i.alias, slot: i.slotId, category: i.category, anchor: i.primaryAnchor, allowedAnchors: i.allowedAnchors, sizeM: i.sizeM.map((v) => Math.round(v * 100) / 100),
       ...(poseContext && i.moved ? { now: currentPoseRow(i.moved, catalog.dims, room) } : {}),
     }));
-    const prefix = relationsPrefixFor(seating?.intent, { currentPose: poseContext && rows.some((r) => r.now) });
 
     // AI-07 E6b: one bad relation costs that relation (or a field of it); only a mostly unusable answer uses the retry budget.
     const aliasOfRequest = new Map(instances.map((i) => [i.requestId, i.alias]));
@@ -2594,6 +2668,13 @@ export class ProposalPipeline {
       return conformRelations(raw, build, aliasOfRequest);
     };
     const isTargeted = input.mode === 'PLACE_ONLY' && input.allowMoveManual && !!targetedMoveIds(input.working.items, input.moveItemIds);
+    const requestText = input.userRequest ?? input.brief;
+    const a5Intent = isTargeted ? authoritativeIntentOf(input, intentSafetyOf(input).prohibitions) : undefined;
+    const authoritativePrompt = a5Intent
+      ? intentPromptOf(a5Intent, new Map([...map.alias].map(([alias, id]) => [id, alias])))
+      : undefined;
+    const prefix = relationsPrefixFor(seating?.intent, { currentPose: poseContext && rows.some((r) => r.now) })
+      + (authoritativePrompt ? `\n${AUTHORITATIVE_INTENT_LINE}` : '');
     const reference = isTargeted ? targetedReference(input, instances, fixed, catalog) : null;
     // S1.2.1: a between request names two fixed references by their request-local aliases (a single reference keeps the one-line note).
     const betweenRefs = isTargeted ? (input.moveReferenceItemIds ?? []).flatMap((id) => fixed.filter((f) => f.item.id === id).map((f) => f.alias)) : [];
@@ -2606,11 +2687,12 @@ export class ProposalPipeline {
     // the brief against it (the veto below can still stop it), A5 never overrides, repairs or neutralises it.
     const canonicalClauses = isTargeted && input.canonicalDestination?.length ? [...input.canonicalDestination] : undefined;
     const canonicalByAlias = new Map<string, SpatialDestination[]>();
-    const preRecovery = isTargeted && !canonicalClauses ? betweenReferenceCheck(input.brief, [...(input.moveReferenceItemIds ?? (input.moveReferenceItemId ? [input.moveReferenceItemId] : []))]) : undefined;
+    const preRecovery = a5Intent && !canonicalClauses ? betweenReferenceCheck(requestText, a5Intent.references) : undefined;
     const messageBase = () => ({
       style: brief?.style ?? [], room: roomSummary(room, { plan: true, opposite: true }), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
       fixed: fixed.map((f) => existingItemRow(f, catalog.dims)),
       brief: isTargeted ? targetedBriefOf() : input.brief,
+      ...(authoritativePrompt ? { authoritativeIntent: authoritativePrompt } : {}),
     });
     // AI-17b: above the chunk threshold A5 runs as parallel chunks (each <= 20 items, pairs kept together); otherwise unchanged.
     const chunkPlan = a5Instances.length > (this.options.relationsChunkMaxItems ?? CHUNK_MAX_ITEMS)
@@ -2662,13 +2744,14 @@ export class ProposalPipeline {
     //    `recovery_needed`), the relation becomes bare and the objective holds every target still (the scene is preserved);
     //  - S1.3: the analyser never ADDS a clause. A moved item whose A5 answer carries no clause (and no structured destination hint) is a
     //    MISSING_DESTINATION recovery; what the old fallback would have suggested is only traced (`suggestedIntent`).
-    const safety = isTargeted ? primeIntentSafety(input, input.brief) : undefined;
+    const safety = isTargeted ? primeIntentSafety(input, requestText) : undefined;
     // S1.3: a structured follow-up hint is explicit authorisation: it becomes the target's destination clause (replacing the model's positional
     // hints; the user's numbers stay the model's, so a brief with a number and unit keeps the model's clause). With no hint and no model clause the
     // assessment answers MISSING_DESTINATION: nothing is moved on the strength of a phrase.
-    const hintClause = isTargeted && !canonicalClauses && input.destinationHint && !quantitiesOfBrief(input.brief).length
+    const hasQuantity = isTargeted && quantitiesOfBrief(requestText).length > 0;
+    const hintClause = isTargeted && !canonicalClauses && input.destinationHint && !hasQuantity
       ? destinationClauseOf(input.destinationHint, (itemId) => fixed.find((f) => f.item.id === itemId)?.alias) : undefined;
-    if (safety && !canonicalClauses && input.destinationHint && !quantitiesOfBrief(input.brief).length && !hintClause) {
+    if (safety && !canonicalClauses && input.destinationHint && !hasQuantity && !hintClause) {
       safety.recovery ??= { reason: 'MISSING_REFERENCE', detail: 'the follow-up reference is not a fixed item of the design' };
     }
     if (safety && canonicalClauses) {
@@ -2677,7 +2760,7 @@ export class ProposalPipeline {
       } else if (!canonicalReferenceIds(canonicalClauses).every((id) => fixed.some((f) => f.item.id === id))) {
         safety.recovery ??= { reason: 'MISSING_REFERENCE', detail: 'a destination reference is not a fixed item of the design' };
       } else {
-        const veto = canonicalVeto({ userRequest: input.userRequest ?? input.brief, destination: canonicalClauses, keepItemIds: input.keepItemIds });
+        const veto = canonicalVeto({ userRequest: requestText, destination: canonicalClauses, keepItemIds: input.keepItemIds });
         if (veto) safety.recovery ??= veto as SafetyRecovery;
       }
     }
@@ -2710,7 +2793,7 @@ export class ProposalPipeline {
           continue;
         }
         const modelRelation = hintClause ? withDestination(own, hintClause) : own;
-        const assessed = assessTargetedIntent({ brief: input.brief, modelRelation, reference, scopedKeep: !!input.keepItemIds?.length, requireClause: !preRecovery });
+        const assessed = assessTargetedIntent({ brief: requestText, modelRelation, reference, scopedKeep: !!input.keepItemIds?.length, requireClause: !preRecovery });
         if (assessed.recovery) {
           safety.recovery ??= assessed.recovery;
           byItem.set(inst.alias, assessed.relation);
@@ -2735,7 +2818,7 @@ export class ProposalPipeline {
       const clausesOf = movedInstances.map((i) => byItem.get(i.alias)?.destination);
       const missing: string[] = [];
       let own: IntentRecovery | undefined = preRecovery;
-      if (!own && !canonicalClauses) own = numericMovementCheck(input.brief, clausesOf);
+      if (!own && !canonicalClauses) own = numericMovementCheck(requestText, clausesOf);
       if (!own && !canonicalClauses && betweenRefs.length === 2) {
         const gaps = clausesOf.map((c) => betweenAnswerCheck(c, [betweenRefs[0]!, betweenRefs[1]!])).filter((g): g is IntentRecovery => !!g);
         if (movedInstances.length > 0 && gaps.length === movedInstances.length) own = gaps[0];
@@ -2754,6 +2837,15 @@ export class ProposalPipeline {
       });
     } catch { /* an observer never fails a proposal */ }
 
+    // S1.5: a later solve (repair, neutralise) may replace the current best only if every authoritative requirement the current best
+    // verifiably satisfies stays satisfied. Use the same initial predicates for both scenes, including legacy translations.
+    const keepsAuthoritative = (current: { result: LayoutResult; solverInput: LayoutInput }, next: { result: LayoutResult }): boolean => {
+      if (!a5Intent) return true;
+      const legacy = canonicalClauses ? undefined : LayoutRelationsSchema.safeParse(current.solverInput.relations);
+      const ctx = { intent: a5Intent, baseline: input.working, room, products: catalog.dims,
+        viewHeadingRad: input.viewHeadingRad, legacy: legacy?.success ? legacy.data : undefined };
+      return preservesVerifiedRequirements(verifyAuthoritativeIntent({ ...ctx, scene: current.result.scene }), verifyAuthoritativeIntent({ ...ctx, scene: next.result.scene }));
+    };
     const solve = async (rels: ReadonlyMap<string, RelationAlias>, exclude: ReadonlySet<string> = new Set()) => {
       const built = this.translate([...rels.values()], instances.filter((i) => !exclude.has(i.alias)), map, code.relations);
       for (const bad of built.notAllowed) {
@@ -2828,8 +2920,9 @@ export class ProposalPipeline {
         const repairParser = relationsParserTolerant(sets, { minUsableShare: 0, max: 12 });
         patched = await runner.run({
           feature: 'layout-repair', effort: 'medium', firstMaxTokens: 2048, retryMaxTokens: 3072, typicalInputTokens: 3400, reserveMs: this.solveReserveMs(),
-          systemPrefix: repairPrefix, schema: repairProvider.schema as Record<string, unknown>,
-          messages: repairMessage({ lines: lines.failing, related: lines.related }), parse: (json) => conformRelations(repairParser(json), build, aliasOfRequest),
+          systemPrefix: repairPrefix + (authoritativePrompt ? `\n${AUTHORITATIVE_INTENT_LINE}` : ''), schema: repairProvider.schema as Record<string, unknown>,
+          messages: repairMessage({ lines: lines.failing, related: lines.related, ...(authoritativePrompt ? { authoritativeIntent: authoritativePrompt } : {}) }),
+          parse: (json) => conformRelations(repairParser(json), build, aliasOfRequest),
         }, true);
       }
       if (!patched) repairSkipped = true;
@@ -2841,15 +2934,19 @@ export class ProposalPipeline {
         for (const r of patched.relations) {
           if (Object.keys(r).length <= 1 && emptied.has(r.item)) continue;
           const destination = byItem.get(r.item)?.destination;
-          // S1.4: a repair patch never replaces or removes a canonical clause (it may still change positional fields to make the solve work).
-          const canonical = canonicalByAlias.get(r.item);
-          merged.set(r.item, canonical ? { ...r, destination: canonical } : destination && !r.destination ? { ...r, destination } : r);
+          // S1.5: a repair patch never touches an item that carries authoritative canonical clauses (neither the clauses nor its positional
+          // fields: those passed the extras compatibility check once and must not be re-opened without it). It keeps its first relation.
+          if (canonicalByAlias.has(r.item)) continue;
+          if (!isTargeted || !input.moveItemIds?.includes(map.alias.get(r.item)!)) {
+            merged.set(r.item, destination && !r.destination ? { ...r, destination } : r);
+          }
         }
         const check = this.translate([...merged.values()], instances.filter((i) => !excluded.has(i.alias)), map, code.relations);
         if (!LayoutRelationsSchema.safeParse(check.relations).success) repairSkipped = true;
         else {
           const second = await solve(merged, excluded);
-          if (keepLayoutSolve(second, first)) best = second;
+          // S1.5: placing more items never justifies regressing a verified authoritative requirement (e.g. a move-plus-add request).
+          if (keepLayoutSolve(second, first) && keepsAuthoritative(first, second)) best = second;
         }
       }
     }
@@ -2858,10 +2955,13 @@ export class ProposalPipeline {
       const neutral = new Map<string, RelationAlias>(byItem);
       for (const e of best.result.relationErrors) {
         const inst = e.itemId ? a5Instances.find((i) => i.requestId === e.itemId) : undefined;
-        if (inst) neutral.set(inst.alias, canonicalByAlias.has(inst.alias) ? { item: inst.alias, destination: canonicalByAlias.get(inst.alias)! } : { item: inst.alias });
+        if (!inst) continue;
+        const canonical = canonicalByAlias.get(inst.alias);
+        if (canonical) neutral.set(inst.alias, { item: inst.alias, destination: canonical });
+        else if (!isTargeted || !input.moveItemIds?.includes(inst.requestId)) neutral.set(inst.alias, { item: inst.alias });
       }
       const again = await solve(neutral, excluded);
-      if (keepLayoutSolve(again, best, true)) best = again;
+      if (keepLayoutSolve(again, best, true) && keepsAuthoritative(best, again)) best = again;
     }
     // `best` is final from here on: nothing below may change its input or result in place (the eval corpus captures them).
     try {

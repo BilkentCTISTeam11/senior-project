@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, destinationInconsistency, frameOfDirection, type ComparativeAmount, type DisplacementDirection, type DisplacementFrame, type SpatialDestination } from '@keyif/scene-engine';
 import type { PlacedItem, SceneDocument } from '@keyif/scene-schema';
 import { z } from 'zod';
@@ -224,23 +225,17 @@ export function comparativeMoveOf(brief: string): 'closer' | 'farther' | undefin
   return fallback && fallback.kind !== 'displacement' ? fallback.kind : undefined;
 }
 
-const POSE_EPS = 1e-9;
-const samePose = (a: PlacedItem, b: PlacedItem) =>
-  Math.abs(a.position.x - b.position.x) <= POSE_EPS && Math.abs(a.position.y - b.position.y) <= POSE_EPS && Math.abs(a.position.z - b.position.z) <= POSE_EPS
-  && Math.abs(a.rotationY - b.rotationY) <= POSE_EPS && a.anchor === b.anchor && a.wallIndex === b.wallIndex && a.parentItemId === b.parentItemId;
-
 /**
- * Final invariant of a targeted move: every item that is not a target (or resting on one) has exactly its input pose, and is still
- * there. Anything the pipeline changed or dropped is put back from the input; `restored` lists those ids (empty = invariant held),
+ * Final invariant of a targeted move: every non-target item retains its complete original record, and no existing item disappears.
+ * Anything the pipeline changed or dropped is put back from the input; `restored` lists those ids (empty = invariant held),
  * so the caller can log it. The restored scene still goes through the normal validation afterwards.
  */
 export function enforceTargetedLock(input: SceneDocument, output: SceneDocument, targeted: ReadonlySet<string>): { scene: SceneDocument; restored: string[] } {
   const restored: string[] = [];
   const out = new Map(output.items.map((item) => [item.id, item]));
   for (const original of input.items) {
-    if (targeted.has(original.id)) continue;
     const now = out.get(original.id);
-    if (!now || !samePose(original, now)) { restored.push(original.id); out.set(original.id, original); }
+    if (!now || (!targeted.has(original.id) && !isDeepStrictEqual(original, now))) { restored.push(original.id); out.set(original.id, original); }
   }
   if (!restored.length) return { scene: output, restored };
   const order = new Map(input.items.map((item, index) => [item.id, index]));

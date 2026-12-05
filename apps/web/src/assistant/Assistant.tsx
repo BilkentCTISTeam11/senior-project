@@ -44,7 +44,7 @@ import { ctaPrimary, ctaSecondary, ctaText, safeImage } from './styles';
 import { DictationControl } from './DictationControl';
 import { useDictation } from './useDictation';
 import { saveOpenDesignBeforeChat } from './saveBeforeChat';
-import { buildInteractionContext, markProposed } from '../editor/ai-panel/interactionLog';
+import { buildInteractionContext, cardMoveOf, markProposed } from '../editor/ai-panel/interactionLog';
 import { cardKey } from '../editor/ai-panel/ai-panel.store';
 
 const upgradeDetailsSchema = z.object({
@@ -528,12 +528,8 @@ function AssistantSession({
           const placement = parsePlacement(data);
           if (placement) update((row) => ({ ...row, placement }));
           // S1.3: a targeted move the chat just showed is "proposed" until the user acts on it (never applied by being shown).
-          if (placement?.kind === 'rearrange' && placement.moveItemIds?.length) {
-            const canonical = placement.canonicalDestination?.[0];
-            const referenceIds = placement.moveReferenceItemIds ? [...placement.moveReferenceItemIds] : placement.moveReferenceItemId ? [placement.moveReferenceItemId] : canonical?.referenceId ? [canonical.referenceId] : placement.destinationHint?.referenceId ? [placement.destinationHint.referenceId] : [];
-            const hint = canonical ?? placement.destinationHint;
-            markProposed(cardKey(assistantId), { designId: placement.designId, targetIds: placement.moveItemIds, referenceIds, ...(hint ? { hint } : {}) });
-          }
+          const move = placement?.kind === 'rearrange' ? cardMoveOf(placement) : null;
+          if (move) markProposed(cardKey(assistantId), move);
         }
         if (name === 'inquiry' && authenticated) {
           const inquiry = parseInquiry(data);

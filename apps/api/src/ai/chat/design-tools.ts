@@ -15,8 +15,8 @@ import type { BudgetSplit, Fit, Placement, ProductCard, RemoveItemCard, ReplaceC
 import { curtainedWindowIds } from '../propose/code-placed';
 import { seatingGroupsEnabled } from '../propose/seating-group';
 import { doorCentres, MOVE_TARGET_SELECTORS, nearestDoorM, REFERENCE_SELECTORS, resolveReference, resolveTargets, TARGET_SELECTORS, type ResolveContext, type ResolveFailure } from '../propose/target-resolver';
-import { FOLLOW_UP_MODES, followUpHintOf, interactionDigest, interactionViewOf, lastAppliedOperation, type InteractionContext } from '../propose/interaction-context';
-import { canonicalFromSlots, canonicalOfHint, canonicalReferenceIds, canonicalVeto, DestinationSlotClauseSchema, ExtraConstraintsSchema, MOVE_ITEM_IDS_MAX, targetedMoveEnabled, targetedMoveIds } from '../propose/targeted-move';
+import { FOLLOW_UP_MODES, followUpDestinationOf, interactionDigest, interactionViewOf, lastAppliedOperation, operationReferenceIds, type InteractionContext } from '../propose/interaction-context';
+import { canonicalFromSlots, canonicalReferenceIds, canonicalVeto, DestinationSlotClauseSchema, ExtraConstraintsSchema, MOVE_ITEM_IDS_MAX, targetedMoveEnabled, targetedMoveIds } from '../propose/targeted-move';
 import type { SpatialDestination } from '@keyif/scene-engine';
 import { betweenBrief } from '../propose/semantic-contract';
 import { REMOVE_ITEMS_MAX, resolveRemoval, restingOn } from './remove-items';
@@ -140,7 +140,7 @@ const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
   RETAIL: ['dolap', 'yemek-masasi', 'sandalye', 'ray-spot'],
 };
 /** Targeted-move guidance, appended to the rearrange description only with AI_TARGETED_MOVE. */
-const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveTargets, a list of {category, selector}: category = the category value get_my_design shows for the item (berjer, kanepe, ...), selector = only (the single item of that category), all, nearest_door, farthest_door, nearest_window, farthest_window, nearest_tv or farthest_tv. Do NOT pick an itemId yourself and do not guess which of two identical items is meant: the server measures the room and resolves it. When the user says where it goes relative to another item ("next to the other armchair") also give moveReference {category, selector} (selector other = the other item of that category that is not moving). BETWEEN ("put the lamp between the sofa and the armchair"): give moveReferences, a list of exactly TWO {category, selector} for both items (never moveReference alone); if you cannot name the second item ask the user, do not guess. FOLLOW-UPS AND CONTEXT: get_my_design returns `interaction` (selected items; lastApplied = the previous movement the user APPLIED; pending = not applied, never a previous movement). Selectors last_moved (targets of lastApplied), last_reference (its reference), selected (items selected in the editor) and other (the other item of that category than the last moved / selected one) name items by what the user just did. For a bit more, less, the other way, again about the last applied movement pass followUp {mode: more|less|reverse|repeat, amount only when the user gave one: slight|little|default|significant}; the server derives target, reference and direction from lastApplied. keepTargets [{category, selector}] lists objects the user explicitly forbade moving (for example do not move the chair, move the table closer: moveTargets table, keepTargets chair); never list a moved item there. On CONTEXT_STALE, CONTEXT_MISSING, NO_PREVIOUS_MOVEMENT or ITEM_AMBIGUOUS ask the user ONE short question; never guess an item or a direction. A movement the user did not describe (no destination in their words) is not a movement: ask where it goes. If the answer is ITEM_AMBIGUOUS, ask the user ONE short question using the candidates (atM, nearestDoorM) and call again after they answer. moveItemIds (itemId values from get_my_design) is only a fallback when no descriptor fits; when both are given the descriptor wins. ALWAYS put the user\'s instruction in note (required with moveTargets or moveItemIds, max 200 characters). Preserve comparisons, amounts, direction and all named references, for example "between the sofa and TV, closer to the TV". Only the resolved items move; every other item stays exactly where it is. Never use these for tidy or fix-layout requests of the whole room, and never list items the user did not name. DESTINATION (the structured intent; use it whenever you can state where the item goes completely): pass destination, 1 or 2 clauses {kind, ref, ...}. ref ref1 / ref2 = the first / second item of moveReference / moveReferences (you never write an item id). closer / farther {ref, amount: slight|little|default|significant, or distanceM}; near {ref}; distance {ref, distanceM} (that far from ref); displacement {direction: left|right|forward|backward (as the user sees the room), north|south|east|west, or toward|away (with ref), and amount or distanceM}; between {ref: ref1, otherRef: ref2}. Distances are in metres (10 cm = 0.1): copy every number+unit the user said into distanceM exactly, and never invent a number or amount the user did not say (a vague "a little" is amount little). A compound request uses two clauses ("between the sofa and the TV, a bit closer to the TV": between {ref1, ref2} + closer {ref2, amount little}). destination only holds what it can say: if the user also asks for something it cannot (in the corner, facing the sofa, on the table, next to the window, centred on something), omit destination and describe everything in note (the arrangement step reads it), or keep destination for the part it states and list the rest as short phrases in extraConstraints; never drop a requested constraint. Without a destination in the user words, ask. On MISSING_QUANTITY, CONTRADICTORY, PROHIBITED_BY_USER, AMBIGUOUS_INSTRUCTION, DESTINATION_SLOT_UNRESOLVED or DESTINATION_INVALID ask the user ONE short question; PROHIBITED_BY_USER means do not move. For "in line with the window" moves, pass the wording verbatim in note (for example "table in line with the window") so the arrangement step can handle it.';
+const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveTargets, a list of {category, selector}: category = the category value get_my_design shows for the item (berjer, kanepe, ...), selector = only (the single item of that category), all, nearest_door, farthest_door, nearest_window, farthest_window, nearest_tv or farthest_tv. Do NOT pick an itemId yourself and do not guess which of two identical items is meant: the server measures the room and resolves it. When the user says where it goes relative to another item ("next to the other armchair") also give moveReference {category, selector} (selector other = the other item of that category that is not moving). BETWEEN ("put the lamp between the sofa and the armchair"): give moveReferences, a list of exactly TWO {category, selector} for both items (never moveReference alone); if you cannot name the second item ask the user, do not guess. FOLLOW-UPS AND CONTEXT: get_my_design returns `interaction` (selected items; lastApplied = the previous movement the user APPLIED; pending = not applied, never a previous movement). Selectors last_moved (targets of lastApplied), last_reference (its reference), selected (items selected in the editor) and other (the other item of that category than the last moved / selected one) name items by what the user just did. For a bit more, less, the other way, again about the last applied movement pass followUp {mode: more|less|reverse|repeat, amount only when the user gave one: slight|little|default|significant}; the server derives target, reference and direction from lastApplied. keepTargets [{category, selector}] lists objects the user explicitly forbade moving (for example do not move the chair, move the table closer: moveTargets table, keepTargets chair); never list a moved item there. On CONTEXT_STALE, CONTEXT_MISSING, NO_PREVIOUS_MOVEMENT or ITEM_AMBIGUOUS ask the user ONE short question; never guess an item or a direction. A movement the user did not describe (no destination in their words) is not a movement: ask where it goes. If the answer is ITEM_AMBIGUOUS, ask the user ONE short question using the candidates (atM, nearestDoorM) and call again after they answer. moveItemIds (itemId values from get_my_design) is only a fallback when no descriptor fits; when both are given the descriptor wins. ALWAYS put the user\'s instruction in note (required with moveTargets or moveItemIds, max 200 characters). Preserve comparisons, amounts, direction and all named references, for example "between the sofa and TV, closer to the TV". Only the resolved items move; every other item stays exactly where it is. Never use these for tidy or fix-layout requests of the whole room, and never list items the user did not name. DESTINATION (the structured intent; use it whenever you can state where the item goes completely): pass destination, 1 or 2 clauses {kind, ref, ...}. ref ref1 / ref2 = the first / second item of moveReference / moveReferences (you never write an item id). closer / farther {ref, amount: slight|little|default|significant, or distanceM}; near {ref}; distance {ref, distanceM} (that far from ref); displacement {direction: left|right|forward|backward (as the user sees the room), north|south|east|west, or toward|away (with ref), and amount or distanceM}; between {ref: ref1, otherRef: ref2}. Distances are in metres (10 cm = 0.1): copy every number+unit the user said into distanceM exactly, and never invent a number or amount the user did not say (a vague "a little" is amount little). A compound request uses two clauses ("between the sofa and the TV, a bit closer to the TV": between {ref1, ref2} + closer {ref2, amount little}). destination only holds what it can say: if the user also asks for something it cannot (in the corner, facing the sofa, on the table, next to the window, centred on something), keep the structured part in destination and copy every explicit remaining placement constraint into extraConstraints as a required short phrase. Omit preferences and inferred constraints. If none of the placement can be expressed in destination, send the requirements in extraConstraints without destination and give the complete instruction in note. Without a destination in the user words, ask. On MISSING_QUANTITY, CONTRADICTORY, PROHIBITED_BY_USER, AMBIGUOUS_INSTRUCTION, DESTINATION_SLOT_UNRESOLVED or DESTINATION_INVALID ask the user ONE short question; PROHIBITED_BY_USER means do not move. For "in line with the window" moves, pass the wording verbatim in note (for example "table in line with the window") so the arrangement step can handle it.';
 const descriptionFor = (name: keyof typeof schemas) => (name === 'propose_rearrange' && targetedMoveEnabled() ? descriptions[name] + TARGETED_MOVE_HINT + ' If the user asks to move an existing item and add products in the same message, call propose_rearrange once with the move fields and addProductIds (public product UUIDs, repeat a UUID for quantity, at most 12 IDs and 6 distinct products).' : descriptions[name]);
 /** A paint this close to the requested colour counts as the same colour. */
 const EXACT_DELTA_E = 2.5;
@@ -343,12 +343,13 @@ export class ChatDesignTools {
           note: 'Pending card only: the wall changes when the user applies it in the editor. The scene has no free colour, so this is the nearest available paint (deltaE: 2 = just noticeable, 10 = clearly different shade). `match` is exact, close or rough: for a rough match tell the user plainly that the shade differs and offer to pick another.' }), placement };
       }
       if (name === 'propose_rearrange') {
-        const { note: givenNote, intent, arrangeVariant, moveItemIds: namedIds, moveTargets, moveReference: singleReference, moveReferences, moveReferenceItemId: givenReferenceId, addProductIds, followUp, keepTargets, destination, extraConstraints } = rearrangeFullInput.parse(parsed.data);
+        const { note: givenNote, intent, arrangeVariant, moveItemIds: namedIds, moveTargets, moveReference: singleReference, moveReferences, moveReferenceItemId: givenReferenceId, addProductIds, followUp, keepTargets, destination, extraConstraints: requestedExtraConstraints } = rearrangeFullInput.parse(parsed.data);
         // S1.2.1: `moveReferences` (one or two descriptors) wins over the single `moveReference`; two of them are a between request.
         const referenceList = moveReferences ?? (singleReference ? [singleReference] : []);
         const moveReference = referenceList[0];
         const fail = (error: string, extra: Record<string, unknown> = {}) => ({ content: untrustedData({ error, ...extra }), is_error: true });
         if (destination && !(namedIds || moveTargets || followUp)) return fail('DESTINATION_NEEDS_TARGETS', { hint: 'destination goes with the item(s) that move: name them in moveTargets.' });
+        if (requestedExtraConstraints?.length && !(namedIds || moveTargets || followUp)) return fail('EXTRA_CONSTRAINTS_NEEDS_TARGETS', { hint: 'Name the item(s) these placement requirements apply to.' });
         if (destination && followUp) return fail('FOLLOW_UP_WITH_DESTINATION', { hint: 'followUp takes its destination from the last applied movement. For a new destination drop followUp and name the item with moveTargets (last_moved) and the reference with moveReference (last_reference).' });
         if (addProductIds?.length && !(namedIds || moveTargets || followUp)) {
           return fail('ADD_NEEDS_TARGETS', { hint: 'Use propose_placement to add products alone. For a combined change, name the existing item to move and include its move target.' });
@@ -365,18 +366,22 @@ export class ChatDesignTools {
         let canonicalDestination: SpatialDestination[] | undefined;
         let followTargets: string[] | undefined;
         let followReferences: string[] = [];
+        let extraConstraints = requestedExtraConstraints;
         if (followUp) {
           const last = scopedInteraction ? lastAppliedOperation(scopedInteraction) : undefined;
           if (!scopedInteraction || !last) return fail('NO_PREVIOUS_MOVEMENT', { hint: 'No movement was applied yet in this design (a proposed, previewed, rejected or undone one does not count). Ask the user what to move and where; do not use followUp.' });
           if (interactionView?.stale) return refuse({ error: 'CONTEXT_STALE', selector: 'followUp', reason: interactionView.stale.reason, itemId: interactionView.stale.itemId });
-          const gone = [...last.targetIds, ...last.referenceIds].filter((itemId) => !known(itemId));
+          followReferences = operationReferenceIds(last);
+          const gone = [...last.targetIds, ...followReferences].filter((itemId) => !known(itemId));
           if (gone.length) return fail('ITEM_NOT_FOUND', { itemIds: gone, selector: 'followUp' });
-          const result = followUpHintOf(last, followUp.mode, followUp.amount);
+          const result = followUpDestinationOf(last, followUp.mode, followUp.amount);
           if (!result.ok) return fail(result.error, { reason: result.reason, hint: 'This kind of movement cannot be followed up. Ask the user where to move the item.' });
           // S1.4: a follow-up fills the SAME canonical structure a first-turn destination does.
-          canonicalDestination = canonicalOfHint(result.hint);
+          canonicalDestination = result.destination;
           followTargets = last.targetIds;
-          followReferences = last.referenceIds;
+          const residuals = [...new Set([...(last.extraConstraints ?? []), ...(requestedExtraConstraints ?? [])])];
+          if (residuals.length && !ExtraConstraintsSchema.safeParse(residuals).success) return fail('FOLLOW_UP_UNSUPPORTED', { hint: 'Ask which placement constraints to keep.' });
+          extraConstraints = residuals;
         }
         // With a reference descriptor the model's own reference id is only a hint; a non-item value ("other", "x") is ignored, not an error.
         const namedReferenceId = givenReferenceId && (known(givenReferenceId) || !moveReference) ? givenReferenceId : undefined;
@@ -393,7 +398,8 @@ export class ChatDesignTools {
         let ctx: ResolveContext | undefined;
         if (moveTargets || moveReference || keepTargets) {
           const catalogue = await this.designs.catalogFor(design.scene);
-          ctx = { room, items: design.scene.items, categoryOf: (item) => catalogue.dims.get(item.productId)?.categorySlug, ...(interactionView ? { interaction: interactionView } : {}) };
+          ctx = { room, items: design.scene.items, categoryOf: (item) => catalogue.dims.get(item.productId)?.categorySlug };
+          if (interactionView) ctx.interaction = interactionView;
         }
         if (moveTargets && ctx) {
           // The server decides which item is meant; the model's own ids only survive when no descriptor was given.
@@ -426,7 +432,6 @@ export class ChatDesignTools {
           const referenceIds = moveReferenceItemIds ? [...moveReferenceItemIds] : moveReferenceItemId ? [moveReferenceItemId] : [];
           if (!moveItemIds || !sameSet(moveItemIds, followTargets ?? [])) return fail('FOLLOW_UP_MISMATCH', { expectedTargets: followTargets, hint: 'A follow-up repeats, reduces or reverses the LAST applied movement of the same item(s). For other items make a new request without followUp.' });
           if (referenceIds.length && !sameSet(referenceIds, followReferences)) return fail('FOLLOW_UP_MISMATCH', { expectedReferences: followReferences, hint: 'A follow-up keeps the reference of the last applied movement. Drop the reference fields, or make a new request without followUp.' });
-          moveReferenceItemId = followReferences.length === 1 ? followReferences[0] : moveReferenceItemId;
         }
         // S1.3 keepTargets: objects the user explicitly forbade moving. They must not be moved items; they become keepItemIds (locked, and the
         // brief's "don't move" statements are about them, so the moved items' own request is not read as contradictory).
@@ -450,6 +455,12 @@ export class ChatDesignTools {
             : 'Fix the destination clauses (see the tool description) or ask the user ONE short question; do not guess.' });
           canonicalDestination = built.destination;
         }
+        if (canonicalDestination?.length) {
+          const refs = canonicalReferenceIds(canonicalDestination);
+          const between = canonicalDestination.find((clause) => clause.kind === 'between');
+          moveReferenceItemIds = between?.kind === 'between' ? [between.referenceId, between.otherReferenceId] : undefined;
+          moveReferenceItemId = refs.length === 1 ? refs[0] : undefined;
+        }
         // A canonical clause may only name FIXED items: not a moved one, nor one resting on a moved one (it travels with it).
         if (moveItemIds && canonicalDestination) {
           const travelling = targetedMoveIds(design.scene.items, moveItemIds) ?? new Set<string>();
@@ -471,9 +482,9 @@ export class ChatDesignTools {
         const asOpening = details.find((product) => product.opening);
         if (asOpening) return openingAsItem(asOpening.id);
         const products = details.map((product) => productCardWithQuantity(product, addProductIds ?? []));
-        const placement: Placement = { designId, kind: 'rearrange', products, ...(arrangeVariant ? { arrangeVariant } : {}), ...(note ? { note } : {}), ...(seatingIntent ? { seatingIntent } : {}), ...(moveItemIds ? { moveItemIds } : {}), ...(moveItemIds && moveReferenceItemIds ? { moveReferenceItemIds } : moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}),
+        const placement: Placement = { designId, kind: 'rearrange', products, ...(arrangeVariant ? { arrangeVariant } : {}), ...(note ? { note } : {}), ...(seatingIntent ? { seatingIntent } : {}), ...(moveItemIds ? { moveItemIds, designVersion: design.version } : {}), ...(moveItemIds && moveReferenceItemIds ? { moveReferenceItemIds } : moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}),
           ...(moveItemIds && canonicalDestination?.length ? { canonicalDestination } : {}), ...(moveItemIds && turn?.userRequest ? { userRequest: turn.userRequest } : {}),
-          ...(moveItemIds && canonicalDestination?.length && extraConstraints?.length ? { extraConstraints } : {}), ...(moveItemIds && keepItemIds?.length ? { keepItemIds } : {}) };
+          ...(moveItemIds && extraConstraints?.length ? { extraConstraints } : {}), ...(moveItemIds && keepItemIds?.length ? { keepItemIds } : {}) };
         return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
       }
       if (name === 'propose_remove') {
@@ -585,20 +596,23 @@ export class ChatDesignTools {
         // far it is from the nearest door, so the model can tell "the armchair near the door" from "the other armchair".
         const layout = targetedMoveEnabled();
         const doors = layout ? doorCentres(room) : [];
-        const items = design.scene.items.slice(0, 40).map((item) => {
+        const describeItem = (item: SceneDocument['items'][number]) => {
           const dims = catalogue.dims.get(item.productId);
           const where = layout ? { atM: { x: round(item.position.x), z: round(item.position.z) }, rotDeg: Math.round((item.rotationY * 180) / Math.PI), ...(item.parentItemId ? { parentItemId: item.parentItemId } : {}),
             ...(doors.length ? { nearestDoorM: nearestDoorM(item, doors) } : {}) } : {};
           return { itemId: item.id, productId: item.productId, name: text(catalogue.priced.get(item.productId)?.name ?? 'Unavailable product'), category: text(dims?.categorySlug ?? 'unknown'),
             dimsCm: dims ? { width: dims.width * 100, depth: dims.depth * 100, height: dims.height * 100 } : null, ...where };
-        });
+        };
+        const items = design.scene.items.slice(0, 40).map(describeItem);
         return { content: untrustedData({ designId, name: text(design.name), widthM: bound?.width ?? 0, depthM: bound?.depth ?? 0, ceilingM: room.ceilingHeight,
           openingsCount: roomOpenings(room).length, openings: listOpenings(room, design.scene, (productId) => catalogue.priced.get(productId)?.name), ...(doors.length ? { doorsM: doors.map((door) => ({ x: round(door.x), z: round(door.z) })) } : {}),
           items, itemCount: design.itemCount, totalTry: design.cost.total,
           // S1.3: what the user selected and which movements they applied (the previous movement) or left open; no extra model call.
           ...(layout && interaction && interaction.designId === designId ? { interaction: interactionDigest(interaction, design.version, design.scene.items, (itemId) => {
             const found = design.scene.items.find((candidate) => candidate.id === itemId);
-            return found ? { itemId, name: text(catalogue.priced.get(found.productId)?.name ?? 'Unavailable product'), category: text(catalogue.dims.get(found.productId)?.categorySlug ?? 'unknown') } : undefined;
+            if (!found) return undefined;
+            const { name, category } = describeItem(found);
+            return { itemId, name, category };
           }) } : {}) }) };
       }
       const { productId } = fitInput.parse(parsed.data);

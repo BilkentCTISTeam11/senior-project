@@ -57,7 +57,7 @@ export interface ProposeForm {
   canonicalDestination?: readonly CanonicalClause[];
   /** S1.4: the user's own chat message (verbatim); passed through with `moveItemIds`. */
   userRequest?: string;
-  /** S1.4: constraints the model could not express as a clause; passed through with `canonicalDestination`. */
+  /** S1.4: explicit placement requirements the model could not express as clauses. */
   extraConstraints?: readonly string[];
   /** S1.3: items the user said not to move; passed through with `moveItemIds`. */
   keepItemIds?: readonly string[];
@@ -144,7 +144,7 @@ export function buildProposeBody(input: {
     // S1.4: the canonical destination, the user's own message and the extra constraints: part of the body (so of the server hash), passed through exactly like the hint.
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.canonicalDestination?.length ? { canonicalDestination: form.canonicalDestination.map((clause) => ({ ...clause })) } : {}),
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.userRequest ? { userRequest: form.userRequest } : {}),
-    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.canonicalDestination?.length && form.extraConstraints?.length ? { extraConstraints: [...form.extraConstraints] } : {}),
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.extraConstraints?.length ? { extraConstraints: [...form.extraConstraints] } : {}),
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.keepItemIds?.length ? { keepItemIds: [...form.keepItemIds] } : {}),
     // S1.2: part of the body (so of the server hash): the same view gives the same body and the same key; absent when unknown (never guessed).
     ...(form.mode === 'PLACE_ONLY' && form.viewHeadingRad !== undefined && Number.isFinite(form.viewHeadingRad) ? { viewHeadingRad: form.viewHeadingRad } : {}),
@@ -168,6 +168,11 @@ const OpeningSpanGuard = z.object({ width: z.number().positive(), height: z.numb
 
 const IntentOutcomeGuard = z.object({
   status: z.enum(['satisfied', 'reduced', 'partial', 'unsupported', 'infeasible', 'unresolved', 'recovery_needed']),
+  requirements: z.array(z.object({
+    id: z.string(), itemId: z.string(), predicate: z.string(),
+    source: z.enum(['canonical', 'followup_hint', 'user_extra', 'keep', 'prohibition', 'legacy_a5', 'pinned']),
+    status: z.enum(['satisfied', 'partial', 'unmet', 'unsupported', 'infeasible', 'unverified']),
+  })).max(64).optional().catch(undefined),
   // S1.2.1: the typed question of a recovery_needed outcome; a malformed or unknown value is dropped, never crashes the panel.
   recovery: z.object({ reason: z.enum(RECOVERY_REASONS), detail: z.string().optional().catch(undefined) }).optional().catch(undefined),
   items: z

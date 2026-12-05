@@ -9650,6 +9650,7 @@
       "moveNothing": "Eşya istenen yere taşınamadı: orası odaya uymuyor (örneğin bir pencerenin ya da geçiş yolunun önünü kapatıyor), bu yüzden yerinde bırakıldı. Elle taşıyabilir ya da başka bir yer isteyebilirsin.",
       "placeQuota": "Planındaki ürün sınırı aşılacağı için yerleştirilemedi.",
       "placeBlocked": "Bu yerleşim odaya uymuyor (çakışma ya da geçiş sorunu). Farklı bir istekle tekrar dene.",
+      "staleMoveCard": "Bu taşıma önerildikten sonra tasarım değişti. Taşıma isteğini yeniden yaz.",
       "placeTimeout": "Yerleştirme beklenenden uzun sürdü. Tekrar dene.",
       "placeHint": "Onaylarsan en uygun yere hemen yerleştirilir; beğenmezsen geri alabilirsin.",
       "intentUnsupported": "İstenen konum değerlendirilemedi. Eşyalar yerinde kaldı.",
@@ -9661,6 +9662,7 @@
         "MISSING_REFERENCE": "Hangi iki eşyanın arasına koyacağımı anlayamadım; ikisini de belirtir misin? Eşyalar yerinde kaldı.",
         "MISSING_QUANTITY": "Mesafeyi tam anlayamadım; kaç santim ya da metre olacağını yazar mısın? Eşyalar yerinde kaldı.",
         "CONTRADICTORY": "İstek kendi içinde çelişiyor gibi göründü; hangisini istediğini söyler misin? Eşyalar yerinde kaldı.",
+        "UNVERIFIED_REQUIREMENTS": "İstenen yerleştirme koşullarının hepsini doğrulayamadım. Eşyalar yerinde kaldı. İstediğin konumu daha ayrıntılı tarif edebilir misin?",
         "AMBIGUOUS_INSTRUCTION": "İsteği birden fazla şekilde anlayabildim; ne istediğini biraz daha açık yazar mısın? Eşyalar yerinde kaldı.",
         "PROHIBITED_BY_USER": "Eşyayı oynatmamamı istediğini anladım, o yüzden eşyalar yerinde kaldı. Taşımamı istiyorsan söylemen yeterli.",
         "GENERIC": "İsteği olduğu gibi uygulayamadım; biraz daha ayrıntı verir misin? Eşyalar yerinde kaldı."

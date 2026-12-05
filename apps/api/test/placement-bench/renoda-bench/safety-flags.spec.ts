@@ -81,8 +81,16 @@ describe.each([['legacy (flags off)', false], ['experimental selector', true]] a
     expect(out.intentOutcome).toMatchObject({ status: 'recovery_needed', recovery: { reason: 'PROHIBITED_BY_USER' } });
   });
 
-  it('control: without a prohibition the same answer does move the table (the guard is not a blanket freeze)', async () => {
-    const { same } = await run('Put the coffee table in the middle of the right half of the room.', experimental);
-    expect(same).toBe(false);
+  it('control: exact centring can apply; an approximate legacy pose cannot pass as centring', async () => {
+    const { out, same } = await run('Put the coffee table in the middle of the right half of the room.', experimental);
+    if (experimental) {
+      expect(same).toBe(false);
+      expect(out.intentOutcome).toMatchObject({ status: 'satisfied', requirements: [{ source: 'legacy_a5', status: 'satisfied' }] });
+      const table = out.scene.items.find(item => item.id === 'table-1')!;
+      expect(Math.hypot(table.position.x - 5.25, table.position.z - 2.5)).toBeLessThanOrEqual(0.01);
+    } else {
+      expect(same).toBe(true);
+      expect(out.intentOutcome).toMatchObject({ status: 'unresolved', requirements: [{ source: 'legacy_a5', status: 'unmet' }] });
+    }
   });
 });

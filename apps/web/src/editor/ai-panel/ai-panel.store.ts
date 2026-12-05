@@ -8,7 +8,7 @@ export type AiPanelView = 'home' | 'chat' | 'proposal';
 /** `cardId` is the id of the chat message that holds the card (one card per message); wall-paint, opening, place and rearrange results are keyed by it so a later identical card starts pending. */
 export type ChatPlacementIntent = { userId: string; designId: string; cardId?: string } & (
   | { kind: 'place'; productIds: string[]; note?: string }
-  | { kind: 'rearrange'; arrangeVariant?: 'different'; productIds?: string[]; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string; moveReferenceItemIds?: [string, string]; seatingIntent?: 'tv' | 'conversation'; destinationHint?: { kind: string; referenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number }; canonicalDestination?: CanonicalClause[]; userRequest?: string; extraConstraints?: string[]; keepItemIds?: string[] }
+  | { kind: 'rearrange'; designVersion?: number; arrangeVariant?: 'different'; productIds?: string[]; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string; moveReferenceItemIds?: [string, string]; seatingIntent?: 'tv' | 'conversation'; destinationHint?: { kind: string; referenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number }; canonicalDestination?: CanonicalClause[]; userRequest?: string; extraConstraints?: string[]; keepItemIds?: string[] }
   | { kind: 'replace'; itemId: string; productId: string }
   | { kind: 'opening_product'; openingId: string; productId: string }
   | { kind: 'remove'; itemIds: string[] }

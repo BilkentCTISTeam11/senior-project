@@ -2,6 +2,7 @@
  * S1.2: how a layout "intent outcome" (what the engine did for a requested move) is told to the user. Pure: the chat hook builds the
  * facts, the card and the notice turn them into text.
  */
+import { effectiveProduct } from '@keyif/scene-engine';
 import type { SceneDocument } from '@keyif/scene-schema';
 import type { EditorProduct } from '../editor.api';
 import { RECOVERY_REASONS, type AiIntentOutcome, type AiProposal, type AiRecoveryReason } from './ai.types';
@@ -32,7 +33,7 @@ export function moveFacts(outcome: AiIntentOutcome | undefined, scene: SceneDocu
   return outcome.items.slice(0, 3).map((item) => {
     const placed = scene?.items.find((candidate) => candidate.id === item.itemId);
     const target = item.requestedM ?? item.preferredM;
-    return { name: (placed && products[placed.productId]?.name) || fallbackName, verb: verbOf(item.operation), achievedM: item.achievedM, ...(target !== undefined && target > 0 ? { targetM: target } : {}) };
+    return { name: (placed && effectiveProduct(placed, products[placed.productId])?.name) || fallbackName, verb: verbOf(item.operation), achievedM: item.achievedM, ...(target !== undefined && target > 0 ? { targetM: target } : {}) };
   });
 }
 

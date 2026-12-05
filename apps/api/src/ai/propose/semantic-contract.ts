@@ -8,7 +8,7 @@ import { foldBrief } from './intent-vocabulary';
  */
 
 /** Why the request needs a follow-up question (a frozen response contract, mirrored by the web i18n keys). */
-export const RECOVERY_REASONS = ['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER'] as const;
+export const RECOVERY_REASONS = ['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER', 'UNVERIFIED_REQUIREMENTS'] as const;
 export type RecoveryReason = (typeof RECOVERY_REASONS)[number];
 export interface IntentRecovery { reason: RecoveryReason; detail?: string }
 
@@ -102,7 +102,13 @@ export function numericMovementCheck(brief: string, clausesOf: readonly (readonl
   const numeric = all.filter(hasDistance);
   if (!numeric.length) return { reason: 'MISSING_QUANTITY', detail: `brief has ${wanted.map((q) => q.text).join(', ')} but no clause carries a distance` };
   const off = numeric.find((c) => !wanted.some((q) => Math.abs(q.metres - c.distanceM) <= QUANTITY_TOLERANCE_M));
-  return off ? { reason: 'MISSING_QUANTITY', detail: `answer distance ${off.distanceM} m is not one of ${wanted.map((q) => `${q.metres} m`).join(', ')}` } : undefined;
+  if (off) return { reason: 'MISSING_QUANTITY', detail: `answer distance ${off.distanceM} m is not one of ${wanted.map((q) => `${q.metres} m`).join(', ')}` };
+  return omittedQuantity(wanted, numeric);
+}
+
+function omittedQuantity(wanted: readonly BriefQuantity[], numeric: readonly (ClauseView & { distanceM: number })[]): IntentRecovery | undefined {
+  const missing = wanted.find(q => !numeric.some(c => Math.abs(q.metres - c.distanceM) <= QUANTITY_TOLERANCE_M));
+  return missing ? { reason: 'MISSING_QUANTITY', detail: `no clause carries the requested ${missing.text}` } : undefined;
 }
 
 /**
@@ -117,7 +123,8 @@ export function canonicalQuantityCheck(userRequest: string, destination: readonl
   const numeric = destination.filter(hasDistance);
   if (!numeric.length) return { reason: 'MISSING_QUANTITY', detail: `the request has ${wanted.map((q) => q.text).join(', ')} but no clause carries a distance` };
   const off = numeric.find((c) => !wanted.some((q) => Math.abs(q.metres - c.distanceM) <= QUANTITY_TOLERANCE_M));
-  return off ? { reason: 'CONTRADICTORY', detail: `distance ${off.distanceM} m is none of ${wanted.map((q) => `${q.metres} m`).join(', ')}` } : undefined;
+  if (off) return { reason: 'CONTRADICTORY', detail: `distance ${off.distanceM} m is none of ${wanted.map((q) => `${q.metres} m`).join(', ')}` };
+  return omittedQuantity(wanted, numeric);
 }
 
 // -- the report and the outcome ---------------------------------------------------------------------------------------------------------

@@ -456,7 +456,7 @@ it('a plain rearrange after a targeted one clears the targets (the whole room mo
 it('a move that changes nothing says the item was left where it was, on the card and as an editor notice (not "no spot for these products")', async () => {
   withItem();
   startPending();
-  await mount(intent('rearrange', { cardId: 'c1', note: 'sofa centred on the window', moveItemIds: [itemId] }));
+  await mount(intent('rearrange', { cardId: 'c1', designVersion: useEditorStore.getState().version, note: 'sofa centred on the window', moveItemIds: [itemId] }));
   await act(async () => { ready({ previewScene: null }); });
   expect(placed()).toMatchObject({ status: 'failed', reason: 'assistant.design.moveNothing' });
   expect(useEditorStore.getState().placementNotice).toBe('assistant.design.moveNothing');
@@ -803,7 +803,7 @@ it('a proposal discarded while it is being prepared puts the card back to pendin
 });
 
 // S1.3: the conversation lifecycle of a targeted move, as the chat's interaction context reports it.
-const moveIntent = { designId, userId: 'u1', cardId: 'c1', kind: 'rearrange', moveItemIds: ['n0'], moveReferenceItemId: 'r1', destinationHint: { kind: 'closer', referenceId: 'r1', frame: 'reference', amount: 'little' }, keepItemIds: ['k1'] };
+const moveIntent = { designId, userId: 'u1', cardId: 'c1', kind: 'rearrange', designVersion: 4, moveItemIds: ['n0'], moveReferenceItemId: 'r1', destinationHint: { kind: 'closer', referenceId: 'r1', frame: 'reference', amount: 'little' }, keepItemIds: ['k1'] };
 const interactionOp = () => buildInteractionContext(designId)?.operations.find((o) => o.id === 'c1');
 const beforeMove = () => { resetInteractionLog(); useEditorStore.setState({ scene: { ...sceneWith(1), items: [{ ...sceneWith(1).items[0], position: { x: 0, y: 0, z: 0 } }] } as never, past: [], future: [], version: 4, dirty: false }); };
 it('S1.3 the destination hint and the kept items go to the proposal form with the targeted move (and to no other form)', async () => {
@@ -812,10 +812,11 @@ it('S1.3 the destination hint and the kept items go to the proposal form with th
   expect(useAiStore.getState().form).toMatchObject({ moveItemIds: ['n0'], moveReferenceItemId: 'r1', destinationHint: moveIntent.destinationHint, keepItemIds: ['k1'] });
   expect('destinationHint' in buildProposeBody({ requestKey: 'k', baseVersion: 4, scene: sceneWith(1) as never, form: useAiStore.getState().form })).toBe(true);
 });
-it('S1.4 the canonical destination, the user\'s own message and the extra constraints go to the proposal form and body with the targeted move; the interaction log reads the canonical clause', async () => {
+it('S1.4 the canonical destination, the user\'s own message and the extra constraints go to the proposal form and body with the targeted move; the interaction log preserves both canonical clauses through apply and undo', async () => {
   beforeMove(); applyStub(); startPending();
-  const canonical = [{ kind: 'closer', referenceId: 'r1', amount: 'little' }];
-  const intent = { designId, userId: 'u1', cardId: 'c1', kind: 'rearrange', moveItemIds: ['n0'], moveReferenceItemId: 'r1', canonicalDestination: canonical, userRequest: 'move it a little closer', extraConstraints: ['in the corner'], keepItemIds: ['k1'] };
+  const before = useEditorStore.getState().scene;
+  const canonical = [{ kind: 'closer', referenceId: 'r1', amount: 'little' }, { kind: 'between', referenceId: 'r1', otherReferenceId: 'r2' }];
+  const intent = { designId, userId: 'u1', cardId: 'c1', kind: 'rearrange', designVersion: 4, moveItemIds: ['n0'], moveReferenceItemId: 'r1', canonicalDestination: canonical, userRequest: 'move it a little closer', extraConstraints: ['in the corner'], keepItemIds: ['k1'] };
   await mount({ chatPlacement: intent });
   const form = useAiStore.getState().form;
   expect(form).toMatchObject({ moveItemIds: ['n0'], canonicalDestination: canonical, userRequest: 'move it a little closer', extraConstraints: ['in the corner'] });
@@ -824,7 +825,11 @@ it('S1.4 the canonical destination, the user\'s own message and the extra constr
   expect(body).toMatchObject({ canonicalDestination: canonical, userRequest: 'move it a little closer', extraConstraints: ['in the corner'] });
   expect('destinationHint' in body).toBe(false);
   await act(async () => { useAiStore.setState({ proposal: partialProposal() }); ready(); });
-  expect(interactionOp()).toMatchObject({ status: 'previewing', targetIds: ['n0'], referenceIds: ['r1'], kind: 'closer', amount: 'little' });
+  expect(interactionOp()).toMatchObject({ status: 'previewing', targetIds: ['n0'], referenceIds: ['r1', 'r2'], canonicalDestination: canonical, extraConstraints: ['in the corner'] });
+  await decide(true);
+  expect(interactionOp()).toMatchObject({ status: 'applied', canonicalDestination: canonical, extraConstraints: ['in the corner'] });
+  useEditorStore.setState({ scene: before, past: [], future: [useEditorStore.getState().scene!] });
+  expect(interactionOp()).toMatchObject({ status: 'undone', canonicalDestination: canonical });
 });
 it('S1.3 lifecycle: waiting partial preview -> previewing; Reject -> rejected, never applied', async () => {
   beforeMove(); applyStub(); startPending();
@@ -867,4 +872,30 @@ it('S1.3 lifecycle: a waiting preview thrown away when the editor is left is rej
   await act(async () => root.unmount());
   expect(interactionOp()).toMatchObject({ status: 'rejected' });
   root = createRoot(host);
+});
+
+it.each([{ version: 5 }, { dirty: true }])('refuses a targeted card against an incompatible revision (%o)', async (change) => {
+  beforeMove(); startPending();
+  useEditorStore.setState(change);
+  await mount({ chatPlacement: moveIntent });
+  expect(submit).not.toHaveBeenCalled();
+  expect(interactionOp()).toMatchObject({ status: 'rejected' });
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('c1')]).toMatchObject({ status: 'failed', reason: 'assistant.design.staleMoveCard' });
+});
+
+it('refuses a targeted card without a recorded source revision', async () => {
+  beforeMove(); startPending();
+  await mount({ chatPlacement: { ...moveIntent, designVersion: undefined } });
+  expect(submit).not.toHaveBeenCalled();
+  expect(interactionOp()).toMatchObject({ status: 'rejected' });
+});
+
+it('refuses to apply a targeted preview if the scene changes while it awaits approval', async () => {
+  beforeMove(); const apply = applyStub(); startPending();
+  await mount({ chatPlacement: moveIntent });
+  await act(async () => { useAiStore.setState({ proposal: partialProposal() }); ready(); });
+  useEditorStore.setState({ scene: { ...useEditorStore.getState().scene! }, dirty: true });
+  await decide(true);
+  expect(apply).not.toHaveBeenCalled();
+  expect(interactionOp()).toMatchObject({ status: 'rejected' });
 });

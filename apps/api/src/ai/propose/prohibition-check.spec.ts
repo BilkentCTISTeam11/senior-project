@@ -1,6 +1,6 @@
 import { emptyScene, type PlacedItem } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
-import { finalProhibitionBreach, type ProhibitionCheck } from './prohibition-check';
+import { checkFinalProhibitions, finalProhibitionBreach, type ProhibitionCheck } from './prohibition-check';
 
 const dims = (w: number, d: number) => ({ width: w, depth: d, height: 1, categorySlug: 'x' });
 const products = new Map([['pt', dims(1, 0.6)], ['pv', dims(1.6, 0.4)]]) as never as ProhibitionCheck['products'];
@@ -11,6 +11,11 @@ const check = (final: ReturnType<typeof scene>, prohibitions: ProhibitionCheck['
   ({ baseline: scene(4.2, 2.5), final, targetIds: ['t'], prohibitions, referenceIds: ['tv'], products, floorPolygon: floor, ...extra });
 
 describe('finalProhibitionBreach (the flag-independent last line of the user\'s prohibitions)', () => {
+  it('distinguishes a missing view frame from a satisfied prohibition', () => {
+    const rules = [{ kind: 'notDirection', direction: 'left' }] as const;
+    expect(checkFinalProhibitions(check(scene(4.2, 2.8), [...rules]))).toMatchObject([{ status: 'unverified' }]);
+    expect(checkFinalProhibitions(check(scene(4.2, 2.5), [...rules]))).toMatchObject([{ status: 'satisfied' }]);
+  });
   it('no prohibition, no breach; an unchanged scene breaches nothing', () => {
     expect(finalProhibitionBreach(check(scene(5.5, 2.5), []))).toBeUndefined();
     expect(finalProhibitionBreach(check(scene(4.2, 2.5), [{ kind: 'noMove' }, { kind: 'notCloser' }, { kind: 'notFarther' }, { kind: 'notDirection', direction: 'east' }]))).toBeUndefined();

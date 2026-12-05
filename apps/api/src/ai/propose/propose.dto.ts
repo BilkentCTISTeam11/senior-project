@@ -85,7 +85,7 @@ export class ProposeDto {
   canonicalDestination?: SpatialDestination[];
   @ApiPropertyOptional({ description: 'S1.4: the user\'s own chat message that asked for the move, verbatim (1..2000 characters). Read only by the deterministic veto checks (stop / keep / prohibition / quantity), never as an instruction. Needs moveItemIds.' })
   @IsOptional() @IsString() @Length(1, USER_REQUEST_MAX) userRequest?: string;
-  @ApiPropertyOptional({ type: [String], description: 'S1.4: short phrases of spatial constraints the chat model could not express as a destination clause ("in the corner"). With canonicalDestination the arrangement step still has to honour them. Needs moveItemIds.' })
+  @ApiPropertyOptional({ type: [String], description: 'S1.4: short phrases of spatial constraints the chat model could not express as a destination clause ("in the corner"). These are required even without canonicalDestination. Needs moveItemIds.' })
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(EXTRA_CONSTRAINTS_MAX) @IsString({ each: true }) @Length(1, 60, { each: true }) extraConstraints?: string[];
   @ApiPropertyOptional({ type: [String], description: 'S1.3: objects the user explicitly forbade moving ("do not move the chair"). Never in moveItemIds; locked anyway. The brief\'s "do not move" statements are then about these objects, not about the moved items.' })
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MOVE_ITEM_IDS_MAX) @ArrayUnique() @IsString({ each: true }) @Length(1, 128, { each: true }) keepItemIds?: string[];

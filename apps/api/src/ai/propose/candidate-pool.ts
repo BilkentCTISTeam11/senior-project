@@ -466,8 +466,12 @@ export class CandidatePool {
 
   /** S1.2: the camera heading of the request (see `ObjectiveContext.viewHeadingRad`); set once by the pipeline before `decide`. */
   private viewHeadingRad?: number;
+  private targetRequirements?: LayoutRelations;
   setViewHeading(rad: number | undefined): void {
     this.viewHeadingRad = rad !== undefined && Number.isFinite(rad) ? rad : undefined;
+  }
+  setTargetRequirements(requirements: LayoutRelations | undefined): void {
+    if (requirements) this.targetRequirements = requirements;
   }
 
   private objectiveContext(relations: unknown): ObjectiveContext {
@@ -476,7 +480,7 @@ export class CandidatePool {
       ...(this.viewHeadingRad !== undefined ? { viewHeadingRad: this.viewHeadingRad } : {}),
       room: this.room, products: this.products, baseline: this.intent.baseline, completeness: this.completeness,
       ...(this.policy.scopeMode === 'targeted' ? {
-        targetRelations: relationItems(relations), ...(Array.isArray(zones) ? { targetZones: zones } : {}),
+        targetRelations: this.targetRequirements?.items ?? relationItems(relations), ...(Array.isArray(zones) ? { targetZones: zones } : {}),
       } : {}),
       ...(this.seatingIntent ? { seatingIntent: this.seatingIntent } : {}),
     };

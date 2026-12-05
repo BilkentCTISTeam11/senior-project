@@ -1,5 +1,5 @@
 import {
-  buildRelationGraph, candidateIdOf, DEFAULT_GRAPH_OPTIONS, DESIGN_STANDARDS, destinationOffsets, evaluateDestination, intentOutcomeOf, layoutUnreachableOpenings,
+  adaptiveDestinationOffsets, buildRelationGraph, candidateIdOf, DEFAULT_GRAPH_OPTIONS, DESIGN_STANDARDS, destinationOffsets, evaluateDestination, intentOutcomeOf, layoutUnreachableOpenings,
   previousAnchorsOf, previousSurfaceBindingsOf, selectLayout, templateById, validateScene,
   type CandidateInput, type CompletenessSpec, type GraphEntity, type IntentOutcome, type LayoutRelation, type LayoutResult, type ObjectiveContext,
   type PreservationPolicy, type ProductDims, type RelationGraph, type SpatialDestination,
@@ -36,12 +36,15 @@ export const EXECUTOR_MAX_CANDIDATES = 96;
 /** Candidates reserved for the +-1 / 2.5 cm refinement around the first winner (per target). */
 const REFINE_STEPS_M: readonly number[] = [-0.025, -0.01, 0.01, 0.025];
 const BASELINE_WALKWAY_M = 0.6;
+export const EXECUTOR_ADAPTIVE_MAX_PROBES = 96;
+export const EXECUTOR_ADAPTIVE_MAX_CANDIDATES = 32;
+const ADAPTIVE_RANK_BATCH = 3;
 
 const now = () => globalThis.performance?.now?.() ?? Date.now();
 const r2 = (ms: number) => Math.round(ms * 100) / 100;
 type Vec2 = [number, number];
 
-export type ExecutorIneligible = 'NO_CANONICAL' | 'EXTRA_CONSTRAINTS' | 'UNSUPPORTED_KIND' | 'NO_TARGET' | 'TARGET_NOT_MOVABLE' | 'REFERENCE_MISSING' | 'REFERENCE_IS_TARGET' | 'BETWEEN_SAME_REFERENCE';
+export type ExecutorIneligible = 'NO_CANONICAL' | 'EXTRA_CONSTRAINTS' | 'REQUESTED_ADDITIONS' | 'UNSUPPORTED_KIND' | 'NO_TARGET' | 'TARGET_NOT_MOVABLE' | 'REFERENCE_MISSING' | 'REFERENCE_IS_TARGET' | 'BETWEEN_SAME_REFERENCE';
 export interface ExecutorEligibility { eligible: boolean; reason?: ExecutorIneligible; clauses: SpatialDestination[]; targets: string[] }
 
 const referenceIdsOf = (clauses: readonly SpatialDestination[]): string[] =>
@@ -64,11 +67,13 @@ export function movingSetOf(scene: SceneDocument, id: string): Set<string> {
  */
 export function executorEligibility(args: {
   canonicalDestination?: readonly SpatialDestination[]; extraConstraints?: readonly string[]; moveItemIds?: readonly string[]; working: SceneDocument;
+  requestedAdditions?: boolean;
 }): ExecutorEligibility {
   const clauses = [...(args.canonicalDestination ?? [])];
   const out = (reason: ExecutorIneligible, targets: string[] = []): ExecutorEligibility => ({ eligible: false, reason, clauses, targets });
   if (!clauses.length) return out('NO_CANONICAL');
   if (args.extraConstraints?.length) return out('EXTRA_CONSTRAINTS');
+  if (args.requestedAdditions) return out('REQUESTED_ADDITIONS');
   if (clauses.some((c) => !EXECUTOR_KINDS.has(c.kind))) return out('UNSUPPORTED_KIND');
   const targets = [...new Set(args.moveItemIds ?? [])].filter((id) => args.working.items.some((i) => i.id === id));
   if (!targets.length || targets.length !== new Set(args.moveItemIds ?? []).size) return out('NO_TARGET', targets);
@@ -115,6 +120,14 @@ export interface ExecutorArgs {
   viewHeadingRad?: number;
   seatingIntent?: 'tv' | 'conversation';
   maxCandidates?: number;
+  /** Shares the proposal's clock and remaining deadline. */
+  timeLeftMs?: () => number;
+}
+
+interface AdaptiveSearchTrace {
+  probes: number;
+  validated: number;
+  status: 'fast' | 'found' | 'not_found' | 'deadline' | 'infeasible' | 'unsupported' | 'held';
 }
 
 export interface ExecutorTrace {
@@ -130,6 +143,7 @@ export interface ExecutorTrace {
   candidates?: number;
   refined?: number;
   ms?: number;
+  adaptive?: AdaptiveSearchTrace;
   extrasDropped?: { itemId: string; fields: string[] }[];
   failed?: string;
 }
@@ -145,6 +159,7 @@ export interface TargetedExecution {
   candidates: number;
   refined: number;
   ms: number;
+  adaptive: AdaptiveSearchTrace;
   /** The S1.2 report (warnings and `intentOutcome`) of the SHIPPED scene (after finishes and the lock): same logic as `CandidatePool.finalSearchReport`. */
   report(scene: SceneDocument, geometric: CandidateInput['geometric']): ExecutorReport;
 }
@@ -158,6 +173,7 @@ export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
   const started = now();
   const { room, products, baseline, policy, intent } = args;
   const cap = Math.max(2, Math.min(args.maxCandidates ?? EXECUTOR_MAX_CANDIDATES, EXECUTOR_MAX_CANDIDATES));
+  const inTime = () => (args.timeLeftMs?.() ?? Infinity) > 0;
   const relationItems: LayoutRelation[] = args.targets.map((id) => ({ item: id, destination: [...args.clauses] }) as LayoutRelation);
   const graph: RelationGraph = buildRelationGraph({
     entities: args.entities, products, baseline, relations: relationItems,
@@ -181,12 +197,13 @@ export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
     id, origins: [origin], scene, status: 'COMPLETE', geometric, unplaced: [], ...(isBaseline ? { isBaseline: true as const } : {}), payload: null,
   });
   const pool = new Map<string, CandidateInput<null>>([[baselineId, candidate(baselineId, 'baseline', baseline, base, true)]]);
-  const offer = (scene: SceneDocument, origin: string): boolean => {
-    if (pool.size >= cap) return false;
+  const offer = (scene: SceneDocument, origin: string): CandidateInput<null> | undefined => {
+    if (pool.size >= cap || !inTime()) return;
     const id = candidateIdOf(scene);
-    if (pool.has(id)) return false;
-    pool.set(id, candidate(id, origin, scene, geometricOf(scene)));
-    return true;
+    if (pool.has(id)) return;
+    const entry = candidate(id, origin, scene, geometricOf(scene));
+    pool.set(id, entry);
+    return entry;
   };
 
   const byId = new Map(baseline.items.map((i) => [i.id, i]));
@@ -194,6 +211,7 @@ export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
   const sorted = [...args.targets].sort();
   const offsetsOf = new Map<string, Vec2[]>();
   for (const id of sorted) {
+    if (!inTime()) break;
     const item = byId.get(id);
     if (item) offsetsOf.set(id, destinationOffsets(ctx, item) as Vec2[]);
   }
@@ -229,7 +247,17 @@ export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
     }
     if (combined !== baseline) offer(combined, 'executor:combined');
   }
-  const select = () => selectLayout([...pool.values()], graph, policy, ctx);
+  const clearGeometry = ({ geometric }: CandidateInput<null>) => !geometric.unreachableOpeningIds.length
+    && !geometric.validation.issues.some(issue => issue.severity === 'BLOCK');
+  const select = () => {
+    const all = [...pool.values()];
+    const safe = all.filter(clearGeometry);
+    if (safe.length > 0) {
+      const picked = selectLayout(safe, graph, policy, ctx);
+      if (!picked.winner.objective.key.invalid && !picked.winner.objective.key.restrictionBreaches) return picked;
+    }
+    return selectLayout(all, graph, policy, ctx);
+  };
   let sel = select();
   // 3. a small bounded refinement (+-1 / 2.5 cm along the direction already chosen) around the first winner.
   let refined = 0;
@@ -249,12 +277,52 @@ export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
     }
     if (refined) sel = select();
   }
+  const complete = () => clearGeometry(sel.winner) && sel.winner.objective.key.requestUnmet === 0
+    && sel.winner.objective.key.restrictionBreaches === 0;
+  let probes = 0, validated = 0;
+  const fastStatus = sel.winner.objective.breakdown.completeness.targetStatus;
+  let adaptiveStatus: AdaptiveSearchTrace['status'] = 'not_found';
+  if (policy.targeted?.safety?.recovery || policy.targeted?.safety?.prohibitions.some(p => p.kind === 'noMove')) adaptiveStatus = 'held';
+  else if (fastStatus === 'infeasible' || fastStatus === 'unsupported') adaptiveStatus = fastStatus;
+  else if (complete()) adaptiveStatus = 'fast';
+  else {
+    const canProbe = () => inTime() && probes < EXECUTOR_ADAPTIVE_MAX_PROBES
+      && pool.size < cap && validated < EXECUTOR_ADAPTIVE_MAX_CANDIDATES;
+    const consumeProbe = () => {
+      if (!canProbe()) return false;
+      probes++;
+      return true;
+    };
+    const seed = clearGeometry(sel.winner) && !sel.winner.objective.key.restrictionBreaches ? sel.winner.scene : baseline;
+    let batch = 0, pending = false;
+    for (const id of sorted) {
+      const item = byId.get(id), seedItem = seed.items.find(i => i.id === id);
+      if (!item || !seedItem || !canProbe()) continue;
+      for (const [dx, dz] of adaptiveDestinationOffsets(ctx, item, consumeProbe)) {
+        const adjX = item.position.x + dx - seedItem.position.x, adjZ = item.position.z + dz - seedItem.position.z;
+        const scene = translate(seed, movingOf.get(id)!, adjX, adjZ);
+        const entry = offer(scene, `executor:adaptive:${id}`);
+        if (!entry) continue;
+        validated++;
+        pending = true;
+        if (clearGeometry(entry) && sorted.every(target => evaluateDestination(ctx, scene, target).status === 'satisfied')) batch++;
+        if (batch < ADAPTIVE_RANK_BATCH || !inTime()) continue;
+        sel = select();
+        pending = false;
+        if (complete()) break;
+        batch = 0;
+      }
+      if (complete()) break;
+    }
+    if (pending && inTime()) sel = select();
+    adaptiveStatus = complete() ? 'found' : !inTime() ? 'deadline' : 'not_found';
+  }
   const winner = sel.winner;
   const scope = policy.scope;
   const result: LayoutResult = {
     status: 'COMPLETE', scene: winner.scene, placed: winner.scene.items.filter((i) => scope.has(i.id)), unplaced: [],
     validation: winner.geometric.validation, unreachableOpeningIds: [...winner.geometric.unreachableOpeningIds], relationErrors: [],
-    litFixtureItemIds: [], unlitFixtureItemIds: [], search: { cost: 0, total: 0 },
+    litFixtureItemIds: [], unlitFixtureItemIds: [], search: { cost: pool.size, total: pool.size },
   };
   const ms = r2(now() - started);
 
@@ -287,7 +355,8 @@ export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
     if (obj.key.missingRequired) warnings.push({ code: 'LAYOUT_REQUIRED_MISSING', itemIds: obj.breakdown.completeness.required.missing.slice(0, 20) });
     return { warnings, ...(outcome ? { intentOutcome: outcome } : {}) };
   };
-  return { result, relations: { zones: [], items: relationItems }, winnerId: winner.id, baselineId, candidates: pool.size, refined, ms, report };
+  return { result, relations: { zones: [], items: relationItems }, winnerId: winner.id, baselineId, candidates: pool.size, refined, ms,
+    adaptive: { probes, validated, status: adaptiveStatus }, report };
 }
 
 // -- canonical authority over A5 (the non-eligible path) -------------------------------------------------------------------------------------
