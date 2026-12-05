@@ -11,6 +11,7 @@ export {
   layoutFloorObstacles,
   keepWithImportance,
   essentialTradeOk,
+  isUnsafeLayoutIssue,
 } from './solve';
 export { hasImportance, importanceOf, counts, better, type RequestImportance } from './importance';
 export * from './kinds';

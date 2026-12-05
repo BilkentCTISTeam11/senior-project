@@ -94,7 +94,7 @@ export function executorEligibility(args: {
   return { eligible: true, clauses, targets };
 }
 
-function translate(scene: SceneDocument, moving: ReadonlySet<string>, dx: number, dz: number): SceneDocument {
+export function translate(scene: SceneDocument, moving: ReadonlySet<string>, dx: number, dz: number): SceneDocument {
   if (!dx && !dz) return scene;
   return { ...scene, items: scene.items.map((i) => (moving.has(i.id) ? { ...i, position: { x: i.position.x + dx, y: i.position.y, z: i.position.z + dz } } : i)) };
 }

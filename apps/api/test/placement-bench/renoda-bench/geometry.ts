@@ -122,3 +122,59 @@ export function movementAlong(from: Pose, to: Pose, u: Vec2): { along: number; l
   const dx = to.x - from.x, dz = to.z - from.z;
   return { along: dx * u[0] + dz * u[1], lateral: Math.abs(dx * u[1] - dz * u[0]), total: Math.hypot(dx, dz) };
 }
+
+// -- S2.2 additions (independent room containment and door swing) ----------------------------------------------------------------------------
+const onSegment = (p: Vec2, a: Vec2, b: Vec2): boolean => pointToSegment(p, a, b) < 1e-9;
+
+/** Point in a simple (possibly non-convex) polygon; the boundary counts as inside. */
+export function pointInPolygon(p: Vec2, poly: readonly Vec2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i]!, b = poly[j]!;
+    if (onSegment(p, a, b)) return true;
+    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+
+function properCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
+  const o = (p: Vec2, q: Vec2, r: Vec2) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  return o(a, b, c) * o(a, b, d) < -1e-12 && o(c, d, a) * o(c, d, b) < -1e-12;
+}
+
+/** True when a convex rectangle lies inside a simple polygon: corners inside, no proper edge crossing, no polygon vertex strictly inside it. */
+export function rectInsidePolygon(corners: readonly Vec2[], poly: readonly Vec2[]): boolean {
+  if (!corners.every(c => pointInPolygon(c, poly))) return false;
+  for (let i = 0; i < corners.length; i++) {
+    for (let j = 0; j < poly.length; j++) {
+      if (properCross(corners[i]!, corners[(i + 1) % corners.length]!, poly[j]!, poly[(j + 1) % poly.length]!)) return false;
+    }
+  }
+  const strictlyInside = (p: Vec2) => corners.every((a, i) => {
+    const b = corners[(i + 1) % corners.length]!;
+    return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 1e-9;
+  });
+  return !poly.some(strictlyInside);
+}
+
+export interface SwingOpening { wallIndex: number; offset: number; width: number; swing: string }
+/** Floor sector (hinge + arc) swept by an INWARD door leaf; null for windows, outward and non-swinging openings. Wall i runs polygon[i] -> polygon[i+1]. */
+export function doorSwingSector(poly: readonly Vec2[], o: SwingOpening, segments = 12): Vec2[] | null {
+  if (!o.swing.startsWith('INWARD')) return null;
+  const a = poly[o.wallIndex]!, b = poly[(o.wallIndex + 1) % poly.length]!;
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const dir: Vec2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+  const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const candidate: Vec2 = [-dir[1], dir[0]];
+  const inward: Vec2 = pointInPolygon([mid[0] + candidate[0] * 0.05, mid[1] + candidate[1] * 0.05], poly) ? candidate : [-candidate[0], -candidate[1]];
+  const hingeAtEnd = o.swing.endsWith('RIGHT');
+  const along = hingeAtEnd ? o.offset + o.width : o.offset;
+  const hinge: Vec2 = [a[0] + dir[0] * along, a[1] + dir[1] * along];
+  const closed: Vec2 = hingeAtEnd ? [-dir[0], -dir[1]] : dir;
+  const pts: Vec2[] = [hinge];
+  for (let i = 0; i <= segments; i++) {
+    const t = (i / segments) * (Math.PI / 2);
+    pts.push([hinge[0] + (closed[0] * Math.cos(t) + inward[0] * Math.sin(t)) * o.width, hinge[1] + (closed[1] * Math.cos(t) + inward[1] * Math.sin(t)) * o.width]);
+  }
+  return pts;
+}
