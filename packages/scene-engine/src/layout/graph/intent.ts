@@ -13,7 +13,7 @@ import type { LayoutInput } from '../types';
 import type { IntentMeasure, IntentOutcome, IntentSafety, IntentStatus, ObjectiveContext } from './types';
 
 export const TARGET_PROGRESS_M = 0.005;
-const DISTANCE_TOLERANCE_M = 0.015;
+export const DISTANCE_TOLERANCE_M = 0.015;
 const BETWEEN_AXIS_TOLERANCE_M = 0.10;
 const EPS = 1e-7;
 type Check = 'satisfied' | 'partial' | 'unmet' | 'unsupported' | 'infeasible';

@@ -481,7 +481,7 @@ export function hasMovementClause(relation: RelationLike, analysis?: Pick<BriefA
 }
 
 /** A model clause that does a forbidden thing, as a short label. */
-function modelBreach(relation: RelationLike, prohibitions: readonly Prohibition[]): string | undefined {
+export function modelBreach(relation: RelationLike, prohibitions: readonly Prohibition[]): string | undefined {
   for (const d of relation.destination ?? []) {
     for (const p of prohibitions) {
       if (p.kind === 'noMove') return `noMove vs ${d.kind}`;
