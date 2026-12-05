@@ -129,6 +129,7 @@ export function planWire(plan: PlanProposalWire): PlanProposalWire {
     designId: plan.designId,
     designVersion: plan.designVersion,
     userRequest: plan.userRequest,
+    ...(plan.source ? { source: { conversationId: plan.source.conversationId, messageId: plan.source.messageId } } : {}),
     actions: plan.actions.map((action) => ({
       id: action.id, targetId: action.targetId, mode: action.mode,
       destination: action.destination.map((clause) => ({
@@ -144,6 +145,7 @@ export function planWire(plan: PlanProposalWire): PlanProposalWire {
       ...(action.jointWith?.length ? { jointWith: [...action.jointWith] } : {}),
     })),
     ...(plan.unsupported?.length ? { unsupported: [...plan.unsupported] } : {}),
+    ...(plan.deferred?.length ? { deferred: [...plan.deferred] } : {}),
     ...(plan.keepItemIds?.length ? { keepItemIds: [...plan.keepItemIds] } : {}),
   };
 }
@@ -228,15 +230,20 @@ const IntentOutcomeGuard = z.object({
 });
 
 const PlanStatus = z.enum(['satisfied', 'unmet']);
+const PlanAttribution = z.enum(['source_verified', 'model_attributed', 'none']);
 const PlanReportGuard = z.object({
   outcome: z.string().max(40), applicable: z.boolean(), requiresApproval: z.boolean(), baseVersion: z.number(), sceneDigest: z.string().max(64),
   actions: z.array(z.object({
     actionId: z.string(), targetId: z.string(), mode: z.enum(['move', 'achieve', 'maintain']), status: PlanStatus, effect: z.enum(['moved', 'unchanged']), movedM: z.number().finite(),
     effects: z.array(z.object({ requirementId: z.string(), kind: z.enum(['closer', 'farther']), contributionM: z.number().finite(), status: PlanStatus })).default([]),
     requirements: z.array(z.object({ id: z.string(), itemId: z.string(), source: z.string(), predicate: z.string(), status: z.string() })).default([]),
+    // S3.1 (additive, optional: an older receipt has none; a malformed value is dropped, never a crash).
+    attribution: z.object({ quantity: PlanAttribution, direction: PlanAttribution }).optional().catch(undefined),
   })).max(8),
   unmetReason: z.string().max(40).optional().catch(undefined),
   refusal: z.object({ code: z.string().max(60), detail: z.string().max(80).optional().catch(undefined) }).optional().catch(undefined),
+  residual: z.array(z.object({ text: z.string().max(160), status: z.enum(['unsupported', 'deferred']) })).max(16).optional().catch(undefined),
+  failures: z.array(z.object({ category: z.string().max(40), code: z.string().max(60), actionId: z.string().max(128).optional(), requirementId: z.string().max(128).optional(), detail: z.string().max(160).optional() })).max(32).optional().catch(undefined),
 });
 
 /** Lenient guard for the response (an older server's receipt must never crash the panel): a bad shape gives `null`. */

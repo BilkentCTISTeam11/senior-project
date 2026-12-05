@@ -1,12 +1,12 @@
 import type { PlacedItem, SceneDocument } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { clone, fixture, productsById, selectionOf } from './ai/aiTestKit';
-import { mergeAiProposal } from './ai/mergeProposal';
+import { mergeAiProposal, unmergeablePlanItemIds } from './ai/mergeProposal';
 import type { AiProposal } from './ai/ai.types';
 
 /*
  * S2.4 preflight W5, item 4 (web side): the scene the editor merges for a PLAN proposal (`mergeAiProposal` over `aiItemIds`, slots = [])
- * versus the server scene. A probe named `DEFECT:` asserts the defective behaviour.
+ * versus the server scene. A probe named `DEFECT:` asserted the defective behaviour; S3.1 flips it to `FIXED (S3.1):` and asserts the fix.
  */
 const room = fixture.room;
 const base: SceneDocument = fixture.request.scene;
@@ -44,13 +44,16 @@ describe('S2.4 preflight W5 item 4: editor merge equals the server scene for pla
     expect(merge(planProposalOf(server, [a.id]), false)).toBe(current);
   });
 
-  it('DEFECT (MEDIUM): a moved composition (modular group) member is silently ignored by the merge; the server plan path does not exclude composition members, so editor scene != server scene', () => {
+  it('FIXED (S3.1): a moved composition (modular group) member is still never merged (the merge returns the current scene), but the editor now KNOWS it: unmergeablePlanItemIds flags it and ai.store refuses the whole apply; the server refuses such a plan up front (EDITOR_MERGE_UNSUPPORTED, s31-integrity.spec)', () => {
     const a = current.items[0]!;
     const grouped: SceneDocument = { ...clone(current), items: current.items.map((i) => (i.id === a.id ? { ...i, compositionId: 'comp-1' } : i)) } as SceneDocument;
     const server: SceneDocument = { ...clone(grouped), items: grouped.items.map((i) => (i.id === a.id ? moved(i, 0.6) : i)) };
-    const merged = mergeAiProposal({ current: grouped, proposal: planProposalOf(server, [a.id]), selection: selectionOf(), room, products, allowMove: true });
-    // nothing was merged: the user would see the server report "moved 0.6 m" while the editor kept the old pose (or "nothing selected")
+    const proposal = planProposalOf(server, [a.id]);
+    const merged = mergeAiProposal({ current: grouped, proposal, selection: selectionOf(), room, products, allowMove: true });
     expect(merged).toBe(grouped);
-    expect(merged.items.find((i) => i.id === a.id)!.position.x).not.toBe(server.items.find((i) => i.id === a.id)!.position.x);
+    expect(unmergeablePlanItemIds(proposal, grouped)).toEqual([a.id]);
+    // ordinary items and ids the returned scene does not hold: only the latter is flagged
+    expect(unmergeablePlanItemIds(planProposalOf(server, [current.items[1]!.id]), grouped)).toEqual([]);
+    expect(unmergeablePlanItemIds(planProposalOf(server, ['ghost']), grouped)).toEqual(['ghost']);
   });
 });

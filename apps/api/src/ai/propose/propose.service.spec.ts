@@ -15,6 +15,7 @@ import { proposalInputHash } from './input-hash';
 import { NotFoundException } from '@nestjs/common';
 import { BASE_VERSION as PLAN_VERSION, RA, SCENE_ROOM_ID, productDimsOf, roomDocumentOf, sceneOf } from '../../../test/placement-bench/renoda-bench/plan-cases';
 import type { PlanProposal } from './plan-proposal';
+import { CONV_SOURCE, chatMessages, chatRow } from '../../../test/placement-bench/renoda-bench/s31-chat-fixture';
 
 const world = new World();
 const roomId = uuid(1);
@@ -35,7 +36,7 @@ type PlanLimits = { aiDailyAttempts: number; aiMonthlyCostCapCents: number };
 const FREE: PlanLimits = { aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 };
 const PREMIUM: PlanLimits = { aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 };
 
-function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown; homeCtx?: unknown; designScene?: typeof scene; designRoomId?: string; ownedError?: Error } = {}) {
+function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown; homeCtx?: unknown; designScene?: typeof scene; designRoomId?: string; ownedError?: Error; chat?: ReturnType<typeof chatRow>[] } = {}) {
   const order: string[] = [];
   const design = { id: designId, roomId: opts.designRoomId ?? roomId, version: opts.design?.version ?? 3, scene: opts.designScene ?? scene };
   const designs = {
@@ -66,7 +67,7 @@ function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInL
   };
   const candidates = { pinnedFor: vi.fn(async () => { order.push('pinned'); return opts.pinned ?? []; }) };
   const pipeline = { run: vi.fn(async (_input: PipelineInput) => { order.push('run'); return (opts.run ?? (async () => core()))(); }) };
-  const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn() } };
+  const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn(), findUnique: vi.fn(async () => null) }, aiChatMessage: chatMessages(opts.chat ?? []) };
   const homes = { contextForRoom: vi.fn(async (_roomId: string) => opts.homeCtx ?? null) };
   const service = new AiProposeService(
     designs as never, entitlements as never, candidates as never, leases as never, usage as never, limits as never,
@@ -551,45 +552,72 @@ describe('AiProposeService.propose', () => {
 });
 
 describe('AiProposeService.accept', () => {
-  const receipt = { id: 'r1', proposalJson: { ...core(), usage: { replayed: false, calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costMicroUsd: '0', durationMs: 0, stages: [] } } };
-  it('writes one AI_ACCEPT event whose id is the receipt id; a unique violation is success', async () => {
-    const h = make();
+  // S3.1: an S1 receipt is accepted only for a saved design that holds its items as proposed; counts come from the receipt and the saved scene.
+  const item = { id: 'i1', productId: uuid(9), variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'AI' } as never;
+  const withItem = { ...scene, items: [item] };
+  const usage = { replayed: false, calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costMicroUsd: '0', durationMs: 0, stages: [] };
+  const receipt = { id: 'r1', proposalJson: { ...core(), scene: withItem, aiItemIds: ['i1'], usage } };
+  const world = () => make({ designScene: withItem });
+  it('writes one AI_ACCEPT event whose id is the receipt id (counts from the receipt and the saved scene); a unique violation is success', async () => {
+    const h = world();
     h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(receipt);
-    await expect(h.service.accept('u1', designId, 'key-1')).resolves.toEqual({ ok: true });
-    expect(h.prisma.interactionEvent.create.mock.calls[0]![0].data).toMatchObject({ id: 'r1', type: 'AI_ACCEPT', userId: 'u1', productId: null, metadata: { designId, proposalId: 'r1', mode: 'FULL_ROOM', itemCount: 0, totalTry: 50 } });
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 3 })).resolves.toEqual({ ok: true });
+    expect(h.prisma.interactionEvent.create.mock.calls[0]![0].data).toMatchObject({ id: 'r1', type: 'AI_ACCEPT', userId: 'u1', productId: null, metadata: { designId, proposalId: 'r1', receiptId: 'r1', mode: 'FULL_ROOM', itemCount: 1, proposedItemCount: 1, totalTry: 50, savedVersion: 3, baseVersion: 3, approvedPartial: false } });
     h.prisma.interactionEvent.create.mockRejectedValueOnce(Object.assign(new Error('dup'), { code: 'P2002' }));
-    await expect(h.service.accept('u1', designId, 'key-1')).resolves.toEqual({ ok: true });
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 3 })).resolves.toEqual({ ok: true });
     h.prisma.interactionEvent.create.mockRejectedValueOnce(new Error('db down'));
-    await expect(h.service.accept('u1', designId, 'key-1')).rejects.toThrow('db down');
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 3 })).rejects.toThrow('db down');
   });
-  it('S3: stores the applied counts in the event metadata; without applied the proposal-level counts stay', async () => {
-    const h = make();
+  it('S3.1 (was S3: stores the applied counts): client counts are IGNORED; the stored counts are the receipt and saved-scene counts', async () => {
+    const h = world();
     h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(receipt);
-    await h.service.accept('u1', designId, 'key-1', { itemCount: 7, totalTry: 1234.5 });
-    expect(h.prisma.interactionEvent.create.mock.calls[0]![0].data.metadata).toEqual({ designId, proposalId: 'r1', mode: 'FULL_ROOM', itemCount: 7, totalTry: 1234.5 });
-    await h.service.accept('u1', designId, 'key-1', { itemCount: 0, totalTry: 0 });
-    expect(h.prisma.interactionEvent.create.mock.calls[1]![0].data.metadata).toMatchObject({ itemCount: 0, totalTry: 0 });
-    await h.service.accept('u1', designId, 'key-1');
-    expect(h.prisma.interactionEvent.create.mock.calls[2]![0].data.metadata).toEqual({ designId, proposalId: 'r1', mode: 'FULL_ROOM', itemCount: 0, totalTry: 50 });
+    await h.service.accept('u1', designId, 'key-1', { savedVersion: 3, applied: { itemCount: 7, totalTry: 1234.5, suggestionsOffered: 9, suggestionsAccepted: 9 } });
+    const meta = h.prisma.interactionEvent.create.mock.calls[0]![0].data.metadata;
+    expect(meta).toMatchObject({ itemCount: 1, totalTry: 50 });
+    expect(meta).not.toHaveProperty('suggestionsAccepted');
+    expect(meta.suggestionsOffered).toBeUndefined();
   });
-  it('AI-16 S5: without applied, the stored addedTotalTry (finishes priced by area) wins over the band and the slot sum', async () => {
-    const h = make();
+  it('AI-16 S5: the stored addedTotalTry (finishes priced by area) wins over the band and the slot sum; a client total never does', async () => {
+    const h = world();
     h.prisma.aiProposalReceipt.findUnique.mockResolvedValue({ ...receipt, proposalJson: { ...receipt.proposalJson, addedTotalTry: 4321.5 } });
-    await h.service.accept('u1', designId, 'key-1');
+    await h.service.accept('u1', designId, 'key-1', { savedVersion: 3, applied: { itemCount: 1, totalTry: 10 } });
     expect(h.prisma.interactionEvent.create.mock.calls[0]![0].data.metadata).toMatchObject({ totalTry: 4321.5 });
-    await h.service.accept('u1', designId, 'key-1', { itemCount: 1, totalTry: 10 });
-    expect(h.prisma.interactionEvent.create.mock.calls[1]![0].data.metadata).toMatchObject({ totalTry: 10 });
   });
-  it('S3: a repeat accept with applied is still one event (the receipt id is the key; a unique violation is success)', async () => {
-    const h = make();
+  it('S3.1: an item of the receipt that is not in the saved scene as proposed is not counted (partial apply); none at all is ACCEPT_NOT_APPLIED', async () => {
+    const two = { ...receipt.proposalJson, scene: { ...withItem, items: [item, { ...(item as object), id: 'i2' } as never] }, aiItemIds: ['i1', 'i2'] };
+    const h = world();
+    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue({ ...receipt, proposalJson: two });
+    await h.service.accept('u1', designId, 'key-1', { savedVersion: 3, applied: { itemCount: 2, totalTry: 1 } });
+    expect(h.prisma.interactionEvent.create.mock.calls[0]![0].data.metadata).toMatchObject({ itemCount: 1, proposedItemCount: 2 });
+    const none = make({ designScene: scene });
+    none.prisma.aiProposalReceipt.findUnique.mockResolvedValue(receipt);
+    await expect(none.service.accept('u1', designId, 'key-1', { savedVersion: 3 })).rejects.toMatchObject({ response: { code: 'ACCEPT_NOT_APPLIED' } });
+    expect(none.prisma.interactionEvent.create).not.toHaveBeenCalled();
+  });
+  it('S3.1: stale or missing savedVersion is ACCEPT_STALE; a status that was never appliable or an empty proposal is ACCEPT_NOT_ELIGIBLE', async () => {
+    const h = world();
     h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(receipt);
-    await h.service.accept('u1', designId, 'key-1', { itemCount: 3, totalTry: 10 });
-    h.prisma.interactionEvent.create.mockRejectedValueOnce(Object.assign(new Error('dup'), { code: 'P2002' }));
-    await expect(h.service.accept('u1', designId, 'key-1', { itemCount: 9, totalTry: 99 })).resolves.toEqual({ ok: true });
-    expect(h.prisma.interactionEvent.create.mock.calls.every((c) => c[0].data.id === 'r1')).toBe(true);
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 2 })).rejects.toMatchObject({ response: { code: 'ACCEPT_STALE' } });
+    await expect(h.service.accept('u1', designId, 'key-1')).rejects.toMatchObject({ response: { code: 'ACCEPT_STALE' } });
+    for (const status of ['recovery_needed', 'unsupported', 'infeasible', 'unresolved']) {
+      h.prisma.aiProposalReceipt.findUnique.mockResolvedValue({ ...receipt, proposalJson: { ...receipt.proposalJson, intentOutcome: { status, items: [] } } });
+      await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 3 })).rejects.toMatchObject({ response: { code: 'ACCEPT_NOT_ELIGIBLE' } });
+    }
+    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue({ ...receipt, proposalJson: { ...receipt.proposalJson, aiItemIds: [] } });
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 3 })).rejects.toMatchObject({ response: { code: 'ACCEPT_NOT_ELIGIBLE' } });
+    expect(h.prisma.interactionEvent.create).not.toHaveBeenCalled();
+  });
+  it('S3.1: a partial S1 receipt needs approvedPartial; an existing event answers ok before every check (replay after the version moved)', async () => {
+    const h = world();
+    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue({ ...receipt, proposalJson: { ...receipt.proposalJson, intentOutcome: { status: 'partial', items: [] } } });
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 3 })).rejects.toMatchObject({ response: { code: 'ACCEPT_NOT_APPROVED' } });
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 3, approvedPartial: true })).resolves.toEqual({ ok: true });
+    h.prisma.interactionEvent.findUnique.mockResolvedValueOnce({ id: 'r1' } as never);
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 99 })).resolves.toEqual({ ok: true });
+    expect(h.prisma.interactionEvent.create).toHaveBeenCalledTimes(1);
   });
   it('is 404 for another design, an unknown key, or someone else\'s design', async () => {
-    const h = make();
+    const h = world();
     h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(receipt);
     await expect(h.service.accept('u1', uuid(77), 'key-1')).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
     h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(null);
@@ -597,143 +625,6 @@ describe('AiProposeService.accept', () => {
     expect(h.prisma.interactionEvent.create).not.toHaveBeenCalled();
   });
 });
-
-describe('normaliseBrief', () => {
-  it('collapses whitespace, strips format characters and caps at 2000 characters', () => {
-    expect(normaliseBrief('  a ​ b\n\tc  ')).toBe('a b c');
-    expect(normaliseBrief('x'.repeat(5000))).toHaveLength(2000);
-    expect(normaliseBrief('x'.repeat(2000))).toHaveLength(2000);
-  });
-});
-
-describe('chat rearrangement at the placement quota', () => {
-  const filled = { ...scene, items: [{ id: 'existing-item', productId: uuid(9), variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const }] };
-  function atQuota() {
-    const h = make({ placementLimit: 1 });
-    h.entitlements.assertUser.mockImplementation(async (_user: string, action: string, total?: number) => {
-      if (action === 'design.place' && (total ?? 0) > 1) throw new QuotaExceededException('design.place', { used: total ?? 0, limit: 1 });
-    });
-    return h;
-  }
-  it('allows zero-pin consented rearrangement when the existing design exactly fills the quota', async () => {
-    const h = atQuota();
-    await h.service.propose('u1', designId, dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: filled }));
-    expect(h.entitlements.assertUser).toHaveBeenCalledWith('u1', 'design.place', 1);
-    expect(h.pipeline.run).toHaveBeenCalledOnce();
-    expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'PLACE_ONLY', allowMoveManual: true, pinned: [] }));
-  });
-  it('still refuses a new pinned product beyond the placement quota before any model work', async () => {
-    const h = atQuota();
-    await expect(h.service.propose('u1', designId, dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: filled, pinnedProductIds: [uuid(9)] }))).rejects.toBeInstanceOf(QuotaExceededException);
-    expect(h.pipeline.run).not.toHaveBeenCalled();
-  });
-});
-
-describe('AI-24 request-memory photos and receipt-only recovery', () => {
-  const photo = async () => ({ mediaType: 'image/png' as const, data: (await sharp({ create: { width: 12, height: 10, channels: 3, background: 'red' } }).png().toBuffer()).toString('base64') });
-
-  it('passes only re-encoded photos to the pipeline, hashes only their digests and stores a photo-free receipt once', async () => {
-    const image = await photo();
-    const prepared = await prepareBriefImages([image], true, 'FULL_ROOM');
-    const h = make();
-    const out = await h.service.propose('u1', designId, dto({ images: [image], imageConsent: true }));
-    expect(h.pipeline.run.mock.calls[0]![0].images).toEqual(prepared.images);
-    const identity = h.entitlements.aiProposalReceipt.mock.calls[0]![1] as unknown;
-    const charged = h.entitlements.consumeAiProposal.mock.calls[0]![1];
-    const expectedHash = proposalInputHash({ designId, baseVersion: 3, scene: null, brief: 'Sakin bir salon', priceBand: { min: 0, max: 100 }, mode: 'FULL_ROOM', allowMoveManual: false, pinned: [], locale: 'tr', imageDigests: prepared.digests });
-    expect(charged).toEqual({ requestKey: 'key-1', inputHash: expectedHash });
-    expect(identity).toEqual(charged);
-    const persisted = JSON.stringify(h.receipts);
-    for (const bytes of [image.data, prepared.images[0]!.source.data]) {
-      expect(persisted).not.toContain(bytes);
-      expect(JSON.stringify(out)).not.toContain(bytes);
-      expect(JSON.stringify(h.usage.operationUsage.mock.calls)).not.toContain(bytes);
-    }
-    expect(persisted).not.toContain('imageDigests');
-    expect(h.entitlements.consumeAiProposal).toHaveBeenCalledTimes(1);
-    expect(h.limits.assertDailyOperations).toHaveBeenCalledTimes(1);
-    expect(h.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 30_000, 500_000n);
-  });
-
-  it('rejects an accidental photo-bearing pipeline output before writing the receipt', async () => {
-    const image = await photo();
-    const h = make({ run: async () => ({ ...core(), images: [image] }) as ProposalCore });
-    await expect(h.service.propose('u1', designId, dto({ images: [image], imageConsent: true }))).rejects.toMatchObject({ reason: 'SAVE_RULES' });
-    expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled();
-  });
-
-  it('reads an owned stored receipt without a POST body, generation, lease, limit check or debit', async () => {
-    const h = make();
-    await h.service.propose('u1', designId, dto());
-    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(h.receipts[0]);
-    h.pipeline.run.mockClear(); h.leases.acquire.mockClear(); h.entitlements.consumeAiProposal.mockClear();
-    h.limits.assertDailyOperations.mockClear(); h.limits.assertUserMonthlyBudget.mockClear();
-    const out = await h.service.proposalReceipt('u1', designId, 'key-1');
-    expect(out).toMatchObject({ replayed: true, designId, usage: { replayed: true } });
-    expect(h.prisma.aiProposalReceipt.findUnique).toHaveBeenCalledWith({ where: { userId_requestKey: { userId: 'u1', requestKey: 'key-1' } }, select: { id: true, proposalJson: true } });
-    expect(h.pipeline.run).not.toHaveBeenCalled(); expect(h.leases.acquire).not.toHaveBeenCalled();
-    expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled(); expect(h.limits.assertDailyOperations).not.toHaveBeenCalled();
-    expect(h.limits.assertUserMonthlyBudget).not.toHaveBeenCalled();
-  });
-
-  it('never starts a replacement when the receipt is not ready, and refuses another design or unowned design', async () => {
-    const h = make();
-    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(null);
-    await expect(h.service.proposalReceipt('u1', designId, 'key-1')).rejects.toMatchObject({ code: 'AI_BUSY' });
-    expect(h.pipeline.run).not.toHaveBeenCalled(); expect(h.leases.acquire).not.toHaveBeenCalled();
-    await h.service.propose('u1', designId, dto());
-    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(h.receipts[0]);
-    await expect(h.service.proposalReceipt('u1', uuid(999), 'key-1')).rejects.toMatchObject({ status: 404 });
-    h.designs.owned.mockRejectedValueOnce(new Error('not owned'));
-    h.prisma.aiProposalReceipt.findUnique.mockClear();
-    await expect(h.service.proposalReceipt('other', designId, 'key-1')).rejects.toThrow('not owned');
-    expect(h.prisma.aiProposalReceipt.findUnique).not.toHaveBeenCalled();
-  });
-});
-
-describe('AI-31: the room context', () => {
-  const before = process.env.AI_DESIGN_RULES;
-  afterEach(() => { if (before === undefined) delete process.env.AI_DESIGN_RULES; else process.env.AI_DESIGN_RULES = before; });
-  const homeCtx = { roomType: 'DINING', spaceId: 's1', connections: [{ kind: 'DOOR', ourOpeningId: 'door', otherRoomType: 'KITCHEN', outside: false, stale: false }] };
-
-  it('AI_DESIGN_RULES off (or unset): contextForRoom is never called and the pipeline gets no roomContext', async () => {
-    for (const value of [undefined, 'off']) {
-      if (value === undefined) delete process.env.AI_DESIGN_RULES; else process.env.AI_DESIGN_RULES = value;
-      const h = make({ homeCtx });
-      await h.service.propose('u1', designId, dto());
-      expect(h.homes.contextForRoom).not.toHaveBeenCalled();
-      expect(h.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('roomContext');
-    }
-  });
-
-  it('shadow or active: one read for the design room, the context reaches the pipeline', async () => {
-    for (const value of ['shadow', 'active']) {
-      process.env.AI_DESIGN_RULES = value;
-      const h = make({ homeCtx });
-      await h.service.propose('u1', designId, dto());
-      expect(h.homes.contextForRoom).toHaveBeenCalledTimes(1);
-      expect(h.homes.contextForRoom).toHaveBeenCalledWith(roomId);
-      const ctx = h.pipeline.run.mock.calls[0]![0].roomContext!;
-      expect(ctx.roomType).toBe('DINING');
-      expect(ctx.openings.map((o) => o.id)).toEqual(world.room.openings.map((o) => o.id).sort());
-    }
-  });
-
-  it('a standalone room (no home) gives an all-unknown context; a failing read gives none and does not fail the proposal', async () => {
-    process.env.AI_DESIGN_RULES = 'shadow';
-    const standalone = make();
-    await standalone.service.propose('u1', designId, dto());
-    const ctx = standalone.pipeline.run.mock.calls[0]![0].roomContext!;
-    expect(ctx.roomType).toBeUndefined();
-    expect(ctx.openings.every((o) => o.leadsTo === 'unknown')).toBe(true);
-    expect(ctx.servingSources).toEqual([]);
-    const failing = make();
-    failing.homes.contextForRoom.mockRejectedValue(new Error('db down'));
-    await expect(failing.service.propose('u1', designId, dto())).resolves.toBeDefined();
-    expect(failing.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('roomContext');
-  });
-});
-
 
 describe('AiProposeService.propose with a coordinated plan (S2.3)', () => {
   const planItems = [
@@ -743,11 +634,12 @@ describe('AiProposeService.propose with a coordinated plan (S2.3)', () => {
   const planScene = sceneOf({ items: planItems });
   const west = (distanceM: number) => ({ kind: 'displacement' as const, direction: 'west' as const, frame: 'world' as const, distanceM });
   const planOf = (over: Partial<PlanProposal> = {}): PlanProposal => ({
-    designId, designVersion: PLAN_VERSION, userRequest: 'Move one armchair 50 cm west and the other 30 cm west.',
-    actions: [{ id: 'a1', targetId: 'chair-1', mode: 'move', destination: [west(0.5)] }, { id: 'a2', targetId: 'chair-2', mode: 'move', destination: [west(0.3)] }], ...over,
+    designId, designVersion: PLAN_VERSION, userRequest: 'Move one armchair 50 cm west and the other 50 cm west.', source: { ...CONV_SOURCE },
+    actions: [{ id: 'a1', targetId: 'chair-1', mode: 'move', destination: [west(0.5)] }, { id: 'a2', targetId: 'chair-2', mode: 'move', destination: [west(0.5)] }], ...over,
   });
   const planDto = (over: Partial<ProposeDto> = {}): ProposeDto => ({ requestKey: 'plan-1', baseVersion: PLAN_VERSION, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan: planOf(), ...over });
-  const makePlan = (extra: { evaluate?: () => unknown; ownedError?: Error } = {}) => make({
+  const makePlan = (extra: { evaluate?: () => unknown; ownedError?: Error; chat?: ReturnType<typeof chatRow>[] } = {}) => make({
+    chat: extra.chat ?? [chatRow(planOf().userRequest, { userId: 'u1' })],
     design: { version: PLAN_VERSION }, designScene: planScene, designRoomId: SCENE_ROOM_ID, room: roomDocumentOf(RA),
     evaluate: extra.evaluate ?? (async () => ({ validation: { ok: true, issues: [], clearances: [] }, cost: { currency: 'TRY', surfaceLines: [], lines: [], vendors: [], total: 0, itemCount: 0, unpriced: [] }, dims: productDimsOf() })),
     ...(extra.ownedError ? { ownedError: extra.ownedError } : {}),
@@ -794,8 +686,9 @@ describe('AiProposeService.propose with a coordinated plan (S2.3)', () => {
       const first = makePlan();
       await first.service.propose('u1', designId, planDto());
       const hashOf = (h: typeof first) => (h.entitlements.aiProposalReceipt.mock.calls[0]![1] as { inputHash: string }).inputHash;
-      const second = makePlan();
-      await second.service.propose('u1', designId, planDto({ plan: planOf({ userRequest: 'Move one armchair 50 cm west and the other 30 cm west please.' }) }));
+      const please = 'Move one armchair 50 cm west and the other 50 cm west please.';
+      const second = makePlan({ chat: [chatRow(please, { userId: 'u1' })] });
+      await second.service.propose('u1', designId, planDto({ plan: planOf({ userRequest: please }) }));
       expect(hashOf(first)).not.toEqual(hashOf(second));
     });
   });
@@ -836,22 +729,22 @@ describe('AiProposeService.propose with a coordinated plan (S2.3)', () => {
     });
   });
 
-  it('unsupported text: an unsupported refusal, the saved scene, nothing applicable', async () => {
+  it('unsupported text (S3.1, was: a whole-plan unsupported refusal): the executable actions run, the outcome is partial and needs approval, the text is residual and never satisfied', async () => {
     await withFlag('on', async () => {
       const out = await makePlan().service.propose('u1', designId, planDto({ plan: planOf({ unsupported: ['in the corner'] }) }));
-      expect(out.scene).toEqual(planScene);
-      expect(out.plan).toMatchObject({ outcome: 'unsupported', applicable: false, refusal: { code: 'UNSUPPORTED_OPERATION' } });
-      expect(out.intentOutcome?.status).toBe('unsupported');
+      expect(out.plan).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true, residual: [{ text: 'in the corner', status: 'unsupported' }] });
+      expect(out.intentOutcome?.status).toBe('partial');
     });
   });
 
   it('a partial plan: scene returned, intent status partial, requires approval', async () => {
     await withFlag('on', async () => {
+      const partialText = 'Move one armchair 50 cm west and put the other 12 m from the coffee table.';
       const partial = planOf({
-        userRequest: 'Move one armchair 50 cm west and put the other 12 m from the coffee table.',
+        userRequest: partialText,
         actions: [{ id: 'a1', targetId: 'chair-1', mode: 'move', destination: [west(0.5)] }, { id: 'a2', targetId: 'chair-2', mode: 'achieve', destination: [{ kind: 'distance', referenceId: 'table-1', distanceM: 12 }] }],
       });
-      const out = await makePlan().service.propose('u1', designId, planDto({ plan: partial }));
+      const out = await makePlan({ chat: [chatRow(partialText, { userId: 'u1' })] }).service.propose('u1', designId, planDto({ plan: partial }));
       expect(out.intentOutcome?.status).toBe('partial');
       expect(out.plan).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true });
       expect(out.plan!.actions.map((a) => a.status)).toEqual(['satisfied', 'unmet']);

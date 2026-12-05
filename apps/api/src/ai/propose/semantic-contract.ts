@@ -127,6 +127,46 @@ export function canonicalQuantityCheck(userRequest: string, destination: readonl
   return omittedQuantity(wanted, numeric);
 }
 
+/** The distinct quantities of a request with how many times each was stated (1e-6 m equality). */
+export function quantityCounts(userRequest: string): { metres: number; stated: number; text: string }[] {
+  const out: { metres: number; stated: number; text: string }[] = [];
+  for (const q of quantitiesOfBrief(userRequest)) {
+    const same = out.find((entry) => Math.abs(entry.metres - q.metres) <= QUANTITY_TOLERANCE_M);
+    if (same) same.stated++; else out.push({ metres: q.metres, stated: 1, text: q.text });
+  }
+  return out;
+}
+
+/**
+ * S3.1: the quantity check of a PLAN (every action's clauses at once), a MULTISET check instead of `canonicalQuantityCheck`'s set check.
+ *  - a metric clause whose distance is none of the stated quantities: CONTRADICTORY (a number the user never said);
+ *  - a stated quantity no clause carries: MISSING_QUANTITY (nothing in the plan states it);
+ *  - when the request states TWO OR MORE distinct quantities, each one may be used at most as often as it was stated (a quantity used more
+ *    often than said is CONTRADICTORY). One distinct quantity may serve several actions ("both 30 cm east"): reusing the only number there is
+ *    cannot swap anything.
+ * The set check stays for the single-move path. `perAction` carries only clauses that can state a number: an exchange clause carries none and is
+ * never asked for one (the caller leaves it out; a plan of exchange clauses only skips this check).
+ */
+export function planQuantityCheck(userRequest: string, perAction: readonly (readonly ClauseView[])[]): IntentRecovery | undefined {
+  const wanted = quantityCounts(userRequest);
+  if (!wanted.length) return undefined;
+  const numeric = perAction.flatMap((clauses) => clauses.filter(hasDistance));
+  if (!numeric.length) return { reason: 'MISSING_QUANTITY', detail: `the request has ${wanted.map((q) => q.text).join(', ')} but no clause carries a distance` };
+  const used = new Map<number, number>();
+  for (const clause of numeric) {
+    const match = wanted.find((q) => Math.abs(q.metres - clause.distanceM) <= QUANTITY_TOLERANCE_M);
+    if (!match) return { reason: 'CONTRADICTORY', detail: `distance ${clause.distanceM} m is none of ${wanted.map((q) => `${q.metres} m`).join(', ')}` };
+    used.set(match.metres, (used.get(match.metres) ?? 0) + 1);
+  }
+  const missing = wanted.find((q) => !used.has(q.metres));
+  if (missing) return { reason: 'MISSING_QUANTITY', detail: `no clause carries the requested ${missing.text}` };
+  if (wanted.length >= 2) {
+    const over = wanted.find((q) => (used.get(q.metres) ?? 0) > q.stated);
+    if (over) return { reason: 'CONTRADICTORY', detail: `${over.text} is used ${used.get(over.metres)} times but stated ${over.stated}` };
+  }
+  return undefined;
+}
+
 // -- the report and the outcome ---------------------------------------------------------------------------------------------------------
 
 /** Schema-valid vs semantically complete, as one diagnostics record. */

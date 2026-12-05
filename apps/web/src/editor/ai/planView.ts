@@ -14,8 +14,11 @@ const planClause = z.object({ kind: z.string().min(1).max(64), referenceId: z.st
 const planIds = z.array(z.string().min(1).max(128)).max(8);
 export const planProposalSchema = z.object({
   designId: z.string().min(1).max(128), designVersion: z.number().int().min(0), userRequest: z.string().trim().min(1).max(2000),
+  source: z.object({ conversationId: z.string().uuid(), messageId: z.string().uuid() }).strict().optional(),
   actions: z.array(z.object({ id: z.string().min(1).max(128), targetId: z.string().min(1).max(128), mode: z.enum(['move', 'achieve', 'maintain']), destination: z.array(planClause).min(1).max(2), dependsOn: planIds.optional(), jointWith: planIds.optional() }).strict()).min(1).max(8),
-  unsupported: z.array(z.string().min(1).max(120)).min(1).max(4).optional(), keepItemIds: planIds.min(1).optional(),
+  unsupported: z.array(z.string().min(1).max(120)).min(1).max(4).optional(),
+  /** S3.1: what the model will do with another tool or turn; carried to the server as a residual, never dropped. */
+  deferred: z.array(z.string().min(1).max(120)).min(1).max(4).optional(), keepItemIds: planIds.min(1).optional(),
 }).strict();
 export interface PlanClauseView { kind: string; ref?: string; other?: string; direction?: string; distanceM?: number }
 export interface PlanActionView {
@@ -97,6 +100,8 @@ export function reportedPlanView(plan: PlanProposalWire, report: AiPlanReport, n
       return reported ? { ...action, status: reported.status, effect: reported.effect, movedM: reported.movedM } : action;
     }),
     requirements: report.actions.flatMap((action) => action.requirements.filter((r) => r.source !== 'keep' && r.source !== 'prohibition').map((r) => ({ id: r.id, predicate: r.predicate, status: r.status, actionId: action.actionId }))),
+    // S3.1: what the plan did not do (never satisfied) is shown with the unsupported text of the card, once each: "<text> (unsupported|deferred)".
+    unsupported: [...new Set([...base.unsupported, ...(report.residual ?? []).map((r) => `${r.text} (${r.status})`)])],
     ...(satisfied && report.applicable ? {} : { reasonKey: planReasonKey(report) }),
   };
 }

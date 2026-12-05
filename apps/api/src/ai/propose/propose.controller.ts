@@ -48,9 +48,10 @@ export class AiProposeController {
 
   @Post(':id/ai/accept')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Record that the user accepted a proposal (AI_ACCEPT, once per proposal)' })
+  @ApiOperation({ summary: 'Record that the user accepted AND saved a proposal (AI_ACCEPT, once per proposal; 409 ACCEPT_* when it was not applied as proposed)' })
   accept(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AcceptDto) {
-    return this.service.accept(user.id, id, dto.requestKey, dto.applied);
+    // S3.1: the legacy `applied` counts are not passed on; the server derives them from the receipt and the saved scene.
+    return this.service.accept(user.id, id, dto.requestKey, { ...(dto.savedVersion !== undefined ? { savedVersion: dto.savedVersion } : {}), ...(dto.approvedPartial !== undefined ? { approvedPartial: dto.approvedPartial } : {}) });
   }
 
   @Post(':id/ai/alternatives')

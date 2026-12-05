@@ -1,4 +1,4 @@
-import { DestinationSchema, layoutUnreachableOpenings, type CompletenessSpec, type GraphEntity, type PreservationPolicy, type ProductDims } from '@keyif/scene-engine';
+import { DestinationSchema, layoutUnreachableOpenings, type CompletenessSpec, type GraphEntity, type PreservationPolicy, type ProductDims, type SpatialDestination } from '@keyif/scene-engine';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { z } from 'zod';
 import { validateActionPlan, sceneDigestOf, type ActionPlanContext, type ActionPlanValidation } from './action-plan';
@@ -7,9 +7,12 @@ import { authoritativeIntentOf, verifyAuthoritativeIntentComplete, type Authorit
 import { completenessOf, preservationPolicyOf } from './candidate-pool';
 import { canonicalProhibitionVeto, primeIntentSafety } from './intent-safety';
 import { executeActionPlan, refusalOf, refusedPlanOutcome, validatePlanBudget, type PlanBudget, type PlanExecution, type PlanOutcome } from './plan-executor';
+import { planFailuresOf } from './plan-failures';
+import { exchangeMovementView, isOriginalPoseClause, lowerOriginalPose, OriginalPoseClauseSchema, priorPoseOf } from './prior-pose';
+import { attributeActions, type ActionAttribution } from './quantity-attribution';
 import { graphEntitiesOf } from './relation-graph';
 import { canonicalReferenceIds, MOVE_ITEM_IDS_MAX, targetedMoveIds } from './targeted-move';
-import { canonicalQuantityCheck } from './semantic-contract';
+import { planQuantityCheck } from './semantic-contract';
 import type { PlanReport } from './propose.types';
 
 /*
@@ -37,17 +40,23 @@ export const PLAN_USER_REQUEST_MAX = 2000;
 
 const Id = z.string().min(1).max(128);
 const Ids = z.array(Id).max(PLAN_ACTIONS_MAX);
-const Destination = z.array(DestinationSchema).min(1).max(2);
+/** S3.1: the engine clauses plus the one plan-only clause, `original_pose_of` (position exchange; the server lowers it from the SAVED scene). */
+const Destination = z.array(z.union([DestinationSchema, OriginalPoseClauseSchema])).min(1).max(2);
 
 /** The untrusted plan a chat card carries and the editor sends back. Strict at every level: an unknown key is a rejection, never ignored. */
 export const PlanProposalSchema = z.object({
   designId: Id,
   designVersion: z.number().int().nonnegative(),
   userRequest: z.string().trim().min(1).max(PLAN_USER_REQUEST_MAX),
+  /** S3.1: the stored chat turn the card was produced for. The server reads the user's own words from it; the client text above must match. */
+  source: z.object({ conversationId: z.string().uuid(), messageId: z.string().uuid() }).strict().optional(),
   actions: z.array(z.object({
     id: Id, targetId: Id, mode: z.enum(PLAN_MODES), destination: Destination, dependsOn: Ids.optional(), jointWith: Ids.optional(),
   }).strict()).min(1).max(PLAN_ACTIONS_MAX),
+  /** Requirements the model cannot express. Carried to the ledger as residual requirements (status 'unsupported'), never satisfied, never dropped. */
   unsupported: z.array(z.string().trim().min(1).max(PLAN_UNSUPPORTED_TEXT_MAX)).min(1).max(PLAN_UNSUPPORTED_MAX).optional(),
+  /** S3.1: requirements the model will handle with another tool or turn (painting a wall). Residual with status 'deferred', never satisfied, never dropped. */
+  deferred: z.array(z.string().trim().min(1).max(PLAN_UNSUPPORTED_TEXT_MAX)).min(1).max(PLAN_UNSUPPORTED_MAX).optional(),
   keepItemIds: Ids.min(1).optional(),
 }).strict();
 export type PlanProposal = z.infer<typeof PlanProposalSchema>;
@@ -56,7 +65,7 @@ export type PlanProposalAction = PlanProposal['actions'][number];
 /** The server's own search budget. Validated by `validatePlanBudget` on every run; nothing from a request ever reaches it. */
 export const SERVER_PLAN_BUDGET: PlanBudget = { maxCandidatesPerAction: 24, maxJointCombinations: 64, beamWidth: 6, maxBacktracks: 2, maxSceneEvaluations: 400, maxMs: 2500 };
 
-export type PlanBuildCode = 'PLAN_INVALID' | 'PLAN_DESIGN_MISMATCH' | 'PLAN_STALE' | 'PLAN_ITEM_UNKNOWN' | 'PLAN_VETO';
+export type PlanBuildCode = 'PLAN_INVALID' | 'PLAN_DESIGN_MISMATCH' | 'PLAN_STALE' | 'PLAN_ITEM_UNKNOWN' | 'PLAN_VETO' | 'COMPOSITION_MEMBER_UNSUPPORTED' | 'EXCHANGE_NOOP' | 'EXCHANGE_INVALID';
 export type PlanBuildFailure = { ok: false; status: 400 | 409; code: PlanBuildCode; detail?: string; recovery?: { reason: string; detail?: string } };
 
 export interface BuiltServerPlan {
@@ -71,8 +80,16 @@ export interface BuiltServerPlan {
   /** Proposal action id -> its mode (the executor reports per action; the mode is the server's record). */
   modes: ReadonlyMap<string, PlanActionMode>;
   hasUnsupported: boolean;
-  /** Unsupported text that did not fit the ActionPlan action limit (still refused as unsupported, never dropped). */
-  unsupportedOverflow: boolean;
+  /** S3.1: requirements the plan does not do (unsupported / deferred). They never enter the ActionPlan; they cap the outcome at 'partial'. */
+  residual: readonly { text: string; status: 'unsupported' | 'deferred' }[];
+  /** S3.1: per action, whose number / direction it is (`source_verified` only when it cannot be wrong). */
+  attribution: ReadonlyMap<string, ActionAttribution>;
+  /** S3.1: some number or direction was attributed by the model: the plan needs the user's approval. */
+  modelAttributed: boolean;
+  /** A stated number no action carries (exchange-only plan): approval, and a QUANTITY_NOT_CARRIED failure. */
+  statedButUnused: boolean;
+  /** S3.1: actions whose destination is an exchange (`original_pose_of`), lowered from the saved scene. */
+  exchangeActionIds: ReadonlySet<string>;
 }
 
 /** Every key any level of an untrusted proposal may carry; used for the readable rejection of a forged field. */
@@ -99,11 +116,15 @@ export function vetoOfProposal(proposal: Pick<PlanProposal, 'userRequest' | 'act
   const scopedKeep = Boolean(proposal.keepItemIds?.length);
   for (const action of proposal.actions) {
     if (action.mode === 'maintain') continue;
-    const veto = canonicalProhibitionVeto(proposal.userRequest, action.destination, { scopedKeep });
+    // An exchange clause is a movement toward its reference for the prohibition veto; it never carries a number.
+    const veto = canonicalProhibitionVeto(proposal.userRequest, action.destination.map(c => (isOriginalPoseClause(c) ? exchangeMovementView(c) : c)), { scopedKeep });
     if (veto) return { ...veto, actionId: action.id };
   }
-  const moving = proposal.actions.filter(a => a.mode !== 'maintain').flatMap(a => a.destination);
-  return canonicalQuantityCheck(proposal.userRequest, moving.length ? moving : proposal.actions.flatMap(a => a.destination));
+  const moving = proposal.actions.filter(a => a.mode !== 'maintain');
+  const perAction = (moving.length ? moving : proposal.actions).map(a => a.destination.filter(c => !isOriginalPoseClause(c)) as SpatialDestination[]);
+  // A plan of exchange clauses only states no number and is never asked for one.
+  if (perAction.every(clauses => !clauses.length)) return undefined;
+  return planQuantityCheck(proposal.userRequest, perAction);
 }
 
 /**
@@ -124,14 +145,36 @@ export function buildServerPlan(args: {
   const known = new Set(baseline.items.map(i => i.id));
   const ids = new Set(proposal.actions.map(a => a.id));
   if (ids.size !== proposal.actions.length) return fail(400, 'PLAN_INVALID', 'actions.id');
-  const named = [...proposal.actions.flatMap(a => [a.targetId, ...canonicalReferenceIds(a.destination)]), ...(proposal.keepItemIds ?? [])];
+  const named = [...proposal.actions.flatMap(a => [a.targetId, ...canonicalReferenceIds(a.destination as SpatialDestination[])]), ...(proposal.keepItemIds ?? [])];
   const unknown = named.find(id => !known.has(id));
   if (unknown !== undefined) return fail(400, 'PLAN_ITEM_UNKNOWN', unknown);
   // A mover is not a reference of its own action and a kept item is never moved; the validator re-checks every relation, these are the
   // cheap structural refusals that name the field.
   if (proposal.actions.some(a => a.dependsOn?.some(d => !ids.has(d) || d === a.id) || a.jointWith?.some(d => !ids.has(d) || d === a.id))) return fail(400, 'PLAN_INVALID', 'dependsOn');
+  // S3.1: a composition member (kitchen run, modular piece) cannot be moved or carried by a plan: the editor merge skips it, so the report
+  // would say "moved" while nothing moves. Refused here, with the item named, before anything runs.
+  for (const action of proposal.actions) {
+    const travelling = targetedMoveIds(baseline.items, [action.targetId]) ?? new Set<string>();
+    const member = baseline.items.find(i => travelling.has(i.id) && i.compositionId !== undefined);
+    if (member) return fail(400, 'COMPOSITION_MEMBER_UNSUPPORTED', member.id);
+  }
   const veto = vetoOfProposal(proposal);
   if (veto) return fail(400, 'PLAN_VETO', veto.reason, { reason: veto.reason, ...(veto.detail ? { detail: veto.detail } : {}) });
+  // S3.1: an exchange clause is lowered HERE from the saved scene (never from numbers in the proposal). It stands alone in a `move` action.
+  const lowered = new Map<string, SpatialDestination[]>();
+  const exchangeActionIds = new Set<string>();
+  for (const action of proposal.actions) {
+    const exchange = action.destination.filter(isOriginalPoseClause);
+    if (!exchange.length) { lowered.set(action.id, action.destination as SpatialDestination[]); continue; }
+    if (action.destination.length !== 1 || action.mode !== 'move') return fail(400, 'EXCHANGE_INVALID', 'clauses');
+    const subject = priorPoseOf(design, action.targetId), reference = priorPoseOf(design, exchange[0]!.referenceId);
+    if (!subject || !reference) return fail(400, 'PLAN_ITEM_UNKNOWN', exchange[0]!.referenceId);
+    const clause = lowerOriginalPose(subject, reference);
+    if (!clause.ok) return fail(400, clause.code, action.id);
+    lowered.set(action.id, [clause.clause]);
+    exchangeActionIds.add(action.id);
+  }
+  const attributed = attributeActions(proposal.userRequest, proposal.actions.map(a => ({ id: a.id, clauses: a.destination.filter(c => !isOriginalPoseClause(c)) as SpatialDestination[] })));
 
   // One authority entry per action: the clauses, the keep rows and the user's own prohibitions (scoped by keepItemIds), all rebuilt here.
   const authority: { id: string; intent: AuthoritativeIntent }[] = [];
@@ -139,7 +182,7 @@ export function buildServerPlan(args: {
   const modes = new Map<string, PlanActionMode>();
   for (const action of proposal.actions) {
     const request = {
-      brief: proposal.userRequest, userRequest: proposal.userRequest, moveItemIds: [action.targetId], canonicalDestination: action.destination, movementMode: action.mode,
+      brief: proposal.userRequest, userRequest: proposal.userRequest, moveItemIds: [action.targetId], canonicalDestination: lowered.get(action.id)!, movementMode: action.mode,
       ...(proposal.keepItemIds?.length ? { keepItemIds: proposal.keepItemIds } : {}),
     };
     const safety = primeIntentSafety(request, proposal.userRequest);
@@ -154,11 +197,12 @@ export function buildServerPlan(args: {
       ...(action.dependsOn?.length ? { dependsOn: [...action.dependsOn] } : {}), ...(action.jointWith?.length ? { jointWith: [...action.jointWith] } : {}),
     });
   }
-  let unsupportedOverflow = false;
-  if (proposal.unsupported?.length) {
-    if (actions.length >= PLAN_ACTIONS_MAX) unsupportedOverflow = true;
-    else actions.push({ id: 'unsupported', kind: 'unsupported', reason: proposal.unsupported.join('; ').slice(0, 500) });
-  }
+  // S3.1: unsupported / deferred requirements are RESIDUAL: they never enter the executable plan (a residual used to refuse the whole plan),
+  // they are carried to the report and cap the outcome at 'partial' (never satisfied, never dropped).
+  const residual = [
+    ...(proposal.unsupported ?? []).map(text => ({ text, status: 'unsupported' as const })),
+    ...(proposal.deferred ?? []).map(text => ({ text, status: 'deferred' as const })),
+  ];
 
   const targets = proposal.actions.map(a => a.targetId);
   const scope = targetedMoveIds(baseline.items, targets) ?? new Set<string>();
@@ -180,7 +224,7 @@ export function buildServerPlan(args: {
     built: {
       plan: { designId: design.id, baseVersion: design.version, actions }, context, arrange, policy,
       entities: graphEntitiesOf(baseline, instances), completeness: completenessOf(instances), baseline, modes,
-      hasUnsupported: Boolean(proposal.unsupported?.length), unsupportedOverflow,
+      hasUnsupported: Boolean(proposal.unsupported?.length), residual, attribution: attributed.byAction, modelAttributed: attributed.modelAttributed, statedButUnused: Boolean(attributed.statedButUnused), exchangeActionIds,
     },
   };
 }
@@ -191,7 +235,8 @@ export type ServerPlanRun =
 
 /** validateActionPlan -> executeActionPlan. `current` is the saved scene, the budget is the server's; every refusal carries a stable code. */
 export function executeServerPlan(built: BuiltServerPlan, args: { design: { id: string; version: number; scene: SceneDocument }; room: RoomDocument; products: ReadonlyMap<string, ProductDims> }): ServerPlanRun {
-  if (built.unsupportedOverflow) return { stage: 'refused', outcome: 'unsupported', refusal: { code: 'UNSUPPORTED_OPERATION', detail: 'unsupported' } };
+  // Residual requirements only (nothing executable): refused as unsupported, as before S3.1.
+  if (!built.plan.actions.length) return { stage: 'refused', outcome: 'unsupported', refusal: { code: 'UNSUPPORTED_OPERATION', detail: 'unsupported' } };
   const validation = validateActionPlan(built.plan, built.context);
   if (!validation.ok) {
     const outcome = refusedPlanOutcome(validation);
@@ -204,7 +249,18 @@ export function executeServerPlan(built: BuiltServerPlan, args: { design: { id: 
     baseline: built.baseline, intent: built.arrange, policy: built.policy, entities: built.entities, completeness: built.completeness,
     ...(built.context.viewHeadingRad !== undefined ? { viewHeadingRad: built.context.viewHeadingRad } : {}), budget: budget.budget,
   });
-  return { stage: 'executed', execution, validation };
+  return { stage: 'executed', execution: cappedExecution(built, execution), validation };
+}
+
+/**
+ * S3.1: a residual requirement (unsupported / deferred) or a model-attributed number or direction means the plan is at best PARTIAL: the
+ * executable actions ran and verified, but the user must approve the card knowing what it does not do / who chose which number. A result
+ * that is not satisfied or partial (infeasible, unsafe ...) is unchanged.
+ */
+export function cappedExecution(built: Pick<BuiltServerPlan, 'residual' | 'modelAttributed'> & Partial<Pick<BuiltServerPlan, 'statedButUnused'>>, execution: PlanExecution): PlanExecution {
+  if (!built.residual.length && !built.modelAttributed && !built.statedButUnused) return execution;
+  if (execution.outcome !== 'satisfied' && execution.outcome !== 'partial') return execution;
+  return { ...execution, outcome: 'partial', applicable: false, requiresApproval: true };
 }
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -257,18 +313,45 @@ export function planReportOf(args: {
   const shown = args.withScene ?? args.applicable;
   const before = new Map(built.baseline.items.map(i => [i.id, i.position] as const));
   const after = new Map(args.scene.items.map(i => [i.id, i.position] as const));
+  const actions = execution.verdicts.slice(0, PLAN_ACTIONS_MAX).map(v => {
+    const from = before.get(v.targetId), to = after.get(v.targetId);
+    const attribution = built.attribution.get(v.actionId);
+    return {
+      actionId: v.actionId, targetId: v.targetId, mode: v.mode ?? built.modes.get(v.actionId) ?? 'move', status: shown ? v.status : 'unmet' as 'satisfied' | 'unmet',
+      effect: shown ? v.effect : 'unchanged' as 'moved' | 'unchanged', movedM: shown && from && to ? r3(Math.hypot(to.x - from.x, to.z - from.z)) : 0,
+      effects: v.effects.slice(0, 16).map(e => ({ requirementId: e.requirementId, kind: e.kind, contributionM: r3(e.contributionM), status: e.status })),
+      // An exchange clause is lowered to an engine displacement; the report names it as what the user asked for.
+      requirements: v.requirements.slice(0, 16).map(r => ({
+        id: r.id, itemId: r.itemId, source: r.source, predicate: built.exchangeActionIds.has(v.actionId) && r.source === 'canonical' ? 'original_pose_of' : String(r.predicate).slice(0, 160), status: r.status,
+      })),
+      ...(attribution ? { attribution: { quantity: attribution.quantity, direction: attribution.direction } } : {}),
+    };
+  });
+  const failures = planFailuresOf({
+    outcome: args.outcome, ...(args.refusal ?? execution.refusal ? { refusal: (args.refusal ?? execution.refusal)! } : {}), ...(execution.unmetReason ? { unmetReason: execution.unmetReason } : {}),
+    ...(shown ? { actions } : {}), residual: built.residual, attribution: actions.flatMap(a => (a.attribution ? [{ actionId: a.actionId, ...a.attribution }] : [])),
+    quantityNotCarried: built.statedButUnused,
+  });
   return {
     outcome: args.outcome, applicable: args.applicable, requiresApproval: args.requiresApproval, baseVersion: args.baseVersion, sceneDigest: sceneDigestOf(args.scene),
-    actions: execution.verdicts.slice(0, PLAN_ACTIONS_MAX).map(v => {
-      const from = before.get(v.targetId), to = after.get(v.targetId);
-      return {
-        actionId: v.actionId, targetId: v.targetId, mode: v.mode ?? built.modes.get(v.actionId) ?? 'move', status: shown ? v.status : 'unmet',
-        effect: shown ? v.effect : 'unchanged', movedM: shown && from && to ? r3(Math.hypot(to.x - from.x, to.z - from.z)) : 0,
-        effects: v.effects.slice(0, 16).map(e => ({ requirementId: e.requirementId, kind: e.kind, contributionM: r3(e.contributionM), status: e.status })),
-        requirements: v.requirements.slice(0, 16).map(r => ({ id: r.id, itemId: r.itemId, source: r.source, predicate: String(r.predicate).slice(0, 160), status: r.status })),
-      };
-    }),
+    actions,
+    ...(built.residual.length ? { residual: built.residual.map(r => ({ text: r.text, status: r.status })) } : {}),
+    ...(failures.length ? { failures } : {}),
     ...(execution.unmetReason ? { unmetReason: execution.unmetReason } : {}),
     ...(args.refusal ? { refusal: { code: args.refusal.code.slice(0, 60), ...(args.refusal.detail ? { detail: args.refusal.detail.slice(0, 80) } : {}) } } : {}),
+  };
+}
+
+/**
+ * The report of a plan that never reached the executor (a validation / budget refusal): no actions, the SAVED scene, the residual and the
+ * failures (taxonomy). The service uses this instead of an inline literal so a refusal carries `failures` too.
+ */
+export function refusedPlanReport(args: { built: Pick<BuiltServerPlan, 'residual'>; outcome: PlanOutcome; baseVersion: number; scene: SceneDocument; refusal: { code: string; detail?: string } }): PlanReport {
+  const failures = planFailuresOf({ outcome: args.outcome, refusal: args.refusal, residual: args.built.residual });
+  return {
+    outcome: args.outcome, applicable: false, requiresApproval: false, baseVersion: args.baseVersion, sceneDigest: sceneDigestOf(args.scene), actions: [],
+    ...(args.built.residual.length ? { residual: args.built.residual.map(r => ({ text: r.text, status: r.status })) } : {}),
+    ...(failures.length ? { failures } : {}),
+    refusal: { code: args.refusal.code.slice(0, 60), ...(args.refusal.detail ? { detail: args.refusal.detail.slice(0, 80) } : {}) },
   };
 }

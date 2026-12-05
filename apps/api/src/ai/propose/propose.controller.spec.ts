@@ -34,10 +34,11 @@ describe('AiProposeController routes', () => {
     const dto = { requestKey: 'k', slotId: 's1' } as AlternativesDto;
     await controller.alternativesFor({ id: 'u1' } as never, 'd1', dto);
     expect(alternatives.alternatives).toHaveBeenCalledWith('u1', 'd1', dto);
-    await controller.accept({ id: 'u1' } as never, 'd1', { requestKey: 'k', applied: { itemCount: 3, totalTry: 10 } } as AcceptDto);
-    expect(service.accept).toHaveBeenCalledWith('u1', 'd1', 'k', { itemCount: 3, totalTry: 10 });
+    // S3.1: the legacy client counts are not passed on; the approval claim and the saved version are.
+    await controller.accept({ id: 'u1' } as never, 'd1', { requestKey: 'k', applied: { itemCount: 3, totalTry: 10 }, savedVersion: 4, approvedPartial: true } as AcceptDto);
+    expect(service.accept).toHaveBeenCalledWith('u1', 'd1', 'k', { savedVersion: 4, approvedPartial: true });
     await controller.accept({ id: 'u1' } as never, 'd1', { requestKey: 'k' } as AcceptDto);
-    expect(service.accept).toHaveBeenLastCalledWith('u1', 'd1', 'k', undefined);
+    expect(service.accept).toHaveBeenLastCalledWith('u1', 'd1', 'k', {});
   });
 });
 

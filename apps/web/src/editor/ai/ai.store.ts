@@ -42,7 +42,7 @@ import {
   UNSAFE_WARNING_CODES,
 } from './aiReview';
 import { deleteResume, readResume, type ResumeEntry, writeResume } from './aiResume';
-import { AiMergeError, mergeAiProposal, newBlockIssues, newWarningIssues, sameJson } from './mergeProposal';
+import { AiMergeError, mergeAiProposal, newBlockIssues, newWarningIssues, sameJson, unmergeablePlanItemIds } from './mergeProposal';
 import i18n from '../../i18n';
 
 /** AI-15: the designer notes come in the UI language (anything but English is Turkish, the server default). */
@@ -685,6 +685,8 @@ export const useAiStore = create<AiState>()((set, get) => {
         const satisfied = plan.outcome === 'satisfied' && plan.applicable && (!plan.requiresApproval || approvedPartialIntent === true);
         const approvable = plan.outcome === 'partial' && plan.requiresApproval && approvedPartialIntent === true;
         if ((!satisfied && !approvable) || plan.baseVersion !== ed.version) return { ok: false, reason: 'editor.ai.blocked' };
+        // S3.1: returned = previewed = saved. A plan item the editor cannot merge exactly (composition member, unknown item) refuses the whole apply.
+        if (unmergeablePlanItemIds(proposal, ed.scene).length > 0) return { ok: false, reason: 'editor.ai.blocked' };
       }
       if (intentStatus === 'recovery_needed' || intentStatus === 'unsupported' || intentStatus === 'infeasible'
         || intentStatus === 'unresolved' || (intentStatus === 'partial' && approvedPartialIntent !== true)) {
@@ -699,7 +701,6 @@ export const useAiStore = create<AiState>()((set, get) => {
       const after = editor();
       // AI-20b (D3): approved removals and cheaper swaps make the change negative; it is reported as it is (architect review 6).
       const totalTry = Math.round(costOf(after.scene!, after.products, after.room).total - before);
-      const offered = proposal.existingSuggestions?.length ?? 0;
       const acceptedCount = acceptedSuggestionItems(review, selection).size;
       set({
         phase: 'applied',
@@ -719,14 +720,10 @@ export const useAiStore = create<AiState>()((set, get) => {
       });
       deleteResume(userId(), proposal.designId);
       set({ resume: null });
-      fireAccept(proposal.designId, {
-        requestKey: request?.requestKey ?? '',
-        applied: {
-          itemCount: Math.min(200, result.value.itemIds.length),
-          totalTry,
-          ...(offered > 0 ? { suggestionsOffered: Math.min(200, offered), suggestionsAccepted: Math.min(200, acceptedCount) } : {}),
-        },
-      });
+      // S3.1: the accept is a record that the proposal was applied AND saved. It waits for the versioned save that contains exactly this
+      // scene (see `settleAccept`), and says only what the user decided (the partial approval); the server derives every count itself.
+      const partialApproved = approvedPartialIntent === true && (plan ? plan.outcome === 'partial' : intentStatus === 'partial');
+      pendingAccept = { designId: proposal.designId, requestKey: request?.requestKey ?? '', scene: after.scene!, ...(partialApproved ? { approvedPartial: true as const } : {}) };
       return { ok: true };
     },
 
@@ -853,8 +850,29 @@ export const useAiStore = create<AiState>()((set, get) => {
   };
 });
 
+/**
+ * S3.1: an applied proposal waiting for its save. `scene` is the exact (reference-equal) editor scene the apply committed. The accept is
+ * sent only by `settleAccept`, after the save of that scene succeeded, with the version that save produced.
+ */
+let pendingAccept: { designId: string; requestKey: string; scene: SceneDocument; approvedPartial?: true } | null = null;
+
+/**
+ * Called on every successful save (the editor's `lastSavedAt`) while an apply is pending. The save counts only when nothing was edited
+ * since the apply (the editor scene is still the applied one) and nothing is unsaved (`dirty` false: a save that was already in flight
+ * before the apply leaves the applied scene dirty and is not the one we wait for). If the scene is no longer the applied one, the
+ * saved scene is not the proposal any more and no accept is sent (the server would refuse it with ACCEPT_SCENE_MISMATCH anyway).
+ */
+function settleAccept(state: { designId: string | null; scene: SceneDocument | null; dirty: boolean; version: number }) {
+  const pending = pendingAccept;
+  if (!pending) return;
+  if (state.designId !== pending.designId || state.scene !== pending.scene) { pendingAccept = null; return; }
+  if (state.dirty) return;
+  pendingAccept = null;
+  fireAccept(pending.designId, { requestKey: pending.requestKey, savedVersion: state.version, ...(pending.approvedPartial ? { approvedPartial: true as const } : {}) });
+}
+
 /** Fire-and-forget `AI_ACCEPT`; one retry after 5 s on a network error or 5xx. A failure never touches the editor. */
-function fireAccept(designId: string, body: { requestKey: string; applied: NonNullable<AcceptRequest['applied']> }) {
+function fireAccept(designId: string, body: AcceptRequest) {
   if (!body.requestKey) return;
   const attempt = async (retry: boolean) => {
     try {
@@ -874,7 +892,10 @@ function wire() {
   if (wired) return;
   wired = true;
   useEditorStore.subscribe((state, previous) => {
+    // `markSaved` is the only action that stamps `lastSavedAt` and bumps the baseline sequence (two saves in one millisecond share the stamp).
+    if (pendingAccept && (state.lastSavedAt !== previous.lastSavedAt || state.issueBaselineSeq !== previous.issueBaselineSeq)) settleAccept(state);
     if (state.designId !== previous.designId) {
+      pendingAccept = null;
       // The panel state and the in-flight request belong to one design; the resume entry stays for later.
       useAiStore.getState().reset();
       return;

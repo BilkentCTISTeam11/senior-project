@@ -9,6 +9,7 @@ import { AiProposeService } from '../../../src/ai/propose/propose.service';
 import {
   BASE_VERSION, DESIGN_ID, PLAN_CASES, PRODUCTS, productDimsOf, roomDocumentOf, sceneOf, type PlanCase,
 } from './plan-cases';
+import { chatBinder } from './s31-chat-fixture';
 
 /*
  * S2.4 PREFLIGHT (W5): narrow adversarial probes on the S2.3 trust / approval-binding seams. Every probe asserts the CURRENT behaviour;
@@ -17,6 +18,8 @@ import {
  */
 
 const OWNER = 'owner';
+// S3.1: the plan path reads the user's words from the stored chat turn; the binder stores each card's own text as that turn.
+const binder = chatBinder(OWNER);
 const caseOf = (id: string): PlanCase => PLAN_CASES.find(c => c.id === id)!;
 const P01 = caseOf('P01-independent-two');
 const d = (product: string) => ({ category: PRODUCTS[product]!.category, selector: 'only' });
@@ -65,9 +68,9 @@ function receiptStore() {
   };
 }
 
-function apiWorld(c: Pick<PlanCase, 'items' | 'room'>, opts: { version?: number; store?: ReturnType<typeof receiptStore>; evaluate?: (...a: unknown[]) => unknown; prisma?: unknown } = {}) {
+function apiWorld(c: Pick<PlanCase, 'items' | 'room'>, opts: { version?: number; store?: ReturnType<typeof receiptStore>; evaluate?: (...a: unknown[]) => unknown; prisma?: unknown; designScene?: unknown } = {}) {
   const scene = sceneOf(c);
-  const design = { id: DESIGN_ID, roomId: scene.roomId, version: opts.version ?? BASE_VERSION, scene };
+  const design = { id: DESIGN_ID, roomId: scene.roomId, version: opts.version ?? BASE_VERSION, scene: (opts.designScene ?? scene) as typeof scene };
   const designs = {
     owned: vi.fn(async (userId: string) => { if (userId !== OWNER && userId !== 'other') throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' }); if (userId === 'other') throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' }); return design; }),
     roomDocument: vi.fn(async () => roomDocumentOf(c.room)),
@@ -81,7 +84,7 @@ function apiWorld(c: Pick<PlanCase, 'items' | 'room'>, opts: { version?: number;
     consumeAiProposal: vi.fn((u: string, ctx: { requestKey: string; inputHash: string }, snap: unknown) => store.consume(u, ctx, snap)),
   };
   const lease = { subject: 'user:u1', renew: vi.fn(), release: vi.fn(async () => undefined) };
-  const prisma = opts.prisma ?? { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn() } };
+  const prisma = opts.prisma ?? { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn(), findUnique: vi.fn(async () => null) }, aiChatMessage: binder.aiChatMessage };
   const service = new AiProposeService(
     designs as never, entitlements as never, { pinnedFor: vi.fn(async () => []) } as never, { acquire: vi.fn(async () => lease) } as never,
     { operationUsage: vi.fn(async () => ({ rows: [], calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costMicroUsd: 0n, durationMs: 0 })) } as never,
@@ -89,10 +92,10 @@ function apiWorld(c: Pick<PlanCase, 'items' | 'room'>, opts: { version?: number;
     { styles: async () => ['modern'], categories: async () => ['lambader'] } as never,
     { run: vi.fn(async () => { throw new Error('plan path must not run the S1 pipeline'); }) } as never, prisma as never, { get: () => false } as never, { contextForRoom: vi.fn(async () => null) } as never,
   );
-  return { service, designs, entitlements, store, prisma: prisma as { aiProposalReceipt: { findUnique: ReturnType<typeof vi.fn> }; interactionEvent: { create: ReturnType<typeof vi.fn> } }, scene };
+  return { service, designs, entitlements, store, prisma: prisma as { aiProposalReceipt: { findUnique: ReturnType<typeof vi.fn> }; interactionEvent: { create: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn> } }, scene };
 }
 const dtoOf = (plan: PlanProposal, over: Record<string, unknown> = {}) =>
-  ({ requestKey: 'rk-1', baseVersion: BASE_VERSION, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan, ...over }) as never;
+  ({ requestKey: 'rk-1', baseVersion: BASE_VERSION, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan: binder.bind(plan), ...over }) as never;
 const codeOf = async (p: Promise<unknown>) => p.then(() => 'RESOLVED', (e: { response?: { code?: string; details?: { rule?: string } } }) => e.response?.details?.rule ?? e.response?.code ?? String(e));
 const PAIR = [
   { target: d('table'), mode: 'move', references: [d('cabinet')], destination: [{ kind: 'closer', ref: 'ref1', amount: 'little' }] },
@@ -136,36 +139,37 @@ describe('S2.4 preflight W5: item 1 server-owned authority and authorization', (
 });
 
 describe('S2.4 preflight W5: item 2 approval binding (accept / save)', () => {
-  const acceptWorld = async (stored: { out: { proposalId: string }; world: ReturnType<typeof apiWorld> }, userForReceipt = OWNER, designVersion = BASE_VERSION) => {
+  /** The accept world: the receipt of `stored`, and a design at `version` whose SAVED scene is `savedScene` (default: the receipt's returned scene, i.e. the apply was saved). */
+  const acceptWorld = async (stored: { out: { proposalId: string; scene: unknown }; world: ReturnType<typeof apiWorld> }, userForReceipt = OWNER, designVersion = BASE_VERSION + 1, savedScene: unknown = stored.out.scene) => {
     const receipt = { id: stored.out.proposalId, userId: userForReceipt, proposalJson: JSON.parse(JSON.stringify(stored.world.entitlements.consumeAiProposal.mock.calls[0]![2])) };
     const create = vi.fn(async () => ({}));
     const prisma = {
       aiProposalReceipt: { findUnique: vi.fn(async ({ where }: { where: { userId_requestKey: { userId: string } } }) => (where.userId_requestKey.userId === userForReceipt ? receipt : null)) },
-      interactionEvent: { create },
+      interactionEvent: { create, findUnique: vi.fn(async () => null) },
     };
-    return { world: apiWorld(P01, { prisma, version: designVersion }), create, prisma };
+    return { world: apiWorld(P01, { prisma, version: designVersion, designScene: JSON.parse(JSON.stringify(savedScene)) }), create, prisma };
   };
 
-  it('DEFECT: accept records AI_ACCEPT for a SHADOW receipt (never applicable, the saved scene was returned)', async () => {
+  it('FIXED (S3.1): accept refuses a SHADOW receipt (never applicable, the saved scene was returned): ACCEPT_NOT_ELIGIBLE, no event', async () => {
     const stored = await storedOf('shadow');
     expect(stored.out.plan).toMatchObject({ applicable: false, refusal: { code: 'PLAN_SHADOW' } });
     const { world, create } = await acceptWorld(stored);
-    await expect(world.service.accept(OWNER, DESIGN_ID, 'rk-1', { itemCount: 2, totalTry: 0 })).resolves.toEqual({ ok: true });
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(await codeOf(world.service.accept(OWNER, DESIGN_ID, 'rk-1', { savedVersion: BASE_VERSION + 1, approvedPartial: true }))).toBe('ACCEPT_NOT_ELIGIBLE');
+    expect(create).not.toHaveBeenCalled();
   });
 
-  it('DEFECT: accept records AI_ACCEPT for an UNSAFE/refused receipt (inherited collision: nothing was applicable)', async () => {
+  it('FIXED (S3.1): accept refuses an UNSAFE/refused receipt (inherited collision: nothing was applicable): ACCEPT_NOT_ELIGIBLE, no event', async () => {
     const base = caseOf('P01-independent-two');
     const sofa = base.items.find(i => i.id === 'sofa-1')!;
     const c: PlanCase = { ...base, items: [...base.items, { id: 'overlapping-fixed-lamp', product: 'lamp', x: sofa.x, z: sofa.z } as never] };
     const stored = await storedOf('on', c, await planCard(c, PAIR_REQUEST, PAIR));
     expect(stored.out.plan).toMatchObject({ outcome: 'unsafe', applicable: false });
     const { world, create } = await acceptWorld(stored);
-    await expect(world.service.accept(OWNER, DESIGN_ID, 'rk-1', { itemCount: 2, totalTry: 0 })).resolves.toEqual({ ok: true });
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(await codeOf(world.service.accept(OWNER, DESIGN_ID, 'rk-1', { savedVersion: BASE_VERSION + 1 }))).toBe('ACCEPT_NOT_ELIGIBLE');
+    expect(create).not.toHaveBeenCalled();
   });
 
-  it('DEFECT: accept records a PARTIAL receipt that carries no approval of any kind (the request has no approval/digest field)', async () => {
+  it('FIXED (S3.1): accept refuses a PARTIAL receipt without the explicit approval (ACCEPT_NOT_APPROVED) and records it with approvedPartial: true', async () => {
     const c = caseOf('P12-partial');
     const plan = await planCard(c, c.requestEn, [
       { target: { category: PRODUCTS.chair!.category, selector: 'nearest_door' }, mode: 'move', destination: [disp('west', 0.5)] },
@@ -174,30 +178,41 @@ describe('S2.4 preflight W5: item 2 approval binding (accept / save)', () => {
     const stored = await storedOf('on', c, plan);
     expect(stored.out.plan).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true });
     const w = await acceptWorld(stored);
-    await expect(w.world.service.accept(OWNER, DESIGN_ID, 'rk-1')).resolves.toEqual({ ok: true });
+    expect(await codeOf(w.world.service.accept(OWNER, DESIGN_ID, 'rk-1', { savedVersion: BASE_VERSION + 1 }))).toBe('ACCEPT_NOT_APPROVED');
+    expect(w.create).not.toHaveBeenCalled();
+    await expect(w.world.service.accept(OWNER, DESIGN_ID, 'rk-1', { savedVersion: BASE_VERSION + 1, approvedPartial: true })).resolves.toEqual({ ok: true });
     expect(w.create).toHaveBeenCalledTimes(1);
+    expect((w.create.mock.calls[0] as unknown as [{ data: { metadata: Record<string, unknown> } }])[0].data.metadata).toMatchObject({ outcome: 'partial', approvedPartial: true, savedVersion: BASE_VERSION + 1, baseVersion: BASE_VERSION });
   });
 
-  it('DEFECT: accept ignores the design version (stale approval) and records client-reported counts that do not match the receipt (tampered)', async () => {
+  it('FIXED (S3.1): accept refuses a stale approval (the design is not at the saved version: ACCEPT_STALE) and stores server-derived counts, never the client\'s', async () => {
     const stored = await storedOf('on');
     const realCount = stored.out.aiItemIds.length;
     expect(realCount).toBe(2);
-    const { world, create } = await acceptWorld(stored, OWNER, BASE_VERSION + 5);
-    await expect(world.service.accept(OWNER, DESIGN_ID, 'rk-1', { itemCount: 200, totalTry: 9_999_999 })).resolves.toEqual({ ok: true });
-    const meta = (create.mock.calls[0] as unknown as [{ data: { metadata: { itemCount: number; totalTry: number } } }])[0].data.metadata;
-    expect(meta).toMatchObject({ itemCount: 200, totalTry: 9_999_999 });
-    expect(meta.itemCount).not.toBe(realCount);
+    const stale = await acceptWorld(stored, OWNER, BASE_VERSION + 5);
+    expect(await codeOf(stale.world.service.accept(OWNER, DESIGN_ID, 'rk-1', { savedVersion: BASE_VERSION + 1, applied: { itemCount: 200, totalTry: 9_999_999 } }))).toBe('ACCEPT_STALE');
+    expect(stale.create).not.toHaveBeenCalled();
+    const { world, create } = await acceptWorld(stored);
+    await expect(world.service.accept(OWNER, DESIGN_ID, 'rk-1', { savedVersion: BASE_VERSION + 1, applied: { itemCount: 200, totalTry: 9_999_999 } })).resolves.toEqual({ ok: true });
+    const meta = (create.mock.calls[0] as unknown as [{ data: { metadata: { itemCount: number; totalTry: number; sceneDigest: string } } }])[0].data.metadata;
+    expect(meta).toMatchObject({ itemCount: realCount, totalTry: 0, sceneDigest: stored.out.plan!.sceneDigest });
   });
 
-  it('PASS: replay (second accept) is the idempotent P2002 success; the event id is the receipt id', async () => {
+  it('PASS: replay (second accept) is the idempotent success (P2002 or the existing event, answered before every check, also after the version moved); the event id is the receipt id', async () => {
     const stored = await storedOf('on');
-    const { world, create } = await acceptWorld(stored);
+    const { world, create, prisma } = await acceptWorld(stored);
+    const claim = { savedVersion: BASE_VERSION + 1 };
     create.mockRejectedValueOnce({ code: 'P2002' });
-    await expect(world.service.accept(OWNER, DESIGN_ID, 'rk-1')).resolves.toEqual({ ok: true });
+    await expect(world.service.accept(OWNER, DESIGN_ID, 'rk-1', claim)).resolves.toEqual({ ok: true });
     create.mockImplementationOnce(async () => ({}));
     const id = stored.out.proposalId;
-    await world.service.accept(OWNER, DESIGN_ID, 'rk-1');
+    await world.service.accept(OWNER, DESIGN_ID, 'rk-1', claim);
     expect((create.mock.calls[1] as unknown as [{ data: { id: string } }])[0].data.id).toBe(id);
+    // S3.1: with the event already there, a replay is ok even after the design moved on (stale version, other scene) and writes nothing.
+    prisma.interactionEvent.findUnique.mockResolvedValueOnce({ id } as never);
+    const later = apiWorld(P01, { prisma, version: BASE_VERSION + 9 });
+    await expect(later.service.accept(OWNER, DESIGN_ID, 'rk-1', { savedVersion: BASE_VERSION + 1 })).resolves.toEqual({ ok: true });
+    expect(create).toHaveBeenCalledTimes(2);
   });
 
   it('PASS: another user cannot accept the owner receipt (receipt lookup is keyed by the caller) and a foreign design id is NOT_FOUND', async () => {
@@ -214,18 +229,23 @@ describe('S2.4 preflight W5: item 2 approval binding (accept / save)', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('DEFECT (structural): the design save input has no link to a receipt, digest or proposal id, so a different scene can be saved and then accepted', async () => {
-    // The only inputs of DesignsService.save are { scene, baseVersion, name?, autosave? }; accept takes { requestKey, applied? }.
-    // Nothing joins them: a scene that differs from the receipt's materialised scene is saved by the ordinary versioned save, and
-    // accept(requestKey) still records the receipt as accepted. Evidence: designs.service.ts save()/prepareSave() input type, propose.service.ts accept().
+  it('FIXED (S3.1): the saved scene is bound to the receipt: a scene that differs from the materialised one is ACCEPT_SCENE_MISMATCH; the ordinary manual save stays untouched', async () => {
+    const stored = await storedOf('on');
+    const moved = JSON.parse(JSON.stringify(stored.out.scene)) as { items: { id: string; position: { x: number } }[] };
+    moved.items.find(i => i.id === 'lamp-1')!.position.x += 0.01;
+    const { world, create } = await acceptWorld(stored, OWNER, BASE_VERSION + 1, moved);
+    expect(await codeOf(world.service.accept(OWNER, DESIGN_ID, 'rk-1', { savedVersion: BASE_VERSION + 1 }))).toBe('ACCEPT_SCENE_MISMATCH');
+    expect(create).not.toHaveBeenCalled();
+    // The ordinary save input is unchanged (no receipt link): approval is an audit record only, never an authorisation for manual saving.
     const { readFileSync } = await import('node:fs');
     const src = readFileSync(require('node:path').resolve(__dirname, '../../../src/rooms/designs.service.ts'), 'utf8');
     const saveSig = src.slice(src.indexOf('async save('), src.indexOf('async save(') + 400);
     expect(saveSig).toContain('{ scene: unknown; baseVersion: number; name?: string; autosave?: boolean }');
-    expect(saveSig).not.toMatch(/requestKey|proposal|digest/i);
     const accept = readFileSync(require('node:path').resolve(__dirname, '../../../src/ai/propose/propose.service.ts'), 'utf8');
-    const body = accept.slice(accept.indexOf('async accept('), accept.indexOf('async accept(') + 1600);
-    expect(body).not.toMatch(/sceneDigest|baseVersion|design\.version|applicable|requiresApproval/);
+    const body = accept.slice(accept.indexOf('async accept('), accept.indexOf('async accept(') + 4200);
+    expect(body).toMatch(/sceneDigestOf\(saved\) !== plan\.sceneDigest/);
+    expect(body).toMatch(/savedVersion/);
+    expect(body).toMatch(/requiresApproval/);
   });
 });
 
@@ -351,19 +371,20 @@ describe('S2.4 preflight W5: item 5 original user request preservation', () => {
     expect(await codeOf(apiWorld(P01).service.propose(OWNER, DESIGN_ID, dtoOf(withProhibition)))).toBe('PLAN_VETO');
   });
 
-  it('DEFECT (LOW, owner-controlled): the server trusts the client-sent userRequest; a card text with the prohibition removed executes the same plan (the original turn is not consulted)', async () => {
+  it('FIXED (S3.1): the server no longer trusts the client-sent userRequest: it must equal the stored chat turn (USER_REQUEST_MISMATCH), so dropping the prohibition from a card executes nothing', async () => {
     setEnv(ON);
-    const honest = 'Move the armchair 40 cm east. Do not move the armchair.';
     // The honest user message contains the prohibition; the tool refuses it (no card).
     const refused = await toolCard(P01, 'Do not move the armchair, but move the coffee table a little closer to the cabinet and the armchair 40 cm east.', PAIR);
     expect(refused.is_error).toBe(true);
-    // A client that edits the userRequest of an otherwise valid card (drops the prohibition) is accepted: no stored-turn comparison exists.
-    const plan = await planCard(P01, PAIR_REQUEST, PAIR);
-    const out = await apiWorld(P01).service.propose(OWNER, DESIGN_ID, dtoOf({ ...plan, userRequest: PAIR_REQUEST }));
-    expect(out.plan?.applicable).toBe(true);
-    expect(honest).toContain('Do not move');
-    // and the converse: the server has no way to tell the text was altered; its veto fires only on the text it is handed.
-    expect(await codeOf(apiWorld(P01).service.propose(OWNER, DESIGN_ID, dtoOf({ ...plan, userRequest: 'Do not move the armchair. ' + PAIR_REQUEST })))).toBe('PLAN_VETO');
+    // A client that edits the userRequest of an otherwise valid, BOUND card (the stored turn keeps the prohibition) is refused: the stored turn is consulted.
+    const plan = binder.bind(await planCard(P01, PAIR_REQUEST, PAIR));
+    const stored = binder.rows.find(r => r.id === plan.source!.messageId)!;
+    stored.text = 'Do not move the armchair. ' + PAIR_REQUEST;
+    const world = apiWorld(P01);
+    expect(await codeOf(world.service.propose(OWNER, DESIGN_ID, dtoOf({ ...plan, userRequest: PAIR_REQUEST })))).toBe('USER_REQUEST_MISMATCH');
+    expect(world.entitlements.consumeAiProposal).not.toHaveBeenCalled();
+    // and with the stored (prohibiting) text the server veto fires on the text it read itself
+    expect(await codeOf(apiWorld(P01).service.propose(OWNER, DESIGN_ID, dtoOf({ ...plan, userRequest: stored.text })))).toBe('PLAN_VETO');
   });
 });
 
@@ -375,30 +396,42 @@ describe('S2.4 preflight W5: item 6 quantity-to-action attribution', () => {
   it('control: the correct pairing (table 0.3 north, chair 0.5 south) passes the tool and the service', async () => {
     const result = await toolCard(P01, REQ, [table('north', 0.3), chair('south', 0.5)]);
     expect(result.is_error, result.content).toBeUndefined();
+    // S3.1: even the correct pairing cannot be VERIFIED by the server (two numbers, two directions): it is a partial the user approves.
+    const { out } = await run(result);
+    expect(out?.plan).toMatchObject({ outcome: 'partial', requiresApproval: true });
   });
 
-  it('DEFECT (MEDIUM): numbers swapped between the actions (table 0.5 north, chair 0.3 south) pass the tool veto and the service; the plan executes the swapped distances', async () => {
-    const swapped = await toolCard(P01, REQ, [table('north', 0.5), chair('south', 0.3)]);
-    expect(swapped.is_error, swapped.content).toBeUndefined();
+  /** Runs a card's planProposal through the real service (flag on) and returns the plan report (or the HTTP error code). */
+  type PlanOut = { plan?: { outcome: string; applicable: boolean; requiresApproval: boolean; actions: { targetId: string; movedM: number; attribution?: { quantity: string; direction: string } }[]; failures?: { category: string }[] } };
+  const run = async (swapped: { placement?: unknown }): Promise<{ out?: PlanOut; error?: string }> => {
     const plan = (swapped.placement as { planProposal: PlanProposal }).planProposal;
     setEnv(ON);
     const world = apiWorld(P01);
-    let out;
-    try { out = await world.service.propose(OWNER, DESIGN_ID, dtoOf(plan)); } catch (e) { out = { error: String((e as { response?: { code?: string } }).response?.code ?? e) } as never; }
-    // The server does not veto it: either it executes (satisfied, possibly with the swapped distances) or it is refused for a GEOMETRIC reason, never for the swap.
-    expect((out as { error?: string }).error ?? '').not.toMatch(/PLAN_VETO|CONTRADICTORY/);
-    const report = (out as { plan?: { outcome: string; actions: { targetId: string; movedM: number }[] } }).plan;
-    expect(report?.outcome).toBe('satisfied');
-    if (report?.outcome === 'satisfied') {
-      const moved = Object.fromEntries(report.actions.map(a => [a.targetId, a.movedM]));
-      expect(moved['table-1']).toBeCloseTo(0.5, 2);
-      expect(moved['chair-1']).toBeCloseTo(0.3, 2);
-    }
+    try { return { out: (await world.service.propose(OWNER, DESIGN_ID, dtoOf(plan))) as unknown as PlanOut }; }
+    catch (e) { return { error: String((e as { response?: { code?: string } }).response?.code ?? e) }; }
+  };
+
+  it('FIXED (S3.1): numbers swapped between the actions (table 0.5 north, chair 0.3 south) still pass the tool veto, but the plan is no longer satisfied / verified: partial, approval required, per-action attribution model_attributed', async () => {
+    const swapped = await toolCard(P01, REQ, [table('north', 0.5), chair('south', 0.3)]);
+    expect(swapped.is_error, swapped.content).toBeUndefined();
+    const { out, error } = await run(swapped);
+    expect(error ?? '').not.toMatch(/PLAN_VETO|CONTRADICTORY/);
+    const report = out?.plan;
+    expect(report).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true });
+    expect(report!.actions.map(a => a.attribution)).toEqual([{ quantity: 'model_attributed', direction: 'model_attributed' }, { quantity: 'model_attributed', direction: 'model_attributed' }]);
+    expect(report!.failures!.map(f => f.category)).toEqual(expect.arrayContaining(['quantity_mismatch', 'direction_mismatch']));
+    // The user is shown exactly what was executed, so the swap is visible on the card.
+    const moved = Object.fromEntries(report!.actions.map(a => [a.targetId, a.movedM]));
+    expect(moved['table-1']).toBeCloseTo(0.5, 2);
+    expect(moved['chair-1']).toBeCloseTo(0.3, 2);
   });
 
-  it('DEFECT (MEDIUM): directions swapped between actions (table south, chair north with the right numbers) pass as well: no per-action direction binding', async () => {
+  it('FIXED (S3.1): directions swapped between actions (table south, chair north with the right numbers) are no longer read as verified: partial, approval required', async () => {
     const r = await toolCard(P01, REQ, [table('south', 0.3), chair('north', 0.5)]);
     expect(r.is_error, r.content).toBeUndefined();
+    const { out } = await run(r);
+    expect(out?.plan).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true });
+    expect(out!.plan!.actions.every(a => a.attribution?.direction === 'model_attributed')).toBe(true);
   });
 
   it('PASS: a number the user never said (0.4) is still vetoed (CONTRADICTORY) for either action', async () => {

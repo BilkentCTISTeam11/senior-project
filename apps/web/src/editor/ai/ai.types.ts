@@ -226,8 +226,11 @@ export interface PlanProposalWire {
   designId: string;
   designVersion: number;
   userRequest: string;
+  /** S3.1: the stored chat turn the card was produced for; the server reads the user's own words from it. Carried through unchanged. */
+  source?: { conversationId: string; messageId: string };
   actions: { id: string; targetId: string; mode: 'move' | 'achieve' | 'maintain'; destination: CanonicalClause[]; dependsOn?: string[]; jointWith?: string[] }[];
   unsupported?: string[];
+  deferred?: string[];
   keepItemIds?: string[];
 }
 /** S2.3: the server's report of an executed plan (`plan` of the proposal response); display and the apply policy read it, nothing else. */
@@ -237,10 +240,17 @@ export interface AiPlanReport {
     actionId: string; targetId: string; mode: 'move' | 'achieve' | 'maintain'; status: 'satisfied' | 'unmet'; effect: 'moved' | 'unchanged'; movedM: number;
     effects: { requirementId: string; kind: 'closer' | 'farther'; contributionM: number; status: 'satisfied' | 'unmet' }[];
     requirements: { id: string; itemId: string; source: string; predicate: string; status: string }[];
+    /** S3.1 (additive): where the quantity / direction of this action came from. Absent on older receipts. */
+    attribution?: { quantity: PlanAttribution; direction: PlanAttribution };
   }[];
   unmetReason?: string;
   refusal?: { code: string; detail?: string };
+  /** S3.1 (additive): parts of the request the plan did not do (never satisfied). Absent on older receipts. */
+  residual?: { text: string; status: 'unsupported' | 'deferred' }[];
+  /** S3.1 (additive): typed reasons for what did not work. Absent on older receipts. */
+  failures?: { category: string; code: string; actionId?: string; requirementId?: string; detail?: string }[];
 }
+export type PlanAttribution = 'source_verified' | 'model_attributed' | 'none';
 
 export interface ProposeBody {
   images?: BriefImage[];
@@ -295,6 +305,10 @@ export interface AlternativesResponse {
 
 export interface AcceptRequest {
   requestKey: string;
-  /** AI-20b: `totalTry` includes the approved suggestions (may be negative); the suggestion counts are optional. */
+  /** S3.1: the design version right after the save that contains the applied proposal (the server compares it with the design). */
+  savedVersion: number;
+  /** S3.1: true only when the user explicitly approved a PARTIAL proposal. */
+  approvedPartial?: true;
+  /** Legacy client counts: no longer sent (the server derives every count from the receipt and the saved scene). */
   applied?: { itemCount: number; totalTry: number; suggestionsOffered?: number; suggestionsAccepted?: number };
 }

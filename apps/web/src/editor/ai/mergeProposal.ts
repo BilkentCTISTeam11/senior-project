@@ -135,6 +135,21 @@ function applySuggestions(
   return next;
 }
 
+/**
+ * S3.1: the ids of a PLAN proposal's `aiItemIds` the merge cannot carry out exactly as the server returned them: not in the returned scene,
+ * or a member of a group in either scene (a composition member is never moved by an AI proposal: `mergeAiProposal` skips it silently).
+ * A plan with any of these must be refused as a whole: a silent partial merge would show and save a scene the server never produced.
+ */
+export function unmergeablePlanItemIds(proposal: Pick<AiProposal, 'scene' | 'aiItemIds'>, current: SceneDocument): string[] {
+  const currentById = new Map(current.items.map((item) => [item.id, item]));
+  const proposedById = new Map(proposal.scene.items.map((item) => [item.id, item]));
+  return proposal.aiItemIds.filter((id) => {
+    const before = currentById.get(id);
+    const after = proposedById.get(id);
+    return !after || claimsGroup(after) || (before !== undefined && claimsGroup(before));
+  });
+}
+
 /** The part of the proposal the user still wants, merged onto `current` (see AI-06 section 5). Pure; returns `current` itself when nothing differs. */
 export function mergeAiProposal(input: MergeInput): SceneDocument {
   const { current, proposal, selection, room, products } = input;

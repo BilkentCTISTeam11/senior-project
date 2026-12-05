@@ -1,3 +1,4 @@
+import { userRequestOfStored } from '../propose/user-turn';
 import { describe, expect, it, vi } from 'vitest';
 import { NotFoundException } from '@nestjs/common';
 import sharp from 'sharp';
@@ -312,14 +313,14 @@ describe('P2 design context boundary', () => {
     h.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_rearrange', { designId: card.id, note: 'closer' })], 'tool_use'));
     h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement }), placement } as never);
     await h.service.send('u', 'c', { text: '  Lambayı kanepeye biraz yaklaştır ', designId: card.id }, h.emit, h.abort.signal);
-    expect(h.tools.execute).toHaveBeenCalledWith('propose_rearrange', { designId: card.id, note: 'closer' }, 'u', undefined, { userRequest: 'Lambayı kanepeye biraz yaklaştır' });
+    expect(h.tools.execute).toHaveBeenCalledWith('propose_rearrange', { designId: card.id, note: 'closer' }, 'u', undefined, { userRequest: 'Lambayı kanepeye biraz yaklaştır', source: { conversationId: 'c', messageId: 'm1' } });
     expect(h.events).toContainEqual({ event: 'placement', data: placement });
     // an interaction context still rides as the 4th argument; a long message is cut at 2000 characters
     const long = setup(); long.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }]);
     long.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
     long.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_rearrange', { designId: card.id, note: 'x' })], 'tool_use'));
     await long.service.send('u', 'c', { text: 'y'.repeat(3000), designId: card.id }, long.emit, long.abort.signal);
-    expect(long.tools.execute.mock.calls[0]![4]).toEqual({ userRequest: 'y'.repeat(2000) });
+    expect(long.tools.execute.mock.calls[0]![4]).toEqual({ userRequest: 'y'.repeat(2000), source: { conversationId: 'c', messageId: 'm1' } });
     // no other tool receives the turn
     const other = setup();
     other.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
@@ -525,6 +526,17 @@ describe('P4 request-only photos and pending commerce cards', () => {
     await h.service.send('u', 'c', { text: 'look', image: { mediaType: 'image/png', data: 'not-an-image' }, imageConsent: true }, h.emit, h.abort.signal);
     expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } });
     expect(h.saved).toHaveLength(0);
+  });
+  it('S3.1: with a photo the stored text carries the marker line, the turn text for the tool does not, and the server derives the same text back from the stored row', async () => {
+    const bytes = await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } }).png().toBuffer();
+    const h = setup(); h.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }]);
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    h.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_rearrange', { designId: card.id, note: 'x' })], 'tool_use'));
+    await h.service.send('u', 'c', { text: ' Lambayı yaklaştır ', designId: card.id, image: { mediaType: 'image/png', data: bytes.toString('base64') }, imageConsent: true }, h.emit, h.abort.signal);
+    const storedText = ((h.saved[0]!.content as { text: string }[])[0]!).text;
+    expect(storedText).toBe('Lambayı yaklaştır\n[Fotoğraf eklendi; saklanmadı.]');
+    expect(h.tools.execute.mock.calls[0]![4]).toEqual({ userRequest: 'Lambayı yaklaştır', source: { conversationId: 'c', messageId: 'm1' } });
+    expect(userRequestOfStored(storedText)).toBe('Lambayı yaklaştır');
   });
   it('keeps sanitized photo request-local, shares accounting identity and limits visual execution once', async () => {
     const bytes = await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } }).png().toBuffer();

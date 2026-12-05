@@ -13,6 +13,7 @@ import {
   BASE_VERSION, DESIGN_ID, MIN_PROGRESS, NEAR_MAX_GAP, BETWEEN_LATERAL, PLAN_CASES, PRODUCTS, TOL,
   effectContribution, posesOf, productDimsOf, productIdOf, roomDocumentOf, sceneOf, sceneIssues, sizesOf, type ItemSpec, type PlanCase,
 } from './plan-cases';
+import { chatBinder } from './s31-chat-fixture';
 import { betweenProjection, footprintGap, samePoseExactly } from './geometry';
 
 /*
@@ -93,7 +94,7 @@ function apiWorld(c: Pick<PlanCase, 'items' | 'room'>, opts: { version?: number;
   const limits = { assertDailyOperations: vi.fn(async () => undefined), assertUserMonthlyBudget: vi.fn(async () => undefined) };
   const candidates = { pinnedFor: vi.fn(async () => []) };
   const pipeline = { run: vi.fn(async () => { throw new Error('the plan path must never run the S1 pipeline / a provider'); }) };
-  const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn() } };
+  const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn() }, aiChatMessage: binder.aiChatMessage };
   const homes = { contextForRoom: vi.fn(async () => null) };
   const service = new AiProposeService(
     designs as never, entitlements as never, candidates as never, leases as never, usage as never, limits as never,
@@ -101,8 +102,10 @@ function apiWorld(c: Pick<PlanCase, 'items' | 'room'>, opts: { version?: number;
   );
   return { service, designs, entitlements, pipeline, scene };
 }
+// S3.1: the plan path needs the stored chat turn of the card (its text is registered here, as the chat service would have stored it).
+const binder = chatBinder(OWNER);
 const dtoOf = (plan: PlanProposal, over: Partial<ProposeDto> = {}): ProposeDto =>
-  ({ requestKey: 'k-' + Math.random().toString(36).slice(2), baseVersion: BASE_VERSION, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan, ...over }) as ProposeDto;
+  ({ requestKey: 'k-' + Math.random().toString(36).slice(2), baseVersion: BASE_VERSION, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan: binder.bind(plan), ...over }) as ProposeDto;
 async function propose(c: PlanCase, plan: PlanProposal, flag: string | undefined = 'on', userId = OWNER, over: Partial<ProposeDto> = {}, world = apiWorld(c)) {
   setEnv({ AI_TARGETED_MOVE: '1', ...(flag ? { AI_ACTION_PLAN_EXECUTOR: flag } : {}) });
   const out = await world.service.propose(userId, DESIGN_ID, dtoOf(plan, over));
@@ -218,7 +221,8 @@ describe('S2.3 integration: chat tool -> card planProposal -> propose (flag on)'
       { target: d('chair'), mode: 'move', destination: [disp('west', 2.4)] },
     ]);
     const { out } = await propose(c, plan);
-    expect(out.plan).toMatchObject({ outcome: 'satisfied', applicable: true });
+    // S3.1 (changed, was satisfied / applicable): opposite directions are model-attributed, so the executed and verified swap is partial and needs the user's approval.
+    expect(out.plan).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true });
     const start = startOf(c), final = finalOf(out);
     expect(final['table-1']!.x).toBeCloseTo(start['chair-1']!.x, 2);
     expect(final['chair-1']!.x).toBeCloseTo(start['table-1']!.x, 2);
@@ -235,7 +239,8 @@ describe('S2.3 integration: chat tool -> card planProposal -> propose (flag on)'
       { target: d('cabinet'), mode: 'move', destination: [disp('north', 0.5)] },
     ]);
     const { out } = await propose(c, plan);
-    expect(out.plan).toMatchObject({ outcome: 'satisfied', applicable: true });
+    // S3.1 (changed, was satisfied / applicable): two directions and two numbers are model-attributed: executed, verified, partial, approval required.
+    expect(out.plan).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true });
     const before = sceneOf(c);
     const at = (id: string) => out.scene.items.find(i => i.id === id)!;
     const was = (id: string) => before.items.find(i => i.id === id)!;
@@ -322,14 +327,14 @@ describe('S2.3 integration: chat tool -> card planProposal -> propose (flag on)'
   });
 
   describe('missing / unsupported / partial / unsafe', () => {
-    it('unsupported text travels on the card and the whole plan is refused: the chair does not move either (never dropped)', async () => {
+    it('unsupported text travels on the card: the executable actions run, the outcome is PARTIAL needing approval, the text is reported and never satisfied (S3.1, was: whole plan refused)', async () => {
       const c = P01;
       const plan = await planCard(c, 'Move the coffee table a little closer to the cabinet, the armchair 40 cm east, and put the lamp in the corner.', PAIR(), { unsupported: ['lamp in the corner'] });
       expect(plan.unsupported).toEqual(['lamp in the corner']);
       const { out } = await propose(c, plan);
-      expect(out.plan).toMatchObject({ outcome: 'unsupported', applicable: false, refusal: { code: 'UNSUPPORTED_OPERATION' } });
-      expect(out.intentOutcome?.status).toBe('unsupported');
-      expectSaved(c, out);
+      expect(out.plan).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true, residual: [{ text: 'lamp in the corner', status: 'unsupported' }] });
+      expect(out.intentOutcome?.status).toBe('partial');
+      expect(out.plan!.failures).toEqual(expect.arrayContaining([expect.objectContaining({ category: 'unsupported', code: 'RESIDUAL_UNSUPPORTED' })]));
     });
 
     it('unsupported text without any action is a tool error (UNSUPPORTED_NEEDS_ACTIONS): no card, nothing to apply', async () => {

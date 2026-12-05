@@ -27,7 +27,7 @@ import { ChatVisualSearch } from './visual-search';
 import { prepareChatImage } from './visual-images';
 import { InteractionContextSchema, type InteractionContext } from '../propose/interaction-context';
 import { PlanProposalSchema } from '../propose/plan-proposal';
-import { USER_REQUEST_MAX } from '../propose/targeted-move';
+import { storedUserText, userRequestOfStored } from '../propose/user-turn';
 import { completeToolHistory, DETAIL_ROW_LIMIT, fitHistory, FETCH_ROW_LIMIT, omittedNote, usableRows } from './history-window';
 
 /**
@@ -150,6 +150,9 @@ const INQUIRY_CARD_LIMIT = 3;
 type DesignCards = { placement?: Placement; fit?: Fit; budget?: BudgetSplit; inquiries?: InquiryDraft[]; modular?: ModularConfiguration };
 const ONE_CARD_HINT = 'Only one change card per turn. Tell the user this change will be prepared next, after they apply the current card.';
 /** A change card (the single placement slot) already exists in this turn. */
+/** S1.4 / S3.1: what the tool learns about the turn: the user's own message and the stored chat message it came from (`source`, read back by the server). */
+const turnOf = (ctx: { userRequest?: string; source?: { conversationId: string; messageId: string } }): { userRequest?: string; source?: { conversationId: string; messageId: string } } =>
+  ({ ...(ctx.userRequest !== undefined ? { userRequest: ctx.userRequest } : {}), ...(ctx.source ? { source: ctx.source } : {}) });
 const cardTaken = (cards: DesignCards) => cards.placement !== undefined;
 /** Later single cards replace earlier ones; inquiry drafts accumulate. */
 function mergeDesignCards(base: DesignCards, next: DesignCards): DesignCards {
@@ -291,10 +294,12 @@ export class ChatService {
       await this.limits.assertUserMonthlyBudget(userId, reservation(this.config.chat.fast), status.monthlyCostCapMicroUsd);
       // Image decoding (sharp) is CPU work, so it only runs once the credit, history and budget checks have passed.
       const image = await prepareChatImage(dto.image, dto.imageConsent);
-      const storedText = image ? `${text}\n[Fotoğraf eklendi; saklanmadı.]` : text;
+      const storedText = storedUserText(text, Boolean(image));
       if (signal.aborted) throw new AiError('AI_ABORTED');
+      let userMessageId: string | undefined;
       await this.prisma.$transaction(async (tx) => {
-        await tx.aiChatMessage.create({ data: { conversationId: id, role: 'user', content: [{ type: 'text', text: storedText }] } });
+        const created = await tx.aiChatMessage.create({ data: { conversationId: id, role: 'user', content: [{ type: 'text', text: storedText }] }, select: { id: true } });
+        userMessageId = created?.id;
         await tx.aiConversation.updateMany({ where: { id, userId, deletedAt: null }, data: { title: conversation.title === 'Yeni konuşma' ? text.slice(0, 80) : conversation.title, updatedAt: new Date() } });
       });
       const operationId = `chat-${randomUUID()}`;
@@ -308,7 +313,7 @@ export class ChatService {
         return row.role === 'assistant' && !content.length ? [] : [{ role: row.role as 'user' | 'assistant', content }];
       });
       messages.push({ role: 'user', content: [{ type: 'text', text: image ? `${text}\n[A consented photo is available for visual_search in this turn only. Use visual_search for style-based catalogue matches.]` : text }] });
-      await this.loop({ userId, conversationId: id, operationId, tier: route.tier, model: route.model, messages, lease, emit, signal, designId: dto.designId, image, interaction: interactionOf(dto), userRequest: text.slice(0, USER_REQUEST_MAX) });
+      await this.loop({ userId, conversationId: id, operationId, tier: route.tier, model: route.model, messages, lease, emit, signal, designId: dto.designId, image, interaction: interactionOf(dto), userRequest: userRequestOfStored(storedText), ...(userMessageId ? { source: { conversationId: id, messageId: userMessageId } } : {}) });
     } catch (error) {
       if (!signal.aborted) emit(this.errorEvent(error));
     } finally { await lease?.release(); }
@@ -334,7 +339,7 @@ export class ChatService {
 
   private async loop(ctx: {
     userId?: string; conversationId?: string; operationId: string; tier: ChatTier; model: string;
-    messages: MessageParam[]; designId?: string; interaction?: InteractionContext; /** S1.4: the user's own message of this turn, verbatim (at most 2000 characters); reaches propose_rearrange. */ userRequest?: string; image?: ImageBlockParam; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
+    messages: MessageParam[]; designId?: string; interaction?: InteractionContext; /** S1.4: the user's own message of this turn, verbatim (at most 2000 characters); reaches propose_rearrange. */ userRequest?: string; /** S3.1: the stored user message of this turn; the plan card carries it so the server can read the user's own words back. */ source?: { conversationId: string; messageId: string }; image?: ImageBlockParam; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
   }) {
     const products = new Map<string, ProductCard>();
     for (const message of ctx.messages) for (const product of productsFromHistory(message.content)) products.set(product.id, product);
@@ -472,7 +477,7 @@ export class ChatService {
               output = { content: untrustedData({ error: 'ONE_CARD_PER_TURN', hint: ONE_CARD_HINT }), is_error: true };
             } else {
               // The interaction context (S1.3) is an extra argument only when the turn carries one; the user's own message (S1.4) rides only with propose_rearrange (the one tool whose veto reads it).
-              output = call.name === 'propose_rearrange' && ctx.userRequest !== undefined ? await this.tools.execute(call.name, call.input, ctx.userId, ctx.interaction, { userRequest: ctx.userRequest })
+              output = call.name === 'propose_rearrange' && ctx.userRequest !== undefined ? await this.tools.execute(call.name, call.input, ctx.userId, ctx.interaction, turnOf(ctx))
                 : ctx.interaction ? await this.tools.execute(call.name, call.input, ctx.userId, ctx.interaction) : await this.tools.execute(call.name, call.input, ctx.userId);
             }
           } catch (error) {

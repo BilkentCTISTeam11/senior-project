@@ -772,7 +772,7 @@ describe('review', () => {
     expect(q('[data-testid="ai-resume"]')).toBeTruthy();
   });
 
-  it('Uygula applies once and then calls accept with the applied counts', async () => {
+  it('Uygula applies once and calls accept only after the save, with the saved version and no client counts (S3.1)', async () => {
     render();
     await toReview();
     const apply = vi.spyOn(editor(), 'applyAiProposal');
@@ -781,9 +781,15 @@ describe('review', () => {
     await flush();
     expect(editor().past).toHaveLength(1);
     expect(apply).not.toHaveBeenCalledTimes(2);
-    const accept = apiMock.mock.calls.filter(([path]) => String(path).endsWith('/accept'));
-    expect(accept).toHaveLength(1);
-    expect((accept[0]![1] as { body: { applied: { itemCount: number } } }).body.applied.itemCount).toBe(5);
+    const accepts = () => apiMock.mock.calls.filter(([path]) => String(path).endsWith('/accept'));
+    expect(accepts()).toHaveLength(0);
+    const savedVersion = editor().version + 1;
+    act(() => editor().markSaved(savedVersion, editor().scene!));
+    await flush();
+    expect(accepts()).toHaveLength(1);
+    const body = (accepts()[0]![1] as { body: Record<string, unknown> }).body;
+    expect(body.savedVersion).toBe(savedVersion);
+    expect(body).not.toHaveProperty('applied');
     expect(q('[data-testid="ai-applied"]')).toBeTruthy();
     click(q('[data-testid="ai-undo"]'));
     expect(editor().scene).toEqual(fixture.request.scene);

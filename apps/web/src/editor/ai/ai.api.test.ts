@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type SceneDocument } from '@keyif/scene-schema';
-import { BRIEF_MAX, buildProposeBody, formProblems, EMPTY_FORM, newRequestKey, normaliseBrief, parseProposal, sameBody, submitBlockers } from './ai.api';
+import { planProposalSchema } from './planView';
+import { BRIEF_MAX, buildProposeBody, planWire, formProblems, EMPTY_FORM, newRequestKey, normaliseBrief, parseProposal, sameBody, submitBlockers } from './ai.api';
 import { clone, fixture, proposalOf } from './aiTestKit';
+import { reportedPlanView } from './planView';
 
 const KEY = /^[\x21-\x7e]{1,128}$/;
 const form = { ...EMPTY_FORM, brief: '  Sade   bir oda  ', max: 50_000, min: 10_000 };
@@ -305,5 +307,46 @@ describe('AI-15 designer notes and locale', () => {
     expect(odd?.notes?.[0]).toEqual({ kind: 'LAYOUT', text: 'y'.repeat(160) });
     expect(parseProposal({ ...clone(fixture.response), notes: 'nope' })?.notes).toBeUndefined();
     expect(parseProposal({ ...clone(fixture.response), notes: [{ kind: 'BUDGET', text: 'x' }] })?.notes).toBeUndefined();
+  });
+});
+
+describe('S3.1: plan card source and the additive plan report fields', () => {
+  const SRC = { conversationId: '00000000-0000-4000-8000-0000000000c1', messageId: '00000000-0000-4000-8000-0000000000e1' };
+  const wire = { designId: 'd', designVersion: 3, userRequest: 'Move it.', source: SRC, actions: [{ id: 'a1', targetId: 't', mode: 'move' as const, destination: [{ kind: 'closer' }] }] };
+
+  it('planWire carries the stored-turn source through unchanged and adds nothing else', () => {
+    expect(planWire(wire).source).toEqual(SRC);
+    expect(planWire({ ...wire, source: undefined }) as object).not.toHaveProperty('source');
+    expect(Object.keys(planWire({ ...wire, source: { ...SRC, evil: 1 } as never }).source!).sort()).toEqual(['conversationId', 'messageId']);
+  });
+
+  it('a card with deferred and an exchange clause parses and planWire carries both (a residual is never dropped on the way back)', () => {
+    const card = { ...wire, actions: [{ id: 'a1', targetId: 't', mode: 'move' as const, destination: [{ kind: 'original_pose_of', referenceId: 'u' }], jointWith: ['a2'] },
+      { id: 'a2', targetId: 'u', mode: 'move' as const, destination: [{ kind: 'original_pose_of', referenceId: 't' }], jointWith: ['a1'] }], deferred: ['paint the wall'] };
+    expect(planProposalSchema.safeParse(card).success).toBe(true);
+    const sent = planWire(card);
+    expect(sent.deferred).toEqual(['paint the wall']);
+    expect(sent.actions[0]!.destination).toEqual([{ kind: 'original_pose_of', referenceId: 'u' }]);
+  });
+
+  it('the plan report accepts residual / attribution / failures (additive); an older receipt without them still parses; malformed additions are dropped, never a crash', () => {
+    const base = clone(proposalOf());
+    const report = { outcome: 'partial', applicable: false, requiresApproval: true, baseVersion: base.baseVersion, sceneDigest: 'd', actions: [
+      { actionId: 'a1', targetId: 't', mode: 'move', status: 'satisfied', effect: 'moved', movedM: 0.4, effects: [], requirements: [], attribution: { quantity: 'model_attributed', direction: 'source_verified' } }] };
+    const rich = parseProposal({ ...base, plan: { ...report, residual: [{ text: 'in the corner', status: 'unsupported' }], failures: [{ category: 'unsupported', code: 'X', actionId: 'a1' }] } });
+    expect(rich?.plan?.residual).toEqual([{ text: 'in the corner', status: 'unsupported' }]);
+    expect(rich?.plan?.failures).toEqual([{ category: 'unsupported', code: 'X', actionId: 'a1' }]);
+    expect(rich?.plan?.actions[0]!.attribution).toEqual({ quantity: 'model_attributed', direction: 'source_verified' });
+    const old = parseProposal({ ...base, plan: report });
+    expect(old?.plan).toBeDefined();
+    const bad = parseProposal({ ...base, plan: { ...report, residual: 'nope', failures: 3 } });
+    expect(bad?.plan).toBeDefined();
+    expect(bad?.plan?.residual).toBeUndefined();
+  });
+
+  it('the plan card lists what the plan did not do (residual) once, next to the unsupported text of the card', () => {
+    const view = reportedPlanView({ ...wire, unsupported: ['in the corner'] } as never, { outcome: 'partial', applicable: false, requiresApproval: true, baseVersion: 3, sceneDigest: 'd', actions: [],
+      residual: [{ text: 'in the corner', status: 'unsupported' }, { text: 'tidy the shelf', status: 'deferred' }] }, () => 'x');
+    expect(view.unsupported).toEqual(['in the corner', 'in the corner (unsupported)', 'tidy the shelf (deferred)']);
   });
 });

@@ -1,6 +1,9 @@
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { z } from 'zod';
+import { PLAN_FAILURES_MAX, PlanFailureSchema } from './plan-failures';
 import { ROOM_TYPES } from './vocabulary';
+
+const ATTRIBUTION_STATUSES = ['source_verified', 'model_attributed', 'none'] as const;
 
 export const PROPOSE_MODES = ['FULL_ROOM', 'PLACE_ONLY', 'PICK_ONLY'] as const;
 export type ProposeMode = (typeof PROPOSE_MODES)[number];
@@ -106,7 +109,13 @@ export const PlanReportSchema = z.object({
     effect: z.enum(['moved', 'unchanged']), movedM: z.number(),
     effects: z.array(z.object({ requirementId: z.string().max(128), kind: z.enum(['closer', 'farther']), contributionM: z.number(), status: z.enum(['satisfied', 'unmet']) }).strict()).max(16),
     requirements: z.array(z.object({ id: z.string().max(128), itemId: z.string().max(128), source: z.string().max(40), predicate: z.string().max(160), status: z.string().max(40) }).strict()).max(16),
+    /** S3.1: whose number / direction this is. Absent on older receipts and on flag-off reports. */
+    attribution: z.object({ quantity: z.enum(ATTRIBUTION_STATUSES), direction: z.enum(ATTRIBUTION_STATUSES) }).strict().optional(),
   }).strict()).max(8),
+  /** S3.1: parts of the request this card does NOT do. `unsupported` = cannot be expressed; `deferred` = the model will do it with another tool. Never satisfied, never dropped. */
+  residual: z.array(z.object({ text: z.string().max(120), status: z.enum(['unsupported', 'deferred']) }).strict()).max(8).optional(),
+  /** S3.1: the failure taxonomy (a closed category list), also for refusals. */
+  failures: z.array(PlanFailureSchema).max(PLAN_FAILURES_MAX).optional(),
   unmetReason: z.string().max(40).optional(),
   refusal: z.object({ code: z.string().max(60), detail: z.string().max(80).optional() }).strict().optional(),
 }).strict();

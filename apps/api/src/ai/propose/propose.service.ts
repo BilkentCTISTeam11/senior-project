@@ -21,7 +21,8 @@ import { resolvePinned } from './pinned';
 import type { ProposeDto } from './propose.dto';
 import { AiProposalFailedException } from './propose.errors';
 import { ProposalResponseSchema, StoredProposalSchema, type ProposalCore, type ProposalResponse, type StoredProposal } from './propose.types';
-import { actionPlanMode, buildServerPlan, executeServerPlan, forgedPlanField, intentStatusOfPlan, planReportOf, PlanProposalSchema, reverifyLedger, unreachableOpeningIdsOf } from './plan-proposal';
+import { failureOfCode } from './plan-failures';
+import { actionPlanMode, buildServerPlan, executeServerPlan, forgedPlanField, intentStatusOfPlan, planReportOf, PlanProposalSchema, refusedPlanReport, type PlanProposal, reverifyLedger, unreachableOpeningIdsOf } from './plan-proposal';
 import { sceneDigestOf } from './action-plan';
 import { finalPhysicalSafetyGate, finalSaveGate } from './save-gate';
 import { RECOVERY_WARNING } from './semantic-contract';
@@ -32,6 +33,7 @@ import { seatingGroupsEnabled } from './seating-group';
 import { canonicalOfHint, canonicalReferenceIds, targetedMoveEnabled, targetedMoveIds, type DestinationHint } from './targeted-move';
 import { unfitFloorItemIds } from './fit-argument';
 import { StyleVocabularyService } from './style-vocabulary.service';
+import { textOfStoredContent, userRequestOfStored } from './user-turn';
 
 export const MAX_BRIEF_CHARS = 2000;
 const MAX_SNAPSHOT_BYTES = 240 * 1024;
@@ -308,7 +310,7 @@ export class AiProposeService {
     if (forgedPlanField(dto.plan)) refuse('PLAN_FIELD_FORBIDDEN');
     const parsedPlan = PlanProposalSchema.safeParse(dto.plan);
     if (!parsedPlan.success) return refuse('PLAN_INVALID');
-    const proposal = parsedPlan.data;
+    const clientProposal = parsedPlan.data;
     if (dto.moveItemIds?.length || dto.moveReferenceItemId || dto.moveReferenceItemIds?.length || dto.destinationHint || dto.canonicalDestination?.length || dto.userRequest
       || dto.extraConstraints?.length || dto.keepItemIds?.length || dto.pinnedProductIds?.length || dto.images?.length) refuse('PLAN_EXCLUSIVE');
     if (dto.mode !== 'PLACE_ONLY' || dto.allowMoveManual !== true) refuse('PLAN_NEEDS_MOVE_CONSENT');
@@ -324,19 +326,23 @@ export class AiProposeService {
     }
     const inputHash = proposalInputHash({
       designId, baseVersion: dto.baseVersion, scene: dto.scene ?? null, brief, priceBand: null, mode: dto.mode, allowMoveManual: true, pinned: [],
-      locale: dto.locale ?? 'tr', plan: proposal, ...(viewHeadingRad !== undefined ? { viewHeadingRad } : {}),
+      locale: dto.locale ?? 'tr', plan: clientProposal, ...(viewHeadingRad !== undefined ? { viewHeadingRad } : {}),
     });
     const identity = { requestKey: dto.requestKey, inputHash };
+    // A replay of a stored receipt (same caller, key and input hash) is answered first, even if the chat turn was deleted since (review fix).
     const replay = await this.replayOf(userId, identity);
     if (replay) return replay;
+    // S3.1: the user's own words come from the STORED chat turn of this caller, never from the client. The card must name that turn, and its
+    // text must be exactly what was stored (so the hash above is the hash of the bound proposal); every veto and the plan build read the stored text.
+    const proposal = await this.boundProposal(userId, clientProposal);
     if (dto.baseVersion !== design.version) {
-      throw new ConflictException({ code: 'VERSION_CONFLICT', message: 'This design was changed elsewhere. Reload to continue.', details: { currentVersion: design.version } });
+      throw new ConflictException({ code: 'VERSION_CONFLICT', message: 'This design was changed elsewhere. Reload to continue.', details: { currentVersion: design.version, failure: failureOfCode('VERSION_CONFLICT') } });
     }
     const storedRoom = await this.designs.roomDocument(design.roomId);
     const stored = withSnappedLayer(SceneDocumentSchema.parse(design.scene), storedRoom.floorPolygon, storedRoom.walls);
     // The SAVED scene is authoritative: an editor scene that differs (unsaved edits) is a stale request, never a different baseline.
     if (sent && sceneDigestOf(sent) !== sceneDigestOf(stored)) {
-      throw new ConflictException({ code: 'SCENE_STALE', message: 'The editor scene differs from the saved design. Save or reload to continue.', details: { currentVersion: design.version } });
+      throw new ConflictException({ code: 'SCENE_STALE', message: 'The editor scene differs from the saved design. Save or reload to continue.', details: { currentVersion: design.version, failure: failureOfCode('SCENE_STALE') } });
     }
     const room = effectiveRoom(storedRoom, stored);
     await this.entitlements.assertUser(userId, 'ai.propose');
@@ -352,7 +358,8 @@ export class AiProposeService {
       const baseline = await this.designs.evaluate(design.roomId, stored, stored);
       const rebuilt = buildServerPlan({ proposal, design: { id: design.id, version: design.version, scene: stored }, room, products: baseline.dims, ...(viewHeadingRad !== undefined ? { viewHeadingRad } : {}) });
       if (!rebuilt.ok) {
-        const body = { code: rebuilt.code, message: 'The plan was refused.', ...(rebuilt.detail ? { details: { detail: rebuilt.detail, ...(rebuilt.recovery ? { recovery: rebuilt.recovery } : {}) } } : {}) };
+        const failure = failureOfCode(rebuilt.code, rebuilt.detail ? { detail: rebuilt.detail } : {});
+        const body = { code: rebuilt.code, message: 'The plan was refused.', ...(rebuilt.detail || failure ? { details: { ...(rebuilt.detail ? { detail: rebuilt.detail } : {}), ...(rebuilt.recovery ? { recovery: rebuilt.recovery } : {}), ...(failure ? { failure } : {}) } } : {}) };
         throw rebuilt.status === 409 ? new ConflictException(body) : new BadRequestException(body);
       }
       const { built } = rebuilt;
@@ -364,7 +371,7 @@ export class AiProposeService {
         const status = shadow ? 'recovery_needed' : intentStatusOfPlan(outcome);
         const report = execution
           ? planReportOf({ built, execution, outcome, applicable: false, requiresApproval: false, baseVersion: design.version, scene: stored, refusal })
-          : { outcome, applicable: false, requiresApproval: false, baseVersion: design.version, sceneDigest: sceneDigestOf(stored), actions: [], ...{ refusal } };
+          : refusedPlanReport({ built, outcome, baseVersion: design.version, scene: stored, refusal });
         const itemIds = built.plan.actions.flatMap((a) => ('targetId' in a ? [String((a as { targetId: string }).targetId)] : [])).slice(0, 20);
         const warningCode = { satisfied: undefined, partial: 'LAYOUT_INTENT_PARTIAL', unsupported: 'LAYOUT_INTENT_UNSUPPORTED', infeasible: 'LAYOUT_INTENT_INFEASIBLE', unresolved: 'LAYOUT_INTENT_UNRESOLVED', recovery_needed: RECOVERY_WARNING }[status];
         return {
@@ -390,6 +397,11 @@ export class AiProposeService {
       // Post-checks on the MATERIALISED scene: the executor's own gate is not the last word.
       const final = SceneDocumentSchema.parse(execution.scene);
       const unsafe = (code: string, detail?: string) => this.finalize(userId, identity, operationId, noScene('unsafe', { code, ...(detail ? { detail } : {}) }, execution));
+      // S3.1: the editor merge never moves a composition member (MOD-00 section 4.6), so a plan that changes one cannot be applied as previewed: refused, no scene.
+      const changedIds = changedItemIds(stored, final);
+      const storedById = new Map(stored.items.map((i) => [i.id, i] as const));
+      const member = final.items.find((i) => changedIds.includes(i.id) && (i.compositionId || storedById.get(i.id)?.compositionId));
+      if (member) return await unsafe('EDITOR_MERGE_UNSUPPORTED', member.id.slice(0, 80));
       const evaluated = await this.designs.evaluate(design.roomId, final, stored);
       const unreachable = unreachableOpeningIdsOf(room, evaluated.dims, final);
       const gate = { validation: evaluated.validation, unreachableOpeningIds: unreachable };
@@ -412,7 +424,7 @@ export class AiProposeService {
       const unmetIds = execution.verdicts.filter((v) => v.status !== 'satisfied').map((v) => v.targetId);
       const core: ProposalCore = {
         // The editor merges exactly these ids (as the S1 path's placed ids): every item the plan actually changed, carried children included.
-        ...base, scene: final, aiItemIds: changedItemIds(stored, final), cost: evaluated.cost as unknown as ProposalCore['cost'], band: null, addedTotalTry: 0, slots: [], unplaced: [],
+        ...base, scene: final, aiItemIds: changedIds, cost: evaluated.cost as unknown as ProposalCore['cost'], band: null, addedTotalTry: 0, slots: [], unplaced: [],
         warnings: [...evaluated.validation.issues.filter((i) => i.severity === 'WARNING').slice(0, 20).map((i) => ({ code: i.code as string, itemIds: [...i.itemIds] })),
           ...(status === 'partial' ? [{ code: 'LAYOUT_INTENT_PARTIAL', itemIds: unmetIds.slice(0, 20) }] : [])],
         unlitFixtureItemIds: [],
@@ -428,6 +440,24 @@ export class AiProposeService {
     } finally {
       await lease.release();
     }
+  }
+
+  /**
+   * S3.1: binds a plan card to the stored chat turn it was produced for. `source` is required; the message must be a USER message of a live
+   * conversation owned by the caller. Returns the proposal with the STORED text as `userRequest`; a client text that differs is refused.
+   */
+  private async boundProposal(userId: string, proposal: PlanProposal): Promise<PlanProposal> {
+    const unbound = (message: string) => new BadRequestException({ code: 'USER_REQUEST_UNBOUND', message });
+    const { source } = proposal;
+    if (!source) throw unbound('The plan is not bound to a chat message.');
+    const row = await this.prisma.aiChatMessage.findFirst({
+      where: { id: source.messageId, conversationId: source.conversationId, role: 'user', conversation: { id: source.conversationId, userId, deletedAt: null } },
+      select: { content: true },
+    });
+    const authoritative = row ? userRequestOfStored(textOfStoredContent(row.content)) : '';
+    if (!authoritative) throw unbound('The chat message of this plan was not found.');
+    if (proposal.userRequest.trim() !== authoritative) throw new BadRequestException({ code: 'USER_REQUEST_MISMATCH', message: 'The request text does not match the chat message.' });
+    return { ...proposal, userRequest: authoritative };
   }
 
   /**
@@ -504,25 +534,73 @@ export class AiProposeService {
   }
 
   /**
-   * Records `AI_ACCEPT` once per accepted proposal. The event id is the receipt id, so a repeat is a primary-key violation
-   * (P2002), which is success: no lock, no migration, no race. `applied` (AI-06 S3) records what the user actually kept;
-   * without it the proposal-level counts are stored as before. The first call wins.
+   * Records `AI_ACCEPT` once per accepted proposal, and only for a proposal that was really applied and saved (S3.1). The event id is the
+   * receipt id, so a repeat is a primary-key violation (P2002), which is success; an existing event answers first (idempotent), before any
+   * check, so a replay after the design moved on is still `{ ok: true }`. Everything stored is derived from the RECEIPT and the SAVED scene:
+   * the client's counts are never read (`claim.applied` is accepted for old clients and ignored). Refusals are 409 with a stable code:
+   *  - ACCEPT_NOT_ELIGIBLE: shadow / unsafe / refused / unsupported / unresolved receipts, or one that carried no applicable scene;
+   *  - ACCEPT_NOT_APPROVED: a partial plan without the user's explicit approval (`approvedPartial: true`);
+   *  - ACCEPT_STALE: the design is not at the version the client says it just saved (or none was sent);
+   *  - ACCEPT_SCENE_MISMATCH: the saved scene is not the scene the plan receipt materialised (its digest, normalised as `propose` does);
+   *  - ACCEPT_NOT_APPLIED: none of the receipt's items is in the saved scene as proposed.
+   * Ordinary manual saving is untouched: this endpoint is an audit record, never an authorisation.
    */
-  async accept(userId: string, designId: string, requestKey: string, applied?: { itemCount: number; totalTry: number; suggestionsOffered?: number; suggestionsAccepted?: number }): Promise<{ ok: true }> {
-    await this.designs.owned(userId, designId);
+  async accept(userId: string, designId: string, requestKey: string, claim: AcceptClaim = {}): Promise<{ ok: true }> {
+    const design = await this.designs.owned(userId, designId);
     const receipt = await this.prisma.aiProposalReceipt.findUnique({ where: { userId_requestKey: { userId, requestKey } } });
     const parsed = receipt ? StoredProposalSchema.safeParse(receipt.proposalJson) : null;
     if (!receipt || !parsed?.success || parsed.data.designId !== designId) {
       throw new NotFoundException({ code: 'NOT_FOUND', message: 'Proposal not found.' });
     }
     const p = parsed.data;
+    if (await this.prisma.interactionEvent.findUnique({ where: { id: receipt.id }, select: { id: true } })) return { ok: true };
+    const refuse = (code: string, message: string): never => { throw new ConflictException({ code, message }); };
+    const plan = p.plan;
+    const status = p.intentOutcome?.status;
+    const finishCount = plan ? 0 : p.slots.filter((x) => x.status === 'FINISH').length;
+    let outcome: string;
+    let needsApproval: boolean;
+    if (plan) {
+      const satisfied = plan.outcome === 'satisfied' && plan.applicable && !plan.refusal;
+      const partial = plan.outcome === 'partial' && plan.requiresApproval && !plan.refusal;
+      if (!satisfied && !partial) return refuse('ACCEPT_NOT_ELIGIBLE', 'This proposal had no applicable scene.');
+      outcome = plan.outcome;
+      needsApproval = partial || plan.requiresApproval;
+    } else {
+      // A finish-only S1 proposal (paint / floor, no items) is eligible; its finishes are checked on the saved scene below.
+      if (status === 'recovery_needed' || status === 'unsupported' || status === 'infeasible' || status === 'unresolved' || (p.aiItemIds.length === 0 && finishCount === 0)) {
+        return refuse('ACCEPT_NOT_ELIGIBLE', 'This proposal had no applicable scene.');
+      }
+      outcome = status ?? 'applied';
+      needsApproval = status === 'partial';
+    }
+    if (needsApproval && claim.approvedPartial !== true) return refuse('ACCEPT_NOT_APPROVED', 'A partial proposal needs the explicit approval of the user.');
+    if (claim.savedVersion === undefined || design.version !== claim.savedVersion) return refuse('ACCEPT_STALE', 'The design is not at the version this proposal was saved as.');
+    // The saved scene, normalised exactly as the receipt digest was computed (`propose` hashes `withSnappedLayer(parse(design.scene), floor, walls)` + moves).
+    let saved = SceneDocumentSchema.parse(design.scene);
+    if (plan) {
+      const room = await this.designs.roomDocument(design.roomId);
+      saved = withSnappedLayer(saved, room.floorPolygon, room.walls);
+      if (sceneDigestOf(saved) !== plan.sceneDigest) return refuse('ACCEPT_SCENE_MISMATCH', 'The saved scene is not the scene of this proposal.');
+    }
+    const proposed = new Map(p.scene.items.map((i) => [i.id, i] as const));
+    const savedById = new Map(saved.items.map((i) => [i.id, i] as const));
+    const itemCount = p.aiItemIds.filter((id) => proposed.has(id) && isDeepStrictEqual(savedById.get(id), proposed.get(id))).length;
+    // Finish-only S1 proposals: each FINISH slot is checked on the scene field its layer writes (floor / walls / ceiling) as proposed (review fix).
+    const finishFields: Record<string, readonly (keyof SceneDocument)[]> = { FLOOR: ['floor'], WALL: ['defaultWall', 'walls'], CEILING: ['ceiling'] };
+    const finishesMatched = plan ? 0 : p.slots.filter((x) => x.status === 'FINISH' && (finishFields[x.layer] ?? []).length > 0
+      && (finishFields[x.layer] ?? []).every((field) => isDeepStrictEqual((saved as Record<string, unknown>)[field], (p.scene as Record<string, unknown>)[field]))).length;
+    if (itemCount === 0 && !(p.aiItemIds.length === 0 && finishesMatched > 0)) return refuse('ACCEPT_NOT_APPLIED', 'None of the proposed items or finishes is in the saved scene.');
+    const totalTry = p.addedTotalTry ?? p.band?.proposalTotal ?? addedTotalOf(p);
     try {
       await this.prisma.interactionEvent.create({
         data: {
           id: receipt.id, type: InteractionType.AI_ACCEPT, userId, productId: null,
-          metadata: { designId, proposalId: receipt.id, mode: p.mode, itemCount: applied?.itemCount ?? p.aiItemIds.length, totalTry: applied?.totalTry ?? p.addedTotalTry ?? p.band?.proposalTotal ?? addedTotalOf(p),
-            ...(applied?.suggestionsOffered !== undefined ? { suggestionsOffered: applied.suggestionsOffered } : {}),
-            ...(applied?.suggestionsAccepted !== undefined ? { suggestionsAccepted: applied.suggestionsAccepted } : {}),
+          metadata: {
+            designId, proposalId: receipt.id, receiptId: receipt.id, mode: p.mode, outcome, itemCount, proposedItemCount: p.aiItemIds.length, totalTry,
+            ...(finishCount > 0 ? { finishCount, finishesMatched } : {}),
+            sceneDigest: sceneDigestOf(saved), savedVersion: design.version, baseVersion: p.baseVersion, approvedPartial: claim.approvedPartial === true,
+            ...(p.existingSuggestions?.length ? { suggestionsOffered: p.existingSuggestions.length } : {}),
           },
         },
       });
@@ -532,6 +610,9 @@ export class AiProposeService {
     return { ok: true };
   }
 }
+
+/** What an accept call claims. `applied` is the legacy client count block: accepted for compatibility, never read. */
+export interface AcceptClaim { savedVersion?: number; approvedPartial?: boolean; applied?: { itemCount: number; totalTry: number; suggestionsOffered?: number; suggestionsAccepted?: number } }
 
 /**
  * AI-14 F8: what a proposal without a band adds (its priced slots; finishes and openings at their unit price x 1). Only for receipts

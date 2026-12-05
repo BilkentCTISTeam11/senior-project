@@ -16,7 +16,7 @@ import { curtainedWindowIds } from '../propose/code-placed';
 import { seatingGroupsEnabled } from '../propose/seating-group';
 import { doorCentres, MOVE_TARGET_SELECTORS, nearestDoorM, REFERENCE_SELECTORS, resolveReference, resolveTargets, TARGET_SELECTORS, type ResolveContext, type ResolveFailure } from '../propose/target-resolver';
 import { FOLLOW_UP_MODES, followUpDestinationOf, interactionDigest, interactionViewOf, lastAppliedOperation, operationReferenceIds, type InteractionContext } from '../propose/interaction-context';
-import { canonicalFromSlots, canonicalReferenceIds, canonicalVeto, DestinationSlotClauseSchema, ExtraConstraintsSchema, MOVE_ITEM_IDS_MAX, targetedMoveEnabled, targetedMoveIds } from '../propose/targeted-move';
+import { canonicalFromSlots, canonicalReferenceIds, canonicalVeto, DESTINATION_SLOT_KINDS, DestinationSlotClauseSchema, ExtraConstraintsSchema, MOVE_ITEM_IDS_MAX, targetedMoveEnabled, targetedMoveIds } from '../propose/targeted-move';
 import type { SpatialDestination } from '@keyif/scene-engine';
 import { betweenBrief } from '../propose/semantic-contract';
 import { actionPlanMode, PLAN_ACTIONS_MAX, PLAN_MODES, PLAN_UNSUPPORTED_MAX, PLAN_UNSUPPORTED_TEXT_MAX, PlanProposalSchema, vetoOfProposal, type PlanProposal } from '../propose/plan-proposal';
@@ -81,20 +81,29 @@ const targetedFields = {
  * requirements of the message the model cannot express: they are never dropped (the server refuses the plan as unsupported).
  */
 const actionLinks = z.preprocess(given, z.array(z.number().int().min(1).max(PLAN_ACTIONS_MAX)).min(1).max(PLAN_ACTIONS_MAX - 1).optional());
+/** S3.1: the plan-only clause kind `original_pose_of` {ref} (exchange: end on the saved pose of the referenced item). Plan fields only; the S1 `destination` schema is unchanged. */
+const PlanSlotClauseSchema = DestinationSlotClauseSchema.extend({ kind: z.enum([...DESTINATION_SLOT_KINDS, 'original_pose_of']) });
 const planFields = {
+  /** S3.1: 1 or more actions. A single plain move without unsupported / deferred stays on moveTargets (checked in `execute`). */
   actions: z.preprocess(given, z.array(z.object({
     target: z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(MOVE_TARGET_SELECTORS) }).strict(),
     mode: z.enum(PLAN_MODES),
     references: z.preprocess(given, z.array(z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(REFERENCE_SELECTORS) }).strict()).min(1).max(2).optional()),
-    destination: z.array(DestinationSlotClauseSchema).min(1).max(2),
+    destination: z.array(PlanSlotClauseSchema).min(1).max(2),
     dependsOn: actionLinks, jointWith: actionLinks,
-  }).strict()).min(2).max(PLAN_ACTIONS_MAX).optional()),
+  }).strict()).min(1).max(PLAN_ACTIONS_MAX).optional()),
   unsupported: z.preprocess(given, z.array(z.string().trim().min(1).max(PLAN_UNSUPPORTED_TEXT_MAX)).min(1).max(PLAN_UNSUPPORTED_MAX).optional()),
+  /** S3.1: parts of the request this card does not do and the model will handle with another tool / turn (for example painting a wall). */
+  deferred: z.preprocess(given, z.array(z.string().trim().min(1).max(PLAN_UNSUPPORTED_TEXT_MAX)).min(1).max(PLAN_UNSUPPORTED_MAX).optional()),
 };
 const planAdvertised = () => targetedMoveEnabled() && actionPlanMode() !== 'off';
 /** Every rearrange field; used to type the parsed input (the schema the model sees is `rearrangeFor()`). */
 /** What the chat turn knows besides the tool arguments (S1.4). */
-export interface ChatTurn { /** The user's own message of this turn, verbatim (at most 2000 characters); the model's `note` is not it. */ userRequest?: string }
+export interface ChatTurn {
+  /** The user's own message of this turn, verbatim (at most 2000 characters); the model's `note` is not it. */ userRequest?: string;
+  /** S3.1: the stored chat message `userRequest` came from; copied into the plan card so the server can bind the plan to it. Never invented here. */
+  source?: { conversationId: string; messageId: string };
+}
 const rearrangeFullInput = rearrangeInput.extend({ ...seatingFields, ...targetedFields, ...planFields });
 /** The rearrange schema for the current flags: `intent` with AI_SEATING_GROUPS, the move fields with AI_TARGETED_MOVE, neither off. */
 const rearrangeFor = () => {
@@ -161,7 +170,7 @@ const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
 /** Targeted-move guidance, appended to the rearrange description only with AI_TARGETED_MOVE. */
 const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveTargets, a list of {category, selector}: category = the category value get_my_design shows for the item (berjer, kanepe, ...), selector = only (the single item of that category), all, nearest_door, farthest_door, nearest_window, farthest_window, nearest_tv or farthest_tv. Do NOT pick an itemId yourself and do not guess which of two identical items is meant: the server measures the room and resolves it. When the user says where it goes relative to another item ("next to the other armchair") also give moveReference {category, selector} (selector other = the other item of that category that is not moving). BETWEEN ("put the lamp between the sofa and the armchair"): give moveReferences, a list of exactly TWO {category, selector} for both items (never moveReference alone); if you cannot name the second item ask the user, do not guess. FOLLOW-UPS AND CONTEXT: get_my_design returns `interaction` (selected items; lastApplied = the previous movement the user APPLIED; pending = not applied, never a previous movement). Selectors last_moved (targets of lastApplied), last_reference (its reference), selected (items selected in the editor) and other (the other item of that category than the last moved / selected one) name items by what the user just did. For a bit more, less, the other way, again about the last applied movement pass followUp {mode: more|less|reverse|repeat, amount only when the user gave one: slight|little|default|significant}; the server derives target, reference and direction from lastApplied. keepTargets [{category, selector}] lists objects the user explicitly forbade moving (for example do not move the chair, move the table closer: moveTargets table, keepTargets chair); never list a moved item there. On CONTEXT_STALE, CONTEXT_MISSING, NO_PREVIOUS_MOVEMENT or ITEM_AMBIGUOUS ask the user ONE short question; never guess an item or a direction. A movement the user did not describe (no destination in their words) is not a movement: ask where it goes. If the answer is ITEM_AMBIGUOUS, ask the user ONE short question using the candidates (atM, nearestDoorM) and call again after they answer. moveItemIds (itemId values from get_my_design) is only a fallback when no descriptor fits; when both are given the descriptor wins. ALWAYS put the user\'s instruction in note (required with moveTargets or moveItemIds, max 200 characters). Preserve comparisons, amounts, direction and all named references, for example "between the sofa and TV, closer to the TV". Only the resolved items move; every other item stays exactly where it is. Never use these for tidy or fix-layout requests of the whole room, and never list items the user did not name. DESTINATION (the structured intent; use it whenever you can state where the item goes completely): pass destination, 1 or 2 clauses {kind, ref, ...}. ref ref1 / ref2 = the first / second item of moveReference / moveReferences (you never write an item id). closer / farther {ref, amount: slight|little|default|significant, or distanceM}; near {ref}; distance {ref, distanceM} (that far from ref); displacement {direction: left|right|forward|backward (as the user sees the room), north|south|east|west, or toward|away (with ref), and amount or distanceM}; between {ref: ref1, otherRef: ref2}. Distances are in metres (10 cm = 0.1): copy every number+unit the user said into distanceM exactly, and never invent a number or amount the user did not say (a vague "a little" is amount little). A compound request uses two clauses ("between the sofa and the TV, a bit closer to the TV": between {ref1, ref2} + closer {ref2, amount little}). destination only holds what it can say: if the user also asks for something it cannot (in the corner, facing the sofa, on the table, next to the window, centred on something), keep the structured part in destination and copy every explicit remaining placement constraint into extraConstraints as a required short phrase. Omit preferences and inferred constraints. If none of the placement can be expressed in destination, send the requirements in extraConstraints without destination and give the complete instruction in note. Without a destination in the user words, ask. On MISSING_QUANTITY, CONTRADICTORY, PROHIBITED_BY_USER, AMBIGUOUS_INSTRUCTION, DESTINATION_SLOT_UNRESOLVED or DESTINATION_INVALID ask the user ONE short question; PROHIBITED_BY_USER means do not move. For "in line with the window" moves, pass the wording verbatim in note (for example "table in line with the window") so the arrangement step can handle it.';
 /** S2.3: appended only when `actions` is advertised. */
-const PLAN_HINT = ' COORDINATED PLAN: when ONE user message asks for 2 to 8 movements of DIFFERENT existing items ("move the chair near the table and the lamp next to the sofa"), call this ONCE with actions instead of moveTargets: each action {target {category, selector}, mode, references [{category, selector}] (ref1 / ref2 of THAT action; never the item that moves in that action), destination (the same structured clauses as above), dependsOn / jointWith (1-based action numbers)}. mode: move = the item must actually move (default for "move / put / take"), achieve = the final layout must satisfy the clause (it may already hold), maintain = it must hold before AND after ("keep the armchair next to the table"). An action that needs another item to move first lists it in dependsOn; two actions that must be solved together list each other in jointWith. Put what you cannot express (in the corner, facing the sofa, on the table) in unsupported (short phrases); NEVER drop a requirement. keepTargets and note work as above. Never combine actions with moveTargets, moveReference(s), destination, followUp or addProductIds. One card is returned; never split a multi-action request into several single-item calls.';
+const PLAN_HINT = ' COORDINATED PLAN: when ONE user message asks for 2 to 8 movements of DIFFERENT existing items ("move the chair near the table and the lamp next to the sofa"), call this ONCE with actions instead of moveTargets: each action {target {category, selector}, mode, references [{category, selector}] (ref1 / ref2 of THAT action; never the item that moves in that action), destination (the same structured clauses as above), dependsOn / jointWith (1-based action numbers)}. mode: move = the item must actually move (default for "move / put / take"), achieve = the final layout must satisfy the clause (it may already hold), maintain = it must hold before AND after ("keep the armchair next to the table"). An action that needs another item to move first lists it in dependsOn; two actions that must be solved together list each other in jointWith. EVERY part of the message that THIS card does not do must be named, never omitted: unsupported = you cannot express it (in the corner, facing the sofa, on the table); deferred = you will do it with another tool in your next message (for example painting a wall with propose_wall_finish). Short phrases. Such a card is a PARTIAL plan the user approves knowing what it leaves out; a single action is allowed when it carries unsupported or deferred. SWAP / EXCHANGE POSITIONS ("swap the table and the armchair"): two actions, each with ONE clause {kind: original_pose_of, ref: ref1} where ref1 is the OTHER item (never combine it with another clause, mode move), and each lists the other in jointWith; put no number in it. Several different numbers: put each number in the action it belongs to, exactly as the user paired them; the server cannot check the pairing, so the user will be asked to approve it. keepTargets and note work as above. Never combine actions with moveTargets, moveReference(s), destination, followUp or addProductIds. One card is returned; never split a multi-action request into several single-item calls.';
 const descriptionFor = (name: keyof typeof schemas) => (name === 'propose_rearrange' && targetedMoveEnabled() ? descriptions[name] + TARGETED_MOVE_HINT + (actionPlanMode() !== 'off' ? PLAN_HINT : '') + ' If the user asks to move an existing item and add products in the same message, call propose_rearrange once with the move fields and addProductIds (public product UUIDs, repeat a UUID for quantity, at most 12 IDs and 6 distinct products).' : descriptions[name]);
 /** A paint this close to the requested colour counts as the same colour. */
 const EXACT_DELTA_E = 2.5;
@@ -292,7 +301,7 @@ export class ChatDesignTools {
    */
   private async planCard(a: {
     designId: string; design: { version: number; scene: SceneDocument }; room: RoomDocument;
-    actions: NonNullable<z.infer<typeof planFields.actions>>; unsupported: string[] | undefined;
+    actions: NonNullable<z.infer<typeof planFields.actions>>; unsupported: string[] | undefined; deferred: string[] | undefined;
     keepTargets: z.infer<typeof targetedFields.keepTargets>; note: string | undefined; interactionView: ResolveContext['interaction'] | undefined;
     turn: ChatTurn | undefined; fail: (error: string, extra?: Record<string, unknown>) => ChatDesignToolResult; refuse: (failure: ResolveFailure) => ChatDesignToolResult;
   }): Promise<ChatDesignToolResult> {
@@ -312,6 +321,10 @@ export class ChatDesignTools {
       if (!target.ok) return at(number, target);
       if (target.itemIds.length !== 1) return fail('ACTION_TARGET_NOT_SINGLE', { action: number, itemIds: target.itemIds, hint: 'Each action moves exactly ONE item. Use a selector that picks one item (only, nearest_door, ...), or split it into several actions.' });
       const targetId = target.itemIds[0]!;
+      // S3.1: a composition member (kitchen run, modular piece) is skipped by the editor merge: refuse it with a typed error instead of a card that reports a move that never happens.
+      const carried = targetedMoveIds(design.scene.items, [targetId]) ?? new Set<string>();
+      const member = design.scene.items.find((item) => carried.has(item.id) && item.compositionId !== undefined);
+      if (member) return fail('COMPOSITION_MEMBER_UNSUPPORTED', { action: number, itemId: member.id, hint: 'This item belongs to a modular composition (kitchen run or modular set) and cannot be moved or carried by a plan. Tell the user it has to be moved in the editor, or ask what else they want.' });
       if (seen.has(targetId)) return fail('ACTION_TARGET_DUPLICATE', { action: number, hint: 'Two actions name the same item. Combine them into one action with up to two destination clauses.' });
       seen.add(targetId);
       // References exclude only THIS action's own target: another action's target is a legal reference (the plan orders them).
@@ -322,18 +335,30 @@ export class ChatDesignTools {
         refs.push(resolved.itemIds[0]!);
       }
       if (refs.length === 2 && refs[0] === refs[1]) return fail('REFERENCES_NOT_DISTINCT', { action: number, hint: 'The two references resolve to the same item. Describe two different items or ask the user.' });
-      const built = canonicalFromSlots(action.destination, refs);
-      if (!built.ok) return fail(built.error, { action: number, reason: built.reason, hint: built.error === 'DESTINATION_SLOT_UNRESOLVED'
-        ? 'Name the fixed item(s) of THIS action with references (ref1, ref2), or ask the user which item they mean.' : 'Fix the destination clauses of this action or ask the user ONE short question; do not guess.' });
-      const travelling = targetedMoveIds(design.scene.items, [targetId]) ?? new Set<string>();
-      if (canonicalReferenceIds(built.destination).some((itemId) => travelling.has(itemId))) return fail('REFERENCE_IS_TARGET', { action: number, hint: 'A destination cannot be relative to an item that moves in the same action (or rests on it).' });
       const links = (list: readonly number[] | undefined) => (list ?? []).map((n) => (Number.isInteger(n) && n >= 1 && n <= a.actions.length && n !== number ? `a${n}` : null));
       const dependsOn = links(action.dependsOn), jointWith = links(action.jointWith);
       if ([...dependsOn, ...jointWith].includes(null) || new Set([...dependsOn, ...jointWith]).size !== dependsOn.length + jointWith.length) {
         return fail('ACTION_LINK_INVALID', { action: number, hint: 'dependsOn / jointWith take the 1-based numbers of OTHER actions of this call, each once.' });
       }
-      planned.push({ id: `a${number}`, targetId, mode: action.mode, destination: built.destination,
-        ...(dependsOn.length ? { dependsOn: dependsOn as string[] } : {}), ...(jointWith.length ? { jointWith: jointWith as string[] } : {}) });
+      const linked = { ...(dependsOn.length ? { dependsOn: dependsOn as string[] } : {}), ...(jointWith.length ? { jointWith: jointWith as string[] } : {}) };
+      // S3.1: the exchange clause. It stands alone, mode move, takes only ref1 (the other item), and carries no number.
+      if (action.destination.some((clause) => clause.kind === 'original_pose_of')) {
+        const [clause] = action.destination;
+        const extra = clause ? Object.keys(clause).filter((key) => key !== 'kind' && key !== 'ref') : ['kind'];
+        if (action.destination.length !== 1 || !clause || extra.length || clause.ref !== 'ref1' || action.mode !== 'move' || refs.length !== 1) {
+          return fail('EXCHANGE_INVALID', { action: number, hint: 'original_pose_of is the ONLY clause of a mode move action, takes ref: ref1 and exactly one reference (the other item), and no number.' });
+        }
+        const referenceId = refs[0]!;
+        if (carried.has(referenceId)) return fail('REFERENCE_IS_TARGET', { action: number, hint: 'The other item rests on the item that moves; name an item that does not travel with it.' });
+        planned.push({ id: `a${number}`, targetId, mode: action.mode, destination: [{ kind: 'original_pose_of', referenceId }], ...linked });
+        continue;
+      }
+      const built = canonicalFromSlots(action.destination as Parameters<typeof canonicalFromSlots>[0], refs);
+      if (!built.ok) return fail(built.error, { action: number, reason: built.reason, hint: built.error === 'DESTINATION_SLOT_UNRESOLVED'
+        ? 'Name the fixed item(s) of THIS action with references (ref1, ref2), or ask the user which item they mean.' : 'Fix the destination clauses of this action or ask the user ONE short question; do not guess.' });
+      const travelling = targetedMoveIds(design.scene.items, [targetId]) ?? new Set<string>();
+      if (canonicalReferenceIds(built.destination).some((itemId) => travelling.has(itemId))) return fail('REFERENCE_IS_TARGET', { action: number, hint: 'A destination cannot be relative to an item that moves in the same action (or rests on it).' });
+      planned.push({ id: `a${number}`, targetId, mode: action.mode, destination: built.destination, ...linked });
     }
     let keepItemIds: string[] | undefined;
     if (a.keepTargets) {
@@ -343,8 +368,9 @@ export class ChatDesignTools {
       if (overlap.length) return fail('KEEP_IS_MOVE_TARGET', { itemIds: overlap, hint: 'An item cannot be both moved and kept in place. Drop it from keepTargets or from the actions.' });
       keepItemIds = resolved.itemIds;
     }
-    const proposal: PlanProposal = { designId: a.designId, designVersion: design.version, userRequest, actions: planned,
-      ...(a.unsupported?.length ? { unsupported: a.unsupported } : {}), ...(keepItemIds?.length ? { keepItemIds } : {}) };
+    // `source` is the stored chat turn the caller (chat.service) passes; absent -> the card is still emitted and the server refuses it. Never invented here.
+    const proposal: PlanProposal = { designId: a.designId, designVersion: design.version, userRequest, ...(a.turn?.source ? { source: { conversationId: a.turn.source.conversationId, messageId: a.turn.source.messageId } } : {}), actions: planned,
+      ...(a.unsupported?.length ? { unsupported: a.unsupported } : {}), ...(a.deferred?.length ? { deferred: a.deferred } : {}), ...(keepItemIds?.length ? { keepItemIds } : {}) };
     const checked = PlanProposalSchema.safeParse(proposal);
     if (!checked.success) return fail('PLAN_INVALID', { fields: [...new Set(checked.error.issues.map((issue) => issue.path.join('.') || '(root)'))].slice(0, 5) });
     // S1.4 veto against the user's own words: prohibitions per action, quantities over all clauses (a number belongs to SOME action).
@@ -439,7 +465,7 @@ export class ChatDesignTools {
           note: 'Pending card only: the wall changes when the user applies it in the editor. The scene has no free colour, so this is the nearest available paint (deltaE: 2 = just noticeable, 10 = clearly different shade). `match` is exact, close or rough: for a rough match tell the user plainly that the shade differs and offer to pick another.' }), placement };
       }
       if (name === 'propose_rearrange') {
-        const { note: givenNote, intent, arrangeVariant, moveItemIds: namedIds, moveTargets, moveReference: singleReference, moveReferences, moveReferenceItemId: givenReferenceId, addProductIds, followUp, keepTargets, destination, extraConstraints: requestedExtraConstraints, actions, unsupported } = rearrangeFullInput.parse(parsed.data);
+        const { note: givenNote, intent, arrangeVariant, moveItemIds: namedIds, moveTargets, moveReference: singleReference, moveReferences, moveReferenceItemId: givenReferenceId, addProductIds, followUp, keepTargets, destination, extraConstraints: requestedExtraConstraints, actions, unsupported, deferred } = rearrangeFullInput.parse(parsed.data);
         // S1.2.1: `moveReferences` (one or two descriptors) wins over the single `moveReference`; two of them are a between request.
         const referenceList = moveReferences ?? (singleReference ? [singleReference] : []);
         const moveReference = referenceList[0];
@@ -459,12 +485,18 @@ export class ChatDesignTools {
         const scopedInteraction = interaction && interaction.designId === designId ? interaction : undefined;
         const interactionView = scopedInteraction ? interactionViewOf(scopedInteraction, design.version, design.scene.items) : undefined;
         // S2.3: a coordinated multi-action request. Its own branch: every failure is a tool error (the model asks), never a legacy card.
-        if (unsupported?.length && !actions) return fail('UNSUPPORTED_NEEDS_ACTIONS', { hint: 'unsupported lists what a multi-action plan cannot express. For a single movement put the requirement in extraConstraints.' });
+        if ((unsupported?.length || deferred?.length) && !actions) return fail('UNSUPPORTED_NEEDS_ACTIONS', { hint: 'unsupported / deferred list what a plan card does not do and need at least one action. For a single movement put the requirement in extraConstraints; with nothing to move, tell the user in text.' });
         if (actions) {
+          // S3.1 single-action rule: ONE plain move with nothing residual is the S1 path (moveTargets + destination); an action alone is a plan only when it carries
+          // unsupported / deferred, a mode only plans can say (achieve, maintain) or an exchange.
+          const planOnly = actions.some((action) => action.mode !== 'move' || action.destination.some((clause) => clause.kind === 'original_pose_of'));
+          if (actions.length < 2 && !unsupported?.length && !deferred?.length && !planOnly) {
+            return fail('SINGLE_ACTION_USE_MOVE_TARGETS', { hint: 'One plain movement is not a plan: use moveTargets (and moveReference(s), destination). actions is for 2 or more movements, or one action together with unsupported / deferred, or mode achieve / maintain, or an exchange.' });
+          }
           if (namedIds || moveTargets || referenceList.length || givenReferenceId || followUp || destination || requestedExtraConstraints?.length || addProductIds?.length) {
             return fail('ACTIONS_EXCLUSIVE', { hint: 'actions replaces moveTargets, moveReference(s), destination, extraConstraints, followUp and addProductIds. Put each movement into its own action.' });
           }
-          return this.planCard({ designId, design, room, actions, unsupported, keepTargets, note: givenNote, interactionView, turn, fail, refuse });
+          return this.planCard({ designId, design, room, actions, unsupported, deferred, keepTargets, note: givenNote, interactionView, turn, fail, refuse });
         }
         // S1.3 follow-up: the last APPLIED operation, checked for staleness. The hint and the default target / reference come from it only.
         let canonicalDestination: SpatialDestination[] | undefined;

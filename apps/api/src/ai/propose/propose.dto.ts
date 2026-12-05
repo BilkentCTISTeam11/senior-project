@@ -110,8 +110,14 @@ export class AppliedDto {
 export class AcceptDto {
   @ApiProperty() @IsString() @Matches(/^[\x21-\x7e]{1,128}$/) requestKey!: string;
 
-  @ApiPropertyOptional({ type: AppliedDto, description: 'What the user actually applied; absent = the proposal-level counts.' })
+  @ApiPropertyOptional({ type: AppliedDto, deprecated: true, description: 'S3.1: legacy client counts. Accepted for old clients and IGNORED: the server derives every count and total from the receipt and the saved scene.' })
   @IsOptional() @ValidateNested() @Type(() => AppliedDto) applied?: AppliedDto;
+
+  @ApiPropertyOptional({ description: 'S3.1: the design version the editor holds right after the save that contains the applied proposal. Must equal the design version; absent or different is ACCEPT_STALE.' })
+  @IsOptional() @IsInt() @Min(0) savedVersion?: number;
+
+  @ApiPropertyOptional({ description: 'S3.1: true only when the user explicitly approved a PARTIAL proposal (a partial without it is ACCEPT_NOT_APPROVED).' })
+  @IsOptional() @IsBoolean() approvedPartial?: boolean;
 }
 
 /** `POST /designs/:id/ai/alternatives`: authorised by the caller's stored proposal receipt only. */

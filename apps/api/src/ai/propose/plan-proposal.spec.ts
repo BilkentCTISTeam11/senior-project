@@ -80,23 +80,29 @@ describe('buildServerPlan (trusted rebuild)', () => {
 });
 
 describe('executeServerPlan', () => {
-  it('a two-action plan (TR / EN wording) is satisfied, applicable, both chairs moved west, nothing else changed', () => {
+  it('a two-action plan (TR / EN wording) executes and verifies; two different numbers make it PARTIAL needing approval (S3.1: attribution is the model\'s), both chairs moved west, nothing else changed', () => {
     for (const userRequest of ['Bir berjeri 50 cm batıya al, diğerini 30 cm batıya al.', 'Move one armchair 50 cm west and the other 30 cm west.']) {
       const { built, run: result } = run(proposal({ userRequest }));
       expect(result.stage).toBe('executed');
       if (result.stage !== 'executed') return;
       const { execution } = result;
-      expect(execution.outcome).toBe('satisfied');
-      expect(execution.applicable).toBe(true);
+      // S3.1 (changed assertion, was satisfied / applicable): 50 cm and 30 cm are two distinct stated quantities spread over two actions, so the server cannot
+      // verify which belongs to which: the executable result is capped at partial with required approval.
+      expect(execution.outcome).toBe('partial');
+      expect(execution.applicable).toBe(false);
+      expect(execution.requiresApproval).toBe(true);
+      expect(execution.satisfiedActionIds).toEqual(['a1', 'a2']);
       const at = (id: string) => execution.scene.items.find((i) => i.id === id)!.position;
       expect(at('chair-1').x).toBeCloseTo(3.9, 1);
       expect(at('chair-2').x).toBeCloseTo(4.1, 1);
       expect(at('table-1')).toEqual(scene.items.find((i) => i.id === 'table-1')!.position);
-      const report = planReportOf({ built, execution, outcome: execution.outcome, applicable: true, requiresApproval: false, baseVersion: BASE_VERSION, scene: execution.scene });
+      const report = planReportOf({ built, execution, outcome: execution.outcome, applicable: false, requiresApproval: true, baseVersion: BASE_VERSION, scene: execution.scene, withScene: true });
       expect(report.actions.map((a) => [a.actionId, a.status, a.mode])).toEqual([['a1', 'satisfied', 'move'], ['a2', 'satisfied', 'move']]);
+      expect(report.actions.map((a) => a.attribution)).toEqual([{ quantity: 'model_attributed', direction: 'source_verified' }, { quantity: 'model_attributed', direction: 'source_verified' }]);
+      expect(report.failures?.map((f) => f.category)).toEqual(['quantity_mismatch', 'quantity_mismatch']);
       expect(report.actions[0]!.movedM).toBeCloseTo(0.5, 1);
       expect(reverifyLedger({ built, execution, scene: execution.scene, room, products })).toEqual({ ok: true });
-      expect(intentStatusOfPlan(execution.outcome)).toBe('satisfied');
+      expect(intentStatusOfPlan(execution.outcome)).toBe('partial');
     }
   });
 
@@ -113,8 +119,23 @@ describe('executeServerPlan', () => {
     expect(intentStatusOfPlan('partial')).toBe('partial');
   });
 
-  it('unsupported text becomes an unsupported action: the plan is refused and nothing moves', () => {
-    const { run: result } = run(proposal({ unsupported: ['in the corner'] }));
+  it('unsupported text is residual (S3.1, was: the whole plan refused): the actions run, the outcome is partial needing approval, the text is reported and never satisfied', () => {
+    const { built, run: result } = run(proposal({ userRequest: 'Move both armchairs 30 cm west and put the lamp in the corner.', actions: [{ id: 'a1', targetId: 'chair-1', mode: 'move', destination: [west(0.3)] }, { id: 'a2', targetId: 'chair-2', mode: 'move', destination: [west(0.3)] }], unsupported: ['in the corner'] }));
+    expect(result.stage).toBe('executed');
+    if (result.stage !== 'executed') return;
+    expect(result.execution).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true });
+    expect(built.residual).toEqual([{ text: 'in the corner', status: 'unsupported' }]);
+    const report = planReportOf({ built, execution: result.execution, outcome: 'partial', applicable: false, requiresApproval: true, baseVersion: BASE_VERSION, scene: result.execution.scene, withScene: true });
+    expect(report.residual).toEqual([{ text: 'in the corner', status: 'unsupported' }]);
+    // S3.1 review fix: "30 cm" stated once, carried by both actions -> also model-attributed (the plan is partial anyway because of the residual).
+    expect(report.failures).toEqual([{ category: 'unsupported', code: 'RESIDUAL_UNSUPPORTED', detail: 'in the corner' },
+      { category: 'quantity_mismatch', code: 'QUANTITY_MODEL_ATTRIBUTED', actionId: 'a1' }, { category: 'quantity_mismatch', code: 'QUANTITY_MODEL_ATTRIBUTED', actionId: 'a2' }]);
+  });
+
+  it('a plan with ONLY residual requirements (nothing executable) is refused as unsupported, as before', () => {
+    const built = build(proposal());
+    if (!built.ok) throw new Error('build');
+    const result = executeServerPlan({ ...built.built, plan: { ...built.built.plan, actions: [] }, residual: [{ text: 'paint the wall', status: 'deferred' }] }, { design, room, products });
     expect(result).toMatchObject({ stage: 'refused', outcome: 'unsupported', refusal: { code: 'UNSUPPORTED_OPERATION' } });
   });
 
