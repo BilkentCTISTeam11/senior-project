@@ -85,7 +85,8 @@ for C, intr, img, msk, wgt, name in views:
 wsum = best_s.sum(1, keepdims=True)
 colors = np.where(wsum > 0, (best_c * best_s[..., None]).sum(1) / np.maximum(wsum, 1e-9), 0.5)
 seen_mask = wsum[:, 0] > 0; seen = float(seen_mask.mean())
-# unseen vertices: filled from the nearest seen vertex (recorded as filled, rule 40 b)
+# vertices no view coloured: filled from the nearest coloured vertex; the flag is saved (filled.npy). NOTE: on test6 this
+# is mostly low visibility (ray-cast / score gates), not unshot regions, so it is not yet the rule-40-b 'filled' label
 if (~seen_mask).any() and seen_mask.any():
     from scipy.spatial import cKDTree
     _, nn = cKDTree(V[seen_mask]).query(V[~seen_mask]); colors[~seen_mask] = colors[seen_mask][nn]
@@ -96,5 +97,6 @@ lin = np.where(colors <= 0.04045, colors / 12.92, ((colors + 0.055) / 1.055) ** 
 tm = trimesh.Trimesh(Vout, np.asarray(mesh.triangles), vertex_colors=(np.clip(lin, 0, 1) * 255).astype(np.uint8), process=False)
 tm.fix_normals(multibody=True)  # consistent, outward winding (Poisson output is mixed)
 tm.export(f'{RUN}/chair_vertexcolour.glb')
+np.save(f'{RUN}/filled.npy', ~seen_mask)
 json.dump({'vertices': len(V), 'coloured_share': seen, 'filled_share': 1 - seen, 'views': len(views)}, open(f'{RUN}/texture.json', 'w'))
 print('wrote', f'{RUN}/chair_vertexcolour.glb')
