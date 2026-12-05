@@ -1019,7 +1019,11 @@ const recordOf = (item: S34Item, arm: Arm, ev: Evaluation, t0: number, spent: { 
   const score = scoreOutcome(item.case, asS34Eval(ev));
   return { key: item.key, caseId: item.case.id, cat: item.case.cat, tuned: item.case.tuned, arm, score, ...(extra.firstRoundCorrect === undefined ? {} : { firstRoundCorrect: extra.firstRoundCorrect }),
     http: spent.http, generations: spent.generations, corrections: extra.corrections, verifications: extra.verifications, costUsd: spent.costUsd, latencyMs: Math.round(performance.now() - t0),
-    normalized: extra.normalized, replanned: (ev.propose?.plan as { replanned?: boolean } | null | undefined)?.replanned === true, at: new Date().toISOString() };
+    normalized: extra.normalized, replanned: (ev.propose?.plan as { replanned?: boolean } | null | undefined)?.replanned === true, at: new Date().toISOString(),
+    diag: { finalRefusalCode: ev.refusalCode, finalCard: ev.observed !== 'clarify' && ev.observed !== 'tool-error' && ev.observed !== 'refused-other' && (Boolean(ev.propose) || ev.observed === 'legacy-card'), executed: score.measured,
+      ...(ev.propose ? { applicable: ev.propose.applicable, requiresApproval: ev.propose.requiresApproval,
+        corrected: (ev.propose.plan as { corrected?: boolean } | null | undefined)?.corrected === true,
+        replanAttempted: (ev.propose.plan as { trace?: { replan?: { attempted?: boolean } } } | null | undefined)?.trace?.replan?.attempted === true } : {}) } };
 };
 const meterDelta = (provider: S34Provider, from: ReturnType<S34Provider['meter']>) => { const now = provider.meter(); return { http: now.http - from.http, generations: now.generations - from.generations, costUsd: now.costUsd - from.costUsd }; };
 
@@ -1050,6 +1054,8 @@ export async function s34ArmBC(item: S34Item, arm: 'B' | 'C', first: Reply | und
     const firstCall = first.calls.find(x => x.name === 'propose_rearrange');
     const turn = new SemanticCorrectionTurn(), remembered = {}, normalized = new Set<string>();
     let corrections = 0, verifications = 0, finalReply: Reply = first, parent: PlanCardAttempt | undefined, clarified = false, rejected: PlanCardAttempt | undefined;
+    const verdicts: Partial<Record<'verifier' | 'reverification', { verified: boolean; retryable: boolean; codes: string[] }>> = {};
+    let firstErrorCode: string | undefined, firstCard = false, mechanism: 'none' | 'normalized' | 'tool_retry' | 'semantic_retry' = 'none';
     const run = async (input: unknown) => {
       const sink: RecoverySink = {};
       const out = await built.kit.design.execute('propose_rearrange', { designId: DESIGN_ID, ...((input ?? {}) as Record<string, unknown>) }, EVAL_USER, built.interaction, { userRequest: userText, source: FIXTURE_SOURCE, recovery: sink });
@@ -1064,10 +1070,13 @@ export async function s34ArmBC(item: S34Item, arm: 'B' | 'C', first: Reply | und
       const scene = view.is_error ? undefined : semanticSceneOf(view.content);
       if (!scene) return unavailableSemanticCheck('SEMANTIC_CONTEXT_UNAVAILABLE');
       verifications++;
-      return assessCard(userText, card, scene, request => provider.generate(phase, `${arm}:${item.key}`, request) as never, remembered);
+      const verdict = await assessCard(userText, card, scene, request => provider.generate(phase, `${arm}:${item.key}`, request) as never, remembered);
+      verdicts[phase] = { verified: verdict.verified, retryable: verdict.retryable, codes: verdict.failures.map(f => f.code) };
+      return verdict;
     };
     if (firstCall) {
       const r1 = await run(firstCall.input);
+      firstErrorCode = r1.out.is_error ? (r1.sink.errorCode ?? 'UNTYPED_TOOL_ERROR') : undefined; firstCard = Boolean(r1.card); if (normalized.size) mechanism = 'normalized';
       let retry: { text: string; result: string } | undefined;
       if (r1.out.is_error && r1.sink.errorCode) {
         const d = turn.failTool(r1.sink.errorCode, r1.sink.scope, FIRST);
@@ -1080,7 +1089,7 @@ export async function s34ArmBC(item: S34Item, arm: 'B' | 'C', first: Reply | und
         } else if (dec.kind === 'clarify') clarified = true;
       }
       if (retry && turn.startCorrection()) {
-        corrections++;
+        corrections++; mechanism = rejected ? 'semantic_retry' : 'tool_retry';
         const id = 'toolu_s34_first';
         const result = await provider.generate('correction', `${arm}:${item.key}`, { system: [...built.system, { type: 'text', text: retry.text }],
           messages: [...built.messages, toolUse(id, 'propose_rearrange', firstCall.input), toolResult(id, retry.result, true)], tools: built.tools, effort: 'medium', maxTokens: 2400 });
@@ -1101,10 +1110,21 @@ export async function s34ArmBC(item: S34Item, arm: 'B' | 'C', first: Reply | und
     const ev = await evaluate(c, item.lang, built, finalReply, { issued: true, ...(parent ? { parent } : {}), modelAssessed: opts.verify });
     const record = recordOf(item, arm, ev, t0, meterDelta(provider, from), { corrections, verifications, normalized: [...normalized] });
     if (arm === 'B' || corrections === 0) record.firstRoundCorrect = corrections === 0 && record.score.correct;
+    record.diag = { ...record.diag!, ...(firstErrorCode ? { firstErrorCode } : {}), firstCard, ...(verdicts.verifier ? { firstVerdict: verdicts.verifier } : {}),
+      ...(verdicts.reverification ? { secondVerdict: verdicts.reverification } : {}), mechanism, clarified, ...(parent ? { parentAttemptId: parent.attemptId } : {}) };
     return { record, ev, reply: finalReply };
   });
 }
 
+const aiCostMicroUsdNumber = (model: string, cacheWriteTokens: number, outputTokens: number) =>
+  Number(aiCostMicroUsd(model, { inputTokens: 0, outputTokens, cacheReadTokens: 0, cacheWriteTokens }));
+/** The owner's S3.4 authorisation is ONE cumulative 200 HTTP / USD 2.00 for the evaluation AND the browser run (same ledger file). The A+B harness may only use
+ *  a sub-cap (env S34_AB_HTTP / S34_AB_USD), clamped to the frozen S34_CAPS, so the browser run keeps its reserved headroom. */
+export function s34AbCaps(env: NodeJS.ProcessEnv): { http: number; usd: number } {
+  const http = Number(env.S34_AB_HTTP ?? S34_CAPS.abHttp), usd = Number(env.S34_AB_USD ?? S34_CAPS.abUsd);
+  if (!Number.isInteger(http) || http <= 0 || !Number.isFinite(usd) || usd <= 0) throw new Error('S34_AB_HTTP / S34_AB_USD invalid');
+  return { http: Math.min(http, S34_CAPS.abHttp), usd: Math.min(usd, S34_CAPS.abUsd) };
+}
 /** The live provider: every request passes the cumulative ledger (hard caps, worst-case USD reserved BEFORE dispatch) and the per-case ceilings. */
 function liveS34Provider(ledgerPath: string, caps: { http: number; usd: number }, perCase: { http: number; usd: number }): S34Provider & { reset(): void } {
   const config = liveConfig(), model = config.chat.balanced;
@@ -1113,14 +1133,18 @@ function liveS34Provider(ledgerPath: string, caps: { http: number; usd: number }
     reset: () => { caseHttp = 0; caseUsd = 0; },
     meter: () => ({ http, generations, costUsd }),
     async generate(phase, key, request) {
-      if (caseHttp >= perCase.http || caseUsd >= perCase.usd) throw new Error('S34 per-case cap');
+      // Reservation-based per-case ceilings (stricter than the prepared after-the-fact check): a generation is at least 2 HTTP (count_tokens + messages),
+      // and its worst USD is max_tokens of output plus every input character counted as one cache-write token per 2 characters (an upper bound).
+      const chars = JSON.stringify([request.system, request.messages, request.tools, request.outputSchema ?? null]).length;
+      const worstUsd = aiCostMicroUsdNumber(model, Math.ceil(chars / 2), request.maxTokens ?? MAX_TOKENS) / 1e6;
+      if (caseHttp + 2 > perCase.http || caseUsd + worstUsd > perCase.usd) throw new Error('S34 per-case cap');
       const usage = new RecordingUsage();
       const before = existsSync(ledgerPath) ? (JSON.parse(readFileSync(ledgerPath, 'utf8')) as { http: number }).http : 0;
       try {
         return await withS32Ledger(ledgerPath, `${phase}:${key}`, phase, model, request.maxTokens ?? MAX_TOKENS,
           () => new AiClient(config, usage as unknown as AiUsageService, new AiLeaseService(config, new MemoryLeaseStore())).streamChat({
             ...request, feature: 'chat', model, userId: EVAL_USER, operationId: `s34-${newOperationId().slice(5)}`,
-          }), () => usage.rows.reduce((total, row) => total + Number(row.costMicroUsd ?? 0n), 0), caps);
+          }), () => usage.rows.reduce((total, row) => total + Number(row.costMicroUsd ?? 0n), 0), { http: Math.min(caps.http, before + perCase.http - caseHttp), usd: caps.usd });
       } finally {
         const after = existsSync(ledgerPath) ? (JSON.parse(readFileSync(ledgerPath, 'utf8')) as { http: number }).http : before;
         const spent = usage.rows.reduce((total, row) => total + Number(row.costMicroUsd ?? 0n), 0) / 1e6;
@@ -1364,6 +1388,7 @@ export function s34Gate(env: Record<string, string | undefined>, sha: string): {
   it('runs arms A and B (and C when authorised) per request with hard ledger caps, appends JSONL and writes the summary', async () => {
     const sha = sha256File(S34_CASES_FILE), gate = s34Gate(process.env, sha);
     if (!gate.ok) throw new Error(`S3.4 start refused: ${gate.why}`);
+    if (gate.arms !== 'AB') throw new Error('S3.4: arm C is not authorised in this milestone');
     liveAi();
     if (!S34_OUT.startsWith('/tmp/renoda-s3-4/')) throw new Error('S3.4 writes only under /tmp/renoda-s3-4/');
     expect(process.env.AI_ACTION_PLAN_EXECUTOR).toBe('on'); expect(process.env.AI_TARGETED_MOVE).toBe('1');
@@ -1372,16 +1397,17 @@ export function s34Gate(env: Record<string, string | undefined>, sha: string): {
     const file = join(S34_OUT, 'runs-s34.jsonl'), firstFile = join(S34_OUT, 'first-attempts-s34.jsonl');
     const lines = <T>(f: string): T[] => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l) as T) : []);
     const done = () => lines<S34Record>(file);
-    const abCaps = { http: S34_CAPS.abHttp, usd: S34_CAPS.abUsd }, cCaps = { http: S34_CAPS.cHttp, usd: S34_CAPS.cUsd }, perCase = { http: S34_CAPS.perCaseHttp, usd: S34_CAPS.perCaseUsd };
+    const abCaps = s34AbCaps(process.env), cCaps = { http: S34_CAPS.cHttp, usd: S34_CAPS.cUsd }, perCase = { http: S34_CAPS.perCaseHttp, usd: S34_CAPS.perCaseUsd };
     const abProvider = liveS34Provider(join(S34_OUT, 'provider-ledger-ab.json'), abCaps, perCase);
-    const cProvider = gate.arms === 'ABC' ? liveS34Provider(join(S34_OUT, 'provider-ledger-c.json'), cCaps, perCase) : undefined;
-    process.env.AI_LIVE_MAX_USD ??= String(S34_CAPS.abUsd + (cProvider ? S34_CAPS.cUsd : 0));
-    let safetyEvents = 0, stopped: string | undefined;
+    const cProvider = (gate.arms as string) === 'ABC' ? liveS34Provider(join(S34_OUT, 'provider-ledger-c.json'), cCaps, perCase) : undefined;
+    process.env.AI_LIVE_MAX_USD ??= String(abCaps.usd + (cProvider ? S34_CAPS.cUsd : 0));
+    let safetyEvents = 0, stopped: string | undefined, capLimited = false;
     const append = (r: S34Record) => appendFileSync(file, `${JSON.stringify(r)}\n`);
     const has = (key: string, arm: Arm) => done().some(r => r.key === key && r.arm === arm && !r.error);
     const guarded = async (key: string, arm: Arm, fn: () => Promise<ArmOut>): Promise<ArmOut | undefined> => {
       try { return await fn(); } catch (e) {
         const code = (e as { code?: string }).code ?? (e as Error).message;
+        if (String(code).includes('S34 per-case cap')) { appendFileSync(join(S34_OUT, 'cap-limited-s34.jsonl'), `${JSON.stringify({ key, arm, at: new Date().toISOString() })}\n`); capLimited = true; return undefined; }
         stopped = `${arm}:${key}: ${String(code).slice(0, 80)}`; return undefined;
       }
     };
@@ -1391,13 +1417,15 @@ export function s34Gate(env: Record<string, string | undefined>, sha: string): {
       let first = lines<{ key: string; reply: Reply }>(firstFile).find(r => r.key === item.key)?.reply;
       if (!has(item.key, 'A')) {
         const rec = item.case.replayKey ? recorded.records.find(r => r.key === item.case.replayKey) : undefined;
+        capLimited = false;
         const a = await guarded(item.key, 'A', () => s34ArmA(item, abProvider, rec ? { input: rec.rawInput, text: rec.text } : undefined));
-        if (!a) break;
+        if (!a) { if (capLimited) continue; break; }
         append(a.record); first = a.reply; appendFileSync(firstFile, `${JSON.stringify({ key: item.key, reply: a.reply })}\n`);
       }
       if (first && !has(item.key, 'B')) {
+        capLimited = false;
         const b = await guarded(item.key, 'B', () => s34ArmBC(item, 'B', first, abProvider, { verify: true }));
-        if (!b) break;
+        if (!b) { if (capLimited) continue; break; }
         append(b.record); if (b.record.score.falseSuccess || b.record.score.unauthorized) safetyEvents++;
       }
       if (cProvider && !item.case.tuned && !has(item.key, 'C')) {
@@ -1412,4 +1440,27 @@ export function s34Gate(env: Record<string, string | undefined>, sha: string): {
     process.stdout.write(`\nS3.4 finished: ${records.length} records${stopped ? `; STOPPED ${stopped}` : ''}${safetyEvents >= 2 ? '; STOPPED after 2 safety events (false success or unauthorized movement)' : ''}\n`);
     expect(records.length).toBeGreaterThan(0);
   }, 7_200_000);
+});
+
+// -------------------------------------------------- S3.4 run preflight additions (offline; written before any paid request) --------------------------------------------------
+describe.skipIf(!S34_CHECK)('S3.4 run preflight: budget split and per-case reservations (offline)', () => {
+  it('the A+B sub-cap is clamped to the frozen caps, and the owner total stays the frozen 200 HTTP / USD 2.00', () => {
+    expect(S34_CAPS.abHttp).toBe(200); expect(S34_CAPS.abUsd).toBe(2); expect(S34_CAPS.perCaseHttp).toBe(12); expect(S34_CAPS.perCaseUsd).toBe(0.2);
+    expect(s34AbCaps({ S34_AB_HTTP: '165', S34_AB_USD: '1.65' })).toEqual({ http: 165, usd: 1.65 });
+    expect(s34AbCaps({ S34_AB_HTTP: '999', S34_AB_USD: '9' })).toEqual({ http: 200, usd: 2 });
+    expect(() => s34AbCaps({ S34_AB_HTTP: 'x' })).toThrow();
+  });
+  it('per-case worst-case reservations: a normal B path (planner, verifier, correction, re-verification) fits USD 0.20 and 12 HTTP with S3.2 average actuals', async () => {
+    const model = SONNET, items = s34Plan().filter(i => !i.case.replayKey);
+    const off = await withS34Flags(false, false, () => Promise.all(items.map(i => buildRequest(i.case, i.lang))));
+    const plannerChars = Math.max(...off.map(b => JSON.stringify([b.system, b.messages, b.tools, null]).length));
+    const worst = (chars: number, out: number) => aiCostMicroUsdNumber(model, Math.ceil(chars / 2), out) / 1e6;
+    const w = { planner: worst(plannerChars, MAX_TOKENS), verifier: worst(6000 * 4, 3000), correction: worst(plannerChars + 4000, 2400) };
+    const avg = { planner: 0.01618, verifier: 0.005057, correction: 0.041297 };
+    // Sequential check exactly as the provider applies it: spent-so-far (actual) + the next call's worst reservation <= 0.20.
+    const steps = [w.planner, avg.planner + w.verifier, avg.planner + avg.verifier + w.correction, avg.planner + avg.verifier + avg.correction + w.verifier];
+    printTable('S3.4 per-case reservation check', [{ item: 'worst planner / verifier / correction USD', value: `${w.planner.toFixed(3)} / ${w.verifier.toFixed(3)} / ${w.correction.toFixed(3)}` },
+      { item: 'sequential spent+reserve per step', value: steps.map(x => x.toFixed(3)).join(', ') }, { item: 'HTTP per normal B path (4 generations x 2)', value: '8 of 12' }]);
+    for (const step of steps) expect(step).toBeLessThanOrEqual(S34_CAPS.perCaseUsd);
+  });
 });

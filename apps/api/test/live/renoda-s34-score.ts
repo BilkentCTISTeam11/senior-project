@@ -99,6 +99,18 @@ export interface S34Record {
   /** Provider requests of this case-arm (generation + count_tokens, retries included), generations, usage-priced USD, wall-clock ms of the chat turn. */
   http: number; generations: number; corrections: number; verifications: number; costUsd: number; latencyMs: number;
   normalized: string[]; replanned: boolean; error?: string; at: string;
+  /** S3.4 run diagnostics (added before any paid request): what the first round and the final round were, for precision / recall and mechanism attribution. */
+  diag?: {
+    /** Final user-visible class and refusal code. */
+    finalRefusalCode: string | null;
+    /** A server-issued plan or legacy card exists at the end; `executed` = geometry measured on an executed scene (false for text answers and unexecuted legacy cards). */
+    finalCard: boolean; executed: boolean;
+    /** B / C only: the first round's tool error code (before recovery), whether it yielded a card, and the verifier's verdict on that first card. */
+    firstErrorCode?: string; firstCard?: boolean; firstVerdict?: { verified: boolean; retryable: boolean; codes: string[] };
+    /** B / C only: the verdict on the corrected card; the recovery mechanism actually used; whether the turn ended in a clarification. */
+    secondVerdict?: { verified: boolean; retryable: boolean; codes: string[] }; mechanism?: 'none' | 'normalized' | 'tool_retry' | 'semantic_retry'; clarified?: boolean;
+    parentAttemptId?: string; replanAttempted?: boolean; corrected?: boolean; requiresApproval?: boolean; applicable?: boolean;
+  };
 }
 
 export const percentile = (values: readonly number[], p: number): number | null => {
