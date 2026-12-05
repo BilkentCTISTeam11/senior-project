@@ -85,3 +85,32 @@ describe('ProposeDto S1.4 canonicalDestination, userRequest, extraConstraints', 
     for (const bad of [[], ['a', 'b', 'c', 'd', 'e'], [''], ['x'.repeat(61)], [1]]) expect(await errors({ ...t, extraConstraints: bad })).toContain('extraConstraints');
   });
 });
+
+describe('ProposeDto.plan (S2.3 coordinated plan)', () => {
+  const west = { kind: 'displacement', direction: 'west', frame: 'world', distanceM: 0.5 };
+  const action = (id: string, extra: Record<string, unknown> = {}) => ({ id, targetId: `item-${id}`, mode: 'move', destination: [west], ...extra });
+  const plan = (over: Record<string, unknown> = {}) => ({ designId: 'd1', designVersion: 3, userRequest: 'Move both west.', actions: [action('a1'), action('a2')], ...over });
+  const planErrors = async (value: unknown) => (await validate(plainToInstance(ProposeDto, { ...base, plan: value }), { whitelist: true, forbidNonWhitelisted: true })).map((e) => e.property);
+
+  it('accepts a well-formed plan, with dependencies, links, keep ids and unsupported text', async () => {
+    expect(await planErrors(plan())).toEqual([]);
+    expect(await planErrors(plan({ actions: [action('a1'), action('a2', { dependsOn: ['a1'] }), action('a3', { jointWith: ['a2'], mode: 'maintain' })], unsupported: ['in the corner'], keepItemIds: ['lamp'] }))).toEqual([]);
+    expect(await planErrors(plan({ actions: Array.from({ length: 8 }, (_, n) => action(`a${n}`)) }))).toEqual([]);
+  });
+
+  it('refuses more than 8 actions, no actions, bad modes, over-long ids and invalid destinations', async () => {
+    for (const bad of [
+      plan({ actions: Array.from({ length: 9 }, (_, n) => action(`a${n}`)) }), plan({ actions: [] }),
+      plan({ actions: [action('a1', { mode: 'teleport' })] }), plan({ actions: [action('x'.repeat(129))] }), plan({ actions: [action('a1', { targetId: 'y'.repeat(129) })] }),
+      plan({ actions: [action('a1', { destination: [{ kind: 'closer' }] })] }), plan({ actions: [action('a1', { destination: [] })] }),
+      plan({ actions: [action('a1', { dependsOn: ['x'.repeat(129)] })] }), plan({ designVersion: -1 }), plan({ userRequest: '' }), 'not-an-object',
+    ]) expect(await planErrors(bad), JSON.stringify(bad).slice(0, 80)).toContain('plan');
+  });
+
+  it('refuses any client-sent validation / authority / scope / binding / digest field at the plan and the action level', async () => {
+    for (const key of ['validation', 'authority', 'scope', 'scopeIds', 'binding', 'digest', 'ledger', 'requirements', 'protectedIds', 'budget']) {
+      expect(await planErrors(plan({ [key]: {} })), `plan.${key}`).toContain('plan');
+      expect(await planErrors(plan({ actions: [action('a1', { [key]: [] })] })), `action.${key}`).toContain('plan');
+    }
+  });
+});

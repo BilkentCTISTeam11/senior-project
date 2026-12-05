@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { SceneDocument } from '@keyif/scene-schema';
 import type { ArrangeIntent } from './arrange-intent';
-import type { AuthoritativeIntent, IntentRequirement } from './authoritative-intent';
+import type { AuthoritativeIntent, IntentRequirement, MovementMode } from './authoritative-intent';
 import { modelBreach } from './intent-safety';
 import { canonicalNeedsHeading, canonicalReferenceIds, MOVE_ITEM_IDS_MAX, targetedMoveIds } from './targeted-move';
 
@@ -49,6 +49,8 @@ export interface PlannedMove {
   targetId: string;
   destination: readonly SpatialDestination[];
   referenceIds: readonly string[];
+  /** S2.3 A1: the common mode of the action's bound clause requirements (absent everywhere = 'move', the conservative reading). */
+  mode: MovementMode;
 }
 
 export interface ActionGroup {
@@ -262,6 +264,7 @@ export function validateActionPlan(input: unknown, context: ActionPlanContext): 
   const moves: PlannedMove[] = [];
   for (const action of plan.actions) {
     const destination: SpatialDestination[] = [];
+    const modes = new Set<MovementMode>();
     const actionKeys = new Set<string>();
     for (const ref of action.requirements ?? []) {
       const key = requirementKey(ref);
@@ -283,6 +286,7 @@ export function validateActionPlan(input: unknown, context: ActionPlanContext): 
         continue;
       }
       destination.push(clause.data);
+      modes.add('mode' in entry.requirement && entry.requirement.mode ? entry.requirement.mode : 'move');
       if (!covered.has(key)) covered.set(key, new Set());
       covered.get(key)!.add(action.targetId);
     }
@@ -316,7 +320,12 @@ export function validateActionPlan(input: unknown, context: ActionPlanContext): 
       || destination.slice(i + 1).some(b => contradict(a, b) || contradict(b, a)))) {
       addIssue('CONTRADICTORY_ACTIONS', [action.id], targetId);
     }
-    moves.push({ actionId: action.id, targetId, destination, referenceIds });
+    if (modes.size > 1) addIssue('CONTRADICTORY_ACTIONS', [action.id], 'mixed movement modes');
+    const mode: MovementMode = modes.size === 1 ? [...modes][0]! : 'move';
+    // closer / farther / displacement are movements by definition: they cannot be "achieved" or "maintained" without moving.
+    if (mode !== 'move' && destination.some(d => d.kind === 'closer' || d.kind === 'farther' || d.kind === 'displacement'))
+      addIssue('INVALID_REQUIREMENT_BINDING', [action.id], `${mode} with a movement clause`);
+    moves.push({ actionId: action.id, targetId, destination, referenceIds, mode });
   }
 
   for (const [key, { intent, requirement }] of ledger) {

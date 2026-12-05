@@ -14,6 +14,7 @@ import {
   type AlternativesResponse,
   type CanonicalClause,
   type DestinationHint,
+  type PlanProposalWire,
   type ProposeBody,
 } from './ai.types';
 
@@ -61,6 +62,8 @@ export interface ProposeForm {
   extraConstraints?: readonly string[];
   /** S1.3: items the user said not to move; passed through with `moveItemIds`. */
   keepItemIds?: readonly string[];
+  /** S2.3: the coordinated plan of a chat card (untrusted proposal); exclusive with every targeted-move field above. PLACE_ONLY + moveConsent only. */
+  planProposal?: PlanProposalWire;
   /** S1.2 chat placement: the camera's floor-projected look direction when the request is made (`PlacedItem.rotationY` convention); absent = no usable view direction. PLACE_ONLY only. */
   viewHeadingRad?: number;
 }
@@ -117,6 +120,34 @@ export function deepFreeze<T>(value: T): T {
  * repairs detached wall items on load, so what the user sees can differ from the stored scene, and the server hash and
  * the solver baseline must be built from what the user sees. The result is deep-frozen so a retry is the same object.
  */
+/**
+ * S2.3: the wire form of a card's plan: ONLY the proposal fields, copied one by one. A card (or anything it was built from) can never add a
+ * validation, authority, scope, binding or digest field: they are not copied, and the server refuses them anyway.
+ */
+export function planWire(plan: PlanProposalWire): PlanProposalWire {
+  return {
+    designId: plan.designId,
+    designVersion: plan.designVersion,
+    userRequest: plan.userRequest,
+    actions: plan.actions.map((action) => ({
+      id: action.id, targetId: action.targetId, mode: action.mode,
+      destination: action.destination.map((clause) => ({
+        kind: clause.kind,
+        ...(clause.referenceId !== undefined ? { referenceId: clause.referenceId } : {}),
+        ...(clause.otherReferenceId !== undefined ? { otherReferenceId: clause.otherReferenceId } : {}),
+        ...(clause.direction !== undefined ? { direction: clause.direction } : {}),
+        ...(clause.frame !== undefined ? { frame: clause.frame } : {}),
+        ...(clause.amount !== undefined ? { amount: clause.amount } : {}),
+        ...(clause.distanceM !== undefined ? { distanceM: clause.distanceM } : {}),
+      })),
+      ...(action.dependsOn?.length ? { dependsOn: [...action.dependsOn] } : {}),
+      ...(action.jointWith?.length ? { jointWith: [...action.jointWith] } : {}),
+    })),
+    ...(plan.unsupported?.length ? { unsupported: [...plan.unsupported] } : {}),
+    ...(plan.keepItemIds?.length ? { keepItemIds: [...plan.keepItemIds] } : {}),
+  };
+}
+
 export function buildProposeBody(input: {
   requestKey: string;
   baseVersion: number;
@@ -125,7 +156,12 @@ export function buildProposeBody(input: {
   /** AI-15: the UI language, so the designer notes come in it (absent: the server's default, Turkish). */
   locale?: AiNoteLocale;
 }): ProposeBody {
-  const { form } = input;
+  const planned = input.form.mode === 'PLACE_ONLY' && input.form.moveConsent && input.form.planProposal !== undefined;
+  // A plan is exclusive with every targeted-move field and with pins (the server answers PLAN_EXCLUSIVE): none of them is sent with it.
+  const form: ProposeForm = planned
+    ? { ...input.form, pins: [], moveItemIds: undefined, arrangeVariant: undefined, moveReferenceItemId: undefined, moveReferenceItemIds: undefined, seatingIntent: undefined,
+        destinationHint: undefined, canonicalDestination: undefined, userRequest: undefined, extraConstraints: undefined, keepItemIds: undefined }
+    : input.form;
   const pins = form.pins.slice(0, PIN_MAX);
   const body: ProposeBody = {
     requestKey: input.requestKey,
@@ -150,6 +186,7 @@ export function buildProposeBody(input: {
     ...(form.mode === 'PLACE_ONLY' && form.viewHeadingRad !== undefined && Number.isFinite(form.viewHeadingRad) ? { viewHeadingRad: form.viewHeadingRad } : {}),
     ...(pins.length > 0 ? { pinnedProductIds: pins } : {}),
     ...(input.locale ? { locale: input.locale } : {}),
+    ...(planned && input.form.planProposal ? { plan: planWire(input.form.planProposal) } : {}),
     scene: structuredClone(input.scene),
   };
   return deepFreeze(body);
@@ -188,6 +225,18 @@ const IntentOutcomeGuard = z.object({
       }),
     )
     .default([]),
+});
+
+const PlanStatus = z.enum(['satisfied', 'unmet']);
+const PlanReportGuard = z.object({
+  outcome: z.string().max(40), applicable: z.boolean(), requiresApproval: z.boolean(), baseVersion: z.number(), sceneDigest: z.string().max(64),
+  actions: z.array(z.object({
+    actionId: z.string(), targetId: z.string(), mode: z.enum(['move', 'achieve', 'maintain']), status: PlanStatus, effect: z.enum(['moved', 'unchanged']), movedM: z.number().finite(),
+    effects: z.array(z.object({ requirementId: z.string(), kind: z.enum(['closer', 'farther']), contributionM: z.number().finite(), status: PlanStatus })).default([]),
+    requirements: z.array(z.object({ id: z.string(), itemId: z.string(), source: z.string(), predicate: z.string(), status: z.string() })).default([]),
+  })).max(8),
+  unmetReason: z.string().max(40).optional().catch(undefined),
+  refusal: z.object({ code: z.string().max(60), detail: z.string().max(80).optional().catch(undefined) }).optional().catch(undefined),
 });
 
 /** Lenient guard for the response (an older server's receipt must never crash the panel): a bad shape gives `null`. */
@@ -259,6 +308,8 @@ const ProposalGuard = z.object({
   warnings: z.array(z.object({ code: z.string(), itemIds: z.array(z.string()).default([]) })).default([]),
   /** S1.2: what the layout did for the requested move; lenient and optional (an older server sends none; a malformed value is dropped, never the whole proposal). */
   intentOutcome: IntentOutcomeGuard.optional().catch(undefined),
+  /** S2.3: the plan report; lenient and optional (a malformed value is dropped, which makes the proposal a plain one that is never applied as a plan). */
+  plan: PlanReportGuard.optional().catch(undefined),
   unlitFixtureItemIds: z.array(z.string()).default([]),
   /** AI-16 E (S5): the server's added total; a malformed value is dropped, never the whole proposal. */
   addedTotalTry: z.number().optional().catch(undefined),

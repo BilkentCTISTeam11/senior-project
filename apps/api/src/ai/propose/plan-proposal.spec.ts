@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import { BASE_VERSION, DESIGN_ID, RA, productDimsOf, roomDocumentOf, sceneOf, type ItemSpec } from '../../../test/placement-bench/renoda-bench/plan-cases';
+import { actionPlanMode, buildServerPlan, executeServerPlan, forgedPlanField, intentStatusOfPlan, planReportOf, reverifyLedger, type PlanProposal } from './plan-proposal';
+
+const items: ItemSpec[] = [
+  { id: 'table-1', product: 'table', x: 2.0, z: 2.5 }, { id: 'chair-1', product: 'chair', x: 4.4, z: 3.8 },
+  { id: 'chair-2', product: 'chair', x: 4.4, z: 1.4 }, { id: 'lamp-1', product: 'lamp', x: 5.6, z: 4.5 },
+];
+const scene = sceneOf({ items });
+const room = roomDocumentOf(RA);
+const products = productDimsOf();
+const design = { id: DESIGN_ID, version: BASE_VERSION, scene };
+const west = (d: number) => ({ kind: 'displacement' as const, direction: 'west' as const, frame: 'world' as const, distanceM: d });
+const proposal = (over: Partial<PlanProposal> = {}): PlanProposal => ({
+  designId: DESIGN_ID, designVersion: BASE_VERSION, userRequest: 'Move one armchair 50 cm west and the other 30 cm west.',
+  actions: [{ id: 'a1', targetId: 'chair-1', mode: 'move', destination: [west(0.5)] }, { id: 'a2', targetId: 'chair-2', mode: 'move', destination: [west(0.3)] }], ...over,
+});
+const build = (p: PlanProposal) => buildServerPlan({ proposal: p, design, room, products });
+const run = (p: PlanProposal) => {
+  const built = build(p);
+  if (!built.ok) throw new Error(built.code);
+  return { built: built.built, run: executeServerPlan(built.built, { design, room, products }) };
+};
+
+describe('actionPlanMode', () => {
+  it('reads off / shadow / on and treats everything else as off', () => {
+    expect(actionPlanMode({})).toBe('off');
+    expect(actionPlanMode({ AI_ACTION_PLAN_EXECUTOR: ' Shadow ' })).toBe('shadow');
+    expect(actionPlanMode({ AI_ACTION_PLAN_EXECUTOR: 'ON' })).toBe('on');
+    expect(actionPlanMode({ AI_ACTION_PLAN_EXECUTOR: 'yes' })).toBe('off');
+  });
+});
+
+describe('buildServerPlan (trusted rebuild)', () => {
+  it('rebuilds the ledger per action with the mode on the canonical rows, binding only clause rows', () => {
+    const built = build(proposal({ actions: [{ id: 'a1', targetId: 'chair-1', mode: 'achieve', destination: [west(0.5)] }, { id: 'a2', targetId: 'chair-2', mode: 'move', destination: [west(0.3)] }] }));
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    const [first] = built.built.context.authority;
+    expect(first!.intent.requirements.find((r) => 'clause' in r)).toMatchObject({ id: 'destination:1', mode: 'achieve' });
+    expect(built.built.context.authority).toHaveLength(2);
+    expect(built.built.plan.actions[0]).toMatchObject({ kind: 'move', requirements: [{ intentId: 'a1', requirementId: 'destination:1' }] });
+    expect([...built.built.arrange.scopeIds].sort()).toEqual(['chair-1', 'chair-2']);
+    expect(built.built.policy.targeted?.implicitNear).toBe(false);
+  });
+
+  it('refuses a wrong design, a stale version, unknown items and bad links before any execution', () => {
+    expect(build(proposal({ designId: 'other' }))).toMatchObject({ ok: false, status: 400, code: 'PLAN_DESIGN_MISMATCH' });
+    expect(build(proposal({ designVersion: BASE_VERSION + 1 }))).toMatchObject({ ok: false, status: 409, code: 'PLAN_STALE' });
+    expect(build(proposal({ actions: [{ id: 'a1', targetId: 'ghost', mode: 'move', destination: [west(0.5)] }] }))).toMatchObject({ ok: false, code: 'PLAN_ITEM_UNKNOWN' });
+    expect(build(proposal({ actions: [{ id: 'a1', targetId: 'chair-1', mode: 'move', destination: [west(0.5)], dependsOn: ['zz'] }] }))).toMatchObject({ ok: false, code: 'PLAN_INVALID' });
+    expect(build(proposal({ actions: [{ id: 'a1', targetId: 'chair-1', mode: 'move', destination: [west(0.5)] }, { id: 'a1', targetId: 'chair-2', mode: 'move', destination: [west(0.3)] }] }))).toMatchObject({ ok: false, code: 'PLAN_INVALID' });
+  });
+
+  it('vetoes against the user\'s own words: a stop cue, and a quantity that no clause carries', () => {
+    expect(build(proposal({ userRequest: 'Do not move the armchairs, just look.' }))).toMatchObject({ ok: false, code: 'PLAN_VETO' });
+    expect(build(proposal({ userRequest: 'Move one armchair 80 cm west and the other 30 cm west.' }))).toMatchObject({ ok: false, code: 'PLAN_VETO', recovery: { reason: 'CONTRADICTORY' } });
+  });
+
+  it('rejects a forged extra field at any level (strict schema)', () => {
+    const forged = { ...proposal(), validation: { ok: true } } as unknown as PlanProposal;
+    expect(build(forged)).toMatchObject({ ok: false, code: 'PLAN_INVALID' });
+    const nested = proposal();
+    (nested.actions[0] as unknown as Record<string, unknown>).authority = [];
+    expect(build(nested)).toMatchObject({ ok: false, code: 'PLAN_INVALID' });
+    expect(forgedPlanField(forged)).toBe('validation');
+    expect(forgedPlanField(nested)).toBe('authority');
+    expect(forgedPlanField(proposal())).toBeUndefined();
+  });
+
+  it('modified authority is impossible: the ledger comes only from the proposal (an altered clause changes the digest, not a ledger field)', () => {
+    const a = build(proposal());
+    const b = build(proposal({ actions: [{ id: 'a1', targetId: 'chair-1', mode: 'move', destination: [west(0.5)] }, { id: 'a2', targetId: 'chair-2', mode: 'move', destination: [west(0.3)] }], keepItemIds: ['lamp-1'] }));
+    expect(a.ok && b.ok).toBe(true);
+    if (a.ok && b.ok) {
+      expect(a.built.context.authority[0]!.intent.requirements.some((r) => r.source === 'keep')).toBe(false);
+      expect(b.built.context.authority[0]!.intent.requirements.some((r) => r.source === 'keep' && r.itemId === 'lamp-1')).toBe(true);
+    }
+  });
+});
+
+describe('executeServerPlan', () => {
+  it('a two-action plan (TR / EN wording) is satisfied, applicable, both chairs moved west, nothing else changed', () => {
+    for (const userRequest of ['Bir berjeri 50 cm batıya al, diğerini 30 cm batıya al.', 'Move one armchair 50 cm west and the other 30 cm west.']) {
+      const { built, run: result } = run(proposal({ userRequest }));
+      expect(result.stage).toBe('executed');
+      if (result.stage !== 'executed') return;
+      const { execution } = result;
+      expect(execution.outcome).toBe('satisfied');
+      expect(execution.applicable).toBe(true);
+      const at = (id: string) => execution.scene.items.find((i) => i.id === id)!.position;
+      expect(at('chair-1').x).toBeCloseTo(3.9, 1);
+      expect(at('chair-2').x).toBeCloseTo(4.1, 1);
+      expect(at('table-1')).toEqual(scene.items.find((i) => i.id === 'table-1')!.position);
+      const report = planReportOf({ built, execution, outcome: execution.outcome, applicable: true, requiresApproval: false, baseVersion: BASE_VERSION, scene: execution.scene });
+      expect(report.actions.map((a) => [a.actionId, a.status, a.mode])).toEqual([['a1', 'satisfied', 'move'], ['a2', 'satisfied', 'move']]);
+      expect(report.actions[0]!.movedM).toBeCloseTo(0.5, 1);
+      expect(reverifyLedger({ built, execution, scene: execution.scene, room, products })).toEqual({ ok: true });
+      expect(intentStatusOfPlan(execution.outcome)).toBe('satisfied');
+    }
+  });
+
+  it('a partial plan (one feasible, one impossible) is partial, needs approval', () => {
+    const { run: result } = run(proposal({
+      userRequest: 'Move one armchair 50 cm west and put the other 12 m from the coffee table.',
+      actions: [{ id: 'a1', targetId: 'chair-1', mode: 'move', destination: [west(0.5)] }, { id: 'a2', targetId: 'chair-2', mode: 'achieve', destination: [{ kind: 'distance', referenceId: 'table-1', distanceM: 12 }] }],
+    }));
+    expect(result.stage).toBe('executed');
+    if (result.stage !== 'executed') return;
+    expect(result.execution.outcome).toBe('partial');
+    expect(result.execution.requiresApproval).toBe(true);
+    expect(result.execution.satisfiedActionIds).toEqual(['a1']);
+    expect(intentStatusOfPlan('partial')).toBe('partial');
+  });
+
+  it('unsupported text becomes an unsupported action: the plan is refused and nothing moves', () => {
+    const { run: result } = run(proposal({ unsupported: ['in the corner'] }));
+    expect(result).toMatchObject({ stage: 'refused', outcome: 'unsupported', refusal: { code: 'UNSUPPORTED_OPERATION' } });
+  });
+
+  it('a stale saved scene (digest differs from the bound baseline) is refused as stale', () => {
+    const built = build(proposal());
+    if (!built.ok) throw new Error('build');
+    const moved = { ...scene, items: scene.items.map((i) => (i.id === 'lamp-1' ? { ...i, position: { ...i.position, x: 5.0 } } : i)) };
+    const result = executeServerPlan(built.built, { design: { ...design, scene: moved }, room, products });
+    expect(result.stage === 'executed' && result.execution.outcome).toBe('stale');
+  });
+});

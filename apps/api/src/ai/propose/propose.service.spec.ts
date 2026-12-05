@@ -12,6 +12,9 @@ import type { ProposeDto } from './propose.dto';
 import { AiProposeService, normaliseBrief } from './propose.service';
 import type { ProposalCore } from './propose.types';
 import { proposalInputHash } from './input-hash';
+import { NotFoundException } from '@nestjs/common';
+import { BASE_VERSION as PLAN_VERSION, RA, SCENE_ROOM_ID, productDimsOf, roomDocumentOf, sceneOf } from '../../../test/placement-bench/renoda-bench/plan-cases';
+import type { PlanProposal } from './plan-proposal';
 
 const world = new World();
 const roomId = uuid(1);
@@ -32,11 +35,11 @@ type PlanLimits = { aiDailyAttempts: number; aiMonthlyCostCapCents: number };
 const FREE: PlanLimits = { aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 };
 const PREMIUM: PlanLimits = { aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 };
 
-function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown; homeCtx?: unknown } = {}) {
+function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown; homeCtx?: unknown; designScene?: typeof scene; designRoomId?: string; ownedError?: Error } = {}) {
   const order: string[] = [];
-  const design = { id: designId, roomId, version: opts.design?.version ?? 3, scene };
+  const design = { id: designId, roomId: opts.designRoomId ?? roomId, version: opts.design?.version ?? 3, scene: opts.designScene ?? scene };
   const designs = {
-    owned: vi.fn(async () => { order.push('owned'); return design; }),
+    owned: vi.fn(async () => { order.push('owned'); if (opts.ownedError) throw opts.ownedError; return design; }),
     roomDocument: vi.fn(async () => opts.room ?? world.room),
     evaluate: vi.fn(opts.evaluate ?? (async () => ({ validation: { ok: !opts.blocks, issues: opts.blocks ? [{ severity: 'BLOCK', code: 'ITEM_OVERLAP', itemIds: [] }] : [], clearances: [] }, cost: {}, dims: new Map() }))),
     assertProductRules: vi.fn(async () => undefined),
@@ -728,5 +731,141 @@ describe('AI-31: the room context', () => {
     failing.homes.contextForRoom.mockRejectedValue(new Error('db down'));
     await expect(failing.service.propose('u1', designId, dto())).resolves.toBeDefined();
     expect(failing.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('roomContext');
+  });
+});
+
+
+describe('AiProposeService.propose with a coordinated plan (S2.3)', () => {
+  const planItems = [
+    { id: 'table-1', product: 'table', x: 2.0, z: 2.5 }, { id: 'chair-1', product: 'chair', x: 4.4, z: 3.8 },
+    { id: 'chair-2', product: 'chair', x: 4.4, z: 1.4 }, { id: 'lamp-1', product: 'lamp', x: 5.6, z: 4.5 },
+  ];
+  const planScene = sceneOf({ items: planItems });
+  const west = (distanceM: number) => ({ kind: 'displacement' as const, direction: 'west' as const, frame: 'world' as const, distanceM });
+  const planOf = (over: Partial<PlanProposal> = {}): PlanProposal => ({
+    designId, designVersion: PLAN_VERSION, userRequest: 'Move one armchair 50 cm west and the other 30 cm west.',
+    actions: [{ id: 'a1', targetId: 'chair-1', mode: 'move', destination: [west(0.5)] }, { id: 'a2', targetId: 'chair-2', mode: 'move', destination: [west(0.3)] }], ...over,
+  });
+  const planDto = (over: Partial<ProposeDto> = {}): ProposeDto => ({ requestKey: 'plan-1', baseVersion: PLAN_VERSION, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan: planOf(), ...over });
+  const makePlan = (extra: { evaluate?: () => unknown; ownedError?: Error } = {}) => make({
+    design: { version: PLAN_VERSION }, designScene: planScene, designRoomId: SCENE_ROOM_ID, room: roomDocumentOf(RA),
+    evaluate: extra.evaluate ?? (async () => ({ validation: { ok: true, issues: [], clearances: [] }, cost: { currency: 'TRY', surfaceLines: [], lines: [], vendors: [], total: 0, itemCount: 0, unpriced: [] }, dims: productDimsOf() })),
+    ...(extra.ownedError ? { ownedError: extra.ownedError } : {}),
+  });
+  const withFlag = async (value: string | undefined, fn: () => Promise<void>) => {
+    const before = process.env.AI_ACTION_PLAN_EXECUTOR;
+    if (value === undefined) delete process.env.AI_ACTION_PLAN_EXECUTOR; else process.env.AI_ACTION_PLAN_EXECUTOR = value;
+    try { await fn(); } finally { if (before === undefined) delete process.env.AI_ACTION_PLAN_EXECUTOR; else process.env.AI_ACTION_PLAN_EXECUTOR = before; }
+  };
+
+  it('flag off: 400 PLAN_EXECUTOR_DISABLED, no legacy fallback, nothing consumed', async () => {
+    await withFlag(undefined, async () => {
+      const h = makePlan();
+      await expect(h.service.propose('u1', designId, planDto())).rejects.toMatchObject({ response: { code: 'PLAN_EXECUTOR_DISABLED' } });
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+      expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled();
+    });
+  });
+
+  it('cross-user design: the existing ownership error, before anything else', async () => {
+    await withFlag('on', async () => {
+      const h = makePlan({ ownedError: new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' }) });
+      await expect(h.service.propose('u2', designId, planDto())).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
+      expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled();
+    });
+  });
+
+  it('on: a two-action plan is satisfied and returned with a PlanReport; no pipeline / provider call; receipt consumed once', async () => {
+    await withFlag('on', async () => {
+      const h = makePlan();
+      const out = await h.service.propose('u1', designId, planDto());
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+      expect(h.entitlements.consumeAiProposal).toHaveBeenCalledTimes(1);
+      expect(out.plan).toMatchObject({ outcome: 'satisfied', applicable: true, requiresApproval: false, baseVersion: PLAN_VERSION });
+      expect(out.plan!.actions.map((a) => a.status)).toEqual(['satisfied', 'satisfied']);
+      expect(out.intentOutcome?.status).toBe('satisfied');
+      expect(out.scene.items.find((i) => i.id === 'chair-1')!.position.x).toBeCloseTo(3.9, 1);
+      expect(out.scene).not.toEqual(planScene);
+    });
+  });
+
+  it('the input hash covers the plan: the same key with a different plan is a different request (no replay of the first)', async () => {
+    await withFlag('on', async () => {
+      const first = makePlan();
+      await first.service.propose('u1', designId, planDto());
+      const hashOf = (h: typeof first) => (h.entitlements.aiProposalReceipt.mock.calls[0]![1] as { inputHash: string }).inputHash;
+      const second = makePlan();
+      await second.service.propose('u1', designId, planDto({ plan: planOf({ userRequest: 'Move one armchair 50 cm west and the other 30 cm west please.' }) }));
+      expect(hashOf(first)).not.toEqual(hashOf(second));
+    });
+  });
+
+  it('shadow: executes and is observed but returns the SAVED scene with a PLAN_SHADOW refusal that cannot be applied', async () => {
+    await withFlag('shadow', async () => {
+      const h = makePlan();
+      const out = await h.service.propose('u1', designId, planDto());
+      expect(out.scene).toEqual(planScene);
+      expect(out.plan).toMatchObject({ applicable: false, refusal: { code: 'PLAN_SHADOW' } });
+      expect(out.intentOutcome?.status).toBe('recovery_needed');
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+    });
+  });
+
+  it('stale version: existing 409 VERSION_CONFLICT; a proposal version that differs: 409 PLAN_STALE; wrong designId: 400', async () => {
+    await withFlag('on', async () => {
+      await expect(makePlan().service.propose('u1', designId, planDto({ baseVersion: PLAN_VERSION - 1 }))).rejects.toMatchObject({ response: { code: 'VERSION_CONFLICT' } });
+      await expect(makePlan().service.propose('u1', designId, planDto({ plan: planOf({ designVersion: PLAN_VERSION - 1 }) }))).rejects.toMatchObject({ response: { code: 'PLAN_STALE' } });
+      await expect(makePlan().service.propose('u1', designId, planDto({ plan: planOf({ designId: uuid(99) }) }))).rejects.toMatchObject({ response: { code: 'PLAN_DESIGN_MISMATCH' } });
+    });
+  });
+
+  it('an editor scene that differs from the saved scene is 409 SCENE_STALE; the same scene passes', async () => {
+    await withFlag('on', async () => {
+      const edited = { ...planScene, items: planScene.items.map((i) => (i.id === 'lamp-1' ? { ...i, position: { ...i.position, x: 5.0 } } : i)) };
+      await expect(makePlan().service.propose('u1', designId, planDto({ scene: edited as never }))).rejects.toMatchObject({ response: { code: 'SCENE_STALE' } });
+      await expect(makePlan().service.propose('u1', designId, planDto({ scene: planScene as never }))).resolves.toMatchObject({ plan: { applicable: true } });
+    });
+  });
+
+  it('forged server-owned fields and mixed legacy fields are rejected (400), never ignored', async () => {
+    await withFlag('on', async () => {
+      const forged = { ...planOf(), validation: { ok: true }, binding: { digest: 'x' } } as unknown as PlanProposal;
+      await expect(makePlan().service.propose('u1', designId, planDto({ plan: forged }))).rejects.toMatchObject({ response: { details: { rule: 'PLAN_FIELD_FORBIDDEN' } } });
+      await expect(makePlan().service.propose('u1', designId, planDto({ moveItemIds: ['chair-1'] }))).rejects.toMatchObject({ response: { details: { rule: 'PLAN_EXCLUSIVE' } } });
+      await expect(makePlan().service.propose('u1', designId, planDto({ mode: 'FULL_ROOM' }))).rejects.toMatchObject({ response: { details: { rule: 'PLAN_NEEDS_MOVE_CONSENT' } } });
+    });
+  });
+
+  it('unsupported text: an unsupported refusal, the saved scene, nothing applicable', async () => {
+    await withFlag('on', async () => {
+      const out = await makePlan().service.propose('u1', designId, planDto({ plan: planOf({ unsupported: ['in the corner'] }) }));
+      expect(out.scene).toEqual(planScene);
+      expect(out.plan).toMatchObject({ outcome: 'unsupported', applicable: false, refusal: { code: 'UNSUPPORTED_OPERATION' } });
+      expect(out.intentOutcome?.status).toBe('unsupported');
+    });
+  });
+
+  it('a partial plan: scene returned, intent status partial, requires approval', async () => {
+    await withFlag('on', async () => {
+      const partial = planOf({
+        userRequest: 'Move one armchair 50 cm west and put the other 12 m from the coffee table.',
+        actions: [{ id: 'a1', targetId: 'chair-1', mode: 'move', destination: [west(0.5)] }, { id: 'a2', targetId: 'chair-2', mode: 'achieve', destination: [{ kind: 'distance', referenceId: 'table-1', distanceM: 12 }] }],
+      });
+      const out = await makePlan().service.propose('u1', designId, planDto({ plan: partial }));
+      expect(out.intentOutcome?.status).toBe('partial');
+      expect(out.plan).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true });
+      expect(out.plan!.actions.map((a) => a.status)).toEqual(['satisfied', 'unmet']);
+    });
+  });
+
+  it('post-checks: a materialised scene with a BLOCK issue is refused as unsafe with the SAVED scene', async () => {
+    await withFlag('on', async () => {
+      let call = 0;
+      const h = makePlan({ evaluate: async () => ({ validation: { ok: call++ === 0, issues: call === 1 ? [] : [{ severity: 'BLOCK', code: 'ITEM_OVERLAP', itemIds: ['chair-1'] }], clearances: [] }, cost: { currency: 'TRY', surfaceLines: [], lines: [], vendors: [], total: 0, itemCount: 0, unpriced: [] }, dims: productDimsOf() }) });
+      const out = await h.service.propose('u1', designId, planDto());
+      expect(out.scene).toEqual(planScene);
+      expect(out.plan).toMatchObject({ outcome: 'unsafe', applicable: false, refusal: { code: 'POST_SAVE_GATE' } });
+      expect(out.intentOutcome?.status).toBe('recovery_needed');
+    });
   });
 });

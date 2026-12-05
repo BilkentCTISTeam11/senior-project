@@ -9658,6 +9658,76 @@
       "placeQuota": "It would go over the product limit of your plan.",
       "placeBlocked": "This placement does not fit the room (an overlap or a blocked way). Try again with a different request.",
       "staleMoveCard": "The design changed since this move was proposed. Ask for the move again.",
+      "plan": {
+        "title": "Coordinated move",
+        "placed": "The coordinated move was placed in the room as one step. You can undo it.",
+        "partialAsk": "Only part of your request could be met. Approve this exact preview to apply it as one step, or reject it to keep the room as it is.",
+        "requirements": "Requirements: {{met}} met, {{unmet}} not met",
+        "unsupported": "Not applied (could not be expressed): {{items}}",
+        "moved": "Moved {{distance}}",
+        "unchanged": "Stayed in place",
+        "mode": {
+          "move": "move",
+          "achieve": "reach",
+          "maintain": "keep"
+        },
+        "status": {
+          "satisfied": "Met",
+          "unmet": "Not met"
+        },
+        "clause": {
+          "closer": "closer to {{ref}}",
+          "farther": "farther from {{ref}}",
+          "near": "next to {{ref}}",
+          "between": "between {{ref}} and {{other}}",
+          "distance": "{{distance}} from {{ref}}",
+          "displacement": "{{distance}} {{direction}}",
+          "other": "new position"
+        },
+        "outcome": {
+          "partial": "Only some of the requested moves could be made.",
+          "infeasible": "The requested moves cannot all be done in this room. Your furniture stayed in place.",
+          "not_found": "No layout met the requested destinations. Your furniture stayed in place.",
+          "budget_exhausted": "No layout met the requested destinations within the search limit. Your furniture stayed in place.",
+          "unsupported": "Part of the request cannot be evaluated yet, so nothing was moved. Your furniture stayed in place.",
+          "contradictory": "The requested moves contradict each other, so nothing was moved. Your furniture stayed in place.",
+          "unresolved": "I could not work out which items or positions you meant, so nothing was moved. Your furniture stayed in place.",
+          "stale": "The design changed since this plan was proposed. Ask for the moves again.",
+          "rejected": "The plan was refused, so nothing was moved. Your furniture stayed in place.",
+          "unsafe": "The result would not be safe (for example an overlap or a blocked way), so it cannot be applied. Your furniture stayed in place."
+        },
+        "reason": {
+          "GENERIC": "The plan could not be applied. Your furniture stayed in place.",
+          "STALE_REVISION": "The design changed since this plan was proposed. Ask for the moves again.",
+          "STALE": "The design changed since this plan was proposed. Ask for the moves again.",
+          "CONTRADICTORY_ACTIONS": "The requested moves contradict each other, so nothing was moved.",
+          "UNSUPPORTED_OPERATION": "Part of the request cannot be evaluated yet, so nothing was moved.",
+          "UNRESOLVED_ACTION": "I could not work out one of the moves you asked for, so nothing was moved.",
+          "AMBIGUOUS_REFERENCE": "One of the items you named is ambiguous, so nothing was moved. Say which one you mean.",
+          "MISSING_REFERENCE": "One of the moves has no item to go next to, so nothing was moved. Name the item.",
+          "BINDING": "The plan could not be checked against your request, so nothing was moved.",
+          "POLICY": "The plan is not allowed by the placement rules, so nothing was moved.",
+          "INVALID_BUDGET": "The plan could not be searched, so nothing was moved.",
+          "UNSAFE_BASELINE": "The room is not in a state this plan can safely start from, so nothing was moved.",
+          "POST_SAVE_GATE": "The result would block a way or an opening, so it cannot be applied.",
+          "POST_PHYSICAL_SAFETY": "The result would not be physically safe (for example an overlap), so it cannot be applied.",
+          "POST_PRODUCT_RULES": "The result breaks a product placement rule, so it cannot be applied.",
+          "POST_LEDGER": "The result did not match everything you asked for, so it cannot be applied.",
+          "PLAN_SHADOW": "Coordinated moves are being tested and are not applied to rooms yet. Your furniture stayed in place.",
+          "INVALID_PLAN": "The plan is not valid, so nothing was moved.",
+          "DUPLICATE_ID": "The plan is not valid, so nothing was moved."
+        },
+        "error": {
+          "PLAN_EXECUTOR_DISABLED": "Coordinated moves are not available yet. Your furniture stayed in place.",
+          "PLAN_VETO": "The plan goes against something you said (for example a move you asked not to make), so nothing was moved.",
+          "PLAN_INVALID": "The plan is not valid, so nothing was moved.",
+          "PLAN_ITEM_UNKNOWN": "One of the items is no longer in the design, so nothing was moved.",
+          "PLAN_DESIGN_MISMATCH": "This plan belongs to a different design, so nothing was moved.",
+          "PLAN_FIELD_FORBIDDEN": "The plan is not valid, so nothing was moved.",
+          "PLAN_EXCLUSIVE": "The plan is not valid, so nothing was moved.",
+          "PLAN_NEEDS_MOVE_CONSENT": "The plan needs your confirmation to move items, so nothing was moved."
+        }
+      },
       "placeTimeout": "Placing took longer than expected. Try again.",
       "placeHint": "On confirm it is placed in the best spot straight away; you can undo it.",
       "intentUnsupported": "This destination could not be evaluated. Your furniture stayed in place.",

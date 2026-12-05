@@ -315,7 +315,7 @@ describe('S2.2 executor: P15 effect semantics (the chair itself must close the g
 describe('S2.2 executor: budget semantics', () => {
   it('P14 with 2 evaluations: one chair is placed, the safe partial is reported (never auto-applied) with reason budget_exhausted', () => {
     const c = PLAN_CASES.find(x => x.id === 'P14-budget-exhausted')!;
-    const r = executeActionPlan(build(c, { budget: { maxSceneEvaluations: 2, maxMs: 600_000 } }).args!);
+    const r = executeActionPlan(build(c, { budget: { maxSceneEvaluations: 2, maxMs: 10_000 } }).args!);
     expect(r.outcome).toBe('partial');
     expect(r.applicable).toBe(false);
     expect(r.requiresApproval).toBe(true);

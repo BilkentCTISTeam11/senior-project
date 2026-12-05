@@ -7,7 +7,7 @@ import { authoritativeIntentOf } from '../../../src/ai/propose/authoritative-int
 import { executeActionPlan, type PlanExecution } from '../../../src/ai/propose/plan-executor';
 import {
   BASE_VERSION, DESIGN_ID, PLAN_CASES, RA, buildPlan, compareScenes, effectContribution, east, intent, measureRequirements, move, posesOf, productDimsOf,
-  roomDocumentOf, sceneIssues, sceneOf, sizesOf, MIN_PROGRESS, type ItemSpec, type PlanCase,
+  roomDocumentOf, sceneIssues, sceneOf, sizesOf, withMode, MIN_PROGRESS, type ItemSpec, type PlanCase,
 } from './plan-cases';
 import { footprintGap } from './geometry';
 
@@ -26,7 +26,7 @@ const run = (c: PlanCase, opts: Parameters<typeof buildPlan>[1] = {}): PlanExecu
 };
 const finalOf = (r: PlanExecution) => posesOf(r.scene);
 const itemsJson = (s: SceneDocument) => JSON.stringify(s.items);
-const countBudget = (maxSceneEvaluations: number) => ({ budget: { maxSceneEvaluations, maxMs: 600_000 } });
+const countBudget = (maxSceneEvaluations: number) => ({ budget: { maxSceneEvaluations, maxMs: 10_000 } });
 const movedBy = (c: PlanCase, r: PlanExecution, id: string) => {
   const a = posesOf(sceneOf(c))[id]!, b = finalOf(r)[id]!;
   return Math.hypot(b.x - a.x, b.z - a.z);
@@ -93,7 +93,8 @@ describe('S2.2 remediation 1: complete prohibition ledger (the 64-row truncation
 const nearVariant = (): PlanCase => {
   const authority = [
     intent('table-intent', 'table-1', 'Sehpayı 60 cm güneye kaydır. / Slide the coffee table 60 cm south.', { kind: 'displacement', direction: 'south', frame: 'world', distanceM: 0.6 }),
-    intent('chair-intent', 'chair-1', 'Berjer sehpanın yanında olsun. / Keep the armchair next to the coffee table.', { kind: 'near', referenceId: 'table-1' }),
+    // S2.3 A1: an end-state relation that is false at the start and must hold at the end without the chair travelling: 'achieve'.
+    withMode(intent('chair-intent', 'chair-1', 'Berjer sehpanın yanında olsun. / Keep the armchair next to the coffee table.', { kind: 'near', referenceId: 'table-1' }), 'achieve'),
   ];
   const { alternative: _alternative, ...rest } = P15;
   void _alternative;

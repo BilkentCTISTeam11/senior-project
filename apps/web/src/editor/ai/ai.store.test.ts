@@ -159,6 +159,26 @@ describe('success path', () => {
     expect(ai().applySelected(true).ok).toBe(true);
   });
 
+  it('S2.3 plan policy: satisfied applies; partial needs explicit approval of the preview; unsafe, refusals and a stale base version never apply', async () => {
+    apiMock.mockImplementation(async path => String(path).endsWith('/accept') ? { ok: true } : proposalJson({ intentOutcome: { status: 'satisfied', items: [] } }));
+    fillForm();
+    ai().submit();
+    await settle();
+    const proposal = ai().proposal!;
+    const base = editor().version;
+    const planOf = (patch: object) => ({ outcome: 'satisfied', applicable: true, requiresApproval: false, baseVersion: base, sceneDigest: 'd', actions: [], ...patch }) as never;
+    const withPlan = (plan: object, status = 'satisfied') => useAiStore.setState({ proposal: { ...proposal, plan: planOf(plan), intentOutcome: { status, items: [] } } as never });
+    const before = editor().scene;
+    for (const [plan, status] of [
+      [{ outcome: 'unsafe', applicable: false }, 'recovery_needed'], [{ outcome: 'rejected', applicable: false, refusal: { code: 'PLAN_SHADOW' } }, 'recovery_needed'],
+      [{ baseVersion: base + 1 }, 'satisfied'], [{ outcome: 'partial', applicable: false, requiresApproval: false }, 'partial'],
+    ] as const) { withPlan(plan, status); expect(ai().applySelected(true).ok).toBe(false); expect(editor().scene).toBe(before); }
+    withPlan({ outcome: 'partial', applicable: false, requiresApproval: true }, 'partial');
+    expect(ai().applySelected().ok).toBe(false);
+    expect(editor().scene).toBe(before);
+    expect(ai().applySelected(true).ok).toBe(true);
+  });
+
   it('AI-20b: approved existing-item suggestions apply in the SAME commit; one undo restores the exact scene; accept counts them', async () => {
     const from = { productId: '00000000-0000-4000-8000-000000000073', position: { x: 4.6, y: 0, z: 3.4 }, rotationY: 0 };
     const suggestions = [

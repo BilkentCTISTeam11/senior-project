@@ -76,8 +76,8 @@ describe('S2.1 action plan validation', () => {
       expect(result.protectedIds).toEqual(['cabinet-1', 'chair-2', 'lamp-1']);
       expect(result.moves).toHaveLength(2);
       expect(result.moves).toEqual(expect.arrayContaining([
-        { actionId: 'move-table', targetId: 'table-1', destination: [closerToCabinet], referenceIds: ['cabinet-1'] },
-        { actionId: 'move-chair', targetId: 'chair-1', destination: [east], referenceIds: [] },
+        { actionId: 'move-table', targetId: 'table-1', destination: [closerToCabinet], referenceIds: ['cabinet-1'], mode: 'move' },
+        { actionId: 'move-chair', targetId: 'chair-1', destination: [east], referenceIds: [], mode: 'move' },
       ]));
       expect(result.groups).toHaveLength(2);
       expect(result.groups).toEqual(expect.arrayContaining([
@@ -98,7 +98,7 @@ describe('S2.1 action plan validation', () => {
         { actionIds: ['move-chair'], dependsOn: ['move-table'] },
       ],
       moves: expect.arrayContaining([
-        { actionId: 'move-chair', targetId: 'chair-1', destination: [nearTable], referenceIds: ['table-1'] },
+        { actionId: 'move-chair', targetId: 'chair-1', destination: [nearTable], referenceIds: ['table-1'], mode: 'move' },
       ]),
     });
   });

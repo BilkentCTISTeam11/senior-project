@@ -92,6 +92,26 @@ const ExistingSuggestionSchema = z.object({
 }).strict();
 export type ExistingSuggestionContract = z.infer<typeof ExistingSuggestionSchema>;
 
+/**
+ * S2.3: the report of a coordinated multi-action plan (`POST .../ai/propose` with `plan`). Server-made; `applicable` is true only for a
+ * `satisfied` / `partial` plan that passed every post-check, and then `scene` of the response is the materialised scene. For every other
+ * outcome `scene` is the SAVED scene unchanged and `refusal` names why (a stable code).
+ */
+export const PlanReportSchema = z.object({
+  outcome: z.string().max(40), applicable: z.boolean(), requiresApproval: z.boolean(), baseVersion: z.number().int().min(0),
+  /** sha256 of the scene the response carries (the materialised one when applicable, else the saved one). */
+  sceneDigest: z.string().max(64),
+  actions: z.array(z.object({
+    actionId: z.string().max(128), targetId: z.string().max(128), mode: z.enum(['move', 'achieve', 'maintain']), status: z.enum(['satisfied', 'unmet']),
+    effect: z.enum(['moved', 'unchanged']), movedM: z.number(),
+    effects: z.array(z.object({ requirementId: z.string().max(128), kind: z.enum(['closer', 'farther']), contributionM: z.number(), status: z.enum(['satisfied', 'unmet']) }).strict()).max(16),
+    requirements: z.array(z.object({ id: z.string().max(128), itemId: z.string().max(128), source: z.string().max(40), predicate: z.string().max(160), status: z.string().max(40) }).strict()).max(16),
+  }).strict()).max(8),
+  unmetReason: z.string().max(40).optional(),
+  refusal: z.object({ code: z.string().max(60), detail: z.string().max(80).optional() }).strict().optional(),
+}).strict();
+export type PlanReport = z.infer<typeof PlanReportSchema>;
+
 /** The response of `POST /designs/:id/ai/propose`; also re-validates a replayed snapshot. */
 export const ProposalResponseSchema = z.object({
   proposalId: z.string(),
@@ -182,6 +202,8 @@ export const ProposalResponseSchema = z.object({
       detail: z.string().max(160).optional(),
     }).strict().optional(),
   }).strict().optional(),
+  /** S2.3: present only on a response to a request with `plan`; absent on every other response and on older receipts. */
+  plan: PlanReportSchema.optional(),
   usage: z.object({
     replayed: z.boolean(), calls: z.number(), inputTokens: z.number(), outputTokens: z.number(), cacheReadTokens: z.number(),
     cacheWriteTokens: z.number(), costMicroUsd: z.string(), durationMs: z.number(),

@@ -1,4 +1,5 @@
 import type { SpatialDestination } from '@keyif/scene-engine';
+import type { PlanProposal } from '../propose/plan-proposal';
 import type { DestinationHint } from '../propose/targeted-move';
 export type ChatTier = 'fast' | 'balanced' | 'strong';
 export type ChatMode = 'auto' | ChatTier;
@@ -43,7 +44,9 @@ export type Placement =
       /** S1.4: spatial constraints the model could not express as a clause (short phrases); the arrangement step must still honour them. */
       extraConstraints?: string[];
       /** S1.3: objects the user explicitly forbade moving; locked, and the brief's "don't move" statements are about them. */
-      keepItemIds?: string[] }
+      keepItemIds?: string[];
+      /** S2.3: the coordinated multi-action plan this card asks for (untrusted; the server rebuilds the authority). A card with `planProposal` is NEVER a whole-room rearrange. */
+      planProposal?: PlanProposal }
   | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string; current?: ReplaceCurrent }
   /** Paint walls: `walls` are 1-based wall numbers as the editor shows them ("Duvar n"); `allWalls` repaints every wall and clears per-wall overrides. */
   | { designId: string; kind: 'wall_finish'; walls: number[]; allWalls: boolean; requestedHex: string | null; paint: WallFinishPaint }

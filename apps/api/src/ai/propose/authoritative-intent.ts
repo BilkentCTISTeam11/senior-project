@@ -7,8 +7,15 @@ import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { checkFinalProhibitions } from './prohibition-check';
 import { canonicalReferenceIds } from './targeted-move';
 
+/**
+ * S2.3 A1: how a destination requirement relates to movement. `move` (the default when absent) = the subject itself must travel at least
+ * TARGET_PROGRESS_M; `achieve` = the clause must hold in the final scene (no movement needed); `maintain` = it must hold in BOTH the original
+ * and the final scene. Only the plan executor reads it; S1 verification is unchanged.
+ */
+export type MovementMode = 'move' | 'achieve' | 'maintain';
+
 export type IntentRequirement =
-  | { id: string; source: 'canonical' | 'followup_hint'; clause: SpatialDestination }
+  | { id: string; source: 'canonical' | 'followup_hint'; clause: SpatialDestination; mode?: MovementMode }
   | { id: string; source: 'user_extra'; text: string }
   | { id: string; source: 'keep'; itemId: string }
   | { id: string; source: 'prohibition'; rule: Prohibition };
@@ -23,7 +30,7 @@ export interface AuthoritativeIntent {
 export function authoritativeIntentOf(input: {
   brief: string; userRequest?: string; moveItemIds?: readonly string[]; keepItemIds?: readonly string[];
   canonicalDestination?: readonly SpatialDestination[]; canonicalSource?: 'followup_hint'; extraConstraints?: readonly string[];
-  moveReferenceItemId?: string; moveReferenceItemIds?: readonly string[];
+  moveReferenceItemId?: string; moveReferenceItemIds?: readonly string[]; movementMode?: MovementMode;
 }, prohibitions: readonly Prohibition[] = []): AuthoritativeIntent {
   const source = input.canonicalSource ?? 'canonical';
   return {
@@ -32,7 +39,9 @@ export function authoritativeIntentOf(input: {
     references: input.canonicalDestination?.length ? canonicalReferenceIds(input.canonicalDestination)
       : input.moveReferenceItemIds ?? (input.moveReferenceItemId ? [input.moveReferenceItemId] : []),
     requirements: [
-      ...(input.canonicalDestination ?? []).map((clause, index) => ({ id: `destination:${index + 1}`, source, clause: { ...clause } } as const)),
+      ...(input.canonicalDestination ?? []).map((clause, index) => ({
+        id: `destination:${index + 1}`, source, clause: { ...clause }, ...(input.movementMode ? { mode: input.movementMode } : {}),
+      } as const)),
       ...(input.extraConstraints ?? []).map((text, index) => ({ id: `extra:${index + 1}`, source: 'user_extra' as const, text })),
       ...[...new Set(input.keepItemIds)].map((itemId, index) => ({ id: `keep:${index + 1}`, source: 'keep' as const, itemId })),
       ...prohibitions.map((rule, index) => ({ id: `prohibition:${index + 1}`, source: 'prohibition' as const, rule })),

@@ -148,6 +148,8 @@ export interface AiProposal {
   warnings: { code: string; itemIds: string[] }[];
   /** S1.2: what the layout did for the requested move (absent on older receipts and for requests without a move command). */
   intentOutcome?: AiIntentOutcome;
+  /** S2.3: present only on the response to a request with `plan`. */
+  plan?: AiPlanReport;
   unlitFixtureItemIds: string[];
   /** AI-07 E6e: wishes the catalogue cannot express. Server-sanitised display text; always rendered as plain text. */
   unmet?: string[];
@@ -216,6 +218,30 @@ export interface DestinationHint { kind: string; referenceId?: string; direction
  */
 export interface CanonicalClause { kind: string; referenceId?: string; otherReferenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number }
 
+/**
+ * S2.3: the coordinated multi-action plan a chat card carries (UNTRUSTED: the server rebuilds every authority, scope and digest from it
+ * and the saved scene). Exactly these fields travel; nothing else is ever added to `plan` on the client.
+ */
+export interface PlanProposalWire {
+  designId: string;
+  designVersion: number;
+  userRequest: string;
+  actions: { id: string; targetId: string; mode: 'move' | 'achieve' | 'maintain'; destination: CanonicalClause[]; dependsOn?: string[]; jointWith?: string[] }[];
+  unsupported?: string[];
+  keepItemIds?: string[];
+}
+/** S2.3: the server's report of an executed plan (`plan` of the proposal response); display and the apply policy read it, nothing else. */
+export interface AiPlanReport {
+  outcome: string; applicable: boolean; requiresApproval: boolean; baseVersion: number; sceneDigest: string;
+  actions: {
+    actionId: string; targetId: string; mode: 'move' | 'achieve' | 'maintain'; status: 'satisfied' | 'unmet'; effect: 'moved' | 'unchanged'; movedM: number;
+    effects: { requirementId: string; kind: 'closer' | 'farther'; contributionM: number; status: 'satisfied' | 'unmet' }[];
+    requirements: { id: string; itemId: string; source: string; predicate: string; status: string }[];
+  }[];
+  unmetReason?: string;
+  refusal?: { code: string; detail?: string };
+}
+
 export interface ProposeBody {
   images?: BriefImage[];
   imageConsent?: true;
@@ -249,6 +275,8 @@ export interface ProposeBody {
   viewHeadingRad?: number;
   /** AI-15: the UI language for the designer notes; part of the server's request hash (tr hashes like no locale). */
   locale?: AiNoteLocale;
+  /** S2.3: a coordinated multi-action plan (exclusive with every targeted-move field). */
+  plan?: PlanProposalWire;
   scene: SceneDocument;
 }
 

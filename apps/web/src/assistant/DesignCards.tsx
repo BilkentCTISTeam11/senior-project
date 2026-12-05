@@ -7,7 +7,9 @@ import { useEditorStore } from '../editor/editor.store';
 import { cardKey, needsProposalView, useAiPanelStore, type ChatPlacementIntent } from '../editor/ai-panel/ai-panel.store';
 import { useAuthStore } from '../auth/auth.store';
 import { materialByKey } from '../editor/materials';
+import { itemNamer, requestedPlanView, planProposalSchema } from '../editor/ai/planView';
 import { ApplyFooter } from './ApplyFooter';
+import { PlanSummary } from './PlanSummary';
 import { RemoveCard } from './RemoveCard';
 import { ReplaceCard } from './ReplaceCard';
 import { cardChip, cardShell, safeImage } from './styles';
@@ -43,7 +45,7 @@ const extraConstraints = z.array(z.string().min(1).max(60)).min(1).max(4);
 const keepItemIds = z.array(z.string().min(1).max(128)).min(1).max(8);
 const placementSchema = z.union([
   z.object({ designId: uuid, kind: z.literal('place').optional(), note: z.string().max(200).optional(), products: z.array(product.extend({ quantity: z.number().int().min(2).max(12).optional() })).min(1).max(6) }),
-  z.object({ designId: uuid, kind: z.literal('rearrange'), designVersion: z.number().int().min(0).optional(), arrangeVariant: z.literal('different').optional(), products: z.array(product.extend({ quantity: z.number().int().min(2).max(12).optional() })).max(6), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional(), moveReferenceItemIds: z.tuple([z.string().min(1).max(128), z.string().min(1).max(128)]).optional(), seatingIntent: z.enum(['auto', 'tv', 'conversation']).optional(), destinationHint: destinationHint.optional(), canonicalDestination: canonicalDestination.optional(), userRequest: userRequest.optional(), extraConstraints: extraConstraints.optional(), keepItemIds: keepItemIds.optional() }),
+  z.object({ designId: uuid, kind: z.literal('rearrange'), designVersion: z.number().int().min(0).optional(), arrangeVariant: z.literal('different').optional(), products: z.array(product.extend({ quantity: z.number().int().min(2).max(12).optional() })).max(6), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional(), moveReferenceItemIds: z.tuple([z.string().min(1).max(128), z.string().min(1).max(128)]).optional(), seatingIntent: z.enum(['auto', 'tv', 'conversation']).optional(), destinationHint: destinationHint.optional(), canonicalDestination: canonicalDestination.optional(), userRequest: userRequest.optional(), extraConstraints: extraConstraints.optional(), keepItemIds: keepItemIds.optional(), planProposal: planProposalSchema.optional() }),
   z.object({ designId: uuid, kind: z.literal('replace'), itemId: z.string().min(1).max(128), product, itemName: z.string().max(160).optional(), current: replaceCurrent.optional() }),
   z.object({ designId: uuid, kind: z.literal('remove'), items: z.array(removeItemCard).min(1).max(8), alsoRemoved: z.array(removeItemCard).max(40).optional(), saving: z.number().finite().positive().optional(), currency: z.string().max(10).optional() }),
   z.object({ designId: uuid, kind: z.literal('opening_product'), opening: z.object({ id: z.string().min(1).max(64), type: z.enum(['DOOR', 'WINDOW']), wallNumber: z.number().int().min(1).max(40).nullable(), widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive(), sillCm: z.number().finite().nonnegative() }),
@@ -235,7 +237,7 @@ function PlacementCard({ placement, cardId, userId, onConfirm, navigate }: {
         const intent: ChatPlacementIntent = { designId: placement.designId, userId, ...(placement.kind === 'replace'
           ? { kind: 'replace', itemId: placement.itemId, productId: placement.product.id }
           : placement.kind === 'remove' ? { kind: 'remove', itemIds: placement.items.map((item) => item.itemId) }
-          : placement.kind === 'rearrange' ? { kind: 'rearrange', cardId, ...(placement.designVersion !== undefined ? { designVersion: placement.designVersion } : {}), ...(placement.arrangeVariant ? { arrangeVariant: placement.arrangeVariant } : {}), ...(productIds.length ? { productIds } : {}), ...(placement.note ? { note: placement.note } : {}), ...(placement.moveItemIds?.length ? { moveItemIds: placement.moveItemIds, ...(placement.moveReferenceItemIds ? { moveReferenceItemIds: placement.moveReferenceItemIds } : placement.moveReferenceItemId ? { moveReferenceItemId: placement.moveReferenceItemId } : {}), ...(placement.destinationHint ? { destinationHint: placement.destinationHint } : {}), ...(placement.canonicalDestination?.length ? { canonicalDestination: placement.canonicalDestination } : {}), ...(placement.extraConstraints?.length ? { extraConstraints: placement.extraConstraints } : {}), ...(placement.userRequest ? { userRequest: placement.userRequest } : {}), ...(placement.keepItemIds?.length ? { keepItemIds: placement.keepItemIds } : {}) } : {}), ...(placement.seatingIntent && placement.seatingIntent !== 'auto' ? { seatingIntent: placement.seatingIntent } : {}) }
+          : placement.kind === 'rearrange' ? { kind: 'rearrange', cardId, ...(placement.designVersion !== undefined ? { designVersion: placement.designVersion } : {}), ...(placement.arrangeVariant ? { arrangeVariant: placement.arrangeVariant } : {}), ...(productIds.length ? { productIds } : {}), ...(placement.note ? { note: placement.note } : {}), ...(placement.planProposal ? { planProposal: placement.planProposal } : {}), ...(placement.moveItemIds?.length ? { moveItemIds: placement.moveItemIds, ...(placement.moveReferenceItemIds ? { moveReferenceItemIds: placement.moveReferenceItemIds } : placement.moveReferenceItemId ? { moveReferenceItemId: placement.moveReferenceItemId } : {}), ...(placement.destinationHint ? { destinationHint: placement.destinationHint } : {}), ...(placement.canonicalDestination?.length ? { canonicalDestination: placement.canonicalDestination } : {}), ...(placement.extraConstraints?.length ? { extraConstraints: placement.extraConstraints } : {}), ...(placement.userRequest ? { userRequest: placement.userRequest } : {}), ...(placement.keepItemIds?.length ? { keepItemIds: placement.keepItemIds } : {}) } : {}), ...(placement.seatingIntent && placement.seatingIntent !== 'auto' ? { seatingIntent: placement.seatingIntent } : {}) }
           : { kind: 'place', cardId, ...(placement.note ? { note: placement.note } : {}), productIds }) };
         const editor = useEditorStore.getState();
         const inEditor = location.pathname === `/editor/${placement.designId}` && editor.designId === placement.designId && Boolean(editor.scene) && !editor.readOnly;
@@ -248,7 +250,7 @@ function PlacementCard({ placement, cardId, userId, onConfirm, navigate }: {
   if (placement.kind === 'replace') return <ReplaceCard placement={placement} label={label} confirm={confirm} />;
   if (placement.kind === 'remove') return <RemoveCard placement={placement} label={label} confirm={confirm} />;
   return (
-    <section className={cardShell} aria-label={label}>
+    <section className={cardShell} aria-label={label} data-testid={placement.kind === 'rearrange' && placement.planProposal ? 'plan-card' : undefined}>
       <div className="flex items-start gap-3">
         <span className={`${cardChip} bg-emerald-100 text-emerald-600`}><LayoutGrid aria-hidden className="size-4" /></span>
         <p className="pt-1.5 font-semibold text-ink-950">{t('assistant.design.pending')}</p>
@@ -261,10 +263,22 @@ function PlacementCard({ placement, cardId, userId, onConfirm, navigate }: {
         </li>)}
       </ul>
       {(placement.kind === 'rearrange' || placement.kind === 'place' || placement.kind === undefined) && placement.note && <p className="mt-2 text-sm text-ink-900">{placement.note}</p>}
+      {placement.kind === 'rearrange' && placement.planProposal && <RequestedPlan plan={placement.planProposal} designId={placement.designId} cardId={cardId} />}
       <ApplyFooter outcomeKey={cardKey(cardId)} designId={placement.designId}
         cta={label} hint={t('assistant.design.placeHint')} applyingKey="assistant.design.proposalOpening" doneKey="assistant.design.proposalPlaced" testId="proposal" undo skeleton confirm={confirm} />
     </section>
   );
+}
+
+/** S2.3: the actions a plan card asks for (names from the open editor when it holds this design; before the result is known). */
+function RequestedPlan({ plan, designId, cardId }: { cardId: string; plan: NonNullable<Extract<Placement, { kind: 'rearrange' }>['planProposal']>; designId: string }) {
+  const { t } = useTranslation();
+  const scene = useEditorStore((state) => state.designId === designId ? state.scene : null);
+  const products = useEditorStore((state) => state.products);
+  const outcome = useAiPanelStore((state) => state.replaceOutcomes[cardKey(cardId)]);
+  // Once a result (applied / preview / failed with a report) exists it carries the same actions with what each one did.
+  if (outcome?.status === 'applied' || outcome?.status === 'preview' || (outcome?.status === 'failed' && outcome.plan)) return null;
+  return <PlanSummary view={requestedPlanView(plan, itemNamer(scene, products, t('assistant.design.intent.itemFallback')))} />;
 }
 
 function BudgetTable({ budget }: { budget: BudgetSplit }) {

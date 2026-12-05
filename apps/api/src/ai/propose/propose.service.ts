@@ -1,6 +1,7 @@
+import { isDeepStrictEqual } from 'node:util';
 import { designRulesMode, DestinationSchema, destinationInconsistency, effectiveRoom, itemDims, layoutUnreachableOpenings, withSnappedLayer, type LayoutContext, type SpatialDestination } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { EntitlementsService } from '../../entitlements/entitlements.service';
 import { InteractionType, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -20,6 +21,11 @@ import { resolvePinned } from './pinned';
 import type { ProposeDto } from './propose.dto';
 import { AiProposalFailedException } from './propose.errors';
 import { ProposalResponseSchema, StoredProposalSchema, type ProposalCore, type ProposalResponse, type StoredProposal } from './propose.types';
+import { actionPlanMode, buildServerPlan, executeServerPlan, forgedPlanField, intentStatusOfPlan, planReportOf, PlanProposalSchema, reverifyLedger, unreachableOpeningIdsOf } from './plan-proposal';
+import { sceneDigestOf } from './action-plan';
+import { finalPhysicalSafetyGate, finalSaveGate } from './save-gate';
+import { RECOVERY_WARNING } from './semantic-contract';
+import type { PlanOutcome } from './plan-executor';
 import { newOperationId, PROPOSE_COST_CAP_MICRO_USD } from './stage-runner';
 import { AI_MAX_NEW_ITEMS } from './slots';
 import { seatingGroupsEnabled } from './seating-group';
@@ -64,6 +70,8 @@ export class AiProposeService {
   async propose(userId: string, designId: string, dto: ProposeDto, closeSignal?: AbortSignal): Promise<ProposalResponse> {
     const startedAt = Date.now();
     const design = await this.designs.owned(userId, designId);
+    // S2.3: a coordinated plan has its own server path (no LLM, no legacy fallback). Everything below is the legacy / targeted path.
+    if (dto.plan !== undefined) return this.proposePlan(userId, design, designId, dto, closeSignal);
 
     const allowMoveManual = dto.allowMoveManual ?? false;
     if (allowMoveManual && dto.mode !== 'PLACE_ONLY') {
@@ -286,6 +294,143 @@ export class AiProposeService {
   }
 
   /**
+   * S2.3: `POST /designs/:id/ai/propose` with `plan`. Order: ownership (done) -> flag gate -> shape -> hash -> replay -> version -> saved scene
+   * authoritative -> entitlements -> lease -> replay re-check -> trusted rebuild + execution -> post-checks -> `finalize` (receipt, allowance).
+   * No provider call, no fallback to the targeted path. Client-side failures of the PLAN (forged fields, wrong design, stale version / scene,
+   * unknown items, a veto against the user's own words) are HTTP errors with no receipt; a plan the server could not execute is a stored
+   * response with `plan.applicable = false` and the SAVED scene (it consumes the allowance like any stored proposal).
+   */
+  private async proposePlan(userId: string, design: Awaited<ReturnType<DesignsService['owned']>>, designId: string, dto: ProposeDto, closeSignal?: AbortSignal): Promise<ProposalResponse> {
+    const startedAt = Date.now();
+    const flag = actionPlanMode();
+    if (flag === 'off') throw new BadRequestException({ code: 'PLAN_EXECUTOR_DISABLED', message: 'The coordinated plan executor is not enabled.' });
+    const refuse = (rule: string): never => { throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'The plan request is not valid.', details: { rule } }); };
+    if (forgedPlanField(dto.plan)) refuse('PLAN_FIELD_FORBIDDEN');
+    const parsedPlan = PlanProposalSchema.safeParse(dto.plan);
+    if (!parsedPlan.success) return refuse('PLAN_INVALID');
+    const proposal = parsedPlan.data;
+    if (dto.moveItemIds?.length || dto.moveReferenceItemId || dto.moveReferenceItemIds?.length || dto.destinationHint || dto.canonicalDestination?.length || dto.userRequest
+      || dto.extraConstraints?.length || dto.keepItemIds?.length || dto.pinnedProductIds?.length || dto.images?.length) refuse('PLAN_EXCLUSIVE');
+    if (dto.mode !== 'PLACE_ONLY' || dto.allowMoveManual !== true) refuse('PLAN_NEEDS_MOVE_CONSENT');
+    const viewHeadingRad = dto.viewHeadingRad !== undefined && Number.isFinite(dto.viewHeadingRad) ? dto.viewHeadingRad : undefined;
+    const brief = normaliseBrief(dto.brief);
+    let sent: SceneDocument | null = null;
+    if (dto.scene !== undefined) {
+      const parsed = SceneDocumentSchema.safeParse(dto.scene);
+      if (!parsed.success) throw new BadRequestException({ code: 'SCENE_INVALID', message: 'The scene document is not valid.', details: parsed.error.issues.slice(0, 10) });
+      if (parsed.data.roomId !== design.roomId) throw new BadRequestException({ code: 'SCENE_ROOM_MISMATCH', message: 'Scene belongs to a different room.' });
+      const snapRoom = await this.designs.roomDocument(design.roomId);
+      sent = withSnappedLayer(parsed.data, snapRoom.floorPolygon, snapRoom.walls);
+    }
+    const inputHash = proposalInputHash({
+      designId, baseVersion: dto.baseVersion, scene: dto.scene ?? null, brief, priceBand: null, mode: dto.mode, allowMoveManual: true, pinned: [],
+      locale: dto.locale ?? 'tr', plan: proposal, ...(viewHeadingRad !== undefined ? { viewHeadingRad } : {}),
+    });
+    const identity = { requestKey: dto.requestKey, inputHash };
+    const replay = await this.replayOf(userId, identity);
+    if (replay) return replay;
+    if (dto.baseVersion !== design.version) {
+      throw new ConflictException({ code: 'VERSION_CONFLICT', message: 'This design was changed elsewhere. Reload to continue.', details: { currentVersion: design.version } });
+    }
+    const storedRoom = await this.designs.roomDocument(design.roomId);
+    const stored = withSnappedLayer(SceneDocumentSchema.parse(design.scene), storedRoom.floorPolygon, storedRoom.walls);
+    // The SAVED scene is authoritative: an editor scene that differs (unsaved edits) is a stale request, never a different baseline.
+    if (sent && sceneDigestOf(sent) !== sceneDigestOf(stored)) {
+      throw new ConflictException({ code: 'SCENE_STALE', message: 'The editor scene differs from the saved design. Save or reload to continue.', details: { currentVersion: design.version } });
+    }
+    const room = effectiveRoom(storedRoom, stored);
+    await this.entitlements.assertUser(userId, 'ai.propose');
+    await this.entitlements.assertUser(userId, 'design.place', stored.items.length);
+    if (closeSignal?.aborted) throw new AiError('AI_ABORTED');
+    const lease = await this.leases.acquire(`user:${userId}`);
+    try {
+      const again = await this.replayOf(userId, identity);
+      if (again) return again;
+      this.entitlements.assertAiPropose(await this.entitlements.forUser(userId));
+      if (closeSignal?.aborted) throw new AiError('AI_ABORTED');
+      const operationId = newOperationId();
+      const baseline = await this.designs.evaluate(design.roomId, stored, stored);
+      const rebuilt = buildServerPlan({ proposal, design: { id: design.id, version: design.version, scene: stored }, room, products: baseline.dims, ...(viewHeadingRad !== undefined ? { viewHeadingRad } : {}) });
+      if (!rebuilt.ok) {
+        const body = { code: rebuilt.code, message: 'The plan was refused.', ...(rebuilt.detail ? { details: { detail: rebuilt.detail, ...(rebuilt.recovery ? { recovery: rebuilt.recovery } : {}) } } : {}) };
+        throw rebuilt.status === 409 ? new ConflictException(body) : new BadRequestException(body);
+      }
+      const { built } = rebuilt;
+      const run = executeServerPlan(built, { design: { id: design.id, version: design.version, scene: stored }, room, products: baseline.dims });
+      const title = (dto.locale ?? 'tr') === 'en' ? 'Coordinated rearrangement' : 'Koordineli yeniden düzenleme';
+      const base = { designId, baseVersion: dto.baseVersion, mode: dto.mode, summary: { roomType: null, style: [] as string[], title } };
+      // The response of a plan that changes nothing: the SAVED scene, a status the editor refuses to apply, the reason in `plan.refusal`.
+      const noScene = (outcome: PlanOutcome, refusal: { code: string; detail?: string }, execution?: Parameters<typeof planReportOf>[0]['execution'], shadow = false): ProposalCore => {
+        const status = shadow ? 'recovery_needed' : intentStatusOfPlan(outcome);
+        const report = execution
+          ? planReportOf({ built, execution, outcome, applicable: false, requiresApproval: false, baseVersion: design.version, scene: stored, refusal })
+          : { outcome, applicable: false, requiresApproval: false, baseVersion: design.version, sceneDigest: sceneDigestOf(stored), actions: [], ...{ refusal } };
+        const itemIds = built.plan.actions.flatMap((a) => ('targetId' in a ? [String((a as { targetId: string }).targetId)] : [])).slice(0, 20);
+        const warningCode = { satisfied: undefined, partial: 'LAYOUT_INTENT_PARTIAL', unsupported: 'LAYOUT_INTENT_UNSUPPORTED', infeasible: 'LAYOUT_INTENT_INFEASIBLE', unresolved: 'LAYOUT_INTENT_UNRESOLVED', recovery_needed: RECOVERY_WARNING }[status];
+        return {
+          ...base, scene: stored, aiItemIds: [], cost: baseline.cost as unknown as ProposalCore['cost'], band: null, addedTotalTry: 0, slots: [], unplaced: [],
+          warnings: warningCode ? [{ code: warningCode, itemIds }] : [], unlitFixtureItemIds: [],
+          intentOutcome: { status, items: [], ...(status === 'recovery_needed' ? { recovery: { reason: outcome === 'contradictory' ? 'CONTRADICTORY' as const : 'UNVERIFIED_REQUIREMENTS' as const } } : {}) },
+          plan: report,
+        };
+      };
+      if (run.stage === 'refused') {
+        this.logger.log({ code: 'AI_PLAN_REFUSED', mode: flag, outcome: run.outcome, refusal: run.refusal.code });
+        return await this.finalize(userId, identity, operationId, noScene(run.outcome, run.refusal));
+      }
+      const { execution } = run;
+      this.logger.log({ code: flag === 'shadow' ? 'AI_PLAN_SHADOW' : 'AI_PLAN_EXECUTED', outcome: execution.outcome, strategy: execution.trace.strategy, evaluations: execution.trace.evaluations,
+        ms: execution.trace.ms, satisfied: execution.satisfiedActionIds.length, unmet: execution.unmetActionIds.length, ...(execution.refusal ? { refusal: execution.refusal.code } : {}) });
+      // Shadow: the executor ran and was observed; the editor gets no scene and nothing it could apply.
+      if (flag === 'shadow') return await this.finalize(userId, identity, operationId, noScene('rejected', { code: 'PLAN_SHADOW' }, execution, true));
+      // satisfied = applicable; partial = approvable (the executor sets requiresApproval, not applicable): both carry the scene, partial needs the user's approval.
+      const applicable = (execution.outcome === 'satisfied' && execution.applicable) || (execution.outcome === 'partial' && execution.requiresApproval);
+      if (!applicable) return await this.finalize(userId, identity, operationId, noScene(execution.outcome, execution.refusal ?? { code: execution.unmetReason ? execution.unmetReason.toUpperCase() : execution.outcome.toUpperCase() }, execution));
+
+      // Post-checks on the MATERIALISED scene: the executor's own gate is not the last word.
+      const final = SceneDocumentSchema.parse(execution.scene);
+      const unsafe = (code: string, detail?: string) => this.finalize(userId, identity, operationId, noScene('unsafe', { code, ...(detail ? { detail } : {}) }, execution));
+      const evaluated = await this.designs.evaluate(design.roomId, final, stored);
+      const unreachable = unreachableOpeningIdsOf(room, evaluated.dims, final);
+      const gate = { validation: evaluated.validation, unreachableOpeningIds: unreachable };
+      if (!finalSaveGate(gate).passed) return await unsafe('POST_SAVE_GATE', finalSaveGate(gate).blockCodes[0]);
+      if (!finalPhysicalSafetyGate({ ...gate, scene: final, room, products: evaluated.dims }).passed) return await unsafe('POST_PHYSICAL_SAFETY');
+      try {
+        await this.designs.assertProductRules(room, final, stored);
+      } catch (error) {
+        if (error instanceof HttpException) return await unsafe('POST_PRODUCT_RULES');
+        throw error;
+      }
+      await this.entitlements.assertUser(userId, 'design.place', final.items.length);
+      const ledger = reverifyLedger({ built, execution, scene: final, room, products: evaluated.dims, ...(viewHeadingRad !== undefined ? { viewHeadingRad } : {}) });
+      if (!ledger.ok) return await unsafe('POST_LEDGER', ledger.detail);
+
+      const outcome = execution.outcome;
+      const status = intentStatusOfPlan(outcome) as 'satisfied' | 'partial';
+      const report = planReportOf({ built, execution, outcome, applicable: execution.outcome === 'satisfied' && execution.applicable, requiresApproval: execution.requiresApproval, baseVersion: design.version, scene: final, withScene: true });
+      const opOf = (actionId: string) => proposal.actions.find((a) => a.id === actionId)?.destination[0]?.kind ?? 'move';
+      const unmetIds = execution.verdicts.filter((v) => v.status !== 'satisfied').map((v) => v.targetId);
+      const core: ProposalCore = {
+        // The editor merges exactly these ids (as the S1 path's placed ids): every item the plan actually changed, carried children included.
+        ...base, scene: final, aiItemIds: changedItemIds(stored, final), cost: evaluated.cost as unknown as ProposalCore['cost'], band: null, addedTotalTry: 0, slots: [], unplaced: [],
+        warnings: [...evaluated.validation.issues.filter((i) => i.severity === 'WARNING').slice(0, 20).map((i) => ({ code: i.code as string, itemIds: [...i.itemIds] })),
+          ...(status === 'partial' ? [{ code: 'LAYOUT_INTENT_PARTIAL', itemIds: unmetIds.slice(0, 20) }] : [])],
+        unlitFixtureItemIds: [],
+        intentOutcome: {
+          status,
+          items: report.actions.slice(0, 40).map((a) => ({ itemId: a.targetId, operation: opOf(a.actionId), achievedM: a.movedM })),
+          requirements: execution.verdicts.flatMap((v) => v.requirements).slice(0, 64).map((r) => ({ id: r.id, itemId: r.itemId, source: r.source, predicate: r.predicate, status: r.status === 'unmet' ? 'unmet' : r.status })) as NonNullable<ProposalCore['intentOutcome']>['requirements'],
+        },
+        plan: report,
+      };
+      this.logger.debug?.(`AI plan ${designId} ${outcome} in ${Date.now() - startedAt} ms`);
+      return await this.finalize(userId, identity, operationId, core);
+    } finally {
+      await lease.release();
+    }
+  }
+
+  /**
    * AI-31: the room's home context for the layout engine. With `AI_DESIGN_RULES=off` there is no read at all; a failed read never
    * fails a proposal (the context is advisory), it only means none. The brief's room type is filled in by the pipeline.
    */
@@ -394,4 +539,10 @@ export class AiProposeService {
  */
 function addedTotalOf(p: { slots: { unitPrice: number | null; itemIds: string[]; status: string }[] }): number {
   return Math.round(p.slots.reduce((n, x) => n + (x.unitPrice ?? 0) * (x.status === 'PLACED' || x.status === 'PICKED' ? Math.max(1, x.itemIds.length) : x.status === 'FINISH' ? 1 : 0), 0) * 100) / 100;
+}
+
+/** Ids of the items whose record differs between the saved and the returned scene (moved targets and their carried children). */
+function changedItemIds(before: SceneDocument, after: SceneDocument): string[] {
+  const saved = new Map(before.items.map((i) => [i.id, i] as const));
+  return after.items.filter((i) => !isDeepStrictEqual(saved.get(i.id), i)).map((i) => i.id);
 }

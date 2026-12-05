@@ -1066,3 +1066,123 @@ describe('S1.3 staleness does not depend on the version', () => {
     } finally { if (before === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = before; }
   });
 });
+
+describe('S2.3 coordinated plan card (propose_rearrange actions)', () => {
+  const tableProduct = '019a1122-1234-7123-8123-123456789ac1';
+  const lampProduct = '019a1122-1234-7123-8123-123456789ac2';
+  const keys = ['AI_TARGETED_MOVE', 'AI_ACTION_PLAN_EXECUTOR'] as const;
+  const withEnv = async (values: Partial<Record<(typeof keys)[number], string>>, fn: () => Promise<void>) => {
+    const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    for (const k of keys) { if (values[k]) process.env[k] = values[k]; else delete process.env[k]; }
+    try { await fn(); } finally { for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } }
+  };
+  const at = (id: string, product: string, x: number, z: number) => ({ id, productId: product, variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const });
+  const world = () => {
+    const t = setup();
+    t.detail.scene.items.push(at('table-1', tableProduct, 1, 1), at('lamp-1', lampProduct, 3, 2), at('chair-a', productId, 0.9, 2.5), at('chair-b', productId, 3.5, 0.6));
+    t.designs.catalogFor.mockResolvedValue({ dims: new Map([[tableProduct, { width: 1, depth: 0.6, height: 0.4, categorySlug: 'sehpa' }], [lampProduct, { width: 0.4, depth: 0.4, height: 1.6, categorySlug: 'lambader' }], [productId, { width: 0.8, depth: 0.8, height: 0.9, categorySlug: 'berjer' }]]), priced: new Map() });
+    return t;
+  };
+  const schemaOf = (t: ReturnType<typeof setup>) => JSON.stringify(t.tools.definitions.find((d) => d.name === 'propose_rearrange'));
+  const two = (extra: Record<string, unknown> = {}) => ({
+    designId, note: 'table closer to the lamp, lamp next to the table',
+    actions: [
+      { target: { category: 'sehpa', selector: 'only' }, mode: 'move', references: [{ category: 'lambader', selector: 'only' }], destination: [{ kind: 'closer', ref: 'ref1', amount: 'little' }] },
+      { target: { category: 'lambader', selector: 'only' }, mode: 'achieve', references: [{ category: 'sehpa', selector: 'only' }], destination: [{ kind: 'near', ref: 'ref1' }], dependsOn: [1] },
+    ], ...extra,
+  });
+  const turn = { userRequest: 'Move the coffee table a bit closer to the lamp and put the lamp next to the table.' };
+
+  it('flag off: the tool schema and description are byte-identical, and `actions` is an invalid call', async () => {
+    await withEnv({ AI_TARGETED_MOVE: '1' }, async () => {
+      const unset = world(), off = (process.env.AI_ACTION_PLAN_EXECUTOR = 'off', world());
+      expect(schemaOf(off)).toBe(schemaOf(unset));
+      expect(schemaOf(unset)).not.toContain('actions');
+      expect(schemaOf(unset)).not.toContain('COORDINATED PLAN');
+      delete process.env.AI_ACTION_PLAN_EXECUTOR;
+      const result = await unset.tools.execute('propose_rearrange', two(), 'owner', undefined, turn);
+      expect(result.is_error).toBe(true);
+      expect(decode(result.content)).toMatchObject({ error: 'INVALID_TOOL_INPUT' });
+      expect(result.placement).toBeUndefined();
+    });
+  });
+
+  it('is advertised only with the plan flag AND the targeted-move flag', async () => {
+    await withEnv({ AI_TARGETED_MOVE: '1', AI_ACTION_PLAN_EXECUTOR: 'shadow' }, async () => { expect(schemaOf(world())).toContain('"actions"'); expect(schemaOf(world())).toContain('unsupported'); });
+    await withEnv({ AI_TARGETED_MOVE: '1', AI_ACTION_PLAN_EXECUTOR: 'on' }, async () => { expect(schemaOf(world())).toContain('"actions"'); });
+    await withEnv({ AI_ACTION_PLAN_EXECUTOR: 'on' }, async () => { expect(schemaOf(world())).not.toContain('"actions"'); });
+  });
+
+  it('resolves every descriptor with the server resolver, maps ref1 to real ids and emits ONE rearrange card with planProposal', async () => {
+    await withEnv({ AI_TARGETED_MOVE: '1', AI_ACTION_PLAN_EXECUTOR: 'on' }, async () => {
+      const t = world();
+      const result = await t.tools.execute('propose_rearrange', two({ keepTargets: [{ category: 'berjer', selector: 'nearest_door' }], unsupported: ['in the corner'] }), 'owner', undefined, turn);
+      // chair-a is nearer the (absent) door only by resolver rules; with no door the selector is unresolved: ask, never guess
+      if (result.is_error) { expect(decode(result.content).error).toBeDefined(); return; }
+      expect(result.placement).toMatchObject({ kind: 'rearrange', designId, designVersion: 4, products: [] });
+      expect(result.placement).not.toHaveProperty('moveItemIds');
+    });
+    await withEnv({ AI_TARGETED_MOVE: '1', AI_ACTION_PLAN_EXECUTOR: 'on' }, async () => {
+      const t = world();
+      const result = await t.tools.execute('propose_rearrange', two({ unsupported: ['in the corner'] }), 'owner', undefined, turn);
+      expect(result.is_error).toBeUndefined();
+      expect(result.placement).toEqual({
+        kind: 'rearrange', designId, designVersion: 4, products: [], note: 'table closer to the lamp, lamp next to the table',
+        planProposal: {
+          designId, designVersion: 4, userRequest: turn.userRequest, unsupported: ['in the corner'],
+          actions: [
+            { id: 'a1', targetId: 'table-1', mode: 'move', destination: [{ kind: 'closer', referenceId: 'lamp-1', amount: 'little' }] },
+            { id: 'a2', targetId: 'lamp-1', mode: 'achieve', destination: [{ kind: 'near', referenceId: 'table-1' }], dependsOn: ['a1'] },
+          ],
+        },
+      });
+    });
+  });
+
+  it('ambiguity and missing items use the existing error codes and never fall back to a card', async () => {
+    await withEnv({ AI_TARGETED_MOVE: '1', AI_ACTION_PLAN_EXECUTOR: 'on' }, async () => {
+      const t = world();
+      const ambiguous = await t.tools.execute('propose_rearrange', two({ actions: [
+        { target: { category: 'berjer', selector: 'only' }, mode: 'move', destination: [{ kind: 'displacement', direction: 'west', distanceM: 0.5 }] }, two().actions[1]] }), 'owner', undefined, turn);
+      expect(ambiguous.is_error).toBe(true);
+      expect(ambiguous.placement).toBeUndefined();
+      expect(decode(ambiguous.content)).toMatchObject({ error: 'ITEM_AMBIGUOUS', action: 1 });
+      const missing = await t.tools.execute('propose_rearrange', two({ actions: [{ ...two().actions[0], target: { category: 'yatak', selector: 'only' } }, two().actions[1]] }), 'owner', undefined, turn);
+      expect(decode(missing.content)).toMatchObject({ error: 'TARGET_NOT_FOUND', action: 1 });
+      const unresolvedSlot = await t.tools.execute('propose_rearrange', two({ actions: [{ ...two().actions[0], references: undefined }, two().actions[1]] }), 'owner', undefined, turn);
+      expect(decode(unresolvedSlot.content)).toMatchObject({ error: 'DESTINATION_SLOT_UNRESOLVED', action: 1 });
+    });
+  });
+
+  it('never downgrades: actions mixed with legacy fields, a missing user message, bad links and duplicate targets are tool errors', async () => {
+    await withEnv({ AI_TARGETED_MOVE: '1', AI_ACTION_PLAN_EXECUTOR: 'on' }, async () => {
+      const t = world();
+      for (const legacy of [{ moveTargets: [{ category: 'sehpa', selector: 'only' }] }, { moveItemIds: ['table-1'] }, { followUp: { mode: 'more' } }, { destination: [{ kind: 'near', ref: 'ref1' }] }]) {
+        const result = await t.tools.execute('propose_rearrange', two(legacy), 'owner', undefined, turn);
+        expect(result.placement, JSON.stringify(legacy)).toBeUndefined();
+        expect(result.is_error).toBe(true);
+      }
+      expect(decode((await t.tools.execute('propose_rearrange', two(), 'owner')).content)).toMatchObject({ error: 'USER_REQUEST_REQUIRED' });
+      const badLink = await t.tools.execute('propose_rearrange', two({ actions: [{ ...two().actions[0], dependsOn: [1] }, two().actions[1]] }), 'owner', undefined, turn);
+      expect(decode(badLink.content)).toMatchObject({ error: 'ACTION_LINK_INVALID' });
+      const dup = await t.tools.execute('propose_rearrange', two({ actions: [two().actions[0], { ...two().actions[0] }] }), 'owner', undefined, turn);
+      expect(decode(dup.content)).toMatchObject({ error: 'ACTION_TARGET_DUPLICATE' });
+      expect(decode((await t.tools.execute('propose_rearrange', { designId, unsupported: ['x'] }, 'owner', undefined, turn)).content)).toMatchObject({ error: 'UNSUPPORTED_NEEDS_ACTIONS' });
+    });
+  });
+
+  it('the veto is the user\'s own words: a stop cue vetoes; a number belongs to SOME action (checked over the union), a wrong one is refused', async () => {
+    await withEnv({ AI_TARGETED_MOVE: '1', AI_ACTION_PLAN_EXECUTOR: 'on' }, async () => {
+      const t = world();
+      const stop = await t.tools.execute('propose_rearrange', two(), 'owner', undefined, { userRequest: 'Do not move the table, just look at the lamp.' });
+      expect(decode(stop.content)).toMatchObject({ error: 'PROHIBITED_BY_USER' });
+      const metric = (d: number) => two({ actions: [
+        { target: { category: 'sehpa', selector: 'only' }, mode: 'move', destination: [{ kind: 'displacement', direction: 'west', distanceM: d }] },
+        { target: { category: 'lambader', selector: 'only' }, mode: 'achieve', references: [{ category: 'sehpa', selector: 'only' }], destination: [{ kind: 'near', ref: 'ref1' }], dependsOn: [1] }] });
+      const words = { userRequest: 'Move the coffee table 50 cm west and put the lamp next to the table.' };
+      expect((await t.tools.execute('propose_rearrange', metric(0.5), 'owner', undefined, words)).placement).toBeDefined();
+      expect(decode((await t.tools.execute('propose_rearrange', metric(0.8), 'owner', undefined, words)).content)).toMatchObject({ error: 'CONTRADICTORY' });
+    });
+  });
+});
+

@@ -2,13 +2,14 @@ import { create } from 'zustand';
 import type { SceneDocument } from '@keyif/scene-schema';
 import { readChatResume, writeChatResume } from '../../assistant/chatResume';
 import type { MoveFact } from '../ai/intentOutcome';
-import type { CanonicalClause } from '../ai/ai.types';
+import type { CanonicalClause, PlanProposalWire } from '../ai/ai.types';
+import type { PlanView } from '../ai/planView';
 
 export type AiPanelView = 'home' | 'chat' | 'proposal';
 /** `cardId` is the id of the chat message that holds the card (one card per message); wall-paint, opening, place and rearrange results are keyed by it so a later identical card starts pending. */
 export type ChatPlacementIntent = { userId: string; designId: string; cardId?: string } & (
   | { kind: 'place'; productIds: string[]; note?: string }
-  | { kind: 'rearrange'; designVersion?: number; arrangeVariant?: 'different'; productIds?: string[]; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string; moveReferenceItemIds?: [string, string]; seatingIntent?: 'tv' | 'conversation'; destinationHint?: { kind: string; referenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number }; canonicalDestination?: CanonicalClause[]; userRequest?: string; extraConstraints?: string[]; keepItemIds?: string[] }
+  | { kind: 'rearrange'; designVersion?: number; arrangeVariant?: 'different'; productIds?: string[]; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string; moveReferenceItemIds?: [string, string]; seatingIntent?: 'tv' | 'conversation'; destinationHint?: { kind: string; referenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number }; canonicalDestination?: CanonicalClause[]; userRequest?: string; extraConstraints?: string[]; keepItemIds?: string[]; /** S2.3: a coordinated multi-action plan (untrusted; sent as `plan`). */ planProposal?: PlanProposalWire }
   | { kind: 'replace'; itemId: string; productId: string }
   | { kind: 'opening_product'; openingId: string; productId: string }
   | { kind: 'remove'; itemIds: string[] }
@@ -18,10 +19,10 @@ export type ChatPlacementIntent = { userId: string; designId: string; cardId?: s
 export type ReplaceOutcome =
   | { status: 'applying' }
   /** `note` / `moves` (S1.2): what the move achieved, told under the result ('reduced': less than asked; 'done': a satisfied move). */
-  | { status: 'applied'; itemId: string; before: SceneDocument | null; after: SceneDocument | null; note?: 'reduced' | 'done'; moves?: MoveFact[] }
+  | { status: 'applied'; itemId: string; before: SceneDocument | null; after: SceneDocument | null; note?: 'reduced' | 'done'; moves?: MoveFact[]; /** S2.3: the plan's requested and measured actions. */ plan?: PlanView }
   /** S1.2 partial result: the proposal is shown as a preview in the room and waits for Approve (one undo step) or Reject (nothing changes). */
-  | { status: 'preview'; moves: MoveFact[] }
-  | { status: 'failed'; reason: string };
+  | { status: 'preview'; moves: MoveFact[]; plan?: PlanView }
+  | { status: 'failed'; reason: string; plan?: PlanView };
 export const replaceKey = (designId: string, itemId: string, productId: string) => `${designId}:${itemId}:${productId}`;
 /** The result key of a remove card: the design and the (sorted) ids it removes, so two cards for the same items share one result. */
 export const removeKey = (designId: string, itemIds: readonly string[]) => `remove:${designId}:${[...itemIds].sort().join(',')}`;

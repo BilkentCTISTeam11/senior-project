@@ -568,7 +568,7 @@ export const useAiStore = create<AiState>()((set, get) => {
             // A chat targeted move is per request: any other form edit drops it (the chat intent sets it with its own patch).
             moveItemIds: undefined,
             arrangeVariant: undefined, moveReferenceItemId: undefined, moveReferenceItemIds: undefined,
-            seatingIntent: undefined, destinationHint: undefined, canonicalDestination: undefined, userRequest: undefined, extraConstraints: undefined, keepItemIds: undefined,
+            seatingIntent: undefined, destinationHint: undefined, canonicalDestination: undefined, userRequest: undefined, extraConstraints: undefined, keepItemIds: undefined, planProposal: undefined,
             viewHeadingRad: undefined,
             ...patch,
           },
@@ -676,6 +676,16 @@ export const useAiStore = create<AiState>()((set, get) => {
       const ed = editor();
       if (!proposal || !ed.scene) return { ok: false, reason: 'editor.ai.blocked' };
       const intentStatus = proposal.intentOutcome?.status;
+      // S2.3: a coordinated plan is applied only when the server called it applicable for the exact saved version the editor still shows.
+      // `satisfied` follows the normal policy; `partial` (or anything that asks for approval) needs the approval of this exact preview;
+      // `unsafe` and every refusal have no applicable scene and are never applied, whatever else the response says.
+      const plan = proposal.plan;
+      if (plan) {
+        // satisfied = `applicable`; partial = `requiresApproval` with `applicable: false` (the preview scene is carried, the user must approve it).
+        const satisfied = plan.outcome === 'satisfied' && plan.applicable && (!plan.requiresApproval || approvedPartialIntent === true);
+        const approvable = plan.outcome === 'partial' && plan.requiresApproval && approvedPartialIntent === true;
+        if ((!satisfied && !approvable) || plan.baseVersion !== ed.version) return { ok: false, reason: 'editor.ai.blocked' };
+      }
       if (intentStatus === 'recovery_needed' || intentStatus === 'unsupported' || intentStatus === 'infeasible'
         || intentStatus === 'unresolved' || (intentStatus === 'partial' && approvedPartialIntent !== true)) {
         return { ok: false, reason: 'editor.ai.blocked' };
@@ -822,7 +832,7 @@ export const useAiStore = create<AiState>()((set, get) => {
         phase: 'idle',
         applied: null,
         proposal: null,
-        form: { ...s.form, mode: 'PLACE_ONLY', moveConsent: false, moveItemIds: undefined, arrangeVariant: undefined, moveReferenceItemId: undefined, moveReferenceItemIds: undefined, seatingIntent: undefined, destinationHint: undefined, canonicalDestination: undefined, userRequest: undefined, extraConstraints: undefined, keepItemIds: undefined, pins: unique.slice(0, PIN_MAX) },
+        form: { ...s.form, mode: 'PLACE_ONLY', moveConsent: false, moveItemIds: undefined, arrangeVariant: undefined, moveReferenceItemId: undefined, moveReferenceItemIds: undefined, seatingIntent: undefined, destinationHint: undefined, canonicalDestination: undefined, userRequest: undefined, extraConstraints: undefined, keepItemIds: undefined, planProposal: undefined, pins: unique.slice(0, PIN_MAX) },
       }));
     },
 

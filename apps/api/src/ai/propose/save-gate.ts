@@ -1,4 +1,5 @@
-import type { PlacementIssue, ValidationResult } from '@keyif/scene-engine';
+import { appendLayoutVolumeIssues, isUnsafeLayoutIssue, type PlacementIssue, type ProductDims, type ValidationResult } from '@keyif/scene-engine';
+import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 
 /**
  * The final save gate of a proposal scene (S1 hard check): zero BLOCK issues and zero unreachable openings. Shared by the proposal
@@ -25,4 +26,20 @@ export function finalSaveGate(g: SaveGateInput): SaveGateResult {
     blocks,
     unreachableOpeningIds,
   };
+}
+
+/**
+ * S2.3 A2: the physical-safety gate of a plan result = `finalSaveGate` AND no issue the shared solver policy treats as unsafe
+ * (`isUnsafeLayoutIssue`: BLOCK plus warnings such as ITEM_OVERLAP), after the same cross-anchor volume supplement the solver applies
+ * (`appendLayoutVolumeIssues`). Inherited issues count: a scene with a fixed overlap is not collision-free. `finalSaveGate` and the S1
+ * pipeline are unchanged.
+ */
+export function finalPhysicalSafetyGate(
+  g: SaveGateInput & { scene: SceneDocument; room: RoomDocument; products: ReadonlyMap<string, ProductDims> },
+): SaveGateResult & { unsafeWarnings: PlacementIssue[] } {
+  const base = finalSaveGate(g);
+  const unsafe = g.validation.issues.filter(isUnsafeLayoutIssue);
+  appendLayoutVolumeIssues(g.scene, g.products, g.room.floorPolygon, unsafe);
+  const unsafeWarnings = unsafe.filter(issue => !base.blocks.includes(issue));
+  return { ...base, passed: base.passed && unsafeWarnings.length === 0, unsafeWarnings };
 }

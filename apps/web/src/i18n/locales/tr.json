@@ -9651,6 +9651,76 @@
       "placeQuota": "Planındaki ürün sınırı aşılacağı için yerleştirilemedi.",
       "placeBlocked": "Bu yerleşim odaya uymuyor (çakışma ya da geçiş sorunu). Farklı bir istekle tekrar dene.",
       "staleMoveCard": "Bu taşıma önerildikten sonra tasarım değişti. Taşıma isteğini yeniden yaz.",
+      "plan": {
+        "title": "Koordineli taşıma",
+        "placed": "Koordineli taşıma tek adımda odaya uygulandı. Geri alabilirsin.",
+        "partialAsk": "İsteğinin yalnızca bir kısmı karşılanabildi. Bu önizlemeyi tek adım olarak uygulamak için onayla, odayı olduğu gibi bırakmak için reddet.",
+        "requirements": "Koşullar: {{met}} sağlandı, {{unmet}} sağlanamadı",
+        "unsupported": "Uygulanmadı (ifade edilemedi): {{items}}",
+        "moved": "{{distance}} taşındı",
+        "unchanged": "Yerinde kaldı",
+        "mode": {
+          "move": "taşı",
+          "achieve": "ulaştır",
+          "maintain": "koru"
+        },
+        "status": {
+          "satisfied": "Sağlandı",
+          "unmet": "Sağlanamadı"
+        },
+        "clause": {
+          "closer": "{{ref}} öğesine daha yakın",
+          "farther": "{{ref}} öğesinden daha uzak",
+          "near": "{{ref}} öğesinin yanı",
+          "between": "{{ref}} ile {{other}} arası",
+          "distance": "{{ref}} öğesine {{distance}}",
+          "displacement": "{{distance}} {{direction}}",
+          "other": "yeni konum"
+        },
+        "outcome": {
+          "partial": "İstenen taşımaların yalnızca bir kısmı yapılabildi.",
+          "infeasible": "İstenen taşımaların hepsi bu odada yapılamaz. Mobilyaların yerinde kaldı.",
+          "not_found": "İstenen konumları karşılayan bir yerleşim bulunamadı. Mobilyaların yerinde kaldı.",
+          "budget_exhausted": "Arama sınırı içinde istenen konumları karşılayan bir yerleşim bulunamadı. Mobilyaların yerinde kaldı.",
+          "unsupported": "İsteğin bir kısmı henüz değerlendirilemiyor, bu yüzden hiçbir şey taşınmadı. Mobilyaların yerinde kaldı.",
+          "contradictory": "İstenen taşımalar birbiriyle çelişiyor, bu yüzden hiçbir şey taşınmadı. Mobilyaların yerinde kaldı.",
+          "unresolved": "Hangi eşyaları veya konumları kastettiğini çözemedim, bu yüzden hiçbir şey taşınmadı. Mobilyaların yerinde kaldı.",
+          "stale": "Bu plan önerildikten sonra tasarım değişti. Taşımaları yeniden iste.",
+          "rejected": "Plan reddedildi, bu yüzden hiçbir şey taşınmadı. Mobilyaların yerinde kaldı.",
+          "unsafe": "Sonuç güvenli olmazdı (örneğin üst üste binme veya kapanan bir geçiş), bu yüzden uygulanamaz. Mobilyaların yerinde kaldı."
+        },
+        "reason": {
+          "GENERIC": "Plan uygulanamadı. Mobilyaların yerinde kaldı.",
+          "STALE_REVISION": "Bu plan önerildikten sonra tasarım değişti. Taşımaları yeniden iste.",
+          "STALE": "Bu plan önerildikten sonra tasarım değişti. Taşımaları yeniden iste.",
+          "CONTRADICTORY_ACTIONS": "İstenen taşımalar birbiriyle çelişiyor, bu yüzden hiçbir şey taşınmadı.",
+          "UNSUPPORTED_OPERATION": "İsteğin bir kısmı henüz değerlendirilemiyor, bu yüzden hiçbir şey taşınmadı.",
+          "UNRESOLVED_ACTION": "İstediğin taşımalardan birini çözemedim, bu yüzden hiçbir şey taşınmadı.",
+          "AMBIGUOUS_REFERENCE": "Adını verdiğin eşyalardan biri belirsiz, bu yüzden hiçbir şey taşınmadı. Hangisini kastettiğini söyle.",
+          "MISSING_REFERENCE": "Taşımalardan birinin yanına gideceği eşya belli değil, bu yüzden hiçbir şey taşınmadı. Eşyayı belirt.",
+          "BINDING": "Plan isteğinle karşılaştırılamadı, bu yüzden hiçbir şey taşınmadı.",
+          "POLICY": "Plan yerleştirme kurallarına uymuyor, bu yüzden hiçbir şey taşınmadı.",
+          "INVALID_BUDGET": "Plan için arama yapılamadı, bu yüzden hiçbir şey taşınmadı.",
+          "UNSAFE_BASELINE": "Oda, bu planın güvenle başlayabileceği durumda değil, bu yüzden hiçbir şey taşınmadı.",
+          "POST_SAVE_GATE": "Sonuç bir geçişi veya açıklığı kapatırdı, bu yüzden uygulanamaz.",
+          "POST_PHYSICAL_SAFETY": "Sonuç fiziksel olarak güvenli olmazdı (örneğin üst üste binme), bu yüzden uygulanamaz.",
+          "POST_PRODUCT_RULES": "Sonuç bir ürün yerleştirme kuralını bozuyor, bu yüzden uygulanamaz.",
+          "POST_LEDGER": "Sonuç istediklerinin hepsiyle uyuşmadı, bu yüzden uygulanamaz.",
+          "PLAN_SHADOW": "Koordineli taşımalar test ediliyor ve henüz odalara uygulanmıyor. Mobilyaların yerinde kaldı.",
+          "INVALID_PLAN": "Plan geçerli değil, bu yüzden hiçbir şey taşınmadı.",
+          "DUPLICATE_ID": "Plan geçerli değil, bu yüzden hiçbir şey taşınmadı."
+        },
+        "error": {
+          "PLAN_EXECUTOR_DISABLED": "Koordineli taşımalar henüz kullanılamıyor. Mobilyaların yerinde kaldı.",
+          "PLAN_VETO": "Plan söylediğin bir şeye aykırı (örneğin taşıma dediğin bir eşya), bu yüzden hiçbir şey taşınmadı.",
+          "PLAN_INVALID": "Plan geçerli değil, bu yüzden hiçbir şey taşınmadı.",
+          "PLAN_ITEM_UNKNOWN": "Eşyalardan biri artık tasarımda yok, bu yüzden hiçbir şey taşınmadı.",
+          "PLAN_DESIGN_MISMATCH": "Bu plan başka bir tasarıma ait, bu yüzden hiçbir şey taşınmadı.",
+          "PLAN_FIELD_FORBIDDEN": "Plan geçerli değil, bu yüzden hiçbir şey taşınmadı.",
+          "PLAN_EXCLUSIVE": "Plan geçerli değil, bu yüzden hiçbir şey taşınmadı.",
+          "PLAN_NEEDS_MOVE_CONSENT": "Plan, eşyaları taşımak için onayına ihtiyaç duyuyor, bu yüzden hiçbir şey taşınmadı."
+        }
+      },
       "placeTimeout": "Yerleştirme beklenenden uzun sürdü. Tekrar dene.",
       "placeHint": "Onaylarsan en uygun yere hemen yerleştirilir; beğenmezsen geri alabilirsin.",
       "intentUnsupported": "İstenen konum değerlendirilemedi. Eşyalar yerinde kaldı.",

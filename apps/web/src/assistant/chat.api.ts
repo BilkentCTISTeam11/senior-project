@@ -1,7 +1,7 @@
 import { useAuthStore } from '../auth/auth.store';
 import { api, ApiError } from '../api/client';
 import { purgeAllResume } from '../editor/ai/aiResume';
-import type { CanonicalClause } from '../editor/ai/ai.types';
+import type { CanonicalClause, PlanProposalWire } from '../editor/ai/ai.types';
 
 export type ChatMode = 'auto' | 'fast' | 'balanced' | 'strong';
 export interface ProductCard {
@@ -59,7 +59,7 @@ export interface RemoveItemCard { itemId: string; name: string; image: string | 
 export type Placement =
   /** `quantity` (2..12) is how many of a product the card places; absent means one. */
   | { designId: string; kind?: 'place'; products: Array<ProductCard & { quantity?: number }>; note?: string }
-  | { designId: string; kind: 'rearrange'; designVersion?: number; arrangeVariant?: 'different'; products: Array<ProductCard & { quantity?: number }>; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string; /** S1.2.1: the two fixed items of a between request (instead of moveReferenceItemId). */ moveReferenceItemIds?: [string, string]; seatingIntent?: 'auto' | 'tv' | 'conversation'; /** S1.3: where the chat tool resolved the destination (follow-ups); passed on to the proposal as is. */ destinationHint?: { kind: string; referenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number }; /** S1.4: the CANONICAL destination (1-2 engine clauses, item ids of fixed items) the chat tool resolved; passed on to the proposal as is. */ canonicalDestination?: CanonicalClause[]; /** S1.4: the user's own chat message that asked for the move, verbatim. */ userRequest?: string; /** S1.4: constraints the model could not express as a clause. */ extraConstraints?: string[]; /** S1.3: items the user said not to move. */ keepItemIds?: string[] }
+  | { designId: string; kind: 'rearrange'; designVersion?: number; arrangeVariant?: 'different'; products: Array<ProductCard & { quantity?: number }>; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string; /** S1.2.1: the two fixed items of a between request (instead of moveReferenceItemId). */ moveReferenceItemIds?: [string, string]; seatingIntent?: 'auto' | 'tv' | 'conversation'; /** S1.3: where the chat tool resolved the destination (follow-ups); passed on to the proposal as is. */ destinationHint?: { kind: string; referenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number }; /** S1.4: the CANONICAL destination (1-2 engine clauses, item ids of fixed items) the chat tool resolved; passed on to the proposal as is. */ canonicalDestination?: CanonicalClause[]; /** S1.4: the user's own chat message that asked for the move, verbatim. */ userRequest?: string; /** S1.4: constraints the model could not express as a clause. */ extraConstraints?: string[]; /** S1.3: items the user said not to move. */ keepItemIds?: string[]; /** S2.3: the coordinated multi-action plan this card asks for (untrusted; the server rebuilds the authority). */ planProposal?: PlanProposalWire }
   | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string; current?: ReplaceCurrent }
   /** `walls` are 1-based wall numbers as the editor shows them ("Duvar n"); `allWalls` repaints every wall. */
   | { designId: string; kind: 'wall_finish'; walls: number[]; allWalls: boolean; requestedHex: string | null; paint: WallFinishPaint }

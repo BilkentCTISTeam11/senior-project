@@ -286,3 +286,20 @@ describe('AI_TARGETED_EXECUTOR', () => {
     expect(validateEnv(production).AI_TARGETED_EXECUTOR).toBe('off');
   });
 });
+
+describe('AI_ACTION_PLAN_EXECUTOR (S2.3)', () => {
+  it.each([[undefined, 'off'], ['', 'off'], [' Shadow ', 'shadow'], [' ON ', 'on']])('normalizes %j to %s', (raw, mode) => {
+    expect(validateEnv({ ...BASE, AI_ACTION_PLAN_EXECUTOR: raw }).AI_ACTION_PLAN_EXECUTOR).toBe(mode);
+  });
+
+  it('rejects an invalid mode at startup and names the setting', () => {
+    expect(() => validateEnv({ ...BASE, AI_ACTION_PLAN_EXECUTOR: 'active' })).toThrow("AI_ACTION_PLAN_EXECUTOR must be one of off|shadow|on (got 'active')");
+  });
+
+  it('allows off and shadow in production and forbids on', () => {
+    const production = { ...BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'k'.repeat(32) };
+    for (const mode of ['off', 'shadow']) expect(validateEnv({ ...production, AI_ACTION_PLAN_EXECUTOR: mode }).AI_ACTION_PLAN_EXECUTOR).toBe(mode);
+    expect(() => validateEnv({ ...production, AI_ACTION_PLAN_EXECUTOR: ' On ' })).toThrow('AI_ACTION_PLAN_EXECUTOR=on is dev/test only');
+    for (const env of ['development', 'test']) expect(validateEnv({ ...BASE, NODE_ENV: env, AI_ACTION_PLAN_EXECUTOR: 'on' }).AI_ACTION_PLAN_EXECUTOR).toBe('on');
+  });
+});

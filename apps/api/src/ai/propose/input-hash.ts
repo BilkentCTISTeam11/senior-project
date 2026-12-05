@@ -51,6 +51,8 @@ export interface ProposalHashInput {
   keepItemIds?: readonly string[];
   /** S1.2: the camera heading of a view-relative targeted move (rounded to 1e-3); absent hashes exactly as before. */
   viewHeadingRad?: number;
+  /** S2.3: the coordinated multi-action plan proposal exactly as the DTO carried it (canonical JSON); absent hashes exactly as before. */
+  plan?: object;
 }
 
 /**
@@ -83,6 +85,7 @@ export function proposalInputHash(input: ProposalHashInput): string {
     ...(input.moveItemIds?.length && input.extraConstraints?.length ? { extraConstraints: [...input.extraConstraints] } : {}),
     ...(input.moveItemIds?.length && input.keepItemIds?.length ? { keepItemIds: [...input.keepItemIds].sort() } : {}),
     ...(input.moveItemIds?.length && input.viewHeadingRad !== undefined ? { viewHeadingRad: Math.round(input.viewHeadingRad * 1000) / 1000 } : {}),
+    ...(input.plan ? { plan: input.plan, ...(input.viewHeadingRad !== undefined ? { viewHeadingRad: Math.round(input.viewHeadingRad * 1000) / 1000 } : {}) } : {}),
   };
   return createHash('sha256').update(canonicalJson(body)).digest('hex');
 }

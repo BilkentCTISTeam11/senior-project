@@ -273,6 +273,13 @@ export const envSchema = z.object({
    * flags above, `on` is allowed in production (it is the production execution path for structured destinations); nothing enables it by default.
    */
   AI_TARGETED_EXECUTOR: strictModeFlag('AI_TARGETED_EXECUTOR', ['off', 'shadow', 'on'], 'off'),
+  /**
+   * S2.3 coordinated multi-action plan executor (apps/api/src/ai/propose/plan-proposal.ts): `off` (default; the chat tool does not
+   * advertise `actions` and `POST .../ai/propose` refuses a `plan` with 400 PLAN_EXECUTOR_DISABLED, no fallback), `shadow` (the plan
+   * is validated and executed on the server and the trace observed, but the response carries no scene) or `on` (the plan result is
+   * returned). Strict: any other value fails startup. `on` is NOT allowed when NODE_ENV=production in S2.3 (dev / test only).
+   */
+  AI_ACTION_PLAN_EXECUTOR: strictModeFlag('AI_ACTION_PLAN_EXECUTOR', ['off', 'shadow', 'on'], 'off'),
 
   /**
    * Worker threads that run the AI layout solver off the API event loop. Unset or empty = max(1, min(2, CPUs - 1)) (computed by
@@ -306,6 +313,9 @@ export const envSchema = z.object({
   }
   if (env.NODE_ENV === 'production' && env.AI_HIERARCHICAL_LAYOUT === 'experimental') {
     ctx.addIssue({ code: 'custom', path: ['AI_HIERARCHICAL_LAYOUT'], message: 'AI_HIERARCHICAL_LAYOUT=experimental is dev/bench only' });
+  }
+  if (env.NODE_ENV === 'production' && env.AI_ACTION_PLAN_EXECUTOR === 'on') {
+    ctx.addIssue({ code: 'custom', path: ['AI_ACTION_PLAN_EXECUTOR'], message: "AI_ACTION_PLAN_EXECUTOR=on is dev/test only and is not allowed when NODE_ENV=production (use off or shadow)" });
   }
   if (env.NODE_ENV === 'production' && env.AI_GLOBAL_LAYOUT_SCORE === 'experimental') {
     ctx.addIssue({ code: 'custom', path: ['AI_GLOBAL_LAYOUT_SCORE'], message: "AI_GLOBAL_LAYOUT_SCORE=experimental is dev/bench only and is not allowed when NODE_ENV=production (use off or shadow)" });

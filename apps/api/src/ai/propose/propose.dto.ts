@@ -8,6 +8,7 @@ import { NOTE_LOCALES, type NoteLocale } from './stages/notes';
 import { SEATING_INTENTS, type SeatingIntent } from './seating-group';
 import { CANONICAL_DESTINATION_MAX, EXTRA_CONSTRAINTS_MAX, MOVE_ITEM_IDS_MAX, USER_REQUEST_MAX } from './targeted-move';
 import { BRIEF_IMAGE_MAX_BASE64_LENGTH } from './brief-images';
+import { PlanProposalSchema, type PlanProposal } from './plan-proposal';
 import { COMPARATIVE_AMOUNTS, DestinationSchema, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, type ComparativeAmount, type DisplacementDirection, type DisplacementFrame, type SpatialDestination } from '@keyif/scene-engine';
 
 export class PriceBandDto {
@@ -91,6 +92,11 @@ export class ProposeDto {
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MOVE_ITEM_IDS_MAX) @ArrayUnique() @IsString({ each: true }) @Length(1, 128, { each: true }) keepItemIds?: string[];
   @ApiPropertyOptional({ description: 'S1.2: the camera\'s floor-projected look direction when the request was made, radians (the angle convention of an item\'s rotationY: forward = (sin t, cos t) in plan x/z; the viewer\'s right hand is (-cos t, sin t)). Only for a PLACE_ONLY targeted move with a view-relative direction ("a bit to the left"); without it that direction is reported unsupported, never guessed.' })
   @IsOptional() @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(-1000) @Max(1000) viewHeadingRad?: number;
+  @ApiPropertyOptional({ description: 'S2.3: a coordinated multi-action plan proposal from a chat card (real item ids, structured destinations, an explicit mode per action; at most 8 actions). UNTRUSTED: the server rebuilds the whole authority (requirements, keep rows, prohibitions, scope, validation, binding) from this and the saved scene; any client-sent validation, authority, scope, binding or digest field is refused. Not together with moveItemIds / canonicalDestination / destinationHint / pinnedProductIds. Needs PLACE_ONLY with allowMoveManual and env AI_ACTION_PLAN_EXECUTOR.' })
+  @Transform(({ obj }: { obj: Record<string, unknown> }) => obj.plan)
+  @IsOptional() @IsObject()
+  @ValidateBy({ name: 'planProposal', validator: { validate: (value: unknown) => PlanProposalSchema.safeParse(value).success } })
+  plan?: PlanProposal;
 }
 
 export class AppliedDto {

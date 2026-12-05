@@ -5,6 +5,7 @@ import { useEditorStore } from '../editor/editor.store';
 import { useAiPanelStore } from '../editor/ai-panel/ai-panel.store';
 import { markUndone } from '../editor/ai-panel/interactionLog';
 import { describeDone, describePartial, describeReduced } from '../editor/ai/intentOutcome';
+import { PlanSummary } from './PlanSummary';
 import { ctaPrimary, ctaText } from './styles';
 
 /**
@@ -57,6 +58,7 @@ export function ApplyFooter({ outcomeKey, designId, cta, hint, applyingKey, done
       {applied.note && applied.moves && applied.moves.length > 0 && (
         <p data-testid={`${testId}-move-note`} className="mt-2 text-xs text-ink-700">{(applied.note === 'reduced' ? describeReduced : describeDone)(t, i18n.language, applied.moves)}</p>
       )}
+      {applied.plan && <PlanSummary view={applied.plan} />}
       {undo && !undoable && <p data-testid={`${testId}-undo-reason`} className="mt-2 text-xs text-ink-700">{t(inEditor ? 'assistant.design.undoStale' : 'assistant.design.undoInEditor')}</p>}
     </div>
   );
@@ -64,8 +66,9 @@ export function ApplyFooter({ outcomeKey, designId, cta, hint, applyingKey, done
     <div className="mt-3" data-testid={`${testId}-preview`}>
       <p role="status" data-testid={`${testId}-partial`} className="flex items-start gap-2 rounded-lg border border-warning-600/30 bg-warning-600/10 p-3 text-sm font-medium text-warning-800">
         <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-        <span>{describePartial(t, i18n.language, outcome.moves)}</span>
+        <span>{outcome.plan ? t('assistant.design.plan.partialAsk') : describePartial(t, i18n.language, outcome.moves)}</span>
       </p>
+      {outcome.plan && <PlanSummary view={outcome.plan} />}
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" data-testid={`${testId}-approve`} className={`${ctaPrimary} w-full sm:w-auto`} onClick={() => onDecide(true)}>{t('assistant.design.partialApprove')}</button>
         <button type="button" data-testid={`${testId}-reject`} className={`${ctaText} min-h-11`} onClick={() => onDecide(false)}>{t('assistant.design.partialReject')}</button>
@@ -81,6 +84,7 @@ export function ApplyFooter({ outcomeKey, designId, cta, hint, applyingKey, done
           <span>{t(outcome.reason)}</span>
         </p>
       )}
+      {outcome?.status === 'failed' && outcome.plan && <PlanSummary view={outcome.plan} showReason={false} />}
       <p className="my-3 text-xs text-ink-700">{hint}</p>
       <div role="status" className="sr-only">{applying ? t(applyingKey) : ''}</div>
       {skeleton && applying && <div aria-hidden data-testid={`${testId}-skeleton`} className="mb-3 space-y-2"><div className="h-3 w-3/4 rounded bg-ink-100 motion-safe:animate-pulse" /><div className="h-3 w-1/2 rounded bg-ink-100 motion-safe:animate-pulse" /></div>}

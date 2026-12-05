@@ -1,6 +1,6 @@
 import type { ProductDims, SpatialDestination } from '@keyif/scene-engine';
 import { RoomDocumentSchema, emptyScene, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { authoritativeIntentOf, type AuthoritativeIntent } from '../../../src/ai/propose/authoritative-intent';
+import { authoritativeIntentOf, type AuthoritativeIntent, type MovementMode } from '../../../src/ai/propose/authoritative-intent';
 import { validateActionPlan, type ActionPlanContext } from '../../../src/ai/propose/action-plan';
 import { arrangeIntentOf } from '../../../src/ai/propose/arrange-intent';
 import { completenessOf, preservationPolicyOf } from '../../../src/ai/propose/candidate-pool';
@@ -122,6 +122,11 @@ export function contextOf(c: PlanCase): ActionPlanContext {
 // -- authoring helpers -----------------------------------------------------------------------------------------------------------------------
 export const intent = (id: string, target: string, brief: string, ...clauses: SpatialDestination[]): AuthorityEntry =>
   ({ id, intent: authoritativeIntentOf({ brief, moveItemIds: [target], canonicalDestination: clauses }) });
+
+/** S2.3 A1: declares the movement mode of every destination requirement of an authority entry (absent = 'move'). */
+export const withMode = (entry: AuthorityEntry, mode: MovementMode): AuthorityEntry => ({
+  ...entry, intent: { ...entry.intent, requirements: entry.intent.requirements.map(r => ('clause' in r ? { ...r, mode } : r)) },
+});
 
 export function move(authority: readonly AuthorityEntry[], id: string, intentId: string, extra: { dependsOn?: string[]; jointWith?: string[] } = {}): object {
   const entry = authority.find(a => a.id === intentId)!;
@@ -405,7 +410,7 @@ const sofaTv = (tvX: number): ItemSpec[] => [
   cases.push({
     id: 'P14-budget-exhausted', title: 'the hard two-chair squeeze with a 1-evaluation budget (wall clock effectively unlimited): budget_exhausted, scene untouched', covers: [14],
     requestTr: 'İki berjeri de kanepe ile TV arasına koy.', requestEn: 'Put both armchairs between the sofa and the TV.',
-    room: RA, authority, expected: 'budget_exhausted', budget: { maxSceneEvaluations: 1, maxMs: 600_000 }, determinism: true,
+    room: RA, authority, expected: 'budget_exhausted', budget: { maxSceneEvaluations: 1, maxMs: 10_000 }, determinism: true,
     actions: [move(authority, 'move-a-chair', 'a-chair-intent'), move(authority, 'move-b-chair', 'b-chair-intent')],
     items: [...sofaTv(4.05), { id: 'chair-1', product: 'chair', x: 2.25, z: 1.5 }, { id: 'chair-2', product: 'chair', x: 3.25, z: 4.5 }, { id: 'lamp-1', product: 'lamp', x: 5.5, z: 4.5 }, { id: 'cabinet-1', product: 'cabinet', x: 5.3, z: 1.4 }],
     alternative: { 'chair-1': { x: 2.25, z: 3.0 }, 'chair-2': { x: 3.25, z: 3.0 } },

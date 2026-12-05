@@ -18,7 +18,7 @@
 import { create } from 'zustand';
 import type { SceneDocument } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
-import type { AiIntentOutcome, CanonicalClause } from '../ai/ai.types';
+import type { AiIntentOutcome, CanonicalClause, PlanProposalWire } from '../ai/ai.types';
 
 export type OperationStatus = 'proposed' | 'previewing' | 'applied' | 'rejected' | 'undone';
 export interface InteractionOperation {
@@ -44,8 +44,22 @@ export interface InteractionContext {
 }
 /** What a rearrange card says about itself (the chat placement's move fields). */
 export interface DestinationHintLike { kind: string; referenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number }
+/**
+ * S2.3: one action of a coordinated plan in the operation group (client side only). The context the server reads has ONE operation per card
+ * (targets, references, the common kind, poses of every moved item); the per-action detail stays here so the card and the tests can read it.
+ */
+export interface PlanGroupAction {
+  actionId: string;
+  targetId: string;
+  referenceIds: string[];
+  kind?: string;
+  achievedM?: number;
+  afterPose?: { x: number; z: number; rotationY: number };
+}
 export interface CardMove {
   designId: string;
+  /** S2.3: the actions of a coordinated plan (one operation group; absent for a single targeted move). */
+  group?: readonly { actionId: string; targetId: string; referenceIds: readonly string[]; kind?: string }[];
   targetIds: readonly string[];
   referenceIds?: readonly string[];
   hint?: DestinationHintLike;
@@ -65,6 +79,8 @@ interface Entry {
   before: SceneDocument | null;
   after: SceneDocument | null;
   versionPending: boolean;
+  /** S2.3: the plan's per-action record (see `PlanGroupAction`). */
+  group?: PlanGroupAction[];
 }
 interface LogState {
   entries: Entry[];
@@ -126,9 +142,46 @@ const withMove = (op: InteractionOperation, move: CardMove | undefined): Interac
   ...(move.extraConstraints ? { extraConstraints: [...move.extraConstraints] } : {}),
 }, move.hint) : op;
 
+const REFERENCES_MAX = 4;
+/** The operation of a coordinated plan card: every action's target and reference, the kind when every action shares one. */
+function planMoveOf(designId: string, plan: PlanProposalWire): CardMove | null {
+  const targetIds = [...new Set(plan.actions.map((action) => action.targetId))];
+  if (targetIds.length === 0) return null;
+  const refsOf = (action: PlanProposalWire['actions'][number]) => [...new Set(action.destination.flatMap((clause) => [clause.referenceId, clause.otherReferenceId].filter((id): id is string => id !== undefined)))];
+  const group = plan.actions.map((action) => ({ actionId: action.id, targetId: action.targetId, referenceIds: refsOf(action), ...(bounded(action.destination[0]?.kind, 40) ? { kind: action.destination[0]!.kind } : {}) }));
+  const referenceIds = [...new Set(group.flatMap((action) => action.referenceIds))].filter((id) => !targetIds.includes(id)).slice(0, REFERENCES_MAX);
+  return { designId, targetIds, referenceIds, group };
+}
+
+/**
+ * S2.3: a plan card records ONE operation for all its actions. What one engine item reports (kind / direction / frame / distance of the
+ * FIRST item) cannot stand for several actions, so the operation keeps only what is common: the kind when every action shares it, the
+ * distance only for a single action. Each action's own kind, achievedM and final pose are kept in the group.
+ */
+function withGroup(entry: Entry, move: CardMove, outcome: AiIntentOutcome | undefined, after: SceneDocument | null): Entry {
+  if (!move.group) return entry;
+  const kinds = new Set(move.group.map((action) => action.kind));
+  const common = kinds.size === 1 ? [...kinds][0] : undefined;
+  const { kind: _kind, direction: _direction, frame: _frame, achievedM: _achievedM, amount: _amount, ...rest } = entry.op;
+  const single = move.group.length === 1 ? outcome?.items.find((item) => item.itemId === move.group![0]!.targetId) : undefined;
+  const op: InteractionOperation = { ...rest, ...(common ? { kind: common } : {}), ...(single && Number.isFinite(single.achievedM) ? { achievedM: single.achievedM } : {}) };
+  const group = move.group.map((action): PlanGroupAction => {
+    const item = outcome?.items.find((candidate) => candidate.itemId === action.targetId);
+    const pose = posesOf(after, [action.targetId])?.[action.targetId];
+    return { actionId: action.actionId, targetId: action.targetId, referenceIds: [...action.referenceIds], ...(action.kind ? { kind: action.kind } : {}),
+      ...(item && Number.isFinite(item.achievedM) ? { achievedM: item.achievedM } : {}), ...(pose ? { afterPose: pose } : {}) };
+  });
+  return { ...entry, op, group };
+}
+/** S2.3: the per-action record of a plan card's operation (undefined for a single targeted move or an unknown card). */
+export function operationGroupOf(key: string): readonly PlanGroupAction[] | undefined {
+  return useInteractionLog.getState().entries.find((entry) => entry.key === key)?.group?.map((action) => ({ ...action, referenceIds: [...action.referenceIds] }));
+}
+
 /** Shared by the chat receipt and editor execution so both record the same references and clauses. */
 export function cardMoveOf(card: {
   designId: string;
+  planProposal?: PlanProposalWire;
   moveItemIds?: readonly string[];
   moveReferenceItemId?: string;
   moveReferenceItemIds?: readonly string[];
@@ -136,6 +189,7 @@ export function cardMoveOf(card: {
   canonicalDestination?: readonly CanonicalClause[];
   extraConstraints?: readonly string[];
 }): CardMove | null {
+  if (card.planProposal) return planMoveOf(card.designId, card.planProposal);
   if (!card.moveItemIds?.length) return null;
   const referenceIds = card.canonicalDestination
     ? [...new Set(card.canonicalDestination.flatMap((clause) =>
@@ -154,13 +208,14 @@ export function markProposed(key: string, move: CardMove): void {
 }
 /** A partial result waits as a preview: nothing is changed in the scene yet. */
 export function markPreviewing(key: string, move: CardMove, outcome?: AiIntentOutcome): void {
-  upsert(key, move, (entry) => ({ ...entry, op: withOutcome(withMove({ ...entry.op, status: 'previewing' }, move), outcome) }));
+  upsert(key, move, (entry) => withGroup({ ...entry, op: withOutcome(withMove({ ...entry.op, status: 'previewing' }, move), outcome) }, move, outcome, null));
 }
 /** The move is applied; `before` / `after` are the editor scenes either side of the one undo step. */
 export function markApplied(key: string, move: CardMove, scenes: { before: SceneDocument | null; after: SceneDocument | null }, outcome?: AiIntentOutcome): void {
   upsert(key, move, (entry) => {
     const op = withOutcome(withMove({ ...entry.op, status: 'applied' }, move), outcome);
-    return { ...entry, before: scenes.before, after: scenes.after, versionPending: true, op: { ...op, afterPoses: posesOf(scenes.after, op.canonicalDestination ? [...op.targetIds, ...op.referenceIds] : op.targetIds) } };
+    const applied = { ...entry, before: scenes.before, after: scenes.after, versionPending: true, op: { ...op, afterPoses: posesOf(scenes.after, op.canonicalDestination ? [...op.targetIds, ...op.referenceIds] : op.targetIds) } };
+    return withGroup(applied, move, outcome, scenes.after);
   });
 }
 /** Rejected, discarded or failed: nothing was applied. A card that was already applied is not touched (an undo is `markUndone`). */
