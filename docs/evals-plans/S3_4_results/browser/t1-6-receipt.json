@@ -1,0 +1,15 @@
+{
+ "acceptStatuses": [
+  200
+ ],
+ "acceptBody": {
+  "approvedPartial": true,
+  "savedVersion": 2
+ },
+ "interactionEvents": [
+  {
+   "approvedPartial": true,
+   "savedVersion": 2
+  }
+ ]
+}

@@ -1,0 +1,53 @@
+{
+ "chatStatus": 200,
+ "cardArrived": false,
+ "stream": {
+  "status": 200,
+  "tier": {
+   "tier": "balanced",
+   "model": "claude-sonnet-5-5",
+   "reason": "score_standard"
+  },
+  "tools": [
+   "get_my_design:started",
+   "get_my_design:done",
+   "propose_rearrange:started",
+   "propose_rearrange:error",
+   "propose_rearrange:started",
+   "propose_rearrange:error"
+  ],
+  "notices": [
+   "reset_text",
+   "reset_text"
+  ],
+  "errors": [],
+  "placements": [],
+  "textChars": 361
+ },
+ "ledgerDelta": {
+  "http": 8,
+  "actualMicroUsd": 75864,
+  "unaccountedMicroUsd": 0,
+  "requests": 8,
+  "byPath": {
+   "/v1/messages/count_tokens 200": 4,
+   "/v1/messages 200": 4
+  },
+  "refused": 0,
+  "totalsAfter": {
+   "http": 114,
+   "actualMicroUsd": 611839,
+   "unaccountedMicroUsd": 0,
+   "entries": 65
+  },
+  "actualUsd": 0.075864,
+  "unaccountedUsd": 0
+ },
+ "browserSentInteraction": {
+  "present": true,
+  "lastAppliedPresent": false,
+  "lastAppliedTargets": []
+ },
+ "toolResultsWithLastApplied": 1,
+ "providerRequestContext": "verified indirectly: the API-built get_my_design tool_result carrying interaction.lastApplied was persisted in this turn (it is the input of the next provider round); the proxy does not log request bodies"
+}

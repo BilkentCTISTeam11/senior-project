@@ -1,0 +1,27 @@
+{
+ "status": 200,
+ "outcome": "partial",
+ "applicable": false,
+ "requiresApproval": true,
+ "corrected": false,
+ "replanned": false,
+ "refusal": null,
+ "unmetReason": null,
+ "trace": "absent",
+ "sentParentAttemptId": null,
+ "ledgerDelta": {
+  "http": 0,
+  "actualMicroUsd": 0,
+  "unaccountedMicroUsd": 0,
+  "requests": 0,
+  "byPath": {},
+  "refused": 0,
+  "totalsAfter": {
+   "http": 106,
+   "actualMicroUsd": 535975,
+   "unaccountedMicroUsd": 0,
+   "entries": 57
+  }
+ },
+ "previewSceneCaptured": true
+}

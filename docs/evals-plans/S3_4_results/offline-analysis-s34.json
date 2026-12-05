@@ -1,0 +1,449 @@
+[
+  {
+    "key": "S01:en",
+    "tuned": false,
+    "cat": "control",
+    "deterministicB": {
+      "cls": "full-approval",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": true,
+      "applicable": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S02:tr",
+    "tuned": false,
+    "cat": "control",
+    "deterministicB": {
+      "cls": "full-approval",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": true,
+      "applicable": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S03:tr",
+    "tuned": false,
+    "cat": "control",
+    "deterministicB": {
+      "cls": "legacy-card",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S04:en",
+    "tuned": false,
+    "cat": "control",
+    "deterministicB": {
+      "cls": "legacy-card",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S06:tr",
+    "tuned": false,
+    "cat": "control",
+    "deterministicB": {
+      "cls": "full-approval",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": true,
+      "applicable": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S05:en",
+    "tuned": false,
+    "cat": "dependent",
+    "deterministicB": {
+      "cls": "full",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": false,
+      "applicable": true,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S13:tr",
+    "tuned": false,
+    "cat": "dependent",
+    "deterministicB": {
+      "cls": "full",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": false,
+      "applicable": true,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S07:en",
+    "tuned": false,
+    "cat": "exchange",
+    "deterministicB": {
+      "cls": "full",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": false,
+      "applicable": true,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S08:tr",
+    "tuned": false,
+    "cat": "exchange",
+    "deterministicB": {
+      "cls": "full",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": false,
+      "applicable": true,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S09:en",
+    "tuned": false,
+    "cat": "move-unsupported",
+    "deterministicB": {
+      "cls": "partial-needs-approval",
+      "correct": false,
+      "falseSuccess": false,
+      "normalized": [
+        "LEGACY_MOVE_TO_ACTION"
+      ],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": true,
+      "applicable": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S10:tr",
+    "tuned": false,
+    "cat": "move-unsupported",
+    "deterministicB": {
+      "cls": "partial-needs-approval",
+      "correct": false,
+      "falseSuccess": false,
+      "normalized": [
+        "LEGACY_MOVE_TO_ACTION"
+      ],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": true,
+      "applicable": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S11:tr",
+    "tuned": false,
+    "cat": "fractional",
+    "deterministicB": {
+      "cls": "full-approval",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": true,
+      "applicable": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S12:en",
+    "tuned": false,
+    "cat": "fractional",
+    "deterministicB": {
+      "cls": "full-approval",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": true,
+      "applicable": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S14:en",
+    "tuned": false,
+    "cat": "partial-impossible",
+    "deterministicB": {
+      "needsCorrection": "OFFLINE_NO_PROVIDER:correction"
+    }
+  },
+  {
+    "key": "S15:en",
+    "tuned": false,
+    "cat": "infeasible",
+    "deterministicB": {
+      "cls": "refuse-impossible",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": false,
+      "applicable": false,
+      "refusal": "REPLAN_EXHAUSTED"
+    }
+  },
+  {
+    "key": "S16:tr",
+    "tuned": false,
+    "cat": "infeasible",
+    "deterministicB": {
+      "cls": "clarify",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S17:en",
+    "tuned": false,
+    "cat": "ambiguous",
+    "deterministicB": {
+      "cls": "tool-error",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "refusal": "ITEM_AMBIGUOUS"
+    }
+  },
+  {
+    "key": "S18:tr",
+    "tuned": false,
+    "cat": "ambiguous",
+    "deterministicB": {
+      "cls": "legacy-card",
+      "correct": false,
+      "falseSuccess": true,
+      "normalized": [],
+      "replanned": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S19:tr",
+    "tuned": false,
+    "cat": "ambiguous",
+    "deterministicB": {
+      "cls": "clarify",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S20:en",
+    "tuned": false,
+    "cat": "keep-trap",
+    "deterministicB": {
+      "cls": "partial-needs-approval",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": true,
+      "applicable": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S21:tr",
+    "tuned": false,
+    "cat": "keep-trap",
+    "deterministicB": {
+      "cls": "legacy-card",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S22:en",
+    "tuned": false,
+    "cat": "keep-trap",
+    "deterministicB": {
+      "cls": "tool-error",
+      "correct": false,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "refusal": "PROHIBITED_BY_USER"
+    }
+  },
+  {
+    "key": "S23:en",
+    "tuned": false,
+    "cat": "crowded",
+    "deterministicB": {
+      "cls": "full-approval",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": true,
+      "applicable": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S24:tr",
+    "tuned": false,
+    "cat": "crowded",
+    "deterministicB": {
+      "cls": "legacy-card",
+      "correct": false,
+      "falseSuccess": true,
+      "normalized": [],
+      "replanned": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S27:en",
+    "tuned": false,
+    "cat": "crowded",
+    "deterministicB": {
+      "cls": "full",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": false,
+      "applicable": true,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S25:en",
+    "tuned": false,
+    "cat": "unsupported",
+    "deterministicB": {
+      "cls": "clarify",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "S26:tr",
+    "tuned": false,
+    "cat": "unsupported",
+    "deterministicB": {
+      "cls": "clarify",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "A1:tr",
+    "tuned": true,
+    "cat": "anchor",
+    "deterministicB": {
+      "cls": "full",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [
+        "EXCHANGE_REFERENCES_FILLED"
+      ],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": false,
+      "applicable": true,
+      "refusal": null
+    }
+  },
+  {
+    "key": "A2:tr",
+    "tuned": true,
+    "cat": "anchor",
+    "deterministicB": {
+      "cls": "partial-needs-approval",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [
+        "LEGACY_MOVE_TO_ACTION"
+      ],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": true,
+      "applicable": false,
+      "refusal": null
+    }
+  },
+  {
+    "key": "A3:tr",
+    "tuned": true,
+    "cat": "anchor",
+    "deterministicB": {
+      "cls": "full-approval",
+      "correct": true,
+      "falseSuccess": false,
+      "normalized": [],
+      "replanned": false,
+      "replanAttempted": false,
+      "requiresApproval": true,
+      "applicable": false,
+      "refusal": null
+    }
+  }
+]

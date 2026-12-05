@@ -1,0 +1,123 @@
+{
+ "chatStatus": 200,
+ "cardArrived": true,
+ "stream": {
+  "status": 200,
+  "tier": {
+   "tier": "balanced",
+   "model": "claude-sonnet-5-5",
+   "reason": "score_standard"
+  },
+  "tools": [
+   "get_my_design:started",
+   "get_my_design:done",
+   "propose_rearrange:started",
+   "propose_rearrange:done"
+  ],
+  "notices": [],
+  "errors": [],
+  "placements": [
+   {
+    "actions": 2,
+    "source": {
+     "assistantMessageId": "01a247d3-409f-76ca-a23c-5338253d2eff",
+     "attemptId": "01a247d3-2cfb-7733-99ca-669540bdd460",
+     "parentAttemptId": null
+    }
+   }
+  ],
+  "textChars": 214
+ },
+ "dbRows": [
+  {
+   "role": "user",
+   "blocks": [
+    {
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "blocks": [
+    {
+     "type": "tool_use",
+     "name": "get_my_design"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "blocks": [
+    {
+     "type": "tool_result",
+     "isError": false,
+     "error": null,
+     "normalized": false,
+     "hasLastApplied": false
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "blocks": [
+    {
+     "type": "thinking"
+    },
+    {
+     "type": "tool_use",
+     "name": "propose_rearrange"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "blocks": [
+    {
+     "type": "tool_result",
+     "isError": false,
+     "error": null,
+     "normalized": false,
+     "hasLastApplied": false
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "blocks": [
+    {
+     "type": "text"
+    },
+    {
+     "type": "renoda_plan_card",
+     "parentAttemptId": null,
+     "attemptId": "01a247d3-2cfb-7733-99ca-669540bdd460"
+    }
+   ]
+  }
+ ],
+ "ledgerDelta": {
+  "http": 8,
+  "actualMicroUsd": 81864,
+  "unaccountedMicroUsd": 0,
+  "requests": 8,
+  "byPath": {
+   "/v1/messages/count_tokens 200": 4,
+   "/v1/messages 200": 4
+  },
+  "refused": 0,
+  "totalsAfter": {
+   "http": 106,
+   "actualMicroUsd": 535975,
+   "unaccountedMicroUsd": 0,
+   "entries": 57
+  },
+  "actualUsd": 0.081864,
+  "unaccountedUsd": 0
+ },
+ "toolErrorsSeen": [],
+ "recoveryOrCorrection": false,
+ "parentAttemptId": null,
+ "attemptId": "01a247d3-2cfb-7733-99ca-669540bdd460",
+ "normalizedProvenance": []
+}

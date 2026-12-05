@@ -342,7 +342,7 @@ Production readiness: **NO-GO**. Items 1–4 and the tracked limitations in §9 
   - `70aae1766`: shared-ledger proxy, live browser spec, offline analysis phase;
   - a final commit with this report (see `git log -1`).
 - Working tree after the final commit: only the owner's untracked `RENODA_S2_2_VERIFICATION_REPORT.md` and `apps/mobile/modules/capabilities/android/.gradle/`, both intentionally not committed.
-- Evaluation artifacts live under `/tmp/renoda-s3-4/` (not committed):
+- Evaluation artifacts: the run records, ledger, analysis and browser JSON evidence are committed under `docs/evals-plans/S3_4_results/`. Screenshots and full logs remain under `/tmp/renoda-s3-4/`:
   - `live/runs-s34.jsonl`, `first-attempts-s34.jsonl`, `summary-s34.md`, `provider-ledger-ab.json`, `offline-analysis-s34.json`;
   - `analysis/analysis.json`;
   - `browser/`;

@@ -1,0 +1,527 @@
+{
+  "http": 114,
+  "actualMicroUsd": 611839,
+  "unaccountedMicroUsd": 0,
+  "entries": [
+    {
+      "key": "planner:A:S01:en",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 40229,
+      "reservedMicroUsd": 240000,
+      "ms": 2695
+    },
+    {
+      "key": "verifier:B:S01:en",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 13021,
+      "reservedMicroUsd": 230000,
+      "ms": 3129
+    },
+    {
+      "key": "planner:A:S02:tr",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8827,
+      "reservedMicroUsd": 240000,
+      "ms": 2678
+    },
+    {
+      "key": "verifier:B:S02:tr",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 4714,
+      "reservedMicroUsd": 230000,
+      "ms": 2478
+    },
+    {
+      "key": "planner:A:S03:tr",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 7957,
+      "reservedMicroUsd": 240000,
+      "ms": 2900
+    },
+    {
+      "key": "planner:A:S04:en",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 7887,
+      "reservedMicroUsd": 240000,
+      "ms": 1912
+    },
+    {
+      "key": "planner:A:S06:tr",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8965,
+      "reservedMicroUsd": 240000,
+      "ms": 2651
+    },
+    {
+      "key": "verifier:B:S06:tr",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 4501,
+      "reservedMicroUsd": 230000,
+      "ms": 2631
+    },
+    {
+      "key": "planner:A:S05:en",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 9420,
+      "reservedMicroUsd": 240000,
+      "ms": 2698
+    },
+    {
+      "key": "verifier:B:S05:en",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 4316,
+      "reservedMicroUsd": 230000,
+      "ms": 2083
+    },
+    {
+      "key": "planner:A:S13:tr",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8880,
+      "reservedMicroUsd": 240000,
+      "ms": 2153
+    },
+    {
+      "key": "verifier:B:S13:tr",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 4576,
+      "reservedMicroUsd": 230000,
+      "ms": 2557
+    },
+    {
+      "key": "planner:A:S07:en",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8322,
+      "reservedMicroUsd": 240000,
+      "ms": 2377
+    },
+    {
+      "key": "verifier:B:S07:en",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 4159,
+      "reservedMicroUsd": 230000,
+      "ms": 2271
+    },
+    {
+      "key": "planner:A:S08:tr",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8157,
+      "reservedMicroUsd": 240000,
+      "ms": 2378
+    },
+    {
+      "key": "verifier:B:S08:tr",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 4159,
+      "reservedMicroUsd": 230000,
+      "ms": 2264
+    },
+    {
+      "key": "planner:A:S09:en",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8890,
+      "reservedMicroUsd": 240000,
+      "ms": 2612
+    },
+    {
+      "key": "verifier:B:S09:en",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 3816,
+      "reservedMicroUsd": 230000,
+      "ms": 2176
+    },
+    {
+      "key": "correction:B:S09:en",
+      "phase": "correction",
+      "http": 2,
+      "actualMicroUsd": 41992,
+      "reservedMicroUsd": 224000,
+      "ms": 2298
+    },
+    {
+      "key": "planner:A:S10:tr",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8495,
+      "reservedMicroUsd": 240000,
+      "ms": 1998
+    },
+    {
+      "key": "verifier:B:S10:tr",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 4021,
+      "reservedMicroUsd": 230000,
+      "ms": 2230
+    },
+    {
+      "key": "correction:B:S10:tr",
+      "phase": "correction",
+      "http": 2,
+      "actualMicroUsd": 10213,
+      "reservedMicroUsd": 224000,
+      "ms": 3178
+    },
+    {
+      "key": "planner:A:S11:tr",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8800,
+      "reservedMicroUsd": 240000,
+      "ms": 2486
+    },
+    {
+      "key": "verifier:B:S11:tr",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 4696,
+      "reservedMicroUsd": 230000,
+      "ms": 2347
+    },
+    {
+      "key": "planner:A:S12:en",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8512,
+      "reservedMicroUsd": 240000,
+      "ms": 2277
+    },
+    {
+      "key": "verifier:B:S12:en",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 4479,
+      "reservedMicroUsd": 230000,
+      "ms": 2544
+    },
+    {
+      "key": "planner:A:S14:en",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 9012,
+      "reservedMicroUsd": 240000,
+      "ms": 3452
+    },
+    {
+      "key": "correction:B:S14:en",
+      "phase": "correction",
+      "http": 2,
+      "actualMicroUsd": 42187,
+      "reservedMicroUsd": 224000,
+      "ms": 2855
+    },
+    {
+      "key": "planner:A:S15:en",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 9602,
+      "reservedMicroUsd": 240000,
+      "ms": 2996
+    },
+    {
+      "key": "verifier:B:S15:en",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 4479,
+      "reservedMicroUsd": 230000,
+      "ms": 2213
+    },
+    {
+      "key": "planner:A:S16:tr",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 9065,
+      "reservedMicroUsd": 240000,
+      "ms": 3367
+    },
+    {
+      "key": "planner:A:S17:en",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8750,
+      "reservedMicroUsd": 240000,
+      "ms": 3296
+    },
+    {
+      "key": "planner:A:S18:tr",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 7285,
+      "reservedMicroUsd": 240000,
+      "ms": 2288
+    },
+    {
+      "key": "planner:A:S19:tr",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 6652,
+      "reservedMicroUsd": 240000,
+      "ms": 2264
+    },
+    {
+      "key": "planner:A:S20:en",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8490,
+      "reservedMicroUsd": 240000,
+      "ms": 2449
+    },
+    {
+      "key": "verifier:B:S20:en",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 4436,
+      "reservedMicroUsd": 230000,
+      "ms": 2717
+    },
+    {
+      "key": "planner:A:S21:tr",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8747,
+      "reservedMicroUsd": 240000,
+      "ms": 2360
+    },
+    {
+      "key": "planner:A:S22:en",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8810,
+      "reservedMicroUsd": 240000,
+      "ms": 2166
+    },
+    {
+      "key": "planner:A:S23:en",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8600,
+      "reservedMicroUsd": 240000,
+      "ms": 3226
+    },
+    {
+      "key": "verifier:B:S23:en",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 4246,
+      "reservedMicroUsd": 230000,
+      "ms": 2198
+    },
+    {
+      "key": "planner:A:S24:tr",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 9967,
+      "reservedMicroUsd": 240000,
+      "ms": 3341
+    },
+    {
+      "key": "planner:A:S27:en",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 9480,
+      "reservedMicroUsd": 240000,
+      "ms": 4389
+    },
+    {
+      "key": "verifier:B:S27:en",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 4366,
+      "reservedMicroUsd": 230000,
+      "ms": 2521
+    },
+    {
+      "key": "planner:A:S25:en",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8182,
+      "reservedMicroUsd": 240000,
+      "ms": 3285
+    },
+    {
+      "key": "planner:A:S26:tr",
+      "phase": "planner",
+      "http": 2,
+      "actualMicroUsd": 8522,
+      "reservedMicroUsd": 240000,
+      "ms": 2663
+    },
+    {
+      "key": "verifier:B:A1:tr",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 4306,
+      "reservedMicroUsd": 230000,
+      "ms": 2468
+    },
+    {
+      "key": "verifier:B:A2:tr",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 3506,
+      "reservedMicroUsd": 230000,
+      "ms": 2493
+    },
+    {
+      "key": "correction:B:A2:tr",
+      "phase": "correction",
+      "http": 2,
+      "actualMicroUsd": 9076,
+      "reservedMicroUsd": 224000,
+      "ms": 2464
+    },
+    {
+      "key": "verifier:B:A3:tr",
+      "phase": "verifier",
+      "http": 2,
+      "actualMicroUsd": 4341,
+      "reservedMicroUsd": 230000,
+      "ms": 2748
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 0,
+      "reservedMicroUsd": 0,
+      "ms": 444
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 35786,
+      "reservedMicroUsd": 240000,
+      "ms": 8915
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 0,
+      "reservedMicroUsd": 0,
+      "ms": 212
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 19175,
+      "reservedMicroUsd": 239230,
+      "ms": 3694
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 0,
+      "reservedMicroUsd": 0,
+      "ms": 204
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 19548,
+      "reservedMicroUsd": 230000,
+      "ms": 2581
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 0,
+      "reservedMicroUsd": 0,
+      "ms": 221
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 7355,
+      "reservedMicroUsd": 235260,
+      "ms": 1867
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 0,
+      "reservedMicroUsd": 0,
+      "ms": 408
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 7431,
+      "reservedMicroUsd": 240000,
+      "ms": 1925
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 0,
+      "reservedMicroUsd": 0,
+      "ms": 228
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 20416,
+      "reservedMicroUsd": 238980,
+      "ms": 2829
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 0,
+      "reservedMicroUsd": 0,
+      "ms": 222
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 11174,
+      "reservedMicroUsd": 230000,
+      "ms": 2593
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 0,
+      "reservedMicroUsd": 0,
+      "ms": 341
+    },
+    {
+      "phase": "browser",
+      "key": "browser-live",
+      "http": 1,
+      "actualMicroUsd": 36843,
+      "reservedMicroUsd": 235480,
+      "ms": 4122
+    }
+  ]
+}

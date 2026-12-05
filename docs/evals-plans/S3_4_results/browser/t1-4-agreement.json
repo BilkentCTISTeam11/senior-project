@@ -1,0 +1,76 @@
+{
+ "agree": {
+  "movedIds": [
+   "ai-c4b2ce1e5b-p1",
+   "ai-c4b2ce1e5b-p3",
+   "ai-c4b2ce1e5b-p2"
+  ],
+  "responseVsSaved": [],
+  "responseVsDb": [],
+  "previewVsResponse": [],
+  "apiVsDb": true,
+  "clientVsSaved": []
+ },
+ "poses": {
+  "ai-c4b2ce1e5b-p1": {
+   "baseline": {
+    "x": 4.7995,
+    "y": 0,
+    "z": 3.25,
+    "rotationY": -1.5708
+   },
+   "response": {
+    "x": 4.7995,
+    "y": 0,
+    "z": 2.95,
+    "rotationY": -1.5708
+   },
+   "saved": {
+    "x": 4.7995,
+    "y": 0,
+    "z": 2.95,
+    "rotationY": -1.5708
+   }
+  },
+  "ai-c4b2ce1e5b-p3": {
+   "baseline": {
+    "x": 2.4194,
+    "y": 0,
+    "z": 3.25,
+    "rotationY": 1.5708
+   },
+   "response": {
+    "x": 2.4194,
+    "y": 0,
+    "z": 2.95,
+    "rotationY": 1.5708
+   },
+   "saved": {
+    "x": 2.4194,
+    "y": 0,
+    "z": 2.95,
+    "rotationY": 1.5708
+   }
+  },
+  "ai-c4b2ce1e5b-p2": {
+   "baseline": {
+    "x": 4.7995,
+    "y": 0.58,
+    "z": 3.25,
+    "rotationY": -1.5708
+   },
+   "response": {
+    "x": 4.7995,
+    "y": 0.58,
+    "z": 2.95,
+    "rotationY": -1.5708
+   },
+   "saved": {
+    "x": 4.7995,
+    "y": 0.58,
+    "z": 2.95,
+    "rotationY": -1.5708
+   }
+  }
+ }
+}

@@ -1,0 +1,394 @@
+{
+ "kind": "browser run through the S3.4 ledger proxy (provider: live)",
+ "startedAt": "2026-12-05T20:08:48.435Z",
+ "checks": {
+  "t1_agreement_response_preview_saved_db": {
+   "pass": true,
+   "evidence": {
+    "movedIds": [
+     "ai-c4b2ce1e5b-p1",
+     "ai-c4b2ce1e5b-p3",
+     "ai-c4b2ce1e5b-p2"
+    ],
+    "responseVsSaved": [],
+    "responseVsDb": [],
+    "previewVsResponse": [],
+    "apiVsDb": true,
+    "clientVsSaved": []
+   }
+  },
+  "t1_fresh_load_equals_saved": {
+   "pass": true,
+   "evidence": {
+    "reloaded": true,
+    "freshDiff": []
+   }
+  },
+  "t1_accept_receipt": {
+   "pass": true,
+   "evidence": {
+    "accepts": [
+     200
+    ],
+    "receipt": [
+     {
+      "approvedPartial": true,
+      "savedVersion": 2
+     }
+    ],
+    "savedVersion": 2,
+    "outcome": "partial",
+    "requiresApproval": true
+   }
+  },
+  "t1_protected_pose_exact": {
+   "pass": true,
+   "evidence": {
+    "sofa": {
+     "baseline": {
+      "x": 1.25,
+      "y": 0,
+      "z": 3.25,
+      "rotationY": 1.5708
+     },
+     "saved": {
+      "x": 1.25,
+      "y": 0,
+      "z": 3.25,
+      "rotationY": 1.5708
+     }
+    },
+    "protectedDiff": [],
+    "unexpectedMoves": [],
+    "itemCount": 25
+   }
+  },
+  "t1_one_undo_restores_baseline_exactly": {
+   "pass": true,
+   "evidence": {
+    "exact": true,
+    "version": 3,
+    "differing": []
+   }
+  },
+  "undo_reload_equals_baseline": {
+   "pass": true,
+   "evidence": {
+    "items": 25
+   }
+  },
+  "app_responses_ok": {
+   "pass": true,
+   "evidence": {
+    "saves": [
+     200,
+     200
+    ],
+    "accepts": [
+     200
+    ],
+    "propose": [
+     200
+    ],
+    "chat": [
+     200,
+     200
+    ]
+   }
+  },
+  "no_request_refused_by_cap": {
+   "pass": true,
+   "evidence": {
+    "capRefused": 0,
+    "otherRefused": 1
+   }
+  }
+ },
+ "observations": {
+  "ledger_at_start": {
+   "http": 98,
+   "actualMicroUsd": 454111,
+   "unaccountedMicroUsd": 0,
+   "entries": 49
+  },
+  "t1": {
+   "chatStatus": 200,
+   "cardArrived": true,
+   "stream": {
+    "status": 200,
+    "tier": {
+     "tier": "balanced",
+     "model": "claude-sonnet-5-5",
+     "reason": "score_standard"
+    },
+    "tools": [
+     "get_my_design:started",
+     "get_my_design:done",
+     "propose_rearrange:started",
+     "propose_rearrange:done"
+    ],
+    "notices": [],
+    "errors": [],
+    "placements": [
+     {
+      "actions": 2,
+      "source": {
+       "assistantMessageId": "01a247d3-409f-76ca-a23c-5338253d2eff",
+       "attemptId": "01a247d3-2cfb-7733-99ca-669540bdd460",
+       "parentAttemptId": null
+      }
+     }
+    ],
+    "textChars": 214
+   },
+   "dbRows": [
+    {
+     "role": "user",
+     "blocks": [
+      {
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "blocks": [
+      {
+       "type": "tool_use",
+       "name": "get_my_design"
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "blocks": [
+      {
+       "type": "tool_result",
+       "isError": false,
+       "error": null,
+       "normalized": false,
+       "hasLastApplied": false
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "blocks": [
+      {
+       "type": "thinking"
+      },
+      {
+       "type": "tool_use",
+       "name": "propose_rearrange"
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "blocks": [
+      {
+       "type": "tool_result",
+       "isError": false,
+       "error": null,
+       "normalized": false,
+       "hasLastApplied": false
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "blocks": [
+      {
+       "type": "text"
+      },
+      {
+       "type": "renoda_plan_card",
+       "parentAttemptId": null,
+       "attemptId": "01a247d3-2cfb-7733-99ca-669540bdd460"
+      }
+     ]
+    }
+   ],
+   "ledgerDelta": {
+    "http": 8,
+    "actualMicroUsd": 81864,
+    "unaccountedMicroUsd": 0,
+    "requests": 8,
+    "byPath": {
+     "/v1/messages/count_tokens 200": 4,
+     "/v1/messages 200": 4
+    },
+    "refused": 0,
+    "totalsAfter": {
+     "http": 106,
+     "actualMicroUsd": 535975,
+     "unaccountedMicroUsd": 0,
+     "entries": 57
+    },
+    "actualUsd": 0.081864,
+    "unaccountedUsd": 0
+   },
+   "toolErrorsSeen": [],
+   "recoveryOrCorrection": false,
+   "parentAttemptId": null,
+   "attemptId": "01a247d3-2cfb-7733-99ca-669540bdd460",
+   "normalizedProvenance": []
+  },
+  "t1_propose": {
+   "status": 200,
+   "outcome": "partial",
+   "applicable": false,
+   "requiresApproval": true,
+   "corrected": false,
+   "replanned": false,
+   "refusal": null,
+   "unmetReason": null,
+   "trace": "absent",
+   "sentParentAttemptId": null,
+   "ledgerDelta": {
+    "http": 0,
+    "actualMicroUsd": 0,
+    "unaccountedMicroUsd": 0,
+    "requests": 0,
+    "byPath": {},
+    "refused": 0,
+    "totalsAfter": {
+     "http": 106,
+     "actualMicroUsd": 535975,
+     "unaccountedMicroUsd": 0,
+     "entries": 57
+    }
+   },
+   "previewSceneCaptured": true
+  },
+  "t1_apply": {
+   "approvalClicked": true,
+   "applied": true,
+   "savedVersion": 2,
+   "saves": [
+    200
+   ]
+  },
+  "t1_receipt": {
+   "acceptStatuses": [
+    200
+   ],
+   "acceptBody": {
+    "approvedPartial": true,
+    "savedVersion": 2
+   },
+   "interactionEvents": [
+    {
+     "approvedPartial": true,
+     "savedVersion": 2
+    }
+   ]
+  },
+  "t1_displacements": {
+   "ai-c4b2ce1e5b-p3": {
+    "dx": 0,
+    "dz": -0.3
+   },
+   "ai-c4b2ce1e5b-p1": {
+    "dx": 0,
+    "dz": -0.3
+   },
+   "ai-c4b2ce1e5b-p2": {
+    "dx": 0,
+    "dz": -0.3
+   }
+  },
+  "t2": {
+   "chatStatus": 200,
+   "cardArrived": false,
+   "stream": {
+    "status": 200,
+    "tier": {
+     "tier": "balanced",
+     "model": "claude-sonnet-5-5",
+     "reason": "score_standard"
+    },
+    "tools": [
+     "get_my_design:started",
+     "get_my_design:done",
+     "propose_rearrange:started",
+     "propose_rearrange:error",
+     "propose_rearrange:started",
+     "propose_rearrange:error"
+    ],
+    "notices": [
+     "reset_text",
+     "reset_text"
+    ],
+    "errors": [],
+    "placements": [],
+    "textChars": 361
+   },
+   "ledgerDelta": {
+    "http": 8,
+    "actualMicroUsd": 75864,
+    "unaccountedMicroUsd": 0,
+    "requests": 8,
+    "byPath": {
+     "/v1/messages/count_tokens 200": 4,
+     "/v1/messages 200": 4
+    },
+    "refused": 0,
+    "totalsAfter": {
+     "http": 114,
+     "actualMicroUsd": 611839,
+     "unaccountedMicroUsd": 0,
+     "entries": 65
+    },
+    "actualUsd": 0.075864,
+    "unaccountedUsd": 0
+   },
+   "browserSentInteraction": {
+    "present": true,
+    "lastAppliedPresent": false,
+    "lastAppliedTargets": []
+   },
+   "toolResultsWithLastApplied": 1,
+   "providerRequestContext": "verified indirectly: the API-built get_my_design tool_result carrying interaction.lastApplied was persisted in this turn (it is the input of the next provider round); the proxy does not log request bodies"
+  },
+  "accounting": {
+   "ledgerAtStart": {
+    "http": 98,
+    "actualMicroUsd": 454111,
+    "unaccountedMicroUsd": 0,
+    "entries": 49
+   },
+   "ledgerAtEnd": {
+    "http": 114,
+    "actualMicroUsd": 611839,
+    "unaccountedMicroUsd": 0,
+    "entries": 65
+   },
+   "http": 16,
+   "actualUsd": 0.157728,
+   "unaccountedUsdAtEnd": 0,
+   "unaccountedDeltaUsd": 0,
+   "browserEntries": 16,
+   "proxyRequests": 17,
+   "refused": 1,
+   "byPath": {
+    "/__s34/probe 403": 1,
+    "/v1/messages/count_tokens 200": 8,
+    "/v1/messages 200": 8
+   },
+   "paidTurns": 2,
+   "turn2Applied": false
+  }
+ },
+ "skipped": [
+  {
+   "step": "wait:t2:card",
+   "why": "not reached within 12000 ms"
+  },
+  {
+   "step": "t2:apply",
+   "why": "turn 2 produced no plan card (tools: get_my_design:started,get_my_design:done,propose_rearrange:started,propose_rearrange:error,propose_rearrange:started,propose_rearrange:error); recorded, not retried"
+  }
+ ],
+ "finishedAt": "2026-12-05T20:10:26.322Z"
+}

@@ -1,0 +1,23 @@
+{
+ "moved": [
+  "ai-c4b2ce1e5b-p1",
+  "ai-c4b2ce1e5b-p3",
+  "ai-c4b2ce1e5b-p2"
+ ],
+ "protectedDiff": [],
+ "unexpectedMoves": [],
+ "displacements": {
+  "ai-c4b2ce1e5b-p3": {
+   "dx": 0,
+   "dz": -0.3
+  },
+  "ai-c4b2ce1e5b-p1": {
+   "dx": 0,
+   "dz": -0.3
+  },
+  "ai-c4b2ce1e5b-p2": {
+   "dx": 0,
+   "dz": -0.3
+  }
+ }
+}
