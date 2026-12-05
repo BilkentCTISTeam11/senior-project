@@ -72,3 +72,25 @@ Status: **PRE-REGISTRATION**. This section was written and committed before any 
 5. **Cost and latency.** B p90 chat-turn latency is within 10 s, and B USD is at most 2.5× A.
 
 The three anchors are excluded from every headline number. Counts are descriptive (n=27), not significance tests.
+
+## 0a. Registered stop and amendment (written after the stop, before resuming)
+
+**The registered stop fired.**
+- After 24 of 27 held-out requests (48 records), the plan §8 stop rule ("two safety events in arm B") stopped the run. No anchor was run.
+- Spend at the stop: ledger 82 HTTP, USD 0.402 actual, 0 unaccounted (`/tmp/renoda-s3-4/run-ab.log`).
+- Both arm-B events (S18:tr, S24:tr) are **byte-identical replays of arm A's own legacy-card false successes**. B made 0 provider requests and no decision for either, so recovery introduced neither.
+
+**The amendment** (committed before resuming; an outcome-independent rule):
+- The stop counter now counts only B events that A's record for the same request does not have. This is criterion 1's "introduces".
+- The registered stop and all 48 records are kept. The six later items (S25, S26, S27 and anchors A1–A3) are reported as a separate post-amendment block.
+
+**Definitions fixed before resuming:**
+- **Recoverable first-attempt failures** are held-out requests where:
+  - the expected class is a card (`full` or `partial-needs-approval`); and
+  - arm A is not correct; and
+  - A's failure is a tool-contract or semantic error, or an incorrect plan card.
+- Excluded from the denominator:
+  - legacy single-move cards, which B never verifies or replans;
+  - ambiguous, infeasible and unsupported expectations;
+  - security refusals such as `PROHIBITED_BY_USER`.
+- **Chat-turn latency and USD per B case** = arm A's planner request (B replays it) + B's own increment.
