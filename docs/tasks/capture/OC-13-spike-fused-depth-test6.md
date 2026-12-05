@@ -118,3 +118,42 @@ no texture.
    - The LLM reads coverage from the fused model and asks for missing sides, the underside and material close-ups.
 4. **The LLM over the mesh.** Name parts, propose symmetric completion of unseen regions (labelled as filled), and
    judge renders against photos (the OC-11 layer).
+
+## Owner answers and decisions (2026-12-05, after the spike)
+
+**Tape points.**
+- Width at the seat (the widest point): 50 cm.
+- Depth from the rearmost point of the backrest to the front tip of the seat: 60 cm.
+- Against the spike (trimmed, first run's height bands):
+  - seat-band width 46.0 cm, so **−4.0 cm, a real miss**;
+  - overall depth 59.4 cm, so −0.6 cm, which passes.
+- Likely cause (inference): the chair's left side was never shot square on. The camera azimuths at the stills were
+  front, right ×5, back-left oblique (−128°) and top, so the left seat edge was seen only at a grazing angle.
+
+**Overfitting** (the owner asked). The spike's thresholds were tuned on this one chair:
+- the box margin and the DBSCAN eps;
+- the support counts;
+- the trim.
+
+From the next spike on, the parameters are frozen before a capture is processed. Every new product is measured with the
+same rule, without retuning. A change of method is re-run on all earlier captures, and their table is kept.
+
+**Acceptance.** The owner's bar: the work counts as good once the captured models come out as the owner wants. The
+team still records each product's tape-versus-model size error and a visual judgement, so the trend across products is
+visible.
+
+**AI cost.** There is no per-product ceiling. The AI picks the model and effort by the product's difficulty: easy
+product, lighter model or effort; hard product, stronger.
+- Open point put to the owner: keep a technical runaway fuse (a monthly or per-run stop against a looping job). The
+  code today has hard ceilings: `AI_*_BUDGET_USD`, the OC-12 ledger (12 USD), and pricing only for the priced models.
+
+**Vendor frames on the server.** The owner's position: the vendor's consent gives the right to keep the frames on the
+server.
+- Not yet reconciled with `OC-12-clo-opinion.md` §4. Storage for vendors ("Onaya gönder") is NO-GO there until a
+  lawyer-released v3 text and privacy notice, a tested full purge, backup and log rules, the storage provider's standard
+  contract, and a route to publication without consent. Sending vendor captures to Claude is NO-GO until the Anthropic
+  standard contract is notified and v3 is in place.
+- The owner's own and team captures are unaffected.
+- To be confirmed with the lawyer or CLO before any real vendor's frames are kept.
+
+**Rules 19 and 32f** were explained to the owner; no decision yet.
