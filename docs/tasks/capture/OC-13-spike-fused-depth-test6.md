@@ -255,3 +255,49 @@ visibility from the ray-cast and score gates, not unshot regions, so it is not t
 **For the owner's eye.** `~/work/oc-spike/out/v3a/chair_vertexcolour.glb`, `out/v3a/lit_grid.png` and
 `out/v3a/compare_front.png`. The last puts the front still next to the render. Colour and overall form match. The
 glossy leather comes out speckled and rough, and the turned legs come out blobby.
+
+## Part-based rebuild (owner approved 2026-12-05): cloud for sizes, AI for shapes, Blender for the model
+
+Scripts: `~/work/oc-spike/scripts/fit_parts.py`, `ai_parts.py` and `build_chair.py` (spike git `77a41a2`).
+
+**1. Measure from the cloud** (v3a fused cloud, no AI):
+- seat top 48 cm;
+- backrest top 100.5 cm, leaning about 11° back, front face fitted as a line;
+- four legs found by quadrant, with foot positions and coarse radius profiles.
+
+**2. One Opus 5.5 call.**
+- Input: the owner's 9 stills, each cropped to its product mask box + 10 % and turned upright (no people), plus the
+  cloud measurements as text.
+- Output, a structured part description:
+  - trapezoid seat with rounded edges;
+  - a thin painted seat rail;
+  - a flaring, plan-bowed (5 cm), 11°-leaning backrest with a rolled top lip and rear piping;
+  - turned baluster front legs (a 13-point profile);
+  - square, tapered rear legs splayed back 12°;
+  - two materials: pearl faux leather and champagne metallic paint;
+  - a fill list: underside dust cover, left side mirrored, hidden rear rail.
+- Opus 5.5 does not accept a forced `tool_choice`; `auto` was used.
+- Spend: 14 773 input and about 2 900 output tokens, **0.1178 USD**, written to the OC-12 ledger as `OC13-parts`
+  (reserve 0.1791, then settle).
+
+**3. Blender build.**
+- Sizes and positions from the cloud (with the AI's flare ratio scaled to the cloud's top width); shapes and profiles
+  from the AI.
+- The leather colour was sampled from the stills (#877661, inside the eroded mask, 35–75 % lightness) instead of the
+  AI's hex (#C9AE8F).
+- Unseen parts are tagged `filled_unseen` in the GLB extras.
+- Output: `out/parts/chair_parts.glb`, 293 KB as embedded glTF.
+
+**Result.**
+- Bounding box 49.4 × 61.0 × 100.9 cm against the tape's 50 × 60 × 101 (−0.6 / +1.0 / −0.1).
+- This is a bounding box of a model built from the cloud's measurements and the AI's proportions. It is in-sample and
+  not an independent measurement.
+- Visually much closer to the photo than the raw scan: clean surfaces, turned front legs, a light frame and a flaring
+  back.
+- Gaps:
+  - leather sheen is weak;
+  - the top lip reads as a separate band;
+  - the back flares less than in the photo;
+  - the rear piping was dropped (first try misplaced);
+  - no AI judge or revise round has run yet.
+- Published for the owner on the private artifact page (version 2).
