@@ -214,3 +214,44 @@ no paid calls.
    on the GPU, or LLM-directed part fitting in Blender (legs as fitted cylinders).
 2. A UV atlas and a texture baked from the 12 MP stills (Blender headless).
 3. Process the next products with these frozen parameters and keep one table of results.
+
+### v2 follow-up checks (2026-12-05; these correct the wording above)
+
+**Repeatability.** Five more runs of the same code (spike repo `~/work/oc-spike`, local git `17eef67`; `f777bec` only
+adds the filled flag and an `OC_MARGIN` override):
+- width 47.34–47.48 cm, depth 58.31–58.38 cm, height 100.00–100.01 cm;
+- with v3a/v3b that is 7 runs: median 47.4 × 58.3 × 100.0, range ≤ 0.15 cm.
+
+So the measurement repeats. The poses are not bit-identical:
+- Open3D still runs about 2.2 cores per process despite `OMP_NUM_THREADS` / `OPENBLAS_NUM_THREADS=1`, so it keeps
+  threads of its own;
+- 11 of 306 frames differ by more than 5° between runs.
+
+v2c's 48.3 cm came from the earlier code without the tie rule. v2b, from the same earlier code, had already given 47.4,
+so the tie rule's effect is not shown separately.
+
+**Sensitivity to the product gate (blocks "frozen").** A single diagnostic run with the box margin at 25 cm instead of
+12 gave **53.7 × 63.3 × 100.1** cm (W +3.7, D +3.3).
+- The phone's live box is shallow (median depth 35.6 cm against the chair's 60), so the gate decides how much of the
+  edge is kept.
+- The width miss therefore cannot be pinned on the unshot left side; the gate is an equally good explanation.
+- The isolation must stop depending on the phone's box margin before the parameters can be called frozen.
+
+**In-sample.** All test-6 numbers are in-sample: the method was changed several times on this chair after seeing
+results.
+
+**Not yet general.** The code cannot run unchanged on other products:
+- `isolate.py` cuts at 1.25 m height and 0.6 m radius;
+- `MARGIN`, the DBSCAN eps and the confidence floor sit outside `PARAMS`;
+- the front rule needs a backrest;
+- the paths point at test 6.
+
+**Texture.** 44 % of vertices take a neighbour's colour although 111 views were used. That is unexplained low
+visibility from the ray-cast and score gates, not unshot regions, so it is not the rule-40-b "filled" label yet.
+`filled.npy` now saves the per-vertex flag.
+
+**GPU.** Not used yet.
+
+**For the owner's eye.** `~/work/oc-spike/out/v3a/chair_vertexcolour.glb`, `out/v3a/lit_grid.png` and
+`out/v3a/compare_front.png`. The last puts the front still next to the render. Colour and overall form match. The
+glossy leather comes out speckled and rough, and the turned legs come out blobby.
