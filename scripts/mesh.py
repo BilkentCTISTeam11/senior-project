@@ -1,0 +1,16 @@
+import os, numpy as np, open3d as o3d
+OUT = os.path.expanduser('~/work/oc-spike/out')
+pc = o3d.io.read_point_cloud(f'{OUT}/canonical2.ply')
+Q = np.asarray(pc.points); fl = Q[:, 1].min(); c = np.median(Q, 0)
+pc.translate([-c[0], -fl, -c[2]])
+pc.estimate_normals(o3d.geometry.KDTreeSearchParamHybrid(radius=0.02, max_nn=30))
+pc.orient_normals_consistent_tangent_plane(20)
+# orient outward from the vertical axis at each height (chairs are roughly star-shaped about it)
+P = np.asarray(pc.points); N = np.asarray(pc.normals); out = P.copy(); out[:, 1] = 0
+flip = (N * out).sum(1) < 0; N[flip] *= -1; pc.normals = o3d.utility.Vector3dVector(N)
+mesh, dens = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(pc, depth=9)
+dens = np.asarray(dens); mesh.remove_vertices_by_mask(dens < np.quantile(dens, 0.04))
+bb = pc.get_axis_aligned_bounding_box().scale(1.02, pc.get_axis_aligned_bounding_box().get_center()); mesh = mesh.crop(bb)
+mesh = mesh.simplify_quadric_decimation(60000); mesh.compute_vertex_normals()
+o3d.io.write_triangle_mesh(f'{OUT}/chair_mesh.ply', mesh)
+print('triangles', len(mesh.triangles), 'bbox', (np.asarray(mesh.get_axis_aligned_bounding_box().get_extent()) * 100).round(1))
