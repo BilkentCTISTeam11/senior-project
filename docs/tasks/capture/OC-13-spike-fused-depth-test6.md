@@ -45,32 +45,64 @@ Libraries: Python 3.12 venv with open3d 0.20 (MIT), numpy, scipy, opencv-python-
    - Poisson mesh (depth 9), about 64k triangles.
    - Blender 5.2.2 headless renders from 4 sides (`out/render_*.png`).
 
-## Results
+## Results (corrected, 2026-12-05: one measuring rule for every axis)
+
+The first version of this section took depth from the trimmed cloud and height from the untrimmed one, and called both
+a pass. That mixed two rules, and the trim was picked after seeing the numbers. Corrected:
 
 | | W | D | H (cm) |
 |---|---|---|---|
 | Tape | 50 | 60 | 101 |
 | Phone "Doğru" (`declared`) | 46.9 | 51.2 | 101 |
 | Server template fit (t6 replay) | 53.5 | 32.0 | 120.8 (no match) |
-| **Spike, fused cloud, 0.5–99.5 % trim** | **46.5** | **60.0** | 98.4 (100.2 untrimmed) |
-| Spike, untrimmed | 53.9 | 64.8 | 100.2 |
-| Spike, by height band: legs / seat / back (width) | 46.9 / 46.0 / 47.3 | | |
+| Spike, all pass-2 frames, 0.5–99.5 % per axis | 46.2 | 59.4 | 99.7 |
+| Spike, all pass-2 frames, untrimmed | 59.5 | 68.7 | 102.0 |
+| Leaving out the ~180° group (38 frames), trimmed | 44.1 | 55.5 | 99.3 |
+| Leaving out the ~180° group, untrimmed | 49.0 | 62.3 | 101.0 |
+| Leaving out the −90° group (162 frames), trimmed | 47.6 | 62.7 | 99.8 |
 
-Depth and height pass. Width is short by about 3.5 cm, and that is consistent across legs, seat and back, so it is not
-noise at one spot. Possible causes, unverified:
-- where the tape width was taken (the widest point of the backrest top or the seat front?);
-- edge erosion of LiDAR depth on a rounded, upholstered edge.
+(The leave-one-out rows are from a second run; see "not deterministic".)
 
-Untrimmed extents are inflated by about 4–5 cm of edge noise and residual mis-registration.
+**The pass criterion (±2 cm on every axis under one rule) is NOT met.**
+- Trimmed: W −3.8, D −0.6, H −1.3 cm.
+- Untrimmed: W +9.5, D +8.7, H +1.0 cm.
+- The result moves by about 4 cm with the rule and with which frames are kept. The ~180° (back) group inflates the
+  untrimmed footprint, so its registration is the weakest.
+- By height band (first run, trimmed), width is 46.9 / 46.0 / 47.3 cm for legs, seat and back. Where the 50 cm tape
+  width was taken is still to be asked.
 
-The mesh is a recognisable chair: four legs, seat, curved and leaning back with its top lip. It is lumpy, and parts of
-one leg are thin or missing. That is expected from 2 Hz, 256 × 192 depth. There is no texture yet.
+**Not deterministic.**
+- Two runs of the same script gave different pass-2 untrimmed footprints: 53.9 × 64.8 and 57.1 × 67.2.
+- The re-shoot frames were registered at 158° in the first run and −97° in the second.
+- The ICP candidate order and the model growth need to be made deterministic and robust.
+
+**Independent check of the tracking (second run).** At each of the 9 stills the camera's azimuth in the tracked chair
+frame was compared with the AI's face label (front from the seat and backrest centroids):
+
+| Still | Azimuth | AI label |
+|---|---|---|
+| 0 | −0.6° | front |
+| 1, 2, 3 | +87.5°, +87.3°, +89.9° | right |
+| 4 | −128.5° | back |
+| 5, 6 | elevation 57.5°, 74.6° | top |
+| 7, 8 | +96.5°, +98.1° | right |
+
+All 9 agree. The turns are recovered as far as this check goes, in that run.
+
+**The mesh** is a recognisable chair: four legs, seat, curved and leaning back with its top lip. It is lumpy, and parts
+of one leg are thin or missing. Its bounding box (68.9 cm on one axis) is a Poisson surface, not a measurement. There is
+no texture.
+
+**Other notes**
+- Everything ran on the CPU; no GPU was used yet.
+- Isolation still depends on the phone's live box and mask. Only the phone's turn tracker was dropped.
+- "The mask misses the legs" was seen in the two frames checked by overlay, not counted over all frames.
 
 ## What this shows
 
-- Shape and size can come from fused depth on the server, with the product tracked object-centrically. The
-  turn-tracker problem of device tests 5 and 6 goes away offline: all frames are available, and registration can run
-  forward, backward and in several passes.
+- A recognisable shape, and size within about 4 cm, can come from fused depth on the server with the product tracked
+  object-centrically. The turns were recovered offline without the phone's tracker (checked against the AI labels).
+  Within ±2 cm needs deterministic, more robust registration, and an agreed measuring rule and tape points.
 - The recorder data (2 Hz, low resolution) is enough for size and coarse shape.
 - Textured detail needs the high-resolution stills projected onto the mesh, plus finer geometry for thin parts.
   Candidates: higher-rate depth, photometric refinement on the GPU, or LLM-directed part fitting in Blender.
