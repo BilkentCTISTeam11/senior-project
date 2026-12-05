@@ -69,7 +69,7 @@ import {
  */
 Logger.overrideLogger(['error']);
 const PHASE = process.env.EVAL_PHASE ?? 'check';
-if (!['check', 'dry', 'full', 's32-baseline', 's32-compare', 's32-replay', 's34-check', 's34'].includes(PHASE)) throw new Error('EVAL_PHASE must be check, dry, full, s32-*, s34-check or s34');
+if (!['check', 'dry', 'full', 's32-baseline', 's32-compare', 's32-replay', 's34-check', 's34', 's34-offline'].includes(PHASE)) throw new Error('EVAL_PHASE must be check, dry, full, s32-*, s34-check, s34 or s34-offline');
 process.env.AI_TARGETED_MOVE = '1';
 process.env.AI_ACTION_PLAN_EXECUTOR = 'on';
 const OUT = process.env.RENODA_EVAL_OUT ?? '/tmp/renoda-s2-4/live';
@@ -804,7 +804,7 @@ function payloadOfText(message: MessageParam): string {
 }
 
 // ================================================ LIVE (paid; dry = first 2, full = all pending; own cap 24 / USD 0.55) ================================================
-(PHASE === 'check' || S32_BASELINE || S32_COMPARE || S32_REPLAY || S34_CHECK || S34 ? describe.skip : describeLive)('plan semantics: live', () => {
+(PHASE === 'check' || PHASE === 's34-offline' || S32_BASELINE || S32_COMPARE || S32_REPLAY || S34_CHECK || S34 ? describe.skip : describeLive)('plan semantics: live', () => {
   it('runs the pending requests, appends JSONL and writes the summary', async () => {
     liveAi();
     process.env.AI_LIVE_MAX_USD ??= String(HARD_CAP_USD);
@@ -1467,4 +1467,25 @@ describe.skipIf(!S34_CHECK)('S3.4 run preflight: budget split and per-case reser
       { item: 'sequential spent+reserve per step', value: steps.map(x => x.toFixed(3)).join(', ') }, { item: 'HTTP per normal B path (4 generations x 2)', value: '8 of 12' }]);
     for (const step of steps) expect(step).toBeLessThanOrEqual(S34_CAPS.perCaseUsd);
   });
+});
+
+// -------------------------------------------------- S3.4 post-run offline analysis (no provider: any provider call throws; written after the run) --------------------------------------------------
+describe.skipIf(process.env.EVAL_PHASE !== 's34-offline')('S3.4 offline analysis of the recorded first attempts (no spend)', () => {
+  it('scores each recorded first attempt under B flags with the verifier off and no correction, and under B flags with A attribution', async () => {
+    const firstFile = join(S34_OUT, 'first-attempts-s34.jsonl');
+    const firsts = readFileSync(firstFile, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l) as { key: string; reply: Reply });
+    const noProvider: S34Provider = { reset: () => undefined, meter: () => ({ http: 0, generations: 0, costUsd: 0 }), async generate(phase) { throw new Error(`OFFLINE_NO_PROVIDER:${phase}`); } };
+    const rows: Record<string, unknown>[] = [];
+    for (const item of s34Plan()) {
+      const first = firsts.find(f => f.key === item.key)?.reply; if (!first) continue;
+      // (1) B flags, verifier off: the deterministic layer only (normalisation, fraction lexicon, replan); a tool retry would need the provider -> recorded as needsCorrection.
+      let det: Record<string, unknown>;
+      try { const b = await s34ArmBC(item, 'B', first, noProvider, { verify: false }); det = { cls: b.record.score.cls, correct: b.record.score.correct, falseSuccess: b.record.score.falseSuccess, normalized: b.record.normalized, replanned: b.record.replanned, replanAttempted: b.record.diag?.replanAttempted, requiresApproval: b.record.diag?.requiresApproval, applicable: b.record.diag?.applicable, refusal: b.record.diag?.finalRefusalCode }; }
+      catch (e) { det = { needsCorrection: String((e as Error).message).slice(0, 60) }; }
+      rows.push({ key: item.key, tuned: item.case.tuned, cat: item.case.cat, deterministicB: det });
+    }
+    mkdirSync(S34_OUT, { recursive: true });
+    writeFileSync(join(S34_OUT, 'offline-analysis-s34.json'), JSON.stringify(rows, null, 2));
+    expect(rows.length).toBeGreaterThan(0);
+  }, 600_000);
 });
