@@ -70,16 +70,14 @@ function extractionOf(r: Replay, userText: string, residual: { status: 'deferred
 }
 
 describe('[constructed] one canonical residual (propose/residuals.ts)', () => {
+  // sameResidual(required, observed) is directional: the user's requirement must be wholly inside the card row.
   it.each([
-    ['EN paraphrase (extra qualifier)', 'Repaint the wall behind the bookcase green', 'repaint the wall green'],
-    ['EN inflection and punctuation', 'Paint the walls blue.', 'paint the wall blue'],
-    ['TR suffix (-ma / bare stem)', 'Duvarı maviye boyama', 'duvarı maviye boya'],
-    ['TR diacritics (kâğıdı / kağıdı) and word order', 'Duvarlara desenli duvar kâğıdı yapıştırma', 'desenli duvar kağıdı yapıştır'],
-    ['one residual stated as part of a merged one', 'paint the wall blue', 'paint the wall blue and hang a picture'],
-  ])('%s names the same requirement', (_label, a, b) => {
-    expect(sameResidual(a, b)).toBe(true);
-    expect(sameResidual(b, a)).toBe(true);
-  });
+    ['EN paraphrase (extra qualifier on the card side)', 'repaint the wall green', 'Repaint the wall behind the bookcase green'],
+    ['EN inflection and punctuation', 'paint the wall blue', 'Paint the walls blue.'],
+    ['TR suffix (-ma / bare stem)', 'duvarı maviye boya', 'Duvarı maviye boyama'],
+    ['TR diacritics (kâğıdı / kağıdı), suffixes and word order', 'desenli duvar kağıdı yapıştır', 'Duvarlara desenli duvar kâğıdı yapıştırma'],
+    ['the card row also covers more', 'paint the wall blue', 'paint the wall blue and hang a picture'],
+  ])('%s names the same requirement', (_label, required, observed) => { expect(sameResidual(required, observed)).toBe(true); });
   it.each([
     ['a different requirement on the same object', 'paint the wall blue', 'hang a picture on the wall'],
     ['a lone shared noun', 'wall', 'paint the wall blue'],
@@ -90,7 +88,10 @@ describe('[constructed] one canonical residual (propose/residuals.ts)', () => {
     ['different object, short token (reviewer H1)', 'move the TV to the corner', 'move the sofa to the corner'],
     ['different object under the same relation (reviewer H1)', 'put the rug under the table', 'put the lamp under the table'],
     ['different operation, same surface (reviewer H1)', 'wallpaper the wall', 'paint the wall'],
-  ])('%s is NOT the same requirement', (_label, a, b) => { expect(sameResidual(a, b)).toBe(false); expect(sameResidual(b, a)).toBe(false); });
+    ['half of a merged requirement (round 2)', 'paint the wall and the ceiling', 'paint the wall'],
+    ['negation (round 2)', 'paint the wall', 'do not paint the wall'],
+    ['prefix merge (round 2)', 'paint the bed', 'paint the bedroom'],
+  ])('%s is NOT the same requirement', (_label, a, b) => { expect(sameResidual(a, b)).toBe(false); });
 
   it('matching is ONE-TO-ONE and reports both directions: a omitted requirement and an invented residual', () => {
     const required = [{ text: 'paint the wall blue', status: 'deferred' as const }, { text: 'hang a picture', status: 'unsupported' as const }];

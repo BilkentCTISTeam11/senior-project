@@ -6,27 +6,44 @@ describe('residual identity (S4.0)', () => {
     expect(residualKey('  Duvarı   MAVİYE, boya! ')).toBe('duvari maviye boya');
     expect(residualKey('kâğıdı')).toBe(residualKey('kagidi'));
   });
-  it('content tokens: two letters up count (TV, rug), only a closed set of function words is ignored', () => {
+  it('content tokens: two letters up count (TV, rug), function words and negators are not content', () => {
     expect(contentTokens('Move the TV to the corner')).toEqual(['move', 'tv', 'corner']);
-    expect(contentTokens('Paint the rug red, and do it')).toEqual(['paint', 'rug', 'red']);
+    expect(contentTokens("Don't paint the rug red, and do it")).toEqual(['paint', 'rug', 'red']);
   });
-  it('same requirement: paraphrase / inflection / containment yes', () => {
-    expect(sameResidual('Repaint the wall behind the bookcase green', 'repaint the wall green')).toBe(true);
-    expect(sameResidual('Paint the walls blue.', 'paint the wall blue')).toBe(true);
-    expect(sameResidual('paint the wall blue', 'paint the wall blue and hang a picture')).toBe(true);
-    expect(sameResidual('Duvarı maviye boyama', 'duvarı maviye boya')).toBe(true);
+  // sameResidual(required, observed): DIRECTIONAL. `required` is the user's requirement (the verifier's quote), `observed` the card row.
+  it('same requirement: the card row restates / extends the required one', () => {
+    expect(sameResidual('repaint the wall green', 'Repaint the wall behind the bookcase green')).toBe(true);
+    expect(sameResidual('paint the wall blue', 'Paint the walls blue.')).toBe(true);
+    expect(sameResidual('paint the wall', 'paint the wall and the ceiling')).toBe(true);
+    expect(sameResidual('duvarı maviye boya', 'Duvarı maviye boyama')).toBe(true);
+    expect(sameResidual('duvar', 'duvarlarının')).toBe(true);
+    expect(sameResidual('duvar', 'duvarı')).toBe(true);
+    expect(sameResidual('duvar', 'duvarları')).toBe(true);
+    expect(sameResidual('wallpaper', 'wallpaper the living room walls')).toBe(true);
     expect(sameResidual('TV', 'TV')).toBe(true);
   });
   it.each([
-    ['paint the wall green', 'paint the ceiling green'],
-    ['paint the wall green', 'paint the wall blue'],
-    ['move the TV to the corner', 'move the sofa to the corner'],
-    ['put the rug under the table', 'put the lamp under the table'],
-    ['wallpaper the wall', 'paint the wall'],
-    ['wall', 'paint the wall blue'],
-    ['to do it', 'to be it'],
-    ['', ''],
-  ])('different requirement: %s / %s', (a, b) => { expect(sameResidual(a, b)).toBe(false); expect(sameResidual(b, a)).toBe(false); });
+    ['partial coverage of a merged requirement', 'paint the wall and the ceiling', 'paint the wall'],
+    ['partial coverage (tile)', 'tile the floor and the wall', 'tile the floor'],
+    ['less specific card row', 'paint the wall green', 'paint the wall'],
+    ['negation on one side', 'paint the wall', 'do not paint the wall'],
+    ['negation (contraction)', "don't paint the wall", 'paint the wall'],
+    ['negation (TR)', 'duvarı boya', 'duvarı boyamak değil'],
+    ['prefix: pin / pink', 'pin the poster', 'pink the poster'],
+    ['prefix: bed / bedroom', 'paint the bed', 'paint the bedroom'],
+    ['prefix: wall / wallet', 'move the wall', 'move the wallet'],
+    ['prefix: tan / tank', 'tan the leather', 'tank the leather'],
+    ['prefix: mat / matte', 'mat the floor', 'matte the floor'],
+    ['wall / wallpaper', 'wall', 'wallpaper'],
+    ['lone short noun', 'wall', 'paint the wall blue'],
+    ['lone short noun TV', 'TV', 'TV unit'],
+    ['different surface', 'paint the wall green', 'paint the ceiling green'],
+    ['different colour', 'paint the wall green', 'paint the wall blue'],
+    ['different object', 'move the TV to the corner', 'move the sofa to the corner'],
+    ['different operation', 'wallpaper the wall', 'paint the wall'],
+    ['stop words only', 'to do it', 'to be it'],
+    ['blank', '', ''],
+  ])('different requirement: %s', (_l, required, observed) => { expect(sameResidual(required, observed)).toBe(false); });
   it('the stronger status is unsupported', () => {
     expect(strongerStatus('deferred', 'unsupported')).toBe('unsupported');
     expect(strongerStatus('deferred', 'deferred')).toBe('deferred');

@@ -703,7 +703,7 @@ export class ChatDesignTools {
           const carried = targetedMoveIds(design.scene.items, moveItemIds) ?? new Set<string>();
           // L1: a target that rests on (is carried by) another target is not a second action: it travels with its parent. Left with fewer than two, stay legacy.
           const byId = new Map(design.scene.items.map((item) => [item.id, item]));
-          const carriedBy = (id: string) => { for (let parent = byId.get(id)?.parentItemId, hops = 0; parent && hops < 32; parent = byId.get(parent)?.parentItemId, hops++) if (moveItemIds.includes(parent)) return true; return false; };
+          const carriedBy = (id: string) => { for (let parent = byId.get(id)?.slot?.hostItemId ?? byId.get(id)?.parentItemId, hops = 0; parent && hops < 32; parent = byId.get(parent)?.slot?.hostItemId ?? byId.get(parent)?.parentItemId, hops++) if (moveItemIds.includes(parent)) return true; return false; };
           const planTargets = moveItemIds.filter((id) => !carriedBy(id));
           const grouped = design.scene.items.some((item) => carried.has(item.id) && item.compositionId !== undefined) ? undefined
             : planTargets.length < 2 ? undefined : legacyGroupToPlan({ designId, designVersion: design.version, userRequest: turn.userRequest.trim(), ...(turn.source ? { source: { conversationId: turn.source.conversationId, messageId: turn.source.messageId } } : {}),

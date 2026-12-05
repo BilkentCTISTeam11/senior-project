@@ -114,6 +114,9 @@ describe('[scripted / constructed] group cue: singular `all` clarifies, an expli
     // M1 (review): a quantifier elsewhere in the sentence is not attached to the armchair noun
     'Move the armchair 30 cm east, next to the sofa, all good.', 'Put the armchair 30 cm east near all windows.', 'Move the armchair 30 cm east each time.', 'Move the armchair the two metres east.',
     'Berjerleri birlikte 30 cm doğuya al.', // adverb without a quantifier: clarify (documented)
+    // round 2 (review): a quantifier in ANOTHER clause or on ANOTHER noun
+    'Move the armchair 30 cm east, both lamps stay.', 'Move the armchair 30 cm east, both of the lamps.', 'Move the armchair 30 cm east and both sofas.', 'Move the armchair 30 cm east near both windows.',
+    'Move the armchair 30 cm east; both', "That's all, move the armchair 30 cm east.", 'Okay all, move the armchair 30 cm east.', 'Move the armchair 30 cm east both lamps stay.',
     'Move 30 cm east.', // no mention of the category at all: fail closed
   ])('singular + all -> ITEM_AMBIGUOUS: %s', async (request) => {
     const result = await call(S18, request, both());
@@ -144,13 +147,23 @@ describe('[scripted / constructed] group cue: singular `all` clarifies, an expli
   });
   it('groupCueFor: bound to the category mention, closed set, no numerals / plural morphology / adverbs', () => {
     const yes: [string, string][] = [['Move both armchairs east', 'berjer'], ['all of the armchairs', 'berjer'], ['every armchair', 'berjer'], ['the two armchairs', 'berjer'], ['berjerlerin ikisini de', 'berjer'],
-      ['TÜM BERJERLERİ', 'berjer'], ['bütün kanepeleri', 'kanepe'], ['both the lamps', 'lambader']];
+      ['her iki berjeri', 'berjer'], ['berjerlerin hepsini', 'berjer'], ['tüm berjerler', 'berjer'], ['both of the armchairs', 'berjer'], ['TÜM BERJERLERİ', 'berjer'], ['bütün kanepeleri', 'kanepe'], ['both the lamps', 'lambader']];
     const no: [string, string][] = [['the armchair next to the sofa, all good', 'berjer'], ['armchair near all windows', 'berjer'], ['the armchair each time', 'berjer'], ['the armchair the two metres east', 'berjer'],
-      ['all the way', 'berjer'], ['next to each other', 'berjer'], ['berjerleri sağa al', 'berjer'], ['move both', 'berjer'], ['both sofas', 'berjer'], ['', 'berjer']];
+      ['all the way', 'berjer'], ['next to each other', 'berjer'], ['berjerleri sağa al', 'berjer'], ['move both', 'berjer'], ['both sofas', 'berjer'], ['', 'berjer'],
+      ['move the armchair left, both lamps stay', 'berjer'], ['move the armchair, both of the lamps', 'berjer'], ['move the armchair and both sofas', 'berjer'], ['move the armchair near both windows', 'berjer'],
+      ['armchair; both', 'berjer'], ["that's all, move the armchair left", 'berjer'], ['okay all, move the armchair', 'berjer'], ['move the sofa next to both armchairs', 'berjer'],
+      ['sandalyeyi sağa al, ikisini de', 'sandalye'], ['kanepeyi berjerin yanına al, hepsini', 'berjer']];
     expect(yes.map(([t, c]) => groupCueFor(t, c))).toEqual(yes.map(() => true));
     expect(no.map(([t, c]) => groupCueFor(t, c))).toEqual(no.map(() => false));
     expect(groupCueFor(undefined, 'berjer')).toBe(false);
+    // EN aliases are whole words / phrases, never prefixes
+    const falseHits: [string, string][] = [['tabletop', 'sehpa'], ['move the tablet', 'sehpa'], ['the doorbell', 'kapi'], ['the windowsill', 'pencere'], ['the chairman', 'sandalye'], ['the deskjet', 'calisma-masasi'],
+      ['the bedroom lamp', 'yatak'], ['bedside', 'yatak'], ['the unit', 'tv-unitesi'], ['the coffee', 'sehpa']];
+    expect(falseHits.map(([t, c]) => mentionsCategory(t, c))).toEqual(falseHits.map(() => false));
+    expect(['the coffee tables', 'the tv unit', 'the armchairs', 'the beds', 'the bedroom lamp'].map((t, n) => mentionsCategory(t, ['sehpa', 'tv-unitesi', 'berjer', 'yatak', 'lambader'][n]!))).toEqual([true, true, true, true, true]);
     expect(mentionsCategory('Dolabı yerinde bırak', 'dolap')).toBe(true);
+    expect(mentionsCategory('Move the sofa next to the coffee table', 'sehpa')).toBe(false); // a reference is not a move object
+    expect(mentionsCategory('Kanepeyi sehpanın yanına al', 'sehpa')).toBe(false);
     expect(mentionsCategory('Move it', 'dolap')).toBe(false);
   });
   it('flag off (plan path off): the guard still holds, an explicit group keeps the unchanged legacy card', async () => {
@@ -179,12 +192,18 @@ describe('[scripted / constructed] moveItemIds without descriptors (M2) and carr
     const unnamed = await call(S24, 'Kanepeyi 40 cm güneye kaydır.', { moveItemIds: ['sofa-1', 'table-1'], destination: [disp('south', 0.4)] });
     expect(decode(unnamed.content)).toMatchObject({ error: 'ITEM_AMBIGUOUS', category: 'sehpa' });
   });
+  it('an enumeration category that is only a REFERENCE is not named: clarify', async () => {
+    for (const request of ['Move the sofa next to the coffee table, 40 cm south.', 'Kanepeyi sehpanın yanına 40 cm güneye al.']) {
+      const r = await call(S24, request, { moveItemIds: ['sofa-1', 'table-1'], destination: [disp('south', 0.4)] });
+      expect(decode(r.content), request).toMatchObject({ error: 'ITEM_AMBIGUOUS', category: 'sehpa' });
+    }
+  });
   it('one id keeps its behaviour (legacy card, no mention required)', async () => {
     const one = await call(S24, 'Move it 40 cm south.', { moveItemIds: ['sofa-1'], destination: [disp('south', 0.4)] });
     expect((one.placement as { moveItemIds?: string[]; planProposal?: unknown }).moveItemIds).toEqual(['sofa-1']);
   });
   it('L1: a target that rests on another target is not a second action (it is carried); with one parent left the card stays legacy', async () => {
-    const parented = { ...S24, items: S24.items.map((i) => (i.id === 'chair-1' ? { ...i, parent: 'table-1' } : i)) } as typeof S24;
+    const parented = { ...S24, items: S24.items.map((i) => (i.id === 'chair-1' ? { ...i, parent: 'table-1' } : i)) } as typeof S24; // (the carried-by check also reads slot.hostItemId)
     const carried = await call(parented, 'Kanepeyi, sehpayı ve berjeri 40 cm güneye kaydır.', { moveTargets: [d('sofa'), d('table'), d('chair')], destination: [disp('south', 0.4)] });
     expect(carried.is_error, carried.content).toBeUndefined();
     expect(planOf(carried).actions.map((a) => a.targetId)).toEqual(['sofa-1', 'table-1']);

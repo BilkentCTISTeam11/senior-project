@@ -164,61 +164,103 @@ function resolveOtherTarget(ctx: ResolveContext, descriptor: { category: string 
 
 /**
  * S4.0 group cue, BOUND TO THE TARGET: `selector: 'all'` (or several ids of one category) means SEVERAL items only when the USER's own words put a
- * quantifier on that category's noun. The model's descriptor, note and any quantifier elsewhere in the sentence ("..., all good", "near all windows",
- * "each time", "the two metres") never count. The user text is tokenised (lower case, Turkish letters folded, so "İKİSİNİ" = "ikisini"); the category
- * is located by its mention (TR label words and slug segments, plus the EN aliases below; a token matches by prefix so inflection works:
- * berjerleri, armchairs). Rule, closed and small:
- *   - BEFORE the noun, at most two tokens away ("both armchairs", "all the armchairs", "tüm berjerleri"): all, both, every, each, tüm, bütün; and the
- *     count word two / iki only directly in front ("the two armchairs");
- *   - AFTER the noun, at most two tokens away: both, hepsi*, ikisi* ("berjerlerin ikisini de", "the armchairs, both").
- * "all the way" and "each other" are idioms. Deliberately NOT cues: together / birlikte / hep (adverbs that bind to the whole sentence) and plural
- * morphology without a quantifier ("berjerleri sağa al"): those clarify. No mention of the category found in the user text: fail closed (ask).
+ * quantifier directly on that category's noun, inside ONE clause. The model's descriptor, note and any quantifier elsewhere never count.
+ *  - The user text is folded (lower case, Turkish letters folded: "İKİSİNİ" = "ikisini") and cut into clauses at , ; . : ! ? and at the words
+ *    and / but / then / while / also / ve / ama / sonra / fakat / ayrica; a cue is only searched in the clause that holds the category mention.
+ *  - The category is located by its mention: TR head noun (last slug segment) matched by PREFIX so inflection works (berjerleri, kanepeyi), and EN
+ *    aliases matched as WHOLE WORDS (plural s/es allowed) or phrases ("tv unit", "coffee table"): never "tablet", "doorbell", "bedroom", "chairman".
+ *  - A mention that is only a REFERENCE (after near / next / beside / by / with / between / behind / from, or before yanina / onune / arkasina ...) is not
+ *    the move object and binds no cue.
+ *  - BEFORE the noun, directly adjacent (only "the", "of", "these", "those" may stand between): all, both, every, each, tüm, bütün, iki (her iki);
+ *    two only directly in front ("the two armchairs", "both of the armchairs", "tüm berjerler").
+ *  - AFTER the noun, directly adjacent: both, hepsi*, ikisi* ("berjerlerin ikisini de", "berjerlerin hepsini"); rejected when another category noun follows
+ *    the cue ("the armchair both lamps").
+ * "all the way" and "each other" are idioms. NOT cues: together / birlikte / hep, plural without a quantifier, a cue in another clause. Over-clarifying is
+ * the documented price ("sandalyeyi sağa al, ikisini de" asks). No mention found in the user text: fail closed (ask).
  */
 const fold = (text: string) => text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ş/g, 's').replace(/ç/g, 'c').replace(/ö/g, 'o').normalize('NFD').replace(/[̀-ͯ]/g, '');
-const tokensOf = (text: string) => fold(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-/** EN nouns per category slug (prefix match). TR words come from the category label and slug themselves. */
+const CLAUSE_WORDS = new Set(['and', 'but', 'then', 'while', 'also', 've', 'ama', 'sonra', 'fakat', 'ayrica']);
+/** Folded tokens of the text, grouped in clauses. */
+function clausesOf(text: string): string[][] {
+  const clauses: string[][] = [[]];
+  for (const piece of fold(text).split(/([,;.:!?])/u)) {
+    if (/^[,;.:!?]$/u.test(piece)) { clauses.push([]); continue; }
+    for (const token of piece.split(/[^\p{L}\p{N}]+/u).filter(Boolean)) {
+      if (CLAUSE_WORDS.has(token)) clauses.push([]); else clauses[clauses.length - 1]!.push(token);
+    }
+  }
+  return clauses.filter((c) => c.length);
+}
+/** EN nouns per category slug: whole words (plural s / es) or space-separated phrases. */
 const EN_ALIASES: Readonly<Record<string, readonly string[]>> = {
-  berjer: ['armchair', 'wingchair'], koltuk: ['armchair', 'sofa', 'couch'], kanepe: ['sofa', 'couch', 'settee'], puf: ['pouf', 'ottoman', 'footstool'], sehpa: ['table', 'coffee'], 'yan-sehpa': ['table', 'side'],
-  'yemek-masasi': ['table'], 'calisma-masasi': ['desk', 'table'], sandalye: ['chair'], 'misafir-sandalyesi': ['chair'], tabure: ['stool'], yatak: ['bed'], komodin: ['nightstand', 'bedside'],
-  gardirop: ['wardrobe'], kitaplik: ['bookcase', 'bookshelf', 'shelf', 'shelves'], 'duvar-rafi': ['shelf', 'shelves'], 'tv-unitesi': ['tv', 'television', 'unit'], dolap: ['cabinet', 'cupboard'],
-  lambader: ['lamp'], 'masa-lambasi': ['lamp'], hali: ['rug', 'carpet'], perde: ['curtain'], ayna: ['mirror'], tablo: ['painting', 'picture'], bitki: ['plant'], televizyon: ['tv', 'television'],
+  berjer: ['armchair', 'wingchair'], koltuk: ['armchair', 'sofa', 'couch'], kanepe: ['sofa', 'couch', 'settee'], puf: ['pouf', 'ottoman', 'footstool'], sehpa: ['coffee table', 'table'], 'yan-sehpa': ['side table'],
+  'yemek-masasi': ['dining table', 'table'], 'calisma-masasi': ['desk'], sandalye: ['chair'], 'misafir-sandalyesi': ['chair'], tabure: ['stool'], yatak: ['bed'], komodin: ['nightstand', 'bedside table'],
+  gardirop: ['wardrobe'], kitaplik: ['bookcase', 'bookshelf', 'shelf', 'shelves'], 'duvar-rafi': ['shelf', 'shelves'], 'tv-unitesi': ['tv unit', 'tv stand', 'tv'], dolap: ['cabinet', 'cupboard'],
+  lambader: ['floor lamp', 'lamp'], 'masa-lambasi': ['table lamp', 'lamp'], hali: ['rug', 'carpet'], perde: ['curtain'], ayna: ['mirror'], tablo: ['painting', 'picture'], bitki: ['plant'], televizyon: ['tv', 'television'],
   buzdolabi: ['fridge', 'refrigerator'], petek: ['radiator'], kapi: ['door'], pencere: ['window'],
 };
-const BEFORE = new Set(['all', 'both', 'every', 'each']);
-const AFTER = new Set(['both']);
+const BEFORE = new Set(['all', 'both', 'every', 'each', 'iki']);
+const FILLERS = new Set(['the', 'of', 'these', 'those']);
+const AFTER_SKIP = new Set(['de', 'da', 'of', 'them', 'the']);
+const REF_BEFORE = new Set(['near', 'next', 'beside', 'by', 'with', 'between', 'behind', 'from', 'toward', 'towards', 'than', 'nearest']);
+const REF_AFTER = new Set(['yanina', 'yaninda', 'yanindaki', 'onune', 'onunde', 'arkasina', 'arkasinda', 'karsisina', 'ustune', 'altina', 'arasina', 'yakinina', 'yakin']);
 const stemOf = (word: string) => (word.length >= 5 ? word.slice(0, -1) : word);
-function mentionStems(category: string): string[] {
-  const label = CATEGORY_TREE[category]?.[1] ?? '';
-  const words = [...category.split('-'), ...tokensOf(label)].filter((w) => w.length >= 3 && !['ve', 'ev'].includes(w));
-  return [...new Set([...words.map(stemOf), ...(EN_ALIASES[category] ?? [])])];
+interface Mentions { tr: string | undefined; en: string[][] }
+const mentionsOf = (category: string): Mentions => {
+  const head = fold(category.split('-').pop() ?? '');
+  return { tr: head.length >= 3 ? stemOf(head) : undefined, en: (EN_ALIASES[category] ?? []).map((alias) => alias.split(' ')) };
+};
+const enWord = (token: string, word: string) => token === word || token === `${word}s` || token === `${word}es`;
+/** Length of the mention that starts at tokens[i] (0 = none). */
+function mentionAt(tokens: readonly string[], i: number, m: Mentions): number {
+  if (m.tr && tokens[i]!.startsWith(m.tr)) return 1;
+  for (const phrase of [...m.en].sort((a, b) => b.length - a.length)) {
+    if (phrase.every((word, k) => tokens[i + k] !== undefined && (k === phrase.length - 1 ? enWord(tokens[i + k]!, word) : tokens[i + k] === word))) return phrase.length;
+  }
+  return 0;
 }
-const isNoun = (token: string, stems: readonly string[]) => stems.some((stem) => token.startsWith(stem));
+const isReference = (tokens: readonly string[], i: number, len: number) =>
+  [1, 2, 3].some((back) => i - back >= 0 && REF_BEFORE.has(tokens[i - back]!)) || (tokens[i + len] !== undefined && REF_AFTER.has(tokens[i + len]!));
 const isBeforeCue = (tokens: readonly string[], i: number) => {
   const t = tokens[i]!;
   if (t === 'all') return tokens[i + 1] !== 'the' || tokens[i + 2] !== 'way';
   if (t === 'each') return tokens[i + 1] !== 'other';
   return BEFORE.has(t) || t.startsWith('tum') || t.startsWith('butun');
 };
-const isAfterCue = (t: string) => AFTER.has(t) || t.startsWith('hepsi') || t.startsWith('ikisi');
-/** True when the user text mentions the category at all (an enumeration of different categories needs each one named). */
-export function mentionsCategory(userRequest: string | undefined, category: string): boolean {
-  if (!userRequest) return false;
-  const stems = mentionStems(category.trim().toLowerCase());
-  return tokensOf(userRequest).some((token) => isNoun(token, stems));
+const isAfterCue = (t: string) => t === 'both' || t.startsWith('hepsi') || t.startsWith('ikisi');
+const otherCategoryFollows = (tokens: readonly string[], from: number, category: string): boolean => {
+  let k = from;
+  while (tokens[k] !== undefined && AFTER_SKIP.has(tokens[k]!)) k++;
+  if (tokens[k] === undefined) return false;
+  return Object.keys(CATEGORY_TREE).some((slug) => slug !== category && mentionAt(tokens, k, mentionsOf(slug)) > 0);
+};
+/** The occurrences of the category in the user text that are move OBJECTS (not references): clause tokens and start / length. */
+function objectMentions(userRequest: string, category: string) {
+  const m = mentionsOf(category.trim().toLowerCase());
+  const found: { tokens: string[]; i: number; len: number }[] = [];
+  for (const tokens of clausesOf(userRequest)) {
+    for (let i = 0; i < tokens.length; i++) {
+      const len = mentionAt(tokens, i, m);
+      if (len && !isReference(tokens, i, len)) found.push({ tokens, i, len });
+      if (len > 1) i += len - 1; // the words inside a phrase mention are not mentions of their own
+    }
+  }
+  return found;
 }
-/** True when a group quantifier of the closed set is attached to the mention of `category` in the user text. */
+/** True when the user text names the category as a move object (an enumeration of different categories needs each one named; a reference does not count). */
+export function mentionsCategory(userRequest: string | undefined, category: string): boolean {
+  return Boolean(userRequest) && objectMentions(userRequest!, category).length > 0;
+}
+/** True when a group quantifier of the closed set is attached to the mention of `category`, in the same clause. */
 export function groupCueFor(userRequest: string | undefined, category: string): boolean {
   if (!userRequest) return false;
-  const stems = mentionStems(category.trim().toLowerCase());
-  const tokens = tokensOf(userRequest);
-  return tokens.some((token, n) => {
-    if (!isNoun(token, stems)) return false;
-    for (let back = 1; back <= 3 && n - back >= 0; back++) {
-      const i = n - back;
-      if (isBeforeCue(tokens, i) && back <= 3) return true;
-      if ((tokens[i] === 'two' || tokens[i] === 'iki') && back === 1) return true;
-    }
-    return [1, 2].some((ahead) => tokens[n + ahead] !== undefined && isAfterCue(tokens[n + ahead]!));
+  const slug = category.trim().toLowerCase();
+  return objectMentions(userRequest, slug).some(({ tokens, i, len }) => {
+    let k = i - 1;
+    while (k >= 0 && FILLERS.has(tokens[k]!)) k--;
+    if (k >= 0 && (isBeforeCue(tokens, k) || (tokens[k] === 'two' && k === i - 1))) return true;
+    const after = tokens[i + len];
+    return after !== undefined && isAfterCue(after) && !otherCategoryFollows(tokens, i + len + 1, slug);
   });
 }
 

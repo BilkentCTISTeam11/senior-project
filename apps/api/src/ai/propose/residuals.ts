@@ -31,42 +31,52 @@ export function foldResidualText(text: string): string {
 
 /**
  * Content tokens. A token is significant from two letters up (TV, rug, red, blue); only a minimal closed set of function words (articles,
- * conjunctions, prepositions, pronouns, EN + TR) is ignored. Two tokens are the same word when equal, or when one is the other plus a short
- * inflectional ending (wall / walls, boya / boyama, duvar / duvarlara; NOT wall / wallpaper).
+ * conjunctions, prepositions, pronouns, EN + TR) is ignored, and negators are read as a polarity flag, not as content.
+ * Two tokens are the same word when equal, or when the shorter one (>= 4 letters) is followed in the longer one ONLY by a chain of inflectional
+ * suffixes from a closed EN / TR list (wall / walls, paint / painting, duvar / duvarlarin, boya / boyama; NOT wall / wallet, bed / bedroom, wall / wallpaper).
  */
 const FUNCTION_WORDS = new Set(['a', 'an', 'the', 'and', 'or', 'to', 'of', 'in', 'on', 'at', 'it', 'its', 'is', 'be', 'do', 'this', 'that', 'with', 'for', 'from', 'please',
   've', 'ile', 'bir', 'de', 'da', 'mi', 'bu', 'su', 'ki', 'ya']);
-const MAX_ENDING = 4;
-const MIN_PREFIX = 3;
-export const contentTokens = (text: string): string[] => foldResidualText(text).split(' ').filter(t => t.length >= 2 && !FUNCTION_WORDS.has(t));
+/** Polarity words. A TR verb suffix (-ma / -me) is ambiguous with the nominal form the model writes ("boyama" = painting) and is NOT read as negation. */
+const NEGATORS = new Set(['not', 'no', 'without', 'never', 'nor', 'cannot', 'degil', 'yok', 'hayir', 'asla', 'olmasin']);
+/** Folded (ASCII, dotless i -> i) inflectional endings: EN s es ed d ing er ers; TR plural / case / possessive / nominal chains. */
+const SUFFIXES = ['s', 'es', 'ed', 'd', 'ing', 'er', 'ers', 'lar', 'ler', 'i', 'u', 'yi', 'yu', 'in', 'un', 'nin', 'nun', 'a', 'e', 'ya', 'ye', 'da', 'de', 'ta', 'te', 'dan', 'den', 'tan', 'ten',
+  'ma', 'me', 'la', 'le', 'yla', 'yle', 'si', 'su', 'li', 'nda', 'nde', 'ndan', 'nden', 'ki'];
+const SUFFIX_CHAIN = new RegExp(`^(?:${[...SUFFIXES].sort((x, y) => y.length - x.length).join('|')})+$`);
+const MIN_PREFIX = 4;
+const tokensOf = (text: string): string[] => foldResidualText(text.replace(/n['’]t\b/gi, ' not')).split(' ').filter(t => t.length >= 2);
+export const contentTokens = (text: string): string[] => tokensOf(text).filter(t => !FUNCTION_WORDS.has(t) && !NEGATORS.has(t));
+const negated = (text: string): boolean => tokensOf(text).some(t => NEGATORS.has(t));
 const sameWord = (a: string, b: string): boolean => {
   if (a === b) return true;
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
-  return short.length >= MIN_PREFIX && long.startsWith(short) && long.length - short.length <= MAX_ENDING;
+  return short.length >= MIN_PREFIX && long.startsWith(short) && SUFFIX_CHAIN.test(long.slice(short.length));
 };
 /** Exact identity of a residual's wording (category excluded). */
 export const residualKey = (text: string): string => foldResidualText(text);
-/** Shorter text inside the longer one needs at least this many content tokens (a lone shared noun is never a match). */
-const CONTAINED_MIN_TOKENS = 2;
+/** A lone-token REQUIRED row ("wallpaper", "parquet") may be answered by a longer card row containing it only when the token is this long; short nouns (tv, rug, wall) need the whole text. */
+const LONE_TOKEN_MIN = 6;
 
 /**
- * Similarity in [0, 1] of two residual texts as the same requirement, 0 when they are not. A match needs: NO content token of the shorter text
- * absent from the longer one (so a different object, colour or operation - ceiling vs wall, green vs blue, sofa vs TV, wallpaper vs paint - blocks it),
- * and either identical wording or the shorter text having at least two content tokens. Inflection and diacritics do not matter; extra qualifiers
- * in the longer text (behind the bookcase) do not block.
+ * Does `observed` (a card row) answer `required` (the user's requirement)? DIRECTIONAL, in [0, 1], 0 = no:
+ *   - every content token of `required` occurs in `observed` (inflection tolerant). Different object / colour / operation (ceiling vs wall, green vs blue,
+ *     sofa vs TV, wallpaper vs paint) blocks it, and a card row that covers only PART of a merged requirement ("paint the wall" for "paint the wall and the
+ *     ceiling") does not answer it. Extra qualifiers on the card side (behind the bookcase) do not block;
+ *   - polarity agrees (a negator on one side only blocks: "paint the wall" vs "do not paint the wall");
+ *   - a single-token requirement needs identical wording unless the token has >= 6 letters (then containment is enough).
  */
-export function residualSimilarity(a: string, b: string): number {
-  const fa = foldResidualText(a), fb = foldResidualText(b);
-  if (!fa || !fb) return 0;
-  if (fa === fb) return 1;
-  const ta = contentTokens(a), tb = contentTokens(b);
-  if (!ta.length || !tb.length) return 0;
-  const [small, large] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
-  if (!small.every(t => large.some(u => sameWord(t, u)))) return 0;
-  if (small.length < CONTAINED_MIN_TOKENS && small.length !== large.length) return 0;
-  return small.length / large.length;
+export function residualSimilarity(required: string, observed: string): number {
+  const fr = foldResidualText(required), fo = foldResidualText(observed);
+  if (!fr || !fo) return 0;
+  if (negated(required) !== negated(observed)) return 0;
+  if (fr === fo) return 1;
+  const tr = contentTokens(required), to = contentTokens(observed);
+  if (!tr.length || !to.length) return 0;
+  if (!tr.every(t => to.some(u => sameWord(t, u)))) return 0;
+  if (tr.length === 1 && to.length > 1 && tr[0]!.length < LONE_TOKEN_MIN) return 0;
+  return tr.length / to.length;
 }
-export const sameResidual = (a: string, b: string): boolean => residualSimilarity(a, b) > 0;
+export const sameResidual = (required: string, observed: string): boolean => residualSimilarity(required, observed) > 0;
 
 /** `unsupported` wins when one requirement carries both categories: a claim that a tool will do it is never made on weaker evidence. */
 export const strongerStatus = (a: ResidualStatus, b: ResidualStatus): ResidualStatus => (a === 'unsupported' || b === 'unsupported' ? 'unsupported' : 'deferred');

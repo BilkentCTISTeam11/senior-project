@@ -230,6 +230,18 @@ function turkishVerbNegated(text: string, stems: readonly string[]): boolean {
   return false;
 }
 
+/** Words of a keep / do-not-touch clause that name no item: cue and keep verbs, stay phrases, determiners, scope nouns (room, furniture, things). EN + TR, folded. */
+const SCAFFOLD = new Set(['leave', 'keep', 'let', 'have', 'hold', 'stay', 'stays', 'remain', 'remains', 'touch', 'move', 'moved', 'change', 'disturb', 'do', 'does', 'not', 'no', 'never', 'nothing', 'anything', 'everything', 'else',
+  'where', 'it', 'its', 'is', 'are', 'was', 'they', 'them', 'be', 'as', 'in', 'place', 'put', 'still', 'there', 'here', 'alone', 'untouched', 'unchanged', 'exactly', 'way', 'the', 'a', 'an', 'and', 'or', 'of', 'with', 'along', 'also',
+  'all', 'other', 'others', 'this', 'that', 'please', 'just', 'too', 'room', 'furniture', 'things', 'items', 'stuff', 'house', 'space', 'rest', 'remaining',
+  've', 'ile', 'de', 'da', 'her', 'tum', 'butun', 'hepsi', 'sey', 'seyler', 'esya', 'esyalar', 'mobilya', 'oda', 'bir', 'hicbir', 'oldugu', 'gibi', 'yer', 'yerde', 'yerinde', 'ayni', 'simdiki', 'mevcut', 'bu', 'su', 'o']);
+const SCAFFOLD_PREFIX = /^(?:kal|dur|birak|dokun|kimilda|oynat|degist|gerisi|esya|sey)/;
+/** True when a keep clause that names the remainder ALSO names an item ("keep the sofa and the rest"): that item keeps its own noMove. */
+function namesItem(text: string): boolean {
+  const rest = text.replace(KEEP_REST, ' ');
+  return rest.split(/[^a-z0-9]+/).some((t) => t.length >= 3 && !SCAFFOLD.has(t) && !SCAFFOLD_PREFIX.test(t));
+}
+
 function analyseClause(text: string, sep: Sep, briefHasMoveVerb: boolean, carriedCue = false): Clause {
   const neutral = PERMISSIVE.test(text);
   const c: Clause = { text, sep, cue: false, dangling: false, tr: false, neutral, keep: false, hasVerb: false, negated: [], positive: [], keepRest: false, restHit: false, unscoped: false, hasPredicate: false, anaphoric: false, bareNo: false, forwarded: false, concessive: CONCESSIVE.test(text) };
@@ -309,10 +321,11 @@ function analyseClause(text: string, sep: Sep, briefHasMoveVerb: boolean, carrie
     const tokens = tail.split(/\s+/).filter((t) => t && !['sakin', 'asla', 'katiyen', 'kesinlikle', 'lutfen', 'please'].includes(t));
     const locative = EN_LOCATIVE.test(tail) || (moveVerbs.length === 0 && tokens.length > 3);
     // "don't touch anything else (in the room)": the cue is about the remainder, so it protects it and forbids nothing of the targets.
-    if (restPhrases.length) c.keepRest = true;
+    if (restPhrases.length) { c.keepRest = true; if (namesItem(text)) c.negated.push({ kind: 'noMove' }); }
     else if (locative) c.unscoped = true; else c.negated.push({ kind: 'noMove' });
   }
-  if (c.keep) { if (restPhrases.length) c.keepRest = true; else c.negated.push({ kind: 'noMove' }); }
+  // "keep the sofa where it is along with the rest": the remainder is protected AND the named item keeps its own noMove.
+  if (c.keep) { if (restPhrases.length) { c.keepRest = true; if (namesItem(text)) c.negated.push({ kind: 'noMove' }); } else c.negated.push({ kind: 'noMove' }); }
   const bare = !c.hasVerb && !c.hasPredicate && !c.keep && !c.unscoped && !c.keepRest;
   c.dangling = !carriedCue && enCues.some(([, w]) => w !== 'no') && bare && !PROFORM.test(text);
   // Anaphoric negation: an own cue, no predicate, only pro-forms / fillers ("please do not do that", "please don't", "bunu yapma").
@@ -377,24 +390,42 @@ function resolveConcessions(clauses: Clause[]): void {
 }
 
 /**
- * S4.0 compound keep: "keep the sofa AND the rest where they are", "don't touch the sofa and the rest", TR "kanepe ve geri kalan her sey yerinde kalsin".
- * The coordinator splits the sentence, so one half names the item and the other the remainder. The named item keeps its own noMove (it IS kept);
- * the remainder half keeps its scope. Only a weak separator joins them; a named item that a move clause lists ("move the lamp and the sofa") is not touched.
+ * S4.0 compound keep, EN (keep verb FIRST): "keep the sofa and the rest where they are", "leave the rest and the sofa alone, move the lamp", "keep the lamp, the sofa and
+ * the rest where they are", "move the lamp, keep the sofa, the table and the rest ...", "don't touch the rest and the lamp". The coordinator splits the sentence, so the
+ * named items arrive as verbless weak-joined clauses after a keep / do-not-touch clause. That run (only when it names the remainder) is analysed as ONE clause,
+ * so the named items keep their noMove and the remainder keeps its scope. A move clause ends the run ("... and the sofa" after "move the lamp" is a target).
+ */
+function groupKeepTails(raw: { text: string; sep: Sep }[], briefHasMoveVerb: boolean): { text: string; sep: Sep }[] {
+  const out: { text: string; sep: Sep }[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const head = analyseClause(raw[i]!.text, raw[i]!.sep, briefHasMoveVerb);
+    const starts = !head.neutral && !head.positive.length && (EN_KEEP_VERB.test(raw[i]!.text) || head.keep || head.keepRest || head.negated.some((p) => p.kind === 'noMove'));
+    let j = i + 1;
+    if (starts) {
+      while (j < raw.length && raw[j]!.sep === 'weak') {
+        const next = analyseClause(raw[j]!.text, raw[j]!.sep, briefHasMoveVerb);
+        if (next.neutral || next.hasVerb || next.cue || next.keep || next.positive.length || next.negated.length || next.unscoped || next.hasPredicate) break;
+        j++;
+      }
+    }
+    const run = raw.slice(i, j);
+    if (starts && run.length > 1 && run.some((r) => KEEP_REST.test(r.text))) { out.push({ text: run.map((r) => r.text).join(' and '), sep: raw[i]!.sep }); i = j - 1; } else out.push(raw[i]!);
+  }
+  return out;
+}
+
+/**
+ * S4.0 compound keep, TR (verb LAST): "kanepe, masa ve geri kalan her sey yerinde kalsin": the verbless weak-joined clauses BEFORE a remainder keep name kept items.
  */
 function resolveCompoundKeep(clauses: Clause[]): void {
   clauses.forEach((c, i) => {
-    const previous = clauses[i - 1];
-    if (!previous || c.sep !== 'weak' || c.neutral || previous.neutral) return;
-    const nameOnly = !previous.keep && !previous.keepRest && !previous.negated.length && !previous.positive.length && !previous.unscoped && !previous.hasPredicate;
-    // "do not touch the sofa" + "the rest", "keep the sofa" + "the rest where they are": the verbless remainder shares the keep.
-    if (c.restHit && !c.keepRest && !c.hasVerb && !c.hasPredicate && !c.cue && !previous.keepRest
-      && (previous.negated.some((p) => p.kind === 'noMove') || (nameOnly && EN_KEEP_VERB.test(previous.text) && EN_STAY_PHRASE.test(c.text)))) {
-      c.keepRest = true; c.keep = true;
-    }
-    // "keep the sofa" / "kanepe" + "... the rest stays where it is": the named half keeps its item.
-    const named = !previous.keep && !previous.keepRest && !previous.negated.length && !previous.positive.length && !previous.unscoped && !previous.hasPredicate;
-    if (c.keepRest && named && (EN_KEEP_VERB.test(previous.text) || (!previous.hasVerb && TR_KEEP.test(c.text)))) {
-      previous.keep = true; previous.negated.push({ kind: 'noMove' });
+    if (!c.keepRest || !TR_KEEP.test(c.text) || c.sep !== 'weak') return;
+    for (let k = i - 1; k >= 0; k--) {
+      const named = clauses[k]!;
+      const nameOnly = !named.neutral && !named.keep && !named.keepRest && !named.negated.length && !named.positive.length && !named.unscoped && !named.hasPredicate && !named.hasVerb && !named.cue;
+      if (!nameOnly) break;
+      named.keep = true; named.negated.push({ kind: 'noMove' });
+      if (clauses[k]!.sep !== 'weak') break;
     }
   });
 }
@@ -406,7 +437,7 @@ export function analyseBrief(brief: string): BriefAnalysis {
   // A dangling cue ("please do not, under any circumstances, move it closer") negates the next clause that has something to negate.
   const clauses: Clause[] = [];
   let pending = false, pendingAt = -1;
-  for (const raw of splitClauses(text)) {
+  for (const raw of groupKeepTails(splitClauses(text), briefHasMoveVerb)) {
     if (raw.sep === 'hard' || raw.sep === 'contrast') pending = false;
     let clause = analyseClause(raw.text, raw.sep, briefHasMoveVerb);
     // "fark etmez, biraz daha yakin olsa da olur": a verbless clause right after a permissive remark is part of it.
