@@ -122,6 +122,13 @@ export interface ExecutorArgs {
   maxCandidates?: number;
   /** Shares the proposal's clock and remaining deadline. */
   timeLeftMs?: () => number;
+  /**
+   * S2.2: a shared scene-evaluation counter. When present every `validateScene` call of the executor consumes one unit and none
+   * happens at `remaining() <= 0`. Absent: S1 behaviour (only the candidate cap bounds the work).
+   */
+  evaluations?: { remaining(): number; consume(): void };
+  /** S2.2: the already validated geometry of `baseline` (same options as the executor's own: walkway 0.6); it is reused, not recomputed. */
+  baselineGeometric?: CandidateInput['geometric'];
 }
 
 interface AdaptiveSearchTrace {
@@ -191,16 +198,22 @@ export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
     validation: validateScene(room, scene, productMap, { previousAnchors, previousSurfaceBindings, ...(walkwayWidth !== undefined ? { walkwayWidth } : {}) }),
     unreachableOpeningIds: layoutUnreachableOpenings({ room, products: productMap }, scene),
   });
-  const base = geometricOf(baseline, BASELINE_WALKWAY_M);
+  const budgetLeft = () => !args.evaluations || args.evaluations.remaining() > 0;
+  const base = args.baselineGeometric ?? (() => {
+    const geo = geometricOf(baseline, BASELINE_WALKWAY_M);
+    if (args.evaluations && budgetLeft()) args.evaluations.consume();
+    return geo;
+  })();
   const baselineId = candidateIdOf(baseline);
   const candidate = (id: string, origin: string, scene: SceneDocument, geometric: CandidateInput['geometric'], isBaseline = false): CandidateInput<null> => ({
     id, origins: [origin], scene, status: 'COMPLETE', geometric, unplaced: [], ...(isBaseline ? { isBaseline: true as const } : {}), payload: null,
   });
   const pool = new Map<string, CandidateInput<null>>([[baselineId, candidate(baselineId, 'baseline', baseline, base, true)]]);
   const offer = (scene: SceneDocument, origin: string): CandidateInput<null> | undefined => {
-    if (pool.size >= cap || !inTime()) return;
+    if (pool.size >= cap || !inTime() || !budgetLeft()) return;
     const id = candidateIdOf(scene);
     if (pool.has(id)) return;
+    args.evaluations?.consume();
     const entry = candidate(id, origin, scene, geometricOf(scene));
     pool.set(id, entry);
     return entry;
@@ -286,7 +299,7 @@ export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
   else if (fastStatus === 'infeasible' || fastStatus === 'unsupported') adaptiveStatus = fastStatus;
   else if (complete()) adaptiveStatus = 'fast';
   else {
-    const canProbe = () => inTime() && probes < EXECUTOR_ADAPTIVE_MAX_PROBES
+    const canProbe = () => inTime() && budgetLeft() && probes < EXECUTOR_ADAPTIVE_MAX_PROBES
       && pool.size < cap && validated < EXECUTOR_ADAPTIVE_MAX_CANDIDATES;
     const consumeProbe = () => {
       if (!canProbe()) return false;

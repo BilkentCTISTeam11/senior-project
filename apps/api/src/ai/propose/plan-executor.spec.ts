@@ -1,9 +1,9 @@
 import { evaluateDestination, type ProductDims, type SpatialDestination } from '@keyif/scene-engine';
 import { RoomDocumentSchema, emptyScene, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
-import { validateActionPlan } from './action-plan';
+import { planBindingOf, sceneDigestOf, validateActionPlan } from './action-plan';
 import { arrangeIntentOf } from './arrange-intent';
-import { authoritativeIntentOf } from './authoritative-intent';
+import { authoritativeIntentOf, verifyAuthoritativeIntent, verifyAuthoritativeIntentComplete } from './authoritative-intent';
 import { preservationPolicyOf, completenessOf } from './candidate-pool';
 import { executeActionPlan, refusedPlanOutcome, type PlanExecutionArgs } from './plan-executor';
 import { graphEntitiesOf } from './relation-graph';
@@ -41,8 +41,8 @@ const entry = (id: string, targetId: string, brief: string, ...canonicalDestinat
 const move = (id: string, targetId: string, intentId: string, extra: object = {}) =>
   ({ id, kind: 'move' as const, targetId, requirements: [{ intentId, requirementId: 'destination:1' }], ...extra });
 
-function setup(authority: ReturnType<typeof entry>[], actions: object[], opts: Partial<PlanExecutionArgs> = {}) {
-  const baseline = scene();
+function setup(authority: ReturnType<typeof entry>[], actions: object[], opts: Partial<PlanExecutionArgs> = {}, extra: PlacedItem[] = []) {
+  const baseline = extra.length ? { ...scene(), items: [...scene().items, ...extra] } : scene();
   const targets = authority.flatMap(a => a.intent.targets);
   const lockedIds = new Set(baseline.items.map(i => i.id).filter(id => !targets.includes(id)));
   const scopeIds = new Set(targets);
@@ -56,7 +56,7 @@ function setup(authority: ReturnType<typeof entry>[], actions: object[], opts: P
   const base = preservationPolicyOf(intent, { moveItemIds: targets });
   const policy = base.targeted ? { ...base, targeted: { ...base.targeted, implicitNear: false } } : base;
   const args: PlanExecutionArgs = {
-    validation, currentVersion: baseVersion, currentScene: baseline, room, products, baseline, intent, policy,
+    validation, current: { designId, version: baseVersion, scene: baseline }, room, products, baseline, intent, policy,
     entities: graphEntitiesOf(baseline, instances), completeness: completenessOf(instances), ...opts,
   };
   return { args, baseline };
@@ -177,9 +177,11 @@ describe('S2.2 plan executor', () => {
 
   it('refuses a stale version or a changed scene without touching it, and a policy that does not cover the plan', () => {
     const { args, baseline } = setup([entry('lamp', 'lamp-1', 'lamp closer to the TV', closerTv)], [move('m-lamp', 'lamp-1', 'lamp')]);
-    expect(executeActionPlan({ ...args, currentVersion: 4 })).toMatchObject({ outcome: 'stale', scene: baseline, applicable: false });
+    expect(executeActionPlan({ ...args, current: { ...args.current, version: 4 } })).toMatchObject({ outcome: 'stale', scene: baseline, applicable: false });
     const drifted = { ...baseline, items: baseline.items.map(i => (i.id === 'sofa-1' ? { ...i, position: { ...i.position, x: 1.4 } } : i)) };
-    expect(executeActionPlan({ ...args, currentScene: drifted }).outcome).toBe('stale');
+    expect(executeActionPlan({ ...args, current: { ...args.current, scene: drifted } }).outcome).toBe('stale');
+    // Rebinding: an edited scene supplied as both baseline and current with the ORIGINAL validation is stale, not satisfied.
+    expect(executeActionPlan({ ...args, baseline: drifted, current: { ...args.current, scene: drifted } }).outcome).toBe('stale');
     expect(executeActionPlan({ ...args, policy: { ...args.policy, scope: new Set<string>() } }).outcome).toBe('rejected');
   });
 
@@ -189,5 +191,57 @@ describe('S2.2 plan executor', () => {
     expect(refusedPlanOutcome({ ok: false, issues: [{ code: 'CONTRADICTORY_ACTIONS' }] })).toBe('contradictory');
     expect(refusedPlanOutcome({ ok: false, issues: [{ code: 'UNRESOLVED_ACTION' }] })).toBe('unresolved');
     expect(refusedPlanOutcome({ ok: false, issues: [{ code: 'DUPLICATE_ID' }] })).toBe('rejected');
+  });
+
+  describe('S2.2 remediation', () => {
+    it('complete ledger is untruncated while the presentation verifier keeps its 64-row slice', () => {
+      const clause = (): SpatialDestination => ({ kind: 'near', referenceId: 'table-1' });
+      const intent = authoritativeIntentOf({ brief: 'many clauses', moveItemIds: ['chair-1'], canonicalDestination: Array.from({ length: 70 }, clause) });
+      const baseline = scene();
+      const args = { intent, baseline, scene: baseline, room, products };
+      expect(verifyAuthoritativeIntentComplete(args).requirements).toHaveLength(70);
+      expect(verifyAuthoritativeIntent(args).requirements).toHaveLength(64);
+    });
+
+    it('a closer action reports its own movement as an effect', () => {
+      const { args } = setup([entry('lamp', 'lamp-1', 'lamp closer to the TV', closerTv)], [move('m-lamp', 'lamp-1', 'lamp')]);
+      const result = executeActionPlan(args);
+      expect(result.verdicts[0]).toMatchObject({ effect: 'moved', status: 'satisfied' });
+      expect(result.verdicts[0]!.effects).toEqual([expect.objectContaining({ requirementId: 'destination:1', kind: 'closer', status: 'satisfied' })]);
+      expect(result.verdicts[0]!.effects[0]!.contributionM).toBeGreaterThan(0);
+    });
+
+    it('is bound to the validated design, revision and scene: wrong design, mutated moves and changed authority are rejected', () => {
+      const { args } = setup([entry('lamp', 'lamp-1', 'lamp closer to the TV', closerTv)], [move('m-lamp', 'lamp-1', 'lamp')]);
+      const v = args.validation;
+      expect(Object.isFrozen(v) && Object.isFrozen(v.moves) && Object.isFrozen(v.moves[0]) && Object.isFrozen(v.authority)).toBe(true);
+      expect(planBindingOf(v)).toEqual(v.binding);
+      expect(v.binding.sceneDigest).toBe(sceneDigestOf(args.baseline));
+      expect(executeActionPlan({ ...args, current: { ...args.current, designId: 'other' } }).outcome).toBe('rejected');
+      expect(executeActionPlan({ ...args, validation: { ...v, moves: [{ ...v.moves[0]!, targetId: 'chair-1' }] } }).outcome).toBe('rejected');
+      const authority = [{ ...v.authority[0]!, intent: { ...v.authority[0]!.intent, targets: ['chair-1'] } }];
+      expect(executeActionPlan({ ...args, validation: { ...v, authority } }).outcome).toBe('rejected');
+      expect(executeActionPlan({ ...args, baseline: { ...args.baseline, items: args.baseline.items.slice(1) } }).outcome).toBe('rejected');
+    });
+
+    it('one evaluation budget: the fast path never exceeds maxSceneEvaluations', () => {
+      for (const cap of [1, 2, 5, 40]) {
+        const { args } = setup([entry('lamp', 'lamp-1', 'lamp closer to the TV', closerTv)], [move('m-lamp', 'lamp-1', 'lamp')], { budget: { maxSceneEvaluations: cap } });
+        const result = executeActionPlan(args);
+        expect(result.trace.evaluations).toBeLessThanOrEqual(cap);
+        if (cap === 1) { expect(result.outcome).toBe('budget_exhausted'); expect(result.scene).toEqual(args.baseline); }
+      }
+    });
+
+    it('an inherited blocking issue outside the plan makes the result unsafe and moves nothing', () => {
+      const outside = placed('lamp-2', 'lamp', 9, 9);
+      const { args, baseline } = setup([entry('chair', 'chair-1', 'chair 30 cm east', east)], [move('m-chair', 'chair-1', 'chair')], {}, [outside]);
+      const result = executeActionPlan(args);
+      expect(result.outcome).toBe('unsafe');
+      expect(result.applicable).toBe(false);
+      expect(result.requiresApproval).toBe(false);
+      expect(result.scene).toEqual(baseline);
+      expect(result.geometry.blockingIssues).toBeGreaterThan(0);
+    });
   });
 });

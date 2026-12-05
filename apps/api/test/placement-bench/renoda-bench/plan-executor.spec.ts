@@ -1,13 +1,9 @@
 import * as fs from 'node:fs';
-import type { SceneDocument } from '@keyif/scene-schema';
 import { afterAll, describe, expect, it } from 'vitest';
 import { validateActionPlan } from '../../../src/ai/propose/action-plan';
-import { arrangeIntentOf } from '../../../src/ai/propose/arrange-intent';
-import { completenessOf, preservationPolicyOf } from '../../../src/ai/propose/candidate-pool';
-import { executeActionPlan, refusedPlanOutcome, type PlanExecution, type PlanExecutionArgs } from '../../../src/ai/propose/plan-executor';
-import { graphEntitiesOf } from '../../../src/ai/propose/relation-graph';
+import { executeActionPlan, type PlanExecution } from '../../../src/ai/propose/plan-executor';
 import {
-  PLAN_CASES, productDimsOf, roomDocumentOf, scopeOf, alternativePoses, compareScenes, contextOf, measureRequirements, planOf, posesOf, sceneIssues, sceneOf, sceneWithPoses, sizesOf, type PlanCase,
+  PLAN_CASES, buildPlan, effectContribution, alternativePoses, compareScenes, contextOf, measureRequirements, planOf, posesOf, sceneIssues, sceneOf, sceneWithPoses, sizesOf, type PlanCase,
 } from './plan-cases';
 import { roomDiagonal, footprintGap, rectOf, convexDistance } from './geometry';
 
@@ -183,29 +179,7 @@ describe('S2.2 fixtures: infeasibility, supported children, stale mutations', ()
 });
 
 // -- PHASE B: the executor, greedy vs coordinated, judged only by the independent measurements above ------------------------------------------
-interface Built { args?: PlanExecutionArgs; refusal?: ReturnType<typeof refusedPlanOutcome>; baseline: SceneDocument }
-function build(c: PlanCase, opts: Partial<PlanExecutionArgs> = {}): Built {
-  const baseline = sceneOf(c);
-  const validation = validateActionPlan(planOf(c, c.stale === 'plan-version' ? 2 : undefined), contextOf(c));
-  if (!validation.ok) return { refusal: refusedPlanOutcome(validation), baseline };
-  const targets = c.authority.flatMap(a => [...a.intent.targets]);
-  const instances = [...scopeOf(c)].map(requestId => ({
-    requestId, productId: baseline.items.find(i => i.id === requestId)!.productId, primaryAnchor: 'FLOOR' as const,
-    moved: baseline.items.find(i => i.id === requestId)!, keep: false, userPinned: false, priority: 1,
-  }));
-  const intent = arrangeIntentOf({ mode: 'PLACE_ONLY', allowMoveManual: true, working: baseline, moveItemIds: targets }, instances);
-  const base = preservationPolicyOf(intent, { moveItemIds: targets });
-  const policy = base.targeted ? { ...base, targeted: { ...base.targeted, implicitNear: false } } : base;
-  const current = structuredClone(baseline);
-  if (c.stale === 'scene-changed') current.items = current.items.map(i => (i.id === 'chair-1' ? { ...i, position: { ...i.position, x: i.position.x + 0.3 } } : i));
-  const args: PlanExecutionArgs = {
-    validation, currentVersion: c.stale === 'current-version' ? BASE + 1 : BASE, currentScene: current, room: roomDocumentOf(c.room), products: productDimsOf(),
-    baseline, intent, policy, entities: graphEntitiesOf(baseline, instances), completeness: completenessOf(instances),
-    ...(c.budget ? { budget: c.budget } : {}), ...opts,
-  };
-  return { args, baseline };
-}
-const BASE = 3;
+const build = buildPlan;
 const finalPoses = (r: PlanExecution) => posesOf(r.scene);
 const metrics: Record<string, unknown>[] = [];
 const runs = new Map<string, { greedy: PlanExecution | string; coordinated: PlanExecution | string }>();
@@ -249,6 +223,7 @@ describe('S2.2 executor: per case, coordinated outcome and independent verificat
         expect(coordinated.requiresApproval).toBe(false);
         for (const m of measured) expect(m.ok, `${m.actionId}/${m.requirementId}: ${m.detail}`).toBe(true);
         expect(coordinated.unmetActionIds).toEqual([]);
+        for (const e of coordinated.verdicts.flatMap(v => v.effects)) expect(e.status, `${c.id} effect ${e.requirementId}`).toBe('satisfied');
         expectSafe(c, coordinated);
       } else if (c.expected === 'partial') {
         expect(coordinated.applicable).toBe(false);
@@ -312,6 +287,28 @@ describe('S2.2 executor: determinism and refusals', () => {
       unchanged(c, r);
       expect(r.applicable).toBe(false);
     }
+  });
+});
+
+describe('S2.2 executor: P15 effect semantics (the chair itself must close the gap to the table\'s final pose)', () => {
+  it('P15: the independent contribution of the chair is positive and the executor reports the same effect', () => {
+    const c = byId('P15-closer-because-reference-moved');
+    const r = executeActionPlan(build(c).args!);
+    expect(r.outcome).toBe('satisfied');
+    const sizes = sizesOf(c), start = posesOf(sceneOf(c)), final = finalPoses(r);
+    expect(effectContribution('closer', 'chair-1', 'table-1', start, final, sizes)).toBeGreaterThanOrEqual(0.005);
+    const verdict = r.verdicts.find(v => v.actionId === 'move-chair')!;
+    expect(verdict.effect).toBe('moved');
+    expect(verdict.effects.length).toBeGreaterThan(0);
+    for (const e of verdict.effects) { expect(e.kind).toBe('closer'); expect(e.status).toBe('satisfied'); expect(e.contributionM).toBeGreaterThan(0); }
+  });
+
+  it('P15: the old witness (chair 1 cm AWAY while the table moves) earns no credit under independent geometry; the corrected alternative does', () => {
+    const c = byId('P15-closer-because-reference-moved'), sizes = sizesOf(c), start = posesOf(sceneOf(c));
+    const away = { ...alternativePoses(c), 'chair-1': { ...start['chair-1']!, z: start['chair-1']!.z + 0.01 } };
+    expect(effectContribution('closer', 'chair-1', 'table-1', start, away, sizes)).toBeLessThan(0);
+    expect(measureRequirements(c, away).find(m => m.actionId === 'move-chair')!.ok).toBe(false);
+    expect(measureRequirements(c, alternativePoses(c)).every(m => m.ok)).toBe(true);
   });
 });
 

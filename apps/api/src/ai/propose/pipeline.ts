@@ -30,6 +30,7 @@ import { activeDiningCost, clearLivingRugs, isLivingMember, isLivingSeat, mixedP
 import { pinnedPick, type PinnedProduct } from './pinned';
 import { assessTargetedIntent, intentSafetyOf, primeIntentSafety, type SafetyRecovery } from './intent-safety';
 import { checkFinalProhibitions } from './prohibition-check';
+import { finalSaveGate } from './save-gate';
 import { authoritativeIntentOf, canonicalRequirementRelations, intentPromptOf, preservesVerifiedRequirements, verifyAuthoritativeIntent } from './authoritative-intent';
 import { canonicalReferenceIds, canonicalVeto, destinationClauseOf, enforceTargetedLock, targetedBriefNote, targetedMoveIds, withDestination, type DestinationHint, type MoveFallback, type TargetedReference } from './targeted-move';
 import {
@@ -946,8 +947,9 @@ export class ProposalPipeline {
     const added = proposalTotal(input.roomId, room, mode === 'PICK_ONLY' ? picks : finalPicks);
     if (band && added.total > band.max + 1e-9) throw new AiProposalFailedException('SAVE_RULES', { stage: 'BAND' });
     const evaluated = await this.ports.catalog.evaluate(input.roomId, scene, input.stored);
-    const blocks = evaluated.validation.issues.filter((i) => i.severity === 'BLOCK');
     const unreachable = layoutUnreachableOpenings({ room, products: evaluated.dims }, scene);
+    const saveGate = finalSaveGate({ validation: evaluated.validation, unreachableOpeningIds: unreachable });
+    const blocks = saveGate.blocks;
     const mine = new Set([...placedIds, ...surfaceAndOpening.map((p) => (p.slot.openingId ? `opening:${p.slot.openingId}` : `surface:${p.slot.surfaceTarget}`))]);
     const unpricedMine = evaluated.cost.unpriced.filter((id) => mine.has(id) || [...mine].some((m) => id.startsWith(m)));
     // AI-31: design rules on the final layout, for an observer only (dev/test/bench); `off` or no observer computes nothing. The
@@ -975,7 +977,7 @@ export class ProposalPipeline {
       return run.trace;
     };
     notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'hard-check', finalScene: scene,
-      hardCheck: { passed: blocks.length === 0 && unreachable.length === 0 && unpricedMine.length === 0,
+      hardCheck: { passed: saveGate.passed && unpricedMine.length === 0,
         validation: evaluated.validation, unreachableOpeningIds: unreachable, unpricedItemIds: unpricedMine },
       ...(rules ? { rules } : {}), ...(quality && finalQuality ? { quality: qualityTrace(finalQuality, quality.mode, quality.intent) } : {}),
       ...(graphTrace ? { graph: graphTrace } : {}), ...(scoreTrace ? { layoutScore: scoreTrace } : {}),
@@ -983,8 +985,8 @@ export class ProposalPipeline {
       ...(executorRun ? { targetedExecutor: executorTrace(executorRun) } : {}),
       ...(this.fallbackNotes(input).length ? { suggestedIntent: this.fallbackNotes(input).map(n => ({ itemId: n.itemId, kind: n.fallback.kind, amount: n.fallback.amount,
         ...(n.fallback.kind === 'displacement' ? { direction: n.fallback.direction } : {}) })) } : {}) });
-    if (blocks.length > 0 || unreachable.length > 0 || unpricedMine.length > 0) {
-      throw new AiProposalFailedException('SAVE_RULES', { stage: 'VALIDATION', issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachable: unreachable.length });
+    if (!saveGate.passed || unpricedMine.length > 0) {
+      throw new AiProposalFailedException('SAVE_RULES', { stage: 'VALIDATION', issueCodes: saveGate.blockCodes.slice(0, 10), unreachable: unreachable.length });
     }
     try {
       await input.finalChecks?.(scene);

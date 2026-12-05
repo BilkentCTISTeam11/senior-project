@@ -2,7 +2,9 @@ import {
   DESIGN_STANDARDS, DestinationSchema, destinationInconsistency, DISTANCE_TOLERANCE_M,
   type SpatialDestination,
 } from '@keyif/scene-engine';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import type { SceneDocument } from '@keyif/scene-schema';
 import type { ArrangeIntent } from './arrange-intent';
 import type { AuthoritativeIntent, IntentRequirement } from './authoritative-intent';
 import { modelBreach } from './intent-safety';
@@ -66,10 +68,52 @@ interface PlanIssue {
   detail?: string;
 }
 
+/** Immutable binding of a validation result to the design, revision and baseline snapshot it was computed for. */
+export interface PlanBinding {
+  designId: string;
+  baseVersion: number;
+  /** sha256 over the canonical JSON of the validated baseline scene. */
+  sceneDigest: string;
+  /** sha256 over the canonical JSON of the authority ledger. */
+  authorityDigest: string;
+  /** sha256 over plan + moves + groups + scopeIds + protectedIds + sceneDigest + authorityDigest. */
+  digest: string;
+}
+
 export type ActionPlanValidation =
   | { ok: true; plan: ActionPlan; moves: readonly PlannedMove[]; groups: readonly ActionGroup[];
-      scopeIds: readonly string[]; protectedIds: readonly string[]; authority: ActionPlanContext['authority'] }
+      scopeIds: readonly string[]; protectedIds: readonly string[]; authority: ActionPlanContext['authority']; binding: PlanBinding }
   | { ok: false; issues: readonly PlanIssue[] };
+
+/** Canonical JSON: object keys sorted, `undefined` members dropped, arrays keep their order. */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  if (Array.isArray(value)) return `[${value.map(v => canonicalJson(v === undefined ? null : v)).join(',')}]`;
+  const entries = Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
+}
+const sha256 = (value: unknown) => createHash('sha256').update(canonicalJson(value)).digest('hex');
+
+export const sceneDigestOf = (scene: SceneDocument): string => sha256(scene);
+
+/** Recomputes the binding from the validation's own fields (the scene digest is the one recorded at validation time). */
+export function planBindingOf(validation: Extract<ActionPlanValidation, { ok: true }>): PlanBinding {
+  const authorityDigest = sha256(validation.authority);
+  const { sceneDigest } = validation.binding;
+  return {
+    designId: validation.plan.designId, baseVersion: validation.plan.baseVersion, sceneDigest, authorityDigest,
+    digest: sha256({ plan: validation.plan, moves: validation.moves, groups: validation.groups, scopeIds: validation.scopeIds,
+      protectedIds: validation.protectedIds, sceneDigest, authorityDigest }),
+  };
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
+  }
+  return value;
+}
 
 type RequirementEntry = { intent: AuthoritativeIntent; requirement: IntentRequirement };
 const requirementKey = ({ intentId, requirementId }: RequirementReference) => JSON.stringify([intentId, requirementId]);
@@ -318,9 +362,15 @@ export function validateActionPlan(input: unknown, context: ActionPlanContext): 
   }
   if (issues.length) return { ok: false, issues };
   const authorized = new Set([...effects.values()].flatMap(ids => [...ids]));
-  return {
-    ok: true, plan, moves, groups, authority: context.authority,
-    scopeIds: [...authorized].sort(),
-    protectedIds: [...itemIds].filter(id => !authorized.has(id)).sort(),
+  // The result owns its authority snapshot (a clone: freezing must not touch the caller's objects) and is immutable.
+  const authority = structuredClone(context.authority);
+  const scopeList = [...authorized].sort();
+  const protectedList = [...itemIds].filter(id => !authorized.has(id)).sort();
+  const sceneDigest = sha256(baseline);
+  const authorityDigest = sha256(authority);
+  const binding: PlanBinding = {
+    designId: context.designId, baseVersion: context.baseVersion, sceneDigest, authorityDigest,
+    digest: sha256({ plan, moves, groups, scopeIds: scopeList, protectedIds: protectedList, sceneDigest, authorityDigest }),
   };
+  return deepFreeze({ ok: true as const, plan, moves, groups, authority, scopeIds: scopeList, protectedIds: protectedList, binding });
 }

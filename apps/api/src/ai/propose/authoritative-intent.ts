@@ -78,10 +78,16 @@ export interface RequirementVerdict {
   status: RequirementCheck;
 }
 
-export function verifyAuthoritativeIntent(args: {
+export interface VerifyIntentArgs {
   intent: AuthoritativeIntent; baseline: SceneDocument; scene: SceneDocument; room: RoomDocument;
   products: ReadonlyMap<string, ProductDims>; legacy?: LayoutRelations | undefined; viewHeadingRad?: number | undefined; holdOnly?: boolean;
-}) {
+}
+
+/**
+ * The COMPLETE verification ledger: every verdict row and every measure, no presentation slicing. Decisions (the plan executor) read
+ * only this; `verifyAuthoritativeIntent` slices it for display after the status is decided.
+ */
+export function verifyAuthoritativeIntentComplete(args: VerifyIntentArgs): { status: Check; measures: readonly IntentMeasure[]; requirements: readonly RequirementVerdict[] } {
   const { intent, baseline, scene, room, products, legacy } = args;
   const verdicts: RequirementVerdict[] = [];
   const measures: IntentMeasure[] = [];
@@ -135,8 +141,14 @@ export function verifyAuthoritativeIntent(args: {
       : statuses.includes('unsupported') || statuses.includes('unverified') ? 'unsupported'
         : statuses.length && statuses.every(s => s === 'satisfied') && (canonical || moved || args.holdOnly) ? 'satisfied'
           : hadProgress ? 'partial' : 'unmet';
-  const outcome = intentOutcomeOf(status, measures.slice(0, 40)) ?? { status: 'satisfied' as const, items: [] };
-  return { ...outcome, requirements: verdicts.slice(0, 64) };
+  return { status, measures, requirements: verdicts };
+}
+
+/** Presentation view of the complete ledger (requirements 64, measures 40). Output is identical to the pre-S2.2 verifier. */
+export function verifyAuthoritativeIntent(args: VerifyIntentArgs) {
+  const complete = verifyAuthoritativeIntentComplete(args);
+  const outcome = intentOutcomeOf(complete.status, complete.measures.slice(0, 40)) ?? { status: 'satisfied' as const, items: [] };
+  return { ...outcome, requirements: complete.requirements.slice(0, 64) };
 }
 
 type VerifiedIntent = ReturnType<typeof verifyAuthoritativeIntent>;

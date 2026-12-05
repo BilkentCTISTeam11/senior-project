@@ -1,7 +1,11 @@
 import type { ProductDims, SpatialDestination } from '@keyif/scene-engine';
 import { RoomDocumentSchema, emptyScene, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { authoritativeIntentOf, type AuthoritativeIntent } from '../../../src/ai/propose/authoritative-intent';
-import type { ActionPlanContext } from '../../../src/ai/propose/action-plan';
+import { validateActionPlan, type ActionPlanContext } from '../../../src/ai/propose/action-plan';
+import { arrangeIntentOf } from '../../../src/ai/propose/arrange-intent';
+import { completenessOf, preservationPolicyOf } from '../../../src/ai/propose/candidate-pool';
+import { refusedPlanOutcome, type PlanExecutionArgs, type PlanOutcome } from '../../../src/ai/propose/plan-executor';
+import { graphEntitiesOf } from '../../../src/ai/propose/relation-graph';
 import {
   convexDistance, displacementAlong, doorSwingSector, footprintGap, movementAlong, poseOfItem, rectInsidePolygon, rectOf, samePoseExactly, viewDirection, worldDirection,
   betweenProjection, type Pose, type Size, type Vec2,
@@ -10,12 +14,13 @@ import {
 /*
  * S2.2 W2: RenodaBench coordinated multi-action fixtures. A case is data (room, scene, products, an ActionPlan and the server-owned
  * authority as action-plan.spec builds it) plus an expected outcome CATEGORY. Nothing here calls the executor or the scene-engine objective:
- *  - `measureClause` judges one canonical clause on start/final poses with geometry.ts only (semantics of S2.2 section "Semantics" 1/8:
- *    destination measured against the candidate scene's reference; closer/farther "before" gap and reference-frame direction from the ORIGINAL scene);
+ *  - `measureClause` judges one canonical clause on start/final poses with geometry.ts only (semantics of S2.2 section "Semantics" 1/8 plus the
+ *    S2.2 remediation effect rule: destination measured against the candidate scene's reference; a closer/farther clause must be contributed by the
+ *    SUBJECT's own motion: before gap = ORIGINAL subject pose vs FINAL reference pose; reference-frame direction from the ORIGINAL scene);
  *  - `sceneIssues` / `compareScenes` judge safety (containment, overlap, door swing, protected poses, inventory, scope);
  *  - `alternative` is a known feasible answer built by the test and proven with the two helpers above. It is NEVER given to the executor.
  */
-export type ExpectedOutcome = 'satisfied' | 'partial' | 'infeasible' | 'not_found' | 'budget_exhausted' | 'unsupported' | 'contradictory' | 'unresolved' | 'stale' | 'rejected';
+export type ExpectedOutcome = 'satisfied' | 'partial' | 'infeasible' | 'not_found' | 'budget_exhausted' | 'unsupported' | 'contradictory' | 'unresolved' | 'stale' | 'rejected' | 'unsafe';
 export interface OpeningSpec { id: string; type: 'DOOR' | 'WINDOW'; wallIndex: number; offset: number; width: number; height: number; sillHeight: number; swing: string }
 export interface RoomSpec { name: string; polygon: Vec2[]; openings: OpeningSpec[] }
 export interface ProductSpec { category: string; dims: [number, number, number]; anchor?: 'FLOOR' | 'SURFACE'; carriesItems?: boolean; fixtureType?: 'FLOOR_LAMP'; underlay?: boolean }
@@ -115,19 +120,19 @@ export function contextOf(c: PlanCase): ActionPlanContext {
 }
 
 // -- authoring helpers -----------------------------------------------------------------------------------------------------------------------
-const intent = (id: string, target: string, brief: string, ...clauses: SpatialDestination[]): AuthorityEntry =>
+export const intent = (id: string, target: string, brief: string, ...clauses: SpatialDestination[]): AuthorityEntry =>
   ({ id, intent: authoritativeIntentOf({ brief, moveItemIds: [target], canonicalDestination: clauses }) });
 
-function move(authority: readonly AuthorityEntry[], id: string, intentId: string, extra: { dependsOn?: string[]; jointWith?: string[] } = {}): object {
+export function move(authority: readonly AuthorityEntry[], id: string, intentId: string, extra: { dependsOn?: string[]; jointWith?: string[] } = {}): object {
   const entry = authority.find(a => a.id === intentId)!;
   return { id, kind: 'move', targetId: entry.intent.targets[0]!, requirements: entry.intent.requirements.map(r => ({ intentId, requirementId: r.id })), ...extra };
 }
 
-const west = (d: number): SpatialDestination => ({ kind: 'displacement', direction: 'west', frame: 'world', distanceM: d });
-const east = (d: number): SpatialDestination => ({ kind: 'displacement', direction: 'east', frame: 'world', distanceM: d });
-const north = (d: number): SpatialDestination => ({ kind: 'displacement', direction: 'north', frame: 'world', distanceM: d });
+export const west = (d: number): SpatialDestination => ({ kind: 'displacement', direction: 'west', frame: 'world', distanceM: d });
+export const east = (d: number): SpatialDestination => ({ kind: 'displacement', direction: 'east', frame: 'world', distanceM: d });
+export const north = (d: number): SpatialDestination => ({ kind: 'displacement', direction: 'north', frame: 'world', distanceM: d });
 
-const rectRoom = (name: string, w: number, d: number, extra: OpeningSpec[] = []): RoomSpec => ({
+export const rectRoom = (name: string, w: number, d: number, extra: OpeningSpec[] = []): RoomSpec => ({
   name, polygon: [[0, 0], [w, 0], [w, d], [0, d]],
   openings: [
     { id: 'door', type: 'DOOR', wallIndex: 3, offset: d - 1.4, width: 0.9, height: 2.1, sillHeight: 0, swing: 'INWARD_LEFT' },
@@ -136,14 +141,14 @@ const rectRoom = (name: string, w: number, d: number, extra: OpeningSpec[] = [])
   ],
 });
 /** L-shaped (non-convex): upper arm x 0..6, z 0..3; lower arm x 0..3.5, z 3..6. The door sits on the inner east wall of the lower arm. */
-const LROOM: RoomSpec = {
+export const LROOM: RoomSpec = {
   name: 'L 6x6', polygon: [[0, 0], [6, 0], [6, 3], [3.5, 3], [3.5, 6], [0, 6]],
   openings: [
     { id: 'door', type: 'DOOR', wallIndex: 3, offset: 1.2, width: 0.9, height: 2.1, sillHeight: 0, swing: 'INWARD_LEFT' },
     { id: 'window', type: 'WINDOW', wallIndex: 5, offset: 0.5, width: 1.2, height: 1.2, sillHeight: 0.9, swing: 'NONE' },
   ],
 };
-const RA = rectRoom('rect 6x5', 6, 5);
+export const RA = rectRoom('rect 6x5', 6, 5);
 
 // -- cases -----------------------------------------------------------------------------------------------------------------------------------
 const cases: PlanCase[] = [];
@@ -413,7 +418,7 @@ const sofaTv = (tvX: number): ItemSpec[] => [
     intent('chair-intent', 'chair-1', 'Berjer sehpaya biraz yaklaşsın. / Bring the armchair a little closer to the coffee table.', { kind: 'closer', referenceId: 'table-1', amount: 'little' }),
   ];
   cases.push({
-    id: 'P15-closer-because-reference-moved', title: 'L room: chair closer(table, little) while the table moves 0.6 m toward it; current semantics are a final-scene predicate (gap vs ORIGINAL gap, chair itself must translate)', covers: [2, 3],
+    id: 'P15-closer-because-reference-moved', title: 'L room: chair closer(table, little) while the table moves 0.6 m toward it; effect rule: the CHAIN itself must close the gap to the table\'s FINAL pose (original chair pose vs final table), opposite-direction motion earns no credit', covers: [2, 3],
     requestTr: 'Sehpayı 60 cm güneye kaydır, berjer sehpaya biraz yaklaşsın.', requestEn: 'Slide the coffee table 60 cm south and bring the armchair a little closer to it.',
     room: LROOM, authority, expected: 'satisfied', determinism: true,
     actions: [move(authority, 'move-table', 'table-intent'), move(authority, 'move-chair', 'chair-intent', { dependsOn: ['move-table'] })],
@@ -421,7 +426,7 @@ const sofaTv = (tvX: number): ItemSpec[] => [
       { id: 'table-1', product: 'table', x: 1.5, z: 3.6 }, { id: 'chair-1', product: 'chair', x: 1.5, z: 5.3 },
       { id: 'sofa-1', product: 'sofa', x: 2.0, z: 1.0 }, { id: 'shelf-1', product: 'shelf', x: 5.0, z: 0.3 },
     ],
-    alternative: { 'table-1': { x: 1.5, z: 4.2 }, 'chair-1': { x: 1.5, z: 5.31 } },
+    alternative: { 'table-1': { x: 1.5, z: 4.2 }, 'chair-1': { x: 1.5, z: 5.1 } },
   });
 }
 
@@ -436,6 +441,16 @@ export const MIN_PROGRESS = 0.005;
 export const NEAR_MAX_GAP = 0.6;
 export const BETWEEN_LATERAL = 0.10;
 
+/**
+ * The SUBJECT's own contribution to a closer/farther clause: gap(original subject, FINAL reference) minus gap(final subject, final reference)
+ * (closer; negated for farther). A pure reference move, or subject motion in the opposite direction, contributes <= 0.
+ */
+export function effectContribution(kind: 'closer' | 'farther', item: string, referenceId: string, start: Poses, final: Poses, sizes: Record<string, Size>): number {
+  const own = footprintGap(start[item]!, sizes[item]!, final[referenceId]!, sizes[referenceId]!);
+  const after = footprintGap(final[item]!, sizes[item]!, final[referenceId]!, sizes[referenceId]!);
+  return kind === 'closer' ? own - after : after - own;
+}
+
 export interface Measurement { ok: boolean; detail: string }
 const fmt = (n: number) => (Math.round(n * 1000) / 1000).toString();
 
@@ -449,10 +464,10 @@ export function measureClause(clause: SpatialDestination, item: string, start: P
     case 'near': { const g = gapOf(final, item, clause.referenceId); return { ok: g <= NEAR_MAX_GAP + 1e-6, detail: `near gap ${fmt(g)}` }; }
     case 'distance': { const g = gapOf(final, item, clause.referenceId); return { ok: Math.abs(g - clause.distanceM) <= TOL + 1e-6, detail: `distance gap ${fmt(g)} vs ${clause.distanceM}` }; }
     case 'closer': case 'farther': {
-      const before = gapOf(start, item, clause.referenceId), after = gapOf(final, item, clause.referenceId);
-      const progress = clause.kind === 'closer' ? before - after : after - before;
+      const progress = effectContribution(clause.kind, item, clause.referenceId, start, final, sizes);
+      const before = gapOf({ ...final, [item]: start[item]! }, item, clause.referenceId), after = gapOf(final, item, clause.referenceId);
       const translated = Math.hypot(final[item]!.x - start[item]!.x, final[item]!.z - start[item]!.z);
-      return { ok: progress >= MIN_PROGRESS - 1e-7 && translated >= MIN_PROGRESS - 1e-7, detail: `${clause.kind} progress ${fmt(progress)} (before ${fmt(before)}, after ${fmt(after)}), translated ${fmt(translated)}` };
+      return { ok: progress >= MIN_PROGRESS - 1e-7 && translated >= MIN_PROGRESS - 1e-7, detail: `${clause.kind} contribution ${fmt(progress)} (own-before ${fmt(before)}, after ${fmt(after)}), translated ${fmt(translated)}` };
     }
     case 'between': {
       const p = betweenProjection(final[item]!, final[clause.referenceId]!, final[clause.otherReferenceId]!);
@@ -555,3 +570,27 @@ export const sceneWithPoses = (c: PlanCase, poses: Poses): SceneDocument => {
   scene.items = scene.items.map(i => { const p = poses[i.id]!; return { ...i, position: { ...i.position, x: p.x, z: p.z }, rotationY: p.rotationY } as PlacedItem; });
   return scene;
 };
+
+// -- shared executor-argument builder (the server-owned authoritative design state is `current`) ---------------------------------------------------
+export interface BuiltPlan { args?: PlanExecutionArgs; refusal?: PlanOutcome; baseline: SceneDocument }
+export function buildPlan(c: PlanCase, opts: Partial<PlanExecutionArgs> = {}): BuiltPlan {
+  const baseline = sceneOf(c);
+  const validation = validateActionPlan(planOf(c, c.stale === 'plan-version' ? 2 : undefined), contextOf(c));
+  if (!validation.ok) return { refusal: refusedPlanOutcome(validation), baseline };
+  const targets = c.authority.flatMap(a => [...a.intent.targets]);
+  const instances = [...scopeOf(c)].map(requestId => ({
+    requestId, productId: baseline.items.find(i => i.id === requestId)!.productId, primaryAnchor: 'FLOOR' as const,
+    moved: baseline.items.find(i => i.id === requestId)!, keep: false, userPinned: false, priority: 1,
+  }));
+  const intentOf = arrangeIntentOf({ mode: 'PLACE_ONLY', allowMoveManual: true, working: baseline, moveItemIds: targets }, instances);
+  const base = preservationPolicyOf(intentOf, { moveItemIds: targets });
+  const policy = base.targeted ? { ...base, targeted: { ...base.targeted, implicitNear: false } } : base;
+  const currentScene = structuredClone(baseline);
+  if (c.stale === 'scene-changed') currentScene.items = currentScene.items.map(i => (i.id === 'chair-1' ? { ...i, position: { ...i.position, x: i.position.x + 0.3 } } : i));
+  const args: PlanExecutionArgs = {
+    validation, current: { designId: DESIGN_ID, version: c.stale === 'current-version' ? BASE_VERSION + 1 : BASE_VERSION, scene: currentScene },
+    room: roomDocumentOf(c.room), products: productDimsOf(), baseline, intent: intentOf, policy, entities: graphEntitiesOf(baseline, instances),
+    completeness: completenessOf(instances), ...(c.budget ? { budget: c.budget } : {}), ...opts,
+  };
+  return { args, baseline };
+}

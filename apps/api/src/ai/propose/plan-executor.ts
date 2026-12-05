@@ -6,9 +6,10 @@ import {
   type PreservationPolicy, type ProductDims, type RelationGraph,
 } from '@keyif/scene-engine';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
-import type { ActionPlanValidation, PlannedMove } from './action-plan';
+import { planBindingOf, sceneDigestOf, type ActionPlanValidation, type PlannedMove } from './action-plan';
 import type { ArrangeIntent } from './arrange-intent';
-import { verifyAuthoritativeIntent, type RequirementVerdict } from './authoritative-intent';
+import { verifyAuthoritativeIntentComplete, type RequirementVerdict } from './authoritative-intent';
+import { finalSaveGate } from './save-gate';
 import { movingSetOf, runTargetedExecutor, translate } from './targeted-executor';
 
 /**
@@ -36,8 +37,8 @@ export const DEFAULT_PLAN_BUDGET: PlanBudget = {
 
 export interface PlanExecutionArgs {
   validation: Extract<ActionPlanValidation, { ok: true }>;
-  currentVersion: number;
-  currentScene: SceneDocument;
+  /** The server's authoritative design state. It must match the validation's binding (design, revision, scene digest) or the plan is refused. */
+  current: { designId: string; version: number; scene: SceneDocument };
   room: RoomDocument;
   products: ReadonlyMap<string, ProductDims>;
   baseline: SceneDocument;
@@ -52,13 +53,25 @@ export interface PlanExecutionArgs {
 
 export type PlanOutcome =
   | 'satisfied' | 'partial' | 'infeasible' | 'not_found' | 'budget_exhausted'
-  | 'unsupported' | 'contradictory' | 'unresolved' | 'stale' | 'rejected';
+  | 'unsupported' | 'contradictory' | 'unresolved' | 'stale' | 'rejected' | 'unsafe';
+
+export interface ActionEffect {
+  requirementId: string;
+  kind: 'closer' | 'farther';
+  /** Footprint-gap change the action's own movement produced against the FINAL reference pose (metres, positive = in the requested direction). */
+  contributionM: number;
+  status: 'satisfied' | 'unmet';
+}
 
 export interface ActionVerdict {
   actionId: string;
   targetId: string;
   status: 'satisfied' | 'unmet';
+  /** Presentation slice (at most 64 rows) of the complete ledger; decisions never read it. */
   requirements: readonly RequirementVerdict[];
+  /** `moved`: the subject itself translated at least 5 mm. End-state clauses (near / distance / between) need no movement. */
+  effect: 'moved' | 'unchanged';
+  effects: readonly ActionEffect[];
 }
 
 export interface PlanExecution {
@@ -101,6 +114,9 @@ const ADAPTIVE_PROBES = 96;
 /** Complete scenes the final verifier inspects per gate call (ranked by the objective first). */
 const VERIFY_TOP = 16;
 const STATUS_RANK: Readonly<Record<string, number>> = { satisfied: 2, partial: 1 };
+/** The subject's own translation that counts as an executed movement. */
+const MOVED_M = 0.005;
+const DISPLAY_ROWS = 64;
 
 interface Incumbent {
   scene: SceneDocument;
@@ -144,6 +160,9 @@ interface Env {
   baseById: ReadonlyMap<string, SceneDocument['items'][number]>;
   previousAnchors: ReturnType<typeof previousAnchorsOf>;
   previousSurfaceBindings: ReturnType<typeof previousSurfaceBindingsOf>;
+  /** A verified candidate satisfied at least one action but failed the final save gate (and no gate-passing incumbent beat it). */
+  gateBlocked: boolean;
+  gateReport: PlanExecution['geometry'] | undefined;
 }
 
 const blocksOf = (geo: Geo) => geo.validation.issues.filter(issue => issue.severity === 'BLOCK').length;
@@ -368,8 +387,12 @@ function finalize(env: Env, scenes: readonly SceneDocument[]): Incumbent | undef
     const key = keyOf.get(id);
     return admissible(key) && structurallySafe(env, scene) ? [{ id, scene, geo, key }] : [];
   }).sort((a, b) => compareObjectiveKeys(a.key, b.key) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // The S1 save gate (no BLOCK, no unreachable opening) applies to the scene that would be returned, inherited issues included.
+  const passing = gated.filter(c => finalSaveGate(c.geo).passed);
+  const blocked = gated.filter(c => !finalSaveGate(c.geo).passed);
   let best: Incumbent | undefined;
-  for (const candidate of gated.slice(0, VERIFY_TOP)) {
+  for (const candidate of passing.slice(0, VERIFY_TOP)) {
+    if (best && timeLeft(env) <= 0) { env.budgetHit ??= 'maxMs'; break; }
     const check = verify(env, candidate.scene, candidate.id);
     if (check.unsafe) continue;
     const satisfied = check.verdicts.filter(v => v.status === 'satisfied').map(v => v.actionId);
@@ -381,7 +404,23 @@ function finalize(env: Env, scenes: readonly SceneDocument[]): Incumbent | undef
       };
     }
   }
+  // A verified scene that the save gate refuses is never returned and never repaired by moving unauthorised furniture; it only marks the result unsafe.
+  if (!env.gateBlocked && (!best || best.satisfied.length < env.moves.length)) {
+    for (const candidate of blocked.slice(0, VERIFY_TOP)) {
+      if (timeLeft(env) <= 0) { env.budgetHit ??= 'maxMs'; break; }
+      const check = verify(env, candidate.scene, candidate.id);
+      if (check.unsafe || check.verdicts.filter(v => v.status === 'satisfied').length <= (best?.satisfied.length ?? 0)) continue;
+      env.gateBlocked = true;
+      env.gateReport ??= gateGeometry(candidate.geo);
+      break;
+    }
+  }
   return best;
+}
+
+function gateGeometry(geo: Geo): PlanExecution['geometry'] {
+  const gate = finalSaveGate(geo);
+  return { blockingIssues: gate.blocks.length, newHardIssues: 0, unreachableOpeningIds: gate.unreachableOpeningIds };
 }
 
 /** Identical id set and productIds, protected items deep-equal, every change inside the authorised scope. */
@@ -398,32 +437,86 @@ function structurallySafe(env: Env, scene: SceneDocument): boolean {
   return true;
 }
 
-/** `verifyAuthoritativeIntent` once per authority entry against the ORIGINAL baseline; verdicts mapped to actions by target. */
+/**
+ * The COMPLETE verification ledger once per authority entry against the ORIGINAL baseline, reconciled per action (fail closed):
+ *  - every bound (intentId, requirementId) x action target needs exactly one verdict row and it must be `satisfied`;
+ *  - every prohibition row of every authority entry must be `satisfied`, and each prohibition x target must yield exactly one row;
+ *  - `closer` / `farther` clauses additionally need the action's own movement (effect check).
+ * Display rows are sliced only after the decision.
+ */
 function verify(env: Env, scene: SceneDocument, id: string): { verdicts: ActionVerdict[]; unsafe: boolean } {
   const hit = env.verifyCache.get(id);
   if (hit) return hit;
   const { args } = env;
-  const results = args.validation.authority.map(entry => ({
-    id: entry.id,
-    result: verifyAuthoritativeIntent({
+  const ledgers = new Map<string, { intent: ArrangeIntentLike; rows: readonly RequirementVerdict[] }>();
+  let unsafe = false;
+  for (const entry of args.validation.authority) {
+    const result = verifyAuthoritativeIntentComplete({
       intent: entry.intent, baseline: args.baseline, scene, room: args.room, products: args.products,
       holdOnly: entry.intent.requirements.some(r => 'clause' in r) ? entry.intent.requirements.some(r => r.source === 'prohibition' && r.rule.kind === 'noMove') : true,
       ...(args.viewHeadingRad !== undefined ? { viewHeadingRad: args.viewHeadingRad } : {}),
-    }),
-  }));
-  const unsafe = results.some(({ result }) => result.requirements.some(r => (r.source === 'keep' || r.source === 'prohibition') && r.status === 'unmet'));
+    });
+    ledgers.set(entry.id, { intent: entry.intent, rows: result.requirements });
+    if (result.requirements.some(r => (r.source === 'keep' || r.source === 'prohibition') && r.status !== 'satisfied')) unsafe = true;
+    for (const requirement of entry.intent.requirements) {
+      if (requirement.source !== 'prohibition') continue;
+      for (const target of entry.intent.targets) {
+        if (result.requirements.filter(r => r.source === 'prohibition' && r.id === requirement.id && r.itemId === target).length !== 1) unsafe = true;
+      }
+    }
+  }
   const verdicts: ActionVerdict[] = env.moves.map(move => {
     const action = args.validation.plan.actions.find(a => a.id === move.actionId);
-    const bound = new Set((action?.requirements ?? []).map(ref => JSON.stringify([ref.intentId, ref.requirementId])));
-    const requirements = results.flatMap(({ id: intentId, result }) => result.requirements.filter(r =>
-      r.itemId === move.targetId && (r.source === 'prohibition' || bound.has(JSON.stringify([intentId, r.id])))));
-    for (const r of requirements) if (r.status === 'infeasible') env.infeasible.add(move.actionId);
-    const satisfied = requirements.length > 0 && requirements.every(r => r.status === 'satisfied');
-    return { actionId: move.actionId, targetId: move.targetId, status: satisfied ? 'satisfied' : 'unmet', requirements };
+    const refs = action?.requirements ?? [];
+    let reconciled = refs.length > 0;
+    const shown: RequirementVerdict[] = [];
+    for (const ref of refs) {
+      const rows = (ledgers.get(ref.intentId)?.rows ?? []).filter(r => r.id === ref.requirementId && r.itemId === move.targetId);
+      shown.push(...rows);
+      for (const r of rows) if (r.status === 'infeasible') env.infeasible.add(move.actionId);
+      if (rows.length !== 1 || rows[0]!.status !== 'satisfied') reconciled = false;
+    }
+    for (const { rows } of ledgers.values()) shown.push(...rows.filter(r => r.source === 'prohibition' && r.itemId === move.targetId));
+    const moved = movedBy(env, scene, move.targetId);
+    const effects = effectsOf(env, scene, move, refs);
+    const satisfied = reconciled && effects.every(e => e.status === 'satisfied');
+    return { actionId: move.actionId, targetId: move.targetId, status: satisfied ? 'satisfied' : 'unmet', requirements: shown.slice(0, DISPLAY_ROWS),
+      effect: moved ? 'moved' : 'unchanged', effects };
   });
   const out = { verdicts, unsafe };
   env.verifyCache.set(id, out);
   return out;
+}
+
+type ArrangeIntentLike = Extract<ActionPlanValidation, { ok: true }>['authority'][number]['intent'];
+
+/** The subject itself translated (>= 5 mm) between the original and the given scene. */
+function movedBy(env: Env, scene: SceneDocument, targetId: string): boolean {
+  const before = env.baseById.get(targetId), after = scene.items.find(i => i.id === targetId);
+  return !!before && !!after && Math.hypot(after.position.x - before.position.x, after.position.z - before.position.z) >= MOVED_M;
+}
+
+/**
+ * Effect check of every `closer` / `farther` clause of an action: the clause is evaluated on a context whose baseline is the FINAL scene
+ * with the action's moving set put back to its ORIGINAL poses, so "before" is subject-original versus reference-final and the translation
+ * is the subject's own. Motion in the wrong direction or pure reference motion cannot satisfy it.
+ */
+function effectsOf(env: Env, scene: SceneDocument, move: PlannedMove, refs: readonly { intentId: string; requirementId: string }[]): ActionEffect[] {
+  const clauses: { requirementId: string; clause: Extract<PlannedMove['destination'][number], { kind: 'closer' | 'farther' }> }[] = [];
+  for (const ref of refs) {
+    const requirement = env.args.validation.authority.find(a => a.id === ref.intentId)?.intent.requirements.find(r => r.id === ref.requirementId);
+    const clause = requirement && 'clause' in requirement ? requirement.clause : undefined;
+    if (clause && (clause.kind === 'closer' || clause.kind === 'farther')) clauses.push({ requirementId: ref.requirementId, clause });
+  }
+  if (!clauses.length) return [];
+  const moving = env.movingOf.get(move.actionId) ?? new Set([move.targetId]);
+  const restored: SceneDocument = { ...scene, items: scene.items.map(i => (moving.has(i.id) ? env.baseById.get(i.id) ?? i : i)) };
+  return clauses.map(({ requirementId, clause }) => {
+    const result = evaluateDestination(
+      { ...env.ctx, baseline: restored, targetRelations: [{ item: move.targetId, destination: [clause] } as LayoutRelation], targetZones: [] }, scene, move.targetId);
+    const measure = result.measures.find(m => m.operation === clause.kind);
+    return { requirementId, kind: clause.kind, contributionM: r4(measure?.achievedM ?? 0), status: result.status === 'satisfied' ? 'satisfied' : 'unmet' } as ActionEffect;
+  });
 }
 
 /** A group's cheap score on a scene (requirement progress of the group's own actions). */
@@ -438,6 +531,7 @@ const greedySafe = (env: Env, geo: Geo) => unsafeOf(geo) <= unsafeOf(env.baseGeo
 function greedy(env: Env): Incumbent | undefined {
   let placements: ReadonlyMap<string, Vec2> = new Map();
   for (const group of env.groups) {
+    if (timeLeft(env) <= 0) { env.budgetHit ??= 'maxMs'; break; }
     const node = { placements, scene: materialize(env, placements) };
     const candidates = group.length > 1 ? jointPlacements(env, group, node, 0, false)
       : (offsetsFor(env, group[0]!, node, 0)).map(o => new Map(placements).set(group[0]!.actionId, o));
@@ -464,6 +558,7 @@ function beam(env: Env, attempt: number, width: number): SceneDocument[] {
     const seen = new Set<string>();
     const children: Node[] = [];
     for (const state of states) {
+      if (timeLeft(env) <= 0) { env.budgetHit ??= 'maxMs'; break; }
       for (const placements of expand(env, group, state, attempt)) {
         const scene = materialize(env, placements);
         const id = candidateIdOf(scene);
@@ -511,7 +606,7 @@ function assemble(env: Env, outcome: PlanOutcome, strategy: PlanExecution['trace
     return {
       outcome, scene: args.baseline, applicable: false, requiresApproval: false, satisfiedActionIds: [], unmetActionIds: actionIds,
       verdicts: check.verdicts.map(v => ({ ...v, status: 'unmet' as const })),
-      geometry: { blockingIssues: env.baseBlocks, newHardIssues: 0, unreachableOpeningIds: [...env.baseUnreachable] },
+      geometry: outcome === 'unsafe' && env.gateReport ? env.gateReport : { blockingIssues: env.baseBlocks, newHardIssues: 0, unreachableOpeningIds: [...env.baseUnreachable] },
       ...(unmetReason ? { unmetReason } : {}), ...base,
     };
   }
@@ -527,6 +622,7 @@ function decide(env: Env, incumbent: Incumbent | undefined, exhaustedByBudget: b
     unmet.some(id => env.infeasible.has(id)) ? 'infeasible' : exhaustedByBudget ? 'budget_exhausted' : 'not_found';
   if (incumbent && incumbent.satisfied.length === env.moves.length) return { outcome: 'satisfied' };
   if (incumbent && incumbent.satisfied.length > 0) return { outcome: 'partial', reason: reasonFor(incumbent.unmet) };
+  if (env.gateBlocked) return { outcome: 'unsafe' };
   if (env.infeasible.size > 0) return { outcome: 'infeasible' };
   return { outcome: exhaustedByBudget ? 'budget_exhausted' : 'not_found' };
 }
@@ -542,7 +638,7 @@ function refusal(args: PlanExecutionArgs, outcome: PlanOutcome, started: number)
   const moves = args.validation.moves;
   return {
     outcome, scene: args.baseline, applicable: false, requiresApproval: false, satisfiedActionIds: [], unmetActionIds: moves.map(m => m.actionId),
-    verdicts: moves.map(m => ({ actionId: m.actionId, targetId: m.targetId, status: 'unmet' as const, requirements: [] })),
+    verdicts: moves.map(m => ({ actionId: m.actionId, targetId: m.targetId, status: 'unmet' as const, requirements: [], effect: 'unchanged' as const, effects: [] })),
     geometry: { blockingIssues: 0, newHardIssues: 0, unreachableOpeningIds: [] },
     trace: { strategy: 'refused', groups: args.validation.groups.length, evaluations: 0, backtracks: 0, beamWidth: 0, ms: r2(now() - started) },
   };
@@ -551,12 +647,17 @@ function refusal(args: PlanExecutionArgs, outcome: PlanOutcome, started: number)
 export function executeActionPlan(args: PlanExecutionArgs): PlanExecution {
   const started = now();
   const { validation, baseline, room, products, policy } = args;
-  if (args.currentVersion !== validation.plan.baseVersion || !isDeepStrictEqual(args.currentScene, baseline)) return refusal(args, 'stale', started);
+  // Immutable binding: the validation is only valid for the design, revision and scene snapshot it was computed for.
+  const { binding, current } = { binding: validation.binding, current: args.current };
+  if (!binding || !isDeepStrictEqual(planBindingOf(validation), binding) || current.designId !== binding.designId) return refusal(args, 'rejected', started);
+  if (current.version !== binding.baseVersion || sceneDigestOf(current.scene) !== binding.sceneDigest) return refusal(args, 'stale', started);
+  if (sceneDigestOf(baseline) !== binding.sceneDigest) return refusal(args, 'rejected', started);
   // A policy that does not cover every planned target guarantees restriction breaches: refuse instead of searching.
   if (validation.scopeIds.some(id => !policy.scope.has(id)) || (policy.targeted && validation.moves.some(m => !policy.targeted!.ids.has(m.targetId)))) {
     return refusal(args, 'rejected', started);
   }
   const budget: PlanBudget = { ...DEFAULT_PLAN_BUDGET, ...args.budget };
+  budget.maxSceneEvaluations = Math.max(1, budget.maxSceneEvaluations); // the baseline geometry is always needed
   const moves = validation.moves;
   const moveOf = new Map(moves.map(m => [m.actionId, m] as const));
   const groups = validation.groups.map(g => g.actionIds.flatMap(id => moveOf.get(id) ?? []));
@@ -583,20 +684,35 @@ export function executeActionPlan(args: PlanExecutionArgs): PlanExecution {
     baseGeo, baseId, baseUnreachable: new Set(baseGeo.unreachableOpeningIds), baseBlocks: blocksOf(baseGeo),
     geoCache: new Map([[baseId, baseGeo]]), verifyCache: new Map(), infeasible: new Set(),
     scopeIds: new Set(validation.scopeIds), protectedIds: validation.protectedIds, baseById: new Map(baseline.items.map(i => [i.id, i] as const)),
-    previousAnchors, previousSurfaceBindings,
+    previousAnchors, previousSurfaceBindings, gateBlocked: false, gateReport: undefined,
   };
   // Intrinsic infeasibility (the evaluator proves a clause impossible whatever the pose): read once on the unchanged scene.
   progressOf(env, baseline, moves.map(m => m.actionId));
+
+  // The save gate applies to what could be returned. A baseline that already fails it (an inherited blocker or unreachable opening) is
+  // repaired only by moving a target that is itself named by a blocker; otherwise nothing is searched and nothing unauthorised moves.
+  const baseGate = finalSaveGate(baseGeo);
+  if (!baseGate.passed) {
+    const moving = new Set([...env.movingOf.values()].flatMap(set => [...set]));
+    if (!baseGate.blocks.some(issue => issue.itemIds.some(id => moving.has(id)))) {
+      env.gateReport = gateGeometry(baseGeo);
+      return assemble(env, 'unsafe', 'refused', 0, 0, undefined);
+    }
+  }
 
   if (moves.length === 1) {
     const move = moves[0]!;
     const exec = runTargetedExecutor({
       room, products, baseline, intent, policy, entities: args.entities, completeness: args.completeness, targets: [move.targetId], clauses: [...move.destination],
       timeLeftMs: () => timeLeft(env),
+      evaluations: { remaining: () => budget.maxSceneEvaluations - env.evals, consume: () => { env.evals++; } },
+      baselineGeometric: baseGeo,
       ...(args.viewHeadingRad !== undefined ? { viewHeadingRad: args.viewHeadingRad } : {}),
     });
-    env.evals += exec.candidates;
+    // The nested winner's geometry was already counted: finalisation reuses it instead of validating (and counting) it again.
+    env.geoCache.set(exec.winnerId, { validation: exec.result.validation, unreachableOpeningIds: [...exec.result.unreachableOpeningIds] });
     if (exec.adaptive.status === 'deadline') env.budgetHit ??= 'maxMs';
+    else if (env.evals >= budget.maxSceneEvaluations && (exec.adaptive.status === 'not_found')) env.budgetHit ??= 'maxSceneEvaluations';
     if (exec.adaptive.status === 'infeasible') env.infeasible.add(move.actionId);
     const incumbent = finalize(env, [exec.result.scene]);
     const verdict = decide(env, incumbent, env.budgetHit !== undefined);
