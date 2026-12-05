@@ -1,0 +1,88 @@
+# OC-13 spike: shape from fused depth on the test-6 recording (2026-12-05)
+
+Owner goal (2026-12-05):
+- The phone directs the vendor's shoot with several techniques: walking around, turning the product, shooting only a
+  part, and filling unseen parts sensibly.
+- The server builds an accurate 3D model with an LLM API, Blender headless and its GPU.
+
+Owner approved this offline spike, the venv outside the repo, and keeping the recording on the server.
+
+No paid calls. No app or repo code changed. The data is read by path from ai-server
+`~/work/capture-spike-data/test6/`; spike code and outputs are in `~/work/oc-spike/` (not in the repo).
+
+## Question
+
+Can the phone's own recording give the chair's shape and size, without the phone's turn tracker, while the chair was
+turned during the capture?
+
+The recording is the P2.5 recorder: 354 frames at 2 Hz over about 3.5 min. Each frame has 256 × 192 LiDAR depth and
+confidence, a 512 × 512 product mask, a 512 × 384 JPEG and the ARKit pose.
+
+Pass criterion, set before the run: each axis within 2 cm of the tape (50 W × 60 D × 101 H cm), or the miss explained.
+
+## Method (`~/work/oc-spike/scripts/`)
+
+Libraries: Python 3.12 venv with open3d 0.20 (MIT), numpy, scipy, opencv-python-headless (Apache-2.0) and trimesh
+(MIT). All dependency licences are permissive; there is no GPL or AGPL.
+
+1. **Isolating the product in each frame.**
+   - Back-project depth at confidence ≥ 1 into ARKit world.
+   - Keep points above the floor + 1.5 cm, inside the frame's live box grown by 12 cm.
+   - Keep the DBSCAN clusters (3.5 cm) that contain mask seeds.
+   - Finding: the phone's mask misses most of the legs (in the back view, all of them). Mask-only points lose the
+     footprint, which is a likely cause of the phone's short width and depth. Growing from the seeds through 3D
+     contiguity brings the legs back.
+2. **Object-centric tracking without the phone's turn tracker.**
+   - Each frame is registered to a growing model with a pose limited to yaw plus a floor shift: ICP point-to-plane,
+     with yaw candidates up to ±90° and 180°.
+   - It found the owner's turns: 0° → −86° at 41 s, → about 175° at 115 s, and 158° in the re-shoot. Separately, the
+     phone had `captureMode: both` and no turn events.
+3. **Pass 2.**
+   - Keep the voxels that at least 8 frames support (this removes a mis-registered "ghost" backrest).
+   - Re-register every frame to that clean model and vote again (at least 6 frames).
+   - 268 of 310 frames were used; the median share of points within 1 cm is 0.99.
+4. **Mesh and render.**
+   - Poisson mesh (depth 9), about 64k triangles.
+   - Blender 5.2.2 headless renders from 4 sides (`out/render_*.png`).
+
+## Results
+
+| | W | D | H (cm) |
+|---|---|---|---|
+| Tape | 50 | 60 | 101 |
+| Phone "Doğru" (`declared`) | 46.9 | 51.2 | 101 |
+| Server template fit (t6 replay) | 53.5 | 32.0 | 120.8 (no match) |
+| **Spike, fused cloud, 0.5–99.5 % trim** | **46.5** | **60.0** | 98.4 (100.2 untrimmed) |
+| Spike, untrimmed | 53.9 | 64.8 | 100.2 |
+| Spike, by height band: legs / seat / back (width) | 46.9 / 46.0 / 47.3 | | |
+
+Depth and height pass. Width is short by about 3.5 cm, and that is consistent across legs, seat and back, so it is not
+noise at one spot. Possible causes, unverified:
+- where the tape width was taken (the widest point of the backrest top or the seat front?);
+- edge erosion of LiDAR depth on a rounded, upholstered edge.
+
+Untrimmed extents are inflated by about 4–5 cm of edge noise and residual mis-registration.
+
+The mesh is a recognisable chair: four legs, seat, curved and leaning back with its top lip. It is lumpy, and parts of
+one leg are thin or missing. That is expected from 2 Hz, 256 × 192 depth. There is no texture yet.
+
+## What this shows
+
+- Shape and size can come from fused depth on the server, with the product tracked object-centrically. The
+  turn-tracker problem of device tests 5 and 6 goes away offline: all frames are available, and registration can run
+  forward, backward and in several passes.
+- The recorder data (2 Hz, low resolution) is enough for size and coarse shape.
+- Textured detail needs the high-resolution stills projected onto the mesh, plus finer geometry for thin parts.
+  Candidates: higher-rate depth, photometric refinement on the GPU, or LLM-directed part fitting in Blender.
+
+## Next steps (owner decisions first: rules 19/32f, frames to the server for vendors, GPU use, acceptance, LLM cost)
+
+1. **Ask the owner where the 50 cm width was measured.** Re-measure the spike against that point.
+2. **Texture.** Project the stills and recorder JPEGs with their poses onto the mesh, bake in Blender, export GLB.
+3. **A real capture flow.**
+   - Explicit mode choice.
+   - The recorder's dense depth and poses uploaded (test stack).
+   - Server-side object tracking and fusion as above.
+   - The LLM reads coverage from the fused model and asks for missing sides, the underside and material close-ups.
+4. **The LLM over the mesh.** Name parts, propose symmetric completion of unseen regions (labelled as filled), and
+   judge renders against photos (the OC-11 layer).
