@@ -157,3 +157,60 @@ server.
 - To be confirmed with the lawyer or CLO before any real vendor's frames are kept.
 
 **Rules 19 and 32f** were explained to the owner; no decision yet.
+
+## Spike v2 (2026-12-05, after rule 40): stable tracking, pose graph, first textured GLB
+
+Code: `~/work/oc-spike/scripts/track3.py` (frozen `PARAMS` at the top), `texture.py` and `render_glb.py`. CPU only;
+no paid calls.
+
+**Changes from v1**
+- Pass A tracking.
+  - Single-threaded.
+  - Near-ties between yaw candidates (within 0.05 fit) go to the yaw closest to the previous pose. This was the
+    source of the run-to-run flips in symmetric views.
+- Pass B: a 3-DoF pose graph (yaw plus floor shift).
+  - Edges: consecutive frames plus loop closures (every 6th frame, overlap ≥ 0.35).
+  - Robust least squares (soft-L1).
+  - An edge is accepted only within 15° and 10 cm of the pass-A estimate.
+  - Shift bounded to ±0.6 m.
+  - The first unguarded run diverged (one depth axis came out at 238 m) because a few wild ICP edges went unchecked.
+    The gate fixes it.
+- One measuring rule.
+  - Width is across the chair's front axis (front taken from the seat and backrest centroids), depth along it, and
+    height from the floor.
+  - Each uses 0.5–99.5 % of the points.
+
+**Results.** Tape: 50 × 60 × 101 cm.
+
+| Run | W | D | H (cm) | Notes |
+|---|---|---|---|---|
+| v2b (gated graph, before the tie rule) | 47.4 | 58.3 | 100.0 | |
+| v2c (same code, second run) | 48.3 | 59.2 | 100.0 | not repeatable |
+| **v3a (tie rule)** | **47.36** | **58.28** | **100.00** | |
+| **v3b (same code, second run)** | **47.36** | **58.33** | **100.02** | repeatable to 0.05 cm |
+
+- v3 errors: W −2.6, D −1.7, H −1.0 cm.
+- **The ±2 cm criterion is met on depth and height, and missed on width by 0.6 cm.**
+- In v3, 11 of 306 frames still land more than 5° apart between runs (frames 161, 177–179, 237, 271–272, 328–331, at
+  the turns and the re-shoot). The measurement does not move.
+- The likely cause of the width miss is still that the left side was never shot square on.
+
+**Texture (`texture.py`)**
+- Poisson mesh decimated to 150k triangles.
+- Colour per vertex is the score-weighted mean of its 3 best visible views:
+  - the 9 stills at 12 MP (weight 4) and every 3rd recorder frame (weight 1);
+  - visibility by ray casting;
+  - score = |cos| × resolution / distance;
+  - stills restricted to the dilated product mask.
+- 55.6 % of vertices are coloured from a view. The rest are filled from the nearest coloured vertex (rule 40 b).
+- Colours are written linear (glTF COLOR_0) and the winding is fixed. Output: GLB with vertex colours, 2.8 MB.
+- The projection was checked by overlaying the fused points on stills 0–4; they fit the chair.
+- Rendered in Blender 5.2.2 headless (`out/v3a/lit_*.png`): a beige chair that clearly resembles the product, lumpy,
+  with broken thin legs and a few floating bits. There is no UV texture yet: per-vertex colour at about 1 cm limits
+  detail.
+
+**Next technical steps**
+1. Finer geometry for thin parts: the stills' high-resolution depth from multi-view stereo or photometric refinement
+   on the GPU, or LLM-directed part fitting in Blender (legs as fitted cylinders).
+2. A UV atlas and a texture baked from the 12 MP stills (Blender headless).
+3. Process the next products with these frozen parameters and keep one table of results.
