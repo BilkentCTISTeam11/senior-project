@@ -11,7 +11,9 @@ nt.links.new(attr.outputs['Color'], bsdf.inputs['Base Color']); bsdf.inputs['Rou
 if len(sys.argv[sys.argv.index('--') + 1:]) > 2 and sys.argv[-1] == 'unlit':
     em = nt.nodes.new('ShaderNodeEmission'); nt.links.new(attr.outputs['Color'], em.inputs['Color'])
     nt.links.new(em.outputs['Emission'], nt.nodes['Material Output'].inputs['Surface'])
+KEEP = sys.argv[-1] == 'keepmat'
 for o in obs:
+    if KEEP: continue
     if o.data.color_attributes: attr.layer_name = o.data.color_attributes[0].name
     o.data.materials.clear(); o.data.materials.append(mat)
     for p in o.data.polygons: p.use_smooth = True
