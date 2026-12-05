@@ -92,6 +92,21 @@ describe('[constructed] the scope of a keep cue: the remainder protects, the nam
     expect(a.positives.map(p => (p.kind === 'direction' ? p.direction : p.kind))).toContain('north');
   });
 
+  // S4.0 round-2 review: a named item in the same clause or list as "the rest" keeps its own noMove (before: prohibitions [] and/or keepRest false).
+  it.each([
+    ['Move the lamp 30 cm south, keep the sofa where it is along with the rest.'],
+    ['Leave the rest and the sofa alone, move the lamp 30 cm south.'],
+    ['Keep everything else and the sofa where they are, move the lamp 30 cm south.'],
+    ['Move the lamp 30 cm south, keep the sofa, the table and the rest where they are.'],
+    ["Don't touch the rest and the sofa, move the lamp 30 cm south."],
+    ['Lambayı 30 cm güneye taşı, kanepe, masa ve geri kalan her şey yerinde kalsın.'],
+  ])('round-2 compound keep keeps the named noMove and the rest scope: %s', (brief) => {
+    const a = analyseBrief(brief);
+    expect(a.keepRest, 'rest scope').toBe(true);
+    expect(a.prohibitions, 'the named item keeps its noMove').toEqual([{ kind: 'noMove' }]);
+    expect(a.positives.map(p => (p.kind === 'direction' ? p.direction : p.kind))).toContain('south');
+  });
+
   it('a move clause that lists a second target is not turned into a keep', () => {
     const a = analyseBrief('Move the lamp 30 cm south and the sofa, leave the rest alone.');
     expect(a.keepRest).toBe(true);
