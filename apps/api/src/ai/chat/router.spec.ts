@@ -3,6 +3,7 @@ import { ChatRouter, scoreChat } from './router';
 import type { AiClient } from '../ai.client';
 import type { AppConfigService } from '../../config/app-config.service';
 import type { ChatStatus } from './chat.events';
+import { SemanticTurnBudget } from './semantic-correction';
 const status: ChatStatus = { currentPlan: { id: 'p', code: 'free', name: 'Free' }, enabled: true, tiers: ['fast', 'balanced'], creditsUsed: 0, creditsLeft: 300, dailyLeft: 30, remainingMicroUsd: 300000n, monthlyCostCapMicroUsd: 1000000n };
 function setup() {
   const streamChat = vi.fn().mockResolvedValue({ message: { content: [{ type: 'text', text: '{"level":"complex","confidence":0.9}' }] } });
@@ -87,4 +88,23 @@ it.each(['store opening hours', 'history of modern sofa', 'tulip table', 'storag
 
 it.each(['Tüm salonu döşe, perdeler dahil', 'Plan the entire room around the window', 'komple odayı pencere ve kapıya göre tasarla'])('AI-37 keeps whole-room planning strong even when it mentions openings: %s', (text) => {
   expect(scoreChat(text)).toBe('complex');
+});
+
+it('S3.3: the classifier call is counted in the turn ledger (routing + provider HTTP + cost); no call and no ledger change nothing', async () => {
+  const { router, streamChat } = setup();
+  streamChat.mockImplementation(async (request: { beforeProviderRequest?: (kind: 'count' | 'generation') => void }) => {
+    request.beforeProviderRequest?.('count'); request.beforeProviderRequest?.('generation');
+    return { message: { content: [{ type: 'text', text: '{"level":"complex","confidence":0.9}' }] }, costMicroUsd: 1234n };
+  });
+  const ledger = new SemanticTurnBudget();
+  await router.choose({ text: 'a'.repeat(150), conversationLength: 0, mode: 'auto', status, operationId: 'op', ledger });
+  expect([ledger.routing, ledger.http, ledger.costMicroUsd]).toEqual([1, 2, 1234n]);
+  // a deterministic route makes no provider call: nothing is counted
+  const quiet = new SemanticTurnBudget();
+  await router.choose({ text: 'Merhaba', conversationLength: 0, mode: 'auto', status, operationId: 'op', ledger: quiet });
+  expect([quiet.routing, quiet.http, quiet.costMicroUsd]).toEqual([0, 0, 0n]);
+  // without a ledger the provider request carries no hook (flag off: unchanged call)
+  streamChat.mockClear();
+  await router.choose({ text: 'a'.repeat(150), conversationLength: 0, mode: 'auto', status, operationId: 'op' });
+  expect(streamChat.mock.calls[0]![0]).not.toHaveProperty('beforeProviderRequest');
 });

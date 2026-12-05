@@ -226,6 +226,25 @@ describe('success path', () => {
     expect(ai().applySelected(true).ok).toBe(true);
   });
 
+  it('S3.3: a replanned or corrected result (satisfied, requiresApproval, not applicable) applies only with the explicit approval, and its accept carries approvedPartial', async () => {
+    const start = structuredClone(fixture.request.scene);
+    const first = start.items[0]!;
+    const server = { ...structuredClone(start), items: start.items.map((i) => (i.id === first.id ? { ...i, position: { ...i.position, x: i.position.x + 0.3 } } : i)) };
+    const plan = { outcome: 'satisfied', applicable: false, requiresApproval: true, replanned: true, baseVersion: editor().version, sceneDigest: 'd', actions: [] };
+    apiMock.mockImplementation(async (path) => (String(path).endsWith('/accept') ? { ok: true } : proposalJson({ scene: server, aiItemIds: [first.id], slots: [], plan, intentOutcome: { status: 'satisfied', items: [] } })));
+    fillForm({ mode: 'PLACE_ONLY', moveConsent: true });
+    ai().submit();
+    await settle();
+    const before = editor().scene;
+    expect(ai().applySelected().ok).toBe(false);
+    expect(editor().scene).toBe(before);
+    expect(ai().applySelected(true).ok).toBe(true);
+    expect(editor().scene).toEqual(server);
+    saveApplied();
+    await settle();
+    expect(acceptCalls().map(([, o]) => (o as { body: { approvedPartial?: boolean } }).body.approvedPartial)).toEqual([true]);
+  });
+
   it('S3.1: a plan proposal is returned = previewed = saved: the preview and the applied scene equal the server scene, the save keeps it, and only then the accept goes out', async () => {
     const start = structuredClone(fixture.request.scene);
     const first = start.items[0]!;

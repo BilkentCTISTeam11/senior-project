@@ -22,7 +22,7 @@ import type { ProposeDto } from './propose.dto';
 import { AiProposalFailedException } from './propose.errors';
 import { ProposalResponseSchema, StoredProposalSchema, type ProposalCore, type ProposalResponse, type StoredProposal } from './propose.types';
 import { failureOfCode } from './plan-failures';
-import { actionPlanMode, buildServerPlan, executeServerPlan, forgedPlanField, intentStatusOfPlan, PlanCardSourceSchema, planReportOf, PlanProposalSchema, refusedPlanReport, type PlanProposal, reverifyLedger, unreachableOpeningIdsOf } from './plan-proposal';
+import { actionPlanMode, buildServerPlan, correctedCardGateEnabled, planReplanEnabled, executeServerPlan, forgedPlanField, intentStatusOfPlan, PlanCardSourceSchema, planReportOf, PlanProposalSchema, refusedPlanReport, type PlanProposal, reverifyLedger, unreachableOpeningIdsOf } from './plan-proposal';
 import { issuedPlanCardOf } from './plan-card-integrity';
 import { sceneDigestOf } from './action-plan';
 import { finalPhysicalSafetyGate, finalSaveGate } from './save-gate';
@@ -363,7 +363,7 @@ export class AiProposeService {
         throw rebuilt.status === 409 ? new ConflictException(body) : new BadRequestException(body);
       }
       const { built } = rebuilt;
-      const run = executeServerPlan(built, { design: { id: design.id, version: design.version, scene: stored }, room, products: baseline.dims });
+      const run = executeServerPlan(built, { design: { id: design.id, version: design.version, scene: stored }, room, products: baseline.dims, ...(planReplanEnabled() ? { replan: true } : {}) });
       const title = (dto.locale ?? 'tr') === 'en' ? 'Coordinated rearrangement' : 'Koordineli yeniden düzenleme';
       const base = { designId, baseVersion: dto.baseVersion, mode: dto.mode, summary: { roomType: null, style: [] as string[], title } };
       // The response of a plan that changes nothing: the SAVED scene, a status the editor refuses to apply, the reason in `plan.refusal`.
@@ -385,13 +385,17 @@ export class AiProposeService {
         this.logger.log({ code: 'AI_PLAN_REFUSED', mode: flag, outcome: run.outcome, refusal: run.refusal.code });
         return await this.finalize(userId, identity, operationId, noScene(run.outcome, run.refusal));
       }
-      const { execution } = run;
+      // S3.3: a card with a parent attempt (corrected / repaired) is never silently applicable while a correction gate is on: it needs the user's approval.
+      const corrected = Boolean(proposal.source && 'parentAttemptId' in proposal.source && proposal.source.parentAttemptId) && correctedCardGateEnabled();
+      const execution = corrected && (run.execution.outcome === 'satisfied' || run.execution.outcome === 'partial')
+        ? { ...run.execution, applicable: false, requiresApproval: true } : run.execution;
       this.logger.log({ code: flag === 'shadow' ? 'AI_PLAN_SHADOW' : 'AI_PLAN_EXECUTED', outcome: execution.outcome, strategy: execution.trace.strategy, evaluations: execution.trace.evaluations,
         ms: execution.trace.ms, satisfied: execution.satisfiedActionIds.length, unmet: execution.unmetActionIds.length, ...(execution.refusal ? { refusal: execution.refusal.code } : {}) });
       // Shadow: the executor ran and was observed; the editor gets no scene and nothing it could apply.
       if (flag === 'shadow') return await this.finalize(userId, identity, operationId, noScene('rejected', { code: 'PLAN_SHADOW' }, execution, true));
       // satisfied = applicable; partial = approvable (the executor sets requiresApproval, not applicable): both carry the scene, partial needs the user's approval.
-      const applicable = (execution.outcome === 'satisfied' && execution.applicable) || (execution.outcome === 'partial' && execution.requiresApproval);
+      // S3.3: a satisfied result can also be approval-gated (replanned / corrected): applicable:false, requiresApproval:true.
+      const applicable = (execution.outcome === 'satisfied' || execution.outcome === 'partial') && (execution.applicable || execution.requiresApproval);
       if (!applicable) return await this.finalize(userId, identity, operationId, noScene(execution.outcome, execution.refusal ?? { code: execution.unmetReason ? execution.unmetReason.toUpperCase() : execution.outcome.toUpperCase() }, execution));
 
       // Post-checks on the MATERIALISED scene: the executor's own gate is not the last word.
@@ -419,7 +423,7 @@ export class AiProposeService {
 
       const outcome = execution.outcome;
       const status = intentStatusOfPlan(outcome) as 'satisfied' | 'partial';
-      const report = planReportOf({ built, execution, outcome, applicable: execution.outcome === 'satisfied' && execution.applicable, requiresApproval: execution.requiresApproval, baseVersion: design.version, scene: final, withScene: true });
+      const report = planReportOf({ built, execution, outcome, applicable: execution.outcome === 'satisfied' && execution.applicable, requiresApproval: execution.requiresApproval, baseVersion: design.version, scene: final, withScene: true, ...(corrected ? { corrected: true } : {}) });
       const opOf = (actionId: string) => proposal.actions.find((a) => a.id === actionId)?.destination[0]?.kind ?? 'move';
       const unmetIds = execution.verdicts.filter((v) => v.status !== 'satisfied').map((v) => v.targetId);
       const core: ProposalCore = {
@@ -580,7 +584,7 @@ export class AiProposeService {
     let outcome: string;
     let needsApproval: boolean;
     if (plan) {
-      const satisfied = plan.outcome === 'satisfied' && plan.applicable && !plan.refusal;
+      const satisfied = plan.outcome === 'satisfied' && (plan.applicable || plan.requiresApproval) && !plan.refusal;
       const partial = plan.outcome === 'partial' && plan.requiresApproval && !plan.refusal;
       if (!satisfied && !partial) return refuse('ACCEPT_NOT_ELIGIBLE', 'This proposal had no applicable scene.');
       outcome = plan.outcome;

@@ -72,9 +72,35 @@ const QUANTITY = /(\d+(?:[.,]\d+)?)\s*(mm|milim\w*|cm|santim\w*|centim\w*|metre\
 const DESCRIBES = /^\s*(?:long|wide|high|tall|deep|uzun\w*|genis\w*|yuksek\w*|derin\w*|boyunda|eninde)\b/;
 export const QUANTITY_TOLERANCE_M = 1e-6;
 
-/** Every number+unit of the brief in metres (decimal comma or point). Used only to VALIDATE an answer, never to build a clause. */
-export function quantitiesOfBrief(brief: string): BriefQuantity[] {
-  const text = foldBrief(brief);
+/**
+ * S3.3 (AI_TOOL_RECOVERY): a small CLOSED lexicon of number words for fractions, resolved by the SAME number + unit mechanism below (the words
+ * become the decimal the unit regex already reads). Turkish: yarim = 0.5, ceyrek = 0.25, "<n> bucuk" = n + 0.5. English: half = 0.5, quarter = 0.25,
+ * "<n> and a half / quarter". A fraction without a unit after it ("yarim", "half the room") yields NO quantity: nothing is guessed.
+ */
+const WHOLE_WORDS: Readonly<Record<string, number>> = { bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9, on: 10,
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const FRACTION_WORDS: Readonly<Record<string, number>> = { yarim: 0.5, ceyrek: 0.25, half: 0.5, quarter: 0.25 };
+const WHOLE = Object.keys(WHOLE_WORDS).join('|');
+const MIXED = new RegExp(`(?<![a-z0-9.,])(\\d+|${WHOLE})\\s+(?:bucuk|and\\s+(?:a\\s+)?(half|quarter))(?![a-z])`, 'g');
+const PURE_FRACTION = /(?<![a-z0-9.,])(?:a\s+)?(yarim|ceyrek|half|quarter)(?:\s+a)?(?=\s+(?:mm|milim|cm|santim|centim|metre|meter|mt|m)(?![a-z0-9])|\s+(?:metre|meter|santim|centim|milim)\w*)/g;
+const numberString = (value: number) => String(Math.round(value * 1e6) / 1e6);
+/** Replaces fraction number words by their decimal so the unit regex reads them; only called with fractions on. */
+export function withFractionWords(folded: string): string {
+  return folded
+    .replace(MIXED, (_all, whole: string, fraction?: string) => numberString((WHOLE_WORDS[whole] ?? Number.parseInt(whole, 10)) + (fraction ? FRACTION_WORDS[fraction]! : 0.5)))
+    .replace(PURE_FRACTION, (_all, fraction: string) => numberString(FRACTION_WORDS[fraction]!));
+}
+
+/** AI_TOOL_RECOVERY=on (dev/test only, never in production). The ONE switch of the fraction lexicon: the tool veto and the server re-check read it alike. */
+export const toolRecoveryEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => env.NODE_ENV !== 'production' && env.AI_TOOL_RECOVERY === 'on';
+
+/**
+ * Every number+unit of the brief in metres (decimal comma or point). Used only to VALIDATE an answer, never to build a clause.
+ * `options.fractions` (default: `toolRecoveryEnabled()`) adds the fraction lexicon above; off, the parser is exactly the S1 one.
+ */
+export function quantitiesOfBrief(brief: string, options: { fractions?: boolean } = {}): BriefQuantity[] {
+  const folded = foldBrief(brief);
+  const text = (options.fractions ?? toolRecoveryEnabled()) ? withFractionWords(folded) : folded;
   const out: BriefQuantity[] = [];
   for (const m of text.matchAll(QUANTITY)) {
     const unit = UNIT_M.find(([re]) => re.test(m[2]!));

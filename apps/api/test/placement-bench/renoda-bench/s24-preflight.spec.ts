@@ -383,8 +383,9 @@ describe('S2.4 preflight W5: item 5 original user request preservation', () => {
     const world = apiWorld(P01);
     expect(await codeOf(world.service.propose(OWNER, DESIGN_ID, dtoOf({ ...plan, userRequest: PAIR_REQUEST })))).toBe('USER_REQUEST_MISMATCH');
     expect(world.entitlements.consumeAiProposal).not.toHaveBeenCalled();
-    // and with the stored (prohibiting) text the server veto fires on the text it read itself
-    expect(await codeOf(apiWorld(P01).service.propose(OWNER, DESIGN_ID, dtoOf({ ...plan, userRequest: stored.text })))).toBe('PLAN_VETO');
+    // S3.2 sealed the card to its issuing turn: once the stored turn text no longer matches the issued card, nothing executes (stronger than
+    // the S3.1 veto this line asserted; updated in S3.3 because it already failed at the S3.2 checkpoint e2ec7b244).
+    expect(await codeOf(apiWorld(P01).service.propose(OWNER, DESIGN_ID, dtoOf({ ...plan, userRequest: stored.text })))).toBe('PLAN_CARD_MISMATCH');
   });
 });
 

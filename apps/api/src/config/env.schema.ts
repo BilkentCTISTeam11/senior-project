@@ -281,6 +281,10 @@ export const envSchema = z.object({
    */
   AI_SEMANTIC_CORRECTION: strictModeFlag('AI_SEMANTIC_CORRECTION', ['off', 'on'], 'off'),
   AI_ACTION_PLAN_EXECUTOR: strictModeFlag('AI_ACTION_PLAN_EXECUTOR', ['off', 'shadow', 'on'], 'off'),
+  /** S3.3: deterministic tool-input normalisation + bounded recovery of recoverable tool-contract errors (shares the semantic correction budget). Dev/test only. */
+  AI_TOOL_RECOVERY: strictModeFlag('AI_TOOL_RECOVERY', ['off', 'on'], 'off'),
+  /** S3.3: bounded geometric replanning inside the plan executor's single budget; replanned results are approval-gated. Dev/test only. */
+  AI_PLAN_REPLAN: strictModeFlag('AI_PLAN_REPLAN', ['off', 'on'], 'off'),
 
   /**
    * Worker threads that run the AI layout solver off the API event loop. Unset or empty = max(1, min(2, CPUs - 1)) (computed by
@@ -317,6 +321,9 @@ export const envSchema = z.object({
   }
   if (env.NODE_ENV === 'production' && env.AI_SEMANTIC_CORRECTION === 'on') {
     ctx.addIssue({ code: 'custom', path: ['AI_SEMANTIC_CORRECTION'], message: 'AI_SEMANTIC_CORRECTION=on is dev/test only' });
+  }
+  for (const flag of ['AI_TOOL_RECOVERY', 'AI_PLAN_REPLAN'] as const) {
+    if (env.NODE_ENV === 'production' && env[flag] === 'on') ctx.addIssue({ code: 'custom', path: [flag], message: `${flag}=on is dev/test only` });
   }
   if (env.NODE_ENV === 'production' && env.AI_ACTION_PLAN_EXECUTOR === 'on') {
     ctx.addIssue({ code: 'custom', path: ['AI_ACTION_PLAN_EXECUTOR'], message: "AI_ACTION_PLAN_EXECUTOR=on is dev/test only and is not allowed when NODE_ENV=production (use off or shadow)" });

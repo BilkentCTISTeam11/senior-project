@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  betweenAnswerCheck, betweenBrief, betweenBriefNote, betweenReferenceCheck, canonicalQuantityCheck, numericMovementCheck, quantitiesOfBrief, recoveryOutcomeOf, semanticReportOf,
+  betweenAnswerCheck, betweenBrief, betweenBriefNote, betweenReferenceCheck, canonicalQuantityCheck, numericMovementCheck, planQuantityCheck, quantitiesOfBrief, recoveryOutcomeOf, semanticReportOf, toolRecoveryEnabled,
 } from './semantic-contract';
 import { amountOfBrief, AMOUNT_GUIDANCE, AMOUNT_VOCABULARY } from './intent-vocabulary';
 
@@ -139,5 +139,44 @@ describe('S1.4 canonicalQuantityCheck (veto only)', () => {
     expect(canonicalQuantityCheck('10 cm left and 20 cm forward', [...metric(0.1), ...metric(0.3)])?.reason).toBe('CONTRADICTORY');
     expect(canonicalQuantityCheck('10 cm left and 20 cm forward', metric(0.1))?.reason).toBe('MISSING_QUANTITY');
     expect(numericMovementCheck('10 cm left and 20 cm forward', [metric(0.1)])?.reason).toBe('MISSING_QUANTITY');
+  });
+});
+
+describe('S3.3 fraction number words (AI_TOOL_RECOVERY): a closed lexicon through the same number + unit mechanism', () => {
+  const metres = (brief: string, fractions = true) => quantitiesOfBrief(brief, { fractions }).map((q) => q.metres);
+  it.each([
+    ['TV ünitesini yarım metre güneye kaydır', [0.5]],
+    ['Sehpayı yarım metreyi kuzeye çek', [0.5]],
+    ['Koltuğu bir buçuk metre sağa al', [1.5]],
+    ['Lambayı 1 buçuk metre doğuya al', [1.5]],
+    ['Masayı çeyrek metre ileri al', [0.25]],
+    ['Move the table half a metre north', [0.5]],
+    ['Move the table half a meter north', [0.5]],
+    ['Move it one and a half metres east', [1.5]],
+    ['Move it two and a quarter metres east', [2.25]],
+    ['Move it a quarter metre', [0.25]],
+    ['Move it 0,5 m north', [0.5]],
+    ['Move it 30 cm north and half a metre south', [0.3, 0.5]],
+  ])('reads %s', (brief, expected) => { expect(metres(brief)).toEqual(expected); });
+  it('a fraction word without a unit is NOT a quantity (nothing is guessed)', () => {
+    for (const brief of ['biraz yarım kal', 'Move it half way', 'Put it in the half of the room', 'yarım', 'bir buçuk']) expect(metres(brief), brief).toEqual([]);
+  });
+  it('is gated: with fractions off (the default without AI_TOOL_RECOVERY) the S1 parser is unchanged', () => {
+    expect(metres('yarım metre güneye', false)).toEqual([]);
+    expect(metres('half a metre', false)).toEqual([]);
+    expect(metres('0,5 m ve 30 cm', false)).toEqual([0.5, 0.3]);
+    expect(quantitiesOfBrief('yarım metre')).toEqual([]);
+  });
+  it('the env switch is the default of every quantity check (veto and server re-check read the same one)', () => {
+    expect(toolRecoveryEnabled({})).toBe(false);
+    expect(toolRecoveryEnabled({ AI_TOOL_RECOVERY: 'on' })).toBe(true);
+    expect(toolRecoveryEnabled({ NODE_ENV: 'production', AI_TOOL_RECOVERY: 'on' })).toBe(false);
+    const saved = process.env.AI_TOOL_RECOVERY;
+    process.env.AI_TOOL_RECOVERY = 'on';
+    try {
+      expect(quantitiesOfBrief('yarım metre').map((q) => q.metres)).toEqual([0.5]);
+      expect(canonicalQuantityCheck('TV ünitesini yarım metre güneye kaydır', [{ kind: 'displacement', distanceM: 0.5 }])).toBeUndefined();
+      expect(planQuantityCheck('yarım metre güneye, 30 cm kuzeye', [[{ kind: 'displacement', distanceM: 0.5 }], [{ kind: 'displacement', distanceM: 0.3 }]])).toBeUndefined();
+    } finally { if (saved === undefined) delete process.env.AI_TOOL_RECOVERY; else process.env.AI_TOOL_RECOVERY = saved; }
   });
 });

@@ -682,7 +682,8 @@ export const useAiStore = create<AiState>()((set, get) => {
       const plan = proposal.plan;
       if (plan) {
         // satisfied = `applicable`; partial = `requiresApproval` with `applicable: false` (the preview scene is carried, the user must approve it).
-        const satisfied = plan.outcome === 'satisfied' && plan.applicable && (!plan.requiresApproval || approvedPartialIntent === true);
+        // S3.3: a replanned or corrected result is `satisfied` with `requiresApproval` (applicable false): it applies only with the explicit approval.
+        const satisfied = plan.outcome === 'satisfied' && (plan.requiresApproval ? approvedPartialIntent === true : plan.applicable);
         const approvable = plan.outcome === 'partial' && plan.requiresApproval && approvedPartialIntent === true;
         if ((!satisfied && !approvable) || plan.baseVersion !== ed.version) return { ok: false, reason: 'editor.ai.blocked' };
         // S3.1: returned = previewed = saved. A plan item the editor cannot merge exactly (composition member, unknown item) refuses the whole apply.
@@ -722,7 +723,7 @@ export const useAiStore = create<AiState>()((set, get) => {
       set({ resume: null });
       // S3.1: the accept is a record that the proposal was applied AND saved. It waits for the versioned save that contains exactly this
       // scene (see `settleAccept`), and says only what the user decided (the partial approval); the server derives every count itself.
-      const partialApproved = approvedPartialIntent === true && (plan ? plan.outcome === 'partial' : intentStatus === 'partial');
+      const partialApproved = approvedPartialIntent === true && (plan ? plan.outcome === 'partial' || plan.requiresApproval : intentStatus === 'partial');
       pendingAccept = { designId: proposal.designId, requestKey: request?.requestKey ?? '', scene: after.scene!, ...(partialApproved ? { approvedPartial: true as const } : {}) };
       return { ok: true };
     },

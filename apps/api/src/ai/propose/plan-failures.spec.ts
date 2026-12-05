@@ -8,6 +8,10 @@ describe('plan failure taxonomy (table driven, no new detection)', () => {
     const reached = new Set(Object.values(FAILURE_CATEGORY_OF_CODE));
     for (const category of FAILURE_CATEGORIES) expect(reached.has(category), category).toBe(true);
   });
+  it('S3.3: a replan that ended without a better verified scene is search exhaustion', () => {
+    expect(failureCategoryOf('REPLAN_EXHAUSTED')).toBe('search_exhaustion');
+    expect(planFailuresOf({ outcome: 'not_found', refusal: { code: 'REPLAN_EXHAUSTED' } })).toEqual([{ category: 'search_exhaustion', code: 'REPLAN_EXHAUSTED' }]);
+  });
   it('covers every S1 recovery reason', () => {
     for (const reason of RECOVERY_REASONS) expect(failureCategoryOf(reason), reason).toBeDefined();
   });

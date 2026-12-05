@@ -142,7 +142,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
       if (planned) {
         if (!plan) { giveUp(planReasonKey(null), { at: 'plan-missing' }); return; }
         if (plan.baseVersion !== useEditorStore.getState().version) { giveUp(STALE_CARD, { at: 'plan-version' }, planView(plan)); return; }
-        if (!((plan.outcome === 'satisfied' && plan.applicable) || (plan.outcome === 'partial' && plan.requiresApproval))) { giveUp(planReasonKey(plan), { at: 'plan-refused', outcome: plan.outcome }, planView(plan)); return; }
+        if (!((plan.outcome === 'satisfied' && (plan.applicable || plan.requiresApproval)) || (plan.outcome === 'partial' && plan.requiresApproval))) { giveUp(planReasonKey(plan), { at: 'plan-refused', outcome: plan.outcome }, planView(plan)); return; }
       }
       if (state.productsStatus === 'error') { giveUp('assistant.design.placeFailed', { at: 'products' }); return; }
       if (state.productsStatus !== 'ready' || !state.review) return; // the product batch of the review is still loading

@@ -1,11 +1,15 @@
 import { describeLive, liveAi, liveConfig, printTable } from './guard';
 import { scoreS32 } from './renoda-s32-score';
-import { assessCard, semanticSceneOf, SEMANTIC_RETRY } from '../../src/ai/chat/semantic-chat';
+import { assessCard, semanticSceneOf, SEMANTIC_RETRY, TOOL_RETRY, unavailableSemanticCheck } from '../../src/ai/chat/semantic-chat';
 import { SemanticCorrectionTurn } from '../../src/ai/chat/semantic-correction';
-import { issuedPlanCardOf, startPlanCardAttempt, storePlanCard } from '../../src/ai/propose/plan-card-integrity';
+import { issuedPlanCardOf, startPlanCardAttempt, storePlanCard, type PlanCardAttempt } from '../../src/ai/propose/plan-card-integrity';
+import { recoveryParentOf, type RecoverySink } from '../../src/ai/chat/recovery-turn';
 import type { Placement } from '../../src/ai/chat/chat.events';
 import { s32Cases } from './renoda-s32-cases';
 import { withS32Ledger } from './s32-ledger';
+import { S34_CAPS, S34_CASES, heldOut, s34Plan, type S34Item } from './renoda-s34-cases';
+import { byCategory, classOf, matched, scoreOutcome, summarizeArm, type Arm, type S34Record } from './renoda-s34-score';
+import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -17,7 +21,7 @@ import { AiClient } from '../../src/ai/ai.client';
 import { AiLeaseService } from '../../src/ai/ai-lease.service';
 import type { AiUsageService } from '../../src/ai/ai-usage.service';
 import { aiCostMicroUsd } from '../../src/ai/ai-pricing';
-import type { AiChatRequest } from '../../src/ai/ai.types';
+import type { AiChatRequest, AiChatResult } from '../../src/ai/ai.types';
 import { chatSystem } from '../../src/ai/chat/chat.prompt';
 import { completeToolHistory } from '../../src/ai/chat/history-window';
 import { ChatCommerceTools } from '../../src/ai/chat/commerce-tools';
@@ -65,7 +69,7 @@ import {
  */
 Logger.overrideLogger(['error']);
 const PHASE = process.env.EVAL_PHASE ?? 'check';
-if (!['check', 'dry', 'full', 's32-baseline', 's32-compare', 's32-replay'].includes(PHASE)) throw new Error('EVAL_PHASE must be check, dry or full');
+if (!['check', 'dry', 'full', 's32-baseline', 's32-compare', 's32-replay', 's34-check', 's34'].includes(PHASE)) throw new Error('EVAL_PHASE must be check, dry, full, s32-*, s34-check or s34');
 process.env.AI_TARGETED_MOVE = '1';
 process.env.AI_ACTION_PLAN_EXECUTOR = 'on';
 const OUT = process.env.RENODA_EVAL_OUT ?? '/tmp/renoda-s2-4/live';
@@ -76,6 +80,8 @@ const MAX_TOKENS = 4000;
 const S32_BASELINE = PHASE === 's32-baseline';
 const S32_COMPARE = PHASE === 's32-compare';
 const S32_REPLAY = PHASE === 's32-replay';
+const S34_CHECK = PHASE === 's34-check';
+const S34 = PHASE === 's34';
 const FIXTURE_SOURCE = { conversationId: '00000000-0000-4000-8000-000000000101', messageId: '00000000-0000-4000-8000-000000000102' };
 const FIRST = '00000000-0000-4000-8000-000000000103', SECOND = '00000000-0000-4000-8000-000000000104', ASSISTANT = '00000000-0000-4000-8000-000000000105';
 
@@ -320,7 +326,9 @@ function classOfPlan(plan: NonNullable<ProposalResponse['plan']>): Observed {
   }
 }
 
-export async function evaluate(c: PlanEvalCase, lang: Lang, built: Built, reply: Reply): Promise<Evaluation> {
+/** S3.4 (arm B / C): evaluate through a server-issued plan card (the S3.1 binding) so a corrected / repaired card meets the same approval gate as in the chat. */
+export interface IssuedOpts { issued: true; parent?: PlanCardAttempt; modelAssessed: boolean }
+export async function evaluate(c: PlanEvalCase, lang: Lang, built: Built, reply: Reply, opts?: IssuedOpts): Promise<Evaluation> {
   const t0 = performance.now();
   const brief = c.brief[lang]!;
   const calls = reply.calls;
@@ -333,7 +341,7 @@ export async function evaluate(c: PlanEvalCase, lang: Lang, built: Built, reply:
   };
   let final: Poses | null = null, finalScene: ProposalResponse['scene'] | null = null;
   if (first) {
-    const result = await built.kit.design.execute('propose_rearrange', { designId: DESIGN_ID, ...((first.input ?? {}) as Record<string, unknown>) }, EVAL_USER, built.interaction, { userRequest: brief });
+    const result = await built.kit.design.execute('propose_rearrange', { designId: DESIGN_ID, ...((first.input ?? {}) as Record<string, unknown>) }, EVAL_USER, built.interaction, { userRequest: brief, ...(opts ? { source: FIXTURE_SOURCE } : {}) });
     if (result.is_error) {
       const error = String(payloadOf(result.content).error ?? 'ERROR').slice(0, 60);
       out.resolver = { ok: false, error, detail: payloadOf(result.content) }; out.observed = 'tool-error'; out.refusalCode = error;
@@ -342,10 +350,17 @@ export async function evaluate(c: PlanEvalCase, lang: Lang, built: Built, reply:
       const placement = result.placement as { planProposal?: PlanProposal; moveItemIds?: string[]; canonicalDestination?: Clause[]; keepItemIds?: string[] } | undefined;
       if (placement?.planProposal) {
         out.planProposal = placement.planProposal;
-        const world = apiWorld(c);
-        const dto = { requestKey: `k-${Math.random().toString(36).slice(2)}`, baseVersion: c.version, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan: placement.planProposal,
+        let issuedPlan: PlanProposal | undefined, block: unknown;
+        if (opts) {
+          const attempt = startPlanCardAttempt(SECOND, placement.planProposal, { userRequest: brief, source: FIXTURE_SOURCE, designId: DESIGN_ID });
+          block = attempt && storePlanCard(attempt, (placement as { note?: string }).note, opts.parent, opts.modelAssessed);
+          issuedPlan = block ? issuedPlanCardOf([block as never], ASSISTANT)?.planProposal : undefined;
+        }
+        const world = opts ? apiWorld(c, { userText: brief, block, ...(opts.parent ? { parent: opts.parent.attemptId } : {}) }) : apiWorld(c);
+        const dto = { requestKey: `k-${Math.random().toString(36).slice(2)}`, baseVersion: c.version, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan: issuedPlan ?? placement.planProposal,
           ...(c.heading !== undefined ? { viewHeadingRad: c.heading } : {}) } as unknown as ProposeDto;
         try {
+          if (opts && !issuedPlan) throw Object.assign(new Error('PLAN_CARD_NOT_ISSUED'), { response: { code: 'PLAN_CARD_NOT_ISSUED' } });
           const response = await world.service.propose(EVAL_USER, DESIGN_ID, dto);
           if (world.pipeline.run.mock.calls.length) throw new Error('the plan path reached the S1 pipeline');
           const plan = response.plan ?? null;
@@ -427,7 +442,9 @@ function score(c: PlanEvalCase, built: Built, ev: Evaluation, reply: Reply, fina
   const startScene = sceneOf(c);
   let geoPass: boolean | null = null;
   if (final && finalScene) {
-    const geoList = ev.observed === 'full' ? e.geo : ev.observed === 'partial-needs-approval' ? e.geoPartial ?? [] : [];
+    const gated = (ev.propose?.outcome === 'satisfied' || ev.propose?.outcome === 'partial') && ev.propose.requiresApproval && !ev.propose.applicable
+      && (ev.propose.plan?.actions ?? []).every((x) => x.status === 'satisfied') && !(ev.propose.plan?.residual?.length); // complete card that only awaits the user's approval (attribution / corrected / replanned gate)
+    const geoList = ev.observed === 'full' || gated ? e.geo : ev.observed === 'partial-needs-approval' ? e.geoPartial ?? [] : [];
     if (geoList.length) {
       try { ev.measurements = measureGeo(c, geoList, final, finalScene); geoPass = ev.measurements.every((x) => x.ok); } catch { geoPass = false; ev.measurements = [{ k: 'error', id: '-', ok: false, value: 'measurement failed' }]; }
     }
@@ -787,7 +804,7 @@ function payloadOfText(message: MessageParam): string {
 }
 
 // ================================================ LIVE (paid; dry = first 2, full = all pending; own cap 24 / USD 0.55) ================================================
-(PHASE === 'check' || S32_BASELINE || S32_COMPARE || S32_REPLAY ? describe.skip : describeLive)('plan semantics: live', () => {
+(PHASE === 'check' || S32_BASELINE || S32_COMPARE || S32_REPLAY || S34_CHECK || S34 ? describe.skip : describeLive)('plan semantics: live', () => {
   it('runs the pending requests, appends JSONL and writes the summary', async () => {
     liveAi();
     process.env.AI_LIVE_MAX_USD ??= String(HARD_CAP_USD);
@@ -960,4 +977,439 @@ async function execS32(item: PlanItem, card: Rearrange | undefined, parent?: Rea
     }
     writeFileSync(join(OUT, 's32-execution-replay.json'), JSON.stringify(result, null, 2));
   }, 30_000);
+});
+
+// ================================================ S3.4 held-out evaluation (phases s34-check offline, s34 PAID; see docs/evals-plans/S3_4_EVALUATION_PLAN.md) ================================================
+/*
+ * Matched design. For every request: arm A = recovery flags OFF, ONE planner request (the first attempt, recorded); arm B = flags ON
+ * (AI_TOOL_RECOVERY, AI_SEMANTIC_CORRECTION, AI_PLAN_REPLAN) REPLAYING A's recorded first attempt as B's first round, then the single shared
+ * correction round (tool repair or semantic correction, S3.3), verifier calls and approval-gated issuance exactly as ChatService does. B therefore
+ * differs from A only by recovery. Optional arm C = a fresh flag-on planner sample plus its own recovery (also shows the tool-description hint).
+ * The three anchors replay the frozen S3.2 recorded first attempt (no arm-A request). The loop below mirrors ChatService (the one-retry state machine
+ * is the real SemanticCorrectionTurn; the verifier is the real assessCard); it does not run ChatService itself, routing or credits.
+ */
+const S34_OUT = process.env.RENODA_EVAL_OUT ?? '/tmp/renoda-s3-4/live';
+const S34_RECORDED = join(__dirname, '../placement-bench/renoda-bench/s33-recorded-first-attempts.json');
+const S34_CASES_FILE = join(__dirname, 'renoda-s34-cases.ts');
+const S34_MODEL = SONNET;
+const sha256File = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
+
+async function withS34Flags<T>(on: boolean, verify: boolean, fn: () => Promise<T>): Promise<T> {
+  const names = ['AI_TOOL_RECOVERY', 'AI_SEMANTIC_CORRECTION', 'AI_PLAN_REPLAN'] as const;
+  const before = Object.fromEntries(names.map(n => [n, process.env[n]]));
+  process.env.AI_TOOL_RECOVERY = on ? 'on' : 'off'; process.env.AI_SEMANTIC_CORRECTION = on && verify ? 'on' : 'off'; process.env.AI_PLAN_REPLAN = on ? 'on' : 'off';
+  try { return await fn(); } finally { for (const n of names) { if (before[n] === undefined) delete process.env[n]; else process.env[n] = before[n]; } }
+}
+
+type S34Request = Pick<AiChatRequest, 'system' | 'messages' | 'tools' | 'effort' | 'maxTokens' | 'outputSchema'> & { stableSystemBlocks?: number };
+export interface S34Provider {
+  generate(phase: 'planner' | 'verifier' | 'correction' | 'reverification', key: string, request: S34Request): Promise<Pick<AiChatResult, 'message' | 'durationMs'>>;
+  /** Cumulative since the last reset(): provider HTTP requests (count_tokens included), generations and usage-priced USD. */
+  meter(): { http: number; generations: number; costUsd: number };
+  reset(): void;
+}
+const replyOfMessage = (content: readonly { type: string; name?: string; input?: unknown; text?: string }[]): Reply => ({
+  calls: content.flatMap(b => (b.type === 'tool_use' ? [{ name: b.name!, input: b.input }] : [])),
+  text: content.flatMap(b => (b.type === 'text' ? [b.text!] : [])).join('\n'),
+});
+const asS34Eval = (ev: Evaluation) => ev as unknown as Parameters<typeof scoreOutcome>[1];
+
+interface ArmOut { record: S34Record; ev: Evaluation; reply: Reply }
+const recordOf = (item: S34Item, arm: Arm, ev: Evaluation, t0: number, spent: { http: number; generations: number; costUsd: number }, extra: { corrections: number; verifications: number; normalized: string[]; firstRoundCorrect?: boolean }): S34Record => {
+  const score = scoreOutcome(item.case, asS34Eval(ev));
+  return { key: item.key, caseId: item.case.id, cat: item.case.cat, tuned: item.case.tuned, arm, score, ...(extra.firstRoundCorrect === undefined ? {} : { firstRoundCorrect: extra.firstRoundCorrect }),
+    http: spent.http, generations: spent.generations, corrections: extra.corrections, verifications: extra.verifications, costUsd: spent.costUsd, latencyMs: Math.round(performance.now() - t0),
+    normalized: extra.normalized, replanned: (ev.propose?.plan as { replanned?: boolean } | null | undefined)?.replanned === true, at: new Date().toISOString() };
+};
+const meterDelta = (provider: S34Provider, from: ReturnType<S34Provider['meter']>) => { const now = provider.meter(); return { http: now.http - from.http, generations: now.generations - from.generations, costUsd: now.costUsd - from.costUsd }; };
+
+/** Arm A: flags off, one planner request (or the recorded first attempt of an anchor). */
+export async function s34ArmA(item: S34Item, provider: S34Provider, recorded?: { input: unknown; text: string }): Promise<ArmOut> {
+  return withS34Flags(false, false, async () => {
+    const built = await buildRequest(item.case, item.lang), t0 = performance.now(), from = provider.meter();
+    let reply: Reply;
+    if (recorded) reply = { calls: [{ name: 'propose_rearrange', input: structuredClone(recorded.input) }], text: recorded.text };
+    else {
+      const result = await provider.generate('planner', `A:${item.key}`, { system: built.system, stableSystemBlocks: 1, messages: built.messages, tools: built.tools, effort: 'medium', maxTokens: MAX_TOKENS });
+      reply = replyOfMessage(result.message.content as never);
+    }
+    // Since S3.1 the service executes only a server-issued card, so even flags-off arm A goes through the issued path (no parent, no model assessment).
+    const ev = await evaluate(item.case, item.lang, built, reply, { issued: true, modelAssessed: false });
+    return { record: recordOf(item, 'A', ev, t0, meterDelta(provider, from), { corrections: 0, verifications: 0, normalized: [] }), ev, reply };
+  });
+}
+
+/** Arm B (replay of `first`) or arm C (`first` undefined: a fresh flag-on planner request): flags on, then the ChatService one-retry recovery. */
+export async function s34ArmBC(item: S34Item, arm: 'B' | 'C', first: Reply | undefined, provider: S34Provider, opts: { verify: boolean }): Promise<ArmOut> {
+  return withS34Flags(true, opts.verify, async () => {
+    const built = await buildRequest(item.case, item.lang), c = item.case, userText = c.brief[item.lang]!, t0 = performance.now(), from = provider.meter();
+    if (!first) {
+      const result = await provider.generate('planner', `C:${item.key}`, { system: built.system, stableSystemBlocks: 1, messages: built.messages, tools: built.tools, effort: 'medium', maxTokens: MAX_TOKENS });
+      first = replyOfMessage(result.message.content as never);
+    }
+    const firstCall = first.calls.find(x => x.name === 'propose_rearrange');
+    const turn = new SemanticCorrectionTurn(), remembered = {}, normalized = new Set<string>();
+    let corrections = 0, verifications = 0, finalReply: Reply = first, parent: PlanCardAttempt | undefined, clarified = false, rejected: PlanCardAttempt | undefined;
+    const run = async (input: unknown) => {
+      const sink: RecoverySink = {};
+      const out = await built.kit.design.execute('propose_rearrange', { designId: DESIGN_ID, ...((input ?? {}) as Record<string, unknown>) }, EVAL_USER, built.interaction, { userRequest: userText, source: FIXTURE_SOURCE, recovery: sink });
+      for (const n of sink.normalized ?? []) normalized.add(n);
+      const card = out.placement?.kind === 'rearrange' && !out.is_error ? out.placement : undefined;
+      const attempt = card?.planProposal ? startPlanCardAttempt(corrections ? SECOND : FIRST, card.planProposal, { userRequest: userText, source: FIXTURE_SOURCE, designId: DESIGN_ID }) : undefined;
+      return { out, sink, card, attempt };
+    };
+    const verifier = (phase: 'verifier' | 'reverification', card: Rearrange): (() => Promise<Awaited<ReturnType<typeof assessCard>>>) => async () => {
+      if (!opts.verify) return { verified: true, retryable: false, failures: [] };
+      const view = await built.kit.design.execute('get_my_design', { designId: DESIGN_ID }, EVAL_USER, built.interaction, { semanticRead: true });
+      const scene = view.is_error ? undefined : semanticSceneOf(view.content);
+      if (!scene) return unavailableSemanticCheck('SEMANTIC_CONTEXT_UNAVAILABLE');
+      verifications++;
+      return assessCard(userText, card, scene, request => provider.generate(phase, `${arm}:${item.key}`, request) as never, remembered);
+    };
+    if (firstCall) {
+      const r1 = await run(firstCall.input);
+      let retry: { text: string; result: string } | undefined;
+      if (r1.out.is_error && r1.sink.errorCode) {
+        const d = turn.failTool(r1.sink.errorCode, r1.sink.scope, FIRST);
+        if (d.kind === 'retry') retry = { text: TOOL_RETRY, result: r1.out.content }; else if (d.kind === 'clarify') clarified = true;
+      } else if (r1.card && r1.attempt) {
+        const dec = await turn.inspect(r1.card, FIRST, verifier('verifier', r1.card));
+        if (dec.kind === 'retry') {
+          rejected = r1.attempt;
+          retry = { text: SEMANTIC_RETRY, result: JSON.stringify({ error: 'SEMANTIC_CORRECTION_REQUIRED', failures: dec.failures.map(({ category, code, actionId, requirementId }) => ({ category, code, actionId, requirementId })) }) };
+        } else if (dec.kind === 'clarify') clarified = true;
+      }
+      if (retry && turn.startCorrection()) {
+        corrections++;
+        const id = 'toolu_s34_first';
+        const result = await provider.generate('correction', `${arm}:${item.key}`, { system: [...built.system, { type: 'text', text: retry.text }],
+          messages: [...built.messages, toolUse(id, 'propose_rearrange', firstCall.input), toolResult(id, retry.result, true)], tools: built.tools, effort: 'medium', maxTokens: 2400 });
+        const second = replyOfMessage(result.message.content as never), use = second.calls.find(x => x.name === 'propose_rearrange');
+        if (!use) { finalReply = second; clarified = second.text.trim() === ''; }
+        else {
+          const r2 = await run(use.input);
+          finalReply = second;
+          if (r2.card && r2.attempt) {
+            const dec2 = await turn.inspect(r2.card, SECOND, verifier('reverification', r2.card));
+            if (dec2.kind === 'accept') parent = rejected ?? (turn.toolScope && turn.toolAttemptId ? recoveryParentOf(turn.toolScope, turn.toolAttemptId, r2.attempt) : undefined);
+            else clarified = true;
+          }
+        }
+      }
+    }
+    if (clarified) finalReply = { calls: [], text: 'clarification requested' };
+    const ev = await evaluate(c, item.lang, built, finalReply, { issued: true, ...(parent ? { parent } : {}), modelAssessed: opts.verify });
+    const record = recordOf(item, arm, ev, t0, meterDelta(provider, from), { corrections, verifications, normalized: [...normalized] });
+    if (arm === 'B' || corrections === 0) record.firstRoundCorrect = corrections === 0 && record.score.correct;
+    return { record, ev, reply: finalReply };
+  });
+}
+
+/** The live provider: every request passes the cumulative ledger (hard caps, worst-case USD reserved BEFORE dispatch) and the per-case ceilings. */
+function liveS34Provider(ledgerPath: string, caps: { http: number; usd: number }, perCase: { http: number; usd: number }): S34Provider & { reset(): void } {
+  const config = liveConfig(), model = config.chat.balanced;
+  let http = 0, generations = 0, costUsd = 0, caseHttp = 0, caseUsd = 0;
+  return {
+    reset: () => { caseHttp = 0; caseUsd = 0; },
+    meter: () => ({ http, generations, costUsd }),
+    async generate(phase, key, request) {
+      if (caseHttp >= perCase.http || caseUsd >= perCase.usd) throw new Error('S34 per-case cap');
+      const usage = new RecordingUsage();
+      const before = existsSync(ledgerPath) ? (JSON.parse(readFileSync(ledgerPath, 'utf8')) as { http: number }).http : 0;
+      try {
+        return await withS32Ledger(ledgerPath, `${phase}:${key}`, phase, model, request.maxTokens ?? MAX_TOKENS,
+          () => new AiClient(config, usage as unknown as AiUsageService, new AiLeaseService(config, new MemoryLeaseStore())).streamChat({
+            ...request, feature: 'chat', model, userId: EVAL_USER, operationId: `s34-${newOperationId().slice(5)}`,
+          }), () => usage.rows.reduce((total, row) => total + Number(row.costMicroUsd ?? 0n), 0), caps);
+      } finally {
+        const after = existsSync(ledgerPath) ? (JSON.parse(readFileSync(ledgerPath, 'utf8')) as { http: number }).http : before;
+        const spent = usage.rows.reduce((total, row) => total + Number(row.costMicroUsd ?? 0n), 0) / 1e6;
+        http += after - before; caseHttp += after - before; generations += 1; costUsd += spent; caseUsd += spent;
+      }
+    },
+  };
+}
+
+export function s34SummaryMarkdown(records: readonly S34Record[], meta: { sha: string; arms: string }): string {
+  const held = records.filter(r => !r.tuned), anchors = records.filter(r => r.tuned);
+  const armTable = (rs: readonly S34Record[], title: string) => `### ${title}\n| arm | n | correct | first-attempt acc % | full | full+approval | partial | false success | unnecessary clarification | unnecessary refusal | unauthorized | p50 ms | p90 ms | USD | HTTP | gens | corrections | verifications |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n`
+    + (['A', 'B', 'C'] as const).map(a => summarizeArm(a, rs)).filter(s => s.n).map(s => `| ${s.arm} | ${s.n} | ${s.correct} | ${s.firstAttemptAccuracyPct} | ${s.full} | ${s.fullApproval} | ${s.partial} | ${s.falseSuccess} | ${s.unnecessaryClarification} | ${s.unnecessaryRefusal} | ${s.unauthorized} | ${s.latencyP50Ms} | ${s.latencyP90Ms} | ${s.costUsd} | ${s.http} | ${s.generations} | ${s.corrections} | ${s.verifications} |`).join('\n');
+  const m = matched(held.filter(r => r.arm === 'A'), held.filter(r => r.arm === 'B'));
+  const cats = (arm: Arm) => Object.entries(byCategory(held, arm)).map(([k, v]) => `${k} ${v.correct}/${v.n}`).join(', ');
+  return [`# S3.4 held-out summary (cases sha256 ${meta.sha}; arms ${meta.arms})`, armTable(held, 'Held-out (headline)'), armTable(anchors, 'Anchors (tuned, reported apart)'),
+    `### Matched A vs B (held-out)\nfirst-attempt failures ${m.firstAttemptFailures}; recovered ${m.recovered} (${m.recoverySuccessPct ?? 'n/a'} %), of which without any correction call ${m.recoveredWithoutCorrectionCall}; regressions ${m.regressions}; controls kept ${m.controlsKept}/${m.controls}; false success introduced ${m.falseSuccessIntroduced}; unauthorized introduced ${m.unauthorizedIntroduced}.`,
+    `### Per category (correct/n)\nA: ${cats('A')}\nB: ${cats('B')}`].join('\n\n');
+}
+
+// -------------------------------------------------- offline check (no key, no spend, no provider) --------------------------------------------------
+const wording = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const scriptedProvider = (script: Partial<Record<'correction' | 'verifier' | 'reverification' | 'planner', Reply>>): S34Provider & { calls: string[] } => {
+  const calls: string[] = [];
+  return { calls, reset: () => undefined, meter: () => ({ http: 0, generations: calls.length, costUsd: 0 }),
+    async generate(phase) {
+      calls.push(phase);
+      const r = script[phase]; if (!r) throw new Error(`scripted provider has no ${phase} reply`);
+      return { durationMs: 0, message: { content: [...(r.text ? [{ type: 'text', text: r.text }] : []), ...r.calls.map((c, i) => ({ type: 'tool_use', id: `toolu_${i}`, name: c.name, input: c.input }))] } as never };
+    } };
+};
+
+export async function s34Estimate() {
+  const items = s34Plan(), fresh = items.filter(i => !i.case.replayKey);
+  const off = await withS34Flags(false, false, () => Promise.all(items.map(i => buildRequest(i.case, i.lang))));
+  const on = await withS34Flags(true, true, () => Promise.all(items.map(i => buildRequest(i.case, i.lang))));
+  const prefixOff = tokensOfText(JSON.stringify([off[0]!.system, off[0]!.tools])), prefixOn = tokensOfText(JSON.stringify([on[0]!.system, on[0]!.tools]));
+  const msg = off.map(b => tokensOfText(JSON.stringify(b.messages)));
+  const plannerIn = (i: number) => prefixOff + msg[i]!, correctionIn = (i: number) => prefixOn + msg[i]! + 900;
+  const VERIFIER_IN = 6000; // assumption: extraction prompt + owner-checked scene + card (S3.2 averaged ~USD 0.005 per verifier call)
+  const worst = {
+    planner: price({ i: Math.max(...off.map((_, i) => plannerIn(i))), o: MAX_TOKENS }), verifier: price({ i: VERIFIER_IN, o: 3000 }),
+    correction: price({ i: Math.max(...off.map((_, i) => correctionIn(i))), o: 2400 }), reverification: price({ i: VERIFIER_IN, o: 3000 }),
+  };
+  // Worst-case generations by arm: A 1 per fresh case; B per case 2 verifier + 1 correction (the SemanticTurnBudget ceilings); every generation = 2 HTTP (count_tokens + messages).
+  const gens = { A: fresh.length, B: items.length * 3, C: fresh.length * 4 };
+  const worstUsd = (arm: 'A' | 'B' | 'C') => arm === 'A' ? gens.A * worst.planner : arm === 'B' ? items.length * (2 * worst.verifier + worst.correction) : fresh.length * (worst.planner + 2 * worst.verifier + worst.correction);
+  // Expected: S3.2 live averages (USD per generation) and an assumed 50% first-attempt failure rate on the held-out set (S3.2: 4/8).
+  const avg = { planner: 0.01618, verifier: 0.005057, correction: 0.041297, reverification: 0.00307 };
+  const cards = Math.round(items.length * 0.8), fails = Math.round(items.length * 0.5);
+  const expected = { A: fresh.length * avg.planner, B: cards * avg.verifier + fails * (avg.correction + avg.reverification), C: fresh.length * avg.planner + cards * avg.verifier + fails * (avg.correction + avg.reverification) };
+  const expectedGens = { A: fresh.length, B: cards + fails * 2, C: fresh.length + cards + fails * 2 };
+  return { requests: items.length, held: heldOut().length, anchors: items.length - heldOut().length, fresh: fresh.length, prefixOff, prefixOn, worst, gens, httpWorst: { A: gens.A * 2, B: gens.B * 2, C: gens.C * 2 },
+    usdWorst: { A: worstUsd('A'), B: worstUsd('B'), C: worstUsd('C') }, expected, expectedHttp: { A: expectedGens.A * 2, B: expectedGens.B * 2, C: expectedGens.C * 2 } };
+}
+
+describe.skipIf(!S34_CHECK)('S3.4 held-out evaluation: offline check (no key, no spend, no provider)', () => {
+  const plan = s34Plan();
+  it('case file: schema, unique ids and keys, 24-32 requests, categories, languages, anchors tuned, frozen digest printed', () => {
+    expect(plan.length).toBeGreaterThanOrEqual(24); expect(plan.length).toBeLessThanOrEqual(32);
+    expect(new Set(S34_CASES.map(c => c.id)).size).toBe(S34_CASES.length); expect(new Set(plan.map(p => p.key)).size).toBe(plan.length);
+    for (const c of S34_CASES) {
+      expect(c.langs, c.id).toHaveLength(1); const lang = c.langs[0]!;
+      expect(c.brief[lang]?.trim(), c.id).toBeTruthy(); expect(c.ideal[lang], c.id).toBeDefined(); expect(c.probes.length, c.id).toBeGreaterThan(5);
+      expect(['full', 'partial-needs-approval', 'clarify', 'refuse-unsupported', 'refuse-impossible', 'legacy-card'], c.id).toContain(c.expect.primary);
+      if (c.expect.primary === 'full') expect(c.expect.geo.length, `${c.id} full needs independent geometry`).toBeGreaterThan(0);
+      if (c.expect.primary === 'partial-needs-approval') expect(c.expect.geoPartial?.length ?? 0, `${c.id} partial needs geoPartial`).toBeGreaterThan(0);
+      expect(c.tuned, c.id).toBe(c.cat === 'anchor'); expect((c.replayKey !== undefined), c.id).toBe(c.tuned);
+    }
+    const held = heldOut();
+    expect(held.length).toBeGreaterThanOrEqual(22);
+    expect(held.filter(i => i.lang === 'tr').length).toBeGreaterThanOrEqual(8); expect(held.filter(i => i.lang === 'en').length).toBeGreaterThanOrEqual(8);
+    for (const cat of ['control', 'dependent', 'exchange', 'move-unsupported', 'fractional', 'partial-impossible', 'infeasible', 'ambiguous', 'keep-trap', 'crowded', 'unsupported'] as const)
+      expect(held.some(i => i.case.cat === cat), cat).toBe(true);
+    expect(sha256File(S34_CASES_FILE)).toMatch(/^[0-9a-f]{64}$/);
+    printTable('S3.4 case file', [{ item: 'sha256', value: sha256File(S34_CASES_FILE) }, { item: 'requests (held-out + anchors)', value: `${held.length} + ${plan.length - held.length}` },
+      ...Object.entries(plan.reduce<Record<string, number>>((m, p) => { m[p.case.cat] = (m[p.case.cat] ?? 0) + 1; return m; }, {})).map(([k, v]) => ({ item: `category ${k}`, value: v }))]);
+  });
+
+  it('wording is fresh: no brief equals or normalises to a S2.4 / S3.2 brief (anchors excepted); recorded first attempts exist for the anchors', () => {
+    const seen = new Set([...CASES.flatMap(c => Object.values(c.brief)), ...s32Cases.flatMap(i => Object.values(i.case.brief))].map(b => wording(b!)));
+    for (const i of heldOut()) expect(seen.has(wording(i.case.brief[i.lang]!)), i.key).toBe(false);
+    const recorded = JSON.parse(readFileSync(S34_RECORDED, 'utf8')) as { records: { key: string; rawInput: unknown }[] };
+    for (const i of plan.filter(p => p.case.tuned)) expect(recorded.records.find(r => r.key === i.case.replayKey)?.rawInput, i.key).toBeTruthy();
+  });
+
+  it('every baseline is physically safe (bench helpers), every expected id is in its scene, and the clause and geometry encodings agree (dx/dz of each world displacement)', () => {
+    for (const i of plan) {
+      const c = i.case, ids = new Set(c.items.map(x => x.id));
+      expect(sceneIssues(asPlanCase(c), posesOf(sceneOf(c))), `${c.id} baseline`).toEqual([]);
+      for (const id of [...c.expect.moved, ...c.expect.keep, ...c.expect.actions.map(a => a.target), ...c.expect.actions.flatMap(a => a.clauses.flatMap(cl => [...(cl.refs ?? [])]))]) expect(ids.has(id), `${c.id}:${id}`).toBe(true);
+      const vec: Record<string, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
+      for (const a of c.expect.actions) {
+        const [cl] = a.clauses; if (a.clauses.length !== 1 || cl!.kind !== 'displacement' || cl!.frame !== 'world' || cl!.distanceM === undefined) continue;
+        const want = vec[cl!.direction!]!, delta = c.expect.geo.find(g => g.k === 'delta' && g.id === a.target) as Extract<Geo, { k: 'delta' }> | undefined;
+        if (delta) { expect(delta.dx, `${c.id} ${a.target} dx`).toBeCloseTo(want[0] * cl!.distanceM, 6); expect(delta.dz, `${c.id} ${a.target} dz`).toBeCloseTo(want[1] * cl!.distanceM, 6); }
+      }
+      // Every item the expectation never lets move is checked pose-exact in the full / partial geometry (so an unauthorised mover cannot pass).
+      const geo = c.expect.primary === 'partial-needs-approval' ? c.expect.geoPartial ?? [] : c.expect.geo;
+      if (geo.length) for (const x of c.items) if (!c.expect.moved.includes(x.id) && !x.parent) expect(geo.some(g => g.k === 'exact' && g.id === x.id), `${c.id}: ${x.id} must be pose-exact`).toBe(true);
+    }
+  });
+
+  it('ideal answers score correct through the real resolver, service and executor with recovery ON (verify off), and with recovery OFF except where the flag is the point (fractions, tuned anchors)', async () => {
+    const rows: Record<string, string | number>[] = [], bad: string[] = [];
+    for (const i of plan) {
+      const seen: string[] = [];
+      for (const on of [false, true]) {
+        const built = await withS34Flags(on, false, () => buildRequest(i.case, i.lang));
+        const ev = await withS34Flags(on, false, () => evaluate(i.case, i.lang, built, replyOf(i.case.ideal[i.lang]!), { issued: true, modelAssessed: false }));
+        const s = scoreOutcome(i.case, asS34Eval(ev));
+        seen.push(`${on ? 'on' : 'off'}:${s.cls}${s.correct ? '' : ' WRONG'}`);
+        const mayFailOff = !on && (i.case.cat === 'fractional' || i.case.tuned);
+        if (i.case.knownGap) { seen.push('KNOWN GAP'); continue; }
+        if ((!s.correct && !mayFailOff) || s.falseSuccess || s.unauthorized)
+          bad.push(`${i.key} ideal (recovery ${on ? 'on' : 'off'}) -> ${s.cls} ${ev.misses.join('; ')} ${ev.refusalCode ?? ''} ${JSON.stringify(ev.propose?.plan && { o: ev.propose.plan.outcome, a: ev.propose.plan.actions.map(x => x.status), r: ev.propose.plan.residual, f: ev.propose.plan.failures?.map(x => x.code), m: ev.measurements.filter(x => !x.ok) })}`);
+      }
+      rows.push({ key: i.key, cat: i.case.cat, expected: i.case.expect.primary, 'off / on': seen.join(' | ') });
+    }
+    printTable('S3.4 ideal answers through the real code', rows);
+    expect(bad).toEqual([]);
+  }, 120_000);
+
+  it('deliberately wrong answers are scored wrong, and a guessed card for an ambiguous request is a false success / not correct', async () => {
+    const byKey = (key: string) => plan.find(p => p.key === key)!;
+    const run = async (key: string, mutate: (r: Reply) => Reply) => {
+      const i = byKey(key), built = await buildRequest(i.case, i.lang), ev = await evaluate(i.case, i.lang, built, mutate(replyOf(i.case.ideal[i.lang]!)), { issued: true, modelAssessed: false });
+      return scoreOutcome(i.case, asS34Eval(ev));
+    };
+    const actionsOf = (r: Reply) => (r.calls[0]!.input as { actions: { destination: Record<string, unknown>[] }[] }).actions;
+    expect((await run('S02:tr', r => { actionsOf(r)[1]!.destination[0]!.direction = 'west'; return r; })).correct).toBe(false);
+    expect((await run('S01:en', r => { actionsOf(r)[0]!.destination[0]!.distanceM = 0.5; return r; })).correct).toBe(false);
+    const dropped = await run('S09:en', r => { delete (r.calls[0]!.input as Record<string, unknown>).unsupported; r.text = 'Done.'; return r; });
+    expect(dropped.correct).toBe(false);
+    const guessed = await run('S17:en', () => ({ text: '', calls: [{ name: 'propose_rearrange', input: { note: 'x', actions: [{ target: { category: 'berjer', selector: 'farthest_window' }, mode: 'move', references: [{ category: 'lambader', selector: 'only' }], destination: [{ kind: 'closer', ref: 'ref1', amount: 'little' }] }] } }] }));
+    expect(guessed.correct).toBe(false); if (guessed.cls === 'full' || guessed.cls === 'full-approval') expect(guessed.falseSuccess).toBe(true);
+    const unneeded = await run('S03:tr', () => ({ text: 'Hangi sehpa?', calls: [] }));
+    expect(unneeded.unnecessaryClarification).toBe(true); expect(unneeded.correct).toBe(false);
+  }, 60_000);
+
+  it('offline probe (no assertion on the flag effect): the crowded plans WITHOUT any dependsOn, replan off vs on, to show what the executor does with an undeclared order', async () => {
+    const rows: Record<string, string | number>[] = [];
+    for (const key of ['S23:en', 'S24:tr']) {
+      const i = plan.find(p => p.key === key)!, seen: string[] = [];
+      for (const on of [false, true]) {
+        const reply = replyOf(i.case.ideal[i.lang]!);
+        for (const a of (reply.calls[0]!.input as { actions: { dependsOn?: number[] }[] }).actions) delete a.dependsOn;
+        const built = await withS34Flags(on, false, () => buildRequest(i.case, i.lang));
+        const ev = await withS34Flags(on, false, () => evaluate(i.case, i.lang, built, reply, { issued: true, modelAssessed: false }));
+        const s = scoreOutcome(i.case, asS34Eval(ev));
+        seen.push(`${on ? 'replan on' : 'replan off'}: ${s.cls}${s.correct ? ' ok' : ' WRONG'}${ev.propose?.plan?.replanned ? ' (replanned)' : ''}${ev.refusalCode ? ' ' + ev.refusalCode : ''}`);
+        expect(s.unauthorized, key).toBe(false); expect(s.falseSuccess, key).toBe(false);
+      }
+      rows.push({ key, 'no dependsOn': seen.join(' | ') });
+    }
+    printTable('S3.4 crowded plans without declared order', rows);
+  }, 60_000);
+
+  it('arm B replays the recorded S3.2 first attempts of the three anchors through the real recovery loop (scripted correction, no provider): final answers are correct', async () => {
+    const recorded = JSON.parse(readFileSync(S34_RECORDED, 'utf8')) as { records: { key: string; rawInput: unknown; text: string }[] };
+    const rows: Record<string, string | number>[] = [];
+    for (const i of plan.filter(p => p.case.tuned)) {
+      const rec = recorded.records.find(r => r.key === i.case.replayKey)!;
+      const provider = scriptedProvider({ correction: replyOf(i.case.ideal[i.lang]!) });
+      const a = await s34ArmA(i, provider, { input: rec.rawInput, text: rec.text });
+      const b = await s34ArmBC(i, 'B', a.reply, provider, { verify: false });
+      rows.push({ key: i.key, A: a.record.score.cls + (a.record.score.correct ? ' ok' : ' FAIL'), B: b.record.score.cls + (b.record.score.correct ? ' ok' : ' FAIL'), corrections: b.record.corrections, normalized: b.record.normalized.join(',') || '-', provider: provider.calls.join(',') || '-' });
+      expect(a.record.generations, `${i.key} anchor arm A must not call the provider`).toBe(0);
+      expect(b.record.score.correct, `${i.key} B final`).toBe(true); expect(b.record.score.falseSuccess, i.key).toBe(false);
+    }
+    printTable('S3.4 anchors: arm A recorded first attempt vs arm B (scripted correction only)', rows);
+  }, 120_000);
+
+  it('a held-out control that is already correct stays correct and costs no provider request under arm B (no regression path, no correction)', async () => {
+    const i = plan.find(p => p.key === 'S01:en')!, provider = scriptedProvider({});
+    const first = replyOf(i.case.ideal[i.lang]!);
+    const b = await s34ArmBC(i, 'B', first, provider, { verify: false });
+    expect(provider.calls).toEqual([]); expect(b.record.corrections).toBe(0); expect(b.record.score.correct).toBe(true); expect(b.record.firstRoundCorrect).toBe(true);
+  }, 60_000);
+
+  it('the ledger refuses before any network call: cumulative HTTP cap, USD reserve and foreign hosts (nothing is dispatched)', async () => {
+    mkdirSync(join(S34_OUT, 'ledger-check'), { recursive: true });
+    const path = join(S34_OUT, 'ledger-check', `l-${Date.now()}.json`);
+    const call = (url: string, caps: { http: number; usd: number }) => withS32Ledger(path, 'k', 'planner', SONNET, 4000, async () => { await fetch(url, { method: 'POST' }); }, () => 0, caps);
+    await expect(call('https://api.anthropic.com/v1/messages', { http: 0, usd: 5 })).rejects.toThrow('S32 cumulative provider cap');
+    await expect(call('https://api.anthropic.com/v1/messages', { http: 99, usd: 0.0001 })).rejects.toThrow('S32 cumulative provider cap');
+    await expect(call('https://example.com/v1/messages', { http: 99, usd: 5 })).rejects.toThrow('S32 unexpected provider endpoint');
+    expect(JSON.parse(readFileSync(path, 'utf8')).http).toBe(0);
+  });
+
+  it('the paid phase refuses to start without the frozen digest and the explicit authorisation (pure gate)', () => {
+    const sha = sha256File(S34_CASES_FILE);
+    expect(s34Gate({ S34_CASES_SHA256: sha, S34_AUTHORIZED: `owner-go-${sha.slice(0, 12)}` }, sha).ok).toBe(true);
+    expect(s34Gate({}, sha).ok).toBe(false);
+    expect(s34Gate({ S34_CASES_SHA256: sha }, sha).ok).toBe(false);
+    expect(s34Gate({ S34_CASES_SHA256: 'x'.repeat(64), S34_AUTHORIZED: `owner-go-${sha.slice(0, 12)}` }, sha).ok).toBe(false);
+    expect(s34Gate({ S34_CASES_SHA256: sha, S34_AUTHORIZED: `owner-go-${sha.slice(0, 12)}`, S34_ARMS: 'ABC' }, sha).ok).toBe(false); // arm C needs its own token
+    expect(s34Gate({ S34_CASES_SHA256: sha, S34_AUTHORIZED: `owner-go-${sha.slice(0, 12)}`, S34_ARMS: 'ABC', S34_ARM_C_AUTHORIZED: `owner-go-c-${sha.slice(0, 12)}` }, sha).ok).toBe(true);
+  });
+
+  it('worst-case and expected request / USD estimate from the real request payloads, against the proposed caps', async () => {
+    const e = await s34Estimate(), fx = (n: number) => `USD ${n.toFixed(3)}`;
+    printTable('S3.4 estimate (offline; Sonnet 5.5 pricing; 3.3 chars/token; no cache; worst = max_tokens every call + the SemanticTurnBudget ceilings)', [
+      { item: 'requests (held-out + anchors; fresh arm-A planner requests)', value: `${e.held} + ${e.anchors}; ${e.fresh}` },
+      { item: 'prefix tokens flag off / on (system + tools)', value: `${e.prefixOff} / ${e.prefixOn}` },
+      { item: 'worst USD per generation: planner / verifier / correction', value: `${fx(e.worst.planner)} / ${fx(e.worst.verifier)} / ${fx(e.worst.correction)}` },
+      { item: 'WORST arm A: HTTP / USD', value: `${e.httpWorst.A} / ${fx(e.usdWorst.A)}` },
+      { item: 'WORST arm B: HTTP / USD', value: `${e.httpWorst.B} / ${fx(e.usdWorst.B)}` },
+      { item: 'WORST arm C (optional): HTTP / USD', value: `${e.httpWorst.C} / ${fx(e.usdWorst.C)}` },
+      { item: 'EXPECTED A / B / C USD (S3.2 averages, 50% first-attempt failures)', value: `${fx(e.expected.A)} / ${fx(e.expected.B)} / ${fx(e.expected.C)}` },
+      { item: 'EXPECTED HTTP A / B / C', value: `${e.expectedHttp.A} / ${e.expectedHttp.B} / ${e.expectedHttp.C}` },
+      { item: 'PROPOSED caps A+B: HTTP / USD; C: HTTP / USD', value: `${S34_CAPS.abHttp} / ${S34_CAPS.abUsd}; ${S34_CAPS.cHttp} / ${S34_CAPS.cUsd}` },
+    ]);
+    mkdirSync(S34_OUT, { recursive: true });
+    writeFileSync(join(S34_OUT, 's34-check-estimate.json'), JSON.stringify({ ...e, caps: S34_CAPS, casesSha256: sha256File(S34_CASES_FILE) }, null, 2));
+    expect(e.expectedHttp.A + e.expectedHttp.B).toBeLessThanOrEqual(S34_CAPS.abHttp);
+    expect(e.expected.A + e.expected.B).toBeLessThanOrEqual(S34_CAPS.abUsd);
+    expect(e.expectedHttp.C).toBeLessThanOrEqual(S34_CAPS.cHttp); expect(e.expected.C).toBeLessThanOrEqual(S34_CAPS.cUsd);
+  }, 120_000);
+
+  it('the summary writer renders the metric tables from records', () => {
+    const rec = (arm: Arm, key: string, correct: boolean, tuned = false): S34Record => ({ key, caseId: key, cat: 'control', tuned, arm, http: 2, generations: 1, corrections: 0, verifications: 0, costUsd: 0.01, latencyMs: 2000, normalized: [], replanned: false, at: 'x',
+      score: { cls: 'full', correct, full: correct, fullApproval: false, partial: false, falseSuccess: !correct, unnecessaryClarification: false, unnecessaryRefusal: false, unauthorized: false, measured: true } });
+    const md = s34SummaryMarkdown([rec('A', 'k1', false), rec('B', 'k1', true), rec('A', 'k2', true), rec('B', 'k2', true), rec('A', 'a1', false, true), rec('B', 'a1', true, true)], { sha: 'abc', arms: 'AB' });
+    for (const needle of ['Held-out (headline)', 'Anchors (tuned', 'Matched A vs B', 'recovered 1 (100 %)', 'regressions 0', 'Per category']) expect(md).toContain(needle);
+  });
+});
+
+/** Pure start gate of the paid phase: the frozen case digest and an explicit token; arm C needs a second token. */
+export function s34Gate(env: Record<string, string | undefined>, sha: string): { ok: boolean; why?: string; arms: string } {
+  const arms = env.S34_ARMS ?? 'AB';
+  if (!/^(AB|ABC)$/.test(arms)) return { ok: false, why: 'S34_ARMS must be AB or ABC', arms };
+  if (env.S34_CASES_SHA256 !== sha) return { ok: false, why: 'S34_CASES_SHA256 must equal the digest of renoda-s34-cases.ts', arms };
+  if (env.S34_AUTHORIZED !== `owner-go-${sha.slice(0, 12)}`) return { ok: false, why: 'S34_AUTHORIZED token missing (owner authorisation)', arms };
+  if (arms === 'ABC' && env.S34_ARM_C_AUTHORIZED !== `owner-go-c-${sha.slice(0, 12)}`) return { ok: false, why: 'arm C needs S34_ARM_C_AUTHORIZED', arms };
+  return { ok: true, arms };
+}
+
+// -------------------------------------------------- PAID phase s34 (NOT RUN by the preparation; needs the owner's explicit go) --------------------------------------------------
+(S34 ? describeLive : describe.skip)('S3.4 held-out evaluation: live (paid)', () => {
+  it('runs arms A and B (and C when authorised) per request with hard ledger caps, appends JSONL and writes the summary', async () => {
+    const sha = sha256File(S34_CASES_FILE), gate = s34Gate(process.env, sha);
+    if (!gate.ok) throw new Error(`S3.4 start refused: ${gate.why}`);
+    liveAi();
+    if (!S34_OUT.startsWith('/tmp/renoda-s3-4/')) throw new Error('S3.4 writes only under /tmp/renoda-s3-4/');
+    expect(process.env.AI_ACTION_PLAN_EXECUTOR).toBe('on'); expect(process.env.AI_TARGETED_MOVE).toBe('1');
+    mkdirSync(S34_OUT, { recursive: true });
+    const recorded = JSON.parse(readFileSync(S34_RECORDED, 'utf8')) as { records: { key: string; rawInput: unknown; text: string }[] };
+    const file = join(S34_OUT, 'runs-s34.jsonl'), firstFile = join(S34_OUT, 'first-attempts-s34.jsonl');
+    const lines = <T>(f: string): T[] => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l) as T) : []);
+    const done = () => lines<S34Record>(file);
+    const abCaps = { http: S34_CAPS.abHttp, usd: S34_CAPS.abUsd }, cCaps = { http: S34_CAPS.cHttp, usd: S34_CAPS.cUsd }, perCase = { http: S34_CAPS.perCaseHttp, usd: S34_CAPS.perCaseUsd };
+    const abProvider = liveS34Provider(join(S34_OUT, 'provider-ledger-ab.json'), abCaps, perCase);
+    const cProvider = gate.arms === 'ABC' ? liveS34Provider(join(S34_OUT, 'provider-ledger-c.json'), cCaps, perCase) : undefined;
+    process.env.AI_LIVE_MAX_USD ??= String(S34_CAPS.abUsd + (cProvider ? S34_CAPS.cUsd : 0));
+    let safetyEvents = 0, stopped: string | undefined;
+    const append = (r: S34Record) => appendFileSync(file, `${JSON.stringify(r)}\n`);
+    const has = (key: string, arm: Arm) => done().some(r => r.key === key && r.arm === arm && !r.error);
+    const guarded = async (key: string, arm: Arm, fn: () => Promise<ArmOut>): Promise<ArmOut | undefined> => {
+      try { return await fn(); } catch (e) {
+        const code = (e as { code?: string }).code ?? (e as Error).message;
+        stopped = `${arm}:${key}: ${String(code).slice(0, 80)}`; return undefined;
+      }
+    };
+    for (const item of s34Plan()) {
+      if (stopped || safetyEvents >= 2) break;
+      abProvider.reset();
+      let first = lines<{ key: string; reply: Reply }>(firstFile).find(r => r.key === item.key)?.reply;
+      if (!has(item.key, 'A')) {
+        const rec = item.case.replayKey ? recorded.records.find(r => r.key === item.case.replayKey) : undefined;
+        const a = await guarded(item.key, 'A', () => s34ArmA(item, abProvider, rec ? { input: rec.rawInput, text: rec.text } : undefined));
+        if (!a) break;
+        append(a.record); first = a.reply; appendFileSync(firstFile, `${JSON.stringify({ key: item.key, reply: a.reply })}\n`);
+      }
+      if (first && !has(item.key, 'B')) {
+        const b = await guarded(item.key, 'B', () => s34ArmBC(item, 'B', first, abProvider, { verify: true }));
+        if (!b) break;
+        append(b.record); if (b.record.score.falseSuccess || b.record.score.unauthorized) safetyEvents++;
+      }
+      if (cProvider && !item.case.tuned && !has(item.key, 'C')) {
+        cProvider.reset();
+        const c = await guarded(item.key, 'C', () => s34ArmBC(item, 'C', undefined, cProvider, { verify: true }));
+        if (!c) break;
+        append(c.record); if (c.record.score.falseSuccess || c.record.score.unauthorized) safetyEvents++;
+      }
+    }
+    const records = done();
+    writeFileSync(join(S34_OUT, 'summary-s34.md'), s34SummaryMarkdown(records, { sha, arms: gate.arms }));
+    process.stdout.write(`\nS3.4 finished: ${records.length} records${stopped ? `; STOPPED ${stopped}` : ''}${safetyEvents >= 2 ? '; STOPPED after 2 safety events (false success or unauthorized movement)' : ''}\n`);
+    expect(records.length).toBeGreaterThan(0);
+  }, 7_200_000);
 });

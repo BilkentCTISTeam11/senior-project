@@ -38,6 +38,8 @@ export const FAILURE_CATEGORY_OF_CODE: Readonly<Record<string, FailureCategory>>
   // plan-executor.ts refusals and outcomes
   INVALID_BUDGET: 'integration_conflict', PLAN_SHADOW: 'integration_conflict', UNSAFE_BASELINE: 'physical_infeasibility', BINDING: 'integration_conflict', POLICY: 'integration_conflict',
   STALE: 'revision_conflict', INFEASIBLE: 'physical_infeasibility', NOT_FOUND: 'search_exhaustion', BUDGET_EXHAUSTED: 'search_exhaustion',
+  // S3.3 bounded replanning: the replan phase ended without a better verified scene
+  REPLAN_EXHAUSTED: 'search_exhaustion',
   // propose.service.ts post-checks
   POST_SAVE_GATE: 'physical_infeasibility', POST_PHYSICAL_SAFETY: 'physical_infeasibility', POST_PRODUCT_RULES: 'integration_conflict', POST_LEDGER: 'missing_requirement',
   // S3.1 integrity / HTTP level

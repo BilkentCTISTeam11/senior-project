@@ -31,6 +31,12 @@ export const actionPlanMode = (env: NodeJS.ProcessEnv = process.env): ActionPlan
   return value === 'shadow' || value === 'on' ? value : 'off';
 };
 
+/** S3.3 env flag `AI_PLAN_REPLAN` (off default): bounded geometric replanning inside the executor budget; a replanned result is approval-gated. */
+export const planReplanEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => (env.AI_PLAN_REPLAN ?? '').trim().toLowerCase() === 'on';
+/** S3.3 `AI_TOOL_RECOVERY=on` or `AI_SEMANTIC_CORRECTION=on`: a card with a parent attempt (a corrected / repaired card) is approval-gated. */
+export const correctedCardGateEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  ['AI_TOOL_RECOVERY', 'AI_SEMANTIC_CORRECTION'].some(name => (env[name] ?? '').trim().toLowerCase() === 'on');
+
 export const PLAN_MODES = ['move', 'achieve', 'maintain'] as const;
 export type PlanActionMode = (typeof PLAN_MODES)[number];
 export const PLAN_ACTIONS_MAX = MOVE_ITEM_IDS_MAX;
@@ -240,7 +246,7 @@ export type ServerPlanRun =
   | { stage: 'executed'; execution: PlanExecution; validation: Extract<ActionPlanValidation, { ok: true }> };
 
 /** validateActionPlan -> executeActionPlan. `current` is the saved scene, the budget is the server's; every refusal carries a stable code. */
-export function executeServerPlan(built: BuiltServerPlan, args: { design: { id: string; version: number; scene: SceneDocument }; room: RoomDocument; products: ReadonlyMap<string, ProductDims> }): ServerPlanRun {
+export function executeServerPlan(built: BuiltServerPlan, args: { design: { id: string; version: number; scene: SceneDocument }; room: RoomDocument; products: ReadonlyMap<string, ProductDims>; replan?: boolean }): ServerPlanRun {
   // Residual requirements only (nothing executable): refused as unsupported, as before S3.1.
   if (!built.plan.actions.length) return { stage: 'refused', outcome: 'unsupported', refusal: { code: 'UNSUPPORTED_OPERATION', detail: 'unsupported' } };
   const validation = validateActionPlan(built.plan, built.context);
@@ -254,6 +260,7 @@ export function executeServerPlan(built: BuiltServerPlan, args: { design: { id: 
     validation, current: { designId: args.design.id, version: args.design.version, scene: args.design.scene }, room: args.room, products: args.products,
     baseline: built.baseline, intent: built.arrange, policy: built.policy, entities: built.entities, completeness: built.completeness,
     ...(built.context.viewHeadingRad !== undefined ? { viewHeadingRad: built.context.viewHeadingRad } : {}), budget: budget.budget,
+    ...(args.replan ? { replan: true } : {}),
   });
   return { stage: 'executed', execution: cappedExecution(built, execution), validation };
 }
@@ -314,6 +321,8 @@ export function planReportOf(args: {
   /** The returned scene is the executed result (satisfied or partial preview), not the saved scene of a refusal. Per-action detail is reported only then. */
   withScene?: boolean;
   refusal?: { code: string; detail?: string };
+  /** S3.3: the card has a parent attempt (corrected / repaired) and the correction gates are on. */
+  corrected?: boolean;
 }): PlanReport {
   const { built, execution } = args;
   const shown = args.withScene ?? args.applicable;
@@ -343,6 +352,8 @@ export function planReportOf(args: {
     actions,
     ...(built.residual.length ? { residual: built.residual.map(r => ({ text: r.text, status: r.status })) } : {}),
     ...(failures.length ? { failures } : {}),
+    ...(shown && execution.trace.replan?.improved ? { replanned: true as const } : {}),
+    ...(args.corrected ? { corrected: true as const } : {}),
     ...(execution.unmetReason ? { unmetReason: execution.unmetReason } : {}),
     ...(args.refusal ? { refusal: { code: args.refusal.code.slice(0, 60), ...(args.refusal.detail ? { detail: args.refusal.detail.slice(0, 80) } : {}) } } : {}),
   };

@@ -9,6 +9,7 @@ import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { planBindingOf, sceneDigestOf, type ActionPlanValidation, type PlannedMove } from './action-plan';
 import type { ArrangeIntent } from './arrange-intent';
 import { verifyAuthoritativeIntentComplete, type MovementMode, type RequirementVerdict } from './authoritative-intent';
+import { alternativeOrders, REPLAN_MAX_PHASES, REPLAN_WIDE_CAP_MAX, REPLAN_WIDEN_FACTOR, replanEligible, strictlyBetter, type ReplanTrace } from './plan-replan';
 import { finalPhysicalSafetyGate, finalSaveGate } from './save-gate';
 import { movingSetOf, runTargetedExecutor, translate } from './targeted-executor';
 
@@ -73,6 +74,8 @@ export interface PlanExecutionArgs {
   viewHeadingRad?: number;
   budget?: Partial<PlanBudget>;
   greedy?: boolean;
+  /** S3.3: bounded geometric replanning inside the SAME budget (the service passes AI_PLAN_REPLAN=on). Absent / false: the search is unchanged. */
+  replan?: boolean;
 }
 
 export type PlanOutcome =
@@ -116,6 +119,8 @@ export interface PlanExecution {
     strategy: 'fast' | 'greedy' | 'beam' | 'refused';
     groups: number; evaluations: number; backtracks: number; beamWidth: number;
     budgetHit?: keyof PlanBudget; ms: number;
+    /** S3.3: present only with `replan: true`. `improved` = the returned scene came from the replan phase. */
+    replan?: ReplanTrace;
   };
 }
 
@@ -203,6 +208,10 @@ interface Env {
   gateBlocked: boolean;
   physicalCache: Map<string, ReturnType<typeof finalPhysicalSafetyGate>>;
   gateReport: PlanExecution['geometry'] | undefined;
+  /** S3.3 (replan only): actions whose candidate lists are widened in the current phase; items named by NEW unsafe issues of rejected candidates. */
+  widen: ReadonlySet<string> | undefined;
+  blockerIds: Set<string> | undefined;
+  replanTrace: ReplanTrace | undefined;
 }
 
 const blocksOf = (geo: Geo) => geo.validation.issues.filter(issue => issue.severity === 'BLOCK').length;
@@ -301,13 +310,15 @@ function offsetsFor(env: Env, move: PlannedMove, node: { placements: ReadonlyMap
   const moving = env.movingOf.get(move.actionId)!;
   const reachesAlone = lists.some(list => list.some(([dx, dz]) =>
     evaluateDestination(env.ctx, translate(node.scene, moving, dx, dz), move.targetId).status === 'satisfied'));
-  if (attempt > 0 || !reachesAlone) {
+  const wide = env.widen?.has(move.actionId) === true;
+  if (attempt > 0 || !reachesAlone || wide) {
     const ctx = contexts[contexts.length - 1]!;
     let probes = 0;
-    const probe = () => probes < ADAPTIVE_PROBES && timeLeft(env) > 0 && (probes++, true);
+    const maxProbes = wide ? ADAPTIVE_PROBES * REPLAN_WIDEN_FACTOR : ADAPTIVE_PROBES;
+    const probe = () => probes < maxProbes && timeLeft(env) > 0 && (probes++, true);
     lists.push([...adaptiveDestinationOffsets(ctx, item, probe)]);
   }
-  const cap = env.budget.maxCandidatesPerAction * (1 + attempt);
+  const cap = wide ? Math.min(REPLAN_WIDE_CAP_MAX, env.budget.maxCandidatesPerAction * (1 + attempt) * REPLAN_WIDEN_FACTOR) : env.budget.maxCandidatesPerAction * (1 + attempt);
   const between = move.destination.find((c): c is Extract<typeof c, { kind: 'between' }> => c.kind === 'between');
   const a = between && env.baseById.get(between.referenceId), b = between && env.baseById.get(between.otherReferenceId);
   const axis: [Vec2, Vec2] | undefined = a && b ? [[a.position.x, a.position.z], [b.position.x, b.position.z]] : undefined;
@@ -424,6 +435,14 @@ function finalize(env: Env, scenes: readonly SceneDocument[]): Incumbent | undef
     if (geo) unique.set(id, { scene, geo });
   }
   if (!unique.size) return undefined;
+  if (env.blockerIds) {
+    const inherited = new Set(env.baseGeo.validation.issues.filter(isUnsafeLayoutIssue).map(i => `${i.code}:${[...i.itemIds].sort().join(',')}`));
+    for (const { geo } of unique.values()) {
+      for (const issue of geo.validation.issues) {
+        if (isUnsafeLayoutIssue(issue) && !inherited.has(`${issue.code}:${[...issue.itemIds].sort().join(',')}`)) for (const id of issue.itemIds) env.blockerIds.add(id);
+      }
+    }
+  }
   const baselineCandidate: CandidateInput<null> = {
     id: env.baseId, origins: ['baseline'], scene: args.baseline, status: 'COMPLETE', geometric: env.baseGeo, unplaced: [], isBaseline: true, payload: null,
   };
@@ -624,12 +643,12 @@ function greedy(env: Env): Incumbent | undefined {
 }
 
 /** One beam pass (fresh from the baseline: no progress carries across attempts). Returns every validated complete leaf. */
-function beam(env: Env, attempt: number, width: number): SceneDocument[] {
+function beam(env: Env, attempt: number, width: number, order: readonly (readonly PlannedMove[])[] = env.groups): SceneDocument[] {
   const initial: Node = { placements: new Map(), scene: env.args.baseline, id: env.baseId, progress: 0, soft: softOf(env.baseGeo), disp: 0 };
   let states: Node[] = [initial];
   let leaves: SceneDocument[] = [];
-  env.groups.forEach((group, step) => {
-    const last = step === env.groups.length - 1;
+  order.forEach((group, step) => {
+    const last = step === order.length - 1;
     const seen = new Set<string>();
     const children: Node[] = [];
     for (const state of states) {
@@ -673,8 +692,12 @@ function assemble(env: Env, outcome: PlanOutcome, strategy: PlanExecution['trace
   const { args } = env;
   const actionIds = env.moves.map(m => m.actionId);
   const base: Pick<PlanExecution, 'trace'> = {
-    trace: { strategy, groups: env.groups.length, evaluations: env.evals, backtracks, beamWidth: width, ...(env.budgetHit ? { budgetHit: env.budgetHit } : {}), ms: r2(now() - env.started) },
+    trace: { strategy, groups: env.groups.length, evaluations: env.evals, backtracks, beamWidth: width, ...(env.budgetHit ? { budgetHit: env.budgetHit } : {}), ms: r2(now() - env.started),
+      ...(env.replanTrace ? { replan: { ...env.replanTrace } } : {}) },
   };
+  // S3.3: a search the replan phase could not rescue says so (a no-scene result only; partial / satisfied carry their own reasons).
+  const exhausted = env.replanTrace?.attempted && !env.replanTrace.improved && (outcome === 'not_found' || outcome === 'budget_exhausted') && !refusal
+    ? { code: 'REPLAN_EXHAUSTED' } : refusal;
   if (!incumbent || (outcome !== 'satisfied' && outcome !== 'partial')) {
     // Nothing safe and useful: the original scene. Requirement detail comes from the baseline measurement; no action counts as satisfied.
     const check = verify(env, args.baseline, env.baseId);
@@ -682,11 +705,13 @@ function assemble(env: Env, outcome: PlanOutcome, strategy: PlanExecution['trace
       outcome, scene: args.baseline, applicable: false, requiresApproval: false, satisfiedActionIds: [], unmetActionIds: actionIds,
       verdicts: check.verdicts.map(v => ({ ...v, status: 'unmet' as const })),
       geometry: outcome === 'unsafe' && env.gateReport ? env.gateReport : { blockingIssues: env.baseBlocks, newHardIssues: 0, unreachableOpeningIds: [...env.baseUnreachable] },
-      ...(unmetReason ? { unmetReason } : {}), ...(refusal ? { refusal } : {}), ...base,
+      ...(unmetReason ? { unmetReason } : {}), ...(exhausted ? { refusal: exhausted } : {}), ...base,
     };
   }
+  // S3.3: a scene that came from the replan phase is never silently applicable: the user approves it (also when it satisfies every action).
+  const replanned = env.replanTrace?.improved === true;
   return {
-    outcome, scene: incumbent.scene, applicable: outcome === 'satisfied', requiresApproval: outcome === 'partial',
+    outcome, scene: incumbent.scene, applicable: outcome === 'satisfied' && !replanned, requiresApproval: outcome === 'partial' || replanned,
     satisfiedActionIds: incumbent.satisfied, unmetActionIds: incumbent.unmet, verdicts: incumbent.verdicts, geometry: incumbent.geometry,
     ...(unmetReason ? { unmetReason } : {}), ...base,
   };
@@ -715,7 +740,8 @@ function refusal(args: PlanExecutionArgs, outcome: PlanOutcome, started: number,
     outcome, refusal: why, scene: args.baseline, applicable: false, requiresApproval: false, satisfiedActionIds: [], unmetActionIds: moves.map(m => m.actionId),
     verdicts: moves.map(m => ({ actionId: m.actionId, targetId: m.targetId, status: 'unmet' as const, mode: m.mode, requirements: [], effect: 'unchanged' as const, effects: [] })),
     geometry: { blockingIssues: 0, newHardIssues: 0, unreachableOpeningIds: [] },
-    trace: { strategy: 'refused', groups: args.validation.groups.length, evaluations: 0, backtracks: 0, beamWidth: 0, ms: r2(now() - started) },
+    trace: { strategy: 'refused', groups: args.validation.groups.length, evaluations: 0, backtracks: 0, beamWidth: 0, ms: r2(now() - started),
+      ...(args.replan ? { replan: { attempted: false, phases: 0, evaluations: 0, improved: false } } : {}) },
   };
 }
 
@@ -761,6 +787,8 @@ export function executeActionPlan(args: PlanExecutionArgs): PlanExecution {
     geoCache: new Map([[baseId, baseGeo]]), verifyCache: new Map(), ledgerCache: new Map(), infeasible: new Set(),
     scopeIds: new Set(validation.scopeIds), protectedIds: validation.protectedIds, baseById: new Map(baseline.items.map(i => [i.id, i] as const)),
     previousAnchors, previousSurfaceBindings, gateBlocked: false, physicalCache: new Map(), gateReport: undefined,
+    widen: undefined, blockerIds: args.replan ? new Set() : undefined,
+    replanTrace: args.replan ? { attempted: false, phases: 0, evaluations: 0, improved: false } : undefined,
   };
   // Intrinsic infeasibility (the evaluator proves a clause impossible whatever the pose): read once on the unchanged scene.
   progressOf(env, baseline, moves.map(m => m.actionId));
@@ -809,6 +837,61 @@ export function executeActionPlan(args: PlanExecutionArgs): PlanExecution {
     best = betterIncumbent(best, finalize(env, beam(env, attempt, width)));
     if ((best && best.satisfied.length === moves.length) || env.budgetHit) break;
   }
-  const verdict = decide(env, best, env.budgetHit !== undefined);
+  let verdict = decide(env, best, env.budgetHit !== undefined);
+  if (env.replanTrace && replanEligible({ outcome: verdict.outcome, unmetReason: verdict.reason, budgetSpent: env.budgetHit !== undefined || timeLeft(env) <= 0 || env.evals >= budget.maxSceneEvaluations, greedyOnly: false })) {
+    // The base decision is final unless the replan finds a strictly better verified incumbent: the search state the replan touches
+    // (proven infeasibility, gate marks, budget marks) is restored when it does not.
+    const saved = { infeasible: new Set(env.infeasible), gateBlocked: env.gateBlocked, gateReport: env.gateReport };
+    const replanned = replanSearch(env, best, Math.min(32, budgetWidthOf(env)));
+    if (replanned.improved) {
+      best = replanned.best;
+      verdict = decide(env, best, env.budgetHit !== undefined);
+    } else {
+      env.infeasible = saved.infeasible; env.gateBlocked = saved.gateBlocked; env.gateReport = saved.gateReport;
+    }
+  }
   return assemble(env, verdict.outcome, 'beam', backtracks, width, best, verdict.reason);
+}
+
+/** Width of the last base beam pass (the widest the base search used). */
+const budgetWidthOf = (env: Env) => env.budget.beamWidth * 2 ** env.budget.maxBacktracks;
+
+/**
+ * S3.3: bounded replanning over the SAME search state, evaluation counter and wall clock as the base search (no fresh budget, no restart of
+ * the base attempts). Evidence: the unmet actions of the incumbent (all actions without one) and the items named by NEW unsafe issues of
+ * the rejected candidates mark the BLOCKED actions. Phases, each one beam pass + the unchanged final gate / verifier:
+ *   1. every alternative dependency-compatible group order (blocked groups first, reversed, further topological orders; `jointWith` groups stay whole),
+ *   2. widened candidate lists and adaptive probes for the blocked actions only, in the original order and in the best alternative order.
+ * The incumbent is replaced only by a strictly better verified one.
+ */
+function replanSearch(env: Env, base: Incumbent | undefined, width: number): { best: Incumbent | undefined; improved: boolean } {
+  const trace = env.replanTrace!;
+  trace.attempted = true;
+  const evalsBefore = env.evals;
+  const blocked = new Set(base ? base.unmet : env.moves.map(m => m.actionId));
+  for (const [actionId, set] of env.movingOf) if ([...(env.blockerIds ?? [])].some(id => set.has(id))) blocked.add(actionId);
+  const groupMeta = env.args.validation.groups;
+  const blockedGroups = new Set(env.groups.flatMap((g, i) => (g.some(m => blocked.has(m.actionId)) ? [i] : [])));
+  let best = base;
+  const attempt = env.budget.maxBacktracks;
+  const run = (order: readonly (readonly PlannedMove[])[], widen: ReadonlySet<string> | undefined, w: number): boolean => {
+    if (trace.phases >= REPLAN_MAX_PHASES || env.budgetHit || timeLeft(env) <= 0) return true;
+    trace.phases++;
+    env.widen = widen;
+    const found = finalize(env, beam(env, attempt, w, order));
+    env.widen = undefined;
+    if (strictlyBetter(best, found)) best = found;
+    return best !== undefined && best.satisfied.length === env.moves.length;
+  };
+  const orders = alternativeOrders(groupMeta, blockedGroups);
+  let done = false;
+  for (const order of orders) {
+    if (run(order.map(i => env.groups[i]!), undefined, width)) { done = true; break; }
+  }
+  if (!done && !run(env.groups, blocked, Math.min(32, width * 2))) {
+    if (orders[0]) run(orders[0].map(i => env.groups[i]!), blocked, Math.min(32, width * 2));
+  }
+  trace.evaluations = env.evals - evalsBefore;
+  trace.improved = best !== base;
+  return { best, improved: trace.improved };
 }

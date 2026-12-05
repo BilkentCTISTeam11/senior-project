@@ -116,6 +116,10 @@ export const PlanReportSchema = z.object({
   residual: z.array(z.object({ text: z.string().max(120), status: z.enum(['unsupported', 'deferred']) }).strict()).max(8).optional(),
   /** S3.1: the failure taxonomy (a closed category list), also for refusals. */
   failures: z.array(PlanFailureSchema).max(PLAN_FAILURES_MAX).optional(),
+  /** S3.3: the returned scene came from the bounded replan phase (always approval-gated). */
+  replanned: z.literal(true).optional(),
+  /** S3.3: the card is a corrected / repaired attempt (parent attempt) and was approval-gated. */
+  corrected: z.literal(true).optional(),
   unmetReason: z.string().max(40).optional(),
   refusal: z.object({ code: z.string().max(60), detail: z.string().max(80).optional() }).strict().optional(),
 }).strict();

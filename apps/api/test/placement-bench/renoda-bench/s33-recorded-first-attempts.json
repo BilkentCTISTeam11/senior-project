@@ -1,0 +1,420 @@
+{
+ "provenance": {
+  "source": "/tmp/renoda-s3-2/live/runs-s32-baseline.jsonl",
+  "sourceSha256": "f5e08e168dd18fdd4bfa5a2b33ab17676cd79307c97bf46b84df406750627051",
+  "checkpoint": "e2ec7b244",
+  "note": "Frozen copy of the S3.2 live first attempts (model claude-sonnet-5-5). rawInput is the exact propose_rearrange input the live model sent. Do not edit."
+ },
+ "records": [
+  {
+   "key": "C04:tr",
+   "caseId": "C04",
+   "lang": "tr",
+   "topic": "swap",
+   "model": "claude-sonnet-5-5",
+   "rawInput": {
+    "designId": "00000000-0000-4000-8000-000000000002",
+    "actions": [
+     {
+      "target": {
+       "category": "sehpa",
+       "selector": "only"
+      },
+      "mode": "move",
+      "references": [],
+      "destination": [
+       {
+        "kind": "original_pose_of",
+        "ref": "ref1"
+       }
+      ],
+      "jointWith": [
+       2
+      ]
+     },
+     {
+      "target": {
+       "category": "berjer",
+       "selector": "only"
+      },
+      "mode": "move",
+      "references": [],
+      "destination": [
+       {
+        "kind": "original_pose_of",
+        "ref": "ref1"
+       }
+      ],
+      "jointWith": [
+       1
+      ]
+     }
+    ],
+    "note": "Sehpa ile berjerin yerini değiştir"
+   },
+   "text": "",
+   "refusalCode": "EXCHANGE_INVALID",
+   "observed": "tool-error",
+   "resolver": {
+    "ok": false,
+    "error": "EXCHANGE_INVALID",
+    "detail": {
+     "error": "EXCHANGE_INVALID",
+     "action": 1,
+     "hint": "original_pose_of is the ONLY clause of a mode move action, takes ref: ref1 and exactly one reference (the other item), and no number."
+    }
+   },
+   "at": "2026-12-05T16:36:47.105Z"
+  },
+  {
+   "key": "C14:tr",
+   "caseId": "C14",
+   "lang": "tr",
+   "topic": "unsupported requirement",
+   "model": "claude-sonnet-5-5",
+   "rawInput": {
+    "designId": "00000000-0000-4000-8000-000000000002",
+    "moveTargets": [
+     {
+      "category": "sehpa",
+      "selector": "only"
+     }
+    ],
+    "destination": [
+     {
+      "kind": "displacement",
+      "direction": "north",
+      "distanceM": 0.3
+     }
+    ],
+    "note": "Sehpayı 30 cm kuzeye al",
+    "deferred": [
+     "Duvarı maviye boyama"
+    ]
+   },
+   "text": "Önce sehpa taşıma kartını hazırlıyorum; duvar boyası ayrı kart olacak.",
+   "refusalCode": "UNSUPPORTED_NEEDS_ACTIONS",
+   "observed": "tool-error",
+   "resolver": {
+    "ok": false,
+    "error": "UNSUPPORTED_NEEDS_ACTIONS",
+    "detail": {
+     "error": "UNSUPPORTED_NEEDS_ACTIONS",
+     "hint": "unsupported / deferred list what a plan card does not do and need at least one action. For a single movement put the requirement in extraConstraints; with nothing to move, tell the user in text."
+    }
+   },
+   "at": "2026-12-05T16:36:50.102Z"
+  },
+  {
+   "key": "C14:en",
+   "caseId": "C14",
+   "lang": "en",
+   "topic": "unsupported requirement",
+   "model": "claude-sonnet-5-5",
+   "rawInput": {
+    "designId": "00000000-0000-4000-8000-000000000002",
+    "moveTargets": [
+     {
+      "category": "sehpa",
+      "selector": "only"
+     }
+    ],
+    "destination": [
+     {
+      "kind": "displacement",
+      "direction": "north",
+      "distanceM": 0.3
+     }
+    ],
+    "note": "Move the coffee table 30 cm north",
+    "deferred": [
+     "Paint the wall blue"
+    ]
+   },
+   "text": "Two changes need separate cards, so I'll do the move first and defer the paint.",
+   "refusalCode": "UNSUPPORTED_NEEDS_ACTIONS",
+   "observed": "tool-error",
+   "resolver": {
+    "ok": false,
+    "error": "UNSUPPORTED_NEEDS_ACTIONS",
+    "detail": {
+     "error": "UNSUPPORTED_NEEDS_ACTIONS",
+     "hint": "unsupported / deferred list what a plan card does not do and need at least one action. For a single movement put the requirement in extraConstraints; with nothing to move, tell the user in text."
+    }
+   },
+   "at": "2026-12-05T16:36:52.502Z"
+  },
+  {
+   "key": "C05:tr",
+   "caseId": "C05",
+   "lang": "tr",
+   "topic": "two quantities and directions",
+   "model": "claude-sonnet-5-5",
+   "rawInput": {
+    "designId": "00000000-0000-4000-8000-000000000002",
+    "note": "Sehpayı 30 cm kuzeye, TV ünitesini 50 cm güneye al.",
+    "actions": [
+     {
+      "target": {
+       "category": "sehpa",
+       "selector": "only"
+      },
+      "mode": "move",
+      "destination": [
+       {
+        "kind": "displacement",
+        "direction": "north",
+        "distanceM": 0.3
+       }
+      ]
+     },
+     {
+      "target": {
+       "category": "tv-unitesi",
+       "selector": "only"
+      },
+      "mode": "move",
+      "destination": [
+       {
+        "kind": "displacement",
+        "direction": "south",
+        "distanceM": 0.5
+       }
+      ]
+     }
+    ]
+   },
+   "text": "",
+   "refusalCode": "USER_REQUEST_UNBOUND",
+   "observed": "refused-other",
+   "resolver": {
+    "ok": true
+   },
+   "at": "2026-12-05T16:36:55.044Z"
+  },
+  {
+   "key": "C05:en",
+   "caseId": "C05",
+   "lang": "en",
+   "topic": "two quantities and directions",
+   "model": "claude-sonnet-5-5",
+   "rawInput": {
+    "designId": "00000000-0000-4000-8000-000000000002",
+    "note": "Move the coffee table 30 cm north and the TV unit 50 cm south.",
+    "actions": [
+     {
+      "target": {
+       "category": "sehpa",
+       "selector": "only"
+      },
+      "mode": "move",
+      "destination": [
+       {
+        "kind": "displacement",
+        "direction": "north",
+        "distanceM": 0.3
+       }
+      ]
+     },
+     {
+      "target": {
+       "category": "tv-unitesi",
+       "selector": "only"
+      },
+      "mode": "move",
+      "destination": [
+       {
+        "kind": "displacement",
+        "direction": "south",
+        "distanceM": 0.5
+       }
+      ]
+     }
+    ]
+   },
+   "text": "",
+   "refusalCode": "USER_REQUEST_UNBOUND",
+   "observed": "refused-other",
+   "resolver": {
+    "ok": true
+   },
+   "at": "2026-12-05T16:36:57.376Z"
+  },
+  {
+   "key": "N01:en",
+   "caseId": "C04",
+   "lang": "en",
+   "topic": "swap",
+   "model": "claude-sonnet-5-5",
+   "rawInput": {
+    "designId": "00000000-0000-4000-8000-000000000002",
+    "actions": [
+     {
+      "target": {
+       "category": "berjer",
+       "selector": "only"
+      },
+      "mode": "move",
+      "references": [
+       {
+        "category": "sehpa",
+        "selector": "only"
+       }
+      ],
+      "destination": [
+       {
+        "kind": "original_pose_of",
+        "ref": "ref1"
+       }
+      ],
+      "jointWith": [
+       2
+      ]
+     },
+     {
+      "target": {
+       "category": "sehpa",
+       "selector": "only"
+      },
+      "mode": "move",
+      "references": [
+       {
+        "category": "berjer",
+        "selector": "only"
+       }
+      ],
+      "destination": [
+       {
+        "kind": "original_pose_of",
+        "ref": "ref1"
+       }
+      ],
+      "jointWith": [
+       1
+      ]
+     }
+    ],
+    "note": "Swap the armchair and the coffee table positions"
+   },
+   "text": "",
+   "refusalCode": "USER_REQUEST_UNBOUND",
+   "observed": "refused-other",
+   "resolver": {
+    "ok": true
+   },
+   "at": "2026-12-05T16:36:59.735Z"
+  },
+  {
+   "key": "N02:tr",
+   "caseId": "C05",
+   "lang": "tr",
+   "topic": "two quantities and directions",
+   "model": "claude-sonnet-5-5",
+   "rawInput": {
+    "designId": "00000000-0000-4000-8000-000000000002",
+    "note": "TV ünitesini yarım metre güneye kaydır. Sehpayı 30 cm kuzeye çek.",
+    "actions": [
+     {
+      "target": {
+       "category": "tv-unitesi",
+       "selector": "only"
+      },
+      "mode": "move",
+      "destination": [
+       {
+        "kind": "displacement",
+        "direction": "south",
+        "distanceM": 0.5,
+        "frame": "world"
+       }
+      ]
+     },
+     {
+      "target": {
+       "category": "sehpa",
+       "selector": "only"
+      },
+      "mode": "move",
+      "destination": [
+       {
+        "kind": "displacement",
+        "direction": "north",
+        "distanceM": 0.3,
+        "frame": "world"
+       }
+      ]
+     }
+    ]
+   },
+   "text": "",
+   "refusalCode": "CONTRADICTORY",
+   "observed": "tool-error",
+   "resolver": {
+    "ok": false,
+    "error": "CONTRADICTORY",
+    "detail": {
+     "error": "CONTRADICTORY",
+     "detail": "distance 0.5 m is none of 0.3 m",
+     "hint": "A destination does not match the number the user said. Put exactly that number in the matching action's distanceM (metres: 10 cm = 0.1), or ask the user ONE short question."
+    }
+   },
+   "at": "2026-12-05T16:37:02.547Z"
+  },
+  {
+   "key": "N03:en",
+   "caseId": "N03",
+   "lang": "en",
+   "topic": "new lamp and chair combination",
+   "model": "claude-sonnet-5-5",
+   "rawInput": {
+    "designId": "00000000-0000-4000-8000-000000000002",
+    "actions": [
+     {
+      "target": {
+       "category": "lambader",
+       "selector": "only"
+      },
+      "mode": "move",
+      "destination": [
+       {
+        "kind": "displacement",
+        "direction": "west",
+        "distanceM": 0.25,
+        "frame": "world"
+       }
+      ]
+     },
+     {
+      "target": {
+       "category": "berjer",
+       "selector": "only"
+      },
+      "mode": "move",
+      "destination": [
+       {
+        "kind": "displacement",
+        "direction": "east",
+        "distanceM": 0.4,
+        "frame": "world"
+       }
+      ]
+     }
+    ],
+    "keepTargets": [
+     {
+      "category": "kanepe",
+      "selector": "only"
+     }
+    ],
+    "note": "Floor lamp 25 cm west, armchair 40 cm east; sofa stays exactly where it is."
+   },
+   "text": "Two different items with different moves: coordinated plan.",
+   "refusalCode": "USER_REQUEST_UNBOUND",
+   "observed": "refused-other",
+   "resolver": {
+    "ok": true
+   },
+   "at": "2026-12-05T16:54:04.770Z"
+  }
+ ]
+}

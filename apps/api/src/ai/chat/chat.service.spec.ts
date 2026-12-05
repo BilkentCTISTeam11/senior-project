@@ -1,7 +1,7 @@
 import { userRequestOfStored } from '../propose/user-turn';
 import type { PlanProposal } from '../propose/plan-proposal';
 import { describe, expect, it, vi } from 'vitest';
-import { NotFoundException } from '@nestjs/common';
+import { Logger, NotFoundException } from '@nestjs/common';
 import sharp from 'sharp';
 import { plainToInstance } from 'class-transformer';
 import { AnonymousChatDto } from './chat.dto';
@@ -886,5 +886,201 @@ describe('S1.3 interaction context in the chat turn', () => {
       // a context recorded for another design is not shown
       expect((await readDesign(interaction([{ id: 'o1', ...opBase }], { designId: '019a1122-1234-7123-8123-000000000000' }))).interaction).toBeUndefined();
     } finally { if (before === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = before; }
+  });
+});
+
+describe('S3.3 bounded tool recovery (scripted provider, scripted tool; AI_TOOL_RECOVERY)', () => {
+  const conversationId = '00000000-0000-4000-8000-0000000000c1';
+  const idOf = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+  const request = 'Move the chair 20 cm west and paint the wall.';
+  const scope = { designId: card.id, designVersion: 8, moveIds: ['chair'], keepIds: [] as string[], modes: { chair: 'move' }, residuals: ['deferred:paint the wall'] };
+  const plan = (over: Partial<PlanProposal> = {}, targetId = 'chair'): PlanProposal => ({
+    designId: card.id, designVersion: 8, userRequest: request, source: { conversationId, messageId: idOf(1) },
+    actions: [{ id: 'a1', targetId, mode: 'move', destination: [{ kind: 'displacement', direction: 'west', frame: 'world', distanceM: 0.2 }] }], deferred: ['paint the wall'], ...over,
+  });
+  const cardOf = (planProposal: PlanProposal) => {
+    const placement = { designId: card.id, kind: 'rearrange' as const, designVersion: 8, products: [], note: request, planProposal };
+    return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
+  };
+  type Step = (turn: { recovery?: { errorCode?: string; scope?: typeof scope; normalized?: string[] } } | undefined) => unknown;
+  const failure = (code: string, withScope: typeof scope | null = scope): Step => (turn) => {
+    if (turn?.recovery) { turn.recovery.errorCode = code; if (withScope) turn.recovery.scope = withScope; }
+    return { content: untrustedData({ error: code, hint: 'fix it' }), is_error: true };
+  };
+  const ok = (planProposal: PlanProposal = plan()): Step => () => cardOf(planProposal);
+  const context = { content: untrustedData({ designId: card.id, designVersion: 8, itemCount: 1, items: [{ itemId: 'chair', category: 'sandalye' }] }) };
+  /** Every propose_rearrange call takes the next scripted step; get_my_design (the verifier's owner-checked read) returns the scene. */
+  function turn(steps: Step[], provider: AiChatResult[]) {
+    const rows: { id: string; role: string; content: unknown }[] = [];
+    const h = setup(rows);
+    h.db.aiChatMessage.create.mockImplementation(async ({ data }) => { const id = idOf(rows.length + 1); rows.push({ id, role: String(data.role), content: data.content }); return { id }; });
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    h.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }]);
+    const queue = [...steps];
+    h.tools.execute.mockImplementation((async (name: string, _input: unknown, _user: unknown, _inter: unknown, t: Parameters<Step>[0]) =>
+      name === 'get_my_design' ? context : (queue.shift() ?? (() => { throw new Error('unscripted propose_rearrange call'); }))(t)) as never);
+    for (const response of provider) h.ai.streamChat.mockResolvedValueOnce(response);
+    const proposeCalls = () => h.tools.execute.mock.calls.filter(([name]) => name === 'propose_rearrange');
+    const send = async (env: Record<string, string>) => {
+      for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+      try { await h.service.send('u', conversationId, { text: request, designId: card.id }, h.emit, h.abort.signal); } finally { vi.unstubAllEnvs(); }
+    };
+    return { ...h, rows, proposeCalls, send };
+  }
+  const propose = (id: string) => result([call(id, 'propose_rearrange', { designId: card.id })], 'tool_use');
+  const RECOVERY = { AI_TOOL_RECOVERY: 'on' };
+  const placementOf = (events: ChatEvent[]) => events.find((event) => event.event === 'placement')?.data as { planProposal?: { source?: Record<string, string>; deferred?: string[] } } | undefined;
+  const clarified = (events: ChatEvent[]) => JSON.stringify(events).includes('doğrulayamadım');
+  const systemText = (call: AiChatRequest) => JSON.stringify(call.system);
+
+  it('a tool-contract error takes ONE shared retry: the typed error reaches the planner, the repaired card carries the parent attempt, no verifier call is made', async () => {
+    const h = turn([failure('EXCHANGE_INVALID'), ok()], [propose('first'), propose('second'), result([text('Kart hazır.')])]);
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(3);
+    expect(systemText(h.ai.streamChat.mock.calls[0]![0])).not.toContain('Repair the propose_rearrange call once');
+    expect(systemText(h.ai.streamChat.mock.calls[1]![0])).toContain('Repair the propose_rearrange call once');
+    expect(JSON.stringify(h.ai.streamChat.mock.calls[1]![0].messages)).toContain('EXCHANGE_INVALID');
+    expect(h.ai.streamChat.mock.calls.filter(([r]) => r.outputSchema !== undefined)).toHaveLength(0);
+    expect(h.proposeCalls()).toHaveLength(2);
+    expect(placementOf(h.events)?.planProposal?.source).toMatchObject({ parentAttemptId: idOf(2), attemptId: idOf(4) });
+    expect(placementOf(h.events)?.planProposal?.deferred).toEqual(['paint the wall']);
+    expect(clarified(h.events)).toBe(false);
+  });
+
+  it('a correct first attempt makes ZERO extra calls: one planner call, no retry, no verifier, no ledger beyond the planner', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log');
+    const h = turn([ok()], [propose('first'), result([text('Kart hazır.')])]);
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(2);
+    expect(h.tools.execute).toHaveBeenCalledTimes(1);
+    expect(placementOf(h.events)?.planProposal?.source).not.toHaveProperty('parentAttemptId');
+    const usage = log.mock.calls.map(([entry]) => entry as Record<string, unknown>).find((entry) => entry.code === 'SEMANTIC_TURN_USAGE');
+    expect(usage).toMatchObject({ plannerCalls: 2, verifierCalls: 0, correctionCalls: 0, routingCalls: 0, confirmationRequests: 0 });
+    expect(usage).not.toHaveProperty('recoveryCategory');
+    log.mockRestore();
+  });
+
+  it('records the deterministic normalisations of the turn (provenance) without a retry', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log');
+    const normalised: Step = (t) => { if (t?.recovery) t.recovery.normalized = ['EXCHANGE_REFERENCES_FILLED']; return cardOf(plan()); };
+    const h = turn([normalised], [propose('first'), result([text('Kart hazır.')])]);
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(2);
+    expect(log.mock.calls.map(([entry]) => entry as Record<string, unknown>).find((entry) => entry.code === 'SEMANTIC_TURN_USAGE')).toMatchObject({ normalized: ['EXCHANGE_REFERENCES_FILLED'], correctionCalls: 0 });
+    log.mockRestore();
+  });
+
+  it('tool error, then a second tool error: the shared budget is spent, the user is asked', async () => {
+    const h = turn([failure('EXCHANGE_INVALID'), failure('EXCHANGE_INVALID')], [propose('first'), propose('second')]);
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(2);
+    expect(h.proposeCalls()).toHaveLength(2);
+    expect(clarified(h.events)).toBe(true);
+    expect(placementOf(h.events)).toBeUndefined();
+  });
+
+  it('tool error, a repaired card, then a SEMANTIC failure: no second correction (one shared attempt) -> clarification', async () => {
+    const wrong = plan(); wrong.actions[0]!.destination = [{ kind: 'displacement', direction: 'east', frame: 'world', distanceM: 0.2 }];
+    const extraction = result([text(JSON.stringify({ moves: [{ targetId: 'chair', mode: 'move', quote: 'Move the chair 20 cm west', clauses: [{ destination: { kind: 'displacement', direction: 'west', frame: 'world', distanceM: 0.2 }, quote: '20 cm west' }] }],
+      keep: [], prohibitions: [], residuals: [{ status: 'deferred', quote: 'paint the wall' }], unknowns: [] }))]);
+    const h = turn([failure('INVALID_TOOL_INPUT'), ok(wrong)], [propose('first'), propose('second'), extraction]);
+    await h.send({ ...RECOVERY, AI_SEMANTIC_CORRECTION: 'on' });
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(3);
+    expect(h.proposeCalls()).toHaveLength(2);
+    expect(clarified(h.events)).toBe(true);
+    expect(placementOf(h.events)).toBeUndefined();
+  });
+
+  it('a repair that adds a movement target the first attempt never named is refused (clarification)', async () => {
+    const h = turn([failure('EXCHANGE_INVALID'), ok(plan({}, 'sofa'))], [propose('first'), propose('second')]);
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(2);
+    expect(clarified(h.events)).toBe(true);
+    expect(placementOf(h.events)).toBeUndefined();
+  });
+
+  it('a repair that adds a second movement to the first one is refused too', async () => {
+    const wider = plan(); wider.actions.push({ id: 'a2', targetId: 'sofa', mode: 'move', destination: [{ kind: 'displacement', direction: 'west', frame: 'world', distanceM: 0.2 }] });
+    const h = turn([failure('EXCHANGE_INVALID'), ok(wider)], [propose('first'), propose('second')]);
+    await h.send(RECOVERY);
+    expect(clarified(h.events)).toBe(true);
+    expect(placementOf(h.events)).toBeUndefined();
+  });
+
+  it('a repair that drops a deferred residual of the first attempt is refused (an unresolved omission is never full success)', async () => {
+    const h = turn([failure('UNSUPPORTED_NEEDS_ACTIONS'), ok(plan({ deferred: undefined }))], [propose('first'), propose('second')]);
+    await h.send(RECOVERY);
+    expect(clarified(h.events)).toBe(true);
+    expect(placementOf(h.events)).toBeUndefined();
+  });
+
+  it('a repair that drops a keep target or changes an explicit mode is refused', async () => {
+    const keepScope = { ...scope, keepIds: ['sofa'] };
+    const dropped = turn([failure('EXCHANGE_INVALID', keepScope), ok()], [propose('first'), propose('second')]);
+    await dropped.send(RECOVERY);
+    expect(clarified(dropped.events)).toBe(true);
+    const achieve = plan(); achieve.actions[0]!.mode = 'achieve';
+    const moded = turn([failure('EXCHANGE_INVALID'), ok(achieve)], [propose('first'), propose('second')]);
+    await moded.send(RECOVERY);
+    expect(clarified(moded.events)).toBe(true);
+  });
+
+  it('without a server-derived scope the failure is a clarification (no retry)', async () => {
+    const h = turn([failure('EXCHANGE_INVALID', null)], [propose('first')]);
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(1);
+    expect(clarified(h.events)).toBe(true);
+  });
+
+  it.each([
+    ['ITEM_AMBIGUOUS', 'ambiguous reference'], ['CONTEXT_STALE', 'stale editor context'], ['REPLAN_EXHAUSTED', 'search exhaustion'], ['NOT_FOUND', 'search exhaustion'],
+    ['COMPOSITION_MEMBER_UNSUPPORTED', 'unsupported'], ['INFEASIBLE', 'physical infeasibility'], ['PROHIBITED_BY_USER', 'security'], ['SOMETHING_NEW', 'unknown code'],
+  ])('%s (%s): no planner retry; a second propose_rearrange of the turn is not executed; the model answers', async (code) => {
+    const h = turn([failure(code)], [propose('first'), propose('again'), result([text('Hangi sandalye?')])]);
+    await h.send(RECOVERY);
+    expect(h.proposeCalls()).toHaveLength(1);
+    expect(JSON.stringify(h.rows)).toContain('RECOVERY_NO_RETRY');
+    expect(systemText(h.ai.streamChat.mock.calls[1]![0])).not.toContain('Repair the propose_rearrange call once');
+    expect(h.events.some((event) => event.event === 'delta' && JSON.stringify(event.data).includes('Hangi sandalye?'))).toBe(true);
+    expect(placementOf(h.events)).toBeUndefined();
+  });
+
+  it('an exhausted provider-request budget stops the recovery (clarification, no second planner call)', async () => {
+    const h = turn([failure('EXCHANGE_INVALID')], [propose('first')]);
+    h.ai.streamChat.mockReset();
+    h.ai.streamChat.mockImplementationOnce(async (r) => { for (let i = 0; i < 29; i++) r.beforeProviderRequest?.('generation'); return propose('first'); });
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(1);
+    expect(clarified(h.events)).toBe(true);
+  });
+
+  it('an exhausted cost budget stops the recovery too', async () => {
+    const h = turn([failure('EXCHANGE_INVALID')], [{ ...propose('first'), costMicroUsd: 500_000n }]);
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(1);
+    expect(clarified(h.events)).toBe(true);
+  });
+
+  it('the routing call joins the per-turn ledger: one ledger is handed to the router and to the loop, and its routing + HTTP show in the usage log', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log');
+    const h = turn([ok()], [propose('first'), result([text('Kart hazır.')])]);
+    h.router.choose.mockImplementation((async (input: { ledger?: { routing: number; providerRequest: () => void } }) => {
+      input.ledger!.routing++; input.ledger!.providerRequest();
+      return { tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'classifier_standard' };
+    }) as never);
+    await h.send(RECOVERY);
+    expect(h.router.choose.mock.calls[0]![0]).toHaveProperty('ledger');
+    expect(log.mock.calls.map(([entry]) => entry as Record<string, unknown>).find((entry) => entry.code === 'SEMANTIC_TURN_USAGE')).toMatchObject({ routingCalls: 1, httpRequests: 1, plannerCalls: 2 });
+    log.mockRestore();
+  });
+
+  it('flag OFF: no ledger for the router, no recovery sink for the tool, a tool error is just a tool result (the model may retry freely, as before)', async () => {
+    const h = turn([failure('EXCHANGE_INVALID'), ok()], [propose('first'), propose('second'), result([text('Kart hazır.')])]);
+    await h.send({});
+    expect(h.router.choose.mock.calls[0]![0]).not.toHaveProperty('ledger');
+    for (const [, , , , t] of h.proposeCalls()) expect(t).toEqual({ userRequest: request, source: { conversationId, messageId: idOf(1) } });
+    expect(systemText(h.ai.streamChat.mock.calls[1]![0])).not.toContain('Repair the propose_rearrange call once');
+    expect(h.proposeCalls()).toHaveLength(2);
+    expect(clarified(h.events)).toBe(false);
   });
 });

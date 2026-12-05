@@ -9,6 +9,8 @@ import type { SemanticCheck } from './semantic-correction';
 export const SEMANTIC_CLARIFY = 'İsteğinizdeki tüm koşulları güvenilir biçimde doğrulayamadım. Hangi eşyayı nereye taşımamı ve hangi koşulları korumamı istediğinizi netleştirir misiniz?';
 export const SEMANTIC_CLARIFY_EN = 'I couldn’t verify all parts of the request. Could you clarify which items should move, where they should go, and which constraints should stay in place?';
 export const SEMANTIC_RETRY = 'Revise the plan once using the structured semantic failures. Reuse propose_rearrange. Keep the user’s original goal, authorization and all residuals. Ask for clarification if anything is still unclear. No other tools.';
+/** S3.3: the one retry after a propose_rearrange TOOL error (the typed error is the previous tool result). */
+export const TOOL_RETRY = 'Repair the propose_rearrange call once using the typed error of the previous tool result. Keep the user’s original goal: the same items to move (add none), the same modes, keepTargets and every deferred / unsupported entry. Ask for clarification instead if the error cannot be fixed from what the user already said. No other tools.';
 const dataPrefix = '<UNTRUSTED_DATA>\n', dataSuffix = '\n</UNTRUSTED_DATA>';
 
 export const unavailableSemanticCheck = (code: string): SemanticCheck => ({

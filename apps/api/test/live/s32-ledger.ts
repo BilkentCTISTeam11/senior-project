@@ -11,11 +11,11 @@ const HTTP = 40;
 
 /** Layered under the existing live-config and usage guards. Every outbound provider request consumes the same persistent allowance. */
 export async function withS32Ledger<T>(path: string, key: string, phase: Phase, model: string, maxTokens: number,
-  invoke: () => Promise<T>, actualSpent: () => number): Promise<T> {
+  invoke: () => Promise<T>, actualSpent: () => number, caps: { http: number; usd: number } = { http: HTTP, usd: 1 }): Promise<T> {
   const lock = path + '.lock';
   const lockFd = openSync(lock, 'wx', 0o600);
   try {
-    return await withLockedLedger(path, key, phase, model, maxTokens, invoke, actualSpent);
+    return await withLockedLedger(path, key, phase, model, maxTokens, invoke, actualSpent, caps);
   } finally {
     closeSync(lockFd);
     unlinkSync(lock);
@@ -23,7 +23,7 @@ export async function withS32Ledger<T>(path: string, key: string, phase: Phase, 
 }
 
 async function withLockedLedger<T>(path: string, key: string, phase: Phase, model: string, maxTokens: number,
-  invoke: () => Promise<T>, actualSpent: () => number): Promise<T> {
+  invoke: () => Promise<T>, actualSpent: () => number, caps: { http: number; usd: number }): Promise<T> {
   const ledger: Ledger = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { http: 0, actualMicroUsd: 0, unaccountedMicroUsd: 0, entries: [] };
   if (!Number.isSafeInteger(ledger.http) || !Number.isSafeInteger(ledger.actualMicroUsd) || !Number.isSafeInteger(ledger.unaccountedMicroUsd)
       || Math.min(ledger.http, ledger.actualMicroUsd, ledger.unaccountedMicroUsd) < 0) throw new Error('S32 ledger invalid');
@@ -39,7 +39,7 @@ async function withLockedLedger<T>(path: string, key: string, phase: Phase, mode
     if (url.origin !== 'https://api.anthropic.com' || !['/v1/messages/count_tokens', '/v1/messages'].includes(url.pathname))
       throw new Error('S32 unexpected provider endpoint');
     const cost = url.pathname === '/v1/messages' ? reserve : 0;
-    if (ledger.http >= HTTP || ledger.actualMicroUsd + ledger.unaccountedMicroUsd + cost > USD)
+    if (ledger.http >= caps.http || ledger.actualMicroUsd + ledger.unaccountedMicroUsd + cost > caps.usd * USD)
       throw new Error('S32 cumulative provider cap');
     ledger.http++;
     generationReserve += cost;

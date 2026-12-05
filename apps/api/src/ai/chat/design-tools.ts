@@ -18,7 +18,9 @@ import { doorCentres, MOVE_TARGET_SELECTORS, nearestDoorM, REFERENCE_SELECTORS, 
 import { FOLLOW_UP_MODES, followUpDestinationOf, interactionDigest, interactionViewOf, lastAppliedOperation, operationReferenceIds, type InteractionContext } from '../propose/interaction-context';
 import { canonicalFromSlots, canonicalReferenceIds, canonicalVeto, DESTINATION_SLOT_KINDS, DestinationSlotClauseSchema, ExtraConstraintsSchema, MOVE_ITEM_IDS_MAX, targetedMoveEnabled, targetedMoveIds } from '../propose/targeted-move';
 import type { SpatialDestination } from '@keyif/scene-engine';
-import { betweenBrief } from '../propose/semantic-contract';
+import { betweenBrief, toolRecoveryEnabled } from '../propose/semantic-contract';
+import { EXCHANGE_HINT, normalizeRearrange, unsupportedNeedsActionsHint } from './tool-normalize';
+import { residualKey, type RecoveryScope, type RecoverySink } from './recovery-turn';
 import { actionPlanMode, PLAN_ACTIONS_MAX, PLAN_MODES, PLAN_UNSUPPORTED_MAX, PLAN_UNSUPPORTED_TEXT_MAX, PlanProposalSchema, vetoOfProposal, type PlanProposal } from '../propose/plan-proposal';
 import { REMOVE_ITEMS_MAX, resolveRemoval, restingOn } from './remove-items';
 import { fold, relevanceWords } from './search-expansion';
@@ -105,6 +107,8 @@ export interface ChatTurn {
   /** The user's own message of this turn, verbatim (at most 2000 characters); the model's `note` is not it. */ userRequest?: string;
   /** S3.1: the stored chat message `userRequest` came from; copied into the plan card so the server can bind the plan to it. Never invented here. */
   source?: { conversationId: string; messageId: string };
+  /** S3.3 (AI_TOOL_RECOVERY=on only): filled by the tool with the typed error code, the authorised scope of a failed call and the normalisations applied. */
+  recovery?: RecoverySink;
 }
 const rearrangeFullInput = rearrangeInput.extend({ ...seatingFields, ...targetedFields, ...planFields });
 /** The rearrange schema for the current flags: `intent` with AI_SEATING_GROUPS, the move fields with AI_TARGETED_MOVE, neither off. */
@@ -173,7 +177,9 @@ const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
 const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveTargets, a list of {category, selector}: category = the category value get_my_design shows for the item (berjer, kanepe, ...), selector = only (the single item of that category), all, nearest_door, farthest_door, nearest_window, farthest_window, nearest_tv or farthest_tv. Do NOT pick an itemId yourself and do not guess which of two identical items is meant: the server measures the room and resolves it. When the user says where it goes relative to another item ("next to the other armchair") also give moveReference {category, selector} (selector other = the other item of that category that is not moving). BETWEEN ("put the lamp between the sofa and the armchair"): give moveReferences, a list of exactly TWO {category, selector} for both items (never moveReference alone); if you cannot name the second item ask the user, do not guess. FOLLOW-UPS AND CONTEXT: get_my_design returns `interaction` (selected items; lastApplied = the previous movement the user APPLIED; pending = not applied, never a previous movement). Selectors last_moved (targets of lastApplied), last_reference (its reference), selected (items selected in the editor) and other (the other item of that category than the last moved / selected one) name items by what the user just did. For a bit more, less, the other way, again about the last applied movement pass followUp {mode: more|less|reverse|repeat, amount only when the user gave one: slight|little|default|significant}; the server derives target, reference and direction from lastApplied. keepTargets [{category, selector}] lists objects the user explicitly forbade moving (for example do not move the chair, move the table closer: moveTargets table, keepTargets chair); never list a moved item there. On CONTEXT_STALE, CONTEXT_MISSING, NO_PREVIOUS_MOVEMENT or ITEM_AMBIGUOUS ask the user ONE short question; never guess an item or a direction. A movement the user did not describe (no destination in their words) is not a movement: ask where it goes. If the answer is ITEM_AMBIGUOUS, ask the user ONE short question using the candidates (atM, nearestDoorM) and call again after they answer. moveItemIds (itemId values from get_my_design) is only a fallback when no descriptor fits; when both are given the descriptor wins. ALWAYS put the user\'s instruction in note (required with moveTargets or moveItemIds, max 200 characters). Preserve comparisons, amounts, direction and all named references, for example "between the sofa and TV, closer to the TV". Only the resolved items move; every other item stays exactly where it is. Never use these for tidy or fix-layout requests of the whole room, and never list items the user did not name. DESTINATION (the structured intent; use it whenever you can state where the item goes completely): pass destination, 1 or 2 clauses {kind, ref, ...}. ref ref1 / ref2 = the first / second item of moveReference / moveReferences (you never write an item id). closer / farther {ref, amount: slight|little|default|significant, or distanceM}; near {ref}; distance {ref, distanceM} (that far from ref); displacement {direction: left|right|forward|backward (as the user sees the room), north|south|east|west, or toward|away (with ref), and amount or distanceM}; between {ref: ref1, otherRef: ref2}. Distances are in metres (10 cm = 0.1): copy every number+unit the user said into distanceM exactly, and never invent a number or amount the user did not say (a vague "a little" is amount little). A compound request uses two clauses ("between the sofa and the TV, a bit closer to the TV": between {ref1, ref2} + closer {ref2, amount little}). destination only holds what it can say: if the user also asks for something it cannot (in the corner, facing the sofa, on the table, next to the window, centred on something), keep the structured part in destination and copy every explicit remaining placement constraint into extraConstraints as a required short phrase. Omit preferences and inferred constraints. If none of the placement can be expressed in destination, send the requirements in extraConstraints without destination and give the complete instruction in note. Without a destination in the user words, ask. On MISSING_QUANTITY, CONTRADICTORY, PROHIBITED_BY_USER, AMBIGUOUS_INSTRUCTION, DESTINATION_SLOT_UNRESOLVED or DESTINATION_INVALID ask the user ONE short question; PROHIBITED_BY_USER means do not move. For "in line with the window" moves, pass the wording verbatim in note (for example "table in line with the window") so the arrangement step can handle it.';
 /** S2.3: appended only when `actions` is advertised. */
 const PLAN_HINT = ' COORDINATED PLAN: when ONE user message asks for 2 to 8 movements of DIFFERENT existing items ("move the chair near the table and the lamp next to the sofa"), call this ONCE with actions instead of moveTargets: each action {target {category, selector}, mode, references [{category, selector}] (ref1 / ref2 of THAT action; never the item that moves in that action), destination (the same structured clauses as above), dependsOn / jointWith (1-based action numbers)}. mode: move = the item must actually move (default for "move / put / take"), achieve = the final layout must satisfy the clause (it may already hold), maintain = it must hold before AND after ("keep the armchair next to the table"). An action that needs another item to move first lists it in dependsOn; two actions that must be solved together list each other in jointWith. EVERY part of the message that THIS card does not do must be named, never omitted: unsupported = you cannot express it (in the corner, facing the sofa, on the table); deferred = you will do it with another tool in your next message (for example painting a wall with propose_wall_finish). Short phrases. Such a card is a PARTIAL plan the user approves knowing what it leaves out; a single action is allowed when it carries unsupported or deferred. SWAP / EXCHANGE POSITIONS ("swap the table and the armchair"): two actions, each with ONE clause {kind: original_pose_of, ref: ref1} where ref1 is the OTHER item (never combine it with another clause, mode move), and each lists the other in jointWith; put no number in it. Several different numbers: put each number in the action it belongs to, exactly as the user paired them; the server cannot check the pairing, so the user will be asked to approve it. keepTargets and note work as above. Never combine actions with moveTargets, moveReference(s), destination, followUp or addProductIds. One card is returned; never split a multi-action request into several single-item calls.';
-const descriptionFor = (name: keyof typeof schemas) => (name === 'propose_rearrange' && targetedMoveEnabled() ? descriptions[name] + TARGETED_MOVE_HINT + (actionPlanMode() !== 'off' ? PLAN_HINT : '') + ' If the user asks to move an existing item and add products in the same message, call propose_rearrange once with the move fields and addProductIds (public product UUIDs, repeat a UUID for quantity, at most 12 IDs and 6 distinct products).' : descriptions[name]);
+/** S3.3: appended only with AI_TOOL_RECOVERY=on (flag off: the description is byte-identical). How to express what the first live attempts got wrong. */
+const RECOVERY_HINT = ' CALL SHAPE (checked by the server; a wrong shape costs the user\'s one retry): an EXCHANGE has exactly two actions and EACH one names the OTHER item in references ([{category, selector}], never empty) next to its single {kind: original_pose_of, ref: ref1} clause, mode move, each listing the other in jointWith. When the message also asks for something this card does not do (painting, a corner, facing), use actions (even ONE action is valid) together with deferred / unsupported; moveTargets cannot carry deferred or unsupported. Quantities: put exactly the number the user said in metres ("half a metre" = 0.5, "yarım metre" = 0.5, 30 cm = 0.3).';
+const descriptionFor = (name: keyof typeof schemas) => (name === 'propose_rearrange' && targetedMoveEnabled() ? descriptions[name] + TARGETED_MOVE_HINT + (actionPlanMode() !== 'off' ? PLAN_HINT + (toolRecoveryEnabled() ? RECOVERY_HINT : '') : '') + ' If the user asks to move an existing item and add products in the same message, call propose_rearrange once with the move fields and addProductIds (public product UUIDs, repeat a UUID for quantity, at most 12 IDs and 6 distinct products).' : descriptions[name]);
 /** A paint this close to the requested colour counts as the same colour. */
 const EXACT_DELTA_E = 2.5;
 const text = (value: string, max = 160) => value.slice(0, max);
@@ -192,6 +198,10 @@ const openingAsItem = (productId: string) => ({ content: untrustedData({ error: 
 /** The opening-filter part of search_products (tools.ts passes its validated fields). */
 export interface OpeningSearch { designId?: string; openingId?: string; openingKind?: 'DOOR' | 'WINDOW'; openingWidthCm?: number; openingHeightCm?: number; query?: string; category?: string; priceMin?: number; priceMax?: number; limit: number }
 const OPENING_SEARCH_SCAN = 150;
+/** The typed error code of a tool error content (`<UNTRUSTED_DATA>` JSON with an `error` field). */
+const errorCodeOf = (content: string): string | undefined => {
+  try { const parsed = JSON.parse(content.slice(content.indexOf('\n') + 1, content.lastIndexOf('\n'))) as { error?: unknown }; return typeof parsed.error === 'string' ? parsed.error : undefined; } catch { return undefined; }
+};
 export interface ChatDesignToolResult { content: string; is_error?: boolean; placement?: Placement; fit?: Fit; budget?: BudgetSplit }
 
 /**
@@ -348,7 +358,7 @@ export class ChatDesignTools {
         const [clause] = action.destination;
         const extra = clause ? Object.keys(clause).filter((key) => key !== 'kind' && key !== 'ref') : ['kind'];
         if (action.destination.length !== 1 || !clause || extra.length || clause.ref !== 'ref1' || action.mode !== 'move' || refs.length !== 1) {
-          return fail('EXCHANGE_INVALID', { action: number, hint: 'original_pose_of is the ONLY clause of a mode move action, takes ref: ref1 and exactly one reference (the other item), and no number.' });
+          return fail('EXCHANGE_INVALID', { action: number, hint: toolRecoveryEnabled() ? EXCHANGE_HINT : 'original_pose_of is the ONLY clause of a mode move action, takes ref: ref1 and exactly one reference (the other item), and no number.' });
         }
         const referenceId = refs[0]!;
         if (carried.has(referenceId)) return fail('REFERENCE_IS_TARGET', { action: number, hint: 'The other item rests on the item that moves; name an item that does not travel with it.' });
@@ -396,6 +406,62 @@ export class ChatDesignTools {
   }
 
   async execute(name: string, input: unknown, userId?: string, interaction?: InteractionContext, turn?: ChatTurn): Promise<ChatDesignToolResult> {
+    const result = await this.executeTool(name, input, userId, interaction, turn);
+    const sink = turn?.recovery;
+    if (sink && name === 'propose_rearrange' && toolRecoveryEnabled()) {
+      if (result.is_error) {
+        const code = errorCodeOf(result.content);
+        if (code) { sink.errorCode = code; if (userId) sink.scope = await this.recoveryScope(userId, input, interaction).catch(() => undefined); }
+      }
+    }
+    return result;
+  }
+
+  /**
+   * S3.3: the scope a REPAIR of a failed propose_rearrange call may not leave: the items the first raw input named (resolved here by the server
+   * with the same resolver, never taken from the model's second attempt), the items it kept, the modes it stated and its residual strings.
+   * Undefined when any named target cannot be resolved or nothing movable was named: then the failure can only be a clarification.
+   */
+  private async recoveryScope(userId: string, input: unknown, interaction: InteractionContext | undefined): Promise<RecoveryScope | undefined> {
+    const raw = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
+    const designId = typeof raw.designId === 'string' && id.safeParse(raw.designId).success ? raw.designId : undefined;
+    if (!designId) return undefined;
+    const { design, room } = await this.assertOwner(userId, designId);
+    const catalogue = await this.designs.catalogFor(design.scene);
+    const ctx: ResolveContext = { room, items: design.scene.items, categoryOf: (item) => catalogue.dims.get(item.productId)?.categorySlug };
+    const scoped = interaction && interaction.designId === designId ? interaction : undefined;
+    const view = scoped ? interactionViewOf(scoped, design.version, design.scene.items) : undefined;
+    if (view) ctx.interaction = view;
+    const descriptor = (value: unknown) => { const parsed = z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(MOVE_TARGET_SELECTORS) }).strict().safeParse(value); return parsed.success ? parsed.data : undefined; };
+    const list = (value: unknown) => (Array.isArray(value) ? value : []);
+    const strings = (value: unknown) => list(value).filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0);
+    const moveIds = new Set<string>(), modes: Record<string, string> = {};
+    const named: { descriptor: ReturnType<typeof descriptor>; mode: string }[] = [
+      ...list(raw.actions).map((action) => ({ descriptor: descriptor((action as { target?: unknown } | null)?.target), mode: PLAN_MODES.find((mode) => mode === (action as { mode?: unknown } | null)?.mode) ?? 'move' })),
+      ...list(raw.moveTargets).map((target) => ({ descriptor: descriptor(target), mode: 'move' })),
+    ];
+    for (const entry of named) {
+      if (!entry.descriptor) return undefined;
+      const resolved = resolveTargets(ctx, [entry.descriptor]);
+      if (!resolved.ok) return undefined;
+      // Every resolved item records the mode its descriptor stated (review fix: a multi-item descriptor used to record none); two different modes
+      // for one item become a 'conflict' that no repair can match, so such a repair is never accepted silently.
+      for (const itemId of resolved.itemIds) { moveIds.add(itemId); modes[itemId] = modes[itemId] === undefined || modes[itemId] === entry.mode ? entry.mode : 'conflict'; }
+    }
+    for (const itemId of strings(raw.moveItemIds)) { if (!design.scene.items.some((item) => item.id === itemId)) return undefined; moveIds.add(itemId); }
+    if (!moveIds.size) return undefined;
+    const keepIds = new Set<string>();
+    for (const keep of list(raw.keepTargets)) {
+      const parsed = descriptor(keep);
+      const resolved = parsed ? resolveTargets(ctx, [parsed]) : undefined;
+      if (!resolved?.ok) return undefined;
+      resolved.itemIds.forEach((itemId) => keepIds.add(itemId));
+    }
+    return { designId, designVersion: design.version, moveIds: [...moveIds], keepIds: [...keepIds], modes,
+      residuals: [...strings(raw.unsupported).map((text) => residualKey('unsupported', text)), ...strings(raw.deferred).map((text) => residualKey('deferred', text)), ...strings(raw.extraConstraints).map((text) => residualKey('legacy', text))] };
+  }
+
+  private async executeTool(name: string, input: unknown, userId?: string, interaction?: InteractionContext, turn?: ChatTurn): Promise<ChatDesignToolResult> {
     if (!userId) return { content: untrustedData({ error: 'NOT_FOUND' }), is_error: true };
     if (!Object.hasOwn(schemas, name)) return { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
     const parsed = schemasFor()[name as keyof typeof schemas].safeParse(input);
@@ -467,7 +533,10 @@ export class ChatDesignTools {
           note: 'Pending card only: the wall changes when the user applies it in the editor. The scene has no free colour, so this is the nearest available paint (deltaE: 2 = just noticeable, 10 = clearly different shade). `match` is exact, close or rough: for a rough match tell the user plainly that the shade differs and offer to pick another.' }), placement };
       }
       if (name === 'propose_rearrange') {
-        const { note: givenNote, intent, arrangeVariant, moveItemIds: namedIds, moveTargets, moveReference: singleReference, moveReferences, moveReferenceItemId: givenReferenceId, addProductIds, followUp, keepTargets, destination, extraConstraints: requestedExtraConstraints, actions, unsupported, deferred } = rearrangeFullInput.parse(parsed.data);
+        // S3.3 (AI_TOOL_RECOVERY=on): unambiguous call-shape repairs BEFORE the authoritative validation below; every one is named in `normalized`.
+        const normalised = toolRecoveryEnabled() && planAdvertised() ? normalizeRearrange(rearrangeFullInput.parse(parsed.data)) : undefined;
+        if (normalised?.applied.length && turn?.recovery) turn.recovery.normalized = [...normalised.applied];
+        const { note: givenNote, intent, arrangeVariant, moveItemIds: namedIds, moveTargets, moveReference: singleReference, moveReferences, moveReferenceItemId: givenReferenceId, addProductIds, followUp, keepTargets, destination, extraConstraints: requestedExtraConstraints, actions, unsupported, deferred } = normalised ? normalised.fields : rearrangeFullInput.parse(parsed.data);
         // S1.2.1: `moveReferences` (one or two descriptors) wins over the single `moveReference`; two of them are a between request.
         const referenceList = moveReferences ?? (singleReference ? [singleReference] : []);
         const moveReference = referenceList[0];
@@ -487,7 +556,7 @@ export class ChatDesignTools {
         const scopedInteraction = interaction && interaction.designId === designId ? interaction : undefined;
         const interactionView = scopedInteraction ? interactionViewOf(scopedInteraction, design.version, design.scene.items) : undefined;
         // S2.3: a coordinated multi-action request. Its own branch: every failure is a tool error (the model asks), never a legacy card.
-        if ((unsupported?.length || deferred?.length) && !actions) return fail('UNSUPPORTED_NEEDS_ACTIONS', { hint: 'unsupported / deferred list what a plan card does not do and need at least one action. For a single movement put the requirement in extraConstraints; with nothing to move, tell the user in text.' });
+        if ((unsupported?.length || deferred?.length) && !actions) return fail('UNSUPPORTED_NEEDS_ACTIONS', { hint: normalised ? unsupportedNeedsActionsHint({ moveTargets, destination, followUp, moveItemIds: namedIds, extraConstraints: requestedExtraConstraints, addProductIds }) : 'unsupported / deferred list what a plan card does not do and need at least one action. For a single movement put the requirement in extraConstraints; with nothing to move, tell the user in text.' });
         if (actions) {
           // S3.1 single-action rule: ONE plain move with nothing residual is the S1 path (moveTargets + destination); an action alone is a plan only when it carries
           // unsupported / deferred, a mode only plans can say (achieve, maintain) or an exchange.
@@ -498,7 +567,10 @@ export class ChatDesignTools {
           if (namedIds || moveTargets || referenceList.length || givenReferenceId || followUp || destination || requestedExtraConstraints?.length || addProductIds?.length) {
             return fail('ACTIONS_EXCLUSIVE', { hint: 'actions replaces moveTargets, moveReference(s), destination, extraConstraints, followUp and addProductIds. Put each movement into its own action.' });
           }
-          return this.planCard({ designId, design, room, actions, unsupported, deferred, keepTargets, note: givenNote, interactionView, turn, fail, refuse });
+          const card = await this.planCard({ designId, design, room, actions, unsupported, deferred, keepTargets, note: givenNote, interactionView, turn, fail, refuse });
+          // S3.3 provenance: the card says which deterministic rewrites produced it (never a model or semantic correction).
+          if (normalised?.applied.length && !card.is_error) return { ...card, content: untrustedData({ kind: 'placement', pending: true, placement: card.placement, normalized: normalised.applied }) };
+          return card;
         }
         // S1.3 follow-up: the last APPLIED operation, checked for staleness. The hint and the default target / reference come from it only.
         let canonicalDestination: SpatialDestination[] | undefined;

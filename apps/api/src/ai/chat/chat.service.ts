@@ -29,8 +29,10 @@ import { InteractionContextSchema, type InteractionContext } from '../propose/in
 import { isPlanCardBlock, issuedPlanCardOf, startPlanCardAttempt, storePlanCard, type PlanCardAttempt } from '../propose/plan-card-integrity';
 import { PlanProposalSchema } from '../propose/plan-proposal';
 import { storedUserText, userRequestOfStored } from '../propose/user-turn';
-import { semanticCorrectionEnabled, SemanticCorrectionTurn, SemanticTurnBudget } from './semantic-correction';
-import { assessCard, semanticSceneOf, SEMANTIC_CLARIFY, SEMANTIC_CLARIFY_EN, SEMANTIC_RETRY, unavailableSemanticCheck } from './semantic-chat';
+import { semanticCorrectionEnabled, SemanticCorrectionTurn, SemanticTurnBudget, type TurnLedger } from './semantic-correction';
+import { recoveryParentOf, type RecoverySink } from './recovery-turn';
+import { toolRecoveryEnabled } from '../propose/semantic-contract';
+import { assessCard, semanticSceneOf, SEMANTIC_CLARIFY, SEMANTIC_CLARIFY_EN, SEMANTIC_RETRY, TOOL_RETRY, unavailableSemanticCheck } from './semantic-chat';
 
 import { completeToolHistory, DETAIL_ROW_LIMIT, fitHistory, FETCH_ROW_LIMIT, omittedNote, usableRows } from './history-window';
 
@@ -319,7 +321,9 @@ export class ChatService {
         await tx.aiConversation.updateMany({ where: { id, userId, deletedAt: null }, data: { title: conversation.title === 'Yeni konuşma' ? text.slice(0, 80) : conversation.title, updatedAt: new Date() } });
       });
       const operationId = `chat-${randomUUID()}`;
-      const route = await this.router.choose({ text, conversationLength: history.length, mode: dto.mode ?? 'auto', status, userId, operationId, lease, signal, designId: dto.designId, hasImage: Boolean(image) });
+      // S3.3: with either recovery flag on, ONE ledger counts the routing call too (it precedes the loop). Both off: no ledger, the call is unchanged.
+      const ledger: TurnLedger | undefined = semanticCorrectionEnabled() || toolRecoveryEnabled() ? new SemanticTurnBudget() : undefined;
+      const route = await this.router.choose({ text, conversationLength: history.length, mode: dto.mode ?? 'auto', status, userId, operationId, lease, signal, designId: dto.designId, hasImage: Boolean(image), ...(ledger ? { ledger } : {}) });
       emit({ event: 'tier', data: { tier: route.tier, model: route.model, reason: route.reason } });
       if (route.notice) emit({ event: 'notice', data: route.notice });
       // A real new user turn may change tier, tools or design context. Prior-turn signed thinking is optional and
@@ -329,7 +333,7 @@ export class ChatService {
         return row.role === 'assistant' && !content.length ? [] : [{ role: row.role as 'user' | 'assistant', content }];
       });
       messages.push({ role: 'user', content: [{ type: 'text', text: image ? `${text}\n[A consented photo is available for visual_search in this turn only. Use visual_search for style-based catalogue matches.]` : text }] });
-      await this.loop({ userId, conversationId: id, operationId, tier: route.tier, model: route.model, messages, lease, emit, signal, designId: dto.designId, image, interaction: interactionOf(dto), userRequest: userRequestOfStored(storedText), ...(userMessageId ? { source: { conversationId: id, messageId: userMessageId } } : {}) });
+      await this.loop({ userId, conversationId: id, operationId, tier: route.tier, model: route.model, messages, lease, emit, signal, designId: dto.designId, image, ...(ledger ? { ledger } : {}), interaction: interactionOf(dto), userRequest: userRequestOfStored(storedText), ...(userMessageId ? { source: { conversationId: id, messageId: userMessageId } } : {}) });
     } catch (error) {
       if (!signal.aborted) emit(this.errorEvent(error));
     } finally { await lease?.release(); }
@@ -355,7 +359,7 @@ export class ChatService {
 
   private async loop(ctx: {
     userId?: string; conversationId?: string; operationId: string; tier: ChatTier; model: string;
-    messages: MessageParam[]; designId?: string; interaction?: InteractionContext; /** S1.4: the user's own message of this turn, verbatim (at most 2000 characters); reaches propose_rearrange. */ userRequest?: string; /** S3.1: the stored user message of this turn; the plan card carries it so the server can read the user's own words back. */ source?: { conversationId: string; messageId: string }; image?: ImageBlockParam; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
+    messages: MessageParam[]; designId?: string; interaction?: InteractionContext; /** S1.4: the user's own message of this turn, verbatim (at most 2000 characters); reaches propose_rearrange. */ userRequest?: string; /** S3.1: the stored user message of this turn; the plan card carries it so the server can read the user's own words back. */ source?: { conversationId: string; messageId: string }; image?: ImageBlockParam; /** S3.3: the per-turn ledger already carrying the routing call. */ ledger?: TurnLedger; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
   }) {
     const products = new Map<string, ProductCard>();
     for (const message of ctx.messages) for (const product of productsFromHistory(message.content)) products.set(product.id, product);
@@ -369,8 +373,11 @@ export class ChatService {
     // The semantic retry can retain the first rejected attempt for the corrected card's provenance.
     let rejectedPlanAttempt: PlanCardAttempt | undefined;
     const canUseOwnerTools = Boolean(ctx.userId && ctx.tier !== 'fast');
-    const semantic = canUseOwnerTools && ctx.source && ctx.designId && semanticCorrectionEnabled()
-      ? { turn: new SemanticCorrectionTurn(), budget: new SemanticTurnBudget(), remembered: {} } : undefined;
+    // `verify`: the S3.2 semantic verifier runs (AI_SEMANTIC_CORRECTION). `recovery`: S3.3 tool-error recovery shares the same single retry (AI_TOOL_RECOVERY).
+    const verifyOn = semanticCorrectionEnabled(), recoveryOn = toolRecoveryEnabled();
+    const semantic = canUseOwnerTools && ctx.source && ctx.designId && (verifyOn || recoveryOn)
+      ? { turn: new SemanticCorrectionTurn(), budget: ctx.ledger ?? new SemanticTurnBudget(), remembered: {}, verify: verifyOn, recovery: recoveryOn } : undefined;
+    const normalizedBy = new Set<string>();
     const clarify = async () => {
       // Locale is not part of this chat DTO. Offer both concise versions instead of guessing the language.
       const text = `${SEMANTIC_CLARIFY}\n\n${SEMANTIC_CLARIFY_EN}`;
@@ -417,7 +424,7 @@ export class ChatService {
             ...(note ? [{ type: 'text' as const, text: note }] : []),
             ...(ctx.designId ? [{ type: 'text' as const, text: `Verified open design context: ${ctx.designId}. Use this designId for design tools unless the user asks for another owned design.` }] : []),
             ...(wrapUp ? [{ type: 'text' as const, text: WRAP_UP_HINT }] : []),
-            ...(correctionRound ? [{ type: 'text' as const, text: SEMANTIC_RETRY }] : []),
+            ...(correctionRound ? [{ type: 'text' as const, text: semantic?.turn.toolScope ? TOOL_RETRY : SEMANTIC_RETRY }] : []),
           ], messages: window.messages, tools: definitions, effort: ctx.tier === 'fast' || wrapUp ? 'low' : 'medium',
           ...(wrapUp ? { toolChoice: 'none' as const } : {}),
           maxTokens: wrapUp ? WRAP_UP_TOKENS : Math.max(1, 4000 - outputTokens), lease: ctx.lease, signal: ctx.signal, maxCostMicroUsd: status?.remainingMicroUsd,
@@ -497,12 +504,16 @@ export class ChatService {
           const toolName = definitions.some((tool) => tool.name === call.name) ? call.name : 'unknown';
           ctx.emit({ event: 'tool', data: { name: toolName, status: 'started' } });
           let output: import('./tools').ChatToolResult;
+          let sink: RecoverySink | undefined;
           try {
             if (ctx.signal.aborted || calls.length > 10 || fatalToolError) {
               output = { content: untrustedData({ error: 'TOOL_CANCELLED' }), is_error: true };
             } else if ((correctionRound && (call.name !== 'propose_rearrange' || examined))
                 || (examined && (semanticStop || semantic?.turn.pending || call.name.startsWith('propose_')))) {
               output = { content: untrustedData({ error: 'SEMANTIC_ONE_CARD_PER_ROUND' }), is_error: true };
+            } else if (semantic?.turn.cardsBlocked && call.name === 'propose_rearrange') {
+              // S3.3: a failure that must not be retried (ambiguous, unsupported, infeasible, security): tell the user, no second card attempt.
+              output = { content: untrustedData({ error: 'RECOVERY_NO_RETRY', hint: 'The previous error is final for this turn. Do not call propose_rearrange again; explain it to the user in one short sentence or ask the ONE question the error names.' }), is_error: true };
             } else if (toolName === 'unknown') {
               output = { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
             } else if (call.name === 'visual_search') {
@@ -526,7 +537,8 @@ export class ChatService {
               output = { content: untrustedData({ error: 'ONE_CARD_PER_TURN', hint: ONE_CARD_HINT }), is_error: true };
             } else {
               // The interaction context (S1.3) is an extra argument only when the turn carries one; the user's own message (S1.4) rides only with propose_rearrange (the one tool whose veto reads it).
-              output = call.name === 'propose_rearrange' && ctx.userRequest !== undefined ? await this.tools.execute(call.name, call.input, ctx.userId, ctx.interaction, turnOf(ctx))
+              if (semantic?.recovery && call.name === 'propose_rearrange') sink = {};
+              output = call.name === 'propose_rearrange' && ctx.userRequest !== undefined ? await this.tools.execute(call.name, call.input, ctx.userId, ctx.interaction, sink ? { ...turnOf(ctx), recovery: sink } : turnOf(ctx))
                 : ctx.interaction ? await this.tools.execute(call.name, call.input, ctx.userId, ctx.interaction) : await this.tools.execute(call.name, call.input, ctx.userId);
             }
           } catch (error) {
@@ -540,16 +552,26 @@ export class ChatService {
             && rearranged?.designVersion === candidate.designVersion
             ? startPlanCardAttempt(toolRoundMessageId, candidate, { ...turnOf(ctx), designId: rearranged?.designId })
             : undefined;
+          for (const rewrite of sink?.normalized ?? []) normalizedBy.add(rewrite);
+          if (semantic?.recovery && sink?.errorCode && output.is_error && !correctionRound && !examined && toolName === 'propose_rearrange') {
+            // S3.3: a tool error on the FIRST attempt. tool_contract / semantic take the ONE shared retry (the typed error is the tool result the planner sees);
+            // ambiguous / unsupported / infeasible / exhausted / security never retry; a retry without a server-derived scope is a clarification.
+            examined = true;
+            const failed = semantic.turn.failTool(sink.errorCode, sink.scope, toolRoundMessageId);
+            if (failed.kind === 'clarify') semanticStop = true;
+          }
           if (semantic && (correctionRound || (toolName === 'propose_rearrange' && placement?.kind === 'rearrange' && !output.is_error))) {
             // Additional calls in the same tool batch cannot replace the card or create another retry.
             if (!examined && toolName === 'propose_rearrange') {
               examined = true;
               let decision: Awaited<ReturnType<SemanticCorrectionTurn['inspect']>> = { kind: 'clarify', failures: [] };
+              const retriedFromToolError = Boolean(semantic.turn.toolScope);
               if (!output.is_error && placement?.kind === 'rearrange' && ctx.userId && ctx.userRequest
                   && ctx.designId === placement.designId && (!candidate || planAttempt) && (!correctionRound || planAttempt)) {
                 const originalRequest = ctx.userRequest;
                 const ownerId = ctx.userId;
                 decision = await semantic.turn.inspect(placement, toolRoundMessageId, async () => {
+                  if (!semantic.verify) return { verified: true, retryable: false, failures: [] }; // recovery only: no verifier call, the tool's own validation is the authority
                   const read = await this.tools.execute('get_my_design', { designId: placement.designId }, ownerId, ctx.interaction, { semanticRead: true });
                   const scene = read.is_error ? undefined : semanticSceneOf(read.content);
                   if (!scene) return unavailableSemanticCheck('SEMANTIC_CONTEXT_UNAVAILABLE');
@@ -569,7 +591,7 @@ export class ChatService {
                   }, semantic.remembered);
                 });
               }
-              if (decision.kind === 'accept') correctedCard = Boolean(decision.parentAttemptId && rejectedPlanAttempt);
+              if (decision.kind === 'accept') correctedCard = Boolean(decision.parentAttemptId && (rejectedPlanAttempt || retriedFromToolError));
               else {
                 const retry = decision.kind === 'retry' && Boolean(planAttempt);
                 if (retry) rejectedPlanAttempt = planAttempt;
@@ -581,7 +603,9 @@ export class ChatService {
           }
 
           if (candidate && !output.is_error) {
-            pendingPlanCard = planAttempt ? storePlanCard(planAttempt, rearranged?.note, rejectedPlanAttempt, Boolean(semantic)) : undefined;
+            const toolParent = planAttempt && !rejectedPlanAttempt && semantic?.turn.toolScope && semantic.turn.toolAttemptId
+              ? recoveryParentOf(semantic.turn.toolScope, semantic.turn.toolAttemptId, planAttempt) : undefined;
+            pendingPlanCard = planAttempt ? storePlanCard(planAttempt, rearranged?.note, rejectedPlanAttempt ?? toolParent, Boolean(semantic?.verify)) : undefined;
             if (!pendingPlanCard) output = { content: untrustedData({ error: 'PLAN_CARD_NOT_ISSUED' }), is_error: true };
           }
           results.push({ type: 'tool_result', tool_use_id: call.id, content: output.content, ...(output.is_error ? { is_error: true } : {}) });
@@ -632,7 +656,8 @@ export class ChatService {
         const budget = semantic.budget;
         const ledger = await this.usage.operationUsage(ctx.operationId).catch(() => undefined);
         this.logger.log({ code: 'SEMANTIC_TURN_USAGE', plannerCalls: budget.planner, verifierCalls: budget.verifier,
-          correctionCalls: budget.correction, httpRequests: budget.http, confirmationRequests: budget.confirmations,
+          correctionCalls: budget.correction, routingCalls: budget.routing, httpRequests: budget.http, confirmationRequests: budget.confirmations,
+          ...(normalizedBy.size ? { normalized: [...normalizedBy] } : {}), ...(semantic.turn.retryCategory ? { recoveryCategory: semantic.turn.retryCategory } : {}),
           costMicroUsd: (ledger?.costMicroUsd ?? budget.costMicroUsd).toString(), ms: Math.round(performance.now() - budget.started) });
       }
     }
