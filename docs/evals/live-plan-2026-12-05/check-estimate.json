@@ -1,0 +1,24 @@
+{
+  "typical": {
+    "requests": 24,
+    "prefixTok": 10724,
+    "avgMsgTok": 707,
+    "maxMsgTok": 1824,
+    "outputTok": 1000,
+    "totalNoCache": 0.788694,
+    "totalWithCache": 0.350087,
+    "maxPerCallNoCache": 0.035096
+  },
+  "worst": {
+    "requests": 24,
+    "prefixTok": 10724,
+    "avgMsgTok": 707,
+    "maxMsgTok": 1824,
+    "outputTok": 4000,
+    "totalNoCache": 1.5086939999999998,
+    "totalWithCache": 1.070087,
+    "maxPerCallNoCache": 0.065096
+  },
+  "capUsd": 0.55,
+  "capRequests": 24
+}
