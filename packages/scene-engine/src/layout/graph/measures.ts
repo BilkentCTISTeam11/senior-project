@@ -72,10 +72,15 @@ export function tvFocals(all: readonly Piece[], pieces: ReadonlyMap<string, Piec
     || (p.slug === tv && !(p.item.parentItemId && pieces.get(p.item.parentItemId)?.slug === unit)));
 }
 
+/** Select the same physical screen for measuring and reporting, even when its width is unavailable. */
+export function screenPieceOf(f: Piece, all: readonly Piece[], { tv }: TvSlugs): Piece | undefined {
+  return f.slug === tv ? f : all.find((p) => p.slug === tv && p.item.parentItemId === f.item.id);
+}
+
 /** D4: the screen a focal carries (a TV unit without a TV: unit width / 1.5, as the generator assumes). */
-export function tvWidthOf(f: Piece, all: readonly Piece[], { tv }: TvSlugs): number | undefined {
-  return f.slug === tv ? f.dims.width
-    : tvScreenWidthM(all.find((p) => p.slug === tv && p.item.parentItemId === f.item.id)?.dims.width, f.dims.width);
+export function tvWidthOf(f: Piece, all: readonly Piece[], slugs: TvSlugs): number | undefined {
+  const screen = screenPieceOf(f, all, slugs);
+  return screen === f ? screen.dims.width : tvScreenWidthM(screen?.dims.width, f.dims.width);
 }
 
 /** The TV the anchor looks at best within the focal search radius (ties: lexical id), or undefined. */

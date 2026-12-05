@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { BENCHMARK_ID, BENCHMARK_PRODUCTS, BENCHMARK_SCENARIOS } from './corpus';
-import { evaluateGeometry } from './oracle';
+import { evaluateGeometry } from './oracle.testkit';
 
 const sha256 = (contents: string | Buffer) => createHash('sha256').update(contents).digest('hex');
 const products = new Map(BENCHMARK_PRODUCTS.map((product) => [product.productId, product]));
@@ -12,7 +12,7 @@ describe(BENCHMARK_ID, () => {
   it('pins the corpus data, including labels, thresholds and preferences, and the independent oracle source', () => {
     const corpus = JSON.stringify({ id: BENCHMARK_ID, products: BENCHMARK_PRODUCTS, scenarios: BENCHMARK_SCENARIOS });
     expect(sha256(corpus)).toBe('524251ca1cbca564151b7d8d7e34a8130ea2f10a23bdd092079b6d336f40a6ef');
-    expect(sha256(readFileSync(new URL('./oracle.ts', import.meta.url))))
+    expect(sha256(readFileSync(new URL('./oracle.testkit.ts', import.meta.url))))
       .toBe('1e6a9c4fc5678d94df0e43ff98c0743dc6045771f36cefd980780232d7957597');
     expect(Object.isFrozen(BENCHMARK_SCENARIOS)).toBe(true);
     expect(Object.isFrozen(BENCHMARK_PRODUCTS[0])).toBe(true);

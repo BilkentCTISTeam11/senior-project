@@ -1120,6 +1120,8 @@ export function validateScene(
   input: SceneDocument,
   products: ReadonlyMap<string, ProductDims>,
   options: ValidationOptions = {},
+  /** Optional evidence from the same raster used by the validator. Skipped with the walkway check. */
+  observeWalkway?: (unreachableOpeningIds: readonly string[]) => void,
 ): ValidationResult {
   // LV-8 ADR-1 §3.4: the first line, so server, web and AI cannot forget the layer. Idempotent (a room that is already effective for
   // this scene is returned as it is), and the very same object, byte-identical outputs, when the scene has no layer.
@@ -1567,6 +1569,7 @@ export function validateScene(
         details: { count: blocked.length, width: opt.walkwayWidth },
       });
     }
+    observeWalkway?.(blocked);
   }
 
   // Task 63 B + C: wall-vs-wall overlap is a BLOCK (no run-member shortcut, no legacy softening), wall-vs-floor a WARNING.

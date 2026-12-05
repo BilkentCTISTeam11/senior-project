@@ -35,7 +35,7 @@ import type { LayoutInput } from '../types';
 import { edgeIdOf } from './graph';
 import {
   bedMetrics, bestViewFocal, buildPieces, chairFacingDeg, closestSolids, coffeeAlong, coffeeAlongBreached, coffeeLateral, EPS, EXCESS_UNIT,
-  excessOf, pickViewer, pulloutOf, screenOf, sightLineBlockers, stationaryShapes, towardsDeg, tvFocals, tvWidthOf, viewAngle,
+  excessOf, pickViewer, pulloutOf, screenOf, screenPieceOf, sightLineBlockers, stationaryShapes, towardsDeg, tvFocals, tvWidthOf, viewAngle,
   type Piece, type TvSlugs, type View,
 } from './measures';
 import { ROLE_REGISTRY } from './roles';
@@ -61,7 +61,12 @@ const NON_NODE = new Set(['room', 'wall']);
 type Measured =
   | { kind: 'na' }
   | { kind: 'unplaced' }
-  | { kind: 'value'; value: number; head: string[]; tail: string[]; geo?: TierGeometry; override?: TierOutcome };
+  | { kind: 'value'; value: number; head: string[]; tail: string[]; geo?: TierGeometry; override?: TierOutcome;
+      exclusiveBand?: readonly [number, number]; inferredScreenWidth?: true; demotedFloor?: true };
+
+/** Optional explanation evidence from the same classified measurement. Kept outside the graph result and ranking contracts. */
+export type GraphMeasurement = Readonly<Measured>;
+type MeasurementObserver = (edge: IntendedEdge, result: Readonly<EdgeResult>, measurement: GraphMeasurement) => void;
 
 interface GroupCtx {
   g: GraphGroup;
@@ -85,9 +90,9 @@ interface GroupCtx {
 export const isGraphExtra = (v: AnyGraphViolation): v is GraphExtraViolation => (v as { kind?: unknown }).kind === 'graph';
 
 /** Evaluates `scene` against the bound edges of `graph` (pure; the graph is never mutated or rebound). */
-export function evaluateRelationGraph(graph: RelationGraph, scene: SceneDocument, ctx: GraphEvalContext): GraphEvaluation {
+export function evaluateRelationGraph(graph: RelationGraph, scene: SceneDocument, ctx: GraphEvalContext, observe?: MeasurementObserver): GraphEvaluation {
   const options: GraphOptions = { ...DEFAULT_GRAPH_OPTIONS, ...graph.options, ...definedOf(ctx.options ?? {}) };
-  const run = evaluateRaw(graph, scene, ctx, options);
+  const run = evaluateRaw(graph, scene, ctx, options, observe);
   const { options: _ignored, ...quality } = ctx;
   const qctx: QualityContext = { ...quality };
   if (ctx.mode !== 'full' && !ctx.baselineReport && ctx.baseline) {
@@ -103,7 +108,7 @@ function definedOf<T extends object>(o: T): Partial<T> {
 
 interface RawRun { edges: EdgeResult[]; legacy: GraphViolation[]; extras: GraphExtraViolation[]; unknownItems: number; groups: number }
 
-function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<GraphEvalContext, 'room' | 'products' | 'scope' | 'seatingIntent' | 'intendedSubjects'>, options: GraphOptions): RawRun {
+function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<GraphEvalContext, 'room' | 'products' | 'scope' | 'seatingIntent' | 'intendedSubjects'>, options: GraphOptions, observe?: MeasurementObserver): RawRun {
   const polygon = ctx.room.floorPolygon;
   const pieces = buildPieces(scene, ctx.room, ctx.products);
   const all = [...pieces.values()];
@@ -203,10 +208,12 @@ function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<Graph
         const v = c.views.get(c.viewer)!;
         if (t.id === 'faces:viewer>focal') return value(v.off, [c.viewer.item.id], [c.focal.item.id]);
         if (t.id === 'distanceBand:viewer>focal') {
+          const sourcedWidth = observe ? screenPieceOf(c.focal, all, GRAPH_TV_SLUGS)?.dims.width : undefined;
           return value(v.distance, [c.viewer.item.id], [c.focal.item.id], { geo: { tv: {
             screenWidthM: tvWidthOf(c.focal, all, GRAPH_TV_SLUGS),
             availableDepthM: tvAvailableDepthM(polygon as Vec2[], v.screen, c.focal.face, c.focal.dims.depth, c.viewer.dims.depth),
-          } } });
+          } }, ...(observe && (sourcedWidth === undefined || !Number.isFinite(sourcedWidth) || sourcedWidth <= 0)
+            ? { inferredScreenWidth: true } : {}) });
         }
         const blockers = sightLineBlockers(all, c.own, c.focal, v.front, v.screen, (id) => grouped.has(id));
         return value(blockers.length ? 1 : 0, [c.viewer.item.id], [c.focal.item.id, ...blockers.map((p) => p.item.id)]);
@@ -226,7 +233,10 @@ function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<Graph
         if (t.id === 'inFrontOf:anchor>coffee') {
           if (src !== c.anchor || !c.focal) return NA;
           const a = coffeeAlong(src, tgt, c.focal);
-          return value(a.value, [src.item.id], [tgt.item.id], { override: coffeeAlongBreached(a) ? { tier: 'floor', limit: [0, a.screenAlong] } : { tier: 'ok' } });
+          return value(a.value, [src.item.id], [tgt.item.id], {
+            override: coffeeAlongBreached(a) ? { tier: 'floor', limit: [0, a.screenAlong] } : { tier: 'ok' },
+            ...(observe ? { exclusiveBand: [0, a.screenAlong] } : {}),
+          });
         }
         if (t.id === 'aligned:anchor>coffee') return src === c.anchor ? value(coffeeLateral(src, tgt), [src.item.id], [tgt.item.id]) : NA;
         return value(polygonDistance(src.shape, tgt.shape), [src.item.id], [tgt.item.id]);
@@ -303,6 +313,10 @@ function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<Graph
 
   // ---- 3b. classify ---------------------------------------------------------------------------------------------------------------
   const results: EdgeResult[] = [];
+  const emit = (edge: IntendedEdge, result: EdgeResult, measurement: Measured) => {
+    results.push(result);
+    observe?.(edge, result, measurement);
+  };
   const candidates: { v: GraphViolation; key: string; chain: number }[] = [];
   const extras: GraphExtraViolation[] = [];
   const ordered = edges.map((e, i) => ({ e, i })).sort((x, y) => (TEMPLATE_INDEX.get(x.e.templateId) ?? 1e9) - (TEMPLATE_INDEX.get(y.e.templateId) ?? 1e9)
@@ -315,14 +329,17 @@ function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<Graph
     // Phase 3 (design phase3 2.1): `head` = the measured head (per-scene viewer for `pick: 'viewer'`), `chainKey` = the key the legacy
     // else-if chains collapse on below (graph-only extras: the edge id). Additive and optional: the report and parity are unchanged.
     if (m.kind !== 'value') {
-      results.push({ edgeId: e.id, tier: m.kind, unit: t.unit, magnitude: 0, standard: t.standard, chainKey: chainKeyOf(t, e, e.source) });
+      emit(e, { edgeId: e.id, tier: m.kind, unit: t.unit, magnitude: 0, standard: t.standard, chainKey: chainKeyOf(t, e, e.source) }, m);
       continue;
     }
     const measuredHead = m.head[0] ?? e.source;
     const subject = { head: measuredHead, chainKey: chainKeyOf(t, e, measuredHead) };
     let outcome = m.override ?? classify(m.value, t.tiers, m.geo);
-    if (outcome.tier === 'floor' && [...ends, ...m.head].some((id) => nodeById.get(id)?.confidence === 'heuristic')) outcome = { ...outcome, tier: 'comfort' };
-    if (outcome.tier === 'ok') { results.push({ edgeId: e.id, tier: 'ok', measured: m.value, unit: t.unit, magnitude: 0, standard: t.standard, ...subject }); continue; }
+    if (outcome.tier === 'floor' && [...ends, ...m.head].some((id) => nodeById.get(id)?.confidence === 'heuristic')) {
+      outcome = { ...outcome, tier: 'comfort' };
+      if (observe) m.demotedFloor = true;
+    }
+    if (outcome.tier === 'ok') { emit(e, { edgeId: e.id, tier: 'ok', measured: m.value, unit: t.unit, magnitude: 0, standard: t.standard, ...subject }, m); continue; }
     const limit = outcome.limit ?? 0;
     const head = [...new Set(m.head)];
     const tail = [...new Set(m.tail)].filter((id) => !head.includes(id)).sort();
@@ -330,7 +347,7 @@ function evaluateRaw(graph: RelationGraph, scene: SceneDocument, ctx: Pick<Graph
     const magnitude = Math.max(0, excessOf(core) / EXCESS_UNIT[t.unit]);
     const graphFields = { templateId: t.id, ...(e.groupId ? { groupId: e.groupId } : {}), provenance: e.provenance,
       ...(t.standard !== null ? { standard: t.standard } : {}), magnitude, edgeId: e.id };
-    results.push({ edgeId: e.id, tier: outcome.tier, measured: m.value, limit, unit: t.unit, magnitude, standard: t.standard, ...subject });
+    emit(e, { edgeId: e.id, tier: outcome.tier, measured: m.value, limit, unit: t.unit, magnitude, standard: t.standard, ...subject }, m);
     // Phase 3 owner decision 1: only a legacy-mapped template carries a (real) `ruleId`; a graph-only template is a `GraphExtraViolation`
     // identified by `templateId` (its id is never cast into the closed QualityRuleId union).
     if (t.legacy) {

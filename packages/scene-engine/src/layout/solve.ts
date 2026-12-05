@@ -31,6 +31,7 @@ import {
 } from '../validation';
 import { createWalkwayGrid, walkwayClearance } from '../walkway';
 import { layoutCandidates, type LayoutCandidate } from './candidates';
+import { DESIGN_STANDARDS } from './designStandards';
 import { hasImportance, importanceOf } from './importance';
 import { effectiveRelations, GROUP_OPTIONS, namedWallOf, preferredFacingAngle, type EffectiveRelation, type GroupOptions } from './effective';
 import {
@@ -213,7 +214,7 @@ export function layoutUnreachableOpenings(
     input.room.floorPolygon,
     input.room.openings,
     layoutFloorObstacles(input, scene),
-    0.6,
+    DESIGN_STANDARDS.circulation.walkwayM.hard,
   );
 }
 
@@ -1154,7 +1155,7 @@ function solveWith(
   const options = {
     previousAnchors: previousAnchorsOf(original),
     previousSurfaceBindings: previousSurfaceBindingsOf(original),
-    walkwayWidth: 0.6,
+    walkwayWidth: DESIGN_STANDARDS.circulation.walkwayM.hard,
   };
   // Walkway raster: the obstacle-independent part is built once; each obstacle's blocked cells are
   // cached per object (placed items keep their identity across trials), so a trial only pays for the

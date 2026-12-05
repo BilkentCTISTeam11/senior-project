@@ -1,6 +1,6 @@
 import type { PlacedItem, RoomDocument, RoomOpening, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import type { ProductDims } from '../../../validation';
-import type { GeometryCheck, GeometryStatus } from './oracle';
+import type { GeometryCheck, GeometryStatus } from './oracle.testkit';
 
 export const BENCHMARK_ID = 'renoda-design-knowledge-s4.1-v1';
 
@@ -12,7 +12,7 @@ export interface BenchmarkProbe {
 export interface BenchmarkVariant {
   readonly id: string;
   readonly scene: SceneDocument;
-  /** Human labels keyed by probe ID. Every probe has one explicit label per candidate. */
+  /** Pre-registered labels keyed by probe ID. Every probe has one explicit label per candidate. */
   readonly expected: Readonly<Record<string, GeometryStatus>>;
 }
 
@@ -145,7 +145,7 @@ const groups = [
 ];
 const concave: Vec2[] = [[0, 0], [6, 0], [6, 5], [3.7, 5], [3.7, 2.8], [2.5, 2.8], [2.5, 5], [0, 5]];
 
-// The bands and labels below are human-authored benchmark judgments for the
+// The bands and labels below are independently authored benchmark judgments for the
 // particular scenes. Distances are in metres unless expressed as screen widths.
 export const BENCHMARK_SCENARIOS: readonly BenchmarkScenario[] = freeze<BenchmarkScenario[]>([
   {

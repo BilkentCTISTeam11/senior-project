@@ -135,3 +135,8 @@ export {
   intentOutcomeOf, preferredStepM, TARGET_PROGRESS_M, DISTANCE_TOLERANCE_M, destinationOffsets, adaptiveDestinationOffsets, evaluateDestination, type IntentMeasure, type IntentOutcome, type IntentStatus,
 } from './graph';
 export { optimizeLayout, DEFAULT_SEARCH_BUDGET, type OptimizationRequest, type OptimizationResult, type SearchBudget, type SearchStats } from './search/optimizer';
+
+export { DESIGN_KNOWLEDGE_V1, compileDesignKnowledge, type DesignKnowledgeVersion, type DesignKnowledgeInputs, type DesignRule,
+  type DesignKnowledgeSource, type DesignThreshold } from './design-knowledge/catalog';
+export { assessDesignKnowledge, type AssessmentContext, type AssessmentLimit, type DesignAssessment, type DesignAssessmentReport,
+  type DesignAssessmentStatus, type DesignAssessmentTier, type DesignMeasurement, type DesignSuggestionEvidence } from './design-knowledge/assessment';
