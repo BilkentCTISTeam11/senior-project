@@ -244,6 +244,31 @@ product's door frames, routed band, grips and real handles "much better". From t
     camera-pose capture screen on the test stack only.** The owner's hand tests (tape measurements, a scan with the new
     screen, other people trying it) come last, in one list. The Pro price (999 TL) is not final: costs treat the price as
     a variable.
+40. **One workflow: fused depth + photos + AI + Blender on the server's GPU, 2026-12-05** (after device test 6 and the
+    OC-13 spike, `OC-13-spike-fused-depth-test6.md`). In his words: "telefonda satıcının ürünün fotoğraflarını direktifler
+    ile çekerek ve çeşitli çekim teknikleri kullanarak (etrafında dönerek, ürünü döndürerek, ürünün belli bir kısmını
+    sadece çekerek ve görünmeyen kısımları mantıklı doldurarak vb.) arkada herhangi bir llm apisi + blender headless
+    kullanarak sunucumda bulunan gpu'yu kullanarak [...] doğru bir şekilde 3d modelini çıkartmak istiyorum." So:
+    (a) **Apple Object Capture is dropped** ("artık nesne tarama yok"). Rule 32 f's two separate workflows end. There is
+    one capture workflow: the phone records directed stills plus continuous depth, pose and masks; the server fuses the
+    shape (object-centric tracking, so the vendor may walk around, turn the product, or shoot only a part), textures it
+    from the photos, and the AI and Blender finish it. Rules 32 b and 39's template-only model no longer bind this
+    workflow; the refinement layer, judge, gate and admin review stay.
+    (b) **Rule 19 changes for unshot regions**: "eğer bir yer çekilemiyorsa orası doldurulur, satıcı çekmek zorunda
+    değil". A region the vendor could not shoot is filled sensibly when the model is built (symmetry, the matching part,
+    the category's usual shape). Rule 19 still binds everything that was shot: nothing visible is invented, and code
+    adds no symmetry or repeat to a shot region that the product does not have. Filled regions are recorded as filled
+    (not shot) in the model's data.
+    (c) **Acceptance**: the work counts as good once the captured models come out as the owner wants them. Each
+    product's tape-versus-model size error and a visual judgement are still recorded, with the method's parameters
+    frozen before a capture is processed, so that the trend across many products shows (no tuning to one product).
+    (d) **AI cost**: no per-product ceiling. The AI picks the model and effort by the product's difficulty. The only
+    limit is a technical runaway fuse of 10 USD (owner, same day; whether per product run or per month is to be
+    confirmed).
+    (e) **Vendor frames on the server**: the owner's position is that the vendor's consent covers keeping them. This is
+    not yet reconciled with `OC-12-clo-opinion.md` §4 (NO-GO for vendor storage until its conditions are met); it is
+    to be confirmed with the lawyer before any real vendor's frames are kept. The owner's and team's own captures are
+    unaffected.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
