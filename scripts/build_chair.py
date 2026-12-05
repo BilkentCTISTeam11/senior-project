@@ -28,6 +28,12 @@ def material(spec):
     return m
 
 
+import os
+_sc = os.path.join(os.path.dirname(AI), 'sampled_colors.json')
+if os.path.exists(_sc):
+    for k, v in json.load(open(_sc)).items():
+        for s_ in A['materials']:
+            if k in s_['name']: s_['base_color_hex'] = v
 mats = {s['name']: material(s) for s in A['materials']}
 leather = next((m for n, m in mats.items() if 'leather' in n), list(mats.values())[0])
 paint = next((m for n, m in mats.items() if 'paint' in n or 'metal' in n), list(mats.values())[-1])
@@ -107,31 +113,16 @@ for j in range(NV):
     for i in range(NU):
         bm.faces.new((grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]))
 back = obj_from(bm, 'backrest', leather)
-sol = back.modifiers.new('thick', 'SOLIDIFY'); sol.thickness = th; sol.offset = 1.0 if True else -1.0
+sol = back.modifiers.new('thick', 'SOLIDIFY'); sol.thickness = th; sol.offset = -1.0  # grid normals face the front (+z); grow the thickness backwards
 bevel(back, ai_back.get('edge_radius_cm', 2.5) / 100 * 0.8, 3)
 # rolled top lip: a tube along the top edge, bowed like the panel
-lip_r = 0.035 / 2 * 2 * 0.5 + th / 2
+lip_r = th / 2 + 0.004  # rolled lip slightly thicker than the panel
 cu = bpy.data.curves.new('lip', 'CURVE'); cu.dimensions = '3D'; sp = cu.splines.new('POLY'); sp.points.add(NU)
 for i in range(NU + 1):
     u = -1 + 2 * i / NU; y = y1
     p = P(u * (w1 / 2 - lip_r * 0.6), y, zf(y) - bow * (1 - u * u) - th / 2); sp.points[i].co = (*p, 1)
 cu.bevel_depth = lip_r; cu.bevel_resolution = 6; cu.use_fill_caps = True
 lip = bpy.data.objects.new('backrest_top_lip', cu); bpy.context.scene.collection.objects.link(lip); lip.data.materials.append(leather)
-# rear piping (thin cord on the back face, 2 cm in from the sides and top, open at the bottom)
-cu2 = bpy.data.curves.new('piping', 'CURVE'); cu2.dimensions = '3D'; sp2 = cu2.splines.new('POLY')
-pts = []
-for j in range(NV + 1)[::2]:
-    v = j / NV; y = y0 + v * (y1 - y0); w = w0 + (w1 - w0) * v ** 1.3; pts.append((-w / 2 + 0.02, y))
-for i in range(1, NU):
-    u = -1 + 2 * i / NU; pts.append((u * (w1 / 2 - 0.02), y1 - 0.02))
-for j in list(range(NV + 1)[::2])[::-1]:
-    v = j / NV; y = y0 + v * (y1 - y0); w = w0 + (w1 - w0) * v ** 1.3; pts.append((w / 2 - 0.02, y))
-sp2.points.add(len(pts) - 1)
-for k, (x, y) in enumerate(pts):
-    u = max(-1, min(1, 2 * x / (w0 + (w1 - w0) * ((y - y0) / (y1 - y0)) ** 1.3)))
-    sp2.points[k].co = (*P(x, y, zf(y) - bow * (1 - u * u) - th - 0.002), 1)
-cu2.bevel_depth = 0.003; cu2.bevel_resolution = 2
-pip = bpy.data.objects.new('backrest_rear_piping', cu2); bpy.context.scene.collection.objects.link(pip); pip.data.materials.append(leather)
 # --- legs ---
 legs = {l['name']: [p for p in l['profile'] if p['r'] and p['y'] < 0.15] for l in M['legs']}
 def foot(name):
