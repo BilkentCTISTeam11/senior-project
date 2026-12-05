@@ -1,8 +1,17 @@
 # Renoda S1 final browser gate
 
-**Development verdict: NO-GO.** The authenticated browser gate remains unverified because the existing local PostgreSQL environment is unavailable. S1 implementation is checkpointed at `4a19308eb` on `feat/ai-design-rules`.
+**Development verdict: GO.** The authenticated desktop browser gate passed after the Mac restart. S1 implementation is checkpointed at `4a19308eb` on `feat/ai-design-rules`.
 
-## Infrastructure and test result
+## Verified after restart
+
+- Docker Engine 29.8.1 started. The original Compose PostgreSQL container was healthy, and a read-only query confirmed `keyif_ai_rules` exists. The API build completed with zero type issues. The isolated API on 3019 returned `{"status":"ok","database":"up"}` with `AI_TARGETED_EXECUTOR=on`. Vite served the test UI on 5192.
+- macOS cleared the temporary seed script. The same harness was restored from its recorded source and seeded a fresh 25-item design from the existing capture. No repository source changes or database resets were needed.
+- The report’s Playwright command returned **1 passed**. The test took **56.8 seconds**. A 25 mm partial preview left the saved scene untouched. Rejection discarded the preview, and the follow-up carried the rejected operation. Explicit approval persisted the move, and Undo restored the exact original scene. A manual rotation invalidated the older card without a third proposal request or an additional accept. Reload restored the saved manual edit. All three design saves succeeded.
+- Authentication, the editor and persistence ran against the real local app. Chat, proposal and acceptance responses were scripted. The provider key was blank, and no provider calls were made.
+
+Evidence: `/tmp/renoda-s1-browser-gate/restart-playwright.log` and the `partial-preview.png` and `stale-card.png` artifacts under `apps/web/test-results/`. The former infrastructure failure is recorded below.
+
+## Previous blocked attempt
 
 - Docker’s backend log records `no space left on device` when writing its VM `init.log`. The host now shows 21 GiB available, but the Docker socket still returns `Docker Desktop is unable to start`. Both graceful stop and restart timed out waiting for Docker backend processes. The existing Docker disk image is present. Its volumes could not be inspected while the engine was down.
 - Port 5432 refused both IPv4 and IPv6 connections. The existing API on 3009 and the web proxy on 5182 returned readiness HTTP 503 with `database: down`. An earlier Homebrew PostgreSQL run returned `database "keyif_ai_rules" does not exist`. That result describes the Homebrew cluster. The database’s status in Docker remains unknown.
@@ -14,9 +23,9 @@ No database or volume was reset or deleted. No provider calls, production change
 
 TypeScript 5.9.3 reproduced **288 TS6059** cross-package `rootDir` diagnostics and **6 TS7016** missing `earcut` declaration diagnostics at both `6a0a8b6cd` and `4a19308eb`. The 294 reported messages matched exactly after normalizing checkout paths and source positions. The temporary baseline checkout did not have its own complete build outputs, so the comparison covers these two diagnostic families. Raw and normalized logs are in `/tmp/renoda-s1-browser-gate/tsc-*`.
 
-## Owner unblock and rerun
+## Reproduction commands
 
-Given the failed graceful Docker restart, save open work and restart macOS. Then run from the worktree root to start the existing containers in place:
+Run from the worktree root to start the existing containers in place:
 
 ```sh
 open -a Docker
