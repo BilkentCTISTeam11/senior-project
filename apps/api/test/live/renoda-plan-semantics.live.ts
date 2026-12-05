@@ -1107,7 +1107,7 @@ export async function s34ArmBC(item: S34Item, arm: 'B' | 'C', first: Reply | und
       }
     }
     if (clarified) finalReply = { calls: [], text: 'clarification requested' };
-    const ev = await evaluate(c, item.lang, built, finalReply, { issued: true, ...(parent ? { parent } : {}), modelAssessed: opts.verify });
+    const ev = await evaluate(c, item.lang, built, finalReply, { issued: true, ...(parent ? { parent } : {}), modelAssessed: opts.verify && Boolean(parent) }); // S4.0: mirrors chat.service (only corrected cards are model-assessed)
     const record = recordOf(item, arm, ev, t0, meterDelta(provider, from), { corrections, verifications, normalized: [...normalized] });
     if (arm === 'B' || corrections === 0) record.firstRoundCorrect = corrections === 0 && record.score.correct;
     record.diag = { ...record.diag!, ...(firstErrorCode ? { firstErrorCode } : {}), firstCard, ...(verdicts.verifier ? { firstVerdict: verdicts.verifier } : {}),

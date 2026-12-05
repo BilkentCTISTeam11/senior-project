@@ -5,6 +5,9 @@
  * Every rewrite is named in `applied` (provenance on the tool output), so it is never confused with a model or a semantic correction.
  */
 
+import type { SpatialDestination } from '@keyif/scene-engine';
+import { PlanProposalSchema, type PlanProposal } from '../propose/plan-proposal';
+
 type Descriptor = { category: string; selector: string };
 interface Clause { kind: string; ref?: string | undefined; [key: string]: unknown }
 interface ActionLike {
@@ -18,7 +21,7 @@ export interface RearrangeFields {
   addProductIds?: unknown; unsupported?: string[] | undefined; deferred?: string[] | undefined;
 }
 
-export const NORMALIZATIONS = ['EXCHANGE_REFERENCES_FILLED', 'LEGACY_MOVE_TO_ACTION'] as const;
+export const NORMALIZATIONS = ['EXCHANGE_REFERENCES_FILLED', 'LEGACY_MOVE_TO_ACTION', 'LEGACY_GROUP_TO_ACTIONS'] as const;
 export type Normalization = (typeof NORMALIZATIONS)[number];
 
 const sameDescriptor = (a: Descriptor, b: Descriptor) => a.category === b.category && a.selector === b.selector;
@@ -52,6 +55,26 @@ function legacyMoveToAction<T extends RearrangeFields>(fields: T): T | undefined
   const rest = { ...fields } as RearrangeFields;
   delete rest.moveTargets; delete rest.moveReference; delete rest.moveReferences; delete rest.destination;
   return { ...rest, actions: [{ target: { ...moveTargets[0]! }, mode: 'move', ...(references?.length ? { references: references.map((reference) => ({ ...reference })) } : {}), destination: destination.map((clause) => ({ ...clause })) }] } as T;
+}
+
+/**
+ * S4.0 (AI_ACTION_PLAN_EXECUTOR != off): a legacy targeted movement of SEVERAL resolved items with one structured destination (S3.4 S24: four items
+ * 40 cm south) becomes the authoritative plan: ONE action per resolved target (mode move), every action with the SAME destination, so the group is
+ * translated rigidly and the executor measures and orders every member. Item ids are the SERVER-resolved ones (never the model's), the keep list becomes
+ * keepItemIds, the user's own message and the chat-turn source bind the card exactly as for any plan card. The caller has already refused followUp,
+ * addProductIds, unverified free-text constraints, seating / variant requests and residual lists, so nothing is dropped. Returns undefined when the
+ * result is not a valid plan (the caller then keeps the legacy card path unchanged).
+ */
+export function legacyGroupToPlan(a: {
+  designId: string; designVersion: number; userRequest: string; source?: { conversationId: string; messageId: string } | undefined;
+  targetIds: readonly string[]; destination: readonly SpatialDestination[]; keepItemIds?: readonly string[] | undefined;
+}): PlanProposal | undefined {
+  const checked = PlanProposalSchema.safeParse({
+    designId: a.designId, designVersion: a.designVersion, userRequest: a.userRequest, ...(a.source ? { source: { ...a.source } } : {}),
+    actions: a.targetIds.map((targetId, index) => ({ id: `a${index + 1}`, targetId, mode: 'move', destination: a.destination.map((clause) => ({ ...clause })) })),
+    ...(a.keepItemIds?.length ? { keepItemIds: [...a.keepItemIds] } : {}),
+  });
+  return checked.success ? checked.data : undefined;
 }
 
 export function normalizeRearrange<T extends RearrangeFields>(fields: T): { fields: T; applied: Normalization[] } {

@@ -9664,6 +9664,7 @@
         "partialAsk": "Only part of your request could be met. Approve this exact preview to apply it as one step, or reject it to keep the room as it is.",
         "requirements": "Requirements: {{met}} met, {{unmet}} not met",
         "unsupported": "Not applied (could not be expressed): {{items}}",
+        "deferred": "Not part of this move (a separate step): {{items}}",
         "moved": "Moved {{distance}}",
         "unchanged": "Stayed in place",
         "mode": {

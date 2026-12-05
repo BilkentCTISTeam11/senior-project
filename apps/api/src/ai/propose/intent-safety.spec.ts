@@ -409,3 +409,29 @@ describe('S1.4 canonical destination: the analysers only VETO', () => {
     expect(assess("Don't move the chair, move the table closer", closer, false).recovery?.reason).toBe('PROHIBITED_BY_USER');
   });
 });
+
+describe('S4.0 scope of a keep cue: the remainder protects, a named item prohibits', () => {
+  it.each([
+    'Move the lamp 30 cm south; leave the rest of the room alone.',
+    'Move the lamp south and keep everything else where it is.',
+    "Move the lamp south, don't touch anything else.",
+    'Lambayı güneye taşı; geri kalan her şey olduğu yerde kalsın.',
+    'Lambayı güneye taşı, başka hiçbir şeye dokunma.',
+  ])('generic keep is a keepRest, not a noMove on the target: %s', (brief) => {
+    const a = analyseBrief(brief);
+    expect(a.keepRest).toBe(true);
+    expect(a.keep).toBe(false);
+    expect(a.prohibitions).toEqual([]);
+    expect(primeIntentSafety({}, brief)).toMatchObject({ keepRest: true, keep: false, prohibitions: [] });
+  });
+  it.each([
+    "Don't move the lamp.", 'Move the lamp south but leave it where it is.', 'Leave everything alone.', 'Keep the other armchair where it is.', 'Lambayı taşıma.',
+  ])('a keep of a named item is unchanged: %s', (brief) => {
+    const a = analyseBrief(brief);
+    expect(a.keepRest).toBe(false);
+    expect(a.keep).toBe(true);
+  });
+  it('"geri kalan" is a scope, not the direction backward', () => {
+    expect(positivesOf('Lambayı güneye taşı; geri kalan her şey olduğu yerde kalsın.')).not.toContain('direction:backward');
+  });
+});

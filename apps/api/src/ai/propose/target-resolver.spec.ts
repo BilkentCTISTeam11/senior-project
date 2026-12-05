@@ -62,6 +62,14 @@ describe('resolveTargets (server-side referent resolution)', () => {
     expect(resolveTargets(ctx(), [{ category: 'kanepe', selector: 'only' }])).toEqual({ ok: true, itemIds: ['s1'] });
     expect(resolveTargets(ctx(), [{ category: 'kanepe', selector: 'nearest_door' }])).toEqual({ ok: true, itemIds: ['s1'] });
   });
+  it('S4.0 groupCue (opt-in): `all` over several items needs a group word in the USER message, else ITEM_AMBIGUOUS with the candidates', () => {
+    const all = [{ category: 'berjer', selector: 'all' as const }];
+    const ask = resolveTargets(ctx(), all, { groupCue: { userRequest: 'Berjeri biraz sağa al.' } });
+    expect(ask).toMatchObject({ ok: false, error: 'ITEM_AMBIGUOUS', reason: 'SEVERAL', category: 'berjer', selector: 'all' });
+    expect(resolveTargets(ctx(), all, { groupCue: { userRequest: undefined } })).toMatchObject({ ok: false, error: 'ITEM_AMBIGUOUS' });
+    expect(resolveTargets(ctx(), all, { groupCue: { userRequest: 'Move both armchairs right.' } })).toEqual({ ok: true, itemIds: ['s2-1', 's2-2'] });
+    expect(resolveTargets(ctx(), all)).toEqual({ ok: true, itemIds: ['s2-1', 's2-2'] }); // without the option nothing changes
+  });
   it('"all" takes every item of the category; targets are deduplicated and bounded', () => {
     expect(resolveTargets(ctx(), [{ category: 'berjer', selector: 'all' }, { category: 'berjer', selector: 'nearest_door' }])).toEqual({ ok: true, itemIds: ['s2-1', 's2-2'] });
     const many = Array.from({ length: 9 }, (_, n) => item(`c${n}`, 'arm', n * 0.5, 1));

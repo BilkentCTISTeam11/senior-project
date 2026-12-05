@@ -2,6 +2,7 @@ import { openingFrameFootprint, wallsOf } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument } from '@keyif/scene-schema';
 import type { InteractionView } from './interaction-context';
 import { MOVE_ITEM_IDS_MAX } from './targeted-move';
+import { CATEGORY_TREE } from './vocabulary';
 
 /**
  * AI-29 targeted move, step 0: which existing item does the user mean? The chat model used to pick an itemId out of a list; two identical
@@ -161,12 +162,97 @@ function resolveOtherTarget(ctx: ResolveContext, descriptor: { category: string 
   return resolveDescriptor(ctx, { category, selector: 'other' }, new Set(anchors.map((i) => i.id)));
 }
 
-/** All targets, deduplicated and bounded; the first failure wins (the assistant asks about that one). */
-export function resolveTargets(ctx: ResolveContext, targets: readonly TargetDescriptor[]): Resolved {
+/**
+ * S4.0 group cue, BOUND TO THE TARGET: `selector: 'all'` (or several ids of one category) means SEVERAL items only when the USER's own words put a
+ * quantifier on that category's noun. The model's descriptor, note and any quantifier elsewhere in the sentence ("..., all good", "near all windows",
+ * "each time", "the two metres") never count. The user text is tokenised (lower case, Turkish letters folded, so "İKİSİNİ" = "ikisini"); the category
+ * is located by its mention (TR label words and slug segments, plus the EN aliases below; a token matches by prefix so inflection works:
+ * berjerleri, armchairs). Rule, closed and small:
+ *   - BEFORE the noun, at most two tokens away ("both armchairs", "all the armchairs", "tüm berjerleri"): all, both, every, each, tüm, bütün; and the
+ *     count word two / iki only directly in front ("the two armchairs");
+ *   - AFTER the noun, at most two tokens away: both, hepsi*, ikisi* ("berjerlerin ikisini de", "the armchairs, both").
+ * "all the way" and "each other" are idioms. Deliberately NOT cues: together / birlikte / hep (adverbs that bind to the whole sentence) and plural
+ * morphology without a quantifier ("berjerleri sağa al"): those clarify. No mention of the category found in the user text: fail closed (ask).
+ */
+const fold = (text: string) => text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ş/g, 's').replace(/ç/g, 'c').replace(/ö/g, 'o').normalize('NFD').replace(/[̀-ͯ]/g, '');
+const tokensOf = (text: string) => fold(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** EN nouns per category slug (prefix match). TR words come from the category label and slug themselves. */
+const EN_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  berjer: ['armchair', 'wingchair'], koltuk: ['armchair', 'sofa', 'couch'], kanepe: ['sofa', 'couch', 'settee'], puf: ['pouf', 'ottoman', 'footstool'], sehpa: ['table', 'coffee'], 'yan-sehpa': ['table', 'side'],
+  'yemek-masasi': ['table'], 'calisma-masasi': ['desk', 'table'], sandalye: ['chair'], 'misafir-sandalyesi': ['chair'], tabure: ['stool'], yatak: ['bed'], komodin: ['nightstand', 'bedside'],
+  gardirop: ['wardrobe'], kitaplik: ['bookcase', 'bookshelf', 'shelf', 'shelves'], 'duvar-rafi': ['shelf', 'shelves'], 'tv-unitesi': ['tv', 'television', 'unit'], dolap: ['cabinet', 'cupboard'],
+  lambader: ['lamp'], 'masa-lambasi': ['lamp'], hali: ['rug', 'carpet'], perde: ['curtain'], ayna: ['mirror'], tablo: ['painting', 'picture'], bitki: ['plant'], televizyon: ['tv', 'television'],
+  buzdolabi: ['fridge', 'refrigerator'], petek: ['radiator'], kapi: ['door'], pencere: ['window'],
+};
+const BEFORE = new Set(['all', 'both', 'every', 'each']);
+const AFTER = new Set(['both']);
+const stemOf = (word: string) => (word.length >= 5 ? word.slice(0, -1) : word);
+function mentionStems(category: string): string[] {
+  const label = CATEGORY_TREE[category]?.[1] ?? '';
+  const words = [...category.split('-'), ...tokensOf(label)].filter((w) => w.length >= 3 && !['ve', 'ev'].includes(w));
+  return [...new Set([...words.map(stemOf), ...(EN_ALIASES[category] ?? [])])];
+}
+const isNoun = (token: string, stems: readonly string[]) => stems.some((stem) => token.startsWith(stem));
+const isBeforeCue = (tokens: readonly string[], i: number) => {
+  const t = tokens[i]!;
+  if (t === 'all') return tokens[i + 1] !== 'the' || tokens[i + 2] !== 'way';
+  if (t === 'each') return tokens[i + 1] !== 'other';
+  return BEFORE.has(t) || t.startsWith('tum') || t.startsWith('butun');
+};
+const isAfterCue = (t: string) => AFTER.has(t) || t.startsWith('hepsi') || t.startsWith('ikisi');
+/** True when the user text mentions the category at all (an enumeration of different categories needs each one named). */
+export function mentionsCategory(userRequest: string | undefined, category: string): boolean {
+  if (!userRequest) return false;
+  const stems = mentionStems(category.trim().toLowerCase());
+  return tokensOf(userRequest).some((token) => isNoun(token, stems));
+}
+/** True when a group quantifier of the closed set is attached to the mention of `category` in the user text. */
+export function groupCueFor(userRequest: string | undefined, category: string): boolean {
+  if (!userRequest) return false;
+  const stems = mentionStems(category.trim().toLowerCase());
+  const tokens = tokensOf(userRequest);
+  return tokens.some((token, n) => {
+    if (!isNoun(token, stems)) return false;
+    for (let back = 1; back <= 3 && n - back >= 0; back++) {
+      const i = n - back;
+      if (isBeforeCue(tokens, i) && back <= 3) return true;
+      if ((tokens[i] === 'two' || tokens[i] === 'iki') && back === 1) return true;
+    }
+    return [1, 2].some((ahead) => tokens[n + ahead] !== undefined && isAfterCue(tokens[n + ahead]!));
+  });
+}
+
+/**
+ * S4.0 (moveItemIds without descriptors): several ids are a group only when the user's words say so. Ids of one category need a group cue bound to that
+ * category; every category present (an enumeration) must be named in the user text. Otherwise ITEM_AMBIGUOUS with the candidates.
+ */
+export function idsGroupFailure(ctx: ResolveContext, ids: readonly string[], userRequest: string | undefined): ResolveFailure | undefined {
+  const byCategory = new Map<string, string[]>();
+  for (const id of ids) {
+    const item = ctx.items.find((i) => i.id === id);
+    const category = (item && ctx.categoryOf(item)) ?? '';
+    byCategory.set(category, [...(byCategory.get(category) ?? []), id]);
+  }
+  for (const [category, members] of byCategory) {
+    const ok = category !== '' && (members.length > 1 ? groupCueFor(userRequest, category) : mentionsCategory(userRequest, category));
+    if (!ok) return { error: 'ITEM_AMBIGUOUS', reason: 'SEVERAL', category, selector: 'moveItemIds', candidates: members.map((id) => view(ctx, ctx.items.find((i) => i.id === id)!)) };
+  }
+  return undefined;
+}
+
+/**
+ * All targets, deduplicated and bounded; the first failure wins (the assistant asks about that one).
+ * `options.groupCue` (S4.0, opt-in): a descriptor `all` that resolves to MORE than one item is a group request only when the user's own words say
+ * so (`hasGroupCue`); otherwise it is ITEM_AMBIGUOUS with the candidates and never a card. Without a user message the cue cannot be shown: ask.
+ */
+export function resolveTargets(ctx: ResolveContext, targets: readonly TargetDescriptor[], options: { groupCue?: { userRequest: string | undefined } } = {}): Resolved {
   const ids: string[] = [];
   for (const target of targets) {
     const one = target.selector === 'other' ? resolveOtherTarget(ctx, target) : resolveDescriptor(ctx, target);
     if (!one.ok) return one;
+    if (options.groupCue && target.selector === 'all' && one.itemIds.length > 1 && !groupCueFor(options.groupCue.userRequest, target.category)) {
+      return { ok: false, error: 'ITEM_AMBIGUOUS', reason: 'SEVERAL', category: target.category.trim().toLowerCase(), selector: 'all', candidates: one.itemIds.map((id) => view(ctx, ctx.items.find((i) => i.id === id)!)) };
+    }
     for (const id of one.itemIds) if (!ids.includes(id)) ids.push(id);
   }
   return ids.length > MOVE_ITEM_IDS_MAX ? { ok: false, error: 'TOO_MANY_TARGETS' } : { ok: true, itemIds: ids };

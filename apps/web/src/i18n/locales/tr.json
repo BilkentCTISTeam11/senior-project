@@ -9657,6 +9657,7 @@
         "partialAsk": "İsteğinin yalnızca bir kısmı karşılanabildi. Bu önizlemeyi tek adım olarak uygulamak için onayla, odayı olduğu gibi bırakmak için reddet.",
         "requirements": "Koşullar: {{met}} sağlandı, {{unmet}} sağlanamadı",
         "unsupported": "Uygulanmadı (ifade edilemedi): {{items}}",
+        "deferred": "Bu taşımaya dahil değil (ayrı bir adım): {{items}}",
         "moved": "{{distance}} taşındı",
         "unchanged": "Yerinde kaldı",
         "mode": {

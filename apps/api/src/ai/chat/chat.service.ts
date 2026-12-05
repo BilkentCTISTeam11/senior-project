@@ -605,7 +605,11 @@ export class ChatService {
           if (candidate && !output.is_error) {
             const toolParent = planAttempt && !rejectedPlanAttempt && semantic?.turn.toolScope && semantic.turn.toolAttemptId
               ? recoveryParentOf(semantic.turn.toolScope, semantic.turn.toolAttemptId, planAttempt) : undefined;
-            pendingPlanCard = planAttempt ? storePlanCard(planAttempt, rearranged?.note, rejectedPlanAttempt ?? toolParent, Boolean(semantic?.verify)) : undefined;
+            // S4.0: a verifier PASS adds no deterministic evidence and must not downgrade it. Only a card whose content came from a model correction
+            // (a parent attempt) is stored as model-assessed; a first-attempt card keeps the deterministic attribution of its own numbers/directions
+            // (still model_attributed wherever the deterministic rule cannot bind them). Corrected cards remain approval-gated (S3.3).
+            const parentAttempt = rejectedPlanAttempt ?? toolParent;
+            pendingPlanCard = planAttempt ? storePlanCard(planAttempt, rearranged?.note, parentAttempt, Boolean(semantic?.verify) && Boolean(parentAttempt)) : undefined;
             if (!pendingPlanCard) output = { content: untrustedData({ error: 'PLAN_CARD_NOT_ISSUED' }), is_error: true };
           }
           results.push({ type: 'tool_result', tool_use_id: call.id, content: output.content, ...(output.is_error ? { is_error: true } : {}) });

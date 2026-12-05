@@ -31,6 +31,16 @@ export const semanticSceneOf = (content: string): SemanticSceneIdentity | undefi
   } catch { return undefined; }
 };
 
+/** Scene items that no target is or rides on (a child follows its parent), in scene order. */
+export function restOfScene(scene: SemanticSceneIdentity, targetIds: readonly string[]): string[] {
+  const moving = new Set(targetIds);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const item of scene.items) if (!moving.has(item.itemId) && item.parentItemId !== undefined && moving.has(item.parentItemId)) { moving.add(item.itemId); grew = true; }
+  }
+  return scene.items.filter(item => !moving.has(item.itemId)).map(item => item.itemId);
+}
+
 /** The extraction request contains the stored user text and the owner-checked scene only. */
 export async function assessCard(
   userText: string, card: Extract<Placement, { kind: 'rearrange' }>, scene: SemanticSceneIdentity,
@@ -50,8 +60,10 @@ export async function assessCard(
   } });
   const keepItemIds = card.planProposal?.keepItemIds ?? card.keepItemIds;
   const targets = card.planProposal?.actions.map(action => action.targetId) ?? card.moveItemIds ?? [];
-  const observed = observedIntentFromPlacement(card, targets.flatMap(targetId =>
-    primeIntentSafety({ keepItemIds }, userText).prohibitions.map(constraint => ({ targetId, constraint }))));
+  const safety = primeIntentSafety({ keepItemIds }, userText);
+  const observed = observedIntentFromPlacement(card, targets.flatMap(targetId => safety.prohibitions.map(constraint => ({ targetId, constraint }))));
+  // S4.0: "the rest of the room" is kept by the server's ledger (plan-proposal): every scene item no target moves or carries.
+  if (safety.keepRest) observed.restKeepItemIds = restOfScene(scene, targets);
   const verdict = compareSemanticIntent(expected, observed);
   const original = remembered.expected ? compareSemanticIntent(remembered.expected, observed) : undefined;
   if (!remembered.expected && expected.ok) remembered.expected = expected;

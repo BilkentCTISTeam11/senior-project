@@ -673,6 +673,40 @@ describe('coordinated plan card persistence', () => {
     }
   });
 
+  it.each([false, true])('S4.0: a verifier PASS on a first-attempt card does not mark it model-assessed; a corrected card is (corrected=%s)', async (correctedTurn) => {
+    const instruction = 'Move the chair 20 cm west.';
+    const good: PlanProposal = { ...proposal, userRequest: instruction, deferred: undefined };
+    const wrong = structuredClone(good);
+    wrong.actions[0]!.destination = [{ kind: 'displacement', direction: 'east', frame: 'world', distanceM: 0.2 }];
+    const h = planTurn();
+    h.ai.streamChat.mockReset();
+    h.tools.execute.mockReset();
+    const asCard = (planProposal: PlanProposal) => {
+      const placement = { designId: card.id, kind: 'rearrange' as const, designVersion: 8, products: [], note: instruction, planProposal };
+      return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
+    };
+    const context = { content: untrustedData({ designId: card.id, designVersion: 8, itemCount: 1, items: [{ itemId: 'chair', category: 'sandalye' }] }) };
+    const extraction = result([text(JSON.stringify({
+      moves: [{ targetId: 'chair', mode: 'move', quote: 'Move the chair 20 cm west', clauses: [{ destination: { kind: 'displacement', direction: 'west', frame: 'world', distanceM: 0.2 }, quote: '20 cm west' }] }],
+      keep: [], prohibitions: [], residuals: [], unknowns: [],
+    }))]);
+    if (correctedTurn) {
+      h.tools.execute.mockResolvedValueOnce(asCard(wrong)).mockResolvedValueOnce(context).mockResolvedValueOnce(asCard(good)).mockResolvedValueOnce(context);
+      h.ai.streamChat.mockResolvedValueOnce(result([call('initial', 'propose_rearrange')], 'tool_use')).mockResolvedValueOnce(extraction)
+        .mockResolvedValueOnce(result([call('correction', 'propose_rearrange')], 'tool_use')).mockResolvedValueOnce(extraction).mockResolvedValueOnce(result());
+    } else {
+      h.tools.execute.mockResolvedValueOnce(asCard(good)).mockResolvedValueOnce(context);
+      h.ai.streamChat.mockResolvedValueOnce(result([call('initial', 'propose_rearrange')], 'tool_use')).mockResolvedValueOnce(extraction).mockResolvedValueOnce(result());
+    }
+    vi.stubEnv('AI_SEMANTIC_CORRECTION', 'on');
+    try { await h.service.send('u', conversationId, { text: instruction, designId: card.id }, h.emit, h.abort.signal); }
+    finally { vi.unstubAllEnvs(); }
+    const emitted = h.events.find(event => event.event === 'placement') as { data: { planProposal: { source: Record<string, unknown> } } } | undefined;
+    expect(emitted).toBeDefined();
+    if (correctedTurn) expect(emitted!.data.planProposal.source).toMatchObject({ semanticAssessment: 'model_attributed', parentAttemptId: idOf(2) });
+    else { expect(emitted!.data.planProposal.source.semanticAssessment).toBeUndefined(); expect(emitted!.data.planProposal.source.parentAttemptId).toBeUndefined(); }
+  });
+
   it('streams and restores the same persisted card identity without replaying server metadata to the provider', async () => {
     const h = planTurn();
     await h.send();

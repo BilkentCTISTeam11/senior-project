@@ -22,6 +22,7 @@ export const planProposalSchema = z.object({
   /** S3.1: what the model will do with another tool or turn; carried to the server as a residual, never dropped. */
   deferred: z.array(z.string().min(1).max(120)).min(1).max(4).optional(), keepItemIds: planIds.min(1).optional(),
 }).strict();
+export interface PlanResidualView { text: string; status: 'unsupported' | 'deferred' }
 export interface PlanClauseView { kind: string; ref?: string; other?: string; direction?: string; distanceM?: number }
 export interface PlanActionView {
   actionId: string; targetId: string; name: string; mode: 'move' | 'achieve' | 'maintain';
@@ -35,7 +36,11 @@ export interface PlanView {
   outcome?: string; applicable?: boolean; requiresApproval?: boolean;
   actions: PlanActionView[];
   requirements: { id: string; predicate: string; status: string; actionId: string }[];
-  unsupported: string[];
+  /**
+   * S4.0: what the plan does NOT do, one canonical list (the card's `unsupported` + `deferred` and the server's `residual`, merged by wording).
+   * `unsupported` = no tool can do it; `deferred` = a separate step (an existing tool) outside this card. Never satisfied, never dropped.
+   */
+  residual: PlanResidualView[];
   /** i18n key of the reason a plan did not (fully) apply; absent for a satisfied plan. */
   reasonKey?: string;
 }
@@ -84,11 +89,28 @@ export function itemNamer(scene: SceneDocument | null | undefined, products: Rec
   };
 }
 
+/** Same folding as the server's `propose/residuals.ts` `residualKey` (case, diacritics, Turkish dotless i, punctuation, spacing). */
+const residualKey = (text: string): string => text.normalize('NFD').replace(/\p{M}+/gu, '').replace(/ı/g, 'i').replace(/İ/g, 'i').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/** Merge residual rows by exact folded wording: the first text is shown, `unsupported` wins when both categories name it. Paraphrases stay separate rows. */
+export function mergeResidualViews(...groups: readonly (readonly PlanResidualView[])[]): PlanResidualView[] {
+  const out: PlanResidualView[] = [];
+  const at = new Map<string, number>();
+  for (const row of groups.flat()) {
+    const key = residualKey(row.text);
+    if (!key) continue;
+    const index = at.get(key);
+    if (index === undefined) { at.set(key, out.length); out.push({ text: row.text, status: row.status }); }
+    else if (row.status === 'unsupported') out[index] = { text: out[index]!.text, status: 'unsupported' };
+  }
+  return out;
+}
+
 /** What the card asks for, before any response. */
 export function requestedPlanView(plan: PlanProposalWire, nameOf: (id: string) => string): PlanView {
   return {
     actions: plan.actions.map((action) => ({ actionId: action.id, targetId: action.targetId, name: nameOf(action.targetId), mode: action.mode, destination: action.destination.map((clause) => clauseOf(clause, nameOf)) })),
-    requirements: [], unsupported: [...(plan.unsupported ?? [])],
+    requirements: [], residual: mergeResidualViews((plan.unsupported ?? []).map((text) => ({ text, status: 'unsupported' as const })), (plan.deferred ?? []).map((text) => ({ text, status: 'deferred' as const }))),
   };
 }
 
@@ -104,8 +126,8 @@ export function reportedPlanView(plan: PlanProposalWire, report: AiPlanReport, n
       return reported ? { ...action, status: reported.status, effect: reported.effect, movedM: reported.movedM } : action;
     }),
     requirements: report.actions.flatMap((action) => action.requirements.filter((r) => r.source !== 'keep' && r.source !== 'prohibition').map((r) => ({ id: r.id, predicate: r.predicate, status: r.status, actionId: action.actionId }))),
-    // S3.1: what the plan did not do (never satisfied) is shown with the unsupported text of the card, once each: "<text> (unsupported|deferred)".
-    unsupported: [...new Set([...base.unsupported, ...(report.residual ?? []).map((r) => `${r.text} (${r.status})`)])],
+    // S4.0: what the plan did not do (never satisfied): the card's own residuals and the server's report, ONE row per requirement.
+    residual: mergeResidualViews(base.residual, (report.residual ?? []).map((r) => ({ text: r.text, status: r.status }))),
     ...(satisfied && report.applicable ? {} : { reasonKey: planReasonKey(report) }),
   };
 }

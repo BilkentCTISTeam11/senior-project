@@ -12,6 +12,7 @@ import { exchangeMovementView, isOriginalPoseClause, lowerOriginalPose, Original
 import { attributeActions, type ActionAttribution } from './quantity-attribution';
 import { graphEntitiesOf } from './relation-graph';
 import { canonicalReferenceIds, MOVE_ITEM_IDS_MAX, targetedMoveIds } from './targeted-move';
+import { canonicalResiduals, type Residual } from './residuals';
 import { planQuantityCheck } from './semantic-contract';
 import type { PlanReport } from './propose.types';
 
@@ -91,7 +92,7 @@ export interface BuiltServerPlan {
   modes: ReadonlyMap<string, PlanActionMode>;
   hasUnsupported: boolean;
   /** S3.1: requirements the plan does not do (unsupported / deferred). They never enter the ActionPlan; they cap the outcome at 'partial'. */
-  residual: readonly { text: string; status: 'unsupported' | 'deferred' }[];
+  residual: readonly Residual[];
   /** S3.1: per action, whose number / direction it is (`source_verified` only when it cannot be wrong). */
   attribution: ReadonlyMap<string, ActionAttribution>;
   /** S3.1: some number or direction was attributed by the model: the plan needs the user's approval. */
@@ -192,14 +193,19 @@ export function buildServerPlan(args: {
   const authority: { id: string; intent: AuthoritativeIntent }[] = [];
   const actions: object[] = [];
   const modes = new Map<string, PlanActionMode>();
+  const travelling = targetedMoveIds(baseline.items, proposal.actions.map(a => a.targetId)) ?? new Set<string>();
+  const restItemIds = baseline.items.filter(i => !travelling.has(i.id)).map(i => i.id);
   for (const action of proposal.actions) {
     const request = {
       brief: proposal.userRequest, userRequest: proposal.userRequest, moveItemIds: [action.targetId], canonicalDestination: lowered.get(action.id)!, movementMode: action.mode,
       ...(proposal.keepItemIds?.length ? { keepItemIds: proposal.keepItemIds } : {}),
     };
     const safety = primeIntentSafety(request, proposal.userRequest);
+    // S4.0: "leave the rest of the room alone" is a keep of every item NO action moves (or carries): the same keep rows an explicit keepTargets list
+    // produces, checked pose-exact on the final scene. It is not a prohibition of the requested targets (the safety state above holds none for it).
+    const withRest = safety.keepRest ? { ...request, keepItemIds: [...new Set([...(proposal.keepItemIds ?? []), ...restItemIds])] } : request;
     // The movement mode lives on the canonical requirement rows (set by the server from the proposal's `mode`, never a client row field).
-    const intent: AuthoritativeIntent = authoritativeIntentOf(request, safety.prohibitions);
+    const intent: AuthoritativeIntent = authoritativeIntentOf(withRest, safety.prohibitions);
     authority.push({ id: action.id, intent });
     modes.set(action.id, action.mode);
     // A move action binds only its clause rows; keep and prohibition rows stay in the ledger and are checked from there.
@@ -211,10 +217,7 @@ export function buildServerPlan(args: {
   }
   // S3.1: unsupported / deferred requirements are RESIDUAL: they never enter the executable plan (a residual used to refuse the whole plan),
   // they are carried to the report and cap the outcome at 'partial' (never satisfied, never dropped).
-  const residual = [
-    ...(proposal.unsupported ?? []).map(text => ({ text, status: 'unsupported' as const })),
-    ...(proposal.deferred ?? []).map(text => ({ text, status: 'deferred' as const })),
-  ];
+  const residual = canonicalResiduals(proposal);
 
   const targets = proposal.actions.map(a => a.targetId);
   const scope = targetedMoveIds(baseline.items, targets) ?? new Set<string>();

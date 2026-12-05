@@ -112,7 +112,7 @@ export const PlanReportSchema = z.object({
     /** S3.1: whose number / direction this is. Absent on older receipts and on flag-off reports. */
     attribution: z.object({ quantity: z.enum(ATTRIBUTION_STATUSES), direction: z.enum(ATTRIBUTION_STATUSES) }).strict().optional(),
   }).strict()).max(8),
-  /** S3.1: parts of the request this card does NOT do. `unsupported` = cannot be expressed; `deferred` = the model will do it with another tool. Never satisfied, never dropped. */
+  /** S3.1 / S4.0: parts of the request this card does NOT do (canonical form: propose/residuals.ts). `unsupported` = no tool can do it; `deferred` = an existing tool does it in a separate step (wall colour). Never satisfied, never dropped. */
   residual: z.array(z.object({ text: z.string().max(120), status: z.enum(['unsupported', 'deferred']) }).strict()).max(8).optional(),
   /** S3.1: the failure taxonomy (a closed category list), also for refusals. */
   failures: z.array(PlanFailureSchema).max(PLAN_FAILURES_MAX).optional(),

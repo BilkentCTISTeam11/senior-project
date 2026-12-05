@@ -5,6 +5,7 @@ import type { AiRequest } from '../ai.types';
 import type { InteractionDigest, InteractionOperation } from '../propose/interaction-context';
 import type { PlanFailure } from '../propose/plan-failures';
 import { PLAN_ACTIONS_MAX, PLAN_MODES, PLAN_USER_REQUEST_MAX, PlanProposalSchema, type PlanActionMode, type PlanProposalAction } from '../propose/plan-proposal';
+import { canonicalResiduals, matchResiduals, mergeResiduals, residualKey, strongerStatus, type Residual } from '../propose/residuals';
 import { QUANTITY_TOLERANCE_M } from '../propose/semantic-contract';
 import { canonicalOfHint, canonicalReferenceIds } from '../propose/targeted-move';
 import { providerSchema } from '../provider-schema';
@@ -72,10 +73,8 @@ export type SemanticExtractionGenerator = (request: SemanticExtractionRequest) =
 export interface SemanticIssue extends PlanFailure {
   disposition: 'recoverable' | 'terminal';
 }
-export interface SemanticResidual {
-  status: 'unsupported' | 'deferred';
-  text: string;
-}
+/** The canonical residual of `propose/residuals.ts` (one representation for the card, the ledger, the verifier and the editor). */
+export type SemanticResidual = Residual;
 type SceneBinding = Pick<SemanticSceneIdentity, 'designId' | 'designVersion'> & {
   items: readonly Pick<SemanticSceneItem, 'itemId' | 'parentItemId'>[];
 };
@@ -104,6 +103,11 @@ export interface ObservedSemanticIntent extends Pick<SemanticSceneIdentity, 'des
   source: 'plan' | 'legacy' | 'none' | 'other';
   moves: readonly SemanticMove[];
   keepItemIds: readonly string[];
+  /**
+   * S4.0: items the SERVER protects because the user's message keeps "the rest" / "everything else" in place (`BriefAnalysis.keepRest`). They are
+   * the ledger's keep rows for every non-target item: they satisfy an extracted keep of the same item, and are never a novel guard.
+   */
+  restKeepItemIds?: readonly string[];
   prohibitions?: readonly ScopedSemanticProhibition[];
   residuals: readonly SemanticResidual[];
   issues?: readonly SemanticIssue[];
@@ -124,7 +128,8 @@ Between names two distinct items. A position swap is two move entries, each with
 Convert explicit distances to metres and bind each number to its own clause. Use view for left/right/forward/backward, world for cardinal directions, and reference for toward/away.
 Use displacement toward/away for a specified change in distance, distance for a specified final separation, and the stated qualitative amount where applicable.
 Use lastApplied only for a clear reference to the last applied move. Never choose among ambiguous items or invent a destination, amount, or direction.
-Use residuals for every explicit requirement outside canonical movement: deferred for a separate tool operation (e.g. wall paint), unsupported for a spatial requirement this contract cannot represent.
+Use residuals for every explicit requirement outside canonical movement: deferred only for an operation an existing tool performs (changing the colour of walls with the wall-colour tool), unsupported for everything no tool can do (wallpaper, tile, floor or ceiling finishes, a spatial requirement this contract cannot represent). Quote the user's own words for it; do not paraphrase.
+A keep that covers "the rest of the room" or "everything else" is one keep row per scene item that no move names, never a prohibition with targetId null.
 Use unknowns for unclear scope, references, constraints, or any portion you cannot interpret confidently, including text with no assessable request.
 For every quote, copy a nonblank contiguous substring of the original userText verbatim, in its original language, casing, punctuation, and spacing. Quote the words that support this specific row, not scene labels or a paraphrase.
 List every requirement, including those outside rearrangement. Do not propose or execute anything.`;
@@ -301,10 +306,7 @@ export function observedIntentFromPlacement(placement: Placement | undefined, pr
     if (legacyRefs && plan.actions.some(move => !sameIds(referenceIdsOf(move.destination), legacyRefs))) conflict('moveReferenceItemIds');
     return {
       ...base, designId, designVersion: plan.designVersion, source: 'plan', moves: plan.actions, keepItemIds: plan.keepItemIds ?? [], issues,
-      residuals: [
-        ...(plan.unsupported ?? []).map(text => ({ status: 'unsupported' as const, text })),
-        ...(plan.deferred ?? []).map(text => ({ status: 'deferred' as const, text })),
-      ],
+      residuals: canonicalResiduals(plan),
     };
   }
 
@@ -316,17 +318,6 @@ export function observedIntentFromPlacement(placement: Placement | undefined, pr
     })),
     keepItemIds: placement.keepItemIds ?? [],
   };
-}
-
-const residualKey = ({ text, status }: SemanticResidual) => JSON.stringify([text.trim(), status]);
-
-function collectResiduals(...groups: readonly (readonly SemanticResidual[])[]): SemanticResidual[] {
-  const entries = new Map<string, SemanticResidual>();
-  for (const row of groups.flat()) {
-    const key = residualKey(row);
-    if (!entries.has(key)) entries.set(key, row);
-  }
-  return [...entries.values()];
 }
 
 const keepAsProhibition = (targetId: string): ScopedSemanticProhibition => ({ targetId, constraint: { kind: 'noMove' } });
@@ -402,25 +393,32 @@ function compareClauses(expected: SemanticExtraction['moves'][number], actual: S
 export function compareSemanticIntent(extraction: SemanticExtractionResult, observed: ObservedSemanticIntent,
   previous?: Pick<SemanticAssessment, 'residuals'>): SemanticAssessment {
   const issues = [...(observed.issues ?? [])];
-  const requiredResiduals = collectResiduals(extraction.residuals, previous?.residuals ?? []);
-  const residuals = collectResiduals(requiredResiduals, observed.residuals);
-  const residualStatuses = new Map<string, SemanticResidual['status']>();
-  for (const [index, { status, text }] of residuals.entries()) {
-    const key = text.trim();
-    const earlier = residualStatuses.get(key);
-    if (earlier !== undefined && earlier !== status) issues.push(issue('terminal', 'contradiction', 'SEMANTIC_RESIDUAL_STATUS_CONFLICT', { requirementId: `residuals.${index}` }));
-    residualStatuses.set(key, status);
+  // S4.0: a residual is identified by the requirement it names, not by its category or exact wording (see propose/residuals.ts).
+  const required = mergeResiduals([...extraction.residuals, ...(previous?.residuals ?? [])]);
+  const cardRows = observed.residuals;
+  // A card that lists one requirement under BOTH categories contradicts itself (the exact same words, two statuses).
+  const byKey = new Map<string, Residual['status']>();
+  for (const [index, row] of cardRows.entries()) {
+    const earlier = byKey.get(residualKey(row.text));
+    if (earlier !== undefined && earlier !== row.status) issues.push(issue('terminal', 'contradiction', 'SEMANTIC_RESIDUAL_STATUS_CONFLICT', { requirementId: `candidateResiduals.${index}` }));
+    byKey.set(residualKey(row.text), row.status);
   }
-  const observedResidualKeys = new Set(observed.residuals.map(residualKey));
-  const requiredResidualKeys = new Set(requiredResiduals.map(residualKey));
-  for (const [index, row] of requiredResiduals.entries()) {
-    if (!observedResidualKeys.has(residualKey(row))) issues.push(issue('recoverable', 'missing_requirement', 'SEMANTIC_RESIDUAL_MISSING', { requirementId: `residuals.${index}` }));
+  const match = matchResiduals(required, cardRows);
+  for (const index of match.missing) issues.push(issue('recoverable', 'missing_requirement', 'SEMANTIC_RESIDUAL_MISSING', { requirementId: `residuals.${index}` }));
+  // A card that promises a separate tool step (`deferred`) for something the extraction says no tool can do (`unsupported`) overclaims: not silent.
+  for (const [index, hits] of match.paired) {
+    if (hits.length && required[index]!.status === 'unsupported' && cardRows[hits[0]!]!.status === 'deferred') {
+      issues.push(issue('recoverable', 'contradiction', 'SEMANTIC_RESIDUAL_STATUS_MISMATCH', { requirementId: `residuals.${index}` }));
+    }
   }
+  // The assessed list: every required requirement (category reconciled with the card's, the stronger claim wins), then card rows nobody asked for.
+  const residuals: SemanticResidual[] = required.map((row, index) => ({
+    text: row.text, status: (match.paired.get(index) ?? []).reduce((acc, j) => strongerStatus(acc, cardRows[j]!.status), row.status),
+  }));
+  for (const index of match.unmatched) residuals.push({ text: cardRows[index]!.text, status: cardRows[index]!.status });
   if (extraction.ok) {
     if (emptyExtraction(extraction.intent)) issues.push(issue('terminal', 'missing_requirement', 'SEMANTIC_EXTRACTION_EMPTY'));
-    for (const [index, row] of observed.residuals.entries()) {
-      if (!requiredResidualKeys.has(residualKey(row))) issues.push(issue('recoverable', 'missing_requirement', 'SEMANTIC_RESIDUAL_UNMATCHED', { requirementId: `candidateResiduals.${index}` }));
-    }
+    for (const index of match.unmatched) issues.push(issue('recoverable', 'missing_requirement', 'SEMANTIC_RESIDUAL_UNMATCHED', { requirementId: `candidateResiduals.${index}` }));
     compareMovesAndGuards(extraction, observed, issues);
   } else issues.push(...extraction.issues);
   const status = issues.some(row => row.disposition === 'terminal') ? 'terminal'
@@ -442,7 +440,9 @@ function compareMovesAndGuards(extraction: Extract<SemanticExtractionResult, { o
 
   const parentOf = new Map(scene.items.map(item => [item.itemId, item.parentItemId]));
   const wantedGuards = [...intent.keep.map(row => keepAsProhibition(row.targetId)), ...intent.prohibitions];
-  const actualGuards = [...observed.keepItemIds.map(keepAsProhibition), ...(observed.prohibitions ?? [])];
+  const restKeeps = (observed.restKeepItemIds ?? []).filter(id => !observed.keepItemIds.includes(id)).map(keepAsProhibition);
+  // The server-derived keep rows of "the rest" answer an extracted keep of the same item; they are not a guard the user did not ask for.
+  const actualGuards = [...observed.keepItemIds.map(keepAsProhibition), ...restKeeps, ...(observed.prohibitions ?? [])];
   const seenTargets = new Set<string>();
   const seenActionIds = new Set<string>();
   const wanted = new Map<string, { move: SemanticExtraction['moves'][number]; index: number }>();
@@ -500,7 +500,7 @@ function compareMovesAndGuards(extraction: Extract<SemanticExtractionResult, { o
     if ('referenceId' in guard.constraint && guard.constraint.referenceId !== undefined && !parentOf.has(guard.constraint.referenceId)) {
       issues.push(issue('recoverable', 'wrong_reference', 'SEMANTIC_GUARD_REFERENCE_UNKNOWN', { requirementId: `candidateGuards.${index}` }));
     }
-    if (!wantedGuards.some(expected => sameProhibition(expected, guard))) {
+    if (!restKeeps.includes(guard) && !wantedGuards.some(expected => sameProhibition(expected, guard))) {
       issues.push(issue('recoverable', 'contradiction', 'SEMANTIC_NOVEL_GUARD', { requirementId: `candidateGuards.${index}` }));
     }
   }

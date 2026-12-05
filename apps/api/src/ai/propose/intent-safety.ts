@@ -114,6 +114,16 @@ const TR_KEEP = /\b(?:oldugu|ayni|simdiki|su anki|mevcut)\s+(?:yer|yerde|yerinde
 const STOP_KEEP_TR = /\b(?:yeter|bu kadar|birak\w*|dur|(?:tamam\s+)?boyle\s+kalsin)\b/;
 const STOP_KEEP_EN = /\b(?:that is enough|enough|that will do|leave (?:it|them|that|this) now)\b|^\s*(?:ok(?:ay)?\s+)?(?:please\s+)?stop(?:\s+(?:it|now|there|that|here|please))?\s*$/;
 
+/**
+ * S4.0 SCOPE of a keep / do-not-touch clause. A keep cue ("leave it where it is", "don't touch it") is about the item the sentence names, and
+ * the plan then must not move THAT item. When the object of the cue is the REMAINDER ("leave the rest of the room alone", "everything else stays",
+ * TR "geri kalan her sey olduğu yerde kalsın", "başka hiçbir şeye dokunma") it is about the items nobody asked to move: it protects them and prohibits
+ * nothing about the requested targets. The remainder is a closed class of quantifiers (EN rest / everything else / all other / remaining, TR geri
+ * kalan / kalan / gerisi / digerleri / baska sey), not a topic list; a bare "everything" or "the other armchair" is NOT the remainder (the latter is a
+ * reference), so those stay a keep of the named item exactly as before.
+ */
+const KEEP_REST = /\b(?:the\s+)?rest\b|\b(?:every|any|no)thing\s+else\b|\bnothing\s+else\b|\ball\s+(?:the\s+)?(?:other|else)\b|\bevery\s+other\b|\bthe\s+others\b|\bremaining\b|\bgeri\s*kalan\w*|\bgeriye\s+kalan\w*|\bkalan\s+(?:her|tum|butun|esya|hepsi)\w*|\bgerisi\w*|\bdigerleri\w*|\bdiger\s+(?:her|tum|butun|hepsi)\w*|\bbaska\s+(?:hicbir\s+|bir\s+)?(?:sey|esya)\w*/;
+
 /** Pro-form objects: a negated clause with only these (and fillers) refers back to an earlier clause. */
 const PROFORM = /\b(?:do|does|did)\s+(?:that|it|this|so)\b|\b(?:that|this|it|so)\b|\b(?:bunu|onu|sunu|oyle)\b/;
 const ANAPH_FILLER_EN = new Set(['please', 'kindly', 'just', 'really', 'actually', 'pls', 'i', 'you', 'we', 'd', 'll', 'would', 'will', 'do', 'does', 'did', 'not', 'no', 'nope', 'nah', 'never', 'rather', 'prefer', 'that', 'it', 'this', 'so', 'thanks', 'thank', 'too', 'now', 'want', 'like', 'need', 'to', 'be', 'really']);
@@ -146,6 +156,10 @@ interface Clause {
   text: string; sep: Sep;
   cue: boolean; /** a verb negator with nothing to negate in this clause ("please do not"): it reaches the next clauses */ dangling: boolean; /** the negation is Turkish (clause-wide, verb-final) */ tr: boolean; neutral: boolean; keep: boolean; hasVerb: boolean;
   negated: Prohibition[]; positive: PositiveAction[];
+  /** S4.0: the keep / do-not-touch cue of this clause is about the REMAINDER ("the rest of the room"), not about the item it moves. */
+  keepRest: boolean;
+  /** The clause names the remainder (KEEP_REST) whatever else it says. */
+  restHit: boolean;
   /** A negated action we cannot model (rotate, centre, a bare verb with a destination). */
   unscoped: boolean;
   hasPredicate: boolean;
@@ -168,6 +182,8 @@ export interface BriefAnalysis {
   unscoped: string[];
   /** True when the brief asks to leave the item where it is (noMove from a keep phrase or a negated bare verb). */
   keep: boolean;
+  /** S4.0: the brief keeps "the rest" / "everything else" in place: the server protects every non-target item; the targets are not prohibited. */
+  keepRest: boolean;
   /** A number with a unit: the model's explicit quantity, never the fallback's. */
   numeric: boolean;
   /** Any negation of a movement predicate, the keep phrase or an unscoped negation (the old `negatedMoveBrief`). */
@@ -216,7 +232,7 @@ function turkishVerbNegated(text: string, stems: readonly string[]): boolean {
 
 function analyseClause(text: string, sep: Sep, briefHasMoveVerb: boolean, carriedCue = false): Clause {
   const neutral = PERMISSIVE.test(text);
-  const c: Clause = { text, sep, cue: false, dangling: false, tr: false, neutral, keep: false, hasVerb: false, negated: [], positive: [], unscoped: false, hasPredicate: false, anaphoric: false, bareNo: false, forwarded: false, concessive: CONCESSIVE.test(text) };
+  const c: Clause = { text, sep, cue: false, dangling: false, tr: false, neutral, keep: false, hasVerb: false, negated: [], positive: [], keepRest: false, restHit: false, unscoped: false, hasPredicate: false, anaphoric: false, bareNo: false, forwarded: false, concessive: CONCESSIVE.test(text) };
   if (neutral) return c;
 
   // English cues (position matters), minus noun-phrase cues and "not only". Turkish cues apply to the whole clause.
@@ -243,6 +259,10 @@ function analyseClause(text: string, sep: Sep, briefHasMoveVerb: boolean, carrie
   const consumed: [number, number][] = [];
   const free = (i: number, w: string) => !consumed.some(([a, b]) => i < b && i + w.length > a);
   const take = (i: number, w: string) => { consumed.push([i, i + w.length]); };
+  // S4.0: the remainder phrase is a scope, never a direction ("geri kalan" is not "backward") nor a predicate.
+  const restPhrases = matchesOf(text, KEEP_REST);
+  for (const [i, w] of restPhrases) take(i, w);
+  c.restHit = restPhrases.length > 0;
   const moveVerbs = matchesOf(text, EN_MOVE_VERB);
   const trMoveVerbs = matchesOf(text, new RegExp(`\\b(?:${TR_MOVE_STEMS.filter((s) => s !== 'cek').join('|')})\\w*|\\bcek(?:in|iniz|er|ebilir\\w*|meyin|me|mem)?\\b`));
   c.hasVerb = moveVerbs.length > 0 || trMoveVerbs.length > 0 || new RegExp(`\\b(?:${TR_VERBS.join('|')})\\w*`).test(text)
@@ -288,10 +308,12 @@ function analyseClause(text: string, sep: Sep, briefHasMoveVerb: boolean, carrie
     const tail = text.replace(EN_HARMLESS_TAIL, ' ');
     const tokens = tail.split(/\s+/).filter((t) => t && !['sakin', 'asla', 'katiyen', 'kesinlikle', 'lutfen', 'please'].includes(t));
     const locative = EN_LOCATIVE.test(tail) || (moveVerbs.length === 0 && tokens.length > 3);
-    if (locative) c.unscoped = true; else c.negated.push({ kind: 'noMove' });
+    // "don't touch anything else (in the room)": the cue is about the remainder, so it protects it and forbids nothing of the targets.
+    if (restPhrases.length) c.keepRest = true;
+    else if (locative) c.unscoped = true; else c.negated.push({ kind: 'noMove' });
   }
-  if (c.keep) c.negated.push({ kind: 'noMove' });
-  const bare = !c.hasVerb && !c.hasPredicate && !c.keep && !c.unscoped;
+  if (c.keep) { if (restPhrases.length) c.keepRest = true; else c.negated.push({ kind: 'noMove' }); }
+  const bare = !c.hasVerb && !c.hasPredicate && !c.keep && !c.unscoped && !c.keepRest;
   c.dangling = !carriedCue && enCues.some(([, w]) => w !== 'no') && bare && !PROFORM.test(text);
   // Anaphoric negation: an own cue, no predicate, only pro-forms / fillers ("please do not do that", "please don't", "bunu yapma").
   c.anaphoric = !carriedCue && (ownEnCues > 0 || c.tr) && bare && isAnaphoricContent(text);
@@ -348,9 +370,32 @@ function resolveConcessions(clauses: Clause[]): void {
   clauses.forEach((c, i) => {
     const next = clauses[i + 1];
     if (!c.concessive || c.neutral || !next || next.neutral || !c.positive.length) return;
-    if (next.keep || next.negated.some((p) => p.kind === 'noMove')) { c.positive = []; return; }
+    if ((next.keep && !next.keepRest) || next.negated.some((p) => p.kind === 'noMove')) { c.positive = []; return; }
     const forbidden = next.negated.map((p) => JSON.stringify(p));
     c.positive = c.positive.filter((p) => { const n = negatedForm(p); return !n || !forbidden.includes(JSON.stringify(n)); });
+  });
+}
+
+/**
+ * S4.0 compound keep: "keep the sofa AND the rest where they are", "don't touch the sofa and the rest", TR "kanepe ve geri kalan her sey yerinde kalsin".
+ * The coordinator splits the sentence, so one half names the item and the other the remainder. The named item keeps its own noMove (it IS kept);
+ * the remainder half keeps its scope. Only a weak separator joins them; a named item that a move clause lists ("move the lamp and the sofa") is not touched.
+ */
+function resolveCompoundKeep(clauses: Clause[]): void {
+  clauses.forEach((c, i) => {
+    const previous = clauses[i - 1];
+    if (!previous || c.sep !== 'weak' || c.neutral || previous.neutral) return;
+    const nameOnly = !previous.keep && !previous.keepRest && !previous.negated.length && !previous.positive.length && !previous.unscoped && !previous.hasPredicate;
+    // "do not touch the sofa" + "the rest", "keep the sofa" + "the rest where they are": the verbless remainder shares the keep.
+    if (c.restHit && !c.keepRest && !c.hasVerb && !c.hasPredicate && !c.cue && !previous.keepRest
+      && (previous.negated.some((p) => p.kind === 'noMove') || (nameOnly && EN_KEEP_VERB.test(previous.text) && EN_STAY_PHRASE.test(c.text)))) {
+      c.keepRest = true; c.keep = true;
+    }
+    // "keep the sofa" / "kanepe" + "... the rest stays where it is": the named half keeps its item.
+    const named = !previous.keep && !previous.keepRest && !previous.negated.length && !previous.positive.length && !previous.unscoped && !previous.hasPredicate;
+    if (c.keepRest && named && (EN_KEEP_VERB.test(previous.text) || (!previous.hasVerb && TR_KEEP.test(c.text)))) {
+      previous.keep = true; previous.negated.push({ kind: 'noMove' });
+    }
   });
 }
 
@@ -374,6 +419,7 @@ export function analyseBrief(brief: string): BriefAnalysis {
     if (clause.dangling) { pending = true; pendingAt = clauses.length; } else if (!clause.keep && (clause.hasVerb || clause.hasPredicate)) pending = false;
     clauses.push(clause);
   }
+  resolveCompoundKeep(clauses);
   resolveAnaphora(clauses);
   resolveConcessions(clauses);
   clauses.forEach((clause, i) => {
@@ -385,9 +431,10 @@ export function analyseBrief(brief: string): BriefAnalysis {
   const prohibitions = dedupe(clauses.flatMap((c) => c.negated));
   const positives = clauses.filter((c) => !c.neutral).flatMap((c) => c.positive);
   const unscoped = clauses.filter((c) => c.unscoped && !c.neutral).map((c) => c.text);
-  const keep = clauses.some((c) => c.keep) || prohibitions.some((p) => p.kind === 'noMove');
+  const keep = clauses.some((c) => c.keep && !c.keepRest) || prohibitions.some((p) => p.kind === 'noMove');
+  const keepRest = clauses.some((c) => c.keepRest);
   return {
-    prohibitions, positives, unscoped, keep, numeric: NUMERIC.test(text),
+    prohibitions, positives, unscoped, keep, keepRest, numeric: NUMERIC.test(text),
     negated: prohibitions.length > 0 || unscoped.length > 0,
     clauses: clauses.map((c) => ({ text: c.text, sep: c.sep, negated: c.negated.length > 0 || c.unscoped, neutral: c.neutral })),
   };
@@ -585,7 +632,7 @@ export function assessTargetedIntent<R extends RelationLike>(args: {
  *    noMove (the scene is preserved) and the response must report `intentOutcome.status = 'recovery_needed'` with this `recovery`.
  * It is also the `PreservationPolicy.targeted.safety` object (a live holder: same reference).
  */
-export interface IntentSafetyState { prohibitions: Prohibition[]; recovery?: SafetyRecovery; keep: boolean; keepOnly?: boolean }
+export interface IntentSafetyState { prohibitions: Prohibition[]; recovery?: SafetyRecovery; keep: boolean; keepOnly?: boolean; /** S4.0: see `BriefAnalysis.keepRest`. */ keepRest?: boolean }
 const STATES = new WeakMap<object, IntentSafetyState>();
 export function intentSafetyOf(request: object): IntentSafetyState {
   let state = STATES.get(request);
@@ -601,6 +648,7 @@ export function primeIntentSafety(request: object, brief: string | undefined): I
     const a = keeps?.length ? scopeKeepToItems(analyseBrief(brief)) : analyseBrief(brief);
     state.prohibitions = a.prohibitions;
     state.keep = a.keep;
+    state.keepRest = a.keepRest;
     state.keepOnly = a.keep && !a.positives.length;
   }
   return state;

@@ -3,7 +3,7 @@ import { type SceneDocument } from '@keyif/scene-schema';
 import { planProposalSchema } from './planView';
 import { BRIEF_MAX, buildProposeBody, planWire, formProblems, EMPTY_FORM, newRequestKey, normaliseBrief, parseProposal, sameBody, submitBlockers } from './ai.api';
 import { clone, fixture, proposalOf } from './aiTestKit';
-import { reportedPlanView } from './planView';
+import { reportedPlanView, requestedPlanView } from './planView';
 
 const KEY = /^[\x21-\x7e]{1,128}$/;
 const form = { ...EMPTY_FORM, brief: '  Sade   bir oda  ', max: 50_000, min: 10_000 };
@@ -354,9 +354,16 @@ describe('S3.1: plan card source and the additive plan report fields', () => {
     expect(bad?.plan?.residual).toBeUndefined();
   });
 
-  it('the plan card lists what the plan did not do (residual) once, next to the unsupported text of the card', () => {
-    const view = reportedPlanView({ ...wire, unsupported: ['in the corner'] } as never, { outcome: 'partial', applicable: false, requiresApproval: true, baseVersion: 3, sceneDigest: 'd', actions: [],
-      residual: [{ text: 'in the corner', status: 'unsupported' }, { text: 'tidy the shelf', status: 'deferred' }] }, () => 'x');
-    expect(view.unsupported).toEqual(['in the corner', 'in the corner (unsupported)', 'tidy the shelf (deferred)']);
+  it('S4.0: the plan card lists what the plan did not do ONCE per requirement, with its category (card strings + server residual)', () => {
+    const report = { outcome: 'partial', applicable: false, requiresApproval: true, baseVersion: 3, sceneDigest: 'd', actions: [],
+      residual: [{ text: 'in the corner', status: 'unsupported' as const }, { text: 'tidy the shelf', status: 'deferred' as const }] };
+    const view = reportedPlanView({ ...wire, unsupported: ['in the corner'] } as never, report, () => 'x');
+    expect(view.residual).toEqual([{ text: 'in the corner', status: 'unsupported' }, { text: 'tidy the shelf', status: 'deferred' }]);
+    // the card's own `deferred` is visible BEFORE any response (it used to be dropped from the requested view)
+    expect(requestedPlanView({ ...wire, deferred: ['Duvarı maviye boyama'] } as never, () => 'x').residual).toEqual([{ text: 'Duvarı maviye boyama', status: 'deferred' }]);
+    // the same wording under both categories (or only re-cased / re-punctuated by the server) is one row; unsupported wins
+    expect(reportedPlanView({ ...wire, deferred: ['Paint the wall blue'] } as never, { ...report, residual: [{ text: 'paint the wall blue.', status: 'unsupported' }] }, () => 'x').residual)
+      .toEqual([{ text: 'Paint the wall blue', status: 'unsupported' }]);
   });
+
 });

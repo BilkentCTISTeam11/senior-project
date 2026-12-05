@@ -210,14 +210,19 @@ describe('semantic comparison', () => {
     ]) });
   });
 
-  it('retains both residual statuses and reports their conflict', () => {
+  // S4.0: this test used to expect a terminal conflict when the extraction said `deferred` and the card said `unsupported` for the SAME words.
+  // That encoded the S3.4 S09 / S10 / A2 defect (one requirement, two categories => terminal => unnecessary clarification). The category is now
+  // reconciled (the stronger claim, `unsupported`, wins), nothing is dropped, and only a card that contradicts ITSELF is a conflict.
+  it('one requirement under two categories is retained once with the stronger status; a card contradicting itself is still a conflict', () => {
     const text = 'paint the wall blue';
     const userText = `Move north and ${text}.`;
     const extraction = expected(userText, { moves: [move('table-1', 'Move north', north)], residuals: [{ status: 'deferred', quote: text }] });
     const candidate = card(userText, [action('a1', 'table-1', [north])], { unsupported: [text] });
     const verdict = compareSemanticIntent(extraction, observedIntentFromPlacement(candidate));
-    expect(verdict.status).toBe('terminal');
-    expect(verdict.residuals).toEqual([{ text, status: 'deferred' }, { text, status: 'unsupported' }]);
-    expect(codeList(verdict)).toContain('SEMANTIC_RESIDUAL_STATUS_CONFLICT');
+    expect(verdict).toMatchObject({ status: 'partial', issues: [], residuals: [{ text, status: 'unsupported' }] });
+    const selfContradicting = { ...observedIntentFromPlacement(candidate), residuals: [{ text, status: 'deferred' as const }, { text, status: 'unsupported' as const }] };
+    const bad = compareSemanticIntent(extraction, selfContradicting);
+    expect(bad.status).toBe('terminal');
+    expect(codeList(bad)).toContain('SEMANTIC_RESIDUAL_STATUS_CONFLICT');
   });
 });

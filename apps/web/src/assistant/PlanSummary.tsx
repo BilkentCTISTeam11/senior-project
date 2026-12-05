@@ -47,8 +47,11 @@ export function PlanSummary({ view, showReason = true }: { view: PlanView; showR
           </ul>
         </div>
       )}
-      {view.unsupported.length > 0 && (
-        <p data-testid="plan-unsupported" className="text-xs text-warning-800">{t('assistant.design.plan.unsupported', { items: view.unsupported.join('; ') })}</p>
+      {view.residual.some((r) => r.status === 'unsupported') && (
+        <p data-testid="plan-unsupported" className="text-xs text-warning-800">{t('assistant.design.plan.unsupported', { items: view.residual.filter((r) => r.status === 'unsupported').map((r) => r.text).join('; ') })}</p>
+      )}
+      {view.residual.some((r) => r.status === 'deferred') && (
+        <p data-testid="plan-deferred" className="text-xs text-warning-800">{t('assistant.design.plan.deferred', { items: view.residual.filter((r) => r.status === 'deferred').map((r) => r.text).join('; ') })}</p>
       )}
       {showReason && view.reasonKey && <p data-testid="plan-reason" className="text-xs font-medium text-warning-800">{t(view.reasonKey)}</p>}
     </div>

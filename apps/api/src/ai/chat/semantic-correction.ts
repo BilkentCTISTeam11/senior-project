@@ -1,14 +1,11 @@
 import type { PlanFailure } from '../propose/plan-failures';
+import { canonicalResiduals, droppedResiduals, type Residual } from '../propose/residuals';
 import type { Placement } from './chat.events';
 import { mechanismOf, recoveryCategoryOf, scopeIntegrity, type RecoveryCategory, type RecoveryScope } from './recovery-turn';
 
 type Rearrange = Extract<Placement, { kind: 'rearrange' }>;
-const normalize = (s: string) => s.trim().normalize('NFC');
-const residualsOf = (card: Rearrange) => [
-  ...(card.planProposal?.unsupported ?? []).map(text => ['unsupported', normalize(text)].join(':')),
-  ...(card.planProposal?.deferred ?? []).map(text => ['deferred', normalize(text)].join(':')),
-  ...(card.extraConstraints ?? []).map(text => ['legacy', normalize(text)].join(':')),
-];
+const legacyRows = (card: Rearrange): Residual[] => (card.extraConstraints ?? []).map(text => ({ text, status: 'unsupported' as const }));
+const residualsOf = (card: Rearrange) => canonicalResiduals(card.planProposal ?? {});
 const movableOf = (card: Rearrange) => card.planProposal
   ? card.planProposal.actions.filter(a => a.mode !== 'maintain').map(a => a.targetId)
   : card.moveItemIds ?? [];
@@ -26,12 +23,12 @@ export function correctionIntegrity(first: Rearrange, next: Rearrange): PlanFail
   if (movableOf(next).some(id => !permitted.has(id)) || keepOf(first).some(id => !keep.has(id))
       || next.products.length > 0 || (!next.planProposal && !next.moveItemIds?.length))
     failures.push({ category: 'integration_conflict', code: 'CORRECTION_AUTHORIZATION_CHANGED' });
-  const remaining = residualsOf(next);
-  for (const residual of residualsOf(first)) {
-    const index = remaining.indexOf(residual);
-    if (index < 0) failures.push({ category: 'missing_requirement', code: 'CORRECTION_RESIDUAL_DROPPED' });
-    else remaining.splice(index, 1);
-  }
+  // S4.0: one canonical comparison (propose/residuals.ts). Case / punctuation of a residual may change; its requirement and its category may not.
+  const dropped = [
+    ...droppedResiduals(residualsOf(first), residualsOf(next), { sameStatus: true }),
+    ...droppedResiduals(legacyRows(first), legacyRows(next)),
+  ];
+  for (const _ of dropped) failures.push({ category: 'missing_requirement', code: 'CORRECTION_RESIDUAL_DROPPED' });
   return failures;
 }
 
