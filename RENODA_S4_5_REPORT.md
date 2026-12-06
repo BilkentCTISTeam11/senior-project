@@ -403,4 +403,9 @@ Tracked items, kept open:
 
 ## 14. Git checkpoint and working tree
 
-CHECKPOINT_PLACEHOLDER
+- Branch: `feat/ai-design-rules`. Not pushed, no PR.
+- S4.5 commits, oldest first: `dc950f5d9` (S4.4 originals snapshot), `1760529de` (proposal API), `e89d1b5d2` (frozen adjudication), `8a3eab254` (web panel), `2a90dec9c` (visual pre-registration), `59db03ca6` (visual renderer), `47a57b436` (policy s4.5), `22fef7ffc` (web fixes), `7b89f722d` (policy review fixes and evaluation), `23d0e9e16` (policy follow-ups), `11539fae1` (API and web on s4.5), `91a7a0362` (dev apply gate opened), `9ee3c18c5` (open-gate e2e), `c6566d6e3` (report, evidence, guard).
+- This report is committed in the final checkpoint commit that follows `c6566d6e3`, which only fills this section. Run `git log -1` for the hash.
+- Working tree after the checkpoint: clean except the owner's untracked `RENODA_S2_2_VERIFICATION_REPORT.md` and `apps/mobile/modules/capabilities/android/.gradle/`. Both are deliberately never committed.
+- The scene-engine `dist` was rebuilt locally after `23d0e9e16`, so the API solver worker uses the final policy. It is a build output and is not tracked.
+- The local DB `keyif_ai_rules` holds the dev migration and the disposable e2e fixtures. No other database was written.
