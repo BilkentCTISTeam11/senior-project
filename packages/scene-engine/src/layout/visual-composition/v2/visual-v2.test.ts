@@ -417,6 +417,8 @@ describe('S4.4 review fixes (regression)', () => {
     const probes = {
       room: { ...ctx, room: { ...ctx.room, probe: 1 } as never },
       graph: { ...ctx, graph: { ...ctx.graph, hash: 'other-graph' } },
+      // an s4.5 band must never reuse s4.4 cached verdicts (or the s4.4 memoised result)
+      policy: { ...ctx, policy: 's4.5' as const },
       products: { ...ctx, products: new Map([...ctx.products, ['probe', [...ctx.products.values()][0]!]]) },
     };
     for (const [name, c] of Object.entries(probes)) {

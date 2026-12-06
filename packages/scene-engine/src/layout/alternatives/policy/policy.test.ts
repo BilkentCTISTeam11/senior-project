@@ -11,7 +11,9 @@ import { generateLayoutAlternatives } from '../pipeline';
 import { verifyCandidate, type VerificationReport, type VerifyContext } from '../verify';
 import { bedroom, room as plainRoom } from '../../graph/testKit';
 import { doorSamplePoint } from './required';
-import { pointInPoly } from './geometry';
+import { convexParts, pointInPoly, polyArea, polygonPenetration } from './geometry';
+import { geometricHosts } from './carried';
+import { isFlatCovering } from './regions';
 
 const DOOR = { id: 'entry', type: 'DOOR', wallIndex: 3, offset: 0.2, width: 0.9, height: 2.05, sillHeight: 0, swing: 'NONE' };
 const mkRoom = (openings: Record<string, unknown>[] = [DOOR], w = 6, d = 5): RoomDocument => RoomDocumentSchema.parse({
@@ -194,10 +196,21 @@ describe('s4.5 advisory (no-regression by issue identity and measured severity)'
     expect(verify(s).advisory!.status).toBe('pass');
     const worse = verify(s, [lamp('l1', 1.1), lamp('l2', 1.7), bed]);
     expect(worse.hard!.status).toBe('pass');
-    expect(worse.advisory!.worsened.some((e) => e.ruleId === 'window:sill-band' && e.candidate! > e.baseline!)).toBe(true);
+    // the blocker set is part of the identity: a larger set is a NEW issue (introduced) and the old one is gone (resolved), never "unchanged"
+    expect(worse.advisory!.introduced.some((e) => e.ruleId === 'window:sill-band')).toBe(true);
     expect(worse.advisory!.status).toBe('fail');
     expect(check(worse, 'advisory').outcome).toBe('fail');
     expect(worse.verified).toBe(false);
+  });
+  it('swapping one blocker of a window band for another is introduced + resolved, not unchanged', () => {
+    const s = sceneOf([lamp('l1', 1.1), lamp('l2', 3.0, 2.5), bed], ['l1', 'l2', 'bed']);
+    const base = verify(s, [lamp('l1', 1.1), lamp('l2', 3.0, 2.5), bed]);
+    expect(base.advisory!.status).toBe('pass');
+    // baseline: l1 blocks the band; candidate: l2 blocks it instead (l1 moved out, l2 moved in)
+    const r = verify(s, [lamp('l1', 3.0, 2.5), lamp('l2', 1.1), bed]);
+    expect(r.advisory!.introduced.some((e) => e.id.startsWith('circulation:') && e.id.endsWith('|l2'))).toBe(true);
+    expect(r.advisory!.resolved.some((e) => e.id.startsWith('circulation:') && e.id.endsWith('|l1'))).toBe(true);
+    expect(r.advisory!.status).toBe('fail');
   });
   it('resolving one issue while introducing another is a trade-off and fails', () => {
     const s = sceneOf([shelf('s1', 1.4), bed], ['s1', 'bed']);
@@ -324,5 +337,79 @@ describe('s4.5 through the pipeline (opt-in by policy)', () => {
     expect(r44.reference.verification.hard).toBeUndefined();
     // verifyOptions is an equivalent way to opt in
     expect(generateLayoutAlternatives({ ...input, verifyOptions: { policy: 's4.5' } }).reference.verification.policy).toBe('s4.5');
+  });
+});
+
+describe('review round: non-convex regions, vacuous routes, flat coverings, openings, hosts', () => {
+  const L: [number, number][] = [[0, 0], [3, 0], [3, 0.5], [0.5, 0.5], [0.5, 3], [0, 3]];
+  it('convex decomposition tiles a non-convex polygon exactly', () => {
+    const U: [number, number][] = [[0, 0], [3, 0], [3, 2], [2, 2], [2, 0.5], [1, 0.5], [1, 2], [0, 2]];
+    for (const poly of [L, U]) {
+      const parts = convexParts(poly)!;
+      expect(parts.length).toBeGreaterThan(1);
+      expect(parts.reduce((a, p) => a + Math.abs(polyArea(p)), 0)).toBeCloseTo(Math.abs(polyArea(poly)), 9);
+    }
+    expect(polygonPenetration([[0.5, 0.495], [3.5, 0.495], [3.5, 0.995], [0.5, 0.995]], L)).toBeCloseTo(0.005, 9);
+  });
+  it('an L-shaped protected region: a bench pushed 5 mm into one arm fails, 0.5 mm passes (the area proxy never decides)', () => {
+    const prods = products([dims('bench', 3.0, 0.5, 0.9, 'bank')]);
+    const base = (z: number): Setup => ({ room: mkRoom([]), products: prods, over: { protectedRegions: [{ id: 'L', polygon: L }], movementScopeIds: ['bench'] }, items: [item('bench', 'bench', 2.0, z)] });
+    const at = (z: number) => verify(base(2.0), [item('bench', 'bench', 2.0, z)]);
+    // bench x 0.5 .. 3.5, depth 0.5: its near edge at z - 0.25
+    expect(check(at(0.495 + 0.25), 'protectedRegions').outcome).toBe('fail');
+    expect(check(at(0.4995 + 0.25), 'protectedRegions').outcome).toBe('pass');
+  });
+  it('an explicit route with no destination is uncertain (no_destination); the default rule with no seat and no bed passes and says so', () => {
+    const lampOnly: Setup = { room: mkRoom(), products: products(), items: [item('lamp', 'lamp', 3, 2.5)] };
+    const dflt = verify(lampOnly);
+    expect(check(dflt, 'requiredCirculation').outcome).toBe('pass');
+    expect(check(dflt, 'requiredCirculation').detail).toMatchObject({ noDestinations: 1 });
+    expect(String(check(dflt, 'requiredCirculation').detail!.reason)).toContain('no seat and no bed');
+    expect(dflt.routeBasis).toBe('default_A1_no_destinations');
+    const explicit = verify({ ...lampOnly, over: { requiredRoutes: [{ from: { kind: 'anyDoor' }, to: { kind: 'seats' }, widthM: 0.8 }] } });
+    expect(check(explicit, 'requiredCirculation')).toMatchObject({ outcome: 'fail', uncertain: true });
+    expect(explicit.routes![0]).toMatchObject({ verdict: 'uncertain', reason: 'no_destination' });
+    expect(explicit.verified).toBe(false);
+    const ghost = verify({ ...lampOnly, over: { requiredRoutes: [{ from: { kind: 'anyDoor' }, to: { kind: 'beds' }, widthM: 0.8 }] } });
+    expect(check(ghost, 'requiredCirculation').uncertain).toBe(true);
+  });
+  it('the flat-covering exemption needs a FLOOR rug (product kind), not just a low height', () => {
+    expect(isFlatCovering({ rug: true, slug: 'hali', dims: { height: 0.01 } })).toBe(true);
+    expect(isFlatCovering({ rug: true, slug: 'hali', dims: { height: 0.05 } })).toBe(false);
+    expect(isFlatCovering({ rug: true, slug: 'plaka', dims: { height: 0.01 } })).toBe(false);
+    expect(isFlatCovering({ rug: false, slug: 'hali', dims: { height: 0.01 } })).toBe(false);
+    const region = { id: 'path', polygon: [[3.6, 1.5], [4.4, 1.5], [4.4, 2.3], [3.6, 2.3]] as [number, number][] };
+    const prods = products([dims('plate', 0.5, 0.5, 0.01, 'plaka')]);
+    const base: Setup = { room: mkRoom([]), products: prods, over: { protectedRegions: [region], movementScopeIds: ['plate'] }, items: [item('plate', 'plate', 1.2, 1.9)] };
+    expect(check(verify(base, [item('plate', 'plate', 4.0, 1.9)]), 'protectedRegions').outcome).toBe('fail');
+  });
+  it('a walkable OPENING-type passage is an entrance (and not solid wall); a window is not', () => {
+    const passage = { ...DOOR, id: 'pass', type: 'OPENING' };
+    const win = { ...DOOR, id: 'win', type: 'WINDOW', sillHeight: 0.9, height: 1.2 };
+    const bed: Setup = { room: mkRoom([passage]), products: products(), items: [item('bed', 'bed', 4.6, 2.6)] };
+    const viaPassage = verify(bed);
+    expect(check(viaPassage, 'requiredCirculation').outcome).toBe('pass');
+    expect(viaPassage.routes![0]).toMatchObject({ verdict: 'pass', doorId: 'pass' });
+    const onlyWindow = verify({ ...bed, room: mkRoom([win]) });
+    expect(onlyWindow.routes![0]).toMatchObject({ verdict: 'uncertain', reason: 'no_door' });
+  });
+  it('geometric support on a non-convex host: inside the leg counts, in the notch does not; a child resting on two hosts reports both', () => {
+    const at = (id: string, x: number, z: number, y: number) => ({ ...item(id, 'lamp', x, z), anchor: 'SURFACE' as const, position: { x, y, z } });
+    const hostItem = { ...item('desk', 'shelf', 1, 1), position: { x: 1, y: 0, z: 1 } };
+    const Lshape: [number, number][] = [[0, 0], [2, 0], [2, 0.5], [0.5, 0.5], [0.5, 2], [0, 2]];
+    const sq = (x: number, z: number, h = 0.05): [number, number][] => [[x - h, z - h], [x + h, z - h], [x + h, z + h], [x - h, z + h]];
+    const pieces = new Map([
+      ['desk', { item: hostItem, shape: Lshape, heightM: 0.75 }],
+      ['inLeg', { item: at('inLeg', 1.0, 0.25, 0.75), shape: sq(1.0, 0.25), heightM: 0.2 }],
+      ['inNotch', { item: at('inNotch', 1.2, 1.2, 0.75), shape: sq(1.2, 1.2), heightM: 0.2 }],
+      ['half', { item: at('half', 0.5, 0.5, 0.75), shape: sq(0.5, 0.5, 0.2), heightM: 0.2 }],
+    ]);
+    const hosts = geometricHosts(pieces);
+    expect(hosts.get('inLeg')).toEqual(['desk']);
+    expect(hosts.has('inNotch')).toBe(false);
+    expect(hosts.has('half')).toBe(false);
+    const second = { ...item('desk2', 'shelf', 1, 1), position: { x: 1, y: 0, z: 1 } };
+    const two = geometricHosts(new Map([...pieces, ['desk2', { item: second, shape: [[0.8, 0], [1.4, 0], [1.4, 0.5], [0.8, 0.5]] as [number, number][], heightM: 0.75 }]]));
+    expect(two.get('inLeg')!.sort()).toEqual(['desk', 'desk2']);
   });
 });

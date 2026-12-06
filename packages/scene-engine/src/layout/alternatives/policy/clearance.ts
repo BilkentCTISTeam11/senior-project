@@ -71,13 +71,16 @@ export class LeafTree {
   private live = 0;
   private linked = false;
   readonly nx: number; readonly nz: number; readonly x0: number; readonly z0: number;
-  constructor(private readonly field: ClearanceField, readonly h0: number, readonly maxLevels: number, readonly maxLeaves: number) {
+  constructor(private readonly field: ClearanceField, readonly h0: number, readonly maxLevels: number, readonly maxLeaves: number, private readonly maxRefines = Infinity) {
     const xs = field.polygon.map((p) => p[0]), zs = field.polygon.map((p) => p[1]);
     this.x0 = Math.min(...xs); this.z0 = Math.min(...zs);
     this.nx = Math.max(1, Math.ceil((Math.max(...xs) - this.x0) / h0)); this.nz = Math.max(1, Math.ceil((Math.max(...zs) - this.z0) / h0));
     if (this.nx * this.nz <= maxLeaves) for (let i = 0; i < this.nx; i++) for (let j = 0; j < this.nz; j++) this.roots.push(this.make(this.x0 + i * h0, this.z0 + j * h0, h0, 0));
     this.live = this.roots.length;
   }
+  private refines = 0;
+  /** True once the global per-verification refinement budget is spent. */
+  get refineExhausted(): boolean { return this.refines >= this.maxRefines; }
   get overBudget(): boolean { return this.nx * this.nz > this.maxLeaves; }
   get leafCount(): number { return this.live; }
   private make(x: number, z: number, s: number, lv: number): Leaf { return { id: this.nextId++, x, z, s, lv, c: this.field.c(x + s / 2, z + s / 2) }; }
@@ -122,7 +125,8 @@ export class LeafTree {
   }
   /** Splits a leaf into four and returns them (undefined at the finest level, over budget, or when already split). */
   refine(leaf: Leaf): Leaf[] | undefined {
-    if (leaf.kids || leaf.lv >= this.maxLevels || this.live + 3 > this.maxLeaves) return undefined;
+    if (leaf.kids || leaf.lv >= this.maxLevels || this.live + 3 > this.maxLeaves || this.refines >= this.maxRefines) return undefined;
+    this.refines++;
     if (!this.linked) this.neighbors(leaf);
     const h = leaf.s / 2;
     const kids = [this.make(leaf.x, leaf.z, h, leaf.lv + 1), this.make(leaf.x + h, leaf.z, h, leaf.lv + 1), this.make(leaf.x, leaf.z + h, h, leaf.lv + 1), this.make(leaf.x + h, leaf.z + h, h, leaf.lv + 1)];

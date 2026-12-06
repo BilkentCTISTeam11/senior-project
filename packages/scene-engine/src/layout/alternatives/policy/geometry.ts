@@ -102,3 +102,71 @@ export function squareIntersectsConvex(x0: number, z0: number, s: number, poly: 
   }
   return true;
 }
+
+/**
+ * Convex decomposition of a simple polygon: ear-clip triangulation followed by Hertel-Mehlhorn merging of triangles that share an edge
+ * whenever the union stays convex. The vertices are the polygon's own vertices (no new points), so the parts tile it exactly. Returns
+ * undefined when the polygon cannot be triangulated (self-intersecting, degenerate): callers must then fail closed (uncertain).
+ */
+export function convexParts(poly: readonly Vec2[]): Vec2[][] | undefined {
+  if (poly.length < 3) return undefined;
+  if (isConvex(poly)) return [poly.slice()];
+  const ccw = polyArea(poly) >= 0;
+  const pts: Vec2[] = ccw ? poly.slice() : poly.slice().reverse();
+  const n = pts.length;
+  const idx: number[] = pts.map((_, i) => i);
+  const cr = (a: number, b: number, c: number) => cross(pts[a]!, pts[b]!, pts[c]!);
+  const inTri = (p: number, a: number, b: number, c: number) => {
+    const P = pts[p]!;
+    return cross(pts[a]!, pts[b]!, P) >= -1e-12 && cross(pts[b]!, pts[c]!, P) >= -1e-12 && cross(pts[c]!, pts[a]!, P) >= -1e-12;
+  };
+  const tris: number[][] = [];
+  let guard = 4 * n * n;
+  while (idx.length > 3 && guard-- > 0) {
+    let clipped = false;
+    for (let k = 0; k < idx.length; k++) {
+      const a = idx[(k + idx.length - 1) % idx.length]!, b = idx[k]!, c = idx[(k + 1) % idx.length]!;
+      const c2 = cr(a, b, c);
+      if (Math.abs(c2) <= 1e-14) { idx.splice(k, 1); clipped = true; break; } // flat vertex: drop, no triangle
+      if (c2 < 0) continue; // reflex
+      if (idx.some((p) => p !== a && p !== b && p !== c && inTri(p, a, b, c))) continue;
+      tris.push([a, b, c]); idx.splice(k, 1); clipped = true; break;
+    }
+    if (!clipped) return undefined;
+  }
+  if (idx.length === 3 && Math.abs(cr(idx[0]!, idx[1]!, idx[2]!)) > 1e-14) tris.push(idx.slice());
+  if (!tris.length) return undefined;
+  const parts = tris;
+  const convexIdx = (ids: readonly number[]) => isConvex(ids.map((i) => pts[i]!));
+  let merged = true;
+  while (merged) {
+    merged = false;
+    outer: for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+      const A = parts[i]!, B = parts[j]!;
+      for (let ia = 0; ia < A.length; ia++) {
+        const u = A[ia]!, v = A[(ia + 1) % A.length]!;
+        const ib = B.findIndex((x, k) => x === v && B[(k + 1) % B.length] === u);
+        if (ib < 0) continue;
+        // A: ... u v ...; B: ... v u ...; merged ring = A from v around to u, then B from u around to v (without repeating u, v)
+        const ring: number[] = [];
+        for (let k = 1; k <= A.length; k++) ring.push(A[(ia + k) % A.length]!); // v ... u
+        for (let k = 2; k < B.length; k++) ring.push(B[(ib + k) % B.length]!); // vertices of B after u, before v
+        if (convexIdx(ring)) { parts[i] = ring; parts.splice(j, 1); merged = true; break outer; }
+      }
+    }
+  }
+  return parts.map((p) => p.map((k) => pts[k]!));
+}
+
+/** Penetration depth of two simple polygons: the largest convex-part penetration over the convex decompositions (undefined when a decomposition fails). */
+export function polygonPenetration(a: readonly Vec2[], b: readonly Vec2[]): number | undefined {
+  const pa = convexParts(a), pb = convexParts(b);
+  if (!pa || !pb) return undefined;
+  let best = 0;
+  for (const x of pa) for (const y of pb) best = Math.max(best, convexPenetration(x, y));
+  return best;
+}
+
+/** Translate a polygon. */
+export const shifted = (p: readonly Vec2[], dx: number, dz: number): Vec2[] => p.map((v) => [v[0] + dx, v[1] + dz] as Vec2);
+export const polygonPerimeter = (p: readonly Vec2[]): number => p.reduce((s, v, i) => { const q = p[(i + 1) % p.length]!; return s + Math.hypot(q[0] - v[0], q[1] - v[1]); }, 0);

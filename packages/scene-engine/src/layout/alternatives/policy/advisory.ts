@@ -41,8 +41,9 @@ export function advisoryEvidenceOf(input: {
     else {
       for (const o of zoning.circulation.openings) for (const f of o.checks) {
         if (f.status !== 'violated') continue;
-        // identity of an opening finding = rule + opening; the blockers are its measured severity (their count), not part of its identity
-        const id = `circulation:${[f.ruleId, [...f.openingIds].sort(lex).join(',')].join('|')}`;
+        // identity of an opening finding = rule + opening + the sorted blocking item ids (swapping one blocker for another is introduced + resolved);
+        // the severity is the blocker count, so adding a blocker to the same set is not possible without changing the identity: more blockers = a new issue
+        const id = `circulation:${[f.ruleId, [...f.openingIds].sort(lex).join(','), [...(f.itemIds ?? [])].sort(lex).join(',')].join('|')}`;
         issues[id] = { id, kind: 'circulation', ruleId: f.ruleId, unit: f.measurement?.unit ?? 'count', severity: f.measurement?.value ?? 1 };
       }
       for (const c of zoning.circulation.connections) {

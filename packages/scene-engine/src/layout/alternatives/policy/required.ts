@@ -1,4 +1,5 @@
 /** Resolution of `requiredRoutes` (or the A1 default) against one materialized scene, and the aggregated hard verdict. */
+import { effectiveOpeningKind } from '@keyif/scene-schema';
 import type { RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { wallsOf } from '../../../polygon';
 import type { ProductDims } from '../../../validation';
@@ -6,6 +7,7 @@ import { spatialGeometry } from '../../functional-zoning/geometry';
 import { isSeatEntry, roleEntryOf } from '../../graph/registry';
 import type { CandidateConstraints } from '../constraints';
 import { S45 } from './constants';
+import { isFlatCovering } from './regions';
 import { buildRouteSpace, decideRoutes, type RouteOutcome, type RouteQuery, type RouteVerdict } from './routes';
 
 export interface RouteEvidence extends RouteOutcome { readonly anyDoor?: true }
@@ -14,7 +16,9 @@ export interface RequiredCirculationResult {
   readonly routes: readonly RouteEvidence[];
   /** Items that are destinations of at least one route (their route findings are superseded in the advisory circulation). */
   readonly destinationItemIds: readonly string[];
-  readonly basis: 'explicit' | 'default_A1';
+  readonly basis: 'explicit' | 'default_A1' | 'default_A1_no_destinations';
+  /** Default A1 rule with no seat and no bed in the scene: nothing has to be reached, so the check passes, and this says so explicitly. */
+  readonly noDestinations?: { readonly reason: string };
   readonly failedItemIds: readonly string[];
   readonly uncertainItemIds: readonly string[];
 }
@@ -46,17 +50,20 @@ export function requiredCirculation(input: {
   const { room, scene, products, constraints } = input;
   const geometry = spatialGeometry(room, scene, products);
   const { seats, beds } = destinationItemsOf(geometry.pieces);
-  const doorsOf = room.openings.filter((o) => o.type === 'DOOR');
+  // Entrances: every walkable opening, i.e. DOOR-type openings and OPENING-type passages (kind PASSAGE). Both are removed from the wall
+  // (a walkable passage is never solid wall) and both are route sources. Windows stay wall.
+  const doorsOf = room.openings.filter((o) => o.type === 'DOOR' || (o.type === 'OPENING' && effectiveOpeningKind(o) === 'PASSAGE'));
   const doorIds = doorsOf.map((d) => d.id).sort(lex);
   const specs = constraints.requiredRoutes
     ?? [...(seats.length || beds.length ? [{ from: { kind: 'door' as const }, to: { kind: 'seats' as const }, widthM: constraints.requiredCirculationWidthM },
       { from: { kind: 'door' as const }, to: { kind: 'beds' as const }, widthM: constraints.requiredCirculationWidthM }] : [])];
-  const basis = constraints.requiredRoutes ? 'explicit' as const : 'default_A1' as const;
+  const noDestinations = !constraints.requiredRoutes && specs.length === 0;
+  const basis = constraints.requiredRoutes ? 'explicit' as const : noDestinations ? 'default_A1_no_destinations' as const : 'default_A1' as const;
   const polygon = room.floorPolygon;
   const space = buildRouteSpace(polygon, wallsOf(polygon), doorsOf.map((o) => ({ id: o.id, wallIndex: o.wallIndex, offset: o.offset, width: o.width })),
-    // item footprints from the pieces (flat coverings up to 2 cm are walked over: the same height as the protected-region check; the engine's own
-    // `rug` kind, up to 3 cm, is a separate classification that `geometry.solids` applies), plus captured objects and structures
-    [...[...geometry.pieces.values()].filter((p) => p.floor && p.dims.height > S45.flatCoveringHeightM).map((p) => p.shape as Vec2[]),
+    // item footprints from the pieces (only FLOOR-anchored rugs up to 2 cm are walked over: the same `isFlatCovering` rule as the protected-region check),
+    // plus captured objects and structures
+    [...[...geometry.pieces.values()].filter((p) => p.floor && !isFlatCovering(p)).map((p) => p.shape as Vec2[]),
       ...geometry.solids.filter((s) => !s.item && s.floorObstacle && s.topM > S45.flatCoveringHeightM).map((s) => s.polygon as Vec2[])]);
   type Plan = { specIdx: number; item: string; anyDoor: boolean; doors: string[]; widthM: number; unresolved?: string };
   const plans: Plan[] = [];
@@ -64,16 +71,24 @@ export function requiredCirculation(input: {
     const items = spec.to.kind === 'item' ? [spec.to.itemId] : spec.to.kind === 'seats' ? seats : beds;
     const anyDoor = spec.from.kind === 'anyDoor';
     const doors = spec.from.kind === 'door' && spec.from.openingId !== undefined ? [spec.from.openingId] : doorIds;
+    // the default rule names seats AND beds: a scene with only one kind has nothing to reach for the other (never an error); an explicit route does
+    if (!items.length) { if (constraints.requiredRoutes) plans.push({ specIdx, item: '', anyDoor, doors, widthM: spec.widthM, unresolved: 'no_destination' }); return; }
     for (const item of items) plans.push({ specIdx, item, anyDoor, doors, widthM: spec.widthM });
   });
   const queries: RouteQuery[] = [];
   for (const p of plans) {
+    if (p.unresolved) continue;
     const piece = geometry.pieces.get(p.item);
     for (const door of p.doors) if (piece && doorIds.includes(door)) queries.push({ key: `${p.specIdx}|${door}|${p.item}`, doorId: door, itemId: p.item, itemPoly: piece.shape, widthM: p.widthM });
   }
   const decided = new Map(decideRoutes(space, queries).map((o) => [o.key, o]));
   const routes: RouteEvidence[] = [];
   for (const p of plans) {
+    if (p.unresolved) {
+      // an explicit route whose destination set is empty (no such item, no seat, no bed): nothing can be shown, so never a vacuous pass
+      routes.push({ key: `${p.specIdx}|*|-`, doorId: p.doors.join(','), itemId: '', widthM: p.widthM, verdict: 'uncertain', reason: 'no_destination' });
+      continue;
+    }
     const piece = geometry.pieces.get(p.item);
     const mine = p.doors.map((d) => decided.get(`${p.specIdx}|${d}|${p.item}`)).filter((o): o is RouteOutcome => o !== undefined);
     if (p.doors.length === 0) {
@@ -94,8 +109,9 @@ export function requiredCirculation(input: {
   if (geometry.missingFloorIds.length) for (let i = 0; i < routes.length; i++) if (routes[i]!.verdict === 'pass') routes[i] = { ...routes[i]!, verdict: 'uncertain', reason: 'door_geometry' };
   const worst = routes.reduce<RouteVerdict>((w, r) => rank[r.verdict] > rank[w] ? r.verdict : w, 'pass');
   const ofVerdict = (v: RouteVerdict) => [...new Set(routes.filter((r) => r.verdict === v).map((r) => r.itemId))].sort(lex);
-  return { outcome: worst, routes, destinationItemIds: [...new Set(plans.map((p) => p.item))].sort(lex), basis,
-    failedItemIds: ofVerdict('fail'), uncertainItemIds: ofVerdict('uncertain') };
+  return { outcome: worst, routes, destinationItemIds: [...new Set(plans.map((p) => p.item).filter(Boolean))].sort(lex), basis,
+    ...(noDestinations ? { noDestinations: { reason: 'default rule A1: the scene has no seat and no bed, so no door-to-destination route is required' } } : {}),
+    failedItemIds: ofVerdict('fail').filter(Boolean), uncertainItemIds: ofVerdict('uncertain').filter(Boolean) };
 }
 
 /** The oracle's single sample point of a door (0.7 m in from the door centre). Kept only so a test or a report can show how a single point differs from the door strip. */

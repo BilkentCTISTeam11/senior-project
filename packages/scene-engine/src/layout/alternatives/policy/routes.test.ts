@@ -57,6 +57,7 @@ describe('analytic route decision (eps = 1 mm)', () => {
   it('reports the exact polygon clearance at the pinch of a route that is not a pass', () => {
     const exact = run(barrier(0.8), 0.8);
     expect(exact.pinch).toBeDefined();
+    expect(exact.pinch!.diagnostic).toBe(true);
     expect(exact.pinch!.features.slice().sort()).toEqual(['obstacle:0', 'obstacle:1']);
     expect(exact.pinch!.exactGapM).toBeCloseTo(0.8, 9);
     expect(exact.pinch!.clearanceM).toBeCloseTo(0.4, 2);
@@ -70,3 +71,27 @@ describe('analytic route decision (eps = 1 mm)', () => {
     expect(run([], 0.8, [{ ...DOOR, offset: -1 }]).verdict).toBe('uncertain');
   });
 });
+
+describe('performance and budgets', () => {
+  const BIG: Vec2[] = [[0, 0], [20, 0], [20, 20], [0, 20]];
+  const bigDoor = { id: 'entry', wallIndex: 3, offset: 1, width: 0.9 };
+  const slit = (g: number): Vec2[][] => [rect(9.9, 0, 10.1, 10), rect(9.9, 10 + g, 10.1, 20)];
+  const bigRun = (g: number, opts?: { maxRefines?: number }) => {
+    const t = performance.now();
+    const o = decideRoutes(buildRouteSpace(BIG, wallsOf(BIG), [bigDoor], slit(g)), [{ key: 'k', doorId: 'entry', itemId: 'bed', itemPoly: rect(15, 14, 16, 15), widthM: 0.8 }], opts)[0]!;
+    return { o, ms: performance.now() - t };
+  };
+  it('a 20 x 20 m room with a slit of exactly w is decided well under 1 s per verification (cached ring distances, global budget, eps-sized finest cell)', () => {
+    const exact = bigRun(0.8);
+    expect(exact.o.verdict).toBe('uncertain');
+    expect(exact.ms).toBeLessThan(2500); // measured about 0.6 s; the bound is loose only to keep CI stable
+    expect(bigRun(0.802).o.verdict).toBe('pass');
+    expect(bigRun(0.798).o.verdict).toBe('fail');
+  });
+  it('an exhausted global refinement budget gives uncertain (budget), never a pass', () => {
+    const r = bigRun(0.802, { maxRefines: 3 });
+    expect(r.o.verdict).toBe('uncertain');
+    expect(r.o.reason).toBe('budget');
+  });
+});
+

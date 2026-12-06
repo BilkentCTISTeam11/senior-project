@@ -20,7 +20,15 @@ export const S45 = Object.freeze({
   accessSlackM: 0.05,
   /** Coarse raster cell (m) and number of 4-way refinement levels (finest cell = coarse / 2^levels, about 0.16 mm). The raster never decides near the threshold. */
   coarseCellM: 0.04,
-  maxRefineLevels: 8,
+  /** Large rooms use a coarser root grid so that the root leaf count stays near this (a 20 x 20 m room: 0.14 m cells). Refinement is path-guided, so this only changes where the search starts. */
+  targetRootLeaves: 20_000,
+  /**
+   * Finest cell (m). A leaf this small has half-diagonal 0.21 mm <= eps / 4, so its clearance bound is already finer than the +-eps decision band: refining
+   * further cannot change a verdict (the band is below eps), the leaf is left "stuck" and the route stays uncertain.
+   */
+  finestCellM: 0.0003,
+  /** Global cap of leaf subdivisions per verification (all routes together, not per iteration). Exhausted: the remaining ambiguous routes are uncertain, never a pass. */
+  maxRefinesPerVerification: 6000,
   /** Hard cap on leaf cells of one analysis; exceeding it leaves the remaining ambiguous routes uncertain (fail closed). */
   maxLeaves: 400_000,
   /** Advisory no-regression tolerances per unit: a measured severity that grows by more than this has worsened. */

@@ -39,7 +39,7 @@ import { candidateIdOf, poseHashOf } from '../graph/select';
 import type { RelationGraph } from '../graph/types';
 import { appendLayoutVolumeIssues, isUnsafeLayoutIssue } from '../solve';
 import { constraintsHash, validateConstraints, type CandidateConstraints } from './constraints';
-import { advisoryEvidenceOf, diffAdvisory, geometricHosts, protectedRegionVerdict, requiredCirculation, rigidVerdict, routeDestinationIds, S45,
+import { advisoryEvidenceOf, diffAdvisory, geometricHosts, isFlatCovering, protectedRegionVerdict, requiredCirculation, rigidVerdict, routeDestinationIds, S45,
   type AdvisoryEvidence, type AdvisoryReport, type RegionFinding, type RequiredCirculationResult, type RouteEvidence } from './policy';
 
 export * from './policy';
@@ -127,7 +127,7 @@ export interface VerificationReport {
   /** s4.5 only: the analytic route verdicts of `requiredCirculation`, with the measured band of every route that is not a pass. */
   readonly routes?: readonly RouteEvidence[];
   /** s4.5 only: where the hard route destinations came from ('default_A1' = every door to every seat and bed). */
-  readonly routeBasis?: 'explicit' | 'default_A1';
+  readonly routeBasis?: 'explicit' | 'default_A1' | 'default_A1_no_destinations';
   /** True only when every check passed. An unmeasurable check is not a pass. */
   readonly verified: boolean;
   readonly failed: readonly CheckId[];
@@ -370,7 +370,7 @@ export function verifyCandidate(input: VerifyInput): VerificationReport {
   } else {
     // s4.5 protected regions: penetration > eps AND area > sliver; flat coverings never intrude; an unmoved protected object inside a protected region is a contradiction
     const pieces = buildPieces({ ...baseline, items: scene.items }, effectiveRoom(input.room, baseline), input.products);
-    const rv = protectedRegionVerdict([...pieces].map(([id, p]) => ({ id, shape: p.shape, heightM: p.dims.height })), c.protectedRegions, new Set(c.protectedObjectIds), new Set(moved));
+    const rv = protectedRegionVerdict([...pieces].map(([id, p]) => ({ id, shape: p.shape, heightM: p.dims.height, flatCovering: isFlatCovering(p) })), c.protectedRegions, new Set(c.protectedObjectIds), new Set(moved));
     const ids2 = (xs: readonly RegionFinding[]) => xs.map((x) => x.itemId);
     for (const x of rv.contradictions) s45Extra.contradictions.push({ kind: x.kind, itemId: x.itemId, regionId: x.regionId, areaM2: x.areaM2, penetrationM: x.penetrationM });
     const detail = { intrusions: rv.intrusions.length, contradictions: rv.contradictions.length, uncertain: rv.uncertain.length };
@@ -414,7 +414,7 @@ export function verifyCandidate(input: VerifyInput): VerificationReport {
     if (!measurable || !rr) add('requiredCirculation', 'unmeasurable', [], { routes: -1 });
     else {
       s45Extra.routes = rr;
-      const detail = { routes: rr.routes.length, failing: rr.routes.filter((r) => r.verdict === 'fail').length, uncertain: rr.routes.filter((r) => r.verdict === 'uncertain').length, requiredWidthM: c.requiredCirculationWidthM };
+      const detail = { routes: rr.routes.length, failing: rr.routes.filter((r) => r.verdict === 'fail').length, uncertain: rr.routes.filter((r) => r.verdict === 'uncertain').length, requiredWidthM: c.requiredCirculationWidthM, ...(rr.noDestinations ? { noDestinations: 1, reason: rr.noDestinations.reason } : {}) };
       if (rr.outcome === 'pass') add('requiredCirculation', 'pass', [], detail);
       else if (rr.outcome === 'fail') add('requiredCirculation', 'fail', rr.failedItemIds, detail);
       else add('requiredCirculation', 'fail', rr.uncertainItemIds, detail, true);

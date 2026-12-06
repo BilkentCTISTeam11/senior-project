@@ -220,7 +220,7 @@ export function compareCandidatesV2<P>(input: CompareV2Input<P>): V2ComparisonRe
   // whole-result memo, keyed by everything the answer depends on (band, scenes, room, graph, knowledge, profile, constraints, focals, budget)
   const productsKey = (ps: ReadonlyMap<string, unknown>) => hashOf([...ps.entries()].sort(([a], [b]) => lex(a, b)));
   const verifierKey = input.constraints
-    ? [constraintsHash(input.constraints.constraints), sceneHashOf(input.constraints.baseline), input.constraints.mode ?? 'absolute', input.constraints.roomId ?? null,
+    ? [constraintsHash(input.constraints.constraints), sceneHashOf(input.constraints.baseline), input.constraints.mode ?? 'absolute', input.constraints.policy ?? 's4.4', input.constraints.roomId ?? null,
       hashOf(input.constraints.room), productsKey(input.constraints.products), input.constraints.graph.hash]
     : null;
   const memoKey = hashOf([K.hash, armAId, selection.decidedBy, selection.rationale, selection.acceptable, selection.winner.status, unplacedKey(selection.winner.unplaced),

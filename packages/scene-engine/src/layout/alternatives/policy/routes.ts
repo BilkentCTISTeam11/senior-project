@@ -27,13 +27,14 @@ export interface RouteQuery {
   readonly seedPoint?: Vec2;
 }
 /** Exact polygon clearance at the pinch of a route that is not a pass: the bottleneck of the widest path and its two nearest features. */
-export interface Pinch { readonly at: Vec2; readonly clearanceM: number; readonly features: readonly [string, string]; readonly exactGapM: number }
+/** DIAGNOSTIC ONLY: evidence for a human reading a non-pass route. It never decides a verdict. */
+export interface Pinch { readonly diagnostic: true; readonly at: Vec2; readonly clearanceM: number; readonly features: readonly [string, string]; readonly exactGapM: number }
 export interface RouteOutcome {
   readonly key: string; readonly doorId: string; readonly itemId: string; readonly widthM: number; readonly verdict: RouteVerdict;
   /** Proven bounds [lo, hi] of the widest passable width of this route (hi from the outer bound, lo from the inner bound). Present for non-pass outcomes. */
   readonly bandM?: readonly [number, number];
   readonly pinch?: Pinch;
-  readonly reason?: 'budget' | 'resolution' | 'door_geometry' | 'no_door';
+  readonly reason?: 'budget' | 'resolution' | 'door_geometry' | 'no_door' | 'no_destination';
 }
 export interface RouteSpace { readonly field: ClearanceField }
 
@@ -53,7 +54,7 @@ class MaxHeap {
 }
 
 const bbox = (poly: readonly Vec2[], grow: number): [number, number, number, number] => [Math.min(...poly.map((p) => p[0])) - grow, Math.min(...poly.map((p) => p[1])) - grow, Math.max(...poly.map((p) => p[0])) + grow, Math.max(...poly.map((p) => p[1])) + grow];
-const centreDist = (l: Leaf, poly: readonly Vec2[]) => distPointPolygon(l.x + l.s / 2, l.z + l.s / 2, poly);
+const centreDistOf = (l: Leaf, poly: readonly Vec2[]) => distPointPolygon(l.x + l.s / 2, l.z + l.s / 2, poly);
 
 /**
  * Best path over the current leaves: maximises the minimum of `key` along the path (a widest path). Leaves with key < `floor` are excluded.
@@ -92,7 +93,7 @@ function widthBand(tree: LeafTree, query: RouteQuery, seeds: readonly Leaf[]): [
   const r = query.widthM / 2, slack = S45.accessSlackM;
   const run = (mode: 'inner' | 'outer'): number => {
     const key = (l: Leaf) => mode === 'inner' ? l.c - halfDiagonal(l) : l.c + halfDiagonal(l);
-    const ringOk = (l: Leaf) => { const d = centreDist(l, query.itemPoly); return mode === 'inner' ? d <= r + slack : d - halfDiagonal(l) <= r + slack; };
+    const ringOk = (l: Leaf) => { const d = centreDistOf(l, query.itemPoly); return mode === 'inner' ? d <= r + slack : d - halfDiagonal(l) <= r + slack; };
     const dest = new Set(tree.leavesIn(...bbox(query.itemPoly, r + slack + tree.h0)).filter(ringOk).map((l) => l.id));
     const found = widestPath(tree, seeds, (l) => dest.has(l.id), key, 0);
     return found ? 2 * found.min : 0;
@@ -106,11 +107,21 @@ function widthBand(tree: LeafTree, query: RouteQuery, seeds: readonly Leaf[]): [
  * otherwise only the weak leaves of that path are subdivided. No path at all at w - eps (outer bound) is a proven fail. Leaves that cannot
  * be refined further (finest level) are "stuck"; a route that exists only through stuck leaves is uncertain.
  */
-export function decideRoutes(space: RouteSpace, queries: readonly RouteQuery[]): RouteOutcome[] {
+export function decideRoutes(space: RouteSpace, queries: readonly RouteQuery[], opts: { readonly maxRefines?: number } = {}): RouteOutcome[] {
   const { field } = space;
   const out = new Map<string, RouteOutcome>();
   const done = (q: RouteQuery, verdict: RouteVerdict, extra: Partial<RouteOutcome> = {}): void => { out.set(q.key, { key: q.key, doorId: q.doorId, itemId: q.itemId, widthM: q.widthM, verdict, ...extra }); };
-  const tree = new LeafTree(field, S45.coarseCellM, S45.maxRefineLevels, S45.maxLeaves);
+  const xs = field.polygon.map((p) => p[0]), zs = field.polygon.map((p) => p[1]);
+  const h0 = Math.max(S45.coarseCellM, Math.sqrt(((Math.max(...xs) - Math.min(...xs)) * (Math.max(...zs) - Math.min(...zs))) / S45.targetRootLeaves));
+  const levels = Math.max(1, Math.ceil(Math.log2(h0 / S45.finestCellM)));
+  const tree = new LeafTree(field, h0, levels, S45.maxLeaves, opts.maxRefines ?? S45.maxRefinesPerVerification);
+  // per item: exact distance of a leaf centre to the item footprint, shared by every door, iteration and band computation of this verification
+  const distCache = new Map<string, Map<number, number>>();
+  const centreDist = (l: Leaf, q: RouteQuery): number => {
+    let m = distCache.get(q.itemId); if (!m) distCache.set(q.itemId, m = new Map());
+    let d = m.get(l.id); if (d === undefined) m.set(l.id, d = distPointPolygon(l.x + l.s / 2, l.z + l.s / 2, q.itemPoly));
+    return d;
+  };
   const doorOf = new Map(field.doors.map((d) => [d.id, d]));
   const slack = S45.accessSlackM;
   const SAMPLE_R = 0.005;
@@ -123,8 +134,8 @@ export function decideRoutes(space: RouteSpace, queries: readonly RouteQuery[]):
     if (!door || !door.valid) return done(q, 'uncertain', { reason: 'door_geometry' });
     const r = q.widthM / 2, rIn = (q.widthM + S45.epsM) / 2, rOut = (q.widthM - S45.epsM) / 2;
     const inner = (l: Leaf) => l.c - halfDiagonal(l) >= rIn;
-    const centreRing = (l: Leaf) => centreDist(l, q.itemPoly) <= r + slack;
-    const outerRing = (l: Leaf) => centreDist(l, q.itemPoly) - halfDiagonal(l) <= r + slack;
+    const centreRing = (l: Leaf) => centreDist(l, q) <= r + slack;
+    const outerRing = (l: Leaf) => centreDist(l, q) - halfDiagonal(l) <= r + slack;
     const outerKey = (l: Leaf) => l.c + halfDiagonal(l);
     const stuck = new Set<number>();
     for (let iter = 0; iter < 800; iter++) {
@@ -137,22 +148,30 @@ export function decideRoutes(space: RouteSpace, queries: readonly RouteQuery[]):
         if (!any) return done(q, 'fail');
         const goal = any.path[any.path.length - 1]!;
         if (!centreRing(goal) && tree.refine(goal)) continue;
-        return done(q, 'uncertain', { reason: 'resolution' });
+        return done(q, 'uncertain', { reason: tree.refineExhausted ? 'budget' : 'resolution' });
       }
       const weak = found.path.filter((l) => !inner(l));
       if (!weak.length) return done(q, 'pass');
       for (const l of weak) if (!tree.refine(l)) stuck.add(l.id);
+      if (tree.refineExhausted && weak.every((l) => stuck.has(l.id) || l.kids)) return done(q, 'uncertain', { reason: 'budget' });
     }
     done(q, 'uncertain', { reason: 'budget' });
   };
-  for (const q of queries) decideOne(q);
+  // identical (door, item, width) queries are decided once
+  const decidedAs = new Map<string, string>();
+  for (const q of queries) {
+    const sig = `${q.doorId}|${q.itemId}|${q.widthM}|${q.seedPoint ?? ''}`;
+    const prev = decidedAs.get(sig);
+    if (prev !== undefined) { const o = out.get(prev)!; done(q, o.verdict, o.reason ? { reason: o.reason } : {}); continue; }
+    decidedAs.set(sig, q.key); decideOne(q);
+  }
   const pinchOf = (q: RouteQuery): Pinch | undefined => {
-    const path = widestPath(tree, seedsOf(q), (l) => centreDist(l, q.itemPoly) - halfDiagonal(l) <= q.widthM / 2 + slack, (l) => l.c + halfDiagonal(l), 0)?.path;
+    const path = widestPath(tree, seedsOf(q), (l) => centreDist(l, q) - halfDiagonal(l) <= q.widthM / 2 + slack, (l) => l.c + halfDiagonal(l), 0)?.path;
     if (!path?.length) return undefined;
     const neck = path.reduce((a, b) => b.c < a.c ? b : a);
     const at: Vec2 = [neck.x + neck.s / 2, neck.z + neck.s / 2];
     const [f1, f2] = field.nearestFeatures(at[0], at[1]);
-    return f1 && f2 ? { at, clearanceM: neck.c, features: [f1.id, f2.id], exactGapM: polygonGap(f1.polygon, f2.polygon) } : undefined;
+    return f1 && f2 ? { diagnostic: true as const, at, clearanceM: neck.c, features: [f1.id, f2.id], exactGapM: polygonGap(f1.polygon, f2.polygon) } : undefined;
   };
   // every route that is not a pass carries the proven bounds of its widest passable width
   let budget = 24;
