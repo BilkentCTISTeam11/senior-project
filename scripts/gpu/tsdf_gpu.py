@@ -4,6 +4,7 @@ import sys, os, json, numpy as np, torch, trimesh, cv2
 from skimage.measure import marching_cubes
 B, R = sys.argv[1], sys.argv[2]; vox = (float(sys.argv[3]) if len(sys.argv) > 3 else 3.0) / 1000; trunc = 4 * vox
 SAMCARVE = int(sys.argv[sys.argv.index('--samcarve') + 1]) if '--samcarve' in sys.argv else 0
+WEIGHTED = '--weighted' in sys.argv
 SAMFRAC = float(sys.argv[sys.argv.index('--samfrac') + 1]) if '--samfrac' in sys.argv else 0.0
 dev = 'cuda'; bun = json.load(open(f'{B}/bundle.json')); FLOOR = bun['floor']; z = np.load(f'{R}/renders.npz')
 P = np.load(f'{B}/init_points.npy'); lo = P.min(0) - 0.08; hi = P.max(0) + 0.08; lo[1] = FLOOR
@@ -13,7 +14,7 @@ tsdf = torch.ones(len(g), device=dev); wsum = torch.zeros(len(g), device=dev); c
 BADV = set()
 if SAMCARVE and os.path.exists(f'{B}/sam_stats.json'):
     BADV = {r['name'] for r in json.load(open(f'{B}/sam_stats.json')) if r['score'] < 0.6 or r['in_sure_bg'] > 0.01}
-behind = torch.zeros(len(g), device=dev); carve = torch.zeros(len(g), device=dev); seen = torch.zeros(len(g), device=dev)  # how many views see this voxel as empty space in front of the surface or outside the silhouette
+near = torch.zeros(len(g), device=dev); behind = torch.zeros(len(g), device=dev); carve = torch.zeros(len(g), device=dev); seen = torch.zeros(len(g), device=dev)  # how many views see this voxel as empty space in front of the surface or outside the silhouette
 for v in bun['views']:
     n = v['name']; d = torch.tensor(z[f'{n}__depth'], device=dev); a = torch.tensor(z[f'{n}__alpha'].astype(np.float32), device=dev)
     rgb = torch.tensor(z[f'{n}__rgb'], device=dev).float() / 255; w2c = torch.tensor(z[f'{n}__w2c'], device=dev).float(); K = torch.tensor(v['K'], device=dev).float()
@@ -22,16 +23,31 @@ for v in bun['views']:
     ins = (zc > 0.1) & (u >= 0) & (u < v['w']) & (vv >= 0) & (vv < v['h'])
     idx = torch.where(ins)[0]; ui, vi = u[idx], vv[idx]
     dd = d[vi, ui]; aa = a[vi, ui]; sdf = dd - zc[idx]
-    seen[idx] += 1; carve[idx[aa < 0.1]] += 1  # outside the rendered silhouette
+    if WEIGHTED:
+        H_, W_ = d.shape; yy, xx = torch.meshgrid(torch.arange(H_, device=dev).float(), torch.arange(W_, device=dev).float(), indexing='ij')
+        Pm = torch.stack([(xx - K[0, 2]) / K[0, 0] * d, (yy - K[1, 2]) / K[1, 1] * d, d], -1)
+        dx = torch.zeros_like(Pm); dy = torch.zeros_like(Pm); dx[:, 1:-1] = Pm[:, 2:] - Pm[:, :-2]; dy[1:-1] = Pm[2:] - Pm[:-2]
+        nm = torch.nn.functional.normalize(torch.cross(dx, dy, dim=-1), dim=-1); ray = torch.nn.functional.normalize(Pm, dim=-1)
+        cosm = (nm * ray).sum(-1).abs(); cosm[(dx.norm(dim=-1) > 0.05) | (dy.norm(dim=-1) > 0.05)] = 0  # depth jumps
+        inner = torch.tensor(cv2.erode((z[f'{n}__alpha'].astype(np.float32) > 0.5).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0, device=dev)
+        wmap = torch.where(inner & (cosm > 0.3), cosm ** 2, torch.zeros_like(cosm)); wpx = wmap[vi, ui]
+    seen[idx] += 1
+    if SAMCARVE and '--alphacarve' not in sys.argv:  # outside the product by both the image mask and the cloud, away from the mask edge
+        sm = cv2.imread(f'{B}/views/{n}_sam.png', 0) > 0; tr = cv2.imread(f'{B}/views/{n}_tri.png', 0)
+        bgm = torch.tensor(cv2.erode((~sm & (tr != 1)).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0, device=dev)
+        if n not in BADV: carve[idx[bgm[vi, ui]]] += 1
+    else: carve[idx[aa < 0.1]] += 1  # outside the rendered silhouette
     behind[idx[(aa > 0.5) & (dd > 0) & (sdf <= -trunc)]] += 1  # hidden behind the surface in this view
     ok = (aa > 0.5) & (dd > 0) & (sdf > -trunc)
-    j = idx[ok]; s = (sdf[ok] / trunc).clamp(max=1); w = torch.ones_like(s)
+    if WEIGHTED: ok = ok & ((wpx > 0) | (sdf > trunc))  # free space still counts from every view; surfaces only from good pixels
+    near[idx[ok & (sdf <= trunc)]] += 1  # a surface vote (within the truncation band), not just free space
+    j = idx[ok]; s = (sdf[ok] / trunc).clamp(max=1); w = torch.where(sdf[ok] > trunc, torch.ones_like(s), wpx[ok]) if WEIGHTED else torch.ones_like(s)
     tsdf[j] = (tsdf[j] * wsum[j] + s * w) / (wsum[j] + w); col[j] = (col[j] * wsum[j, None] + rgb[vi[ok], ui[ok]] * w[:, None]) / (wsum[j, None] + w[:, None]); wsum[j] += w
 CARVE = float(sys.argv[4]) if len(sys.argv) > 4 else 0.15; MINW = 3
 empty = ((carve >= torch.clamp(SAMFRAC * seen, min=SAMCARVE)) if SAMCARVE else (carve > CARVE * seen.clamp(min=1))) | (wsum < MINW)
 tsdf[empty] = 1.0; wsum[empty] = 0
 print('carved voxels', int((empty & (wsum >= MINW)).sum()), 'low weight', int((wsum < MINW).sum() - (wsum == 0).sum()))
-rel = wsum >= torch.clamp(0.3 * behind, min=3)
+rel = (wsum >= torch.clamp(0.3 * behind, min=3)) if '--norel' not in sys.argv else (wsum > 0)
 wsum = torch.where(rel, wsum, torch.zeros_like(wsum))
 MIRROR = '--mirror' in sys.argv; sym = None
 if MIRROR:
@@ -63,10 +79,14 @@ W = wsum.reshape(*dims).cpu().numpy()
 if SAMCARVE:
     # solid fill (rule 19): observed near-surface voxels keep the TSDF; everything else comes from the image-mask hull
     hull = (carve < torch.clamp(SAMFRAC * seen, min=SAMCARVE)) & (seen >= 20)
-    F = torch.where(wsum > 0, tsdf, torch.where(hull, -torch.ones_like(tsdf), torch.ones_like(tsdf)))
+    NEARRULE = '--nearrule' in sys.argv
+    NEAR = (near >= 2) if NEARRULE else (wsum > 0)  # observed surface: the depth TSDF decides; hull and mirror only where there are no surface votes
+    F = torch.where(NEAR, tsdf, torch.where(hull, -torch.ones_like(tsdf), torch.ones_like(tsdf)))
     if MIRROR:  # rule 19 fill: where the mirror side has much more evidence (surface or free-space votes), use it
-        E = wsum + carve; Em = torch.zeros_like(E); Em[inside] = E[flat[inside]]
-        tk = inside & (Em > 1.5 * E + 3)
+        nm_ = torch.zeros_like(near); nm_[inside] = near[flat[inside]]
+        if NEARRULE: tk = inside & ~NEAR & (nm_ >= 2)  # only unobserved voxels whose mirror image is an observed surface
+        else:
+            E = wsum + carve; Em = torch.zeros_like(E); Em[inside] = E[flat[inside]]; tk = inside & (Em > 1.5 * E + 3)
         F = torch.where(tk, F[flat.clamp(0, len(F) - 1)], F); col[tk] = col[flat[tk]]
         print('voxels taken from the mirror side (field)', int(tk.sum()))
         filled_vox = tk
@@ -95,6 +115,7 @@ print('components', len(comps), 'kept faces', len(big.faces), 'of', len(tm.faces
 gi = np.clip(np.round((big.vertices - lo) / vox).astype(int), 0, dims - 1); C = col.reshape(*dims, 3).cpu().numpy()[gi[:, 0], gi[:, 1], gi[:, 2]]
 lin = np.where(C <= 0.04045, C / 12.92, ((C + 0.055) / 1.055) ** 2.4)
 c = np.median(big.vertices, 0); big.vertices = big.vertices - [c[0], FLOOR, c[2]]
+json.dump({'shift': [float(c[0]), float(FLOOR), float(c[2])]}, open(f'{R}/export_shift.json', 'w'))
 big.visual = trimesh.visual.ColorVisuals(big, vertex_colors=(np.clip(lin, 0, 1) * 255).astype(np.uint8))
 big.fix_normals(multibody=True); big.export(f'{R}/chair_gs.glb')
 if sym: json.dump(sym, open(f'{R}/symmetry.json', 'w'))

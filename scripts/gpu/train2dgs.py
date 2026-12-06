@@ -11,7 +11,7 @@ from gsplat.strategy import DefaultStrategy
 
 B, OUT = sys.argv[1], sys.argv[2]; os.makedirs(OUT, exist_ok=True)
 arg = lambda k, d: type(d)(sys.argv[sys.argv.index(k) + 1]) if k in sys.argv else d
-ITERS = arg('--iters', 7000); SAM = '--sam' in sys.argv; DEPTH_W = arg('--depth', 0.0); POSE = '--no-pose' not in sys.argv; BAND = arg('--band', 'rand'); SEED = arg('--seed', 0); DIST = arg('--dist', 0.0)
+ITERS = arg('--iters', 7000); SAM = '--sam' in sys.argv; DEPTH_W = arg('--depth', 0.0); POSE = '--no-pose' not in sys.argv; BAND = arg('--band', 'rand'); SEED = arg('--seed', 0); DIST = arg('--dist', 0.0); NCW = arg('--nc', 0.05); POSE6 = '--pose6' in sys.argv
 DBG = os.environ.get('DBG', '').split(','); torch.manual_seed(SEED); np.random.seed(SEED)
 dev = 'cuda'
 bun = json.load(open(f'{B}/bundle.json')); views = bun['views']; FLOOR = bun['floor']
@@ -56,16 +56,22 @@ opts = {k: torch.optim.Adam([{'params': params[k], 'lr': lrs[k], 'name': k}], ep
 sched = torch.optim.lr_scheduler.ExponentialLR(opts['means'], gamma=0.01 ** (1 / ITERS))
 strategy = DefaultStrategy(key_for_gradient='gradient_2dgs', refine_stop_iter=int(ITERS * 0.7), reset_every=3000, prune_scale3d=0.05)
 state = strategy.initialize_state(scene_scale=1.0)
-dpose = torch.nn.Parameter(torch.zeros(len(views), 3, device=dev))  # yaw (rad), tx, tz (m)
+dpose = torch.nn.Parameter(torch.zeros(len(views), 6 if POSE6 else 3, device=dev))  # yaw, tx, tz (+ pitch, roll, ty with --pose6)
 popt = torch.optim.Adam([dpose], lr=2e-4)
 
 
 def viewmat(i):
     if not POSE: return W2C[i]
     y, tx, tz = dpose[i, 0], dpose[i, 1], dpose[i, 2]
-    c, s = torch.cos(y), torch.sin(y); z, o = torch.zeros((), device=dev), torch.ones((), device=dev)
-    R = torch.stack([torch.stack([c, z, s]), torch.stack([z, o, z]), torch.stack([-s, z, c])])
-    M = torch.eye(4, device=dev); M = M.clone(); M[:3, :3] = R; M[:3, 3] = CTR - R @ CTR + torch.stack([tx, z, tz])
+    z, o = torch.zeros((), device=dev), torch.ones((), device=dev)
+    if POSE6:  # small rotation as axis-angle (x = pitch, y = yaw, z = roll) about the object centre, plus a full shift
+        w = torch.stack([dpose[i, 3], y, dpose[i, 4]]); th = w.norm() + 1e-12; k = w / th
+        Kx = torch.stack([torch.stack([z, -k[2], k[1]]), torch.stack([k[2], z, -k[0]]), torch.stack([-k[1], k[0], z])])
+        R = torch.eye(3, device=dev) + torch.sin(th) * Kx + (1 - torch.cos(th)) * (Kx @ Kx); t = torch.stack([tx, dpose[i, 5], tz])
+    else:
+        c, s = torch.cos(y), torch.sin(y)
+        R = torch.stack([torch.stack([c, z, s]), torch.stack([z, o, z]), torch.stack([-s, z, c])]); t = torch.stack([tx, z, tz])
+    M = torch.eye(4, device=dev); M = M.clone(); M[:3, :3] = R; M[:3, 3] = CTR - R @ CTR + t
     return W2C[i] @ M  # object correction applied in the canonical frame
 
 
@@ -107,7 +113,7 @@ for it in range(ITERS):
     if 'noalpha' not in DBG: loss = loss + 0.5 * (1 - alpha[prod]).mean() + 0.5 * alpha[back].mean()
     if it > 2000:
         nc = (1 - (rn[0] * sn[0]).sum(-1)) * alpha.detach()
-        loss = loss + 0.05 * nc[prod | band].mean()
+        loss = loss + NCW * nc[prod | band].mean()
     if it > 3000 and DIST > 0: loss = loss + DIST * rd[0, ..., 0][prod | band].mean()
     if DEPTH_W > 0 and lids[i] is not None:
         ld = lids[i]; ed = rc[0, ..., 3]; ok = (ld > 0) & ((ed - ld).abs() < 0.08)
