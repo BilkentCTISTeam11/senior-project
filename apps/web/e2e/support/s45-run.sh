@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 SUP="$ROOT/apps/web/e2e/support"
 ENVFILE="$ROOT/.env"; [ -f "$ROOT/apps/api/.env" ] && ENVFILE="$ROOT/apps/api/.env"
 API_PORT=3045; WEB_PORT=5215
-OUT=/tmp/renoda-s4-5/browser
+OUT="${S45_OUT_DIR:-/tmp/renoda-s4-5/browser}"  # open-gate run: S45_OUT_DIR=/tmp/renoda-s4-5/browser-open
 mkdir -p "$OUT"
 for p in $API_PORT $WEB_PORT; do
   if lsof -nP -iTCP:$p -sTCP:LISTEN >/dev/null 2>&1; then echo "port $p is busy; refusing to start" >&2; exit 3; fi
@@ -33,7 +33,7 @@ VITE_DESIGN_ALTERNATIVES_DEV=on WEB_DEV_PORT=$WEB_PORT WEB_DEV_API_PROXY="http:/
 wait_port $WEB_PORT || exit 6
 
 # The spec process gets a BLANK ANTHROPIC_API_KEY; DATABASE_URL is loaded by node from the env file, never printed.
-ANTHROPIC_API_KEY= E2E_BASE_URL="http://localhost:$WEB_PORT" S45_BROWSER=1 S45_FIXTURE="$OUT/fixture-private.json" S45_OUT="$OUT" S45_SUPPORT="$SUP" \
+ANTHROPIC_API_KEY= E2E_BASE_URL="http://localhost:$WEB_PORT" S45_BROWSER=1 S45_REQUIRE_GATE="${S45_REQUIRE_GATE:-}" S45_FIXTURE="$OUT/fixture-private.json" S45_OUT="$OUT" S45_SUPPORT="$SUP" \
   node --env-file="$ENVFILE" node_modules/@playwright/test/cli.js test e2e/s45-alternatives.spec.ts --project=desktop --reporter=list --output="$OUT/pw-output" 2>&1 | tee "$OUT/playwright.log"
 RC=${PIPESTATUS[0]}
 echo "spec exit code: $RC; evidence: $OUT/result.json"

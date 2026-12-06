@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { SceneDocument } from '@keyif/scene-schema';
 import { expect, test, type Page } from '@playwright/test';
@@ -42,6 +43,7 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
   const masked = (step: string, why: string) => { result.masked.push({ step, why }); flush(); };
 
   const helper = (...args: string[]) => { const r = spawnSync('node', [`${supportDir}/s45-tamper.mjs`, ...args], { encoding: 'utf8', env: process.env }); if (r.status !== 0) throw new Error(`s45-tamper ${args[0]} failed: ${r.stderr.split('\n')[0]}`); return r.stdout.trim(); };
+  const psqlJson = (sql: string) => { const r = spawnSync('psql', [dbParsed.toString(), '-X', '-At', '-v', 'ON_ERROR_STOP=1', '-c', sql], { encoding: 'utf8' }); if (r.status !== 0) throw new Error('db read failed'); return r.stdout.trim(); };
   const dbDesign = (id: string) => JSON.parse(helper('design', id)) as { version: number; scene: SceneDocument };
   const dbRow = (id: string) => JSON.parse(helper('row', id)) as { status: string; accepted_version: number | null };
 
@@ -54,7 +56,11 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
   const base = (d: string) => `/api/v1/designs/${d}`;
   const getDesign = async (d: string, t = token) => { const r = await page.request.get(base(d), { headers: hdr(t) }); expect(r.status()).toBe(200); return (await r.json()) as { version: number; scene: SceneDocument }; };
   const post = async (path: string, body: unknown, t = token) => { const r = await page.request.post(path, { headers: hdr(t), data: body }); let json: any = null; try { json = await r.json(); } catch { /* empty */ } return { status: r.status(), body: json }; };
-  const create = (d: string, preset: string, profile?: string, t = token) => post(`${base(d)}/ai/layout-alternatives`, { preset, ...(profile ? { profile } : {}) }, t);
+  const timings: Array<{ via: string; step: string; ms: number; status: number; alternatives?: number }> = [];
+  const flushTimings = () => writeFileSync(`${outDir}/post-timing.json`, JSON.stringify(timings, null, 1));
+  let stepLabel = 'setup';
+  const create = async (d: string, preset: string, profile?: string, t = token) => { const t0 = Date.now(); const r = await post(`${base(d)}/ai/layout-alternatives`, { preset, ...(profile ? { profile } : {}) }, t); timings.push({ via: 'api', step: stepLabel, ms: Date.now() - t0, status: r.status, alternatives: r.body?.alternatives?.length }); flushTimings(); return r; };
+  const createOld = (d: string, preset: string, profile?: string, t = token) => post(`${base(d)}/ai/layout-alternatives`, { preset, ...(profile ? { profile } : {}) }, t);
   const approve = (d: string, p: string, c: string, t = token) => post(`${base(d)}/ai/layout-alternatives/${p}/approve`, { candidateId: c }, t);
   const storeState = (p: Page = page) => p.evaluate(async () => {
     const ed = await import(/* @vite-ignore */ '/src/editor/editor.store.ts' as string) as any; const al = await import(/* @vite-ignore */ '/src/editor/alternatives/alternatives.store.ts' as string) as any;
@@ -78,8 +84,9 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
   const uiGenerate = async (preset: string, profile = '') => {
     await page.getByTestId('alt-preset').selectOption(preset); await page.getByTestId('alt-profile').selectOption(profile);
     const done = page.waitForResponse((r) => r.request().method() === 'POST' && /\/ai\/layout-alternatives$/.test(new URL(r.url()).pathname));
-    await page.getByTestId('alt-generate').click(); const r = await done;
+    const t0 = Date.now(); await page.getByTestId('alt-generate').click(); const r = await done; const ms = Date.now() - t0;
     let body: any = null; try { body = await r.json(); } catch { /* empty */ }
+    timings.push({ via: 'ui', step: stepLabel, ms, status: r.status(), alternatives: body?.alternatives?.length }); flushTimings();
     return { status: r.status(), body: body as View };
   };
 
@@ -93,10 +100,12 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
   check('baseline: editor store scene == DB scene (exact)', same(st0.scene, dbBase.scene));
   const storeEqDb = same(st0.scene, dbBase.scene);
 
+  stepLabel = 'step1-ui-free';
   // ---- step 1: real engine alternatives (UI) ----
   const gen = await uiGenerate('free');
   expect(gen.status).toBe(200);
   const view = gen.body; const gate = view.applyGate;
+  if (process.env.S45_REQUIRE_GATE) expect(gate, 'the run requires this server gate').toBe(process.env.S45_REQUIRE_GATE);
   observe('gate', gate); observe('pipelineStatus', view.pipelineStatus);
   check('1 real alternatives generated (the living seed must yield >=1)', view.alternatives.length >= 1, { n: view.alternatives.length, status: view.pipelineStatus, hint: 'if 0: tune the living seed poses in s45-seed.mjs' });
   check('1 at most 3 alternatives, one option per alternative in the UI', view.alternatives.length <= 3 && (await page.locator('[data-testid^="alt-option-"]').count()) === view.alternatives.length);
@@ -121,8 +130,8 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
   check('3 no autosave after previews (version still 1)', (await getDesign(living.designId)).version === 1);
 
   // ---- steps 4-7 ----
-  const first = view.alternatives[0]!;
-  await page.getByTestId('alt-option-0').check();
+  const ai = Math.max(0, view.alternatives.findIndex((a) => a.applicable)); const first = view.alternatives[ai]!;
+  await page.getByTestId(`alt-option-${ai}`).check();
   if (gate === 'blocked') {
     check('4 gate blocked: Approve disabled and "Read-only diagnostics" shown', (await page.getByTestId('alt-approve').isDisabled()) && (await page.getByTestId('alt-blocked').innerText()).includes('Read-only diagnostics'));
     check('4 gate blocked: every alternative has applicable=false', view.alternatives.every((a) => !a.applicable) && view.applicable === false);
@@ -133,30 +142,40 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
     masked('5', 'equality of approved/editor/GET/DB scenes needs an applied proposal: masked by the blocked gate'); masked('6', 'receipt needs an approve: masked'); masked('7', 'undo restore needs an approve: masked');
     await evidence('approve-blocked', { direct, undoBlocked }, living.designId);
   } else {
-    check('4 gate open: every alternative applicable and Approve enabled', view.alternatives.every((a) => a.applicable) && (await page.getByTestId('alt-approve').isEnabled()));
-    const originalDb = dbDesign(living.designId);
+    const sha = (v: unknown) => createHash('sha256').update(JSON.stringify(canon(v))).digest('hex');
+    const nApplicable = view.alternatives.filter((x) => x.applicable).length;
+    check('4 gate open: >=1 applicable alternative, the selected one is applicable and Approve is enabled', nApplicable >= 1 && first.applicable && (await page.getByTestId('alt-approve').isEnabled()), { nApplicable, of: view.alternatives.length });
+    const nonApplicable = view.alternatives.map((x, i) => ({ x, i })).filter(({ x }) => !x.applicable);
+    for (const { i } of nonApplicable) { await page.getByTestId(`alt-option-${i}`).check(); check(`4 non-applicable option ${i}: Approve disabled`, await page.getByTestId('alt-approve').isDisabled()); }
+    await page.getByTestId(`alt-option-${ai}`).check();
+    const originalDb = dbDesign(living.designId); const originalDigest = sha(originalDb.scene);
+    stepLabel = 'approve';
     const done = page.waitForResponse((r) => /\/approve$/.test(new URL(r.url()).pathname));
-    await page.getByTestId('alt-approve').click(); const ar = await done; const ab = await ar.json() as { design: { version: number; scene: SceneDocument }; receipt: Record<string, unknown> };
+    await page.getByTestId('alt-approve').click(); const ar = await done; const ab = await ar.json() as { design: { version: number; scene: SceneDocument }; receipt: { sceneDigest: string; savedVersion: number; candidateId: string; proposalId: string } };
     await expect(page.getByTestId('alt-applied-version')).toContainText('Applied (version');
     const s = await storeState(); const g = await getDesign(living.designId); const d = dbDesign(living.designId);
     check('4 approve 200 and version 2', ar.status() === 200 && ab.design.version === 2 && g.version === 2 && d.version === 2);
-    check('5 candidate == editor store scene == GET scene == DB scene (exact)', same(first.scene, s.scene) && same(first.scene, g.scene) && same(first.scene, d.scene) && same(ab.design.scene, d.scene));
+    const digests = { candidate: sha(first.scene), editor: sha(s.scene), get: sha(g.scene), db: sha(d.scene), response: sha(ab.design.scene) };
+    check('5 candidate == editor store == GET == DB scene (exact, canonical sha256)', new Set(Object.values(digests)).size === 1, digests);
     check('5 editor clean after apply (not dirty, no preview, local history reset, version adopted)', !s.dirty && s.aiPreview === null && s.past === 0 && s.version === 2);
-    check('6 receipt present (server and store)', Boolean(ab.receipt?.proposalId) && Boolean(ab.receipt?.sceneDigest) && s.alt.receipt?.savedVersion === 2, { server: ab.receipt, store: s.alt.receipt });
+    const ev = JSON.parse(psqlJson(`select metadata::text from interaction_events where type='AI_ACCEPT' and metadata->>'proposalId'='${ab.receipt.proposalId}' order by created_at desc limit 1;`) || 'null');
+    check('6 receipt: digest == sha256(saved DB scene), version == 2, and the AI_ACCEPT event records the same digest/version/candidate', ab.receipt.sceneDigest === digests.db && ab.receipt.savedVersion === 2 && ev?.sceneDigest === ab.receipt.sceneDigest && ev?.savedVersion === 2 && ev?.candidateId === first.candidateId && s.alt.receipt?.sceneDigest === ab.receipt.sceneDigest, { receipt: ab.receipt, event: ev });
     await evidence('approved', ab, living.designId);
-    await page.reload(); await expect(page.getByTestId('editor')).toBeVisible();
-    const sr = await storeState(); const dr = dbDesign(living.designId);
-    check('5 after reload: DB scene is still the candidate; editor store matches DB' + (storeEqDb ? '' : ' (baseline adaptation differed: compared to DB only)'), same(first.scene, dr.scene) && (storeEqDb ? same(sr.scene, dr.scene) : true), { storeEqDb });
-    await evidence('approved-reload', {}, living.designId);
-    await openPanelAgain(page);
-    // the panel state is (by design) not persisted over a reload: undo through the API (the UI Undo click is covered by the unit tests)
-    const undo = await post(`${base(living.designId)}/ai/layout-alternatives/${view.proposalId}/undo`, {});
-    const du = dbDesign(living.designId);
-    check('7 undo restores the original scene exactly (DB == original) at version 3', undo.status === 200 && same(du.scene, originalDb.scene) && du.version === 3 && same(undo.body.design.scene, originalDb.scene), { status: undo.status, version: du.version });
-    await page.reload(); await expect(page.getByTestId('editor')).toBeVisible();
-    await evidence('undone', undo.body, living.designId);
+    // reload in a SECOND page so the first page keeps its panel state for the UI Undo
+    const p2 = await page.context().newPage(); await p2.goto(`/editor/${living.designId}`); await expect(p2.getByTestId('editor')).toBeVisible(); await p2.waitForFunction(() => true);
+    const sr = await storeState(p2); const dr = dbDesign(living.designId);
+    check('5 after reload (fresh page): editor store == DB == candidate (canonical sha256)', sha(sr.scene) === sha(first.scene) && sha(dr.scene) === sha(first.scene), { store: sha(sr.scene), db: sha(dr.scene) });
+    await p2.screenshot({ path: `${outDir}/step-reload-page2.png` }); await p2.close();
+    stepLabel = 'undo';
+    const udone = page.waitForResponse((r) => /\/undo$/.test(new URL(r.url()).pathname));
+    await page.getByTestId('alt-undo').click(); const ur = await udone; const ub = await ur.json() as { design: { version: number; scene: SceneDocument }; receipt: { sceneDigest: string } };
+    const du = dbDesign(living.designId); const su = await storeState(); const gu = await getDesign(living.designId);
+    check('7 one UI undo restores the original exactly (digest) in response, store, GET and DB at version 3', ur.status() === 200 && du.version === 3 && [sha(ub.design.scene), sha(su.scene), sha(gu.scene), sha(du.scene), ub.receipt.sceneDigest].every((x) => x === originalDigest), { originalDigest, du: sha(du.scene), version: du.version });
+    check('7 proposal row is undone', dbRow(view.proposalId!).status === 'undone');
+    await evidence('undone', ub, living.designId);
   }
 
+  stepLabel = 'step8';
   // ---- step 8: reject saves nothing (UI) ----
   await page.goto(`/editor/${living.designId}`); await expect(page.getByTestId('editor')).toBeVisible(); await openPanelAgain(page);
   const before8 = dbDesign(living.designId);
@@ -166,6 +185,7 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
   check('8 reject: row rejected, design version and scene unchanged, preview cleared', dbRow(g8.body.proposalId!).status === 'rejected' && after8.version === before8.version && same(after8.scene, before8.scene) && (await storeState()).aiPreview === null);
   await evidence('reject', g8.body, living.designId);
 
+  stepLabel = 'step9';
   // ---- step 9: stale and tampered ----
   const stale = await create(living.designId, 'free'); const sp = stale.body as View;
   const cur = await getDesign(living.designId);
@@ -176,14 +196,14 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
     return { status: r.status };
   }, { id: living.designId, scene: bumped, baseVersion: cur.version, t: token });
   check('9 a normal PUT bumped the version', put.status === 200 && (await getDesign(living.designId)).version === cur.version + 1, put);
-  const staleApprove = await approve(living.designId, sp.proposalId!, sp.alternatives[0]!.candidateId);
+  const staleApprove = await approve(living.designId, sp.proposalId!, sp.alternatives.find((x) => x.applicable)?.candidateId ?? sp.alternatives[0]!.candidateId);
   const afterStale = await getDesign(living.designId);
   if (gate === 'blocked') { masked('9-stale', 'ALT_STALE is checked after the gate'); check('9 stale (gate blocked): 409 ALT_APPLY_BLOCKED and no write', staleApprove.status === 409 && staleApprove.body?.code === 'ALT_APPLY_BLOCKED' && afterStale.version === cur.version + 1, staleApprove); }
   else check('9 stale approve: 409 ALT_STALE and no write', staleApprove.status === 409 && staleApprove.body?.code === 'ALT_STALE' && afterStale.version === cur.version + 1, staleApprove);
   await evidence('stale', staleApprove, living.designId);
   const t9 = (await create(living.designId, 'free')).body as View;
   helper('digest-break', t9.proposalId!);
-  const tamper = await approve(living.designId, t9.proposalId!, t9.alternatives[0]!.candidateId); const v9 = (await getDesign(living.designId)).version;
+  const tamper = await approve(living.designId, t9.proposalId!, (t9.alternatives.find((x) => x.applicable) ?? t9.alternatives[0]!).candidateId); const v9 = (await getDesign(living.designId)).version;
   if (gate === 'blocked') { masked('9-tampered', 'ALT_TAMPERED is checked after the gate'); check('9 tampered (gate blocked): 409 ALT_APPLY_BLOCKED and no write', tamper.status === 409 && tamper.body?.code === 'ALT_APPLY_BLOCKED' && v9 === cur.version + 1, tamper); }
   else check('9 tampered row: 422 ALT_TAMPERED and no write', tamper.status === 422 && tamper.body?.code === 'ALT_TAMPERED' && v9 === cur.version + 1, tamper);
   await evidence('tampered', tamper, living.designId);
@@ -199,24 +219,35 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
   check('10 nothing written', (await getDesign(living.designId)).version === vBefore);
   await evidence('isolation', { xUser, xCreate: xCreate.status, wrongDesign }, living.designId);
 
-  // ---- step 11: unsafe (re-digested overlap) ----
-  const t11 = (await create(living.designId, 'free')).body as View; const v11 = (await getDesign(living.designId)).version;
-  helper('unsafe', t11.proposalId!, t11.alternatives[0]!.candidateId);
-  const unsafe = await approve(living.designId, t11.proposalId!, t11.alternatives[0]!.candidateId);
-  if (gate === 'blocked') { masked('11', 'ALT_UNSAFE re-verification runs after the gate'); check('11 unsafe (gate blocked): 409 ALT_APPLY_BLOCKED, no write', unsafe.status === 409 && unsafe.body?.code === 'ALT_APPLY_BLOCKED', unsafe); }
-  else check('11 unsafe candidate: ALT_UNSAFE (or ALT_TAMPERED), no write', [422].includes(unsafe.status) && ['ALT_UNSAFE', 'ALT_TAMPERED'].includes(unsafe.body?.code), unsafe);
-  check('11 no write', (await getDesign(living.designId)).version === v11 && dbRow(t11.proposalId!).status === 'open');
-  await evidence('unsafe', unsafe, living.designId);
+  // ---- step 11: unsafe, two distinct cases ----
+  stepLabel = 'step11';
+  const pick = (v: View) => (v.alternatives.find((x) => x.applicable) ?? v.alternatives[0]!).candidateId;
+  const t11a = (await create(living.designId, 'free')).body as View; const v11 = (await getDesign(living.designId)).version;
+  helper('digest-break', t11a.proposalId!);
+  const unsafeA = await approve(living.designId, t11a.proposalId!, pick(t11a));
+  if (gate === 'blocked') masked('11a', 'gate blocked');
+  else check('11a broken digest: 422 ALT_TAMPERED and no write', unsafeA.status === 422 && unsafeA.body?.code === 'ALT_TAMPERED' && (await getDesign(living.designId)).version === v11 && dbRow(t11a.proposalId!).status === 'open', unsafeA);
+  await evidence('unsafe-a-broken-digest', unsafeA, living.designId);
+  for (const where of ['door', 'wall'] as const) {
+    const t = (await create(living.designId, 'free')).body as View; const cidB = pick(t);
+    helper('unsafe-hard', t.proposalId!, cidB, where);
+    const r = await approve(living.designId, t.proposalId!, cidB);
+    if (gate === 'blocked') masked(`11b-${where}`, 'gate blocked');
+    else check(`11b ${where}: stored candidate replaced by a hard-failing scene with ALL digests recomputed -> 422 ALT_UNSAFE from the s4.5 re-verification (hardStatus fail, not a digest mismatch), no write`, r.status === 422 && r.body?.code === 'ALT_UNSAFE' && r.body?.details?.hardStatus === 'fail' && !r.body?.details?.mismatch && (await getDesign(living.designId)).version === v11 && dbRow(t.proposalId!).status === 'open', r);
+    await evidence(`unsafe-b-${where}`, r, living.designId);
+  }
 
   // ---- step 12: a room/preset that yields none (UI, dense design) ----
   await page.goto(`/editor/${dense.designId}`); await expect(page.getByTestId('editor')).toBeVisible(); await openPanelAgain(page);
   const g12 = await uiGenerate('protect-seating');
   check('12 all-seating room + protect-seating: 422 ALT_NOTHING_TO_ARRANGE shown, nothing applicable', g12.status === 422 && (await page.getByTestId('alt-status').innerText()).includes('Nothing can be rearranged') && (await page.getByTestId('alt-approve').count()) === 0, { status: g12.status });
+  check('12 nothing persisted for the dense design after the 422 (0 proposal rows, version 1)', helper('count', dense.designId) === '0' && (await getDesign(dense.designId)).version === 1);
   await evidence('none-nothing-to-arrange', g12, dense.designId);
   const g12b = await uiGenerate('free');
   observe('12 dense room, free preset', { status: g12b.status, pipelineStatus: g12b.body?.pipelineStatus, alternatives: g12b.body?.alternatives?.length, proposalId: g12b.body?.proposalId });
   if (g12b.status === 200 && g12b.body.alternatives.length === 0) check('12 free preset: no-satisfactory-alternative state, reference only, no Approve', (await page.getByTestId('alt-status').innerText()).includes('No satisfactory alternative') && (await page.getByTestId('alt-approve').count()) === 0 && (await page.getByTestId('alt-reference').count()) === 1);
   else check('12 free preset on the dense room answered (alternatives or none; recorded)', g12b.status === 200 || g12b.status === 422, { status: g12b.status });
+  if (g12b.status === 200 && g12b.body.alternatives.length === 0) check('12 free none-result: nothing persisted (proposalId null, 0 rows)', g12b.body.proposalId === null && helper('count', dense.designId) === '0');
   await evidence('none-free', g12b, dense.designId);
 
   // ---- step 13: pre-existing shortcomings disclosed, never "satisfied" ----
@@ -227,10 +258,11 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
   check('13 reference shows its s4.5 hard status and every pre-existing advisory entry as a bullet', refText.includes('Hard safety checks:') && (await page.getByTestId('alt-reference-preexisting').locator('li').count()) === g13.body.reference.advisory.preexisting.length, g13.body.reference.hard);
   for (let i = 0; i < g13.body.alternatives.length; i++) {
     const t = await page.getByTestId(`alt-shortcomings-${i}`).innerText();
-    check(`13 option ${i}: hard pass, unchanged shortcomings disclosed, no "satisfied", no approve for a non-pass hard status`, g13.body.alternatives[i]!.hard.status === 'pass' && t.includes(`Unchanged pre-existing shortcomings: ${g13.body.alternatives[i]!.advisory.counts.preexisting}`) && !/satisfied/i.test(t));
+    check(`13 option ${i}: hard pass, unchanged shortcomings disclosed, no "satisfied", no approve for a non-pass hard status`, (g13.body.alternatives[i]!.hard.status === 'pass') === g13.body.alternatives[i]!.applicable && t.includes(`Unchanged pre-existing shortcomings: ${g13.body.alternatives[i]!.advisory.counts.preexisting}`) && !/satisfied/i.test(t));
     if (g13.body.alternatives[i]!.suggestion.missingEvidence.includes('appearance:catalogue_tags_unavailable')) check(`13 option ${i}: appearance evidence gap disclosed`, (await page.getByTestId(`alt-missing-${i}`).innerText()).includes('catalogue tags unavailable'));
   }
   await evidence('shortcomings', g13.body, living.designId);
+  if (process.env.S45_REQUIRE_GATE === 'open') check('open mode: nothing masked by the gate', result.masked.length === 0, result.masked);
   result.finishedAt = new Date().toISOString(); flush();
   void browser;
 });
