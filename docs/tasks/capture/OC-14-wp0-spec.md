@@ -20,7 +20,7 @@ for WP0 only.
 - **Gate A.** One page, with both samples side by side. The owner says go or no-go.
 - **Settled with the owner.** A 209 USD cap, the server's own key, Opus at a fixed effort and stage gates recorded
   only (§9).
-- **Open.** The final list of 8 captures.
+- **Open.** The phone-side work that must come before the 8 captures (§9.11).
 
 ## 0. Rules that apply to this work
 
@@ -342,22 +342,20 @@ The Gate A page has one block per product:
 8. **Recorded but unenforced stage gates are approved** for WP0 (§10.9).
 9. **The prep-failure rule is approved** (§5.1): the run goes on with the declared box and nominal directions, it is
    marked "prep failed", and prep is never re-tuned per product.
-10. **The owner's proposed new captures**, shot with the app as test6 and test7 were:
-    - a. a leather chair with legs
-    - b. a sofa
-    - c. a rug
-    - d. a glossy brown coffee table that reflects light
-    - e. a fixed wardrobe
-    - f. a matte brown armchair
-    - g. a painting
-    - h. an L-shaped sofa
+10. **The 8 new captures, final list (owner, 2026-12-06, third round):**
+    - a leather chair with legs
+    - a sofa
+    - a glossy brown coffee table that reflects light
+    - a **mirrored** fixed wardrobe, which covers both the large fixed slot and the mirror slot
+    - a matte brown armchair
+    - an L-shaped sofa
+    - a round product
+    - a chrome product
 
-    Coverage against the brief's slots, still open with the owner:
-    - **Covered.** Large fixed is (e). Soft is (b), (f) and (h).
-    - **Partly covered.** Gloss is (d), but the brief asks for chrome or glass.
-    - **Not covered.** Round, unless (d) is round.
-    - **Not testable in v0.** The rug (c) and the painting (g) are judged mainly by their picture. Toolkit v0 has no
-      photo texture, only a preset and a colour, so they would fail likeness by design.
+    The rug and the painting leave WP0. They join the regression set in WP2, once the toolkit has photo textures,
+    because vendors may add such products.
+11. **How the captures are made.** The owner shoots them with the app's guided flow, as a vendor would, once the
+    phone side is ready. What "ready" includes is open (§9.12).
 
 ## 10. Brief against the live code and the rules (reported, not changed)
 
