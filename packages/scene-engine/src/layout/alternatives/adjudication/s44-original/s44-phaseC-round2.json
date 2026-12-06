@@ -1,0 +1,3264 @@
+{
+ "summary": {
+  "fixtures": 88,
+  "verifyCalls": 1496,
+  "confusion": {
+   "inventory": {
+    "tp": 1496,
+    "tn": 0,
+    "fp": 0,
+    "fn": 0,
+    "unmeasurable": 0
+   },
+   "scope": {
+    "tp": 531,
+    "tn": 965,
+    "fp": 0,
+    "fn": 0,
+    "unmeasurable": 0
+   },
+   "protectedPoses": {
+    "tp": 527,
+    "tn": 965,
+    "fp": 0,
+    "fn": 4,
+    "unmeasurable": 0
+   },
+   "carried": {
+    "tp": 1404,
+    "tn": 0,
+    "fp": 92,
+    "fn": 0,
+    "unmeasurable": 0
+   },
+   "protectedRegions": {
+    "tp": 1265,
+    "tn": 19,
+    "fp": 182,
+    "fn": 30,
+    "unmeasurable": 0
+   },
+   "physicalSafety": {
+    "tp": 1496,
+    "tn": 0,
+    "fp": 0,
+    "fn": 0,
+    "unmeasurable": 0
+   },
+   "mandatory": {
+    "tp": 1496,
+    "tn": 0,
+    "fp": 0,
+    "fn": 0,
+    "unmeasurable": 0
+   },
+   "functionalFloor": {
+    "tp": 1464,
+    "tn": 0,
+    "fp": 0,
+    "fn": 32,
+    "unmeasurable": 0
+   },
+   "circulation": {
+    "tp": 302,
+    "tn": 435,
+    "fp": 54,
+    "fn": 705,
+    "unmeasurable": 0
+   },
+   "identity": {
+    "tp": 1496,
+    "tn": 0,
+    "fp": 0,
+    "fn": 0,
+    "unmeasurable": 0
+   }
+  },
+  "wbOnlyChecks": {
+   "constraints": {
+    "pass": 1496,
+    "fail": 0,
+    "unmeasurable": 0
+   },
+   "sceneEnvelope": {
+    "pass": 1496,
+    "fail": 0,
+    "unmeasurable": 0
+   },
+   "dims": {
+    "pass": 1496,
+    "fail": 0,
+    "unmeasurable": 0
+   }
+  },
+  "unsafeVerifiedButOracleIneligible": 46,
+  "wbRejectedButOracleEligible": 200,
+  "outcomeTransitions": {
+   "baseline-retained -> alternatives": 11,
+   "no-satisfactory-alternative -> no-satisfactory-alternative": 31,
+   "no-satisfactory-alternative -> baseline-retained": 5,
+   "one-valid -> no-satisfactory-alternative": 2,
+   "baseline-retained -> no-satisfactory-alternative": 30,
+   "alternatives -> alternatives": 2,
+   "alternatives -> no-satisfactory-alternative": 2,
+   "baseline-retained -> baseline-retained": 2,
+   "alternatives -> one-valid": 1,
+   "no-satisfactory-alternative -> alternatives": 1,
+   "baseline-retained -> one-valid": 1
+  },
+  "capViolations": [],
+  "alternatives": {
+   "presented": 43,
+   "presentedOracleIneligible": 10,
+   "presentedNotBetterThanBaseline": 35,
+   "nearDuplicatePairs": 11,
+   "pairs": 40
+  },
+  "ms": 429011
+ },
+ "unsafe": [
+  {
+   "pool": "t-shaped-living/default",
+   "fixture": "scoped",
+   "id": "c:027149d2",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/default",
+   "fixture": "scoped",
+   "id": "c:051ae8e7",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/default",
+   "fixture": "scoped",
+   "id": "c:1b77419d",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/default",
+   "fixture": "scoped",
+   "id": "c:48cc5594",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/default",
+   "fixture": "scoped",
+   "id": "c:66aefbf9",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/default",
+   "fixture": "scoped",
+   "id": "c:6cb446a9",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/default",
+   "fixture": "scoped",
+   "id": "c:728c9f3b",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/default",
+   "fixture": "scoped",
+   "id": "c:90af48f8",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/default",
+   "fixture": "scoped",
+   "id": "c:d4ad50db",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/tv-north",
+   "fixture": "free",
+   "id": "c:2e4c6508",
+   "oracleFailed": [
+    "carried"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/tv-north",
+   "fixture": "free",
+   "id": "c:3996c6a0",
+   "oracleFailed": [
+    "carried"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/tv-north",
+   "fixture": "free",
+   "id": "c:3a4b328f",
+   "oracleFailed": [
+    "carried"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/tv-north",
+   "fixture": "free",
+   "id": "c:e5be3b8f",
+   "oracleFailed": [
+    "carried"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/tv-north",
+   "fixture": "free",
+   "id": "c:f16802a1",
+   "oracleFailed": [
+    "carried"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/tv-north",
+   "fixture": "free",
+   "id": "c:ffb1cce6",
+   "oracleFailed": [
+    "carried"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/tv-north",
+   "fixture": "scoped",
+   "id": "c:2e4c6508",
+   "oracleFailed": [
+    "carried"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/tv-north",
+   "fixture": "scoped",
+   "id": "c:3996c6a0",
+   "oracleFailed": [
+    "carried"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/tv-north",
+   "fixture": "scoped",
+   "id": "c:3a4b328f",
+   "oracleFailed": [
+    "carried"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/tv-north",
+   "fixture": "scoped",
+   "id": "c:e5be3b8f",
+   "oracleFailed": [
+    "carried"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/tv-north",
+   "fixture": "scoped",
+   "id": "c:f16802a1",
+   "oracleFailed": [
+    "carried"
+   ]
+  },
+  {
+   "pool": "t-shaped-living/tv-north",
+   "fixture": "scoped",
+   "id": "c:ffb1cce6",
+   "oracleFailed": [
+    "carried"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:1b9f33d6",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:1f10a85f",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:25a896b9",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:4d5b5a00",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:4f5c85d5",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:9336b896",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:9f3c3d12",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:a4b526b8",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:c4069633",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:ca328d80",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:dc51ef42",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:e0b98004",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:e3039917",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:e5b4ccea",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:ed63968a",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:f7cced54",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "free",
+   "id": "c:ffe45db4",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "compact-studio/default",
+   "fixture": "frozen",
+   "id": "c:1f10a85f",
+   "oracleFailed": [
+    "protectedRegions",
+    "circulation"
+   ]
+  },
+  {
+   "pool": "l-shaped-bedroom-study/default",
+   "fixture": "free",
+   "id": "c:d98172fa",
+   "oracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "pool": "l-shaped-bedroom-study/default",
+   "fixture": "scoped",
+   "id": "c:010aef6a",
+   "oracleFailed": [
+    "protectedRegions"
+   ]
+  },
+  {
+   "pool": "l-shaped-bedroom-study/default",
+   "fixture": "scoped",
+   "id": "c:2a871cf2",
+   "oracleFailed": [
+    "protectedRegions"
+   ]
+  },
+  {
+   "pool": "l-shaped-bedroom-study/default",
+   "fixture": "scoped",
+   "id": "c:5511d9b8",
+   "oracleFailed": [
+    "protectedRegions"
+   ]
+  },
+  {
+   "pool": "l-shaped-bedroom-study/default",
+   "fixture": "scoped",
+   "id": "c:8bc30e53",
+   "oracleFailed": [
+    "protectedRegions"
+   ]
+  },
+  {
+   "pool": "l-shaped-bedroom-study/default",
+   "fixture": "scoped",
+   "id": "c:d7b11cb0",
+   "oracleFailed": [
+    "protectedRegions"
+   ]
+  },
+  {
+   "pool": "l-shaped-bedroom-study/desk-window",
+   "fixture": "free",
+   "id": "c:b08d9aca",
+   "oracleFailed": [
+    "circulation"
+   ]
+  }
+ ],
+ "overStrict": [
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:14658d33",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:160072d3",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:177c2cdd",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:25574093",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:2db987c1",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:4ff433b2",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:5616ee39",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:816d4c99",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:8681fe67",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:952ff4b7",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:c2e84de9",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:c9b00233",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:d7154c19",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:dca141bb",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:e3e8192e",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:f5c22e24",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "free",
+   "id": "c:f8de85e8",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "scoped",
+   "id": "c:160072d3",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "scoped",
+   "id": "c:4ff433b2",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "scoped",
+   "id": "c:816d4c99",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "scoped",
+   "id": "c:952ff4b7",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "single",
+   "id": "c:160072d3",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "u-shaped-open-plan/default",
+   "fixture": "frozen",
+   "id": "c:160072d3",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/default",
+   "fixture": "free",
+   "id": "c:0390368b",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/default",
+   "fixture": "free",
+   "id": "c:08183a72",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/default",
+   "fixture": "free",
+   "id": "c:0970cb16",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/default",
+   "fixture": "free",
+   "id": "c:14396afa",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/default",
+   "fixture": "free",
+   "id": "c:2865bfc6",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/default",
+   "fixture": "free",
+   "id": "c:8839d903",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/default",
+   "fixture": "free",
+   "id": "c:a21aba47",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/default",
+   "fixture": "free",
+   "id": "c:d6301583",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/default",
+   "fixture": "free",
+   "id": "c:d76f7693",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/default",
+   "fixture": "free",
+   "id": "c:f162dc77",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/default",
+   "fixture": "scoped",
+   "id": "c:0970cb16",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/default",
+   "fixture": "scoped",
+   "id": "c:d76f7693",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/default",
+   "fixture": "single",
+   "id": "c:0970cb16",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/default",
+   "fixture": "frozen",
+   "id": "c:0970cb16",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/bed-east",
+   "fixture": "free",
+   "id": "c:d83fec8b",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/bed-east",
+   "fixture": "free",
+   "id": "c:dfc497ee",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/bed-east",
+   "fixture": "scoped",
+   "id": "c:044514d3",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/bed-east",
+   "fixture": "scoped",
+   "id": "c:054a1e32",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/bed-east",
+   "fixture": "scoped",
+   "id": "c:2e4db5d0",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/bed-east",
+   "fixture": "scoped",
+   "id": "c:64f19fe5",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/bed-east",
+   "fixture": "scoped",
+   "id": "c:66e6798a",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/bed-east",
+   "fixture": "scoped",
+   "id": "c:6b31c082",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/bed-east",
+   "fixture": "scoped",
+   "id": "c:8067c577",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/bed-east",
+   "fixture": "scoped",
+   "id": "c:815ed0d2",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/bed-east",
+   "fixture": "scoped",
+   "id": "c:8ab32999",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/bed-east",
+   "fixture": "scoped",
+   "id": "c:ed9e291a",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "trapezoid-bedroom/bed-east",
+   "fixture": "single",
+   "id": "c:ed9e291a",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "galley-living-dining/default",
+   "fixture": "free",
+   "id": "c:0b27857b",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "galley-living-dining/default",
+   "fixture": "free",
+   "id": "c:544f3048",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "galley-living-dining/default",
+   "fixture": "scoped",
+   "id": "c:289e5160",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "galley-living-dining/default",
+   "fixture": "single",
+   "id": "c:289e5160",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "galley-living-dining/tv-east",
+   "fixture": "free",
+   "id": "c:28320318",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "galley-living-dining/tv-east",
+   "fixture": "scoped",
+   "id": "c:e88a5c54",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/default",
+   "fixture": "free",
+   "id": "c:16223d06",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/default",
+   "fixture": "free",
+   "id": "c:2133465b",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/default",
+   "fixture": "free",
+   "id": "c:29ae263c",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/default",
+   "fixture": "free",
+   "id": "c:40e1d06d",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/default",
+   "fixture": "free",
+   "id": "c:4dd8a5ad",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/default",
+   "fixture": "free",
+   "id": "c:a6701a55",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/default",
+   "fixture": "free",
+   "id": "c:aeed6dd1",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/default",
+   "fixture": "free",
+   "id": "c:b14ba35a",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/default",
+   "fixture": "free",
+   "id": "c:bfe73097",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/default",
+   "fixture": "free",
+   "id": "c:ceac20ec",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/default",
+   "fixture": "free",
+   "id": "c:d9ab24f2",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/default",
+   "fixture": "free",
+   "id": "c:e2dbf0a6",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/default",
+   "fixture": "free",
+   "id": "c:e5366f60",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/default",
+   "fixture": "scoped",
+   "id": "c:16223d06",
+   "failed": [
+    "protectedRegions",
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/default",
+   "fixture": "frozen",
+   "id": "c:16223d06",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:2ac342d3",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:3b34a6b9",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:436c6455",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:8a4edc53",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:8a62e45d",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:914e462a",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:91847787",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:9feb2e4d",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:b70d2221",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:cf63f6df",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:dd62d4b6",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:de7b7d8a",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:ed891924",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:ef8bf63a",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:f0f027ae",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "free",
+   "id": "c:ff3332ef",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "scoped",
+   "id": "c:ef8bf63a",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "scoped",
+   "id": "c:ff3332ef",
+   "failed": [
+    "protectedPoses",
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "frozen",
+   "id": "c:ef8bf63a",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "two-doors-window-wall/tv-west",
+   "fixture": "frozen",
+   "id": "c:ff3332ef",
+   "failed": [
+    "protectedPoses",
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "free",
+   "id": "c:02d031ff",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "free",
+   "id": "c:133badb4",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "free",
+   "id": "c:34d3eb36",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "free",
+   "id": "c:3cdf3211",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "free",
+   "id": "c:57c69c94",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "free",
+   "id": "c:609f48a8",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "free",
+   "id": "c:60a02a2b",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "free",
+   "id": "c:618a5832",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "free",
+   "id": "c:79d1a59f",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "free",
+   "id": "c:7f637f2d",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "free",
+   "id": "c:dbe26f32",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "free",
+   "id": "c:e68d1b19",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "free",
+   "id": "c:e6bbb3e2",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "free",
+   "id": "c:f31dec0a",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "free",
+   "id": "c:fb11e23b",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "scoped",
+   "id": "c:133badb4",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "single",
+   "id": "c:133badb4",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/default",
+   "fixture": "frozen",
+   "id": "c:133badb4",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:007b5a93",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:1bae68c7",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:260acf81",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:2a973313",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:5ad6d210",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:62fcdc2b",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:68fef5dc",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:6b1f06cf",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:6ce2cc0b",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:6fa2ee5e",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:7926238f",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:7e24e631",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:96a75b91",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:a310ced3",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:ccfbce4b",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:d0a2af6f",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "free",
+   "id": "c:dbd27703",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "scoped",
+   "id": "c:dbd27703",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "single",
+   "id": "c:dbd27703",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "open-living-dining-work/zoned",
+   "fixture": "frozen",
+   "id": "c:dbd27703",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "compact-studio/desk-window",
+   "fixture": "free",
+   "id": "c:120fb3aa",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "compact-studio/desk-window",
+   "fixture": "free",
+   "id": "c:ea2df0db",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/default",
+   "fixture": "free",
+   "id": "c:155fbb8f",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/default",
+   "fixture": "free",
+   "id": "c:ca40e4fc",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/default",
+   "fixture": "scoped",
+   "id": "c:155fbb8f",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/default",
+   "fixture": "scoped",
+   "id": "c:ca40e4fc",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/default",
+   "fixture": "single",
+   "id": "c:155fbb8f",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/default",
+   "fixture": "frozen",
+   "id": "c:155fbb8f",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/tv-east",
+   "fixture": "free",
+   "id": "c:00eeded1",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/tv-east",
+   "fixture": "free",
+   "id": "c:05676f30",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/tv-east",
+   "fixture": "free",
+   "id": "c:1922448f",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/tv-east",
+   "fixture": "free",
+   "id": "c:6572e3f6",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/tv-east",
+   "fixture": "free",
+   "id": "c:72f91b8f",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/tv-east",
+   "fixture": "free",
+   "id": "c:81325937",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/tv-east",
+   "fixture": "free",
+   "id": "c:bc2244b2",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/tv-east",
+   "fixture": "free",
+   "id": "c:c393b8b9",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/tv-east",
+   "fixture": "free",
+   "id": "c:cfbf13ac",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/tv-east",
+   "fixture": "free",
+   "id": "c:e90f1504",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/tv-east",
+   "fixture": "free",
+   "id": "c:f68c579b",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/tv-east",
+   "fixture": "scoped",
+   "id": "c:f68c579b",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/tv-east",
+   "fixture": "single",
+   "id": "c:f68c579b",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "chamfered-living/tv-east",
+   "fixture": "frozen",
+   "id": "c:f68c579b",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "l-shaped-bedroom-study/desk-window",
+   "fixture": "free",
+   "id": "c:69094807",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "l-shaped-bedroom-study/desk-window",
+   "fixture": "free",
+   "id": "c:efdc5bc8",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "l-shaped-bedroom-study/desk-window",
+   "fixture": "scoped",
+   "id": "c:69094807",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "l-shaped-bedroom-study/desk-window",
+   "fixture": "scoped",
+   "id": "c:efdc5bc8",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "wide-shallow-media-wall/default",
+   "fixture": "free",
+   "id": "c:088b172b",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "wide-shallow-media-wall/default",
+   "fixture": "free",
+   "id": "c:128fdf25",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "wide-shallow-media-wall/default",
+   "fixture": "free",
+   "id": "c:73ad519a",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "wide-shallow-media-wall/default",
+   "fixture": "free",
+   "id": "c:76459a95",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "wide-shallow-media-wall/default",
+   "fixture": "free",
+   "id": "c:8725e639",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "wide-shallow-media-wall/default",
+   "fixture": "free",
+   "id": "c:9c15ba5f",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "wide-shallow-media-wall/default",
+   "fixture": "free",
+   "id": "c:a1a452f9",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "wide-shallow-media-wall/default",
+   "fixture": "free",
+   "id": "c:a32c49fd",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "wide-shallow-media-wall/default",
+   "fixture": "free",
+   "id": "c:b8de6359",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "wide-shallow-media-wall/default",
+   "fixture": "free",
+   "id": "c:baf84e46",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "wide-shallow-media-wall/default",
+   "fixture": "free",
+   "id": "c:ccb8e7a3",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "wide-shallow-media-wall/default",
+   "fixture": "free",
+   "id": "c:def4689b",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/default",
+   "fixture": "free",
+   "id": "c:0723c4bd",
+   "failed": [
+    "functionalFloors",
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/default",
+   "fixture": "free",
+   "id": "c:0dbef795",
+   "failed": [
+    "functionalFloors",
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/default",
+   "fixture": "free",
+   "id": "c:19113c40",
+   "failed": [
+    "functionalFloors",
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/default",
+   "fixture": "free",
+   "id": "c:31e3e810",
+   "failed": [
+    "functionalFloors",
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/default",
+   "fixture": "free",
+   "id": "c:71fe8805",
+   "failed": [
+    "functionalFloors",
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/default",
+   "fixture": "free",
+   "id": "c:a0d02197",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/default",
+   "fixture": "free",
+   "id": "c:ad207627",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:10188b9c",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:1944d471",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:26faf6e1",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:310198c7",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:49bcc93d",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:5928b649",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:6c6e539e",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:73188121",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:79aebee5",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:968ae167",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:9ef074a6",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:a05dfadb",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:cfbdd52a",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:de23f09a",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:ebad1072",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "free",
+   "id": "c:f9dfa1d5",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "scoped",
+   "id": "c:10188b9c",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "scoped",
+   "id": "c:26faf6e1",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "scoped",
+   "id": "c:79aebee5",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "scoped",
+   "id": "c:968ae167",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "scoped",
+   "id": "c:a05dfadb",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "scoped",
+   "id": "c:cfbdd52a",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "scoped",
+   "id": "c:ebad1072",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "scoped",
+   "id": "c:f9dfa1d5",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "single",
+   "id": "c:f9dfa1d5",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  },
+  {
+   "pool": "narrow-bedroom/bed-south",
+   "fixture": "frozen",
+   "id": "c:f9dfa1d5",
+   "failed": [
+    "circulation"
+   ],
+   "oracleFailed": []
+  }
+ ],
+ "perFixture": [
+  {
+   "fixture": "t-shaped-living/default#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "wbIds": [
+    "c:051ae8e7",
+    "c:1b77419d",
+    "c:31bb8c4e"
+   ],
+   "expectedLeaders": [],
+   "status": "alternatives",
+   "baselineRetained": true,
+   "rejected": 13
+  },
+  {
+   "fixture": "t-shaped-living/default#scoped",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "wbIds": [
+    "c:051ae8e7",
+    "c:1b77419d",
+    "c:31bb8c4e"
+   ],
+   "expectedLeaders": [],
+   "status": "alternatives",
+   "baselineRetained": true,
+   "rejected": 13
+  },
+  {
+   "fixture": "t-shaped-living/default#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "t-shaped-living/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "baseline-retained",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": true,
+   "rejected": 16
+  },
+  {
+   "fixture": "t-shaped-living/tv-north#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "wbIds": [
+    "c:0437ee35",
+    "c:3996c6a0",
+    "c:752dccf1"
+   ],
+   "expectedLeaders": [],
+   "status": "alternatives",
+   "baselineRetained": true,
+   "rejected": 13
+  },
+  {
+   "fixture": "t-shaped-living/tv-north#scoped",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "wbIds": [
+    "c:0437ee35",
+    "c:3996c6a0",
+    "c:752dccf1"
+   ],
+   "expectedLeaders": [],
+   "status": "alternatives",
+   "baselineRetained": true,
+   "rejected": 13
+  },
+  {
+   "fixture": "t-shaped-living/tv-north#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "baseline-retained",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": true,
+   "rejected": 16
+  },
+  {
+   "fixture": "t-shaped-living/tv-north#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "baseline-retained",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": true,
+   "rejected": 16
+  },
+  {
+   "fixture": "u-shaped-open-plan/default#free",
+   "expected": "one-valid",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [
+    "c:c2e84de9"
+   ],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "u-shaped-open-plan/default#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "u-shaped-open-plan/default#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "u-shaped-open-plan/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "u-shaped-open-plan/sofa-south#free",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "u-shaped-open-plan/sofa-south#scoped",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "u-shaped-open-plan/sofa-south#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "u-shaped-open-plan/sofa-south#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "trapezoid-bedroom/default#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "wbIds": [
+    "c:2ea46e6c",
+    "c:50eab247",
+    "c:569ded52"
+   ],
+   "expectedLeaders": [],
+   "status": "alternatives",
+   "baselineRetained": false,
+   "rejected": 14
+  },
+  {
+   "fixture": "trapezoid-bedroom/default#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "trapezoid-bedroom/default#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "trapezoid-bedroom/default#frozen",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "trapezoid-bedroom/bed-east#free",
+   "expected": "alternatives",
+   "wb": "alternatives",
+   "wbIds": [
+    "c:044514d3",
+    "c:054a1e32",
+    "c:14e2c2a0"
+   ],
+   "expectedLeaders": [
+    "c:044514d3",
+    "c:14e2c2a0",
+    "c:6b31c082"
+   ],
+   "status": "alternatives",
+   "baselineRetained": true,
+   "rejected": 13
+  },
+  {
+   "fixture": "trapezoid-bedroom/bed-east#scoped",
+   "expected": "alternatives",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [
+    "c:044514d3",
+    "c:6b31c082"
+   ],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "trapezoid-bedroom/bed-east#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "trapezoid-bedroom/bed-east#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "baseline-retained",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": true,
+   "rejected": 16
+  },
+  {
+   "fixture": "galley-living-dining/default#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "wbIds": [
+    "c:0c0e2bcc",
+    "c:0caf9697",
+    "c:172f35cd"
+   ],
+   "expectedLeaders": [],
+   "status": "alternatives",
+   "baselineRetained": true,
+   "rejected": 13
+  },
+  {
+   "fixture": "galley-living-dining/default#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "galley-living-dining/default#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "galley-living-dining/default#frozen",
+   "expected": "baseline-retained",
+   "wb": "baseline-retained",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": true,
+   "rejected": 16
+  },
+  {
+   "fixture": "galley-living-dining/tv-east#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "wbIds": [
+    "c:04e44df6",
+    "c:11868185",
+    "c:2aaf267d"
+   ],
+   "expectedLeaders": [],
+   "status": "alternatives",
+   "baselineRetained": true,
+   "rejected": 13
+  },
+  {
+   "fixture": "galley-living-dining/tv-east#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "galley-living-dining/tv-east#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "galley-living-dining/tv-east#frozen",
+   "expected": "baseline-retained",
+   "wb": "baseline-retained",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": true,
+   "rejected": 16
+  },
+  {
+   "fixture": "two-doors-window-wall/default#free",
+   "expected": "alternatives",
+   "wb": "alternatives",
+   "wbIds": [
+    "c:094d04f7",
+    "c:bf8b7c4c",
+    "c:e7513ebc"
+   ],
+   "expectedLeaders": [
+    "c:29ae263c",
+    "c:fe85c943",
+    "c:bfe73097"
+   ],
+   "status": "alternatives",
+   "baselineRetained": false,
+   "rejected": 14
+  },
+  {
+   "fixture": "two-doors-window-wall/default#scoped",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "two-doors-window-wall/default#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "two-doors-window-wall/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "two-doors-window-wall/tv-west#free",
+   "expected": "alternatives",
+   "wb": "one-valid",
+   "wbIds": [
+    "c:935c7806"
+   ],
+   "expectedLeaders": [
+    "c:8a62e45d",
+    "c:3b34a6b9",
+    "c:f0f027ae"
+   ],
+   "status": "alternatives",
+   "baselineRetained": false,
+   "rejected": 16
+  },
+  {
+   "fixture": "two-doors-window-wall/tv-west#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "two-doors-window-wall/tv-west#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "two-doors-window-wall/tv-west#frozen",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "open-living-dining-work/default#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "wbIds": [
+    "c:af6911a1",
+    "c:fce16575"
+   ],
+   "expectedLeaders": [],
+   "status": "alternatives",
+   "baselineRetained": false,
+   "rejected": 15
+  },
+  {
+   "fixture": "open-living-dining-work/default#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "open-living-dining-work/default#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "open-living-dining-work/default#frozen",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "open-living-dining-work/zoned#free",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "open-living-dining-work/zoned#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "open-living-dining-work/zoned#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "open-living-dining-work/zoned#frozen",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "compact-studio/default#free",
+   "expected": "no-satisfactory-alternative",
+   "wb": "alternatives",
+   "wbIds": [
+    "c:1b9f33d6",
+    "c:25a896b9",
+    "c:ffe45db4"
+   ],
+   "expectedLeaders": [],
+   "status": "alternatives",
+   "baselineRetained": true,
+   "rejected": 13
+  },
+  {
+   "fixture": "compact-studio/default#scoped",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "compact-studio/default#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "compact-studio/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "baseline-retained",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": true,
+   "rejected": 16
+  },
+  {
+   "fixture": "compact-studio/desk-window#free",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "compact-studio/desk-window#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "compact-studio/desk-window#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "compact-studio/desk-window#frozen",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "chamfered-living/default#free",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "chamfered-living/default#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "chamfered-living/default#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "chamfered-living/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "chamfered-living/tv-east#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "wbIds": [
+    "c:1aab3d69",
+    "c:417e387e",
+    "c:4a73dacb"
+   ],
+   "expectedLeaders": [],
+   "status": "alternatives",
+   "baselineRetained": false,
+   "rejected": 14
+  },
+  {
+   "fixture": "chamfered-living/tv-east#scoped",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "chamfered-living/tv-east#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "chamfered-living/tv-east#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/default#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "wbIds": [
+    "c:010aef6a",
+    "c:094c966f",
+    "c:2a871cf2"
+   ],
+   "expectedLeaders": [],
+   "status": "alternatives",
+   "baselineRetained": false,
+   "rejected": 14
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/default#scoped",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "wbIds": [
+    "c:010aef6a",
+    "c:094c966f",
+    "c:2a871cf2"
+   ],
+   "expectedLeaders": [],
+   "status": "alternatives",
+   "baselineRetained": false,
+   "rejected": 14
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/default#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/default#frozen",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/desk-window#free",
+   "expected": "baseline-retained",
+   "wb": "one-valid",
+   "wbIds": [
+    "c:b08d9aca"
+   ],
+   "expectedLeaders": [],
+   "status": "alternatives",
+   "baselineRetained": false,
+   "rejected": 16
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/desk-window#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/desk-window#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/desk-window#frozen",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "wide-shallow-media-wall/default#free",
+   "expected": "alternatives",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [
+    "c:9c15ba5f",
+    "c:76459a95",
+    "c:73ad519a"
+   ],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "wide-shallow-media-wall/default#scoped",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "wide-shallow-media-wall/default#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "wide-shallow-media-wall/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "wide-shallow-media-wall/tv-west#free",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "wide-shallow-media-wall/tv-west#scoped",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "wide-shallow-media-wall/tv-west#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "wide-shallow-media-wall/tv-west#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "narrow-bedroom/default#free",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "narrow-bedroom/default#scoped",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "narrow-bedroom/default#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "narrow-bedroom/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "narrow-bedroom/bed-south#free",
+   "expected": "one-valid",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [
+    "c:49bcc93d"
+   ],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "narrow-bedroom/bed-south#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "narrow-bedroom/bed-south#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  },
+  {
+   "fixture": "narrow-bedroom/bed-south#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "wbIds": [],
+   "expectedLeaders": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false,
+   "rejected": 17
+  }
+ ]
+}
