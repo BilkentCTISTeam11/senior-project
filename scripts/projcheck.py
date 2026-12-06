@@ -1,7 +1,7 @@
 import os, sys, json, glob, pickle; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np, open3d as o3d, cv2
 from common import frames
-RUN = os.path.expanduser(sys.argv[1]); CAP = glob.glob(os.path.expanduser('~/work/capture-spike-data/test6/ProductDepth/*/*'))[0]
+RUN = os.path.expanduser(sys.argv[1]); CAP = glob.glob(os.path.expanduser('~/work/capture-spike-data/' + os.environ.get('OC_DATA', 'test6') + '/ProductDepth/*/*'))[0]
 from texture_lib import M_of
 po = pickle.load(open(f'{RUN}/poses.pkl', 'rb')); piv = po['piv']; pose_by = {int(n): v for n, v in zip(po['idx'], po['V'])}
 rec = {n: (s, j) for n, s, j in frames()}; tracked = sorted(pose_by)

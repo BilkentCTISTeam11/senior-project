@@ -7,7 +7,7 @@ import numpy as np, open3d as o3d, cv2, trimesh
 from common import frames
 
 RUN = os.path.expanduser(sys.argv[1])
-CAP = glob.glob(os.path.expanduser('~/work/capture-spike-data/test6/ProductDepth/*/*'))[0]
+CAP = glob.glob(os.path.expanduser('~/work/capture-spike-data/' + os.environ.get('OC_DATA', 'test6') + '/ProductDepth/*/*'))[0]
 
 
 def M_of(yaw, tx, tz, piv):

@@ -9,7 +9,7 @@ from common import frames, load
 from texture_lib import M_of
 
 RUN, OUT = (os.path.expanduser(a) for a in sys.argv[1:3]); os.makedirs(f'{OUT}/views', exist_ok=True)
-CAP = glob.glob(os.path.expanduser('~/work/capture-spike-data/test6/ProductDepth/*/*'))[0]
+CAP = glob.glob(os.path.expanduser('~/work/capture-spike-data/' + os.environ.get('OC_DATA', 'test6') + '/ProductDepth/*/*'))[0]
 po = pickle.load(open(f'{RUN}/poses.pkl', 'rb')); piv, FLOOR = po['piv'], po['floor']
 pose_by = {int(n): v for n, v in zip(po['idx'], po['V'])}
 rec = {n: (stem, j) for n, stem, j in frames()}; tracked = sorted(pose_by)
@@ -45,6 +45,11 @@ def add(name, C, intr, img, scale, px, split, dep=None):
 man = json.load(open(f'{CAP}/manifest.json'))
 for f in man['frames']:
     t = f['timestamp']; n = min(tracked, key=lambda k: abs(rec[k][1]['t'] - t))
+    # a still borrows the object pose of a tracked frame only from the same ARKit session (segment) and within 2 s;
+    # otherwise its pose is unknown and it is left out (test 7: stills of a segment with no recorder frames)
+    seg_ok = rec[n][1].get('signals', {}).get('segment', f.get('segment')) == f.get('segment')
+    if abs(rec[n][1]['t'] - t) > 2.0 or not seg_ok:
+        print(f"still{f['index']}: no tracked frame of its segment within 2 s (nearest {rec[n][1]['t'] - t:+.1f} s), left out"); continue
     T = np.array(f['transform']).reshape(4, 4).T; img = cv2.imread(f"{CAP}/{f['image']['file']}")
     dw, dh = f['depth']['width'], f['depth']['height']
     dep = (np.fromfile(f"{CAP}/{f['depth']['file']}", '<f4').reshape(dh, dw), np.fromfile(f"{CAP}/{f['confidence']['file']}", np.uint8).reshape(dh, dw))

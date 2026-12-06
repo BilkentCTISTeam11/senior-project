@@ -9,7 +9,7 @@ import numpy as np, cv2, trimesh, xatlas, open3d as o3d
 B, R = sys.argv[1:3]
 arg = lambda k, d: type(d)(sys.argv[sys.argv.index(k) + 1]) if k in sys.argv else d
 TEX = arg('--tex', 2048); FACES = arg('--faces', 120000); ROUGH = arg('--rough', 0.45); METAL = arg('--metal', 0.0)
-CAP = glob.glob(os.path.expanduser('~/work/capture-spike-data/test6/ProductDepth/*/*'))[0]
+CAP = glob.glob(os.path.expanduser('~/work/capture-spike-data/' + os.environ.get('OC_DATA', 'test6') + '/ProductDepth/*/*'))[0]
 bun = json.load(open(f'{B}/bundle.json')); z = np.load(f'{R}/renders.npz')
 shift = np.array(json.load(open(f'{R}/export_shift.json'))['shift'])
 

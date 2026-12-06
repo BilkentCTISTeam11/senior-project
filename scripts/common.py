@@ -1,7 +1,7 @@
 """Test-6 recording reader (OC spike). Data read by path, never copied into the repo."""
 import glob, json, os
 import numpy as np
-REC = glob.glob(os.path.expanduser('~/work/capture-spike-data/test6/ProductDepthRecordings/*/*/frames'))[0]
+REC = glob.glob(os.path.expanduser('~/work/capture-spike-data/' + os.environ.get('OC_DATA', 'test6') + '/ProductDepthRecordings/*/*/frames'))[0]
 def frames():
     out = []
     for p in sorted(glob.glob(os.path.join(REC, '*.json'))):

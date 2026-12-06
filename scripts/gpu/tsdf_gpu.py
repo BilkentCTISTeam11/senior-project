@@ -4,17 +4,19 @@ import sys, os, json, numpy as np, torch, trimesh, cv2
 from skimage.measure import marching_cubes
 B, R = sys.argv[1], sys.argv[2]; vox = (float(sys.argv[3]) if len(sys.argv) > 3 else 3.0) / 1000; trunc = 4 * vox
 SAMCARVE = int(sys.argv[sys.argv.index('--samcarve') + 1]) if '--samcarve' in sys.argv else 0
-WEIGHTED = '--weighted' in sys.argv
+WEIGHTED = '--weighted' in sys.argv; HULLUNION = '--hullunion' in sys.argv
 SAMFRAC = float(sys.argv[sys.argv.index('--samfrac') + 1]) if '--samfrac' in sys.argv else 0.0
 dev = 'cuda'; bun = json.load(open(f'{B}/bundle.json')); FLOOR = bun['floor']; z = np.load(f'{R}/renders.npz')
 P = np.load(f'{B}/init_points.npy'); lo = P.min(0) - 0.08; hi = P.max(0) + 0.08; lo[1] = FLOOR
+YMAX = float(sys.argv[sys.argv.index('--ymax') + 1]) if '--ymax' in sys.argv else None  # metres above the floor: a local band (thin parts)
+if YMAX is not None: hi[1] = FLOOR + YMAX
 dims = np.ceil((hi - lo) / vox).astype(int); print('grid', dims, dims.prod() / 1e6, 'M voxels')
 g = torch.stack(torch.meshgrid(*[torch.arange(n, device=dev) for n in dims], indexing='ij'), -1).reshape(-1, 3).float() * vox + torch.tensor(lo, device=dev).float()
 tsdf = torch.ones(len(g), device=dev); wsum = torch.zeros(len(g), device=dev); col = torch.zeros(len(g), 3, device=dev)
 BADV = set()
 if SAMCARVE and os.path.exists(f'{B}/sam_stats.json'):
     BADV = {r['name'] for r in json.load(open(f'{B}/sam_stats.json')) if r['score'] < 0.6 or r['in_sure_bg'] > 0.01}
-near = torch.zeros(len(g), device=dev); behind = torch.zeros(len(g), device=dev); carve = torch.zeros(len(g), device=dev); seen = torch.zeros(len(g), device=dev)  # how many views see this voxel as empty space in front of the surface or outside the silhouette
+csam = torch.zeros(len(g), device=dev); near = torch.zeros(len(g), device=dev); behind = torch.zeros(len(g), device=dev); carve = torch.zeros(len(g), device=dev); seen = torch.zeros(len(g), device=dev)  # how many views see this voxel as empty space in front of the surface or outside the silhouette
 for v in bun['views']:
     n = v['name']; d = torch.tensor(z[f'{n}__depth'], device=dev); a = torch.tensor(z[f'{n}__alpha'].astype(np.float32), device=dev)
     rgb = torch.tensor(z[f'{n}__rgb'], device=dev).float() / 255; w2c = torch.tensor(z[f'{n}__w2c'], device=dev).float(); K = torch.tensor(v['K'], device=dev).float()
@@ -32,6 +34,9 @@ for v in bun['views']:
         inner = torch.tensor(cv2.erode((z[f'{n}__alpha'].astype(np.float32) > 0.5).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0, device=dev)
         wmap = torch.where(inner & (cosm > 0.3), cosm ** 2, torch.zeros_like(cosm)); wpx = wmap[vi, ui]
     seen[idx] += 1
+    if HULLUNION and n not in BADV and os.path.exists(f'{B}/views/{n}_sam.png'):  # image-mask background (eroded 2 px) for the thin-part hull
+        smh = cv2.imread(f'{B}/views/{n}_sam.png', 0) > 0
+        bgh = torch.tensor(cv2.erode((~smh).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0, device=dev); csam[idx[bgh[vi, ui]]] += 1
     if SAMCARVE and '--alphacarve' not in sys.argv:  # outside the product by both the image mask and the cloud, away from the mask edge
         sm = cv2.imread(f'{B}/views/{n}_sam.png', 0) > 0; tr = cv2.imread(f'{B}/views/{n}_tri.png', 0)
         bgm = torch.tensor(cv2.erode((~sm & (tr != 1)).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0, device=dev)
@@ -90,9 +95,14 @@ if SAMCARVE:
         F = torch.where(tk, F[flat.clamp(0, len(F) - 1)], F); col[tk] = col[flat[tk]]
         print('voxels taken from the mirror side (field)', int(tk.sum()))
         filled_vox = tk
+    if HULLUNION:  # thin parts (legs, tubes) the TSDF cannot hold: voxels every good image mask calls product, seen by >= 30 views
+        shull = (csam < torch.clamp(0.02 * seen, min=1)) & (seen >= 30)
+        F = torch.where(shull & (F > 0), -0.5 * torch.ones_like(F), F)
+        print('mask-hull voxels added', int((shull).sum()))
     occ = (F < 0).reshape(*dims).float()[None, None]
     # opening (radius 2 voxels = 6 mm) only decides which crumbs to drop; the surface keeps the continuous field (no terracing)
-    k = 5; er = 1 - torch.nn.functional.max_pool3d(1 - occ, k, 1, k // 2); op = torch.nn.functional.max_pool3d(er, k, 1, k // 2)
+    k = int(sys.argv[sys.argv.index('--open') + 1]) if '--open' in sys.argv else 5  # opening window in voxels (5 = drops parts thinner than about 15 mm at 3 mm voxels)
+    er = 1 - torch.nn.functional.max_pool3d(1 - occ, k, 1, k // 2) if k > 1 else occ; op = torch.nn.functional.max_pool3d(er, k, 1, k // 2) if k > 1 else occ
     Fv = F.reshape(*dims).clone(); Fv[(occ[0, 0] > 0) & (op[0, 0] == 0)] = 1.0
     f = Fv[None, None]
     x = torch.arange(-2, 3, device=dev).float(); gk = torch.exp(-x ** 2 / (2 * 0.8 ** 2)); gk /= gk.sum()
@@ -109,7 +119,9 @@ verts = verts * vox + lo
 gi = np.clip(np.round((verts - lo) / vox).astype(int), 0, dims - 1)
 C = col.reshape(*dims, 3).cpu().numpy()[gi[:, 0], gi[:, 1], gi[:, 2]]
 tm = trimesh.Trimesh(verts, faces, process=True)
-comps = tm.split(only_watertight=False); big = max(comps, key=lambda m: len(m.faces))
+comps = tm.split(only_watertight=False)
+MINF = int(sys.argv[sys.argv.index('--allcomp') + 1]) if '--allcomp' in sys.argv else 0
+big = trimesh.util.concatenate([c for c in comps if len(c.faces) >= MINF]) if MINF else max(comps, key=lambda m: len(m.faces))
 print('components', len(comps), 'kept faces', len(big.faces), 'of', len(tm.faces))
 # colours for the kept component: nearest grid lookup again
 gi = np.clip(np.round((big.vertices - lo) / vox).astype(int), 0, dims - 1); C = col.reshape(*dims, 3).cpu().numpy()[gi[:, 0], gi[:, 1], gi[:, 2]]

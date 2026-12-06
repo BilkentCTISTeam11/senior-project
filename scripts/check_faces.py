@@ -9,7 +9,7 @@ rec = [(n, j['t']) for n, _, j in frames()]
 Q = np.vstack(d['clouds2']); h = Q[:, 1] - fl
 back = Q[(h > 0.7) & (h < 0.95)].mean(0); seat = Q[(h > 0.42) & (h < 0.5)].mean(0)
 front = (seat - back)[[0, 2]]; front /= np.linalg.norm(front)
-m = json.load(open(glob.glob(os.path.expanduser('~/work/capture-spike-data/test6/ProductDepth/*/*/manifest.json'))[0]))
+m = json.load(open(glob.glob(os.path.expanduser('~/work/capture-spike-data/' + os.environ.get('OC_DATA', 'test6') + '/ProductDepth/*/*/manifest.json'))[0]))
 def canon(p, yaw):
     c, s = np.cos(yaw), np.sin(yaw); x, z = p[0] - piv[0], p[2] - piv[2]
     return np.array([c * x + s * z, -s * x + c * z])
