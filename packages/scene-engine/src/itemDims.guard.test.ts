@@ -36,6 +36,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/kitchenTargetUi.ts", "const entry = s.templates.get(productId);", "the template's module type for the run kind (CV3-05a §6.2)"],
   ["apps/web/src/editor/kitchenTargetUi.ts", "s.announceRun('editor.kitchen.modulePicker.pickPlace', { name: s.products[productId]?.name ?? productId });", "product name for an announcement (no item size)"],
   ["apps/web/src/editor/kitchenTargetUi.ts", "s.room && s.scene ? insertTargets(s.room, s.scene, s.templates, dimsOf(s.products), productId, s.products[productId]?.width, s.customFurnitureBaseline.runPoses) : [];", "a catalogue template's default width for a module not placed yet"],
+  ["apps/web/src/editor/alternatives/DesignAlternativesPanel.tsx", "const productOf = (itemId: string) => { const it = scene?.items.find((i) => i.id === itemId); return it ? (products[it.productId]?.name ?? t('editor.alternatives.itemUnknown')) : t('editor.alternatives.itemUnknown'); };", "product name of an item named in an advisory or route diagnostic (S4.5; no item size)", 2],
   ["apps/web/src/editor/sheets/CostSheet.tsx", "const name = item ? products[item.productId]?.name : undefined;", "product name of a cost row (no item size)"],
   ["packages/scene-engine/src/cost.ts", "const p = products.get(item.productId);", "prices and vendors; a configured item takes its size from its config (CV3-01b §7)", 2],
   ["packages/scene-engine/src/cost.ts", "const template = templates?.get(item.productId);", "template line and module type (CV3-01b §7)"],

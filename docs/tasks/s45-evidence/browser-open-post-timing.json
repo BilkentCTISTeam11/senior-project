@@ -1,0 +1,84 @@
+[
+ {
+  "via": "ui",
+  "step": "step1-ui-free",
+  "ms": 9029,
+  "status": 200,
+  "alternatives": 3
+ },
+ {
+  "via": "ui",
+  "step": "step8",
+  "ms": 8514,
+  "status": 200,
+  "alternatives": 3
+ },
+ {
+  "via": "api",
+  "step": "step9",
+  "ms": 6599,
+  "status": 200,
+  "alternatives": 3
+ },
+ {
+  "via": "api",
+  "step": "step9",
+  "ms": 6505,
+  "status": 200,
+  "alternatives": 3
+ },
+ {
+  "via": "api",
+  "step": "step9",
+  "ms": 6414,
+  "status": 200,
+  "alternatives": 3
+ },
+ {
+  "via": "api",
+  "step": "step9",
+  "ms": 11,
+  "status": 404
+ },
+ {
+  "via": "api",
+  "step": "step11",
+  "ms": 6358,
+  "status": 200,
+  "alternatives": 3
+ },
+ {
+  "via": "api",
+  "step": "step11",
+  "ms": 6459,
+  "status": 200,
+  "alternatives": 3
+ },
+ {
+  "via": "api",
+  "step": "step11",
+  "ms": 6647,
+  "status": 200,
+  "alternatives": 3
+ },
+ {
+  "via": "ui",
+  "step": "step11",
+  "ms": 604,
+  "status": 422
+ },
+ {
+  "via": "ui",
+  "step": "step11",
+  "ms": 330,
+  "status": 200,
+  "alternatives": 0
+ },
+ {
+  "via": "ui",
+  "step": "step11",
+  "ms": 9140,
+  "status": 200,
+  "alternatives": 3
+ }
+]

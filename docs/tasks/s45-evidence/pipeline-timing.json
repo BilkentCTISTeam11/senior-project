@@ -1,0 +1,213 @@
+{
+  "generatedAt": "2026-12-06T11:40:37.662Z",
+  "node": "v26.13.1",
+  "note": "cold = first call per room (first room also pays process JIT); warm = median of the next 3 calls",
+  "rooms": [
+    {
+      "poolId": "trapezoid-bedroom/bed-east",
+      "items": 5,
+      "cold": {
+        "status": "alternatives",
+        "alternatives": 3,
+        "kinds": [
+          "no_measured_gain",
+          "no_measured_gain",
+          "no_measured_gain"
+        ],
+        "poolSize": 4,
+        "v2": {
+          "outcome": "tie",
+          "reason": "v2_tie",
+          "band": 4,
+          "excluded": 0,
+          "verifyCount": 4,
+          "deadlineHit": false
+        },
+        "rejected": {},
+        "timings": {
+          "seedMs": 15.29,
+          "generateMs": 6700.11,
+          "bandMs": 15.88,
+          "v2Ms": 217.8,
+          "selectMs": 208.73,
+          "suggestMs": 23.24,
+          "referenceMs": 97.64,
+          "verifyEachMs": [
+            39.47,
+            38.68,
+            105.56
+          ],
+          "totalMs": 7462.74
+        }
+      },
+      "warm": {
+        "runs": 3,
+        "medianMs": {
+          "seedMs": 4.22,
+          "generateMs": 6714.06,
+          "bandMs": 22.15,
+          "v2Ms": 342.87,
+          "selectMs": 338.91,
+          "suggestMs": 15.4,
+          "referenceMs": 76.81,
+          "totalMs": 7645.46
+        },
+        "verifyEachMs": [
+          [
+            39.1,
+            37.83,
+            37.51
+          ],
+          [
+            38.02,
+            37.44,
+            39.93
+          ],
+          [
+            37.25,
+            36.99,
+            38.72
+          ]
+        ],
+        "totalMsAll": [
+          7349.83,
+          7645.46,
+          7676.48
+        ]
+      }
+    },
+    {
+      "poolId": "t-shaped-living/tv-north",
+      "items": 7,
+      "cold": {
+        "status": "alternatives",
+        "alternatives": 3,
+        "kinds": [
+          "objective_improvement",
+          "no_measured_gain",
+          "no_measured_gain"
+        ],
+        "poolSize": 16,
+        "v2": {
+          "outcome": "alternatives",
+          "reason": "dimensions_conflict",
+          "band": 15,
+          "excluded": 0,
+          "verifyCount": 15,
+          "deadlineHit": false
+        },
+        "rejected": {
+          "over_pool_cap": 1,
+          "select:not_different_enough": 9,
+          "select:over_cap": 3
+        },
+        "timings": {
+          "seedMs": 10.42,
+          "generateMs": 3019.81,
+          "bandMs": 10.06,
+          "v2Ms": 1335.27,
+          "selectMs": 1324.83,
+          "suggestMs": 34.55,
+          "referenceMs": 163.05,
+          "verifyEachMs": [
+            82.07,
+            80.96,
+            81.12
+          ],
+          "totalMs": 6142.24
+        }
+      },
+      "warm": {
+        "runs": 3,
+        "medianMs": {
+          "seedMs": 10.12,
+          "generateMs": 2940.58,
+          "bandMs": 10.28,
+          "v2Ms": 1352.39,
+          "selectMs": 1347.38,
+          "suggestMs": 37.14,
+          "referenceMs": 162.5,
+          "totalMs": 6114.54
+        },
+        "verifyEachMs": [
+          [
+            86.42,
+            86.75,
+            87.86
+          ],
+          [
+            81.6,
+            81.84,
+            81.73
+          ],
+          [
+            90.91,
+            87.85,
+            123.6
+          ]
+        ],
+        "totalMsAll": [
+          6685.51,
+          6057.87,
+          6114.54
+        ]
+      }
+    },
+    {
+      "poolId": "open-living-dining-work/zoned",
+      "items": 12,
+      "cold": {
+        "status": "no_satisfactory_alternative",
+        "alternatives": 0,
+        "kinds": [],
+        "poolSize": 16,
+        "v2": {
+          "outcome": "a_retained",
+          "reason": "winner_not_in_band",
+          "band": 0,
+          "excluded": 2,
+          "verifyCount": 2,
+          "deadlineHit": false
+        },
+        "rejected": {
+          "over_pool_cap": 1,
+          "v2:unverified": 2
+        },
+        "timings": {
+          "seedMs": 10.33,
+          "generateMs": 3848.64,
+          "bandMs": 12.91,
+          "v2Ms": 298.9,
+          "selectMs": 0,
+          "suggestMs": 0,
+          "referenceMs": 204.4,
+          "verifyEachMs": [],
+          "totalMs": 4375.24
+        }
+      },
+      "warm": {
+        "runs": 3,
+        "medianMs": {
+          "seedMs": 9.14,
+          "generateMs": 3776.7,
+          "bandMs": 12.91,
+          "v2Ms": 297.94,
+          "selectMs": 0,
+          "suggestMs": 0,
+          "referenceMs": 198.79,
+          "totalMs": 4294.53
+        },
+        "verifyEachMs": [
+          [],
+          [],
+          []
+        ],
+        "totalMsAll": [
+          4326.02,
+          4275.46,
+          4294.53
+        ]
+      }
+    }
+  ]
+}

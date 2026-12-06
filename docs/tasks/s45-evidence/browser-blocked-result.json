@@ -1,0 +1,480 @@
+{
+ "kind": "S4.5 Phase C browser run (offline)",
+ "startedAt": "2026-12-06T12:50:08.086Z",
+ "checks": {
+  "baseline: seed == GET == DB (exact)": {
+   "pass": true
+  },
+  "baseline: editor store scene == DB scene (exact)": {
+   "pass": true
+  },
+  "1 real alternatives generated (the living seed must yield >=1)": {
+   "pass": true,
+   "evidence": {
+    "n": 3,
+    "status": "alternatives",
+    "hint": "if 0: tune the living seed poses in s45-seed.mjs"
+   }
+  },
+  "1 at most 3 alternatives, one option per alternative in the UI": {
+   "pass": true
+  },
+  "2 every candidate verified by the server report, no failed check": {
+   "pass": true,
+   "evidence": [
+    {
+     "mode": "absolute",
+     "checks": [
+      {
+       "id": "constraints",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "identity",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "inventory",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "sceneEnvelope",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "scope",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "protectedPoses",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "carried",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "dims",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "protectedRegions",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "physicalSafety",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "openingAccess",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "mandatory",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "functionalFloors",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "circulation",
+       "itemIds": [],
+       "outcome": "pass"
+      }
+     ],
+     "failed": [],
+     "verified": true,
+     "baseRevision": "1",
+     "baselineHash": "3324c7a4ab177478",
+     "unmeasurable": [],
+     "constraintsHash": "ae026c6b",
+     "verificationHash": "594f97fa0561bb1a",
+     "preexistingIssues": 0
+    },
+    {
+     "mode": "absolute",
+     "checks": [
+      {
+       "id": "constraints",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "identity",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "inventory",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "sceneEnvelope",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "scope",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "protectedPoses",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "carried",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "dims",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "protectedRegions",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "physicalSafety",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "openingAccess",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "mandatory",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "functionalFloors",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "circulation",
+       "itemIds": [],
+       "outcome": "pass"
+      }
+     ],
+     "failed": [],
+     "verified": true,
+     "baseRevision": "1",
+     "baselineHash": "3324c7a4ab177478",
+     "unmeasurable": [],
+     "constraintsHash": "ae026c6b",
+     "verificationHash": "b049f8f8416034dc",
+     "preexistingIssues": 0
+    },
+    {
+     "mode": "absolute",
+     "checks": [
+      {
+       "id": "constraints",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "identity",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "inventory",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "sceneEnvelope",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "scope",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "protectedPoses",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "carried",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "dims",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "protectedRegions",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "physicalSafety",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "openingAccess",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "mandatory",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "functionalFloors",
+       "itemIds": [],
+       "outcome": "pass"
+      },
+      {
+       "id": "circulation",
+       "itemIds": [],
+       "outcome": "pass"
+      }
+     ],
+     "failed": [],
+     "verified": true,
+     "baseRevision": "1",
+     "baselineHash": "3324c7a4ab177478",
+     "unmeasurable": [],
+     "constraintsHash": "ae026c6b",
+     "verificationHash": "bf3c23a84f63a1e0",
+     "preexistingIssues": 0
+    }
+   ]
+  },
+  "2 reference is never applicable": {
+   "pass": true
+  },
+  "2 every option carries a server kind": {
+   "pass": true
+  },
+  "3 preview 0: store preview is the candidate's exact scene": {
+   "pass": true
+  },
+  "3 preview 0: saved design untouched (version 1, GET==DB==seed, editor not dirty, no history)": {
+   "pass": true
+  },
+  "3 preview 1: store preview is the candidate's exact scene": {
+   "pass": true
+  },
+  "3 preview 1: saved design untouched (version 1, GET==DB==seed, editor not dirty, no history)": {
+   "pass": true
+  },
+  "3 preview 2: store preview is the candidate's exact scene": {
+   "pass": true
+  },
+  "3 preview 2: saved design untouched (version 1, GET==DB==seed, editor not dirty, no history)": {
+   "pass": true
+  },
+  "3 no autosave after previews (version still 1)": {
+   "pass": true
+  },
+  "4 gate blocked: Approve disabled and \"Read-only diagnostics\" shown": {
+   "pass": true
+  },
+  "4 gate blocked: every alternative has applicable=false": {
+   "pass": true
+  },
+  "4 gate blocked: approve answers 409 ALT_APPLY_BLOCKED and writes nothing": {
+   "pass": true,
+   "evidence": {
+    "status": 409,
+    "body": {
+     "statusCode": 409,
+     "code": "ALT_APPLY_BLOCKED",
+     "message": "Applying layout alternatives is blocked while the layout rules are under review."
+    }
+   }
+  },
+  "7 gate blocked: undo of a non-accepted proposal answers 409 ALT_NOT_ACCEPTED": {
+   "pass": true,
+   "evidence": {
+    "status": 409,
+    "body": {
+     "statusCode": 409,
+     "code": "ALT_NOT_ACCEPTED",
+     "message": "Only an accepted proposal can be undone.",
+     "details": {
+      "status": "open"
+     }
+    }
+   }
+  },
+  "8 a fresh proposal exists": {
+   "pass": true
+  },
+  "8 reject: row rejected, design version and scene unchanged, preview cleared": {
+   "pass": true
+  },
+  "9 a normal PUT bumped the version": {
+   "pass": true,
+   "evidence": {
+    "status": 200
+   }
+  },
+  "9 stale (gate blocked): 409 ALT_APPLY_BLOCKED and no write": {
+   "pass": true,
+   "evidence": {
+    "status": 409,
+    "body": {
+     "statusCode": 409,
+     "code": "ALT_APPLY_BLOCKED",
+     "message": "Applying layout alternatives is blocked while the layout rules are under review."
+    }
+   }
+  },
+  "9 tampered (gate blocked): 409 ALT_APPLY_BLOCKED and no write": {
+   "pass": true,
+   "evidence": {
+    "status": 409,
+    "body": {
+     "statusCode": 409,
+     "code": "ALT_APPLY_BLOCKED",
+     "message": "Applying layout alternatives is blocked while the layout rules are under review."
+    }
+   }
+  },
+  "10 other user approve/create/read -> 404": {
+   "pass": true,
+   "evidence": {
+    "xUser": 404,
+    "xCreate": 404,
+    "xGet": 404
+   }
+  },
+  "10 wrong design (owner, other design id) approve -> 404": {
+   "pass": true,
+   "evidence": {
+    "status": 404,
+    "body": {
+     "statusCode": 404,
+     "code": "NOT_FOUND",
+     "message": "Proposal not found."
+    }
+   }
+  },
+  "10 nothing written": {
+   "pass": true
+  },
+  "11 unsafe (gate blocked): 409 ALT_APPLY_BLOCKED, no write": {
+   "pass": true,
+   "evidence": {
+    "status": 409,
+    "body": {
+     "statusCode": 409,
+     "code": "ALT_APPLY_BLOCKED",
+     "message": "Applying layout alternatives is blocked while the layout rules are under review."
+    }
+   }
+  },
+  "11 no write": {
+   "pass": true
+  },
+  "12 all-seating room + protect-seating: 422 ALT_NOTHING_TO_ARRANGE shown, nothing applicable": {
+   "pass": true,
+   "evidence": {
+    "status": 422
+   }
+  },
+  "12 free preset: no-satisfactory-alternative state, reference only, no Approve": {
+   "pass": true
+  },
+  "13 reference discloses the server count and never says verified/recommended/satisfied": {
+   "pass": true,
+   "evidence": {
+    "n": 0,
+    "refText": "Current layout (reference)\n\nRead-only comparison. It is not an option and cannot be applied.\n\nDisclosed pre-existing shortcomings: 0"
+   }
+  },
+  "13 every non-pass reference check is listed as a bullet": {
+   "pass": true,
+   "evidence": []
+  },
+  "13 option 0: shortcomings count disclosed, no \"satisfied\"": {
+   "pass": true
+  },
+  "13 option 0: appearance evidence gap disclosed": {
+   "pass": true
+  },
+  "13 option 1: shortcomings count disclosed, no \"satisfied\"": {
+   "pass": true
+  },
+  "13 option 1: appearance evidence gap disclosed": {
+   "pass": true
+  },
+  "13 option 2: shortcomings count disclosed, no \"satisfied\"": {
+   "pass": true
+  },
+  "13 option 2: appearance evidence gap disclosed": {
+   "pass": true
+  }
+ },
+ "observations": {
+  "gate": "blocked",
+  "pipelineStatus": "alternatives",
+  "12 dense room, free preset": {
+   "status": 200,
+   "pipelineStatus": "no_satisfactory_alternative",
+   "alternatives": 0,
+   "proposalId": null
+  }
+ },
+ "masked": [
+  {
+   "step": "5",
+   "why": "equality of approved/editor/GET/DB scenes needs an applied proposal: masked by the blocked gate"
+  },
+  {
+   "step": "6",
+   "why": "receipt needs an approve: masked"
+  },
+  {
+   "step": "7",
+   "why": "undo restore needs an approve: masked"
+  },
+  {
+   "step": "9-stale",
+   "why": "ALT_STALE is checked after the gate"
+  },
+  {
+   "step": "9-tampered",
+   "why": "ALT_TAMPERED is checked after the gate"
+  },
+  {
+   "step": "11",
+   "why": "ALT_UNSAFE re-verification runs after the gate"
+  }
+ ],
+ "finishedAt": "2026-12-06T12:51:41.046Z"
+}
