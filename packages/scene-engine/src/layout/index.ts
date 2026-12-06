@@ -146,3 +146,4 @@ export { analyzeFunctionalZoning, type FunctionalZoningInput, type FunctionalZon
   type SpatialSuggestionEvidence } from './functional-zoning/analysis';
 export { type FunctionalHierarchy, type ActivityZone, type FunctionalZoneGroup, type UseRegion } from './functional-zoning/hierarchy';
 export { type CirculationOptions, type CirculationReport, type SpatialConnection, type RouteProbe } from './functional-zoning/circulation';
+export * from './visual-composition';
