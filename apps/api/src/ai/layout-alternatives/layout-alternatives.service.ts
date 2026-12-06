@@ -1,0 +1,302 @@
+import { createHash } from 'node:crypto';
+import {
+  constraintsHash, effectiveRoom, withSnappedLayer,
+  type LayoutAlternativesInput, type LayoutAlternativesResult, type ProductDims,
+} from '@keyif/scene-engine';
+import { SceneDocumentSchema, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { BadRequestException, ConflictException, HttpException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+import { InteractionType, type AiLayoutProposal, type Design, type Prisma } from '../../generated/prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { DesignsService } from '../../rooms/designs.service';
+import { sceneDigestOf } from '../propose/action-plan';
+import { canonicalJson } from '../propose/input-hash';
+import { unreachableOpeningIdsOf } from '../propose/plan-proposal';
+import { finalPhysicalSafetyGate, finalSaveGate } from '../propose/save-gate';
+import type { PooledLayoutRunner } from '../propose/solver-runner';
+import { LAYOUT_ALTERNATIVES_APPLY_GATE, LAYOUT_ALTERNATIVES_RUNNER, type AlternativesApplyGate } from './layout-alternatives.gate';
+import { isLayoutPresetId, isLayoutProfileId, LAYOUT_PRESETS, layoutProfile, type LayoutPresetId, type LayoutProfileId } from './layout-alternatives.presets';
+
+/** The retention and size bounds of the dev table. */
+export const LAYOUT_PROPOSAL_KEEP_DECIDED = 5;
+export const LAYOUT_PROPOSAL_MAX_BYTES = 2_000_000;
+/** What the service needs of a runner: a PooledLayoutRunner (the dedicated alternatives pool in the module). */
+export type AlternativesRunner = Pick<PooledLayoutRunner, 'workers' | 'alternatives' | 'verify'>;
+const sha256 = (value: unknown): string => createHash('sha256').update(canonicalJson(value)).digest('hex');
+const err = (status: 404 | 409 | 422 | 503, code: string, message: string, details?: unknown): HttpException => {
+  const body = { code, message, ...(details !== undefined ? { details } : {}) };
+  return status === 404 ? new NotFoundException(body) : status === 409 ? new ConflictException(body) : status === 503 ? new ServiceUnavailableException(body) : new UnprocessableEntityException(body);
+};
+
+/** One stored candidate: the exact full scene plus its sha256 digest and the engine's verification summary (see `LayoutAlternative`). */
+type StoredCandidate = LayoutAlternativesResult['alternatives'][number] & { sceneDigest: string };
+interface StoredCandidates { digest: string; list: StoredCandidate[] }
+type ApiTimings = { loadMs: number; runMs: number; persistMs: number; totalMs: number };
+
+export interface LayoutAlternativesView {
+  /** null when nothing was stored (no alternative was found: nothing is persisted and no earlier proposal is superseded). */
+  proposalId: string | null; designId: string; baseVersion: number; status: string; preset: string; profile: unknown; applyGate: AlternativesApplyGate;
+  /** False while the apply gate is blocked or the proposal is no longer open. */
+  applicable: boolean;
+  reference: LayoutAlternativesResult['reference'] & { applicable: false };
+  alternatives: (StoredCandidate & { applicable: boolean })[];
+  pipelineStatus: string;
+  rejected: unknown; diagnostics: unknown; knowledge: unknown; missingEvidence: unknown; timings: unknown; apiTimings: unknown; inline: boolean;
+  acceptedCandidateId: string | null; acceptedVersion: number | null; undoneVersion: number | null;
+}
+
+/**
+ * S4.5 Phase B (dev only, behind AI_DESIGN_ALTERNATIVES_DEV): the materialized layout proposal. The server authors the constraints (a
+ * preset id selects a server function), runs the engine pipeline on the solver pool, stores the exact candidate scenes, and applies one only
+ * through the same versioned save path as a manual save after re-verifying the whole materialized scene against the CURRENT design.
+ */
+@Injectable()
+export class LayoutAlternativesService {
+  private readonly logger = new Logger('AiLayoutAlternatives');
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly designs: DesignsService,
+    @Inject(LAYOUT_ALTERNATIVES_RUNNER) private readonly runner: AlternativesRunner,
+    @Inject(LAYOUT_ALTERNATIVES_APPLY_GATE) private readonly gate: AlternativesApplyGate,
+  ) {}
+
+  // ------------------------------------------------------------------------------------------------------------------------------
+  // create / read
+  // ------------------------------------------------------------------------------------------------------------------------------
+  /** The pipeline and the approve-time verification never run on the event loop: with AI_SOLVER_WORKERS=0 the routes answer 503 ALT_POOL_REQUIRED. */
+  private requirePool(): void {
+    if (this.runner.workers < 1) throw err(503, 'ALT_POOL_REQUIRED', 'Layout alternatives need a solver worker pool (AI_SOLVER_WORKERS >= 1).');
+  }
+
+  async create(userId: string, designId: string, dto: { preset: string; profile?: string }): Promise<LayoutAlternativesView> {
+    const started = Date.now();
+    this.requirePool();
+    const design = await this.designs.owned(userId, designId);
+    if (!isLayoutPresetId(dto.preset) || (dto.profile !== undefined && !isLayoutProfileId(dto.profile))) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Unknown preset or profile.' });
+    }
+    const preset: LayoutPresetId = dto.preset;
+    const ctx = await this.context(design);
+    const { constraints, movable } = LAYOUT_PRESETS[preset]({ baseVersion: design.version, scene: ctx.scene, products: ctx.products });
+    if (movable.length === 0) throw err(422, 'ALT_NOTHING_TO_ARRANGE', 'No item of this design can be rearranged with this preset.');
+    const loaded = layoutProfileOf(dto.profile as LayoutProfileId | undefined, userId);
+    const loadMs = Date.now() - started;
+
+    const input: LayoutAlternativesInput = {
+      room: ctx.room, roomId: design.roomId, products: ctx.products, baseline: ctx.scene, constraints, mode: 'absolute',
+      ...(loaded ? { profile: loaded.profile } : {}), catalogueTagsAvailable: false, budget: { deadlineMs: 8_000 },
+    };
+    const t1 = Date.now();
+    const { result, inline } = await this.runner.alternatives(input);
+    const runMs = Date.now() - t1;
+    if (result.status === 'error' || result.status === 'invalid_input') {
+      this.logger.warn({ code: 'AI_LAYOUT_ALT_FAILED', status: result.status, error: result.diagnostics.error ?? null, inline });
+      throw err(422, 'ALT_GENERATION_FAILED', 'The layout alternatives could not be generated.', { status: result.status });
+    }
+
+    const list: StoredCandidate[] = result.alternatives.map((a) => ({ ...a, sceneDigest: sceneDigestOf(a.scene) }));
+    const candidates: StoredCandidates = { digest: sha256(list), list };
+    const knowledgeJson = {
+      pipelineStatus: result.status, knowledge: result.knowledge, missingEvidence: result.missingEvidence, rejected: result.rejected, diagnostics: result.diagnostics,
+      timings: result.timings, inline, constraintsHash: result.constraintsHash,
+    };
+    const baselineScene = design.scene;
+    const data = {
+      userId, designId, baseVersion: design.version, baselineSceneDigest: sceneDigestOf(baselineScene as SceneDocument), baselineScene: baselineScene as Prisma.InputJsonValue, preset,
+      constraintsJson: constraints as unknown as Prisma.InputJsonValue, constraintsDigest: sha256(constraints),
+      ...(loaded ? { profileRef: loaded.ref as unknown as Prisma.InputJsonValue } : {}),
+      knowledgeJson: knowledgeJson as unknown as Prisma.InputJsonValue, candidatesJson: candidates as unknown as Prisma.InputJsonValue,
+      referenceJson: result.reference as unknown as Prisma.InputJsonValue, status: 'open',
+    };
+    // No alternative: nothing is stored and no earlier open proposal is superseded; the diagnostics come back with proposalId null.
+    if (list.length === 0) {
+      return this.view({ id: null, createdAt: new Date(), decidedAt: null, acceptedCandidateId: null, acceptedVersion: null, acceptedSceneDigest: null, undoneVersion: null, profileRef: loaded?.ref ?? null, ...data } as never,
+        { loadMs, runMs, persistMs: 0, totalMs: Date.now() - started });
+    }
+    if (JSON.stringify(data).length > LAYOUT_PROPOSAL_MAX_BYTES) throw err(422, 'ALT_TOO_LARGE', 'The proposal is too large to store.');
+    const t2 = Date.now();
+    const row = await this.prisma.$transaction(async (tx) => {
+      // serialises concurrent creates of one design, so at most one proposal stays open
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${designId}))`;
+      await tx.aiLayoutProposal.updateMany({ where: { userId, designId, status: 'open' }, data: { status: 'superseded', decidedAt: new Date() } });
+      const created = await tx.aiLayoutProposal.create({ data });
+      // retention: keep the newest few decided rows of this user and design
+      const old = await tx.aiLayoutProposal.findMany({
+        where: { userId, designId, status: { in: ['superseded', 'rejected'] } }, orderBy: { createdAt: 'desc' }, skip: LAYOUT_PROPOSAL_KEEP_DECIDED, select: { id: true },
+      });
+      if (old.length) await tx.aiLayoutProposal.deleteMany({ where: { userId, designId, id: { in: old.map((r) => r.id) } } });
+      return created;
+    });
+    const api: ApiTimings = { loadMs, runMs, persistMs: Date.now() - t2, totalMs: Date.now() - started };
+    this.logger.log({ code: 'AI_LAYOUT_ALT', status: result.status, alternatives: list.length, inline, workers: this.runner.workers, timings: result.timings, api });
+    return this.view(row, api);
+  }
+
+  async get(userId: string, designId: string, proposalId: string): Promise<LayoutAlternativesView> {
+    await this.designs.owned(userId, designId);
+    return this.view(await this.load(userId, designId, proposalId));
+  }
+
+  // ------------------------------------------------------------------------------------------------------------------------------
+  // approve
+  // ------------------------------------------------------------------------------------------------------------------------------
+  /**
+   * What still runs on the event loop here: `evaluate`, `assertProductRules`, `prepareSave` and `commitPrepared`, i.e. the costs of the existing
+   * manual save path. The pipeline and the verification run on the dedicated solver pool.
+   */
+  async approve(userId: string, designId: string, proposalId: string, candidateId: string) {
+    const row = await this.load(userId, designId, proposalId);
+    if (this.gate !== 'open') throw err(409, 'ALT_APPLY_BLOCKED', 'Applying layout alternatives is blocked while the layout rules are under review.');
+    if (row.status !== 'open') throw err(409, 'ALT_NOT_OPEN', 'This proposal is no longer open.', { status: row.status });
+    this.requirePool();
+    const design = await this.designs.owned(userId, designId);
+    const ctx = await this.context(design);
+
+    // staleness: the same design revision AND the exact (verbatim) scene the proposal was derived from
+    if (design.version !== row.baseVersion || sceneDigestOf(design.scene as SceneDocument) !== row.baselineSceneDigest) {
+      throw err(409, 'ALT_STALE', 'The design changed after this proposal was made.', { baseVersion: row.baseVersion, currentVersion: design.version });
+    }
+    // integrity of the stored row (accidental or malicious edits)
+    const stored = row.candidatesJson as unknown as StoredCandidates;
+    const tampered = (what: string) => err(422, 'ALT_TAMPERED', 'The stored proposal does not match its digests.', { what });
+    if (!stored || !Array.isArray(stored.list) || stored.digest !== sha256(stored.list)) throw tampered('candidates');
+    if (sha256(row.constraintsJson) !== row.constraintsDigest) throw tampered('constraints');
+    if (sha256(row.baselineScene) !== row.baselineSceneDigest) throw tampered('baseline');
+    const candidate = stored.list.find((c) => c.candidateId === candidateId);
+    if (!candidate) throw err(404, 'NOT_FOUND', 'Alternative not found.');
+    if (sceneDigestOf(candidate.scene) !== candidate.sceneDigest) throw tampered('scene');
+
+    // the trusted context is RECOMPUTED server-side from the preset id, the current design, catalogue and room; the stored constraints are never used
+    if (!isLayoutPresetId(row.preset)) throw tampered('preset');
+    const constraints = LAYOUT_PRESETS[row.preset]({ baseVersion: design.version, scene: ctx.scene, products: ctx.products }).constraints;
+    if (sha256(constraints) !== row.constraintsDigest) throw err(409, 'ALT_STALE', 'The constraints of this proposal no longer match the current design.', { what: 'constraints' });
+    if (constraintsHash(constraints) !== candidate.verification.constraintsHash) throw tampered('constraints-hash');
+    const { result: report } = await this.runner.verify({
+      room: ctx.room, roomId: design.roomId, products: ctx.products, baseline: ctx.scene, constraints, candidate: { id: candidateId, scene: candidate.scene, baseRevision: constraints.baseRevision },
+    });
+    if (!report.verified || report.sceneHash !== candidate.sceneHash || report.verificationHash !== candidate.verification.verificationHash) {
+      throw err(422, 'ALT_UNSAFE', 'The alternative no longer passes verification.', {
+        failedChecks: [...report.failed, ...report.unmeasurable], ...(report.verified ? { mismatch: 'verification-hash' } : {}),
+      });
+    }
+
+    // the same final gates every proposal passes before it is saved
+    const scene = SceneDocumentSchema.parse(candidate.scene);
+    const evaluated = await this.designs.evaluate(design.roomId, scene, ctx.scene);
+    const gate = { validation: evaluated.validation, unreachableOpeningIds: unreachableOpeningIdsOf(ctx.room, evaluated.dims, scene) };
+    const save = finalSaveGate(gate);
+    if (!save.passed) throw err(422, 'ALT_UNSAFE', 'The alternative fails the final save gate.', { failedChecks: [`save-gate:${save.blockCodes[0] ?? 'UNREACHABLE_OPENING'}`] });
+    if (!finalPhysicalSafetyGate({ ...gate, scene, room: ctx.room, products: evaluated.dims }).passed) throw err(422, 'ALT_UNSAFE', 'The alternative fails the physical safety gate.', { failedChecks: ['physical-safety-gate'] });
+    try {
+      await this.designs.assertProductRules(ctx.room, scene, ctx.scene);
+    } catch (error) {
+      if (error instanceof HttpException) throw err(422, 'ALT_UNSAFE', 'The alternative fails the product rules.', { failedChecks: ['product-rules'] });
+      throw error;
+    }
+
+    // the versioned save path: prepareSave (CAS base = the current version), then commit + the proposal + the audit event in ONE transaction
+    const prepared = await this.designs.prepareSave(userId, design, { scene, baseVersion: design.version });
+    if (sceneDigestOf(prepared.scene) !== candidate.sceneDigest) {
+      throw err(422, 'ALT_UNSAFE', 'The save path would change the verified scene.', { failedChecks: ['save-normalisation'] });
+    }
+    const saved = await this.prisma.$transaction(async (tx) => {
+      const written = await this.designs.commitPrepared(tx, userId, prepared, { baseVersion: design.version });
+      const writtenScene = SceneDocumentSchema.parse(written.scene);
+      const savedDigest = sceneDigestOf(written.scene as SceneDocument);
+      if (sceneDigestOf(writtenScene) !== candidate.sceneDigest) throw err(409, 'ALT_STALE', 'The room changed while saving; nothing was applied.');
+      const marked = await tx.aiLayoutProposal.updateMany({
+        where: { id: row.id, userId, designId, status: 'open' },
+        data: { status: 'accepted', acceptedCandidateId: candidateId, acceptedVersion: written.version, acceptedSceneDigest: savedDigest, decidedAt: new Date() },
+      });
+      if (marked.count !== 1) throw err(409, 'ALT_NOT_OPEN', 'This proposal is no longer open.');
+      await tx.interactionEvent.create({
+        data: { type: InteractionType.AI_ACCEPT, userId, productId: null,
+          metadata: { kind: 'layout_alternative', proposalId: row.id, candidateId, savedVersion: written.version, sceneDigest: savedDigest, designId } },
+      });
+      return { design: written, sceneDigest: savedDigest, scene: writtenScene };
+    });
+    return {
+      design: { id: saved.design.id, version: saved.design.version, scene: saved.scene },
+      receipt: { proposalId: row.id, candidateId, savedVersion: saved.design.version, sceneDigest: saved.sceneDigest },
+    };
+  }
+
+  // ------------------------------------------------------------------------------------------------------------------------------
+  // reject / undo
+  // ------------------------------------------------------------------------------------------------------------------------------
+  async reject(userId: string, designId: string, proposalId: string): Promise<{ proposalId: string; status: 'rejected' }> {
+    await this.designs.owned(userId, designId);
+    const row = await this.load(userId, designId, proposalId);
+    if (row.status !== 'open') throw err(409, 'ALT_NOT_OPEN', 'This proposal is no longer open.', { status: row.status });
+    const marked = await this.prisma.aiLayoutProposal.updateMany({ where: { id: row.id, userId, designId, status: 'open' }, data: { status: 'rejected', decidedAt: new Date() } });
+    if (marked.count !== 1) throw err(409, 'ALT_NOT_OPEN', 'This proposal is no longer open.');
+    return { proposalId: row.id, status: 'rejected' };
+  }
+
+  /**
+   * One step: restores the VERBATIM stored baseline scene through the same versioned save, only while the accepted result is still the current
+   * design. If the save path would store a different scene than the verbatim baseline (e.g. it snaps a legacy off-grid layer), nothing is
+   * written (ALT_UNDO_BLOCKED) rather than writing something other than the baseline. Limitation: `prepareSave` also runs the placement-quota
+   * check (`design.place`); there is no narrower option on the shared save path, so an unrelated quota change can block an undo (then undo in the editor).
+   */
+  async undo(userId: string, designId: string, proposalId: string) {
+    const row = await this.load(userId, designId, proposalId);
+    if (row.status !== 'accepted') throw err(409, 'ALT_NOT_ACCEPTED', 'Only an accepted proposal can be undone.', { status: row.status });
+    const design = await this.designs.owned(userId, designId);
+    if (design.version !== row.acceptedVersion || sceneDigestOf(design.scene as SceneDocument) !== row.acceptedSceneDigest) {
+      throw err(409, 'ALT_UNDO_STALE', 'The design changed after this proposal was applied; undo it in the editor.', { acceptedVersion: row.acceptedVersion, currentVersion: design.version });
+    }
+    if (sha256(row.baselineScene) !== row.baselineSceneDigest) throw err(422, 'ALT_TAMPERED', 'The stored proposal does not match its digests.', { what: 'baseline' });
+    const baseline = SceneDocumentSchema.parse(row.baselineScene);
+    const prepared = await this.designs.prepareSave(userId, design, { scene: baseline, baseVersion: design.version });
+    if (sceneDigestOf(prepared.scene) !== sceneDigestOf(baseline)) throw err(409, 'ALT_UNDO_BLOCKED', 'The baseline cannot be restored exactly through the save path; undo it in the editor.');
+    const saved = await this.prisma.$transaction(async (tx) => {
+      const written = await this.designs.commitPrepared(tx, userId, prepared, { baseVersion: design.version });
+      const marked = await tx.aiLayoutProposal.updateMany({
+        where: { id: row.id, userId, designId, status: 'accepted' }, data: { status: 'undone', undoneVersion: written.version },
+      });
+      if (marked.count !== 1) throw err(409, 'ALT_UNDO_STALE', 'This proposal was already undone.');
+      return written;
+    });
+    const scene = SceneDocumentSchema.parse(saved.scene);
+    return { design: { id: saved.id, version: saved.version, scene }, receipt: { proposalId: row.id, undoneVersion: saved.version, sceneDigest: sceneDigestOf(saved.scene as SceneDocument) } };
+  }
+
+  // ------------------------------------------------------------------------------------------------------------------------------
+  // internals
+  // ------------------------------------------------------------------------------------------------------------------------------
+  /**
+   * `load` scopes by (id, userId, designId); the routes also check `designs.owned` first. Note: `ai_layout_proposals.design_id` has no foreign key
+   * (dev table, additive migration), so a deleted design leaves its rows until the user is deleted; every read is design-scoped through `owned`.
+   * Guard order: the flag guard is a controller guard, so it runs after the global auth/role guards (an unauthenticated caller still gets 401).
+   */
+  private async load(userId: string, designId: string, proposalId: string): Promise<AiLayoutProposal> {
+    const row = await this.prisma.aiLayoutProposal.findFirst({ where: { id: proposalId, userId, designId } });
+    if (!row) throw err(404, 'NOT_FOUND', 'Proposal not found.');
+    return row;
+  }
+
+  /** The current design as the engine sees it: a 1 cm layer snap is ENGINE INPUT ONLY; digests, the stored baseline and undo use the verbatim `design.scene`. */
+  private async context(design: Design): Promise<{ scene: SceneDocument; room: RoomDocument; products: ReadonlyMap<string, ProductDims> }> {
+    const roomDoc = await this.designs.roomDocument(design.roomId);
+    const scene = withSnappedLayer(SceneDocumentSchema.parse(design.scene), roomDoc.floorPolygon, roomDoc.walls);
+    const { dims } = await this.designs.catalogForProductIds(scene.items.map((i) => i.productId));
+    return { scene, room: effectiveRoom(roomDoc, scene), products: dims };
+  }
+
+  private view(row: AiLayoutProposal, api?: ApiTimings): LayoutAlternativesView {
+    const stored = row.candidatesJson as unknown as StoredCandidates;
+    const k = row.knowledgeJson as unknown as Record<string, unknown>;
+    const applicable = this.gate === 'open' && row.status === 'open' && row.id !== null;
+    return {
+      proposalId: row.id ?? null, designId: row.designId, baseVersion: row.baseVersion, status: row.id ? row.status : 'none', preset: row.preset, profile: row.profileRef ?? null, applyGate: this.gate, applicable,
+      reference: { ...(row.referenceJson as unknown as LayoutAlternativesResult['reference']), label: 'current', applicable: false },
+      alternatives: (stored?.list ?? []).map((c) => ({ ...c, applicable })),
+      pipelineStatus: String(k.pipelineStatus ?? ''), rejected: k.rejected ?? {}, diagnostics: k.diagnostics ?? {}, knowledge: k.knowledge ?? {}, missingEvidence: k.missingEvidence ?? [],
+      timings: k.timings ?? {}, apiTimings: api ?? null, inline: k.inline === true,
+      acceptedCandidateId: row.acceptedCandidateId, acceptedVersion: row.acceptedVersion, undoneVersion: row.undoneVersion,
+    };
+  }
+}
+
+const layoutProfileOf = (id: LayoutProfileId | undefined, userId: string) => (id ? layoutProfile(id, userId) : undefined);

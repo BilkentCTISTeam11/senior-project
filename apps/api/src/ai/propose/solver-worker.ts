@@ -6,11 +6,16 @@
  * modules are loaded it sends `{ ready: true }` once, so the pool can tell a worker that cannot start from one that crashed on a task.
  */
 import { parentPort } from 'node:worker_threads';
-import { optimizeLayout, solveLayout, type LayoutInput, type OptimizationRequest } from '@keyif/scene-engine';
+import { runVerifyTask, type VerifyTaskInput } from '../layout-alternatives/layout-alternatives.verify-task';
+import { generateLayoutAlternatives, optimizeLayout, solveLayout, type LayoutAlternativesInput, type LayoutInput, type OptimizationRequest } from '@keyif/scene-engine';
 
 /** Plain layout inputs retain the solve protocol. Optimization runs as one task on the same worker. */
 export type OptimizeTask = { operation: 'optimize'; request: OptimizationRequest };
-export type SolverTask = LayoutInput | OptimizeTask;
+/** S4.5 Phase B: the materialized layout-alternatives pipeline as one task (structured-clone safe in and out; every engine brand is used inside the call). */
+export type AlternativesTask = { operation: 'layoutAlternatives'; input: LayoutAlternativesInput };
+/** S4.5 Phase B: the approve-time re-verification of one candidate (kept off the event loop). */
+export type VerifyCandidateTask = { operation: 'verifyCandidate'; input: VerifyTaskInput };
+export type SolverTask = LayoutInput | OptimizeTask | AlternativesTask | VerifyCandidateTask;
 
 if (!parentPort) throw new Error('solver-worker must run in a worker thread');
 const port = parentPort;
@@ -18,7 +23,7 @@ const port = parentPort;
 port.on('message', (message: { id: number; input: SolverTask }) => {
   try {
     const { input } = message;
-    const result = 'operation' in input ? optimizeLayout(input.request) : solveLayout(input);
+    const result = !('operation' in input) ? solveLayout(input) : input.operation === 'layoutAlternatives' ? generateLayoutAlternatives(input.input) : input.operation === 'verifyCandidate' ? runVerifyTask(input.input) : optimizeLayout(input.request);
     port.postMessage({ id: message.id, ok: true, result });
   } catch (error) {
     const e = error instanceof Error ? error : new Error(String(error));

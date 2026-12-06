@@ -134,7 +134,8 @@ describe('AiModule dependency graph (S6)', () => {
     const destroyed = vi.spyOn(PooledLayoutRunner.prototype, 'onModuleDestroy');
     await moduleRef.close();
     closed = true;
-    expect(destroyed).toHaveBeenCalledOnce();
+    // the proposal pool and the dedicated (flag-gated, one-worker) layout-alternatives pool
+    expect(destroyed).toHaveBeenCalledTimes(2);
     destroyed.mockRestore();
   });
 });

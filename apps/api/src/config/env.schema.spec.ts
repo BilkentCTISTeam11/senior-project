@@ -303,3 +303,19 @@ describe('AI_ACTION_PLAN_EXECUTOR (S2.3)', () => {
     for (const env of ['development', 'test']) expect(validateEnv({ ...BASE, NODE_ENV: env, AI_ACTION_PLAN_EXECUTOR: 'on' }).AI_ACTION_PLAN_EXECUTOR).toBe('on');
   });
 });
+
+describe('AI_DESIGN_ALTERNATIVES_DEV (S4.5 Phase B, dev only)', () => {
+  it('defaults to off, accepts on / off case-insensitively and names the setting on a bad value', () => {
+    expect(validateEnv({ ...BASE }).AI_DESIGN_ALTERNATIVES_DEV).toBe('off');
+    expect(validateEnv({ ...BASE, AI_DESIGN_ALTERNATIVES_DEV: ' ON ' }).AI_DESIGN_ALTERNATIVES_DEV).toBe('on');
+    expect(validateEnv({ ...BASE, AI_DESIGN_ALTERNATIVES_DEV: '' }).AI_DESIGN_ALTERNATIVES_DEV).toBe('off');
+    expect(() => validateEnv({ ...BASE, AI_DESIGN_ALTERNATIVES_DEV: 'shadow' })).toThrow("AI_DESIGN_ALTERNATIVES_DEV must be one of off|on (got 'shadow')");
+  });
+
+  it('is rejected at startup when NODE_ENV=production and on; off is allowed there; development and test allow on', () => {
+    const production = { ...BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'k'.repeat(32) };
+    expect(validateEnv({ ...production, AI_DESIGN_ALTERNATIVES_DEV: 'off' }).AI_DESIGN_ALTERNATIVES_DEV).toBe('off');
+    expect(() => validateEnv({ ...production, AI_DESIGN_ALTERNATIVES_DEV: 'on' })).toThrow('AI_DESIGN_ALTERNATIVES_DEV=on is dev/test only');
+    for (const env of ['development', 'test']) expect(validateEnv({ ...BASE, NODE_ENV: env, AI_DESIGN_ALTERNATIVES_DEV: 'on' }).AI_DESIGN_ALTERNATIVES_DEV).toBe('on');
+  });
+});

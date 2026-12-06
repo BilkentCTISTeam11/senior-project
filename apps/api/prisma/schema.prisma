@@ -53,6 +53,7 @@ model User {
   aiConversations    AiConversation[]
   aiCalls            AiCall[]
   aiProposalReceipts AiProposalReceipt[]
+  aiLayoutProposals  AiLayoutProposal[]
   consents           UserConsent[]
   accountDeletion    AccountDeletion?
   tokens             UserToken[]
@@ -422,6 +423,38 @@ model AiProposalReceipt {
   @@unique([userId, requestKey])
   @@index([userId, createdAt])
   @@map("ai_proposal_receipts")
+}
+
+/// S4.5 Phase B (dev only, flag AI_DESIGN_ALTERNATIVES_DEV): a materialized layout proposal. NOT an AiProposalReceipt: it never counts against
+/// the AI allowance. `candidates_json` holds the exact full candidate scenes (and their sha256 digests) the user may approve; `baseline_scene`
+/// is the exact scene the proposal was derived from (the one-step undo restores it). Status: open | accepted | rejected | undone | superseded.
+model AiLayoutProposal {
+  id                   String    @id @default(uuid(7))
+  userId               String    @map("user_id")
+  designId             String    @map("design_id")
+  baseVersion          Int       @map("base_version")
+  baselineSceneDigest  String    @map("baseline_scene_digest")
+  baselineScene        Json      @map("baseline_scene")
+  preset               String
+  constraintsJson      Json      @map("constraints_json")
+  constraintsDigest    String    @map("constraints_digest")
+  /// { id, revision, hash } of the server fixture profile that ranked the candidates; null = neutral.
+  profileRef           Json?     @map("profile_ref")
+  knowledgeJson        Json      @map("knowledge_json")
+  candidatesJson       Json      @map("candidates_json")
+  referenceJson        Json      @map("reference_json")
+  status               String    @default("open")
+  acceptedCandidateId  String?   @map("accepted_candidate_id")
+  acceptedVersion      Int?      @map("accepted_version")
+  acceptedSceneDigest  String?   @map("accepted_scene_digest")
+  undoneVersion        Int?      @map("undone_version")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  decidedAt            DateTime? @map("decided_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, designId, createdAt])
+  @@map("ai_layout_proposals")
 }
 
 // ───────────────────────────── Vendors (tenant) ─────────────────────────────

@@ -285,6 +285,11 @@ export const envSchema = z.object({
   AI_TOOL_RECOVERY: strictModeFlag('AI_TOOL_RECOVERY', ['off', 'on'], 'off'),
   /** S3.3: bounded geometric replanning inside the plan executor's single budget; replanned results are approval-gated. Dev/test only. */
   AI_PLAN_REPLAN: strictModeFlag('AI_PLAN_REPLAN', ['off', 'on'], 'off'),
+  /**
+   * S4.5 Phase B: the development-only materialized layout-alternatives routes (`/designs/:id/ai/layout-alternatives`). `off` (default):
+   * every route is 404 before any work. `on` is dev/test only and is rejected at startup when NODE_ENV=production.
+   */
+  AI_DESIGN_ALTERNATIVES_DEV: strictModeFlag('AI_DESIGN_ALTERNATIVES_DEV', ['off', 'on'], 'off'),
 
   /**
    * Worker threads that run the AI layout solver off the API event loop. Unset or empty = max(1, min(2, CPUs - 1)) (computed by
@@ -322,7 +327,7 @@ export const envSchema = z.object({
   if (env.NODE_ENV === 'production' && env.AI_SEMANTIC_CORRECTION === 'on') {
     ctx.addIssue({ code: 'custom', path: ['AI_SEMANTIC_CORRECTION'], message: 'AI_SEMANTIC_CORRECTION=on is dev/test only' });
   }
-  for (const flag of ['AI_TOOL_RECOVERY', 'AI_PLAN_REPLAN'] as const) {
+  for (const flag of ['AI_TOOL_RECOVERY', 'AI_PLAN_REPLAN', 'AI_DESIGN_ALTERNATIVES_DEV'] as const) {
     if (env.NODE_ENV === 'production' && env[flag] === 'on') ctx.addIssue({ code: 'custom', path: [flag], message: `${flag}=on is dev/test only` });
   }
   if (env.NODE_ENV === 'production' && env.AI_ACTION_PLAN_EXECUTOR === 'on') {

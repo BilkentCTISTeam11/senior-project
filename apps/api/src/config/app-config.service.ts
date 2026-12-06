@@ -79,6 +79,11 @@ export class AppConfigService {
     return { workers: this.get('AI_SOLVER_WORKERS') ?? defaultSolverWorkers(), timeoutMs: this.get('AI_SOLVER_TIMEOUT_MS') };
   }
 
+  /** S4.5 Phase B: true only when AI_DESIGN_ALTERNATIVES_DEV=on (dev/test; `validateEnv` rejects it in production, and it is ignored here as a second line). */
+  get aiDesignAlternativesDev(): boolean {
+    return this.get('AI_DESIGN_ALTERNATIVES_DEV') === 'on' && !this.isProduction;
+  }
+
   /** AI-19 F: the dev/phone layout-capture directory (validated by `validateEnv`), or null when off. */
   get layoutCaptureDir(): string | null {
     const dir = this.get('AI_CAPTURE_LAYOUT_DIR')?.trim();
