@@ -18,8 +18,9 @@ for WP0 only.
 - **Order.** Step 0 makes no paid call. Then one pilot on test7. Then the other 19 runs, on test6 and the 8 new
   captures. The judge runs 3 × 20 times.
 - **Gate A.** One page, with both samples side by side. The owner says go or no-go.
-- **Open.** The total cap, a separate key, Opus at a fixed effort (rule 40d) and stage gates that are not enforced
-  (rule 19).
+- **Settled with the owner.** A 209 USD cap, the server's own key, Opus at a fixed effort and stage gates recorded
+  only (§9).
+- **Open.** The final list of 8 captures.
 
 ## 0. Rules that apply to this work
 
@@ -331,6 +332,32 @@ The Gate A page has one block per product:
 3. **The machine is `ai-server`, with model-written code in a container**, as in §5.2–§5.4.
 4. **§6 exception: yes.** WP0 is approved as an experiment exception to OC-00 §6. The rule change is written in WP1
    with the owner's sign-off.
+
+### Owner answers, second round (2026-12-06)
+
+5. **Total cap.** The owner accepts the worst case of 209 USD (20 × 10 USD plus about 9 USD for the judge) as the WP0
+   cap. The runner enforces 209 USD. Infrastructure re-runs and the judge reserve count against it.
+6. **No separate key.** The keys already on the server are used, and the proxy reads `ANTHROPIC_API_KEY` from `.env`.
+7. **Opus at one fixed effort is approved** for WP0 (§10.10).
+8. **Recorded but unenforced stage gates are approved** for WP0 (§10.9).
+9. **The prep-failure rule is approved** (§5.1): the run goes on with the declared box and nominal directions, it is
+   marked "prep failed", and prep is never re-tuned per product.
+10. **The owner's proposed new captures**, shot with the app as test6 and test7 were:
+    - a. a leather chair with legs
+    - b. a sofa
+    - c. a rug
+    - d. a glossy brown coffee table that reflects light
+    - e. a fixed wardrobe
+    - f. a matte brown armchair
+    - g. a painting
+    - h. an L-shaped sofa
+
+    Coverage against the brief's slots, still open with the owner:
+    - **Covered.** Large fixed is (e). Soft is (b), (f) and (h).
+    - **Partly covered.** Gloss is (d), but the brief asks for chrome or glass.
+    - **Not covered.** Round, unless (d) is round.
+    - **Not testable in v0.** The rug (c) and the painting (g) are judged mainly by their picture. Toolkit v0 has no
+      photo texture, only a preset and a colour, so they would fail likeness by design.
 
 ## 10. Brief against the live code and the rules (reported, not changed)
 
