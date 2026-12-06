@@ -71,15 +71,15 @@ if SAMCARVE:
         print('voxels taken from the mirror side (field)', int(tk.sum()))
         filled_vox = tk
     occ = (F < 0).reshape(*dims).float()[None, None]
-    # opening (radius 2 voxels = 6 mm): removes lace and single-voxel crumbs, keeps 3-5 cm legs
+    # opening (radius 2 voxels = 6 mm) only decides which crumbs to drop; the surface keeps the continuous field (no terracing)
     k = 5; er = 1 - torch.nn.functional.max_pool3d(1 - occ, k, 1, k // 2); op = torch.nn.functional.max_pool3d(er, k, 1, k // 2)
-    # smooth signed field from the opened occupancy (gaussian blur, sigma ~ 1 voxel)
-    x = torch.arange(-3, 4, device=dev).float(); gk = torch.exp(-x ** 2 / 2); gk /= gk.sum()
-    f = op * 2 - 1
+    Fv = F.reshape(*dims).clone(); Fv[(occ[0, 0] > 0) & (op[0, 0] == 0)] = 1.0
+    f = Fv[None, None]
+    x = torch.arange(-2, 3, device=dev).float(); gk = torch.exp(-x ** 2 / (2 * 0.8 ** 2)); gk /= gk.sum()
     for ax in range(3):
-        shp = [1, 1, 1, 1, 1]; shp[2 + ax] = 7
-        f = torch.nn.functional.conv3d(torch.nn.functional.pad(f, [3 if (2 - a) == ax else 0 for a in range(3) for _ in (0, 1)], mode='replicate'), gk.reshape(shp))
-    vol = (-f[0, 0]).cpu().numpy()
+        shp = [1, 1, 1, 1, 1]; shp[2 + ax] = 5
+        f = torch.nn.functional.conv3d(torch.nn.functional.pad(f, [2 if (2 - a_) == ax else 0 for a_ in range(3) for _ in (0, 1)], mode='replicate'), gk.reshape(shp))
+    vol = f[0, 0].cpu().numpy()
     print('hull voxels', int(hull.sum()), 'occupied after opening', int(op.sum()))
 else:
     vol = tsdf.reshape(*dims).cpu().numpy()
