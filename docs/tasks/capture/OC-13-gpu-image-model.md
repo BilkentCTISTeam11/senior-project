@@ -107,3 +107,30 @@ The `out/sw_*` runs re-run isolation and tracking with one parameter changed at 
 3. Texture: highlights are baked in and 53 % of texels fall back to vertex colour. Per-part PBR (leather vs painted wood)
    is not started.
 4. Second pose set (e.g. `out/r1`) and new products with frozen parameters.
+
+## Test 7: store chair (2026-12-06, in-app "Ölçülü çekim (test)")
+
+- **Capture:** grey bouclé fabric, thin black metal legs with a foot ring. 7 stills and 299 recorder frames; owner walked
+  around a static chair. Owner's estimate (not tape): W 49–50, D 58–60, H 88–92 cm, same measuring points as test 6.
+- **Flow (from events.jsonl):**
+  - The first recognise call was refused with `AI_BUDGET`. Cause: my spike wrote `OC13-parts` entries, one of them
+    negative, into the OC-12 ledger, and the API's reader rejects both. Fixed: the entries were moved to
+    `ledger-oc13-spike.json` and `ai_parts.py` now writes there.
+  - Still 4 was requested as "left" and the guide AI labelled it "right" (90°), so the app and the AI disagree on
+    handedness.
+  - Still 5 was labelled "left" with `next: left`: the coverage sent to the guide never includes the still being judged,
+    which is the "one more left side" loop.
+  - Still 6 was requested as "front" and labelled "left".
+- **Tracking:** 247 of 247 frames tracked in 5 min. The fused cloud measures W 47.8, D 56.8, H 86.5.
+- **New generic rules:**
+  - Stills 2 and 3 (segment 1, which has no recorder frames) borrowed poses from frames 76–89 s away in another ARKit
+    session, so they are now left out. A still needs a tracked frame of its own segment within 2 s.
+  - The 6 mm opening and the 12 mm TSDF truncation erased the about 15 mm legs, although the splat renders them
+    (alpha > 0.5 on 97–99 % of the SAM mask). The fix fuses a local band below 42 cm at 1.5 mm, keeps all components
+    with at least 300 faces, merges it into the main mesh (`merge_thin.py`) and uses opening 3.
+  - The SAM-mask hull union (`--hullunion`) made it worse: it filled under the seat and still lost the legs.
+- **Result** (`out/gpu/t7m`): W 49.1, D 60.5, H 87.2 cm.
+  - Seat and backrest shape are close to the photo.
+  - The legs reach the floor but are broken and rough, and the foot ring is missing.
+  - The texture bake colours the legs grey, so the page shows vertex colour.
+  - These settings are not re-run on test 6 yet, so a test 6 regression is still owed.
