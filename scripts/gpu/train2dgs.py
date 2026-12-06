@@ -11,17 +11,32 @@ from gsplat.strategy import DefaultStrategy
 
 B, OUT = sys.argv[1], sys.argv[2]; os.makedirs(OUT, exist_ok=True)
 arg = lambda k, d: type(d)(sys.argv[sys.argv.index(k) + 1]) if k in sys.argv else d
-ITERS = arg('--iters', 7000); POSE = '--no-pose' not in sys.argv; BAND = arg('--band', 'rand'); SEED = arg('--seed', 0); DIST = arg('--dist', 0.0)
+ITERS = arg('--iters', 7000); SAM = '--sam' in sys.argv; DEPTH_W = arg('--depth', 0.0); POSE = '--no-pose' not in sys.argv; BAND = arg('--band', 'rand'); SEED = arg('--seed', 0); DIST = arg('--dist', 0.0)
 DBG = os.environ.get('DBG', '').split(','); torch.manual_seed(SEED); np.random.seed(SEED)
 dev = 'cuda'
 bun = json.load(open(f'{B}/bundle.json')); views = bun['views']; FLOOR = bun['floor']
-imgs, tris = [], []
+imgs, tris, lids = [], [], []
 for v in views:
     imgs.append(torch.tensor(cv2.imread(f"{B}/views/{v['name']}.jpg")[..., ::-1].copy(), device=dev).float() / 255)
-    tris.append(torch.tensor(cv2.imread(f"{B}/views/{v['name']}_tri.png", 0), device=dev))
+    t = cv2.imread(f"{B}/views/{v['name']}_tri.png", 0)
+    if SAM:
+        m = cv2.imread(f"{B}/views/{v['name']}_sam.png", 0) > 0
+        ring = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_GRADIENT, np.ones((5, 5), np.uint8)) > 0
+        t = np.where(m, 1, np.where(t == 1, 3, 0)).astype(np.uint8); t[ring] = 3
+    tris.append(torch.tensor(t, device=dev))
+    lp = f"{B}/views/{v['name']}_lidar.npy"
+    if DEPTH_W > 0 and os.path.exists(lp):
+        core = cv2.erode((t == 1).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0  # away from edges: thin parts stay image-driven
+        lids.append(torch.tensor(np.where(core, np.load(lp).astype(np.float32), 0), device=dev))
+    else: lids.append(None)
 W2C = torch.tensor([v['w2c'] for v in views], device=dev, dtype=torch.float32)
 KS = torch.tensor([v['K'] for v in views], device=dev, dtype=torch.float32)
-train = [i for i, v in enumerate(views) if v['split'] == 'train']; test = [i for i, v in enumerate(views) if v['split'] == 'test']
+BAD = set()
+if SAM:
+    st = {r['name']: r for r in json.load(open(f'{B}/sam_stats.json'))}
+    BAD = {n for n, r in st.items() if r['score'] < 0.6 or r['in_sure_bg'] > 0.01}
+    print('views dropped for bad masks:', sorted(BAD))
+train = [i for i, v in enumerate(views) if v['split'] == 'train' and v['name'] not in BAD]; test = [i for i, v in enumerate(views) if v['split'] == 'test' and v['name'] not in BAD]
 wts = np.array([4.0 if views[i]['name'].startswith('still') else 1.0 for i in train]); wts /= wts.sum()
 
 # ---- init from the fused cloud ----
@@ -86,7 +101,7 @@ for it in range(ITERS):
     target = torch.where(prod[..., None] | band[..., None], gt, bg[0].expand_as(gt))
     pred = torch.where(band[..., None], rgb_band, rgb)
     l1 = (pred - target).abs().mean(-1)
-    m_rgb = (prod | band | back).float()
+    m_rgb = (prod | band | back).float()  # label 3 (ignore) is in none of them
     loss = (l1 * m_rgb).sum() / m_rgb.sum()
     if 'ssim' in DBG: loss = 0.8 * loss + 0.2 * ((1 - ssim(pred, target)) * m_rgb).sum() / m_rgb.sum()
     if 'noalpha' not in DBG: loss = loss + 0.5 * (1 - alpha[prod]).mean() + 0.5 * alpha[back].mean()
@@ -94,6 +109,9 @@ for it in range(ITERS):
         nc = (1 - (rn[0] * sn[0]).sum(-1)) * alpha.detach()
         loss = loss + 0.05 * nc[prod | band].mean()
     if it > 3000 and DIST > 0: loss = loss + DIST * rd[0, ..., 0][prod | band].mean()
+    if DEPTH_W > 0 and lids[i] is not None:
+        ld = lids[i]; ed = rc[0, ..., 3]; ok = (ld > 0) & ((ed - ld).abs() < 0.08)
+        if ok.any(): loss = loss + DEPTH_W * (ed[ok] - ld[ok]).abs().mean()
     loss.backward()
     if POSE and it > 1000: popt.step()
     popt.zero_grad()
@@ -115,7 +133,7 @@ def evaluate(ids):
         rgb, a = rc[0, ..., :3], ra[0, ..., 0]; tri = tris[i]; gt = imgs[i]
         m = tri == 1
         mse = ((rgb[m] - gt[m]) ** 2).mean().item(); psnr = -10 * math.log10(max(mse, 1e-10))
-        sil = (tri >= 1); pa = a > 0.5
+        sil = (tri == 1) if SAM else (tri >= 1); pa = a > 0.5
         res.append({'name': views[i]['name'], 'psnr_sure_product': psnr, 'alpha_in_sure_bg': a[tri == 0].mean().item(),
                     'iou_vs_cloud_silhouette': (pa & sil).sum().item() / max(1, (pa | sil).sum().item()), 'band_alpha_gt_half': (a[tri == 2] > 0.5).float().mean().item()})
         if views[i]['name'] in ('still4', 'rec100', 'rec404') or len(res) <= 3:

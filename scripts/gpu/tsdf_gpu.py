@@ -1,14 +1,19 @@
 """OC-13 GPU spike, step 2: TSDF fusion of the 2DGS median depth (alpha > 0.5) on the GPU (torch), colour from the splat
 renders, marching cubes (scikit-image, BSD), largest component, GLB. Usage: tsdf_gpu.py <bundle dir> <run dir> [voxel_mm]"""
-import sys, json, numpy as np, torch, trimesh
+import sys, os, json, numpy as np, torch, trimesh, cv2
 from skimage.measure import marching_cubes
 B, R = sys.argv[1], sys.argv[2]; vox = (float(sys.argv[3]) if len(sys.argv) > 3 else 3.0) / 1000; trunc = 4 * vox
+SAMCARVE = int(sys.argv[sys.argv.index('--samcarve') + 1]) if '--samcarve' in sys.argv else 0
+SAMFRAC = float(sys.argv[sys.argv.index('--samfrac') + 1]) if '--samfrac' in sys.argv else 0.0
 dev = 'cuda'; bun = json.load(open(f'{B}/bundle.json')); FLOOR = bun['floor']; z = np.load(f'{R}/renders.npz')
 P = np.load(f'{B}/init_points.npy'); lo = P.min(0) - 0.08; hi = P.max(0) + 0.08; lo[1] = FLOOR
 dims = np.ceil((hi - lo) / vox).astype(int); print('grid', dims, dims.prod() / 1e6, 'M voxels')
 g = torch.stack(torch.meshgrid(*[torch.arange(n, device=dev) for n in dims], indexing='ij'), -1).reshape(-1, 3).float() * vox + torch.tensor(lo, device=dev).float()
 tsdf = torch.ones(len(g), device=dev); wsum = torch.zeros(len(g), device=dev); col = torch.zeros(len(g), 3, device=dev)
-carve = torch.zeros(len(g), device=dev); seen = torch.zeros(len(g), device=dev)  # how many views see this voxel as empty space in front of the surface or outside the silhouette
+BADV = set()
+if SAMCARVE and os.path.exists(f'{B}/sam_stats.json'):
+    BADV = {r['name'] for r in json.load(open(f'{B}/sam_stats.json')) if r['score'] < 0.6 or r['in_sure_bg'] > 0.01}
+behind = torch.zeros(len(g), device=dev); carve = torch.zeros(len(g), device=dev); seen = torch.zeros(len(g), device=dev)  # how many views see this voxel as empty space in front of the surface or outside the silhouette
 for v in bun['views']:
     n = v['name']; d = torch.tensor(z[f'{n}__depth'], device=dev); a = torch.tensor(z[f'{n}__alpha'].astype(np.float32), device=dev)
     rgb = torch.tensor(z[f'{n}__rgb'], device=dev).float() / 255; w2c = torch.tensor(z[f'{n}__w2c'], device=dev).float(); K = torch.tensor(v['K'], device=dev).float()
@@ -18,15 +23,67 @@ for v in bun['views']:
     idx = torch.where(ins)[0]; ui, vi = u[idx], vv[idx]
     dd = d[vi, ui]; aa = a[vi, ui]; sdf = dd - zc[idx]
     seen[idx] += 1; carve[idx[aa < 0.1]] += 1  # outside the rendered silhouette
+    behind[idx[(aa > 0.5) & (dd > 0) & (sdf <= -trunc)]] += 1  # hidden behind the surface in this view
     ok = (aa > 0.5) & (dd > 0) & (sdf > -trunc)
     j = idx[ok]; s = (sdf[ok] / trunc).clamp(max=1); w = torch.ones_like(s)
     tsdf[j] = (tsdf[j] * wsum[j] + s * w) / (wsum[j] + w); col[j] = (col[j] * wsum[j, None] + rgb[vi[ok], ui[ok]] * w[:, None]) / (wsum[j, None] + w[:, None]); wsum[j] += w
 CARVE = float(sys.argv[4]) if len(sys.argv) > 4 else 0.15; MINW = 3
-empty = (carve > CARVE * seen.clamp(min=1)) | (wsum < MINW)
-tsdf[empty] = 1.0
-print('carved voxels', int(((carve > CARVE * seen.clamp(min=1)) & (wsum >= MINW)).sum()), 'low weight', int((wsum < MINW).sum() - (wsum == 0).sum()))
-vol = tsdf.reshape(*dims).cpu().numpy(); W = wsum.reshape(*dims).cpu().numpy()
-vol[W == 0] = 1.0  # never observed -> treated as empty here (unseen regions are filled in a later step)
+empty = ((carve >= torch.clamp(SAMFRAC * seen, min=SAMCARVE)) if SAMCARVE else (carve > CARVE * seen.clamp(min=1))) | (wsum < MINW)
+tsdf[empty] = 1.0; wsum[empty] = 0
+print('carved voxels', int((empty & (wsum >= MINW)).sum()), 'low weight', int((wsum < MINW).sum() - (wsum == 0).sum()))
+rel = wsum >= torch.clamp(0.3 * behind, min=3)
+wsum = torch.where(rel, wsum, torch.zeros_like(wsum))
+MIRROR = '--mirror' in sys.argv; sym = None
+if MIRROR:
+    # vertical symmetry plane from the observed surface: voxels near the zero level with good weight
+    surf = g[(tsdf.abs() < 0.5) & (wsum >= 5)]; S = surf[torch.randperm(len(surf), device=dev)[:6000]]
+    c0 = S.mean(0); best = (1e9, 0, 0)
+    for th in torch.arange(0, 180, 0.5, device=dev):
+        n = torch.stack([torch.cos(torch.deg2rad(th)), torch.zeros((), device=dev), torch.sin(torch.deg2rad(th))])
+        for off in torch.arange(-0.06, 0.0601, 0.01, device=dev):
+            d = (S - c0) @ n - off; M = S - 2 * d[:, None] * n
+            e = torch.cdist(M, S).min(1).values; e = e.clamp(max=0.03).mean().item()
+            if e < best[0]: best = (e, th.item(), off.item())
+    th = best[1]; n = torch.tensor([np.cos(np.radians(th)), 0, np.sin(np.radians(th))], device=dev).float(); off = best[2]
+    for off2 in torch.arange(off - 0.01, off + 0.0101, 0.002, device=dev):  # refine the offset
+        d = (S - c0) @ n - off2; e = torch.cdist(S - 2 * d[:, None] * n, S).min(1).values.clamp(max=0.03).mean().item()
+        if e < best[0]: best = (e, th, off2.item())
+    off = best[2]; sym = {'normal': n.tolist(), 'point': (c0 + off * n).tolist(), 'mean_mirror_error_cm': best[0] * 100}
+    print('symmetry plane', sym)
+    d = (g - c0) @ n - off; gm = g - 2 * d[:, None] * n
+    gi = torch.round((gm - torch.tensor(lo, device=dev).float()) / vox).long()
+    inside = ((gi >= 0) & (gi < torch.tensor(dims, device=dev))).all(1)
+    flat = (gi[:, 0] * dims[1] + gi[:, 1]) * dims[2] + gi[:, 2]
+    wm = torch.zeros_like(wsum); wm[inside] = wsum[flat[inside]]
+    take = inside & (wm > 1.5 * wsum) & (not SAMCARVE)  # the mirror side was seen clearly better
+    filled_vox = take.clone()
+    tsdf[take] = tsdf[flat[take]]; col[take] = col[flat[take]]; wsum[take] = wm[take]
+    print('voxels filled from the mirror side', int(take.sum()))
+W = wsum.reshape(*dims).cpu().numpy()
+if SAMCARVE:
+    # solid fill (rule 19): observed near-surface voxels keep the TSDF; everything else comes from the image-mask hull
+    hull = (carve < torch.clamp(SAMFRAC * seen, min=SAMCARVE)) & (seen >= 20)
+    F = torch.where(wsum > 0, tsdf, torch.where(hull, -torch.ones_like(tsdf), torch.ones_like(tsdf)))
+    if MIRROR:  # rule 19 fill: where the mirror side has much more evidence (surface or free-space votes), use it
+        E = wsum + carve; Em = torch.zeros_like(E); Em[inside] = E[flat[inside]]
+        tk = inside & (Em > 1.5 * E + 3)
+        F = torch.where(tk, F[flat.clamp(0, len(F) - 1)], F); col[tk] = col[flat[tk]]
+        print('voxels taken from the mirror side (field)', int(tk.sum()))
+        filled_vox = tk
+    occ = (F < 0).reshape(*dims).float()[None, None]
+    # opening (radius 2 voxels = 6 mm): removes lace and single-voxel crumbs, keeps 3-5 cm legs
+    k = 5; er = 1 - torch.nn.functional.max_pool3d(1 - occ, k, 1, k // 2); op = torch.nn.functional.max_pool3d(er, k, 1, k // 2)
+    # smooth signed field from the opened occupancy (gaussian blur, sigma ~ 1 voxel)
+    x = torch.arange(-3, 4, device=dev).float(); gk = torch.exp(-x ** 2 / 2); gk /= gk.sum()
+    f = op * 2 - 1
+    for ax in range(3):
+        shp = [1, 1, 1, 1, 1]; shp[2 + ax] = 7
+        f = torch.nn.functional.conv3d(torch.nn.functional.pad(f, [3 if (2 - a) == ax else 0 for a in range(3) for _ in (0, 1)], mode='replicate'), gk.reshape(shp))
+    vol = (-f[0, 0]).cpu().numpy()
+    print('hull voxels', int(hull.sum()), 'occupied after opening', int(op.sum()))
+else:
+    vol = tsdf.reshape(*dims).cpu().numpy()
+    vol[W == 0] = 1.0
 verts, faces, _, _ = marching_cubes(vol, 0.0)
 verts = verts * vox + lo
 gi = np.clip(np.round((verts - lo) / vox).astype(int), 0, dims - 1)
@@ -40,5 +97,6 @@ lin = np.where(C <= 0.04045, C / 12.92, ((C + 0.055) / 1.055) ** 2.4)
 c = np.median(big.vertices, 0); big.vertices = big.vertices - [c[0], FLOOR, c[2]]
 big.visual = trimesh.visual.ColorVisuals(big, vertex_colors=(np.clip(lin, 0, 1) * 255).astype(np.uint8))
 big.fix_normals(multibody=True); big.export(f'{R}/chair_gs.glb')
+if sym: json.dump(sym, open(f'{R}/symmetry.json', 'w'))
 ext = big.vertices.max(0) - big.vertices.min(0)
 print(f'vertices {len(big.vertices)} faces {len(big.faces)} watertight {big.is_watertight} aabb cm {np.round(ext * 100, 1)}')

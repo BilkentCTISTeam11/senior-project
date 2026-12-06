@@ -5,7 +5,7 @@ The trimap only gates the losses; LiDAR does not set the edges. Usage: prep.py <
 import os, sys, json, glob, pickle
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import numpy as np, open3d as o3d, cv2
-from common import frames
+from common import frames, load
 from texture_lib import M_of
 
 RUN, OUT = (os.path.expanduser(a) for a in sys.argv[1:3]); os.makedirs(f'{OUT}/views', exist_ok=True)
@@ -31,24 +31,30 @@ def trimap(w2c, K, w, h, px):
 
 
 views = []
-def add(name, C, intr, img, scale, px, split):
+def add(name, C, intr, img, scale, px, split, dep=None):
     w2c = np.linalg.inv(C @ FLIP)
     K = np.array([[intr[0] * scale, 0, intr[2] * scale], [0, intr[1] * scale, intr[3] * scale], [0, 0, 1]])
     if scale != 1: img = cv2.resize(img, (round(img.shape[1] * scale), round(img.shape[0] * scale)), interpolation=cv2.INTER_AREA)
     h, w = img.shape[:2]; tm = trimap(w2c, K, w, h, px)
     cv2.imwrite(f'{OUT}/views/{name}.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 95]); cv2.imwrite(f'{OUT}/views/{name}_tri.png', tm)
-    views.append({'name': name, 'w2c': w2c.tolist(), 'K': K.tolist(), 'w': w, 'h': h, 'split': split})
+    if dep is not None:  # LiDAR depth (confidence 2 only) resampled to the saved image, 0 = none
+        d, cf = dep; d = np.where(cf >= 2, d, 0).astype(np.float32)
+        np.save(f'{OUT}/views/{name}_lidar.npy', cv2.resize(d, (w, h), interpolation=cv2.INTER_NEAREST).astype(np.float16))
+    views.append({'name': name, 'w2c': w2c.tolist(), 'K': K.tolist(), 'w': w, 'h': h, 'split': split, 'lidar': dep is not None})
 
 man = json.load(open(f'{CAP}/manifest.json'))
 for f in man['frames']:
     t = f['timestamp']; n = min(tracked, key=lambda k: abs(rec[k][1]['t'] - t))
     T = np.array(f['transform']).reshape(4, 4).T; img = cv2.imread(f"{CAP}/{f['image']['file']}")
-    add(f"still{f['index']}", M_of(*pose_by[n], piv) @ T, f['intrinsics'], img, STILL_PX / img.shape[1], 6, 'test' if f['index'] == 4 else 'train')
+    dw, dh = f['depth']['width'], f['depth']['height']
+    dep = (np.fromfile(f"{CAP}/{f['depth']['file']}", '<f4').reshape(dh, dw), np.fromfile(f"{CAP}/{f['confidence']['file']}", np.uint8).reshape(dh, dw))
+    add(f"still{f['index']}", M_of(*pose_by[n], piv) @ T, f['intrinsics'], img, STILL_PX / img.shape[1], 6, 'test' if f['index'] == 4 else 'train', dep)
 for i, n in enumerate(tracked):
     stem, j = rec[n]
     if not os.path.exists(stem + '.jpg'): continue
     T = np.array(j['transform']).reshape(4, 4).T
-    add(f'rec{n}', M_of(*pose_by[n], piv) @ T, j['intrinsics'], cv2.imread(stem + '.jpg'), 1.0, 2, 'test' if i % 8 == 4 else 'train')
+    dep, conf, _, _ = load(stem, j)
+    add(f'rec{n}', M_of(*pose_by[n], piv) @ T, j['intrinsics'], cv2.imread(stem + '.jpg'), 1.0, 2, 'test' if i % 8 == 4 else 'train', (dep, conf) if conf is not None else None)
 # init cloud: the fused product cloud (canonical frame, floor y = FLOOR) with colours left grey
 np.save(f'{OUT}/init_points.npy', P.astype(np.float32))
 json.dump({'run': RUN, 'floor': float(FLOOR), 'views': views}, open(f'{OUT}/bundle.json', 'w'))
