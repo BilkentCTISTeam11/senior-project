@@ -105,6 +105,8 @@ export function validateConstraints(raw: unknown): { readonly ok: true; readonly
   }
   if (raw.requiredRoutes !== undefined) {
     if (!Array.isArray(raw.requiredRoutes)) issues.push({ path: 'requiredRoutes', code: 'bad_type' });
+    // an explicit empty list would demand nothing and pass silently: omit the field for the default rule instead
+    else if (raw.requiredRoutes.length === 0) issues.push({ path: 'requiredRoutes', code: 'bad_route' });
     else raw.requiredRoutes.forEach((r, i) => {
       const from = isRecord(r) ? r.from : undefined, to = isRecord(r) ? r.to : undefined;
       const fromOk = isRecord(from) && ((from.kind === 'door' && (from.openingId === undefined || (typeof from.openingId === 'string' && from.openingId !== ''))) || from.kind === 'anyDoor')

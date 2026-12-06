@@ -1,8 +1,7 @@
 /** protectedRegions under S4.5: penetration > eps AND area > sliver for an intrusion; contact within eps passes; flat coverings never intrude. */
 import type { Vec2 } from '@keyif/scene-schema';
-import { polygonIntersectionArea } from '../../../stairOverlap';
 import { S45 } from './constants';
-import { convexPenetration, isConvex, polygonPenetration, polygonPerimeter, shifted } from './geometry';
+import { convexPenetration, intersectionAreaChecked, isConvex, polygonPenetration, polygonPerimeter, shifted } from './geometry';
 
 /** `flatCovering`: the piece is a floor covering (FLOOR anchored, product kind `rug`) of height <= S45.flatCoveringHeightM: never an intrusion. */
 export interface RegionPiece { readonly id: string; readonly shape: readonly Vec2[]; readonly heightM: number; readonly flatCovering?: boolean }
@@ -31,7 +30,7 @@ function penetrationOf(piece: readonly Vec2[], region: readonly Vec2[]): { depth
     const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
     if (len === 0) continue;
     const nx = (q[1] - p[1]) / len, nz = (p[0] - q[0]) / len;
-    for (const sgn of [1, -1]) if (polygonIntersectionArea(shifted(piece, sgn * nx * S45.epsM, sgn * nz * S45.epsM), region) <= 1e-9 * Math.max(1, polygonPerimeter(piece))) return { depthM: d, uncertain: false };
+    for (const sgn of [1, -1]) if ((intersectionAreaChecked(shifted(piece, sgn * nx * S45.epsM, sgn * nz * S45.epsM), region) ?? Infinity) <= 1e-9 * Math.max(1, polygonPerimeter(piece))) return { depthM: d, uncertain: false };
   }
   return { depthM: S45.epsM * 2, uncertain: true };
 }
@@ -52,7 +51,12 @@ export function protectedRegionVerdict(
   for (const piece of pieces) {
     if (piece.flatCovering) continue;
     for (const region of regions) {
-      const area = polygonIntersectionArea(piece.shape, region.polygon);
+      const area = intersectionAreaChecked(piece.shape, region.polygon);
+      if (area === undefined) {
+        // the polygon clipper failed on overlapping footprints: the overlap cannot be measured, so the result is uncertain (never "no overlap")
+        uncertain.push({ regionId: region.id, itemId: piece.id, penetrationM: 0, areaM2: 0 });
+        continue;
+      }
       if (area <= 0) continue;
       const pen = penetrationOf(piece.shape, region.polygon);
       const penetration = pen.depthM;

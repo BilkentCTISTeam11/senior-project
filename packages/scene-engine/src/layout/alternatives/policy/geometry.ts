@@ -1,5 +1,7 @@
 /** Exact 2D geometry helpers of the S4.5 policy (own implementation; plan view, x/z). */
 import type { Vec2 } from '@keyif/scene-schema';
+import { polygonIntersectionArea } from '../../../stairOverlap';
+import { S45 } from './constants';
 
 export const polyArea = (p: readonly Vec2[]): number => {
   let a = 0;
@@ -170,3 +172,27 @@ export function polygonPenetration(a: readonly Vec2[], b: readonly Vec2[]): numb
 /** Translate a polygon. */
 export const shifted = (p: readonly Vec2[], dx: number, dz: number): Vec2[] => p.map((v) => [v[0] + dx, v[1] + dz] as Vec2);
 export const polygonPerimeter = (p: readonly Vec2[]): number => p.reduce((s, v, i) => { const q = p[(i + 1) % p.length]!; return s + Math.hypot(q[0] - v[0], q[1] - v[1]); }, 0);
+
+/**
+ * True when two simple polygons overlap by MORE than eps (1 mm): a vertex of one lies deeper than eps inside the other, or the convex-part penetration depth
+ * exceeds eps. Touching (a shared edge, float noise) and penetration <= eps are NOT overlaps: the contract treats them as zero-area contact.
+ */
+export function certainlyOverlap(a: readonly Vec2[], b: readonly Vec2[]): boolean {
+  const deepInside = (p: Vec2, poly: readonly Vec2[]) => pointInPoly(p[0], p[1], poly) && distPointPolygonBoundary(p, poly) > S45.epsM;
+  if (a.some((p) => deepInside(p, b)) || b.some((p) => deepInside(p, a))) return true;
+  return (polygonPenetration(a, b) ?? 0) > S45.epsM;
+}
+const distPointPolygonBoundary = (p: Vec2, poly: readonly Vec2[]): number => {
+  let best = Infinity;
+  for (let i = 0; i < poly.length; i++) best = Math.min(best, distPointSegment(p[0], p[1], poly[i]!, poly[(i + 1) % poly.length]!));
+  return best;
+};
+/**
+ * Intersection area, or undefined when the clipper failed. `polygonIntersectionArea` returns 0 both for "apart" and for "the clipper threw on both grids";
+ * a 0 for polygons that certainly overlap is therefore the failure signal. Callers must treat undefined as uncertain, never as "no overlap".
+ */
+export function intersectionAreaChecked(a: readonly Vec2[], b: readonly Vec2[]): number | undefined {
+  const area = polygonIntersectionArea(a, b);
+  if (area > 0) return area;
+  return certainlyOverlap(a, b) ? undefined : 0;
+}

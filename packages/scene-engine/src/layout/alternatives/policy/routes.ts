@@ -53,6 +53,7 @@ class MaxHeap {
   }
 }
 
+const cmp = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
 const bbox = (poly: readonly Vec2[], grow: number): [number, number, number, number] => [Math.min(...poly.map((p) => p[0])) - grow, Math.min(...poly.map((p) => p[1])) - grow, Math.max(...poly.map((p) => p[0])) + grow, Math.max(...poly.map((p) => p[1])) + grow];
 const centreDistOf = (l: Leaf, poly: readonly Vec2[]) => distPointPolygon(l.x + l.s / 2, l.z + l.s / 2, poly);
 
@@ -157,13 +158,32 @@ export function decideRoutes(space: RouteSpace, queries: readonly RouteQuery[], 
     }
     done(q, 'uncertain', { reason: 'budget' });
   };
-  // identical (door, item, width) queries are decided once
+  // Stable order (door, item, width, key), so the outcome never depends on the order the caller lists the queries in. The global refinement budget is
+  // shared fairly: each query may use an equal share of what is still left (unused budget flows on to the next query). A query that runs out of its
+  // share is uncertain with reason 'budget' (never a pass) and is reported as such.
+  const ordered = [...queries].sort((a, b) => cmp(a.doorId, b.doorId) || cmp(a.itemId, b.itemId) || a.widthM - b.widthM || cmp(a.key, b.key));
   const decidedAs = new Map<string, string>();
-  for (const q of queries) {
+  ordered.forEach((q, i) => {
     const sig = `${q.doorId}|${q.itemId}|${q.widthM}|${q.seedPoint ?? ''}`;
     const prev = decidedAs.get(sig);
-    if (prev !== undefined) { const o = out.get(prev)!; done(q, o.verdict, o.reason ? { reason: o.reason } : {}); continue; }
-    decidedAs.set(sig, q.key); decideOne(q);
+    if (prev !== undefined) { const o = out.get(prev)!; done(q, o.verdict, o.reason ? { reason: o.reason } : {}); return; }
+    decidedAs.set(sig, q.key);
+    tree.allow(Math.ceil(tree.refinesLeft / (ordered.length - i)));
+    decideOne(q);
+  });
+  // A query that spent its share but could still make progress gets another go with what is left (the tree keeps the refinements, so a retry continues
+  // where it stopped). Rounds repeat in the same stable order until nothing improves or the global budget is spent.
+  for (let round = 0; round < 8 && tree.refinesLeft > 0; round++) {
+    const again = ordered.filter((q) => { const o = out.get(q.key); return o?.verdict === 'uncertain' && o.reason === 'budget' && decidedAs.get(`${q.doorId}|${q.itemId}|${q.widthM}|${q.seedPoint ?? ''}`) === q.key; });
+    if (!again.length || tree.overBudget) break;
+    const before = tree.refinesUsed;
+    again.forEach((q, i) => { tree.allow(Math.ceil(tree.refinesLeft / (again.length - i))); decideOne(q); });
+    if (tree.refinesUsed === before) break;
+  }
+  // duplicates follow the query that was actually decided
+  for (const q of ordered) {
+    const rep = decidedAs.get(`${q.doorId}|${q.itemId}|${q.widthM}|${q.seedPoint ?? ''}`)!;
+    if (rep !== q.key) { const o = out.get(rep)!; done(q, o.verdict, o.reason ? { reason: o.reason } : {}); }
   }
   const pinchOf = (q: RouteQuery): Pinch | undefined => {
     const path = widestPath(tree, seedsOf(q), (l) => centreDist(l, q) - halfDiagonal(l) <= q.widthM / 2 + slack, (l) => l.c + halfDiagonal(l), 0)?.path;
@@ -175,7 +195,7 @@ export function decideRoutes(space: RouteSpace, queries: readonly RouteQuery[], 
   };
   // every route that is not a pass carries the proven bounds of its widest passable width
   let budget = 24;
-  for (const q of queries) {
+  for (const q of ordered) {
     const o = out.get(q.key)!;
     if (o.verdict === 'pass' || o.reason === 'door_geometry' || (o.reason === 'budget' && tree.overBudget) || budget-- <= 0) continue;
     const pinch = pinchOf(q);

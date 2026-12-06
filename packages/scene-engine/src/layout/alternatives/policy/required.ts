@@ -54,6 +54,8 @@ export function requiredCirculation(input: {
   // (a walkable passage is never solid wall) and both are route sources. Windows stay wall.
   const doorsOf = room.openings.filter((o) => o.type === 'DOOR' || (o.type === 'OPENING' && effectiveOpeningKind(o) === 'PASSAGE'));
   const doorIds = doorsOf.map((d) => d.id).sort(lex);
+  // (an explicit empty list is rejected by constraints validation; defensively it is uncertain here, never a pass)
+  const emptyExplicit = constraints.requiredRoutes !== undefined && constraints.requiredRoutes.length === 0;
   const specs = constraints.requiredRoutes
     ?? [...(seats.length || beds.length ? [{ from: { kind: 'door' as const }, to: { kind: 'seats' as const }, widthM: constraints.requiredCirculationWidthM },
       { from: { kind: 'door' as const }, to: { kind: 'beds' as const }, widthM: constraints.requiredCirculationWidthM }] : [])];
@@ -83,6 +85,7 @@ export function requiredCirculation(input: {
   }
   const decided = new Map(decideRoutes(space, queries).map((o) => [o.key, o]));
   const routes: RouteEvidence[] = [];
+  if (emptyExplicit) routes.push({ key: '-|-|-', doorId: '', itemId: '', widthM: constraints.requiredCirculationWidthM, verdict: 'uncertain', reason: 'no_destination' });
   for (const p of plans) {
     if (p.unresolved) {
       // an explicit route whose destination set is empty (no such item, no seat, no bed): nothing can be shown, so never a vacuous pass

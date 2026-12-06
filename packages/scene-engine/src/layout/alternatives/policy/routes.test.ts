@@ -95,3 +95,18 @@ describe('performance and budgets', () => {
   });
 });
 
+describe('global refinement budget is independent of query order', () => {
+  const qs = [0, 1, 2].map((i) => ({ key: `q${i}`, doorId: 'entry', itemId: `i${i}`, itemPoly: rect(3.6 + i * 0.6, 1.4, 4.0 + i * 0.6, 3.6), widthM: 0.8 }));
+  const verdicts = (list: typeof qs, maxRefines: number) => {
+    const out = decideRoutes(buildRouteSpace(POLY, wallsOf(POLY), [DOOR], barrier(0.802)), list, { maxRefines });
+    return Object.fromEntries(out.map((o) => [o.key, `${o.verdict}:${o.reason ?? ''}`]));
+  };
+  it('forward and reversed query lists give the same verdict for every query, at every budget', () => {
+    for (const m of [0, 5, 40, 300, 1000, 6000]) expect(verdicts(qs, m), `budget ${m}`).toEqual(verdicts([...qs].reverse(), m));
+  });
+  it('exhausting the budget is uncertain (reason budget), never a pass; a large enough budget passes every query', () => {
+    for (const m of [0, 5, 40]) for (const v of Object.values(verdicts(qs, m))) expect(v).toBe('uncertain:budget');
+    expect(Object.values(verdicts(qs, 6000))).toEqual(['pass:', 'pass:', 'pass:']);
+  });
+});
+

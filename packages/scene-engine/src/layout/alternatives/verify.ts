@@ -39,7 +39,7 @@ import { candidateIdOf, poseHashOf } from '../graph/select';
 import type { RelationGraph } from '../graph/types';
 import { appendLayoutVolumeIssues, isUnsafeLayoutIssue } from '../solve';
 import { constraintsHash, validateConstraints, type CandidateConstraints } from './constraints';
-import { advisoryEvidenceOf, diffAdvisory, geometricHosts, isFlatCovering, protectedRegionVerdict, requiredCirculation, rigidVerdict, routeDestinationIds, S45,
+import { advisoryEvidenceOf, diffAdvisory, geometricHosts, geometricHostsDetailed, isFlatCovering, protectedRegionVerdict, requiredCirculation, rigidVerdict, routeDestinationIds, S45,
   type AdvisoryEvidence, type AdvisoryReport, type RegionFinding, type RequiredCirculationResult, type RouteEvidence } from './policy';
 
 export * from './policy';
@@ -309,10 +309,12 @@ export function verifyCandidate(input: VerifyInput): VerificationReport {
   for (const p of c.carried ?? []) declared.set(p.childId, [...(declared.get(p.childId) ?? []), p.hostId]);
   // s4.5: geometric support relations of the BASELINE (child footprint inside the host top, resting on it, not floor anchored)
   const geo = new Map<string, string[]>();
+  const geoUnsure = new Map<string, string[]>(); // support relations the polygon clipper could not decide (uncertain carry)
   const baselinePieces = s45 ? buildPieces(baseline, effectiveRoom(input.room, baseline), input.products) : undefined;
   if (s45 && baselinePieces) {
-    const hosts = geometricHosts(new Map([...baselinePieces].map(([id, p]) => [id, { item: p.item, shape: p.shape, heightM: p.dims.height }])));
-    for (const [child, hs] of hosts) geo.set(child, hs);
+    const detailed = geometricHostsDetailed(new Map([...baselinePieces].map(([id, p]) => [id, { item: p.item, shape: p.shape, heightM: p.dims.height }])));
+    for (const [child, hs] of detailed.hosts) geo.set(child, hs);
+    for (const [child, hs] of detailed.uncertain) geoUnsure.set(child, hs);
   }
   const followHosts = (item: PlacedItem): string[] => [...new Set([...hostsOf(item, declared), ...(geo.get(item.id) ?? [])])];
 
@@ -348,7 +350,12 @@ export function verifyCandidate(input: VerifyInput): VerificationReport {
       } else if (devM > POSE_TOLERANCE.carriedM || devRad > POSE_TOLERANCE.rotationRad) carriedBad.push(id);
     }
   }
-  if (s45 && carriedBad.length === 0 && carriedUncertain.length) add('carried', 'fail', carriedUncertain, { violations: 0, uncertain: carriedUncertain.length }, true);
+  // an undecidable support relation: if either the host or the child moved, whether the child had to travel with the host is unknown
+  for (const [id, hs] of geoUnsure) {
+    const b = base.get(id), n = cand.get(id);
+    if (b && n && hs.some((h) => { const hb = base.get(h), hn = cand.get(h); return !!hb && !!hn && (poseMoved(hb, hn) || poseMoved(b, n)); })) carriedUncertain.push(id);
+  }
+  if (s45 && carriedBad.length === 0 && carriedUncertain.length) add('carried', 'fail', [...new Set(carriedUncertain)].sort(lex), { violations: 0, uncertain: new Set(carriedUncertain).size }, true);
   else add('carried', carriedBad.length === 0 ? 'pass' : 'fail', carriedBad, { violations: carriedBad.length });
 
   // evidence inside the BASELINE envelope

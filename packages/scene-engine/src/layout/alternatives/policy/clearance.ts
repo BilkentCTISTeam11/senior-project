@@ -79,8 +79,13 @@ export class LeafTree {
     this.live = this.roots.length;
   }
   private refines = 0;
-  /** True once the global per-verification refinement budget is spent. */
-  get refineExhausted(): boolean { return this.refines >= this.maxRefines; }
+  private limit = Infinity;
+  /** Per-query allowance: this query may refine at most `n` more leaves (and never beyond the global budget). */
+  allow(n: number): void { this.limit = this.refines + n; }
+  get refinesUsed(): number { return this.refines; }
+  get refinesLeft(): number { return Math.max(0, this.maxRefines - this.refines); }
+  /** True once the current query's allowance or the global per-verification refinement budget is spent. */
+  get refineExhausted(): boolean { return this.refines >= Math.min(this.maxRefines, this.limit); }
   get overBudget(): boolean { return this.nx * this.nz > this.maxLeaves; }
   get leafCount(): number { return this.live; }
   private make(x: number, z: number, s: number, lv: number): Leaf { return { id: this.nextId++, x, z, s, lv, c: this.field.c(x + s / 2, z + s / 2) }; }
@@ -125,7 +130,7 @@ export class LeafTree {
   }
   /** Splits a leaf into four and returns them (undefined at the finest level, over budget, or when already split). */
   refine(leaf: Leaf): Leaf[] | undefined {
-    if (leaf.kids || leaf.lv >= this.maxLevels || this.live + 3 > this.maxLeaves || this.refines >= this.maxRefines) return undefined;
+    if (leaf.kids || leaf.lv >= this.maxLevels || this.live + 3 > this.maxLeaves || this.refines >= Math.min(this.maxRefines, this.limit)) return undefined;
     this.refines++;
     if (!this.linked) this.neighbors(leaf);
     const h = leaf.s / 2;

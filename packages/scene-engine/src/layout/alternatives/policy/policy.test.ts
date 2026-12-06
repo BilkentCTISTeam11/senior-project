@@ -13,6 +13,7 @@ import { bedroom, room as plainRoom } from '../../graph/testKit';
 import { doorSamplePoint } from './required';
 import { convexParts, pointInPoly, polyArea, polygonPenetration } from './geometry';
 import { geometricHosts } from './carried';
+import { requiredCirculation } from './required';
 import { isFlatCovering } from './regions';
 
 const DOOR = { id: 'entry', type: 'DOOR', wallIndex: 3, offset: 0.2, width: 0.9, height: 2.05, sillHeight: 0, swing: 'NONE' };
@@ -411,5 +412,41 @@ describe('review round: non-convex regions, vacuous routes, flat coverings, open
     const second = { ...item('desk2', 'shelf', 1, 1), position: { x: 1, y: 0, z: 1 } };
     const two = geometricHosts(new Map([...pieces, ['desk2', { item: second, shape: [[0.8, 0], [1.4, 0], [1.4, 0.5], [0.8, 0.5]] as [number, number][], heightM: 0.75 }]]));
     expect(two.get('inLeg')!.sort()).toEqual(['desk', 'desk2']);
+  });
+});
+
+describe('review round 2: empty requiredRoutes, missing dims, elongated overhang', () => {
+  it('an explicit empty requiredRoutes list is rejected (bad_route) and, defensively, uncertain in the analysis', () => {
+    const c = constraintsOf(scene([item('bed', 'bed', 4.6, 2.6)]));
+    const v = validateConstraints({ ...c, requiredRoutes: [] });
+    expect(v.ok).toBe(false);
+    expect(!v.ok && v.issues.some((i) => i.path === 'requiredRoutes' && i.code === 'bad_route')).toBe(true);
+    const r = verify({ room: mkRoom(), products: products(), items: [item('bed', 'bed', 4.6, 2.6)], over: { requiredRoutes: [] } });
+    expect(r.verified).toBe(false);
+    const direct = requiredCirculation({ room: mkRoom(), scene: scene([item('bed', 'bed', 4.6, 2.6)]), products: products(), constraints: { ...c, requiredRoutes: [] } });
+    expect(direct.outcome).toBe('uncertain');
+    expect(direct.routes[0]).toMatchObject({ verdict: 'uncertain', reason: 'no_destination' });
+  });
+  it('a seat whose product has no dimensions makes the verification unmeasurable, so default A1 cannot pass because the seat dropped out of the pieces', () => {
+    const s: Setup = { room: mkRoom(), products: products(), items: [item('ghostseat', 'no-such-product', 3, 2.5), item('bed', 'bed', 4.6, 2.6)] };
+    const r = verify(s);
+    expect(check(r, 'dims').outcome).toBe('unmeasurable');
+    expect(check(r, 'dims').itemIds).toContain('ghostseat');
+    expect(check(r, 'requiredCirculation').outcome).toBe('unmeasurable');
+    expect(r.hard!.uncertain).toContain('requiredCirculation');
+    expect(r.hard!.status).not.toBe('pass');
+    expect(r.verified).toBe(false);
+    expect(r.unmeasurable).toContain('requiredCirculation');
+  });
+  it('an elongated child with a large overhang on a non-convex host is not "inside" (capped tolerance); a child fully inside is', () => {
+    const Lshape: [number, number][] = [[0, 0], [4, 0], [4, 0.5], [0.5, 0.5], [0.5, 3], [0, 3]];
+    const host = { ...item('desk', 'shelf', 1, 1), position: { x: 1, y: 0, z: 1 } };
+    const child = (id: string, shape: [number, number][]) => ({ item: { ...item(id, 'lamp', 0, 0), anchor: 'SURFACE' as const, position: { x: 0, y: 0.75, z: 0 } }, shape, heightM: 0.05 });
+    // a 3.0 x 0.01 strip along the leg overhanging its end (x = 4) by 0.5 m: the uncapped eps * perimeter tolerance (6 mm) exceeds the 5 mm deficit
+    const overhang = child('strip', [[1.5, 0.2], [4.5, 0.2], [4.5, 0.21], [1.5, 0.21]]);
+    const inside = child('ok', [[1.0, 0.2], [3.0, 0.2], [3.0, 0.21], [1.0, 0.21]]);
+    const hosts = geometricHosts(new Map([['desk', { item: host, shape: Lshape, heightM: 0.75 }], ['strip', overhang], ['ok', inside]]));
+    expect(hosts.has('strip')).toBe(false);
+    expect(hosts.get('ok')).toEqual(['desk']);
   });
 });
