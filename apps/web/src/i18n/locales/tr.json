@@ -6323,6 +6323,103 @@
         "fit": "Bu koltuk odama sığar mı?",
         "budget": "Bütçemi böl"
       }
+    },
+    "alternatives": {
+      "title": "Tasarım alternatifleri (geliştirici)",
+      "preset": "Ön ayar",
+      "profile": "Profil örneği",
+      "profileNone": "Profil yok",
+      "presets": {
+        "free": "Serbest: her eşya taşınabilir",
+        "protect-seating": "Oturma grubunu koru",
+        "scope-living": "Yalnızca oturma odası grubu"
+      },
+      "profiles": {
+        "fixture-symmetric": "Simetrik (örnek)",
+        "fixture-asymmetric": "Asimetrik (örnek)"
+      },
+      "generate": "Alternatif üret",
+      "loading": "Doğrulanmış alternatifler üretiliyor…",
+      "none": "Yeterli bir alternatif bulunamadı: mevcut yerleşim olduğu gibi kalıyor.",
+      "reference": "Mevcut yerleşim (referans)",
+      "referenceHint": "Salt okunur karşılaştırma. Bir seçenek değildir ve uygulanamaz.",
+      "options": "Alternatifler ({{n}}); birini seçin",
+      "previewOn": "Bu yerleşim planda ve 3B’de önizleniyor. Hiçbir şey kaydedilmedi.",
+      "previewOff": "Önizlemek için seçin. Hiçbir şey kaydedilmez.",
+      "kind": {
+        "measured": "Ölçülmüş iyileşme",
+        "preference": "Tercih profilinize uyuyor (nesnel bir iyileşme değil)",
+        "noGain": "Farklı bir düzen — ölçülmüş kazanç yok"
+      },
+      "moved": "Taşınan eşya: {{n}}",
+      "distance": "{{cm}} cm taşındı",
+      "turned": "döndürüldü",
+      "improvements": "Ölçülen iyileşmeler",
+      "regressions": "Ölçülen gerilemeler",
+      "unmeasured": "Ölçülemeyenler",
+      "tradeoffs": "Ödünleşimler",
+      "tradeoffLine": "Kazanç: {{gains}}. Maliyet: {{costs}}.",
+      "shortcomings": "Belirtilen önceden var olan eksikler: {{n}}",
+      "missing": "Eksik veya belirsiz kanıt",
+      "evidenceCode": {
+        "appearance_catalogue_tags_unavailable": "Malzeme/renk/stil değerlendirilmedi: katalog etiketleri yok"
+      },
+      "evidence": {
+        "objective": "ölçüldü",
+        "provisional-recommendation": "geçici aralık",
+        "subjective-preference": "tercihe dayalı",
+        "unavailable": "veri yok"
+      },
+      "check": {
+        "constraints": "Kısıtlar",
+        "identity": "Eşya kimliği",
+        "inventory": "Envanter",
+        "sceneEnvelope": "Sahne sınırı",
+        "scope": "Hareket kapsamı",
+        "protectedPoses": "Korunan eşyalar",
+        "carried": "Taşınan eşyalar",
+        "protectedRegions": "Korunan bölgeler",
+        "dims": "Ölçüler",
+        "physicalSafety": "Fiziksel güvenlik",
+        "openingAccess": "Açıklık erişimi",
+        "mandatory": "Zorunlu eşyalar",
+        "functionalFloors": "İşlevsel zemin alanı",
+        "circulation": "Dolaşım"
+      },
+      "outcome": {
+        "pass": "tamam",
+        "fail": "sorun var",
+        "unmeasurable": "ölçülemedi"
+      },
+      "profileChanged": "{{id}} profili seçimi değiştirdi.",
+      "profileUnchanged": "{{id}} profili seçimi değiştirmedi.",
+      "blocked": "Salt okunur tanılama — uygulama engelli: yerleşim kuralları incelenirken alternatiflerin uygulanması kapalıdır.",
+      "approve": "Onayla ve uygula",
+      "reject": "Reddet",
+      "undo": "Geri al (sunucu)",
+      "applied": "Uygulandı (sürüm {{n}})",
+      "undone": "Geri alındı: özgün yerleşim döndü (sürüm {{n}})",
+      "errors": {
+        "ALT_STALE": "Tasarım değişti; yeniden üretin.",
+        "ALT_TAMPERED": "Saklanan öneri bütünlük denetimini geçemedi. Hiçbir şey uygulanmadı; yeniden üretin.",
+        "ALT_UNSAFE": "Bu alternatif artık doğrulamayı geçemiyor. Hiçbir şey uygulanmadı.",
+        "ALT_UNDO_STALE": "Uygulamadan sonra tasarım değişti; düzenleyicide geri alın.",
+        "ALT_UNDO_BLOCKED": "Özgün yerleşim burada birebir geri yüklenemiyor; düzenleyicide geri alın.",
+        "ALT_POOL_REQUIRED": "Sunucuda çözücü işçi havuzu çalışmıyor.",
+        "ALT_NOT_OPEN": "Bu öneri artık açık değil; yeniden üretin.",
+        "ALT_APPLY_BLOCKED": "Yerleşim kuralları incelenirken uygulama engelli.",
+        "ALT_NOT_ACCEPTED": "Yalnızca uygulanmış bir öneri geri alınabilir.",
+        "ALT_NOTHING_TO_ARRANGE": "Bu ön ayarla yeniden düzenlenebilecek bir şey yok.",
+        "ALT_GENERATION_FAILED": "Alternatifler üretilemedi.",
+        "ALT_TOO_LARGE": "Öneri saklanamayacak kadar büyük.",
+        "VALIDATION_FAILED": "Bilinmeyen ön ayar veya profil.",
+        "NOT_FOUND": "Tasarım veya öneri bulunamadı.",
+        "FLAG_OFF": "Tasarım alternatifleri sunucuda kapalı.",
+        "RATE_LIMITED": "Çok fazla istek; biraz bekleyin.",
+        "NETWORK": "Sunucuya bağlanılamadı.",
+        "DIRTY": "Önce değişikliklerinizi kaydedin: alternatifler kayıtlı tasarımdan üretilir.",
+        "UNKNOWN": "Bir şeyler ters gitti."
+      }
     }
   },
   "messages": {

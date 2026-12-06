@@ -6330,6 +6330,103 @@
         "fit": "Will this sofa fit my room?",
         "budget": "Split my budget"
       }
+    },
+    "alternatives": {
+      "title": "Design alternatives (dev)",
+      "preset": "Preset",
+      "profile": "Profile fixture",
+      "profileNone": "No profile",
+      "presets": {
+        "free": "Free: any item may move",
+        "protect-seating": "Protect seating",
+        "scope-living": "Living-room group only"
+      },
+      "profiles": {
+        "fixture-symmetric": "Symmetric (fixture)",
+        "fixture-asymmetric": "Asymmetric (fixture)"
+      },
+      "generate": "Generate alternatives",
+      "loading": "Generating verified alternatives…",
+      "none": "No satisfactory alternative: the current layout stays as it is.",
+      "reference": "Current layout (reference)",
+      "referenceHint": "Read-only comparison. It is not an option and cannot be applied.",
+      "options": "Alternatives ({{n}}); choose one",
+      "previewOn": "Previewing this layout on the plan and in 3D. Nothing is saved.",
+      "previewOff": "Select to preview. Nothing is saved.",
+      "kind": {
+        "measured": "Measured improvement",
+        "preference": "Matches your preference profile (not an objective improvement)",
+        "noGain": "Different arrangement — no measured gain"
+      },
+      "moved": "Moved items: {{n}}",
+      "distance": "moved {{cm}} cm",
+      "turned": "turned",
+      "improvements": "Measured improvements",
+      "regressions": "Measured regressions",
+      "unmeasured": "Not measured",
+      "tradeoffs": "Trade-offs",
+      "tradeoffLine": "Gains: {{gains}}. Costs: {{costs}}.",
+      "shortcomings": "Disclosed pre-existing shortcomings: {{n}}",
+      "missing": "Missing or uncertain evidence",
+      "evidenceCode": {
+        "appearance_catalogue_tags_unavailable": "Material/colour/style not assessed: catalogue tags unavailable"
+      },
+      "evidence": {
+        "objective": "measured",
+        "provisional-recommendation": "provisional band",
+        "subjective-preference": "preference-based",
+        "unavailable": "no data"
+      },
+      "check": {
+        "constraints": "Constraints",
+        "identity": "Item identity",
+        "inventory": "Inventory",
+        "sceneEnvelope": "Scene envelope",
+        "scope": "Movement scope",
+        "protectedPoses": "Protected items",
+        "carried": "Carried items",
+        "protectedRegions": "Protected regions",
+        "dims": "Dimensions",
+        "physicalSafety": "Physical safety",
+        "openingAccess": "Opening access",
+        "mandatory": "Required items",
+        "functionalFloors": "Functional floor space",
+        "circulation": "Circulation"
+      },
+      "outcome": {
+        "pass": "ok",
+        "fail": "issue present",
+        "unmeasurable": "could not be measured"
+      },
+      "profileChanged": "Profile {{id}} changed the selection.",
+      "profileUnchanged": "Profile {{id}} did not change the selection.",
+      "blocked": "Read-only diagnostics — application blocked: applying layout alternatives is disabled while the layout rules are under review.",
+      "approve": "Approve and apply",
+      "reject": "Reject",
+      "undo": "Undo (server)",
+      "applied": "Applied (version {{n}})",
+      "undone": "Undone: original restored (version {{n}})",
+      "errors": {
+        "ALT_STALE": "The design changed; generate again.",
+        "ALT_TAMPERED": "The stored proposal failed its integrity check. Nothing was applied; generate again.",
+        "ALT_UNSAFE": "This alternative no longer passes verification. Nothing was applied.",
+        "ALT_UNDO_STALE": "The design changed after applying; undo it in the editor.",
+        "ALT_UNDO_BLOCKED": "The original cannot be restored exactly here; undo it in the editor.",
+        "ALT_POOL_REQUIRED": "The solver worker pool is not running on the server.",
+        "ALT_NOT_OPEN": "This proposal is no longer open; generate again.",
+        "ALT_APPLY_BLOCKED": "Applying is blocked while the layout rules are under review.",
+        "ALT_NOT_ACCEPTED": "Only an applied proposal can be undone.",
+        "ALT_NOTHING_TO_ARRANGE": "Nothing can be rearranged with this preset.",
+        "ALT_GENERATION_FAILED": "The alternatives could not be generated.",
+        "ALT_TOO_LARGE": "The proposal is too large to store.",
+        "VALIDATION_FAILED": "Unknown preset or profile.",
+        "NOT_FOUND": "Design or proposal not found.",
+        "FLAG_OFF": "Design alternatives are switched off on the server.",
+        "RATE_LIMITED": "Too many requests; wait a moment.",
+        "NETWORK": "No connection to the server.",
+        "DIRTY": "Save your changes first: alternatives are generated from the saved design.",
+        "UNKNOWN": "Something went wrong."
+      }
     }
   },
   "messages": {

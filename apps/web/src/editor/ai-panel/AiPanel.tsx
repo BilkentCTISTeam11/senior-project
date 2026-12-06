@@ -10,6 +10,7 @@ import { formatPrice } from '../../catalog/catalog.api';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import { useAiStore } from '../ai/ai.store';
 import { useEditorStore } from '../editor.store';
+import { DesignAlternativesPanel } from '../alternatives/DesignAlternativesPanel';
 import { AiSheetContent } from '../sheets/AiSheet';
 import { progressKey } from '../sheets/AiPending';
 import { Sheet } from '../sheets/Sheet';
@@ -136,7 +137,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
         </div>,
       }} />
     </div>
-    {view === 'proposal' && <div className="min-h-0 flex-1 overflow-y-auto p-4"><AiSheetContent onClose={onClose} /></div>}
+    {view === 'proposal' && <div className="min-h-0 flex-1 overflow-y-auto p-4"><DesignAlternativesPanel /><AiSheetContent onClose={onClose} /></div>}
   </div>;
   // On phones the sheet itself carries the copper -> sage surface, edge to edge (no white frame around a copper box).
   if (!wide) return <Sheet title={t('editor.aiPanel.title')} onClose={onClose} surfaceClassName="ai-panel-shell">{body}</Sheet>;
