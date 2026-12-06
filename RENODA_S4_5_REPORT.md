@@ -118,10 +118,11 @@ Per family:
 - Synthetic: 35/35 agree at check level.
 
 **Exact unresolved counts.**
-- **59 of the 62 OVER-STRICT/hard are not policy disagreements.** They are rejected on `scope` plus `protectedPoses`, checks the adjudication did not cover, and the frozen oracle also marks all 59 false. They are listed as over-strict only because the adjudication had no verdict for those checks.
-- **Real residual hard disagreements: 4, all fail-closed (rejected, never applicable).**
+- The 62 OVER-STRICT/hard split by failed or uncertain checks (counted from the artifact rows): 58 have only `{scope, protectedPoses}`, 3 have only `requiredCirculation`, and 1 has `{scope, protectedPoses, requiredCirculation}`.
+- **The 58 are not policy disagreements.** They are rejected on `scope` plus `protectedPoses`, checks the adjudication did not cover, and the frozen oracle also marks them false. They are listed as over-strict only because the adjudication had no verdict for those checks.
+- **Real residual hard disagreements: 4 (the 3 plus the 1 above), all fail-closed (rejected, never applicable).**
   - `u-shaped-open-plan/default#free|c:160072d3` and `u-shaped-open-plan/default#free|c:8681fe67`: `requiredCirculation` fail (door-mouth route to chair-2 and chair-4 at w = 0.6; diagnostic pinch gap 0.375 m wall:7 to obstacle:6), while the witness says pass. The cause is the stricter door-mouth basis versus the witness's own route basis.
-  - `u-shaped-open-plan/default#scoped|c:c2e84de9`: the same route, plus scope and protectedPoses.
+  - `u-shaped-open-plan/default#scoped|c:c2e84de9`: the same route, plus scope and protectedPoses. It would be rejected on those even without the route.
   - `l-shaped-bedroom-study/desk-window#single|c:de4f75a4` (baseline): `requiredCirculation` is uncertain because the measured band [0.7989, 0.7997] m sits inside ±ε of the required 0.8 m. The reason is reported as `budget`; `resolution` would be the accurate label (a known labelling limitation, §12). The witness says pass.
 - **Advisory over-strict: 5.** Hard status is pass and only advisory no-regression fails.
 - Of the 30 baselines: 25 are hard pass and verified; 5 are not (2 fail, 3 uncertain). The witness truth is 26 pass, 2 fail and 2 uncertain. No baseline with a bad witness was accepted.
@@ -181,7 +182,7 @@ Per family:
   - payload bounds;
   - cross-user and wrong-design access;
   - the gate constant.
-- **End to end** (§6, step 11b): a stored candidate was replaced by a hard-failing scene (sofa in the door, or pushed through the wall) with every digest recomputed consistently. Approve returned **422 `ALT_UNSAFE`** with `hardStatus: "fail"` and `failedChecks: [physicalSafety, requiredCirculation, advisory]`, and no `mismatch` field. So only the s4.5 re-verification refused it, and nothing was written. The tamper script diff is in WD's run notes; the old copy is `/tmp/renoda-s4-5/s45-tamper.before.mjs`, the new one `apps/web/e2e/support/s45-tamper.mjs`. The local-DB guard is unchanged.
+- **End to end** (§6, step 11b): a stored candidate was replaced by a hard-failing scene (sofa in the door, or pushed through the wall) with every digest recomputed consistently. Approve returned **422 `ALT_UNSAFE`** with `hardStatus: "fail"` and `failedChecks: [physicalSafety, requiredCirculation, advisory]`, and no `mismatch` field. So only the s4.5 re-verification refused it, and nothing was written. The tamper script diff is `docs/tasks/s45-evidence/s45-tamper.diff` (`git show 9ee3c18c5 -- apps/web/e2e/support/s45-tamper.mjs`). The local-DB guard is unchanged.
 - **Flag**: `AI_DESIGN_ALTERNATIVES_DEV` uses `strictModeFlag`, default `off`. The env `superRefine` rejects `on` in production (`apps/api/src/config/env.schema.spec.ts`). When the flag is off the routes return 404 (guard). The web panel requires `import.meta.env.DEV && VITE_DESIGN_ALTERNATIVES_DEV === 'on'`.
 
 ## 5. Dev-only alternative experience (Phase C)
@@ -216,12 +217,12 @@ Run: `S45_OUT_DIR=/tmp/renoda-s4-5/browser-open S45_REQUIRE_GATE=open ANTHROPIC_
 | 5 Exact equality after reload | Candidate == editor store == GET == DB (canonical sha256), also in a fresh second page | `step06-approved.json`, `step-reload-page2.png` |
 | 6 Receipt | Receipt sceneDigest == sha256(DB scene), version 2; the `AI_ACCEPT` row records the same digest, version and candidate | `step06-approved.json` |
 | 7 One undo | UI Undo restores the original by digest in response, store, GET and DB; version 3; row `undone` | `step07-undone.*` |
-| 8 Reject | Row `rejected`; nothing saved | step 8 files |
-| 9 Stale and tampered | `ALT_STALE` 409; `ALT_TAMPERED` 422; no write | step 9 files |
-| 10 Cross-user and wrong design | Other-user approve, create and read give 404; wrong-design approve gives 404 | step 10 files |
+| 8 Reject | Row `rejected`; nothing saved | `step08-reject.*` |
+| 9 Stale and tampered | `ALT_STALE` 409; `ALT_TAMPERED` 422; no write | `step09-stale.*`, `step10-tampered.*` |
+| 10 Cross-user and wrong design | Other-user approve, create and read give 404; wrong-design approve gives 404 | `step11-isolation.*` |
 | 11 Unsafe | (a) broken digest gives 422 `ALT_TAMPERED`; (b) consistent-digest hard-failing scene (door and wall variants) gives 422 `ALT_UNSAFE` | `step12-unsafe-a-broken-digest.*`, `step13-unsafe-b-door.*`, `step14-unsafe-b-wall.*` |
-| 12 No-satisfactory | Dense room with protect-seating gives 422 `ALT_NOTHING_TO_ARRANGE`; `free` gives the no-satisfactory UI with `proposalId: null`; 0 proposal rows | step 11/12 files |
-| 13 Advisory disclosure | Reference count, hard status and bullets shown; each card lists unchanged shortcomings (never "satisfied") and the catalogue-tag evidence gap | final step files |
+| 12 No-satisfactory | Dense room with protect-seating gives 422 `ALT_NOTHING_TO_ARRANGE`; `free` gives the no-satisfactory UI with `proposalId: null`; 0 proposal rows | `step15-none-nothing-to-arrange.*`, `step16-none-free.*` |
+| 13 Advisory disclosure | Reference count, hard status and bullets shown; each card lists unchanged shortcomings (never "satisfied") and the catalogue-tag evidence gap | `step17-shortcomings.*` |
 
 (The step numbers in the evidence filenames differ from the Phase E numbers; the mapping is the table above.)
 
@@ -255,6 +256,11 @@ Known local limitation: 3D models render as placeholder boxes locally because of
   - No rater was recruited.
   - Nothing was tuned against the study.
   - Rater instructions: `docs/tasks/s45-visual-eval/instructions.md`. Open `review.html`, rate each pair on the form, and keep the answer key closed until all ratings are saved.
+- **Regenerating the materials** (`/tmp` is volatile). Each step runs the reproduction gate and stops if a pinned sha differs.
+  1. From `packages/scene-engine`: `node <tsx cli> ../../docs/tasks/s45-visual-eval/tools/export-scenes.mts`. Expected log: `{"gate":"passed","pairs":32,"exported":32}`.
+  2. From `apps/web`: `WEB_DEV_PORT=5216 pnpm exec vite --port 5216 --strictPort &`, then `node <tsx cli> e2e/s45-visual-eval-render.ts`. Expected log: `{"renders":124,"distinctErrors":0}`.
+  3. `node docs/tasks/s45-visual-eval/tools/build-review.mjs` writes `contact-sheet.html` and `review.html`.
+  - Check the scene shas against `docs/tasks/s45-visual-eval/scene-shas.json`.
 
 ## 8. Catalogue appearance
 
@@ -405,7 +411,7 @@ Tracked items, kept open:
 
 - Branch: `feat/ai-design-rules`. Not pushed, no PR.
 - S4.5 commits, oldest first: `dc950f5d9` (S4.4 originals snapshot), `1760529de` (proposal API), `e89d1b5d2` (frozen adjudication), `8a3eab254` (web panel), `2a90dec9c` (visual pre-registration), `59db03ca6` (visual renderer), `47a57b436` (policy s4.5), `22fef7ffc` (web fixes), `7b89f722d` (policy review fixes and evaluation), `23d0e9e16` (policy follow-ups), `11539fae1` (API and web on s4.5), `91a7a0362` (dev apply gate opened), `9ee3c18c5` (open-gate e2e), `c6566d6e3` (report, evidence, guard).
-- This report is committed in the final checkpoint commit that follows `c6566d6e3`, which only fills this section. Run `git log -1` for the hash.
+- The report and evidence were added in `c6566d6e3`. Later commits on this branch only edit this report's text: the checkpoint section and the evidence-path and count corrections. `git log --oneline c6566d6e3..HEAD -- RENODA_S4_5_REPORT.md` lists them, and the branch head is the S4.5 checkpoint.
 - Working tree after the checkpoint: clean except the owner's untracked `RENODA_S2_2_VERIFICATION_REPORT.md` and `apps/mobile/modules/capabilities/android/.gradle/`. Both are deliberately never committed.
 - The scene-engine `dist` was rebuilt locally after `23d0e9e16`, so the API solver worker uses the final policy. It is a build output and is not tracked.
 - The local DB `keyif_ai_rules` holds the dev migration and the disposable e2e fixtures. No other database was written.

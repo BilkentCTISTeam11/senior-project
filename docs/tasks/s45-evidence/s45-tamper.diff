@@ -1,0 +1,49 @@
+commit 9ee3c18c53090a8a0ddbb16b3432816ab2ee3c4c
+Author: Utku Kaya <utku.kaya@ug.bilkent.edu.tr>
+Date:   Sun Dec 6 18:47:22 2026 +0300
+
+    test(e2e): S4.5 open-gate browser verification (steps 1-13 unmasked: exact candidate/editor/GET/DB equality, receipt + AI_ACCEPT digest, one-step undo, stale/tampered/cross-user/wrong-design, consistent-digest hard-failing tamper refused by s4.5 re-verification, no-satisfactory, advisory disclosure; POST timings)
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/apps/web/e2e/support/s45-tamper.mjs b/apps/web/e2e/support/s45-tamper.mjs
+index 84374d3f0..49d709d0a 100755
+--- a/apps/web/e2e/support/s45-tamper.mjs
++++ b/apps/web/e2e/support/s45-tamper.mjs
+@@ -4,10 +4,16 @@
+ //   node --env-file=.env s45-tamper.mjs row <proposalId>                 print the row as JSON (status, ids, candidates summary)
+ //   node --env-file=.env s45-tamper.mjs digest-break <proposalId>        change a candidate item pose WITHOUT re-digesting          -> approve: ALT_TAMPERED
+ //   node --env-file=.env s45-tamper.mjs unsafe <proposalId> <candidateId> move an item onto another one AND re-digest everything   -> approve: ALT_UNSAFE (or ALT_TAMPERED)
++//   node --env-file=.env s45-tamper.mjs unsafe-hard <proposalId> <candidateId> <door|wall>
++//                                                                        replace the stored candidate scene by a HARD-failing one (a sofa moved in front of the door / an item pushed
++//                                                                        outside the room) and recompute EVERY stored digest the approve path compares, so only the s4.5
++//                                                                        re-verification can refuse it                              -> approve: ALT_UNSAFE (details.hardStatus 'fail')
++//   node --env-file=.env s45-tamper.mjs count <designId>                 number of ai_layout_proposals rows of the design
+ //   node --env-file=.env s45-tamper.mjs design <designId>                print version and scene of a design
+ import { spawnSync } from 'node:child_process';
+ import { createHash } from 'node:crypto';
+ import { canonicalJson } from '../../../api/.s45-dist/ai/propose/input-hash.js';
++import { sceneHashOf } from '@keyif/scene-engine';
+ import { sceneDigestOf } from '../../../api/.s45-dist/ai/propose/action-plan.js';
+ 
+ const db = new URL(process.env.DATABASE_URL ?? '');
+@@ -35,4 +41,19 @@ if (mode === 'row') {
+   const c = load(); const cand = c.list.find((x) => x.candidateId === cid); if (!cand) throw Error('candidate not found');
+   const [a, b] = cand.scene.items; a.position.x = b.position.x; a.position.z = b.position.z; // two items on the same spot
+   cand.sceneDigest = sceneDigestOf(cand.scene); c.digest = sha256(c.list); save(c); console.log('unsafe: candidate scene overlaps two items, all stored digests recomputed');
++} else if (mode === 'unsafe-hard') {
++  // approve() compares, in this order: stored.digest == sha256(stored.list); sceneDigestOf(candidate.scene) == candidate.sceneDigest;
++  // candidate.verification.constraintsHash == constraintsHash(server-recomputed constraints) [left untouched]; then the s4.5 re-verification:
++  // report.sceneHash == candidate.sceneHash && report.verificationHash == candidate.verification.verificationHash && hardStatus == 'pass'.
++  // We recompute sceneDigest, the list digest and the engine sceneHash, so the sceneHash/digest conditions hold and the only thing left that can refuse is the hard check.
++  const where = process.argv[5];
++  const c = load(); const cand = c.list.find((x) => x.candidateId === cid); if (!cand) throw Error('candidate not found');
++  const it = cand.scene.items.find((i) => /^sofa/.test(i.id)) ?? cand.scene.items[0];
++  if (where === 'door') { it.position.x = 3.95; it.position.z = 4.9; } // in front of the living door (wall 4, offset 0.65: centre ~ (3.95, 5.4))
++  else if (where === 'wall') { it.position.x = -2.5; } // pushed through the west wall, outside the room
++  else throw Error('where must be door|wall');
++  cand.sceneHash = sceneHashOf(cand.scene); cand.sceneDigest = sceneDigestOf(cand.scene); c.digest = sha256(c.list); save(c);
++  console.log(`unsafe-hard(${where}): item ${it.id} moved; sceneHash, sceneDigest and list digest recomputed`);
++} else if (mode === 'count') {
++  console.log(psql(`select count(*) from ai_layout_proposals where design_id='${id}';`));
+ } else throw Error('unknown mode');
