@@ -65,7 +65,7 @@ export interface DesignPreferenceProfile extends ScalarPreferences {
 }
 
 export type ProfileIssueCode = 'unknown_field' | 'bad_type' | 'out_of_range' | 'missing_source' | 'value_on_unspecified' | 'missing_value'
-  | 'bad_timestamp' | 'bad_enum' | 'inferred_overrides_stronger' | 'bad_tags' | 'bad_version' | 'bad_revision' | 'bad_owner';
+  | 'bad_timestamp' | 'bad_enum' | 'inferred_overrides_stronger' | 'bad_tags' | 'bad_version' | 'bad_revision' | 'bad_owner' | 'weaker_provenance' | 'unspecified_clears_value';
 export interface ProfileIssue { readonly path: string; readonly code: ProfileIssueCode }
 export type ProfileValidation = { readonly ok: true; readonly profile: DesignPreferenceProfile } | { readonly ok: false; readonly issues: readonly ProfileIssue[] };
 
@@ -115,7 +115,7 @@ function checkScalars(path: string, raw: unknown, base: Record<string, unknown> 
   }
 }
 
-/** Strict validation of an untrusted profile. Rejects unknown fields, out-of-range weights and an inferred value over a stronger one. */
+/** Strict validation of an untrusted profile; on success returns a frozen deep COPY (never the caller's object). Rejects unknown fields, out-of-range weights and an inferred value over a stronger one. */
 export function validateDesignPreferenceProfile(raw: unknown): ProfileValidation {
   const issues: ProfileIssue[] = [];
   if (!isRecord(raw)) return { ok: false, issues: [{ path: '', code: 'bad_type' }] };
@@ -137,7 +137,7 @@ export function validateDesignPreferenceProfile(raw: unknown): ProfileValidation
   record('zonePriorities', (k, v) => checkSourced(`zonePriorities.${k}`, 'weight', v, issues));
   record('roomOverrides', (k, v) => checkScalars(`roomOverrides.${k}`, v, raw, issues));
   record('groupOverrides', (k, v) => checkScalars(`groupOverrides.${k}`, v, raw, issues));
-  return issues.length ? { ok: false, issues } : { ok: true, profile: freezeProfile(raw as unknown as DesignPreferenceProfile) };
+  return issues.length ? { ok: false, issues } : { ok: true, profile: freezeProfile(JSON.parse(JSON.stringify(raw)) as DesignPreferenceProfile) };
 }
 
 function freezeProfile<T>(value: T): T {
@@ -187,20 +187,38 @@ export function usableTagPreferences(effective: EffectivePreferences, catalogueT
   return { ...(styleTags ? { styleTags } : {}), ...(materials ? { materials } : {}), ...(colours ? { colours } : {}) };
 }
 
+export interface ProfilePatch extends ScalarPreferences {
+  readonly activityPriorities?: Readonly<Partial<Record<ActivityId, Sourced<number>>>>;
+  readonly zonePriorities?: Readonly<Record<string, Sourced<number>>>;
+}
 /**
- * Applies a change to a profile. An `inferred` change cannot replace an explicit or accepted value. Returns the next revision
- * (previous + 1), or the issues. The result is validated like any other profile.
+ * Applies a change to a profile and returns the next revision (previous + 1) or the issues. A change may never lower the provenance
+ * of an existing value (accepted_suggestion cannot replace explicit; inferred cannot replace either), `unspecified` never clears a
+ * value, and unknown patch keys are rejected. Patchable: the scalar fields and, per key, activityPriorities and zonePriorities.
+ * Room and group overrides, ownerId and version are NOT patchable here (replace the profile through the validator instead).
  */
-export function updateProfile(profile: DesignPreferenceProfile, patch: ScalarPreferences): ProfileValidation {
+export function updateProfile(profile: DesignPreferenceProfile, patch: ProfilePatch): ProfileValidation {
   const issues: ProfileIssue[] = [];
   const next: Record<string, unknown> = { ...profile, revision: profile.revision + 1 };
-  for (const field of SCALAR_FIELDS) {
-    const incoming = patch[field];
-    if (!incoming) continue;
-    const current = profile[field];
-    if (incoming.provenance === 'inferred' && current && RANK[current.provenance] >= RANK.accepted_suggestion) { issues.push({ path: field, code: 'inferred_overrides_stronger' }); continue; }
-    if (incoming.provenance === 'unspecified' && current && current.provenance !== 'unspecified') { issues.push({ path: field, code: 'inferred_overrides_stronger' }); continue; }
-    next[field] = incoming;
+  const gate = (path: string, incoming: Sourced<unknown> | undefined, current: Sourced<unknown> | undefined): boolean => {
+    if (!incoming || !isRecord(incoming)) { issues.push({ path, code: 'bad_type' }); return false; }
+    const have = current?.provenance ?? 'unspecified';
+    const inRank = RANK[incoming.provenance as Provenance];
+    if (inRank === undefined) { issues.push({ path, code: 'bad_enum' }); return false; }
+    if (incoming.provenance === 'unspecified' && have !== 'unspecified') { issues.push({ path, code: 'unspecified_clears_value' }); return false; }
+    if (inRank < RANK[have]) { issues.push({ path, code: incoming.provenance === 'inferred' ? 'inferred_overrides_stronger' : 'weaker_provenance' }); return false; }
+    return true;
+  };
+  for (const key of Object.keys(patch)) {
+    if ((SCALAR_FIELDS as readonly string[]).includes(key)) {
+      const incoming = (patch as Record<string, Sourced<unknown>>)[key];
+      if (gate(key, incoming, profile[key as keyof ScalarPreferences] as Sourced<unknown> | undefined)) next[key] = incoming;
+    } else if (key === 'activityPriorities' || key === 'zonePriorities') {
+      const group = (patch as Record<string, Record<string, Sourced<unknown>>>)[key];
+      const merged: Record<string, unknown> = { ...(profile[key] as Record<string, unknown> | undefined) };
+      for (const [k, v] of Object.entries(group ?? {})) if (gate(`${key}.${k}`, v, merged[k] as Sourced<unknown> | undefined)) merged[k] = v;
+      next[key] = merged;
+    } else issues.push({ path: key, code: 'unknown_field' });
   }
   if (issues.length) return { ok: false, issues };
   return validateDesignPreferenceProfile(JSON.parse(JSON.stringify(next)));

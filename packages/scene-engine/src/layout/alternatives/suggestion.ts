@@ -4,53 +4,67 @@
  */
 import { DESIGN_KNOWLEDGE_V1 } from '../design-knowledge/catalog';
 import { SPATIAL_KNOWLEDGE_V1 } from '../functional-zoning/knowledge';
-import { hashOf } from '../graph/hash';
-import { poseHashOf } from '../graph/select';
 import { profileHash, type DesignPreferenceProfile } from '../preferences/profile';
 import { VISUAL_KNOWLEDGE_V1 } from '../visual-composition/knowledge';
-import type { SelectedAlternative } from './select';
-import type { CheckId, CheckOutcome } from './verify';
+import { constraintsHash } from './constraints';
+import { isSelectedAlternative, poseDistance, type SelectedAlternative } from './select';
+import { isIssuedReport, reportVerified, sceneHashOf, type CheckId, type CheckOutcome, type VerifyContext, type VerifyMode } from './verify';
 
 export type SuggestionKind = 'preference_recommendation' | 'objective_improvement';
 export type DeltaEvidence = 'objective' | 'provisional-recommendation' | 'subjective-preference' | 'unavailable';
 export type DeltaDirection = 'improved' | 'regressed' | 'unchanged' | 'unmeasured';
-/** A measurement supplied by the caller (visual-v1/v2, spatial, V1). The baseline and the candidate are measured the same way. */
-export interface MeasurementDelta {
+/**
+ * A measurement supplied by the caller (visual-v1/v2, spatial, V1): the baseline and the candidate numbers, measured the same way,
+ * and how to read them. The DIRECTION is never supplied; it is recomputed here from the numbers and the descriptor.
+ */
+export interface MeasurementInput {
   readonly dimension: string;
   readonly ruleId: string;
   readonly unit: string;
   readonly baseline?: number;
   readonly candidate?: number;
-  readonly direction: DeltaDirection;
+  /** Larger is better (true) or smaller is better (false). Ignored when `targetBand` is given. */
+  readonly higherIsBetter?: boolean;
+  /** Inside the band is best; distance to the band is what is compared. */
+  readonly targetBand?: { readonly min: number; readonly max: number };
   readonly evidence: DeltaEvidence;
+  /** Required for an objective regression: why the person may still want this alternative. */
+  readonly tradeOffNote?: { readonly en: string; readonly tr: string };
 }
-export interface TradeOff { readonly gains: string; readonly costs: string }
+export interface MeasurementDelta extends Omit<MeasurementInput, 'higherIsBetter' | 'targetBand' | 'tradeOffNote'> { readonly direction: DeltaDirection }
+export interface TradeOff { readonly gains: string; readonly costs: string; readonly note?: { readonly en: string; readonly tr: string } }
 export interface DesignSuggestion {
   readonly kind: SuggestionKind;
   readonly candidateId: string;
+  /** Hash of the complete candidate scene (every field). */
   readonly sceneFingerprint: string;
   readonly baseRevision: string;
+  readonly mode: VerifyMode;
   readonly knowledgeVersions: { readonly design: string; readonly designHash: string; readonly spatial: string; readonly spatialHash: string; readonly visual: string; readonly visualHash: string };
   readonly profile?: { readonly ownerId: string; readonly revision: number; readonly hash: string };
-  readonly verification: { readonly verificationHash: string; readonly constraintsHash: string; readonly checks: readonly { readonly id: CheckId; readonly outcome: CheckOutcome }[] };
+  readonly verification: { readonly verificationHash: string; readonly constraintsHash: string; readonly checks: readonly { readonly id: CheckId; readonly outcome: CheckOutcome }[]; readonly preexistingIssues: number };
   readonly changedItemIds: readonly string[];
   readonly improvements: readonly MeasurementDelta[];
   readonly regressions: readonly MeasurementDelta[];
   readonly unmeasured: readonly MeasurementDelta[];
   readonly tradeOffs: readonly TradeOff[];
   readonly missingEvidence: readonly string[];
+  /** Text only; never part of any hash. */
   readonly explanation: { readonly en: string; readonly tr: string; readonly lines: readonly { readonly en: string; readonly tr: string }[] };
   readonly requiresApproval: true;
 }
 export interface BuildSuggestionInput {
   readonly kind: SuggestionKind;
   readonly alternative: SelectedAlternative;
+  /** The same context the selection ran with (baseline, constraints, mode). */
+  readonly context: VerifyContext;
   readonly baseRevision: string;
-  readonly deltas: readonly MeasurementDelta[];
+  readonly measurements: readonly MeasurementInput[];
   readonly profile?: DesignPreferenceProfile;
   readonly missingEvidence?: readonly string[];
 }
-export type SuggestionResult = { readonly ok: true; readonly suggestion: DesignSuggestion } | { readonly ok: false; readonly reason: 'not_verified' | 'no_profile' | 'no_improvement' | 'no_preference_evidence' | 'regression_without_tradeoff_evidence' };
+export type SuggestionResult = { readonly ok: true; readonly suggestion: DesignSuggestion }
+  | { readonly ok: false; readonly reason: 'not_verified' | 'inconsistent_alternative' | 'stale_revision' | 'no_profile' | 'no_improvement' | 'no_preference_evidence' | 'regression_without_tradeoff_evidence' };
 
 const nf = { en: new Intl.NumberFormat('en', { maximumFractionDigits: 3 }), tr: new Intl.NumberFormat('tr', { maximumFractionDigits: 3 }) };
 const dimension: Record<string, { en: string; tr: string }> = {
@@ -67,38 +81,65 @@ function line(delta: MeasurementDelta, lang: 'en' | 'tr'): string {
   return `${label(delta.dimension, lang)} ${verb}: ${v(delta.baseline)} → ${v(delta.candidate)} (${basis}).`;
 }
 
+const bandDistance = (x: number, b: { min: number; max: number }) => x < b.min ? b.min - x : x > b.max ? x - b.max : 0;
+/** Recomputes the direction from the numbers. Missing numbers, a non-finite number or no descriptor = unmeasured; evidence 'unavailable' = unmeasured. */
+export function deltaOf(m: MeasurementInput): MeasurementDelta {
+  const { higherIsBetter, targetBand, tradeOffNote, ...rest } = m;
+  void tradeOffNote;
+  let direction: DeltaDirection = 'unmeasured';
+  const finite = (n: number | undefined): n is number => typeof n === 'number' && Number.isFinite(n);
+  if (m.evidence !== 'unavailable' && finite(m.baseline) && finite(m.candidate) && (targetBand || typeof higherIsBetter === 'boolean')) {
+    const eps = 1e-9 * Math.max(1, Math.abs(m.baseline), Math.abs(m.candidate));
+    const gain = targetBand ? bandDistance(m.baseline, targetBand) - bandDistance(m.candidate, targetBand) : (higherIsBetter ? 1 : -1) * (m.candidate - m.baseline);
+    direction = gain > eps ? 'improved' : gain < -eps ? 'regressed' : 'unchanged';
+  }
+  return { ...rest, direction };
+}
+
 /**
- * Builds the contract for one verified alternative. Rejects an unverified alternative, a preference recommendation without a
- * profile or without preference-based evidence, and an objective improvement without a measured improvement. Regressions are never
- * hidden: they are listed and paired with the gains as trade-offs.
+ * Builds the contract for one alternative that `selectAlternatives` produced. Refuses an alternative that was not issued by selection,
+ * whose report does not match it, its baseline, its constraints or the revision, a recommendation without a profile or preference
+ * evidence, an objective improvement without a measured objective gain, and an objective regression without a stated trade-off.
+ * Regressions are never hidden: they are listed and paired with the gains.
  */
 export function buildSuggestion(input: BuildSuggestionInput): SuggestionResult {
-  const { alternative, deltas } = input;
-  const report = alternative.candidate.report;
-  if (!report.verified || report.poseHash !== poseHashOf(alternative.candidate.scene)) return { ok: false, reason: 'not_verified' };
+  const { alternative, context } = input;
+  const report = alternative?.candidate?.report;
+  if (!isSelectedAlternative(alternative) || !isIssuedReport(report) || !reportVerified(report)) return { ok: false, reason: 'not_verified' };
+  const consistent = report.candidateId === alternative.id && alternative.candidate.id === alternative.id && report.sceneHash === sceneHashOf(alternative.candidate.scene)
+    && report.baselineHash === sceneHashOf(context.baseline) && report.constraintsHash === constraintsHash(context.constraints) && report.mode === (context.mode ?? 'absolute')
+    && alternative.changedItemIds.join('|') === poseDistance(context.baseline, alternative.candidate.scene).changed.join('|');
+  if (!consistent) return { ok: false, reason: 'inconsistent_alternative' };
+  if (input.baseRevision !== context.constraints.baseRevision || report.baseRevision !== input.baseRevision) return { ok: false, reason: 'stale_revision' };
+  const deltas = input.measurements.map(deltaOf);
   const improvements = deltas.filter((d) => d.direction === 'improved');
   const regressions = deltas.filter((d) => d.direction === 'regressed');
-  const unmeasured = deltas.filter((d) => d.direction === 'unmeasured' || d.evidence === 'unavailable');
+  const unmeasured = deltas.filter((d) => d.direction === 'unmeasured');
   if (input.kind === 'preference_recommendation') {
     if (!input.profile) return { ok: false, reason: 'no_profile' };
     if (!improvements.some((d) => d.evidence === 'subjective-preference')) return { ok: false, reason: 'no_preference_evidence' };
   } else if (!improvements.some((d) => d.evidence === 'objective')) return { ok: false, reason: 'no_improvement' };
-  const tradeOffs = improvements.flatMap((g) => regressions.map((c) => ({ gains: `${g.dimension}:${g.ruleId}`, costs: `${c.dimension}:${c.ruleId}` })));
-  const lines = [...improvements, ...regressions, ...unmeasured.filter((d) => !improvements.includes(d) && !regressions.includes(d))].map((d) => ({ en: line(d, 'en'), tr: line(d, 'tr') }));
-  const head = {
-    en: `Alternative layout moving ${alternative.changedItemIds.length} item(s); every safety and constraint check passed. Approval is required.`,
-    tr: `${alternative.changedItemIds.length} öğeyi taşıyan alternatif yerleşim; tüm güvenlik ve kısıt kontrolleri geçti. Onay gerekir.`,
-  };
+  const noteOf = new Map(input.measurements.filter((m) => m.tradeOffNote).map((m) => [`${m.dimension}:${m.ruleId}`, m.tradeOffNote!]));
+  if (regressions.some((d) => d.evidence === 'objective' && !noteOf.has(`${d.dimension}:${d.ruleId}`))) return { ok: false, reason: 'regression_without_tradeoff_evidence' };
+  const tradeOffs: TradeOff[] = improvements.flatMap((g) => regressions.map((c) => ({ gains: `${g.dimension}:${g.ruleId}`, costs: `${c.dimension}:${c.ruleId}`,
+    ...(noteOf.has(`${c.dimension}:${c.ruleId}`) ? { note: noteOf.get(`${c.dimension}:${c.ruleId}`)! } : {}) })));
+  const lines = [...improvements, ...regressions, ...unmeasured].map((d) => ({ en: line(d, 'en'), tr: line(d, 'tr') }));
+  const n = alternative.changedItemIds.length, pre = report.preexistingIssues;
+  const head = pre > 0
+    ? { en: `Alternative layout moving ${n} item(s); it adds no new problem, but ${pre} problem(s) already present in the current layout remain. Approval is required.`,
+        tr: `${n} öğeyi taşıyan alternatif yerleşim; yeni sorun eklemiyor, ancak mevcut yerleşimdeki ${pre} sorun sürüyor. Onay gerekir.` }
+    : { en: `Alternative layout moving ${n} item(s); every safety and constraint check passed. Approval is required.`,
+        tr: `${n} öğeyi taşıyan alternatif yerleşim; tüm güvenlik ve kısıt kontrolleri geçti. Onay gerekir.` };
   const missing = [...new Set([...(input.missingEvidence ?? []), ...unmeasured.map((d) => `${d.dimension}:${d.ruleId}`)])].sort();
   const suggestion: DesignSuggestion = {
-    kind: input.kind, candidateId: alternative.id, sceneFingerprint: hashOf(poseHashOf(alternative.candidate.scene)), baseRevision: input.baseRevision,
+    kind: input.kind, candidateId: alternative.id, sceneFingerprint: report.sceneHash, baseRevision: input.baseRevision, mode: report.mode,
     knowledgeVersions: { design: DESIGN_KNOWLEDGE_V1.id, designHash: DESIGN_KNOWLEDGE_V1.hash, spatial: SPATIAL_KNOWLEDGE_V1.version, spatialHash: SPATIAL_KNOWLEDGE_V1.hash,
       visual: VISUAL_KNOWLEDGE_V1.version, visualHash: VISUAL_KNOWLEDGE_V1.hash },
     ...(input.profile ? { profile: { ownerId: input.profile.ownerId, revision: input.profile.revision, hash: profileHash(input.profile) } } : {}),
-    verification: { verificationHash: report.verificationHash, constraintsHash: report.constraintsHash, checks: report.checks.map(({ id, outcome }) => ({ id, outcome })) },
+    verification: { verificationHash: report.verificationHash, constraintsHash: report.constraintsHash, checks: report.checks.map(({ id, outcome }) => ({ id, outcome })), preexistingIssues: pre },
     changedItemIds: alternative.changedItemIds, improvements, regressions, unmeasured, tradeOffs, missingEvidence: missing,
     explanation: { en: [head.en, ...lines.map((l) => l.en)].join(' '), tr: [head.tr, ...lines.map((l) => l.tr)].join(' '), lines },
     requiresApproval: true,
   };
-  return { ok: true, suggestion };
+  return { ok: true, suggestion: JSON.parse(JSON.stringify(suggestion)) as DesignSuggestion };
 }

@@ -63,3 +63,28 @@ describe('resolution', () => {
     expect(usableTagPreferences(effectivePreferences(p), true).styleTags?.value).toEqual(['modern']);
   });
 });
+
+describe('updateProfile (M6)', () => {
+  const p = profileFixture();
+  const code = (r: ReturnType<typeof updateProfile>) => (r.ok ? [] : r.issues.map((i) => `${i.path}:${i.code}`));
+  it('never lowers provenance: accepted_suggestion cannot replace explicit, unspecified cannot clear', () => {
+    expect(code(updateProfile(p, { balance: { provenance: 'accepted_suggestion', value: 'asymmetric', source: 's' } }))).toEqual(['balance:weaker_provenance']);
+    expect(code(updateProfile(p, { balance: { provenance: 'unspecified' } }))).toEqual(['balance:unspecified_clears_value']);
+    expect(code(updateProfile(p, { balance: inferred('asymmetric') }))).toEqual(['balance:inferred_overrides_stronger']);
+    const same = updateProfile(p, { balance: explicit('asymmetric') });
+    expect(same.ok && same.profile.balance?.value).toBe('asymmetric');
+  });
+  it('rejects unknown patch keys and patches priorities per key', () => {
+    expect(code(updateProfile(p, { ownerId: 'x' } as never))).toEqual(['ownerId:unknown_field']);
+    expect(code(updateProfile(p, { roomOverrides: {} } as never))).toEqual(['roomOverrides:unknown_field']);
+    const withPri = updateProfile(p, { activityPriorities: { dining: explicit(0.8) } });
+    expect(withPri.ok && withPri.profile.activityPriorities?.dining?.value).toBe(0.8);
+    expect(withPri.ok && withPri.profile.revision).toBe(p.revision + 1);
+    if (withPri.ok) expect(code(updateProfile(withPri.profile, { activityPriorities: { dining: inferred(0.1) } }))).toEqual(['activityPriorities.dining:inferred_overrides_stronger']);
+  });
+  it('validator returns a deep copy, not the caller object', () => {
+    const raw = JSON.parse(JSON.stringify(p));
+    const v = validateDesignPreferenceProfile(raw);
+    expect(v.ok && v.profile !== raw && !Object.isFrozen(raw)).toBe(true);
+  });
+});

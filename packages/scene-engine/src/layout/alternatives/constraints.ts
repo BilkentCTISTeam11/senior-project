@@ -26,18 +26,16 @@ export interface CandidateConstraints {
   readonly mandatory: readonly MandatoryRequirement[];
   /** Required clear route width (m) for the circulation check. */
   readonly requiredCirculationWidthM: number;
-  /** 'no_regression' (default): no circulation failure that the baseline did not have. 'strict': no circulation failure at all. */
-  readonly circulationMode?: 'no_regression' | 'strict';
 }
 
 export type ConstraintIssueCode = 'bad_source' | 'bad_type' | 'duplicate_id' | 'bad_number' | 'bad_polygon' | 'preference_data' | 'unknown_field';
 export interface ConstraintIssue { readonly path: string; readonly code: ConstraintIssueCode }
 
-const FIELDS = new Set(['source', 'baseRevision', 'baselineFingerprint', 'protectedObjectIds', 'protectedRegions', 'movementScopeIds', 'mandatory', 'requiredCirculationWidthM', 'circulationMode']);
+const FIELDS = new Set(['source', 'baseRevision', 'baselineFingerprint', 'protectedObjectIds', 'protectedRegions', 'movementScopeIds', 'mandatory', 'requiredCirculationWidthM']);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string' && x !== '');
 
-/** Structural validation. A caller must pass server- or user-authored data only; this rejects anything that looks like preference data. */
+/** Structural validation; on success returns a frozen deep COPY (never the caller's object). A caller must pass server- or user-authored data only; this rejects anything that looks like preference data. */
 export function validateConstraints(raw: unknown): { readonly ok: true; readonly constraints: CandidateConstraints } | { readonly ok: false; readonly issues: readonly ConstraintIssue[] } {
   const issues: ConstraintIssue[] = [];
   if (!isRecord(raw)) return { ok: false, issues: [{ path: '', code: 'bad_type' }] };
@@ -54,7 +52,6 @@ export function validateConstraints(raw: unknown): { readonly ok: true; readonly
   }
   const width = raw.requiredCirculationWidthM;
   if (typeof width !== 'number' || !Number.isFinite(width) || width <= 0 || width > 5) issues.push({ path: 'requiredCirculationWidthM', code: 'bad_number' });
-  if (raw.circulationMode !== undefined && raw.circulationMode !== 'no_regression' && raw.circulationMode !== 'strict') issues.push({ path: 'circulationMode', code: 'bad_type' });
   if (!Array.isArray(raw.protectedRegions)) issues.push({ path: 'protectedRegions', code: 'bad_type' });
   else raw.protectedRegions.forEach((r, i) => {
     const ok = isRecord(r) && typeof r.id === 'string' && Array.isArray(r.polygon) && r.polygon.length >= 3
@@ -72,7 +69,12 @@ export function validateConstraints(raw: unknown): { readonly ok: true; readonly
       if (nums.some((n) => typeof n !== 'number' || !Number.isFinite(n)) || (m.kind === 'near' && typeof m.targetId !== 'string')) issues.push({ path: `mandatory.${i}`, code: 'bad_number' });
     });
   }
-  return issues.length ? { ok: false, issues } : { ok: true, constraints: raw as unknown as CandidateConstraints };
+  return issues.length ? { ok: false, issues } : { ok: true, constraints: deepFreeze(JSON.parse(JSON.stringify(raw)) as CandidateConstraints) };
+}
+
+function deepFreeze<T>(v: T): T {
+  if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.freeze(v); for (const x of Object.values(v)) deepFreeze(x); }
+  return v;
 }
 
 export const constraintsHash = (c: CandidateConstraints): string => hashOf(c);
