@@ -20,7 +20,7 @@ for WP0 only.
 - **Gate A.** One page, with both samples side by side. The owner says go or no-go.
 - **Settled with the owner.** A 209 USD cap, the server's own key, Opus at a fixed effort and stage gates recorded
   only (§9).
-- **Open.** The phone-side work that must come before the 8 captures (§9.11).
+- **Before the 8 captures.** The flow-bug fix, with its own spec (§9.11).
 
 ## 0. Rules that apply to this work
 
@@ -355,7 +355,10 @@ The Gate A page has one block per product:
     The rug and the painting leave WP0. They join the regression set in WP2, once the toolkit has photo textures,
     because vendors may add such products.
 11. **How the captures are made.** The owner shoots them with the app's guided flow, as a vendor would, once the
-    phone side is ready. What "ready" includes is still open with the owner.
+    phone side is ready. **Ready means the flow bugs are fixed** (owner, 2026-12-06): the "one more left side" loop and the
+    left/right mix-up of test 7 (`OC-13-gpu-image-model.md`, test 7). This is the only app code before Gate A, and it
+    gets its own spec and review. The bundle is copied from the phone by hand, as for test6 and test7. Upload to the
+    server stays in WP6, after Gate A.
 
 ## 10. Brief against the live code and the rules (reported, not changed)
 
