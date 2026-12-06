@@ -89,5 +89,5 @@ describe('DTO validation (global strict options)', () => {
 });
 
 describe('the apply gate constant', () => {
-  it('ships blocked (the Phase A adjudication is pending)', () => { expect(ALTERNATIVES_APPLY_GATE).toBe('blocked'); });
+  it('ships open for the dev-only route after the s4.5 adjudication evaluation (UNSAFE-ACCEPT 0); the route itself stays behind the dev flag', () => { expect(ALTERNATIVES_APPLY_GATE).toBe('open'); });
 });
