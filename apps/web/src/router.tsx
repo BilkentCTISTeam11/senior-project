@@ -116,6 +116,7 @@ export const router = createBrowserRouter([
           path: '/dev/render-harness',
           lazy: async () => ({ Component: (await import('./dev/render-harness/RenderHarnessPage')).RenderHarnessPage }),
         },
+        { path: '/dev/visual-eval', lazy: async () => ({ Component: (await import('./dev/visual-eval/VisualEvalPage')).VisualEvalPage }) },
       ]
     : []),
   { path: '/share/:token', Component: SharePage },
