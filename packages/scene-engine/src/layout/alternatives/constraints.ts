@@ -7,6 +7,7 @@ import { hashOf } from '../graph/hash';
 
 export type ConstraintSource = 'user' | 'server';
 export interface ProtectedRegion { readonly id: string; readonly polygon: readonly Vec2[] }
+export interface CarriedPair { readonly hostId: string; readonly childId: string }
 export type MandatoryRequirement =
   | { readonly id: string; readonly kind: 'present'; readonly itemId: string }
   | { readonly id: string; readonly kind: 'pose'; readonly itemId: string; readonly x: number; readonly z: number; readonly toleranceM: number }
@@ -24,14 +25,20 @@ export interface CandidateConstraints {
   /** Ids that may change pose. Children of a moved scoped host may travel with it. */
   readonly movementScopeIds: readonly string[];
   readonly mandatory: readonly MandatoryRequirement[];
+  /**
+   * Optional, trusted: an explicitly declared child that must keep its rigid relation to its host (moved and rotated together within the
+   * carried tolerance). A host moved without the child, or the child moved without its host, fails the `carried` check. Scene links
+   * (`parentItemId`, `slot.hostItemId`) keep their existing behaviour. Ids must exist in the baseline (checked by the verifier's identity check).
+   */
+  readonly carried?: readonly CarriedPair[];
   /** Required clear route width (m) for the circulation check. */
   readonly requiredCirculationWidthM: number;
 }
 
-export type ConstraintIssueCode = 'bad_source' | 'bad_type' | 'duplicate_id' | 'bad_number' | 'bad_polygon' | 'preference_data' | 'unknown_field';
+export type ConstraintIssueCode = 'bad_source' | 'bad_type' | 'duplicate_id' | 'bad_number' | 'bad_polygon' | 'preference_data' | 'unknown_field' | 'carried_cycle';
 export interface ConstraintIssue { readonly path: string; readonly code: ConstraintIssueCode }
 
-const FIELDS = new Set(['source', 'baseRevision', 'baselineFingerprint', 'protectedObjectIds', 'protectedRegions', 'movementScopeIds', 'mandatory', 'requiredCirculationWidthM']);
+const FIELDS = new Set(['source', 'baseRevision', 'baselineFingerprint', 'protectedObjectIds', 'protectedRegions', 'movementScopeIds', 'mandatory', 'carried', 'requiredCirculationWidthM']);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string' && x !== '');
 
@@ -68,6 +75,23 @@ export function validateConstraints(raw: unknown): { readonly ok: true; readonly
       const nums = m.kind === 'pose' ? [m.x, m.z, m.toleranceM] : m.kind === 'near' ? [m.maxGapM] : [];
       if (nums.some((n) => typeof n !== 'number' || !Number.isFinite(n)) || (m.kind === 'near' && typeof m.targetId !== 'string')) issues.push({ path: `mandatory.${i}`, code: 'bad_number' });
     });
+  }
+  if (raw.carried !== undefined) {
+    if (!Array.isArray(raw.carried)) issues.push({ path: 'carried', code: 'bad_type' });
+    else {
+      const seen = new Set<string>(), up = new Map<string, string[]>();
+      raw.carried.forEach((p, i) => {
+        if (!isRecord(p) || typeof p.hostId !== 'string' || typeof p.childId !== 'string' || p.hostId === '' || p.childId === '') { issues.push({ path: `carried.${i}`, code: 'bad_type' }); return; }
+        const k = `${p.hostId}\u0000${p.childId}`;
+        if (p.hostId === p.childId) issues.push({ path: `carried.${i}`, code: 'carried_cycle' });
+        else if (seen.has(k)) issues.push({ path: `carried.${i}`, code: 'duplicate_id' });
+        seen.add(k);
+        up.set(p.childId, [...(up.get(p.childId) ?? []), p.hostId]);
+      });
+      // a cycle is a chain of hosts that leads back to the child
+      const cyclic = (start: string) => { const stack = [...(up.get(start) ?? [])], vis = new Set<string>(); while (stack.length) { const h = stack.pop()!; if (h === start) return true; if (vis.has(h)) continue; vis.add(h); stack.push(...(up.get(h) ?? [])); } return false; };
+      if ([...up.keys()].some(cyclic)) issues.push({ path: 'carried', code: 'carried_cycle' });
+    }
   }
   return issues.length ? { ok: false, issues } : { ok: true, constraints: deepFreeze(JSON.parse(JSON.stringify(raw)) as CandidateConstraints) };
 }

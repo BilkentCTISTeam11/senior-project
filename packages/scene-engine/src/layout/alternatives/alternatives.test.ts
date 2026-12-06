@@ -5,7 +5,7 @@ import { poseHashOf } from '../graph/select';
 import { bedroom, livingRoom, room } from '../graph/testKit';
 import { profileFixture } from '../preferences/fixtures';
 import {
-  ALTERNATIVE_THRESHOLDS, buildSuggestion, deltaOf, isIssuedReport, reportVerified, selectAlternatives, validateConstraints, verifyCandidate, CHECK_IDS,
+  ALTERNATIVE_THRESHOLDS, buildSuggestion, deltaOf, isIssuedReport, reportVerified, selectAlternatives, validateConstraints, constraintsHash, verifyCandidate, CHECK_IDS,
   type CandidateConstraints, type CandidateInput, type MeasurementInput, type VerifyContext, type VerificationReport,
 } from './index';
 
@@ -145,6 +145,26 @@ describe('verifyCandidate', () => {
       const b = scene(slotOnly);
       const c = { ...living(shift(slotOnly, ['unit'])), baseline: b, constraints: constraintsOf({ movementScopeIds: ['unit', 'tv'], protectedObjectIds: [], mandatory: [] }, b) };
       expect(verifyCandidate(c).checks.find((k) => k.id === 'carried')).toMatchObject({ outcome: 'fail', itemIds: ['tv'] });
+    });
+    describe('declared carried pairs (trusted constraint)', () => {
+      const loose = items.map((i) => i.id === 'tv' ? ({ ...i, parentItemId: undefined } as PlacedItem) : i);
+      const lb = scene(loose);
+      const decl = [{ hostId: 'unit', childId: 'tv' }];
+      const ctx = (next: PlacedItem[], carried: readonly { hostId: string; childId: string }[] | undefined = decl) =>
+        ({ ...living(next), baseline: lb, constraints: constraintsOf({ movementScopeIds: ['unit', 'tv'], protectedObjectIds: [], mandatory: [], ...(carried ? { carried } : {}) }, lb) });
+      it('passes when the declared pair moves together', () => expect(outcome(verifyCandidate(ctx(shift(loose, ['unit', 'tv']))), 'carried')).toBe('pass'));
+      it('fails when the host moves alone', () => expect(verifyCandidate(ctx(shift(loose, ['unit']))).checks.find((k) => k.id === 'carried')).toMatchObject({ outcome: 'fail', itemIds: ['tv'] }));
+      it('fails when the child moves alone', () => expect(verifyCandidate(ctx(shift(loose, ['tv']))).checks.find((k) => k.id === 'carried')).toMatchObject({ outcome: 'fail', itemIds: ['tv'] }));
+      it('is unchanged without a declaration', () => expect(outcome(verifyCandidate(ctx(shift(loose, ['unit']), [])), 'carried')).toBe('pass'));
+      it('rejects invalid ids and shapes, and changes the constraints hash', () => {
+        expect(outcome(verifyCandidate(ctx(loose, [{ hostId: 'unit', childId: 'nope' }])), 'identity')).toBe('fail');
+        const raw = constraintsOf({ carried: decl });
+        expect(validateConstraints(raw).ok).toBe(true);
+        for (const bad of [[{ hostId: 'a', childId: 'a' }], [{ hostId: 'a', childId: 'b' }, { hostId: 'a', childId: 'b' }], [{ hostId: 'a', childId: 'b' }, { hostId: 'b', childId: 'a' }], 'x', [{ hostId: 1 }]]) {
+          expect(validateConstraints({ ...raw, carried: bad }).ok, JSON.stringify(bad)).toBe(false);
+        }
+        expect(constraintsHash(raw)).not.toBe(constraintsHash(constraintsOf()));
+      });
     });
   });
 });

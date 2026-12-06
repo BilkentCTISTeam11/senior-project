@@ -80,6 +80,7 @@ const content = Object.freeze({
     doorProbeM: provisional(0.9, 'm', 'radius of the door-adjacent openness measure'),
     opennessDeadZone: provisional(0.1, 'ratio', 'openness preferences within this distance of 0.5 do not rank'),
     activityGap: provisional(0.1, 'ratio', 'activity priorities closer than this are treated as equal'),
+    activityMin: provisional(0.3, 'ratio', 'activity priorities at or below this are not priorities and are ignored'),
     minRepeat: provisional(3, 'count', 'items of one category needed to speak of rhythm'),
   }),
   /** Hierarchy of the comparison, in words: the eligible band comes first and is never widened; tier 1 (neutral, measured) decides by dominance; tier 2 (profile) only breaks ties. */

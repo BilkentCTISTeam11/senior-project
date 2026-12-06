@@ -3,7 +3,10 @@
  * candidates that the neutral (tier 1) comparison could not separate, and only on measures that exist for every compared candidate.
  * An unspecified (or absent) profile yields NO entries, so the comparison is identical to the neutral one. Provenance decides order:
  * explicit > accepted_suggestion > inferred, and an inferred value can neither beat a stronger value of the same field (resolved by
- * `effectivePreferences`) nor remove a neutral measure.
+ * `effectivePreferences`) nor remove a neutral measure. A preference may drop only a provisional or subjective measure (explicit asymmetry
+ * drops the role-pattern symmetry pairs, never declared pairs); objective measures (axis and centre-line near misses, cohesion gap, cone
+ * breach) always stay. Activity priorities at or below `activityMin` are not priorities and are ignored (they are profile-level only; room
+ * and group overrides do not carry activities).
  */
 import { hashOf } from '../../graph/hash';
 import { effectivePreferences, type DesignPreferenceProfile, type Provenance } from '../../preferences/profile';
@@ -27,7 +30,7 @@ export interface ProfileComparison {
   readonly entries: readonly PreferenceEntry[];
   readonly dropped: readonly DroppedMeasure[];
   /** Fields present in the profile that cannot influence the comparison, and why. */
-  readonly unavailable: readonly { readonly field: string; readonly reason: 'no_catalogue_tags' | 'no_positional_effect' | 'inferred_cannot_change_neutral' | 'no_measure' }[];
+  readonly unavailable: readonly { readonly field: string; readonly reason: 'no_catalogue_tags' | 'no_positional_effect' | 'inferred_cannot_change_neutral' | 'objective_measure_not_droppable' | 'no_measure' }[];
   /** Like pieces on opposite sides of an anchor are measured as pairs too. */
   readonly symmetricIntent: boolean;
   readonly hash: string;
@@ -56,7 +59,7 @@ export function profileComparisonOf(profile: DesignPreferenceProfile | undefined
       add({ measureId: 'vc2:balance.pair', direction: 'lower', provenance, weight: 1, field: 'balance',
         explanation: { en: 'You prefer symmetric arrangements, so mirror residuals of symmetric pairs are compared.', tr: 'Simetrik yerleşimi tercih ediyorsunuz; bu yüzden simetrik çiftlerin ayna sapmaları karşılaştırılır.' } });
     } else if (value === 'asymmetric') {
-      if (strong(provenance)) dropped.push({ measureId: 'vc2:balance.pair', bases: ['role_pattern', 'declared'], field: 'balance', provenance });
+      if (strong(provenance)) dropped.push({ measureId: 'vc2:balance.pair', bases: ['role_pattern'], field: 'balance', provenance });
       else unavailable.push({ field: 'balance', reason: 'inferred_cannot_change_neutral' });
     }
   }
@@ -67,10 +70,8 @@ export function profileComparisonOf(profile: DesignPreferenceProfile | undefined
         : { en: 'You prefer weight deliberately off the group axis.', tr: 'Ağırlığın bilerek eksenin dışında olmasını tercih ediyorsunuz.' } });
   }
   if (eff.alignment) {
-    if (eff.alignment.value === 'relaxed') {
-      if (strong(eff.alignment.provenance)) for (const measureId of ['vc2:align.axis', 'vc2:align.centreline'] as const) dropped.push({ measureId, field: 'alignment', provenance: eff.alignment.provenance });
-      else unavailable.push({ field: 'alignment', reason: 'inferred_cannot_change_neutral' });
-    }
+    // Alignment near misses are measured against DESIGN_STANDARDS (objective): a preference cannot switch an objective measure off.
+    if (eff.alignment.value === 'relaxed') unavailable.push({ field: 'alignment', reason: 'objective_measure_not_droppable' });
   }
   if (eff.rhythm && eff.rhythm.value === 'regular') {
     add({ measureId: 'vc2:rhythm.spacing', direction: 'lower', provenance: eff.rhythm.provenance, weight: 1, field: 'rhythm',
@@ -90,7 +91,8 @@ export function profileComparisonOf(profile: DesignPreferenceProfile | undefined
   const act = profile.activityPriorities ?? {};
   const prio = (id: keyof typeof act) => { const s = act[id]; return s && s.provenance !== 'unspecified' && typeof s.value === 'number' ? s : undefined; };
   const tv = prio('tv'), conv = prio('conversation');
-  if (tv && conv) {
+  const floor = K.provisional.activityMin.value;
+  if (tv && conv && Math.max(tv.value!, conv.value!) > floor) {
     const gap = K.provisional.activityGap.value;
     const provenance = RANK[tv.provenance] <= RANK[conv.provenance] ? tv.provenance : conv.provenance;
     if (tv.value! - conv.value! > gap) add({ measureId: 'vc2:focal.seatAngle', direction: 'lower', provenance, weight: Math.min(1, tv.value! - conv.value!), field: 'activityPriorities.tv',
@@ -100,7 +102,7 @@ export function profileComparisonOf(profile: DesignPreferenceProfile | undefined
   }
   for (const [activity, kind] of Object.entries(GROUP_KIND_OF)) {
     const s = prio(activity as keyof typeof act);
-    if (!s) continue;
+    if (!s || s.value! <= floor) continue;
     add({ measureId: 'vc2:cohesion.gap', groupKind: kind, direction: 'lower', provenance: s.provenance, weight: Math.min(1, Math.max(0, s.value!)), field: `activityPriorities.${activity}`,
       explanation: { en: `The ${activity} area is prioritised, so its grouping is compared.`, tr: `${activity} alanı önceliklidir; bu yüzden gruplaşması karşılaştırılır.` } });
   }

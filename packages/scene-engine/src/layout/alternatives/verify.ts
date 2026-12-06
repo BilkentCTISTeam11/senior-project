@@ -107,7 +107,8 @@ const wrap = (x: number) => { const t = Math.PI * 2; const m = ((x % t) + t) % t
 export function fullHashOf(value: unknown): string { const s = stableJSON(value); return fnv1a(s) + fnv1a([...s].reverse().join('')); }
 export const sceneHashOf = (scene: SceneDocument): string => fullHashOf(scene);
 const posePart = (item: PlacedItem) => ({ ...item, position: undefined, rotationY: undefined });
-const hostsOf = (item: PlacedItem): string[] => [...new Set([item.parentItemId, item.slot?.hostItemId].filter((h): h is string => h !== undefined))];
+const hostsOf = (item: PlacedItem, declared: ReadonlyMap<string, readonly string[]> = new Map()): string[] =>
+  [...new Set([item.parentItemId, item.slot?.hostItemId, ...(declared.get(item.id) ?? [])].filter((h): h is string => h !== undefined))];
 const poseMoved = (a: PlacedItem, b: PlacedItem, posTol: number = POSE_TOLERANCE.positionM, rotTol: number = POSE_TOLERANCE.rotationRad) =>
   Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y, a.position.z - b.position.z) > posTol || wrap(a.rotationY - b.rotationY) > rotTol;
 
@@ -204,7 +205,7 @@ export function verifyCandidate(input: VerifyInput): VerificationReport {
   const cand = new Map(scene.items.map((i) => [i.id, i]));
 
   // identity: revision, baseline fingerprint, room, and that every id the constraints name exists in the baseline
-  const named = [...c.protectedObjectIds, ...c.movementScopeIds, ...c.mandatory.flatMap((m) => m.kind === 'near' ? [m.itemId, m.targetId] : [m.itemId])];
+  const named = [...c.protectedObjectIds, ...c.movementScopeIds, ...(c.carried ?? []).flatMap((p) => [p.hostId, p.childId]), ...c.mandatory.flatMap((m) => m.kind === 'near' ? [m.itemId, m.targetId] : [m.itemId])];
   const unknownIds = [...new Set(named.filter((id) => !base.has(id)))];
   const revisionOk = candidate.baseRevision === c.baseRevision, roomOk = scene.roomId === baseline.roomId && (input.roomId === undefined || input.roomId === scene.roomId);
   const fingerprintOk = poseHashOf(baseline) === c.baselineFingerprint;
@@ -225,10 +226,12 @@ export function verifyCandidate(input: VerifyInput): VerificationReport {
   const common = [...base.keys()].filter((id) => cand.has(id));
   const moved = common.filter((id) => poseMoved(base.get(id)!, cand.get(id)!));
   const scope = new Set(c.movementScopeIds);
+  const declared = new Map<string, string[]>();
+  for (const p of c.carried ?? []) declared.set(p.childId, [...(declared.get(p.childId) ?? []), p.hostId]);
 
   // scope: a moved item must be in scope, or be carried by a moved host
   const movedSet = new Set(moved);
-  const carriedMoves = new Set(moved.filter((id) => hostsOf(base.get(id)!).some((h) => movedSet.has(h))));
+  const carriedMoves = new Set(moved.filter((id) => hostsOf(base.get(id)!, declared).some((h) => movedSet.has(h))));
   const outOfScope = moved.filter((id) => !scope.has(id) && !carriedMoves.has(id));
   add('scope', outOfScope.length === 0 ? 'pass' : 'fail', outOfScope, { moved: moved.length, outOfScope: outOfScope.length });
 
@@ -240,10 +243,14 @@ export function verifyCandidate(input: VerifyInput): VerificationReport {
   const carriedBad: string[] = [];
   for (const id of common) {
     const b = base.get(id)!, n = cand.get(id)!;
-    for (const hid of hostsOf(b)) {
+    for (const hid of hostsOf(b, declared)) {
       const hb = base.get(hid), hn = cand.get(hid);
       if (!hb || !hn) { carriedBad.push(id); continue; }
-      if (!poseMoved(hb, hn)) continue;
+      if (!poseMoved(hb, hn)) {
+        // a declared child may not move alone either
+        if (declared.get(id)?.includes(hid) && poseMoved(b, n)) carriedBad.push(id);
+        continue;
+      }
       const d = hn.rotationY - hb.rotationY, cos = Math.cos(d), sin = Math.sin(d);
       const dx = b.position.x - hb.position.x, dz = b.position.z - hb.position.z;
       const ex = hn.position.x + dx * cos + dz * sin, ez = hn.position.z - dx * sin + dz * cos, ey = hn.position.y + (b.position.y - hb.position.y);
@@ -261,7 +268,7 @@ export function verifyCandidate(input: VerifyInput): VerificationReport {
   let preexisting = 0;
   add('dims', measurable ? 'pass' : 'unmeasurable', unmeasured, { unmeasuredItems: unmeasured.length });
 
-  // protected regions (protected objects themselves cannot move and are exempt)
+  // protected regions. Product decision: zero-area flush contact is not intrusion, and protected objects that did not move are exempt (they cannot intrude by construction)
   const exempt = new Set(c.protectedObjectIds);
   const intr = Object.entries(ce.intrusionM2).filter(([k]) => !exempt.has(k.split('|')[1]!));
   const intrBad = intr.filter(([k, v]) => mode === 'absolute' || v > (be.intrusionM2[k] ?? 0) + 1e-6);

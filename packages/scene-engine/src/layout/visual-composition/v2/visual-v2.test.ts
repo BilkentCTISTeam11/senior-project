@@ -14,7 +14,7 @@ import {
   assessV2Stage1, assessV2Stage2, buildV2Suggestion, compareCandidatesV2, describeMeasure, NEUTRAL_PROFILE, profileComparisonOf, v2Comparator, v2Measurements,
   VISUAL_KNOWLEDGE_V2, VisualV2Cache, type CandidateMeasures, type V2Measure,
 } from './index';
-import { resolveTier1, resolveTier2, tier1DimsOf, tier2DimsOf } from './ranking';
+import { resolveTier1, resolveTier2, tier1DimsOf, tier2DimsOf, tier2Eligible } from './ranking';
 
 const AT = '2026-01-01T00:00:00Z';
 const sourced = <T>(provenance: 'explicit' | 'accepted_suggestion' | 'inferred', value: T) => ({ provenance, value, source: 'test', at: AT });
@@ -119,7 +119,7 @@ describe('profile comparison mapping', () => {
     expect(tv.entries[0]).toMatchObject({ measureId: 'vc2:focal.seatAngle' });
     const conv = profileComparisonOf(profile({ activityPriorities: { tv: sourced('explicit', 0.2), conversation: sourced('explicit', 0.9) } }));
     expect(conv.entries[0]).toMatchObject({ measureId: 'vc2:focal.conversation' });
-    const work = profileComparisonOf(profile({ activityPriorities: { work: sourced('explicit', 0.9), seating: sourced('explicit', 0.3) } }));
+    const work = profileComparisonOf(profile({ activityPriorities: { work: sourced('explicit', 0.9), seating: sourced('explicit', 0.4) } }));
     expect(work.entries.map((e) => e.groupKind)).toEqual(['work', 'seating']);
     const tags = { styleTags: sourced('explicit', ['modern']) };
     expect(profileComparisonOf(profile(tags)).unavailable).toContainEqual({ field: 'styleTags', reason: 'no_catalogue_tags' });
@@ -361,5 +361,130 @@ describe('compareCandidatesV2 (bedroom)', () => {
     const pair = r.dimensions.find((d) => d.measureId === 'vc2:balance.pair');
     expect(pair === undefined || pair.status === 'incomparable').toBe(true);
     expect(r.selectedId).toBe(candidateIdOf(gone[0]!.scene));
+  });
+});
+
+describe('S4.4 review fixes (regression)', () => {
+  const living = livingIn(6, 5, 0);
+  const { cand, run } = harness(living);
+  const sofa = (rot: number, x = 3) => living.baseline.map((i) => i.id === 'sofa' ? { ...i, rotationY: rot, position: { ...i.position, x } } : i);
+  const coffeeAt = (x: number, z = 3.2) => living.baseline.map((i) => i.id === 'coffee' ? { ...i, position: { ...i.position, x, z } } : i);
+  const baseScene = scene(living.baseline);
+  const constraints: CandidateConstraints = { source: 'user', baseRevision: 'rev-1', baselineFingerprint: poseHashOf(baseScene), protectedObjectIds: [], protectedRegions: [],
+    movementScopeIds: ['sofa', 'coffee'], mandatory: [], requiredCirculationWidthM: 0.3 };
+  const ctx = { room: living.room, products: living.ctx.products, graph: living.graph, baseline: baseScene, constraints, mode: 'no_regression' as const };
+  const crooked = () => [cand('crooked', sofa(Math.PI + 0.12)), cand('square', sofa(Math.PI))];
+
+  it('H1: a deadline-truncated result is never memoised for a later unbounded call', () => {
+    const pool = [cand('x26', sofa(Math.PI, 2.6)), cand('x30', sofa(Math.PI, 3.0))];
+    const cache = new VisualV2Cache();
+    let t = 0;
+    const cut = compareCandidatesV2({ ...run(pool, 0), cache, budget: { deadlineMs: 5, finalists: 3 }, now: () => (t += 10) });
+    expect(cut.counters.deadlineHit).toBe(true);
+    expect(cut.counters.stage2Count).toBe(0);
+    const full = compareCandidatesV2({ ...run(pool, 0), cache, budget: { finalists: 3 } });
+    expect(full.counters.fromCache).toBe(false);
+    expect(full.counters.deadlineHit).toBe(false);
+    expect(full.counters.stage2Count).toBe(2);
+    // an untruncated result is still memoised, and a different deadline never shares the key
+    expect(compareCandidatesV2({ ...run(pool, 0), cache, budget: { finalists: 3 } }).counters.fromCache).toBe(true);
+    expect(compareCandidatesV2({ ...run(pool, 0), cache, budget: { finalists: 3, deadlineMs: 60000 } }).counters.fromCache).toBe(false);
+  });
+  it('H2: candidate status, unplaced items, unreachable openings and the baseline flag are part of the memo key', () => {
+    const pool = crooked();
+    const squareId = candidateIdOf(pool[1]!.scene);
+    const cache = new VisualV2Cache();
+    expect(compareCandidatesV2({ ...run(pool, 0), cache }).selectedId).toBe(squareId);
+    const variants: [string, CandidateInput<string>, string][] = [
+      ['status', { ...pool[1]!, status: 'partial' as never }, 'status_differs'],
+      ['unreachable', { ...pool[1]!, geometric: { ...pool[1]!.geometric, unreachableOpeningIds: ['door-1'] } }, 'unreachable_opening'],
+      ['baseline', { ...pool[1]!, isBaseline: true }, 'baseline'],
+      ['unplaced', { ...pool[1]!, unplaced: [{ itemId: 'x', productId: 'p', reason: 'NO_SPACE' }] as never }, 'unplaced_differs'],
+    ];
+    for (const [name, changed, reason] of variants) {
+      const r = compareCandidatesV2({ ...run([pool[0]!, changed], 0), cache });
+      expect(r.counters.fromCache, name).toBe(false);
+      expect(r.excluded, name).toContainEqual({ id: squareId, reason });
+      expect(r.selectedId, name).not.toBe(squareId);
+    }
+  });
+  it('H3: verifier room, products and graph hash change the verification and memo keys', () => {
+    const pool = crooked();
+    const cache = new VisualV2Cache();
+    const first = compareCandidatesV2({ ...run(pool, 0), cache, constraints: ctx });
+    expect(first.counters.verifyCount).toBe(2);
+    expect(compareCandidatesV2({ ...run(pool, 0), cache, constraints: ctx }).counters.fromCache).toBe(true);
+    const probes = {
+      room: { ...ctx, room: { ...ctx.room, probe: 1 } as never },
+      graph: { ...ctx, graph: { ...ctx.graph, hash: 'other-graph' } },
+      products: { ...ctx, products: new Map([...ctx.products, ['probe', [...ctx.products.values()][0]!]]) },
+    };
+    for (const [name, c] of Object.entries(probes)) {
+      const r = compareCandidatesV2({ ...run(pool, 0), cache, constraints: c });
+      expect(r.counters.fromCache, name).toBe(false);
+      expect(r.counters.verifyCount, name).toBe(2);
+    }
+  });
+  it('M1: an objective measure is never dropped by a preference; explicit asymmetry drops the role-pattern basis only', () => {
+    const relaxed = profileComparisonOf(profile({ alignment: sourced('explicit', 'relaxed') }));
+    expect(relaxed.dropped).toEqual([]);
+    expect(relaxed.unavailable).toContainEqual({ field: 'alignment', reason: 'objective_measure_not_droppable' });
+    const pool = crooked();
+    const squareId = candidateIdOf(pool[1]!.scene);
+    const r = compareCandidatesV2({ ...run(pool, 0), profile: profile({ alignment: sourced('explicit', 'relaxed') }) });
+    expect(r.selectedId).toBe(squareId); // the neutral axis reorder stands
+    expect(r.dimensions.some((d) => d.measureId === 'vc2:align.axis' && d.status === 'compared')).toBe(true);
+    expect(profileComparisonOf(profile({ balance: sourced('explicit', 'asymmetric') })).dropped).toEqual([expect.objectContaining({ measureId: 'vc2:balance.pair', bases: ['role_pattern'] })]);
+  });
+  it('M2: the evidence class comes from the measures taken, and a profile regression blocks a preference recommendation', () => {
+    const fireplace = [{ id: 'fp', point: [0.2, 4.4] as const, kind: 'fireplace' as const, source: 'user' as const }];
+    const bridge = { room: living.room, products: living.ctx.products, graph: living.graph };
+    const set = v2Measurements({ ...bridge, focals: fireplace, baseline: scene(sofa(Math.PI + 0.3)), candidate: scene(sofa(Math.PI)) });
+    const cone = set.measurements.find((r) => r.ruleId === 'vc2:focal.coneBreach');
+    expect(cone).toBeDefined();
+    expect(cone!.evidence).not.toBe('objective');
+    const axis = set.measurements.find((r) => r.ruleId === 'vc2:align.axis');
+    expect(axis?.evidence).toBe('objective');
+    // preference regression: centred preferred but the candidate moves away from centre while another preference improves
+    const p = profile({ visualWeight: sourced('explicit', 'centred') });
+    const worse = v2Measurements({ ...bridge, profile: p, baseline: scene(coffeeAt(3.0)), candidate: scene(coffeeAt(3.7)) });
+    expect(worse.preference.regressed).toBeGreaterThan(0);
+  });
+  it('M3: tier 2 runs only on a neutral tie; no comparable dimension returns A', () => {
+    const by = new Map<string, CandidateMeasures>([
+      ['a', { id: 'a', measures: [{ id: 'vc2:balance.pair', dimension: 'balance', scopeKey: 'p', itemIds: [], value: 0.4, unit: 'ratio', orientation: 'lower', tier: 1, evidence: 'provisional-recommendation', tolerance: 0.02, basis: 'role_pattern', detail: {} } as V2Measure,
+        { id: 'vc2:weight.lateral', dimension: 'weight', scopeKey: 'g', itemIds: [], value: 0, unit: 'ratio', orientation: 'observe', tier: 2, evidence: 'subjective-preference', tolerance: 0.02, basis: 'rule', detail: {} } as V2Measure], stage2: false }],
+      ['b', { id: 'b', measures: [{ id: 'vc2:weight.lateral', dimension: 'weight', scopeKey: 'g', itemIds: [], value: 0.5, unit: 'ratio', orientation: 'observe', tier: 2, evidence: 'subjective-preference', tolerance: 0.02, basis: 'rule', detail: {} } as V2Measure], stage2: false }],
+    ]);
+    const t1 = resolveTier1(['a', 'b'], by, tier1DimsOf([...by.values()], NEUTRAL_PROFILE).dims);
+    expect(t1.status).toBe('none');
+    expect(tier2Eligible(t1.status)).toBe(false);
+    expect(tier2Eligible('tie')).toBe(true);
+    expect(tier2Eligible('conflict')).toBe(false);
+    expect(tier2Eligible('single')).toBe(false);
+  });
+  it('M4: activity priorities at or below the dead zone are ignored', () => {
+    const lo = profileComparisonOf(profile({ activityPriorities: { tv: sourced('explicit', 0.3), conversation: sourced('explicit', 0.1) } }));
+    expect(lo.entries).toEqual([]);
+    const work = profileComparisonOf(profile({ activityPriorities: { work: sourced('explicit', 0.3), seating: sourced('explicit', 0.2) } }));
+    expect(work.entries).toEqual([]);
+    expect(profileComparisonOf(profile({ activityPriorities: { work: sourced('explicit', 0.31) } })).entries.length).toBe(1);
+  });
+  it('L1: dominatedA is exposed and is false unless A is dominated yet retained', () => {
+    const swapped = compareCandidatesV2(run(crooked(), 0)); // A is dominated and replaced: not "retained"
+    expect(swapped).toMatchObject({ outcome: 'reordered', dominatedA: false });
+    const kept = compareCandidatesV2(run([cand('a', sofa(Math.PI)), cand('b', sofa(Math.PI + 0.12))], 0));
+    expect(kept).toMatchObject({ outcome: 'a_retained', dominatedA: false });
+    expect(compareCandidatesV2({ ...run(crooked(), 0), selection: { ...run(crooked(), 0).selection, acceptable: false } }).dominatedA).toBe(false);
+  });
+  it('L2/L3/L4: the comparator never yields NaN, unknown ids sort last, and trade-off notes are rounded', () => {
+    const bridge = { room: living.room, products: living.ctx.products, graph: living.graph };
+    const cands = [{ id: 'sq', scene: scene(sofa(Math.PI)) }, { id: 'cr', scene: scene(sofa(Math.PI + 0.12)) }];
+    const cmp = v2Comparator({ ...bridge, candidates: cands });
+    const v = (id: string) => ({ id, candidate: { id, scene: scene(sofa(Math.PI)), baseRevision: 'r' } }) as never;
+    expect(Number.isNaN(cmp(v('x'), v('y')))).toBe(false);
+    expect(cmp(v('sq'), v('zz'))).toBeLessThan(0);
+    const set = v2Measurements({ ...bridge, baseline: scene(sofa(Math.PI)), candidate: scene(sofa(Math.PI + 0.123456789)) });
+    for (const r of set.measurements) if (r.tradeOffNote) expect(r.tradeOffNote.en).not.toMatch(/\d\.\d{4,}/);
   });
 });

@@ -40,6 +40,7 @@ export type V2Outcome = 'a_retained' | 'reordered' | 'alternatives' | 'tie';
 export type V2Reason = 'baseline_decision' | 'not_acceptable' | 'single_candidate' | 'unresolved_graph' | 'inconsistent_input' | 'winner_not_in_band' | 'band_too_small'
   | 'no_comparable_dimension' | 'v2_agrees' | 'v2_prefers_other' | 'profile_agrees' | 'profile_prefers_other' | 'dimensions_conflict' | 'v2_tie';
 export interface V2Exclusion { readonly id: string; readonly reason: 'not_in_pool' | 'unsafe' | 'head_differs' | 'baseline' | 'status_differs' | 'unreachable_opening' | 'unplaced_differs' | 'unverified' | 'over_budget' | 'deadline' }
+export type V2Tier1Status = 'single' | 'tie' | 'conflict' | 'none';
 export interface DimensionComparison {
   readonly key: string;
   readonly measureId: MeasureId;
@@ -63,6 +64,8 @@ export interface V2ComparisonResult {
   /** Always a member of the eligible band; equals `armAId` unless outcome is 'reordered'. */
   readonly selectedId: string;
   readonly alternatives: readonly string[];
+  /** A was Pareto-dominated by another band member in the neutral comparison but is retained (no reorder happened, e.g. a conflict or a budget stop). */
+  readonly dominatedA: boolean;
   readonly band: readonly string[];
   readonly excluded: readonly V2Exclusion[];
   readonly candidates: readonly CandidateMeasures[];
@@ -99,16 +102,24 @@ export function tier1DimsOf(cands: readonly CandidateMeasures[], pref: ProfileCo
   for (const c of cands) for (const m of c.measures) if (m.orientation !== 'observe' && m.tier === 1 && !seen.has(m.id)) seen.set(m.id, m);
   const dims: Dim[] = [], dropped: DimensionComparison[] = [];
   for (const [id, m] of [...seen].sort(([a], [b]) => lex(a, b))) {
-    const drop = pref.dropped.find((d) => d.measureId === id);
-    const d: Dim = { key: id, measureId: id, tier: 1, direction: m.orientation as 'lower' | 'higher', tolerance: m.tolerance, evidence: m.evidence, ...(id === 'vc2:balance.pair' ? { bases: ['role_pattern', 'declared'] as const } : {}) };
-    if (drop && (!drop.bases || id !== 'vc2:balance.pair' || d.bases!.every((b) => drop.bases!.includes(b)))) {
-      dropped.push({ key: id, measureId: id, tier: 1, direction: d.direction, tolerance: d.tolerance, evidence: d.evidence, status: 'dropped', values: {}, best: [] });
-      continue;
+    const drop = pref.dropped.find((x) => x.measureId === id);
+    let d: Dim = { key: id, measureId: id, tier: 1, direction: m.orientation as 'lower' | 'higher', tolerance: m.tolerance, evidence: m.evidence, ...(id === 'vc2:balance.pair' ? { bases: ['role_pattern', 'declared'] as const } : {}) };
+    // A preference may only drop a provisional/subjective measure, and for balance only the role-pattern basis; declared pairs and objective measures stay.
+    if (drop && m.evidence !== 'objective') {
+      const left = d.bases ? d.bases.filter((bs) => !drop.bases?.includes(bs)) : [];
+      if (!d.bases || !left.length) {
+        dropped.push({ key: id, measureId: id, tier: 1, direction: d.direction, tolerance: d.tolerance, evidence: d.evidence, status: 'dropped', values: {}, best: [] });
+        continue;
+      }
+      dropped.push({ key: `${id}#${drop.bases!.join('+')}`, measureId: id, tier: 1, direction: d.direction, tolerance: d.tolerance, evidence: d.evidence, status: 'dropped', values: {}, best: [] });
+      d = { ...d, bases: left };
     }
     dims.push(d);
   }
   return { dims, dropped };
 }
+/** Tier 2 (the profile) may decide only when the neutral comparison left a tie; 'none' (nothing comparable) returns A. */
+export const tier2Eligible = (status: V2Tier1Status): boolean => status === 'tie';
 export function tier2DimsOf(pref: ProfileComparison): Dim[] {
   return pref.entries.map((e) => ({ key: e.id, measureId: e.measureId, ...(e.groupKind ? { groupKind: e.groupKind } : {}), tier: 2 as const, direction: e.direction,
     tolerance: K.measures[e.measureId].tolerance, evidence: K.measures[e.measureId].evidence, entryId: e.id }));
@@ -134,6 +145,8 @@ const signed = (d: Dim, v: number) => d.direction === 'lower' ? v : -v;
 export interface SetResolution {
   readonly survivors: readonly string[];
   readonly status: 'single' | 'tie' | 'conflict' | 'none';
+  /** Members Pareto-dominated by another member (tier 1, beyond tolerance). */
+  readonly dominated: readonly string[];
   readonly dimensions: DimensionComparison[];
 }
 function row(d: Dim, ids: readonly string[], r: ReturnType<typeof dimensionValues>): DimensionComparison {
@@ -147,14 +160,15 @@ export function resolveTier1(ids: readonly string[], byId: ReadonlyMap<string, C
   const rows = dims.map((d) => ({ d, r: dimensionValues(ids, byId, d) }));
   const dimensions = rows.map(({ d, r }) => row(d, ids, r));
   const live = rows.filter((x): x is { d: Dim; r: { values: Map<string, number> } } => !('reason' in x.r));
-  if (!live.length) return { survivors: [...ids], status: 'none', dimensions };
+  if (!live.length) return { survivors: [...ids], status: 'none', dominated: [], dimensions };
   const worse = (a: string, b: string, x: typeof live[number]) => signed(x.d, x.r.values.get(a)!) > signed(x.d, x.r.values.get(b)!) + x.d.tolerance;
   const better = (a: string, b: string, x: typeof live[number]) => signed(x.d, x.r.values.get(a)!) < signed(x.d, x.r.values.get(b)!) - x.d.tolerance;
   const dominates = (a: string, b: string) => live.every((x) => !worse(a, b, x)) && live.some((x) => better(a, b, x));
-  let survivors = ids.filter((b) => !ids.some((a) => a !== b && dominates(a, b)));
+  const dominated = ids.filter((b) => ids.some((a) => a !== b && dominates(a, b)));
+  let survivors = ids.filter((b) => !dominated.includes(b));
   if (!survivors.length) survivors = [...ids];
   const tie = survivors.every((a) => survivors.every((b) => live.every((x) => !worse(a, b, x) && !worse(b, a, x))));
-  return { survivors, status: survivors.length === 1 ? 'single' : tie ? 'tie' : 'conflict', dimensions };
+  return { survivors, status: survivors.length === 1 ? 'single' : tie ? 'tie' : 'conflict', dominated, dimensions };
 }
 /** Tier 2: lexicographic over profile entries (already ordered), keeping everyone within tolerance of the best; a skipped entry is reported. */
 export function resolveTier2(ids: readonly string[], byId: ReadonlyMap<string, CandidateMeasures>, dims: readonly Dim[]): SetResolution {
@@ -167,7 +181,7 @@ export function resolveTier2(ids: readonly string[], byId: ReadonlyMap<string, C
     dimensions.push(rr);
     if (rr.status === 'compared') survivors = [...rr.best];
   }
-  return { survivors, status: survivors.length === 1 ? 'single' : 'tie', dimensions };
+  return { survivors, status: survivors.length === 1 ? 'single' : 'tie', dominated: [], dimensions };
 }
 
 export function neededStage2(dims: readonly Dim[]): boolean { return dims.some((d) => K.measures[d.measureId].stage === 2); }
@@ -192,7 +206,7 @@ export function compareCandidatesV2<P>(input: CompareV2Input<P>): V2ComparisonRe
   const neutralProfile = { hash: NEUTRAL_PROFILE.hash, entries: [] as PreferenceEntry[], unavailable: [] as ProfileComparison['unavailable'], changedSelection: false };
   const profileView = (changed = false) => ({ hash: pref.hash, entries: pref.entries, unavailable: pref.unavailable, changedSelection: changed });
   const done = (outcome: V2Outcome, reason: V2Reason, extra: Partial<V2ComparisonResult> = {}): V2ComparisonResult => { sync();
-    return { outcome, reason, armAId, selectedId: armAId, alternatives: [], band: [], excluded: [], candidates: [], dimensions: [], neutral: { selectedId: armAId, outcome },
+    return { outcome, reason, armAId, selectedId: armAId, alternatives: [], dominatedA: false, band: [], excluded: [], candidates: [], dimensions: [], neutral: { selectedId: armAId, outcome },
       profile: neutralProfile, ...extra, counters: { ...counters } }; };
 
   if (selection.decidedBy === 'baselineNearTie' || selection.rationale.some((r) => r === 'NEAR_TIE_BASELINE' || r === 'NO_ACCEPTABLE_BASELINE') || selection.winner.isBaseline) return done('a_retained', 'baseline_decision');
@@ -204,9 +218,16 @@ export function compareCandidatesV2<P>(input: CompareV2Input<P>): V2ComparisonRe
   if (!consistent) return done('a_retained', 'inconsistent_input');
 
   // whole-result memo, keyed by everything the answer depends on (band, scenes, room, graph, knowledge, profile, constraints, focals, budget)
-  const memoKey = hashOf([K.hash, armAId, selection.ranked.map((r) => [r.id, r.inNearTie, HEAD_FIELDS.map((f) => r.objective.key[f] ?? 0)]), input.pool.map((c) => sceneKeyOf({ ...input, scene: c.scene })),
-    pref.hash, input.focals ?? null, input.symmetryPairs ?? null, input.catalogueTagsAvailable ?? null, budget.candidates ?? null, budget.finalists ?? null,
-    input.constraints ? [constraintsHash(input.constraints.constraints), sceneHashOf(input.constraints.baseline), input.constraints.mode ?? 'absolute', input.constraints.roomId ?? null] : null]);
+  const productsKey = (ps: ReadonlyMap<string, unknown>) => hashOf([...ps.entries()].sort(([a], [b]) => lex(a, b)));
+  const verifierKey = input.constraints
+    ? [constraintsHash(input.constraints.constraints), sceneHashOf(input.constraints.baseline), input.constraints.mode ?? 'absolute', input.constraints.roomId ?? null,
+      hashOf(input.constraints.room), productsKey(input.constraints.products), input.constraints.graph.hash]
+    : null;
+  const memoKey = hashOf([K.hash, armAId, selection.decidedBy, selection.rationale, selection.acceptable, selection.winner.status, unplacedKey(selection.winner.unplaced),
+    selection.ranked.map((r) => [r.id, r.inNearTie, HEAD_FIELDS.map((f) => r.objective.key[f] ?? 0)]),
+    input.pool.map((c) => [sceneKeyOf({ ...input, scene: c.scene }), c.status, unplacedKey(c.unplaced), [...c.geometric.unreachableOpeningIds].sort(lex), c.isBaseline === true]),
+    pref.hash, input.focals ?? null, input.symmetryPairs ?? null, input.catalogueTagsAvailable ?? null, budget.candidates ?? null, budget.finalists ?? null, budget.deadlineMs ?? null,
+    verifierKey]);
   const memo = cache.get<V2ComparisonResult>('result', memoKey);
   if (memo) { cache.counters.resultHits++; return { ...memo, counters: { ...memo.counters, fromCache: true } }; }
 
@@ -229,7 +250,7 @@ export function compareCandidatesV2<P>(input: CompareV2Input<P>): V2ComparisonRe
   // The verifier gates the band: aesthetics never replace verification.
   if (input.constraints) {
     const ctx = input.constraints;
-    const evidenceKey = hashOf(['evidence', constraintsHash(ctx.constraints), sceneHashOf(ctx.baseline), ctx.mode ?? 'absolute']);
+    const evidenceKey = hashOf(['evidence', verifierKey]);
     const verified: CandidateInput<P>[] = [];
     let evidence = cache.get<ReturnType<typeof baselineEvidenceOf>>('baseEvidence', evidenceKey);
     for (const c of band) {
@@ -273,15 +294,17 @@ export function compareCandidatesV2<P>(input: CompareV2Input<P>): V2ComparisonRe
     const dimensions: DimensionComparison[] = [];
     let set = [...bandIds];
     const run1 = () => { const t = tier1DimsOf(set.map((id) => byId.get(id)!), profile); const r = resolveTier1(set, byId, t.dims); return { r, dropped: t.dropped }; };
+    const dom = new Set<string>();
     let { r, dropped } = run1();
+    r.dominated.forEach((x) => dom.add(x));
     // Stage 2 for the shortlisted finalists only, and only when they are still undecided.
-    if (r.survivors.length > 1 && addStage2(r.survivors)) { set = [...r.survivors]; ({ r, dropped } = run1()); }
+    if (r.survivors.length > 1 && addStage2(r.survivors)) { set = [...r.survivors]; ({ r, dropped } = run1()); r.dominated.forEach((x) => dom.add(x)); }
     else set = [...r.survivors];
     dimensions.push(...dropped, ...r.dimensions);
     let survivors = [...r.survivors];
     let status = r.status;
     let tier2Used = false;
-    if (survivors.length > 1 && (status === 'tie' || status === 'none') && profile.entries.length) {
+    if (survivors.length > 1 && tier2Eligible(status) && profile.entries.length) {
       const t2 = tier2DimsOf(profile);
       if (neededStage2(t2)) addStage2(survivors);
       const res = resolveTier2(survivors, byId, t2);
@@ -290,7 +313,7 @@ export function compareCandidatesV2<P>(input: CompareV2Input<P>): V2ComparisonRe
       survivors = [...res.survivors];
       status = res.status === 'single' ? 'single' : 'tie';
     }
-    return { survivors, status, dimensions, tier2Used };
+    return { survivors, status, dimensions, tier2Used, dominated: [...dom] };
   };
   const decide = (res: ReturnType<typeof resolveAll>): { outcome: V2Outcome; reason: V2Reason; selectedId: string; alternatives: string[] } => {
     const { survivors, status, tier2Used } = res;
@@ -305,12 +328,13 @@ export function compareCandidatesV2<P>(input: CompareV2Input<P>): V2ComparisonRe
   const chosen = pref === NEUTRAL_PROFILE || !pref.entries.length && !pref.dropped.length ? { res: neutral, dec: neutralDecision } : (() => { const res = resolveAll(pref); return { res, dec: decide(res) }; })();
   sync();
   const result: V2ComparisonResult = {
-    outcome: chosen.dec.outcome, reason: chosen.dec.reason, armAId, selectedId: chosen.dec.selectedId, alternatives: chosen.dec.alternatives, band: bandIds, excluded,
+    outcome: chosen.dec.outcome, reason: chosen.dec.reason, armAId, selectedId: chosen.dec.selectedId, alternatives: chosen.dec.alternatives, dominatedA: neutral.dominated.includes(armAId) && chosen.dec.selectedId === armAId, band: bandIds, excluded,
     candidates: bandIds.map((id) => byId.get(id)!), dimensions: chosen.res.dimensions,
     neutral: { selectedId: neutralDecision.selectedId, outcome: neutralDecision.outcome }, profile: profileView(chosen.dec.selectedId !== neutralDecision.selectedId),
     counters: { ...counters },
   };
   deepFreeze(result);
-  cache.set('result', memoKey, result);
+  // A result shaped by the clock (deadline hit in stage 2 or verification) must never be served to a later, unbounded call.
+  if (!counters.deadlineHit) cache.set('result', memoKey, result);
   return result;
 }

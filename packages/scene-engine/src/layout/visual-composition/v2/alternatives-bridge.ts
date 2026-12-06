@@ -16,9 +16,8 @@ import type { VerifyContext } from '../../alternatives/verify';
 import type { DesignPreferenceProfile } from '../../preferences/profile';
 import { assessV2Stage1, assessV2Stage2, VisualV2Cache, type V2Measure } from './assessment-v2';
 import type { FocalDeclaration, SymmetryDeclaration } from './measures-v2';
-import { NEUTRAL_PROFILE, profileComparisonOf, type ProfileComparison } from './profile-comparison';
-import { dimensionValues, resolveTier1, resolveTier2, tier1DimsOf, tier2DimsOf, type CandidateMeasures } from './ranking';
-import { describeMeasure } from './explanation-v2';
+import { profileComparisonOf, type ProfileComparison } from './profile-comparison';
+import { resolveTier1, resolveTier2, tier1DimsOf, tier2Eligible, tier2DimsOf, type CandidateMeasures } from './ranking';
 import { VISUAL_KNOWLEDGE_V2 as K } from './knowledge-v2';
 
 export interface BridgeContext {
@@ -40,7 +39,11 @@ const measuresOf = (ctx: BridgeContext, scene: SceneDocument, pref: ProfileCompa
 };
 const prefOf = (ctx: BridgeContext) => profileComparisonOf(ctx.profile, ctx.catalogueTagsAvailable === undefined ? {} : { catalogueTagsAvailable: ctx.catalogueTagsAvailable });
 
-/** Comparator over the scenes of the candidates that will be passed to `selectAlternatives` (same ids). Unknown ids sort last. */
+/**
+ * Comparator over the scenes of the candidates that will be passed to `selectAlternatives` (same ids). Unknown ids sort last.
+ * Pass only candidates that selection will consider (verified, unique ids): ranks are counted among the candidates given, so an
+ * unverifiable extra candidate can change another's rank.
+ */
 export function v2Comparator(ctx: BridgeContext & { readonly candidates: readonly { readonly id: string; readonly scene: SceneDocument }[] }): AlternativeComparator {
   const pref = prefOf(ctx);
   const stage2 = ctx.candidates.length <= (ctx.finalists ?? 3);
@@ -52,10 +55,10 @@ export function v2Comparator(ctx: BridgeContext & { readonly candidates: readonl
   for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
     const pair = [ids[i]!, ids[j]!];
     let r = resolveTier1(pair, byId, t1);
-    if (r.survivors.length > 1 && (r.status === 'tie' || r.status === 'none') && t2.length) r = resolveTier2(pair, byId, t2);
+    if (r.survivors.length > 1 && tier2Eligible(r.status) && t2.length) r = resolveTier2(pair, byId, t2);
     if (r.survivors.length === 1) beaten.set(pair.find((x) => x !== r.survivors[0])!, (beaten.get(pair.find((x) => x !== r.survivors[0])!) ?? 0) + 1);
   }
-  return (a: VerifiedCandidate, b: VerifiedCandidate) => (beaten.get(a.id) ?? Infinity) - (beaten.get(b.id) ?? Infinity);
+  return (a: VerifiedCandidate, b: VerifiedCandidate) => (beaten.get(a.id) ?? 1e9) - (beaten.get(b.id) ?? 1e9);
 }
 
 export interface V2MeasurementSet {
@@ -85,7 +88,8 @@ export function v2Measurements(ctx: BridgeContext & { readonly baseline: SceneDo
     const comparable = bm.length > 0 && cm.length > 0 && sig(bm) === sig(cm);
     const mean = (ms: readonly V2Measure[]) => ms.reduce((s, m) => s + m.value, 0) / ms.length;
     const isPref = !d1;
-    const evidence = isPref ? 'subjective-preference' as const : def.evidence;
+    // the evidence class comes from the measures actually taken (a non-TV focal cone breach is provisional); objective only if every contributing measure is
+    const evidence = isPref ? 'subjective-preference' as const : [...bm, ...cm].every((m) => m.evidence === 'objective') ? 'objective' as const : 'provisional-recommendation' as const;
     const row: MeasurementInput = { dimension: def.dimension, ruleId: id, unit: def.unit, ...(comparable ? { baseline: mean(bm), candidate: mean(cm) } : {}),
       higherIsBetter: direction === 'higher', tolerance: def.tolerance, evidence: comparable ? evidence : 'unavailable' };
     rows.push(row);
@@ -93,18 +97,16 @@ export function v2Measurements(ctx: BridgeContext & { readonly baseline: SceneDo
     const gain = (direction === 'higher' ? 1 : -1) * (mean(cm) - mean(bm));
     if (Math.abs(gain) <= def.tolerance) continue;
     if (isPref) { if (gain > 0) pImp++; else pReg++; }
-    else if (gain > 0) { if (def.evidence === 'objective') impObj++; else impProv++; } else reg++;
+    else if (gain > 0) { if (evidence === 'objective') impObj++; else impProv++; } else reg++;
   }
   // an objective regression must carry a stated trade-off (generated from its own numbers, never hidden)
   const withNotes = rows.map((r) => {
     if (r.baseline === undefined || r.candidate === undefined || r.higherIsBetter === undefined) return r;
     const worse = (r.higherIsBetter ? -1 : 1) * (r.candidate - r.baseline) > (r.tolerance ?? 0);
     if (!worse) return r;
-    const m = base.measures.find((x) => x.id === r.ruleId) ?? cand.measures.find((x) => x.id === r.ruleId);
-    const label = m ? describeMeasure(m) : undefined;
-    void label;
     const name = K.measures[r.ruleId as keyof typeof K.measures]?.labels;
-    return { ...r, tradeOffNote: { en: `${name?.en ?? r.ruleId} gets worse (${r.baseline} to ${r.candidate}) in this alternative.`, tr: `${name?.tr ?? r.ruleId} bu alternatifte kötüleşiyor (${r.baseline} → ${r.candidate}).` } };
+    const n = (x: number) => String(Math.round(x * 100) / 100);
+    return { ...r, tradeOffNote: { en: `${name?.en ?? r.ruleId} gets worse (${n(r.baseline)} to ${n(r.candidate)}) in this alternative.`, tr: `${name?.tr ?? r.ruleId} bu alternatifte kötüleşiyor (${n(r.baseline)} → ${n(r.candidate)}).` } };
   });
   return { measurements: withNotes, neutral: { improvedObjective: impObj, improvedProvisional: impProv, regressed: reg }, preference: { improved: pImp, regressed: pReg } };
 }
@@ -117,9 +119,8 @@ export type V2SuggestionResult = SuggestionResult | { readonly ok: false; readon
 export function buildV2Suggestion(ctx: BridgeContext & { readonly alternative: SelectedAlternative; readonly context: VerifyContext; readonly baseRevision: string }): V2SuggestionResult {
   const set = v2Measurements({ ...ctx, baseline: ctx.context.baseline, candidate: ctx.alternative.candidate.scene });
   const objective = set.neutral.improvedObjective > 0 && set.neutral.regressed === 0;
-  const preference = !objective && set.preference.improved > 0 && set.neutral.regressed === 0 && !!ctx.profile;
+  const preference = !objective && set.preference.improved > 0 && set.preference.regressed === 0 && set.neutral.regressed === 0 && !!ctx.profile;
   if (!objective && !preference) return { ok: false, reason: 'no_improvement_in_either_tier' };
   return buildSuggestion({ kind: objective ? 'objective_improvement' : 'preference_recommendation', alternative: ctx.alternative, context: ctx.context, baseRevision: ctx.baseRevision,
     measurements: set.measurements, ...(ctx.profile ? { profile: ctx.profile } : {}) });
 }
-export { NEUTRAL_PROFILE, dimensionValues };
