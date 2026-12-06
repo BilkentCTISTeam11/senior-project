@@ -89,6 +89,12 @@ describe('S4.5 design alternatives panel (dev)', () => {
     expect(q('alt-missing-0')!.textContent).toContain('Material/colour/style not assessed: catalogue tags unavailable');
     expect(q('alt-moves-0')!.textContent).toContain('Moved items: 2');
   });
+  it('a no-gain reason code is shown as text, never as the raw code', async () => {
+    const v = view(['no_measured_gain']); v.alternatives[0]!.suggestion.noGainReason = 'no_improvement_in_either_tier'; await mount(); await generate(v);
+    expect(q('alt-reason-0')!.textContent).toBe('No measured or preference-based improvement was found for this arrangement.');
+    v.alternatives[0]!.suggestion.noGainReason = 'some_future_code'; useAlternativesStore.getState().reset(); await generate(v);
+    expect(q('alt-reason-0')!.textContent).toBe('No measured gain; the reason is not available.'); expect(q('alt-panel')!.textContent).not.toContain('_');
+  });
   it('applicable=false disables Approve and states the read-only reason', async () => {
     await mount(); await generate(view(['objective_improvement'], false, 'blocked'));
     expect((q('alt-approve') as HTMLButtonElement).disabled).toBe(true); expect(q('alt-blocked')!.textContent).toContain('Read-only diagnostics — application blocked');

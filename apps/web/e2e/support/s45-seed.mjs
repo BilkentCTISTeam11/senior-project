@@ -8,6 +8,7 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
+import { SceneDocumentSchema } from '@keyif/scene-schema';
 import passwordModule from '../../../api/.s45-dist/auth/password.js';
 
 const out = process.argv[2];
@@ -42,7 +43,8 @@ const door = (id, wallIndex, offset, width = 0.9) => ({ id, type: 'DOOR', wallIn
 const win = (id, wallIndex, offset, width = 1.2) => ({ id, type: 'WINDOW', wallIndex, offset, width, sillHeight: 0.9, height: 1.2, swing: 'NONE' });
 const roomDoc = (floorPolygon, openings) => ({ schemaVersion: 1, source: 'TEMPLATE', originClass: 'C', ceilingHeight: 2.7, floorPolygon, openings, zones: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [] });
 const placed = (id, productId, x, z, rotationY) => ({ id, productId, anchor: 'FLOOR', assetVersion: 1, variantId: null, position: { x, y: 0, z }, rotationY, origin: 'MANUAL' });
-const sceneOf = (roomId, items) => ({ schemaVersion: 1, roomId, items });
+// stored in the schema-DEFAULTED form (what GET returns and what the save path writes), parsed by the same schema the API uses: DB == GET == store
+const sceneOf = (roomId, items) => SceneDocumentSchema.parse({ schemaVersion: 1, roomId, items });
 
 const living = roomDoc([[0, 0], [7, 0], [7, 2.6], [4.6, 2.6], [4.6, 5.4], [2.4, 5.4], [2.4, 2.6], [0, 2.6]], [door('door', 4, 0.65), win('window', 0, 2.9, 1.4)]);
 const livingItems = (p) => [

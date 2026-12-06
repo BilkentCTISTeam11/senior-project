@@ -6419,6 +6419,17 @@
         "NETWORK": "Sunucuya bağlanılamadı.",
         "DIRTY": "Önce değişikliklerinizi kaydedin: alternatifler kayıtlı tasarımdan üretilir.",
         "UNKNOWN": "Bir şeyler ters gitti."
+      },
+      "reason": {
+        "no_improvement_in_either_tier": "Bu düzen için ölçülmüş veya tercihe dayalı bir iyileşme bulunamadı.",
+        "no_improvement": "Bu düzen için ölçülmüş bir iyileşme bulunamadı.",
+        "no_profile": "Tercih profili seçilmedi; bu yüzden tercihe göre değerlendirilemez.",
+        "no_preference_evidence": "Tercih profili bu düzen için bir kanıt sunmuyor.",
+        "regression_without_tradeoff_evidence": "Açıklanmış bir ödünleşim olmadan ölçülebilir biçimde bir şeyi kötüleştiriyor.",
+        "not_verified": "Doğrulanamadı.",
+        "inconsistent_alternative": "Alternatif kendi içinde tutarsız.",
+        "stale_revision": "Tasarımın daha eski bir sürümüne ait.",
+        "other": "Ölçülmüş kazanç yok; neden bilinmiyor."
       }
     }
   },

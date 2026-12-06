@@ -6426,6 +6426,17 @@
         "NETWORK": "No connection to the server.",
         "DIRTY": "Save your changes first: alternatives are generated from the saved design.",
         "UNKNOWN": "Something went wrong."
+      },
+      "reason": {
+        "no_improvement_in_either_tier": "No measured or preference-based improvement was found for this arrangement.",
+        "no_improvement": "No measured improvement was found for this arrangement.",
+        "no_profile": "No preference profile was selected, so it cannot be judged by preference.",
+        "no_preference_evidence": "The preference profile gives no evidence for this arrangement.",
+        "regression_without_tradeoff_evidence": "It measurably worsens something without an explained trade-off.",
+        "not_verified": "It could not be verified.",
+        "inconsistent_alternative": "The alternative is internally inconsistent.",
+        "stale_revision": "It belongs to an older design revision.",
+        "other": "No measured gain; the reason is not available."
       }
     }
   },

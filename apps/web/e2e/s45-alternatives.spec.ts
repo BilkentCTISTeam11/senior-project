@@ -68,7 +68,7 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
   };
 
   const openPanel = async (designId: string) => {
-    await page.context().addInitScript((t) => { localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: t }, version: 0 })); localStorage.setItem('i18nextLng', 'en'); }, token);
+    await page.context().addInitScript((t) => { localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: t }, version: 0 })); localStorage.setItem('keyif.locale', 'en'); }, token);
     await page.goto(`/editor/${designId}`); await expect(page.getByTestId('editor')).toBeVisible();
     await page.getByTestId('ai-fab').click();
     await page.getByRole('button', { name: /Design my room with AI|Odayı AI ile tasarla/ }).first().click();
@@ -86,9 +86,10 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
   await openPanel(living.designId);
   const baseline = await getDesign(living.designId); expect(baseline.version).toBe(1);
   const dbBase = dbDesign(living.designId);
-  check('baseline:seed==GET==DB', same(baseline.scene, living.scene) && same(dbBase.scene, living.scene));
+  // The seed stores the schema-defaulted scene (s45-seed.mjs parses it with SceneDocumentSchema), so all four representations are EXACTLY equal.
+  check('baseline: seed == GET == DB (exact)', same(living.scene, baseline.scene) && same(dbBase.scene, living.scene));
   const st0 = await storeState();
-  check('baseline:editor store scene == DB scene (adaptSavedScene is a no-op here)', same(st0.scene, dbBase.scene), { note: 'if false, steps 5/7 compare store-after vs store-before instead' });
+  check('baseline: editor store scene == DB scene (exact)', same(st0.scene, dbBase.scene));
   const storeEqDb = same(st0.scene, dbBase.scene);
 
   // ---- step 1: real engine alternatives (UI) ----
@@ -236,7 +237,10 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
 
 /** Re-opens the AI panel on the proposal view after a reload (the dev panel state is intentionally not persisted). */
 async function openPanelAgain(page: Page) {
-  await page.getByTestId('ai-fab').click();
-  await page.getByRole('button', { name: /Design my room with AI|Odayı AI ile tasarla/ }).first().click();
-  await expect(page.getByTestId('alt-panel')).toBeVisible();
+  const panel = page.getByTestId('alt-panel');
+  if (await panel.isVisible().catch(() => false)) return;
+  const design = page.getByRole('button', { name: /Design my room with AI|Odayı AI ile tasarla/ }).first();
+  if (!(await design.isVisible().catch(() => false))) await page.getByTestId('ai-fab').click(); // the dialog may already be open (then the FAB is covered)
+  if (!(await panel.isVisible().catch(() => false))) await design.click();
+  await expect(panel).toBeVisible();
 }

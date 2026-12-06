@@ -33,7 +33,7 @@ function Rig({ view, room }: { view: EvalView; room: RoomDocument }) {
       c.zoom = v.zoom; c.position.set(...v.eye); c.up.set(0, 0, -1); c.lookAt(...v.target); c.updateProjectionMatrix(); cam = c;
     }
     cam.updateMatrixWorld();
-    set({ camera: cam });
+    set({ camera: cam as Parameters<typeof set>[0] extends infer P ? (P extends { camera?: infer C } ? NonNullable<C> : never) : never });
   }, [room, view, size.width, size.height, set]);
   void camera;
   return null;

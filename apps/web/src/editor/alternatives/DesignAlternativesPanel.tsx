@@ -49,7 +49,7 @@ function Card({ alt, index, view, selected, onSelect, name }: { alt: AltCandidat
       <Deltas testid={`alt-unmeasured-${index}`} title={t('editor.alternatives.unmeasured')} items={s.unmeasured} />
       {s.tradeOffs.length > 0 && <div data-testid={`alt-tradeoffs-${index}`}><p className="text-xs font-semibold">{t('editor.alternatives.tradeoffs')}</p>
         <ul className="list-disc pl-5 text-xs text-ink-700">{s.tradeOffs.map((x, i) => <li key={i}>{t('editor.alternatives.tradeoffLine', { gains: x.gains, costs: x.costs })}{x.note ? ` ${x.note[lang]}` : ''}</li>)}</ul></div>}
-      {s.noGainReason && <p className="text-xs text-ink-700">{s.noGainReason}</p>}
+      {s.noGainReason && <p data-testid={`alt-reason-${index}`} className="text-xs text-ink-700">{t(`editor.alternatives.reason.${s.noGainReason}`, { defaultValue: t('editor.alternatives.reason.other') })}</p>}
       <div data-testid={`alt-shortcomings-${index}`}><p className="text-xs font-semibold">{t('editor.alternatives.shortcomings', { n: alt.verification.preexistingIssues })}</p>
         {shortcomings.length > 0 && <ul className="list-disc pl-5 text-xs text-ink-700">{shortcomings.map((c) => <li key={c.id}>{t(`editor.alternatives.check.${c.id}`, { defaultValue: c.id })}: {t(`editor.alternatives.outcome.${c.outcome}`)}</li>)}</ul>}</div>
       {missing.length > 0 && <div data-testid={`alt-missing-${index}`}><p className="text-xs font-semibold">{t('editor.alternatives.missing')}</p>
