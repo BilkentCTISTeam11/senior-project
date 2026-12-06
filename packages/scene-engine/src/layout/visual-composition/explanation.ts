@@ -6,7 +6,7 @@ export type ObservationReason = 'missing_dimensions' | 'no_group' | 'no_focal' |
 export interface Measurement { readonly name: string; readonly value: number; readonly unit: VisualUnit }
 export interface ExplanationInput {
   readonly id: VisualRuleId; readonly status: ObservationStatus; readonly measurements: readonly Measurement[]; readonly reason?: ObservationReason;
-  readonly band?: 'inside' | 'outside'; readonly preference?: string;
+  readonly band?: 'inside' | 'outside'; readonly preference?: string; readonly preferenceBasis?: 'role_pattern' | 'caller';
   readonly evidenceStatus?: 'objective' | 'provisional-recommendation' | 'subjective-preference' | 'unavailable';
   readonly referenceKind?: 'standard' | 'internal_policy' | 'renoda_provisional' | 'caller_context';
 }
@@ -56,6 +56,10 @@ function nameOf(name: string, lang: 'en' | 'tr'): string {
   const label = measurementLabels[head!]?.[lang] ?? head!;
   return rest.length ? `${label} (${rest.join(':')})` : label;
 }
+const intents: Record<string, Labels> = {
+  symmetric: { en: 'symmetric', tr: 'simetrik' }, asymmetric: { en: 'asymmetric', tr: 'asimetrik' }, centred: { en: 'centred weight', tr: 'ortalanmış ağırlık' },
+  regular: { en: 'regular rhythm', tr: 'düzenli ritim' }, any: { en: 'any', tr: 'herhangi' },
+};
 const unitText: Record<VisualUnit, string> = { m: ' m', m2: ' m²', m3: ' m³', deg: '°', ratio: '', count: '' };
 const nf = { en: new Intl.NumberFormat('en', { maximumFractionDigits: 3 }), tr: new Intl.NumberFormat('tr', { maximumFractionDigits: 3 }) };
 
@@ -64,7 +68,10 @@ export function describeObservation(row: ExplanationInput): Explanation {
   const label = K.rules[row.id].labels;
   const text = (lang: 'en' | 'tr') => {
     const values = row.measurements.map((m) => `${nameOf(m.name, lang)} ${nf[lang].format(m.value)}${unitText[m.unit]}`).join(', ');
-    const pref = row.preference ? (lang === 'en' ? ` Caller preference: ${row.preference}.` : ` Çağıran tercihi: ${row.preference}.`) : '';
+    const intent = row.preference ? (intents[row.preference]?.[lang] ?? row.preference) : '';
+    const pref = !row.preference ? '' : row.preferenceBasis === 'role_pattern'
+      ? (lang === 'en' ? ` Implied by the furniture pattern: ${intent}.` : ` Mobilya düzeninin ima ettiği: ${intent}.`)
+      : (lang === 'en' ? ` Caller preference: ${intent}.` : ` Kullanıcı tercihi: ${intent}.`);
     return `${label[lang]} — ${(row.status === 'divergent' ? divergent(row) : statuses[row.status])[lang]}${values ? ` (${values})` : ''}.${row.reason ? ` ${reasons[row.reason][lang]}` : ''}${pref}`;
   };
   return { en: text('en'), tr: text('tr'), params: Object.fromEntries(row.measurements.map((m) => [m.name, m.value])) };

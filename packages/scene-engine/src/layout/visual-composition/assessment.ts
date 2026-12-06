@@ -147,7 +147,7 @@ export function assessVisualComposition(input: VisualCompositionInput, cache?: V
       ...(d.band ? { band: d.band } : {}), limitations: [...(d.limitations ?? [])].sort(lex),
     };
     out.push({ ...row, explanation: describeObservation({ id: d.id, status: d.status, measurements: d.measurements, ...(d.reason ? { reason: d.reason } : {}),
-      ...(d.band ? { band: d.band } : {}), ...(d.preference ? { preference: d.preference.intent } : {}),
+      ...(d.band ? { band: d.band } : {}), ...(d.preference ? { preference: d.preference.intent, preferenceBasis: d.preference.basis } : {}),
       evidenceStatus: d.evidenceStatus, ...(d.reference ? { referenceKind: d.reference.kind } : {}) }) });
   };
 
