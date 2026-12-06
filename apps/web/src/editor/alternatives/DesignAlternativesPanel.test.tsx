@@ -13,7 +13,7 @@ import { DesignAlternativesPanel } from './DesignAlternativesPanel';
 import { altErrorKey, movesOf } from './alternatives.api';
 import { useAlternativesStore } from './alternatives.store';
 import { ALT_ERROR_CODES } from './alternatives.api';
-import type { AltCandidate, AltKind, AltVerification, AltView } from './alternatives.types';
+import type { AltAdvisory, AltCandidate, AltHardStatus, AltKind, AltPolicy, AltVerification, AltView } from './alternatives.types';
 import en from '../../i18n/locales/en.json';
 import tr from '../../i18n/locales/tr.json';
 
@@ -28,7 +28,16 @@ const item = (id: string, x: number, z: number): PlacedItem => ({ id, productId:
 const sceneOf = (xs: number[]): SceneDocument => ({ ...emptyScene('room'), items: xs.map((x, i) => item(`i${i}`, x, 1)) });
 const verification = (pre = 0): AltVerification => ({ verified: true, verificationHash: 'h', constraintsHash: 'c', baselineHash: 'b', mode: 'absolute', baseRevision: '1',
   checks: [{ id: 'circulation', outcome: 'unmeasurable', itemIds: [] }, { id: 'dims', outcome: 'pass', itemIds: [] }], failed: [], unmeasurable: ['circulation'], preexistingIssues: pre });
-const cand = (i: number, kind: AltKind, applicable: boolean): AltCandidate => ({
+const entry = (id: string, kind: 'floor' | 'circulation' = 'floor', baseline?: number, candidate?: number) => ({ id, kind, ruleId: 'raw.rule:id', unit: 'm', ...(baseline !== undefined ? { baseline } : {}), ...(candidate !== undefined ? { candidate } : {}) });
+const advisory = (over: Partial<AltAdvisory> = {}): AltAdvisory => {
+  const a = { status: 'pass' as const, preexisting: [], resolved: [], introduced: [], worsened: [], tradeOff: null, unmeasured: [], ...over };
+  return { ...a, truncated: false, counts: { preexisting: a.preexisting.length, resolved: a.resolved.length, introduced: a.introduced.length, worsened: a.worsened.length } };
+};
+const policy = (status: AltHardStatus = 'pass', over: Partial<AltPolicy> = {}): AltPolicy => ({
+  hard: { status, failed: status === 'fail' ? ['requiredCirculation'] : [], uncertain: status === 'uncertain' ? ['requiredCirculation'] : [], contradictory: status === 'contradictory' ? ['protectedRegions'] : [] },
+  advisory: advisory(), contradictions: [], routes: [], routesTruncated: false, routesTotal: 0, routesFailing: 0, routesUncertain: 0, ...over });
+const cand = (i: number, kind: AltKind, applicable: boolean, p: AltPolicy = policy()): AltCandidate => ({
+  ...p,
   candidateId: `c${i}`, sceneHash: `s${i}`, scene: sceneOf([1 + i, 2 + i]), verification: verification(1), changedItemIds: ['i0'], maxDisplacementM: 1 + i, maxRotationRad: 0, applicable,
   suggestion: { kind, text: { en: `en text ${i}`, tr: `tr metin ${i}` }, lines: [], improvements: [{ dimension: 'walkway', ruleId: 'r', unit: 'm', baseline: 0.8, candidate: 1.1, evidence: 'objective', direction: 'improved' }],
     regressions: [{ dimension: 'focal', ruleId: 'f', unit: 'deg', baseline: 3, candidate: 9, evidence: 'provisional-recommendation', direction: 'regressed' }], unmeasured: [],
@@ -36,7 +45,7 @@ const cand = (i: number, kind: AltKind, applicable: boolean): AltCandidate => ({
 });
 const view = (kinds: AltKind[], applicable = false, gate: 'open' | 'blocked' = 'blocked'): AltView => ({
   proposalId: kinds.length ? 'prop-1' : null, designId, baseVersion: 3, status: kinds.length ? 'open' : 'none', preset: 'free', profile: null, applyGate: gate, applicable,
-  reference: { label: 'current', applicable: false, sceneHash: 'cur', candidateId: 'current', verification: verification(2) },
+  reference: { label: 'current', applicable: false, sceneHash: 'cur', candidateId: 'current', verification: verification(2), ...policy('pass', { advisory: advisory({ preexisting: [entry('floor:r|i0', 'floor', 0.2, 0.2), entry('circulation:x', 'circulation', 0.1, 0.1)] }) }) },
   alternatives: kinds.map((k, i) => cand(i, k, applicable)), pipelineStatus: kinds.length ? 'alternatives' : 'no_satisfactory_alternative', rejected: {}, diagnostics: {}, knowledge: {}, missingEvidence: ['appearance:catalogue_tags_unavailable'],
   timings: {}, apiTimings: null, inline: false, acceptedCandidateId: null, acceptedVersion: null, undoneVersion: null,
 });
@@ -67,7 +76,8 @@ describe('S4.5 design alternatives panel (dev)', () => {
     await mount(); await generate(view(['objective_improvement']));
     const ref = q('alt-reference')!; expect(ref.textContent).toContain('Current layout (reference)');
     expect(ref.textContent!.toLowerCase()).not.toMatch(/verified|recommended|better|satisfied/);
-    expect(ref.textContent).toContain('Disclosed pre-existing shortcomings: 2');
+    expect(ref.textContent).toContain('Current layout: 2 pre-existing shortcomings');
+    expect(ref.textContent).toContain('Hard safety checks: passed');
     expect(ref.querySelector('input')).toBeNull();
   });
   it('shows at most 3 options as one radio group; only one is selected and the preview follows it', async () => {
@@ -146,6 +156,79 @@ describe('S4.5 design alternatives panel (dev)', () => {
   });
   it('Generate is off while the editor has unsaved changes', async () => {
     useEditorStore.setState({ dirty: true }); await mount(); expect((q('alt-generate') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('S4.5 hard / advisory presentation', () => {
+  const withAlt = (p: AltPolicy, applicable = true): AltView => { const v = view(['objective_improvement'], applicable, 'open'); v.alternatives[0] = cand(0, 'objective_improvement', applicable, p); return v; };
+  it('shows resolved as improvements, introduced and worsened as trade-offs (never "better"), unchanged pre-existing as unresolved, and discloses unmeasured parts', async () => {
+    const adv = advisory({ resolved: [entry('floor:r|i0', 'floor', 0.5, undefined)], introduced: [entry('circulation:n', 'circulation', undefined, 0.2)], worsened: [entry('floor:w|i1', 'floor', 0.1, 0.3)],
+      preexisting: [entry('floor:p|i0', 'floor', 0.2, 0.2)], tradeOff: { resolved: ['a'], introducedOrWorsened: ['b', 'c'] }, unmeasured: ['circulation'], status: 'fail' });
+    await mount(); await generate(withAlt(policy('pass', { advisory: adv })));
+    expect(q('alt-resolved-0')!.textContent).toContain('Resolved shortcomings (improvements): 1');
+    expect(q('alt-introduced-0')!.textContent).toContain('trade-off, not an improvement');
+    expect(q('alt-worsened-0')!.textContent).toContain('trade-off, not an improvement');
+    expect(q('alt-advisory-tradeoff-0')!.textContent).toBe('Trade-off: 1 resolved, 2 new or worsened.');
+    expect(q('alt-shortcomings-0')!.textContent).toContain('Unchanged pre-existing shortcomings: 1');
+    expect(q('alt-shortcomings-0')!.textContent).toContain('not resolved');
+    expect(q('alt-advisory-unmeasured-0')!.textContent).toContain('Circulation analysis');
+    const text = q('alt-panel')!.textContent!;
+    expect(text.toLowerCase()).not.toMatch(/better|satisfied/);
+    expect(text).not.toContain('raw.rule'); expect(text).not.toMatch(/floor:|circulation:/);
+  });
+  it.each(['fail', 'uncertain', 'contradictory'] as const)('a hard-%s candidate shows a blocked diagnostic state and no approve button, even if the server said applicable', async (status) => {
+    await mount();
+    await generate(withAlt(policy(status, { contradictions: status === 'contradictory' ? [{ kind: 'protected_object_in_protected_region', itemId: 'i0', regionId: 'r-raw' }] : [],
+      routes: status === 'uncertain' ? [{ verdict: 'uncertain', widthM: 0.9, door: 'd-raw', item: 'i0', pinch: { atX: 1, atZ: 1, clearanceM: 0.62 } }] : [],
+      ...(status === 'uncertain' ? { routesTotal: 1, routesUncertain: 1 } : {}) }), true));
+    expect(q('alt-blocked-0')!.textContent).toMatch(/^Blocked: /);
+    expect(q('alt-approve')).toBeNull();
+    const text = q('alt-panel')!.textContent!;
+    expect(text).not.toMatch(/requiredCirculation|protectedRegions|r-raw|d-raw|_/);
+    if (status === 'contradictory') expect(q('alt-contradictions-0')!.textContent).toContain('protected and stays in place');
+    if (status === 'uncertain') { expect(q('alt-routes-0')!.textContent).toContain('undecided'); expect(q('alt-routes-0')!.textContent).toContain('62 cm'); }
+    expect(apiMock).toHaveBeenCalledTimes(1);
+  });
+  it('the routes line uses the untruncated totals and "+N more" shows when the bad list is cut', async () => {
+    const routes = Array.from({ length: 8 }, (_, i) => ({ verdict: 'fail' as const, widthM: 0.9, door: 'd', item: `i${i}` }));
+    await mount(); await generate(withAlt(policy('fail', { routes, routesTotal: 60, routesFailing: 9, routesUncertain: 1, routesTruncated: true })));
+    expect(q('alt-routes-0')!.textContent).toContain('50 of 60 clear');
+    expect(q('alt-routes-more-0')!.textContent).toBe('+4 more');
+  });
+  it('hard pass but advisory fail (not verified) is blocked with an explanation, no approve, no improvement label or suggestion text', async () => {
+    const v = withAlt(policy('pass', { advisory: advisory({ status: 'fail', resolved: [entry('floor:r|i0', 'floor', 0.5)], introduced: [entry('circulation:n', 'circulation', undefined, 0.2)] }) }));
+    v.alternatives[0]!.verification = { ...verification(0), verified: false };
+    await mount(); await generate(v);
+    expect(q('alt-blocked-0')!.textContent).toContain('advisory shortcoming');
+    expect(q('alt-approve')).toBeNull();
+    expect(q('alt-kind-0')!.textContent).toBe('Diagnostic only');
+    const t = q('alt-details-0')!.parentElement!.textContent!;
+    expect(t).not.toContain('en text 0'); expect(t).not.toContain('Measured improvement'); expect(q('alt-improvements-0')).toBeNull(); expect(q('alt-resolved-0')).toBeNull();
+  });
+  it('advisory titles use the counts and a truncation notice shows when the list was cut', async () => {
+    const adv = advisory({ introduced: [entry('circulation:n', 'circulation', undefined, 0.2)] });
+    adv.counts.introduced = 40; adv.truncated = true;
+    await mount(); await generate(withAlt(policy('pass', { advisory: adv })));
+    expect(q('alt-introduced-0')!.textContent).toContain('New shortcomings (trade-off, not an improvement): 40');
+    expect(q('alt-introduced-0-more')!.textContent).toBe('Showing 1 of 40');
+  });
+  it('the store refuses to approve a candidate whose hard status is not a pass', async () => {
+    await mount(); await generate(withAlt(policy('uncertain'), true));
+    await act(async () => { await useAlternativesStore.getState().approve(qc); });
+    expect(apiMock).toHaveBeenCalledTimes(1);
+  });
+  it('the reference shows its hard status and pre-existing count without calling anything satisfied', async () => {
+    const v = withAlt(policy()); v.reference = { ...v.reference, ...policy('fail', { advisory: advisory({ preexisting: [entry('floor:p|i0')], unmeasured: ['floors'] }) }) };
+    await mount(); await generate(v);
+    const t = q('alt-reference')!.textContent!;
+    expect(t).toContain('Hard safety checks: failing'); expect(t).toContain('Current layout: 1 pre-existing shortcomings'); expect(t).toContain('Floor-space analysis');
+    expect(t).not.toMatch(/satisfied|recommended|better|verified/i); expect(q('alt-blocked-ref')).toBeNull();
+  });
+  it('every new string exists in English and Turkish and Turkish reads natural (diacritics kept)', () => {
+    const a = en.editor.alternatives as Record<string, any>; const b = tr.editor.alternatives as Record<string, any>;
+    expect(b.currentShortcomings).toBe('Mevcut yerleşim: önceden var olan {{n}} eksik');
+    expect(b.hard.blocked.contradictory).toContain('çelişiyor'); expect(b.advisory.tradeoffNote).toContain('kazanç değildir');
+    expect(a.hard.status.contradictory).toBe('contradictory instructions');
   });
 });
 

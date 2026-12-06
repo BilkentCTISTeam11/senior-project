@@ -13,6 +13,7 @@ import { canonicalJson } from '../propose/input-hash';
 import { unreachableOpeningIdsOf } from '../propose/plan-proposal';
 import { finalPhysicalSafetyGate, finalSaveGate } from '../propose/save-gate';
 import type { PooledLayoutRunner } from '../propose/solver-runner';
+import { LAYOUT_ALTERNATIVES_POLICY } from './layout-alternatives.verify-task';
 import { LAYOUT_ALTERNATIVES_APPLY_GATE, LAYOUT_ALTERNATIVES_RUNNER, type AlternativesApplyGate } from './layout-alternatives.gate';
 import { isLayoutPresetId, isLayoutProfileId, LAYOUT_PRESETS, layoutProfile, type LayoutPresetId, type LayoutProfileId } from './layout-alternatives.presets';
 
@@ -32,13 +33,33 @@ type StoredCandidate = LayoutAlternativesResult['alternatives'][number] & { scen
 interface StoredCandidates { digest: string; list: StoredCandidate[] }
 type ApiTimings = { loadMs: number; runMs: number; persistMs: number; totalMs: number };
 
+type Verification = LayoutAlternativesResult['reference']['verification'];
+/** Payload bounds of the policy summary (the engine itself is bounded by doors x seats and the advisory issue count; these are hard stops). */
+const MAX_ROUTES = 48, MAX_ADVISORY = 32, MAX_CONTRADICTIONS = 16, MAX_HARD_IDS = 16;
+/** One required route as shown to a person: the verdict and the width it was judged at; the pinch is a diagnostic only (never a verdict). */
+export interface RouteView { verdict: 'pass' | 'fail' | 'uncertain'; widthM: number; door: string; item: string; bandM?: readonly [number, number]; reason?: string; pinch?: { atX: number; atZ: number; clearanceM: number } }
+export interface AdvisoryEntryView { id: string; kind: 'floor' | 'circulation'; ruleId: string; unit: string; baseline?: number; candidate?: number }
+/** The s4.5 policy summary of one layout (a candidate or the current reference). */
+export interface PolicyView {
+  hard: { status: 'pass' | 'fail' | 'uncertain' | 'contradictory'; failed: string[]; uncertain: string[]; contradictory: string[] };
+  advisory: { status: 'pass' | 'fail' | 'unmeasured'; preexisting: AdvisoryEntryView[]; resolved: AdvisoryEntryView[]; introduced: AdvisoryEntryView[]; worsened: AdvisoryEntryView[];
+    tradeOff: { resolved: string[]; introducedOrWorsened: string[] } | null; unmeasured: string[]; counts: { preexisting: number; resolved: number; introduced: number; worsened: number };
+    /** True when any entry list above was cut at the bound (the counts stay complete). */
+    truncated: boolean };
+  contradictions: { kind: string; itemId: string; regionId: string }[];
+  routes: RouteView[];
+  routesTruncated: boolean;
+  /** Untruncated route counts (the list above puts failing and undecided routes first, then clear ones, and is cut at the bound). */
+  routesTotal: number; routesFailing: number; routesUncertain: number;
+}
+
 export interface LayoutAlternativesView {
   /** null when nothing was stored (no alternative was found: nothing is persisted and no earlier proposal is superseded). */
   proposalId: string | null; designId: string; baseVersion: number; status: string; preset: string; profile: unknown; applyGate: AlternativesApplyGate;
   /** False while the apply gate is blocked or the proposal is no longer open. */
   applicable: boolean;
-  reference: LayoutAlternativesResult['reference'] & { applicable: false };
-  alternatives: (StoredCandidate & { applicable: boolean })[];
+  reference: Omit<LayoutAlternativesResult['reference'], 'verification'> & { applicable: false; verification: Omit<Verification, 'hard' | 'advisory' | 'contradictions' | 'routes'> } & PolicyView;
+  alternatives: (Omit<StoredCandidate, 'verification'> & { verification: Omit<Verification, 'hard' | 'advisory' | 'contradictions' | 'routes'>; applicable: boolean } & PolicyView)[];
   pipelineStatus: string;
   rejected: unknown; diagnostics: unknown; knowledge: unknown; missingEvidence: unknown; timings: unknown; apiTimings: unknown; inline: boolean;
   acceptedCandidateId: string | null; acceptedVersion: number | null; undoneVersion: number | null;
@@ -85,6 +106,8 @@ export class LayoutAlternativesService {
     const input: LayoutAlternativesInput = {
       room: ctx.room, roomId: design.roomId, products: ctx.products, baseline: ctx.scene, constraints, mode: 'absolute',
       ...(loaded ? { profile: loaded.profile } : {}), catalogueTagsAvailable: false, budget: { deadlineMs: 8_000 },
+      // the server sets the policy (never the client): hard / advisory split, analytic routes, contradictions; the reference is verified under it too
+      verifyOptions: { policy: LAYOUT_ALTERNATIVES_POLICY },
     };
     const t1 = Date.now();
     const { result, inline } = await this.runner.alternatives(input);
@@ -174,9 +197,13 @@ export class LayoutAlternativesService {
     const { result: report } = await this.runner.verify({
       room: ctx.room, roomId: design.roomId, products: ctx.products, baseline: ctx.scene, constraints, candidate: { id: candidateId, scene: candidate.scene, baseRevision: constraints.baseRevision },
     });
-    if (!report.verified || report.sceneHash !== candidate.sceneHash || report.verificationHash !== candidate.verification.verificationHash) {
+    // s4.5: applicable only when the hard checks pass (an uncertain or contradictory outcome never is) AND the advisory no-regression check passes.
+    // A candidate stored under another policy (s4.4) hashes differently, so it is refused here as well (mismatch: 'verification-hash').
+    if (!report.verified || report.hardStatus !== 'pass' || report.sceneHash !== candidate.sceneHash || report.verificationHash !== candidate.verification.verificationHash) {
       throw err(422, 'ALT_UNSAFE', 'The alternative no longer passes verification.', {
-        failedChecks: [...report.failed, ...report.unmeasurable], ...(report.verified ? { mismatch: 'verification-hash' } : {}),
+        failedChecks: [...report.failed, ...report.unmeasurable], hardStatus: report.hardStatus,
+        ...(report.contradictions.length ? { contradictions: report.contradictions.slice(0, MAX_CONTRADICTIONS) } : {}),
+        ...(report.verified && report.hardStatus === 'pass' ? { mismatch: 'verification-hash' } : {}),
       });
     }
 
@@ -290,8 +317,10 @@ export class LayoutAlternativesService {
     const applicable = this.gate === 'open' && row.status === 'open' && row.id !== null;
     return {
       proposalId: row.id ?? null, designId: row.designId, baseVersion: row.baseVersion, status: row.id ? row.status : 'none', preset: row.preset, profile: row.profileRef ?? null, applyGate: this.gate, applicable,
-      reference: { ...(row.referenceJson as unknown as LayoutAlternativesResult['reference']), label: 'current', applicable: false },
-      alternatives: (stored?.list ?? []).map((c) => ({ ...c, applicable })),
+      reference: referenceView(row.referenceJson as unknown as LayoutAlternativesResult['reference']),
+      alternatives: (stored?.list ?? []).map((c) => ({ ...slimCandidate(c), ...policyViewOf(c.verification),
+        // never applicable unless the stored hard status is a pass (selection already drops the others; a stored s4.4 row has no hard block at all)
+        applicable: applicable && c.verification.verified === true && c.verification.hard?.status === 'pass' })),
       pipelineStatus: String(k.pipelineStatus ?? ''), rejected: k.rejected ?? {}, diagnostics: k.diagnostics ?? {}, knowledge: k.knowledge ?? {}, missingEvidence: k.missingEvidence ?? [],
       timings: k.timings ?? {}, apiTimings: api ?? null, inline: k.inline === true,
       acceptedCandidateId: row.acceptedCandidateId, acceptedVersion: row.acceptedVersion, undoneVersion: row.undoneVersion,
@@ -300,3 +329,40 @@ export class LayoutAlternativesService {
 }
 
 const layoutProfileOf = (id: LayoutProfileId | undefined, userId: string) => (id ? layoutProfile(id, userId) : undefined);
+
+const entryView = (e: { id: string; kind: 'floor' | 'circulation'; ruleId: string; unit: string; baseline?: number; candidate?: number }): AdvisoryEntryView =>
+  ({ id: e.id, kind: e.kind, ruleId: e.ruleId, unit: e.unit, ...(e.baseline !== undefined ? { baseline: e.baseline } : {}), ...(e.candidate !== undefined ? { candidate: e.candidate } : {}) });
+const r3 = (n: number): number => Math.round(n * 1000) / 1000;
+
+/** The bounded s4.5 policy summary of a stored verification. A verification without a hard block (stored under s4.4) reads as hard `uncertain`, never as a pass. */
+export function policyViewOf(v: Verification): PolicyView {
+  const hard = v.hard ?? { status: 'uncertain' as const, failed: [], uncertain: [], contradictory: [] };
+  const adv = v.advisory;
+  const rank = { fail: 0, uncertain: 1, pass: 2 } as const;
+  // failing and undecided routes first, so the bound never hides the ones that matter (stable within a verdict)
+  const routes = [...(v.routes ?? [])].map((r, i) => ({ r, i })).sort((a, b) => rank[a.r.verdict] - rank[b.r.verdict] || a.i - b.i).map((x) => x.r);
+  return {
+    hard: { status: hard.status, failed: hard.failed.slice(0, MAX_HARD_IDS), uncertain: hard.uncertain.slice(0, MAX_HARD_IDS), contradictory: hard.contradictory.slice(0, MAX_HARD_IDS) },
+    advisory: adv ? {
+      status: adv.status, preexisting: adv.preexisting.slice(0, MAX_ADVISORY).map(entryView), resolved: adv.resolved.slice(0, MAX_ADVISORY).map(entryView),
+      introduced: adv.introduced.slice(0, MAX_ADVISORY).map(entryView), worsened: adv.worsened.slice(0, MAX_ADVISORY).map(entryView),
+      tradeOff: adv.tradeOff ? { resolved: adv.tradeOff.resolved.slice(0, MAX_ADVISORY), introducedOrWorsened: adv.tradeOff.introducedOrWorsened.slice(0, MAX_ADVISORY) } : null,
+      unmeasured: adv.unmeasured.slice(0, MAX_ADVISORY),
+      counts: { preexisting: adv.preexisting.length, resolved: adv.resolved.length, introduced: adv.introduced.length, worsened: adv.worsened.length },
+      truncated: [adv.preexisting, adv.resolved, adv.introduced, adv.worsened].some((l) => l.length > MAX_ADVISORY),
+    } : { status: 'unmeasured', preexisting: [], resolved: [], introduced: [], worsened: [], tradeOff: null, unmeasured: ['advisory'], counts: { preexisting: 0, resolved: 0, introduced: 0, worsened: 0 }, truncated: false },
+    contradictions: (v.contradictions ?? []).slice(0, MAX_CONTRADICTIONS).map((c) => ({ kind: c.kind, itemId: c.itemId, regionId: c.regionId })),
+    routes: routes.slice(0, MAX_ROUTES).map((r): RouteView => ({ verdict: r.verdict, widthM: r3(r.widthM), door: r.doorId, item: r.itemId,
+      ...(r.bandM ? { bandM: [r3(r.bandM[0]), r3(r.bandM[1])] as const } : {}), ...(r.reason ? { reason: r.reason } : {}),
+      ...(r.pinch ? { pinch: { atX: r3(r.pinch.at[0]), atZ: r3(r.pinch.at[1]), clearanceM: r3(r.pinch.clearanceM) } } : {}) })),
+    routesTruncated: routes.length > MAX_ROUTES, routesTotal: routes.length,
+    routesFailing: routes.filter((r) => r.verdict === 'fail').length, routesUncertain: routes.filter((r) => r.verdict === 'uncertain').length,
+  };
+}
+const slimVerification = (v: Verification): Omit<Verification, 'hard' | 'advisory' | 'contradictions' | 'routes'> => {
+  const { hard: _h, advisory: _a, contradictions: _c, routes: _r, ...rest } = v;
+  return rest;
+};
+const slimCandidate = (c: StoredCandidate) => ({ ...c, verification: slimVerification(c.verification) });
+const referenceView = (ref: LayoutAlternativesResult['reference']): LayoutAlternativesView['reference'] =>
+  ({ ...ref, verification: slimVerification(ref.verification), label: 'current', applicable: false, ...policyViewOf(ref.verification) });

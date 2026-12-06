@@ -6391,12 +6391,16 @@
         "openingAccess": "Opening access",
         "mandatory": "Required items",
         "functionalFloors": "Functional floor space",
-        "circulation": "Circulation"
+        "circulation": "Circulation",
+        "requiredCirculation": "Required routes (door to seat and bed)",
+        "advisory": "Advisory shortcomings (no new or worse ones)",
+        "other": "Another check"
       },
       "outcome": {
         "pass": "ok",
         "fail": "issue present",
-        "unmeasurable": "could not be measured"
+        "unmeasurable": "could not be measured",
+        "contradictory": "contradictory instructions"
       },
       "profileChanged": "Profile {{id}} changed the selection.",
       "profileUnchanged": "Profile {{id}} did not change the selection.",
@@ -6437,7 +6441,59 @@
         "inconsistent_alternative": "The alternative is internally inconsistent.",
         "stale_revision": "It belongs to an older design revision.",
         "other": "No measured gain; the reason is not available."
-      }
+      },
+      "currentShortcomings": "Current layout: {{n}} pre-existing shortcomings",
+      "itemUnknown": "an item",
+      "advisoryKind": {
+        "floor": "Functional floor space",
+        "circulation": "Circulation"
+      },
+      "hard": {
+        "title": "Hard safety checks",
+        "status": {
+          "pass": "passed",
+          "fail": "failing",
+          "uncertain": "could not be decided",
+          "contradictory": "contradictory instructions"
+        },
+        "blocked": {
+          "fail": "Blocked: a hard safety or constraint check fails. This layout cannot be applied.",
+          "uncertain": "Blocked: a hard check could not be decided, so it is treated as not safe. This layout cannot be applied.",
+          "contradictory": "Blocked: two of the instructions contradict each other, so this layout cannot be judged or applied.",
+          "advisory": "Blocked: this layout adds or worsens an advisory shortcoming, or part of the analysis could not be measured, so it cannot be applied."
+        },
+        "contradiction": "{{item}} is protected and stays in place, but lies inside a protected region."
+      },
+      "routes": {
+        "title": "Door routes (diagnostic): {{ok}} of {{n}} clear",
+        "truncated": "(list shortened)",
+        "line": "To {{item}} at {{cm}} cm: {{verdict}}",
+        "pinch": "Narrowest point about {{cm}} cm (diagnostic only).",
+        "verdict": {
+          "pass": "clear",
+          "fail": "blocked",
+          "uncertain": "undecided"
+        },
+        "more": "+{{n}} more"
+      },
+      "advisory": {
+        "resolved": "Resolved shortcomings (improvements): {{n}}",
+        "introduced": "New shortcomings (trade-off, not an improvement): {{n}}",
+        "worsened": "Worsened shortcomings (trade-off, not an improvement): {{n}}",
+        "tradeoffNote": "This is the price of the arrangement, not a gain.",
+        "tradeoffLine": "Trade-off: {{a}} resolved, {{b}} new or worsened.",
+        "preexisting": "Unchanged pre-existing shortcomings: {{n}}",
+        "preexistingHint": "Still present, not resolved by this arrangement",
+        "unmeasured": "Not measured (cannot be judged)",
+        "part": {
+          "floors": "Floor-space analysis",
+          "circulation": "Circulation analysis",
+          "advisory": "Advisory analysis",
+          "other": "Part of the analysis"
+        },
+        "truncated": "Showing {{shown}} of {{total}}"
+      },
+      "diagnosticOnly": "Diagnostic only"
     }
   },
   "messages": {

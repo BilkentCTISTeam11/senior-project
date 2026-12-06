@@ -5,7 +5,8 @@ import { canonicalJson } from '../propose/input-hash';
 import { sceneDigestOf } from '../propose/action-plan';
 import { PooledLayoutRunner } from '../propose/solver-runner';
 import { BASE_SCENE, DESIGN_ID, makeWorld, OTHER_DESIGN_ID, OTHER_USER, poolStandIn, USER } from './__fixtures__/alternatives-world';
-import { LayoutAlternativesService, LAYOUT_PROPOSAL_KEEP_DECIDED } from './layout-alternatives.service';
+import { LayoutAlternativesService, LAYOUT_PROPOSAL_KEEP_DECIDED, policyViewOf } from './layout-alternatives.service';
+import { runVerifyTask } from './layout-alternatives.verify-task';
 
 const sha256 = (v: unknown) => createHash('sha256').update(canonicalJson(v)).digest('hex');
 const codeOf = (e: unknown) => ((e as { response?: { code?: string } }).response ?? {}).code;
@@ -285,4 +286,104 @@ describe('Phase B review fixes', () => {
     await w.service.reject(USER, DESIGN_ID, view.proposalId!);
     expect(calls).toBe(1);
   }, 60_000);
+});
+
+describe('S4.5 policy: hard / advisory summary, applicability and approve', () => {
+  it('exposes hard, advisory, contradictions and routes for every candidate and for the read-only reference, and lists only hard-pass candidates as applicable', async () => {
+    const { view } = await proposed('open');
+    for (const x of [view.reference, ...view.alternatives]) {
+      expect(['pass', 'fail', 'uncertain', 'contradictory']).toContain(x.hard.status);
+      expect(x.advisory).toMatchObject({ preexisting: expect.any(Array), resolved: expect.any(Array), introduced: expect.any(Array), worsened: expect.any(Array), unmeasured: expect.any(Array) });
+      expect(x.advisory).toHaveProperty('tradeOff');
+      expect(Array.isArray(x.contradictions)).toBe(true);
+      expect(Array.isArray(x.routes)).toBe(true);
+      expect(x.routes.length).toBeLessThanOrEqual(48);
+      // the nested verification no longer repeats the policy blocks
+      expect(x.verification).not.toHaveProperty('routes');
+      expect(x.verification).not.toHaveProperty('advisory');
+      for (const r of x.routes) expect(r).toMatchObject({ verdict: expect.stringMatching(/^(pass|fail|uncertain)$/), widthM: expect.any(Number), door: expect.any(String), item: expect.any(String) });
+    }
+    expect(view.reference).toMatchObject({ label: 'current', applicable: false, verification: { policy: 's4.5' } });
+    expect(view.alternatives.length).toBeGreaterThan(0);
+    for (const a of view.alternatives) {
+      expect(a.hard.status).toBe('pass');
+      expect(a.applicable).toBe(true);
+      expect(a.verification.policy).toBe('s4.5');
+      expect(a.advisory.introduced).toEqual([]);
+      expect(a.advisory.worsened).toEqual([]);
+    }
+  }, 60_000);
+
+  it('a candidate whose stored hard status is not a pass is never listed as applicable, whatever the gate', async () => {
+    for (const status of ['uncertain', 'contradictory', 'fail'] as const) {
+      const w = await proposed('open');
+      const row = w.prisma.rows[0] as Record<string, any>;
+      row.candidatesJson.list[0].verification.hard.status = status;
+      const view = await w.service.get(USER, DESIGN_ID, w.view.proposalId!);
+      expect(view.alternatives[0]!.hard.status, status).toBe(status);
+      expect(view.alternatives[0]!.applicable, status).toBe(false);
+    }
+  }, 120_000);
+
+  it('a candidate stored under the s4.4 policy (no hard block) is not applicable, and approve rejects it (verification hash mismatch, ALT_UNSAFE) without a write', async () => {
+    const inline = new PooledLayoutRunner({ workers: 0, timeoutMs: 20_000 });
+    const legacy = { workers: 1, alternatives: async (i: Parameters<typeof inline.alternatives>[0]) => ({ ...(await inline.alternatives({ ...i, verifyOptions: {} })), inline: false }),
+      verify: async (i: Parameters<typeof runVerifyTask>[0]) => ({ result: runVerifyTask(i), inline: false }) };
+    const w = makeWorld('open', legacy);
+    const view = await w.service.create(USER, DESIGN_ID, { preset: 'free' });
+    await inline.onModuleDestroy();
+    expect(view.alternatives.length).toBeGreaterThan(0);
+    for (const a of view.alternatives) { expect(a.verification.policy).toBeUndefined(); expect(a.applicable).toBe(false); }
+    const e = await rejection(w.service.approve(USER, DESIGN_ID, view.proposalId!, view.alternatives[0]!.candidateId));
+    expect(e.status).toBe(422);
+    expect(codeOf(e)).toBe('ALT_UNSAFE');
+    expect(w.designs.writes).toBe(0);
+  }, 90_000);
+
+  it.each(['uncertain', 'contradictory', 'fail'] as const)('approve is ALT_UNSAFE and writes nothing when the fresh verification is hard-%s, even if it reports verified with matching hashes', async (hardStatus) => {
+    const base = poolStandIn();
+    const w = makeWorld('open', { ...base, verify: async (i) => ({ result: { ...runVerifyTask(i), hardStatus, contradictions: hardStatus === 'contradictory' ? [{ itemId: 'sofa', regionId: 'r1' }] : [] }, inline: false }) });
+    const view = await w.service.create(USER, DESIGN_ID, { preset: 'free' });
+    const e = await rejection(w.service.approve(USER, DESIGN_ID, view.proposalId!, view.alternatives[0]!.candidateId));
+    expect(e.status).toBe(422);
+    expect(codeOf(e)).toBe('ALT_UNSAFE');
+    expect(e.response?.details).toMatchObject({ hardStatus });
+    expect(w.designs.writes).toBe(0);
+    expect(w.prisma.rows[0]!.status).toBe('open');
+  }, 90_000);
+
+  it('approve re-verifies under s4.5: hard pass, a matching verification hash and the advisory counts of the stored alternative', async () => {
+    const base = poolStandIn();
+    const seen: ReturnType<typeof runVerifyTask>[] = [];
+    const w = makeWorld('open', { ...base, verify: async (i) => { const result = runVerifyTask(i); seen.push(result); return { result, inline: false }; } });
+    const view = await w.service.create(USER, DESIGN_ID, { preset: 'free' });
+    const alt = view.alternatives[0]!;
+    await w.service.approve(USER, DESIGN_ID, view.proposalId!, alt.candidateId);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ verified: true, hardStatus: 'pass', verificationHash: alt.verification.verificationHash, contradictions: [], advisory: { status: 'pass', introduced: 0, worsened: 0 } });
+    expect(seen[0]!.advisory.preexisting).toBe(alt.advisory.counts.preexisting);
+  }, 60_000);
+
+  it('policyViewOf bounds its output and reads a verification without a hard block as uncertain, never as a pass', () => {
+    const empty = policyViewOf({ checks: [] } as never);
+    expect(empty.hard.status).toBe('uncertain');
+    expect(empty.advisory.status).toBe('unmeasured');
+    const routes = Array.from({ length: 80 }, (_, i) => ({ key: `k${i}`, doorId: 'd', itemId: `i${i}`, widthM: 0.9, verdict: 'pass' as const }));
+    const v = policyViewOf({ hard: { status: 'pass', failed: [], uncertain: [], contradictory: [] }, routes } as never);
+    expect(v.routes).toHaveLength(48);
+    expect(v.routesTruncated).toBe(true);
+  });
+
+  it('policyViewOf puts failing and undecided routes first before the cut, reports untruncated totals, and bounds the hard id lists', () => {
+    const routes = Array.from({ length: 80 }, (_, i) => ({ key: `k${i}`, doorId: 'd', itemId: `i${i}`, widthM: 0.9, verdict: i >= 70 ? 'fail' as const : i >= 60 ? 'uncertain' as const : 'pass' as const }));
+    const ids = Array.from({ length: 40 }, (_, i) => `c${i}`);
+    const v = policyViewOf({ hard: { status: 'fail', failed: ids, uncertain: ids, contradictory: ids }, routes } as never);
+    expect(v.routes).toHaveLength(48);
+    expect(v.routes.slice(0, 10).every((r) => r.verdict === 'fail')).toBe(true);
+    expect(v.routes.slice(10, 20).every((r) => r.verdict === 'uncertain')).toBe(true);
+    expect(v).toMatchObject({ routesTotal: 80, routesFailing: 10, routesUncertain: 10, routesTruncated: true });
+    expect(v.hard.failed).toHaveLength(16);
+    expect(v.hard.uncertain).toHaveLength(16);
+    expect(v.hard.contradictory).toHaveLength(16);
+  });
 });

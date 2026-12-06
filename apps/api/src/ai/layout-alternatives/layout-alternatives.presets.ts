@@ -32,6 +32,8 @@ function build(input: PresetInput, scopeOf: (i: PlacedItem, slug: string) => boo
   const travelling = new Set(scene.items.filter((i) => (i.parentItemId && hosts.has(i.parentItemId)) || (i.slot && hosts.has(i.slot.hostItemId))).map((i) => i.id));
   const movable = [...hosts].sort();
   const protectedObjectIds = scene.items.map((i) => i.id).filter((id) => !hosts.has(id) && !travelling.has(id)).sort();
+  // `requiredRoutes` is deliberately ABSENT for every preset: the verifier then applies the default A1 rule (every door must reach every seat and
+  // bed at the required width). None of these presets narrows or widens that rule; a preset that needs specific routes must set it explicitly.
   const constraints: CandidateConstraints = {
     source: 'server', baseRevision: String(input.baseVersion), baselineFingerprint: poseHashOf(scene), protectedObjectIds, protectedRegions: [],
     movementScopeIds: movable, mandatory: movable.map((itemId) => ({ id: `present:${itemId}`, kind: 'present' as const, itemId })),

@@ -15,10 +15,11 @@ const fixturePath = process.env.S45_FIXTURE; const origin = process.env.E2E_BASE
 
 type Fixture = { owner: { id: string; email: string; password: string }; other: { id: string; email: string; password: string };
   designs: Record<'living' | 'dense', { roomId: string; designId: string; scene: SceneDocument }> };
-type Cand = { candidateId: string; scene: SceneDocument; applicable: boolean; verification: { verified: boolean; failed: string[]; unmeasurable: string[]; preexistingIssues: number };
+type Adv = { counts: { preexisting: number }; preexisting: unknown[]; introduced: unknown[]; worsened: unknown[] };
+type Cand = { candidateId: string; scene: SceneDocument; applicable: boolean; hard: { status: string }; advisory: Adv; routes: unknown[]; contradictions: unknown[]; verification: { verified: boolean; failed: string[]; unmeasurable: string[]; preexistingIssues: number };
   suggestion: { kind: string; missingEvidence: string[] } };
 type View = { proposalId: string | null; baseVersion: number; status: string; applyGate: 'open' | 'blocked'; applicable: boolean; pipelineStatus: string;
-  reference: { applicable: boolean; verification: { preexistingIssues: number; checks: { id: string; outcome: string }[] } }; alternatives: Cand[] };
+  reference: { applicable: boolean; hard: { status: string }; advisory: Adv; routes: unknown[]; contradictions: unknown[]; verification: { preexistingIssues: number; checks: { id: string; outcome: string }[] } }; alternatives: Cand[] };
 
 test.use({ channel: 'chrome', launchOptions: { args: ['--enable-webgl', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }, viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce' });
 
@@ -103,7 +104,7 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
 
   // ---- step 2: every presented candidate verified ----
   const fetched = (await (await page.request.get(`${base(living.designId)}/ai/layout-alternatives/${view.proposalId}`, { headers: hdr(token) })).json()) as View;
-  check('2 every candidate verified by the server report, no failed check', view.alternatives.every((a) => a.verification.verified && a.verification.failed.length === 0), view.alternatives.map((a) => a.verification));
+  check('2 every candidate verified by the server report (s4.5 hard pass), no failed check', view.alternatives.every((a) => a.verification.verified && a.hard.status === 'pass' && a.verification.failed.length === 0), view.alternatives.map((a) => a.verification));
   check('2 reference is never applicable', view.reference.applicable === false && fetched.alternatives.length === view.alternatives.length);
   check('2 every option carries a server kind', view.alternatives.every((a) => ['objective_improvement', 'preference_recommendation', 'no_measured_gain'].includes(a.suggestion.kind)));
   await evidence('verified', { fetched }, living.designId);
@@ -221,13 +222,12 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
   // ---- step 13: pre-existing shortcomings disclosed, never "satisfied" ----
   await page.goto(`/editor/${living.designId}`); await expect(page.getByTestId('editor')).toBeVisible(); await openPanelAgain(page);
   const g13 = await uiGenerate('free');
-  const refText = (await page.getByTestId('alt-reference').innerText()); const n = g13.body.reference.verification.preexistingIssues;
-  check('13 reference discloses the server count and never says verified/recommended/satisfied', refText.includes(`Disclosed pre-existing shortcomings: ${n}`) && !/verified|recommended|satisfied|better/i.test(refText), { n, refText });
-  const unmeasured = g13.body.reference.verification.checks.filter((c) => c.outcome !== 'pass');
-  check('13 every non-pass reference check is listed as a bullet', (await page.getByTestId('alt-reference').locator('li').count()) === unmeasured.length, unmeasured);
+  const refText = (await page.getByTestId('alt-reference').innerText()); const n = g13.body.reference.advisory.counts.preexisting;
+  check('13 reference discloses the server count of pre-existing shortcomings and never says verified/recommended/satisfied', refText.includes(`Current layout: ${n} pre-existing shortcomings`) && !/verified|recommended|satisfied|better/i.test(refText), { n, refText });
+  check('13 reference shows its s4.5 hard status and every pre-existing advisory entry as a bullet', refText.includes('Hard safety checks:') && (await page.getByTestId('alt-reference-preexisting').locator('li').count()) === g13.body.reference.advisory.preexisting.length, g13.body.reference.hard);
   for (let i = 0; i < g13.body.alternatives.length; i++) {
     const t = await page.getByTestId(`alt-shortcomings-${i}`).innerText();
-    check(`13 option ${i}: shortcomings count disclosed, no "satisfied"`, t.includes(`Disclosed pre-existing shortcomings: ${g13.body.alternatives[i]!.verification.preexistingIssues}`) && !/satisfied/i.test(t));
+    check(`13 option ${i}: hard pass, unchanged shortcomings disclosed, no "satisfied", no approve for a non-pass hard status`, g13.body.alternatives[i]!.hard.status === 'pass' && t.includes(`Unchanged pre-existing shortcomings: ${g13.body.alternatives[i]!.advisory.counts.preexisting}`) && !/satisfied/i.test(t));
     if (g13.body.alternatives[i]!.suggestion.missingEvidence.includes('appearance:catalogue_tags_unavailable')) check(`13 option ${i}: appearance evidence gap disclosed`, (await page.getByTestId(`alt-missing-${i}`).innerText()).includes('catalogue tags unavailable'));
   }
   await evidence('shortcomings', g13.body, living.designId);

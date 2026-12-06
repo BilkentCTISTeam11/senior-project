@@ -6384,16 +6384,20 @@
         "openingAccess": "Açıklık erişimi",
         "mandatory": "Zorunlu eşyalar",
         "functionalFloors": "İşlevsel zemin alanı",
-        "circulation": "Dolaşım"
+        "circulation": "Dolaşım",
+        "requiredCirculation": "Zorunlu güzergâhlar (kapıdan oturma ve yatak alanına)",
+        "advisory": "Tavsiye niteliğindeki eksikler (yeni veya kötüleşen olmamalı)",
+        "other": "Başka bir kontrol"
       },
       "outcome": {
         "pass": "tamam",
         "fail": "sorun var",
-        "unmeasurable": "ölçülemedi"
+        "unmeasurable": "ölçülemedi",
+        "contradictory": "çelişen talimatlar"
       },
       "profileChanged": "{{id}} profili seçimi değiştirdi.",
       "profileUnchanged": "{{id}} profili seçimi değiştirmedi.",
-      "blocked": "Salt okunur tanılama — uygulama engelli: yerleşim kuralları incelenirken alternatiflerin uygulanması kapalıdır.",
+      "blocked": "Salt okunur, bilgi amaçlı gösterim — uygulama engelli: yerleşim kuralları incelenirken alternatiflerin uygulanması kapalıdır.",
       "approve": "Onayla ve uygula",
       "reject": "Reddet",
       "undo": "Geri al (sunucu)",
@@ -6430,7 +6434,59 @@
         "inconsistent_alternative": "Alternatif kendi içinde tutarsız.",
         "stale_revision": "Tasarımın daha eski bir sürümüne ait.",
         "other": "Ölçülmüş kazanç yok; neden bilinmiyor."
-      }
+      },
+      "currentShortcomings": "Mevcut yerleşim: önceden var olan {{n}} eksik",
+      "itemUnknown": "bir eşya",
+      "advisoryKind": {
+        "floor": "İşlevsel zemin alanı",
+        "circulation": "Dolaşım"
+      },
+      "hard": {
+        "title": "Zorunlu güvenlik kontrolleri",
+        "status": {
+          "pass": "geçti",
+          "fail": "başarısız",
+          "uncertain": "karara bağlanamadı",
+          "contradictory": "çelişen talimatlar"
+        },
+        "blocked": {
+          "fail": "Engellendi: zorunlu bir güvenlik veya kısıt kontrolü başarısız. Bu yerleşim uygulanamaz.",
+          "uncertain": "Engellendi: zorunlu bir kontrol karara bağlanamadı, bu yüzden güvenli sayılmıyor. Bu yerleşim uygulanamaz.",
+          "contradictory": "Engellendi: talimatlardan ikisi birbiriyle çelişiyor; bu yerleşim değerlendirilemez ve uygulanamaz.",
+          "advisory": "Engellendi: bu yerleşim tavsiye niteliğindeki bir eksiği artırıyor veya yeni bir eksik ekliyor ya da analizin bir kısmı ölçülemedi; bu yüzden uygulanamaz."
+        },
+        "contradiction": "{{item}} korunuyor ve yerinde duruyor, ancak korunan bir bölgenin içinde."
+      },
+      "routes": {
+        "title": "Kapı güzergâhları (bilgi amaçlı): {{n}} güzergâhtan {{ok}} tanesi açık",
+        "truncated": "(liste kısaltıldı)",
+        "line": "{{item}} için {{cm}} cm genişlikte: {{verdict}}",
+        "pinch": "En dar nokta yaklaşık {{cm}} cm (yalnızca bilgi amaçlı).",
+        "verdict": {
+          "pass": "açık",
+          "fail": "kapalı",
+          "uncertain": "belirsiz"
+        },
+        "more": "+{{n}} tane daha"
+      },
+      "advisory": {
+        "resolved": "Giderilen eksikler (iyileşmeler): {{n}}",
+        "introduced": "Yeni ortaya çıkan eksikler (ödünleşim, iyileşme değil): {{n}}",
+        "worsened": "Kötüleşen eksikler (ödünleşim, iyileşme değil): {{n}}",
+        "tradeoffNote": "Bu, düzenin bedelidir; bir kazanç değildir.",
+        "tradeoffLine": "Ödünleşim: {{a}} eksik giderildi, {{b}} eksik yeni ortaya çıktı veya kötüleşti.",
+        "preexisting": "Değişmeyen, önceden var olan eksikler: {{n}}",
+        "preexistingHint": "Hâlâ sürüyor, bu düzenle giderilmedi",
+        "unmeasured": "Ölçülemeyenler (değerlendirilemedi)",
+        "part": {
+          "floors": "Zemin alanı analizi",
+          "circulation": "Dolaşım analizi",
+          "advisory": "Tavsiye niteliğindeki eksiklerin analizi",
+          "other": "Analizin bir bölümü"
+        },
+        "truncated": "{{total}} kaydın {{shown}} tanesi gösteriliyor"
+      },
+      "diagnosticOnly": "Yalnızca bilgi amaçlı"
     }
   },
   "messages": {

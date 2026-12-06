@@ -80,7 +80,7 @@ export const useAlternativesStore = create<AltState>()((set, get) => {
     approve: async (qc) => {
       const { view, selected, busy, designId } = get();
       const alt = selected === null ? undefined : view?.alternatives[selected];
-      if (busy || !view?.proposalId || !alt || !alt.applicable || !designId) return;
+      if (busy || !view?.proposalId || !alt || !alt.applicable || alt.hard.status !== 'pass' || !designId) return;
       set({ busy: true, error: null });
       try {
         const result = await approveAlternative(designId, view.proposalId, alt.candidateId);

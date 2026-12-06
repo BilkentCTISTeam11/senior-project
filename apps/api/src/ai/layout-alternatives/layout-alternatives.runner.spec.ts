@@ -3,13 +3,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { PooledLayoutRunner } from '../propose/solver-runner';
 import { BASE_SCENE, PRODUCTS, ROOM, ROOM_ID } from './__fixtures__/alternatives-world';
 import { LAYOUT_PRESETS } from './layout-alternatives.presets';
-import { runVerifyTask } from './layout-alternatives.verify-task';
+import { LAYOUT_ALTERNATIVES_POLICY, runVerifyTask } from './layout-alternatives.verify-task';
 
 const runners: PooledLayoutRunner[] = [];
 afterEach(async () => { await Promise.all(runners.splice(0).map((r) => r.onModuleDestroy())); });
 const stable = (r: LayoutAlternativesResult) => JSON.stringify({ ...r, timings: undefined, alternatives: r.alternatives.map((a) => ({ ...a, timings: undefined })) });
 const input = (): LayoutAlternativesInput => ({
-  room: ROOM, roomId: ROOM_ID, products: PRODUCTS, baseline: BASE_SCENE, catalogueTagsAvailable: false, budget: { deadlineMs: 15_000 },
+  room: ROOM, roomId: ROOM_ID, products: PRODUCTS, baseline: BASE_SCENE, catalogueTagsAvailable: false, budget: { deadlineMs: 15_000 }, verifyOptions: { policy: LAYOUT_ALTERNATIVES_POLICY },
   constraints: LAYOUT_PRESETS.free({ baseVersion: 3, scene: BASE_SCENE, products: PRODUCTS }).constraints,
 });
 
