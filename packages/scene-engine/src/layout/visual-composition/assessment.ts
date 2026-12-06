@@ -1,5 +1,6 @@
 import type { RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { effectiveRoom } from '../../effectiveRoom';
+import { itemDims } from '../../itemDims';
 import { polygonArea } from '../../polygon';
 import type { ProductDims } from '../../validation';
 import { analyzeFunctionalZoning } from '../functional-zoning/analysis';
@@ -97,8 +98,19 @@ export class VisualCompositionCache {
 }
 
 const lex = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
-const sceneKey = (input: VisualCompositionInput, extra = ''): string =>
-  hashOf([poseHashOf(input.scene), input.graph.hash, K.hash, extra]);
+/**
+ * Everything a result can depend on: pose, graph, knowledge, the whole room (polygon, openings, structures, captured objects, raised
+ * areas), every scene field except the items (design zones, finishes), and per item the resolved size, params, config and variant.
+ */
+const sceneKey = (input: VisualCompositionInput, extra = ''): string => {
+  const { items, ...sceneRest } = input.scene;
+  return hashOf([poseHashOf(input.scene), input.graph.hash, K.hash, extra, input.room, sceneRest,
+    items.map((i) => { const d = itemDims(i, input.products); return [i.id, d ? [d.width, d.depth, d.height, d.categorySlug ?? null, d.anchorType] : null, i.params ?? null, i.config ?? null, i.variantId ?? null]; })]);
+};
+const deepFreeze = <T>(value: T): T => {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) { Object.freeze(value); for (const v of Object.values(value)) deepFreeze(v); }
+  return value;
+};
 
 type Draft = Pick<VisualObservation, 'id' | 'status' | 'measurements' | 'evidenceStatus'> & Partial<Omit<VisualObservation, 'version' | 'dimension' | 'explanation' | 'scope'>> & {
   zoneIds?: readonly string[]; groupIds?: readonly string[];
@@ -135,7 +147,8 @@ export function assessVisualComposition(input: VisualCompositionInput, cache?: V
       ...(d.band ? { band: d.band } : {}), limitations: [...(d.limitations ?? [])].sort(lex),
     };
     out.push({ ...row, explanation: describeObservation({ id: d.id, status: d.status, measurements: d.measurements, ...(d.reason ? { reason: d.reason } : {}),
-      ...(d.band ? { band: d.band } : {}), ...(d.preference ? { preference: d.preference.intent } : {}) }) });
+      ...(d.band ? { band: d.band } : {}), ...(d.preference ? { preference: d.preference.intent } : {}),
+      evidenceStatus: d.evidenceStatus, ...(d.reference ? { referenceKind: d.reference.kind } : {}) }) });
   };
 
   const zonesOf = (g: FunctionalZoneGroup) => hierarchy.activityZones.filter((z) => z.groupIds.includes(g.id));
@@ -173,7 +186,6 @@ export function assessVisualComposition(input: VisualCompositionInput, cache?: V
   // ---- group level ------------------------------------------------------------------------------------------------------------
   const groups = [...hierarchy.groups].sort((a, b) => lex(a.id, b.id));
   const focalGroups: { g: FunctionalZoneGroup; focal: Piece }[] = [];
-  let pairSeen = false;
   for (const g of groups) {
     const anchors = g.anchorIds.flatMap((id) => byId.get(id) ?? []);
     const members = g.memberIds.flatMap((id) => byId.get(id) ?? []);
@@ -182,6 +194,14 @@ export function assessVisualComposition(input: VisualCompositionInput, cache?: V
     const anchor = anchors[0];
     const focalPiece = g.focalId ? pieces.get(g.focalId) : undefined;
     const focalBody = g.focalId ? byId.get(g.focalId) : undefined;
+    const lacking = [...g.anchorIds, ...g.memberIds].filter((id) => missing.includes(id));
+    if (lacking.length) {
+      const ids = [...g.anchorIds, ...g.memberIds];
+      const rules: VisualRuleId[] = ['vc:cohesion.group', 'vc:weight.distribution', 'vc:proportion.scale', ...(g.kind === 'sleeping' || prefs?.balance?.[g.id] ? ['vc:balance.symmetry' as const] : [])];
+      for (const id of rules) push({ ...common, id, status: 'unmeasurable', itemIds: ids, measurements: [], evidenceStatus: 'unavailable', reason: 'missing_dimensions',
+        confidence: 'low', limitations: ['group_member_without_geometry'] });
+      continue;
+    }
     if (!anchor || all.length < 2) continue;
 
     const co = cohesionOf(anchors, members);
@@ -208,12 +228,12 @@ export function assessVisualComposition(input: VisualCompositionInput, cache?: V
         ...(centred ? { preference: { intent: 'centred', basis: 'caller' as const }, band: outside ? 'outside' as const : 'inside' as const,
           reference: { kind: 'renoda_provisional' as const, path: 'visual-v1.provisional.centredLateralMax', value: K.provisional.centredLateralMax.value } } : {}),
         ...(w.volumeM3 === undefined ? { reason: 'volume_unmeasurable' as const, confidence: 'low' as const } : {}),
-        limitations: ['proxy_not_mass', 'axis_is_anchor_facing', ...(focalBody ? [] : ['no_focal_axis_origin_is_anchor'])] });
+        limitations: ['proxy_not_mass', 'axis_is_anchor_facing', ...(w.volumeM3 === undefined ? ['volume_unmeasurable'] : []), ...(focalBody ? [] : ['no_focal_axis_origin_is_anchor'])] });
     }
 
     const prop = proportionOf(anchor, members);
     if (prop.length) push({ ...common, id: 'vc:proportion.scale', status: 'observed', itemIds: all.map((b) => b.id), evidenceStatus: 'objective',
-      measurements: prop.slice(0, 8).flatMap((p) => [{ name: `lengthRatio:${p.id}`, value: p.lengthRatio, unit: 'ratio' as const }, { name: `areaRatio:${p.id}`, value: p.areaRatio, unit: 'ratio' as const }]),
+      measurements: prop.flatMap((p) => [{ name: `lengthRatio:${p.id}`, value: p.lengthRatio, unit: 'ratio' as const }, { name: `areaRatio:${p.id}`, value: p.areaRatio, unit: 'ratio' as const }]),
       limitations: ['no_standard_limit'] });
 
     if (focalPiece && g.kind === 'seating') focalGroups.push({ g, focal: focalPiece });
@@ -221,13 +241,17 @@ export function assessVisualComposition(input: VisualCompositionInput, cache?: V
     // balance
     const preference = prefs?.balance?.[g.id];
     const side = new Map<string, -1 | 0 | 1>(members.map((m) => [m.id, sideOfAnchor(anchor, m)]));
+    // Role-pattern symmetry is the registry bedside pattern only (sleeping group with bedside supports); any other mirror pair needs a caller preference.
+    const bedsidePattern = g.kind === 'sleeping';
+    const callerSymmetric = preference === 'symmetric';
+    const eligible = (a: Body, b: Body) => (bedsidePattern && bedside(a) && bedside(b)) || (callerSymmetric && (a.slug === b.slug || (bedside(a) && bedside(b))));
     const cands = members.filter((m) => !m.rug && side.get(m.id) !== 0);
+    const options = cands.filter((a) => side.get(a.id) === -1).flatMap((a) => cands.filter((b) => side.get(b.id) === 1 && eligible(a, b)).map((b) => ({ a, b, r: mirrorOf(anchor, a, b) })))
+      .sort((x, y) => x.r.positionResidualM - y.r.positionResidualM || lex(x.a.id, y.a.id) || lex(x.b.id, y.b.id));
     const pairs: [Body, Body][] = [];
     const used = new Set<string>();
-    for (const a of cands.filter((m) => side.get(m.id) === -1)) {
-      const b = cands.find((m) => side.get(m.id) === 1 && !used.has(m.id) && (m.slug === a.slug || bedside(m) && bedside(a)));
-      if (b && !used.has(a.id)) { pairs.push([a, b]); used.add(a.id); used.add(b.id); }
-    }
+    for (const o of options) if (!used.has(o.a.id) && !used.has(o.b.id)) { pairs.push([o.a, o.b]); used.add(o.a.id); used.add(o.b.id); }
+    pairs.sort((x, y) => lex(x[0].id, y[0].id));
     const implied = pairs.length > 0;
     if (preference === 'asymmetric') {
       push({ ...common, id: 'vc:balance.symmetry', status: 'observed', itemIds: all.map((b) => b.id), measurements: [], evidenceStatus: 'subjective-preference',
@@ -238,7 +262,6 @@ export function assessVisualComposition(input: VisualCompositionInput, cache?: V
       push({ ...common, id: 'vc:balance.symmetry', status: 'unmeasurable', itemIds: all.map((b) => b.id), measurements: [], evidenceStatus: 'unavailable', reason: 'no_pair',
         preference: { intent: 'symmetric', basis: 'caller' } });
     } else {
-      pairSeen = true;
       for (const [a, b] of pairs) {
         const m = mirrorOf(anchor, a, b);
         const bad = m.positionResidualM > K.provisional.symmetryPositionM.value || m.sizeResidualRatio > K.provisional.symmetrySizeRatio.value
@@ -247,13 +270,12 @@ export function assessVisualComposition(input: VisualCompositionInput, cache?: V
           measurements: [{ name: 'positionResidualM', value: m.positionResidualM, unit: 'm' }, { name: 'sizeResidualRatio', value: m.sizeResidualRatio, unit: 'ratio' },
             { name: 'facingResidualDeg', value: m.facingResidualDeg, unit: 'deg' }],
           evidenceStatus: bad ? 'provisional-recommendation' : 'objective', band: bad ? 'outside' : 'inside',
-          preference: { intent: 'symmetric', basis: preference === 'symmetric' ? 'caller' : 'role_pattern' },
+          preference: { intent: 'symmetric', basis: callerSymmetric ? 'caller' : 'role_pattern' },
           reference: { kind: 'renoda_provisional', path: 'visual-v1.provisional.symmetryPositionM', value: K.provisional.symmetryPositionM.value },
           limitations: ['mirror_about_anchor_axis'] });
       }
     }
   }
-  void pairSeen;
 
   // focal
   if (!focalGroups.length) push({ id: 'vc:focal.organisation', status: 'unmeasurable', measurements: [], evidenceStatus: 'unavailable', reason: 'no_focal',
@@ -305,7 +327,7 @@ export function assessVisualComposition(input: VisualCompositionInput, cache?: V
   }
   const report: VisualCompositionReport = { version: K.version, knowledgeHash: K.hash, baseHash: K.baseHash, spatialHash: K.spatialHash,
     graphHash: input.graph.hash, poseHash: poseHashOf(input.scene), observations: out, byDimension, missingDimensionIds: missing };
-  cache?.setStage1(key, report);
+  if (cache) { deepFreeze(report); cache.setStage1(key, report); }
   return report;
 }
 
@@ -329,6 +351,6 @@ export function spatialEvidenceOf(input: VisualCompositionInput, cache?: VisualC
     spatialUnmeasurable: report.issues.filter((i) => i.status === 'unmeasurable').length,
     rasterFreeFraction: total > 0 ? Math.round((cells.free / total) * 1e6) / 1e6 : undefined,
   };
-  cache?.setStage2(key, value);
+  if (cache) cache.setStage2(key, Object.freeze(value));
   return value;
 }

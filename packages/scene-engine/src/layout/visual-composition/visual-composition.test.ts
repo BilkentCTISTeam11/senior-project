@@ -1,14 +1,14 @@
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { build, PRODUCTS, scene, item } from '../graph/kit.fixture';
-import { bedroom, livingRoom, room } from '../graph/testKit';
+import { bedroom, diningGroup, livingRoom, room } from '../graph/testKit';
 import { candidateIdOf, selectLayout } from '../graph/select';
-import { candidate, livingIn, scenario } from '../graph/objective.scenes.fixture';
+import { bedroomScene, candidate, livingIn, scenario } from '../graph/objective.scenes.fixture';
 import type { CandidateInput, RankedCandidate, RelationGraph } from '../graph/types';
 import { DESIGN_KNOWLEDGE_V1 } from '../design-knowledge/catalog';
 import { SPATIAL_KNOWLEDGE_V1 } from '../functional-zoning/knowledge';
 import {
-  assessVisualComposition, compareCandidatesVisual, VISUAL_KNOWLEDGE_V1, VISUAL_RULE_IDS, VisualCompositionCache,
+  assessVisualComposition, compareCandidatesVisual, spatialEvidenceOf, VISUAL_KNOWLEDGE_V1, VISUAL_RULE_IDS, VisualCompositionCache,
   type VisualCompositionInput, type VisualCompositionReport,
 } from './index';
 
@@ -124,15 +124,15 @@ describe('compareCandidatesVisual', () => {
   const sofaAt = (x: number, rot = Math.PI) => living.baseline.map((i) => i.id === 'sofa' ? { ...i, position: { ...i.position, x }, rotationY: rot } : i);
   const cand = (name: string, items: PlacedItem[]) => candidate(name, items, living.room);
   const run = (pool: CandidateInput<string>[], winnerIdx: number, patch: (r: RankedCandidate[]) => RankedCandidate[] = (r) => r,
-    graph: RelationGraph = living.graph) => {
-    const sel = selectLayout(pool, graph, living.policy, living.ctx);
+    graph: RelationGraph = living.graph, sc: { room: RoomDocument; policy: typeof living.policy; ctx: typeof living.ctx } = living) => {
+    const sel = selectLayout(pool, graph, sc.policy, sc.ctx);
     // Every candidate shares one real objective key, so the head is equal by construction; tests then vary the flags.
-    const proto = selectLayout([cand('proto', sofaAt(3))], graph, living.policy, living.ctx).ranked[0]!.objective;
+    const proto = selectLayout([cand('proto', sofaAt(3))], living.graph, living.policy, living.ctx).ranked[0]!.objective;
     void sel;
     const ranked = patch(pool.map((c) => ({ id: candidateIdOf(c.scene), objective: proto, inHeadSet: true, inNearTie: true })));
     const winner = { ...pool[winnerIdx]!, id: candidateIdOf(pool[winnerIdx]!.scene), objective: proto };
     const selection = { winner, ranked, decidedBy: 'comfort' as const, rationale: ['LEVEL_COMFORT' as const], acceptable: true };
-    return { selection, pool, room: living.room, products: living.ctx.products, graph };
+    return { selection, pool, room: sc.room, products: sc.ctx.products, graph };
   };
 
   it('re-orders only inside the near-tie set and prefers the better-aligned candidate', () => {
@@ -200,4 +200,102 @@ describe('compareCandidatesVisual', () => {
     expect([result.armAId, ...result.alternatives, result.selectedId].every((id) => sel.ranked.some((r) => r.id === id))).toBe(true);
   });
 });
-void (null as unknown as SceneDocument);
+
+
+describe('review fixes', () => {
+  const cacheCase = (mutate: (i: VisualCompositionInput) => VisualCompositionInput) => {
+    const cache = new VisualCompositionCache();
+    const base = inputOf(bedroom());
+    const a = assessVisualComposition(base, cache);
+    const b = assessVisualComposition(mutate(base), cache);
+    expect(cache.counters.stage1Count).toBe(2);
+    return [a, b] as const;
+  };
+  it('does not reuse a cached result after the room, an opening, a product size or item params change', () => {
+    const [a, b] = cacheCase((i) => ({ ...i, room: room(9, 9) }));
+    expect(find(a, 'vc:space.negative')[0]!.measurements[0]!.value).toBeGreaterThan(find(b, 'vc:space.negative')[0]!.measurements[0]!.value);
+    const opening = { id: 'w2', type: 'WINDOW', wallIndex: 1, offset: 1, width: 1, height: 1.2, sillHeight: 0.9 } as never;
+    cacheCase((i) => ({ ...i, room: { ...i.room, openings: [...i.room.openings, opening] } }));
+    const wide = new Map(PRODUCTS);
+    wide.set('bed', { ...PRODUCTS.get('bed')!, width: 2.4 });
+    const [c, d] = cacheCase((i) => ({ ...i, products: wide }));
+    expect(find(c, 'vc:space.negative')[0]!.measurements[0]!.value).not.toBe(find(d, 'vc:space.negative')[0]!.measurements[0]!.value);
+    cacheCase((i) => ({ ...i, scene: { ...i.scene, items: i.scene.items.map((x) => x.id === 'bed' ? { ...x, params: { width: 1.5 } as never } : x) } }));
+    cacheCase((i) => ({ ...i, scene: { ...i.scene, items: i.scene.items.map((x) => x.id === 'bed' ? { ...x, variantId: 'other' } : x) } }));
+  });
+  it('keys the stage 2 evidence by the room as well', () => {
+    const cache = new VisualCompositionCache();
+    const base = inputOf(bedroom());
+    spatialEvidenceOf(base, cache);
+    spatialEvidenceOf({ ...base, room: room(9, 9) }, cache);
+    expect(cache.counters.stage2Count).toBe(2);
+    spatialEvidenceOf(base, cache);
+    expect(cache.counters.stage2Count).toBe(2);
+  });
+  it('freezes cached reports', () => {
+    const cache = new VisualCompositionCache();
+    expect(Object.isFrozen(assessVisualComposition(inputOf(bedroom()), cache).observations)).toBe(true);
+  });
+  it('does not treat staggered dining chairs as an implied symmetric pattern and pairs independently of item order', () => {
+    const dining = diningGroup(3, 2.5);
+    const staggered = dining.map((i, n) => n === 1 ? { ...i, position: { ...i.position, x: i.position.x + 0.3 } } : i);
+    const r = assessVisualComposition(inputOf(staggered, room(6, 5)));
+    expect(r.observations.some((o) => o.dimension === 'balance' && o.status === 'divergent')).toBe(false);
+    const forward = find(assessVisualComposition(inputOf(bedroom())), 'vc:balance.symmetry');
+    const reversed = find(assessVisualComposition(inputOf([...bedroom()].reverse())), 'vc:balance.symmetry');
+    expect(reversed.map((o) => o.measurements)).toEqual(forward.map((o) => o.measurements));
+  });
+  it('marks a group with a member lacking dimensions unmeasurable at low confidence', () => {
+    const input = inputOf(bedroom());
+    const products = new Map(PRODUCTS);
+    products.delete('ns');
+    const r = assessVisualComposition({ ...input, products });
+    const cohesion = find(r, 'vc:cohesion.group').filter((o) => o.reason === 'missing_dimensions');
+    expect(cohesion.length).toBeGreaterThan(0);
+    expect(cohesion[0]).toMatchObject({ status: 'unmeasurable', confidence: 'low' });
+  });
+  it('localises measurement names and words divergence by the kind of limit', () => {
+    const near = find(assessVisualComposition(inputOf([item('sofa', 'sofa', 2, 2, Math.PI + 0.1), item('c', 'armchair', 3.5, 3, 0)])), 'vc:alignment.axes')[0]!;
+    expect(near.explanation.en).toContain('referenced limit');
+    expect(near.explanation.tr).toContain('hizalı öğe');
+    expect(near.explanation.params).toHaveProperty('alignedCount');
+  });
+
+  const bed = bedroomScene();
+  const bedAt = (nsRight: { x: number; z: number }) => bedroom().map((i) => i.id === 'ns-r' ? { ...i, position: { ...i.position, x: nsRight.x, z: nsRight.z } } : i);
+  const bedRun = (pool: CandidateInput<string>[], winner: number) => run(pool, winner, undefined, bed.graph, bed);
+  const run = (pool: CandidateInput<string>[], winnerIdx: number, patch: undefined, graph: RelationGraph, sc: typeof bed) => {
+    const proto = selectLayout([candidate('proto', sc.baseline, sc.room)], graph, sc.policy, sc.ctx).ranked[0]!.objective;
+    const ranked: RankedCandidate[] = pool.map((c) => ({ id: candidateIdOf(c.scene), objective: proto, inHeadSet: true, inNearTie: true }));
+    const winner = { ...pool[winnerIdx]!, id: candidateIdOf(pool[winnerIdx]!.scene), objective: proto };
+    return { selection: { winner, ranked, decidedBy: 'comfort' as const, rationale: ['LEVEL_COMFORT' as const], acceptable: true }, pool, room: sc.room, products: sc.ctx.products, graph };
+  };
+  void (null as unknown as RoomDocument | SceneDocument);
+
+  it('never reorders on a dimension that one candidate does not measure (balance)', () => {
+    const lopsided = candidate('lopsided', bedAt({ x: 3.15, z: 0.55 }), bed.room);              // pair measured, divergent
+    const sameSide = candidate('sameSide', bedAt({ x: 0.9, z: 0.2 }), bed.room);               // no opposite pair: not applicable
+    const result = compareCandidatesVisual(bedRun([lopsided, sameSide], 0));
+    expect(result.outcome).not.toBe('reordered');
+    expect(result.selectedId).toBe(result.armAId);
+    expect(result.incomparable).toContain('balance');
+  });
+  it('never reorders on rhythm that only one candidate measures', () => {
+    const living = livingIn(6, 5, 0);
+    const extra = (xs: [number, number, number], zOff = 0) => [...living.baseline, ...xs.map((x, n) => item(`t${n}`, 'side', x, 4.6 + (n === 2 ? zOff : 0)))];
+    const irregular = candidate('irregular', extra([0.5, 1.0, 2.5]), living.room);
+    const broken = candidate('broken', extra([0.5, 1.0, 2.5], 0.8), living.room);               // no longer collinear: rhythm absent
+    const sel = run([irregular, broken], 0, undefined, living.graph, living as never);
+    const r = compareCandidatesVisual(sel, { preferences: { rhythm: 'regular' } });
+    expect(r.outcome).not.toBe('reordered');
+    expect(r.selectedId).toBe(r.armAId);
+  });
+  it('compares unplaced sets rather than counts and rejects inconsistent inputs', () => {
+    const living = livingIn(6, 5, 0);
+    const a = candidate('a', living.baseline, living.room, { unplaced: [{ itemId: 'x', reason: 'NO_FIT' }] });
+    const b = candidate('b', living.baseline.map((i) => i.id === 'sofa' ? { ...i, rotationY: i.rotationY + 0.1 } : i), living.room, { unplaced: [{ itemId: 'y', reason: 'NO_FIT' }] });
+    const sel = run([a, b], 0, undefined, living.graph, living as never);
+    expect(compareCandidatesVisual(sel).excluded).toContainEqual({ id: candidateIdOf(b.scene), reason: 'unplaced_differs' });
+    expect(compareCandidatesVisual({ ...sel, pool: [a] }).reason).toBe('inconsistent_input');
+  });
+});

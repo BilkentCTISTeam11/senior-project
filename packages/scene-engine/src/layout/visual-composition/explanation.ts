@@ -7,6 +7,8 @@ export interface Measurement { readonly name: string; readonly value: number; re
 export interface ExplanationInput {
   readonly id: VisualRuleId; readonly status: ObservationStatus; readonly measurements: readonly Measurement[]; readonly reason?: ObservationReason;
   readonly band?: 'inside' | 'outside'; readonly preference?: string;
+  readonly evidenceStatus?: 'objective' | 'provisional-recommendation' | 'subjective-preference' | 'unavailable';
+  readonly referenceKind?: 'standard' | 'internal_policy' | 'renoda_provisional' | 'caller_context';
 }
 export interface Explanation { readonly en: string; readonly tr: string; readonly params: Readonly<Record<string, number | string>> }
 
@@ -28,6 +30,32 @@ const reasons: Record<ObservationReason, Labels> = {
   budget: { en: 'The raster stage was skipped by the budget.', tr: 'Izgara aşaması bütçe nedeniyle atlandı.' },
   not_applicable: { en: 'This check does not apply.', tr: 'Bu kontrol geçerli değil.' },
 };
+/** Wording of a divergent status depends on what the limit is: a referenced standard, a Renoda provisional band or a caller preference. */
+function divergent(row: ExplanationInput): Labels {
+  if (row.evidenceStatus === 'subjective-preference' || row.referenceKind === 'caller_context') return { en: 'differs from the stated preference', tr: 'belirtilen tercihten farklı' };
+  if (row.referenceKind === 'standard' || row.referenceKind === 'internal_policy') return { en: 'outside the referenced limit', tr: 'başvurulan sınırın dışında' };
+  return statuses.divergent;
+}
+const measurementLabels: Record<string, Labels> = {
+  alignedCount: { en: 'aligned items', tr: 'hizalı öğe' }, nearMissCount: { en: 'near-miss items', tr: 'hafif kaçık öğe' },
+  deliberateAngleCount: { en: 'deliberately angled items', tr: 'bilinçli açılı öğe' }, maxNearMissDeg: { en: 'largest near-miss angle', tr: 'en büyük kaçıklık açısı' },
+  sharedLinePairs: { en: 'pairs sharing a line', tr: 'ortak hatta çift' }, occupancy: { en: 'floor occupancy', tr: 'zemin doluluğu' },
+  occupiedM2: { en: 'occupied area', tr: 'dolu alan' }, quadrantMaxShare: { en: 'largest quadrant share', tr: 'en yüklü çeyrek payı' },
+  compactness: { en: 'compactness', tr: 'sıkılık' }, maxGapM: { en: 'largest gap', tr: 'en büyük boşluk' }, detachedCount: { en: 'detached pieces', tr: 'kopuk parça' },
+  footprintM2: { en: 'footprint area', tr: 'taban alanı' }, volumeM3: { en: 'bounding volume', tr: 'sınır hacmi' }, lateralOffsetM: { en: 'lateral offset', tr: 'yanal kayma' },
+  lateralFraction: { en: 'lateral fraction', tr: 'yanal oran' }, maxSeatAngleDeg: { en: 'largest seat angle', tr: 'en büyük koltuk açısı' },
+  seatSpreadDeg: { en: 'seat spread', tr: 'koltuk yayılımı' }, focalCount: { en: 'focal objects', tr: 'odak nesnesi' }, minFocalSeparationDeg: { en: 'focal separation', tr: 'odaklar arası açı' },
+  positionResidualM: { en: 'position residual', tr: 'konum farkı' }, sizeResidualRatio: { en: 'size residual', tr: 'boyut farkı' }, facingResidualDeg: { en: 'facing residual', tr: 'yön farkı' },
+  gapCv: { en: 'spacing variation', tr: 'aralık değişimi' }, meanSpacingM: { en: 'mean spacing', tr: 'ortalama aralık' }, repeatCount: { en: 'repeated items', tr: 'tekrar eden öğe' },
+  itemsWithTags: { en: 'items with tags', tr: 'etiketli öğe' }, itemsTotal: { en: 'items', tr: 'öğe' }, withMaterials: { en: 'with materials', tr: 'malzemeli' },
+  withColours: { en: 'with colours', tr: 'renkli' }, withStyleTags: { en: 'with style tags', tr: 'stil etiketli' }, sharedTagValues: { en: 'shared tag values', tr: 'ortak etiket değeri' },
+  lengthRatio: { en: 'length ratio to anchor', tr: 'çapaya uzunluk oranı' }, areaRatio: { en: 'area ratio to anchor', tr: 'çapaya alan oranı' },
+};
+function nameOf(name: string, lang: 'en' | 'tr'): string {
+  const [head, ...rest] = name.split(':');
+  const label = measurementLabels[head!]?.[lang] ?? head!;
+  return rest.length ? `${label} (${rest.join(':')})` : label;
+}
 const unitText: Record<VisualUnit, string> = { m: ' m', m2: ' m²', m3: ' m³', deg: '°', ratio: '', count: '' };
 const nf = { en: new Intl.NumberFormat('en', { maximumFractionDigits: 3 }), tr: new Intl.NumberFormat('tr', { maximumFractionDigits: 3 }) };
 
@@ -35,9 +63,9 @@ const nf = { en: new Intl.NumberFormat('en', { maximumFractionDigits: 3 }), tr: 
 export function describeObservation(row: ExplanationInput): Explanation {
   const label = K.rules[row.id].labels;
   const text = (lang: 'en' | 'tr') => {
-    const values = row.measurements.map((m) => `${m.name} ${nf[lang].format(m.value)}${unitText[m.unit]}`).join(', ');
+    const values = row.measurements.map((m) => `${nameOf(m.name, lang)} ${nf[lang].format(m.value)}${unitText[m.unit]}`).join(', ');
     const pref = row.preference ? (lang === 'en' ? ` Caller preference: ${row.preference}.` : ` Çağıran tercihi: ${row.preference}.`) : '';
-    return `${label[lang]} — ${statuses[row.status][lang]}${values ? ` (${values})` : ''}.${row.reason ? ` ${reasons[row.reason][lang]}` : ''}${pref}`;
+    return `${label[lang]} — ${(row.status === 'divergent' ? divergent(row) : statuses[row.status])[lang]}${values ? ` (${values})` : ''}.${row.reason ? ` ${reasons[row.reason][lang]}` : ''}${pref}`;
   };
   return { en: text('en'), tr: text('tr'), params: Object.fromEntries(row.measurements.map((m) => [m.name, m.value])) };
 }
