@@ -168,6 +168,10 @@ export interface PoolRun {
   readonly spec: PoolSpec;
   readonly context: PoolContext;
   readonly byId: ReadonlyMap<string, PoolEntryRun>;
+  /** The exact pool offered to the selector and its (unchanged) selection result: inputs of the arm-B adapter. */
+  readonly pool: readonly CandidateInput<null>[];
+  readonly selection: SelectionResult<null>;
+  readonly selectMs: number;
 }
 export interface PoolEntryRun { candidate: CandidateInput<null>; evidence: Evidence; judgement: CandidateJudgement }
 
@@ -177,7 +181,9 @@ export function runPool(spec: PoolSpec, options: RunOptions = {}): PoolRun {
   const generated = optimizeLayout({ seed: context.seed, graph: context.graph, ctx: context.ctx, policy: context.policy,
     budget: options.budget ?? OFFLINE_BUDGET });
   const pool: CandidateInput<null>[] = [context.seed, ...generated.candidates];
+  const selectStart = performance.now();
   const selection = selectLayout(pool, context.graph, context.policy, context.ctx);
+  const selectMs = performance.now() - selectStart;
   const unique = new Map(pool.map((candidate) => [candidate.id, candidate]));
   const byId = new Map<string, PoolEntryRun>();
   for (const ranked of selection.ranked) {
@@ -205,7 +211,7 @@ export function runPool(spec: PoolSpec, options: RunOptions = {}): PoolRun {
     oracleBestId: best?.candidate.id ?? null, oracleBestInPool: best !== undefined,
     gatePassingIds: gated.map(({ candidate }) => candidate.id).sort(),
   };
-  return { record, spec, context, byId };
+  return { record, spec, context, byId, pool, selection, selectMs };
 }
 
 export type ArmAJudgement = ReturnType<typeof judgeArmA>;
@@ -222,3 +228,9 @@ export function judgeArmA(run: PoolRun) {
 
 export const sha256Of = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export const TOL = TOLERANCES;
+
+let memo: PoolRun[] | undefined;
+/** All 22 frozen pools, computed once per process (generation takes tens of seconds). */
+export function allPoolRuns(): PoolRun[] {
+  return memo ??= [...benchmarkPoolSpecs(), ...unseenPoolSpecs()].map((spec) => runPool(spec));
+}
