@@ -355,7 +355,7 @@ The Gate A page has one block per product:
     The rug and the painting leave WP0. They join the regression set in WP2, once the toolkit has photo textures,
     because vendors may add such products.
 11. **How the captures are made.** The owner shoots them with the app's guided flow, as a vendor would, once the
-    phone side is ready. What "ready" includes is open (§9.12).
+    phone side is ready. What "ready" includes is still open with the owner.
 
 ## 10. Brief against the live code and the rules (reported, not changed)
 
