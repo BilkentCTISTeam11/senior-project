@@ -150,6 +150,16 @@ describe('walkway grid', () => {
     [rect(1.5, 3.5, 3, 0.4, 0.2), rect(2, 2, 0.5, 0.5, 0.8), rect(5, 1, 0.4, 0.4, 0)],
   ];
 
+  it('labels all free components without joining diagonal corners or mutating the mask', () => {
+    const grid = createWalkwayGrid([[0, 0], [0.2, 0], [0.2, 0.2], [0, 0.2]], [], 0.02);
+    const mask = Uint8Array.from([1, 0, 0, 1]);
+    expect(grid.components(mask)).toEqual({ labels: Int32Array.from([1, 0, 0, 2]), sizes: [0, 1, 1] });
+    expect(grid.components(Uint8Array.from([1, 1, 0, 1])).sizes).toEqual([0, 3]);
+    expect([...mask]).toEqual([1, 0, 0, 1]);
+    expect(grid.cellCentre(3)[0]).toBeCloseTo(0.15);
+    expect(grid.cellCentre(3)[1]).toBeCloseTo(0.15);
+  });
+
   it.each(layouts.map((obstacles, index) => [index, obstacles] as const))(
     'matches the original raster for layout %i',
     (_index, obstacles) => {

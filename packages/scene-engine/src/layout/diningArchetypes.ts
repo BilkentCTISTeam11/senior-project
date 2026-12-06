@@ -233,15 +233,23 @@ function pulloutOf(ctx: Ctx, chair: PlacedItem, others: PlacedItem[], travelM: n
  * `travelM` 0 (a chair at or beyond the reference pose) is the old measure, unchanged.
  */
 export function chairPulloutM(chair: Pick<PlacedItem, 'position' | 'rotationY'>, dims: Pick<ProductDims, 'width' | 'depth'>, polygon: readonly Vec2[], blockers: readonly (readonly Vec2[])[], travelM = 0): number {
-  const back: Vec2 = [-Math.sin(chair.rotationY), -Math.cos(chair.rotationY)];
-  const side: Vec2 = [Math.cos(chair.rotationY), -Math.sin(chair.rotationY)];
+  const stripAt = chairPulloutStripOf(chair, dims, travelM);
   for (let length = PULLOUT_HIGH; length >= PULLOUT_HARD - 1e-9; length -= 0.05) {
-    const centre: Vec2 = [chair.position.x + back[0] * (dims.depth / 2 + (travelM + length) / 2), chair.position.z + back[1] * (dims.depth / 2 + (travelM + length) / 2)];
-    const hw = dims.width * 0.45, hl = (travelM + length) / 2;
-    const strip: Vec2[] = [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]].map(([a, b]) => [centre[0] + side[0] * a! + back[0] * b!, centre[1] + side[1] * a! + back[1] * b!]);
+    const strip = stripAt(length);
     if (footprintInsidePolygon(strip, polygon) && !blockers.some((b) => convexPolygonsOverlap(strip, b))) return Math.round(length * 100) / 100;
   }
   return 0.55;
+}
+
+/** Build the same swept chair footprint at any clearance tested from the seated reference pose. */
+export function chairPulloutStripOf(chair: Pick<PlacedItem, 'position' | 'rotationY'>, dims: Pick<ProductDims, 'width' | 'depth'>, travelM = 0): (length: number) => Vec2[] {
+  const back: Vec2 = [-Math.sin(chair.rotationY), -Math.cos(chair.rotationY)];
+  const side: Vec2 = [Math.cos(chair.rotationY), -Math.sin(chair.rotationY)];
+  return (length) => {
+    const centre: Vec2 = [chair.position.x + back[0] * (dims.depth / 2 + (travelM + length) / 2), chair.position.z + back[1] * (dims.depth / 2 + (travelM + length) / 2)];
+    const hw = dims.width * 0.45, hl = (travelM + length) / 2;
+    return [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]].map(([a, b]) => [centre[0] + side[0] * a! + back[0] * b!, centre[1] + side[1] * a! + back[1] * b!]);
+  };
 }
 
 interface Scored { costs: Record<string, number>; metrics: Record<string, number>; notes: string[] }

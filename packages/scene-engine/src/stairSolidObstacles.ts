@@ -33,7 +33,7 @@ export function stairStructureObstacles(space: DollhouseSpace, levelY: number): 
 }
 
 /** Exact rectangular-cell complement of the union of all opening rectangles. */
-function structureWallCells(s: RoomStructure, openings: readonly StructureOpening[], bottom: number, top: number): SolidPrism[] {
+export function structureWallCells(s: RoomStructure, openings: readonly StructureOpening[], bottom: number, top: number): SolidPrism[] {
   const holes = openings.map((o) => ({ u0: Math.max(0, o.offset), u1: Math.min(s.width, o.offset + o.width), y0: Math.max(bottom, o.sillHeight), y1: Math.min(top, o.sillHeight + o.height) })).filter((o) => o.u1 > o.u0 && o.y1 > o.y0);
   const cuts = [...new Set([0, s.width, ...holes.flatMap((h) => [h.u0, h.u1])])].sort((a, b) => a - b);
   const dir: Vec2 = [Math.cos(s.rotationY), -Math.sin(s.rotationY)], normal: Vec2 = [Math.sin(s.rotationY), Math.cos(s.rotationY)];

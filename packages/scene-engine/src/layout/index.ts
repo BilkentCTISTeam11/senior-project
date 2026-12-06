@@ -140,3 +140,9 @@ export { DESIGN_KNOWLEDGE_V1, compileDesignKnowledge, type DesignKnowledgeVersio
   type DesignKnowledgeSource, type DesignThreshold } from './design-knowledge/catalog';
 export { assessDesignKnowledge, type AssessmentContext, type AssessmentLimit, type DesignAssessment, type DesignAssessmentReport,
   type DesignAssessmentStatus, type DesignAssessmentTier, type DesignMeasurement, type DesignSuggestionEvidence } from './design-knowledge/assessment';
+
+export { SPATIAL_KNOWLEDGE_V1, type SpatialFinding, type SpatialState, type SpatialRule } from './functional-zoning/knowledge';
+export { analyzeFunctionalZoning, type FunctionalZoningInput, type FunctionalZoningOptions, type FunctionalZoningReport,
+  type SpatialSuggestionEvidence } from './functional-zoning/analysis';
+export { type FunctionalHierarchy, type ActivityZone, type FunctionalZoneGroup, type UseRegion } from './functional-zoning/hierarchy';
+export { type CirculationOptions, type CirculationReport, type SpatialConnection, type RouteProbe } from './functional-zoning/circulation';

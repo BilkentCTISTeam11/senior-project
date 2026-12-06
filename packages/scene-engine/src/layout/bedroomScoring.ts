@@ -3,7 +3,7 @@ import { effectiveCapturedObjects } from '../capturedEdits';
 import { convexPolygonsOverlap, doorSwingPolygon, footprintCorners, footprintInsidePolygon, polygonDistance } from '../geometry';
 import { signedArea, validatePolygon, wallsOf } from '../polygon';
 import { structureCorners } from '../structures';
-import { footprintOf, isCapturedFloorObstacle, slidingDoorIds, validateScene } from '../validation';
+import { footprintOf, isCapturedFloorObstacle, slidingDoorIds, validateScene, type ProductDims } from '../validation';
 import { createWalkwayGrid } from '../walkway';
 import { pathWidth, windowBlockCost } from './seatingArchetypes';
 import type { LayoutInput } from './types';
@@ -37,6 +37,14 @@ const WIDTHS = [...DS.circulation.walkwayLadderM];
 const sum = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
 const cap = (v: number, max: number) => Math.min(max, Math.max(0, v));
 const toLocal = (c: Vec2, theta: number, p: Vec2): Vec2 => [(p[0] - c[0]) * Math.cos(theta) - (p[1] - c[1]) * Math.sin(theta), (p[0] - c[0]) * Math.sin(theta) + (p[1] - c[1]) * Math.cos(theta)];
+
+/** Side-access region in the bed frame, using the side and front axes of the scorer. */
+export function bedSideAccessStrip(centre: Vec2, rotationY: number, dims: Pick<ProductDims, 'width' | 'depth'>,
+  side: Vec2, front: Vec2, sign: number): Vec2[] {
+  const cx = centre[0] + side[0] * sign * (dims.width / 2 + 0.3) + front[0] * (dims.depth / 2 - 0.45);
+  const cz = centre[1] + side[1] * sign * (dims.width / 2 + 0.3) + front[1] * (dims.depth / 2 - 0.45);
+  return footprintCorners({ cx, cz, width: DS.bed.sideAccessM.stripWidthM, depth: DS.bed.sideAccessM.length, rotationY });
+}
 
 /** True when the scene holds exactly one bed (the only layouts this scoring judges). */
 export function hasBedroomBed(input: LayoutInput, items: readonly PlacedItem[]): boolean {
@@ -119,9 +127,7 @@ export function evaluateBedroomLayout(input: LayoutInput, items: PlacedItem[]): 
   const bedBlockers = blockersFor(bed);
   let open = 0;
   for (const sign of [-1, 1]) {
-    const cx = bc[0] + side[0] * sign * (bd.width / 2 + 0.3) + front[0] * (bd.depth / 2 - 0.45);
-    const cz = bc[1] + side[1] * sign * (bd.width / 2 + 0.3) + front[1] * (bd.depth / 2 - 0.45);
-    const strip = footprintCorners({ cx, cz, width: DS.bed.sideAccessM.stripWidthM, depth: DS.bed.sideAccessM.length, rotationY: r });
+    const strip = bedSideAccessStrip(bc, r, bd, side, front, sign);
     if (footprintInsidePolygon(strip, polygon) && !bedBlockers.some((b) => convexPolygonsOverlap(strip, b))) open++;
   }
   const sideAccess = open === 2 ? 0 : open === 1 ? 1.5 : 8;
