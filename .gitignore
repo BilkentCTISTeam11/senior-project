@@ -2,3 +2,4 @@ out/
 venv/
 __pycache__/
 *.log
+venv-gpu/
