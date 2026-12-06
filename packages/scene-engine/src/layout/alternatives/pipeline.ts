@@ -32,7 +32,7 @@ import type { CandidateConstraints } from './constraints';
 import { constraintsHash } from './constraints';
 import { MAX_ALTERNATIVES, selectAlternatives, type SelectedAlternative } from './select';
 import { deltaOf, type MeasurementDelta, type TradeOff } from './suggestion';
-import { baselineEvidenceOf, verifyCandidate, type CheckId, type CheckOutcome, type VerifyContext, type VerifyMode } from './verify';
+import { baselineEvidenceOf, verifyCandidate, type AdvisoryReport, type CheckId, type CheckOutcome, type Contradiction, type HardReport, type RouteEvidence, type VerifyContext, type VerifyMode, type VerifyPolicy } from './verify';
 
 /** Hard bounds; no caller input can raise them. */
 export const LAYOUT_ALTERNATIVES_LIMITS = Object.freeze({ candidates: 16, finalists: 3, deadlineMs: 20_000, defaultDeadlineMs: 8_000 });
@@ -63,6 +63,8 @@ export interface LayoutAlternativesInput {
   /** Trusted constraints (server authored). `movementScopeIds` is the scope, `protectedObjectIds` the locked set. */
   readonly constraints: CandidateConstraints;
   readonly mode?: VerifyMode;
+  /** Verification policy; absent = 's4.4' (unchanged). 's4.5' = hard / advisory split, analytic circulation, contradictions. Equivalent to `verifyOptions: { policy }`. */
+  readonly policy?: VerifyPolicy;
   /** Plain data merged into the verifier context (pass-through of future `verifyCandidate` options). */
   readonly verifyOptions?: Readonly<Record<string, unknown>>;
   readonly profile?: DesignPreferenceProfile;
@@ -85,6 +87,12 @@ export interface LayoutAlternativeVerification {
   readonly failed: readonly CheckId[];
   readonly unmeasurable: readonly CheckId[];
   readonly preexistingIssues: number;
+  /** s4.5 only (absent under s4.4, so the s4.4 JSON is unchanged). */
+  readonly policy?: VerifyPolicy;
+  readonly hard?: HardReport;
+  readonly advisory?: AdvisoryReport;
+  readonly contradictions?: readonly Contradiction[];
+  readonly routes?: readonly RouteEvidence[];
 }
 export interface LayoutAlternative {
   readonly candidateId: string;
@@ -146,8 +154,14 @@ function verificationOf(report: ReturnType<typeof verifyCandidate>): LayoutAlter
     verified: report.verified, verificationHash: report.verificationHash, constraintsHash: report.constraintsHash, baselineHash: report.baselineHash, mode: report.mode,
     baseRevision: report.baseRevision, checks: report.checks.map((c) => ({ id: c.id, outcome: c.outcome, itemIds: [...c.itemIds] })), failed: [...report.failed],
     unmeasurable: [...report.unmeasurable], preexistingIssues: report.preexistingIssues,
+    ...(report.policy === 's4.5' ? { policy: report.policy, ...(report.hard ? { hard: report.hard } : {}), ...(report.advisory ? { advisory: report.advisory } : {}),
+      ...(report.contradictions ? { contradictions: report.contradictions } : {}), ...(report.routes ? { routes: [...report.routes] } : {}) } : {}),
   };
 }
+const NO_GAIN_TEXT_S45 = {
+  en: 'Different arrangement that passes every hard safety and constraint check and adds no new advisory problem. No objective, measured improvement over the current layout was found, so it is offered for comparison only, not as a better layout. Advisory shortcomings of the current layout that are unchanged are still present. Approval is required.',
+  tr: 'Tüm zorunlu güvenlik ve kısıt kontrollerini geçen ve yeni bir öneri düzeyi sorun eklemeyen farklı bir yerleşim. Mevcut yerleşime göre nesnel olarak ölçülmüş bir iyileşme bulunamadı; daha iyi bir yerleşim olarak değil, yalnızca karşılaştırma için sunulur. Mevcut yerleşimdeki değişmeyen öneri düzeyi eksikler hâlâ sürüyor. Onay gerekir.',
+};
 const NO_GAIN_TEXT = {
   en: 'Different arrangement that passes every safety and constraint check. No objective, measured improvement over the current layout was found, so it is offered for comparison only, not as a better layout. Approval is required.',
   tr: 'Tüm güvenlik ve kısıt kontrollerini geçen farklı bir yerleşim. Mevcut yerleşime göre nesnel olarak ölçülmüş bir iyileşme bulunamadı; daha iyi bir yerleşim olarak değil, yalnızca karşılaştırma için sunulur. Onay gerekir.',
@@ -201,6 +215,7 @@ export function generateLayoutAlternatives(input: LayoutAlternativesInput): Layo
     // verifyOptions first, so no pass-through key can override a core field
     const verifyContext: VerifyContext = {
       ...(input.verifyOptions ?? {}), room, ...(input.roomId !== undefined ? { roomId: input.roomId } : {}), products, graph, constraints, baseline, mode,
+      ...(input.policy !== undefined ? { policy: input.policy } : {}),
     };
     const policy: PreservationPolicy = { locked, preserveSatisfiedEdges: true, scopeMode: 'full', scope, baseline: 'none', requireChange: false };
     const ctx: ObjectiveContext = { room, products, baseline, completeness: { required: new Set(ids), optional: new Map() } };
@@ -297,7 +312,7 @@ function alternativeOf(
   }
   // no measured gain (or a refused suggestion): the verified alternative stays, with the measured deltas listed and no claim of improvement
   const deltas = v2Measurements({ ...bridge, baseline: context.baseline, candidate: alt.candidate.scene }).measurements.map(deltaOf);
-  return { ...base, suggestion: { kind: 'no_measured_gain', text: NO_GAIN_TEXT, lines: [], improvements: deltas.filter((d) => d.direction === 'improved'),
+  return { ...base, suggestion: { kind: 'no_measured_gain', text: report.policy === 's4.5' && (report.advisory?.preexisting.length ?? 0) > 0 ? NO_GAIN_TEXT_S45 : NO_GAIN_TEXT, lines: [], improvements: deltas.filter((d) => d.direction === 'improved'),
     regressions: deltas.filter((d) => d.direction === 'regressed'), unmeasured: deltas.filter((d) => d.direction === 'unmeasured'), tradeOffs: [],
     missingEvidence: [...new Set([...missingEvidence, ...deltas.filter((d) => d.direction === 'unmeasured').map((d) => `${d.dimension}:${d.ruleId}`)])].sort(), noGainReason: built.reason },
     timings: { reverifyMs, suggestMs: elapsed() } };

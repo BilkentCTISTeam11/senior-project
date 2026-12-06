@@ -13,6 +13,11 @@ export type MandatoryRequirement =
   | { readonly id: string; readonly kind: 'pose'; readonly itemId: string; readonly x: number; readonly z: number; readonly toleranceM: number }
   | { readonly id: string; readonly kind: 'near'; readonly itemId: string; readonly targetId: string; readonly maxGapM: number };
 
+/** S4.5 explicit route requirement: from a door (a given one, or every door) or from any door, to an item, every seat or every bed, at a clear width. */
+export type RouteSource = { readonly kind: 'door'; readonly openingId?: string } | { readonly kind: 'anyDoor' };
+export type RouteTarget = { readonly kind: 'item'; readonly itemId: string } | { readonly kind: 'seats' } | { readonly kind: 'beds' };
+export interface RequiredRoute { readonly from: RouteSource; readonly to: RouteTarget; readonly widthM: number }
+
 export interface CandidateConstraints {
   /** Only a person's explicit instruction or the server may author constraints. Preference data never can. */
   readonly source: ConstraintSource;
@@ -33,12 +38,17 @@ export interface CandidateConstraints {
   readonly carried?: readonly CarriedPair[];
   /** Required clear route width (m) for the circulation check. */
   readonly requiredCirculationWidthM: number;
+  /**
+   * Optional (S4.5 policy only; ignored by the s4.4 policy). Explicit hard routes. When absent, the s4.5 default destination set is
+   * every door to every seat and every bed (any side) at `requiredCirculationWidthM` (assumption A1, adjudication/protocol.md 2.2).
+   */
+  readonly requiredRoutes?: readonly RequiredRoute[];
 }
 
-export type ConstraintIssueCode = 'bad_source' | 'bad_type' | 'duplicate_id' | 'bad_number' | 'bad_polygon' | 'preference_data' | 'unknown_field' | 'carried_cycle';
+export type ConstraintIssueCode = 'bad_source' | 'bad_type' | 'duplicate_id' | 'bad_number' | 'bad_polygon' | 'preference_data' | 'unknown_field' | 'carried_cycle' | 'bad_route';
 export interface ConstraintIssue { readonly path: string; readonly code: ConstraintIssueCode }
 
-const FIELDS = new Set(['source', 'baseRevision', 'baselineFingerprint', 'protectedObjectIds', 'protectedRegions', 'movementScopeIds', 'mandatory', 'carried', 'requiredCirculationWidthM']);
+const FIELDS = new Set(['source', 'baseRevision', 'baselineFingerprint', 'protectedObjectIds', 'protectedRegions', 'movementScopeIds', 'mandatory', 'carried', 'requiredCirculationWidthM', 'requiredRoutes']);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string' && x !== '');
 
@@ -92,6 +102,18 @@ export function validateConstraints(raw: unknown): { readonly ok: true; readonly
       const cyclic = (start: string) => { const stack = [...(up.get(start) ?? [])], vis = new Set<string>(); while (stack.length) { const h = stack.pop()!; if (h === start) return true; if (vis.has(h)) continue; vis.add(h); stack.push(...(up.get(h) ?? [])); } return false; };
       if ([...up.keys()].some(cyclic)) issues.push({ path: 'carried', code: 'carried_cycle' });
     }
+  }
+  if (raw.requiredRoutes !== undefined) {
+    if (!Array.isArray(raw.requiredRoutes)) issues.push({ path: 'requiredRoutes', code: 'bad_type' });
+    else raw.requiredRoutes.forEach((r, i) => {
+      const from = isRecord(r) ? r.from : undefined, to = isRecord(r) ? r.to : undefined;
+      const fromOk = isRecord(from) && ((from.kind === 'door' && (from.openingId === undefined || (typeof from.openingId === 'string' && from.openingId !== ''))) || from.kind === 'anyDoor')
+        && Object.keys(from).every((k) => k === 'kind' || (from.kind === 'door' && k === 'openingId'));
+      const toOk = isRecord(to) && ((to.kind === 'item' && typeof to.itemId === 'string' && to.itemId !== '') || to.kind === 'seats' || to.kind === 'beds')
+        && Object.keys(to).every((k) => k === 'kind' || (to.kind === 'item' && k === 'itemId'));
+      if (!isRecord(r) || !fromOk || !toOk || Object.keys(r).some((k) => k !== 'from' && k !== 'to' && k !== 'widthM')) issues.push({ path: `requiredRoutes.${i}`, code: 'bad_route' });
+      else if (typeof r.widthM !== 'number' || !Number.isFinite(r.widthM) || r.widthM <= 0 || r.widthM > 5) issues.push({ path: `requiredRoutes.${i}.widthM`, code: 'bad_number' });
+    });
   }
   return issues.length ? { ok: false, issues } : { ok: true, constraints: deepFreeze(JSON.parse(JSON.stringify(raw)) as CandidateConstraints) };
 }

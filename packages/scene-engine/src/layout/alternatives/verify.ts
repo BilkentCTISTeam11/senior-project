@@ -39,14 +39,34 @@ import { candidateIdOf, poseHashOf } from '../graph/select';
 import type { RelationGraph } from '../graph/types';
 import { appendLayoutVolumeIssues, isUnsafeLayoutIssue } from '../solve';
 import { constraintsHash, validateConstraints, type CandidateConstraints } from './constraints';
+import { advisoryEvidenceOf, diffAdvisory, geometricHosts, protectedRegionVerdict, requiredCirculation, rigidVerdict, routeDestinationIds, S45,
+  type AdvisoryEvidence, type AdvisoryReport, type RegionFinding, type RequiredCirculationResult, type RouteEvidence } from './policy';
+
+export * from './policy';
 
 export type CheckId = 'constraints' | 'identity' | 'inventory' | 'sceneEnvelope' | 'scope' | 'protectedPoses' | 'carried' | 'protectedRegions' | 'dims'
-  | 'physicalSafety' | 'openingAccess' | 'mandatory' | 'functionalFloors' | 'circulation';
+  | 'physicalSafety' | 'openingAccess' | 'mandatory' | 'functionalFloors' | 'circulation' | 'requiredCirculation' | 'advisory';
+/** The s4.4 check set (the default policy). Unchanged. */
 export const CHECK_IDS: readonly CheckId[] = Object.freeze(['constraints', 'identity', 'inventory', 'sceneEnvelope', 'scope', 'protectedPoses', 'carried',
   'protectedRegions', 'dims', 'physicalSafety', 'openingAccess', 'mandatory', 'functionalFloors', 'circulation']);
-export type CheckOutcome = 'pass' | 'fail' | 'unmeasurable';
-export interface CheckResult { readonly id: CheckId; readonly outcome: CheckOutcome; readonly itemIds: readonly string[]; readonly detail?: Readonly<Record<string, string | number>> }
+/** The s4.5 HARD checks (always enforced, fail closed; no-regression never applies to them). */
+export const HARD_CHECK_IDS_S45: readonly CheckId[] = Object.freeze(['constraints', 'identity', 'inventory', 'sceneEnvelope', 'scope', 'protectedPoses', 'carried',
+  'protectedRegions', 'dims', 'physicalSafety', 'openingAccess', 'mandatory', 'requiredCirculation']);
+/** The s4.5 check set: the hard checks plus the single `advisory` no-regression check (functionalFloors and the rest of circulation live inside it). */
+export const CHECK_IDS_S45: readonly CheckId[] = Object.freeze([...HARD_CHECK_IDS_S45, 'advisory']);
+/** 'contradictory' (s4.5): two explicit instructions cannot both hold (a protected, unmoved object inside an explicitly protected region). Never verified. */
+export type CheckOutcome = 'pass' | 'fail' | 'unmeasurable' | 'contradictory';
+export interface CheckResult {
+  readonly id: CheckId; readonly outcome: CheckOutcome; readonly itemIds: readonly string[]; readonly detail?: Readonly<Record<string, string | number>>;
+  /** s4.5: the failure is "uncertain" (inside the +-eps band, a sliver, or an unproven route); it counts as a fail and is disclosed as uncertain. */
+  readonly uncertain?: true;
+}
 export type VerifyMode = 'absolute' | 'no_regression';
+/** 's4.4' (default, unchanged) or 's4.5' (hard / advisory split, analytic circulation, contradictions). */
+export type VerifyPolicy = 's4.4' | 's4.5';
+export type HardStatus = 'pass' | 'fail' | 'uncertain' | 'contradictory';
+export interface HardReport { readonly status: HardStatus; readonly failed: readonly CheckId[]; readonly uncertain: readonly CheckId[]; readonly contradictory: readonly CheckId[] }
+export interface Contradiction { readonly kind: 'protected_object_in_protected_region'; readonly itemId: string; readonly regionId: string; readonly areaM2: number; readonly penetrationM: number }
 
 /** Provisional pose tolerances (Renoda provisional): 1 mm and 1e-6 rad for protected poses; 1 mm / 0.001 rad for movement; 5 mm for carried children. */
 export const POSE_TOLERANCE = Object.freeze({ positionM: 1e-3, rotationRad: 1e-3, protectedPositionM: 1e-6, protectedRotationRad: 1e-6, carriedM: 5e-3 });
@@ -58,6 +78,10 @@ export interface Evidence {
   readonly unreachable: readonly string[];
   readonly floorKeys: readonly string[] | undefined;
   readonly circulationKeys: readonly string[] | undefined;
+  /** s4.5: measured advisory issues (floors and the rest of circulation) of this scene. Present only under `policy: 's4.5'`. */
+  readonly advisory?: AdvisoryEvidence;
+  /** s4.5: the analytic hard route analysis of this scene (candidate evidence only). */
+  readonly requiredRoutes?: RequiredCirculationResult;
   /** `${regionId}|${itemId}` -> intrusion area (m2). */
   readonly intrusionM2: Readonly<Record<string, number>>;
   /** Items without a measurable footprint (no product dimensions). */
@@ -73,7 +97,8 @@ export interface VerifyContext {
   readonly graph: RelationGraph;
   readonly constraints: CandidateConstraints;
   readonly baseline: SceneDocument;
-  /** Default 'absolute'. */
+  /** Default 'absolute'. Ignored by the s4.5 policy, whose hard checks are always absolute and whose advisory checks are always no-regression. */
+  readonly policy?: VerifyPolicy;
   readonly mode?: VerifyMode;
 }
 export interface VerifyInput extends VerifyContext {
@@ -89,8 +114,20 @@ export interface VerificationReport {
   readonly baselineHash: string;
   readonly constraintsHash: string;
   readonly mode: VerifyMode;
+  /** The verification policy this report was produced under. */
+  readonly policy: VerifyPolicy;
   readonly baseRevision: string;
   readonly checks: readonly CheckResult[];
+  /** s4.5 only. */
+  readonly hard?: HardReport;
+  /** s4.5 only: no-regression result of the advisory checks (functional floors and the rest of the S4.2 circulation analysis). */
+  readonly advisory?: AdvisoryReport;
+  /** s4.5 only: contradictory explicit instructions (never resolved by guessing). */
+  readonly contradictions?: readonly Contradiction[];
+  /** s4.5 only: the analytic route verdicts of `requiredCirculation`, with the measured band of every route that is not a pass. */
+  readonly routes?: readonly RouteEvidence[];
+  /** s4.5 only: where the hard route destinations came from ('default_A1' = every door to every seat and bed). */
+  readonly routeBasis?: 'explicit' | 'default_A1';
   /** True only when every check passed. An unmeasurable check is not a pass. */
   readonly verified: boolean;
   readonly failed: readonly CheckId[];
@@ -115,10 +152,14 @@ const poseMoved = (a: PlacedItem, b: PlacedItem, posTol: number = POSE_TOLERANCE
 const ISSUED = new WeakSet<object>();
 /** True only for a report object created by `verifyCandidate` in this module instance. */
 export const isIssuedReport = (r: unknown): r is VerificationReport => typeof r === 'object' && r !== null && ISSUED.has(r);
-/** Recomputes the verdict from the checks: every CHECK_ID exactly once and every outcome 'pass'. Ignores the report's own `verified`. */
-export function reportVerified(report: Pick<VerificationReport, 'checks'>): boolean {
-  return CHECK_IDS.every((id) => report.checks.filter((c) => c.id === id).length === 1 && report.checks.find((c) => c.id === id)!.outcome === 'pass')
-    && report.checks.length === CHECK_IDS.length;
+/**
+ * Recomputes the verdict from the checks: every check id of the report's policy exactly once and every outcome 'pass'. Ignores the report's own
+ * `verified`. Under s4.5 that is every hard check (a contradiction or an uncertain hard outcome is not a pass) AND the advisory no-regression check.
+ */
+export function reportVerified(report: Pick<VerificationReport, 'checks'> & { readonly policy?: VerifyPolicy }): boolean {
+  const ids = report.policy === 's4.5' ? CHECK_IDS_S45 : CHECK_IDS;
+  return ids.every((id) => report.checks.filter((c) => c.id === id).length === 1 && report.checks.find((c) => c.id === id)!.outcome === 'pass')
+    && report.checks.length === ids.length;
 }
 function deepFreeze<T>(v: T): T {
   if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.freeze(v); for (const x of Object.values(v)) deepFreeze(x); }
@@ -126,7 +167,9 @@ function deepFreeze<T>(v: T): T {
 }
 
 /** Evidence of `itemsScene`'s item poses measured inside the BASELINE envelope. */
-export function evidenceOf(ctx: Pick<VerifyContext, 'room' | 'products' | 'graph' | 'constraints' | 'baseline'>, itemsScene: SceneDocument): Evidence {
+export function evidenceOf(ctx: Pick<VerifyContext, 'room' | 'products' | 'graph' | 'constraints' | 'baseline'> & { readonly policy?: VerifyPolicy }, itemsScene: SceneDocument,
+  opts: { readonly routes?: boolean } = {}): Evidence {
+  const s45 = ctx.policy === 's4.5';
   const scene: SceneDocument = { ...ctx.baseline, items: itemsScene.items };
   const room = effectiveRoom(ctx.room, scene);
   const pieces = buildPieces(scene, room, ctx.products);
@@ -146,17 +189,30 @@ export function evidenceOf(ctx: Pick<VerifyContext, 'room' | 'products' | 'graph
     unsafe[`${i.code}|${ids.join(',')}`] = Math.max(unsafe[`${i.code}|${ids.join(',')}`] ?? 0, area);
   }
   let floorKeys: string[] | undefined;
-  try {
-    const ev = evaluateRelationGraph(ctx.graph, scene, { room, products: ctx.products, mode: 'full', geometric: false, intendedSubjects: true });
-    floorKeys = ev.report.functional.violations.filter((v) => v.severity === 'floor').map((v) => `${v.ruleId}|${[...v.itemIds].sort(lex).join(',')}`).sort(lex);
-  } catch { floorKeys = undefined; }
   let circulationKeys: string[] | undefined;
-  try {
-    const zoning = analyzeFunctionalZoning({ room: ctx.room, scene, products: ctx.products, graph: ctx.graph, options: { circulation: { widthM: ctx.constraints.requiredCirculationWidthM } } });
-    const findings = [...zoning.circulation.openings.flatMap((o) => o.checks), ...zoning.circulation.connections.map((c) => c.finding)];
-    circulationKeys = findings.some((f) => f.status === 'unmeasurable' && f.reason === 'budget') ? undefined
-      : findings.filter((f) => f.status === 'violated').map((f) => [f.ruleId, [...f.zoneIds].sort(lex).join(','), [...f.itemIds].sort(lex).join(','), [...f.openingIds].sort(lex).join(',')].join('|')).sort(lex);
-  } catch { circulationKeys = undefined; }
+  let advisory: AdvisoryEvidence | undefined;
+  let requiredRoutes: RequiredCirculationResult | undefined;
+  if (s45) {
+    // s4.5: the legacy by-identity keys are replaced by measured advisory issues, and the destination items of the hard routes are
+    // excluded from the advisory raster (they are judged analytically by `requiredCirculation`).
+    const dest = new Set(routeDestinationIds(ctx.constraints, pieces));
+    advisory = advisoryEvidenceOf({ room: ctx.room, scene, effectiveRoomForGraph: room, products: ctx.products, graph: ctx.graph,
+      widthM: ctx.constraints.requiredCirculationWidthM, supersededItemIds: dest });
+    if (opts.routes) {
+      try { requiredRoutes = requiredCirculation({ room, scene, products: ctx.products, constraints: ctx.constraints }); } catch { requiredRoutes = undefined; }
+    }
+  } else {
+    try {
+      const ev = evaluateRelationGraph(ctx.graph, scene, { room, products: ctx.products, mode: 'full', geometric: false, intendedSubjects: true });
+      floorKeys = ev.report.functional.violations.filter((v) => v.severity === 'floor').map((v) => `${v.ruleId}|${[...v.itemIds].sort(lex).join(',')}`).sort(lex);
+    } catch { floorKeys = undefined; }
+    try {
+      const zoning = analyzeFunctionalZoning({ room: ctx.room, scene, products: ctx.products, graph: ctx.graph, options: { circulation: { widthM: ctx.constraints.requiredCirculationWidthM } } });
+      const findings = [...zoning.circulation.openings.flatMap((o) => o.checks), ...zoning.circulation.connections.map((c) => c.finding)];
+      circulationKeys = findings.some((f) => f.status === 'unmeasurable' && f.reason === 'budget') ? undefined
+        : findings.filter((f) => f.status === 'violated').map((f) => [f.ruleId, [...f.zoneIds].sort(lex).join(','), [...f.itemIds].sort(lex).join(','), [...f.openingIds].sort(lex).join(',')].join('|')).sort(lex);
+    } catch { circulationKeys = undefined; }
+  }
   const intrusionM2: Record<string, number> = {};
   for (const item of scene.items) {
     const piece = pieces.get(item.id);
@@ -166,37 +222,59 @@ export function evidenceOf(ctx: Pick<VerifyContext, 'room' | 'products' | 'graph
       if (area > 1e-6) intrusionM2[`${r.id}|${item.id}`] = area;
     }
   }
-  return { unsafe, unreachable: [...unreachable].sort(lex), floorKeys, circulationKeys, intrusionM2, unmeasured };
+  return { unsafe, unreachable: [...unreachable].sort(lex), floorKeys, circulationKeys, ...(advisory ? { advisory } : {}), ...(opts.routes && s45 ? { requiredRoutes } : {}), intrusionM2, unmeasured };
 }
-export const baselineEvidenceOf = (ctx: Pick<VerifyContext, 'room' | 'products' | 'graph' | 'constraints' | 'baseline'>): Evidence => evidenceOf(ctx, ctx.baseline);
+export const baselineEvidenceOf = (ctx: Pick<VerifyContext, 'room' | 'products' | 'graph' | 'constraints' | 'baseline'> & { readonly policy?: VerifyPolicy }): Evidence => evidenceOf(ctx, ctx.baseline);
 
 export function verifyCandidate(input: VerifyInput): VerificationReport {
   const { constraints: c, baseline, candidate } = input;
   const mode: VerifyMode = input.mode ?? 'absolute';
+  const policy: VerifyPolicy = input.policy === 's4.5' ? 's4.5' : 's4.4';
+  const s45 = policy === 's4.5';
   const scene = candidate.scene;
   const checks: CheckResult[] = [];
-  const add = (id: CheckId, outcome: CheckOutcome, itemIds: readonly string[] = [], detail?: Record<string, string | number>) =>
-    checks.push({ id, outcome, itemIds: [...new Set(itemIds)].sort(lex), ...(detail ? { detail } : {}) });
+  const add = (id: CheckId, outcome: CheckOutcome, itemIds: readonly string[] = [], detail?: Record<string, string | number>, uncertain?: boolean) =>
+    checks.push({ id, outcome, itemIds: [...new Set(itemIds)].sort(lex), ...(detail ? { detail } : {}), ...(uncertain ? { uncertain: true as const } : {}) });
   const poseHash = poseHashOf(scene), sceneHash = sceneHashOf(scene), baselineHash = sceneHashOf(baseline);
+  const s45Extra: { advisory?: AdvisoryReport; contradictions: Contradiction[]; routes?: RequiredCirculationResult } = { contradictions: [] };
   const finish = (preexisting: number): VerificationReport => {
     const failed = checks.filter((k) => k.outcome === 'fail').map((k) => k.id);
     const unmeasurable = checks.filter((k) => k.outcome === 'unmeasurable').map((k) => k.id);
     const ch = (() => { try { return constraintsHash(c); } catch { return 'invalid'; } })();
-    const report: VerificationReport = {
-      candidateId: candidate.id ?? candidateIdOf(scene), poseHash, sceneHash, baselineHash, constraintsHash: ch, mode, baseRevision: candidate.baseRevision,
+    const base0 = {
+      candidateId: candidate.id ?? candidateIdOf(scene), poseHash, sceneHash, baselineHash, constraintsHash: ch, mode, policy, baseRevision: candidate.baseRevision,
       checks, verified: false, failed, unmeasurable, preexistingIssues: preexisting,
-      verificationHash: fullHashOf([sceneHash, baselineHash, ch, mode, candidate.baseRevision, checks.map((k) => [k.id, k.outcome, k.itemIds])]),
     };
+    let report: VerificationReport;
+    if (!s45) {
+      // s4.4: the hash input is exactly the pre-policy one (no policy term), so `policy: 's4.4'` hashes are unchanged
+      report = { ...base0, verificationHash: fullHashOf([sceneHash, baselineHash, ch, mode, candidate.baseRevision, checks.map((k) => [k.id, k.outcome, k.itemIds])]) };
+    } else {
+      const hardChecks = checks.filter((k) => k.id !== 'advisory');
+      const hFailed = hardChecks.filter((k) => k.outcome === 'fail' && !k.uncertain).map((k) => k.id);
+      const hUncertain = hardChecks.filter((k) => k.outcome === 'unmeasurable' || (k.outcome === 'fail' && k.uncertain)).map((k) => k.id);
+      const hContra = hardChecks.filter((k) => k.outcome === 'contradictory').map((k) => k.id);
+      const hard: HardReport = { status: hFailed.length ? 'fail' : hContra.length ? 'contradictory' : hUncertain.length ? 'uncertain' : 'pass', failed: hFailed, uncertain: hUncertain, contradictory: hContra };
+      const adv = s45Extra.advisory;
+      const routes = s45Extra.routes?.routes;
+      report = {
+        ...base0, hard, ...(adv ? { advisory: adv } : {}), contradictions: s45Extra.contradictions, ...(routes ? { routes, routeBasis: s45Extra.routes!.basis } : {}),
+        verificationHash: fullHashOf([sceneHash, baselineHash, ch, mode, 's4.5', candidate.baseRevision, checks.map((k) => [k.id, k.outcome, k.itemIds, k.uncertain === true]),
+          adv ? [adv.status, adv.introduced.map((e) => e.id), adv.worsened.map((e) => e.id), adv.preexisting.map((e) => [e.id, e.candidate]), adv.resolved.map((e) => e.id), adv.unmeasured] : null,
+          s45Extra.contradictions.map((x) => [x.itemId, x.regionId]), routes ? routes.map((r) => [r.key, r.verdict]) : null]),
+      };
+    }
     const out = { ...report, verified: reportVerified(report) };
     deepFreeze(out);
     ISSUED.add(out);
     return out;
   };
+  const ids = s45 ? CHECK_IDS_S45 : CHECK_IDS;
 
   // constraints: structural validity; the verifier never trusts constraint data it has not validated
   const valid = validateConstraints(c);
   if (!valid.ok) {
-    for (const id of CHECK_IDS) add(id, id === 'constraints' ? 'fail' : 'unmeasurable', [], id === 'constraints' ? { issues: valid.issues.length } : undefined);
+    for (const id of ids) add(id, id === 'constraints' ? 'fail' : 'unmeasurable', [], id === 'constraints' ? { issues: valid.issues.length } : undefined);
     return finish(0);
   }
   add('constraints', 'pass');
@@ -205,7 +283,8 @@ export function verifyCandidate(input: VerifyInput): VerificationReport {
   const cand = new Map(scene.items.map((i) => [i.id, i]));
 
   // identity: revision, baseline fingerprint, room, and that every id the constraints name exists in the baseline
-  const named = [...c.protectedObjectIds, ...c.movementScopeIds, ...(c.carried ?? []).flatMap((p) => [p.hostId, p.childId]), ...c.mandatory.flatMap((m) => m.kind === 'near' ? [m.itemId, m.targetId] : [m.itemId])];
+  const routeIds = s45 ? (c.requiredRoutes ?? []).flatMap((r) => r.to.kind === 'item' ? [r.to.itemId] : []) : [];
+  const named = [...c.protectedObjectIds, ...c.movementScopeIds, ...(c.carried ?? []).flatMap((p) => [p.hostId, p.childId]), ...c.mandatory.flatMap((m) => m.kind === 'near' ? [m.itemId, m.targetId] : [m.itemId]), ...routeIds];
   const unknownIds = [...new Set(named.filter((id) => !base.has(id)))];
   const revisionOk = candidate.baseRevision === c.baseRevision, roomOk = scene.roomId === baseline.roomId && (input.roomId === undefined || input.roomId === scene.roomId);
   const fingerprintOk = poseHashOf(baseline) === c.baselineFingerprint;
@@ -228,10 +307,18 @@ export function verifyCandidate(input: VerifyInput): VerificationReport {
   const scope = new Set(c.movementScopeIds);
   const declared = new Map<string, string[]>();
   for (const p of c.carried ?? []) declared.set(p.childId, [...(declared.get(p.childId) ?? []), p.hostId]);
+  // s4.5: geometric support relations of the BASELINE (child footprint inside the host top, resting on it, not floor anchored)
+  const geo = new Map<string, string[]>();
+  const baselinePieces = s45 ? buildPieces(baseline, effectiveRoom(input.room, baseline), input.products) : undefined;
+  if (s45 && baselinePieces) {
+    const hosts = geometricHosts(new Map([...baselinePieces].map(([id, p]) => [id, { item: p.item, shape: p.shape, heightM: p.dims.height }])));
+    for (const [child, hs] of hosts) geo.set(child, hs);
+  }
+  const followHosts = (item: PlacedItem): string[] => [...new Set([...hostsOf(item, declared), ...(geo.get(item.id) ?? [])])];
 
   // scope: a moved item must be in scope, or be carried by a moved host
   const movedSet = new Set(moved);
-  const carriedMoves = new Set(moved.filter((id) => hostsOf(base.get(id)!, declared).some((h) => movedSet.has(h))));
+  const carriedMoves = new Set(moved.filter((id) => (s45 ? followHosts(base.get(id)!) : hostsOf(base.get(id)!, declared)).some((h) => movedSet.has(h))));
   const outOfScope = moved.filter((id) => !scope.has(id) && !carriedMoves.has(id));
   add('scope', outOfScope.length === 0 ? 'pass' : 'fail', outOfScope, { moved: moved.length, outOfScope: outOfScope.length });
 
@@ -240,10 +327,10 @@ export function verifyCandidate(input: VerifyInput): VerificationReport {
   add('protectedPoses', protectedMoved.length === 0 ? 'pass' : 'fail', protectedMoved, { violations: protectedMoved.length });
 
   // carried children travel rigidly with moved hosts, for BOTH parentItemId and slot.hostItemId
-  const carriedBad: string[] = [];
+  const carriedBad: string[] = [], carriedUncertain: string[] = [];
   for (const id of common) {
     const b = base.get(id)!, n = cand.get(id)!;
-    for (const hid of hostsOf(b, declared)) {
+    for (const hid of (s45 ? followHosts(b) : hostsOf(b, declared))) {
       const hb = base.get(hid), hn = cand.get(hid);
       if (!hb || !hn) { carriedBad.push(id); continue; }
       if (!poseMoved(hb, hn)) {
@@ -254,34 +341,54 @@ export function verifyCandidate(input: VerifyInput): VerificationReport {
       const d = hn.rotationY - hb.rotationY, cos = Math.cos(d), sin = Math.sin(d);
       const dx = b.position.x - hb.position.x, dz = b.position.z - hb.position.z;
       const ex = hn.position.x + dx * cos + dz * sin, ez = hn.position.z - dx * sin + dz * cos, ey = hn.position.y + (b.position.y - hb.position.y);
-      if (Math.hypot(n.position.x - ex, n.position.z - ez, n.position.y - ey) > POSE_TOLERANCE.carriedM || wrap(n.rotationY - (b.rotationY + d)) > POSE_TOLERANCE.rotationRad) carriedBad.push(id);
+      const devM = Math.hypot(n.position.x - ex, n.position.z - ez, n.position.y - ey), devRad = wrap(n.rotationY - (b.rotationY + d));
+      if (s45) {
+        const v = rigidVerdict(devM, devRad);
+        if (v === 'fail') carriedBad.push(id); else if (v === 'uncertain') carriedUncertain.push(id);
+      } else if (devM > POSE_TOLERANCE.carriedM || devRad > POSE_TOLERANCE.rotationRad) carriedBad.push(id);
     }
   }
-  add('carried', carriedBad.length === 0 ? 'pass' : 'fail', carriedBad, { violations: carriedBad.length });
+  if (s45 && carriedBad.length === 0 && carriedUncertain.length) add('carried', 'fail', carriedUncertain, { violations: 0, uncertain: carriedUncertain.length }, true);
+  else add('carried', carriedBad.length === 0 ? 'pass' : 'fail', carriedBad, { violations: carriedBad.length });
 
   // evidence inside the BASELINE envelope
-  const ctx = { room: input.room, products: input.products, graph: input.graph, constraints: c, baseline };
-  const be = input.baselineEvidence ?? baselineEvidenceOf(ctx);
-  const ce = evidenceOf(ctx, scene);
+  const ctx = { room: input.room, products: input.products, graph: input.graph, constraints: c, baseline, ...(s45 ? { policy } : {}) };
+  const be = input.baselineEvidence && (!s45 || input.baselineEvidence.advisory) ? input.baselineEvidence : baselineEvidenceOf(ctx);
+  const ce = evidenceOf(ctx, scene, { routes: s45 });
   const unmeasured = [...new Set([...be.unmeasured, ...ce.unmeasured])].sort(lex);
   const measurable = unmeasured.length === 0;
   let preexisting = 0;
   add('dims', measurable ? 'pass' : 'unmeasurable', unmeasured, { unmeasuredItems: unmeasured.length });
 
-  // protected regions. Product decision: zero-area flush contact is not intrusion, and protected objects that did not move are exempt (they cannot intrude by construction)
-  const exempt = new Set(c.protectedObjectIds);
-  const intr = Object.entries(ce.intrusionM2).filter(([k]) => !exempt.has(k.split('|')[1]!));
-  const intrBad = intr.filter(([k, v]) => mode === 'absolute' || v > (be.intrusionM2[k] ?? 0) + 1e-6);
-  preexisting += intr.filter(([k]) => k in be.intrusionM2).length;
-  add('protectedRegions', !measurable ? 'unmeasurable' : intrBad.length ? 'fail' : 'pass', intrBad.map(([k]) => k.split('|')[1]!), { intrusions: intrBad.length });
+  if (!s45) {
+    // protected regions. Product decision: zero-area flush contact is not intrusion, and protected objects that did not move are exempt (they cannot intrude by construction)
+    const exempt = new Set(c.protectedObjectIds);
+    const intr = Object.entries(ce.intrusionM2).filter(([k]) => !exempt.has(k.split('|')[1]!));
+    const intrBad = intr.filter(([k, v]) => mode === 'absolute' || v > (be.intrusionM2[k] ?? 0) + 1e-6);
+    preexisting += intr.filter(([k]) => k in be.intrusionM2).length;
+    add('protectedRegions', !measurable ? 'unmeasurable' : intrBad.length ? 'fail' : 'pass', intrBad.map(([k]) => k.split('|')[1]!), { intrusions: intrBad.length });
+  } else {
+    // s4.5 protected regions: penetration > eps AND area > sliver; flat coverings never intrude; an unmoved protected object inside a protected region is a contradiction
+    const pieces = buildPieces({ ...baseline, items: scene.items }, effectiveRoom(input.room, baseline), input.products);
+    const rv = protectedRegionVerdict([...pieces].map(([id, p]) => ({ id, shape: p.shape, heightM: p.dims.height })), c.protectedRegions, new Set(c.protectedObjectIds), new Set(moved));
+    const ids2 = (xs: readonly RegionFinding[]) => xs.map((x) => x.itemId);
+    for (const x of rv.contradictions) s45Extra.contradictions.push({ kind: x.kind, itemId: x.itemId, regionId: x.regionId, areaM2: x.areaM2, penetrationM: x.penetrationM });
+    const detail = { intrusions: rv.intrusions.length, contradictions: rv.contradictions.length, uncertain: rv.uncertain.length };
+    if (!measurable) add('protectedRegions', 'unmeasurable', [], detail);
+    else if (rv.intrusions.length) add('protectedRegions', 'fail', ids2(rv.intrusions), detail);
+    else if (rv.contradictions.length) add('protectedRegions', 'contradictory', ids2(rv.contradictions), detail);
+    else if (rv.uncertain.length) add('protectedRegions', 'fail', ids2(rv.uncertain), detail, true);
+    else add('protectedRegions', 'pass', [], detail);
+  }
 
-  // physical safety and opening access
-  const unsafeBad = Object.entries(ce.unsafe).filter(([k, area]) => mode === 'absolute' || !(k in be.unsafe) || area > be.unsafe[k]! + 1e-6);
+  // physical safety and opening access (s4.5: always absolute, a pre-existing hard violation stays ineligible)
+  const absolute = mode === 'absolute' || s45;
+  const unsafeBad = Object.entries(ce.unsafe).filter(([k, area]) => absolute || !(k in be.unsafe) || area > be.unsafe[k]! + 1e-6);
   const unsafePre = Object.keys(ce.unsafe).filter((k) => k in be.unsafe);
   preexisting += unsafePre.length;
   add('physicalSafety', !measurable ? 'unmeasurable' : unsafeBad.length ? 'fail' : 'pass', unsafeBad.flatMap(([k]) => k.split('|')[1]!.split(',').filter(Boolean)),
     { hardIssues: Object.keys(ce.unsafe).length, failing: unsafeBad.length, preexisting: unsafePre.length });
-  const unreachBad = mode === 'absolute' ? ce.unreachable : ce.unreachable.filter((id) => !be.unreachable.includes(id));
+  const unreachBad = absolute ? ce.unreachable : ce.unreachable.filter((id) => !be.unreachable.includes(id));
   preexisting += ce.unreachable.filter((id) => be.unreachable.includes(id)).length;
   add('openingAccess', !measurable ? 'unmeasurable' : unreachBad.length ? 'fail' : 'pass', [], { unreachableOpenings: ce.unreachable.length, failing: unreachBad.length });
 
@@ -301,6 +408,28 @@ export function verifyCandidate(input: VerifyInput): VerificationReport {
   }
   add('mandatory', bad.length ? 'fail' : mandatoryMeasurable ? 'pass' : 'unmeasurable', bad, { violations: bad.length });
 
+  if (s45) {
+    // requiredCirculation (HARD): analytic door-to-seat / door-to-bed routes at the required width (see policy/routes.ts)
+    const rr = ce.requiredRoutes;
+    if (!measurable || !rr) add('requiredCirculation', 'unmeasurable', [], { routes: -1 });
+    else {
+      s45Extra.routes = rr;
+      const detail = { routes: rr.routes.length, failing: rr.routes.filter((r) => r.verdict === 'fail').length, uncertain: rr.routes.filter((r) => r.verdict === 'uncertain').length, requiredWidthM: c.requiredCirculationWidthM };
+      if (rr.outcome === 'pass') add('requiredCirculation', 'pass', [], detail);
+      else if (rr.outcome === 'fail') add('requiredCirculation', 'fail', rr.failedItemIds, detail);
+      else add('requiredCirculation', 'fail', rr.uncertainItemIds, detail, true);
+    }
+    // advisory (no-regression by issue identity and measured severity): functional floors and the rest of the S4.2 circulation analysis
+    if (!ce.advisory || !be.advisory) add('advisory', 'unmeasurable');
+    else {
+      const adv = diffAdvisory(be.advisory, ce.advisory);
+      s45Extra.advisory = adv;
+      preexisting += adv.preexisting.length;
+      add('advisory', adv.status === 'pass' ? 'pass' : 'fail', [], { introduced: adv.introduced.length, worsened: adv.worsened.length, preexisting: adv.preexisting.length, resolved: adv.resolved.length, unmeasured: adv.unmeasured.length });
+    }
+    return finish(preexisting);
+  }
+
   // functional floors, by identity
   const fb = be.floorKeys, fc = ce.floorKeys;
   const floorBad = fc === undefined ? [] : mode === 'absolute' ? fc : fc.filter((k) => !fb?.includes(k));
@@ -317,3 +446,6 @@ export function verifyCandidate(input: VerifyInput): VerificationReport {
 
   return finish(preexisting);
 }
+
+/** s4.5 helper for callers that need the check ids of a policy. */
+export const checkIdsOf = (policy: VerifyPolicy | undefined): readonly CheckId[] => policy === 's4.5' ? CHECK_IDS_S45 : CHECK_IDS;

@@ -8,7 +8,7 @@ import { profileHash, type DesignPreferenceProfile } from '../preferences/profil
 import { VISUAL_KNOWLEDGE_V1 } from '../visual-composition/knowledge';
 import { constraintsHash } from './constraints';
 import { isSelectedAlternative, poseDistance, type SelectedAlternative } from './select';
-import { isIssuedReport, reportVerified, sceneHashOf, type CheckId, type CheckOutcome, type VerifyContext, type VerifyMode } from './verify';
+import { isIssuedReport, reportVerified, sceneHashOf, type CheckId, type CheckOutcome, type VerifyContext, type VerifyMode, type VerifyPolicy } from './verify';
 
 export type SuggestionKind = 'preference_recommendation' | 'objective_improvement';
 export type DeltaEvidence = 'objective' | 'provisional-recommendation' | 'subjective-preference' | 'unavailable';
@@ -44,7 +44,11 @@ export interface DesignSuggestion {
   readonly mode: VerifyMode;
   readonly knowledgeVersions: { readonly design: string; readonly designHash: string; readonly spatial: string; readonly spatialHash: string; readonly visual: string; readonly visualHash: string };
   readonly profile?: { readonly ownerId: string; readonly revision: number; readonly hash: string };
-  readonly verification: { readonly verificationHash: string; readonly constraintsHash: string; readonly checks: readonly { readonly id: CheckId; readonly outcome: CheckOutcome }[]; readonly preexistingIssues: number };
+  readonly verification: { readonly verificationHash: string; readonly constraintsHash: string; readonly checks: readonly { readonly id: CheckId; readonly outcome: CheckOutcome }[]; readonly preexistingIssues: number;
+    /** s4.5 only. */
+    readonly policy?: VerifyPolicy;
+    /** s4.5 only: advisory issues of the current layout that this alternative does NOT fix (disclosed as "still present"). */
+    readonly stillPresent?: readonly string[] };
   readonly changedItemIds: readonly string[];
   readonly improvements: readonly MeasurementDelta[];
   readonly regressions: readonly MeasurementDelta[];
@@ -110,6 +114,7 @@ export function buildSuggestion(input: BuildSuggestionInput): SuggestionResult {
   if (!isSelectedAlternative(alternative) || !isIssuedReport(report) || !reportVerified(report)) return { ok: false, reason: 'not_verified' };
   const consistent = report.candidateId === alternative.id && alternative.candidate.id === alternative.id && report.sceneHash === sceneHashOf(alternative.candidate.scene)
     && report.baselineHash === sceneHashOf(context.baseline) && report.constraintsHash === constraintsHash(context.constraints) && report.mode === (context.mode ?? 'absolute')
+    && report.policy === (context.policy ?? 's4.4')
     && alternative.changedItemIds.join('|') === poseDistance(context.baseline, alternative.candidate.scene).changed.join('|');
   if (!consistent) return { ok: false, reason: 'inconsistent_alternative' };
   if (input.baseRevision !== context.constraints.baseRevision || report.baseRevision !== input.baseRevision) return { ok: false, reason: 'stale_revision' };
@@ -127,7 +132,13 @@ export function buildSuggestion(input: BuildSuggestionInput): SuggestionResult {
     ...(noteOf.has(`${c.dimension}:${c.ruleId}`) ? { note: noteOf.get(`${c.dimension}:${c.ruleId}`)! } : {}) })));
   const lines = [...improvements, ...regressions, ...unmeasured].map((d) => ({ en: line(d, 'en'), tr: line(d, 'tr') }));
   const n = alternative.changedItemIds.length, pre = report.preexistingIssues;
-  const head = pre > 0
+  // s4.5: unchanged advisory shortcomings are listed as "still present"; the text never claims every check passed while they remain
+  const still = (report.policy === 's4.5' ? (report.advisory?.preexisting ?? []) : []).map((e) => e.id);
+  const stillText = (lang: 'en' | 'tr') => still.map((id) => id.replace(/^(floor|circulation):/, '')).join('; ') || (lang === 'en' ? 'none' : 'yok');
+  const head = still.length > 0
+    ? { en: `Alternative layout moving ${n} item(s); all hard safety and constraint checks passed and it adds no new problem, but ${still.length} advisory shortcoming(s) of the current layout are still present (${stillText('en')}). Approval is required.`,
+        tr: `${n} öğeyi taşıyan alternatif yerleşim; tüm zorunlu güvenlik ve kısıt kontrolleri geçti ve yeni sorun eklemiyor, ancak mevcut yerleşimin ${still.length} öneri düzeyindeki eksiği hâlâ sürüyor (${stillText('tr')}). Onay gerekir.` }
+    : pre > 0
     ? { en: `Alternative layout moving ${n} item(s); it adds no new problem, but ${pre} problem(s) already present in the current layout remain. Approval is required.`,
         tr: `${n} öğeyi taşıyan alternatif yerleşim; yeni sorun eklemiyor, ancak mevcut yerleşimdeki ${pre} sorun sürüyor. Onay gerekir.` }
     : { en: `Alternative layout moving ${n} item(s); every safety and constraint check passed. Approval is required.`,
@@ -138,7 +149,8 @@ export function buildSuggestion(input: BuildSuggestionInput): SuggestionResult {
     knowledgeVersions: { design: DESIGN_KNOWLEDGE_V1.id, designHash: DESIGN_KNOWLEDGE_V1.hash, spatial: SPATIAL_KNOWLEDGE_V1.version, spatialHash: SPATIAL_KNOWLEDGE_V1.hash,
       visual: VISUAL_KNOWLEDGE_V1.version, visualHash: VISUAL_KNOWLEDGE_V1.hash },
     ...(input.profile ? { profile: { ownerId: input.profile.ownerId, revision: input.profile.revision, hash: profileHash(input.profile) } } : {}),
-    verification: { verificationHash: report.verificationHash, constraintsHash: report.constraintsHash, checks: report.checks.map(({ id, outcome }) => ({ id, outcome })), preexistingIssues: pre },
+    verification: { verificationHash: report.verificationHash, constraintsHash: report.constraintsHash, checks: report.checks.map(({ id, outcome }) => ({ id, outcome })), preexistingIssues: pre,
+      ...(report.policy === 's4.5' ? { policy: report.policy, stillPresent: still } : {}) },
     changedItemIds: alternative.changedItemIds, improvements, regressions, unmeasured, tradeOffs, missingEvidence: missing,
     explanation: { en: [head.en, ...lines.map((l) => l.en)].join(' '), tr: [head.tr, ...lines.map((l) => l.tr)].join(' '), lines },
     requiresApproval: true,

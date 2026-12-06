@@ -4,7 +4,7 @@
  * binding hold for the whole set by construction. It never relaxes a constraint and never ranks by itself: ordering is an injected comparator.
  */
 import type { PlacedItem, SceneDocument } from '@keyif/scene-schema';
-import { baselineEvidenceOf, isIssuedReport, reportVerified, sceneHashOf, verifyCandidate, type VerificationReport, type VerifyContext } from './verify';
+import { baselineEvidenceOf, isIssuedReport, reportVerified, sceneHashOf, verifyCandidate, type VerificationReport, type VerifyContext, type VerifyInput } from './verify';
 
 export interface CandidateInput { readonly id: string; readonly scene: SceneDocument; readonly baseRevision: string }
 export interface VerifiedCandidate { readonly id: string; readonly scene: SceneDocument; readonly report: VerificationReport }
@@ -25,6 +25,17 @@ export interface SelectedAlternative {
   readonly maxDisplacementM: number;
   readonly maxRotationRad: number;
 }
+/** The current layout as a read-only reference: always reported, never verified-for-application, never recommended. */
+export interface ReferenceLayout { readonly report: VerificationReport; readonly eligibleForApplication: false; readonly label: 'current' }
+/**
+ * Verifies the unchanged baseline under the context's policy and returns it as a reference. The baseline may fail hard checks (pre-existing
+ * problems); the reference still carries its full report. It is never an alternative and never eligible for application.
+ */
+export function referenceOf(ctx: VerifyContext, baselineEvidence?: VerifyInput['baselineEvidence']): ReferenceLayout {
+  const report = verifyCandidate({ ...ctx, candidate: { id: 'current', scene: ctx.baseline, baseRevision: ctx.constraints.baseRevision }, ...(baselineEvidence ? { baselineEvidence } : {}) });
+  return Object.freeze({ report, eligibleForApplication: false as const, label: 'current' as const });
+}
+
 export interface AlternativeSelection {
   /** 'invalid_input' = a threshold was not a finite positive number; nothing was verified. */
   readonly status: 'alternatives' | 'no_satisfactory_alternative' | 'invalid_input';
@@ -33,6 +44,8 @@ export interface AlternativeSelection {
   readonly baselineRetained: boolean;
   readonly rejected: readonly { readonly id: string; readonly reason: RejectionReason }[];
   readonly invalidThresholds: readonly string[];
+  /** s4.5 only: the current layout's own report (read-only reference; present even when the baseline fails hard checks). */
+  readonly reference?: ReferenceLayout;
 }
 export interface SelectAlternativesInput {
   readonly context: VerifyContext;
@@ -113,5 +126,7 @@ export function selectAlternatives(input: SelectAlternativesInput): AlternativeS
     picked.push(alt);
   }
   return Object.freeze({ status: picked.length ? 'alternatives' as const : 'no_satisfactory_alternative' as const, alternatives: Object.freeze(picked), baselineRetained,
-    rejected: Object.freeze(rejected), invalidThresholds: Object.freeze([]) });
+    rejected: Object.freeze(rejected), invalidThresholds: Object.freeze([]),
+    // s4.5: `baselineRetained` already requires the baseline to be verified (all hard checks, no contradiction, advisory pass); the reference is reported either way
+    ...(context.policy === 's4.5' ? { reference: referenceOf(context, evidence) } : {}) });
 }
