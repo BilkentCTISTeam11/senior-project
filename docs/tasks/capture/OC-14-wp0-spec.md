@@ -6,6 +6,21 @@ and no paid call has been made.
 Source: `OC-14-agent-build-brief.md` (479ad8697), WP0. The brief is a direction document. This spec is the contract
 for WP0 only.
 
+**In short.**
+
+- **What runs.** A Claude Code CLI agent writes Blender code for each product, inside a Docker container on
+  `ai-server`.
+- **Isolation.** The container has no network. Its only way out is a host proxy that holds the key and cuts a run at
+  10 USD.
+- **Inputs.** They are read-only inside the container: full-resolution stills, masks, cameras and the fused cloud.
+- **Tools.** There are three: `render_compare`, `measure` and `validate`.
+- **Output.** `raw.glb` is rebuilt from `build.py` in a fresh container.
+- **Order.** Step 0 makes no paid call. Then one pilot on test7. Then the other 19 runs, on test6 and the 8 new
+  captures. The judge runs 3 × 20 times.
+- **Gate A.** One page, with both samples side by side. The owner says go or no-go.
+- **Open.** The total cap, a separate key, Opus at a fixed effort (rule 40d) and stage gates that are not enforced
+  (rule 19).
+
 ## 0. Rules that apply to this work
 
 The owner said on 2026-12-06 that `AGENTS.md` is the catalog-v2 agreement and that only these parts of it apply here:
@@ -128,6 +143,8 @@ experiment.
 - the CLI version and flags
 - the container image digest
 - the proxy and the limits
+- the judge script, its prompt hash and its image set: each still beside the render through the same camera, plus
+  the 8-view turntable, within the judge's limit of 20 images
 
 Each run writes their commit id and hashes into `run.json`.
 
@@ -135,9 +152,17 @@ Each run writes their commit id and hashes into `run.json`.
 
 1. **Prep, outside the container.** The prep is repo and spike code, never model-written. It runs with the frozen
    parameters and its outputs are hashed:
-   - `pipeline.py` with its default `PARAMS` for the fused cloud
+   - `pipeline.py` with one frozen parameter set for the fused cloud
    - `prep.py` for the cameras in the object frame
    - `sam_masks.py` for the masks
+
+   **This is not proven yet.** OC-13 needed per-capture flags for test7: `--open`, `--hullunion`, `--ymax` and
+   `--allcomp`, and `merge_thin.py`. The box margin also moved W/D by about 3.5 cm. Step 0 must show that one
+   parameter set, with no per-capture flags, runs on both test6 and test7.
+
+   If prep fails on a held-out product, the run goes ahead with the declared box and nominal directions. Its IoU is
+   then advisory and the run is marked "prep failed" on the Gate A page. Prep is never re-tuned for that product
+   (rule 40c).
 
    The copied spike code takes its data paths as arguments. Today `prep.py` reads `OC_DATA` and `sam_masks.py`
    hard-codes `oc-spike-ext`. The copy also includes `common.py` and `texture_lib.py`, which those scripts import.
@@ -171,6 +196,8 @@ Each run writes their commit id and hashes into `run.json`.
      (`claude-opus-5-5`, `claude-haiku-5-5`).
    - **Refused requests.** It refuses server tools (web search, web fetch, code execution) and 1-hour cache writes. It
      also refuses any response whose usage fields it does not recognise.
+   - **Caching check.** Step 0 checks whether CLI 2.1.332 sends 1-hour cache writes by default. If it does, either a
+     verified switch to 5-minute caching is used, or the owner approves a 1-hour price. The repo has no 1-hour rate.
 5. **GPU.** The NVIDIA runtime and the CDI file are installed, but no container has used them yet. Step 0 tests
    EEVEE through EGL with `NVIDIA_DRIVER_CAPABILITIES=graphics,compute,utility`. If that fails, the fallback is Cycles
    on CUDA at low samples.
@@ -246,18 +273,22 @@ The Gate A page has one block per product:
 
 - **Re-freezing.** Any change after the pilot means a new freeze and a new pilot. The pilot counts as one of the 20
   only if nothing changed. Budget for 21 or more runs.
-- **Limits per run.** These are fixed at the freeze and are not tuned per product:
+- **Limits per run.** These are fixed at the freeze and are not tuned per product. The turn and time figures are a
+  proposal with no measured basis:
   - at most 200 turns
-  - at most 120 minutes of wall time
+  - at most 120 minutes of wall time, so 20 runs can take up to 40 hours of host time one after another
   - at most 10 USD
   - one run at a time
 - **The fuse.** Before forwarding a request, the proxy reserves its worst case:
-  - all input priced at the uncached rate
+  - all input priced at the 5-minute cache-write rate (5 USD/M), the highest input rate in `ai-pricing.ts`
   - `max_tokens` priced at the output rate
 
-  If the spend so far plus that reservation would pass 10 USD, the proxy refuses the request and the run stops. After
-  the response it settles the real cost, which is never above the reservation. The overshoot is therefore bounded by
-  the error of the input estimate only: characters ÷ 3, plus 1 600 tokens per image, rounded up.
+  If the spend so far plus that reservation would pass 10 USD, the proxy refuses the request and the run stops.
+  Because of that, a run stops somewhat below 10 USD. After the response the proxy settles the real cost from the usage
+  fields. The real cost can pass the reservation only by the error of the input estimate (characters ÷ 3, plus 1 600
+  tokens per image, rounded up), and the proxy logs that error for every request.
+- **The key.** The proxy reads it from the repo's `.env` (`ANTHROPIC_API_KEY`) at start-up, on the host only, or from a
+  WP0 key if the owner provides one.
 - **Ledger.** Every reservation and actual spend is written to `oc12-experiments-out/ledger-oc14-wp0.json`.
   - Before any builder run, the judge's share (about 9 USD) is reserved.
   - Re-runs after an infrastructure failure count against the total cap.
