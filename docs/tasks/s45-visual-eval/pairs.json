@@ -1,0 +1,497 @@
+{
+  "schemaVersion": 1,
+  "seed": 4545,
+  "preregistration": "preregistration.md",
+  "count": 32,
+  "pairs": [
+    {
+      "id": "p-a51253",
+      "order": 1,
+      "kind": "single",
+      "room": "two-doors-window-wall/default",
+      "generation": "A",
+      "layout": {
+        "candidateId": "c:16223d06"
+      },
+      "profile": null,
+      "form": "single-layout"
+    },
+    {
+      "id": "p-3c0b67",
+      "order": 2,
+      "kind": "pair",
+      "room": "open-living-dining-work/zoned",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:2a973313"
+      },
+      "right": {
+        "candidateId": "c:260acf81"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-c1aeed",
+      "order": 3,
+      "kind": "pair",
+      "room": "two-doors-window-wall/tv-west",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:de7b7d8a"
+      },
+      "right": {
+        "candidateId": "c:3b34a6b9"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-38aeef",
+      "order": 4,
+      "kind": "pair",
+      "room": "compact-studio/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:25a896b9"
+      },
+      "right": {
+        "candidateId": "c:1f10a85f"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-d045a2",
+      "order": 5,
+      "kind": "pair",
+      "room": "trapezoid-bedroom/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:2ea46e6c"
+      },
+      "right": {
+        "candidateId": "c:0970cb16"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-0d0d41",
+      "order": 6,
+      "kind": "pair",
+      "room": "l-shaped-bedroom-study/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:010aef6a"
+      },
+      "right": {
+        "candidateId": "c:20d13db9"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-c25efd",
+      "order": 7,
+      "kind": "pair",
+      "room": "l-shaped-bedroom-study/default",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:010aef6a"
+      },
+      "right": {
+        "candidateId": "c:ac972adc"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-4e7991",
+      "order": 8,
+      "kind": "pair",
+      "room": "narrow-bedroom/default",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:ad207627"
+      },
+      "right": {
+        "candidateId": "c:b889ccca"
+      },
+      "profile": {
+        "descriptionEn": "Likes the seating to face the TV, with furniture grouped fairly close together.",
+        "descriptionTr": "Oturma düzeninin televizyona bakmasını ve eşyaların birbirine oldukça yakın gruplanmasını ister."
+      },
+      "form": "pair-with-profile"
+    },
+    {
+      "id": "p-f9c7db",
+      "order": 9,
+      "kind": "pair",
+      "room": "trapezoid-bedroom/bed-east",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:044514d3"
+      },
+      "right": {
+        "candidateId": "c:ed9e291a"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-817966",
+      "order": 10,
+      "kind": "pair",
+      "room": "l-shaped-bedroom-study/desk-window",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:617c850e"
+      },
+      "right": {
+        "candidateId": "c:621b92f4"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-3be074",
+      "order": 11,
+      "kind": "pair",
+      "room": "galley-living-dining/tv-east",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:2aaf267d"
+      },
+      "right": {
+        "candidateId": "c:e88a5c54"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-53f7d3",
+      "order": 12,
+      "kind": "pair",
+      "room": "trapezoid-bedroom/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:8b41c405"
+      },
+      "right": {
+        "candidateId": "c:0970cb16"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-0f062c",
+      "order": 13,
+      "kind": "pair",
+      "room": "l-shaped-bedroom-study/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:20d13db9"
+      },
+      "right": {
+        "candidateId": "c:010aef6a"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-479882",
+      "order": 14,
+      "kind": "pair",
+      "room": "wide-shallow-media-wall/tv-west",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:e34d53eb"
+      },
+      "right": {
+        "candidateId": "c:b5740621"
+      },
+      "profile": {
+        "descriptionEn": "Likes the seating to face the TV, with furniture grouped fairly close together.",
+        "descriptionTr": "Oturma düzeninin televizyona bakmasını ve eşyaların birbirine oldukça yakın gruplanmasını ister."
+      },
+      "form": "pair-with-profile"
+    },
+    {
+      "id": "p-2600fb",
+      "order": 15,
+      "kind": "pair",
+      "room": "narrow-bedroom/default",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:b889ccca"
+      },
+      "right": {
+        "candidateId": "c:e959b5c2"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-ef60bc",
+      "order": 16,
+      "kind": "pair",
+      "room": "narrow-bedroom/bed-south",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:968ae167"
+      },
+      "right": {
+        "candidateId": "c:5928b649"
+      },
+      "profile": {
+        "descriptionEn": "Often hosts guests and prefers a balanced, symmetric arrangement.",
+        "descriptionTr": "Sık sık misafir ağırlar ve dengeli, simetrik bir düzeni tercih eder."
+      },
+      "form": "pair-with-profile"
+    },
+    {
+      "id": "p-4400a2",
+      "order": 17,
+      "kind": "pair",
+      "room": "t-shaped-living/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:051ae8e7"
+      },
+      "right": {
+        "candidateId": "c:027149d2"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-f61ae1",
+      "order": 18,
+      "kind": "pair",
+      "room": "trapezoid-bedroom/bed-east",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:2e4db5d0"
+      },
+      "right": {
+        "candidateId": "c:ed9e291a"
+      },
+      "profile": {
+        "descriptionEn": "Likes the seating to face the TV, with furniture grouped fairly close together.",
+        "descriptionTr": "Oturma düzeninin televizyona bakmasını ve eşyaların birbirine oldukça yakın gruplanmasını ister."
+      },
+      "form": "pair-with-profile"
+    },
+    {
+      "id": "p-8fd59a",
+      "order": 19,
+      "kind": "pair",
+      "room": "trapezoid-bedroom/default",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:569ded52"
+      },
+      "right": {
+        "candidateId": "c:2865bfc6"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-0e2675",
+      "order": 20,
+      "kind": "pair",
+      "room": "chamfered-living/default",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:33ea41a9"
+      },
+      "right": {
+        "candidateId": "c:7e4b5aa4"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-5d8ed1",
+      "order": 21,
+      "kind": "pair",
+      "room": "two-doors-window-wall/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:16223d06"
+      },
+      "right": {
+        "candidateId": "c:d9ab24f2"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-a7a48e",
+      "order": 22,
+      "kind": "pair",
+      "room": "galley-living-dining/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:172f35cd"
+      },
+      "right": {
+        "candidateId": "c:289e5160"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-67ed93",
+      "order": 23,
+      "kind": "pair",
+      "room": "trapezoid-bedroom/bed-east",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:054a1e32"
+      },
+      "right": {
+        "candidateId": "c:ed9e291a"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-59c237",
+      "order": 24,
+      "kind": "single",
+      "room": "narrow-bedroom/default",
+      "generation": "A",
+      "layout": {
+        "candidateId": "c:b889ccca"
+      },
+      "profile": null,
+      "form": "single-layout"
+    },
+    {
+      "id": "p-647306",
+      "order": 25,
+      "kind": "pair",
+      "room": "l-shaped-bedroom-study/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:3779f65c"
+      },
+      "right": {
+        "candidateId": "c:20d13db9"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-30a319",
+      "order": 26,
+      "kind": "pair",
+      "room": "narrow-bedroom/bed-south",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:f9dfa1d5"
+      },
+      "right": {
+        "candidateId": "c:968ae167"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-22694e",
+      "order": 27,
+      "kind": "pair",
+      "room": "compact-studio/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:1f10a85f"
+      },
+      "right": {
+        "candidateId": "c:ffe45db4"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-cff018",
+      "order": 28,
+      "kind": "pair",
+      "room": "compact-studio/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:1f10a85f"
+      },
+      "right": {
+        "candidateId": "c:ed63968a"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-c52585",
+      "order": 29,
+      "kind": "pair",
+      "room": "trapezoid-bedroom/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:0970cb16"
+      },
+      "right": {
+        "candidateId": "c:2ea46e6c"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-b9667a",
+      "order": 30,
+      "kind": "pair",
+      "room": "t-shaped-living/tv-north",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:0437ee35"
+      },
+      "right": {
+        "candidateId": "c:3996c6a0"
+      },
+      "profile": {
+        "descriptionEn": "Likes seats arranged so people can face each other and talk.",
+        "descriptionTr": "Oturma yerlerinin birbirine bakacak biçimde, sohbete uygun düzenlenmesini ister."
+      },
+      "form": "pair-with-profile"
+    },
+    {
+      "id": "p-129e23",
+      "order": 31,
+      "kind": "pair",
+      "room": "chamfered-living/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:d951cf44"
+      },
+      "right": {
+        "candidateId": "c:155fbb8f"
+      },
+      "profile": null,
+      "form": "pair"
+    },
+    {
+      "id": "p-eb15bb",
+      "order": 32,
+      "kind": "pair",
+      "room": "wide-shallow-media-wall/tv-west",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:e34d53eb"
+      },
+      "right": {
+        "candidateId": "c:4882cdbf"
+      },
+      "profile": null,
+      "form": "pair"
+    }
+  ]
+}

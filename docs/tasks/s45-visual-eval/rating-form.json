@@ -1,0 +1,554 @@
+{
+  "schemaVersion": 1,
+  "seed": 4545,
+  "preregistration": "preregistration.md",
+  "note": "No labels, scores or algorithm names are ever shown. Answers are stored per pair id; the pair order and the left/right placement come from pairs.json.",
+  "raterProfile": {
+    "selfReported": true,
+    "fields": [
+      {
+        "id": "background",
+        "type": "choice",
+        "options": [
+          "none",
+          "interiorDesign",
+          "architecture",
+          "furnitureRetail",
+          "softwareOrEngineering",
+          "other"
+        ]
+      },
+      {
+        "id": "experienceYears",
+        "type": "choice",
+        "options": [
+          "0",
+          "1-3",
+          "4-10",
+          "10+"
+        ]
+      },
+      {
+        "id": "raterCode",
+        "type": "text",
+        "note": "Free self-chosen code, no name or contact data."
+      }
+    ]
+  },
+  "variants": {
+    "pair": {
+      "questions": [
+        {
+          "id": "functional",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "Which layout is easier to use in daily life (placing things, sitting, reaching furniture, using doors and windows)?",
+            "tr": "Günlük kullanım açısından (eşyaya ulaşma, oturma, kapı ve pencere kullanımı) hangi yerleşim daha kolay kullanılır?"
+          },
+          "options": [
+            {
+              "value": "L",
+              "en": "Layout L",
+              "tr": "Yerleşim L"
+            },
+            {
+              "value": "R",
+              "en": "Layout R",
+              "tr": "Yerleşim R"
+            },
+            {
+              "value": "equal",
+              "en": "Both about equal",
+              "tr": "İkisi yaklaşık eşit"
+            },
+            {
+              "value": "neither",
+              "en": "Neither is good on this point",
+              "tr": "İkisi de bu açıdan iyi değil"
+            }
+          ]
+        },
+        {
+          "id": "circulation",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "Which layout is easier to walk through (entering, moving between furniture, reaching the seats)?",
+            "tr": "Hangi yerleşimde dolaşmak daha kolay (içeri girmek, eşyaların arasında hareket etmek, oturma yerlerine ulaşmak)?"
+          },
+          "options": [
+            {
+              "value": "L",
+              "en": "Layout L",
+              "tr": "Yerleşim L"
+            },
+            {
+              "value": "R",
+              "en": "Layout R",
+              "tr": "Yerleşim R"
+            },
+            {
+              "value": "equal",
+              "en": "Both about equal",
+              "tr": "İkisi yaklaşık eşit"
+            },
+            {
+              "value": "neither",
+              "en": "Neither is good on this point",
+              "tr": "İkisi de bu açıdan iyi değil"
+            }
+          ]
+        },
+        {
+          "id": "visual",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "Which layout looks better composed (balance, alignment, proportions, how the furniture relates to each other)?",
+            "tr": "Hangi yerleşim görsel olarak daha iyi kurgulanmış (denge, hizalama, oranlar, eşyaların birbiriyle ilişkisi)?"
+          },
+          "options": [
+            {
+              "value": "L",
+              "en": "Layout L",
+              "tr": "Yerleşim L"
+            },
+            {
+              "value": "R",
+              "en": "Layout R",
+              "tr": "Yerleşim R"
+            },
+            {
+              "value": "equal",
+              "en": "Both about equal",
+              "tr": "İkisi yaklaşık eşit"
+            },
+            {
+              "value": "neither",
+              "en": "Neither is good on this point",
+              "tr": "İkisi de bu açıdan iyi değil"
+            }
+          ]
+        },
+        {
+          "id": "overall",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "Overall, which layout would you choose?",
+            "tr": "Genel olarak hangi yerleşimi seçerdiniz?"
+          },
+          "options": [
+            {
+              "value": "L",
+              "en": "Layout L",
+              "tr": "Yerleşim L"
+            },
+            {
+              "value": "R",
+              "en": "Layout R",
+              "tr": "Yerleşim R"
+            },
+            {
+              "value": "equallyAcceptable",
+              "en": "Both equally acceptable",
+              "tr": "İkisi de eşit derecede kabul edilebilir"
+            },
+            {
+              "value": "neitherAcceptable",
+              "en": "Neither is acceptable",
+              "tr": "İkisi de kabul edilemez"
+            }
+          ]
+        },
+        {
+          "id": "confidence",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "How confident are you in your overall choice?",
+            "tr": "Genel tercihinizden ne kadar eminsiniz?"
+          },
+          "options": [
+            {
+              "value": "low",
+              "en": "Low",
+              "tr": "Düşük"
+            },
+            {
+              "value": "medium",
+              "en": "Medium",
+              "tr": "Orta"
+            },
+            {
+              "value": "high",
+              "en": "High",
+              "tr": "Yüksek"
+            }
+          ]
+        },
+        {
+          "id": "comment",
+          "type": "text",
+          "required": false,
+          "prompt": {
+            "en": "Comment (optional)",
+            "tr": "Yorum (isteğe bağlı)"
+          },
+          "maxLength": 1000
+        }
+      ]
+    },
+    "pair-with-profile": {
+      "questions": [
+        {
+          "id": "functional",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "Which layout is easier to use in daily life (placing things, sitting, reaching furniture, using doors and windows)?",
+            "tr": "Günlük kullanım açısından (eşyaya ulaşma, oturma, kapı ve pencere kullanımı) hangi yerleşim daha kolay kullanılır?"
+          },
+          "options": [
+            {
+              "value": "L",
+              "en": "Layout L",
+              "tr": "Yerleşim L"
+            },
+            {
+              "value": "R",
+              "en": "Layout R",
+              "tr": "Yerleşim R"
+            },
+            {
+              "value": "equal",
+              "en": "Both about equal",
+              "tr": "İkisi yaklaşık eşit"
+            },
+            {
+              "value": "neither",
+              "en": "Neither is good on this point",
+              "tr": "İkisi de bu açıdan iyi değil"
+            }
+          ]
+        },
+        {
+          "id": "circulation",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "Which layout is easier to walk through (entering, moving between furniture, reaching the seats)?",
+            "tr": "Hangi yerleşimde dolaşmak daha kolay (içeri girmek, eşyaların arasında hareket etmek, oturma yerlerine ulaşmak)?"
+          },
+          "options": [
+            {
+              "value": "L",
+              "en": "Layout L",
+              "tr": "Yerleşim L"
+            },
+            {
+              "value": "R",
+              "en": "Layout R",
+              "tr": "Yerleşim R"
+            },
+            {
+              "value": "equal",
+              "en": "Both about equal",
+              "tr": "İkisi yaklaşık eşit"
+            },
+            {
+              "value": "neither",
+              "en": "Neither is good on this point",
+              "tr": "İkisi de bu açıdan iyi değil"
+            }
+          ]
+        },
+        {
+          "id": "visual",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "Which layout looks better composed (balance, alignment, proportions, how the furniture relates to each other)?",
+            "tr": "Hangi yerleşim görsel olarak daha iyi kurgulanmış (denge, hizalama, oranlar, eşyaların birbiriyle ilişkisi)?"
+          },
+          "options": [
+            {
+              "value": "L",
+              "en": "Layout L",
+              "tr": "Yerleşim L"
+            },
+            {
+              "value": "R",
+              "en": "Layout R",
+              "tr": "Yerleşim R"
+            },
+            {
+              "value": "equal",
+              "en": "Both about equal",
+              "tr": "İkisi yaklaşık eşit"
+            },
+            {
+              "value": "neither",
+              "en": "Neither is good on this point",
+              "tr": "İkisi de bu açıdan iyi değil"
+            }
+          ]
+        },
+        {
+          "id": "preferenceFit",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "Which layout fits the person described above better?",
+            "tr": "Yukarıda anlatılan kişiye hangi yerleşim daha uygun?"
+          },
+          "options": [
+            {
+              "value": "L",
+              "en": "Layout L",
+              "tr": "Yerleşim L"
+            },
+            {
+              "value": "R",
+              "en": "Layout R",
+              "tr": "Yerleşim R"
+            },
+            {
+              "value": "equal",
+              "en": "Both about equal",
+              "tr": "İkisi yaklaşık eşit"
+            },
+            {
+              "value": "neither",
+              "en": "Neither is good on this point",
+              "tr": "İkisi de bu açıdan iyi değil"
+            }
+          ],
+          "showOnlyIf": "profileDescription"
+        },
+        {
+          "id": "overall",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "Overall, which layout would you choose?",
+            "tr": "Genel olarak hangi yerleşimi seçerdiniz?"
+          },
+          "options": [
+            {
+              "value": "L",
+              "en": "Layout L",
+              "tr": "Yerleşim L"
+            },
+            {
+              "value": "R",
+              "en": "Layout R",
+              "tr": "Yerleşim R"
+            },
+            {
+              "value": "equallyAcceptable",
+              "en": "Both equally acceptable",
+              "tr": "İkisi de eşit derecede kabul edilebilir"
+            },
+            {
+              "value": "neitherAcceptable",
+              "en": "Neither is acceptable",
+              "tr": "İkisi de kabul edilemez"
+            }
+          ]
+        },
+        {
+          "id": "confidence",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "How confident are you in your overall choice?",
+            "tr": "Genel tercihinizden ne kadar eminsiniz?"
+          },
+          "options": [
+            {
+              "value": "low",
+              "en": "Low",
+              "tr": "Düşük"
+            },
+            {
+              "value": "medium",
+              "en": "Medium",
+              "tr": "Orta"
+            },
+            {
+              "value": "high",
+              "en": "High",
+              "tr": "Yüksek"
+            }
+          ]
+        },
+        {
+          "id": "comment",
+          "type": "text",
+          "required": false,
+          "prompt": {
+            "en": "Comment (optional)",
+            "tr": "Yorum (isteğe bağlı)"
+          },
+          "maxLength": 1000
+        }
+      ],
+      "requires": "profileDescription"
+    },
+    "single-layout": {
+      "questions": [
+        {
+          "id": "functional",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "Is this layout usable in daily life?",
+            "tr": "Bu yerleşim günlük kullanım için uygun mu?"
+          },
+          "options": [
+            {
+              "value": "acceptable",
+              "en": "Acceptable",
+              "tr": "Kabul edilebilir"
+            },
+            {
+              "value": "acceptableWithIssues",
+              "en": "Acceptable, with some issues",
+              "tr": "Bazı sorunlarla kabul edilebilir"
+            },
+            {
+              "value": "notAcceptable",
+              "en": "Not acceptable",
+              "tr": "Kabul edilemez"
+            }
+          ]
+        },
+        {
+          "id": "circulation",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "Can you walk through the room comfortably?",
+            "tr": "Odada rahatça dolaşılabiliyor mu?"
+          },
+          "options": [
+            {
+              "value": "acceptable",
+              "en": "Acceptable",
+              "tr": "Kabul edilebilir"
+            },
+            {
+              "value": "acceptableWithIssues",
+              "en": "Acceptable, with some issues",
+              "tr": "Bazı sorunlarla kabul edilebilir"
+            },
+            {
+              "value": "notAcceptable",
+              "en": "Not acceptable",
+              "tr": "Kabul edilemez"
+            }
+          ]
+        },
+        {
+          "id": "visual",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "Does the layout look well composed?",
+            "tr": "Yerleşim görsel olarak iyi kurgulanmış mı?"
+          },
+          "options": [
+            {
+              "value": "acceptable",
+              "en": "Acceptable",
+              "tr": "Kabul edilebilir"
+            },
+            {
+              "value": "acceptableWithIssues",
+              "en": "Acceptable, with some issues",
+              "tr": "Bazı sorunlarla kabul edilebilir"
+            },
+            {
+              "value": "notAcceptable",
+              "en": "Not acceptable",
+              "tr": "Kabul edilemez"
+            }
+          ]
+        },
+        {
+          "id": "overall",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "Overall, is this layout acceptable as it is?",
+            "tr": "Genel olarak bu yerleşim olduğu gibi kabul edilebilir mi?"
+          },
+          "options": [
+            {
+              "value": "acceptable",
+              "en": "Acceptable",
+              "tr": "Kabul edilebilir"
+            },
+            {
+              "value": "acceptableWithIssues",
+              "en": "Acceptable, with some issues",
+              "tr": "Bazı sorunlarla kabul edilebilir"
+            },
+            {
+              "value": "notAcceptable",
+              "en": "Not acceptable",
+              "tr": "Kabul edilemez"
+            }
+          ]
+        },
+        {
+          "id": "confidence",
+          "type": "choice",
+          "required": true,
+          "prompt": {
+            "en": "How confident are you?",
+            "tr": "Ne kadar eminsiniz?"
+          },
+          "options": [
+            {
+              "value": "low",
+              "en": "Low",
+              "tr": "Düşük"
+            },
+            {
+              "value": "medium",
+              "en": "Medium",
+              "tr": "Orta"
+            },
+            {
+              "value": "high",
+              "en": "High",
+              "tr": "Yüksek"
+            }
+          ]
+        },
+        {
+          "id": "comment",
+          "type": "text",
+          "required": false,
+          "prompt": {
+            "en": "Comment (optional)",
+            "tr": "Yorum (isteğe bağlı)"
+          },
+          "maxLength": 1000
+        }
+      ]
+    }
+  },
+  "views": [
+    "perspective",
+    "top-down"
+  ],
+  "rules": [
+    "Show both views for both layouts at once.",
+    "Do not reorder pairs; use `order` from pairs.json.",
+    "Do not show pair ids, rooms, strata or generation."
+  ]
+}
