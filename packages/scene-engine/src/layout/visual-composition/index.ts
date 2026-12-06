@@ -9,3 +9,4 @@ export {
   compareCandidatesVisual, RANKED_DIMENSIONS,
   type ComparisonInput, type ComparisonOptions, type VisualComparisonResult, type CandidateProfile, type ComparisonOutcome, type ComparisonReason, type ComparisonExclusion,
 } from './candidate-comparison';
+export * from './v2';

@@ -28,10 +28,12 @@ export interface MeasurementInput {
   /** Inside the band is best; distance to the band is what is compared. */
   readonly targetBand?: { readonly min: number; readonly max: number };
   readonly evidence: DeltaEvidence;
+  /** Differences within this absolute tolerance read as 'unchanged' (default: only floating-point noise). */
+  readonly tolerance?: number;
   /** Required for an objective regression: why the person may still want this alternative. */
   readonly tradeOffNote?: { readonly en: string; readonly tr: string };
 }
-export interface MeasurementDelta extends Omit<MeasurementInput, 'higherIsBetter' | 'targetBand' | 'tradeOffNote'> { readonly direction: DeltaDirection }
+export interface MeasurementDelta extends Omit<MeasurementInput, 'higherIsBetter' | 'targetBand' | 'tradeOffNote' | 'tolerance'> { readonly direction: DeltaDirection }
 export interface TradeOff { readonly gains: string; readonly costs: string; readonly note?: { readonly en: string; readonly tr: string } }
 export interface DesignSuggestion {
   readonly kind: SuggestionKind;
@@ -84,12 +86,12 @@ function line(delta: MeasurementDelta, lang: 'en' | 'tr'): string {
 const bandDistance = (x: number, b: { min: number; max: number }) => x < b.min ? b.min - x : x > b.max ? x - b.max : 0;
 /** Recomputes the direction from the numbers. Missing numbers, a non-finite number or no descriptor = unmeasured; evidence 'unavailable' = unmeasured. */
 export function deltaOf(m: MeasurementInput): MeasurementDelta {
-  const { higherIsBetter, targetBand, tradeOffNote, ...rest } = m;
+  const { higherIsBetter, targetBand, tradeOffNote, tolerance, ...rest } = m;
   void tradeOffNote;
   let direction: DeltaDirection = 'unmeasured';
   const finite = (n: number | undefined): n is number => typeof n === 'number' && Number.isFinite(n);
   if (m.evidence !== 'unavailable' && finite(m.baseline) && finite(m.candidate) && (targetBand || typeof higherIsBetter === 'boolean')) {
-    const eps = 1e-9 * Math.max(1, Math.abs(m.baseline), Math.abs(m.candidate));
+    const eps = Math.max(1e-9 * Math.max(1, Math.abs(m.baseline), Math.abs(m.candidate)), typeof tolerance === 'number' && Number.isFinite(tolerance) ? tolerance : 0);
     const gain = targetBand ? bandDistance(m.baseline, targetBand) - bandDistance(m.candidate, targetBand) : (higherIsBetter ? 1 : -1) * (m.candidate - m.baseline);
     direction = gain > eps ? 'improved' : gain < -eps ? 'regressed' : 'unchanged';
   }
