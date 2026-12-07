@@ -1,0 +1,54 @@
+# OC-14 WP0 — Pilot run (test7, sample 1)
+
+2026-12-07 · run `pilot-test7-s1` on `ai-server`. The spike is frozen at `spike/oc-14-wp0` ab2d58118, image
+`sha256:207f4e3c…`. Evidence is in `~/work/oc14-wp0/runs/pilot-test7-s1/` (`run.json`, `logs/proxy.jsonl`,
+`trusted/`, `work/`).
+
+## Run
+
+| What | Value |
+| --- | --- |
+| Model and effort | `claude-opus-5-5`, CLI default effort (medium), output capped at 32 000 |
+| Turns | 56 (the CLI's count, untrusted) |
+| Requests | 46 (proxy), no compaction |
+| Wall time | 472 s for the agent, about 8 min in all |
+| Spend | **1.527 USD**, from the proxy ledger. There were 0 refusals and 0 upstream errors, and the fuse did not trip. |
+| Reservation | `count_tokens` on all 46 requests. The estimate error was −43 tokens on every request, never positive. |
+| Ending | `end_turn`, success, exit 0 |
+
+## Output (trusted numbers, recomputed in a separate container from export 1)
+
+- **Rebuild.** Both exports from the lone `build.py` were byte-identical, at 6 636 triangles. The export record
+  matches, and the static scan found nothing.
+- **`validate`.** The app's checks and the new checks found no issues: 253 KB, 6 636 triangles, no textures, and the
+  floor is ok.
+- **Size against the tape** (50 × 60 × 90 cm): 50.0 × 60.35 × 90.02 cm.
+- **Materials.** `fabric_1` (#6e6c69) and `metal_painted_1` (#141414).
+
+Silhouette IoU against the SAM mask and against the union mask:
+
+| Still | Pose | Phone label | `iou_sam` | `iou_union` |
+| --- | --- | --- | --- | --- |
+| 0 | tracked | front | 0.820 | 0.832 |
+| 1 | tracked | back (false, Finding E) | 0.675 | 0.657 |
+| 2 | nominal | right | 0.456 | 0.459 (advisory) |
+| 3 | nominal | top | 0.456 | 0.460 (advisory) |
+| 4 | tracked | right | 0.617 | 0.622 |
+| 5 | tracked | left | 0.648 | 0.655 |
+| 6 | tracked | left | 0.624 | 0.632 |
+
+The side views' IoU sits around 0.6. Prep measured the cloud against the phone mask at only 0.55–0.71 on these views,
+so camera placement on them limits the IoU, not the model alone.
+
+## First look (orchestrator, not the owner's verdict)
+
+- **Recognisable.** The model is the chair: a shell seat with a round cushion, a tall rounded backrest, four thin
+  tapered black legs, and the foot ring that the OC-13 scan route lost.
+- **Visible differences.**
+  - The photo's backrest narrows where it meets the seat.
+  - The rear face shows a shading seam: a lighter half-disc low on the back in the turntable at 180°.
+  - The fabric is one flat colour; there is no bouclé texture, as expected in v0.
+- **Filled regions.** `report.json` tags these as `filled_unseen`: the seat underside, the backrest's rear face (by
+  symmetry) and the rear leg feet.
+- **Still open.** No judge has scored it yet; the WP0 judge script is still to be built (spec §6). The owner's
+  verdict decides.
