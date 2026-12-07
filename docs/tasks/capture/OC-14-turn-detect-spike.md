@@ -314,3 +314,24 @@ The code is `spikes/oc14-turn/` at b029983d3. The outputs are `sweep_v5.txt`, `s
 **The named limit.** A near-symmetric product turned 180° between two consecutive frames gives 16 wrong frames and
 14 wrong stills. Its depth after the turn equals its depth before, so no free-space test can see the turn. The
 asymmetric chair is found.
+
+## Oracle v6 (2026-12-07, after the architect review of spec rev 6; the owner chose option A)
+
+The code is `spikes/oc14-turn/` at 2e4f108cf. The outputs are `sweep_v6.txt`, `synth_v6.txt` and `eval_v6.json`.
+
+**Changes:**
+- **`ok_strict`.** Only a clean frame (`vio < v_lo`) refreshes `last_ok`, in STABLE and in UNRESOLVED. In v5, one
+  mid-turn frame near a symmetric pose (10°, 170° or 175°) of the near-symmetric table kept the old pose: 14 wrong
+  stills. Now there are 0.
+- **The gap in CHANGED.** An input gap restarts the settle buffer.
+- **New fixtures:** `fast180_at10/20/160/170/175` and `fast180_mid2`.
+- **`compare_test8.py`:** the held-out comparison as a script.
+
+**Results:**
+- test 6 is unchanged;
+- test 7: seg0 51/0/44 (82/0/13 with late labels), appended 3/0/67;
+- synth: 26 cases with 0 wrong, apart from `fast180_instant` on the table, the named limit;
+- sweep: 27 runs, 0 wrong;
+- test 8: 147 frames compared, median 1.4°, p95 14.2°.
+
+**Cost.** Test 7's immediate coverage drops from 88 to 51 side frames. The owner accepted this on 2026-12-07.

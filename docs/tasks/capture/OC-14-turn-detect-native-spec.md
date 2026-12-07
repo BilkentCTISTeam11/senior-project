@@ -1,31 +1,33 @@
 # OC-14 turn detection on the phone: detector D in Swift (spec, draft)
 
-Date 2026-12-07. Status: draft, revision 6. Revisions so far:
+Date 2026-12-07. Status: draft, revision 7. Revisions so far:
 - revision 2 followed the architect review of 620b54f22;
 - revision 3 (776fdb0c3): not approved, 4 blockers (`OC-14-turn-detect-native-review-rev3.md`);
 - revision 4 (c3cd91526): not approved, 3 blockers (`OC-14-turn-detect-native-review-rev4.md`);
 - revision 5 (7068a2434): not approved for Part 1, 2 blockers (`OC-14-turn-detect-native-review-rev5.md`);
-- revision 6 follows oracle v5 (b029983d3) and answers that review.
+- revision 6 (7e9db8e81): not approved for Part 1, 1 blocker (`OC-14-turn-detect-native-review-rev6.md`). The
+  owner chose option A, the strict `lastOk`;
+- revision 7 follows oracle v6 (2e4f108cf) and answers that review.
 
 **Approval scope.** This revision asks for approval of **Part 1 only**: §1–§3, §6, the Part 1 rows of §7, and §10.1.
 §4 (native wiring, Part 2) and §5 (JS, Part 3) are **not yet approved**. They are kept for context and are reviewed
 again before Part 2. The owner's go (§11e) covers Part 1 only.
 
 Sources:
-- `OC-14-turn-detect-spike.md`, sections "Oracle v2" to "Oracle v5".
-- The oracle in `spikes/oc14-turn/` on `spike/oc-14-wp0` (worktree `/home/ulas/work/object-capture-oc14`). v5 is at
-  b029983d3 (v4 at 287bc9fd7):
+- `OC-14-turn-detect-spike.md`, sections "Oracle v2" to "Oracle v6".
+- The oracle in `spikes/oc14-turn/` on `spike/oc-14-wp0` (worktree `/home/ulas/work/object-capture-oc14`). v6 is at
+  2e4f108cf (v5 at b029983d3, v4 at 287bc9fd7):
   - `cache3.py`, `common.Rec`, `common2.py`, `d2.py`;
-  - `evaluate2.py`, `sweep2.py`, `synth.py`;
+  - `evaluate2.py`, `sweep2.py`, `synth.py`, `compare_test8.py`;
   - `vectors.py`, `vectors.json`;
-  - `sweep_v5.txt`, `synth_v5.txt`.
+  - `sweep_v6.txt`, `synth_v6.txt`.
 
   Earlier versions: v3 at 153b27983, v2 at 66f94a25c. Outputs are in `~/work/oc14-turn-spike/out/`.
 - `OC-14-flow-modes-spec.md` §10–§13, flow fix b6a9b73e8 (host-tested at de6df4829), template optional 36a4242f5.
 
 Code lines are cited at `1bfcb76ec`. Detector D is the turn detector of the flow-modes spec's Part 1.
 
-**The oracle is normative.** At b029983d3, these define D:
+**The oracle is normative.** At 2e4f108cf, these define D:
 - its input: `cache3.py`, read by `common.Rec`;
 - its extraction: `common2.py`;
 - its logic: `d2.run` and `d2.stamp`, with the `d2.P2` defaults.
@@ -42,7 +44,7 @@ disagree, the code wins and the prose is a bug to fix.
 - **Rule 22:** no new or changed vendor wording (§9).
 - **No paid calls.** The recordings are the owner's own, read by path and never committed.
 
-## 1. Detector D (`d2.run`, oracle v5)
+## 1. Detector D (`d2.run`, oracle v6)
 
 D runs once per Vision pass after the box is locked.
 
@@ -68,7 +70,9 @@ D runs once per Vision pass after the box is locked.
 3. **Late seed.** In group 0, with an empty model, the first frame with at least `minPoints` points seeds the model.
    This holds only while `frameT − firstT ≤ seedWindow`, so the product cannot have turned unseen in between.
    - Until then the group waits.
-   - After `seedWindow`, an empty model opens a group with the reason `empty_model`.
+   - After `seedWindow` (= `blindMax`), the blind check (step 4) fires first, before `empty_model` can. The group goes
+     CHANGED with an empty model, can never register, and the capture stays unresolved. This is safe but useless. A
+     host test covers it.
    - Note: the first frame is added twice, once by the seed and once by the STABLE step when `vio < vLow`. Its voxels
      therefore already count in `pts(2)`. Swift does the same.
 4. **Blind before the frame (rev-5 B1).** In STABLE or UNRESOLVED, if `frameT − lastOk > blindMax`, D opens a group
@@ -93,7 +97,9 @@ it has enough points (`d2.py:150` is an `if`, not an `elif`).
 - **Counting.** `vio > vHigh` adds 1 to `bad`. `vio < vLow` resets `bad`. A value in between leaves it as it is.
 - **Trigger.** `bad ≥ nTrigger` opens a new group with the reason `trigger`.
 - **Otherwise:**
-  - if `bad == 0`, `lastOk` becomes the frame time;
+  - **only a clean frame refreshes `lastOk`** (`bad == 0 && vio < vLow`, `ok_strict`, owner's option A). A frame
+    between `vLow` and `vHigh` neither triggers nor refreshes, so a run of such frames ends in a blind group. Under v5
+    one mid-turn frame near a symmetric pose kept the old pose: 14 wrong stills on the near-symmetric table, now 0;
   - if `vio < vLow`, the frame's points are added to the model;
   - the frame is **clean** only when `bad == 0 && vio < vLow`. This is the strict rule (`clean_lo`, new in v4): a frame
     stands for the pose only when it agrees with the model. Under v3's `vio ≤ vHigh`, a slow turn (1° per frame)
@@ -105,8 +111,8 @@ it has enough points (`d2.py:150` is an `if`, not an `elif`).
 **1.5 UNRESOLVED** (`d2.py:122–149`). D checks the frame against the orphan model `pts(1)`.
 - **Bad frame** (`vio > vHigh`): adds 1 to `bad`. At `nTrigger` D opens a new group with the reason `trigger`.
 - **Any other checked frame:**
-  - `bad` becomes 0 and `lastOk` becomes the frame time;
-  - the frame is clean only if `vio < vLow`;
+  - `bad` becomes 0;
+  - the frame is clean, and refreshes `lastOk`, only if `vio < vLow` (`ok_strict`);
   - if `vio < vLow`, the frame joins the orphan voxel model (world frame) and the orphan frames (500 centred points
     each, the last 12 kept).
 - **Retry.** When the orphan count reaches `nextRetry`:
@@ -118,6 +124,8 @@ it has enough points (`d2.py:150` is an `if`, not an `elif`).
 - The blind rule and the input gap apply as in STABLE.
 
 **1.6 CHANGED** (`d2.py:150–211`). The settle buffer collects consistent frames:
+- **An input gap** (§1.2.1 applies only in STABLE and UNRESOLVED) restarts a non-empty buffer (`buffer_gap`,
+  `d2.py:158–161`). A buffer therefore never spans a hidden interval.
 - **Adding a frame.** Each buffer frame keeps a stride of 500 points (`srcMax / settle`).
   - A frame with at least `minPoints` points is appended when the voxel model of the buffer's strides, checked
     against it, gives at least `nCheck` points and `vio < vLow`.
@@ -125,7 +133,7 @@ it has enough points (`d2.py:150` is an `if`, not an `elif`).
 - **Too few points.** A frame with fewer points empties the buffer.
 - **Rejoin**, when the buffer holds `settle` frames and the group was left from STABLE in the same session:
   - D tests the held pose. Every buffered frame must be checked and have `vio < vLow` against the model at the held
-    `(a, t)`;
+    `(a, t)`. The model here is `pts(2)` with no `pts(1)` fallback, and it needs at least `minModel` points;
   - and the held pose must win the rival test (§1.7): the best hypothesis within 30° of the held yaw beats the best
     one more than 30° away by `margin`.
   - If both hold, the old group continues with no registration. Nothing is added to the model.
@@ -144,7 +152,9 @@ it has enough points (`d2.py:150` is an `if`, not an `elif`).
   seeds.
   - Seed `k` starts at `a0 = k·360/seeds` and `t0 = median_xz(dst) − rot_xz(median_xz(src), a0)`.
   - Each runs a 4-DoF trimmed ICP (`icpIters`, `icpDmax`).
-- **Score.** Overlap within `ovDist`, minus the see-through share over the buffered frames.
+- **Score.** Overlap within `ovDist` (a strict `<`), minus `viol`. `viol` is pooled over the buffered frames as
+  Σthrough / Σ(supported + through), against the model strided to `checkMax` (not against `dst`). ICP pairs use
+  `icpDmax` as a strict `<`.
 - **Order.** Hypotheses are sorted by (−score, seed). The rival is the first one more than `rivalSeparation` (30°) from
   the best.
 - **Accept** when `viol ≤ accViol` and (there is no rival, or the best beats it by `margin`).
@@ -169,12 +179,17 @@ process lives (oracle `session_keep_model=1`). With it, test 7's appended frames
   33.2k/15.8k and test 8 63.1k/29.5k (model/orphan), so no recording hits a cap.)
 - **The clearTurn restart state (X4).** See §4 "Reset"; the oracle has no such path.
 - **Frames without depth.** `cache3.py` skips frames that have no depth, which makes an input gap. Swift feeds them to D
-  as unchecked frames. With §1.2.4, both paths open a blind group at the next frame, so the logs differ only in the
-  event kind (`gap` against `blind`). On the synthetic cases (`fast180_mid_missing` against `fast180_mid_nomask`), both
-  give 0 wrong. In parity, the event kind is not compared at such a frame.
+  as unchecked frames.
+  - In STABLE and UNRESOLVED, both paths open a blind group at the next frame, as `gap` or as `blind`.
+  - In CHANGED, both paths restart the buffer: the gap rule in one, "too few points" in the other.
+
+  The logs therefore differ only in the event kind. In parity, the event kind is not compared at such a frame.
+- **Nearest neighbour.** It is exact, through a kd-tree or a uniform grid; brute force misses §7's budget. Ties
+  (equal distances, plausible on box-like products) are not specified by `cKDTree`, so the oracle's dump records the
+  chosen neighbour indices per ICP iteration. Parity treats a different tie choice that leads to the same decisions as
+  agreement.
 - **Geometry and voxels.** Geometry, and every comparison of near depth, is in Double. Depth may be stored as Float32,
   which converts exactly.
-  - Nearest neighbour is exact, with ties broken by the lower point index.
   - The ICP seed medians follow `np.median`: the mean of the two middle values for an even count.
   - The voxel store is flat (§7).
 
@@ -193,6 +208,14 @@ process lives (oracle `session_keep_model=1`). With it, test 7's appended frames
 - **Mask:** the raw 512² labels. Depth pixel (u, v) takes row ⌊(v+0.5)·512/h⌋ and column ⌊(u+0.5)·512/w⌋. The gate
   and the 3×3 near-depth filter are as in the `common2` header.
 
+**1.12a Reset (X4), part of the pure core.** `reset(sameWorld: Bool)` is a core call, tested in Part 1. Part 2 calls it
+from `clearTurn`.
+- **STABLE at `a = −lockYaw`** only if D is still in group 0 with psi 0, and has never been UNRESOLVED or CHANGED.
+- **Otherwise CHANGED,** with a new group and no held pose. The model is kept if `sameWorld`, and dropped otherwise.
+- **Pending stamps** (§3) become unresolved.
+
+The oracle has no such path, so this is covered by host tests only.
+
 **1.12 One anchor per segment.** Within a segment, the model, `a` and psi share one anchor: the lock box at D's segment
 start. A re-lock **within the segment** does not move the anchor; it goes through `clearTurn` (§4, X4). If a re-lock
 changes the anchor inside the segment, the model is dropped. Otherwise psi would be off by the difference of the two box
@@ -201,13 +224,14 @@ yaws, which is a wrong side if the box yaw flips.
 Across segments (§1.8), each segment has its own anchor and the model is kept. A later segment starts CHANGED and
 reaches a pose only by registration against the model, so its psi is measured, not carried over.
 
-## 2. Constants (`ProductCaptureTurnDetectLimits` = `d2.P2` at b029983d3)
+## 2. Constants (`ProductCaptureTurnDetectLimits` = `d2.P2` at 2e4f108cf)
 
 `tau` 0.05 m · `confMin` 1 · `nCheck` 300 · `vHigh` 0.25 · `vLow` 0.10 · `nTrigger` 2 · `settle` 3 · `seeds` 12 ·
 `icpIters` 20 · `icpDmax` 0.05 m · `srcMax` 1500 · `modelMax` 6000 · `checkMax` 4000 · `ovDist` 0.02 m · `accViol` 0.15 ·
 `margin` 0.10 · `rivalSeparation` 30° · `minPoints` 300 · `minModel` 50 · **`blindMax` 0.75 s** · `seedWindow` 0.75 s ·
 **`stillMatch` 0.6 s** · `orphanPoints` 500 · `orphanFrames` 12 · `retryFirst` 4 · `retryMax` 32 · `rejoin` on ·
-`rejoinRival` on · `rejoinUnresolved` off · **`cleanStrict` on** · `inputGap` on · **`blindPre` on** · `maskDilate` 2 ·
+`rejoinRival` on · `rejoinUnresolved` off · **`cleanStrict` on** · `inputGap` on · **`blindPre` on** · **`okStrict` on** ·
+`maskDilate` 2 ·
 `voxel` 0.01 m · **`modelVoxelMax` 100k** · **`orphanVoxelMax` 40k** · cadence 0.5 s (§4).
 
 **`blindMax` is 1.5 cadences.**
@@ -218,56 +242,59 @@ reaches a pose only by registration against the model, so its psi is measured, n
 - With 1.1 s or more, the blind events vanish and test 7's static see-through rises to 0.259, which is above the 0.25
   trigger.
 
-**Results** (oracle v5, `eval_v5.json`, `sweep_v5.txt`, `synth_v5.txt`; frames counted right/wrong/unresolved):
+**Results** (oracle v6, `eval_v6.json`, `sweep_v6.txt`, `synth_v6.txt`, `compare_test8.py`; frames counted
+right/wrong/unresolved, "later" = with late labels):
 - **test 6:**
-  - side frames 168/0/31 from the lock;
-  - turns −88° (error 2.8°, at once) and −97° (error 6.9°, 19.6 s late; v4 found it 35.6 s late);
-  - 0 false turns: the old trigger is now caught as a blind group first;
-  - transitions confirmed: 3 of 24;
+  - side frames 168/0/31;
+  - turns −88° (error 2.8°, at once) and −97° (error 6.9°, 19.6 s late);
+  - 0 false turns, 6 blind events;
   - top frames 31/0/15.
 - **test 7:**
-  - side frames 88/0/7;
-  - appended 19/0/51, which late labels raise to 45/0/25;
-  - 0 false turns.
-- **What v5 costs against v4.** On test 6 the blind events go from 3 to 6, and nothing became wrong.
-- **Registration margins.** The accepted registrations have `viol` 0.013–0.086, against an `accViol` of 0.15, and a
-  score margin of 0.24–0.57 over the rival, against a `margin` of 0.10. The thinnest is test 7 n 291.
+  - side frames 51/0/44 (later 82/0/13);
+  - appended 3/0/67 (later 34/0/36);
+  - 0 false turns, 9 blind events;
+  - stills 1 and 4 are now unresolved, and still 0 stays right.
+- **What v6 costs (the owner's option A, 2026-12-07).** Test 7's immediate coverage drops from 88 to 51 side frames,
+  and its appended frames from 19 to 3. Test 6 is unchanged. The owner accepted fewer known frames, and possibly more
+  re-asked sides, for one confident-wrong path fewer.
+- **Coverage is fragile, but safety is not.** With stride phase 2, test 7 seg0 is 89/0/6 instead of 51/0/44. With
+  `blindMax` 1.1 s it is 88/0/7. Coverage depends on small details; wrongness does not.
+- **Registration margins.** The accepted registrations keep `viol` ≤ 0.086 against an `accViol` of 0.15, and a score
+  margin of at least 0.24 against a `margin` of 0.10.
 - **Sweep.** 27 runs: frozen, 2 stride phases, 22 one-at-a-time variants and rejoin off. **0 wrong frames, 0 wrong
   stills and 0 false turns in every run.**
-- **Synthetic fixtures** (`synth.py`). The products are a near-symmetric table, where 180° differs only by a small
-  drawer, and an asymmetric chair. "Wrong" means more than 30° from the true turn.
+- **Synthetic fixtures** (`synth.py`, 26 cases). The products are a near-symmetric table, where 180° differs only by a
+  small drawer, and an asymmetric chair. "Wrong" means more than 30° from the true turn.
 
   | Case | Table | Chair |
   | --- | --- | --- |
-  | 180° hidden by a 2.1 s input gap | 0 wrong | 0 wrong, found (1.8°) |
-  | 180° hidden by 2.1 s with no mask | 0 wrong | 0 wrong, found |
+  | 180° hidden by a 2.1 s input gap | 0 wrong | 0 wrong |
+  | 180° hidden by 2.1 s with no mask | 0 wrong | 0 wrong |
   | 90° in view | 0 wrong (±90° alias refused) | 0 wrong, found (0.6°) |
-  | 90° at 1° per frame | 0 wrong, max 6.9° | 0 wrong, max 20° |
+  | 90° at 1° per frame | 0 wrong | 0 wrong |
   | first locked frame with no mask | — | seeded late, 0 wrong |
-  | 180° with one frame mid-turn: seen, with no mask, or missing | 0 wrong in all three | 0 wrong in all three |
-  | **180° between two consecutive frames (`fast180_instant`)** | **16 wrong frames, 14 wrong stills** | 0 wrong, found |
+  | 180° with one mid frame at 90° (seen, no mask, missing) | 0 wrong | 0 wrong |
+  | 180° with one mid frame at 10°, 20°, 160°, 170° or 175° | 0 wrong (v5: 14 wrong stills at 10/170/175) | 0 wrong |
+  | 180° with two mid frames at 10° and 170° | 0 wrong (v5: 14) | 0 wrong |
+  | **180° between two consecutive frames (`fast180_instant`)** | **16 wrong frames, 14 wrong stills** | 0 wrong |
 
-- **The named limit (rule 19; told to the owner on 2026-12-07).** A near-symmetric product turned 180° completely
-  between two consecutive Vision frames (within about 0.5 s, with no frame mid-turn) cannot be observed:
-  - its depth after the turn equals its depth before, so `vio` stays 0;
-  - any free-space detector stamps the old sides, and the result is wrong, not unresolved;
-  - an asymmetric product is found.
-
-  This is the one known confident-wrong path. §8 category 5 records it as measured, not as "never wrong". The AI's
-  front/back label and the server's fusion are the remaining checks.
-- **Held out, test 8** (the chrome chair: hand turns and a tipped chair; never used for tuning). D's psi is compared
-  with the offline WP0 prep's per-frame yaw:
-  - 172 frames;
-  - median difference 1.5°, p95 15.8°;
+- **The named limit (rule 19; told to the owner on 2026-12-07).**
+  - **The case.** A product whose visible geometry is (near-)symmetric under the turn: 180° for a rectangle, 90° for a
+    square. It is turned onto that symmetry **completely between two consecutive Vision frames**, about 0.5 s, so no
+    frame sees it mid-turn.
+  - **Why it cannot be seen.** Its depth after the turn equals its depth before. `vio` stays 0, and any free-space
+    detector stamps the old sides. The result is wrong, not unresolved.
+  - **Not affected.** An asymmetric product is found. With v6, any frame mid-turn that is not clean, or any missing or
+    maskless frame, ends the old pose.
+  - **Remaining checks.** The AI's front/back label and the server's fusion.
+- **Held out, test 8** (the chrome chair; never used for tuning). `compare_test8.py` compares D's psi with the offline
+  WP0 prep's per-frame yaw:
+  - psi is known on 150 of 387 frames after the lock;
+  - 147 frames compared, median 1.4°, p95 14.2°;
   - 2 frames over 30° (n 273 and n 319). At both, the offline yaw itself jumps by 30–50° between neighbouring frames.
-
-  Test 8 has no ground truth. The oracle's per-frame p95 is 191 ms there, because registrations are frequent.
-- **Margins.** The largest static see-through share is 0.079 (test 6) and 0.162 (test 7), against the 0.25 trigger.
-  `vHigh` is not loosened before the §8 recordings.
-- **Determinism.**
-  - Two runs give the same log digest.
-  - `vectors.py check` passes.
-  - `OC14_CACHE=v2` with `gap_rule=0`, `still_match=100` and `blind_pre=0` reproduces v3.
+  - The peaks are 56.9k model voxels and 29.5k orphan voxels.
+- **Margins.** The largest static see-through share is 0.079 (test 6) and 0.142 (test 7), against the 0.25 trigger.
+- **Determinism.** Two runs give the same log digest, and `vectors.py check` passes.
 
 All values are D6 assumptions, tuned in-sample on 2 recordings, until the §8 recordings have been replayed. The flag
 stays off until then.
@@ -306,7 +333,9 @@ stays off until then.
     that **closes** a successful settle, a rejoin or a late resolve: it becomes STABLE in its own step and gets the new
     psi.
   - The other buffer frames get their `group` and `clean` after the fact, at the settle or rejoin that closes their
-    buffer, and no `psi`.
+    buffer, and no `psi`. Their logged `mode` stays CHANGED. In step 3, a still that sits on an earlier buffer frame
+    therefore meets a later CHANGED frame and becomes unresolved. Only a still on the last buffer frame before the
+    closing frame can be confirmed and late-labelled.
 
   The steps:
   1. Take the last D frame `j` with `t_j ≤ stillT + 1e-9`. The still is **unresolved** if there is none, if
@@ -427,15 +456,21 @@ stays off until then.
 
 ## 6. Tests
 
-- **Oracle v5 (Linux).** Deterministic, with one extractor and mask path. Its per-frame log and events are the parity
+- **Oracle v6 (Linux).** Deterministic, with one extractor and mask path. Its per-frame log and events are the parity
   reference:
   - **per frame** (`d2.run` log): `t`, `mode`, `group`, `checked`, `n_checked`, `viol`, `bad`, `clean`, `psi`;
   - **per registration:** the `settled` and `retry` events carry every hypothesis (`a`, `score`, `viol`, `seed`), and
-    the `rejoined`, `rejoin_refused`, `seeded_late` and `blind` (with `input_gap`) events say why;
+    the `rejoined`, `rejoin_refused`, `seeded_late`, `buffer_gap` and `blind` (with `input_gap` or `pre`) events say
+    why;
   - **unit vectors:** `vectors.json` holds RNG-free vectors for `consistency`, `icp_yaw`, `stride`, `mask_on_depth` and
     `rot_xz`, and `manifest_pose` (§3).
 
-  Part 1 adds a `dump` mode that writes the log of a synthetic fixture and of each recording as JSON.
+  Part 1 adds a `dump` mode. For each recording and each synthetic case it writes:
+  - the input frames;
+  - the per-frame log;
+  - the events;
+  - the ICP neighbour indices;
+  - **the stamps:** `d2.stamp` for every recorder frame and every real still, as psi (or none), group and confirm time.
 - **Synthetic fixtures** (`synth.py`; ray-cast, no random numbers). Their frames reach Swift through the oracle's dump.
   These are the §2 cases, each for the table and the chair:
   - a 180° turn hidden by an input gap;
@@ -443,15 +478,25 @@ stays off until then.
   - a 90° turn in view;
   - a 90° turn at 1° per frame;
   - an unseeded first frame;
-  - a 180° turn with one frame mid-turn (seen, with no mask, or missing), and the instant 180° of the named limit.
+  - a 180° turn with one frame mid-turn: at 90° (seen, with no mask, or missing) or near a symmetric pose (10°, 20°,
+    160°, 170°, 175°); two mid frames (10° and 170°);
+  - the instant 180° of the named limit.
 
   **Acceptance:** 0 frames or stills more than 30° from the true turn in every case except `fast180_instant` on the
-  table. That case is the named limit (§2): it must reproduce the oracle's log exactly, and it is listed, not passed. Swift
-  runs the same scenes through its own ray-caster port, or reads the oracle's dumped frames. Two Swift-only cases are
-  added: a `clearTurn` in group 0, and one after a resolved turn (X4).
+  table. That case is the named limit (§2): it must reproduce the oracle's log, and it is listed, not passed. Swift reads
+  the oracle's dumped frames and does not ray-cast. Three Swift-only host cases cover `reset(sameWorld:)` (§1.12a): in
+  an untouched group 0, after a resolved turn, and with `sameWorld` false.
 - **Parity (B4, S5).** Swift and the oracle run in lockstep, frame by frame.
-  - **Compared exactly:** `checked`, `n_checked`, `bad`, `mode`, `group` and `clean`.
-  - **Compared within a tolerance:** `psi` within 0.1°, and `viol` within 1e-6.
+  - **Compared exactly:** `checked`, `bad`, `mode`, `group`, `clean`, and each still's stamp outcome (stamped,
+    unresolved, or late-labelled, with its group).
+  - **Compared within a tolerance:**
+    - `n_checked` within max(±0.5 %, ±3);
+    - `viol` within 2e-3;
+    - `psi`, frame and stamp, within 0.1°;
+    - confirm times within 1 ms.
+
+    A different floating-point summation order or a different `inv(T)` can flip a single point at a pixel edge or at
+    `tau`. That moves `viol` by about 2.5e-4, which these tolerances absorb.
   - **The input.** Both read the same frames: the oracle's dump (§10.1) of each recording and each synthetic case. Swift
     does not ray-cast its own synthetic frames.
   - **Near-threshold stop.** A disagreement is "near-threshold" when, at that frame, a deciding value of either side
@@ -468,9 +513,9 @@ stays off until then.
     At the first near-threshold disagreement, lockstep stops and the frame is listed. Any other disagreement fails.
   - **After a stop,** the rest of the recording is judged on outcomes:
     - **test 6 and test 7** (with truth): 0 confidently wrong stills or frames; the turns found, with yaws within 1°;
-      the unresolved counts within ±5 % of the oracle's;
-    - **test 8** (no truth): psi against the WP0 offline yaw as in §2, with a median within 1° of the oracle's figure
-      and no frame over 30° that the oracle does not also have.
+      the unresolved counts within max(±5 %, ±3) of the oracle's;
+    - **test 8** (no truth): `compare_test8.py`'s comparison with Swift's psi in place of the oracle's. The median must
+      be within 1° of the oracle's 1.4°, and there must be no frame over 30° beyond the oracle's n 273 and n 319.
 - **Swift host tests (Mac):**
   - the extractor's clip and confidence;
   - the hysteresis;
@@ -481,11 +526,14 @@ stays off until then.
   - the rejoin: refused by the rival test, refused for an unresolved group, and accepted;
   - the `modelVoxelMax` and `orphanVoxelMax` caps;
   - the stamps (yaw, shift, pivot);
-  - `setFrameTurn` and its strip;
-  - the stale generation dropped;
-  - `clearTurn` restarts STABLE only in an untouched group 0; otherwise CHANGED, and pending stills become unresolved.
+  - `reset(sameWorld:)`: STABLE only in an untouched group 0; otherwise CHANGED, with the model kept or dropped by
+    `sameWorld`, and pending stamps unresolved;
+  - the unseeded group 0 past `seedWindow` (§1.2.3) stays unresolved;
+  - an input gap restarts the settle buffer.
+
+  `setFrameTurn`, its strip and the stale generation belong to Part 2.
 - **Recorded replay (Mac, by path)**, `KEYIF_TURN_DETECT_REPLAY=<folder>` through `productreplay`:
-  - test 6: both turns, with the oracle v5 errors of 2.8° and 6.9° reproduced within 1°;
+  - test 6: both turns, with the oracle v6 errors of 2.8° and 6.9° reproduced within 1°;
   - test 7: no false turn;
   - test 8 (held out): the same psi as the oracle in lockstep;
   - no confidently wrong still, mid-turn stills included.
@@ -495,9 +543,10 @@ stays off until then.
 
 ## 7. Performance (S6, S10)
 
-- **Oracle v5 timing, Python, one Ryzen core:**
-  - per frame: median 28/19 ms, p95 43/31 ms and max 248/434 ms on test 6/test 7;
-  - on test 8, p95 191 ms, because registrations are frequent there;
+- **Oracle v6 timing, Python, one Ryzen core:**
+  - per frame: median 29/15 ms, p95 60/221 ms and max 250/256 ms on test 6/test 7. The p95 includes the registration
+    frames, which v6 makes more frequent on test 7;
+  - on test 8, p95 211 ms, because registrations are frequent there;
   - a registration takes 0.3–0.4 s, about 360k kd-tree queries.
 
   At the 0.5 s cadence a registration fits inside the FIFO's 2 s of slack. A rejoin reuses the rival test's
@@ -510,12 +559,13 @@ stays off until then.
   | FIFO: 4 × (depth 196 KB + confidence 49 KB + depth-grid mask 49 KB) | 1.18 MB |
   | Model at `modelVoxelMax`: 100k × 66 B | 6.60 MB |
   | Model `pts(1)` and `pts(2)` caches: 2 × 100k × 24 B | 4.80 MB |
-  | Settle buffer: 3 × (near depth 196 KB + gate 49 KB), plus the buffer frames' full points (a settle adds them to the model or the orphan, `d2.py:203, 205`; up to 63.8k points on test 8 × 24 B) | 2.27 MB |
+  | Settle buffer: 3 × (near depth 196 KB + gate 49 KB), plus the buffer frames' full points (a settle adds them to the model or the orphan). Worst case 3 × 49,152 points × 24 B | 4.28 MB |
   | Orphan voxels: 40k × 66 B, plus 12 × 500 points × 24 B | 2.78 MB |
   | Orphan near depth and gate for the retry: 3 × 245 KB | 0.74 MB |
-  | **Total** | **≈ 18.4 MB** |
+  | Current frame's working set: up to 49,152 points × 24 B, near depth, gate, the check arrays and a kd-tree over at most 6,000 model points | ≈ 1.5 MB |
+  | **Total** | **≈ 21.9 MB** |
 
-  - The budget is **≤ 20 MB**, about 0.3 % of the iPhone 12 Pro's 6 GB.
+  - The budget is **≤ 24 MB**, about 0.4 % of the iPhone 12 Pro's 6 GB.
   - The recordings peak at 63.1k model voxels (test 8). A large product (§8 category 10) may reach the cap.
 - **Device budget** (iPhone 12 Pro and iPhone 17 Pro, measured in Part 2):
   - per frame without a registration: p95 ≤ 40 ms;
@@ -526,8 +576,8 @@ stays off until then.
   `.utility` QoS may run on the A14's efficiency cores, which are about 3× slower than a Mac performance core. The
   diagnostics give per-frame and registration times, the queue depth, `ProcessInfo.thermalState`, and the Vision time
   with D on and off.
-- **Host cost test (Part 1).** It is its own bound, not the device budget. On the Mac, `-O`, with the test 6 dump with
-  all frames as input:
+- **Host cost test (Part 1).** It is its own bound, not the device budget. It runs on the Mac with `-O`, over the test 6
+  and test 8 dumps with all frames. Test 6 has about 10 registrations; test 8 has many. The bounds:
   - per frame without a registration: p95 ≤ 12 ms;
   - registration: p95 ≤ 0.25 s.
 
@@ -571,13 +621,16 @@ None. The vendor sees today's lines. Tap-free turn asks are a later reading (flo
 
    No app wiring. **Accepted when:**
    - lockstep parity (§6) holds on test 6, test 7 and test 8;
-   - there are 0 confidently wrong stills or frames on the synthetic fixtures and on test 6 and test 7;
+   - there are 0 confidently wrong stills or frames on the synthetic fixtures (except the named limit,
+     `fast180_instant` on the table, which is listed) and on test 6 and test 7;
    - `manifest_pose` matches its vector;
    - the host cost test of §7 passes.
 
    The **oracle dump** (`d2.py dump`, added in Part 1) writes each recording's and each synthetic case's input frames
    and the per-frame log as files that Swift reads.
-2. **Native wiring behind the flag** (§4), and the server vitest.
+2. **Native wiring behind the flag** (§4), and the server vitest. The vitest must also show that the server ignores
+   `productYaw` for `turnUnresolved` stills. `skeleton.ts:418` reads a missing `productYaw` as azimuth 0, and with D
+   unresolved stills become common, so this would otherwise be a confident-wrong path on the server.
 
    **Accepted when:**
    - with the flag absent, the native output (the manifest through `productreplay`, and the signals) is
