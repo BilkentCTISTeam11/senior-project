@@ -202,3 +202,20 @@ c. A product turned between sessions in turn/"İkisi" mode: keep the stored fron
 d. Later, paid: a replay of the side crops with a revised side-reading prompt (under 0.01 USD)?
 e. A free Mac check: run `productCaptureAiImage` (`ProductCaptureAiImage.swift`) on a recorded still with its mask and
    transform, and compare the crop with what the model said.
+
+## 9. Owner answers (2026-12-07)
+
+These answers come from the owner, quoted and translated.
+
+1. **Remove the capture modes.** The owner said: "her ürünün çekimi kendisine özel olacak. Bu modları da mümkünse
+   kapatabilir miyiz çünkü mantıklı değil." The app should work out from where the stills are taken how a product is
+   being shot. Some products are fixed and not every side is visible. In a narrow space the vendor may turn the product
+   by hand and shoot from the same spot. There is no single pattern. → This is a new scope with its own spec:
+   `OC-14-flow-modes-spec.md`. The walk-mode gating in this spec is built as one switch (`aiLeftRight`, and the Swift
+   prior-front gate) so that the follow-up can apply it in every case.
+2. **Fix A in turn and "İkisi" mode as well: yes.** The owner accepts that the approved sentences then appear in new
+   situations (rule 22): "emin değilim" for left and right, and no "…zaten var; ürünü çevir" for left and right.
+3. **A product turned between sessions: keep the stored front.**
+4. **Test 7 size:** the owner gives 40 × 50 × 90 cm for the grey fabric chair. Whether this is a tape measurement, and
+   at which points, is asked back. It differs from the earlier estimate of 49–50 × 58–60 × 88–92 cm.
+5. **iOS build and Swift tests on the owner's Mac: yes.**
