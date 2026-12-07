@@ -148,3 +148,71 @@ The CPU times are measured on a Ryzen 7800X3D, numpy, one core, pinned.
 - The native tracker's yaw should not be used as evidence. My gated per-frame registration failed. Server-style pass A
   matched D, so it is worth merging with D's free-space confidence.
 - The mask-IoU trigger should be dropped.
+
+## Oracle v2 (2026-12-07, after the architect review of the native port)
+
+Code: `~/work/oc14-turn-spike/scripts/` `common2.py`, `d2.py`, `evaluate2.py`, `sweep2.py`, `vectors.py`. They are copied,
+uncommitted, to `object-capture-oc14/spikes/oc14-turn/`. Outputs: `out/eval_v2.json` and `out/sweep_v2.txt`.
+
+### Fixes
+
+- **B4, deterministic.**
+  - No random numbers anywhere.
+  - Subsampling is a stride over row-major pixel order, or over voxel keys sorted by x, y, z.
+  - Two runs give identical logs.
+  - `vectors.json` holds rng-free vectors for `consistency`, `icp_yaw`, `stride`, `mask_on_depth` and `rot_xz`, and
+    `vectors.py check` passes.
+  - The first ICP vector, sampled on a regular grid, converged to an aliasing minimum (29.5° instead of 25°). The vector
+    now uses golden-ratio samples.
+- **B5, one extraction path: `common2.extract`.**
+  - Points: confidence ≥ 1, inside the lock-box cylinder.
+  - Mask: the raw 512² labels; depth pixel (u, v) takes the label at row ⌊(v+0.5)·512/h⌋, column ⌊(u+0.5)·512/w⌋.
+  - The gate and the 3×3 near-depth filter are written down in the module header.
+- **B1, provisional stamp.**
+  - A still is stamped from the last frame at or before its time.
+  - The stamp is confirmed only after n_trigger clean frames of the same group that come after the still.
+  - If the group changes first, the still stays unresolved.
+  - Every recorder frame was scored as a still, transitions included.
+- **B2, no stability while blind.**
+  - With no clean checked frame for 1 s, the detector moves to CHANGED and opens a new group.
+  - When it re-acquires, it first tests the held pose. If every settled frame is clean against it, it rejoins the old
+    group with no registration.
+- **B3, later sessions start unresolved.** Group ids continue from the previous maximum.
+- **S6, bounded buffers.** Orphan frames keep 500 centred points each, at most 12 frames, with retries backing off at
+  ×2.
+- **S9, small models.** An empty or tiny model makes the registration return unresolved.
+
+### Results (frozen parameters)
+
+Frames are counted as right / wrong / unresolved; "later" means after a group resolved afterwards.
+
+| | test 6 | test 7 |
+|---|---|---|
+| side frames, segment 0 | 199/0/31 (later 230/0/0) | 171/0/6 (later 172/0/5) |
+| side frames, appended sessions | 0/0/18 | 28/0/42 (later 55/0/15) |
+| transition frames confirmed | 6 of 24: the pre-touch frame 228 and the placed frames 87–88, 237–239; none mid-turn | — |
+| turns | −88° (error 3°), caught by the blind rule at the turn's end frame; −97° (error 7°), 38 s late (v1: 24 s) | none |
+| false turns, triggers, blind gaps | 0, 1, 3 | 0, 0, 3 |
+| real stills | 0–3 right; 4 (back) unresolved at the shot and right once resolved; appended stills 7 and 8 unresolved | 0, 1, 4, 6 right |
+| confirmation delay | median 1.0 s | median 1.0 s |
+| CPU (ms) | median 26, p95 41, max 221 | median 18, p95 29, max 228 |
+
+**Margin.** The largest static see-through share is 0.217 (test 6) and 0.195 (test 7), against a trigger at 0.25. The
+only score-based trigger is 0.338. The margin has not moved since v1.
+
+**Memory.** The Python accounting peaks at 4.8 MB, with float64 depth. A native version is estimated at about 3 MB:
+- the model, about 37k voxels at 32 B, about 1.2 MB, with no cap yet (a cap should be added);
+- orphans, at most 72 kB of points plus their voxels;
+- 3 buffered depth and gate frames, 0.74 MB.
+
+### Robustness (22 runs: frozen, stride phases 1 and 2, 19 variants; plus rejoin off)
+
+- **Wrong labels:** 0 wrong frames and 0 wrong stills in every run.
+- **False turns:** 1, only with `CONF_MIN=2` (test 7).
+- **Stride phase:** changes only the delay of turn 2 (36–41 s).
+- **Failure modes:**
+  - `settle=5` never re-acquires after turn 1, so frames stay unresolved: safe but useless.
+  - Without the mask gate, every appended frame of test 7 is unresolved and the static share reaches 0.40.
+- **Risk:** with `v_hi=0.35`, frames 229–232 are confirmed with the side from before the turn. By eye the chair is
+  probably already being handled at 231–232. That is the confident-wrong direction, so the trigger must not be loosened
+  without the new recordings.
