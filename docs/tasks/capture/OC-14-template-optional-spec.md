@@ -206,3 +206,15 @@ line 669), so the later one rebases.
 - **(c)** There is no part-independent close-up. Nothing new is added, so there is no new wording.
 - **(d)** No-template captures show the wall and bottom confirm sheet, the same sheet templated products show.
 - **(e)** The existing "Çekim bitti: N kare kaydedildi." is enough as the result line.
+
+## Mac host tests (2026-12-07)
+
+The owner pushed `1bfcb76ec` from the Mac (fast-forward from `de6df4829`) and ran
+`apps/mobile/modules/capabilities/tests/run-host-tests.sh productcapture` on it. This was the first compile of the
+Swift changes. Results:
+
+- `ProductCaptureMathTests`: OK.
+- `ProductCaptureCostTests`: OK (p50 1.32 ms against a limit of 10 ms).
+- `ProductCaptureReplayTests`: skipped, because `KEYIF_PRODUCT_REPLAY` is unset.
+
+The iOS build and a device check are still open.
