@@ -191,3 +191,12 @@ c. A close-up that is not tied to a part (material or detail) for products witho
 d. A no-template capture skips the wall/bottom confirm sheet, so its manifest says "not against a wall, bottom not
    visible". Should the sheet be shown anyway (approved strings) so the agent gets those facts?
 e. After a no-template capture, is "Çekim bitti: N kare kaydedildi." enough, or does he want the candidate line of §4?
+
+## Owner answers (2026-12-07)
+
+- **(a)** When the AI finds no template, the capture continues on the generic plan without asking the vendor.
+- **(b)** The "Fotoğrafla tara" photo-route choice is removed from this screen. The photo route stays where it is
+  elsewhere in the app ("Ürününü 3D tara").
+- **(c)** There is no part-independent close-up. Nothing new is added, so there is no new wording.
+- **(d)** No-template captures show the wall and bottom confirm sheet, the same sheet templated products show.
+- **(e)** The existing "Çekim bitti: N kare kaydedildi." is enough as the result line.
