@@ -336,3 +336,17 @@ The owner said: "şablon zorunluluğunu kaldır".
 - **Where it is specified.** The change has its own spec, `OC-14-template-optional-spec.md`.
 - **Effect on the captures.** The 8 WP0 captures without a template wait for that build. Products that have a
   template (the chrome armchair, the matte armchair, the mirrored wardrobe as "Dolap / kutu") can be shot now.
+
+## 13. Box editing is hard on the device (owner, 2026-12-07, test8)
+
+On test8 the phone found the box at 50.7 × 51.6 × 90.5 cm, against a tape of about 61.5 × 75 × 90. The owner tried
+"yeniden ölç" and then confirmed the box unedited (`measureConfirm` `edited: false`). His words: "ürünün boyutunu
+sürükleyerek düzenlemeye çalışırken kamera hareket ettiği için zorlandım."
+
+- **Owner decision.** This goes on the after-Gate-A list. Until then the vendor types the tape size into the form's
+  size fields; they seed the AR box.
+- **Candidate fixes (later spec):**
+  - freeze the camera image while the box is edited;
+  - when a size was typed, lock the box size to it, so the vendor confirms only the position and the facing.
+- **Effect on WP0.** The phone box drives only guidance: centre and facing. The agent's overall size is the declared
+  tape.
