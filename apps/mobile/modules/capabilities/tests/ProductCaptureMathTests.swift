@@ -2718,6 +2718,36 @@ do {
   check(ProductDiagnosticsVocabulary.schema["frontSource"] != nil, "the diagnostics take frontSource")
 }
 
+// MARK: - OC-14 template optional: `templateNone` (the fixture the jest parser test reads too)
+
+do {
+  let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("fixtures/product-capture-template-none.json")
+  guard let data = try? Data(contentsOf: url), let shared = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+    let withNone = shared["withTemplateNone"] as? [String: Any], let without = shared["withoutTemplateNone"] as? [String: Any],
+    let none = productCaptureResume(withNone), let plain = productCaptureResume(without) else { fatalError("FAIL: template-none fixture") }
+  check(none.header.templateNone && !none.header.templateConfirmed && none.header.templateId == "armchair", "the fixture's draft goes on without a template")
+  check(!plain.header.templateNone, "absent: false")
+  // The draft, the manifest and a resume keep it.
+  guard let draft = productCaptureDraft(none.header, frames: [], segments: 1), let again = productCaptureResume(draft) else { fatalError("FAIL: none round trip") }
+  check(draft["templateNone"] as? Bool == true && again.header.templateNone, "draft round trip")
+  check(productCaptureDraft(plain.header, frames: [], segments: 1)?["templateNone"] as? Bool == false, "written false without it")
+  let pose: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  let frame = ProductCaptureFrameRecord(index: 0, segment: 0, role: "view", target: "front", part: nil, imageWidth: 8, imageHeight: 6, highResolution: true,
+    depth: nil, maskWidth: nil, maskHeight: nil, intrinsics: [1, 1, 1, 1], transform: pose, light: nil, exposure: nil, sharpness: 1, timestamp: 0, auto: true).json
+  guard let manifest = productCaptureManifest(none.header, frames: [frame]) else { fatalError("FAIL: none manifest") }
+  check(manifest["templateNone"] as? Bool == true && manifest["templateConfirmed"] as? Bool == false && manifest["templateId"] as? String == "armchair",
+        "the manifest: templateNone with the placeholder unconfirmed")
+  // setNoTemplate / setTemplate: a template clears the flag; "none" is refused after a template.
+  guard let goneOn = productCaptureWithNoTemplate(plain.header), goneOn.templateNone else { fatalError("FAIL: setNoTemplate") }
+  guard let templated = productCaptureWithTemplate(goneOn, "four_leg_chair") else { fatalError("FAIL: setTemplate") }
+  check(templated.templateConfirmed && !templated.templateNone && templated.templateId == "four_leg_chair", "setTemplate clears templateNone")
+  check(productCaptureWithNoTemplate(templated) == nil, "setNoTemplate refused after setTemplate")
+  check(productCaptureWithTemplate(goneOn, "sofa") == nil, "an unknown template refused")
+  // A draft claiming both reads as templated (never "none" with a confirmed template).
+  var both = withNone; both["templateConfirmed"] = true
+  check(productCaptureResume(both).map { $0.header.templateConfirmed && !$0.header.templateNone } == true, "confirmed wins over templateNone")
+}
+
 print("ProductCaptureMathTests: OK")
   }
 }

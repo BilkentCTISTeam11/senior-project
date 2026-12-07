@@ -128,6 +128,26 @@ func productCapturePrior(_ header: ProductCaptureHeader) -> ProductCapturePriorB
   header.append ? ProductCapturePriorBox(json: header.appendBox) : header.priorBox
 }
 
+/// OC-12 §20.1: the header with the confirmed template; OC-14 template optional: it clears `templateNone`. Nil for an
+/// unknown template.
+func productCaptureWithTemplate(_ header: ProductCaptureHeader, _ templateId: String) -> ProductCaptureHeader? {
+  guard ProductCaptureVocabulary.templates.contains(templateId) else { return nil }
+  var next = header
+  next.templateId = templateId
+  next.templateConfirmed = true
+  next.templateNone = false
+  return next.isValid ? next : nil
+}
+
+/// OC-14 template optional: the header going on without a template (`templateId` keeps the placeholder, unconfirmed);
+/// nil once a template was confirmed.
+func productCaptureWithNoTemplate(_ header: ProductCaptureHeader) -> ProductCaptureHeader? {
+  guard !header.templateConfirmed else { return nil }
+  var next = header
+  next.templateNone = true
+  return next.isValid ? next : nil
+}
+
 /// OC-14 review: a resume (`segment > 0`) without the draft's world map runs in a new world, whose map then replaces the
 /// saved one: the earlier world's `priorBox` goes (an append's prior is its `appendBox`, whose gate needs the map anyway).
 func productCaptureSessionPriorBox(_ prior: ProductCapturePriorBox?, segment: Int, hasMap: Bool, append: Bool) -> ProductCapturePriorBox? {
@@ -177,6 +197,9 @@ struct ProductCaptureHeader {
   var box: ProductCaptureBox?
   var templateConfirmed = false
   var sizeConfirmed = false
+  /// OC-14 template optional: the capture goes on without a template (`setProductCaptureNoTemplate`); `templateId` keeps
+  /// the placeholder, unconfirmed. The manifest's, the draft's and the list rows' `templateNone` (absent: false).
+  var templateNone = false
   /// The manifest box's source: "depth", "declared" or "confirmed"; nil before a box.
   var boxSource: String?
   /// Flow v3 review (finding 2/7): the vendor's start choice, the manifest's `captureMode` ("walk", "turn" or "both", the
@@ -229,6 +252,8 @@ struct ProductCaptureHeader {
       declared: declared, againstWall: againstWall, bottomVisible: bottomVisible, materialHints: hints, declaredUnseen: unseen,
       notShot: [], box: nil, templateConfirmed: (options["templateConfirmed"] as? Bool) == true,
       sizeConfirmed: (options["sizeConfirmed"] as? Bool) == true && declared != nil)
+    // OC-14 template optional: a draft going on without a template (absent: not; never with a confirmed template).
+    header.templateNone = (options["templateNone"] as? Bool) == true && !header.templateConfirmed
     // Flow v3 review (finding 7): a draft carries the start choice (absent: "both"; anything else is malformed).
     if let mode = options["captureMode"], !(mode is NSNull) {
       guard let word = mode as? String, ProductCaptureTurnMode(rawValue: word) != nil else { return nil }
@@ -391,7 +416,7 @@ func productCaptureManifest(_ header: ProductCaptureHeader, frames: [[String: An
       return json
     } ?? NSNull(), "frames": header.captureMode == "walk" ? frames.map(productCaptureWalkFrame) : frames,
     // §20 (phone and server readers drop keys they do not know).
-    "templateConfirmed": header.templateConfirmed, "sizeConfirmed": header.sizeConfirmed,
+    "templateConfirmed": header.templateConfirmed, "sizeConfirmed": header.sizeConfirmed, "templateNone": header.templateNone,
     // Flow v3 review (finding 2): the vendor's start choice.
     "captureMode": header.captureMode,
   ]
@@ -417,6 +442,7 @@ func productCaptureDraft(_ header: ProductCaptureHeader, frames: [[String: Any]]
     "againstWall": header.againstWall, "bottomVisible": header.bottomVisible, "materialHints": header.materialHints,
     "declaredUnseen": header.declaredUnseen, "notShot": header.notShot, "box": NSNull(), "frames": frames,
     "templateConfirmed": header.templateConfirmed, "sizeConfirmed": header.sizeConfirmed, "captureMode": header.captureMode,
+    "templateNone": header.templateNone,
   ]
   // §22.3 (W1.1): an append session's draft stays an append draft when it is rewritten (a still, a pause), with the
   // finished capture's box (wave 1 Code Review) for its manifest.
@@ -726,7 +752,8 @@ struct ProductDepthCaptureStore {
       guard let (data, status) = finished ?? (try? Data(contentsOf: folder.appendingPathComponent("draft.json"))).map({ ($0, "draft") }),
         let manifest = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
       return ["captureId": id, "createdAt": manifest["createdAt"] as? String ?? "", "status": status,
-              "templateId": manifest["templateId"] as? String ?? "", "frameCount": (manifest["frames"] as? [Any])?.count ?? 0]
+              "templateId": manifest["templateId"] as? String ?? "", "frameCount": (manifest["frames"] as? [Any])?.count ?? 0,
+              "templateNone": manifest["templateNone"] as? Bool == true]
     }
     return entries.sorted { ($0["createdAt"] as? String ?? "") > ($1["createdAt"] as? String ?? "") }
   }

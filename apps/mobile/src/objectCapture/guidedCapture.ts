@@ -80,6 +80,8 @@ export type DiagnosticsValue = string | number | boolean;
  */
 type FlowModule = {
   setProductCaptureTemplate?(templateId: string): Promise<unknown>;
+  /** OC-14 template optional: the capture goes on without a template. */
+  setProductCaptureNoTemplate?(): Promise<unknown>;
   /** OC-12 §21: the start choice and a stored still's face label. */
   setProductCaptureTurnMode?(mode: string): Promise<unknown>;
   setProductCaptureFrameLabel?(index: number, face: string, confidence: number | null): Promise<unknown>;
@@ -223,6 +225,16 @@ export async function setGuidedTemplate(templateId: ProductCaptureTemplateId): P
   const mod = flow();
   if (typeof mod?.setProductCaptureTemplate !== 'function') return false;
   return (await mod.setProductCaptureTemplate(templateId)) === true;
+}
+
+/**
+ * OC-14 template optional: the capture goes on without a template (the header's `templateNone`); false without the
+ * function (an older native module: the manifest then stays only unconfirmed, and is not measured) or when refused.
+ */
+export async function setGuidedNoTemplate(): Promise<boolean> {
+  const mod = flow();
+  if (typeof mod?.setProductCaptureNoTemplate !== 'function') return false;
+  return (await mod.setProductCaptureNoTemplate()) === true;
 }
 
 /**

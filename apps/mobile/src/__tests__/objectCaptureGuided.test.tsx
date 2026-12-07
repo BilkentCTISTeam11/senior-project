@@ -8,7 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n from '../i18n';
 import { AI_ROLES, CaptureAiError, type AiRole, type GuideAnswer } from '../objectCapture/captureAi';
 import { parseProductCaptureDraft, PRODUCT_CAPTURE_TEMPLATES } from '../objectCapture/depthCapture';
-import { guidedFormOf, GuidedCaptureScreen, PROVISIONAL_TEMPLATE_ID } from '../objectCapture/GuidedCaptureScreen';
+import { draftRunning, guidedFormOf, GuidedCaptureScreen, PROVISIONAL_TEMPLATE_ID } from '../objectCapture/GuidedCaptureScreen';
 import {
   appendGuidedDiagnostics, captureGuidedStill, endGuidedCapture, GUIDED_ERROR_CODES, guidedCaptureErrorMessage, guidedCaptureLabels, prepareGuidedAiImage,
   resumeGuidedCapture, setGuidedLine, setGuidedTemplate, setGuidedUnseen, startGuidedCapture, subscribeGuidedCapture,
@@ -226,7 +226,7 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     expect(deps.capture).toHaveBeenCalledTimes(captures);
     controller.onAction('choice', { id: 'confirm' });
     expect(deps.setTemplate).toHaveBeenCalledWith('armchair');
-    expect(controller.template).toEqual({ id: 'armchair', confirmed: true });
+    expect(controller.template).toEqual({ id: 'armchair', confirmed: true, none: false, decided: true });
     expect(controller.parts).toEqual(['leg', 'seat', 'cushion', 'back', 'arm']);
     expect(controller.currentRequest).toEqual({ side: 'right' });
     controller.onSignals(POSES.right);
@@ -248,25 +248,132 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     expect(controller.phase).toBe('shooting');
   });
 
-  it('template "none": at once the measured route cannot model it, no more stills, and the photo route pauses the capture (its draft kept)', async () => {
-    const recognise = jest.fn(async () => ({ ...RECOGNISED, answer: { ...RECOGNISED.answer, product: 'Üçlü kanepe', template: 'none' as const } }));
-    const { controller, deps, tick, shoot, lastLine } = setup({}, { recognise });
-    await shoot(POSES.front); await shoot(POSES.threeQuarter); await flush();
-    expect(controller.phase).toBe('noTemplate');
-    expect(lastLine()[0]).toBe(i18n.t('objectCapture.guided.noTemplate'));
-    expect(lastLine()[0]).toContain('Ürününü 3D tara');
-    expect(lastLine()[3]).toEqual([{ id: 'photo', label: 'Fotoğrafla tara' }, { id: 'change', label: 'Değiştir' }]);
-    const captures = deps.capture.mock.calls.length;
-    for (const s of [POSES.right, POSES.back, POSES.right]) { controller.onSignals(s); tick(HOLD_MS); controller.onSignals(s); }
-    controller.onAction('shutter');
-    expect(deps.capture).toHaveBeenCalledTimes(captures);
-    controller.onAction('choice', { id: 'photo' });
-    // §20 review: paused, not cancelled: the stills so far (and a resumed draft's earlier ones) stay as a draft, and the line says so.
-    expect(deps.end).toHaveBeenCalledWith('paused');
-    expect(deps.end).not.toHaveBeenCalledWith('cancelled');
-    expect(lastLine()[0]).toBe('Fotoğraflı yola geçiliyor; bu çekim taslak olarak saklandı');
-    expect(controller.photoRouteChosen).toBe(true);
-    expect(deps.setTemplate).not.toHaveBeenCalled();
+  describe('OC-14 template optional: no template goes on with the generic coverage loop', () => {
+    const NONE = (parts: AiRole[] = RECOGNISED.answer.parts) => jest.fn(async () => ({ ...RECOGNISED, answer: { ...RECOGNISED.answer, product: 'Üçlü kanepe',
+      template: 'none' as const, parts } }));
+
+    it('a "none" answer continues shooting at once: setNoTemplate once, setTemplate never, the AI\'s parts, no photo route', async () => {
+      const setNoTemplate = jest.fn(async () => true);
+      const { controller, deps, shoot, lastLine } = setup({}, { recognise: NONE(), setNoTemplate } as Partial<GuidedControllerDeps>);
+      controller.onAction('sizeConfirmed', { size: SIZE });
+      await shoot(POSES.front); await shoot(POSES.threeQuarter); await flush();
+      expect(controller.phase).toBe('shooting');
+      expect(controller.template).toEqual({ id: 'armchair', confirmed: false, none: true, decided: true });
+      expect(controller.parts).toEqual(RECOGNISED.answer.parts);
+      expect(setNoTemplate).toHaveBeenCalledTimes(1);
+      expect(deps.setTemplate).not.toHaveBeenCalled();
+      expect(lastLine()[3]).toEqual([]);
+      // The loop asks the next missing side and takes it.
+      const captures = deps.capture.mock.calls.length;
+      await shoot(POSES.right);
+      expect(deps.capture.mock.calls.length).toBe(captures + 1);
+      expect(deps.end).not.toHaveBeenCalledWith('paused');
+      expect(deps.setLine.mock.calls.some((c) => /Fotoğrafla tara|Fotoğraflı yola/.test(String(c[0])))).toBe(false);
+    });
+
+    it('the "Başka bir ürün" chip does the same, also after a templated proposal and "Değiştir" (then with that answer\'s parts)', async () => {
+      // The AI unreachable: the chips; none of the template's parts.
+      const setNoTemplate = jest.fn(async () => true);
+      const off = setup({}, { recognise: jest.fn(async () => { throw new CaptureAiError('TIMEOUT', 0); }), setNoTemplate } as Partial<GuidedControllerDeps>);
+      await off.shoot(POSES.front); await off.shoot(POSES.threeQuarter); await flush();
+      expect(off.controller.phase).toBe('choosing');
+      off.controller.onAction('choice', { id: 'template:none' });
+      expect(off.controller.phase).toBe('shooting');
+      expect(off.controller.template.none).toBe(true);
+      expect(off.controller.parts).toEqual([]);
+      expect(setNoTemplate).toHaveBeenCalledTimes(1);
+      expect(off.deps.setTemplate).not.toHaveBeenCalled();
+      // A templated proposal, then "Değiştir" and the chip.
+      const after = jest.fn(async () => true);
+      const proposed = setup({}, { setNoTemplate: after } as Partial<GuidedControllerDeps>);
+      await proposed.shoot(POSES.front); await proposed.shoot(POSES.threeQuarter); await flush();
+      expect(proposed.controller.phase).toBe('proposal');
+      proposed.controller.onAction('choice', { id: 'change' });
+      proposed.controller.onAction('choice', { id: 'template:none' });
+      expect(proposed.controller.template).toEqual({ id: 'armchair', confirmed: false, none: true, decided: true });
+      expect(proposed.controller.parts).toEqual(RECOGNISED.answer.parts);
+      expect(after).toHaveBeenCalledTimes(1);
+      expect(proposed.deps.setTemplate).not.toHaveBeenCalled();
+    });
+
+    it('a late "none" answer (outside the name call\'s phase) is ignored', async () => {
+      let answer: (value: unknown) => void = () => undefined;
+      const recognise = jest.fn(() => new Promise((resolve) => { answer = resolve; }));
+      const setNoTemplate = jest.fn(async () => true);
+      const { controller, shoot } = setup({}, { recognise, setNoTemplate } as unknown as Partial<GuidedControllerDeps>);
+      await shoot(POSES.front); await shoot(POSES.threeQuarter); await flush();
+      expect(controller.phase).toBe('recognising');
+      // The phase has moved on (as when the chips came up meanwhile): the answer no longer decides.
+      Object.assign(controller as unknown as { phaseValue: string }, { phaseValue: 'choosing' });
+      answer(await NONE()());
+      await flush();
+      expect(controller.phase).toBe('choosing');
+      expect(controller.template.decided).toBe(false);
+      expect(setNoTemplate).not.toHaveBeenCalled();
+    });
+
+    it('before a choice the parts are [] (the recognise request logs none, never the placeholder\'s); the guide request carries [] or the AI\'s', async () => {
+      let partsAtRecognise: string[] | null = null;
+      const parts = { current: null as GuidedController | null };
+      const recognise = jest.fn(async () => { partsAtRecognise = [...parts.current!.parts]; throw new CaptureAiError('TIMEOUT', 0); });
+      const off = setup({}, { recognise } as Partial<GuidedControllerDeps>);
+      parts.current = off.controller;
+      expect(off.controller.parts).toEqual([]);
+      await off.shoot(POSES.front); await off.shoot(POSES.threeQuarter); await flush();
+      expect(partsAtRecognise).toEqual([]);
+      off.controller.onAction('choice', { id: 'template:none' });
+      await off.shoot(POSES.right); await flush();
+      expect(off.deps.guideAi).toHaveBeenCalledWith(expect.anything(), expect.anything(), [], null);
+      const named = setup({}, { recognise: NONE(['arm', 'seat']) } as Partial<GuidedControllerDeps>);
+      await named.shoot(POSES.front); await named.shoot(POSES.threeQuarter); await flush();
+      await named.shoot(POSES.right); await flush();
+      expect(named.deps.guideAi).toHaveBeenCalledWith(expect.anything(), expect.anything(), ['arm', 'seat'], 'Üçlü kanepe');
+    });
+
+    it('the generic loop ends on the five sides, the size and 4 counted views (no parts named)', async () => {
+      const { controller, deps, shoot } = setup({}, { recognise: NONE([]) } as Partial<GuidedControllerDeps>);
+      await shoot(POSES.front); await shoot(POSES.threeQuarter); await flush();
+      for (let i = 0; i < 8 && deps.end.mock.calls.length === 0; i += 1) {
+        const request = controller.currentRequest;
+        const side = 'side' in request ? request.side : 'front';
+        await shoot(POSES[side as keyof typeof POSES] ?? POSES.front); await flush();
+      }
+      expect(deps.end).toHaveBeenCalledWith('finished');
+      expect(controller.coverage.sidesSeen).toEqual(['front', 'right', 'back', 'left', 'top']);
+      expect(controller.coverage.done).toBe(true);
+      expect(controller.coverage.viewStills).toBeGreaterThanOrEqual(4);
+    });
+
+    it('a named part is asked as its close-up, then dropped after two misses', async () => {
+      const { controller, deps, shoot, tick } = setup({}, { recognise: NONE(['arm']) } as Partial<GuidedControllerDeps>);
+      await shoot(POSES.front); await shoot(POSES.threeQuarter); await flush();
+      for (let i = 0; i < 8 && !('part' in controller.currentRequest); i += 1) {
+        const request = controller.currentRequest;
+        await shoot(POSES[('side' in request ? request.side : 'front') as keyof typeof POSES] ?? POSES.front); await flush();
+      }
+      expect(controller.currentRequest).toEqual({ part: 'arm' });
+      // Two close-ups shot for it (the 20 s fallback) that the AI answers without the arm: a miss each, then dropped.
+      const shotsBefore = deps.capture.mock.calls.length;
+      for (let i = 0; i < 60 && deps.capture.mock.calls.length < shotsBefore + 2; i += 1) {
+        controller.onSignals(POSES.right); tick(1000); await flush();
+      }
+      tick(GUIDE_WAIT_MS + STORED_PAUSE_MS); controller.onSignals(POSES.right); await flush();
+      expect((deps.capture.mock.calls as unknown as [{ target: string }][]).slice(shotsBefore).map(([r]) => r.target)).toEqual(['closeup_detail', 'closeup_detail']);
+      // Dropped: no longer required (a part is never in the manifest's droppedRequests, which holds sides).
+      expect(controller.coverage.missingParts).toEqual([]);
+      expect(controller.coverage.partsSeen).toEqual([]);
+      expect(deps.end).toHaveBeenCalledWith('finished');
+    });
+
+    it('a resumed "none" draft: parts [], no name call, the loop goes on', () => {
+      const stills = [0, 1].map((index) => ({ index, role: 'view' as const, sharpness: 300, mask: true, transform: null, face: null, faceConfidence: null }));
+      const { controller, deps } = setup({ templateNone: true, stills });
+      controller.onSignals(POSES.right);
+      expect(deps.recognise).not.toHaveBeenCalled();
+      expect(controller.phase).toBe('shooting');
+      expect(controller.template).toEqual({ id: 'armchair', confirmed: false, none: true, decided: true });
+      expect(controller.parts).toEqual([]);
+    });
   });
 
   it.each([
@@ -870,20 +977,73 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
     expect(screen.queryByTestId('skeleton-error')).toBeNull();
   });
 
-  it('§20: no template fits: the host offers the photo route, which ends the capture and points to it on the screen', async () => {
-    const { screen, native, shoot, finish } = await live({ kind: 'recognise', answer: { ...RECOGNISED.answer, product: 'Kanepe', template: 'none' }, usd: 0.0003, ms: 900 });
+  it('OC-14 template optional: no template found: the capture goes on (setNoTemplate), then the sheet, no measuring card, no request', async () => {
+    const { screen, native, requests, shoot, finish } = await live({ kind: 'recognise', answer: { ...RECOGNISED.answer, product: 'Kanepe', template: 'none' }, usd: 0.0003, ms: 900 });
+    Object.assign(native, { setProductCaptureNoTemplate: jest.fn(async () => true),
+      listProductDepthCaptureFiles: jest.fn(async () => [{ name: '000.depth', uri: 'file:///c/000.depth' }]) });
+    // The manifest read is held, so a measuring card shown meanwhile (at the finish or at the measure's start) would stay up.
+    let release: () => void = () => undefined;
+    const noneManifest = JSON.stringify({ ...JSON.parse(FIXTURE), templateId: 'armchair', templateConfirmed: false, templateNone: true });
+    native.readProductDepthCaptureManifest.mockImplementation(() => new Promise((resolve) => { release = () => resolve(noneManifest); }) as never);
     await shoot(POSES.front);
     await shoot(POSES.threeQuarter);
-    await waitFor(() => expect(native.setProductCaptureGuidance).toHaveBeenLastCalledWith(expect.objectContaining({
-      line: i18n.t('objectCapture.guided.noTemplate'), choices: [{ id: 'photo', label: 'Fotoğrafla tara' }, { id: 'change', label: 'Değiştir' }] })));
+    await waitFor(() => expect((native as unknown as { setProductCaptureNoTemplate: jest.Mock }).setProductCaptureNoTemplate).toHaveBeenCalledTimes(1));
+    expect(native.setProductCaptureTemplate).not.toHaveBeenCalled();
+    // No photo-route choice: the loop asks the next side and takes it.
+    expect(JSON.stringify(native.setProductCaptureGuidance.mock.calls)).not.toContain('"photo"');
     const stills = native.captureProductStill.mock.calls.length;
-    native.listeners.onProductCaptureAction!({ action: 'choice', id: 'photo' });
-    await waitFor(() => expect(native.endProductCapture).toHaveBeenCalledWith('paused'));
-    expect(native.captureProductStill).toHaveBeenCalledTimes(stills);
-    finish({ status: 'paused', captureId: CAPTURE_ID, frameCount: 2, endReason: 'paused' });
-    await waitFor(() => expect(screen.getByTestId('guided-other-note').props.children).toBe(i18n.t('objectCapture.guided.otherProductNote')));
-    expect(screen.getByTestId('guided-other-note').props.children).toContain('Ürününü 3D tara');
+    // The next guide call stays out, so the finish waits for its label (the time a measuring card would flash).
+    requests.responder = () => undefined;
+    await shoot(POSES.right);
+    await waitFor(() => expect(native.captureProductStill.mock.calls.length).toBeGreaterThan(stills));
+    finish({ status: 'finished', captureId: CAPTURE_ID, frameCount: 3, endReason: 'finished' });
+    await waitFor(() => expect(screen.getByTestId('guided-result').props.children).toBe('Çekim bitti: 3 kare kaydedildi.'));
+    expect(screen.queryByTestId('skeleton-result')).toBeNull();
+    await waitFor(() => expect(native.readProductDepthCaptureManifest).toHaveBeenCalled(), { timeout: 6000 });
+    expect(screen.queryByTestId('skeleton-result')).toBeNull();
+    native.readProductDepthCaptureManifest.mockResolvedValue(noneManifest);
+    release();
+    // Owner answer d: the wall and bottom sheet, then no skeleton request, no card and no "not measured" line.
+    await waitFor(() => expect(screen.getByTestId('guided-confirm-sheet')).toBeTruthy(), { timeout: 6000 });
+    expect(screen.queryByTestId('skeleton-result')).toBeNull();
+    if (screen.queryByTestId('guided-confirm-againstWall-no')) await fireEvent.press(screen.getByTestId('guided-confirm-againstWall-no'));
+    if (screen.queryByTestId('guided-confirm-bottomVisible-no')) await fireEvent.press(screen.getByTestId('guided-confirm-bottomVisible-no'));
+    await fireEvent.press(screen.getByTestId('guided-confirm-send'));
+    await flush();
+    expect(screen.queryByTestId('guided-confirm-sheet')).toBeNull();
+    expect(screen.queryByTestId('skeleton-result')).toBeNull();
+    expect(screen.queryByTestId('skeleton-error')).toBeNull();
+    expect(screen.queryByTestId('guided-other-note')).toBeNull();
+    expect(requests.requests.filter((r) => r.url.includes('/skeleton'))).toEqual([]);
     expect(router.push).not.toHaveBeenCalled();
+  }, 15000);
+
+  it('OC-14 template optional: an older native module without setNoTemplate falls back to "not measured"', async () => {
+    const { screen, native, requests, shoot, finish } = await live({ kind: 'recognise', answer: { ...RECOGNISED.answer, product: 'Kanepe', template: 'none' }, usd: 0.0003, ms: 900 });
+    Object.assign(native, { listProductDepthCaptureFiles: jest.fn(async () => [{ name: '000.depth', uri: 'file:///c/000.depth' }]) });
+    // No flag reached the manifest: it is only unconfirmed.
+    native.readProductDepthCaptureManifest.mockResolvedValue(JSON.stringify({ ...JSON.parse(FIXTURE), templateId: 'armchair', templateConfirmed: false }));
+    await shoot(POSES.front);
+    await shoot(POSES.threeQuarter);
+    finish({ status: 'finished', captureId: CAPTURE_ID, frameCount: 2, endReason: 'finished' });
+    await waitFor(() => expect(screen.getByTestId('skeleton-error').props.children).toBe(i18n.t('objectCapture.guided.result.notMeasured')), { timeout: 6000 });
+    expect(screen.queryByTestId('skeleton-result')).toBeNull();
+    expect(screen.queryByTestId('guided-confirm-sheet')).toBeNull();
+    expect(requests.requests.filter((r) => r.url.includes('/skeleton'))).toEqual([]);
+  }, 15000);
+
+  it('OC-14 template optional: only a templateNone draft row reads "Başka bir ürün"; an undecided one keeps its template\'s name', async () => {
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    const native = nativeModule();
+    native.listProductDepthCaptures.mockResolvedValue([
+      { captureId: CAPTURE_ID, createdAt: '2026-11-26T12:00:00.123Z', frameCount: 3, status: 'draft', templateId: 'armchair', templateNone: true },
+      { captureId: '2b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b', createdAt: '2026-11-26T11:00:00.123Z', frameCount: 2, status: 'draft', templateId: 'armchair' },
+    ] as never);
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const screen = await wrap();
+    await waitFor(() => expect(screen.getByTestId('guided-drafts')).toBeTruthy());
+    expect(screen.getByText('Başka bir ürün (kanepe, masa…): 3 kare')).toBeTruthy();
+    expect(screen.getByText(`${i18n.t('objectCapture.guided.templates.armchair')}: 2 kare`)).toBeTruthy();
   });
 
   it('§20: the AI off (404): the chips in the host; a capture finished before a template was confirmed is not measured', async () => {
@@ -1225,5 +1385,19 @@ describe('OC-14 flow fix', () => {
       expect(await run('left')).toEqual(plain);
       expect(plain).not.toContainEqual({ side: 'left' });
     });
+  });
+});
+
+/** OC-14 template optional: the draft's `templateNone`, read from the fixture the Swift host test round-trips too. */
+describe('OC-14 template optional: the draft parser and the resume', () => {
+  const shared = JSON.parse(readFileSync(resolve(__dirname, '../../modules/capabilities/tests/fixtures/product-capture-template-none.json'), 'utf8')) as
+    Record<'withTemplateNone' | 'withoutTemplateNone', Record<string, unknown>>;
+  it('reads templateNone (absent: false) and a resume passes it on', () => {
+    const none = parseProductCaptureDraft(JSON.stringify(shared.withTemplateNone));
+    const plain = parseProductCaptureDraft(JSON.stringify(shared.withoutTemplateNone));
+    expect(none?.templateNone).toBe(true);
+    expect(plain?.templateNone).toBe(false);
+    expect(draftRunning(none!).start.templateNone).toBe(true);
+    expect(draftRunning(plain!).start).not.toHaveProperty('templateNone');
   });
 });

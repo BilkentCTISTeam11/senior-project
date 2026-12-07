@@ -110,6 +110,11 @@ export type ProductCaptureManifest = {
    */
   templateConfirmed?: boolean;
   sizeConfirmed?: boolean;
+  /**
+   * OC-14 template optional: the capture went on without a template (`templateId` is then the unconfirmed placeholder);
+   * absent in a manifest written before it (false).
+   */
+  templateNone?: boolean;
   /** Flow v3 review: the vendor's start choice; absent in a manifest written before it. */
   captureMode?: ProductCaptureMode;
   /**
@@ -295,6 +300,7 @@ function headerOf(value: unknown): Omit<ProductCaptureManifest, 'frames'> | null
   const confirmations = {
     ...(typeof value.templateConfirmed === 'boolean' ? { templateConfirmed: value.templateConfirmed } : {}),
     ...(typeof value.sizeConfirmed === 'boolean' ? { sizeConfirmed: value.sizeConfirmed } : {}),
+    ...(typeof value.templateNone === 'boolean' ? { templateNone: value.templateNone } : {}),
   };
   // Flow v3 review: the start choice; a present key must be one of the three words.
   if (has(value, 'captureMode') && !oneOf(PRODUCT_CAPTURE_MODES, value.captureMode)) return null;
@@ -337,8 +343,10 @@ export function manifestWithLabels(manifest: ProductCaptureManifest, labels: rea
  * ARKit session count. OC-12 §20: `templateConfirmed` (the vendor confirmed the product type, by the AI's line or a chip)
  * and `sizeConfirmed` (the AR measure lines' "Doğru"); both false when absent (a draft written before §20).
  */
-export type ProductCaptureDraft = Omit<ProductCaptureManifest, 'frames' | 'templateConfirmed' | 'sizeConfirmed'> & {
+export type ProductCaptureDraft = Omit<ProductCaptureManifest, 'frames' | 'templateConfirmed' | 'sizeConfirmed' | 'templateNone'> & {
   status: 'draft'; segments: number; frames: ProductCaptureFrame[]; templateConfirmed: boolean; sizeConfirmed: boolean;
+  /** OC-14 template optional: false when absent. */
+  templateNone: boolean;
 };
 
 export function parseProductCaptureDraft(json: string): ProductCaptureDraft | null {
@@ -351,13 +359,15 @@ export function parseProductCaptureDraft(json: string): ProductCaptureDraft | nu
   const parsed = frames.map(frameOf);
   if (parsed.some((frame) => frame === null)) return null;
   return { ...header, status: 'draft', segments: value.segments as number, frames: parsed as ProductCaptureFrame[],
-    templateConfirmed: value.templateConfirmed === true, sizeConfirmed: value.sizeConfirmed === true };
+    templateConfirmed: value.templateConfirmed === true, sizeConfirmed: value.sizeConfirmed === true, templateNone: value.templateNone === true };
 }
 
 // MARK: - The native bridge (the stored captures; the live session's functions are in guidedCapture.ts)
 
 export type ProductCaptureEntry = {
   captureId: string; createdAt: string; frameCount: number; status: 'finished' | 'draft'; templateId: ProductCaptureTemplateId;
+  /** OC-14 template optional: the capture goes on without a template (its `templateId` is the placeholder). */
+  templateNone?: boolean;
 };
 
 type ProductDepthModule = {
@@ -394,7 +404,8 @@ export async function listProductDepthCaptures(ownerKey: string): Promise<Produc
   return rows.flatMap((row: unknown) => isRecord(row) && typeof row.captureId === 'string' && UUID.test(row.captureId)
     && typeof row.createdAt === 'string' && Number.isInteger(row.frameCount) && (row.frameCount as number) >= 0
     && (row.status === 'finished' || row.status === 'draft') && oneOf(PRODUCT_CAPTURE_TEMPLATES, row.templateId)
-    ? [{ captureId: row.captureId, createdAt: row.createdAt, frameCount: row.frameCount as number, status: row.status, templateId: row.templateId }] : []);
+    ? [{ captureId: row.captureId, createdAt: row.createdAt, frameCount: row.frameCount as number, status: row.status, templateId: row.templateId,
+      ...(row.templateNone === true ? { templateNone: true } : {}) }] : []);
 }
 
 /** The parsed manifest; null when it does not pass the parser. */

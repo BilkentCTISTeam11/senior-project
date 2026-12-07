@@ -82,6 +82,8 @@ export type GuidedControllerDeps = {
   record?(event: string, fields: RecordFields): void;
   /** §20: the native header's template, the manifest's unseen sides and the host's own end. */
   setTemplate?(templateId: ProductCaptureTemplateId): Promise<boolean>;
+  /** OC-14 template optional: the capture goes on without a template (the header's `templateNone`). */
+  setNoTemplate?(): Promise<boolean>;
   setUnseen?(sides: ProductCaptureSide[]): Promise<boolean>;
   end?(kind: 'finished' | 'cancelled' | 'paused'): Promise<boolean>;
   /** §20.3: a stored still's crop for the AI, and the two calls. Absent: the rules and the chips only. */
@@ -115,6 +117,8 @@ export type GuidedStart = {
   templateId: ProductCaptureTemplateId;
   /** The vendor confirmed the template already (a resumed draft): no name call. */
   templateConfirmed: boolean;
+  /** OC-14 template optional: a resumed draft that goes on without a template (no name call, no template's parts). */
+  templateNone?: boolean;
   againstWall: boolean;
   bottomVisible: boolean;
   /** The size was confirmed in AR in an earlier session (a resumed draft). */
@@ -136,7 +140,7 @@ export type GuidedStart = {
   appendSide?: ProductCaptureSide;
 };
 
-export type ControllerPhase = 'shooting' | 'recognising' | 'proposal' | 'choosing' | 'noTemplate' | 'finishing' | 'ended';
+export type ControllerPhase = 'shooting' | 'recognising' | 'proposal' | 'choosing' | 'finishing' | 'ended';
 
 /**
  * OC-12 §19: the size question's numbers, W×D×H in whole centimetres, and the difference per side computed from those
@@ -327,6 +331,11 @@ export class GuidedController {
   private phaseValue: ControllerPhase = 'shooting';
   private templateId: ProductCaptureTemplateId;
   private templateConfirmed: boolean;
+  /**
+   * OC-14 template optional: the capture goes on without a template (the AI's `none` or the "Başka bir ürün" chip) on the
+   * generic coverage loop. `templateConfirmed` keeps its meaning (a real template); the flow waits on `templateDecided`.
+   */
+  private templateNone: boolean;
   private aiParts: string[] | null = null;
   private answer: RecogniseAnswer | null = null;
   private aiUnreachable = false;
@@ -367,7 +376,6 @@ export class GuidedController {
   private liveTurn: SignalTurn | null = null;
   private confirmedSize: ProductCaptureSize | null = null;
   private sizeConfirmed: boolean;
-  private photoRoute = false;
   /** §21.3: the start choice ("İkisi" until the vendor picks one) and whether it was offered and answered. */
   private turnModeValue: TurnMode = 'both';
   private modeChosen = false;
@@ -406,6 +414,7 @@ export class GuidedController {
   constructor(private readonly start: GuidedStart, private readonly deps: GuidedControllerDeps) {
     this.templateId = start.templateId;
     this.templateConfirmed = start.templateConfirmed;
+    this.templateNone = !start.templateConfirmed && start.templateNone === true;
     this.sizeConfirmed = start.sizeConfirmed === true;
     // §21.2: a resumed still keeps its label: an AI one as the AI's face; a phone one is made again from its pose, except
     // (flow v3 review, finding 3) for a still of an earlier turn epoch, whose stored label stands and which is never posed.
@@ -433,12 +442,17 @@ export class GuidedController {
 
   get phase(): ControllerPhase { return this.phaseValue; }
   get shutterState(): ShutterState { return this.state; }
-  /** The template the capture uses now and whether the vendor confirmed it. */
-  get template(): { id: ProductCaptureTemplateId; confirmed: boolean } { return { id: this.templateId, confirmed: this.templateConfirmed }; }
-  /** The vendor chose the photo route (no template fits): the screen then points to it. */
-  get photoRouteChosen(): boolean { return this.photoRoute; }
+  /**
+   * The template the capture uses now, whether the vendor confirmed it, whether it goes on without one (OC-14 template
+   * optional: `id` is then the header's placeholder) and whether either was decided.
+   */
+  get template(): { id: ProductCaptureTemplateId; confirmed: boolean; none: boolean; decided: boolean } {
+    return { id: this.templateId, confirmed: this.templateConfirmed, none: this.templateNone, decided: this.templateDecided };
+  }
+  private get templateDecided(): boolean { return this.templateConfirmed || this.templateNone; }
   get currentRequest(): CoverageRequest { return this.request; }
-  get parts(): string[] { return this.aiParts ?? templateRoles(this.templateId); }
+  /** The AI's parts, else a confirmed template's; none without a template (never the placeholder's). */
+  get parts(): string[] { return this.aiParts ?? (this.templateConfirmed ? templateRoles(this.templateId) : []); }
   /** §21.3: how the vendor shoots (walk, turn or both). */
   get turnMode(): TurnMode { return this.turnModeValue; }
   /** §21.2: each still's label (index order). */
@@ -498,7 +512,7 @@ export class GuidedController {
 
   private coverageOf(stills: readonly Still[]): Coverage {
     return coverage(stills, { againstWall: this.start.againstWall, bottomVisible: this.start.bottomVisible, sizeConfirmed: this.sizeConfirmed,
-      templateId: this.templateConfirmed ? this.templateId : null, parts: this.templateConfirmed ? this.parts : [],
+      templateId: this.templateConfirmed ? this.templateId : null, parts: this.templateDecided ? this.parts : [],
       // §23 P1.4: a dropped request is no longer required (the server estimates it), but it is not labelled "not shot".
       skippedSides: [...this.skippedSides, ...this.droppedSides()], skippedParts: [...this.skippedParts, ...this.droppedParts()],
       aiOff: this.aiOff, aiPending: this.pendingGuide?.still.index ?? null, aiLeftRight: this.aiLeftRight() });
@@ -523,7 +537,7 @@ export class GuidedController {
     const cov = this.coverage;
     const side = 'side' in this.request ? this.request.side : null;
     const code: RequestWhy = this.retake ? 'retake' : this.fromAi ? 'ai'
-      : !this.templateConfirmed && this.openingDone < OPENING.length ? 'opening'
+      : !this.templateDecided && this.openingDone < OPENING.length ? 'opening'
         : step.part ? 'missing_part' : side && cov.missingSides.includes(side) ? 'missing_side' : 'more_views';
     if (code === 'retake') return { code, line: t('objectCapture.guided.why.retake') };
     if (code === 'opening') return { code, line: t(`objectCapture.guided.why.opening.${step.id === 'three_quarter' ? 'three_quarter' : 'front'}`) };
@@ -608,11 +622,8 @@ export class GuidedController {
       }
       case 'choosing':
         return { key: 'choose_template', line: t(this.aiUnreachable ? 'objectCapture.guided.aiUnreachable' : 'objectCapture.guided.chooseTemplate'), choices: chips() };
-      case 'noTemplate':
-        return { key: 'no_template', line: t('objectCapture.guided.noTemplate'),
-          choices: [choice('photo', t('objectCapture.guided.choices.photo')), choice('change', t('objectCapture.guided.choices.change'))] };
       case 'finishing': case 'ended':
-        return { key: 'finishing', line: t(this.photoRoute ? 'objectCapture.guided.photoRouteEnding' : 'objectCapture.guided.finishing'), choices: [] };
+        return { key: 'finishing', line: t('objectCapture.guided.finishing'), choices: [] };
       default:
         return { key: 'complete', line: t('objectCapture.guided.prompts.complete'), choices: [] };
     }
@@ -666,7 +677,7 @@ export class GuidedController {
    */
   private modeChoices(): GuidedChoice[] {
     // Only a host that tracks the turn (its signals carry `turnMode`) is offered the choice.
-    if (this.modeChosen || !this.sizeConfirmed || !this.signals?.turnMode || this.templateConfirmed || this.openingDone >= OPENING.length) return [];
+    if (this.modeChosen || !this.sizeConfirmed || !this.signals?.turnMode || this.templateDecided || this.openingDone >= OPENING.length) return [];
     const { t } = this.deps;
     return (['both', 'walk', 'turn'] as const).map((mode) => ({ id: `mode:${mode}`, label: t(`objectCapture.guided.turn.modes.${mode}`) }));
   }
@@ -842,7 +853,7 @@ export class GuidedController {
     this.box = signals.box;
     if (this.box) this.fillPoses();
     // A resumed draft past its opening without a confirmed template is named as soon as the capture runs.
-    if (this.phaseValue === 'shooting' && !this.templateConfirmed && this.openingDone >= OPENING.length && this.countingViews() >= 2) {
+    if (this.phaseValue === 'shooting' && !this.templateDecided && this.openingDone >= OPENING.length && this.countingViews() >= 2) {
       this.startRecognise();
     }
     // A guidance answer not in within its time: the rules decide (and may end the capture).
@@ -1176,24 +1187,18 @@ export class GuidedController {
     }
     if (id === 'confirm' && this.phaseValue === 'proposal' && this.answer && this.answer.template !== 'none') {
       this.confirmTemplate(this.answer.template, this.answer.parts);
-    } else if (id === 'change' && (this.phaseValue === 'proposal' || this.phaseValue === 'noTemplate')) {
+    } else if (id === 'change' && this.phaseValue === 'proposal') {
       this.phaseValue = 'choosing';
       this.showPhase();
     } else if (id.startsWith('template:') && this.phaseValue === 'choosing') {
       const chosen = id.slice('template:'.length);
-      if (chosen === 'none') { this.phaseValue = 'noTemplate'; this.showPhase(); }
+      // OC-14 template optional: "Başka bir ürün" goes on without a template (with the AI's parts when it named some).
+      if (chosen === 'none') this.confirmNoTemplate(this.answer?.parts ?? null);
       else if ((PRODUCT_CAPTURE_TEMPLATES as readonly string[]).includes(chosen)) {
         // The AI's parts stand when the vendor picks the template it named; another template brings its own parts.
         const parts = this.answer && this.answer.template === chosen ? this.answer.parts : null;
         this.confirmTemplate(chosen as ProductCaptureTemplateId, parts);
       }
-    } else if (id === 'photo' && this.phaseValue === 'noTemplate') {
-      // The measured route cannot model it: the capture is paused, so its stills (a resumed draft's earlier ones too)
-      // stay as a draft the vendor can resume or delete, and the screen points to the photo route.
-      this.photoRoute = true;
-      this.phaseValue = 'ended';
-      this.showPhase();
-      void (this.deps.end?.('paused') ?? Promise.resolve(false)).catch(() => false);
     }
   }
 
@@ -1204,6 +1209,20 @@ export class GuidedController {
     void (this.deps.setTemplate?.(templateId) ?? Promise.resolve(false)).catch(() => false);
     this.phaseValue = 'shooting';
     // The shutter starts afresh (its last phase was the opening's stored still).
+    this.state = SHUTTER_START;
+    this.stepChanged();
+    this.advance();
+  }
+
+  /**
+   * OC-14 template optional: the capture goes on without a template on the generic coverage loop (front, both sides, the
+   * back, the top), with the AI's parts when it named some. The header keeps its placeholder `templateId` unconfirmed.
+   */
+  private confirmNoTemplate(parts: readonly string[] | null): void {
+    this.templateNone = true;
+    this.aiParts = parts && parts.length > 0 ? [...parts] : null;
+    void (this.deps.setNoTemplate?.() ?? Promise.resolve(false)).catch(() => false);
+    this.phaseValue = 'shooting';
     this.state = SHUTTER_START;
     this.stepChanged();
     this.advance();
@@ -1269,14 +1288,14 @@ export class GuidedController {
     this.checkTap(still, false);
     this.storedThisRun += 1;
     // §23 P1.4: the opening's stills are never counted against a request (the opening has its own rule).
-    if (!this.templateConfirmed) still.evaluated = true;
+    if (!this.templateDecided) still.evaluated = true;
     // The next target (or this one again after a still that did not count) is directed afresh.
     this.resetDirection('');
     const counts = stillCounts(still);
     if (!counts) this.blurredUntil = this.deps.now() + BLURRED_LINE_MS;
     // The opening's request is done with a still that counts.
     if (this.openingDone < OPENING.length && counts && JSON.stringify(request) === JSON.stringify(OPENING[this.openingDone])) this.openingDone += 1;
-    if (!this.templateConfirmed) {
+    if (!this.templateDecided) {
       // The cap holds before the template is confirmed too (advance ends the capture there).
       if (!this.coverage.capped && this.openingDone >= OPENING.length && this.countingViews() >= 2) { this.startRecognise(); return; }
       this.advance(still);
@@ -1299,7 +1318,7 @@ export class GuidedController {
    * (the stop rule holds, or §23 P1.4 every missing side and part was dropped).
    */
   private ruleNext(last: Still | null = null): CoverageRequest | null {
-    if (!this.templateConfirmed && this.openingDone < OPENING.length) {
+    if (!this.templateDecided && this.openingDone < OPENING.length) {
       if (last && !stillCounts(last)) return this.request;
       const next = OPENING[this.openingDone]!;
       if ('side' in next && this.skippedSides.includes(next.side)) return OPENING[1]!;
@@ -1316,7 +1335,7 @@ export class GuidedController {
   private advance(last: Still | null = null, next: CoverageRequest | null = null): void {
     const waiting = this.pendingGuide !== null;
     // §23 P1.4: the stills settled now count against their requests (a dropped request leaves the required ones).
-    if (!waiting && this.templateConfirmed) this.countShots(this.coverage);
+    if (!waiting && this.templateDecided) this.countShots(this.coverage);
     const cov = this.coverage;
     this.deps.onProgress?.(cov);
     if (!waiting && cov.capped) { this.finish(cov, true); return; }
@@ -1324,7 +1343,7 @@ export class GuidedController {
     // before its N new stills.
     const appendLeft = this.storedThisRun < Math.max(1, this.start.appendStills ?? 1);
     // OC-14 §4: nor while the card's side is still asked (the two-miss rule ends it).
-    if (!waiting && this.templateConfirmed && cov.done && !appendLeft && this.appendAsk() === null) { this.finish(cov, false); return; }
+    if (!waiting && this.templateDecided && cov.done && !appendLeft && this.appendAsk() === null) { this.finish(cov, false); return; }
     // OC-14 §4: a walk-mode append from the card asks the card's side while it is not counted for or dropped.
     const asked = this.appendAsk();
     // The AI's advice only while the request it names is still one to ask (P1.5: not dropped since).
@@ -1333,7 +1352,7 @@ export class GuidedController {
     if (rules === null) {
       // Nothing left to ask: a done capture waits for its new still (an append), else (everything dropped) it ends.
       const waitsForAppend = this.start.appendStills !== undefined && appendLeft;
-      if (!cov.done && !waiting && this.templateConfirmed && !waitsForAppend) { this.finish(cov, cov.missingSides.length > 0); return; }
+      if (!cov.done && !waiting && this.templateDecided && !waitsForAppend) { this.finish(cov, cov.missingSides.length > 0); return; }
       // §12 I4: an append's new stills walk round the product (front, right, left, back; not a dropped side).
       if (this.start.appendStills !== undefined) this.request = this.appendRequest();
       else if (cov.done) this.request = { side: 'front' };
@@ -1439,7 +1458,9 @@ export class GuidedController {
         this.deps.onProgress?.(this.coverage);
         if (this.phaseValue !== 'recognising') return;
         this.answer = reply.answer;
-        this.phaseValue = reply.answer.template === 'none' ? 'noTemplate' : 'proposal';
+        // OC-14 template optional (owner answer a): no template found: the capture goes on without asking.
+        if (reply.answer.template === 'none') { this.confirmNoTemplate(reply.answer.parts); return; }
+        this.phaseValue = 'proposal';
         this.showPhase();
       }, (error: unknown) => {
         this.logAi('recognise', started, null, error);

@@ -150,6 +150,10 @@ public class CapabilitiesModule: Module {
     AsyncFunction("setProductCaptureTemplate") { (templateId: String, promise: Promise) in
       MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.setTemplate(templateId) ?? false) }
     }.runOnQueue(.main)
+    // OC-14 template optional: the capture goes on without a template (false while no capture is up or after a template).
+    AsyncFunction("setProductCaptureNoTemplate") { (promise: Promise) in
+      MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.setNoTemplate() ?? false) }
+    }.runOnQueue(.main)
     AsyncFunction("setProductCaptureUnseen") { (sides: [String], promise: Promise) in
       MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.setUnseen(sides) ?? false) }
     }.runOnQueue(.main)

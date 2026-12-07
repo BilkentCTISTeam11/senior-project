@@ -18,7 +18,7 @@ import {
 import { requestGuide, requestRecognise } from './captureAi';
 import {
   appendGuidedDiagnostics, captureGuidedStill, endGuidedCapture, guidedCaptureAvailable, guidedCaptureErrorMessage, prepareGuidedAiImage, resumeGuidedCapture,
-  setGuidedFrameLabel, setGuidedLine, setGuidedNotShot, setGuidedDropped, setGuidedTemplate, setGuidedTurned, setGuidedTurnMode, setGuidedUnseen, startGuidedCapture, subscribeGuidedCapture,
+  setGuidedFrameLabel, setGuidedLine, setGuidedNotShot, setGuidedDropped, setGuidedNoTemplate, setGuidedTemplate, setGuidedTurned, setGuidedTurnMode, setGuidedUnseen, startGuidedCapture, subscribeGuidedCapture,
   type GuidedCaptureForm,
   type GuidedCaptureResult,
 } from './guidedCapture';
@@ -109,7 +109,9 @@ export const LEGGED_TEMPLATES: ReadonlySet<string> = new Set(['four_leg_chair', 
  * (it named a plinth, or an armchair without legs). Null parts: the AI named none (the template stands), except for an
  * armchair (the spec's "armchair with legs"): without leg evidence it is unknown (null: the sheet asks yes/no).
  */
-export function inferBottomVisible(templateId: string, aiParts: readonly string[] | null): boolean | null {
+export function inferBottomVisible(templateId: string | null, aiParts: readonly string[] | null): boolean | null {
+  // OC-14 template optional: no template (never the header's placeholder): unknown, the sheet asks.
+  if (templateId === null) return null;
   if (!LEGGED_TEMPLATES.has(templateId)) return false;
   if (aiParts === null) return templateId === 'armchair' ? null : true;
   if (aiParts.includes('plinth')) return false;
@@ -196,6 +198,8 @@ export function draftRunning(draft: ProductCaptureDraft): Running {
   return {
     start: { templateId: draft.templateId, templateConfirmed: draft.templateConfirmed, againstWall: draft.againstWall, bottomVisible: draft.bottomVisible,
       sizeConfirmed: draft.sizeConfirmed,
+      // OC-14 template optional: a draft going on without a template resumes so (no name call, no template's parts).
+      ...(draft.templateNone ? { templateNone: true } : {}),
       // Flow v3 review (finding 7): the start choice the draft kept.
       ...(draft.captureMode ? { captureMode: draft.captureMode } : {}),
       // §21.2/§21.3: a stored still keeps its label, its turn-mode yaw and (flow v3 review) its turn epoch.
@@ -229,6 +233,8 @@ export function GuidedCaptureScreen() {
   // OC-12 §12 P2.3: the last run's inferred wall and bottom, the sheet while it is open, and each capture's answers (a
   // re-measure after an append keeps them: one sheet per capture).
   const inferredFor = useRef<{ captureId: string; facts: InferredFacts } | null>(null);
+  /** OC-14 template optional: the last finished capture that went on without a template (no measuring card for it). */
+  const noTemplateRun = useRef<string | null>(null);
   const confirmedFor = useRef(new Map<string, ConfirmedFacts>());
   const lastRecorder = useRef<CaptureRecorder | null>(null);
   const [confirming, setConfirming] = useState<{ captureId: string; size: ProductCaptureSize | null; inferred: InferredFacts } | null>(null);
@@ -262,8 +268,6 @@ export function GuidedCaptureScreen() {
   // The last launch, for "Tekrar dene" after a failure (§19).
   const lastRun = useRef<{ running: Running; launch: (options: GuidedStartOptions) => Promise<GuidedCaptureResult> } | null>(null);
   const [canRetry, setCanRetry] = useState(false);
-  // §20.1: the vendor chose the photo route for a product no template fits.
-  const [photoRoute, setPhotoRoute] = useState(false);
   const [submitLine, setSubmitLine] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const mounted = useRef(true);
@@ -284,7 +288,9 @@ export function GuidedCaptureScreen() {
     if (!ownerKey || !source) return;
     const id = ++measurement.current;
     const current = () => mounted.current && measurement.current === id;
-    setSkeleton(runningSkeleton()); setSkeletonError(null); setMeasured(captureId); setModel(null); setPreviewOpen(false); setSubmitLine(null);
+    // OC-14 template optional: a capture that went on without a template shows no measuring card (it is never measured).
+    setSkeleton(noTemplateRun.current === captureId ? null : runningSkeleton()); setSkeletonError(null); setMeasured(captureId); setModel(null);
+    setPreviewOpen(false); setSubmitLine(null);
     setMeasuredFacts(null); setRequestFailed(false); setConfirming(null);
     try {
       const manifest = await readProductDepthManifest(ownerKey, captureId);
@@ -292,7 +298,10 @@ export function GuidedCaptureScreen() {
       if (current()) setMeasuredFacts({ templateId: manifest.templateId, frameCount: manifest.frames.length });
       // §20.1: a capture finished before its template was confirmed (the placeholder still in its manifest) is not
       // measured: the fit needs the product's template. A manifest from before §20 has no flag and is measured.
-      if (manifest.templateConfirmed === false) {
+      // OC-14 template optional: one that went on without a template (`templateNone`) gets the confirm sheet, then no
+      // request and no card (owner answers d, e).
+      const none = manifest.templateNone === true;
+      if (manifest.templateConfirmed === false && !none) {
         if (current()) { setSkeleton(null); setSkeletonError(t('objectCapture.guided.result.notMeasured')); }
         return;
       }
@@ -303,10 +312,12 @@ export function GuidedCaptureScreen() {
         if (current()) {
           setSkeleton(null);
           setConfirming({ captureId, size: manifest.box?.size ?? null,
-            inferred: known ?? { againstWall: null, bottomVisible: inferBottomVisible(manifest.templateId, null) } });
+            inferred: known ?? { againstWall: null, bottomVisible: inferBottomVisible(none ? null : manifest.templateId, null) } });
         }
         return;
       }
+      // OC-14 template optional: never sent to the skeleton (the server would read the placeholder as the template).
+      if (none) { if (current()) setSkeleton(null); return; }
       const labelled = manifestWithLabels(confirmedManifest(manifest, facts), labelsFor(captureId));
       const answer = await timed('skeleton', async () => requestSkeleton(labelled, await source(ownerKey, captureId)));
       if (current()) { setSkeleton(answer.result); setModel(answer.model); }
@@ -347,7 +358,6 @@ export function GuidedCaptureScreen() {
     setBusy(true); setError(null); setCanRetry(false); setResult(null); setSkeleton(null); setSkeletonError(null); setMeasured(null); setModel(null); setPreviewOpen(false);
     setConfirming(null);
     measurement.current += 1;
-    setPhotoRoute(false);
     // Pending AI answers can still decide labels after native capture ends. Only the active run can write to the host.
     let nativeActive = true;
     const controller = new GuidedController(running.start, {
@@ -360,6 +370,7 @@ export function GuidedCaptureScreen() {
       log: (fields) => appendGuidedDiagnostics(fields),
       record: (event, fields) => recorder.event(event, fields),
       setTemplate: async (id) => nativeActive && setGuidedTemplate(id),
+      setNoTemplate: async () => nativeActive && setGuidedNoTemplate(),
       setUnseen: async (sides) => nativeActive && setGuidedUnseen(sides),
       end: async (kind) => nativeActive && endGuidedCapture(kind),
       aiImage: async (index) => {
@@ -408,8 +419,6 @@ export function GuidedCaptureScreen() {
         void measure(appendOf);
         return;
       }
-      // §20.1: no template fits and the vendor chose the photo route: the screen points to it.
-      if (controller.photoRouteChosen) { setPhotoRoute(true); setResult(null); return; }
       // §19: a capture kept as paused because its manifest or draft could not be written says so, with the code.
       const storage = outcome.status === 'paused' && outcome.endReason === 'storage';
       setResult(outcome.status === 'cancelled' ? t('objectCapture.guided.result.cancelled')
@@ -418,14 +427,17 @@ export function GuidedCaptureScreen() {
         // Flow v3 review (finding 9): an AI answer still out may label a still; it gets its 4 s, then the labels go with
         // the request. Round 2 (M2): the card shows "measuring" from now, and the run stays busy through the wait (no new
         // run, resume or append can start in it), so the finished capture's measurement is never dropped.
-        if (productCaptureFileSource()) { setMeasured(outcome.captureId); setSkeleton(runningSkeleton()); setSkeletonError(null); }
+        // OC-14 template optional: a capture without a template shows no measuring card (owner answer e: the result line).
+        const none = controller.template.none;
+        noTemplateRun.current = none ? outcome.captureId : null;
+        if (productCaptureFileSource() && !none) { setMeasured(outcome.captureId); setSkeleton(runningSkeleton()); setSkeletonError(null); }
         await controller.settled(GUIDE_WAIT_MS);
         const previous = decidedLabels.current?.captureId === outcome.captureId ? decidedLabels.current.labels : new Map<number, ProductCaptureFrameLabel>();
         for (const label of controller.frameLabels) previous.set(label.index, label);
         decidedLabels.current = { captureId: outcome.captureId, labels: previous };
         // OC-12 §12 P2.3: the wall from the host's depth (null: unknown) and the bottom from the recognised template.
         inferredFor.current = { captureId: outcome.captureId, facts: { againstWall: controller.wallBehind,
-          bottomVisible: inferBottomVisible(controller.template.id, controller.aiPartsNamed) } };
+          bottomVisible: inferBottomVisible(controller.template.confirmed ? controller.template.id : null, controller.aiPartsNamed) } };
         if (mounted.current) void measure(outcome.captureId);
       }
     } catch (failure) {
@@ -545,7 +557,8 @@ export function GuidedCaptureScreen() {
         {drafts.length > 0 && <Card testID="guided-drafts" style={{ gap: spacing[3] }}>
           {label('objectCapture.guided.drafts')}
           {drafts.map((entry) => <View key={entry.captureId} style={{ gap: spacing[2] }}>
-            <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.guided.draftRow', { template: t(`objectCapture.guided.templates.${entry.templateId}`), frames: entry.frameCount })}</Text>
+            <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.guided.draftRow', { template: entry.templateNone ? t('objectCapture.guided.otherProduct')
+              : t(`objectCapture.guided.templates.${entry.templateId}`), frames: entry.frameCount })}</Text>
             <View style={{ flexDirection: 'row', gap: spacing[2] }}>
               <Button testID={`guided-resume-${entry.captureId}`} size="sm" disabled={busy} onPress={() => { void resume(entry); }}>{t('objectCapture.guided.resume')}</Button>
               <Button testID={`guided-delete-${entry.captureId}`} size="sm" variant="secondary" disabled={busy} onPress={() => { void remove(entry); }}>{t('objectCapture.guided.delete')}</Button>
@@ -554,8 +567,6 @@ export function GuidedCaptureScreen() {
         </Card>}
       </>}
       {result && <Text testID="guided-result" maxFontSizeMultiplier={MAX_FONT_SCALE}>{result}</Text>}
-      {photoRoute && <Text testID="guided-other-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
-        {t('objectCapture.guided.otherProductNote')}</Text>}
       {confirming && <ConfirmSheet key={confirming.captureId} size={confirming.size} inferred={confirming.inferred} onConfirm={(facts) => {
         confirmedFor.current.set(confirming.captureId, facts);
         // P2.5: the confirm sheet's answers into the capture's recording (its run's recorder; none when not recorded).

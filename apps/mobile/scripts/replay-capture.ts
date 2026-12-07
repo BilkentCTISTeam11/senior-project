@@ -79,6 +79,8 @@ export type ReplayCapture = {
   againstWall: boolean;
   bottomVisible: boolean;
   templateId: ProductCaptureTemplateId;
+  /** OC-14 template optional: the capture went on without a template (`templateId` is then the placeholder). */
+  templateNone?: boolean;
   /** The vendor's start choice and the still index after which it was made (null: never chosen). */
   turnMode: TurnMode;
   modeChoiceAfter: number | null;
@@ -171,7 +173,8 @@ export function parseCapture(manifestJson: string, diagnosticsJsonl: string): Re
     })),
   } : null;
   return { captureId: String(manifest.captureId), box, againstWall: manifest.againstWall === true, bottomVisible: manifest.bottomVisible === true,
-    templateId: manifest.templateId as ProductCaptureTemplateId, turnMode, modeChoiceAfter, recognise, stills };
+    templateId: manifest.templateId as ProductCaptureTemplateId, ...(manifest.templateNone === true ? { templateNone: true } : {}), turnMode,
+    modeChoiceAfter, recognise, stills };
 }
 
 // MARK: - Truth (t5 only)
@@ -351,7 +354,7 @@ export async function replay(capture: ReplayCapture, options: ReplayOptions = {}
     setLine: (_line, _progress, _enabled, choices) => { lastChoices = choices.map((c) => c.id); },
     setNotShot: async () => undefined,
     capture: (request) => {
-      fired = { auto: request.auto, request: key(controller.currentRequest), requestValue: controller.currentRequest, confirmed: controller.template.confirmed };
+      fired = { auto: request.auto, request: key(controller.currentRequest), requestValue: controller.currentRequest, confirmed: controller.template.decided };
       const s = current!;
       const result: Partial<GuidedStill> = {
         index: s.index, target: request.target, role: 'view', highResolution: true, depth: true, mask: s.mask, sharpness: s.sharpness, frameCount: s.index + 1,
@@ -438,7 +441,9 @@ export async function replay(capture: ReplayCapture, options: ReplayOptions = {}
     return { index: s.index, role: 'view', sharpness: s.sharpness, maskInside: s.mask, pose, measuredSize: null, azimuthKnown: known, aiFace,
       ai: s.ai?.kind === 'answer' ? { blurred: false, partsSeen: s.ai.partsSeen } : null };
   };
-  const pureOptions = { againstWall: capture.againstWall, bottomVisible: capture.bottomVisible, sizeConfirmed: true, templateId: capture.templateId,
+  // OC-14 template optional: a capture without a template has no template's part sides (never the placeholder's).
+  const none = capture.templateNone === true || capture.recognise?.template === 'none';
+  const pureOptions = { againstWall: capture.againstWall, bottomVisible: capture.bottomVisible, sizeConfirmed: true, templateId: none ? null : capture.templateId,
     parts: capture.recognise?.parts ?? [] };
 
   const privateList = (name: string): string[] | null => {
@@ -462,7 +467,7 @@ export async function replay(capture: ReplayCapture, options: ReplayOptions = {}
   let lastAsked: string | null = null;
   let doneAt: number | null = null, endedAt: number | null = null, endReason: string | null = null;
   const noteAsk = () => {
-    const k = controller.phase === 'shooting' && controller.template.confirmed ? key(controller.currentRequest) : null;
+    const k = controller.phase === 'shooting' && controller.template.decided ? key(controller.currentRequest) : null;
     if (k && k !== lastAsked) askEpisodes[k] = (askEpisodes[k] ?? 0) + 1;
     lastAsked = k;
   };
@@ -538,7 +543,8 @@ export async function replay(capture: ReplayCapture, options: ReplayOptions = {}
     if (capture.modeChoiceAfter === s.index) { controller.onAction('choice', { id: `mode:${capture.turnMode}` }); hostMode = capture.turnMode; }
     if (controller.phase === 'recognising') await flush();
     if (controller.phase === 'proposal') controller.onAction('choice', { id: 'confirm' });
-    else if (controller.phase === 'choosing') controller.onAction('choice', { id: `template:${capture.templateId}` });
+    // OC-14 template optional: a capture without a template takes "Başka bir ürün", never the placeholder.
+    else if (controller.phase === 'choosing') controller.onAction('choice', { id: `template:${none ? 'none' : capture.templateId}` });
     await flush();
     // One signal after the answers so the controller's state is settled (an expired guide, a late label).
     now += TICK_MS;
@@ -559,8 +565,8 @@ export async function replay(capture: ReplayCapture, options: ReplayOptions = {}
     const request = controller.phase === 'shooting' ? controller.currentRequest : null;
     const requestKey = key(request);
     const why = request ? controller.why(requestStep(request)).code : null;
-    const selfRequest = !!request && 'side' in request && !!label && label.face === request.side && controller.template.confirmed;
-    if (doneAt === null && cov.done && controller.template.confirmed) doneAt = s.index;
+    const selfRequest = !!request && 'side' in request && !!label && label.face === request.side && controller.template.decided;
+    if (doneAt === null && cov.done && controller.template.decided) doneAt = s.index;
     if (endedAt === null && (controller.phase === 'finishing' || controller.phase === 'ended')) {
       endedAt = s.index;
       endReason = cov.done ? (cov.requiredSides.length < requiredAtStart ? 'stop rule, with required sides dropped' : 'done') : cov.capped ? 'capped' : 'nothing left to ask (all missing dropped)';

@@ -160,7 +160,7 @@ export async function replayRecording(rec: Recording, start: Partial<GuidedStart
       if (asked.includes(key)) loops += 1;
       asked.push(key);
     }
-    if (stillsToDone === null && stored > 0 && controller.template.confirmed && coverageDone(controller)) stillsToDone = stored;
+    if (stillsToDone === null && stored > 0 && controller.template.decided && coverageDone(controller)) stillsToDone = stored;
     if (ended) break;
   }
   if (stillsToDone === null && ended) stillsToDone = stored;

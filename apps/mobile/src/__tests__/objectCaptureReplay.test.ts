@@ -5,6 +5,9 @@
 import {
   nextFromReason, p1bTapModel, parseCapture, replay, T5_TRUTH_TURN_DEG, type ReplayAi, type ReplayCapture, type ReplayStill,
 } from '../../scripts/replay-capture';
+import { GuidedController } from '../objectCapture/guidedController';
+
+const original = GuidedController.prototype.onAction;
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn(() => null) }));
 jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ getValidAccessToken: async () => null }) } }));
@@ -42,6 +45,27 @@ function captureOf(stills: ReplayStill[]): ReplayCapture {
 }
 
 const status = (report: Awaited<ReturnType<typeof replay>>) => Object.fromEntries(report.criteria.map((c) => [c.id, c.pass]));
+
+describe('OC-14 template optional: a no-template capture replays on the generic loop', () => {
+  const around = () => [still(0, 0, 15, 1.4, null), still(1, -45, 20, 1.4, null), still(2, 90, 10, 1.4, answer('right')),
+    still(3, 180, 15, 1.4, answer('back')), still(4, 0, 55, 1.2, answer('top')), still(5, 0, -20, 1.0, answer('front', 0.5))];
+  it.each([
+    ['the AI\'s "none"', { recognise: { template: 'none' as const, parts: [], confidence: 0.9, faces: [{ face: 'front' as const, faceYawDeg: 0, faceConfidence: 0.9 },
+      { face: 'front' as const, faceYawDeg: -45, faceConfidence: 0.7 }] } }],
+    ['a templateNone manifest with no name answer (the chips)', { recognise: null, templateNone: true }],
+  ])('%s: never the placeholder\'s template, and the coverage is done', async (_name, patch) => {
+    const choices: string[] = [];
+    const spy = jest.spyOn(GuidedController.prototype, 'onAction').mockImplementation(function (this: GuidedController, ...args) {
+      const [action, detail] = args;
+      if (action === 'choice' && detail?.id) choices.push(detail.id);
+      return original.apply(this, args);
+    });
+    const report = await replay({ ...captureOf(around()), ...patch });
+    spy.mockRestore();
+    expect(choices.filter((id) => id.startsWith('template:') && id !== 'template:none')).toEqual([]);
+    expect(report.doneAt).not.toBeNull();
+  });
+});
 
 describe('OC-12 replay gate harness (synthetic)', () => {
   it('passes a clean walk-round capture: every side once, top and bottom credited, done at the bottom still', async () => {

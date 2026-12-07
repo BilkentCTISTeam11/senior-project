@@ -1030,13 +1030,20 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
 
   /// The confirmed template into the header (the manifest's `templateId`, `templateConfirmed`); false for an unknown one.
   func setTemplate(_ templateId: String) -> Bool {
-    guard !ended, ProductCaptureVocabulary.templates.contains(templateId) else { return false }
-    var next = header
-    next.templateId = templateId
-    next.templateConfirmed = true
-    guard next.isValid else { return false }
+    // OC-14 template optional: a confirmed template clears `templateNone` (`productCaptureWithTemplate`).
+    guard !ended, let next = productCaptureWithTemplate(header, templateId) else { return false }
     header = next
     log("template", ["template": templateId, "frameCount": frames.count])
+    persistDraftIfStored()
+    return true
+  }
+
+  /// OC-14 template optional: the capture goes on without a template (the header's `templateNone`; `templateId` keeps
+  /// the placeholder, unconfirmed); false once ended or after a confirmed template.
+  func setNoTemplate() -> Bool {
+    guard !ended, let next = productCaptureWithNoTemplate(header) else { return false }
+    header = next
+    log("template", ["template": "none", "frameCount": frames.count])
     persistDraftIfStored()
     return true
   }
@@ -2084,6 +2091,7 @@ final class ProductDepthCapturePresenter {
   func setNotShot(_ targets: [String]) -> Bool { host?.setNotShot(targets) ?? false }
   // OC-12 §20: the confirmed template, the skipped sides, JS's own end and a still's AI crop.
   func setTemplate(_ templateId: String) -> Bool { host?.setTemplate(templateId) ?? false }
+  func setNoTemplate() -> Bool { host?.setNoTemplate() ?? false }
   func setUnseen(_ sides: [String]) -> Bool { host?.setUnseen(sides) ?? false }
   func endCapture(_ kind: String) -> Bool { host?.endCapture(kind) ?? false }
   // OC-12 §21: the start choice and a still's face label.
