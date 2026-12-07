@@ -1,6 +1,6 @@
 # OC-14 template optional: capture without a template (spec, draft)
 
-Date 2026-12-07. Status: draft for the architect review.
+Date 2026-12-07. Status: draft, revision 2 (owner answers at the end, 7b91d94c1; architect review applied, no blockers).
 
 **Source.** The owner said: "şablon zorunluluğunu kaldır" (`OC-14-flow-modes-spec.md` §12, 83a7c9910). Rule 40a lifted
 rule 39's template-only model, and the OC-14 modelling agent uses only the stills, the depth, the recordings and the
@@ -17,8 +17,7 @@ where they meet.
 - **Workflow** (`OC-14-wp0-spec.md` §0): verify, spec, architect review, implement, review, checks, local commit. No push,
   PR or deploy. Talk to the owner in Turkish.
 - **Rule 19:** the manifest must not claim a template the vendor never chose (§2.4).
-- **Rule 22:** no new Turkish string is needed (§4). Strings that go unused, and flow changes the vendor sees, are listed
-  for the owner (§7).
+- **Rule 22:** no new Turkish string (§4). Approved strings that appear in new situations are listed in §4.
 - **No paid calls.** The recognise and guide prompts do not change (§2.2).
 
 ## 1. What happens today with no template
@@ -46,151 +45,158 @@ where they meet.
 
 - **New state.** Add `templateNone: boolean` beside `templateConfirmed` (`guidedController.ts:328–329`), and an
   optional `templateNone` in `GuidedStart` (lines 115–117).
-- **The flow gate becomes `templateDecided`** (`templateConfirmed || templateNone`) wherever the flow waits for the
-  choice today: lines 526, 669, 845, 1272, 1279, 1302, 1319, 1327 and 1336. `templateConfirmed` itself keeps its meaning
-  (a real template, the manifest's `templateId`).
-- **A new `confirmNoTemplate(parts)`.** It mirrors `confirmTemplate` (lines 1200–1209), but:
-  - it sets `templateNone`;
-  - it calls the native `setNoTemplate()` (§2.3);
-  - it then resumes shooting (`SHUTTER_START`, `stepChanged`, `advance`).
-- **It is reached from two places:**
-  - the recognise answer `template: 'none'` (line 1442) calls `confirmNoTemplate(answer.parts)` directly (no proposal
-    and no stop: §10 of the flow-modes spec asks for as few interruptions as possible);
-  - the chip `template:none` (line 1184) calls `confirmNoTemplate(this.answer?.parts ?? null)`.
-- **What goes away from the flow:** the `noTemplate` phase and the `photo` choice (lines 611–613, 1190–1196) and
-  `photoRoute`. The screen's photo-route branch (`GuidedCaptureScreen.tsx:412, 557–558`) is removed with them (§7 b).
-- **The template choice step stays, but it is optional.**
-  - With a template the AI names, the proposal ("{{product}}: {{parts}}", Onayla / Değiştir) works as today.
-  - "Değiştir" leads to the chips, where "Başka bir ürün" now means "no template, go on".
-  - When the AI cannot be reached (`aiUnreachable`, then `choosing`), the vendor still picks a chip, as today.
+  - The constructor sets it before the first `ruleNext()` (line 434).
+  - A new `setNoTemplate?(): Promise<boolean>` goes in `GuidedControllerDeps`, beside `setTemplate` (line 84).
+- **The gate becomes `templateDecided`** (`templateConfirmed || templateNone`) wherever the flow waits for the choice:
+  lines 526, 669, 845, 1272, 1279, 1302, 1319, 1327 and 1336. `templateConfirmed` keeps its meaning: a real template,
+  the manifest's `templateId`.
+- **Getters.**
+  - `get template()` (line 437) returns `{ id, confirmed, none, decided }`.
+  - `get parts()` (line 441) becomes `aiParts ?? (templateConfirmed ? templateRoles(templateId) : [])`. This covers both
+    "none" and undecided. Today the recognise `ai_request` log (`GuidedCaptureScreen.tsx:375`) already records the
+    placeholder armchair's roles before any choice.
+- **`confirmNoTemplate(parts)`.** It mirrors `confirmTemplate` (lines 1200–1209): it sets `templateNone`, calls
+  `setNoTemplate`, then `SHUTTER_START`, `stepChanged` and `advance`. It never calls `setTemplate`. It is reached:
+  - from the recognise answer `template: 'none'` (line 1442), directly, with `answer.parts` (owner answer a). A late
+    answer outside `recognising` is ignored, as today;
+  - from the chip `template:none` (line 1184), with `this.answer?.parts ?? null`. This is the path "Değiştir" leads to,
+    after a templated proposal too.
+- **Removed:**
+  - the `noTemplate` phase, from `ControllerPhase` (line 139) and `phaseLine` (lines 611–613);
+  - its `change` branch (line 1179);
+  - the `photo` choice (lines 1190–1196), `photoRoute` and `photoRouteChosen` (line 439);
+  - the screen's photo-route branch (`GuidedCaptureScreen.tsx:412, 557–558`). Owner answer b.
+- **The template choice stays, as an option.** The proposal and the chips work as today for products with a template.
+- **A resumed "none" draft** comes back with `templateNone` but without `aiParts` or the product name (the draft does
+  not keep them). Its parts are therefore `[]`, and its guide calls carry no product name.
 
 ### 2.2 The generic shot plan and parts
 
-- **Sides.** With no template, the coverage loop (`coverage.ts` `coverage`/`nextRequest`) runs unchanged. It requires
-  front, left, right and top, the back unless against a wall, and the bottom only when visible (`requiredSides`). It
-  also needs the size ready and at least 4 counted view stills (`MIN_VIEW_STILLS`). That is the generic plan: front,
-  both sides, back, top.
-  - It is the same adaptive plan every template uses. The fixed `shotPlan()` (`shotPlan.ts`) is not wired anywhere
-    today (OC-12 test 6, D2), so nothing in it needs a "none" entry.
-- **Parts.** The parts are the recognise answer's `parts` (`FIT_PART_ROLES`, a closed list; no new roles), or `[]` when
-  the vendor chose "Başka bir ürün" without an AI answer.
-  - `get parts()` (`guidedController.ts:441`) must return `aiParts ?? []` when `templateNone`. Today it falls back to
-    `templateRoles(templateId)`, which would hand the placeholder armchair's roles to a sofa.
-  - The coverage options (line 501) pass `templateId: null` and `parts: this.parts` when `templateNone`.
-- **Offline part rule.** `partSides` (`coverage.ts`) already falls back to the first template that has the role, so a
-  named part such as `seat` or `leg` gets sides. A part with no sides counts only through the AI's `partsSeen`. A part
-  never seen ends through the existing two-miss drop (P1.4).
-- **Close-ups.** A named part may be asked as its `closeup_detail:<part>` request (`requestStep`), using the approved
-  line `ai.next.part`. A close-up that is not tied to a part (a material or detail close-up with `part: null`) is not in
-  the request vocabulary (`CoverageRequest` is a side, a part or the opening), and it would need new wording. It is left
-  for the owner (§7 c).
-- **AI calls: no API or prompt change.**
-  - The guide request takes `parts: []`: `listOf` accepts an empty list (`capture-ai.ts:345–347`, used by the parser at line 370 on), and the text says
-    "Named parts: none" (line 313).
-  - The recognise call is unchanged; it may already answer `none`.
-  - So no paid verification is needed.
+- **The coverage loop is unchanged** (`coverage.ts` `coverage`/`nextRequest`). It requires front, left, right and top;
+  the back unless against a wall; the bottom only when visible. It also needs the size ready and at least 4 counted
+  views.
+  - That is the generic plan: front, both sides, back, top.
+  - The fixed `shotPlan()` is not wired anywhere (OC-12 test 6, D2).
+- **Parts** are the AI's `parts` (`FIT_PART_ROLES`, so no new roles), or `[]`. The coverage options (line 501) pass
+  `templateId: null` and `parts: this.parts`.
+  - `partSides` falls back to the first template that has the role.
+  - A part never seen ends through the two-miss drop.
+- **Close-ups.** A named part may be asked as `closeup_detail:<part>`. There is no part-independent close-up (owner
+  answer c).
+- **No API or prompt change.** The guide request takes `parts: []`: `listOf` accepts it (`capture-ai.ts:345–347`, used
+  from line 370), and the text then reads "Named parts: none" (line 313).
 
 ### 2.3 Native (Swift)
 
-- **The header** (`ProductCaptureHeader`, `ProductDepthCaptureStore.swift:163–178`) gets `templateNone: Bool = false`:
-  - read from the start options and the draft (`fromOptions`, line 217 on);
-  - written to the draft (line 419) and to the manifest (line 394, next to `templateConfirmed`).
-- **The header stays valid with the placeholder `templateId`** (line 201). The manifest keeps `templateId` (the
-  placeholder) and `templateConfirmed: false`, plus `templateNone: true`. Both readers drop unknown keys: the server
-  (`packages/photo-model/src/fit/capture.ts:268`) and the phone parser (`depthCapture.ts`). So `templateNone` breaks no
-  reader.
-- **The bridge.** A new `setProductCaptureNoTemplate` next to `setProductCaptureTemplate`
-  (`CapabilitiesModule.swift:150–151`) calls the host's `setNoTemplate()` (beside `setTemplate`,
-  `ProductDepthCapture.swift:1031–1039`). It sets `templateNone = true` and `templateConfirmed = false`, persists the
-  draft and logs `template: none`.
-- **Draft list rows** (`ProductDepthCaptureStore.swift:729`) add `templateConfirmed` and `templateNone`.
-- **No other Swift reads the template.** `ProductCaptureVocabulary.templates` is used only by the validation and
-  `setTemplate`.
+- **The header** (`ProductDepthCaptureStore.swift:163–178`) gets `templateNone: Bool = false`:
+  - read from the options and the draft (line 217 on);
+  - written to the draft (line 419) and the manifest (next to `templateConfirmed`, line 394);
+  - added to the list rows (line 729).
+- **`templateId` keeps the placeholder** (validity, line 201), with `templateConfirmed: false`.
+- **The bridge.** `setProductCaptureNoTemplate` goes beside `setProductCaptureTemplate` (`CapabilitiesModule.swift:150`),
+  and calls the host's `setNoTemplate()` (beside `setTemplate`, `ProductDepthCapture.swift:1031–1039`).
+  - Guards: `!ended`, and not after `setTemplate` (then it returns false).
+  - It sets `templateNone`, persists the draft and logs `template: none`.
+  - `setTemplate` clears `templateNone`.
+- **JS side.** `setGuidedNoTemplate` in `guidedCapture.ts` mirrors `setGuidedTemplate` (lines 220–224). An older native
+  module without the function returns false. Then no flag is written, the manifest is only unconfirmed, and the result
+  is today's `notMeasured` line: a safe fallback.
 
 ### 2.4 What else uses the template, and what it does with "none"
 
 | Consumer | Where | With "none" |
 |---|---|---|
-| Coverage and guidance | `guidedController.ts:441, 501`; `coverage.ts` `partSides` | the generic plan (§2.2) |
+| Coverage and guidance | `guidedController.ts:441, 501` | the generic plan (§2.2) |
 | Recognise / guide | `captureAi.ts:64, 237`; `capture-ai.ts:370` | unchanged; `parts` may be `[]` |
-| Native header and manifest | §2.3 | placeholder id, `templateConfirmed: false`, `templateNone: true` |
-| Measure / skeleton call | `GuidedCaptureScreen.tsx:293–298` | skipped (the manifest is unconfirmed). With `templateNone` the `notMeasured` error line is **not** shown: `result.finished` ("Çekim bitti: N kare kaydedildi.", line 415) stands alone |
-| Confirm sheet (wall, bottom) | `GuidedCaptureScreen.tsx:300–308` | not shown (it is reached only through `measure`). The manifest keeps the start values `againstWall: false`, `bottomVisible: false` (§7 d) |
-| `inferBottomVisible` | `GuidedCaptureScreen.tsx:112–116, 428` | gets `null` for "none", never the placeholder |
-| Result card, submit, append | `GuidedCaptureScreen.tsx:566–570`; `product-capture.controller.ts:160–161` (submit needs `done` + `templateMatch`) | no card, so no submit and no "one more photo" append. Templated captures are unchanged |
-| Draft row | `GuidedCaptureScreen.tsx:548`; rows `depthCapture.ts:360, 396` | `templateNone` → `draftRow` with `template` = the approved `otherProduct` label ("Başka bir ürün (kanepe, masa…): N kare"). An unconfirmed draft with neither flag → the same label (today it wrongly shows "Koltuk / berjer") |
-| Resume | `draftRunning`, `GuidedCaptureScreen.tsx:195–206` | passes `templateNone`. The controller resumes in coverage mode with no recognise step |
-| Server skeleton / submit | `packages/photo-model/src/fit/skeleton.ts:377, 511, 538`; `product-capture.service.ts:49` | never called for "none" (the phone skips it). No server change. WP6 decides how an uploaded "none" bundle is fitted (§6) |
-| WP0 prep | `spikes/oc14/prep/prep_capture.py` (branch `spike/oc-14-wp0`) | reads frames, faces, depth and box and takes the declared size from the command line. It never reads `templateId` (checked) |
+| Finish on the screen | `GuidedCaptureScreen.tsx:417–429` (`setMeasured` + `runningSkeleton()` before `settled(GUIDE_WAIT_MS)`, then `inferredFor`, `measure`) | with `controller.template.none` the measuring card, `runningSkeleton` and the skeleton request are skipped, so no card flashes. `result.finished` stands (owner answer e) |
+| Confirm sheet | `GuidedCaptureScreen.tsx:300–308` | **shown** (owner answer d). Its answers are recorded (`eventFor(..., 'confirm')`) and kept per capture. `inferredFor` uses `inferBottomVisible(null-safe)`, never the placeholder (line 428) |
+| `measure` | `GuidedCaptureScreen.tsx:293–298` | after the sheet, a backstop: a manifest with `templateConfirmed: false` is never sent to the skeleton. With `templateNone` there is no `notMeasured` line |
+| Result card, submit, append | `GuidedCaptureScreen.tsx:566–570`; `product-capture.controller.ts:160–161` | none: no card, no submit, no append |
+| Draft row | `GuidedCaptureScreen.tsx:548`; rows `depthCapture.ts:360, 396` | **only** a `templateNone` draft shows `draftRow` with the approved `otherProduct` label. Undecided drafts are unchanged |
+| Resume | `draftRunning`, `GuidedCaptureScreen.tsx:195–206` | passes `templateNone`. The parts are `[]` (§2.1) |
+| Replay tools | `scripts/replay-capture.ts:354, 465, 562, 563` (`.confirmed`), `403, 441, 541` (placeholder id); `scripts/replay-recording.ts:163` | read `template.decided`/`none`. A "none" capture is not mapped to `template:<placeholder>` |
+| Server skeleton / submit | `skeleton.ts:377, 511, 538`; `product-capture.service.ts:49` | never called from the phone for "none". **Rule 19 hazard** below |
+| WP0 prep | `spikes/oc14/prep/prep_capture.py` | never reads `templateId` (checked) |
+
+**Rule 19 hazard (server).**
+- `captureManifestOf` (`packages/photo-model/src/fit/capture.ts:268`) drops unknown keys, including `templateConfirmed`
+  and `templateNone`.
+- So a server given a no-template manifest would read it as the placeholder armchair and fit it.
+- In this change the phone's gate is the only guard.
+- WP6 must make the server honour "no template" (a nullable `templateId`, or reading `templateNone`) before any upload
+  path exists. No test is added that would lock in the wrong reading.
+
+**Retention.** Recordings are pruned after 7 days (`ProductDepthCaptureStore.swift:859`) and captures after 14
+(line 36). The WP0 pull by hand must happen within 7 days of each capture.
 
 ### 2.5 Backward compatibility
 
-- **Old drafts and manifests** have no `templateNone`, so it reads as false and the behaviour is today's.
-- A draft paused in `noTemplate` by an older build (`templateConfirmed: false`, the opening's stills) resumes into the
-  opening's recognise step, as any unconfirmed draft does. The vendor can then choose "Başka bir ürün".
-- **Templated products are unchanged:** the proposal, `setTemplate`, the measure, the card and submit.
+- Old drafts and manifests have no `templateNone`, which reads as false.
+- A draft paused in `noTemplate` by an older build resumes into the recognise step, where "Başka bir ürün" now
+  continues.
+- Templated products are unchanged.
 
 ## 3. Tests
 
-- **jest, `objectCaptureGuided.test.tsx`:**
-  - an AI `none` answer goes on shooting with no stop, and `setNoTemplate` is called once;
-  - the chip "Başka bir ürün" does the same;
-  - with `templateNone`, `parts` is `[]` or the AI's parts, never the placeholder's roles;
-  - the guide request carries those parts;
-  - the coverage ends with the five sides, the size and 4 views;
-  - a part the AI named is asked, then dropped after two misses;
-  - a resumed `templateNone` draft skips the recognise step;
-  - a templated capture behaves exactly as before (the existing tests pass unchanged).
-- **jest, screen and parser tests** (the `GuidedCaptureScreen` tests and `depthCapture` parsing):
-  - a manifest with `templateNone: true` is not measured, and shows `result.finished` without `notMeasured`;
-  - the draft row shows the `otherProduct` label;
-  - `templateNone` is parsed in drafts and rows, and an old row without it parses.
-- **Swift host tests (Mac),** `run-host-tests.sh productcapture`:
-  - the header with `templateNone` round-trips through the options, the draft and the manifest;
-  - `setNoTemplate` persists it;
-  - list rows carry it;
-  - a draft without the key reads as false.
-- **vitest (`packages/photo-model`),** only to lock the contract: a manifest with `templateNone: true` parses, with the
-  key dropped. There is no server code change.
+- **jest, `objectCaptureGuided.test.tsx`.** The photo-route tests are **rewritten** (lines 251–268 and 873–899 assert the
+  removed `noTemplate` line and the `photo` choice). They now prove:
+  - a `none` answer continues shooting with `setNoTemplate` called once and `setTemplate` never;
+  - the chip does the same, also after a templated proposal and "Değiştir";
+  - a late `none` answer is ignored;
+  - the recognise `ai_request` logs `parts: []` before a choice;
+  - the guide request carries `[]` or the AI's parts;
+  - the coverage ends on the five sides, the size and 4 views;
+  - a named part is asked, then dropped after two misses;
+  - a resumed `templateNone` draft has parts `[]` and no recognise step.
+- **jest, the screen:**
+  - no measuring card after a no-template finish;
+  - the confirm sheet is shown;
+  - `result.finished` without `notMeasured`;
+  - the draft row is the `otherProduct` label only for `templateNone`;
+  - an old native module (no function) falls back to `notMeasured`.
+- **Replay:** a no-template recording through `replay-capture.ts` (by path) gives no `template:<placeholder>` choice
+  and coverage done.
+- **One shared JSON fixture** (a header with and without `templateNone`) is used both by the jest parser test and by the
+  Swift host round trip (`run-host-tests.sh productcapture`, Mac). The Swift tests also check that `setNoTemplate` is
+  refused after `setTemplate` and that `setTemplate` clears the flag.
+- **No vitest** (the server is unchanged; see the hazard note).
 
-## 4. Wording (rule 22)
+## 4. Wording (rule 22) and cost
 
 - **New strings:** none.
-- **Reused approved strings in a new situation:**
-  - `otherProduct` as the draft row's template name;
-  - `result.finished` alone after a no-template capture.
-- **Unused after this change:** `guided.noTemplate`, `guided.otherProductNote`, `guided.photoRouteEnding` and
-  `guided.choices.photo`. They stay in the files until the owner decides on the photo route (§7 b).
-- **If the owner wants a line that says why there is no measurement card,** it is new wording for his reading. A
-  candidate: "Bu ürünün şablonu yok; ölçüm kartı gösterilmiyor, çekim kaydedildi."
+- **Approved strings in new situations:**
+  - the `otherProduct` chip ("Başka bir ürün (kanepe, masa…)") now means "go on without a template";
+  - `draftRow` with `otherProduct`;
+  - `result.finished` alone after a no-template capture;
+  - the part and loop lines now appear for products without a template: `why.part`, `ai.next.part`, `roles.*`,
+    `prompts.dropped` and `finishing`, plus the confirm sheet's strings.
+- **Unused:** `noTemplate`, `otherProductNote`, `photoRouteEnding` and `choices.photo`. They can be deleted in Part 2.
+- **Cost.** A no-template capture now makes a guide call per counted still, as templated ones do.
+  - Recorded guide calls cost 0.000106–0.000243 USD each (test 6 and test 7 `ai_answer.usd`).
+  - So about 12 stills cost about 0.0015–0.003 USD per capture, within the OC-12 ledger's caps.
 
 ## 5. Parts
 
 1. **Native:** `templateNone`, `setNoTemplate`, the rows, and the host tests.
-2. **JS:** the controller, the screen, the parser, and jest.
+2. **JS:** the controller, the screen, the parser, the replay tools, and jest.
 
-Both are reviewed on their own and ship in one build. They conflict with the flow-modes Part 2 edits in
-`guidedController.ts` (the mode gate at line 669), so whichever lands second rebases.
+Each part is reviewed on its own, and both ship in one build. They overlap the flow-modes Part 2 edits (the gate at
+line 669), so the later one rebases.
 
 ## 6. Out of scope
 
-- Removing the flow modes. The turn detector.
-- Uploading the bundle and the server's handling of a "none" manifest (WP6: a nullable `templateId` or reading
-  `templateNone`).
-- A generic material close-up request.
-- The photo route's future.
+- The flow modes and the turn detector.
+- Upload and the server's "none" handling (WP6; the hazard in §2.4).
+- A part-independent close-up.
+- The photo route elsewhere in the app.
 
-## 7. Open questions for the owner
+## 7. Risks and later owner questions
 
-a. When the AI says the product has no template, the capture just goes on with no confirmation step. Is that right, or
-   should he see and confirm it (that needs a new sentence)?
-b. The "Fotoğrafla tara" choice and the photo-route note disappear from the guided flow. Remove the photo route from
-   this screen for good?
-c. A close-up that is not tied to a part (material or detail) for products without a template: wanted? It needs new
-   wording and a new request type.
-d. A no-template capture skips the wall/bottom confirm sheet, so its manifest says "not against a wall, bottom not
-   visible". Should the sheet be shown anyway (approved strings) so the agent gets those facts?
-e. After a no-template capture, is "Çekim bitti: N kare kaydedildi." enough, or does he want the candidate line of §4?
+- **A misread template.** The recognise prompt says "When unsure between a template and "none", choose "none""
+  (`capture-ai.ts:251`). With the silent continue (owner answer a), a chair or armchair read as `none` loses its
+  measurement card, and there is no way back in that capture.
+- **Later question.** Should the existing proposal (`recognised` + Onayla/Değiştir, no new strings) be shown for `none`
+  answers, so the vendor can pick a template? Watch the empty-parts case: "{{product}}: " ends with an empty list.
 
 ## Owner answers (2026-12-07)
 
