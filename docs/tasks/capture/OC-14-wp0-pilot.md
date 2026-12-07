@@ -138,3 +138,45 @@ What the judge noted:
 **Ledger.** The total stands at 15.966 USD: 6.027 for the builders, the 9.000 judge reserve and 0.939 of judge spend.
 The reserve is not released as the judge spends, so the ledger overstates the total by up to 9 USD, which is the safe
 direction for the 209 USD cap.
+
+## Owner's detailed feedback (2026-12-07)
+
+The owner judged by eye from the comparison page. On both products he prefers **sample 1**: "2. örneği pek
+benzetemedim".
+
+**Test 6, the leather chair (sample 1).** The same points hold from the front as well.
+
+- **Back.**
+  - The top edge of the backrest has a slight oval that the model misses.
+  - A thin band of trim runs all the way round where the backrest ends at the bottom.
+  - Seen from behind, the side parts are wider than the back area.
+  - The rear legs are not straight; they curve slightly outward.
+  - He did not like sample 2 from behind at all.
+- **Side.**
+  - The backrest leans slightly backward.
+  - Below the trim band at the back there is a gap. On the real chair it is longer; in the model it is too short.
+  - Black lines show at the joints.
+  - The front of the seat curves. Sample 1 makes it a perfect oval, which he liked.
+  - He likes the front legs. The turned knob should start a little lower.
+
+**Test 7, the store chair (sample 1).**
+
+- **The ring.** The ring that ties the legs together slopes downward from front to back.
+- **The joint.** The backrest and the side supports must be one surface where they join, not separate parts.
+- **The back.** It is flat and leans backward.
+- **The bulge.** The bulge at the bottom of the backrest in sample 1 should not be there.
+
+**What this means.**
+
+- The feedback is recorded for toolkit v1, after Gate A. Gate A stays on v0. Nothing is tuned per product
+  (rule 40c).
+- These general rules follow from it:
+  - surfaces that are one piece in the photo stay one piece;
+  - the slopes and curves of thin parts (legs, rings) follow the photo;
+  - trim bands and gaps are measured from close-ups;
+  - joints carry no dark seams;
+  - no bulge or volume that no photo shows (rule 19).
+- **Two samples differ visibly.** On both products the owner chose s1. A run-to-run spread this large is itself a
+  WP0 finding.
+- **The test7 back was never shot** (Finding E). The owner's points about the test7 back come from seeing the chair
+  in the store, not from a photo in the bundle. The model's back is `filled_unseen`.
