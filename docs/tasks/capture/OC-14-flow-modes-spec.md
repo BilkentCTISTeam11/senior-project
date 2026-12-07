@@ -290,3 +290,28 @@ How the draft changes the logic:
   product frame) and is unit-tested for all four answers. Pointing the front to the vendor's right shows the product's
   left (−x).
 - **English.** The English strings follow the Turkish wording once the owner approves it.
+
+## 10. Owner answers e and f (2026-12-07): no taps, the app works it out
+
+- **e. No.** In the owner's words: "satıcı dokunmadan ürünün döndürüldüğünün anlaşılması gerekiyor. Çekim sürecinde
+  olabildiğince çekim sürecini bölmeyecek şekilde yapmamız gerek." A turn must be detected without the vendor's tap,
+  and the capture must be interrupted as little as possible.
+- **f.** In the owner's words: "kişi ürünü çektiğinde çekilen üründe ürünün durumuna göre ve kişinin davranışlarına göre
+  ürünün ne durumda olduğu ve nasıl çekim yapılacağı anlaşılmalı". From the product and the vendor's behaviour the app
+  works out whether the product is fixed or turnable and how it is being shot. There is no "Çevrilemiyor" button.
+
+What this changes in §1–§9:
+
+- **Part 1's rule changes.** "Without a vendor prior, apply no turn" was a safe stop-gap, but it relies on taps that the
+  owner rules out. The native tracker's yaw is still not evidence (test 6 alias, test 7 false 59.7°). So a turn must
+  be detected by a **new, reliable, product-relative detector**.
+- **The detector is open.** The server's object-centric tracking found the test 6 turns without the phone tracker
+  (OC-13, f11b36ddb), so one candidate is to port a light version of it to the phone. A free feasibility spike on the
+  test 6 and test 7 recordings comes first: `OC-14-turn-detect-spike.md`.
+- **Until a detector is proven**, a still whose side the phone cannot tell is stamped unresolved and resolved on the
+  server (`fuseUnresolvedFrames`). The phone never interrupts for it.
+- **A fixed product** is inferred: the product never turns, and a side that is never reached is dropped by the
+  existing two-miss rule and filled under rule 40b.
+- **§9's question and answers** ("Ürünün yönü değişti. Ürünün önü ne tarafa bakıyor?") are at most a last resort.
+  Whether they stay at all is asked back.
+- **"Çevrilemiyor"** is dropped.
