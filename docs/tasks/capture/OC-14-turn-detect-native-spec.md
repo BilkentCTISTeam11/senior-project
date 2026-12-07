@@ -431,6 +431,8 @@ c. Which is the oldest LiDAR iPhone available for the performance check? **Answe
 d. Later: tap-free turn asks for a product D marks turnable (a wording change for his reading).
 e. **Timing.** Earlier decisions say "only flow bugs before Gate A" and put flow-modes Parts 1–3 after Gate A. Detector D
    is flow-modes Part 1. May Part 1 (the pure core, with no app wiring) be coded before Gate A, or does it wait?
+   **Answered 2026-12-07: once the review approves, Part 1 is coded before Gate A.** Parts 2 and 3 are not covered by
+   this answer.
 f. **v3's trade.** v3 never rejoins an unresolved group. That leaves test 6's still 4 (back) and 31 frames unresolved,
    which v2 labelled right. A turn hidden for more than 1 s can no longer merge two orientations. The safe side is
    chosen, per rule 19; this is for his information.
