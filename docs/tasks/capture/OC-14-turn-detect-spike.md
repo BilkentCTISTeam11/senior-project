@@ -290,3 +290,27 @@ The code is `spikes/oc14-turn/` at 287bc9fd7. The outputs are `sweep_v4.txt`, `s
 - 162 frames;
 - median 1.5°, p95 15.2°;
 - 2 frames over 30°, where the offline yaw itself jumps by 30–50° between neighbours.
+
+## Oracle v5 (2026-12-07, after the architect review of spec rev 5)
+
+The code is `spikes/oc14-turn/` at b029983d3. The outputs are `sweep_v5.txt`, `synth_v5.txt`, and `eval_v5.json` in
+`~/work/oc14-turn-spike/out/`.
+
+**Changes:**
+- **Blind before the frame (B1).** STABLE and UNRESOLVED open a blind group before a frame can refresh `last_ok`. Before
+  this, one unchecked or bad frame mid-turn, followed by a clean one, hid a 180° turn of the near-symmetric table: 14
+  wrong stills. Now there are 0.
+- **The caps are oracle parameters (B2).** `model_voxel_max` is 100k and `orphan_voxel_max` 40k. The peaks are test 8
+  63.1k/29.5k, test 6 40.7k/14.7k and test 7 33.2k/15.8k, so no cap is hit.
+- **New fixtures.** `fast180_mid`, `fast180_mid_nomask`, `fast180_mid_missing` and `fast180_instant`.
+
+**Results:**
+- test 6: 168/0/31; turns 2.8° and 6.9° (found 19.6 s late, against 35.6 s); 0 triggers, 6 blind events;
+- test 7: unchanged;
+- sweep: 27 runs, 0 wrong;
+- synth: 0 wrong, except `fast180_instant` on the table;
+- test 8: 172 frames, median 1.5° and p95 15.8° against the offline yaw.
+
+**The named limit.** A near-symmetric product turned 180° between two consecutive frames gives 16 wrong frames and
+14 wrong stills. Its depth after the turn equals its depth before, so no free-space test can see the turn. The
+asymmetric chair is found.
