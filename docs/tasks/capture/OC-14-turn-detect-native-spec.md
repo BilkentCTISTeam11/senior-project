@@ -1,6 +1,7 @@
 # OC-14 turn detection on the phone: detector D in Swift (spec, draft)
 
-Date 2026-12-07. Status: draft, revision 2 (after the architect review of 620b54f22: 5 blockers, 10 should-fix).
+Date 2026-12-07. Status: draft, revision 3. Revision 2 followed the architect review of 620b54f22 (5 blockers, 10
+should-fix). Revision 3 fills in the oracle v2 numbers and aligns the stamps with oracle v2.
 
 Sources:
 - `OC-14-turn-detect-spike.md` (84ff703a3), with its scripts in `spikes/oc14-turn/` on `spike/oc-14-wp0` (9fc01f350;
@@ -10,9 +11,15 @@ Sources:
 
 Code lines are cited at 76f41ecd8. Detector D is the turn detector of the flow-modes spec's Part 1.
 
-The oracle is being hardened in parallel (**oracle v2**): deterministic subsampling, one point and mask path,
-provisional stamps, the blind-frame rule, and resume → unresolved. This spec is written to that target. Numbers that
-oracle v2 will produce are marked **TBD-v2**.
+The reference oracle is **oracle v2** (`OC-14-turn-detect-spike.md` "Oracle v2"; scripts in `spikes/oc14-turn/` at
+66f94a25c, `vectors.json` included). It has:
+- deterministic subsampling;
+- one point and mask path;
+- provisional stamps;
+- the blind-frame rule;
+- resume → unresolved.
+
+The numbers below are its frozen-parameter results.
 
 ## 0. Rules that apply
 
@@ -48,9 +55,12 @@ oracle v2 will produce are marked **TBD-v2**.
   - The `UNRESOLVED` retry runs every `retryEvery` orphan frames, on the last `settle` orphans.
 - **Yaw only when known (B1, B2).**
   - D reports a yaw only in `STABLE` with `bad == 0` (`detect.py:134`).
-  - It also needs a checked frame no older than `blindMax`, 1.0 s (TBD-v2).
+  - It also needs a clean checked frame no older than `blindMax`, 1.0 s (oracle v2).
   - A gap longer than `blindMax` (blind frames, FIFO drops, an interruption) forces `CHANGED`. A blind frame never
     counts as `STABLE` (it is the spike's l. 78 path).
+  - **Rejoin.** On re-acquiring after a blind gap, D first tests the held pose `(a, t)`. If every settled frame is clean
+    against it, D rejoins the old group with no registration. Otherwise it registers as after a trigger. This is oracle
+    v2's rule, and it is what caught test 6's first turn at its end frame.
 - **Resume (B3).**
   - Only the capture's first session may start `STABLE` at `a = −lockYaw` with an empty model (`detect.py:74–75`).
   - Every later session (resume, append, retry) starts `UNRESOLVED` and resolves only by registration against a model
@@ -74,13 +84,16 @@ oracle v2 will produce are marked **TBD-v2**.
 `tau` 0.05 m · `confMin` 1 · `nCheck` 300 · `vHigh` 0.25 · `vLow` 0.10 · `nTrigger` 2 · `settle` 3 · `seeds` 12 ·
 `icpIters` 20 · `icpDmax` 0.05 m · `srcMax` 1500 · `modelMax` 6000 · `checkMax` 4000 · `ovDist` 0.02 m · `accViol` 0.15 ·
 `margin` 0.10 · `rivalSeparation` 30° · `retryEvery` 4 · `minPoints` 300 · `maskDilate` 2 · `voxel` 0.01 m ·
-`blindMax` 1.0 s (TBD-v2) · `orphanMax` (TBD-v2, §7) · `stillMatch` 0.6 s.
+`blindMax` 1.0 s · `orphanMax` 12 frames of 500 centred points, retries backing off ×2 · `modelVoxelMax` 60k ·
+`stillMatch` 0.6 s.
 
-**Margin warning.** These values are tuned in-sample on 2 recordings.
-- The static see-through reached 0.21, against the 0.25 trigger.
-- `confMin` 2 and `accViol` 0.25 each gave a false turn.
-- RNG seeds 1 and 2 and `tau` 0.03 fired a trigger on the static test 7.
-- Oracle v2's deterministic results replace the spike's tables (TBD-v2).
+**Margin warning.** These values are tuned in-sample on 2 recordings (oracle v2, frozen parameters).
+- The largest static see-through share is 0.217 (test 6) and 0.195 (test 7), against the 0.25 trigger.
+- Across 22 robustness runs (stride phases and 19 variants) there were 0 wrong frames and 0 wrong stills.
+- Only `confMin` 2 gave a false turn (test 7).
+- `vHigh` 0.35 confirms frames 229–232 of test 6 with the side from before the turn. That is the confident-wrong
+  direction, so the trigger is not loosened before the §8 recordings.
+- `settle` 5 never re-acquires after turn 1. That is safe but useless.
 
 All values are D6 assumptions until the §8 recordings have been replayed. The flag stays off until then.
 
@@ -99,12 +112,13 @@ All values are D6 assumptions until the §8 recordings have been replayed. The f
   - a synthetic two-epoch manifest stamped this way fuses within tolerance;
   - a second case with a shift.
 - **Provisional stamps (B1).**
-  - A still gets a **provisional** stamp from the D frame nearest its time within `stillMatch`, only if that frame
-    reports a yaw.
+  - A still gets a **provisional** stamp from the last D frame at or before its time, within `stillMatch`, only if
+    that frame reports a yaw. A later frame is never used, as in oracle v2.
   - It is **confirmed** once `nTrigger` clean D frames (checked, below `vLow`) with `frameT` later than the still's time
     have arrived and no trigger fired.
-  - If a trigger fires first, the still is a mid-turn or pre-trigger still. It is moved into the new group, so it
-    resolves with the new group's yaw (or stays unresolved), via `setFrameTurn`.
+  - If a trigger fires or the group changes first, the still may be mid-turn or pre-trigger. It becomes
+    `turnUnresolved: true`, via `setFrameTurn`, and is not moved into the new group. This is oracle v2's rule.
+    In test 6 it kept every mid-turn frame unresolved. The server resolves such a still, or it is filled.
   - Without a provisional stamp, the still is `turnUnresolved: true` with its group.
   - The spike's `psi_retro` (`detect.py:137`) gave the pre-trigger bad frame the old epoch's yaw. Oracle v2 removes
     this, and so does the Swift detector.
@@ -188,13 +202,13 @@ All values are D6 assumptions until the §8 recordings have been replayed. The f
   - the hysteresis;
   - the blind gap → `CHANGED`;
   - resume → `UNRESOLVED`, with the group past the draft's highest;
-  - provisional → confirmed or moved;
+  - provisional → confirmed, or unresolved when the group changes first;
   - the stamps (yaw, shift, pivot);
   - `setFrameTurn` and its strip;
   - the stale generation dropped;
   - `clearTurn` resets D.
 - **Recorded replay (Mac, by path)**, `KEYIF_TURN_DETECT_REPLAY=<folder>` through `productreplay`:
-  - test 6: both turns, with errors TBD-v2 (spike: 4° and 6°);
+  - test 6: both turns, with the oracle v2 errors of 3° and 7° reproduced within 1°;
   - test 7: no false turn;
   - no confidently wrong still, mid-turn stills included.
   - Fixtures: raw 176/152 MB, caches 15/13.5 MB, about 10 MB trimmed. All stay by path.
@@ -204,8 +218,8 @@ All values are D6 assumptions until the §8 recordings have been replayed. The f
 ## 7. Performance (S6, S10)
 
 - **Spike:** 16–23 ms per frame and 0.3–0.4 s per registration, on one Ryzen core.
-- **Memory (S6).** Orphan buffers are bounded: at most `orphanMax` frames (TBD-v2; the last `settle` are used for each
-  retry), not the whole history. The spike's unbounded `buf_o` is about 300 KB per frame, about 14 MB for a 24 s turn.
+- **Memory (S6).** Orphan buffers are bounded: at most `orphanMax`, 12 frames of 500 points (the last `settle` are used
+  for each retry), not the whole history. The spike's unbounded `buf_o` is about 300 KB per frame, about 14 MB for a 24 s turn.
   - The model is capped at 60k voxels.
   - D's total budget is ≤ 4 MB.
 - **Budget:** per frame p95 ≤ 40 ms; registration p95 ≤ 0.8 s; FIFO drops ≤ 1 %; no change in ARKit frame delivery (the
