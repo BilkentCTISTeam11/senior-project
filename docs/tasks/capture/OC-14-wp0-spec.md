@@ -360,6 +360,10 @@ The Gate A page has one block per product:
     gets its own spec and review. The bundle is copied from the phone by hand, as for test6 and test7. Upload to the
     server stays in WP6, after Gate A.
 
+12. **The GPU in the sandbox is accepted** (owner, 2026-12-07, after the security review). CDI injects more than the
+    device: driver libraries, `/run/nvidia-persistenced/socket` and the video group. The container runs as a uid
+    distinct from the host user.
+
 ## 10. Brief against the live code and the rules (reported, not changed)
 
 1. **`scripts/render_glb.py`** exists only on `spike/oc-13`, but the toolkit table does not say so.
