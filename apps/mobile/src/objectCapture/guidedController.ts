@@ -3,7 +3,8 @@ import {
 } from './captureAi';
 import {
   AI_FACE_MIN_CONFIDENCE, coverage, floorClampedTarget, HORIZONTAL_SIDES, nextRequest, notShotTargetsOf, phoneFace, poseFromPosition, poseFromTransform,
-  requestStep, sameRequest, sidesOfStill, stillCounts, stillLabel, type Coverage, type CoverageRequest, type CoverageStill, type StillLabel,
+  requestStep, sameRequest, sidesOfStill, stillCounts, stillLabel, type AiLeftRight, type Coverage, type CoverageRequest, type CoverageStill,
+  type StillLabel,
 } from './coverage';
 import {
   PRODUCT_CAPTURE_TEMPLATES, type ProductCaptureFace, type ProductCaptureFrameLabel, type ProductCaptureSide, type ProductCaptureSize,
@@ -128,6 +129,11 @@ export type GuidedStart = {
   appendStills?: number;
   /** OC-12 §12 I4: the sides already dropped (the draft's `droppedRequests`), never asked again. */
   dropped?: ProductCaptureSide[];
+  /**
+   * OC-14 §4: the card's one request's side (`singleRequest`) for its append (no `appendStills`). In walk mode it is asked
+   * while no still of this run counts for it and it was not dropped; turn and "İkisi" mode ignore it.
+   */
+  appendSide?: ProductCaptureSide;
 };
 
 export type ControllerPhase = 'shooting' | 'recognising' | 'proposal' | 'choosing' | 'noTemplate' | 'finishing' | 'ended';
@@ -232,6 +238,12 @@ type Still = CoverageStill & {
   transform: number[] | null; hasMask: boolean; request?: CoverageRequest | null; turn?: StillTurn | null; written?: string;
   /** Flow v3 review (finding 3): a resumed still of an earlier turn epoch: never posed against this session's lock. */
   earlierEpoch?: boolean;
+  /**
+   * OC-14 Finding B: a still of the resumed draft (not of this run) and the phone label its manifest frame holds (none when
+   * the label is the AI's or unknown), kept when a walk-mode resume's lock has the viewer's front.
+   */
+  resumed?: boolean;
+  keptFace?: Exclude<AiFace, 'unknown'> | null;
   /** §23 P1.4: whether this still's shot was counted against its request yet (once its guidance call settled). */
   evaluated?: boolean;
   /**
@@ -400,9 +412,10 @@ export class GuidedController {
     this.stills = (start.stills ?? []).map((s) => {
       const earlierEpoch = typeof s.turnEpoch === 'number' || typeof s.productYaw === 'number';
       const ai = s.face && typeof s.faceConfidence === 'number' ? { face: s.face, confidence: s.faceConfidence } : null;
+      const keptFace = !ai && s.face && s.face !== 'unknown' ? s.face : null;
       return { index: s.index, role: s.role, sharpness: s.sharpness, maskInside: s.mask, pose: null, measuredSize: null,
-        transform: earlierEpoch ? null : s.transform, hasMask: s.mask, earlierEpoch, aiFace: ai,
-        storedFace: earlierEpoch && !ai && s.face && s.face !== 'unknown' ? s.face : null,
+        transform: earlierEpoch ? null : s.transform, hasMask: s.mask, earlierEpoch, aiFace: ai, resumed: true, keptFace,
+        storedFace: earlierEpoch ? keptFace : null,
         ...(earlierEpoch ? { azimuthKnown: false } : {}), evaluated: true,
         written: s.face ? labelKey({ face: s.face, confidence: s.faceConfidence ?? null }) : undefined };
     });
@@ -414,7 +427,8 @@ export class GuidedController {
     this.openingDone = Math.min(OPENING.length, views);
     // OC-12 §12 I4: an append keeps the sides its capture dropped (they stay estimated, never asked a third time).
     if (start.dropped) this.dropped = [...new Set(start.dropped)].map((side) => ({ side }));
-    this.request = this.ruleNext() ?? { side: 'front' };
+    // OC-14 §4: a walk-mode append from the card asks the card's side first.
+    this.request = this.appendAsk() ?? this.ruleNext() ?? { side: 'front' };
   }
 
   get phase(): ControllerPhase { return this.phaseValue; }
@@ -428,7 +442,15 @@ export class GuidedController {
   /** §21.3: how the vendor shoots (walk, turn or both). */
   get turnMode(): TurnMode { return this.turnModeValue; }
   /** §21.2: each still's label (index order). */
-  get labels(): { index: number; label: StillLabel }[] { return this.stills.map((s) => ({ index: s.index, label: stillLabel(s) })); }
+  get labels(): { index: number; label: StillLabel }[] { return this.stills.map((s) => ({ index: s.index, label: stillLabel(s, this.aiLeftRight()) })); }
+
+  /**
+   * OC-14 Finding A: in walk mode (the azimuth always known) the AI's left/right, chance level on the recorded side views,
+   * neither labels a still nor credits a side; turn and "İkisi" mode keep trusting it.
+   */
+  private aiLeftRight(): AiLeftRight {
+    return this.turnModeValue === 'walk' ? 'ignored' : 'trusted';
+  }
   /**
    * Flow v3 review (finding 9): the labels this run decided, by frame (the last of each). A label decided after the host
    * ended (an AI answer past its 4 s, or after "Bitir") never reached the manifest; the screen sends these with the request.
@@ -479,7 +501,7 @@ export class GuidedController {
       templateId: this.templateConfirmed ? this.templateId : null, parts: this.templateConfirmed ? this.parts : [],
       // §23 P1.4: a dropped request is no longer required (the server estimates it), but it is not labelled "not shot".
       skippedSides: [...this.skippedSides, ...this.droppedSides()], skippedParts: [...this.skippedParts, ...this.droppedParts()],
-      aiOff: this.aiOff, aiPending: this.pendingGuide?.still.index ?? null });
+      aiOff: this.aiOff, aiPending: this.pendingGuide?.still.index ?? null, aiLeftRight: this.aiLeftRight() });
   }
 
   private droppedSides(): ProductCaptureSide[] {
@@ -737,7 +759,7 @@ export class GuidedController {
    */
   private checkTap(still: Still, final: boolean): void {
     if (!still.afterTap || !this.tap || this.tap.checked) return;
-    const label = stillLabel(still);
+    const label = stillLabel(still, this.aiLeftRight());
     const disagrees = isHorizontal(label.face) && label.face !== still.afterTap;
     // The phone's label checks at once; an agreeing one waits for the AI's face (`final`), which may still disagree.
     if (disagrees || (final && isHorizontal(label.face))) this.tap.checked = true;
@@ -919,12 +941,26 @@ export class GuidedController {
     this.lastTick = null;
   }
 
-  /** Resumed stills get their pose once the box is known again (the world frame is the draft's after relocalisation). */
+  /**
+   * Resumed stills get their pose once the box is known again (the world frame is the draft's after relocalisation).
+   * OC-14 Finding B: a walk-mode resume or append (segment > 0) whose box did not keep the capture's front (anything but
+   * `frontSource: 'prior'`: the viewer's front, an older host, a live box before the lock) would relabel every earlier
+   * still in a new front: its resumed stills are kept as an earlier epoch's (their stored labels, no pose). With the prior
+   * front (`prior`) they are posed as before.
+   */
   private fillPoses(): void {
     if (!this.box) return;
+    const keepLabels = this.turnModeValue === 'walk' && (this.segment ?? 0) > 0 && this.box.frontSource !== 'prior';
     for (const still of this.stills) {
       // Flow v3 review (finding 3): a still of an earlier turn epoch is never posed against this lock (it has no transform).
       if (still.pose !== null || !still.transform || still.earlierEpoch) continue;
+      if (keepLabels && still.resumed) {
+        still.earlierEpoch = true;
+        still.transform = null;
+        still.azimuthKnown = false;
+        still.storedFace = still.keptFace ?? null;
+        continue;
+      }
       still.pose = poseFromTransform(still.transform, this.box);
       this.writeLabel(still);
     }
@@ -958,7 +994,7 @@ export class GuidedController {
    * with a diagnostics line: the frame, the face, where it came from and the AI's confidence.
    */
   private writeLabel(still: Still): void {
-    const label = stillLabel(still);
+    const label = stillLabel(still, this.aiLeftRight());
     const key = labelKey(label);
     if (still.written === key) return;
     still.written = key;
@@ -1007,7 +1043,7 @@ export class GuidedController {
     if (step.role !== 'view' || !pose || !azimuthKnown) return true;
     // Review I7: only an earlier still that credited something blocks (a still that showed nothing never stops a retry).
     return !this.stills.some((s) => s.role === 'view' && stillCounts(s) && s.pose !== null && s.azimuthKnown !== false && !s.earlierEpoch
-      && sidesOfStill(s, this.start.bottomVisible).length > 0 && Math.abs(s.pose.distance - pose.distance) <= NOVELTY_DISTANCE_M && poseAngle(s.pose, pose) <= NOVELTY_ANGLE_DEG);
+      && sidesOfStill(s, this.start.bottomVisible, this.aiLeftRight()).length > 0 && Math.abs(s.pose.distance - pose.distance) <= NOVELTY_DISTANCE_M && poseAngle(s.pose, pose) <= NOVELTY_ANGLE_DEG);
   }
 
   /**
@@ -1049,7 +1085,9 @@ export class GuidedController {
       const request = still.request;
       // P1 follow-up 1: a still shot far from the request's target (a press elsewhere) is never its miss.
       if (!request || 'opening' in request || !stillCounts(still) || still.shotFor === false) continue;
-      const missing = 'side' in request ? cov.missingSides.includes(request.side) : cov.missingParts.includes(request.part);
+      // OC-14 §4: the card's side counts its misses as a missing side does (P1.4: dropped after the second).
+      const missing = 'side' in request ? cov.missingSides.includes(request.side) || sameRequest(this.appendAsk(), request)
+        : cov.missingParts.includes(request.part);
       if (!missing) continue;
       if (!this.tried.some((t) => sameRequest(t, request))) this.tried = [...this.tried, request];
       const key = JSON.stringify(request);
@@ -1285,10 +1323,13 @@ export class GuidedController {
     // An appended capture (one more still) never ends before a new still is stored; §12 I4: a failed card's append not
     // before its N new stills.
     const appendLeft = this.storedThisRun < Math.max(1, this.start.appendStills ?? 1);
-    if (!waiting && this.templateConfirmed && cov.done && !appendLeft) { this.finish(cov, false); return; }
+    // OC-14 §4: nor while the card's side is still asked (the two-miss rule ends it).
+    if (!waiting && this.templateConfirmed && cov.done && !appendLeft && this.appendAsk() === null) { this.finish(cov, false); return; }
+    // OC-14 §4: a walk-mode append from the card asks the card's side while it is not counted for or dropped.
+    const asked = this.appendAsk();
     // The AI's advice only while the request it names is still one to ask (P1.5: not dropped since).
-    const advice = next !== null && !this.dropped.some((d) => sameRequest(d, next)) ? next : null;
-    const rules = advice ?? this.ruleNext(last);
+    const advice = asked === null && next !== null && !this.dropped.some((d) => sameRequest(d, next)) ? next : null;
+    const rules = asked ?? advice ?? this.ruleNext(last);
     if (rules === null) {
       // Nothing left to ask: a done capture waits for its new still (an append), else (everything dropped) it ends.
       const waitsForAppend = this.start.appendStills !== undefined && appendLeft;
@@ -1300,6 +1341,18 @@ export class GuidedController {
     this.fromAi = advice !== null;
     // The last still did not count and its own request is asked again.
     this.retake = last !== null && !stillCounts(last) && !!last.request && sameRequest(last.request, this.request);
+  }
+
+  /**
+   * OC-14 §4: the card's side (`appendSide`) for a walk-mode append from the card (not the failed card's `appendStills`)
+   * while it is not dropped and no still of this run counts for it; else null.
+   */
+  private appendAsk(): CoverageRequest | null {
+    const side = this.start.appendSide;
+    if (!side || this.start.appendStills !== undefined || this.turnModeValue !== 'walk') return null;
+    if (this.dropped.some((d) => sameRequest(d, { side }))) return null;
+    const counted = this.stills.some((s) => !s.resumed && sidesOfStill(s, this.start.bottomVisible, this.aiLeftRight()).includes(side));
+    return counted ? null : { side };
   }
 
   /** OC-12 §12 I4: the next side an append's new still is shot from (round the product, skipping dropped sides). */
@@ -1528,7 +1581,7 @@ export class GuidedController {
    */
   private guideSnapshot(still: Still): { sidesSeen: ProductCaptureSide[]; partsSeen: string[] } {
     const cov = this.coverage;
-    const own = new Set<ProductCaptureSide>([...cov.sidesSeen, ...sidesOfStill(still, this.start.bottomVisible)]);
+    const own = new Set<ProductCaptureSide>([...cov.sidesSeen, ...sidesOfStill(still, this.start.bottomVisible, this.aiLeftRight())]);
     const phone = phoneFace(still);
     if (phone) own.add(phone);
     const order: readonly ProductCaptureSide[] = ['front', 'right', 'back', 'left', 'top', 'bottom'];
@@ -1547,7 +1600,10 @@ export class GuidedController {
     const request: CoverageRequest = 'side' in next ? { side: next.side } : { part: next.part };
     if (this.dropped.some((d) => sameRequest(d, request))) return null;
     if ('side' in next) {
-      const labelled = next.side === answer.face || next.side === phoneFace(still) || sidesOfStill(still, this.start.bottomVisible).includes(next.side);
+      // OC-14 Finding A: in walk mode the AI's own left/right says nothing about the still.
+      const aiFace = this.aiLeftRight() === 'ignored' && (answer.face === 'left' || answer.face === 'right') ? null : answer.face;
+      const labelled = next.side === aiFace || next.side === phoneFace(still)
+        || sidesOfStill(still, this.start.bottomVisible, this.aiLeftRight()).includes(next.side);
       return cov.missingSides.includes(next.side) && !labelled ? request : null;
     }
     return cov.missingParts.includes(next.part) ? request : null;

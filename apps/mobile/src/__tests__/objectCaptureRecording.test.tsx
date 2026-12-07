@@ -55,7 +55,11 @@ describe('P2.5 item 1: the enable path (test-stack flag AND the capture AI test 
     expect(captureAiRouteOutcome(new CaptureAiError('AI_INVALID_ANSWER', 502))).toBe('on');
     expect(captureAiRouteOutcome(new CaptureAiError('NOT_FOUND', 404))).toBe('off');
     expect(captureAiRouteOutcome(new CaptureAiError('AI_NOT_OPEN', 403))).toBe('off');
-    expect(captureAiRouteOutcome(new CaptureAiError('AI_BUDGET', 503))).toBe('off');
+    // OC-14 Finding D: AI_BUDGET comes after the allow-list gate: the route answered, the recorder stays on.
+    expect(captureAiRouteOutcome(new CaptureAiError('AI_BUDGET', 503))).toBe('on');
+    expect(captureAiRouteOutcome(new CaptureAiError('AI_BUDGET', 403))).toBe('off');
+    expect(captureAiRouteOutcome(new CaptureAiError('UNAUTHORIZED', 401))).toBe('off');
+    expect(captureAiRouteOutcome(new CaptureAiError('FORBIDDEN', 403))).toBe('off');
     expect(captureAiRouteOutcome(new CaptureAiError('NETWORK', 0))).toBeNull();
     expect(captureAiRouteOutcome(new Error('x'))).toBeNull();
   });

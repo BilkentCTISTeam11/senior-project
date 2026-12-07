@@ -203,6 +203,82 @@ struct ProductCaptureBoxLock: Equatable {
   func used(live: ProductCaptureBox?, sizeConfirmed: Bool) -> ProductCaptureBox? { sizeConfirmed ? box : live }
 }
 
+// MARK: - OC-14 Finding B: the capture's front across ARKit sessions (walk mode)
+
+/// Where a locked box's front came from: the capture's first lock (`prior`) or the camera at the first box (`viewer`).
+enum ProductCaptureFrontSource: String {
+  case prior, viewer
+}
+
+/// OC-14 Finding B (docs/tasks/capture/OC-14-flow-fix-spec.md §3): whether a session keeps the capture's prior front. Only
+/// in walk mode, for a resume or an append (`segment > 0`) with a prior and the draft's world map (without a map the origin
+/// is the phone's start, so a centre check proves nothing). Then the lock waits until the tracking went `relocalizing` ->
+/// `normal` and a live box found after it lies within `maxCentreOffset` of the prior centre on the floor: `prior`; a box
+/// farther off, no relocalisation within `relocalisationTimeout` of the first live box, or no box after the relocalisation
+/// within `relocalisationTimeout` of it: `viewer`. Every other session is `viewer` from the start (today's behaviour).
+/// The prior's yaw is handed out only once `prior` is decided, so a `viewer` lock never takes it. Pure, host-tested.
+struct ProductCaptureFrontGate: Equatable {
+  /// Metres on the floor (an assumption: test 7's lock centres spread 0.26 m).
+  static let maxCentreOffset = 0.35
+  /// Seconds after the first live box (an assumption).
+  static let relocalisationTimeout: TimeInterval = 10
+
+  let prior: ProductCapturePriorBox?
+  private var relocalising = false
+  private(set) var relocalisedAt: TimeInterval?
+  private(set) var firstBoxAt: TimeInterval?
+  /// Nil while the lock waits.
+  private(set) var decided: ProductCaptureFrontSource?
+
+  init(prior: ProductCapturePriorBox?, walk: Bool, segment: Int, hasMap: Bool) {
+    let applies = walk && segment > 0 && hasMap && prior?.isValid == true
+    self.prior = applies ? prior : nil
+    decided = applies ? nil : .viewer
+  }
+
+  /// The tracking state at frame time `t` (`productCaptureTracking`'s words), and the timeout.
+  mutating func track(state: String, reason: String?, at t: TimeInterval) {
+    guard decided == nil else { return }
+    if reason == "relocalizing" { relocalising = true } else if state == "normal", relocalising, relocalisedAt == nil { relocalisedAt = t }
+    if relocalisedAt == nil, let first = firstBoxAt, t - first >= Self.relocalisationTimeout { decided = .viewer }
+    // No box after the relocalisation in time (Vision may find none again): the viewer's, so the lock never waits forever.
+    if let relocalised = relocalisedAt, t - relocalised >= Self.relocalisationTimeout { decided = .viewer }
+  }
+
+  /// The yaw a pass without a live box of its own keeps the front nearest: the prior's once `prior` is decided, else nil
+  /// (the viewer's).
+  var previousYaw: Double? { decided == .prior ? prior?.yaw : nil }
+
+  /// A live box found in the frame at `t`: the decision (nil while the lock waits).
+  @discardableResult
+  mutating func box(centre: [Double], at t: TimeInterval) -> ProductCaptureFrontSource? {
+    guard decided == nil, let prior, centre.count == 3 else { return decided }
+    if firstBoxAt == nil { firstBoxAt = t }
+    if let relocalised = relocalisedAt, t >= relocalised {
+      let dx = centre[0] - prior.centre[0], dz = centre[2] - prior.centre[2]
+      decided = (dx * dx + dz * dz).squareRoot() <= Self.maxCentreOffset ? .prior : .viewer
+    } else if relocalisedAt == nil, let first = firstBoxAt, t - first >= Self.relocalisationTimeout {
+      decided = .viewer
+    }
+    return decided
+  }
+
+  /// The front of a lock made from `box`: `prior` only when decided so and the box already has the prior's front (a lock
+  /// made before the decision, such as "Doğru" while the gate waits, keeps the viewer's).
+  func source(of box: ProductCaptureBox) -> ProductCaptureFrontSource {
+    decided == .prior && fronted(box) == box ? .prior : .viewer
+  }
+
+  /// Turn or "İkisi" mode chosen while it waits: the viewer's front.
+  mutating func decline() { if decided == nil { decided = .viewer } }
+
+  /// The live box with the prior's front once decided `prior` (`productCaptureFronted`); else as found.
+  func fronted(_ box: ProductCaptureBox) -> ProductCaptureBox {
+    guard decided == .prior, let prior else { return box }
+    return productCaptureFronted(box, previous: prior.yaw)
+  }
+}
+
 /// The handle nearest a touch within `handleRadius` (screen points); nil when none is that near.
 func productCaptureNearestHandle(_ touch: SIMD2<Double>, handles: [(axis: ProductCaptureMeasureAxis, point: SIMD2<Double>)],
                                  radius: Double = ProductCaptureMeasureLimits.handleRadius) -> ProductCaptureMeasureAxis? {

@@ -2595,6 +2595,129 @@ do {
   check(false, "recorder test threw \(error)")
 }
 
+// MARK: - OC-14 Finding B: the capture's front across ARKit sessions (walk mode)
+
+do {
+  // productCaptureFrontYaw with `previous` keeps the prior front (and says whether width and depth swap), whatever the viewer.
+  let rectangle = 0.3, prior = productCaptureWrap(0.3 + .pi / 2)
+  let centre = SIMD3(0.2, 0.48, -1.3)
+  // The camera 90° from the prior front (world +z of the centre): the viewer rule alone picks the rectangle's own yaw.
+  let viewerAt90 = centre + SIMD3(0, 0, 1.5)
+  let viewerFront = productCaptureFrontYaw(rectangle, centre: centre, viewer: viewerAt90, previous: nil)
+  let kept = productCaptureFrontYaw(rectangle, centre: centre, viewer: viewerAt90, previous: prior)
+  check(near(kept.yaw, prior) && kept.swapped, "previous keeps the prior front with the swap: \(kept)")
+  check(near(viewerFront.yaw, rectangle) && !viewerFront.swapped, "the viewer alone picks another front: \(viewerFront)")
+  let live = ProductCaptureBox(centre: [0.2, 0.48, -1.3], size: ProductCaptureSize(width: 0.5, depth: 0.8, height: 0.96), yaw: rectangle, floorY: 0)
+  let fronted = productCaptureFronted(live, previous: prior)
+  check(near(fronted.yaw, prior) && fronted.size == ProductCaptureSize(width: 0.8, depth: 0.5, height: 0.96) && fronted.centre == live.centre,
+        "fronted: the prior's yaw, width and depth swapped")
+  check(productCaptureFronted(fronted, previous: prior) == fronted, "a fronted box stays as it is")
+  // The three-miss declared box takes the prior's yaw when given one, the viewer's without.
+  let declared = ProductCaptureSize(width: 0.74, depth: 0.78, height: 0.96)
+  check(productCaptureDeclaredBox(seed: centre, floorY: 0, declared: declared, viewer: viewerAt90, previous: prior).map { near($0.yaw, prior) } == true,
+        "declared box with the prior's yaw")
+  check(productCaptureDeclaredBox(seed: centre, floorY: 0, declared: declared, viewer: viewerAt90).map { near($0.yaw, 0) } == true,
+        "declared box facing the viewer")
+
+  // The draft round trip: `priorBox` present, missing, malformed, and an append draft (whose prior is `appendBox`).
+  let options: [String: Any] = ["templateId": "armchair", "againstWall": false, "bottomVisible": false,
+                                "declared": ["width": 0.74, "depth": 0.78, "height": 0.96], "sizeConfirmed": true, "captureMode": "walk"]
+  guard var header = ProductCaptureHeader.fromOptions(options, captureId: "4b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b", createdAt: Date(timeIntervalSince1970: 0),
+                                                      deviceModel: "iPhone18,1") else { fatalError("FAIL: OC-14 header") }
+  let pose: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  let frame = ProductCaptureFrameRecord(index: 0, segment: 0, role: "view", target: "front", part: nil, imageWidth: 8, imageHeight: 6, highResolution: true,
+    depth: nil, maskWidth: nil, maskHeight: nil, intrinsics: [1, 1, 1, 1], transform: pose, light: nil, exposure: nil, sharpness: 1, timestamp: 0, auto: true).json
+  guard let bare = productCaptureDraft(header, frames: [frame], segments: 1), let bareResumed = productCaptureResume(bare) else { fatalError("FAIL: OC-14 bare draft") }
+  check(bare["priorBox"] == nil && bareResumed.header.priorBox == nil && productCapturePrior(bareResumed.header) == nil, "no lock yet: no priorBox")
+  header.priorBox = ProductCapturePriorBox(box: live)
+  guard let draft = productCaptureDraft(header, frames: [frame], segments: 1),
+    let data = try? JSONSerialization.data(withJSONObject: draft), let reread = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+    let resumed = productCaptureResume(reread) else { fatalError("FAIL: OC-14 draft round trip") }
+  check(resumed.header.priorBox == ProductCapturePriorBox(centre: [0.2, 0.48, -1.3], yaw: rectangle), "priorBox round trip")
+  check(productCapturePrior(resumed.header) == resumed.header.priorBox, "a resume's prior is its priorBox")
+  check(productCaptureManifest(header, frames: [frame])?["priorBox"] == nil, "the manifest never carries priorBox")
+  var malformed = reread; malformed["priorBox"] = ["centre": [0, 0], "yaw": 0]
+  check(productCaptureResume(malformed).map { $0.header.priorBox == nil } == true, "a malformed priorBox resumes with none")
+  var append = header; append.append = true
+  append.appendBox = ProductCaptureBox(centre: [0.25, 0.48, -1.2], size: declared, yaw: prior, floorY: 0).json
+  guard let appendDraft = productCaptureDraft(append, frames: [frame], segments: 2), let appendResumed = productCaptureResume(appendDraft) else {
+    fatalError("FAIL: OC-14 append draft")
+  }
+  check(productCapturePrior(appendResumed.header) == ProductCapturePriorBox(centre: [0.25, 0.48, -1.2], yaw: prior), "an append's prior is appendBox")
+
+  // The gate: walk, a resume with the map, relocalised, the centre within 0.35 m: `prior`.
+  let priorBox = ProductCapturePriorBox(centre: [0.2, 0.48, -1.3], yaw: prior)
+  var gate = ProductCaptureFrontGate(prior: priorBox, walk: true, segment: 1, hasMap: true)
+  check(gate.decided == nil && gate.previousYaw == nil, "the lock waits; no prior yaw before a decision")
+  gate.track(state: "limited", reason: "relocalizing", at: 1)
+  check(gate.box(centre: [0.3, 0.48, -1.2], at: 1.5) == nil, "a box before the relocalisation decides nothing")
+  gate.track(state: "normal", reason: nil, at: 2)
+  check(gate.previousYaw == nil, "relocalised but not yet checked: no prior yaw")
+  check(gate.box(centre: [0.4, 0.48, -1.1], at: 2.5) == .prior && gate.decided == .prior, "0.28 m off: prior")
+  check(gate.previousYaw == prior, "prior decided: Vision keeps the prior front")
+  check(gate.fronted(live) == fronted, "the live box takes the prior's front")
+  gate.track(state: "limited", reason: "excessive_motion", at: 20)
+  check(gate.decided == .prior, "a decision stands")
+  // Each failure gives the viewer: no map, the centre 0.5 m off, the relocalisation timeout.
+  check(ProductCaptureFrontGate(prior: priorBox, walk: true, segment: 1, hasMap: false).decided == .viewer, "no map: viewer")
+  var far = ProductCaptureFrontGate(prior: priorBox, walk: true, segment: 1, hasMap: true)
+  far.track(state: "limited", reason: "relocalizing", at: 1); far.track(state: "normal", reason: nil, at: 2)
+  check(far.box(centre: [0.7, 0.48, -1.3], at: 3) == .viewer && far.previousYaw == nil && far.fronted(live) == live, "0.5 m off: viewer")
+  // ...and the stand-in made then faces the viewer, never the prior.
+  check(productCaptureDeclaredBox(seed: centre, floorY: 0, declared: declared, viewer: viewerAt90, previous: far.previousYaw).map { near($0.yaw, 0) } == true,
+        "0.5 m off: the box's yaw is the viewer's")
+  // Relocalised, but no box after it within 10 s (Vision finds none again): viewer, the lock never waits forever.
+  var silent = ProductCaptureFrontGate(prior: priorBox, walk: true, segment: 1, hasMap: true)
+  silent.track(state: "limited", reason: "relocalizing", at: 0.5)
+  check(silent.box(centre: [0.2, 0.48, -1.3], at: 1) == nil, "a box before the relocalisation")
+  silent.track(state: "normal", reason: nil, at: 2)
+  silent.track(state: "normal", reason: nil, at: 11.9)
+  check(silent.decided == nil, "not yet 10 s after the relocalisation")
+  silent.track(state: "normal", reason: nil, at: 12)
+  check(silent.decided == .viewer, "no box 10 s after the relocalisation: viewer")
+  // A box (a tap's seed) from before the relocalisation, fed after it with its own time, decides nothing, even 0.0 m off.
+  var stale = ProductCaptureFrontGate(prior: priorBox, walk: true, segment: 1, hasMap: true)
+  stale.track(state: "limited", reason: "relocalizing", at: 1)
+  stale.track(state: "normal", reason: nil, at: 3)
+  check(stale.box(centre: [0.2, 0.48, -1.3], at: 2) == nil && stale.box(centre: [0.2, 0.48, -1.3], at: 2) == nil, "a pre-relocalisation box, fed late")
+  check(stale.decided == nil && stale.previousYaw == nil, "no prior from it")
+  stale.track(state: "normal", reason: nil, at: 13)
+  check(stale.decided == .viewer, "then the timeout: viewer")
+  var late = ProductCaptureFrontGate(prior: priorBox, walk: true, segment: 1, hasMap: true)
+  late.track(state: "limited", reason: "relocalizing", at: 0.5)
+  check(late.box(centre: [0.2, 0.48, -1.3], at: 1) == nil, "waiting for the relocalisation")
+  late.track(state: "limited", reason: "relocalizing", at: 10.9)
+  check(late.decided == nil, "not yet 10 s after the first box")
+  late.track(state: "limited", reason: "relocalizing", at: 11)
+  check(late.decided == .viewer, "no relocalisation 10 s after the first box: viewer")
+  late.track(state: "normal", reason: nil, at: 12)
+  check(late.decided == .viewer && late.previousYaw == nil, "a late relocalisation changes nothing")
+  // Turn and "İkisi" mode, a first session and no prior: always the viewer; a mode change while waiting declines.
+  for (walk, segment, box) in [(false, 1, Optional(priorBox)), (true, 0, Optional(priorBox)), (true, 1, nil)] as [(Bool, Int, ProductCapturePriorBox?)] {
+    check(ProductCaptureFrontGate(prior: box, walk: walk, segment: segment, hasMap: true).decided == .viewer, "viewer: walk \(walk) segment \(segment)")
+  }
+  var declined = ProductCaptureFrontGate(prior: priorBox, walk: true, segment: 1, hasMap: true)
+  declined.decline()
+  check(declined.decided == .viewer, "turn or both chosen while waiting: viewer")
+  // A lock's front: `prior` only once decided so and when the box already has the prior's front ("Doğru" made while the
+  // gate waited, or a box still facing the viewer, keeps `viewer`).
+  check(gate.source(of: fronted) == .prior && gate.source(of: live) == .viewer, "the lock's front: prior only with the prior's front")
+  check(far.source(of: fronted) == .viewer && declined.source(of: fronted) == .viewer, "a viewer gate: viewer")
+  // A resume without the draft's map drops the earlier world's priorBox; with the map, a first session or an append keeps it.
+  check(productCaptureSessionPriorBox(priorBox, segment: 1, hasMap: false, append: false) == nil, "no map: the old prior goes")
+  check(productCaptureSessionPriorBox(priorBox, segment: 1, hasMap: true, append: false) == priorBox, "with the map: kept")
+  check(productCaptureSessionPriorBox(priorBox, segment: 0, hasMap: false, append: false) == priorBox, "a first session: kept")
+  check(productCaptureSessionPriorBox(priorBox, segment: 2, hasMap: false, append: true) == priorBox, "an append: its own rule")
+  // The first lock becomes the prior only while every stored still is of this session, never in an append.
+  let seg0: [String: Any] = ["index": 0, "segment": 0], seg1: [String: Any] = ["index": 1, "segment": 1]
+  check(productCaptureMayKeepPrior(frames: [], segment: 0, append: false), "no still yet: the first lock is the prior")
+  check(productCaptureMayKeepPrior(frames: [seg0], segment: 0, append: false), "stills of this session: yes")
+  check(!productCaptureMayKeepPrior(frames: [seg0], segment: 1, append: false), "an older draft resumed: a later world's lock is not the prior")
+  check(!productCaptureMayKeepPrior(frames: [seg0, seg1], segment: 1, append: false), "stills of an earlier world: no")
+  check(!productCaptureMayKeepPrior(frames: [], segment: 0, append: true), "an append never writes it")
+  check(ProductDiagnosticsVocabulary.schema["frontSource"] != nil, "the diagnostics take frontSource")
+}
+
 print("ProductCaptureMathTests: OK")
   }
 }

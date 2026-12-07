@@ -102,6 +102,44 @@ struct ProductCaptureBox: Equatable {
   var json: [String: Any] { ["centre": centre, "size": size.json, "yaw": yaw, "floorY": floorY] }
 }
 
+/// OC-14 Finding B (docs/tasks/capture/OC-14-flow-fix-spec.md §3): the capture's first confirmed lock, its centre and yaw
+/// (its front), kept in the draft only (`priorBox`) so a walk-mode resume or append relocalised into the draft's map can keep
+/// the same front. Read from a `{centre, yaw}` object (a manifest `box`, such as an append's `appendBox`, has both).
+struct ProductCapturePriorBox: Equatable {
+  let centre: [Double]
+  let yaw: Double
+  var isValid: Bool { centre.count == 3 && centre.allSatisfy { $0.isFinite } && yaw.isFinite }
+  var json: [String: Any] { ["centre": centre, "yaw": yaw] }
+
+  init(centre: [Double], yaw: Double) { self.centre = centre; self.yaw = yaw }
+  init(box: ProductCaptureBox) { self.init(centre: box.centre, yaw: box.yaw) }
+  /// Nil unless `value` is an object with a 3-number `centre` and a number `yaw`, all finite.
+  init?(json value: Any?) {
+    guard let json = value as? [String: Any], let centre = (json["centre"] as? [NSNumber])?.map({ $0.doubleValue }),
+      let yaw = (json["yaw"] as? NSNumber)?.doubleValue else { return nil }
+    self.init(centre: centre, yaw: yaw)
+    guard isValid else { return nil }
+  }
+}
+
+/// OC-14 Finding B: the front a resumed session may keep: an append's finished box (`appendBox`; the first lock's front once
+/// every session keeps it), else the draft's `priorBox`; nil without one.
+func productCapturePrior(_ header: ProductCaptureHeader) -> ProductCapturePriorBox? {
+  header.append ? ProductCapturePriorBox(json: header.appendBox) : header.priorBox
+}
+
+/// OC-14 review: a resume (`segment > 0`) without the draft's world map runs in a new world, whose map then replaces the
+/// saved one: the earlier world's `priorBox` goes (an append's prior is its `appendBox`, whose gate needs the map anyway).
+func productCaptureSessionPriorBox(_ prior: ProductCapturePriorBox?, segment: Int, hasMap: Bool, append: Bool) -> ProductCapturePriorBox? {
+  segment > 0 && !hasMap && !append ? nil : prior
+}
+
+/// OC-14 review: a lock may become the capture's `priorBox` only outside an append and while every stored still is of this
+/// session (`segment`): a lock in a later world (an older draft without one, a resume) is not the capture's first front.
+func productCaptureMayKeepPrior(frames: [[String: Any]], segment: Int, append: Bool) -> Bool {
+  !append && frames.allSatisfy { ($0["segment"] as? Int) == segment }
+}
+
 /// OC-12 P2.3: the header with JS's full current list of dropped sides (repeats removed, order kept) in place of the old
 /// one; `[]` clears it (the manifest and the draft then leave the key out). Nil for a word that is not a side.
 func productCaptureReplacingDropped(_ header: ProductCaptureHeader, with sides: [String]) -> ProductCaptureHeader? {
@@ -155,6 +193,9 @@ struct ProductCaptureHeader {
   /// alamadık"): not shot as asked, not against a wall (never in `declaredUnseen`), the server estimates them. The
   /// manifest's optional `droppedRequests` (absent when empty); the draft keeps it for a resume.
   var droppedRequests: [String] = []
+  /// OC-14 Finding B: the capture's first confirmed lock (`ProductCapturePriorBox`), written once; the draft's `priorBox`
+  /// (never the manifest's).
+  var priorBox: ProductCapturePriorBox?
 
   var isValid: Bool {
     productDepthCaptureId(captureId) == captureId && ProductCaptureVocabulary.templates.contains(templateId)
@@ -167,6 +208,7 @@ struct ProductCaptureHeader {
       && Set(notShot).count == notShot.count && notShot.allSatisfy { ProductCaptureVocabulary.plannedTargets.contains($0) }
       && ProductCaptureTurnMode(rawValue: captureMode) != nil
       && Set(droppedRequests).count == droppedRequests.count && droppedRequests.allSatisfy { ProductCaptureVocabulary.sides.contains($0) }
+      && (priorBox?.isValid ?? true)
   }
 
   /// The form's answers from the bridge's options (JS `startGuidedProductCapture`); nil when any of them is malformed.
@@ -380,6 +422,8 @@ func productCaptureDraft(_ header: ProductCaptureHeader, frames: [[String: Any]]
   // finished capture's box (wave 1 Code Review) for its manifest.
   if header.append { draft["append"] = true; draft["appendBox"] = header.appendBox.map { $0 as Any } ?? NSNull() }
   if !header.droppedRequests.isEmpty { draft["droppedRequests"] = header.droppedRequests }
+  // OC-14 Finding B: the first lock's front, draft only (absent before a lock).
+  if let prior = header.priorBox { draft["priorBox"] = prior.json }
   return JSONSerialization.isValidJSONObject(draft) ? draft : nil
 }
 
@@ -408,6 +452,8 @@ func productCaptureResume(_ draft: [String: Any]) -> (header: ProductCaptureHead
     guard let json = appendBox as? [String: Any], productCaptureBoxFromJSON(json) != nil else { return nil }
     header.appendBox = json
   }
+  // OC-14 Finding B: the first lock's front; a missing or malformed one is none (the session then takes the viewer's).
+  header.priorBox = ProductCapturePriorBox(json: draft["priorBox"])
   // `fromOptions` already read the confirmation flags and the unseen sides the draft holds.
   guard header.isValid, productCaptureDraft(header, frames: frames, segments: segments) != nil else { return nil }
   return (header, frames, segments)

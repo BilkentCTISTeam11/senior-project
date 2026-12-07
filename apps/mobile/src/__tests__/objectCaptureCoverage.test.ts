@@ -1,6 +1,6 @@
 import {
   coverage, MAX_STILLS, MIN_VIEW_STILLS, nextRequest, notShotTargetsOf, poseFromTransform, requestStep, requestTarget, requiredSides, sidesOfStill,
-  sizeConsistent, stillCounts, type CoverageOptions, type CoverageStill,
+  sizeConsistent, stillCounts, stillLabel, type CoverageOptions, type CoverageStill,
 } from '../objectCapture/coverage';
 import { MIN_SHARPNESS } from '../objectCapture/guidance';
 import { stepDistance, templateRoles } from '../objectCapture/shotPlan';
@@ -175,5 +175,37 @@ describe('poseFromTransform', () => {
     expect(poseFromTransform(camera(0, 1.9, -1), box)!.elevation).toBeCloseTo(90, 9);
     expect(poseFromTransform([1, 2], box)).toBeNull();
     expect(poseFromTransform(camera(0, 0.5, -1), box)).toBeNull();
+  });
+});
+
+describe('OC-14 Finding A: aiLeftRight (walk mode ignores the AI\'s left/right)', () => {
+  it('ignored: an AI right 0.85 at azimuth -90 counts as the left only, and the phone\'s left is the label', () => {
+    const s = still(-90, 10, { aiFace: { face: 'right', confidence: 0.85 } });
+    expect(sidesOfStill(s, false, 'ignored')).toEqual(['left']);
+    expect(stillLabel(s, 'ignored')).toEqual({ face: 'left', confidence: null, source: 'phone' });
+    expect(coverage([s], { ...ARMCHAIR, aiLeftRight: 'ignored' }).sidesSeen).toEqual(['left']);
+    // The default (trusted): today's rule, the sure AI side added to the geometry's.
+    expect(sidesOfStill(s, false)).toEqual(['right', 'left']);
+    expect(stillLabel(s)).toEqual({ face: 'right', confidence: 0.85, source: 'ai' });
+    expect(coverage([s], ARMCHAIR).sidesSeen).toEqual(['right', 'left']);
+  });
+
+  it('ignored: an AI left 0.85 with no pose counts for no side; the label is the stored face, else unknown', () => {
+    const bare = still(0, 0, { pose: null, aiFace: { face: 'left', confidence: 0.85 } });
+    expect(sidesOfStill(bare, false, 'ignored')).toEqual([]);
+    expect(stillLabel(bare, 'ignored')).toEqual({ face: 'unknown', confidence: null, source: 'unknown' });
+    const stored = still(0, 0, { pose: null, aiFace: { face: 'left', confidence: 0.85 }, storedFace: 'front', azimuthKnown: false });
+    expect(stillLabel(stored, 'ignored')).toEqual({ face: 'front', confidence: null, source: 'phone' });
+    expect(sidesOfStill(stored, false, 'ignored')).toEqual(['front']);
+    // Trusted: the AI's left counts alone, as before.
+    expect(sidesOfStill(bare, false)).toEqual(['left']);
+  });
+
+  it('ignored: an AI back 0.9 still adds the back; the AI\'s front, top and bottom keep their rule', () => {
+    expect(sidesOfStill(still(-90, 10, { aiFace: { face: 'back', confidence: 0.9 } }), false, 'ignored')).toEqual(['back', 'left']);
+    expect(stillLabel(still(-90, 10, { aiFace: { face: 'back', confidence: 0.9 } }), 'ignored').face).toBe('back');
+    expect(sidesOfStill(still(0, 0, { pose: null, aiFace: { face: 'top', confidence: 0.7 } }), false, 'ignored')).toEqual(['top']);
+    expect(sidesOfStill(still(0, 0, { pose: null, aiFace: { face: 'bottom', confidence: 0.7 } }), true, 'ignored')).toEqual(['bottom']);
+    expect(sidesOfStill(still(90, 10, { aiFace: { face: 'front', confidence: 0.85 } }), false, 'ignored')).toEqual(['front', 'right']);
   });
 });

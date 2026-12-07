@@ -465,7 +465,11 @@ export function GuidedCaptureScreen() {
       // A prepared append whose draft does not read back is not a missing AR map: its own code, the generic line.
       if (!draft) throw Object.assign(new Error('DRAFT_UNREADABLE'), { code: 'DRAFT_UNREADABLE' });
       const left = PRODUCT_CAPTURE_MAX_FRAMES - (measuredFacts?.frameCount ?? draft.frames.length);
-      const running = failed ? failedAppendRunning(draft, Math.max(1, Math.min(FAILED_APPEND_STILLS, left))) : draftRunning(draft);
+      // OC-14 §4: the card's append asks the card's side (the controller asks it in walk mode only).
+      const asked = !failed && skeleton?.stage === 'done' ? singleRequest(skeleton) : null;
+      const single = draftRunning(draft);
+      const running = failed ? failedAppendRunning(draft, Math.max(1, Math.min(FAILED_APPEND_STILLS, left)))
+        : asked?.kind === 'photo' ? { ...single, start: { ...single.start, appendSide: asked.side } } : single;
       void run(running, (options) => resumeGuidedCapture(ownerKey, captureId, options), captureId);
     } catch (failure) {
       if (mounted.current) setSkeletonError(appendFailureMessage(failure));

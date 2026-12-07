@@ -43,7 +43,14 @@ export type SignalTurn = {
   /** Flow v3 review follow-up: lost because half a turn away fit as well (absent from an older host: false). */
   ambiguous?: boolean;
 };
-export type SignalBox = { centre: [number, number, number]; size: ProductCaptureSize; yaw: number; floorY: number; source: 'depth' | 'declared' | 'confirmed' };
+export type SignalBox = {
+  centre: [number, number, number]; size: ProductCaptureSize; yaw: number; floorY: number; source: 'depth' | 'declared' | 'confirmed';
+  /**
+   * OC-14 Finding B: on the locked box, where its front came from: `prior` (a walk-mode resume or append relocalised into
+   * the draft's map kept the capture's first front) or `viewer` (turned to the camera); absent from an older host.
+   */
+  frontSource?: 'prior' | 'viewer';
+};
 
 export type CaptureSignals = {
   tracking: TrackingState;
@@ -330,7 +337,8 @@ function boxOf(value: unknown): SignalBox | null {
   if (!boxValue || !centre || !size || ![size.width, size.depth, size.height, boxValue.yaw, boxValue.floorY].every(isFiniteNumber)) return null;
   return { centre: [...centre] as [number, number, number], size: { width: size.width as number, depth: size.depth as number, height: size.height as number },
     yaw: boxValue.yaw as number, floorY: boxValue.floorY as number,
-    source: boxValue.source === 'declared' || boxValue.source === 'confirmed' ? boxValue.source as 'declared' | 'confirmed' : 'depth' as const };
+    source: boxValue.source === 'declared' || boxValue.source === 'confirmed' ? boxValue.source as 'declared' | 'confirmed' : 'depth' as const,
+    ...(boxValue.frontSource === 'prior' || boxValue.frontSource === 'viewer' ? { frontSource: boxValue.frontSource } : {}) };
 }
 
 export function parseSignals(value: unknown): CaptureSignals | null {

@@ -523,6 +523,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private var floorY: Double?
   private var floorClassified = false
   private var seed: SIMD3<Double>?
+  /// OC-14 review: the frame time of the tap that set `seed` (a tap does not wait for the relocalisation, so a seed from
+  /// before it is never compared with the map-frame prior).
+  private var seedAt: TimeInterval = 0
   /// §22.3 (W1.7): the throttle of the live turn alignments' diagnostics line.
   private var turnLiveLog = ProductCaptureTurnLiveLog()
   /// The live box; any new one drops the band heights of the last depth box (`boxLines`, set again with a depth box).
@@ -532,6 +535,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private var boxSource: String?
   /// Device test 2: the box frozen at "Doğru" (ProductCaptureMeasure.swift `ProductCaptureBoxLock`); `box` stays the live one.
   private var boxLock = ProductCaptureBoxLock()
+  /// OC-14 Finding B: whether this session keeps the capture's prior front (walk mode, a resume or an append relocalised
+  /// into the draft's map); the lock waits for its decision.
+  private var frontGate: ProductCaptureFrontGate
+  /// OC-14 review: the front of the lock as it was made (sent with the locked box in the signals).
+  private var lockFront: ProductCaptureFrontSource = .viewer
   /// OC-12 §21.3: the start choice (JS's "Etrafında dolaşacağım" / "Ürünü çevireceğim" / "İkisi", the default) and the
   /// product's tracked turn (ProductCaptureTurn.swift). `turnGeneration` counts new world frames and mode changes, so a
   /// result made for an older one is dropped.
@@ -584,13 +592,18 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
        frames: [[String: Any]] = [], worldMap: ARWorldMap? = nil, diagnostics: ProductDepthDiagnostics? = nil,
        recorder: ProductDepthRecorder? = nil,
        onEvent: @escaping (String, [String: Any]) -> Void, completion: @escaping (ProductDepthOutcome) -> Void) {
-    self.labels = labels; self.header = header; self.store = store; self.folder = folder; self.segment = segment
+    // OC-14 review: a resume without the draft's world map drops the earlier world's priorBox.
+    var session = header
+    session.priorBox = productCaptureSessionPriorBox(header.priorBox, segment: segment, hasMap: worldMap != nil, append: header.append)
+    self.labels = labels; self.header = session; self.store = store; self.folder = folder; self.segment = segment
     self.recorder = recorder
     self.frames = frames; self.worldMap = worldMap; self.hasDraft = segment > 0; self.diagnostics = diagnostics; self.onEvent = onEvent
     self.completion = completion; self.formUnseen = header.declaredUnseen
     // Flow v3 review (finding 7): a resumed draft keeps the vendor's start choice; its stills' epochs are past.
     self.turnMode = ProductCaptureTurnMode(rawValue: header.captureMode) ?? .both
     self.turnEpochs = ProductCaptureTurnEpochs(frames: frames)
+    self.frontGate = ProductCaptureFrontGate(prior: productCapturePrior(session), walk: header.captureMode == ProductCaptureTurnMode.walk.rawValue,
+                                             segment: segment, hasMap: worldMap != nil)
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -873,6 +886,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     // Device test 2: a new world frame: the locked box goes; the first box found in it is locked with the confirmed size.
     boxLock.clear()
     clearTurn()
+    // OC-14 Finding B: without the draft's map the old world's first lock says nothing here; with it the gate runs again.
+    if worldMap == nil { header.priorBox = nil }
+    frontGate = ProductCaptureFrontGate(prior: productCapturePrior(header), walk: turnMode == .walk, segment: segment, hasMap: worldMap != nil)
     // §20.1: lines not yet confirmed are measured again in the new world frame; a confirmed size stays.
     stopMeasuring()
     log("retry", ["segment": segment, "frameCount": frames.count])
@@ -918,6 +934,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     let restart = next.tracks != turnMode.tracks
     turnMode = next
     if restart { clearTurn() }
+    // OC-14 Finding B: the prior front is kept in walk mode only.
+    if next != .walk { updateGate { $0.decline() } }
     // Flow v3 review (findings 2, 7): the manifest's `captureMode`, kept in the draft for a resume.
     header.captureMode = next.rawValue
     persistDraftIfStored()
@@ -1221,6 +1239,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       return
     }
     seed = productCaptureVector(hit.worldTransform)
+    seedAt = sceneView.session.currentFrame?.timestamp ?? lastSignalAt
     // A new product: its box is found again, with its front towards the camera. §20.1: lines not yet confirmed are
     // measured again; a confirmed size stays (a tap after an interruption finds the same product).
     box = nil; boxSource = nil; placement = nil; placementAt = nil; visionMisses = 0; lastDepthSize = nil
@@ -1272,22 +1291,56 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
 
   /// A confirmed size without a lock locks the first live box (a resumed draft, after a retry or a new tap).
   private func lockIfConfirmed() {
+    // OC-14 Finding B: the lock waits for the front gate (relocalisation and centre check, or its timeout).
+    guard frontGate.decided != nil else { return }
     let relock = boxLock.box != nil
     guard header.sizeConfirmed, boxLock.follow(live: box, confirmed: header.declared, declared: boxSource == "declared"),
       let locked = boxLock.box else { return }
     // Flow v3 review round 2 (finding 7): a lock on the typed-size stand-in moves to the first depth box; the pivot moved,
     // so the turn starts again from a new reference (a new epoch once a still used the old one).
     if relock { clearTurn() }
+    lockFront = frontGate.source(of: locked)
     logLock(locked)
+    keepPrior(locked)
   }
 
   private func logLock(_ locked: ProductCaptureBox) {
     var json = locked.json
     json["source"] = "confirmed"
-    record("boxLock", ["box": json])
+    // OC-14 Finding B: where the lock's front came from.
+    let front = lockFront.rawValue
+    record("boxLock", ["box": json, "frontSource": front])
     log("measure", ["measureAction": "lock", "boxWidth": locked.size.width, "boxDepth": locked.size.depth, "boxHeight": locked.size.height,
                     "lockCentreX": locked.centre[0], "lockCentreZ": locked.centre[2], "yaw": locked.yaw, "floorY": locked.floorY,
-                    "boxSource": "confirmed"])
+                    "boxSource": "confirmed", "frontSource": front])
+  }
+
+  /// OC-14 Finding B: the capture's first confirmed lock (its centre and front) into the draft's `priorBox`, once; never in
+  /// an append session (its prior is the finished capture's `appendBox`).
+  private func keepPrior(_ locked: ProductCaptureBox) {
+    guard header.priorBox == nil, productCaptureMayKeepPrior(frames: frames, segment: segment, append: header.append) else { return }
+    header.priorBox = ProductCapturePriorBox(box: locked)
+    persistDraftIfStored()
+  }
+
+  /// OC-14 Finding B: a live box found in the frame at `t` goes through the front gate; once it says `prior`, the box takes
+  /// the prior's front (with the width and the depth swapped on a quarter turn).
+  private func gatedFront(_ found: ProductCaptureBox, at t: TimeInterval) -> ProductCaptureBox {
+    decideFront(centre: found.centre, at: t)
+    return frontGate.fronted(found)
+  }
+
+  /// OC-14 Finding B: the gate hears of a live box's centre (found in the frame at `t`).
+  private func decideFront(centre: [Double], at t: TimeInterval) {
+    updateGate { _ = $0.box(centre: centre, at: t) }
+  }
+
+  /// OC-14 review: a change of the gate; its decision (a box, the timeout or a mode change) is recorded once.
+  private func updateGate(_ change: (inout ProductCaptureFrontGate) -> Void) {
+    let before = frontGate.decided
+    change(&frontGate)
+    guard before == nil, let decided = frontGate.decided else { return }
+    record("frontGate", ["frontSource": decided.rawValue, "relocalised": frontGate.relocalisedAt != nil])
   }
 
   private func startMeasuring(_ found: ProductCaptureBox) {
@@ -1332,7 +1385,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     clearTurn()
     stopMeasuring()
     log("measure", ["measureAction": "confirm", "confirmedWidth": lengths.width, "confirmedDepth": lengths.depth, "confirmedHeight": lengths.height])
-    if let locked = boxLock.box { logLock(locked) }
+    if let locked = boxLock.box { lockFront = frontGate.source(of: locked); logLock(locked); keepPrior(locked) }
     persistDraftIfStored()
     onEvent("onProductCaptureAction", ["action": "sizeConfirmed", "size": lengths.json])
   }
@@ -1567,6 +1620,10 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     // A frame means the session runs again (back from the background without an interruption-ended call).
     if interrupted { sessionResumed() }
     let now = frame.timestamp
+    // OC-14 Finding B: the relocalisation (`relocalizing` -> `normal`) and the gate's timeouts, every frame (a short
+    // relocalisation can fall between two signals).
+    let gateTracking = productCaptureTracking(frame.camera.trackingState)
+    updateGate { $0.track(state: gateTracking.state, reason: gateTracking.reason, at: now) }
     // OC-12 P2.5: at most 2 Hz; with a product picked the frame is the Vision pass's (its mask, box and turn), before it
     // (nothing to mask) the frame alone. A pass that cannot start now leaves the frame for the next one that does.
     let visionDue = now - lastVisionAt >= ProductCaptureCadence.visionInterval && !visionBusy && (seed != nil || box != nil)
@@ -1586,8 +1643,15 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     let forward = SIMD3(-Double(frame.camera.transform.columns.2.x), -Double(frame.camera.transform.columns.2.y),
                         -Double(frame.camera.transform.columns.2.z))
     if box == nil, visionMisses >= 3, let seed, let floorY, let declared = header.declared {
-      box = productCaptureDeclaredBox(seed: seed, floorY: floorY, declared: declared, viewer: camera)
+      // OC-14 Finding B: the gate decides on the stand-in's centre first; the stand-in then takes the prior's front only
+      // with `prior`.
+      decideFront(centre: [seed.x, floorY + declared.height / 2, seed.z], at: seedAt)
+      box = productCaptureDeclaredBox(seed: seed, floorY: floorY, declared: declared, viewer: camera, previous: frontGate.previousYaw)
       boxSource = box == nil ? nil : "declared"
+    } else if boxSource == "declared", frontGate.decided == nil, let standIn = box {
+      // OC-14 review: a stand-in made while the gate waits reaches it too; with `prior` it takes the prior's front.
+      decideFront(centre: standIn.centre, at: seedAt)
+      if let yaw = frontGate.previousYaw { box = ProductCaptureBox(centre: standIn.centre, size: standIn.size, yaw: yaw, floorY: standIn.floorY) }
     }
     // §20.1: the first box after the tap puts the measure lines up (unless the size is confirmed already).
     if let found = box, !measuring, !header.sizeConfirmed, seed != nil { startMeasuring(found) }
@@ -1630,6 +1694,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     if let box = usedBox {
       var json = box.json
       json["source"] = header.sizeConfirmed ? "confirmed" : boxSource ?? "depth"
+      // OC-14 Finding B: the locked box says where its front came from (JS keeps the earlier labels with `viewer`).
+      if header.sizeConfirmed, boxLock.box != nil { json["frontSource"] = lockFront.rawValue }
       signals["box"] = json
       if let pose = productCapturePose(camera: camera, box: box) {
         signals["pose"] = ["azimuth": pose.azimuth, "elevation": pose.elevation, "distance": pose.distance]
@@ -1681,7 +1747,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       depth: depth, depthIntrinsics: depth.map { productDepthIntrinsics(frame.camera.intrinsics, from: imageSize, to: $0.width, $0.height) } ?? [],
       transform: productDepthColumnMajor(frame.camera.transform), camera: productCaptureVector(frame.camera.transform),
       // Device test 2: Vision looks for the product at the locked box's centre once there is one (the live box's before).
-      target: (usedBox ?? box).map(productCaptureBoxCentre) ?? seed, floorY: floorY, previousYaw: box?.yaw, seed: seed, declared: header.declared,
+      target: (usedBox ?? box).map(productCaptureBoxCentre) ?? seed, floorY: floorY, previousYaw: box?.yaw ?? frontGate.previousYaw, seed: seed,
+      declared: header.declared,
       turn: turnInput.flatMap { $0.tracker.hasReference ? $0 : nil }, wallBox: header.sizeConfirmed ? referenceBox : nil)
     input.record = record
     visionBusy = true
@@ -1798,10 +1865,14 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     // OC-12 P2.3: the wall verdict only counts against a locked box (a "Yeniden ölç" starts it again).
     if !header.sizeConfirmed { wallVote = ProductCaptureWallVote() }
     else if wallVote.add(result.wallBehind), let wall = wallVote.stable { log("box", ["wallBehind": wall]) }
-    if let found = result.box {
+    // OC-14 review: a box from a pass made before a retry, a tap, "Doğru" or a mode change (an older generation) is
+    // dropped: it may belong to another world frame and must not feed the front gate.
+    if let live = result.box, generation == turnGeneration {
+      // OC-14 Finding B: the front gate decides on the box (and gives it the prior's front once it says `prior`).
+      let found = gatedFront(live, at: timestamp)
       box = found; boxLines = result.lines; boxSource = "depth"; visionMisses = 0; lastDepthSize = found.size
       followBox(found)
-    } else if box == nil { visionMisses += 1 }
+    } else if result.box == nil, box == nil { visionMisses += 1 }
     guard diagnostics != nil else { return }
     var vision: [String: Any] = ["label": result.label, "tracking": lastTracking.state, "visionMisses": visionMisses, "seedSet": seed != nil,
                                  "floorFound": floorY != nil, "floorClassified": floorClassified]

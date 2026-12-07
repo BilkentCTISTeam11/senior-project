@@ -27,6 +27,9 @@ const routeKey = (ownerKey: string) => `${ROUTE_KEY}:${API_URL.replace(/\/$/, ''
 export function captureAiRouteOutcome(error: unknown | null): 'on' | 'off' | null {
   if (error === null) return 'on';
   if (!(error instanceof CaptureAiError)) return null;
+  // OC-14 Finding D: AI_BUDGET is thrown after the allow-list gate (the route answered this account): the recorder stays on
+  // (the controller still turns the AI off for the capture). 401/403/404 keep turning it off.
+  if (error.code === 'AI_BUDGET' && error.status !== 401 && error.status !== 403 && error.status !== 404) return 'on';
   if (aiTurnedOff(error)) return 'off';
   // Review I1: 'on' only for a 200 (an unreadable answer) or a code the route gives only after its allow-list check. A bare
   // 429, 5xx or 413 (a proxy, the throttler or the body limit can answer before the gate) and HTTP_ERROR say nothing.

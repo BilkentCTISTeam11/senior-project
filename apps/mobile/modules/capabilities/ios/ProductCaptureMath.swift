@@ -85,6 +85,15 @@ func productCaptureFrontYaw(_ yaw: Double, centre: SIMD3<Double>, viewer: SIMD3<
   return candidates.max { simd_dot(SIMD2(sin($0.yaw), cos($0.yaw)), toViewer) < simd_dot(SIMD2(sin($1.yaw), cos($1.yaw)), toViewer) }!
 }
 
+/// OC-14 Finding B: the same rectangle with the front of its four yaws nearest `previous` (`productCaptureFrontYaw`), the
+/// width and the depth swapped with a quarter turn. A box already fronted so comes back unchanged.
+func productCaptureFronted(_ box: ProductCaptureBox, previous: Double) -> ProductCaptureBox {
+  guard box.centre.count == 3 else { return box }
+  let front = productCaptureFrontYaw(box.yaw, centre: SIMD3(box.centre[0], box.centre[1], box.centre[2]), viewer: nil, previous: previous)
+  let size = front.swapped ? ProductCaptureSize(width: box.size.depth, depth: box.size.width, height: box.size.height) : box.size
+  return ProductCaptureBox(centre: box.centre, size: size, yaw: front.yaw, floorY: box.floorY)
+}
+
 /// The product's box from its points: those more than `floorClearance` above `floorY`; the footprint's turn is the
 /// least-area rectangle seen from above (1° steps over 90°, percentile extents of all the points pooled), the height runs
 /// from the floor to the points' 98th percentile. The front faces `viewer` on the first estimate and stays nearest
@@ -294,8 +303,10 @@ func productCaptureNearSeedEdges(_ edges: [SIMD3<Double>], centre: SIMD2<Double>
 
 /// A box of the declared size standing on the floor at `seed` (the tapped point), its front towards `viewer`: the box
 /// when the product's depth is too weak (chrome, glass, black) but its size was typed.
-func productCaptureDeclaredBox(seed: SIMD3<Double>, floorY: Double, declared: ProductCaptureSize, viewer: SIMD3<Double>) -> ProductCaptureBox? {
-  let yaw = atan2(viewer.x - seed.x, viewer.z - seed.z)
+/// OC-14 Finding B: with `previous` (the capture's prior front, walk mode) the front takes that yaw instead of the viewer's.
+func productCaptureDeclaredBox(seed: SIMD3<Double>, floorY: Double, declared: ProductCaptureSize, viewer: SIMD3<Double>,
+                               previous: Double? = nil) -> ProductCaptureBox? {
+  let yaw = previous ?? atan2(viewer.x - seed.x, viewer.z - seed.z)
   let box = ProductCaptureBox(centre: [seed.x, floorY + declared.height / 2, seed.z], size: declared, yaw: yaw, floorY: floorY)
   return box.isValid ? box : nil
 }

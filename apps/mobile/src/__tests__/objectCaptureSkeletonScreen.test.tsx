@@ -367,6 +367,27 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     expect(native.prepareProductDepthAppend).toHaveBeenCalledWith('vendor-user-1', CAPTURE_ID);
   });
 
+  it('OC-14 §4: the one request\'s append starts with the card\'s side (appendSide)', async () => {
+    const native = nativeModule(true, true);
+    native.readProductDepthCaptureDraft.mockResolvedValue(JSON.stringify({ ...JSON.parse(MANIFEST), status: 'draft', segments: 1 }));
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    serve(() => answer(200, RESULT));
+    const started: GuidedStart[] = [];
+    const spy = jest.spyOn(GuidedControllerModule, 'GuidedController').mockImplementation(((start: GuidedStart, deps: GuidedControllerDeps) => {
+      started.push(start);
+      return new RealController(start, deps);
+    }) as never);
+    const screen = await wrap();
+    await startConfirmed(screen);
+    await waitFor(() => expect(screen.getByTestId('skeleton-request-action')).toBeTruthy());
+    native.startProductDepthCapture.mockResolvedValueOnce({ status: 'paused', captureId: CAPTURE_ID, frameCount: 4, endReason: 'paused' } as never);
+    await fireEvent.press(screen.getByTestId('skeleton-request-action'));
+    await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID, diagnostics: true }));
+    expect(started.at(-1)!.appendSide).toBe('right');
+    expect(started.at(-1)!.appendStills).toBeUndefined();
+    spy.mockRestore();
+  });
+
   /** A finished, measured capture whose one photo request ran an append that ended with `end` (a result or a rejection). */
   const appendEnding = async (end: { resolve: unknown } | { reject: unknown }, listed: unknown[] = []) => {
     const native = nativeModule(true, true);

@@ -116,6 +116,8 @@ enum ProductDiagnosticsVocabulary {
     "targetDistance": .number, "why": .word(["opening", "missing_side", "missing_part", "more_views", "retake", "ai"]),
     "yaw": .number, "liveWidth": .number, "liveDepth": .number, "liveHeight": .number, "liveCentreX": .number, "liveCentreZ": .number,
     "lockCentreX": .number, "lockCentreZ": .number,
+    // OC-14 Finding B: the lock's front, kept from the capture's first lock or turned to the camera.
+    "frontSource": .word(["prior", "viewer"]),
     // OC-12 §21.3: the start choice and, per still, the product's turn (its yaw in degrees, the RMS in m, the inlier share,
     // the iterations, accepted).
     "turnMode": .word(["walk", "turn", "both"]), "turnYaw": .number, "turnRms": .number, "turnInliers": .number,

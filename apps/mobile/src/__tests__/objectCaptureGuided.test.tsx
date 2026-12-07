@@ -18,8 +18,10 @@ import {
 } from '../objectCapture/guidedController';
 import { currentStep, markDone, markNotShot, NO_PROGRESS, notShotTargets, progressCounts, progressFromDraft } from '../objectCapture/guidedPlan';
 import { fakeXhr, type FakeXhrRegistry } from '../test-utils/fakeXhr';
-import { HOLD_MS, PROMPT_KEYS, STORED_PAUSE_MS, type CaptureSignals } from '../objectCapture/guidance';
-import { materialParts, shotPlan } from '../objectCapture/shotPlan';
+import { HOLD_MS, PROMPT_KEYS, STORED_PAUSE_MS, type CaptureSignals, type SignalBox, type TurnMode } from '../objectCapture/guidance';
+import { materialParts, shotPlan, stepDistance } from '../objectCapture/shotPlan';
+import { poseFromPosition, requestStep, type CoverageRequest } from '../objectCapture/coverage';
+import type { ResumedStill } from '../objectCapture/guidedController';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, Redirect: jest.fn(() => null) }));
@@ -988,6 +990,240 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
       expect(guidedCaptureErrorMessage({ code: 'NEW_CODE' })).toBe("Çekim açılamadı (NEW_CODE). Tekrar dene'ye bas.");
       expect(guidedCaptureErrorMessage(new Error('x'))).toBe("Çekim açılamadı (UNKNOWN). Tekrar dene'ye bas.");
       expect(guidedCaptureErrorMessage({ code: 'lower case words' })).toContain('(UNKNOWN)');
+    });
+  });
+});
+
+/**
+ * OC-14 flow fix (docs/tasks/capture/OC-14-flow-fix-spec.md): A, walk mode does not trust the AI's left/right; B, a walk-mode
+ * resume whose lock has the viewer's front keeps the earlier stills' labels; §4, the card's append asks the card's side.
+ */
+describe('OC-14 flow fix', () => {
+  const SIZE14 = { width: 0.74, depth: 0.78, height: 0.96 };
+  const LOCK14: SignalBox = { centre: [0.2, 0.48, -1.3], size: SIZE14, yaw: 0, floorY: 0, source: 'confirmed' };
+  const cameraAt = (box: SignalBox, azimuth: number, elevation: number, distance: number): [number, number, number] => {
+    const az = (azimuth * Math.PI) / 180, el = (elevation * Math.PI) / 180;
+    const x = distance * Math.cos(el) * Math.sin(az), y = distance * Math.sin(el), z = distance * Math.cos(el) * Math.cos(az);
+    return [box.centre[0] + x * Math.cos(box.yaw) + z * Math.sin(box.yaw), box.centre[1] + y, box.centre[2] - x * Math.sin(box.yaw) + z * Math.cos(box.yaw)];
+  };
+  const transformAt = (camera: [number, number, number]) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...camera, 1];
+  /** A host's signals: the camera at a world position, the (locked) box, the mode; the turn (yaw 0) tracked unless walking. */
+  const host = (camera: [number, number, number], mode: TurnMode, patch: Partial<CaptureSignals> = {}): CaptureSignals => {
+    const box = patch.box ?? LOCK14;
+    return {
+      tracking: 'normal', trackingReason: null, angularRate: 5, ambientIntensity: 900, colorTemperature: 5000, exposureDurationS: 0.01, exposureOffsetEV: 0,
+      floorFound: true, productPicked: true, capturing: false, frameCount: 0, box, camera, pose: poseFromPosition(camera, box), aim: { pitch: 0, yaw: 0 },
+      maskCoverage: 0.3, maskMargin: 0.1, maskAgeS: 0.2, sharpness: 400, declaredDifference: null, measure: 'confirmed', measuredSize: null, timestamp: 1,
+      segment: 0, turnMode: mode, turn: mode === 'walk' ? null : { yaw: 0, shiftX: 0, shiftZ: 0, lost: false, reference: true }, ...patch,
+    };
+  };
+  const reply = (face: GuideAnswer['face'], confidence: number) => ({ answer: { blurred: false, partsSeen: [] as AiRole[], next: null, reason: null, face,
+    faceYawDeg: 0, faceConfidence: confidence }, usd: 0.0002, ms: 900 });
+  const view = (side: 'front' | 'right' | 'back' | 'left' | 'top') => {
+    const step = requestStep({ side });
+    return cameraAt(LOCK14, step.azimuth ?? 0, step.elevation!, stepDistance(step, SIZE14)!);
+  };
+  const setup14 = (start: Partial<GuidedStart>, guideAi = jest.fn(async () => reply('unknown', 0))) => {
+    let now = 0, camera = view('front'), index = start.stills?.length ?? 0;
+    let turn: { yaw: number; accepted: boolean } | null = null;
+    let margin = 0.1;
+    const deps = {
+      t: (key: string, options?: Record<string, unknown>) => i18n.t(key, options), setLine: jest.fn(), setNotShot: jest.fn(async () => undefined),
+      capture: jest.fn(async (): Promise<unknown> => ({ index: index++, sharpness: 300, mask: true, maskMargin: margin, transform: transformAt(camera), measuredSize: null,
+        turn: turn ? { shiftX: 0, shiftZ: 0, rms: 0.008, inliers: 0.95, iterations: 12, ...turn } : null })),
+      now: () => now, hints: {}, log: jest.fn(), setTemplate: jest.fn(async () => true), setUnseen: jest.fn(async () => true), end: jest.fn(async () => true),
+      setFrameLabel: jest.fn(async () => true), setTurnMode: jest.fn(async () => true), setTurned: jest.fn(async () => true), setDropped: jest.fn(async () => true),
+      aiImage: jest.fn(async (i: number) => ({ uri: `file:///c/${i}.ai.jpg` })), guideAi,
+    };
+    const controller = new GuidedController({ templateId: 'armchair', templateConfirmed: true, againstWall: false, bottomVisible: false, sizeConfirmed: true,
+      ...start }, deps as unknown as GuidedControllerDeps);
+    /** The vendor presses the shutter where the phone stands, the guide call settles, then the stored pause. */
+    const press = async (s: CaptureSignals) => {
+      camera = s.camera!;
+      controller.onSignals(s); controller.onAction('shutter');
+      await flush();
+      now += STORED_PAUSE_MS; controller.onSignals(s);
+      await flush();
+      controller.onSignals(s);
+    };
+    const framesWritten = (i: number) => (deps.setFrameLabel.mock.calls as unknown as [number, string, number | null][])
+      .filter((c) => c[0] === i).map((c) => c[1]);
+    return { controller, deps, press, framesWritten, setTurn: (t: typeof turn) => { turn = t; }, tick: (ms: number) => { now += ms; },
+      setMargin: (m: number) => { margin = m; } };
+  };
+
+  describe('A: the AI\'s left/right in walk mode', () => {
+    it('walk: a guide answer "right" 0.8 on a still at -90 leaves the right missing and writes the left to the frame', async () => {
+      const { controller, press, framesWritten, deps } = setup14({ captureMode: 'walk' }, jest.fn(async () => reply('right', 0.8)));
+      await press(host(view('left'), 'walk'));
+      expect(deps.guideAi).toHaveBeenCalledTimes(1);
+      expect(controller.labels[0]!.label).toEqual({ face: 'left', confidence: null, source: 'phone' });
+      expect(framesWritten(0)).toEqual(['left']);
+      expect(controller.coverage.sidesSeen).toEqual(['left']);
+      expect(controller.coverage.missingSides).toContain('right');
+      expect(controller.dial()).toMatchObject({ left: 'seen', right: 'missing' });
+    });
+
+    it.each<TurnMode>(['turn', 'both'])('%s: the same answer is the label, credits the right and shows the dial as today', async (mode) => {
+      const { controller, press, framesWritten, setTurn } = setup14({ captureMode: mode }, jest.fn(async () => reply('right', 0.8)));
+      // The product stands still (its tracked turn 0, accepted); the phone walked to its left.
+      setTurn({ yaw: 0, accepted: true });
+      await press(host(view('left'), mode));
+      expect(controller.labels[0]!.label).toEqual({ face: 'right', confidence: 0.8, source: 'ai' });
+      expect(framesWritten(0)).toEqual(['left', 'right']);
+      expect(controller.coverage.sidesSeen).toEqual(['right', 'left']);
+      expect(controller.dial()).toMatchObject({ left: 'seen', right: 'seen' });
+    });
+
+    it('both: the "seen" line names the AI\'s right as today', async () => {
+      const { press, deps, setTurn } = setup14({ captureMode: 'both' }, jest.fn(async () => reply('right', 0.8)));
+      setTurn({ yaw: 0, accepted: true });
+      await press(host(view('left'), 'both'));
+      const lines = deps.setLine.mock.calls.map((c) => c[0] as string);
+      expect(lines.some((l) => l.includes(i18n.t('objectCapture.guided.ai.faces.right')))).toBe(true);
+    });
+
+    it('turn: after "Çevirdim" for the right, an AI "left" 0.85 still opens "Ne kadar çevirdin?" as today', async () => {
+      const { controller, press, deps, setTurn } = setup14({ captureMode: 'turn' }, jest.fn(async () => reply('left', 0.85)));
+      setTurn({ yaw: 0, accepted: true });
+      await press(host(view('front'), 'turn'));
+      expect(controller.currentRequest).toEqual({ side: 'right' });
+      controller.onSignals(host(view('front'), 'turn'));
+      controller.onAction('choice', { id: 'turned' });
+      await flush();
+      expect(deps.setTurned).toHaveBeenCalledWith(-Math.PI / 2, false);
+      // The product turned a quarter (its right to the phone, which stays at the front).
+      const turned = { ...LOCK14, yaw: -Math.PI / 2 };
+      setTurn({ yaw: -Math.PI / 2, accepted: true });
+      await press(host(view('front'), 'turn', { box: turned, turn: { yaw: -Math.PI / 2, shiftX: 0, shiftZ: 0, lost: false, reference: true } }));
+      expect(controller.labels[1]!.label.face).toBe('left');
+      expect(deps.setLine.mock.calls.at(-1)![0]).toBe(i18n.t('objectCapture.guided.turn.question'));
+    });
+  });
+
+  describe('B: a walk-mode resume keeps the earlier labels unless the lock kept the capture\'s front', () => {
+    // Two stills of segment 0: the front, and one at -90 whose label was never decided (unknown).
+    const resumed = (): ResumedStill[] => [
+      { index: 0, role: 'view', sharpness: 300, mask: true, transform: transformAt(view('front')), face: 'front', faceConfidence: null },
+      { index: 1, role: 'view', sharpness: 300, mask: true, transform: transformAt(view('left')), face: null, faceConfidence: null },
+    ];
+    // The new session's lock picked another front (a quarter turn off): what test 7 showed for every new ARKit session.
+    const viewerLock: SignalBox = { ...LOCK14, yaw: Math.PI / 2, frontSource: 'viewer' };
+
+    it('walk, frontSource "viewer": every earlier frame keeps its face (no label written for them)', () => {
+      const { controller, deps } = setup14({ captureMode: 'walk', stills: resumed() });
+      controller.onSignals(host(view('front'), 'walk', { segment: 1, box: viewerLock }));
+      expect(deps.setFrameLabel).not.toHaveBeenCalled();
+      expect(controller.labels.map((l) => l.label.face)).toEqual(['front', 'unknown']);
+      expect(controller.coverage.sidesSeen).toEqual(['front']);
+    });
+
+    it('walk, no frontSource (an older host, or a live box before the lock): the earlier labels are kept too', () => {
+      const { controller, deps } = setup14({ captureMode: 'walk', stills: resumed() });
+      controller.onSignals(host(view('front'), 'walk', { segment: 1, box: { ...LOCK14, yaw: Math.PI / 2 } }));
+      expect(deps.setFrameLabel).not.toHaveBeenCalled();
+      expect(controller.labels.map((l) => l.label.face)).toEqual(['front', 'unknown']);
+    });
+
+    it('walk, frontSource "prior": the earlier stills are posed against the lock as before', () => {
+      const { controller, framesWritten } = setup14({ captureMode: 'walk', stills: resumed() });
+      controller.onSignals(host(view('front'), 'walk', { segment: 1, box: { ...LOCK14, frontSource: 'prior' } }));
+      expect(controller.labels.map((l) => l.label.face)).toEqual(['front', 'left']);
+      expect(framesWritten(1)).toEqual(['left']);
+      expect(controller.coverage.sidesSeen).toEqual(['front', 'left']);
+    });
+
+    it('both (turn mode family): a resume with frontSource "viewer" poses them as today', () => {
+      const { controller, framesWritten } = setup14({ captureMode: 'both', stills: resumed() });
+      controller.onSignals(host(view('front'), 'both', { segment: 1, box: viewerLock }));
+      // Against the quarter-turned lock the front still now reads as a side: today's relabel, unchanged here.
+      expect(framesWritten(0)).toHaveLength(1);
+      expect(framesWritten(0)[0]).not.toBe('front');
+    });
+  });
+
+  describe('§4: the card\'s append asks the card\'s side (walk mode)', () => {
+    const around = (sides: ('front' | 'right' | 'back' | 'left' | 'top')[]): ResumedStill[] => sides.map((side, i) => (
+      { index: i, role: 'view', sharpness: 300, mask: true, transform: transformAt(view(side)), face: side, faceConfidence: null }));
+    const prior = (s: Partial<CaptureSignals> = {}) => ({ segment: 1, box: { ...LOCK14, frontSource: 'prior' as const }, ...s });
+
+    it('asks the left first with the coverage done, and the run ends once a still counts for it', async () => {
+      const { controller, press, deps } = setup14({ captureMode: 'walk', stills: around(['front', 'right', 'back', 'left', 'top']), appendSide: 'left' });
+      expect(controller.currentRequest).toEqual({ side: 'left' });
+      controller.onSignals(host(view('front'), 'walk', prior()));
+      expect(controller.coverage.done).toBe(true);
+      expect(controller.currentRequest).toEqual({ side: 'left' });
+      await press(host(view('left'), 'walk', prior()));
+      expect(deps.end).toHaveBeenCalledWith('finished');
+    });
+
+    it('stops asking once a still of this run counts for it (the rules go on)', async () => {
+      const { controller, press } = setup14({ captureMode: 'walk', stills: around(['front', 'right', 'back', 'left']), appendSide: 'left' });
+      controller.onSignals(host(view('front'), 'walk', prior()));
+      expect(controller.currentRequest).toEqual({ side: 'left' });
+      await press(host(view('left'), 'walk', prior()));
+      expect(controller.currentRequest).toEqual({ side: 'top' });
+    });
+
+    it('the two-miss rule with the coverage done: a miss asks it again, the second drops it and the run ends', async () => {
+      const { controller, press, deps, setMargin } = setup14({ captureMode: 'walk', stills: around(['front', 'right', 'back', 'left', 'top']), appendSide: 'left' });
+      controller.onSignals(host(view('front'), 'walk', prior()));
+      expect(controller.coverage.done).toBe(true);
+      setMargin(-0.1);
+      await press(host(view('left'), 'walk', prior()));
+      expect(deps.end).not.toHaveBeenCalled();
+      expect(controller.currentRequest).toEqual({ side: 'left' });
+      await press(host(view('left'), 'walk', prior()));
+      expect(deps.setDropped).toHaveBeenLastCalledWith(['left']);
+      expect(deps.end).toHaveBeenCalledWith('finished');
+    });
+
+    it('the two-miss rule: two stills shot for it that do not count for it drop it (its line, setDropped), and the rules go on', async () => {
+      const { controller, press, deps, setMargin } = setup14({ captureMode: 'walk', stills: around(['front', 'right', 'back', 'left']), appendSide: 'left' });
+      controller.onSignals(host(view('front'), 'walk', prior()));
+      // The mask is cut by the frame: the still counts, but credits no side.
+      setMargin(-0.1);
+      await press(host(view('left'), 'walk', prior()));
+      expect(controller.currentRequest).toEqual({ side: 'left' });
+      expect(deps.setDropped).not.toHaveBeenCalled();
+      await press(host(view('left'), 'walk', prior()));
+      expect(deps.setDropped).toHaveBeenLastCalledWith(['left']);
+      expect(controller.currentRequest).toEqual({ side: 'top' });
+      expect(deps.end).not.toHaveBeenCalled();
+    });
+
+    it('never asks it once dropped', async () => {
+      const { controller, press } = setup14({ captureMode: 'walk', stills: around(['front', 'right', 'back', 'top']), appendSide: 'left', dropped: ['left'] });
+      const asked: CoverageRequest[] = [controller.currentRequest];
+      controller.onSignals(host(view('front'), 'walk', prior()));
+      asked.push(controller.currentRequest);
+      await press(host(view('front'), 'walk', prior()));
+      asked.push(controller.currentRequest);
+      expect(asked).not.toContainEqual({ side: 'left' });
+    });
+
+    it('turn and "İkisi" mode ignore it', () => {
+      for (const mode of ['turn', 'both'] as const) {
+        const { controller } = setup14({ captureMode: mode, stills: around(['front', 'right', 'back', 'left', 'top']), appendSide: 'left' });
+        const plain = setup14({ captureMode: mode, stills: around(['front', 'right', 'back', 'left', 'top']) }).controller;
+        expect(controller.currentRequest).toEqual(plain.currentRequest);
+      }
+    });
+
+    it('the failed card\'s appendStills path runs unchanged', async () => {
+      const run = async (appendSide?: 'left') => {
+        const { controller, press } = setup14({ captureMode: 'walk', stills: around(['front', 'right', 'back', 'left', 'top']), appendStills: 2,
+          ...(appendSide ? { appendSide } : {}) });
+        const asked: CoverageRequest[] = [controller.currentRequest];
+        controller.onSignals(host(view('front'), 'walk', prior()));
+        asked.push(controller.currentRequest);
+        await press(host(view('front'), 'walk', prior()));
+        asked.push(controller.currentRequest);
+        return asked;
+      };
+      const plain = await run();
+      expect(await run('left')).toEqual(plain);
+      expect(plain).not.toContainEqual({ side: 'left' });
     });
   });
 });

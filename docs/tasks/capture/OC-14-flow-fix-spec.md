@@ -191,6 +191,9 @@ own-segment pose rule stays in the server fusion; the app does not refuse stills
   Every resumed `boxLock` has `frontSource: "prior"` with its yaw within 15° of the first; every earlier manifest `face`
   is unchanged after each resume; no still is credited with a side its image does not show; the append asks the card's
   side; a segment after an `AI_BUDGET` answer has its own events.
+  A tap on the product while the resumed session still relocalises stores the seed (and the Vision target) in the
+  pre-relocalisation frame, so that session may end on `frontSource: "viewer"`: tap only after the relocalisation, and
+  note any `viewer` lock with the `frontGate` event (`relocalised`) in the recording.
 
 ## 8. Open questions for the owner
 

@@ -100,6 +100,13 @@ export function poseSeesSide(side: ProductCaptureSide, pose: CoveragePose, azimu
 }
 
 export type LabelSource = 'ai' | 'phone' | 'unknown';
+/**
+ * OC-14 Finding A (docs/tasks/capture/OC-14-flow-fix-spec.md §2): whether an AI `left`/`right` may label a still and credit
+ * its side. Test 6 and 7's side views: 5 of 9 AI left/right answers were wrong at 0.8-0.85 confidence (chance level), while
+ * front, back and top were right every time. `ignored` (walk mode, where the azimuth is always known): an AI left/right is
+ * neither the label nor a side; its other faces keep the rule below. `trusted` (the default): today's behaviour.
+ */
+export type AiLeftRight = 'trusted' | 'ignored';
 /** A still's label: its face, the AI's confidence when the face is the AI's, and where it came from. */
 export type StillLabel = { face: AiFace; confidence: number | null; source: LabelSource };
 
@@ -122,6 +129,8 @@ export type CoverageOptions = {
   aiOff?: boolean;
   /** The index of the still whose guidance answer is still out: never offline evidence while it may be judged blurred. */
   aiPending?: number | null;
+  /** OC-14 Finding A: an AI left/right counts (`trusted`, the default) or not (`ignored`, walk mode). */
+  aiLeftRight?: AiLeftRight;
 };
 
 export type Coverage = {
@@ -170,10 +179,14 @@ export function phoneFace(still: Pick<CoverageStill, 'pose' | 'azimuthKnown'>): 
   return a > 0 ? 'right' : 'left';
 }
 
-/** §21.2: the AI's face when it is sure enough (and names a side), else the phone's estimate, else unknown. */
-export function stillLabel(still: Pick<CoverageStill, 'pose' | 'azimuthKnown' | 'aiFace' | 'storedFace'>): StillLabel {
+/**
+ * §21.2: the AI's face when it is sure enough (and names a side), else the phone's estimate, else unknown. OC-14 Finding A:
+ * with `aiLeftRight: 'ignored'` an AI left/right is never the label (the phone's, else the stored one, else unknown).
+ */
+export function stillLabel(still: Pick<CoverageStill, 'pose' | 'azimuthKnown' | 'aiFace' | 'storedFace'>, aiLeftRight: AiLeftRight = 'trusted'): StillLabel {
   const ai = still.aiFace;
-  if (ai && ai.face !== 'unknown' && ai.confidence >= AI_FACE_MIN_CONFIDENCE) return { face: ai.face, confidence: ai.confidence, source: 'ai' };
+  const ignored = aiLeftRight === 'ignored' && (ai?.face === 'left' || ai?.face === 'right');
+  if (ai && ai.face !== 'unknown' && ai.confidence >= AI_FACE_MIN_CONFIDENCE && !ignored) return { face: ai.face, confidence: ai.confidence, source: 'ai' };
   // Flow v3 review: an earlier epoch's phone label stands as it was written.
   if (still.storedFace) return { face: still.storedFace, confidence: null, source: 'phone' };
   const phone = phoneFace(still);
@@ -193,11 +206,12 @@ function geometricSides(pose: CoveragePose, azimuthKnown: boolean, bottomVisible
  *   geometry already sees it, when the still has no pose or its azimuth is not known, or when the AI is sure
  *   (AI_FACE_SURE_CONFIDENCE); a less sure label that disagrees adds nothing. The bottom is added only when it is visible.
  * - without a pose an earlier epoch's stored phone label counts alone (flow v3 review, finding 3).
+ * OC-14 Finding A: with `aiLeftRight: 'ignored'` an AI left/right is not the label, so it adds no side.
  */
-export function sidesOfStill(still: CoverageStill, bottomVisible: boolean): ProductCaptureSide[] {
+export function sidesOfStill(still: CoverageStill, bottomVisible: boolean, aiLeftRight: AiLeftRight = 'trusted'): ProductCaptureSide[] {
   const pose = still.pose;
   if (!stillCounts(still) || !still.maskInside) return [];
-  const label = stillLabel(still);
+  const label = stillLabel(still, aiLeftRight);
   const ai = label.source === 'ai' ? (label.face as Exclude<AiFace, 'unknown'>) : null;
   const aiSide: ProductCaptureSide | null = ai === 'bottom' && !bottomVisible ? null : ai;
   // Flow v3 review (finding 3): without a pose a label counts alone: the AI's, or an earlier epoch's stored phone label.
@@ -244,7 +258,7 @@ export function coverage(stills: readonly CoverageStill[], options: CoverageOpti
   const partsByAi = new Set<string>();
   const pending = options.aiPending ?? null;
   for (const still of stills) {
-    const sides = sidesOfStill(still, options.bottomVisible);
+    const sides = sidesOfStill(still, options.bottomVisible, options.aiLeftRight);
     for (const side of sides) seen.add(side);
     if ((!still.ai || options.aiOff === true) && still.index !== pending) for (const side of sides) seenOffline.add(side);
     if (still.ai && stillCounts(still)) for (const part of still.ai.partsSeen) partsByAi.add(part);
