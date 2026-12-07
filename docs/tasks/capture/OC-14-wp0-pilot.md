@@ -165,6 +165,9 @@ benzetemedim".
 - **The joint.** The backrest and the side supports must be one surface where they join, not separate parts.
 - **The back.** It is flat and leans backward.
 - **The bulge.** The bulge at the bottom of the backrest in sample 1 should not be there.
+- **The seat base.** In sample 1 it is too thick.
+- **From the front.** On the real chair the side supports run forward and merge into the seat base. They do not
+  look like a separate base sitting on top.
 
 **What this means.**
 
@@ -172,6 +175,7 @@ benzetemedim".
   (rule 40c).
 - These general rules follow from it:
   - surfaces that are one piece in the photo stay one piece;
+  - thicknesses are taken from the photos' edge views, not from a default;
   - the slopes and curves of thin parts (legs, rings) follow the photo;
   - trim bands and gaps are measured from close-ups;
   - joints carry no dark seams;
