@@ -210,7 +210,7 @@ All values are D6 assumptions until the §8 recordings have been replayed. The f
   - D's total budget is ≤ 4 MB.
 - **Budget:** per frame p95 ≤ 40 ms; registration p95 ≤ 0.8 s; FIFO drops ≤ 1 %; no change in ARKit frame delivery (the
   recorder's `droppedFrames`, the signal interval) or in the Vision pass time.
-- **Measured** on the oldest LiDAR iPhone available (TBD with the owner) and on his current one. The diagnostics give
+- **Measured** on an iPhone 12 Pro, the oldest LiDAR iPhone available (owner, 2026-12-07), and on his current iPhone 17 Pro. The diagnostics give
   per-frame and registration times, the queue depth, `ProcessInfo.thermalState`, and the Vision time with D on vs off.
   The `-O` host cost test sets a regression bound.
 
@@ -259,5 +259,5 @@ Each part is reviewed on its own.
 
 a. Make the eight §8 recordings on his own products (kept on ai-server, never committed)?
 b. A test build with the flag on, only for those recordings?
-c. Which is the oldest LiDAR iPhone available for the performance check?
+c. Which is the oldest LiDAR iPhone available for the performance check? **Answered 2026-12-07: an iPhone 12 Pro.**
 d. Later: tap-free turn asks for a product D marks turnable (a wording change for his reading).

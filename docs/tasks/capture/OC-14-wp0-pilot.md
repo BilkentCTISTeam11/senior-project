@@ -244,3 +244,10 @@ benzetemedim".
 | s2 | 78 (76–80) | 85 (84–85) | 76 (72–76) | 66 (62–68) | 0.23 USD |
 
 **Spend.** Test8 builder runs and judge together: 2.62 + 2.09 + 0.48 = 5.19 USD.
+
+**Owner on s2.** He sees little difference from s1. Both samples miss the same three things:
+- the lumbar curve of the backrest;
+- the zigzag of the chrome sled on the floor;
+- the curve of the chrome leg toward the back.
+
+These are already in the v1 rules above: curves are not flattened, and tube bends follow the photo.
