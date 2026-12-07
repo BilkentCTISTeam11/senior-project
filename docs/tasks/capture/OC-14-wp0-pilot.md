@@ -52,3 +52,22 @@ so camera placement on them limits the IoU, not the model alone.
   symmetry) and the rear leg feet.
 - **Still open.** No judge has scored it yet; the WP0 judge script is still to be built (spec §6). The owner's
   verdict decides.
+
+## Owner's first look (2026-12-07)
+
+The owner said: "çok beğendim, sadece 2 adet fark görüyorum". He liked everything except these:
+
+1. **The ring attached to the legs.** Compared on stills 0 and 5:
+   - **Height.** In the photo the ring sits lower, about a quarter of the way down the legs. In the model it sits
+     just under the seat.
+   - **Attachment.** In the photo the ring meets the legs and is fixed to them. In the model it hangs around them
+     without visibly touching them.
+2. **A part shown in a screenshot on the owner's Mac.** The file is not on this host, so it is still to be received.
+3. **The fabric texture.** The model is one flat colour. Toolkit v0 has no photo texture.
+
+Under rule 40c none of these is fixed for test7 alone. Each becomes a general toolkit or instruction change, a new
+freeze, and a re-run of the whole set. Candidates:
+
+- the brief's `closeup` tool;
+- an instruction rule that parts which touch in a photo must touch in the model;
+- the swatch and texture tool from WP2.
