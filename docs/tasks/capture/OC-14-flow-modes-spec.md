@@ -325,3 +325,14 @@ What this changes in §1–§9:
   the side matters.
 - **A later wording change.** If the detector proves reliable, the asks no longer need the tap. The tail "sonra 'Yönü
   değiştirdim'e dokun" would then be dropped, which changes approved wording and needs the owner's reading again.
+
+## 12. Owner decision (2026-12-07): the template is no longer required
+
+The owner said: "şablon zorunluluğunu kaldır".
+
+- **What blocks today.** A product with no template (sofa, table, a round piece) ends in the photo route
+  (`guidedController.ts` 1182–1199, `noTemplate`). No depth bundle is recorded.
+- **Why it can go.** Rule 40a lifted rule 39's template-only model, and the OC-14 agent uses no template.
+- **Where it is specified.** The change has its own spec, `OC-14-template-optional-spec.md`.
+- **Effect on the captures.** The 8 WP0 captures without a template wait for that build. Products that have a
+  template (the chrome armchair, the matte armchair, the mirrored wardrobe as "Dolap / kutu") can be shot now.
