@@ -1,6 +1,6 @@
 # OC-14 flow without capture modes (spec, draft)
 
-Date 2026-12-07. Status: draft for the architect review. Source: the owner's answers in `OC-14-flow-fix-spec.md` §9
+Date 2026-12-07. Status: draft, revision 2 (after the architect review and the owner's answers in §9). Source: the owner's answers in `OC-14-flow-fix-spec.md` §9
 (faed967d6): "her ürünün çekimi kendisine özel olacak. Bu modları da mümkünse kapatabilir miyiz çünkü mantıklı değil."
 Code lines are cited at HEAD faed967d6. Another agent is building the walk-mode fixes of `OC-14-flow-fix-spec.md` in the
 same tree, so this spec names the switches those fixes add instead of their changing line numbers. Evidence comes from
@@ -53,167 +53,206 @@ same tree, so this spec names the switches those fixes add instead of their chan
 
 - `objectCapture.guided.turn.modes.{both, walk, turn}`: "İkisi", "Etrafında dolaşacağım", "Ürünü çevireceğim"
   (`tr.json:2691`, `en.json:2699`).
-- `turn.turnLine`, `turn.reasonLine` and `ai.repeat` were shown only in turn mode. They become unused unless §2.3 keeps
+- `turn.turnLine`, `turn.reasonLine` and `ai.repeat` were shown only in turn mode. They become unused unless §2.4 keeps
   them. The implementer lists the final set after the build.
+- **Where the `turn.*` strings came from.** None of them is in `OC-09-advice-texts.md` or under rule 22's reading.
+  - The quarter ask and "Çevirdim" are P1b's interim flow, which the owner approved as a plan on 2026-11-28
+    (`OC-12-device-test-5-design.md` §9 items 2 and 4). The question and answers are in its table (line 156).
+  - "önü senin soluna baksın" is W2.2 (`OC-12-measured-skeleton.md` §22.5, line 1830), part of wave 2, which the owner
+    ordered in §22.2.
+  - No word-by-word reading of these strings by the owner was found. §9's table is therefore their first reading.
 
-## 2. The proposal: one flow, decided per still
+## 2. Evidence: why neither the tracker nor the distance moved can decide
 
-### 2.1 Finding E: root cause (test 7 still 1 labelled `back`)
+**E1, a false turn while walking (test 7, Finding E).**
+- The chair stood still. The recorder frames, against the segment-0 lock, put the camera at azimuth −4° until 115101 s.
+  It walked about 1.5 m to −94° by 115104 s, stepped about 0.5 m nearer at the same azimuth after "closer"
+  (115104–115106 s, events lines 52–57), and settled about 115106 s.
+- While the camera stood there, the accepted live yaws jumped −21, 33, 33, −12, 14, −10, 0, 45, 43, 22, 37, 6, 28 and 34
+  (lines 56–80, about 0.5 s apart). The longest run of readings that agree within 10° is 2.
+- Still 1 was a 20.8 s fallback (line 74). Its own still alignment, 11 iterations with no prior (so with the 120°
+  `maxStep` window), stamped `turnYaw` 59.7°, accepted, at inliers 0.996 and outline 0.985 (line 76).
+- The phone then labelled it `back` (line 79). The manifest holds `productYaw` 1.0417 rad, so the server's `realTurn`
+  (`skeleton.ts:487`) fused a false turn. The offline fit of test 7 should be re-run with that yaw set to 0. It has not
+  been run.
 
-- The chair stood still and the owner walked around it.
-- The recorder frames, posed against the segment-0 lock, show the camera at azimuth −4° until 115101 s. It moved
-  about 1.5 m to −94° by 115104 s and then stood still (−93° to −95°) until still 1 at 115112.9 s.
-- While the camera stood there, the tracker's accepted live yaws jumped −21 → 33 → 33 → −12 → 14 → −10 → 0 → 45 → 43
-  → 22 → 37 → 6 → 28 → 34 (lines 56–80, about 0.5 s apart). A real turn cannot go back and forth by 45° in half a
-  second.
-- Still 1 was stored with `turnYaw` 59.7°, `turnAccepted: true`, inliers 0.996 and outline 0.985 (line 76).
-- The phone then posed it at about −94 − 60 ≈ −154°, which reads as `back` (manifest `face: back`; the phone label sent at line 79).
-- Cause: the ICP (`ProductCaptureTurn.swift`, `align`) compares the floor footprint seen now with the reference seen from
-  the front.
-  - From the side, a different part of the footprint is visible. A turned alias of it passes the inlier, outline and
-    rival gates (`ProductCaptureTurnLimits`: `minInlierShare` 0.6, `minOutlineShare` 0.75, `ambiguityMargin` 0.05).
-  - Nothing checks whether the camera moved, and nothing checks that the turn is stable over time.
-- The tracker also fails the other way. In test 6 the camera stood still (all stills at −0° to −7° world), and the chair
-  was turned so that its left faced the camera (stills 1–3, seen in the images). After a short 90° reading at
-  78083–78085 s, the tracker settled on −5° to −9°, accepted at inliers about 0.97. That is the quarter-turn alias of
-  device test 5 §2.1.
-- So **a free-running tracker yaw is not evidence of a side**, whether it reads a turn or no turn.
+**E2, a real turn read as no turn (test 6).**
+- The camera stood still (stills 0–3 at −2.7° to −5.9°, radius 1.2–1.4 m) while the owner turned the chair. Stills 1–3
+  show the left side.
+- The true 90° appeared once each time (90.1° at 78083.5 s, 89.8° at 78085.6 s). After that, every accepted live yaw from
+  78086 s to 78105 s lies between −0.4° and −11.2°, about 40 readings.
+- Stills 1–3 were stamped −4.8°, −6.0° and −5.7°. A "3 agreeing readings" gate would have accepted this wrong value.
 
-### 2.2 The rule per still
+**E3, a hand turn with a step (test 6, stills 3 → 4).**
+- The camera moved 0.304 m horizontally but only 5.5° in azimuth. The chair was turned by hand: still 4 shows the back
+  (AI `back` 0.9).
+- A distance test of 0.3 m would class this as walking.
+- The top stills sit at a radius of only 0.23–0.56 m (stills 5 and 6), where the azimuth means little.
 
-The phone classifies each still by the camera's own ARKit pose, which is reliable, not by the tracker.
+**Conclusion.**
+- The tracker's yaw is never the answer. At most it is a trigger (§3.3).
+- Walking is decided by the change in azimuth around the lock centre, not by distance.
+- A product turn is known only from the vendor (the tap or the answer, §9).
 
-- **Walked.** The camera moved at least 20° in world azimuth around the locked centre, or at least 0.3 m, since the
-  previous counted still. The product is taken as not turned: its yaw stays where it was, and the still is posed against
-  the lock in world terms with its azimuth known.
-  - The native tracker accepts no turn while the camera is moving or after it moved. Its reference is extended with the
-    new points at the held yaw.
-  - Test 7 still 1 → −94°, `left`.
-- **Stood.** The camera stayed within those limits.
-  - With the same request side as the previous still, or none, the still shows the same view. The novelty block applies
-    (P1.4).
-  - With a different horizontal side requested, only a product turn can have changed the view. The side then comes from
-    the vendor, never from the tracker alone:
-    - (a) After the quarter-turn ask and "Çevirdim", the expected yaw is used, and the tracker refines it only inside the
-      ±20° prior window (P1b, `priorWindow`).
-    - (b) Without a tap, the existing question opens: "Ürün dönmüş görünüyor. Ne kadar çevirdin?" (`turn.question`), with
-      "Çeyrek sola / Çeyrek sağa / Yarım tur / Çevirmedim". The answer sets the expected yaw. "Çevirmedim" means the
-      same view.
-    - (c) Until one of these, the still's horizontal azimuth is unknown. It counts for top and bottom only, and the AI's
-      `front` or `back` may still label it (right in both cases seen: test 6 stills 0 and 4).
-  - Test 6 stills 1–3 → the question, not `front`.
-- **Native gate for the manifest's `productYaw`** (the server fuses by it). An alignment is applied (`turn.apply`,
-  `ProductDepthCapture.swift:1786`) and stamped on a still only if both hold:
-  - the camera stood since the epoch's reference, with the camera position added to `ProductCaptureTurnInput`;
-  - at least 3 consecutive alignments, about 1.5 s, agree within 10°, or a tap prior holds.
-  - Otherwise `productYaw` stays at the held value and `turnUnresolved` is false.
-  - The JS controller applies the same camera-motion test to the signals' `camera`, so a host turn is never used for a
-    walked still. This also makes the rule testable on Linux.
-- **Partial coverage (fixed product, narrow space).** These need no new mechanism:
-  - A side the vendor can neither walk to nor turn to ends in the 20 s fallback and the two-miss drop (P1.4), or the
-    vendor taps "Çekilmedi" (`notShot`, `guidedController.ts:1089`).
-  - The side is then labelled not shot and filled on the server (rule 40b).
-  - A wall behind the product keeps today's `againstWall` vote.
-  - Walking and turning at the same moment is classed as walked. The product's turn is then missed, and the AI's
-    `front`/`back`, where it disagrees, opens the same question (the `checkTap`-style check).
+## 3. The design: one flow
 
-### 2.3 Directions without a mode
+### 3.1 Motion, one owner
 
-- The default line for a horizontal side is today's `both` line (`bothLine`: walk round or turn).
-- After 8 s of directed time on a horizontal side with the camera stood (assumption D6), the phone shows the quarter-turn
-  ask and "Çevirdim" (`turn.quarter.*`, `turn.turned`). Today these exist only in turn mode.
-- A walk resets the ask.
-- The AI lines stay on, as in today's default.
+- **Native** computes `moved` (walked or not) for every still and every signal frame:
+  - It compares the camera's azimuth around the locked centre, in the world frame, with the azimuth at the previous
+    counted still.
+  - `moved` is true when the azimuth changed by at least 20°.
+  - The azimuth is undefined when the horizontal radius is under 0.5 m (`moved` is then null: top or close-up).
+  - Distance plays no part.
+- `moved` goes into the signals and the still record, and so into the recorder.
+- JS reads it, and keeps a pure port of the same function (`motionOf`) for the replay. Both are tested on shared vectors:
+  the camera positions of the test 6 and test 7 stills from §2, with the expected classes.
 
-### 2.4 The OC-14 fixes, in every case (owner §9.2 and §9.3)
+### 3.2 The stamp rule (native, Part 1)
 
-- **Fix A:** `aiLeftRight` is always `ignored`. The owner accepted "emin değilim" and no "…zaten var" for left and right.
-- **Fix B:** the prior front is carried across sessions always, still behind the relocalisation gate (world map,
-  `.relocalizing` → `.normal`, centre within 0.35 m, timeout → `viewer`). The stored front is kept even if the product
-  was turned.
-- **Resume keeps labels** when `frontSource` is `viewer`, always.
-- **`appendSide`:** the walk-only guard is removed.
-- The walk-mode fixes' switches become constants, then are removed.
+- **No prior, no applied turn.** Without a vendor prior (a tap, or an answer to the question), no alignment is applied
+  to the box (`turn.apply`, `ProductDepthCapture.swift:1786`), and no `productYaw` other than the held one is stamped.
+  - The held yaw is the last one set by a prior; at the start it is 0.
+  - With a prior, today's P1b rule holds: the expected yaw, refined only inside ±20° (`priorWindow`).
+- **Unresolved.** A still taken while the camera did not move (`moved == false`), with no prior, for a horizontal side
+  other than the previous counted still's, is stamped `turnUnresolved: true` with no `productYaw`.
+  - JS sends `expectTurn: true` in the still request for this case.
+  - The server handles it under `both` (`mayBeUnresolved` → `fuseUnresolvedFrames`, `skeleton.ts:488`). So new
+    manifests must keep writing `captureMode: "both"`.
+- **Moved.** A still with `moved == true` is stamped with the held yaw, and its azimuth is known from the world pose.
+  - Walking and turning at the same moment is classed as walked. The AI's `front`/`back` check (§3.3) is the guard.
 
-## 3. Code changes (by name)
+### 3.3 The phone (JS, Part 2)
 
-- **JS:**
-  - Remove `modeChoices`, the `mode:` branch of `choose`, the append's mode push (lines 784–791), the `setTurnMode` dep
-    and bridge, and `failedAppendRunning`'s mode.
-  - `turnModeValue` gives way to a per-still and live `motion: 'walked' | 'stood'` from the camera pose.
-  - In `stillBox`, `liveAzimuthKnown`, `walkLike`, `turnLine`, `turnAsk`, `aiLinesOn` and `repeatLine`, replace the mode
-    tests by `motion` and §2.2/§2.3.
-  - Add a trigger for the turn question without a tap (§2.2 b).
-  - `TurnMode`/`PRODUCT_CAPTURE_MODES` stay only to read old drafts, manifests and recordings. A recorded `mode:*`
-    choice is a no-op.
-- **Native:**
-  - The tracker always runs (`tracks` always true) with the §2.2 gate.
-  - `setTurnMode` is removed, and with it `productCaptureWalkFrame` for new captures.
-  - The signals keep `turnMode: "both"` as the "tracks" flag (or a new `turnTracked: true`, parsed with fallback).
-- **Manifest and draft:** new captures keep writing `captureMode: "both"`.
-  - The server treats an absent value as `both` (`skeleton.ts:485`), so no server, fixture or parser change is needed.
-  - With Finding E fixed, a walked capture has no false "real turn", so `both` fuses only a true turn.
-  - Old drafts and manifests with `walk`/`turn` still parse (`depthCapture.ts:300`, `capture.ts:289`) and are resumed
-    under the one flow.
-  - Dropping the field later is a separate change once the server no longer reads it.
+- **No mode chips.** Remove `modeChoices`, the `mode:` branch of `choose`, the append's mode push (lines 784–791), the
+  `setTurnMode` dep and bridge, and `failedAppendRunning`'s mode.
+- **Asking before the shot.**
+  - When a horizontal side is requested and the last signals say `moved == false` for 8 s of directed time, the
+    situation is an expected turn.
+  - In that situation the phone shows the turn ask at once (§9: "Ürünü çevir: önü senin soluna baksın, sonra 'Yönü
+    değiştirdim'e dokun") and **suppresses the 20 s fallback and the auto-shutter**, so the prior exists before the shot.
+  - Test 7's still 1 was exactly such a fallback. A press stays possible; it is then an `expectTurn` still.
+  - Walking (`moved` true) clears the ask.
+- **The answer is absolute (§9).**
+  - "Yönü değiştirdim" or the question's answer ("Bana / Soluma / Sağıma / Arkası bana dönük") gives the face the camera
+    sees now: `front`, `right`, `left` or `back`. The front pointing to the vendor's left shows the product's right (+x).
+  - The phone works out the product's yaw from the stored front: the camera's azimuth relative to the stored front,
+    minus that face's azimuth (0, +90, −90, 180). The sign is unit-tested against `productCaptureTurnRotate`.
+  - The yaw goes to the host as a prior: `setGuidedTurned` with an absolute target (`expectedYaw`), not an increment
+    from a tap.
+  - Today `answerTurn` returns without a tap (`guidedController.ts:713`), and `turned(by:replace:)` needs an
+    `expectedYaw` (`ProductCaptureTurn.swift:410`). Part 1 adds `turned(to: absoluteYaw)`, which sets `priorBase` from
+    the held yaw, and Part 2 calls it for both the tap and the answer.
+- **The question.** "Ürünün yönü değişti. Ürünün önü ne tarafa bakıyor?" opens:
+  - (a) after an `expectTurn` still with no prior;
+  - (b) when the AI's `front`/`back` (0.8 or more) contradicts the phone's label;
+  - (c) after a walk, when the tracker shows at least 3 alignments within 10° of each other and at least 45° away from
+    the held yaw. The tracker is only a trigger here, never the answer; test 7's standing window never reaches 3.
+- **An answer after the shot** labels that still: its face is written with `setFrameLabel` as a phone label, and the
+  yaw becomes the prior for the next stills. The still's `productYaw` is not rewritten: it stays `turnUnresolved`. There
+  is no native frame-turn rewrite in this change.
+- **Fixed products.**
+  - The turn ask gets a third choice, "Çevrilemiyor" (new string, §9 and §8 f), remembered for the rest of the capture.
+    After it there are no turn asks and no `expectTurn`.
+  - The line falls back from `bothLine` ("…; etrafından dolaş ya da ürünü çevir: …") to the walk line (`why` + prompt,
+    existing).
+  - Sides it cannot reach go through the two-miss drop or "Çekilmedi" to not shot (rule 40b fill).
+  - Until that tap, a fixed product sees `bothLine`; this is listed for the owner (§8 f).
+- **Labels and poses.**
+  - `stillBox`, `liveAzimuthKnown` and `walkLike` use `moved` and the prior instead of the mode.
+  - An `expectTurn` still without a prior has its horizontal azimuth unknown. It counts for top and bottom only, and the
+    AI's `front`/`back` may label it.
+- **The AI lines are shown to every vendor** (§9 c): `aiLinesOn` becomes "host tracks".
+- **The walk-only switches of the flow fix become constants** (OC-14 flow-fix §9 items 2 and 3):
+  - `aiLeftRight` is always `ignored`;
+  - the prior-front gate and the resume-keeps-labels rule apply always;
+  - `appendSide` loses its walk guard.
+- **Old drafts.**
+  - A draft or manifest with `captureMode: 'walk'` keeps its mode: turn asks are off and the stills are posed walked.
+    The server would ignore new turns there anyway (`skeleton.ts:485`).
+  - `turn` and `both` drafts resume under the one flow with `both`.
+  - `TurnMode`/`PRODUCT_CAPTURE_MODES` stay only for reading. A recorded `mode:*` choice is a no-op in the replay.
 
-## 4. Tests
+### 3.4 Wording (Part 3)
 
-- **jest** (`apps/mobile/src/__tests__/`, Linux):
-  - `objectCaptureGuided.test.tsx`: no mode chips are ever shown.
-  - A host turn of 60° with the camera moved 90° is ignored: the still is posed as walked and labelled `left`.
-  - Stood with a different side requested opens the turn question. The answers quarter left/right/half/none set the
-    expected yaw or the same view.
-  - A "Çevirdim" tap credits the side through the prior window.
-  - A fixed product (stood, no turn) ends in the drop or "Çekilmedi" with the side not shot.
-  - An old draft with `captureMode: 'walk'`/`'turn'` resumes without a mode.
-  - The OC-14 Fix A/B/labels tests run with no mode.
-- **Replay** (Linux, no network): `objectCaptureRecordingRun` (`OC12_REPLAY_RECORDING`) on the test 7 and test 6 folders.
-  The recorder frames carry `signals` (296 of 299 in test 7).
-  - Test 7: still 1 is labelled `left`, and `back` stays missing.
-  - Test 6: stills 1–3 ask the turn question and are not counted as `front`.
-  - The report is written under `OC12_REPLAY_OUT` in the scratch directory, never committed.
-- **Swift host tests** (Mac):
-  - Tracker gate: a static footprint with the camera moving 90° accepts no turn.
-  - A static camera with a footprint turned 90° plus a tap accepts it.
-  - Alternating ±30° alignments are never applied.
-  - `productreplay` on test 7 segment 0: no applied turn after 115101 s.
+- §9's table: `turn.quarter.*`, `turn.turned`, `turn.question` and `turn.answers`.
+- Plus "Çevrilemiyor".
+- Minus `turn.modes.*`.
+- tr first. The en strings follow once the owner has read the Turkish. Nothing ships before his reading (rule 22).
 
-## 5. Out of scope
+## 4. Parts and order
+
+1. **The pending flow-fix diff is committed first** (its own review).
+2. **Part 1, native:** `moved`; no prior → no applied turn; `expectTurn` + not moved + no prior → unresolved;
+   `turned(to:)`; the tracker always runs; `setTurnMode` and `productCaptureWalkFrame` removed for new captures; the
+   manifest keeps `"both"`.
+3. **Part 2, JS:** the chips removed; `motionOf`; the ask before the shot; the question triggers; the absolute answer;
+   "Çevrilemiyor"; the constants; old drafts; the Linux replay.
+4. **Part 3, wording.**
+
+Each part is reviewed on its own, and all three ship in one build.
+
+## 5. Tests
+
+- **Linux now** (no device):
+  - The per-still azimuth and radius classes from manifest transforms and `signals.camera`, which gives the thresholds'
+    first check (§2 numbers).
+  - jest `motionOf` on the shared vectors.
+  - A pure TS port of the native gate run over the recorded `turnAlignment` events. Expected: test 7 applies no turn;
+    test 6 stills 1–3 are `expectTurn` → unresolved.
+  - The controller replay (`scripts/replay-recording.ts` via `objectCaptureRecordingRun`, `OC12_REPLAY_RECORDING`) on
+    both folders. The test 7 recorder frames carry `signals` (296 of 299). Expected:
+    - test 7 still 1 asks no turn question: `moved` is true (−4° → −94°), so it is labelled `left`, and the back
+      stays missing;
+    - test 6 stills 1–3 trigger the ask before the shot, and are not counted as `front`.
+- **jest** (`objectCaptureGuided.test.tsx`):
+  - no chips;
+  - the four answers map to faces and yaws;
+  - the fallback is suppressed while the ask is up;
+  - "Çevrilemiyor" ends the asks;
+  - a walk draft resumes as walk;
+  - the Fix A/B/labels tests run with no mode.
+- **Swift host tests (Mac):**
+  - `moved` with the radius cut;
+  - no prior → no applied turn;
+  - unresolved stamping;
+  - `turned(to:)`;
+  - `productreplay` on test 7 segment 0 with no applied turn.
+- **Device recordings the owner makes** (owner actions; short, his own products):
+  1. a tapped turn, with "Yönü değiştirdim" and an answer;
+  2. a hand turn in a narrow space, where the vendor steps a little;
+  3. a fixed product with "Çevrilemiyor".
+
+  These set the 20°, 0.5 m and 8 s thresholds, which are assumptions until then.
+
+## 6. Out of scope
 
 - Uploading the bundle (WP6).
-- Server fit and fusion changes. Removing `captureMode` from the manifest schema.
+- Server fit and fusion changes. Removing `captureMode` from the schema.
+- A native rewrite of a stored still's turn.
 - A better tracker (P3).
 - A prompt change (paid).
-- Walking and turning at once beyond the AI front/back check.
-- Size measurement (owner §9.4).
+- The offline re-fit of test 7 (noted in §2, not run here).
 
-## 6. Main risks
+## 7. Main risks
 
-1. The thresholds (20°, 0.3 m, 8 s, 3 stable alignments) are assumptions. A vendor who shifts about while turning in a
-   narrow space may be classed as walked, so the turn is missed.
-2. Turned captures now need a tap or an answer for every side, which is more vendor input. Without it the sides go
-   unknown and are dropped or filled.
-3. The turn question's wording claims "Ürün dönmüş görünüyor" in a new situation: the phone cannot tell.
-4. Removing walk mode turns the AI lines and the turn ask on for vendors who walk. These are approved strings in new
-   situations.
-5. The native gate changes the manifest's `productYaw`, and with it the server's fusion trigger. The test 6 and test 7
-   fits must be re-run offline.
-
-## 7. Build
-
-The change is JS and Swift, so a new phone build is needed. The owner builds on the Mac; this host cannot build iOS.
-The checks are jest and the typecheck in `apps/mobile`, the Swift host tests on the Mac, and the two replays.
+1. Every turned side now costs the vendor a tap or an answer (§8 e).
+2. The thresholds are guesses until the three recordings exist. A vendor who turns and walks at once is classed as
+   walked, and only the AI's `front`/`back` catches it.
+3. Unresolved stills depend on the server's `fuseUnresolvedFrames` and on the manifest keeping `captureMode: "both"`.
+4. Suppressing the fallback can stall a vendor who ignores the ask. The press stays possible.
+5. New wording (§9, "Çevrilemiyor") blocks Part 3 until the owner has read it.
 
 ## 8. Open questions for the owner
 
-a. Turn question without a tap: may the existing "Ürün dönmüş görünüyor. Ne kadar çevirdin?" be used when the phone only
-   suspects a turn? If not, a new sentence is needed for your reading, for example "Ürünü çevirdin mi? Ne kadar?".
-b. The quarter-turn ask and "Çevirdim" would appear for any vendor who stands still for 8 s on a side. Is that acceptable
-   (approved strings in a new situation)?
-c. The AI lines ("Yapay zekâ bakıyor…", "Gördüğüm: …") would show for vendors who walk around too. Keep them, or show them
-   only after a turn is suspected?
-d. The removed chips "İkisi / Etrafında dolaşacağım / Ürünü çevireceğim": confirm they go with no replacement line.
+a.–d. Answered (§9).
+e. **Product decision:** every side shown by turning the product now needs a tap ("Yönü değiştirdim") or an answer from
+   the vendor. Is that acceptable?
+f. **"Çevrilemiyor"** (new) on the turn ask for fixed products. And until it is tapped, a fixed product sees "…;
+   etrafından dolaş ya da ürünü çevir: …" (`bothLine`). Accept both?
+g. **Read §9's draft table** (quarter asks, "Yönü değiştirdim", the question, the four answers) together with
+   "Çevrilemiyor".
+h. **Make the three short device recordings of §5** (tapped turn, hand turn in a narrow space, fixed product).
 
 ## 9. Owner answers (2026-12-07) and the draft wording for his reading
 
