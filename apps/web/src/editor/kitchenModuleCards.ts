@@ -19,6 +19,13 @@ export const MODULE_GROUPS: { key: string; types: ConfigModuleType[]; panelOnly?
   { key: 'filler', types: ['FILLER', 'END_PANEL', 'WALL'], panelOnly: true },
 ];
 
+/** CV3-09h: the storage line's groups (Gardırop / Köşe / Dolgu ve panel); a picker takes the groups of the line it lists. */
+export const STORAGE_MODULE_GROUPS: { key: string; types: ConfigModuleType[]; panelOnly?: boolean }[] = [
+  { key: 'storage', types: ['STORAGE', 'STORAGE_SLIDING'] },
+  { key: 'storageCorner', types: ['STORAGE_CORNER'] },
+  { key: 'storageFiller', types: ['STORAGE_FILLER', 'STORAGE_END_PANEL'] },
+];
+
 export type CardReason = 'noRun' | 'config' | 'noPlace' | 'refused';
 
 export interface ModuleCardData {
@@ -65,13 +72,14 @@ export function moduleCards(
   card: RateCardV1 = RENODA_REFERENCE_CARD_V1,
   /** A known insert point (a selected member): modules its run accepts are priced as inserted there (review web M1). */
   point: InsertPoint | null = null,
+  groups: typeof MODULE_GROUPS = MODULE_GROUPS,
 ): ModuleCardData[] {
   const entries = [...templates.entries()].filter(([, e]) => e.lineId === lineId && e.lineStatus === 'ACTIVE' && e.available && e.revisions.has(e.currentRev));
   const runs = scene?.kitchenRuns ?? [];
   const look = scene ? lookForInsert(scene, runId) : {};
   const priced: PlacedItem[] = [];
   const out: ModuleCardData[] = [];
-  for (const group of MODULE_GROUPS) {
+  for (const group of groups) {
     const list = entries
       .filter(([, e]) => {
         if (!group.types.includes(e.moduleType)) return false;

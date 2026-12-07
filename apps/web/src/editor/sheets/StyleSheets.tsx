@@ -49,7 +49,7 @@ import { cctLabelKey } from '../lightOptics';
 import { RowCaption, SpotLightControls } from './SpotLightControls';
 import { deviceTier } from '../../lib/device';
 import { resolveLights, shadowSlotsOf } from '../three/fixtureLights';
-import { CapturedLightsControls, DefaultSpotsControls, LowLightBanner } from '../defaultSpotsUi';
+import { BuiltInLedControls, CapturedLightsControls, DefaultSpotsControls, LowLightBanner } from '../defaultSpotsUi';
 import { SHOW_BUILTIN_FINISHES } from '../builtinFinishes';
 import { hasFittableCandidate, OpeningProductPicker, useOpeningCandidates } from './OpeningProductPicker';
 import { RailCmField } from './RailCmField';
@@ -1533,6 +1533,8 @@ function LightingTab() {
         </label>
         <p className="mt-3 text-xs text-ink-500">{t('editor.sunHint')}</p>
       </section>
+      {/* CV3-10-4: "Gizli LED" works without any lamp (wall panels, niches, storage strips). */}
+      <BuiltInLedControls className="mt-5" />
       <p className="mb-2 mt-5 text-sm font-semibold">{t('editor.lamps')}</p>
       {fixtures.length === 0 ? (
         <p className="text-sm text-ink-500">{t('editor.addLamp')}</p>

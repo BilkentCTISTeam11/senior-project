@@ -2,7 +2,7 @@ import { registerSurfaceCameraTarget } from '../surfaceCamera';
 import { OrbitControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { registerKitchenCamera } from '../kitchenCamera';
+import { frameDistance, registerCameraFramer, registerKitchenCamera, visibleFramePose, type FrameRequest } from '../kitchenCamera';
 import { MathUtils, type OrthographicCamera, type PerspectiveCamera, Vector3 } from 'three';
 import { type RoomDocument } from '@keyif/scene-schema';
 import { elevationCamera } from '@keyif/scene-engine';
@@ -458,6 +458,27 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     cam.updateProjectionMatrix();
   };
 
+  // CV3-09 §7.4: the interior editor frames a zone's front (orbit only; a flight like any other, instant under reduced motion).
+  const framer = useRef<(r: FrameRequest) => boolean>(() => false);
+  useEffect(() => {
+    framer.current = (r) => {
+      if (mode !== 'ORBIT') return false;
+      const cam = mutableCamera.current as PerspectiveCamera;
+      const visible = visibleFramePose(r, DEFAULT_FOV, aspect, maxDistance * 0.95, cam.view?.enabled ? cam.view.offsetY : 0, size.height);
+      if (visible) {
+        flyTo({ position: visible.position, target: visible.target, fov: DEFAULT_FOV });
+        return true;
+      }
+      const dist = frameDistance(r.span, DEFAULT_FOV, aspect);
+      flyTo({
+        position: [r.target[0] + r.normal[0] * dist, r.target[1] + dist * 0.08, r.target[2] + r.normal[1] * dist],
+        target: r.target,
+        fov: DEFAULT_FOV,
+      });
+      return true;
+    };
+  });
+  useEffect(() => registerCameraFramer((r) => framer.current(r)), []);
   /** The inspect frame for `itemId` from the live camera, or null (it cannot be framed). Reads the store, not a render's copy. */
   const inspectPlanFor = (itemId: string, current: CameraPose, currentMode: CameraMode): InspectPlan | null => {
     const store = useEditorStore.getState();

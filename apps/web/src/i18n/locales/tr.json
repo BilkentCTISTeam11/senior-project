@@ -3654,6 +3654,11 @@
     "capturedLightsCount_one": "{{count}} taranan ışık",
     "capturedLightsCount_other": "{{count}} taranan ışık",
     "capturedLightsOnOff": "Taranan ışıkları aç/kapat",
+    "builtInLed": "Gizli LED",
+    "builtInLedCount_one": "{{count}} şerit · panel, niş ve dolap içi",
+    "builtInLedCount_other": "{{count}} şerit · panel, niş ve dolap içi",
+    "builtInLedOnOff": "Gizli LED'i aç/kapat",
+    "builtInLedNote": "Kapalıyken de fiyatta kalır.",
     "defaultSpotsRemove": "Varsayılan spotları kaldır",
     "defaultSpotsAdded_one": "{{count}} tavan spotu eklendi",
     "defaultSpotsAdded_other": "{{count}} tavan spotu eklendi",
@@ -4348,6 +4353,11 @@
       "CEILING_OPENING_CLEARANCE": "Çatı penceresi için duvarlara ve diğer açıklıklara 50 cm düz tavan kalmalı.",
       "WALL_OPENING_OVERLAPS_OPENING": "Tasarıma eklenen pencere ya da kapı, aynı duvardaki başka bir pencere veya kapıyla çakışıyor; bu yüzden çizilmedi.",
       "WALL_OPENING_OVER_SOLID": "Tasarıma eklenen pencere ya da kapı, bir duvar kaplamasının, nişin, yerleşik dolabın veya yeni duvarın üstüne geliyor; bu yüzden çizilmedi.",
+      "RECESS_OUTSIDE_ZONE": "Niş, duvar panelinin içinde kalmalı ve çevresinde 5 cm panel bırakılmalı.",
+      "RECESS_OVERLAP": "İki niş çakışıyor ya da aralarında 5 cm'den az var.",
+      "RECESS_TOO_DEEP": "Bu niş, duvar önüne çıkmanın izin verdiğinden derin; arkasında 1,8 cm pano kalmalı.",
+      "RECESS_OVER_OPENING": "Niş bir kapı ya da pencereye denk geliyor.",
+      "RECESS_NEEDS_LINING": "Niş için duvar en az 10 cm öne çıkarılmalı.",
       "CEILING_OPENING_ITEM": "Bir tavan eşyası tavan açıklığına çok yakın.",
       "CEILING_OPENING_STAIRWELL": "Çatı penceresi aynı tavandaki merdiven boşluğuyla birleştirilemez.",
       "CEILING_OPENING_NOT_TOP_STOREY": "Çatı penceresi için en üst kattaki bir oda gerekir; bu odanın üstünde başka bir oda var.",
@@ -4438,6 +4448,7 @@
       "RUN_PART_INVALID": "Bu mutfak dizisi parçası (baza, tezgâh, korniş ya da rengi) burada kullanılamaz.",
       "WORKTOP_CUTOUT_UNCUT": "Tezgâh bu gömme eşya için burada kesilemiyor.",
       "WORKTOP_CORNER_OPEN": "Tezgâh bu mutfak köşesini kapatamıyor.",
+      "STORAGE_FRONT_BLOCKED": "Bu dolap modülünün bir kapağı veya çekmecesi burada açılamıyor: önünde bir engel var.",
       "COMPOSITION_UNKNOWN": "Bu modül, var olmayan bir modüler gruba bağlı.",
       "COMPOSITION_DUPLICATE_ID": "İki modüler grubun kimliği aynı.",
       "COMPOSITION_MEMBER_MISMATCH": "Grubun modülleri eşyalarla eşleşmiyor.",
@@ -4508,7 +4519,15 @@
       "previous": "Önceki yüzey",
       "next": "Sonraki yüzey",
       "tapHost": "Bir mobilyanın üstüne veya gövdesine dokunun",
-      "touchPrompt": "Üstüne koymak istediğiniz mobilyaya dokunun, ardından Yerleştir’e basın. Vazgeçmek için Vazgeç’e basın."
+      "touchPrompt": "Üstüne koymak istediğiniz mobilyaya dokunun, ardından Yerleştir’e basın. Vazgeçmek için Vazgeç’e basın.",
+      "topLevel": "Üst yüzey",
+      "shelfLevel": "Bölüm {{bay}} · Raf {{shelf}}",
+      "openDoors": "Raflara koymak için önce dolabın kapağını açın",
+      "shelf-missing": "Bu raf artık yok",
+      "shelf-zone": "Bu bölüme ürün konamaz",
+      "shelf-footprint": "Ürün bu rafa sığmıyor",
+      "shelf-height": "Ürün bu rafa göre fazla yüksek",
+      "shelf-recess": "Gömme ürün rafa konamaz"
     },
     "recess": {
       "noHost": "Bu gömme ürünü alabilecek bir tezgâh yok. Önce gömme ürün kabul eden bir tezgâh veya mutfak/lavabo dolabı ekleyin.",
@@ -5239,6 +5258,436 @@
       "deleteRun": "Bu, mutfak dizisinin son modülü: dizi de silinecek.",
       "useKitchen": "Mutfak modülleri Mutfak aracından düzenlenir: modülü seçip araç çubuğunu ya da Mutfak panelini kullan."
     },
+    "customDesign": {
+      "title": "Özel tasarım",
+      "intro": "Ölçüne göre tasarlanan işler. Bir tür seç, duvarı göster; gerisini birlikte ayarlarız.",
+      "group": {
+        "kitchen": "Mutfak",
+        "storage": "Dolap ve depolama",
+        "wall": "Duvar tasarımı"
+      },
+      "card": {
+        "kitchen": {
+          "title": "Mutfak",
+          "body": "Duvarları seç; dolaplar, evye ve tezgâh otomatik yerleşsin."
+        },
+        "wardrobe": {
+          "title": "Gardırop",
+          "body": "Kapaklı, sürgülü veya açık; tavana kadar, iç düzeniyle."
+        },
+        "bookcase": {
+          "title": "Kitaplık",
+          "body": "Duvara ölçülü kitaplık; açık raflı ya da camlı."
+        },
+        "tv": {
+          "title": "TV ünitesi",
+          "body": "Alçak, çekmeceli veya açık raflı TV ünitesi."
+        },
+        "vestiyer": {
+          "title": "Vestiyer",
+          "body": "Girişe ince, askılı ve çekmeceli vestiyer."
+        },
+        "wallPanel": {
+          "title": "Duvar paneli",
+          "body": "Çerçeveli (boiserie) veya düz panel; istersen gizli LED."
+        },
+        "wainscot": {
+          "title": "Lambri",
+          "body": "Çıtalı veya ahşap lambri; tavana kadar ya da yarım boy."
+        }
+      },
+      "start": "Başla",
+      "soon": "Yakında",
+      "estimateHint": "Tahmini aralık gösterilir",
+      "mine": "Tasarımımdaki özel işler",
+      "storageRun": "Dolap",
+      "runModules": "{{count}} modül"
+    },
+    "storage": {
+      "interior": {
+        "zoneLed": "Bu alanın tüm LED'leri",
+        "ledCells": "Her göz için LED, yukarıdan aşağı numaralı",
+        "ledCellTop": "{{n}} · en üst",
+        "ledCell": "{{n}}. göz",
+        "ledCellBottom": "{{n}} · en alt",
+        "ledOn": "Açık",
+        "ledOffState": "Kapalı",
+        "title": "İç düzen",
+        "elevation": "Ön görünüş",
+        "zoneTitle": "{{bay}}. sütun, {{zone}}. alan",
+        "selectHint": "Değiştirmek istediğin alana dokun",
+        "remainder": "kalan boşluk",
+        "zoneLabel": "{{bay}}, {{kind}}, {{front}}, {{cm}} cm",
+        "zoneLabelRest": "{{bay}}, {{kind}}, {{front}}, kalan alan ({{cm}} cm)",
+        "kind": {
+          "SHELVES": "Raf",
+          "HANG": "Askı",
+          "DRAWERS": "Çekmece",
+          "label": "Alan türü"
+        },
+        "front": {
+          "OPEN": "Kapaksız",
+          "DOOR": "Kapaklı",
+          "GLASS": "Camlı",
+          "label": "Kapak"
+        },
+        "count": {
+          "SHELVES": "Raf sayısı",
+          "DRAWERS": "Çekmece sayısı"
+        },
+        "height": "Yükseklik",
+        "width": "Sütun genişliği",
+        "cm": "{{cm}} cm",
+        "minus": "{{label}} azalt ({{cm}} cm)",
+        "plus": "{{label}} artır ({{cm}} cm)",
+        "countMinus": "{{label}} azalt",
+        "countPlus": "{{label}} artır",
+        "addZone": "Yatay böl",
+        "removeZone": "Alanı sil",
+        "bay": {
+          "title": "Sütun",
+          "menu": "Sütun işlemleri",
+          "add": "Sütun ekle",
+          "remove": "Sütunu sil",
+          "split": "Dikey böl",
+          "equalize": "Eşit dağıt",
+          "copy": "Bu sütunu tüm sütunlara kopyala",
+          "hinge": "Menteşe tarafı",
+          "hingeL": "Sol",
+          "hingeR": "Sağ"
+        },
+        "presets": {
+          "title": "Hazır düzenler",
+          "longHang": "Uzun askı",
+          "doubleHang": "Çift askı",
+          "shelves": "Raflı",
+          "drawersHang": "Çekmece + askı",
+          "bookcase": "Kitaplık",
+          "bookcaseDoors": "Alt kapaklı kitaplık",
+          "hintAll": "Seçtiğin düzen her bölümün her sütununa uygulanır.",
+          "needsBox": "Üst dolap gerekir",
+          "addBox": "Üst dolap ekle",
+          "addBoxBadge": "+ Üst dolap",
+          "addBoxLong": "Üst dolabı ekle ve düzeni uygula",
+          "hintOne": "Seçtiğin düzen bu bölümün her sütununa uygulanır."
+        },
+        "reset": "Varsayılana dön",
+        "stale": "Bu iç düzen bölümün şu anki ölçüsüne uymuyor. Varsayılana dönebilirsiniz.",
+        "dividerH": "{{bay}}. sütunda {{zone}}. ve {{next}}. alanın sınırı",
+        "dividerV": "{{bay}}. ve {{next}}. sütunun sınırı",
+        "dividerHint": "Sürükleyin veya Alt + ok tuşlarıyla 1 cm kaydırın",
+        "blocked": "{{bay}}. sütun, {{zone}}. alan: kapak veya çekmece burada açılamıyor, önünde bir engel var.",
+        "refuse": {
+          "zones-cap": "Bir bölümde en fazla 24 alan olabilir.",
+          "size-cap": "İç düzen çok ayrıntılı; biraz sadeleştirin.",
+          "bays-cap": "Bu bölüm daha fazla sütun almıyor.",
+          "bay-zones-cap": "Bir sütunda bu bölüm için en fazla {{max}} alan olabilir.",
+          "last-bay": "Bu bölümün en az sütun sayısına ulaşıldı.",
+          "last-zone": "Bir sütunda en az bir alan kalmalı.",
+          "fixed-bays": "Köşe bölümünde sütun genişlikleri köşenin ayaklarından gelir; değiştirilemez.",
+          "kind-unavailable": "Bu bölümde bu alan türü yok.",
+          "front-unavailable": "Bu bölümde bu ön yüz yok.",
+          "count-range": "Raf sayısı 0-8, çekmece sayısı 1-5 olabilir.",
+          "bounds": "Bu ölçü izin verilen aralığın dışında.",
+          "nothing": "Bu değişiklik yapılamıyor."
+        },
+        "reason": {
+          "interior-shape": "Sütun sayısı, sütun genişliği veya alan sayısı bu bölüm için uygun değil.",
+          "zone-kind": "Bu bölümde bu alan türü kullanılamaz.",
+          "zone-front": "Bu ön yüz bu alan veya bölüm için kullanılamaz (sürgülüde hepsi açık, köşede hepsi aynı).",
+          "zone-height": "Bir alanın yüksekliği uygun değil: raf aralığı en az 12 cm, askı en az 80 cm, çekmece başına 12-32 cm.",
+          "zone-count": "Raf ya da çekmece sayısı bu alan için uygun değil.",
+          "door-width": "Bir kapak çok geniş; sütunu daralt veya ikiye böl.",
+          "front-height": "Kapak seti çok yüksek; üst dolap ekle ya da alanı böl.",
+          "drawer-height": "Çekmece yüksekliği uygun değil (12-32 cm).",
+          "shelf-pitch": "Raflar arası en az 12 cm kalmalı.",
+          "top-box": "Üst dolabın altında en az 1,20 m boşluk kalmalı.",
+          "panel-width": "Sürgülü kapak genişliği 55-125 cm arasında olmalı.",
+          "envelope": "Bu ölçü bölüme uymuyor."
+        },
+        "splitH": "Yatay böl",
+        "splitV": "Dikey böl",
+        "delete": "Sil",
+        "more": "Daha fazla",
+        "zoneTitleWords": "{{kind}} · {{cm}} cm",
+        "bayPos": {
+          "left": "Sol sütun",
+          "middle": "Orta sütun",
+          "right": "Sağ sütun"
+        },
+        "bayNumber": "{{n}}. sütun",
+        "applyToBay": "Bu sütuna hazır düzen",
+        "cell": {
+          "count": "{{kind}} ×{{n}}"
+        },
+        "heightWrite": "Yüksekliği yaz"
+      },
+      "title": "Dolap",
+      "shape": {
+        "straight": "Tek duvar",
+        "L": "L köşe",
+        "U": "U köşe"
+      },
+      "unavailable": "Dolap aracı şu an kullanılamıyor.",
+      "card": {
+        "title": "Dolap tasarla",
+        "body": "Duvarı seç; gardırop, kitaplık, TV ünitesi ya da vestiyer ölçüne göre yerleşsin."
+      },
+      "step": {
+        "pick": "Duvarı seç",
+        "setup": {
+          "wardrobe": "Gardırobu ayarla",
+          "bookcase": "Kitaplığı ayarla",
+          "tv": "TV ünitesini ayarla",
+          "vestiyer": "Vestiyeri ayarla"
+        }
+      },
+      "run": {
+        "wardrobe": "Gardırop",
+        "bookcase": "Kitaplık",
+        "tv": "TV ünitesi",
+        "vestiyer": "Vestiyer"
+      },
+      "pick": {
+        "hint": {
+          "wardrobe": "Bir duvar seç; L veya U için bitişik iki ya da üç duvar seçebilirsin.",
+          "bookcase": "Bir duvar seç; L veya U için bitişik iki ya da üç duvar seçebilirsin.",
+          "tv": "TV ünitesi için bir duvar seç.",
+          "vestiyer": "Vestiyer için bir duvar seç."
+        }
+      },
+      "row": {
+        "type": "Tür",
+        "height": "Yükseklik",
+        "depth": "Derinlik",
+        "frontStyle": "Kapak stili",
+        "topBox": "Üst dolap",
+        "panels": "Sürgü paneli sayısı",
+        "metal": "Metal rengi",
+        "glassTint": "Cam rengi",
+        "decor": "İç dekoru göster",
+        "led": "LED aydınlatma"
+      },
+      "ceiling": "Tavana kadar",
+      "heightNow": "Şu an {{cm}} cm",
+      "skipped": "{{count}} bölüm bu değeri almadı; ölçü aralığının dışında.",
+      "type": {
+        "wardrobe-hinged": "Kapaklı",
+        "wardrobe-sliding": "Sürgülü",
+        "wardrobe-open": "Açık"
+      },
+      "option": {
+        "frontStyle": {
+          "flat": "Düz",
+          "shaker": "Çerçeveli",
+          "fluted": "Oluklu",
+          "cane": "Hasır"
+        },
+        "metal": {
+          "chrome": "Krom",
+          "black": "Siyah",
+          "bronze": "Bronz"
+        },
+        "glassTint": {
+          "clear": "Şeffaf",
+          "bronze": "Bronz",
+          "fume": "Füme"
+        },
+        "topBox": {
+          "none": "Üst dolap yok",
+          "cm": "{{cm}} cm"
+        },
+        "panels": {
+          "n": "{{count}} panel"
+        }
+      },
+      "warning": {
+        "ceilingLow": "Tavan alçak: bu duvarda yükseklik tavana göre kısaltıldı.",
+        "cornerPlain": "Köşe, köşe bölümü olmadan düz birleşecek.",
+        "nothingFits": "Bu duvarda bölüm sığacak yer kalmadı."
+      },
+      "closeAll": "Hepsini kapat",
+      "newRun": "Yeni dolap ekle",
+      "runLabel": "Dolap {{n}}",
+      "palette": {
+        "group": {
+          "storage": "Dolap",
+          "storageCorner": "Köşe",
+          "storageFiller": "Dolgu ve panel"
+        }
+      },
+      "picker": {
+        "title": {
+          "frontFinish": "Kapak",
+          "handle": "Kulp",
+          "carcass": "Gövde"
+        },
+        "scope": {
+          "run": "Bu dolap",
+          "module": "Bu bölüm"
+        },
+        "total": {
+          "run": "Dolap toplamı",
+          "module": "Bölüm toplamı"
+        }
+      },
+      "open": "Aç",
+      "close": "Kapat",
+      "openLabel": {
+        "doors": "Kapakları aç",
+        "drawers": "Çekmeceleri aç",
+        "panels": "Panelleri aç"
+      },
+      "closeLabel": {
+        "doors": "Kapakları kapat",
+        "drawers": "Çekmeceleri kapat",
+        "panels": "Panelleri kapat"
+      },
+      "announce": {
+        "doorsOpened": "Kapaklar açıldı",
+        "doorsClosed": "Kapaklar kapandı",
+        "drawerOpened": "Çekmece açıldı",
+        "drawerClosed": "Çekmece kapandı"
+      },
+      "estimate": {
+        "title": "Dolap (tahmini)",
+        "label": "Renoda tahmini, bağlayıcı değildir",
+        "chipShort": "~₺{{low}}–{{high}} bin",
+        "chip": "+ Dolap ~{{low}}–{{high}} tahmini",
+        "chipSr": "Dolap tahmini, KDV dahil, yaklaşık {{low}} ile {{high}} lira arası. Maliyet özetini aç.",
+        "excluded": "Genel toplam dolap tahminini içermez.",
+        "total": "Dolap toplamı",
+        "totalSr": "Dolap toplamı yaklaşık {{low}} ile {{high}} lira arası, KDV dahil, tahmini"
+      },
+      "flow": {
+        "stepsLabel": "Adımlar",
+        "stepBack": "{{name}} adımına dön",
+        "step": {
+          "wall": "Duvar",
+          "type": "Tür ve ölçü",
+          "interior": "İç düzen",
+          "look": "Görünüm"
+        },
+        "wallTitle": "Dolabın duracağı duvarı seç",
+        "legendShort": "Kapı ve pencereler işaretli",
+        "legendToggle": "İşaretlerin anlamı",
+        "interiorTitle": "İçini nasıl kullanacaksın?",
+        "interiorLater": "Sonra her sütunu tek tek değiştirebilirsin.",
+        "interiorFixed": "Bu ünite hazır düzenle gelir; sonra değiştirebilirsin.",
+        "presetsLabel": "İç düzen",
+        "fit": "{{m}} m duvara {{count}} bölüm",
+        "heightResolved": "Yükseklik: {{cm}} cm",
+        "lookTitle": "Kapak, kulp ve gövde",
+        "summary": "{{type}} · {{m}} m × {{cm}} cm · {{interior}}",
+        "presetSkipped": "{{count}} bölüm bu düzene uymadı; standart düzende bırakıldı.",
+        "presetSkippedAhead": "{{count}} bölüm bu düzene uymuyor (ölçüsü yetmiyor); o bölümler standart düzende kalır.",
+        "preset": {
+          "standard": {
+            "wardrobe": {
+              "name": "Askı + çekmece",
+              "use": "Günlük kullanım"
+            },
+            "other": {
+              "name": "Standart",
+              "use": "Hazır düzen"
+            }
+          },
+          "longHang": {
+            "name": "Uzun askı",
+            "use": "Mont, elbise"
+          },
+          "doubleHang": {
+            "name": "Çift askı",
+            "use": "Gömlek, pantolon"
+          },
+          "drawersHang": {
+            "name": "Çekmeceli",
+            "use": "Katlanan giysi ve iç çamaşırı"
+          },
+          "shelves": {
+            "name": "Raflı",
+            "use": "Katlanan giysi"
+          },
+          "bookcase": {
+            "name": "Kitaplık",
+            "use": "Kitap ve obje"
+          },
+          "bookcaseDoors": {
+            "name": "Alt kapaklı kitaplık",
+            "use": "Altta kapalı dolap"
+          }
+        },
+        "topBoxAdded": "Tavana kadar için {{cm}} cm üst dolap eklendi.",
+        "fitSpan": "{{m}} m genişliğe {{count}} bölüm",
+        "width": {
+          "title": "Genişlik",
+          "wall": "Tüm duvar",
+          "walls": "Tüm duvarlar",
+          "chosen": "{{cm}} cm",
+          "stepperLabel": "Dolabın genişliği",
+          "dec10": "Genişliği 10 cm azalt",
+          "dec1": "Genişliği 1 cm azalt",
+          "inc1": "Genişliği 1 cm artır",
+          "inc10": "Genişliği 10 cm artır",
+          "value": "{{cm}} cm",
+          "free": "Duvarda {{cm}} cm boş kalır",
+          "full": "Duvarın tamamını kaplar",
+          "countLabel": "Bölüm sayısı",
+          "countChip": "{{count}} bölüm · {{cm}} cm",
+          "alignLabel": "Duvardaki yeri",
+          "left": "Sol",
+          "center": "Orta",
+          "right": "Sağ",
+          "multi": "Köşeli yerleşimde seçtiğin duvarların tamamı kullanılır; genişliği sonra Ölçüler sekmesinden ayarlayabilirsin."
+        }
+      },
+      "editor": {
+        "all": "Tümü",
+        "stripLabel": "Bölümler",
+        "stripAll": "Tümü: tüm bölümler",
+        "stripOne": "{{n}}. bölüm, {{cm}} cm",
+        "allHint": "Tüm bölümlere uygulanır",
+        "oneHint": "Sadece {{n}}. bölüm",
+        "lookAllScope": "Tüm bölümler değişir",
+        "lookOneScope": "Sadece {{n}}. bölüm değişir",
+        "ledHint": "Her raf gözüne ve askı alanına ince LED şerit; ücretli seçenek, tahmini fiyata eklenir.",
+        "lookReset": "Dolabın görünümüne dön",
+        "lookResetDone": "{{n}}. bölüm dolabın görünümüne döndü",
+        "tabsLabel": "Düzenleme sekmeleri",
+        "tab": {
+          "interior": "İç düzen",
+          "look": "Görünüm",
+          "size": "Ölçüler"
+        },
+        "tapHint": "Değiştirmek istediğin alana dokun",
+        "done": "Bitti",
+        "more": "Daha fazla seçenek",
+        "skipped": "{{count}} bölümde uygulanamadı",
+        "appliedAll": "Tüm bölümlere uygulandı",
+        "appliedOne": "{{n}}. bölüme uygulandı",
+        "appliedSkipped": "{{applied}} bölüme uygulandı, {{skipped}} bölümde uygulanamadı",
+        "dragNeedsOne": "Sürüklemek için bir bölüm seç",
+        "widthsHidden": "Bazı genişlikler bu bölüme uymuyor",
+        "widthsWhy": "Nedenleri göster",
+        "summary": "{{m}} m · {{cm}} cm · {{count}} bölüm",
+        "estimateLine": "Tahmini\n{{low}}–{{high}}",
+        "noInterior": "Bu bölümün içi yok; boyutunu Ölçüler sekmesinden değiştirebilirsin.",
+        "addSection": "Bölüm ekle",
+        "removeSection": "Bu bölümü sil",
+        "heightNowBox": "Şu an {{cm}} cm, üstte {{box}} cm üst dolap",
+        "scopeLook": "Kapak, kulp ve gövde",
+        "sizeAllHint": "Yükseklik ve derinlik tüm bölümler için Tümü'nden değişir.",
+        "edit": "Düzenle"
+      },
+      "shelf": {
+        "reseated_one": "{{count}} ürün yeniden yerleştirildi",
+        "reseated_other": "{{count}} ürün yeniden yerleştirildi",
+        "toFloor_one": "{{count}} ürün rafa sığmadı, yere indirildi",
+        "toFloor_other": "{{count}} ürün raflara sığmadı, yere indirildi",
+        "removed_one": "{{count}} ürün rafa da önüne de sığmadı, kaldırıldı (geri al ile geri gelir)",
+        "removed_other": "{{count}} ürün raflara da önlerine de sığmadı, kaldırıldı (geri al ile geri gelir)"
+      }
+    },
     "kitchen": {
       "unavailable": "Mutfak aracı şu an kullanılamıyor.",
       "chain": {
@@ -5246,7 +5695,7 @@
         "tooMany": "En fazla üç duvar seçebilirsin.",
         "notAdjacent": "Seçilen duvarlar birbirine bitişik olmalı.",
         "faceMixed": "Bölme duvarı tek başına seçilmeli; oda duvarlarıyla birlikte seçilemez.",
-        "hasRun": "Bu duvarda zaten mutfak dizisi var.",
+        "hasRun": "Bu duvarda zaten bir özel tasarım dizisi var.",
         "unknownWall": "Bu duvar bulunamadı; odayı yeniden açmayı dene."
       },
       "aisle": {
@@ -5254,8 +5703,8 @@
         "narrow": "Dolapların önünde yalnızca {{cm}} cm geçiş kalıyor; en az 100 cm önerilir."
       },
       "limit": {
-        "runs": "Bir tasarımda en fazla {{limit}} mutfak dizisi olabilir.",
-        "modules": "Bir tasarımda en fazla {{limit}} mutfak modülü olabilir."
+        "runs": "Bir tasarımda en fazla {{limit}} özel tasarım dizisi olabilir.",
+        "modules": "Bir tasarımda en fazla {{limit}} özel tasarım modülü olabilir."
       },
       "refuse": {
         "config": "Bu modül bu ölçü ya da seçenekle yapılamıyor.",
@@ -5278,7 +5727,9 @@
         "dragging": "Önce süren sürüklemeyi bitir.",
         "wallTooLow": "Tavan çok alçak; bu duvara üst dolap konamıyor.",
         "notDragging": "Bu değişiklik yalnızca sürükleme sırasında yapılabilir.",
-        "cornerChoice": "Seçilen köşe türü bu köşeye uymuyor."
+        "cornerChoice": "Seçilen köşe türü bu köşeye uymuyor.",
+        "span": "Bu genişlikte kurulamıyor.",
+        "spanNearest": "Bu genişlikte kurulamıyor; en yakın {{cm}} cm."
       },
       "shortWorktop": "Tezgâh toplam {{cm}} cm; rahat bir çalışma için en az 180 cm önerilir.",
       "wallTooLow": "Tavan {{cm}} cm; bu duvara üst dolap konmadı.",
@@ -6365,6 +6816,124 @@
         "chair": "5000 TL altı bej berjer",
         "fit": "Bu koltuk odama sığar mı?",
         "budget": "Bütçemi böl"
+      }
+    },
+    "wallTool": {
+      "family": {
+        "lambri": "Lambri",
+        "panel": "Duvar paneli"
+      },
+      "style": {
+        "SLAT": "Çıtalı",
+        "BOARD": "Ahşap lambri",
+        "FRAMED": "Çerçeveli",
+        "FLAT": "Düz panel"
+      },
+      "pickTitle": "Panelin duracağı duvarı seç",
+      "pickHint": "Kapı ve pencerelerin arasındaki en uzun boşluğa yerleşir; sonra ölçüyü ayarlarsın.",
+      "keepWall": "Aynı duvarda kal",
+      "changeWall": "Duvarı değiştir",
+      "styleTitle": "Model",
+      "heightTitle": "Yükseklik",
+      "height": {
+        "full": "Tavana kadar",
+        "half": "Yarım boy",
+        "top": "Üst kenar"
+      },
+      "spanTitle": "Duvar boyunca",
+      "span": {
+        "from": "Başlangıç",
+        "to": "Bitiş",
+        "width": "Genişlik {{m}} m",
+        "fill": "Boşluğu doldur"
+      },
+      "finishTitle": "Renk ve doku",
+      "finish": {
+        "oak-light": "Açık meşe",
+        "oak-dark": "Koyu meşe",
+        "walnut": "Ceviz",
+        "oak-grey": "Gri meşe",
+        "white-matt": "Mat beyaz",
+        "anthracite-matt": "Mat antrasit",
+        "lake-white-silk": "İpek beyaz lake",
+        "cream-matt": "Mat krem",
+        "greige-matt": "Mat greige",
+        "sage-matt": "Mat adaçayı",
+        "navy-matt": "Mat lacivert"
+      },
+      "led": {
+        "title": "Gizli LED",
+        "NONE": "Yok",
+        "TOP": "Üstte",
+        "BOTTOM": "Altta",
+        "BOTH": "İkisi",
+        "note": "Sıcak beyaz (3000 K), panelin kenarındaki gölge boşluğunda."
+      },
+      "cm": "{{cm}} cm",
+      "minus": "{{label}}: {{cm}} cm azalt",
+      "plus": "{{label}}: {{cm}} cm artır",
+      "remove": "Kaldır",
+      "done": "Bitti",
+      "hubRow": "· {{style}} · Duvar {{n}}",
+      "errors": {
+        "wallFull": "Bu duvarda kapı ve pencereler arasında yeterli boş yer yok.",
+        "spanShort": "Panel en az {{min}} cm olmalı.",
+        "halfRange": "Yarım boy {{min}}–{{max}} cm arasında olabilir.",
+        "recessCap": "Bir panelde en fazla {{max}} niş olabilir.",
+        "recessNoRoom": "Bu panelde yeni niş için yer kalmadı.",
+        "recessSmall": "Niş en az {{min}} cm olmalı.",
+        "tvLoading": "Dolap kataloğu yükleniyor; birazdan tekrar dene.",
+        "tvUnavailable": "TV ünitesi şu anda eklenemiyor.",
+        "tvNoRoom": "Bu duvarda TV ünitesi ve paneller için yeterli boş yer yok.",
+        "tvLimit": "Planınız bu tasarımda en fazla {{limit}} ürüne izin veriyor; TV ünitesi eklenemedi."
+      },
+      "estimate": {
+        "title": "Duvar (tahmini)",
+        "chip": "+ Duvar ~{{low}}–{{high}} tahmini",
+        "chipSr": "Duvar tahmini, KDV dahil, yaklaşık {{low}} ile {{high}} lira arası. Maliyet özetini aç.",
+        "line": "Tahmini {{low}}–{{high}}",
+        "total": "Duvar toplamı",
+        "totalSr": "Duvar toplamı yaklaşık {{low}} ile {{high}} lira arası, KDV dahil, tahmini",
+        "excluded": "Genel toplam duvar tahminini içermez.",
+        "recess_one": "{{count}} niş",
+        "recess_other": "{{count}} niş"
+      },
+      "less": "{{label}}: azalt",
+      "more": "{{label}}: artır",
+      "preset": {
+        "title": "Düzen",
+        "single": {
+          "lambri": "Tek lambri",
+          "panel": "Tek panel"
+        },
+        "tv": "TV duvarı",
+        "tvHint": "Seçtiğin duvara TV ünitesi, üstünde çıtalı bant ve iki yanında raflı, ışıklı nişler gelir. Tek adımda geri alınır."
+      },
+      "group": {
+        "title": "TV duvarı parçaları",
+        "left": "Sol panel",
+        "centre": "Orta bant",
+        "right": "Sağ panel",
+        "part": "Parça {{n}}",
+        "removeAll": "Hepsini sil",
+        "unitNote": "TV ünitesi ayrı bir dolap; Dolap kartından düzenlenir, \"Hepsini sil\" onu silmez.",
+        "hubRow": "· Duvar {{n}}"
+      },
+      "recess": {
+        "title": "Niş ve raf",
+        "add": "Niş ekle",
+        "n": "Niş {{n}}",
+        "hint": "Nişler için panel duvardan en az 10 cm öne çıkar; raflar nişte eşit aralıkla durur.",
+        "lining": "Duvar önüne çıkma",
+        "from": "Panelin solundan",
+        "width": "Genişlik",
+        "bottom": "Yerden",
+        "height": "Yükseklik",
+        "depth": "Derinlik",
+        "shelves": "Raf",
+        "led": "Niş içi LED (3000 K)",
+        "remove": "Nişi kaldır",
+        "depthNote": "Bu çıkmada niş en fazla {{max}} cm derin olabilir."
       }
     }
   },

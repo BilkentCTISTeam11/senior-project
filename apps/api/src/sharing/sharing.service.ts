@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import {
+  STORAGE_MODULE_TYPES,
   hasUnknownDesignZone,
   requiredSceneCapabilities,
   RoomDocumentSchema,
@@ -163,6 +164,7 @@ export class SharingService {
       // records of ACTIVE systems.
       features: {
         customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'),
+        customStorage: this.config.get('CUSTOM_STORAGE_ENABLED'),
         modular: this.config.get('MODULAR_ENABLED'),
         itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
         curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
@@ -221,6 +223,15 @@ export class SharingService {
         flag: this.config.get('CUSTOM_FURNITURE_ENABLED'),
         uses: async () => needs.has('custom-furniture-v2'),
         message: 'This design uses custom furniture, which is not available yet.',
+      },
+      // CV3-09: storage content (an interior, or a storage template item) does not spread into other accounts while storage is off.
+      'custom-furniture-v3': {
+        flag: this.config.get('CUSTOM_STORAGE_ENABLED'),
+        uses: async () =>
+          needs.has('custom-furniture-v3') ||
+          (scene.items.length > 0 &&
+            (await tx.productConfigTemplate.count({ where: { productId: { in: [...new Set(scene.items.map((i) => i.productId))] }, moduleType: { in: [...STORAGE_MODULE_TYPES] } } })) > 0),
+        message: 'This design uses storage systems, which are not available yet.',
       },
       'modular-v1': {
         flag: this.config.get('MODULAR_ENABLED'),
@@ -292,6 +303,18 @@ export class SharingService {
         flag: this.config.get('ROOM_MATCH_ENABLED'),
         uses: async () => needs.has('match-origin-v1'),
         message: 'This design uses scanned-object matches, which are not available yet.',
+      },
+      // CV3-09s: guests on the lower shelves of storage modules do not spread into other accounts while storage is off.
+      'storage-shelf-v1': {
+        flag: this.config.get('CUSTOM_STORAGE_ENABLED'),
+        uses: async () => needs.has('storage-shelf-v1'),
+        message: 'This design uses items on storage shelves, which are not available yet.',
+      },
+      // CV3-10: wall panels, niches and the built-in LED switch do not spread into other accounts while the flag is off.
+      'wall-treatments-v1': {
+        flag: this.config.get('WALL_TREATMENTS_ENABLED'),
+        uses: async () => needs.has('wall-treatments-v1'),
+        message: 'This design uses wall panels, niches or built-in LED, which are not available yet.',
       },
     };
     for (const feature of SCENE_CAPABILITIES) {

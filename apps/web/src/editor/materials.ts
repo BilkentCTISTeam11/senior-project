@@ -606,6 +606,54 @@ export interface CabinetMaterialDef {
   grain?: { tile: number };
   /** See-through (glass); such a slot casts no shadow. */
   opacity?: number;
+  /** CV3-09 §7.3: a tiling normal map of vertical flutes, one per `pitch` metres across the door (generated once per pitch, shared). */
+  fluted?: { pitch: number };
+  /** CV3-09 §7.3: the woven cane map on the recessed panel (`Part.inset`), shared. */
+  cane?: true;
+  /** CV3-09r-1: how the surface reflects (see `CABINET_FINISH_LOOKS`); derived from the key and roughness when a def does not name it. */
+  finish?: CabinetFinish;
+}
+
+/** CV3-09r-1: the surface classes of a configured item (kitchen and storage). Each one has its own reflection settings. */
+export type CabinetFinish = 'matte' | 'satin' | 'gloss' | 'wood' | 'metal' | 'brushed' | 'glass' | 'mirror';
+
+/**
+ * CV3-09r-1: what the finish class changes once the room environment is on the material. `envIntensity` is the day strength of the
+ * soft reflection (night scales it with the base light); `roughness` / `metalness`, when given, replace the def's own values while
+ * the environment is on (without one a metal would render near-black, so a material with no environment keeps the def's values).
+ */
+export interface CabinetFinishLook {
+  envIntensity: number;
+  roughness?: number;
+  metalness?: number;
+}
+
+export const CABINET_FINISH_LOOKS: Readonly<Record<CabinetFinish, CabinetFinishLook>> = {
+  matte: { envIntensity: 0.3 },
+  satin: { envIntensity: 0.45 },
+  gloss: { envIntensity: 0.8, roughness: 0.15 },
+  wood: { envIntensity: 0.35 },
+  metal: { envIntensity: 0.7, roughness: 0.3, metalness: 0.9 },
+  // CV3-09r-5: handle hardware (bar, knob, gola meshes) as brushed metal: fully metallic, so its colour tints the room reflection
+  // (steel, gold, bronze, black), and rougher than the polished rails so the highlight spreads along the bar like a brushed
+  // finish. No texture: the smooth bar normals carry the look; same program as every other cabinet material.
+  brushed: { envIntensity: 0.9, roughness: 0.38, metalness: 1 },
+  // CV3-09r-7: glass reflects the room fully at grazing angles (Fresnel, `applyGlassFresnel`) and about 4 % head-on, so it takes the
+  // full strength; the mirror is a real mirror: fully metallic, near-zero roughness, its pale colour the silvering's tint. The mirror
+  // keeps these in the Render view too (`renderOriginal`), so the tracer also sees a mirror.
+  glass: { envIntensity: 1 },
+  mirror: { envIntensity: 1, roughness: 0.02, metalness: 1 },
+};
+
+/** The finish class of a catalogue key: handles are brushed metal, rails metal, glass is glass, grain is wood, the rest by roughness. */
+export function cabinetFinishOf(key: string, def: CabinetMaterialDef): CabinetFinish {
+  if (def.finish) return def.finish;
+  if (key.startsWith('handle.')) return 'brushed';
+  if (key.startsWith('metal.')) return 'metal';
+  if (key.startsWith('glass.') || def.opacity !== undefined) return 'glass';
+  if (def.grain) return 'wood';
+  if (def.roughness <= 0.3) return 'gloss';
+  return def.roughness <= 0.6 ? 'satin' : 'matte';
 }
 
 const WOOD_TILE = 0.8;
@@ -613,7 +661,7 @@ const WOOD_TILE = 0.8;
 /** CV3-04 §5: a cabinet slot or the run worktop. */
 export type CabinetLookSlot = MaterialSlot | 'worktop';
 
-export const CABINET_MATERIALS: Readonly<Record<CabinetMaterialKey | WorktopMaterialKey, CabinetMaterialDef>> = {
+const RAW_CABINET_MATERIALS: Readonly<Record<CabinetMaterialKey | WorktopMaterialKey, CabinetMaterialDef>> = {
   'front.white-matt': { color: '#f2f1ec', roughness: 0.85 },
   'front.white-gloss': { color: '#f7f7f5', roughness: 0.18 },
   'front.grey-light': { color: '#c9cbcc', roughness: 0.8 },
@@ -631,13 +679,27 @@ export const CABINET_MATERIALS: Readonly<Record<CabinetMaterialKey | WorktopMate
   'front.lake-black-matt': { color: '#232323', roughness: 0.75 },
   'front.lake-green-deep': { color: '#34493d', roughness: 0.5 },
   'front.lake-navy-deep': { color: '#1f2b3f', roughness: 0.5 },
+  // CV3-09f: the add-only keys of the Renoda Dolap storage line (flat colours, no new textures or licences).
+  'front.sand-matt': { color: '#cdbfa6', roughness: 0.85 },
+  'front.mink-matt': { color: '#8a7a6d', roughness: 0.85 },
+  'front.cashmere-matt': { color: '#b9a894', roughness: 0.85 },
+  'front.lake-cream-matt': { color: '#ece0c8', roughness: 0.75 },
+  'front.lake-cashmere-matt': { color: '#c4b4a0', roughness: 0.75 },
+  'front.lake-gloss-anthracite': { color: '#2c2e31', roughness: 0.18 },
+  'carcass.cream-gloss': { color: '#ece3cf', roughness: 0.3 },
+  'carcass.sand-beige': { color: '#cdbfa6', roughness: 0.8 },
+  'carcass.walnut': { color: '#6b4a33', roughness: 0.7 },
+  'carcass.mink': { color: '#8a7a6d', roughness: 0.8 },
+  'carcass.cashmere': { color: '#b9a894', roughness: 0.8 },
+  'handle.knob-bronze': { color: '#7a5c3e', roughness: 0.45 },
+  'handle.profile-bronze': { color: '#7a5c3e', roughness: 0.45 },
   'carcass.white': { color: '#f4f4f2', roughness: 0.8 },
   'carcass.anthracite': { color: '#3b3d40', roughness: 0.8 },
   'carcass.oak-light': { color: '#c8a77c', roughness: 0.7, grain: { tile: WOOD_TILE } },
   'carcass.grey-light': { color: '#cfd0d0', roughness: 0.8 },
   'carcass.black-matt': { color: '#232323', roughness: 0.75 },
-  // Handles are not metallic here: the editor has no environment map, so metalness would only remove their diffuse
-  // light and turn steel near-black (CV3-02b review 1; the same choice `editorMetalness` makes for GLBs).
+  // Handles carry no metalness here: without an environment map metalness only removes the diffuse light and turns steel
+  // near-black (CV3-02b review 1). Since CV3-09r-1 the `metal` finish adds the metalness together with the environment.
   'handle.bar-steel': { color: '#a7a9ac', roughness: 0.4 },
   'handle.bar-black': { color: '#1f1f1f', roughness: 0.45 },
   'handle.knob-steel': { color: '#a7a9ac', roughness: 0.4 },
@@ -649,6 +711,11 @@ export const CABINET_MATERIALS: Readonly<Record<CabinetMaterialKey | WorktopMate
   // Push-open has no hardware; until its own geometry exists it is drawn as the closest handle (a bar), see 05a5a notes.
   'handle.push-open': { color: '#8c8f93', roughness: 0.4 },
   'glass.clear': { color: '#dfe9ec', roughness: 0.05, opacity: 0.3 },
+  // CV3-09b1 (review R21): the storage `metal` slot (rails, tracks, glass-door frames). Kitchen modules emit no metal part, so
+  // these are unused until the storage generators (09b2) exist; flat colours, not metallic (no environment map, as handles).
+  'metal.chrome': { color: '#b4b7ba', roughness: 0.35 },
+  'metal.black': { color: '#1f1f1f', roughness: 0.45 },
+  'metal.bronze': { color: '#7a5c3e', roughness: 0.45 },
   // CV3-04 §5: the run worktop finishes (flat colours; oak shares the procedural grain, no new textures or licences).
   'worktop.white-stone': { color: '#e9e6df', roughness: 0.55 },
   'worktop.grey-concrete': { color: '#9b9a96', roughness: 0.8 },
@@ -662,12 +729,18 @@ export const CABINET_MATERIALS: Readonly<Record<CabinetMaterialKey | WorktopMate
   'worktop.porcelain-marble': { color: '#ecebe6', roughness: 0.25 },
 };
 
+/** The catalogue defs with their finish class filled in (CV3-09r-1). */
+export const CABINET_MATERIALS: Readonly<Record<CabinetMaterialKey | WorktopMaterialKey, CabinetMaterialDef>> = Object.fromEntries(
+  Object.entries(RAW_CABINET_MATERIALS).map(([key, def]) => [key, { ...def, finish: cabinetFinishOf(key, def) }]),
+) as Record<CabinetMaterialKey | WorktopMaterialKey, CabinetMaterialDef>;
+
 /** What a slot shows when its finish names nothing drawable. */
 export const CABINET_SLOT_DEFAULTS: Readonly<Record<CabinetLookSlot, CabinetMaterialKey | WorktopMaterialKey>> = {
   carcass: 'carcass.white',
   front: 'front.white-matt',
   handle: 'handle.bar-steel',
   glass: 'glass.clear',
+  metal: 'metal.chrome',
   worktop: WORKTOP_DEFAULT_MATERIAL_KEY,
 };
 
@@ -691,3 +764,32 @@ export function cabinetLookOf(slot: CabinetLookSlot, option?: { materialKey?: st
   if (option?.colourHex) return { key: null, def: { ...CABINET_MATERIALS[fallback], color: option.colourHex } };
   return { key: fallback, def: CABINET_MATERIALS[fallback] };
 }
+
+// ───────────────────────── storage looks (CV3-09 §7.3) ─────────────────────────
+
+/** Flute pitch of the `fluted` front style, metres. */
+export const FLUTE_PITCH = 0.03;
+
+/**
+ * The storage-only looks that are not catalogue keys: the glass tints (`glassTint` option values map to `glass.<value>`), the
+ * mirror and the cane inset. Flat colours or generated maps; no textures from outside, no licences.
+ */
+const STORAGE_LOOKS = {
+  'glass.bronze': { color: '#b08a63', roughness: 0.05, opacity: 0.4, finish: 'glass' as const },
+  'glass.fume': { color: '#4a5056', roughness: 0.05, opacity: 0.45, finish: 'glass' as const },
+  'glass.mirror': { color: '#c9d3d8', roughness: 0.04, finish: 'mirror' as const },
+  'front.cane': { color: '#d4b988', roughness: 0.8, cane: true as const, finish: 'matte' as const },
+} as const satisfies Record<string, CabinetMaterialDef>;
+
+/** The look of tinted glass: `clear` is the catalogue's `glass.clear`. */
+export function glassTintLook(tint: string | undefined): CabinetLook {
+  if (tint === 'bronze' || tint === 'fume') return { key: null, def: STORAGE_LOOKS[`glass.${tint}`] };
+  return cabinetLookOf('glass');
+}
+export const mirrorLook = (): CabinetLook => ({ key: null, def: STORAGE_LOOKS['glass.mirror'] });
+/** The cane inset takes the front's own colour behind the weave. */
+export const caneLook = (): CabinetLook => ({ key: null, def: STORAGE_LOOKS['front.cane'] });
+/** A front look with the flute relief (the colour and grain stay). */
+export const flutedLook = (look: CabinetLook): CabinetLook => ({ key: look.key, def: { ...look.def, fluted: { pitch: FLUTE_PITCH } } });
+/** The metal look of a `metal` option value (`chrome`, `black`, `bronze`); anything else is the default. */
+export const metalLookOf = (value: string | undefined): CabinetLook => cabinetLookOf('metal', value ? { materialKey: `metal.${value}` } : undefined);

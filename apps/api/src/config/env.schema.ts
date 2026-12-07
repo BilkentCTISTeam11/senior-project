@@ -76,6 +76,12 @@ export const envSchema = z.object({
   /** CV3 custom furniture: while false, new or changed CV3 scene content is refused (422 FEATURE_DISABLED); unchanged stored content stays saveable. */
   CUSTOM_FURNITURE_ENABLED: bool.default(false),
   /**
+   * CV3-09 storage systems (wardrobe, bookcase, TV unit, vestiyer; scene capability `custom-furniture-v3`): while false, new or changed storage
+   * content (a storage template item or a `config.interior`) is refused (422 FEATURE_DISABLED); unchanged stored content stays saveable. Needs
+   * CUSTOM_FURNITURE_ENABLED (checked at boot).
+   */
+  CUSTOM_STORAGE_ENABLED: bool.default(false),
+  /**
    * M9-3b rollout switch. While false (the default outside production; unset means true when NODE_ENV=production) the detector consent gates (model download, crop PUT, GEN photos, detector boxes
    * in a room POST) compute their decision, log a counter (no ids) and ALLOW; grant/withdraw, evidence and the purge on withdrawal
    * work regardless. Turn it on per environment once the phone ships the consent screens (3c).
@@ -134,6 +140,12 @@ export const envSchema = z.object({
    * are kept on every PATCH whatever the flag. Roll back by flag, never by reverting the API (an older zod strips the field).
    */
   WALL_THICKNESS_ENABLED: bool.default(false),
+  /**
+   * CV3-10 built-in walls and lighting (`wall-treatments-v1`: a wall zone's `panel` / `recesses`, `lighting.builtInLedOn`). While false a new
+   * or changed treatment (or a new switch value) is refused (422 FEATURE_DISABLED); stored ones stay saveable and removal is always allowed.
+   * The zones are WALL_ZONEs, so writing them also needs DESIGN_WALLS_ENABLED. Off until the owner round (spec §11).
+   */
+  WALL_TREATMENTS_ENABLED: bool.default(false),
 
   /**
    * M9-4 scan-to-editor matcher (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md §6). While false (the default) nothing is
@@ -364,6 +376,9 @@ export const envSchema = z.object({
   // Read only by the dev seed (prisma/seed.ts) and `bootstrap/cli.js --create-admin`; no default, blank means unset.
   ADMIN_PASSWORD: optionalString,
 }).superRefine((env, ctx) => {
+  if (env.CUSTOM_STORAGE_ENABLED && !env.CUSTOM_FURNITURE_ENABLED) {
+    ctx.addIssue({ code: 'custom', path: ['CUSTOM_STORAGE_ENABLED'], message: 'needs CUSTOM_FURNITURE_ENABLED=true (storage runs are CV3 custom furniture)' });
+  }
   for (const problem of privateStorageProblems(env)) ctx.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
   for (const key of ['PARTNER_PUBLIC_URL', 'ADMIN_PUBLIC_URL'] as const) {
     if (env.NODE_ENV === 'production' && env[key]?.startsWith('http:')) ctx.addIssue({ code: 'custom', path: [key], message: 'must use https in production' });

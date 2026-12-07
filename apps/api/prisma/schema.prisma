@@ -1127,6 +1127,12 @@ enum ConfigModuleType {
   TALL_APPLIANCE
   FILLER
   END_PANEL
+  /// CV3-09a: made-to-measure storage (wardrobe, bookcase, TV unit, vestiyer are template presets of these).
+  STORAGE
+  STORAGE_SLIDING
+  STORAGE_CORNER
+  STORAGE_FILLER
+  STORAGE_END_PANEL
 }
 
 /// CV3-01b §3.3: the platform's own vendor row for one purpose (one row per purpose). Created lazily by the admin API;

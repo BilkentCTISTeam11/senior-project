@@ -1,5 +1,6 @@
-import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
+import type { PlacedItem, PlacedItemShelf, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { footprintCorners, placedItemRotationY } from './geometry';
+import { shelfHostLocal, type ShelfCellWorld } from './storage/cells';
 import { isRecessGuest, recessGeometry, RECESS_MARGIN } from './recessPlacement';
 import { SURFACE_OVERHANG, surfaceSupport, type SurfaceSupport } from './surfaceSupport';
 import type { ProductDims } from './validation';
@@ -69,6 +70,10 @@ export interface SurfaceSpot {
   hostId: string;
   position: PlacedItem['position'];
   rotationY: number;
+  /** CV3-09s §3.7: the spot stands on this shelf cell of a storage host (absent: the host top). */
+  shelf?: PlacedItemShelf;
+  /** CV3-09s §3.7: that cell's geometry; `surfaceRayHit` tests its box instead of a top plane. */
+  cell?: ShelfCellWorld;
 }
 
 /** Centre first, then row-major cell centres. A listed host always has a keyboard-placeable spot. */
@@ -203,11 +208,91 @@ function bodyEntry(
   return { distance: near, topFace: axis === 1 && d[1]! < 0 };
 }
 
+/** A front tap this close (metres, front plane) to an offered cell picks it (a divider, a shelf edge, the side panels). */
+export const SHELF_FRONT_REACH = 0.04;
+/** A cell entry within this distance of a body entry wins over the body (§3.7). */
+const CELL_BEATS_BODY = 0.001;
+
+const sameShelf = (a: PlacedItemShelf | undefined, b: PlacedItemShelf | undefined) =>
+  a === b || (!!a && !!b && a.zone === b.zone && a.cell === b.cell);
+
+/** Host-local ray (origin, direction) for a host at `pose` (the `shelfHostLocal` frame). */
+function localRay(
+  cell: ShelfCellWorld,
+  origin: { x: number; y: number; z: number },
+  direction: { x: number; y: number; z: number },
+): { o: [number, number, number]; d: [number, number, number] } {
+  const c = Math.cos(cell.pose.rotationY),
+    s = Math.sin(cell.pose.rotationY);
+  const [ox, oz] = shelfHostLocal(cell.pose, [origin.x, origin.z]);
+  return { o: [ox, origin.y, oz], d: [direction.x * c - direction.z * s, direction.y, direction.x * s + direction.z * c] };
+}
+
+/** World x/z of a host-local point of `cell`'s host. */
+function cellWorld(cell: ShelfCellWorld, lx: number, lz: number): { x: number; z: number } {
+  const c = Math.cos(cell.pose.rotationY),
+    s = Math.sin(cell.pose.rotationY);
+  return { x: cell.pose.position.x + lx * c + lz * s, z: cell.pose.position.z - lx * s + lz * c };
+}
+
+/**
+ * CV3-09s §3.7: where a ray enters a cell through its front face (the shelf front, host-local +Z), projected onto the cell floor;
+ * null when it passes beside, above or below the cell's air or comes from behind.
+ */
+export function shelfCellRayEntry(
+  origin: { x: number; y: number; z: number },
+  direction: { x: number; y: number; z: number },
+  cell: ShelfCellWorld,
+): { distance: number; position: PlacedItem['position'] } | null {
+  const { o, d } = localRay(cell, origin, direction);
+  const front = cell.z[1];
+  if (d[2] >= -1e-12 || o[2] < front) return null;
+  const t = (front - o[2]) / d[2];
+  const x = o[0] + t * d[0],
+    y = o[1] + t * d[1];
+  if (t < 0 || x < cell.x[0] || x > cell.x[1] || y < cell.floorY || y > cell.ceilingY) return null;
+  const world = cellWorld(cell, x, front);
+  return { distance: t, position: { x: world.x, y: cell.floorY, z: world.z } };
+}
+
+/**
+ * CV3-09s §3.7: the offered cell nearest a point on the host's front (a body entry), measured in the front plane (x along the
+ * shelf, world y), and that point projected onto the cell floor at the shelf front. `reach` bounds the distance (Infinity: any).
+ */
+function nearestCellOnFront(
+  cells: readonly SurfaceSpot[],
+  origin: { x: number; y: number; z: number },
+  direction: { x: number; y: number; z: number },
+  distance: number,
+  reach: number,
+): { spot: SurfaceSpot; position: PlacedItem['position'] } | null {
+  let best: { spot: SurfaceSpot; position: PlacedItem['position']; gap: number } | null = null;
+  for (const spot of cells) {
+    const cell = spot.cell!;
+    const { o, d } = localRay(cell, origin, direction);
+    const x = o[0] + distance * d[0],
+      y = o[1] + distance * d[1];
+    const gx = Math.max(cell.x[0] - x, 0, x - cell.x[1]),
+      gy = Math.max(cell.floorY - y, 0, y - cell.ceilingY);
+    const gap = Math.hypot(gx, gy);
+    if (gap > reach || (best && gap >= best.gap)) continue;
+    const world = cellWorld(cell, Math.min(Math.max(x, cell.x[0]), cell.x[1]), cell.z[1]);
+    best = { spot, position: { x: world.x, y: cell.floorY, z: world.z }, gap };
+  }
+  return best && { spot: best.spot, position: best.position };
+}
+
 /**
  * Ray vs cached top planes; point containment is cheap, support is checked only for nearest host.
  * With `body` (host picking, CV2-12c) the ray is also tested against each host's whole body: a tap on the front
  * or side of a unit selects that host, previewed at its spot (the same spot a tap on its top would use for the
- * centre). `body` is never set while dragging a placed guest, which only ever follows tops.
+ * centre). `body` is never set while dragging a placed guest, which only ever follows tops and cell fronts.
+ *
+ * CV3-09s §3.7: a spot with a `cell` is a shelf cell of a storage host: the ray hits it where it enters the cell's front face,
+ * projected onto the cell floor (the hit carries the spot's `shelf`). Nearest wins among top planes, cells and bodies; a cell
+ * beats a body entry within 1 mm. A body entry of a host with offered cells picks the cell nearest the entry point in the front
+ * plane (within `SHELF_FRONT_REACH`, so the dividers and shelf edges between cells are tap targets too), else the host's top spot,
+ * else its nearest cell at any distance.
  */
 export function surfaceRayHit(
   origin: { x: number; y: number; z: number },
@@ -223,11 +308,27 @@ export function surfaceRayHit(
     position: PlacedItem['position'];
     distance: number;
     body?: boolean;
+    shelf?: PlacedItemShelf;
   } | null = null;
+  const hosts = new Map<string, { host: PlacedItem; dims: ProductDims; top: SurfaceSpot | null; cells: SurfaceSpot[] }>();
   for (const spot of spots) {
-    const host = items.find((i) => i.id === spot.hostId),
-      dims = host && itemDims(host, products);
-    if (!host || !dims) continue;
+    let entry = hosts.get(spot.hostId);
+    if (!entry) {
+      const host = items.find((i) => i.id === spot.hostId),
+        dims = host && itemDims(host, products);
+      if (!host || !dims) continue;
+      entry = { host, dims, top: null, cells: [] };
+      hosts.set(spot.hostId, entry);
+    }
+    const { host, dims } = entry;
+    if (spot.cell) {
+      entry.cells.push(spot);
+      const hit = shelfCellRayEntry(origin, direction, spot.cell);
+      if (hit && (!nearest || hit.distance < nearest.distance))
+        nearest = { host, position: hit.position, distance: hit.distance, shelf: spot.shelf };
+      continue;
+    }
+    entry.top ??= spot;
     if (Math.abs(direction.y) >= 1e-9) {
       const t = (spot.position.y - origin.y) / direction.y;
       if (t >= 0 && (!nearest || t < nearest.distance)) {
@@ -237,11 +338,21 @@ export function surfaceRayHit(
           nearest = { host, position: { x, y: spot.position.y, z }, distance: t };
       }
     }
-    if (!options.body) continue;
+  }
+  if (!options.body) return nearest;
+  for (const { host, dims, top, cells } of hosts.values()) {
     const entry = bodyEntry(origin, direction, host, dims, polygon);
     // A top-face entry is the top-plane hit above (or lies on the box top, which that plane test covers).
     if (!entry || entry.topFace || (nearest && entry.distance >= nearest.distance)) continue;
-    nearest = { host, position: spot.position, distance: entry.distance, body: true };
+    if (nearest?.shelf && nearest.distance - entry.distance <= CELL_BEATS_BODY) continue;
+    const front = cells.length ? nearestCellOnFront(cells, origin, direction, entry.distance, top ? SHELF_FRONT_REACH : Infinity) : null;
+    if (front) nearest = { host, position: front.position, distance: entry.distance, body: true, shelf: front.spot.shelf };
+    else if (top) nearest = { host, position: top.position, distance: entry.distance, body: true };
   }
   return nearest;
+}
+
+/** CV3-09s: the spot of `spots` for `hostId` on `shelf` (absent: the top). */
+export function surfaceSpotIndex(spots: readonly SurfaceSpot[], hostId: string, shelf?: PlacedItemShelf): number {
+  return spots.findIndex((spot) => spot.hostId === hostId && sameShelf(spot.shelf, shelf));
 }

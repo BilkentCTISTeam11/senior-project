@@ -143,8 +143,12 @@ export const FLOOR_TALL_MIN_HEIGHT = 1.2;
 
 // ───────────────────────────── materials (§7) ─────────────────────────────
 
-export type MaterialSlot = 'carcass' | 'front' | 'handle' | 'glass';
-export const MATERIAL_SLOTS: readonly MaterialSlot[] = ['carcass', 'front', 'handle', 'glass'];
+/**
+ * `metal` (CV3-09 §4.4: hanging rails, tracks, glass-door frames) is used by storage parts only; kitchen modules never
+ * emit a metal part, so their meshes, budgets and goldens are unchanged. `MATERIAL_SLOTS` has five entries.
+ */
+export type MaterialSlot = 'carcass' | 'front' | 'handle' | 'glass' | 'metal';
+export const MATERIAL_SLOTS: readonly MaterialSlot[] = ['carcass', 'front', 'handle', 'glass', 'metal'];
 
 /**
  * The renderer material keys (CV3-02 §7). Line option entries name one in `materialKey`; `glass.clear` is selected by
@@ -170,8 +174,27 @@ export const CABINET_MATERIAL_KEYS = {
     'front.lake-black-matt',
     'front.lake-green-deep',
     'front.lake-navy-deep',
+    // CV3-09f: the add-only keys of the Renoda Dolap storage line (flat colours, no new textures; the kitchen line keeps its sixteen).
+    'front.sand-matt',
+    'front.mink-matt',
+    'front.cashmere-matt',
+    'front.lake-cream-matt',
+    'front.lake-cashmere-matt',
+    'front.lake-gloss-anthracite',
   ],
-  carcass: ['carcass.white', 'carcass.anthracite', 'carcass.oak-light', 'carcass.grey-light', 'carcass.black-matt'],
+  carcass: [
+    'carcass.white',
+    'carcass.anthracite',
+    'carcass.oak-light',
+    'carcass.grey-light',
+    'carcass.black-matt',
+    // CV3-09f (storage line).
+    'carcass.cream-gloss',
+    'carcass.sand-beige',
+    'carcass.walnut',
+    'carcass.mink',
+    'carcass.cashmere',
+  ],
   handle: [
     'handle.bar-steel',
     'handle.bar-black',
@@ -182,8 +205,13 @@ export const CABINET_MATERIAL_KEYS = {
     'handle.bar-bronze',
     'handle.profile-black',
     'handle.push-open',
+    // CV3-09f (storage line).
+    'handle.knob-bronze',
+    'handle.profile-bronze',
   ],
   glass: ['glass.clear'],
+  // CV3-09 §3.3: the declared `metal` option values map to `metal.<value>` (chrome, black, bronze).
+  metal: ['metal.chrome', 'metal.black', 'metal.bronze'],
 } as const satisfies Record<MaterialSlot, readonly string[]>;
 export type CabinetMaterialKey = (typeof CABINET_MATERIAL_KEYS)[MaterialSlot][number];
 

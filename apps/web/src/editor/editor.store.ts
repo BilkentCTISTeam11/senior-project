@@ -21,6 +21,7 @@ import {
   type OpeningFinish,
   type OpeningType,
   type PlacedItem,
+  type PlacedItemShelf,
   type RoomDocument,
   type RoomOpening,
   type RoomStructure,
@@ -71,6 +72,17 @@ import {
   keepHangingDrops,
   liftUnderCeiling,
   resupportGuests,
+  reseatShelfGuests,
+  footprintOf,
+  isStorageHost,
+  seatShelfGuest,
+  shelfCellKey,
+  shelfCellOffered,
+  shelfSpot,
+  shelfSupport,
+  storageShelfHost,
+  surfaceSpotIndex,
+  type ShelfCellWorld,
   settleFloorItems,
   dropOf,
   dropRange,
@@ -191,6 +203,7 @@ import type { MatchDesignDecisions, MatchProposal } from './match/matchTypes';
 import { joineryPlacementInput } from './designWalls/placementObstacles';
 import { buildPlacedItem } from './buildPlacedItem';
 import { createKitchenSlice, type KitchenSlice } from './kitchen.store';
+import { createStorageSlice, type StorageSlice } from './storage.store';
 import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
 import { placeDecision } from './placementLimit';
@@ -280,8 +293,12 @@ export type Sheet =
   | 'lighting'
   | 'variant'
   | 'cost'
-  /** CV3-05a §6.1: the Mutfak tool (non-modal). */
+  /** CV3-05a §6.1: the Mutfak tool (non-modal); with `storageTool` set (CV3-09h) the same shell runs the storage tool. */
   | 'kitchen'
+  /** CV3-09 §7.1 (09h): the "Özel tasarım" hub, a sheet of cards that opens the kitchen or a storage tool. */
+  | 'customDesign'
+  /** CV3-10-3: the wall panel tool (Lambri, Duvar paneli), opened from the hub's wall cards. */
+  | 'wallTool'
   /** Task 59: the issues panel (status button, a pill tap, a manual save refused with PLACEMENT_BLOCKED). */
   | 'issues'
   /** Task 66-A: "Üzerindekiler", the products on the selected product (the host is the selection). */
@@ -360,9 +377,11 @@ export interface SurfacePick {
   preview: PlacedItem | null;
   reason: string | null;
   hint: string | null;
+  /** CV3-09s §3.7: hosts with fitting shelf cells that only a closed front hides now ("Kapağı açın"). */
+  closedHosts?: ReadonlySet<string>;
 }
 
-export interface EditorState extends KitchenSlice {
+export interface EditorState extends KitchenSlice, StorageSlice {
   readOnly: boolean;
   publicCost: CostSummary | null;
   surfacePick: SurfacePick | null;
@@ -406,6 +425,8 @@ export interface EditorState extends KitchenSlice {
     options?: { hover?: boolean },
   ) => void;
   placeSurface: () => boolean;
+  /** CV3-09s §3.7: the view opened or closed a storage front: the open pick lists the cells offered now (keeps its spot if it still is). */
+  refreshSurfacePick: () => void;
   moveSurfaceGuest: (
     id: string,
     origin: { x: number; y: number; z: number },
@@ -453,6 +474,10 @@ export interface EditorState extends KitchenSlice {
   designWallOpeningsEnabled: boolean;
   /** LV-8k `features.wallThickness` (WALL_THICKNESS_ENABLED): the "Duvar kalınlığı" field shows only while it is on (and `VITE_WALL_THICKNESS`); a stored thickness always renders. */
   wallThicknessEnabled: boolean;
+  /** CV3-09 `features.customStorage` (CUSTOM_STORAGE_ENABLED): the storage tools (09h) show only while it is on; the server stays the authority. */
+  customStorageEnabled: boolean;
+  /** CV3-10 `features.wallTreatments` (WALL_TREATMENTS_ENABLED): the hub's wall cards open the wall tool only while it is on (with `designWallsEnabled`); stored treatments always render. */
+  wallTreatmentsEnabled: boolean;
   /** LV-8g-2: the API's hint whether the room's ceiling is open to the sky (recomputed per design GET); null = an older API. Greys the tool out and gates the sky card; the server stays the authority. */
   ceilingExposure: CeilingExposure | null;
   /**
@@ -654,6 +679,10 @@ export interface EditorState extends KitchenSlice {
     designWallOpeningsEnabled?: boolean;
     /** LV-8k: `features.wallThickness`. */
     wallThicknessEnabled?: boolean;
+    /** CV3-09: `features.customStorage`. */
+    customStorageEnabled?: boolean;
+    /** CV3-10: `features.wallTreatments`. */
+    wallTreatmentsEnabled?: boolean;
     ceilingExposure?: CeilingExposure | null;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
@@ -945,6 +974,11 @@ export interface EditorState extends KitchenSlice {
   setDefaultSpotsOn: (on: boolean) => void;
   /** M9-1c2-c: the design-wide switch of lights from captured objects (`lighting.capturedLightsOn`; on removes the key). One commit. */
   setCapturedLightsOn: (on: boolean) => void;
+  /**
+   * CV3-10-4 (spec §4.2): the "Gizli LED" switch of every built-in strip (wall panels, recesses, storage `interior.led`): off writes
+   * `lighting.builtInLedOn: false`, on removes the key (absent = on). Prices do not change. One commit.
+   */
+  setBuiltInLedOn: (on: boolean) => void;
   /** M9-1c2-c: one captured light's own on/off, in the fixture override map under `cap:<objectId>`. One commit. */
   setCapturedLightOn: (objectId: string, on: boolean) => void;
   /** CV2-16c2: "Varsayılan spotları kaldır": removes every default spot in one commit. */
@@ -1529,6 +1563,13 @@ function adaptSavedScene(
   return scene;
 }
 
+/** CV3-09s: `reseated` with every item of `carried` it dropped put back where `carried` had it (order kept). */
+function keepRemoved(carried: SceneDocument, reseated: SceneDocument): SceneDocument {
+  if (reseated.items.length === carried.items.length) return reseated;
+  const byId = new Map(reseated.items.map((item) => [item.id, item]));
+  return { ...reseated, items: carried.items.map((item) => byId.get(item.id) ?? item) };
+}
+
 /**
  * Task 61 (B4): how a scene follows a room edit, shared by `setRoom` (scene and every undo/redo entry) and the room
  * form's impact preview (`roomChangeImpact`). Order: re-attach wall items (CV2-12b) -> keep hanging drops (D1/D4, only
@@ -1567,7 +1608,12 @@ export function relevelForRoom(
   // MOD-3b §3.2: a group the new room no longer holds is re-clamped once as a whole (its members' x/z come only from
   // `applyCompositionLayout`); the floor relevel above already settled each member's `y`.
   // MOD-7 7a-5: the previous floor tells a wall moved flush to a group (re-clamped 5 mm off) from an unrelated edit.
-  return reclampGroups(carryAndRelevel(newRoom, products, original, next, false).scene!, newRoom, modular, oldRoom?.floorPolygon);
+  const carried = carryAndRelevel(newRoom, products, original, next, false).scene!;
+  // CV3-09s §3.5: a storage run the room edit moved puts its guests back on a level that still holds them (a room edit cannot be
+  // refused, so no notice: validation reports what is left). A guest the re-seat would remove (no floor spot in the room) is kept as
+  // carried instead: a room edit never deletes silently, the BLOCK shows it (provisional, owner Q2).
+  const reseated = runs ? keepRemoved(carried, reseatShelfGuests(original, carried, { room: newRoom, products: dimsOf(products), templates: runs.templates }).scene) : carried;
+  return reclampGroups(reseated, newRoom, modular, oldRoom?.floorPolygon);
 }
 
 /**
@@ -2810,6 +2856,62 @@ export interface SurfaceCandidate extends SurfaceSpot {
   /** 66-D: the member of the guest's size family picked for this host (absent: the chosen product itself). */
   productId?: string;
   assetVersion?: number;
+  /** CV3-09s §3.7: a shelf spot's place among the hostable cells of its bay, bottom first ("Raf 3"; `cell.bay` is the bölüm). */
+  level?: number;
+}
+
+/**
+ * CV3-09s §3.7: does the view expose a cell that stands behind a closed front now (its door group open, its bay the one the sliding
+ * panels expose, clear glass)? The view state lives outside this store (`storageView.store`, view only): `storageShelfExposure.ts`
+ * sets the answer here and calls `refreshSurfacePick` when it changes. Unset: nothing behind a closed front is exposed.
+ */
+export type ShelfExposure = (hostId: string, cell: ShelfCellWorld) => boolean;
+let shelfExposure: ShelfExposure = () => false;
+export function setShelfExposure(exposure: ShelfExposure | null): void {
+  shelfExposure = exposure ?? (() => false);
+}
+
+/**
+ * CV3-09s §3.7: the shelf spots of a storage host for `guest`: one per hostable cell where it fits (`shelfSpot`, avoiding the
+ * siblings on that cell) and that the policy offers under the current view (`shelfCellOffered`). `closed` tells that a fitting
+ * cell was held back only by a closed front. A recessed guest never goes on a shelf.
+ */
+function shelfCandidates(
+  room: RoomDocument,
+  scene: Pick<SceneDocument, 'items'>,
+  products: Record<string, EditorProduct>,
+  host: PlacedItem,
+  guest: PlacedItem,
+  guestDims: ProductDims,
+  rotationY?: number,
+): { spots: SurfaceCandidate[]; closed: boolean } {
+  const templates = useEditorStore.getState().templates;
+  if (isRecessGuest(guestDims) || !isStorageHost(host, templates)) return { spots: [], closed: false };
+  const shelfHost = storageShelfHost(host, templates, room.floorPolygon);
+  if (!shelfHost?.cells.length) return { spots: [], closed: false };
+  const dims = dimsOf(products);
+  const siblings = scene.items.filter((i) => i.id !== guest.id && i.anchor === 'SURFACE' && i.parentItemId === host.id && i.shelf);
+  const levels = new Map<number, number>();
+  const spots: SurfaceCandidate[] = [];
+  let closed = false;
+  for (const cell of shelfHost.cells) {
+    const level = (levels.get(cell.bay) ?? 0) + 1;
+    levels.set(cell.bay, level);
+    const shelf: PlacedItemShelf = { zone: cell.zone, cell: cell.cell };
+    const key = shelfCellKey(shelf);
+    const avoid = siblings.flatMap((i) => {
+      const d = shelfCellKey(i.shelf!) === key ? itemDims(i, dims) : undefined;
+      return d ? [footprintCorners(footprintOf(i, d, room.floorPolygon))] : [];
+    });
+    const spot = shelfSpot(host.id, { interior: shelfHost.interior, cells: [cell] }, shelf, guest, guestDims, room.floorPolygon, { rotationY, avoid });
+    if (!spot) continue;
+    if (!shelfCellOffered(cell, cell.closedFront && shelfExposure(host.id, cell))) {
+      closed = true;
+      continue;
+    }
+    spots.push({ hostId: spot.hostId, shelf: spot.shelf, position: spot.position, rotationY: spot.rotationY, cell, level });
+  }
+  return { spots, closed };
 }
 
 const planesCache = new WeakMap<readonly SurfaceCandidate[], readonly SurfaceSpot[]>();
@@ -2871,6 +2973,7 @@ function supportGuestDetailed(
     hd = host && itemDims(host, dims),
     gd = itemDims(guest, dims);
   if (!host || !hd || !gd) return refused;
+  if (guest.shelf) return supportShelfGuest(room, host, guest, gd, clamp);
   if (isRecessGuest(gd)) {
     const rootGeometry = recessRootGeometryMapOf(products);
     const proposed = clamp
@@ -2895,6 +2998,27 @@ function supportGuestDetailed(
   return result.supported
     ? { ok: true, item: { ...proposed, position: { ...proposed.position, y: layeredGuestBase(result, proposed, gd, proposedItems, host.id, dims, room.floorPolygon) } } }
     : refused;
+}
+/**
+ * CV3-09s §3.3: a guest addressed to a shelf cell of a storage host, judged as validation judges it (`shelfSupport`, the derived
+ * pose of the host). With `clamp` a tapped or dragged point is first pulled inside the cell (`seatShelfGuest`). The reason is the
+ * `editor.surface.<shelf reason>` copy key.
+ */
+function supportShelfGuest(room: RoomDocument, host: PlacedItem, guest: PlacedItem, guestDims: ProductDims, clamp: boolean): Supported {
+  const shelfHost = storageShelfHost(host, useEditorStore.getState().templates, room.floorPolygon);
+  if (!shelfHost || !guest.shelf) return { ok: false, reason: 'editor.surface.shelf-zone' };
+  const cell = shelfHost.cells.find((c) => c.zone === guest.shelf!.zone && c.cell === guest.shelf!.cell);
+  let proposed = guest;
+  if (clamp && cell && !isRecessGuest(guestDims)) {
+    const seat = seatShelfGuest(cell, footprintOf(guest, guestDims, room.floorPolygon), guestDims.height);
+    if (seat) proposed = { ...guest, position: { ...guest.position, x: seat.x, z: seat.z } };
+  }
+  const support = shelfSupport(shelfHost, guest.shelf, footprintOf(proposed, guestDims, room.floorPolygon), guestDims.height, {
+    recessed: isRecessGuest(guestDims),
+  });
+  return support.supported
+    ? { ok: true, item: { ...proposed, position: { ...proposed.position, y: support.baseY } } }
+    : { ok: false, reason: `editor.surface.${support.reason}` };
 }
 function supportGuest(
   room: RoomDocument,
@@ -3059,6 +3183,8 @@ function candidates(
   preserveRotation = false,
   /** 66-D: pick the member of the guest's size family that fits each host (a new placement; a drag of a placed guest does not re-pick). */
   pickMember = false,
+  /** CV3-09s §3.7: collects the hosts whose fitting shelf cells are all behind closed fronts now. */
+  closedHosts?: Set<string>,
 ): SurfaceCandidate[] {
   const dims = dimsOf(products),
     gd = itemDims(guest, dims);
@@ -3097,7 +3223,12 @@ function candidates(
           room.floorPolygon,
           preserveRotation ? guest.rotationY : undefined,
         ));
-    return spot ? [member === guest ? spot : { ...spot, productId: member.productId, assetVersion: member.assetVersion }] : [];
+    const top = spot ? [member === guest ? spot : { ...spot, productId: member.productId, assetVersion: member.assetVersion }] : [];
+    // CV3-09s §3.7: a storage host offers its shelf cells after its top (a size-family guest keeps to tops).
+    if (chosen) return top;
+    const shelves = shelfCandidates(room, scene, products, host, guest, gd, preserveRotation ? guest.rotationY : undefined);
+    if (shelves.closed && !shelves.spots.length) closedHosts?.add(host.id);
+    return [...top, ...shelves.spots];
   });
 }
 
@@ -3316,14 +3447,16 @@ function sameSurfacePlacement(a: PlacedItem, b: PlacedItem) {
   return (
     a.productId === b.productId &&
     a.parentItemId === b.parentItemId &&
+    (a.shelf ? shelfCellKey(a.shelf) : '') === (b.shelf ? shelfCellKey(b.shelf) : '') &&
     a.rotationY === b.rotationY &&
     a.position.x === b.position.x &&
     a.position.y === b.position.y &&
     a.position.z === b.position.z
   );
 }
-function spotGuest(guest: PlacedItem, spot: SurfaceCandidate): PlacedItem {
-  const { wallIndex: _wall, ...rest } = guest;
+function spotGuest(guest: PlacedItem, spot: Pick<SurfaceCandidate, 'hostId' | 'position' | 'rotationY' | 'shelf' | 'productId' | 'assetVersion'>): PlacedItem {
+  // CV3-09s: the spot's shelf cell, or none (the top).
+  const { wallIndex: _wall, shelf: _shelf, ...rest } = guest;
   return {
     ...rest,
     // 66-D: the member of the size family picked for this host.
@@ -3334,6 +3467,7 @@ function spotGuest(guest: PlacedItem, spot: SurfaceCandidate): PlacedItem {
     parentItemId: spot.hostId,
     position: spot.position,
     rotationY: spot.rotationY,
+    ...(spot.shelf ? { shelf: spot.shelf } : {}),
   };
 }
 
@@ -3354,16 +3488,30 @@ function pickSurface(guest: PlacedItem): { ok: true } | { ok: false; notice: str
     const host = scene.items.find((i) => i.id === spot.hostId)!;
     return Math.hypot(host.position.x - cameraTarget.x, host.position.z - cameraTarget.z);
   };
-  const spots = candidates(room, scene, products, guest, false, true).sort(
+  const closedHosts = new Set<string>();
+  // A host's spots keep their order (top, then its cells bottom first): the sort is stable.
+  const spots = candidates(room, scene, products, guest, false, true, closedHosts).sort(
     (a, b) => distance(a) - distance(b) || a.hostId.localeCompare(b.hostId),
   );
   if (!spots.length)
     return {
       ok: false,
-      notice: isRecessGuest(guestDims) ? recessNoHostKey(scene, products, guest) : beddingNoSizeKey(scene, products, guest) ?? 'editor.surface.noHost',
+      // CV3-09s §3.7: it would fit a shelf that a closed door hides ("Kapağı açın").
+      notice: closedHosts.size
+        ? 'editor.surface.openDoors'
+        : isRecessGuest(guestDims) ? recessNoHostKey(scene, products, guest) : beddingNoSizeKey(scene, products, guest) ?? 'editor.surface.noHost',
     };
   useEditorStore.setState({
-    surfacePick: { guest, spots, hostIds: new Set(spots.map((spot) => spot.hostId)), index: 0, preview: spotGuest(guest, spots[0]!), reason: null, hint: null },
+    surfacePick: {
+      guest,
+      spots,
+      hostIds: new Set(spots.map((spot) => spot.hostId)),
+      index: 0,
+      preview: spotGuest(guest, spots[0]!),
+      reason: null,
+      hint: null,
+      ...(closedHosts.size ? { closedHosts } : {}),
+    },
     placementNotice: null,
     wallPick: false,
     hoveredWall: null,
@@ -3778,9 +3926,9 @@ function readOnlyFallback(name: string): unknown {
   if (name === 'duplicateItem' || MODULAR_RESULT_ACTIONS.has(name)) return { ok: false, reason: 'READ_ONLY' };
   if (name === 'openModularSheet' || name === 'enterInspect') return false;
   if (name === 'applyAiProposal') return { ok: false, reason: 'editor.ai.blocked' };
-  if (name === 'loadKitchenCatalog') return Promise.resolve(false);
+  if (name === 'loadKitchenCatalog' || name === 'loadLineCatalog') return Promise.resolve(false);
   if (name === 'runEditingEnabled') return false;
-  if (name === 'previewKitchen') return { refused: 'unavailable' };
+  if (name === 'previewKitchen' || name === 'previewStorage') return { refused: 'unavailable' };
   if (name === 'cancelRunDrag') return undefined;
   if (RUN_ACTION_NAMES.has(name)) return RUN_ACTIONS_READ_ONLY;
   return undefined;
@@ -3789,6 +3937,10 @@ const RUN_ACTION_NAMES = new Set([
   'commitRun', 'createKitchen', 'insertModule', 'moveModule', 'swapModule', 'resizeModule', 'setModuleConfig', 'changeModuleTemplate',
   'removeModule', 'setLook', 'setRunParts', 'setCorner', 'fillRun', 'addEndPanels', 'addWallRun', 'reattachRun', 'removeRun',
   'startRunDrag', 'endRunDrag', 'flushRunSteps',
+  // CV3-09h: the storage tool's writes on the same channel.
+  'createStorage', 'setStorageRun',
+  // CV3-09m (09m2): "Tümü" interior edits.
+  'setRunInterior',
 ]);
 
 function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {
@@ -3938,6 +4090,8 @@ const state: EditorState = {
     newId,
     undoDepth: UNDO_DEPTH,
   }),
+  // CV3-09h: the storage tool's own state (preset, draft); its scene writes are the kitchen channel's.
+  ...createStorageSlice(set, get),
   readOnly: false,
   publicCost: null,
   surfacePick: null,
@@ -4062,6 +4216,25 @@ const state: EditorState = {
       if (pick.preview || pick.reason !== 'editor.surface.tapHost' || pick.hint !== null) set({ surfacePick: { ...pick, preview: null, reason: 'editor.surface.tapHost', hint: null } });
       return;
     }
+    // CV3-09s §3.7: a shelf cell under the pointer (its front, or the host's front near it): the tapped point pulled inside the cell.
+    if (hit.shelf) {
+      const index = surfaceSpotIndex(pick.spots, hit.host.id, hit.shelf);
+      const spot = pick.spots[index];
+      const guest = spotGuest(pick.guest, {
+        hostId: hit.host.id,
+        position: hit.position,
+        rotationY: spot?.rotationY ?? placedItemRotationY(hit.host, room.floorPolygon),
+        shelf: hit.shelf,
+        productId: spot?.productId,
+        assetVersion: spot?.assetVersion,
+      });
+      const result = supportGuestDetailed(room, scene.items, products, guest, true);
+      const preview = result.ok ? result.item : guest;
+      const reason = result.ok ? null : (result.reason ?? 'editor.surface.shelf-footprint');
+      if (pick.preview && sameSurfacePlacement(pick.preview, preview) && pick.reason === reason && pick.hint === null) return;
+      set({ surfacePick: { ...pick, index: index < 0 ? pick.index : index, preview, reason, hint: null } });
+      return;
+    }
     // 66-D: the member of the guest's size family that fits the host under the pointer (the tapped point is kept).
     let base = pick.guest;
     const hitDims = itemDims(hit.host, dims);
@@ -4094,7 +4267,7 @@ const state: EditorState = {
       const preview = { ...guest, position: { ...guest.position, y: placement.supported ? placement.baseY : guest.position.y } };
       const reason = placement.supported ? null : (recessNoticeKey(placement.reason) ?? 'editor.recess.reasons.support');
       if (pick.preview && sameSurfacePlacement(pick.preview, preview) && pick.reason === reason && pick.hint === null) return;
-      set({ surfacePick: { ...pick, index: pick.spots.findIndex((spot) => spot.hostId === hit.host.id), preview, reason, hint: null } });
+      set({ surfacePick: { ...pick, index: surfaceSpotIndex(pick.spots, hit.host.id), preview, reason, hint: null } });
       return;
     }
     // A tap near the edge of a top (or on the body, which previews at the spot) is pulled inside the support range, so
@@ -4104,8 +4277,36 @@ const state: EditorState = {
     const result = itemSurfaceSupport(hit.host, hostDims, inside, guestDims, room.floorPolygon);
     const preview = { ...inside, position: { ...inside.position, y: result.supported ? layeredGuestBase(result, inside, guestDims, scene.items, hit.host.id, dims, room.floorPolygon) : inside.position.y } };
     const reason = result.supported ? null : 'editor.surface.' + result.reason;
-    if (pick.preview && sameSurfacePlacement(pick.preview, preview) && pick.reason === reason && pick.hint === null) return;
-    set({ surfacePick: { ...pick, index: pick.spots.findIndex((spot) => spot.hostId === hit.host.id), preview, reason, hint: null } });
+    // CV3-09s §3.7: a tap on the front of a host whose fitting shelves are behind closed doors goes to its top and says so.
+    const hint = hit.body && pick.closedHosts?.has(hit.host.id) ? 'editor.surface.openDoors' : null;
+    if (pick.preview && sameSurfacePlacement(pick.preview, preview) && pick.reason === reason && pick.hint === hint) return;
+    set({ surfacePick: { ...pick, index: surfaceSpotIndex(pick.spots, hit.host.id), preview, reason, hint } });
+  },
+  refreshSurfacePick: () => {
+    const { surfacePick: pick, room, scene, products } = get();
+    if (!pick || !room || !scene) return;
+    const current = pick.spots[pick.index];
+    const closedHosts = new Set<string>();
+    const fresh = candidates(room, scene, products, pick.guest, false, true, closedHosts);
+    // Same spots in the pick's order first (its camera-distance sort), new ones after; a pick never loses its last spot.
+    const key = (spot: SurfaceCandidate) => `${spot.hostId}|${spot.shelf ? shelfCellKey(spot.shelf) : ''}`;
+    const order = new Map(pick.spots.map((spot, i) => [key(spot), i] as const));
+    const spots = fresh.map((spot, i) => ({ spot, rank: order.get(key(spot)) ?? pick.spots.length + i })).sort((a, b) => a.rank - b.rank).map((e) => e.spot);
+    if (!spots.length) return;
+    const kept = current ? spots.findIndex((spot) => key(spot) === key(current)) : -1;
+    const index = kept >= 0 ? kept : 0;
+    set({
+      surfacePick: {
+        ...pick,
+        spots,
+        hostIds: new Set(spots.map((spot) => spot.hostId)),
+        index,
+        preview: kept >= 0 ? pick.preview : spotGuest(pick.guest, spots[0]!),
+        reason: kept >= 0 ? pick.reason : null,
+        hint: kept >= 0 ? pick.hint : null,
+        closedHosts: closedHosts.size ? closedHosts : undefined,
+      },
+    });
   },
   placeSurface: () => {
     const pick = get().surfacePick;
@@ -4173,13 +4374,16 @@ const state: EditorState = {
         hit = { ...under, position: { ...under.position, x: under.position.x + grabOffset.x, z: under.position.z + grabOffset.z } };
     }
     if (!hit) return;
-    const proposed = { ...guest, parentItemId: hit.host.id, position: hit.position };
+    // CV3-09s §3.7: the level under the pointer (a shelf cell's front, else the top) is the guest's level; inside a cell the move is
+    // clamped to it, and the pointer over another cell's front moves it there.
+    const { shelf: _level, ...unshelved } = guest;
+    const proposed: PlacedItem = { ...unshelved, parentItemId: hit.host.id, position: hit.position, ...(hit.shelf ? { shelf: hit.shelf } : {}) };
     const supported = supportGuest(
       room,
       scene.items,
       products,
       proposed,
-      hit.host.id === guest.parentItemId,
+      hit.host.id === guest.parentItemId || !!hit.shelf,
     );
     if (!supported || sameSurfacePlacement(guest, supported)) return;
     // P3 review S4: a matcher guest dragged onto another host keeps MATCH only on a MATCH host whose carrier lists its product (as the server judges it).
@@ -4239,6 +4443,8 @@ const state: EditorState = {
   designOpeningsEnabled: false,
   designWallOpeningsEnabled: false,
   wallThicknessEnabled: false,
+  customStorageEnabled: false,
+  wallTreatmentsEnabled: false,
   ceilingExposure: null,
   layerTarget: null,
   modularCatalog: null,
@@ -4392,6 +4598,8 @@ const state: EditorState = {
     designOpeningsEnabled = false,
     designWallOpeningsEnabled = false,
     wallThicknessEnabled = false,
+    customStorageEnabled = false,
+    wallTreatmentsEnabled = false,
     ceilingExposure = null,
     modularCatalog = null,
     modularVisibleProductIds,
@@ -4438,6 +4646,8 @@ const state: EditorState = {
       designOpeningsEnabled,
       designWallOpeningsEnabled,
       wallThicknessEnabled,
+      customStorageEnabled,
+      wallTreatmentsEnabled,
       ceilingExposure,
       modularCatalog,
       modularVisibleProductIds,
@@ -4485,6 +4695,10 @@ const state: EditorState = {
       kitchenInsert: null,
       // The palette is merged into `templates`, which this load replaces: it is read again on the next Mutfak entry.
       kitchenCatalog: { status: 'idle', lineId: get().kitchenCatalog.lineId },
+      storageCatalog: { status: 'idle', lineId: get().storageCatalog.lineId, seedKeys: get().storageCatalog.seedKeys },
+      storageDraft: null,
+      storageSelection: null,
+      storageTool: null,
       dirty: false,
       past: [],
       future: [],
@@ -4758,7 +4972,7 @@ const state: EditorState = {
       return {
         placementNotice: null,
         // CV3-05a2 review m11: the Mutfak draft lives while its sheet is the open one (a walkthrough keeps it).
-        ...(sheet !== 'kitchen' ? { kitchenDraft: null, kitchenModule: null, kitchenPicker: null, kitchenModulePicker: false, kitchenModuleReplaceId: null, kitchenModuleTab: null, kitchenInsert: null } : {}),
+        ...(sheet !== 'kitchen' ? { storageDraft: null, storageSelection: null, storageTool: null, kitchenDraft: null, kitchenModule: null, kitchenPicker: null, kitchenModulePicker: false, kitchenModuleReplaceId: null, kitchenModuleTab: null, kitchenInsert: null } : {}),
         ...sheetPatch(s, s.readOnly && sheet !== 'cost' ? null : sheet, sheet === 'catalog'),
         ...(sheet !== null ? { surfacePick: null } : {}),
         catalogBranch: null,
@@ -6787,6 +7001,12 @@ const state: EditorState = {
             : {}),
         },
       };
+    }),
+  setBuiltInLedOn: (on) =>
+    get().commit((s) => {
+      if ((s.lighting.builtInLedOn ?? true) === on) return s;
+      const { builtInLedOn: _flag, ...lighting } = s.lighting;
+      return { ...s, lighting: on ? lighting : { ...lighting, builtInLedOn: false } };
     }),
   setCapturedLightsOn: (on) =>
     get().commit((s) => {

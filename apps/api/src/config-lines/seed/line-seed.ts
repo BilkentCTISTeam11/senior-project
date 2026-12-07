@@ -1,15 +1,16 @@
 import { HttpException } from '@nestjs/common';
 import {
   CONFIG_FINISH_KINDS,
-  CONFIG_MODULE_CATEGORY_SLUG,
-  CONFIG_PAYLOAD_VERSION,
+  CONFIG_MODULE_CATEGORY_SLUGS,
+  configPayloadVersionFor,
+  isConfigModuleCategorySlug,
   ConfigLineCarcassDefaultsSchema,
   ConfigLineOptionsSchema,
   configLineOptionsChangeIssues,
   lineOptionsPriceIssues,
   RENODA_REFERENCE_CARD_V1,
   type ConfigLineOptions,
-  type ConfigRevisionPayload,
+  type ConfigRevisionPayloadAny,
 } from '@keyif/scene-schema';
 import { Client } from 'pg';
 import { adminMay } from '../../admin/admin-access';
@@ -93,9 +94,11 @@ export async function checkPreconditions(prisma: PrismaService, data: SeedLineDa
   if (!(await prisma.planDefinition.findUnique({ where: { code: 'vendor_free' }, select: { id: true } })))
     problems.push('plans: vendor_free is missing (run the bootstrap first)');
 
-  const leaf = await prisma.category.findUnique({ where: { slug: CONFIG_MODULE_CATEGORY_SLUG }, select: { id: true, _count: { select: { children: true } } } });
-  if (!leaf) problems.push(`category: the ${CONFIG_MODULE_CATEGORY_SLUG} leaf is missing (migration 20261030120100)`);
-  else if (leaf._count.children) problems.push(`category: ${CONFIG_MODULE_CATEGORY_SLUG} is not a leaf`);
+  // The template leaf of the line's kind (CV3-09 R4): mutfak-modulu for a kitchen line, dolap-modulu for a storage line.
+  const leafSlug = CONFIG_MODULE_CATEGORY_SLUGS[data.line.kind];
+  const leaf = await prisma.category.findUnique({ where: { slug: leafSlug }, select: { id: true, _count: { select: { children: true } } } });
+  if (!leaf) problems.push(`category: the ${leafSlug} leaf is missing (migration ${data.line.kind === 'STORAGE' ? '20261204120100' : '20261030120100'})`);
+  else if (leaf._count.children) problems.push(`category: ${leafSlug} is not a leaf`);
 
   // Appliance categories named by the slots: present, leaves, visible, not the module leaf (as the revision write checks).
   const slugs = slotCategorySlugs(data);
@@ -108,7 +111,7 @@ export async function checkPreconditions(prisma: PrismaService, data: SeedLineDa
     const c = rows.find((r) => r.slug === slug);
     if (!c) problems.push(`category: appliance category "${slug}" is missing`);
     else if (c._count.children) problems.push(`category: appliance category "${slug}" is not a leaf`);
-    else if (c.slug === CONFIG_MODULE_CATEGORY_SLUG) problems.push(`category: "${slug}" is the reserved module leaf`);
+    else if (isConfigModuleCategorySlug(c.slug)) problems.push(`category: "${slug}" is the reserved module leaf`);
     else if ([c.status, c.parent?.status, c.parent?.parent?.status].includes('HIDDEN')) problems.push(`category: appliance category "${slug}" is hidden`);
     else categoryIds.set(slug, c.id);
   }
@@ -197,7 +200,7 @@ type TemplateRow = {
 };
 
 /** The plan plus what the apply needs and the printout leaves out (resolved payloads, the planned option catalogue). */
-type InternalPlan = SeedPlan & { payloads: Map<string, ConfigRevisionPayload>; lineOptions: ConfigLineOptions | null };
+type InternalPlan = SeedPlan & { payloads: Map<string, ConfigRevisionPayloadAny>; lineOptions: ConfigLineOptions | null };
 
 /** Host and port of a connection string, never its credentials. */
 export function serverOf(databaseUrl: string): string {
@@ -291,7 +294,7 @@ export async function planLineSeed(
     }
     if (row.product.name !== t.name) notes.push(`template ${t.seedKey}: name "${row.product.name}" differs from the data; kept`);
     const changes: ('payload' | 'size')[] = [];
-    if (row.currentRevision.payloadVersion !== CONFIG_PAYLOAD_VERSION || stableJson(row.currentRevision.payload) !== stableJson(payloads.get(t.seedKey)))
+    if (row.currentRevision.payloadVersion !== configPayloadVersionFor(t.moduleType) || stableJson(row.currentRevision.payload) !== stableJson(payloads.get(t.seedKey)))
       changes.push('payload');
     if (row.product.width !== t.width || row.product.height !== t.height || row.product.depth !== t.depth) changes.push('size');
     if (!changes.length) continue;
@@ -448,7 +451,7 @@ export async function runLineSeed(
     throw new Refusal(`Connected to database "${database}" on ${server}, expected "${options.expectDatabase}"; nothing was written`);
   log(`config-line seed: database=${database} server=${server} mode=${options.apply ? 'apply' : 'dry-run'} line=${data.line.slug} v${data.version}${options.reviseTemplates ? ' revise-templates' : ''}`);
   const { actor, categoryIds } = await checkPreconditions(deps.prisma, data, options.actorEmail);
-  log(`preconditions: ok (plans, ${CONFIG_MODULE_CATEGORY_SLUG}, ${categoryIds.size} appliance categories, actor ${actor.adminRole})`);
+  log(`preconditions: ok (plans, ${CONFIG_MODULE_CATEGORY_SLUGS[data.line.kind]}, ${categoryIds.size} appliance categories, actor ${actor.adminRole})`);
   const lock = options.apply ? await acquireSeedLock(deps.databaseUrl, database) : null;
   try {
     const plan = await planLineSeed(deps.prisma, data, categoryIds, { database, server }, options);

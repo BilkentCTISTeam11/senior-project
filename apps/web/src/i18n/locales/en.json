@@ -3655,6 +3655,11 @@
     "capturedLightsCount_one": "{{count}} scanned light",
     "capturedLightsCount_other": "{{count}} scanned lights",
     "capturedLightsOnOff": "Switch scanned lights on/off",
+    "builtInLed": "Hidden LED",
+    "builtInLedCount_one": "{{count}} strip · panels, niches and storage",
+    "builtInLedCount_other": "{{count}} strips · panels, niches and storage",
+    "builtInLedOnOff": "Switch hidden LED on/off",
+    "builtInLedNote": "Stays priced while off.",
     "defaultSpotsRemove": "Remove default spots",
     "defaultSpotsAdded_one": "{{count}} ceiling spot added",
     "defaultSpotsAdded_other": "{{count}} ceiling spots added",
@@ -4349,6 +4354,11 @@
       "CEILING_OPENING_CLEARANCE": "A skylight needs 50 cm of flat ceiling to the walls and to other openings.",
       "WALL_OPENING_OVERLAPS_OPENING": "The window or door added to this design overlaps another window or door on the same wall, so it is not drawn.",
       "WALL_OPENING_OVER_SOLID": "The window or door added to this design would sit over a wall lining, niche, built-in cupboard or new wall, so it is not drawn.",
+      "RECESS_OUTSIDE_ZONE": "A niche must lie inside its wall panel, with 5 cm of panel around it.",
+      "RECESS_OVERLAP": "Two niches overlap or are closer than 5 cm.",
+      "RECESS_TOO_DEEP": "This niche is deeper than the build-out allows; 1.8 cm of board must stay behind it.",
+      "RECESS_OVER_OPENING": "A niche would cut into a door or window.",
+      "RECESS_NEEDS_LINING": "A niche needs the wall built out by at least 10 cm.",
       "CEILING_OPENING_ITEM": "A ceiling item is too close to a ceiling opening.",
       "CEILING_OPENING_STAIRWELL": "A skylight cannot be combined with a stairwell opening in the same ceiling.",
       "CEILING_OPENING_NOT_TOP_STOREY": "A skylight needs a room on the top storey; another room lies above this one.",
@@ -4440,6 +4450,7 @@
       "RUN_PART_INVALID": "This kitchen run part (plinth, worktop or cornice, or its finish) is not possible here.",
       "WORKTOP_CUTOUT_UNCUT": "The worktop cannot be cut for this built-in item here.",
       "WORKTOP_CORNER_OPEN": "The worktop cannot close this kitchen corner.",
+      "STORAGE_FRONT_BLOCKED": "A door or drawer of this storage module cannot open here: something stands in its way.",
       "COMPOSITION_UNKNOWN": "This module belongs to a modular group that does not exist.",
       "COMPOSITION_DUPLICATE_ID": "Two modular groups have the same id.",
       "COMPOSITION_MEMBER_MISMATCH": "The modules of this group do not match its items.",
@@ -4511,7 +4522,15 @@
       "tapHost": "Tap the top or the body of a piece of furniture",
       "touchPrompt": "Tap the furniture you want to put it on, then tap Place. Tap Cancel to stop.",
       "deleteGuests_one": "The item on it will also be deleted",
-      "deleteGuests_other": "The {{count}} items on it will also be deleted"
+      "deleteGuests_other": "The {{count}} items on it will also be deleted",
+      "topLevel": "Top surface",
+      "shelfLevel": "Section {{bay}} · Shelf {{shelf}}",
+      "openDoors": "Open the cabinet doors first to place it on a shelf",
+      "shelf-missing": "This shelf no longer exists",
+      "shelf-zone": "Items cannot go in this section",
+      "shelf-footprint": "The item does not fit on this shelf",
+      "shelf-height": "The item is too tall for this shelf",
+      "shelf-recess": "A recessed item cannot go on a shelf"
     },
     "recess": {
       "noHost": "No worktop here can take this built-in item. Add a worktop or a kitchen/vanity unit that accepts built-in items first.",
@@ -5246,6 +5265,437 @@
       "deleteRun": "This is the last module of its kitchen run: the run is deleted too.",
       "useKitchen": "Kitchen modules are edited with the Kitchen tool: select the module and use its toolbar or the Kitchen panel."
     },
+    "customDesign": {
+      "title": "Custom design",
+      "intro": "Made-to-measure pieces. Pick a type, point at a wall, and we set the rest up together.",
+      "group": {
+        "kitchen": "Kitchen",
+        "storage": "Storage",
+        "wall": "Wall design"
+      },
+      "card": {
+        "kitchen": {
+          "title": "Kitchen",
+          "body": "Pick the walls; cabinets, sink and worktop are placed for you."
+        },
+        "wardrobe": {
+          "title": "Wardrobe",
+          "body": "Hinged, sliding or open; up to the ceiling, with its interior."
+        },
+        "bookcase": {
+          "title": "Bookcase",
+          "body": "A bookcase made to the wall; open shelves or glazed."
+        },
+        "tv": {
+          "title": "TV unit",
+          "body": "A low TV unit with drawers or open compartments."
+        },
+        "vestiyer": {
+          "title": "Hall unit",
+          "body": "A shallow hall unit with hanging space and drawers."
+        },
+        "wallPanel": {
+          "title": "Wall panel",
+          "body": "Framed (boiserie) or flat panels, with optional hidden LED."
+        },
+        "wainscot": {
+          "title": "Wood panelling",
+          "body": "Slatted or tongue-and-groove panelling, full or half height."
+        }
+      },
+      "start": "Start",
+      "soon": "Coming soon",
+      "estimateHint": "An estimated range is shown",
+      "mine": "Custom work in my design",
+      "storageRun": "Storage",
+      "runModules": "{{count}} modules"
+    },
+    "storage": {
+      "interior": {
+        "zoneLed": "All LEDs in this section",
+        "ledCells": "LED under each level, numbered from the top",
+        "ledCellTop": "{{n}} · top",
+        "ledCell": "Level {{n}}",
+        "ledCellBottom": "{{n}} · bottom",
+        "ledOn": "On",
+        "ledOffState": "Off",
+        "title": "Interior",
+        "elevation": "Front view",
+        "zoneTitle": "Bay {{bay}}, zone {{zone}}",
+        "selectHint": "Tap the area you want to change",
+        "remainder": "remaining space",
+        "zoneLabel": "{{bay}}, {{kind}}, {{front}}, {{cm}} cm",
+        "zoneLabelRest": "{{bay}}, {{kind}}, {{front}}, remaining area ({{cm}} cm)",
+        "kind": {
+          "SHELVES": "Shelves",
+          "HANG": "Hanging",
+          "DRAWERS": "Drawers",
+          "label": "Zone type"
+        },
+        "front": {
+          "OPEN": "No door",
+          "DOOR": "Door",
+          "GLASS": "Glass",
+          "label": "Door"
+        },
+        "count": {
+          "SHELVES": "Shelves",
+          "DRAWERS": "Drawers"
+        },
+        "height": "Height",
+        "width": "Bay width",
+        "cm": "{{cm}} cm",
+        "minus": "Decrease {{label}} ({{cm}} cm)",
+        "plus": "Increase {{label}} ({{cm}} cm)",
+        "countMinus": "Decrease {{label}}",
+        "countPlus": "Increase {{label}}",
+        "addZone": "Split across",
+        "removeZone": "Delete zone",
+        "bay": {
+          "title": "Bay",
+          "menu": "Bay actions",
+          "add": "Add a bay",
+          "remove": "Delete bay",
+          "split": "Split down",
+          "equalize": "Distribute evenly",
+          "copy": "Copy this bay to all bays",
+          "hinge": "Hinge side",
+          "hingeL": "Left",
+          "hingeR": "Right"
+        },
+        "presets": {
+          "title": "Ready layouts",
+          "longHang": "Long hanging",
+          "doubleHang": "Double hanging",
+          "shelves": "Shelves",
+          "drawersHang": "Drawers + hanging",
+          "bookcase": "Bookcase",
+          "bookcaseDoors": "Bookcase with lower doors",
+          "hintAll": "The layout you pick goes into every column of every section.",
+          "needsBox": "Needs a top cupboard",
+          "addBox": "Add top cupboard",
+          "addBoxBadge": "+ Top cupboard",
+          "addBoxLong": "Add the top cupboard and apply the layout",
+          "hintOne": "The layout you pick goes into every column of this section."
+        },
+        "reset": "Reset to default",
+        "stale": "This interior does not fit the module's present size. You can reset it to the default.",
+        "dividerH": "Bay {{bay}}: boundary of zones {{zone}} and {{next}}",
+        "dividerV": "Boundary of bays {{bay}} and {{next}}",
+        "dividerHint": "Drag, or move 1 cm with Alt + arrow keys",
+        "blocked": "Bay {{bay}}, zone {{zone}}: the door or drawer cannot open here, something stands in its way.",
+        "refuse": {
+          "zones-cap": "A module can have at most 24 zones.",
+          "size-cap": "The interior is too detailed; simplify it a little.",
+          "bays-cap": "This module takes no more bays.",
+          "bay-zones-cap": "A bay of this module can have at most {{max}} zones.",
+          "last-bay": "This module is at its minimum number of bays.",
+          "last-zone": "A bay keeps at least one zone.",
+          "fixed-bays": "A corner module's bay widths come from its legs and cannot be changed.",
+          "kind-unavailable": "This module does not offer that zone type.",
+          "front-unavailable": "This module does not offer that front.",
+          "count-range": "Shelves 0-8, drawers 1-5.",
+          "bounds": "That size is outside the allowed range.",
+          "nothing": "That change is not possible."
+        },
+        "reason": {
+          "interior-shape": "The number of bays, a bay width or the number of zones does not suit this module.",
+          "zone-kind": "This module cannot have that zone type.",
+          "zone-front": "That front is not possible here (sliding: all open, corner: all the same).",
+          "zone-height": "A zone height is not right: shelf gap at least 12 cm, hanging at least 80 cm, 12-32 cm per drawer.",
+          "zone-count": "The shelf or drawer count does not suit this zone.",
+          "door-width": "A door is too wide; narrow the bay or split it.",
+          "front-height": "The door set is too tall; add a top cupboard or split the zone.",
+          "drawer-height": "The drawer height is not right (12-32 cm).",
+          "shelf-pitch": "Shelves need at least 12 cm between them.",
+          "top-box": "At least 1.20 m must stay clear below the top cupboard.",
+          "panel-width": "A sliding panel must be 55-125 cm wide.",
+          "envelope": "This size does not suit the module."
+        },
+        "splitH": "Split across",
+        "splitV": "Split down",
+        "delete": "Delete",
+        "more": "More",
+        "zoneTitleWords": "{{kind}} · {{cm}} cm",
+        "bayPos": {
+          "left": "Left column",
+          "middle": "Middle column",
+          "right": "Right column"
+        },
+        "bayNumber": "Column {{n}}",
+        "applyToBay": "Ready layout for this column",
+        "cell": {
+          "count": "{{kind}} ×{{n}}"
+        },
+        "heightWrite": "Type the height"
+      },
+      "title": "Storage",
+      "shape": {
+        "straight": "Single wall",
+        "L": "L corner",
+        "U": "U corner"
+      },
+      "unavailable": "The storage tool is unavailable right now.",
+      "card": {
+        "title": "Design storage",
+        "body": "Pick the wall; a wardrobe, bookcase, TV unit or hall unit is made to measure."
+      },
+      "step": {
+        "pick": "Pick the wall",
+        "setup": {
+          "wardrobe": "Set up the wardrobe",
+          "bookcase": "Set up the bookcase",
+          "tv": "Set up the TV unit",
+          "vestiyer": "Set up the hall unit"
+        }
+      },
+      "run": {
+        "wardrobe": "Wardrobe",
+        "bookcase": "Bookcase",
+        "tv": "TV unit",
+        "vestiyer": "Hall unit"
+      },
+      "pick": {
+        "hint": {
+          "wardrobe": "Pick a wall; for an L or U, pick two or three adjacent walls.",
+          "bookcase": "Pick a wall; for an L or U, pick two or three adjacent walls.",
+          "tv": "Pick a wall for the TV unit.",
+          "vestiyer": "Pick a wall for the hall unit."
+        }
+      },
+      "row": {
+        "type": "Type",
+        "height": "Height",
+        "depth": "Depth",
+        "frontStyle": "Front style",
+        "topBox": "Top cupboard",
+        "panels": "Sliding panels",
+        "metal": "Metal colour",
+        "glassTint": "Glass colour",
+        "decor": "Show interior decor",
+        "led": "LED lighting"
+      },
+      "ceiling": "Up to the ceiling",
+      "heightNow": "Now {{cm}} cm",
+      "skipped": "{{count}} module(s) did not take this value; it is outside their size range.",
+      "type": {
+        "wardrobe-hinged": "Hinged",
+        "wardrobe-sliding": "Sliding",
+        "wardrobe-open": "Open"
+      },
+      "option": {
+        "frontStyle": {
+          "flat": "Flat",
+          "shaker": "Framed",
+          "fluted": "Fluted",
+          "cane": "Cane"
+        },
+        "metal": {
+          "chrome": "Chrome",
+          "black": "Black",
+          "bronze": "Bronze"
+        },
+        "glassTint": {
+          "clear": "Clear",
+          "bronze": "Bronze",
+          "fume": "Smoked"
+        },
+        "topBox": {
+          "none": "No top cupboard",
+          "cm": "{{cm}} cm"
+        },
+        "panels": {
+          "n": "{{count}} panels"
+        }
+      },
+      "warning": {
+        "ceilingLow": "The ceiling is low: the height was shortened to fit it on this wall.",
+        "cornerPlain": "The corner is a plain joint, without a corner section.",
+        "nothingFits": "No room is left for a section on this wall."
+      },
+      "closeAll": "Close all",
+      "newRun": "Add new storage",
+      "runLabel": "Storage {{n}}",
+      "palette": {
+        "group": {
+          "storage": "Storage",
+          "storageCorner": "Corner",
+          "storageFiller": "Fillers and panels"
+        }
+      },
+      "picker": {
+        "title": {
+          "frontFinish": "Front",
+          "handle": "Handle",
+          "carcass": "Carcass"
+        },
+        "scope": {
+          "run": "This storage",
+          "module": "This module"
+        },
+        "total": {
+          "run": "Storage total",
+          "module": "Module total"
+        }
+      },
+      "open": "Open",
+      "close": "Close",
+      "openLabel": {
+        "doors": "Open the doors",
+        "drawers": "Open the drawers",
+        "panels": "Open the panels"
+      },
+      "closeLabel": {
+        "doors": "Close the doors",
+        "drawers": "Close the drawers",
+        "panels": "Close the panels"
+      },
+      "announce": {
+        "doorsOpened": "Doors opened",
+        "doorsClosed": "Doors closed",
+        "drawerOpened": "Drawer opened",
+        "drawerClosed": "Drawer closed"
+      },
+      "estimate": {
+        "title": "Storage (estimate)",
+        "label": "Renoda estimate, not binding",
+        "chipShort": "~₺{{low}}–{{high}}k",
+        "chip": "+ Storage ~{{low}}–{{high}} estimate",
+        "chipSr": "Storage estimate, VAT included, about {{low}} to {{high}} lira. Open the cost summary.",
+        "excluded": "The grand total does not include the storage estimate.",
+        "total": "Storage total",
+        "totalSr": "Storage total about {{low}} to {{high}} lira, VAT included, estimate"
+      },
+      "flow": {
+        "stepsLabel": "Steps",
+        "stepBack": "Back to {{name}}",
+        "step": {
+          "wall": "Wall",
+          "type": "Type & size",
+          "interior": "Interior",
+          "look": "Look"
+        },
+        "wallTitle": "Pick the wall for the wardrobe",
+        "legendShort": "Doors and windows are marked",
+        "legendToggle": "What the marks mean",
+        "interiorTitle": "How will you use the inside?",
+        "interiorLater": "You can change each section later.",
+        "interiorFixed": "This unit comes with a ready layout; you can change it later.",
+        "presetsLabel": "Interior",
+        "fit": "{{count}} sections on a {{m}} m wall",
+        "heightResolved": "Height: {{cm}} cm",
+        "lookTitle": "Door, handle and body",
+        "summary": "{{type}} · {{m}} m × {{cm}} cm · {{interior}}",
+        "presetSkipped": "{{count}} section(s) could not take this layout; left standard.",
+        "presetSkippedAhead": "{{count}} section(s) cannot take this layout (too small); they keep the standard layout.",
+        "preset": {
+          "standard": {
+            "wardrobe": {
+              "name": "Hanging + drawers",
+              "use": "Everyday"
+            },
+            "other": {
+              "name": "Standard",
+              "use": "Ready layout"
+            }
+          },
+          "longHang": {
+            "name": "Long hanging",
+            "use": "Coats, dresses"
+          },
+          "doubleHang": {
+            "name": "Double hanging",
+            "use": "Shirts, trousers"
+          },
+          "drawersHang": {
+            "name": "With drawers",
+            "use": "Folded clothes and underwear"
+          },
+          "shelves": {
+            "name": "Shelves",
+            "use": "Folded clothes"
+          },
+          "bookcase": {
+            "name": "Bookcase",
+            "use": "Books and objects"
+          },
+          "bookcaseDoors": {
+            "name": "Bookcase with lower doors",
+            "use": "Closed storage below"
+          }
+        },
+        "topBoxAdded": "A {{cm}} cm top cupboard was added to reach the ceiling.",
+        "fitSpan": "{{count}} sections across {{m}} m",
+        "width": {
+          "title": "Width",
+          "wall": "Whole wall",
+          "walls": "All walls",
+          "chosen": "{{cm}} cm",
+          "stepperLabel": "Width of the unit",
+          "dec10": "Decrease the width by 10 cm",
+          "dec1": "Decrease the width by 1 cm",
+          "inc1": "Increase the width by 1 cm",
+          "inc10": "Increase the width by 10 cm",
+          "value": "{{cm}} cm",
+          "free": "{{cm}} cm of the wall stays free",
+          "full": "Covers the whole wall",
+          "countLabel": "Number of sections",
+          "countChip_one": "{{count}} section · {{cm}} cm",
+          "countChip_other": "{{count}} sections · {{cm}} cm",
+          "alignLabel": "Place on the wall",
+          "left": "Left",
+          "center": "Centre",
+          "right": "Right",
+          "multi": "A corner layout uses all the walls you picked; you can change the width later in the Size tab."
+        }
+      },
+      "editor": {
+        "all": "All",
+        "stripLabel": "Sections",
+        "stripAll": "All sections",
+        "stripOne": "Section {{n}}, {{cm}} cm",
+        "allHint": "Applies to every section",
+        "oneHint": "Only section {{n}}",
+        "lookAllScope": "Every section changes",
+        "lookOneScope": "Only section {{n}} changes",
+        "ledHint": "A thin LED strip under every shelf level and each hanging section; a priced option, added to the estimate.",
+        "lookReset": "Back to the wardrobe's look",
+        "lookResetDone": "Section {{n}} is back to the wardrobe's look",
+        "tabsLabel": "Editing tabs",
+        "tab": {
+          "interior": "Interior",
+          "look": "Look",
+          "size": "Size"
+        },
+        "tapHint": "Tap the area you want to change",
+        "done": "Done",
+        "more": "More options",
+        "skipped": "Could not apply to {{count}} section(s)",
+        "appliedAll": "Applied to every section",
+        "appliedOne": "Applied to section {{n}}",
+        "appliedSkipped": "Applied to {{applied}} section(s); could not apply to {{skipped}}",
+        "dragNeedsOne": "Pick one section to drag",
+        "widthsHidden": "Some widths don't fit this section",
+        "widthsWhy": "Show the reasons",
+        "summary": "{{m}} m · {{cm}} cm · {{count}} section(s)",
+        "estimateLine": "Estimate\n{{low}}–{{high}}",
+        "noInterior": "This section has no interior; change its size on the Size tab.",
+        "addSection": "Add section",
+        "removeSection": "Delete this section",
+        "heightNowBox": "Now {{cm}} cm, with a {{box}} cm top cupboard above",
+        "scopeLook": "Door, handle and body",
+        "sizeAllHint": "Height and depth change for every section from All.",
+        "edit": "Edit"
+      },
+      "shelf": {
+        "reseated_one": "{{count}} item repositioned",
+        "reseated_other": "{{count}} items repositioned",
+        "toFloor_one": "{{count}} item no longer fits on a shelf and was moved to the floor",
+        "toFloor_other": "{{count}} items no longer fit on a shelf and were moved to the floor",
+        "removed_one": "{{count}} item no longer fits on its shelf or in front of it and was removed (undo brings it back)",
+        "removed_other": "{{count}} items no longer fit on their shelves or in front of them and were removed (undo brings them back)"
+      }
+    },
     "kitchen": {
       "unavailable": "The Kitchen tool is not available right now.",
       "chain": {
@@ -5253,7 +5703,7 @@
         "tooMany": "You can pick at most three walls.",
         "notAdjacent": "The picked walls must be next to each other.",
         "faceMixed": "A partition face must be picked on its own, not together with room walls.",
-        "hasRun": "This wall already has a kitchen run.",
+        "hasRun": "This wall already has a custom-design run.",
         "unknownWall": "This wall was not found; try reopening the room."
       },
       "aisle": {
@@ -5261,8 +5711,8 @@
         "narrow": "Only {{cm}} cm of walkway is left in front of the units; at least 100 cm is recommended."
       },
       "limit": {
-        "runs": "A design can hold at most {{limit}} kitchen runs.",
-        "modules": "A design can hold at most {{limit}} kitchen modules."
+        "runs": "A design can hold at most {{limit}} custom-design runs.",
+        "modules": "A design can hold at most {{limit}} custom-design modules."
       },
       "refuse": {
         "config": "This module cannot be made with this size or option.",
@@ -5285,7 +5735,9 @@
         "dragging": "Finish the drag in progress first.",
         "wallTooLow": "The ceiling is too low for wall units on this wall.",
         "notDragging": "This change can only be made during a drag.",
-        "cornerChoice": "The chosen corner type does not fit this corner."
+        "cornerChoice": "The chosen corner type does not fit this corner.",
+        "span": "This width cannot be built.",
+        "spanNearest": "This width cannot be built; the nearest is {{cm}} cm."
       },
       "shortWorktop": "The worktop is {{cm}} cm in total; at least 180 cm is recommended for comfortable work.",
       "wallTooLow": "The ceiling is {{cm}} cm; no wall units were placed on this wall.",
@@ -6372,6 +6824,124 @@
         "chair": "Beige armchair under 5000 TRY",
         "fit": "Will this sofa fit my room?",
         "budget": "Split my budget"
+      }
+    },
+    "wallTool": {
+      "family": {
+        "lambri": "Wood panelling",
+        "panel": "Wall panel"
+      },
+      "style": {
+        "SLAT": "Slatted",
+        "BOARD": "Tongue and groove",
+        "FRAMED": "Framed",
+        "FLAT": "Flat panel"
+      },
+      "pickTitle": "Pick the wall for the panelling",
+      "pickHint": "It fills the longest stretch between doors and windows; you adjust the size next.",
+      "keepWall": "Stay on this wall",
+      "changeWall": "Change wall",
+      "styleTitle": "Style",
+      "heightTitle": "Height",
+      "height": {
+        "full": "Up to the ceiling",
+        "half": "Half height",
+        "top": "Top edge"
+      },
+      "spanTitle": "Along the wall",
+      "span": {
+        "from": "Start",
+        "to": "End",
+        "width": "Width {{m}} m",
+        "fill": "Fill the gap"
+      },
+      "finishTitle": "Colour and texture",
+      "finish": {
+        "oak-light": "Light oak",
+        "oak-dark": "Dark oak",
+        "walnut": "Walnut",
+        "oak-grey": "Grey oak",
+        "white-matt": "Matt white",
+        "anthracite-matt": "Matt anthracite",
+        "lake-white-silk": "Silk white lacquer",
+        "cream-matt": "Matt cream",
+        "greige-matt": "Matt greige",
+        "sage-matt": "Matt sage",
+        "navy-matt": "Matt navy"
+      },
+      "led": {
+        "title": "Hidden LED",
+        "NONE": "None",
+        "TOP": "Top",
+        "BOTTOM": "Bottom",
+        "BOTH": "Both",
+        "note": "Warm white (3000 K), in the shadow gap at the panel edge."
+      },
+      "cm": "{{cm}} cm",
+      "minus": "{{label}}: {{cm}} cm less",
+      "plus": "{{label}}: {{cm}} cm more",
+      "remove": "Remove",
+      "done": "Done",
+      "hubRow": "· {{style}} · Wall {{n}}",
+      "errors": {
+        "wallFull": "This wall has no free stretch between its doors and windows.",
+        "spanShort": "A panel must be at least {{min}} cm long.",
+        "halfRange": "Half height can be {{min}}–{{max}} cm.",
+        "recessCap": "A panel can have at most {{max}} niches.",
+        "recessNoRoom": "There is no room left for another niche in this panel.",
+        "recessSmall": "A niche must be at least {{min}} cm.",
+        "tvLoading": "The storage catalogue is loading; try again in a moment.",
+        "tvUnavailable": "A TV unit cannot be added right now.",
+        "tvNoRoom": "This wall has no room for the TV unit and the panels.",
+        "tvLimit": "Your plan allows at most {{limit}} items in this design; the TV unit could not be added."
+      },
+      "estimate": {
+        "title": "Walls (estimate)",
+        "chip": "+ Walls ~{{low}}–{{high}} estimate",
+        "chipSr": "Walls estimate, VAT included, about {{low}} to {{high}} lira. Open the cost summary.",
+        "line": "Estimate {{low}}–{{high}}",
+        "total": "Walls total",
+        "totalSr": "Walls total about {{low}} to {{high}} lira, VAT included, estimate",
+        "excluded": "The grand total does not include the walls estimate.",
+        "recess_one": "{{count}} niche",
+        "recess_other": "{{count}} niches"
+      },
+      "less": "{{label}}: less",
+      "more": "{{label}}: more",
+      "preset": {
+        "title": "Layout",
+        "single": {
+          "lambri": "Panelling only",
+          "panel": "Panel only"
+        },
+        "tv": "TV wall",
+        "tvHint": "The wall you pick gets a TV unit, a slatted band above it and lit niches with shelves on both sides. One undo step."
+      },
+      "group": {
+        "title": "TV wall parts",
+        "left": "Left panel",
+        "centre": "Centre band",
+        "right": "Right panel",
+        "part": "Part {{n}}",
+        "removeAll": "Delete all",
+        "unitNote": "The TV unit is a storage run of its own; edit it from the storage card. \"Delete all\" keeps it.",
+        "hubRow": "· Wall {{n}}"
+      },
+      "recess": {
+        "title": "Niches and shelves",
+        "add": "Add niche",
+        "n": "Niche {{n}}",
+        "hint": "For niches the panel comes at least 10 cm off the wall; shelves are evenly spaced.",
+        "lining": "Depth off the wall",
+        "from": "From the panel's left",
+        "width": "Width",
+        "bottom": "Above the floor",
+        "height": "Height",
+        "depth": "Depth",
+        "shelves": "Shelves",
+        "led": "Niche LED (3000 K)",
+        "remove": "Remove niche",
+        "depthNote": "At this depth a niche can be at most {{max}} cm deep."
       }
     }
   },

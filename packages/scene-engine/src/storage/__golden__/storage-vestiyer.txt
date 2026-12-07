@@ -1,0 +1,71 @@
+## flat
+side-l SIDE carcass x 21000x3300x180 @-4410,11500,-100 gL e:lengthA
+side-r SIDE carcass x 21000x3300x180 @4410,11500,-100 gL e:lengthA
+bottom BOTTOM carcass y 8640x3220x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 8640x3220x180 @0,21910,-60 gL e:lengthA
+back BACK carcass z 21000x8640x80 @0,11500,-1710 g- e-
+plinth PLINTH carcass z 1000x9000x180 @0,500,1160 gW e-
+divider-b1-1 DIVIDER carcass y 8640x3220x180 @0,4270,-60 gL e:lengthA
+divider-b1-2 DIVIDER carcass y 8640x3220x180 @0,17730,-60 gL e:lengthA
+shelf-b1z3-1 SHELF carcass y 8640x3020x180 @0,19820,-160 gL e:lengthA zone=b1z3
+door-b1-1 DOOR front z 4248x4476x180 @-2247,19861,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z3 group=door-b1-1 hinge=L
+door-b1-2 DOOR front z 4248x4478x180 @2246,19861,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z3 group=door-b1-2 hinge=R
+drawer-b1z1-1 DRAWER_FRONT front z 1616x8970x180 @0,1823,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=drawer-b1z1-1 slide=3020
+drawer-b1z1-1-side-l DRAWER_BOX carcass x 976x3020x120 @-4130,1883,40 gL e- hidden zone=b1z1 group=drawer-b1z1-1 slide=3020
+drawer-b1z1-1-side-r DRAWER_BOX carcass x 976x3020x120 @4130,1883,40 gL e- hidden zone=b1z1 group=drawer-b1z1-1 slide=3020
+drawer-b1z1-1-bottom DRAWER_BOX carcass y 8140x3020x120 @0,1455,40 gL e- hidden zone=b1z1 group=drawer-b1z1-1 slide=3020
+drawer-b1z1-1-back DRAWER_BOX carcass z 856x8140x120 @0,1943,-1410 g- e- hidden zone=b1z1 group=drawer-b1z1-1 slide=3020
+drawer-b1z1-2 DRAWER_FRONT front z 1616x8970x180 @0,3454,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=drawer-b1z1-2 slide=3020
+drawer-b1z1-2-side-l DRAWER_BOX carcass x 978x3020x120 @-4130,3376,40 gL e- hidden zone=b1z1 group=drawer-b1z1-2 slide=3020
+drawer-b1z1-2-side-r DRAWER_BOX carcass x 978x3020x120 @4130,3376,40 gL e- hidden zone=b1z1 group=drawer-b1z1-2 slide=3020
+drawer-b1z1-2-bottom DRAWER_BOX carcass y 8140x3020x120 @0,2947,40 gL e- hidden zone=b1z1 group=drawer-b1z1-2 slide=3020
+drawer-b1z1-2-back DRAWER_BOX carcass z 858x8140x120 @0,3436,-1410 g- e- hidden zone=b1z1 group=drawer-b1z1-2 slide=3020
+rail-b1z2 HANGING_RAIL metal y 8640x250x150 @0,16765,-60 g- e- hw zone=b1z2
+handle-b1-1 HANDLE handle z 1280x120x300 @-468,18777,1900 g- e- hw zone=b1z3 group=door-b1-1 hinge=L
+handle-b1-2 HANDLE handle z 1280x120x300 @467,18777,1900 g- e- hw zone=b1z3 group=door-b1-2 hinge=R
+handle-b1z1-1 HANDLE handle z 120x1280x300 @0,2231,1900 g- e- hw zone=b1z1 group=drawer-b1z1-1 slide=3020
+handle-b1z1-2 HANDLE handle z 120x1280x300 @0,3862,1900 g- e- hw zone=b1z1 group=drawer-b1z1-2 slide=3020
+
+## shaker
+side-l SIDE carcass x 21000x3300x180 @-4410,11500,-100 gL e:lengthA
+side-r SIDE carcass x 21000x3300x180 @4410,11500,-100 gL e:lengthA
+bottom BOTTOM carcass y 8640x3220x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 8640x3220x180 @0,21910,-60 gL e:lengthA
+back BACK carcass z 21000x8640x80 @0,11500,-1710 g- e-
+plinth PLINTH carcass z 1000x9000x180 @0,500,1160 gW e-
+divider-b1-1 DIVIDER carcass y 8640x3220x180 @0,4270,-60 gL e:lengthA
+divider-b1-2 DIVIDER carcass y 8640x3220x180 @0,17730,-60 gL e:lengthA
+shelf-b1z3-1 SHELF carcass y 8640x3020x180 @0,19820,-160 gL e:lengthA zone=b1z3
+door-b1-1-stile-l DOOR front z 4248x700x180 @-4135,19861,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z3 group=door-b1-1 hinge=L
+door-b1-1-stile-r DOOR front z 4248x700x180 @-358,19861,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z3 group=door-b1-1 hinge=L
+door-b1-1-rail-b DOOR front z 700x3076x180 @-2247,18087,1660 gW e:lengthA+lengthB+widthA+widthB zone=b1z3 group=door-b1-1 hinge=L
+door-b1-1-rail-t DOOR front z 700x3076x180 @-2247,21635,1660 gW e:lengthA+lengthB+widthA+widthB zone=b1z3 group=door-b1-1 hinge=L
+door-b1-1-panel DOOR front z 2848x3076x60 @-2247,19861,1600 g- e- zone=b1z3 group=door-b1-1 hinge=L
+door-b1-2-stile-l DOOR front z 4248x700x180 @357,19861,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z3 group=door-b1-2 hinge=R
+door-b1-2-stile-r DOOR front z 4248x700x180 @4135,19861,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z3 group=door-b1-2 hinge=R
+door-b1-2-rail-b DOOR front z 700x3078x180 @2246,18087,1660 gW e:lengthA+lengthB+widthA+widthB zone=b1z3 group=door-b1-2 hinge=R
+door-b1-2-rail-t DOOR front z 700x3078x180 @2246,21635,1660 gW e:lengthA+lengthB+widthA+widthB zone=b1z3 group=door-b1-2 hinge=R
+door-b1-2-panel DOOR front z 2848x3078x60 @2246,19861,1600 g- e- zone=b1z3 group=door-b1-2 hinge=R
+drawer-b1z1-1-stile-l DRAWER_FRONT front z 1616x484x180 @-4243,1823,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=drawer-b1z1-1 slide=3020
+drawer-b1z1-1-stile-r DRAWER_FRONT front z 1616x484x180 @4243,1823,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=drawer-b1z1-1 slide=3020
+drawer-b1z1-1-rail-b DRAWER_FRONT front z 484x8002x180 @0,1257,1660 gW e:lengthA+lengthB+widthA+widthB zone=b1z1 group=drawer-b1z1-1 slide=3020
+drawer-b1z1-1-rail-t DRAWER_FRONT front z 484x8002x180 @0,2389,1660 gW e:lengthA+lengthB+widthA+widthB zone=b1z1 group=drawer-b1z1-1 slide=3020
+drawer-b1z1-1-panel DRAWER_FRONT front z 648x8002x60 @0,1823,1600 g- e- zone=b1z1 group=drawer-b1z1-1 slide=3020
+drawer-b1z1-1-side-l DRAWER_BOX carcass x 976x3020x120 @-4130,1883,40 gL e- hidden zone=b1z1 group=drawer-b1z1-1 slide=3020
+drawer-b1z1-1-side-r DRAWER_BOX carcass x 976x3020x120 @4130,1883,40 gL e- hidden zone=b1z1 group=drawer-b1z1-1 slide=3020
+drawer-b1z1-1-bottom DRAWER_BOX carcass y 8140x3020x120 @0,1455,40 gL e- hidden zone=b1z1 group=drawer-b1z1-1 slide=3020
+drawer-b1z1-1-back DRAWER_BOX carcass z 856x8140x120 @0,1943,-1410 g- e- hidden zone=b1z1 group=drawer-b1z1-1 slide=3020
+drawer-b1z1-2-stile-l DRAWER_FRONT front z 1616x484x180 @-4243,3454,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=drawer-b1z1-2 slide=3020
+drawer-b1z1-2-stile-r DRAWER_FRONT front z 1616x484x180 @4243,3454,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=drawer-b1z1-2 slide=3020
+drawer-b1z1-2-rail-b DRAWER_FRONT front z 484x8002x180 @0,2888,1660 gW e:lengthA+lengthB+widthA+widthB zone=b1z1 group=drawer-b1z1-2 slide=3020
+drawer-b1z1-2-rail-t DRAWER_FRONT front z 484x8002x180 @0,4020,1660 gW e:lengthA+lengthB+widthA+widthB zone=b1z1 group=drawer-b1z1-2 slide=3020
+drawer-b1z1-2-panel DRAWER_FRONT front z 648x8002x60 @0,3454,1600 g- e- zone=b1z1 group=drawer-b1z1-2 slide=3020
+drawer-b1z1-2-side-l DRAWER_BOX carcass x 978x3020x120 @-4130,3376,40 gL e- hidden zone=b1z1 group=drawer-b1z1-2 slide=3020
+drawer-b1z1-2-side-r DRAWER_BOX carcass x 978x3020x120 @4130,3376,40 gL e- hidden zone=b1z1 group=drawer-b1z1-2 slide=3020
+drawer-b1z1-2-bottom DRAWER_BOX carcass y 8140x3020x120 @0,2947,40 gL e- hidden zone=b1z1 group=drawer-b1z1-2 slide=3020
+drawer-b1z1-2-back DRAWER_BOX carcass z 858x8140x120 @0,3436,-1410 g- e- hidden zone=b1z1 group=drawer-b1z1-2 slide=3020
+rail-b1z2 HANGING_RAIL metal y 8640x250x150 @0,16765,-60 g- e- hw zone=b1z2
+handle-b1-1 HANDLE handle z 1280x120x300 @-468,18777,1900 g- e- hw zone=b1z3 group=door-b1-1 hinge=L
+handle-b1-2 HANDLE handle z 1280x120x300 @467,18777,1900 g- e- hw zone=b1z3 group=door-b1-2 hinge=R
+handle-b1z1-1 HANDLE handle z 120x1280x300 @0,2231,1900 g- e- hw zone=b1z1 group=drawer-b1z1-1 slide=3020
+handle-b1z1-2 HANDLE handle z 120x1280x300 @0,3862,1900 g- e- hw zone=b1z1 group=drawer-b1z1-2 slide=3020

@@ -40,6 +40,7 @@ import { KitchenPlanPicker, wallRefKey } from './KitchenPlanPicker';
 import { selectKitchenPreview, selectSteadyScene } from './kitchenPreview';
 import { ChipRadios, PRESS, PRESS_DARK, PRESS_ON, Toggle } from './KitchenControls';
 import { Sheet } from './sheets/Sheet';
+import { useSheetHeightReport } from './useSheetHeightReport';
 
 /** OD6: Solo 70 is preselected (and shown in the summary); the choice stays explicit. */
 export const DEFAULT_DRAFT: KitchenCreateRequest = { picks: [], fridge: { kind: 'SOLO', width: 0.7 } };
@@ -108,7 +109,7 @@ function CornerChoiceRow({ option, value, index, onChange }: { option: KitchenCo
  * Review M3: the way to the plans never drops unsaved edits: the design is saved first; when it stays unsaved (a
  * refused save) leaving is confirmed. In the app's WebView the host opens its own plans screen (`nav`).
  */
-function PlansLink({ onSave }: { onSave?: () => Promise<void> }) {
+export function PlansLink({ onSave }: { onSave?: () => Promise<void> }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const go = async () => {
@@ -134,7 +135,6 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
   const stored = useEditorStore((s) => s.kitchenDraft);
   const draft = stored ?? DEFAULT_DRAFT;
   const setDraft = useEditorStore((s) => s.setKitchenDraft);
-  const setSheetHeight = useEditorStore((s) => s.setKitchenSheetHeight);
   const loadKitchenCatalog = useEditorStore((s) => s.loadKitchenCatalog);
   const createKitchen = useEditorStore((s) => s.createKitchen);
   const preview = useEditorStore(selectKitchenPreview);
@@ -189,19 +189,7 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
     if (!useEditorStore.getState().kitchenDraft) setDraft(DEFAULT_DRAFT);
   }, [setDraft]);
   // Review m3: the camera keeps the kitchen above the panel's measured height.
-  useEffect(() => {
-    const el = document.querySelector<HTMLDivElement>('[data-testid="kitchen-sheet"]');
-    if (!el) return;
-    const measure = () => setSheetHeight(Math.round(el.getBoundingClientRect().height));
-    measure();
-    if (typeof ResizeObserver === 'undefined') return () => setSheetHeight(0);
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => {
-      ro.disconnect();
-      setSheetHeight(0);
-    };
-  }, [setSheetHeight]);
+  useSheetHeightReport('kitchen-sheet');
 
   const options = useMemo(() => (lineId ? [...templates.values()].find((e) => e.lineId === lineId)?.lineOptions : undefined), [templates, lineId]);
   const roles = useMemo(() => (lineId ? kitchenRoles(templates, lineId) : null), [templates, lineId]);
@@ -281,7 +269,7 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
               <SummaryLines summary={created} />
             </>
           )}
-          <KitchenModuleList />
+          <KitchenModuleList only="kitchen" />
           <section className="mt-3" data-testid="kitchen-look-rows">
             <h3 className={legendClass}>{t('editor.kitchen.picker.entry.section')}</h3>
             <div className="space-y-2">

@@ -13,7 +13,7 @@ import {
   Plane,
   Vector3,
 } from 'three';
-import { type RoomDocument, type RoomOpening, type SceneDocument, type StructureOpening } from '@keyif/scene-schema';
+import { DESIGN_ID_PREFIX, type RoomDocument, type RoomOpening, type SceneDocument, type StructureOpening } from '@keyif/scene-schema';
 import {
   baseboardGeometry,
   DEFAULT_BASEBOARD_THICKNESS,
@@ -71,7 +71,7 @@ import { WallRail } from './WallRail';
 import { CeilingHolePreview } from './CeilingHolePreview';
 import { DesignFloorZones } from './DesignFloorZones';
 import { DesignCeilingZones } from './DesignCeilingZones';
-import { DesignWallZones } from './DesignWallZones';
+import { DesignWallZones, isTreatedZone, treatedZoneDropsSkirting } from './DesignWallZones';
 import { ceilingColorOf, refColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
@@ -630,6 +630,15 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const wallNiches = useMemo(() => designWallNiches(shellDesign), [shellDesign]);
   const designStructureFinishes = useMemo(() => new Map(shellDesign.structureFinishes.map((f) => [f.structureId, f.material] as const)), [shellDesign]);
   const hasWallDesign = shellDesign.wallZones.length > 0 || shellDesign.joinery.length > 0;
+  // CV3-10-2: a floor-to-ceiling lining with a panel or recesses is still a structure (collision, skirting, picking), but `WallTreatmentZone` draws
+  // its body (recess holes, the panel's back): the structure's box stays as an invisible pick box, so it neither hides the recesses nor z-fights the panel.
+  const treatedStructureIds = new Set(shellDesign.wallZones.filter(isTreatedZone).map((z) => `${DESIGN_ID_PREFIX}${z.zoneId}`));
+  const skirtingHeight = scene.baseboard?.height ?? 0;
+  const skirtlessKey = shellDesign.wallZones
+    .filter((z) => treatedZoneDropsSkirting(z, skirtingHeight))
+    .map((z) => `${DESIGN_ID_PREFIX}${z.zoneId}`)
+    .join(',');
+  const skirtlessStructureIds = useMemo(() => new Set(skirtlessKey ? skirtlessKey.split(',') : []), [skirtlessKey]);
   // LV-8k: each wall's stored thickness goes into the same extrusion, as one array computed inside this memo (it changes only with the room), whatever
   // `VITE_WALL_THICKNESS` says (the flag gates only the field and the PATCH: stored data always renders). A room that stores none passes nothing: the uniform
   // shell, byte for byte. The dollhouse and the home views never do.
@@ -672,8 +681,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       })),
     [geometry],
   );
-  const raisedTopGeos = useMemo(() => cut.raisedTops.map(toGeometry), [cut]);
-  const raisedRiserGeos = useMemo(() => cut.raisedRisers.map(toGeometry), [cut]);
+  const raisedTopGeos = useMemo(() => cut.raisedTops.map((m) => toGeometry(m)), [cut]);
+  const raisedRiserGeos = useMemo(() => cut.raisedRisers.map((m) => toGeometry(m)), [cut]);
   // LV-8c: the closing faces against the walls; `cut` clips the platform caps where a stairwell opening reaches the wall.
   const raisedWallCapGeos = useMemo(
     () => (cut.raisedWallCaps.length > 0 ? [toGeometry(mergeMeshData(cut.raisedWallCaps))] : []),
@@ -684,17 +693,17 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     [geometry],
   );
   const droppedCeilingTopGeos = useMemo(
-    () => geometry.droppedCeilingTops.map(toGeometry),
+    () => geometry.droppedCeilingTops.map((m) => toGeometry(m)),
     [geometry],
   );
   const droppedCeilingRiserGeos = useMemo(
-    () => geometry.droppedCeilingRisers.map(toGeometry),
+    () => geometry.droppedCeilingRisers.map((m) => toGeometry(m)),
     [geometry],
   );
-  const ceilingFrameTopGeos = useMemo(() => geometry.ceilingFrameTops.map(toGeometry), [geometry]);
+  const ceilingFrameTopGeos = useMemo(() => geometry.ceilingFrameTops.map((m) => toGeometry(m)), [geometry]);
   // LV-8d-3: the top faces of thin slabs (a cloud area, a cove lip). Ceiling material, fades with the ceiling, never picked, and not part
   // of the dropped-top / frame-top lists (their index is the recess hole key).
-  const slabTopGeos = useMemo(() => geometry.slabTops.map(toGeometry), [geometry]);
+  const slabTopGeos = useMemo(() => geometry.slabTops.map((m) => toGeometry(m)), [geometry]);
   // CV2-04g §5.1: the recessed spots' holes. The planes that carry one are rebuilt from their hole polygons (a plane whose
   // holes did not change keeps its geometry); every other plane keeps today's geometry untouched. Holes are frozen while a
   // spot is dragged (`selectCeilingHoles`), so a pointer move rebuilds nothing.
@@ -798,7 +807,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     [skylightGeos],
   );
   const ceilingFrameRiserGeos = useMemo(
-    () => geometry.ceilingFrameRisers.map(toGeometry),
+    () => geometry.ceilingFrameRisers.map((m) => toGeometry(m)),
     [geometry],
   );
   // Task 40: columns and interior walls, floor to ceiling.
@@ -896,9 +905,12 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             room,
             scene.baseboard.height,
             scene.baseboard.thickness ?? DEFAULT_BASEBOARD_THICKNESS,
-          ).map((b) => ({ id: b.structureId, geo: toGeometry(b.mesh) }))
+          )
+            // CV3-10-2: no skirting round a treated lining whose bottom LED or low recess it would cover.
+            .filter((b) => !skirtlessStructureIds.has(b.structureId))
+            .map((b) => ({ id: b.structureId, geo: toGeometry(b.mesh) }))
         : [],
-    [room, scene.baseboard],
+    [room, scene.baseboard, skirtlessStructureIds],
   );
   useEffect(() => () => structureBaseboardGeos.forEach(({ geo }) => geo.dispose()), [structureBaseboardGeos]);
   // The wall's convex corner groups keep their fade rule. Reflex baseboard posts use that same
@@ -1752,6 +1764,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                 bodyColor={bodyColor}
                 nicheBacks={nicheBacks}
                 material={(f) => <SurfaceMaterial product={resolveSurface(f, products, 'WALL').product} variantId={f.variantId} materialKey={f.key} colorHex={f.colorHex} wall polygonOffset={-2} />}
+                surface={(f) => <SurfaceMaterial product={resolveSurface(f, products, 'WALL').product} variantId={f.variantId} materialKey={f.key} colorHex={f.colorHex} wall />}
+                ceilingHeight={room.ceilingHeight}
               />
             )}
             {floorBandGeos
@@ -1883,11 +1897,13 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             ? surface.product.surface.paintHex
             : refColorOf(ref);
         const structureShell = shellHandlers({ kind: 'structure', id });
+        const treated = treatedStructureIds.has(id);
         return (
         <group key={`structure-${id}`}>
           <mesh
             geometry={sides}
             receiveShadow
+            {...(treated ? { visible: false, ...renderExclude('pick-box') } : {})}
             onClick={clickStructure(id)}
             onPointerDown={structureDown(id)}
             onPointerMove={(event) => {
@@ -1916,11 +1932,13 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
               }
             />
           </mesh>
-          <SurfaceTransitionOverlay geometry={sides} materialKey={ref.key} />
+          {!treated && <SurfaceTransitionOverlay geometry={sides} materialKey={ref.key} />}
           <ShellOutline geometry={sides} shell={{ kind: 'structure', id }} />
-          <mesh geometry={top} receiveShadow raycast={() => null}>
-            <meshStandardMaterial color={topColor} roughness={0.9} />
-          </mesh>
+          {!treated && (
+            <mesh geometry={top} receiveShadow raycast={() => null}>
+              <meshStandardMaterial color={topColor} roughness={0.9} />
+            </mesh>
+          )}
         </group>
         );
       })}

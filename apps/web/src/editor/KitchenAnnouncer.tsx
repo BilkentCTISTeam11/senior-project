@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore } from './editor.store';
 import { kitchenRefusalText } from './kitchen';
+import { StorageAnnouncer } from './StorageAnnouncer';
 
 export const KITCHEN_NOTICE_MS = 4000;
 const SPEAK_GAP_MS = 60;
@@ -44,6 +45,7 @@ export function KitchenAnnouncer() {
   const visible = !!notice && shown === notice.seq && !moduleOpen;
   return (
     <>
+      <StorageAnnouncer />
       <p role="status" aria-live="polite" data-testid="kitchen-notice" className="sr-only">
         {spoken}
       </p>

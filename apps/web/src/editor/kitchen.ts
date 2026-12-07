@@ -10,15 +10,18 @@ import {
   type KitchenPlanWarning,
   type PlacementIssue,
   type RunPlanRefusal,
+  type StoragePlanRefusal,
   type TemplateCatalog,
   type TemplateCatalogEntry,
   type ValidationResult,
 } from '@keyif/scene-engine';
-import type { PlacedItemConfig, SceneDocument } from '@keyif/scene-schema';
+import type { PlacedItemConfig, SceneDocument, StorageInterior } from '@keyif/scene-schema';
 import { issueText } from './issues';
 
 /** OD1: the line the Mutfak tool reads (`GET /config-lines/:slug`). */
 export const KITCHEN_LINE_SLUG = 'renoda-standart';
+/** CV3-09 §7.2: the storage line the storage tool reads (the same `GET /config-lines/:slug`). */
+export const STORAGE_LINE_SLUG = 'renoda-dolap';
 /** §7: checked before the server's 422 (schema `kitchenRuns.max(8)`, `RUN_ITEM_LIMIT`). */
 export const KITCHEN_RUN_LIMIT = 8;
 export const KITCHEN_MEMBER_LIMIT = 60;
@@ -46,6 +49,11 @@ export type RunActionResult =
       warnings?: KitchenPlanWarning[];
       /** `setLook`: members left unchanged because the finish does not resolve for them (`resolveConfig`). */
       lookSkipped?: number;
+      /** `createStorage` (09m1): modules that could not take the chosen interior preset and kept the template's own. */
+      presetSkipped?: number;
+      /** `setRunInterior` (09m2): modules that took the interior edit, and modules skipped (another shape, or the edit or the engine refused them). */
+      interiorApplied?: number;
+      interiorSkipped?: number;
       /** `fillRun`: stretches nothing fits in (run `t`). */
       free?: { t0: number; t1: number }[];
       /** Items the action removes beyond its own target (guests, a partner's corner module), for a confirm. */
@@ -74,6 +82,8 @@ export interface ModuleLookPatch {
 export interface ModuleConfigPatch extends ModuleLookPatch {
   options?: PlacedItemConfig['options'];
   worktop?: string;
+  /** CV3-09 §7.6: the storage module's interior grid (the interior editor writes it; a change of size fits the old one, `fitInteriorOf`). */
+  interior?: StorageInterior;
 }
 
 /** `setRunParts`: the run parts of CV3-04. `cornice: null` removes it. */
@@ -134,16 +144,19 @@ export function mergeCatalogs(current: TemplateCatalog, fresh: TemplateCatalog):
 }
 
 /** A planner refusal as a store refusal (the keys under `editor.kitchen`). */
-export function planRefusal(r: RunPlanRefusal): RunRefusal {
+export function planRefusal(r: RunPlanRefusal | StoragePlanRefusal): RunRefusal {
   switch (r.refused) {
     case 'aisle.refuseU':
       return { key: 'editor.kitchen.aisle.refuseU', params: { cm: r.cm } };
     case 'corner':
       return { key: 'editor.kitchen.refuse.cornerChoice', params: { vertex: r.vertex } };
     case 'refuse.config':
-      return { key: 'editor.kitchen.refuse.config', params: { role: r.role } };
+      // A storage refusal names no role (one template per preset).
+      return { key: 'editor.kitchen.refuse.config', params: { role: 'role' in r ? r.role : 'storage' } };
     case 'unavailable':
       return { key: 'editor.kitchen.unavailable' };
+    case 'span':
+      return r.nearest === null ? { key: 'editor.kitchen.refuse.span' } : { key: 'editor.kitchen.refuse.spanNearest', params: { cm: Math.round(r.nearest * 100) } };
     case 'nothing':
       return { key: 'editor.kitchen.refuse.nothing' };
     case 'limit.runs':
@@ -170,7 +183,7 @@ export const KITCHEN_REFUSAL_KEYS: readonly string[] = [
   ...['empty', 'tooMany', 'notAdjacent', 'faceMixed', 'hasRun', 'unknownWall'].map((k) => `editor.kitchen.chain.${k}`),
   ...[
     'config', 'overflow', 'occupied', 'opening', 'corner', 'obstacle', 'cornerModule', 'cornerSwap', 'noNeighbour', 'kind', 'otherLine',
-    'noWall', 'block', 'nothing', 'detached', 'notACorner', 'notAllowed', 'dragging', 'wallTooLow', 'notDragging', 'cornerChoice',
+    'noWall', 'block', 'nothing', 'detached', 'notACorner', 'notAllowed', 'dragging', 'wallTooLow', 'notDragging', 'cornerChoice', 'span', 'spanNearest',
   ].map((k) => `editor.kitchen.refuse.${k}`),
 ];
 

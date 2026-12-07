@@ -9,7 +9,7 @@ import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
-import { Box3, Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
+import { Box3, Color, type Group, type Intersection, type Material, Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import {
   alongWall,
@@ -44,6 +44,7 @@ import {
 } from '@keyif/scene-engine';
 import { FloatingSelectionToolbar } from '../FloatingSelectionToolbar';
 import { KitchenMemberToolbar } from '../KitchenMemberToolbar';
+import { StorageOpenButton } from '../StorageOpenButton';
 import { DeselectButton } from '../DeselectButton';
 import { ToolbarButton } from '../ToolbarButton';
 import { availableVariants, hasFamily } from '../variants';
@@ -110,7 +111,9 @@ import {
   type TouchArbEffect,
   type TouchArbState,
 } from './touchArbitration';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import { ConfiguredItemMesh } from './ConfiguredItemMesh';
+import { shelfGuestUnderRay } from './shelfGuestRay';
 import { wallHasRoomFor } from '../wallSpans';
 
 interface Props {
@@ -344,8 +347,13 @@ export function SelectedItemToolbar() {
   const member = !!item && item.runId !== undefined && item.slot === undefined && runEditing;
   const visible = useEditorStore(selectionToolbarVisible);
   const memberVisible = useEditorStore((s) => selectionToolbarVisible({ ...s, sheet: s.sheet === 'kitchen' ? null : s.sheet }));
+  const phone = useMediaQuery('(max-width: 767px)');
+  const wardrobeEditorOpen = useEditorStore((s) => s.sheet === 'kitchen' && !!s.storageTool?.runId);
+  const wardrobeEditorOnPhone = phone && wardrobeEditorOpen;
   if (!item || !product || kitchenModule) return null;
-  if (member) return memberVisible ? <KitchenMemberToolbar key={item.id} item={item} /> : null;
+  // 09m3 review: on a phone the wardrobe editor takes the screen up to a strip of about 70 px, which holds only the top buttons; the member's floating toolbar
+  // had no free place left and sat on them. The editor has the same things (bölüm strip, "Kapakları aç", Ölçüler) and "Bitti" brings the toolbar back.
+  if (member) return memberVisible && !wardrobeEditorOnPhone ? <KitchenMemberToolbar key={item.id} item={item} /> : null;
   // MOD-3 §3.2: a group member selects its whole group, which has its own toolbar.
   if (item.compositionId !== undefined && visible) return <GroupToolbar key={item.id} item={item} />;
   return visible ? <SelectionToolbar key={item.id} item={item} product={product} /> : null;
@@ -488,6 +496,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       >
         <Repeat2 className="size-4" />
       </ToolbarButton>
+      {/* CV3-09 §7.4: the open/close toggle is available wherever a selection toolbar is (a locked storage member included; it renders only for items with motion groups). */}
+      <StorageOpenButton itemId={item.id} />
       <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
         <Trash2 className="size-4" />
       </ToolbarButton>
@@ -1491,11 +1501,25 @@ export function Draggable({
     cutoutsRef.current = cutouts;
   }, [cutouts]);
   const hasCutouts = cutouts.length > 0;
+  // CV3-09s-6 review: the hit box is the host's whole envelope, nearer than a vase on one of its shelves; like the desktop pick box
+  // (`useInRunPickBox`) it yields a ray that meets a shelf guest, so a finger on the vase selects and drags it. A closed door still
+  // takes the tap: the module's own triangles stay raycastable on touch.
+  const hitBoxRaycast = useMemo(
+    () =>
+      function (this: Mesh, raycaster: Raycaster, intersects: Intersection[]) {
+        const start = intersects.length;
+        Mesh.prototype.raycast.call(this, raycaster, intersects);
+        if (intersects.length > start && shelfGuestUnderRay(item.id, raycaster.ray)) intersects.length = start;
+      },
+    [item.id],
+  );
+  // Only a host that has a shelf guest gets the override (every other hit box keeps the stock raycast).
+  const hostsShelfGuest = useEditorStore((s) => !!s.scene?.items.some((i) => i.parentItemId === item.id && i.shelf));
   useLayoutEffect(() => {
     const box = hitBox.current;
     if (!touch || !hasCutouts || !box) return;
     return filterRecessRaycast(box, () => cutoutsRef.current, 'above');
-  }, [touch, hasCutouts]);
+  }, [touch, hasCutouts, hostsShelfGuest]);
   const { camera, gl, controls } = useThree();
   // 54-E: an item fixed to a wall or the ceiling fades with that surface (floor furniture never
   // does). Re-applied every frame while faded, since a re-render resets declarative opacities.
@@ -1909,7 +1933,7 @@ export function Draggable({
             </mesh>
           ))
         ) : (
-          <mesh ref={hitBox} name="touch-hit-box" position={[0, size.height / 2, 0]} {...pickTag}>
+          <mesh ref={hitBox} name="touch-hit-box" position={[0, size.height / 2, 0]} {...(hostsShelfGuest ? { raycast: hitBoxRaycast } : {})} {...pickTag}>
             <boxGeometry args={[size.width, size.height, size.depth]} />
             <meshBasicMaterial visible={false} />
           </mesh>

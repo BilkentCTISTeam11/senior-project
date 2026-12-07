@@ -116,7 +116,9 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     }
     if (e.key === 'Enter') {
       e.preventDefault();
-      s.openKitchenModule(member.id);
+      // A storage module opens the wardrobe editor (09m2); everything else the module sheet.
+      if (s.templates.get(member.productId)?.moduleType?.startsWith('STORAGE')) s.openStorageEditor(member.id);
+      else s.openKitchenModule(member.id);
       return;
     }
   }

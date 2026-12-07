@@ -130,8 +130,8 @@ export class SharingController {
   @ApiUnprocessableEntityResponse({
     type: ApiErrorDto,
     description:
-      'FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1 | item-params-v1 | item-host-v1 | curtain-layers-v1 | skirting-v1 | material-color-v1 | design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 | design-zones-future): the design uses a gated feature whose flag ' +
-      '(CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED, CURTAIN_LAYERS_ENABLED, SKIRTING_ENABLED, MATERIAL_COLOR_ENABLED, DESIGN_ZONES_ENABLED, DESIGN_WALLS_ENABLED, DESIGN_OPENINGS_ENABLED, DESIGN_WALL_OPENINGS_ENABLED) is off in this environment',
+      'FEATURE_DISABLED (details.feature: custom-furniture-v1 | custom-furniture-v3 | modular-v1 | item-params-v1 | item-host-v1 | curtain-layers-v1 | skirting-v1 | material-color-v1 | design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 | storage-shelf-v1 | wall-treatments-v1 | design-zones-future): the design uses a gated feature whose flag ' +
+      '(CUSTOM_FURNITURE_ENABLED, CUSTOM_STORAGE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED, CURTAIN_LAYERS_ENABLED, SKIRTING_ENABLED, MATERIAL_COLOR_ENABLED, DESIGN_ZONES_ENABLED, DESIGN_WALLS_ENABLED, DESIGN_OPENINGS_ENABLED, DESIGN_WALL_OPENINGS_ENABLED, WALL_TREATMENTS_ENABLED) is off in this environment',
   })
   accept(@CurrentUser() user: AuthUser, @Param('code') code: string) {
     return this.sharing.accept(user.id, code);

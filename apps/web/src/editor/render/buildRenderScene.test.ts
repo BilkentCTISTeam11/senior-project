@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { cabinetLookOf, mirrorLook } from '../materials';
+import { createCabinetMaterial } from '../three/cabinetMaterials';
 import {
   Bone,
   BoxGeometry,
   BufferGeometry,
-  type DataTexture,
+  DataTexture,
   DirectionalLight,
   DoubleSide,
   Float32BufferAttribute,
@@ -47,6 +49,8 @@ import { curtainReach, DEFAULT_RENDER_BEAM_DEG, MAX_CURTAIN_PUSH_M, orientRect }
 import { GLOW_NITS, SHADE_MIN_ROUGHNESS, SHADE_TRANSMISSION } from './renderMaterials';
 import { renderSceneLint } from './renderSceneLint';
 import { renderExclude, renderKeep } from './renderTags';
+import { LED_LOOK, createLedMaterial, createLedWashMaterial, setLedOn } from '../three/ledLook';
+import { wallTreatmentGeometry } from '../three/wallTreatmentMeshes';
 
 /** A 4 x 3 room with one window on wall 0 (z = 0, facing +z), daytime. */
 const room: RoomDocument = {
@@ -240,6 +244,40 @@ describe('buildRenderScene: material conversion', () => {
     expect([r.metalness, r.envMapIntensity, r.envMap, r.emissiveIntensity]).toEqual([1, 1, null, 0]);
     expect(m.metalness).toBe(0);
     expect(out.report.materials).toMatchObject({ metalsRestored: 1, highlightsCleared: 1 });
+  });
+
+  it('a cabinet material with the room environment (CV3-09r-1) goes to the tracer without envMap and with plain metalness', () => {
+    const live = new Scene();
+    const metal = createCabinetMaterial(cabinetLookOf('handle', { materialKey: 'handle.bar-steel' }), new DataTexture(new Uint8Array(4), 1, 1));
+    expect([metal.metalness, metal.envMap === null]).toEqual([1, false]);
+    live.add(new Mesh(new BoxGeometry(), metal));
+    const r = material(meshes(build(live).scene)[0]!);
+    expect([r.metalness, r.envMap, r.roughness]).toEqual([0, null, 0.38]);
+    expect(metal.envMap).not.toBeNull();
+  });
+
+  it('CV3-09r-7: a storage mirror stays a mirror in the tracer; cabinet glass with the Fresnel patch still becomes transmission', () => {
+    const env = new DataTexture(new Uint8Array(4), 1, 1);
+    const live = new Scene();
+    const mirror = new Mesh(new BoxGeometry(), createCabinetMaterial(mirrorLook(), env));
+    mirror.name = 'cabinet-mirror';
+    const glass = new Mesh(new BoxGeometry(), createCabinetMaterial(cabinetLookOf('glass', { materialKey: 'glass.clear' }), env));
+    glass.name = 'cabinet-glass';
+    live.add(mirror, glass);
+    const out = build(live);
+    const [m, g] = meshes(out.scene).map((mesh) => material(mesh) as MeshPhysicalMaterial);
+    expect([m!.type, m!.metalness, m!.roughness, m!.envMap]).toEqual(['MeshStandardMaterial', 1, 0.02, null]);
+    expect([g!.type, g!.transmission, g!.metalness]).toEqual(['MeshPhysicalMaterial', 1, 0]);
+    expect(out.report.materials).toMatchObject({ glass: 1 });
+  });
+
+  it('a carcass material with baked cavity occlusion (CV3-09r-3) goes to the tracer without vertex colours; the live one keeps them', () => {
+    const live = new Scene();
+    const carcass = createCabinetMaterial(cabinetLookOf('carcass', { materialKey: 'carcass.white-matt' }), null, true);
+    expect(carcass.vertexColors).toBe(true);
+    live.add(new Mesh(new BoxGeometry(), carcass));
+    expect(material(meshes(build(live).scene)[0]!).vertexColors).toBe(false);
+    expect(carcass.vertexColors).toBe(true);
   });
 
   it('a recess shader patch is reported with the item id; the host is rendered uncut', () => {
@@ -744,5 +782,57 @@ describe('review N6 / N7: how a lit lamp looks (the analytic light does the ligh
     const off = out.scene.getObjectByName('placed-item-s2')!;
     expect(material(named(off, 'Glow')).emissive.r).toBeLessThanOrEqual(1);
     expect(out.report.glowSurfaces).toBe(2);
+  });
+});
+
+describe('CV3-10-2: built-in LED in the Render view', () => {
+  const ledScene = (on: boolean) => {
+    // The way WallTreatmentZone leaves it (wall along x at z = 0, room toward +z).
+    const live = shell(false);
+    const g = wallTreatmentGeometry({ zoneId: 'z', from: 0.5, to: 3, top: 1.0, protrusion: 0.04, panel: { style: 'FLAT', led: 'TOP' } }, { start: [0, 0], dir: [1, 0], inwardNormal: [0, 1] }, { ceilingHeight: 2.6 })!;
+    const led = createLedMaterial('wall-led');
+    led.userData.base = 1;
+    setLedOn(led, on);
+    const strip = new Mesh(g.strips!, led);
+    strip.name = 'wall-led-strip:z';
+    strip.userData = { ledStrip: true };
+    live.add(strip);
+    if (on) {
+      const diffuser = new Mesh(g.diffuser!, led);
+      diffuser.name = 'wall-led-diffuser:z';
+      diffuser.visible = false;
+      diffuser.userData = { render: 'keep', ledDiffuser: true };
+      const wash = new Mesh(g.wash!, createLedWashMaterial(0.6));
+      wash.name = 'wall-led-wash:z';
+      wash.userData = { ledWash: true };
+      live.add(diffuser, wash);
+    }
+    return live;
+  };
+
+  it('drops the wash, turns the diffuser face into a capped 3000 K emitter and the strip body into a plain diffuser', () => {
+    const live = ledScene(true);
+    expect(renderSceneLint(live)).toEqual([]);
+    const out = build(live);
+    expect(out.report.excluded['led-wash']).toBe(1);
+    expect(meshes(out.scene).some((m) => m.name === 'wall-led-wash:z')).toBe(false);
+    expect(out.report.ledEmitters).toBe(1);
+    // The strip is a light source: no "No light is on" note.
+    expect(out.report.anyLightOn).toBe(true);
+    expect(out.report.dark).toBe(false);
+    const diffuser = named(out.scene, 'wall-led-diffuser:z');
+    expect(diffuser.visible).toBe(true);
+    expect(material(diffuser).emissive.r).toBeGreaterThan(GLOW_NITS * 0.5);
+    expect(material(diffuser).emissive.r).toBeGreaterThan(material(diffuser).emissive.b);
+    expect(material(named(out.scene, 'wall-led-strip:z')).emissiveIntensity).toBe(0);
+    expect(out.report.lint).toEqual([]);
+    // The live strip keeps its glow.
+    expect(material(named(live, 'wall-led-strip:z')).emissiveIntensity).toBe(LED_LOOK.intensity);
+  });
+
+  it('with "Gizli LED" off the strips are plain in the tracer and nothing emits', () => {
+    const out = build(ledScene(false));
+    expect(out.report.ledEmitters).toBe(0);
+    expect(material(named(out.scene, 'wall-led-strip:z')).emissiveIntensity).toBe(0);
   });
 });

@@ -11,6 +11,7 @@ import {
   Vector3,
 } from 'three';
 import { kelvinToLinearRgb, type RenderLight, type RenderLighting } from '@keyif/scene-engine';
+import { BUILT_IN_LED_KELVIN } from '@keyif/scene-schema';
 import { boxOfPoints, insidePolygon, worldCornerPoints } from './renderBounds';
 import { applyEnvironment, type CurtainBody, daylightLights, fixtureLights, newRigReport, type RigReport } from './renderLightRig';
 import { type MaterialContext, type RenderUnsupported, toRenderMaterial, toTranslucentShade, withGlow } from './renderMaterials';
@@ -82,6 +83,8 @@ export interface RenderSceneReport {
   /** Lamp glow surfaces capped at `GLOW_NITS` and shade meshes given the v1 translucency. */
   glowSurfaces: number;
   translucentShades: number;
+  /** CV3-10-2: built-in LED strips drawn as capped emitters on their diffuser face (the live wash quads are dropped, reason 'led-wash'). */
+  ledEmitters: number;
   /** Daylight is on: the background is the two-tone sky / ground-tone picture (no ground geometry exists). */
   ground: boolean;
   cameraKind: 'perspective';
@@ -164,6 +167,8 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
     if (tag === 'exclude') return skip(renderReasonOf(source));
     if (flags.isLight) return skip('light');
     if (flags.isCamera) return skip('camera');
+    // CV3-10-2: the LED wash is a raster stand-in for the strip's light; the tracer lights the wall from the diffuser emitter itself.
+    if (source.userData.ledWash === true) return skip('led-wash');
     if (!source.visible && tag !== 'keep') return skip('invisible');
     if (flags.isLine || flags.isLineSegments2 || flags.isPoints || flags.isSprite) {
       unsupported.push({ kind: 'object-type', ...(parentItem ? { itemId: parentItem } : {}), name: source.name || source.type, detail: `${source.type} is not drawn` });
@@ -247,6 +252,7 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
 
   // LV-8i: lamp looks (glow cap, shade translucency), on per-mesh copies of the materials.
   const look = lampLook(lighting.lights, itemGroups, created);
+  const ledEmitters = builtInLedLook(scene, created);
 
   // LV-8i: lights. Curtains are measured from their meshes' own bounding boxes; the other items bound where an emitter may not move.
   const curtainBodies: CurtainBody[] = [...curtainIds].flatMap((id) => {
@@ -275,8 +281,8 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld(true);
 
-  // LV-8i: dark = no light with lumens and no emitting opening (a listed light of 0 lm is off).
-  const anyLightOn = lighting.lights.some((l) => l.lumens > 0) || rig.daylightEmitters > 0;
+  // LV-8i: dark = no light with lumens and no emitting opening (a listed light of 0 lm is off). CV3-10-2: a built-in LED emitter lights the room too.
+  const anyLightOn = lighting.lights.some((l) => l.lumens > 0) || rig.daylightEmitters > 0 || ledEmitters > 0;
   const report: RenderSceneReport = {
     counts: { ...counts, materials: created.size, pointLights: rig.point, spotLights: rig.spot, rectLights: rig.rect + rig.disc, daylightEmitters: rig.daylightEmitters },
     excluded,
@@ -293,6 +299,7 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
     unknownExposureOpenings: rig.unknownExposure,
     glowSurfaces: look.glow,
     translucentShades: look.shades,
+    ledEmitters,
     ground: env.background !== null,
     cameraKind: 'perspective',
     lint: renderSceneLint(scene, { stage: 'render' }),
@@ -363,4 +370,33 @@ function lampLook(lights: readonly RenderLight[], itemGroups: ReadonlyMap<string
     });
   }
   return out;
+}
+
+/**
+ * CV3-10-2 (spec §4.2): built-in wall / recess LED in the render. The diffuser face (hidden live, `userData.ledDiffuser`, only present while the
+ * "Gizli LED" switch is on) becomes an emitter at the lamp-glow cap (`GLOW_NITS` x 3000 K), on the 16 mm face rather than the 8 mm strip so the
+ * tracer sees a wider, dimmer source (fewer fireflies); the strip body itself (`userData.ledStrip`) loses its raster glow and stays a plain diffuser.
+ */
+function builtInLedLook(scene: Scene, created: Set<Material>): number {
+  const colour = kelvinToLinearRgb(BUILT_IN_LED_KELVIN);
+  let emitters = 0;
+  scene.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+    const m = mesh.material as MeshStandardMaterial;
+    if (!m.isMeshStandardMaterial) return;
+    if (mesh.userData.ledDiffuser === true) {
+      const glow = withGlow(m, colour);
+      created.add(glow);
+      mesh.material = glow;
+      emitters++;
+    } else if (mesh.userData.ledStrip === true) {
+      const plain = m.clone();
+      plain.userData = { ...m.userData };
+      plain.emissiveIntensity = 0;
+      created.add(plain);
+      mesh.material = plain;
+    }
+  });
+  return emitters;
 }

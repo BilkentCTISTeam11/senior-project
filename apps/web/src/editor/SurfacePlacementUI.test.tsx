@@ -4,6 +4,7 @@ import { PlacementNotice } from './PlacementNotice';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { axe } from 'vitest-axe';
 import { useEditorStore } from './editor.store';
 import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { rectangularRoomPolygon, type SceneDocument } from '@keyif/scene-schema';
@@ -267,4 +268,26 @@ it('keeps the picker live region mounted and swaps its text across entry, hover,
   });
   expect(banner.textContent).toBe('');
   expect(container.querySelector('[data-testid="surface-picker"]')).toBe(banner);
+});
+
+it('CV3-09s-5: names the shelf level of a storage spot, keeps 44 px steppers and stays axe-clean', async () => {
+  act(() => {
+    useEditorStore.getState().addItem(lamp);
+  });
+  const pick = useEditorStore.getState().surfacePick!;
+  const cell = { bay: 2 } as never;
+  const spots = [
+    { ...pick.spots[0]!, hostId: 'a' },
+    { ...pick.spots[0]!, hostId: 'a', shelf: { zone: 'b2z1', cell: 2 }, cell, level: 3 },
+  ];
+  act(() => useEditorStore.setState({ surfacePick: { ...pick, spots, index: 1 } }));
+  const label = container.querySelector('[data-testid="surface-pick-label"]')!;
+  expect(label.textContent).toContain('editor.surface.shelfLevel');
+  expect(label.textContent).toContain('2 / 2');
+  act(() => useEditorStore.setState({ surfacePick: { ...pick, spots, index: 0 } }));
+  expect(label.textContent).toContain('editor.surface.topLevel');
+  for (const name of ['editor.surface.previous', 'editor.surface.next'])
+    expect(container.querySelector(`button[aria-label="${name}"]`)!.className).toContain('min-h-11');
+  const results = await axe(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+  expect(results.violations).toEqual([]);
 });

@@ -8,7 +8,8 @@
  */
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { layoutRuns, runKindAccepts } from '@keyif/scene-engine';
+import type { TFunction } from 'i18next';
+import { layoutRuns, runKindAccepts, type TemplateCatalogEntry } from '@keyif/scene-engine';
 import type { PlacedItemConfig } from '@keyif/scene-schema';
 import { ChipRadios, Disclosure, PRESS } from './KitchenControls';
 import { KitchenLookRow } from './KitchenLookRow';
@@ -76,27 +77,20 @@ function Stepper({
   );
 }
 
-export function KitchenModuleSheet({ id }: { id: string }) {
+/**
+ * Everything the module groups read of one module and its run: the item, its template, the run layout and member, the width and option
+ * checks (once per settled scene) and which way +t points on screen. Shared by the kitchen's module sheet and the storage editor's
+ * "Ölçüler" tab (09m2).
+ */
+export function useModuleData(id: string) {
   const { t } = useTranslation();
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
   const templates = useEditorStore((s) => s.templates);
   const products = useEditorStore((s) => s.products);
-  const close = () => useEditorStore.getState().openKitchenModule(null);
   // The chips' reasons are checked once per settled scene: not again on every press of a coalesced stepper chain.
   const settled = useEditorStore((st) => (st.runSteps || st.dragging ? 'busy' : st.scene));
-  const [notice, setNotice] = useState<string | null>(null);
-  const ids = useId();
   const item = scene?.items.find((i) => i.id === id);
-  // Review mn8: the sheet follows the selection (a tap on another module retargets it; none left, or the module gone, closes it).
-  const selectedId = useEditorStore((st) => st.selectedId);
-  const isRunMember = useEditorStore((st) => !!st.scene?.items.find((i) => i.id === st.selectedId && i.runId !== undefined && i.slot === undefined));
-  useEffect(() => {
-    const st = useEditorStore.getState();
-    if (st.kitchenModule !== id) return;
-    if (!item) st.openKitchenModule(null);
-    else if (selectedId !== id) st.openKitchenModule(selectedId && isRunMember ? selectedId : null);
-  }, [id, item, selectedId, isRunMember]);
   const entry = item ? templates.get(item.productId) : undefined;
   const payload = entry?.revisions.get(entry.currentRev);
   const layout = useMemo(() => (room && scene ? layoutRuns(room, scene, dimsOf(products), templates) : null), [room, scene, products, templates]);
@@ -133,15 +127,176 @@ export function KitchenModuleSheet({ id }: { id: string }) {
     }
     return out;
   }, [id, settled, payload, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { scene, room, templates, products, item, entry, payload, l, member, config, widthReasons, optionReasons, runId, sign };
+}
+export type ModuleData = ReturnType<typeof useModuleData>;
+
+const store = () => useEditorStore.getState();
+const reportTo = (t: TFunction, onResult: (notice: string | null) => void) => (r: RunActionResult) => onResult(r.ok ? null : kitchenRefusalText(t, r.refusal));
+
+/**
+ * The width group of a module sheet: the standard-width chips (a disabled chip names its reason) and the custom ±1 cm stepper with its
+ * cm field. `compactRefusals` (09m2, the storage editor) shows ONE line "Bazı genişlikler bu bölüme uymuyor" with the reasons listed once
+ * behind a toggle, instead of a sentence under every disabled chip; the kitchen keeps the sentences (default false).
+ */
+export function ModuleWidthSection({ id, data, onResult, compactRefusals = false }: { id: string; data: ModuleData; onResult: (notice: string | null) => void; compactRefusals?: boolean }) {
+  const { t } = useTranslation();
+  const ids = useId();
+  const [why, setWhy] = useState(false);
+  const { config, payload, widthReasons } = data;
+  if (!config || !payload) return null;
+  const report = reportTo(t, onResult);
+  const resize = (size: { width?: number; height?: number; depth?: number }, coalesce = false) => report(store().resizeModule(id, size, { coalesce }));
+  const wr = payload.params.width;
+  const standard = wr.standard ?? [];
+  // The reasons, each once, with the widths that share it.
+  const reasons = new Map<string, number[]>();
+  if (compactRefusals) for (const w of standard) {
+    const r = widthReasons.get(w);
+    if (r) reasons.set(r, [...(reasons.get(r) ?? []), w]);
+  }
+  return (
+    <section>
+      <h4 id={`${ids}-width`} className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.width')}</h4>
+      {standard.length > 0 && (
+        <ChipRadios
+          labelledBy={`${ids}-width`}
+          value={String(config.width)}
+          onChange={(w) => resize({ width: Number(w) })}
+          hideReasons={compactRefusals}
+          options={standard.map((w) => ({ value: String(w), label: `${cm(w)} cm`, disabled: widthReasons.get(w) ?? null }))}
+        />
+      )}
+      {compactRefusals && reasons.size > 0 && (
+        <div className="mt-1.5 text-xs text-ink-700" data-testid="storage-widths-hidden">
+          <p>
+            {t('editor.storage.editor.widthsHidden')}{' '}
+            <button type="button" aria-expanded={why} onClick={() => setWhy((v) => !v)} className="min-h-11 rounded-lg px-1 font-medium text-emerald-700 underline">
+              {t('editor.storage.editor.widthsWhy')}
+            </button>
+          </p>
+          {why && (
+            <ul className="list-disc space-y-0.5 pl-4">
+              {[...reasons].map(([reason, widths]) => (
+                <li key={reason}>{widths.map((w) => `${cm(w)} cm`).join(', ')}: {reason}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {wr.max - wr.min > 1e-6 && (
+        <div className="mt-2">
+          <p className="mb-1 text-xs text-ink-700">{t('editor.kitchen.module.custom')}</p>
+          <Stepper label={t('editor.kitchen.module.width')} value={`${cm(config.width)} cm`} steps={[1]} onStep={(d) => resize({ width: config.width + d / 100 }, true)} testId="kitchen-width-stepper" />
+          <label className="mt-1.5 flex items-center gap-2 text-xs text-ink-700">
+            {t('editor.kitchen.module.widthCm')}
+            <input
+              type="number"
+              inputMode="numeric"
+              min={cm(wr.min)}
+              max={cm(wr.max)}
+              defaultValue={cm(config.width)}
+              key={config.width}
+              className="h-11 w-20 rounded-lg border border-ink-200 px-2 text-[13px]"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') resize({ width: Number((e.target as HTMLInputElement).value) / 100 });
+              }}
+              onBlur={(e) => {
+                const v = Number(e.target.value) / 100;
+                if (Math.abs(v - config.width) > 1e-6) resize({ width: v });
+              }}
+            />
+          </label>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** The "Konum" stepper: the module's position along the run, ±1 / 5 cm, named by the side of the screen it moves to. */
+export function ModulePositionSection({ id, data, onResult }: { id: string; data: ModuleData; onResult: (notice: string | null) => void }) {
+  const { t } = useTranslation();
+  const { member, room, scene, templates, runId, sign } = data;
+  if (!member) return null;
+  const report = reportTo(t, onResult);
+  return (
+    <section>
+      <h4 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.position')}</h4>
+      <Stepper
+        label={t('editor.kitchen.module.position')}
+        value={`${cm(member.t0)} cm`}
+        valueLabel={t('editor.kitchen.module.positionValue', { cm: cm(member.t0) })}
+        steps={[1, 5]}
+        screenSign={sign}
+        onStep={(d) => {
+          // The button is named for a side of the screen: map it to `t` with the camera as it is now.
+          const now = room && scene && runId ? runScreenSign(room, scene, templates, runId) : sign;
+          report(store().moveModule(id, member.t0 + (d * sign * now) / 100, { coalesce: true }));
+        }}
+        testId="kitchen-position-stepper"
+      />
+    </section>
+  );
+}
+
+/** The module types a module can change to within its line and run kind (empty: nothing to offer). */
+export function moduleTypesOf(data: ModuleData): [string, TemplateCatalogEntry][] {
+  const { item, entry, l, templates } = data;
+  if (!item || !entry || !l) return [];
+  return [...templates.entries()].filter(([pid, e]) => pid !== item.productId && e.lineId === entry.lineId && e.lineStatus === 'ACTIVE' && e.available && runKindAccepts(l.run.kind, e.moduleType));
+}
+
+/** "Türünü değiştir": the other types of the line as buttons. */
+export function ModuleTypeSection({ id, data, onResult }: { id: string; data: ModuleData; onResult: (notice: string | null) => void }) {
+  const { t } = useTranslation();
+  const types = moduleTypesOf(data);
+  if (!types.length) return null;
+  const report = reportTo(t, onResult);
+  return (
+    <section>
+      <h4 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.changeType')}</h4>
+      <ul className="grid grid-cols-2 gap-1.5">
+        {types.map(([pid]) => (
+          <li key={pid}>
+            <button
+              type="button"
+              className={cn('min-h-11 w-full rounded-lg border border-ink-200 bg-white px-2 py-1.5 text-left text-[13px]', PRESS)}
+              onClick={() => report(store().changeModuleTemplate(id, pid))}
+            >
+              {data.products[pid]?.name ?? pid}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function KitchenModuleSheet({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const data = useModuleData(id);
+  const { products, item, entry, payload, l, member, config, optionReasons } = data;
+  const close = () => useEditorStore.getState().openKitchenModule(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const ids = useId();
+  // Review mn8: the sheet follows the selection (a tap on another module retargets it; none left, or the module gone, closes it).
+  const selectedId = useEditorStore((st) => st.selectedId);
+  const isRunMember = useEditorStore((st) => !!st.scene?.items.find((i) => i.id === st.selectedId && i.runId !== undefined && i.slot === undefined));
+  useEffect(() => {
+    const st = useEditorStore.getState();
+    if (st.kitchenModule !== id) return;
+    if (!item) st.openKitchenModule(null);
+    else if (selectedId !== id) st.openKitchenModule(selectedId && isRunMember ? selectedId : null);
+  }, [id, item, selectedId, isRunMember]);
   if (!item || !config || !entry || !payload || !l) return null;
 
   const report = (r: RunActionResult) => setNotice(r.ok ? null : kitchenRefusalText(t, r.refusal));
   const s = () => useEditorStore.getState();
   const resize = (size: { width?: number; height?: number; depth?: number }, coalesce = false) => report(s().resizeModule(id, size, { coalesce }));
   const configure = (patch: ModuleConfigPatch, coalesce = false) => report(s().setModuleConfig(id, patch, { coalesce }));
-  const { width: wr, height: hr, depth: dr } = payload.params;
+  const { height: hr, depth: dr } = payload.params;
   const optionLabel = (key: string, v: string | number | boolean) => t(`editor.kitchen.optionValue.${key}.${String(v)}`, { defaultValue: String(v) });
-  const types = [...templates.entries()].filter(([pid, e]) => pid !== item.productId && e.lineId === entry.lineId && e.lineStatus === 'ACTIVE' && e.available && runKindAccepts(l.run.kind, e.moduleType));
+  const types = moduleTypesOf(data);
 
   return (
     <div
@@ -157,42 +312,7 @@ export function KitchenModuleSheet({ id }: { id: string }) {
       <Sheet title={products[item.productId]?.name ?? t('editor.kitchen.module.title')} onClose={close} testId="kitchen-module-sheet" stacked>
         <div className="space-y-2">
           <Disclosure title={t('editor.kitchen.module.group.size')} defaultOpen testId="kitchen-group-size">
-          <section>
-            <h4 id={`${ids}-width`} className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.width')}</h4>
-            {(wr.standard?.length ?? 0) > 0 && (
-              <ChipRadios
-                labelledBy={`${ids}-width`}
-                value={String(config.width)}
-                onChange={(w) => resize({ width: Number(w) })}
-                options={(wr.standard ?? []).map((w) => ({ value: String(w), label: `${cm(w)} cm`, disabled: widthReasons.get(w) ?? null }))}
-              />
-            )}
-            {wr.max - wr.min > 1e-6 && (
-              <div className="mt-2">
-                <p className="mb-1 text-xs text-ink-700">{t('editor.kitchen.module.custom')}</p>
-                <Stepper label={t('editor.kitchen.module.width')} value={`${cm(config.width)} cm`} steps={[1]} onStep={(d) => resize({ width: config.width + d / 100 }, true)} testId="kitchen-width-stepper" />
-                <label className="mt-1.5 flex items-center gap-2 text-xs text-ink-700">
-                  {t('editor.kitchen.module.widthCm')}
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={cm(wr.min)}
-                    max={cm(wr.max)}
-                    defaultValue={cm(config.width)}
-                    key={config.width}
-                    className="h-11 w-20 rounded-lg border border-ink-200 px-2 text-[13px]"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') resize({ width: Number((e.target as HTMLInputElement).value) / 100 });
-                    }}
-                    onBlur={(e) => {
-                      const v = Number(e.target.value) / 100;
-                      if (Math.abs(v - config.width) > 1e-6) resize({ width: v });
-                    }}
-                  />
-                </label>
-              </div>
-            )}
-          </section>
+          <ModuleWidthSection id={id} data={data} onResult={setNotice} />
           {hr.max - hr.min > 1e-6 && (
             <section>
               <h4 id={`${ids}-height`} className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.height')}</h4>
@@ -214,22 +334,7 @@ export function KitchenModuleSheet({ id }: { id: string }) {
           </Disclosure>
           {member && (
             <Disclosure title={t('editor.kitchen.module.group.position')} testId="kitchen-group-position">
-            <section>
-              <h4 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.position')}</h4>
-              <Stepper
-                label={t('editor.kitchen.module.position')}
-                value={`${cm(member.t0)} cm`}
-                valueLabel={t('editor.kitchen.module.positionValue', { cm: cm(member.t0) })}
-                steps={[1, 5]}
-                screenSign={sign}
-                onStep={(d) => {
-                  // The button is named for a side of the screen: map it to `t` with the camera as it is now.
-                  const now = room && scene && runId ? runScreenSign(room, scene, templates, runId) : sign;
-                  report(s().moveModule(id, member.t0 + (d * sign * now) / 100, { coalesce: true }));
-                }}
-                testId="kitchen-position-stepper"
-              />
-            </section>
+            <ModulePositionSection id={id} data={data} onResult={setNotice} />
             </Disclosure>
           )}
           {(Object.entries(payload.options).some(([key, d]) => 'values' in d && key !== 'panelOnly') || LOOK.some((k) => payload.finishKinds.includes(k))) && (
@@ -265,22 +370,7 @@ export function KitchenModuleSheet({ id }: { id: string }) {
           )}
           {types.length > 0 && (
             <Disclosure title={t('editor.kitchen.module.group.type')} testId="kitchen-group-type">
-            <section>
-              <h4 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.changeType')}</h4>
-              <ul className="grid grid-cols-2 gap-1.5">
-                {types.map(([pid]) => (
-                  <li key={pid}>
-                    <button
-                      type="button"
-                      className={cn('min-h-11 w-full rounded-lg border border-ink-200 bg-white px-2 py-1.5 text-left text-[13px]', PRESS)}
-                      onClick={() => report(s().changeModuleTemplate(id, pid))}
-                    >
-                      {products[pid]?.name ?? pid}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
+            <ModuleTypeSection id={id} data={data} onResult={setNotice} />
             </Disclosure>
           )}
           {/* Review mn9: shown here; spoken once, by the announcer (the store's `runNotice`), not by a second live region. */}

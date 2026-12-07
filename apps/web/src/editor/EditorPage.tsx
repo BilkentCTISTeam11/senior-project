@@ -128,6 +128,8 @@ export function EditorPage() {
           designOpeningsEnabled: design.data!.features?.designOpenings ?? false,
           designWallOpeningsEnabled: design.data!.features?.designWallOpenings ?? false,
           wallThicknessEnabled: design.data!.features?.wallThickness ?? false,
+          customStorageEnabled: design.data!.features?.customStorage ?? false,
+          wallTreatmentsEnabled: design.data!.features?.wallTreatments ?? false,
           ceilingExposure: design.data!.ceilingExposure ?? null,
           modularCatalog: modular?.catalog ?? null,
           ...(modular ? { modularVisibleProductIds: modular.visibleProductIds } : {}),

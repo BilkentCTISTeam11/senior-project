@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mergeMeshData, type MeshData } from '../extrude';
 import { MATERIAL_SLOTS, type HandleStyle, type MaterialSlot } from './constants';
-import { boxMesh, meshTriangles, partsToMeshData } from './mesh';
+import { boxMesh, grainShiftOf, meshTriangles, partAtFace, partsToMeshData, partsToMeshSet } from './mesh';
 import { carcassLayout, type CarcassInput, type Part } from './parts';
 import { defaultOptions, loadRenodaLine, optionCombos, sizesOf, type LineTemplate } from './lineData.testkit';
 
@@ -110,5 +110,184 @@ describe('CV3-02a partsToMeshData and budgets (§6)', () => {
     expect(triangles).toBeLessThanOrEqual(15_000);
     expect(meshes).toBeLessThanOrEqual(100);
     expect({ triangles, meshes }).toMatchSnapshot();
+  });
+});
+
+describe('CV3-09b1 mesh filter and part ranges (§4.4, reviews R6, R12)', () => {
+  const part = (key: string, slot: MaterialSlot, extra: Partial<Part> = {}): Part => ({
+    key,
+    role: 'SIDE',
+    kind: 'PANEL',
+    visible: true,
+    sizeMm: [7200, 5800, 180],
+    thicknessAxis: 'x',
+    positionMm: [0, 4600, 0],
+    slot,
+    grainAlongLength: true,
+    ...extra,
+  });
+  const list = [part('a', 'carcass'), part('drawer', 'carcass', { role: 'DRAWER_BOX', visible: false, group: 'g1', zone: 'b1z1' }), part('b', 'front'), part('c', 'carcass'), part('rail', 'metal', { role: 'HANGING_RAIL' })];
+
+  it('the default filter is the visible flag: a hidden drawer box is in no mesh and no range', () => {
+    const set = partsToMeshSet(list);
+    expect(Object.keys(set.meshes).sort()).toEqual(['carcass', 'front', 'metal']);
+    expect(set.partRanges.carcass!.map((r) => r.key)).toEqual(['a', 'c']);
+    expect(partsToMeshData(list)).toEqual(set.meshes);
+  });
+
+  it('a predicate replaces the visibility test: hidden parts can be drawn, visible ones left out (per-group meshes)', () => {
+    const open = partsToMeshSet(list, (p) => p.group === 'g1');
+    expect(Object.keys(open.meshes)).toEqual(['carcass']);
+    expect(open.partRanges.carcass).toEqual([{ key: 'drawer', start: 0, count: 12 }]);
+    const everything = partsToMeshSet(list, () => true);
+    expect(everything.partRanges.carcass!.map((r) => r.key)).toEqual(['a', 'drawer', 'c']);
+    const staticOnly = partsToMeshSet(list, (p) => p.visible && p.group === undefined);
+    expect(staticOnly.partRanges.carcass!.map((r) => r.key)).toEqual(['a', 'c']);
+    expect(partsToMeshSet(list, () => false).meshes).toEqual({});
+  });
+
+  it('keeps the new part fields (zone, group) on the Part and the metal slot last in MATERIAL_SLOTS', () => {
+    expect(list[1]).toMatchObject({ zone: 'b1z1', group: 'g1' });
+    expect(MATERIAL_SLOTS).toEqual(['carcass', 'front', 'handle', 'glass', 'metal']);
+  });
+
+  it('ranges are sorted, contiguous and cover each slot index buffer exactly, for every kitchen template and size', () => {
+    for (const t of data.templates)
+      for (const width of sizesOf(t.payload.params.width))
+        for (const inRun of [false, true]) {
+          const parts = carcassLayout(inputOf(t, { width, inRun, options: { ...defaultOptions(t.payload) } })).parts;
+          const { meshes, partRanges } = partsToMeshSet(parts);
+          expect(Object.keys(partRanges).sort()).toEqual(Object.keys(meshes).sort());
+          for (const [slot, ranges] of Object.entries(partRanges) as [MaterialSlot, { key: string; start: number; count: number }[]][]) {
+            let next = 0;
+            for (const r of ranges) {
+              expect(r.start).toBe(next);
+              expect(r.count).toBe(12);
+              next += r.count;
+            }
+            expect(next * 3).toBe(meshes[slot]!.indices.length);
+            expect(ranges.map((r) => r.key)).toEqual(parts.filter((p) => p.slot === slot).map((p) => p.key));
+          }
+        }
+  });
+
+  it('a triangle index resolves to the part that drew it (face → part key, for tap-to-toggle)', () => {
+    const { meshes, partRanges } = partsToMeshSet(list, () => true);
+    const ranges = partRanges.carcass!;
+    expect(partAtFace(ranges, 0)?.key).toBe('a');
+    expect(partAtFace(ranges, 11)?.key).toBe('a');
+    expect(partAtFace(ranges, 12)?.key).toBe('drawer');
+    expect(partAtFace(ranges, 35)?.key).toBe('c');
+    expect(partAtFace(ranges, 36)).toBeUndefined();
+    expect(partAtFace(ranges, -1)).toBeUndefined();
+    expect(meshes.carcass!.indices.length / 3).toBe(36);
+  });
+
+  it('the ranges follow the part boxes: a face index lands on a triangle whose vertices lie inside that part', () => {
+    const parts = [part('left', 'carcass', { positionMm: [-20000, 0, 0] }), part('right', 'carcass', { positionMm: [20000, 0, 0] })];
+    const { meshes, partRanges } = partsToMeshSet(parts);
+    const m = meshes.carcass!;
+    for (let tri = 0; tri < m.indices.length / 3; tri++) {
+      const x = m.positions[m.indices[tri * 3]! * 3]!;
+      expect(partAtFace(partRanges.carcass!, tri)?.key).toBe(x < 0 ? 'left' : 'right');
+    }
+  });
+});
+
+describe('CV3-09r-2 edge data for the shader edge band', () => {
+  const sizeMm: [number, number, number] = [7200, 5800, 180];
+  const position: [number, number, number] = [-2910, 4600, -100];
+
+  it('a plain box carries no edge data, so default meshes are unchanged', () => {
+    expect(boxMesh(sizeMm, position, 'x', true).edge).toBeUndefined();
+  });
+
+  it('with edge, every vertex holds its in-face position and the face extent in metres, one quad per face', () => {
+    const mesh = boxMesh(sizeMm, position, 'x', true, undefined, true);
+    expect(mesh.edge!.length).toBe(24 * 4);
+    for (let i = 0; i < 24; i++) {
+      const [u, v, du, dv] = [0, 1, 2, 3].map((k) => mesh.edge![i * 4 + k]!);
+      expect(u).toBeGreaterThanOrEqual(0);
+      expect(u).toBeLessThanOrEqual(du! + 1e-9);
+      expect(v).toBeLessThanOrEqual(dv! + 1e-9);
+      // The position equals the UV, which is in metres from the face corner.
+      expect(u).toBeCloseTo(mesh.uvs[i * 2]!, 9);
+      expect(v).toBeCloseTo(mesh.uvs[i * 2 + 1]!, 9);
+    }
+    // The 18 mm thick faces are the narrow ones.
+    const narrow = new Set<number>();
+    for (let i = 0; i < 24; i++) narrow.add(Math.round(Math.min(mesh.edge![i * 4 + 2]!, mesh.edge![i * 4 + 3]!) * 1000));
+    expect(narrow.has(18)).toBe(true);
+  });
+
+  it('edge data survives a merge; a mesh without it merges as zeros (no band)', () => {
+    const banded = boxMesh(sizeMm, position, 'x', true, undefined, true);
+    const plain = boxMesh(sizeMm, position, 'x', true);
+    const merged = mergeMeshData([plain, banded]);
+    expect(merged.edge!.length).toBe(48 * 4);
+    expect(Array.from(merged.edge!.slice(0, 96)).every((x) => x === 0)).toBe(true);
+    expect(Array.from(merged.edge!.slice(96))).toEqual(Array.from(banded.edge!));
+    expect(mergeMeshData([plain, plain]).edge).toBeUndefined();
+  });
+
+  it('partsToMeshSet with edge banded only the carcass and front slots; geometry and ranges equal the plain build', () => {
+    const t = data.templates.find((x) => x.moduleType === 'BASE_DOOR') ?? data.templates[0]!;
+    const layout = carcassLayout(inputOf(t, {}));
+    const plain = partsToMeshSet(layout.parts);
+    const banded = partsToMeshSet(layout.parts, undefined, { edge: true });
+    for (const slot of MATERIAL_SLOTS) {
+      const a = plain.meshes[slot];
+      const b = banded.meshes[slot];
+      expect(!!a).toBe(!!b);
+      if (!a || !b) continue;
+      expect(Array.from(b.positions)).toEqual(Array.from(a.positions));
+      expect(Array.from(b.indices)).toEqual(Array.from(a.indices));
+      expect(!!b.edge).toBe(slot === 'carcass' || slot === 'front');
+    }
+    expect(banded.partRanges).toEqual(plain.partRanges);
+  });
+});
+
+describe('CV3-09r-4 per-part wood texture offset', () => {
+  const t = data.templates.find((x) => x.moduleType === 'BASE_DOOR') ?? data.templates[0]!;
+  const layout = carcassLayout(inputOf(t, {}));
+
+  it('grainShiftOf is deterministic and differs between parts and between seeds', () => {
+    expect(grainShiftOf('item-a', 'door-1')).toEqual(grainShiftOf('item-a', 'door-1'));
+    expect(grainShiftOf('item-a', 'door-1')).not.toEqual(grainShiftOf('item-a', 'door-2'));
+    expect(grainShiftOf('item-a', 'door-1')).not.toEqual(grainShiftOf('item-b', 'door-1'));
+    for (const key of ['a', 'b', 'c', 'd', 'e']) {
+      const { u, v } = grainShiftOf('x', key);
+      expect(u).toBeGreaterThanOrEqual(0);
+      expect(u).toBeLessThan(6.4);
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThan(6.4);
+    }
+  });
+
+  it('without a seed the meshes are unchanged; with one only the carcass and front UVs move (positions, indices, ranges, edge data stay)', () => {
+    const plain = partsToMeshSet(layout.parts, undefined, { edge: true });
+    const seeded = partsToMeshSet(layout.parts, undefined, { edge: true, grainSeed: 'item-a' });
+    expect(partsToMeshSet(layout.parts, undefined, { edge: true, grainSeed: undefined })).toEqual(plain);
+    for (const slot of MATERIAL_SLOTS) {
+      const a = plain.meshes[slot];
+      const b = seeded.meshes[slot];
+      if (!a || !b) continue;
+      expect(Array.from(b.positions)).toEqual(Array.from(a.positions));
+      expect(Array.from(b.indices)).toEqual(Array.from(a.indices));
+      expect(b.edge ? Array.from(b.edge) : null).toEqual(a.edge ? Array.from(a.edge) : null);
+      const moved = Array.from(b.uvs).some((x, i) => Math.abs(x - a.uvs[i]!) > 1e-6);
+      expect(moved).toBe(slot === 'carcass' || slot === 'front');
+    }
+    expect(seeded.partRanges).toEqual(plain.partRanges);
+  });
+
+  it('two parts of one module start at different places on the texture', () => {
+    const doors = layout.parts.filter((p) => p.slot === 'front' && p.visible);
+    if (doors.length < 2) return;
+    const [a, b] = doors.slice(0, 2).map((p) => boxMesh(p.sizeMm, p.positionMm, p.thicknessAxis, p.grainAlongLength, undefined, false, grainShiftOf('i', p.key)));
+    const [a0, b0] = doors.slice(0, 2).map((p) => boxMesh(p.sizeMm, p.positionMm, p.thicknessAxis, p.grainAlongLength));
+    // Same size doors have equal plain UVs (the copy-paste look) but not shifted ones.
+    if (Array.from(a0!.uvs).join() === Array.from(b0!.uvs).join()) expect(Array.from(a!.uvs).join()).not.toBe(Array.from(b!.uvs).join());
   });
 });

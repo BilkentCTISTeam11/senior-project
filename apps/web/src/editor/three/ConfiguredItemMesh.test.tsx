@@ -9,6 +9,7 @@ import { selectRunParts, useEditorStore } from '../editor.store';
 import { RunPartsLayer } from './RunPartsLayer';
 import { configuredModulePlan, ConfiguredItemMesh } from './ConfiguredItemMesh';
 import { PlacedItemMesh } from './PlacedItemMesh';
+import { RECESS_PROGRAM_KEY } from './recessMaterials';
 import { shellFade } from './shellFade';
 import { lineCatalog, lineProducts, PERF_PARTITION_ROOM, PERF_ROOM, PERF_RUNS_ROOM, perfPartitionScene, perfRunsScene, perfScene, productIdOf } from './cabinetTestKit';
 
@@ -485,7 +486,8 @@ describe('ConfiguredItemMesh (CV3-02 §9)', () => {
         </group>
       </>,
     );
-    const hooked = (material: Material) => Object.prototype.hasOwnProperty.call(material, 'onBeforeCompile');
+    // The cabinet materials carry the edge-band hook (09r-2) from the start, so the recess hook is told by its program cache key.
+    const hooked = (material: Material) => material.customProgramCacheKey().includes(RECESS_PROGRAM_KEY);
     const hostMeshes = slotMeshes(sceneRoot().getObjectByName('host')!);
     const otherMeshes = slotMeshes(sceneRoot().getObjectByName('other')!);
     expect(hostMeshes.length).toBeGreaterThan(0);
