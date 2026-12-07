@@ -222,3 +222,25 @@ benzetemedim".
 - The bends of thin tubes follow the photo, including zigzags and kinks.
 - The colour of a part comes from the photo of that part, not from a neighbouring part.
 - Parts that touch in the photo are connected in the model.
+
+**Owner on the depth (2026-12-07).**
+- The 75 cm is measured straight, from the rear tip of the chrome sled on the floor (toward the back) to the front of
+  the seat. The tape stands.
+- Hypothesis, not checked: the shorter model fits better because the masks miss the thin chrome on the floor, which
+  biases the IoU toward a shorter model.
+
+**Run s2.**
+- 2.09 USD, 55 requests, 679 s; the export is byte-identical.
+- Trusted validate: 61.6 × 75.0 × 90.0 cm, 4072 triangles; materials `fabric_1`, `fabric_2`, `metal_chrome_1`,
+  `plastic_1`, `plastic_2`; no issues.
+- s2 found about 63 cm of depth on its own and scaled y by 1.2 (`DS` in `build.py`).
+- Compared with s1: the rear bend of the sled is rounder. The back is still flat and there is still no zigzag.
+
+**Judge.** Same set-up as the batch: 3 calls each; not comparable with OC-08; rule 21.
+
+| Run | Overall | Layout | Detail | Materials | Cost |
+| --- | --- | --- | --- | --- | --- |
+| s1 | 82 (76–82) | 90 | 82 | 68 (62–72) | 0.25 USD |
+| s2 | 78 (76–80) | 85 (84–85) | 76 (72–76) | 66 (62–68) | 0.23 USD |
+
+**Spend.** Test8 builder runs and judge together: 2.62 + 2.09 + 0.48 = 5.19 USD.
