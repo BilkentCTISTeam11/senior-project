@@ -86,21 +86,44 @@ export function destinationClauseOf(hint: DestinationHint, aliasOf: (itemId: str
  * beside / against / under / on a surface, facing, a corner.
  */
 export const CANONICAL_DESTINATION_MAX = 2;
-export const DESTINATION_SLOT_KINDS = ['closer', 'farther', 'near', 'distance', 'displacement', 'between'] as const;
+export const PLAN_SLOT_KINDS = ['closer', 'farther', 'near', 'distance', 'displacement', 'between'] as const;
+export const DESTINATION_SLOT_KINDS = [...PLAN_SLOT_KINDS, 'facing', 'beside', 'against_wall', 'rotate'] as const;
+/** FIX-01 Part 6: the slot kinds only the targeted executor can realise (chat refuses them with DESTINATION_UNSUPPORTED while it is not `on`). */
+export const EXECUTOR_ONLY_SLOT_KINDS = ['facing', 'beside', 'against_wall', 'rotate'] as const;
+export const SLOT_WALL_SELECTORS = ['nearest', 'behind'] as const;
 export const DESTINATION_SLOT_REFS = ['ref1', 'ref2'] as const;
 export type DestinationSlotRef = (typeof DESTINATION_SLOT_REFS)[number];
 export interface DestinationSlotClause {
   kind: (typeof DESTINATION_SLOT_KINDS)[number];
   ref?: DestinationSlotRef; otherRef?: 'ref2';
   distanceM?: number; direction?: DisplacementDirection; frame?: DisplacementFrame; amount?: ComparativeAmount;
+  /**
+   * ONE free member for the kinds that need a value (the provider caps optional parameters, so side / wall / deg share it; the server parses it
+   * strictly and refuses anything else): beside = `left` | `right` (only when the user said sol / sağ, else omit); against_wall = the editor's
+   * 1-based wall number, `nearest` or `behind` (omit = nearest); rotate = the signed degrees as a number text ("90", "-45"), 1 <= |deg| < 360.
+   */
+  arg?: string;
 }
-/** The flat clause the chat tool takes (strict: an unknown member is an INVALID_TOOL_INPUT, never silently dropped). */
-export const DestinationSlotClauseSchema = z.object({
+/**
+ * The flat clause the chat tool takes (strict: an unknown member is an INVALID_TOOL_INPUT, never silently dropped).
+ * The provider caps optional parameters at 20 and `arg` (FIX-01 Part 6) needed one: `frame` is no longer a model-facing member because it has
+ * exactly one legal value (the one `frameOfDirection` derives). A call that still names that value (every archived call does) is accepted and
+ * the member is dropped; any other value stays and is refused as an unknown member.
+ */
+const dropDerivedMembers = (value: unknown): unknown => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  const clause = { ...(value as Record<string, unknown>) };
+  if (clause.kind === 'displacement' && typeof clause.direction === 'string' && (DISPLACEMENT_DIRECTIONS as readonly string[]).includes(clause.direction)
+    && clause.frame === frameOfDirection(clause.direction as DisplacementDirection)) delete clause.frame;
+  return clause;
+};
+export const DestinationSlotClauseSchema = z.preprocess(dropDerivedMembers, z.object({
   kind: z.enum(DESTINATION_SLOT_KINDS),
   ref: z.enum(DESTINATION_SLOT_REFS).optional(), otherRef: z.literal('ref2').optional(),
   distanceM: z.number().finite().positive().max(100).optional(),
-  direction: z.enum(DISPLACEMENT_DIRECTIONS).optional(), frame: z.enum(DISPLACEMENT_FRAMES).optional(), amount: z.enum(COMPARATIVE_AMOUNTS).optional(),
-}).strict();
+  direction: z.enum(DISPLACEMENT_DIRECTIONS).optional(), amount: z.enum(COMPARATIVE_AMOUNTS).optional(),
+  arg: z.string().trim().min(1).max(12).optional(),
+}).strict());
 /** Short phrases of spatial constraints the model could not express as a clause (carried with a destination; the pipeline then needs A5). */
 export const EXTRA_CONSTRAINTS_MAX = 4;
 export const ExtraConstraintsSchema = z.array(z.string().trim().min(1).max(60)).min(1).max(EXTRA_CONSTRAINTS_MAX);
@@ -108,13 +131,23 @@ export const ExtraConstraintsSchema = z.array(z.string().trim().min(1).max(60)).
 export const USER_REQUEST_MAX = 2000;
 
 export type CanonicalFailure = { ok: false; error: 'DESTINATION_SLOT_UNRESOLVED' | 'DESTINATION_INVALID' | 'DESTINATION_CONTRADICTORY'; reason: string };
-export type CanonicalResult = { ok: true; destination: SpatialDestination[] } | CanonicalFailure;
+export type CanonicalResult = { ok: true; destination: CanonicalDestination[] } | CanonicalFailure;
+/** Chat-time resolution of what the user did not state (see the engine's `resolveBesideSide` / `resolveAgainstWall`); `undefined` = nothing fits. */
+export interface SlotResolver {
+  side(referenceId: string, named: 'left' | 'right' | undefined): 'left' | 'right' | undefined;
+  wall(which: 'nearest' | 'behind'): number | undefined;
+  /** Number of walls of the room (a wall number past it is invalid). */
+  wallCount: number;
+  /** More than one item moves: an unstated side / wall cannot be resolved (one answer per item would be needed). */
+  several?: boolean;
+}
 const bad = (error: CanonicalFailure['error'], reason: string): CanonicalFailure => ({ ok: false, error, reason });
 
 /** Members a kind may carry (anything else is refused, never dropped). */
 const SLOT_MEMBERS: Readonly<Record<DestinationSlotClause['kind'], readonly (keyof Omit<DestinationSlotClause, 'kind'>)[]>> = {
   closer: ['ref', 'amount', 'distanceM'], farther: ['ref', 'amount', 'distanceM'], near: ['ref'], distance: ['ref', 'distanceM'],
   displacement: ['ref', 'direction', 'frame', 'amount', 'distanceM'], between: ['ref', 'otherRef'],
+  facing: ['ref'], beside: ['ref', 'arg'], against_wall: ['arg'], rotate: ['arg'],
 };
 
 /**
@@ -123,20 +156,51 @@ const SLOT_MEMBERS: Readonly<Record<DestinationSlotClause['kind'], readonly (key
  * metric closer); the clause is spelled exactly as a follow-up spells it. A missing slot, a member the kind does not take, a clause the
  * engine finds inconsistent or two clauses that cancel out is a failure (the model asks), never a repair.
  */
-export function canonicalFromSlots(clauses: readonly DestinationSlotClause[], refs: readonly string[]): CanonicalResult {
+export function canonicalFromSlots(clauses: readonly DestinationSlotClause[], refs: readonly string[], resolver?: SlotResolver): CanonicalResult {
   if (!clauses.length || clauses.length > CANONICAL_DESTINATION_MAX) return bad('DESTINATION_INVALID', `1 to ${CANONICAL_DESTINATION_MAX} clauses`);
   const slot = (name: DestinationSlotRef | 'ref2' | undefined): string | CanonicalFailure => {
     if (name === undefined) return bad('DESTINATION_INVALID', 'a reference slot is missing');
     const itemId = refs[name === 'ref1' ? 0 : 1];
     return itemId ?? bad('DESTINATION_SLOT_UNRESOLVED', `${name} names no resolved reference (give moveReference / moveReferences)`);
   };
-  const out: SpatialDestination[] = [];
+  const out: CanonicalDestination[] = [];
   for (const clause of clauses) {
     const given = (Object.keys(clause) as (keyof DestinationSlotClause)[]).filter((key) => key !== 'kind' && clause[key] !== undefined);
     const extra = given.filter((key) => !(SLOT_MEMBERS[clause.kind] as readonly string[]).includes(key));
     if (extra.length) return bad('DESTINATION_INVALID', `${clause.kind} does not take ${extra.join(', ')}`);
-    let next: SpatialDestination;
-    if (clause.kind === 'displacement') {
+    let next: CanonicalDestination;
+    if (clause.kind === 'rotate') {
+      if (clause.arg === undefined) return bad('DESTINATION_INVALID', 'rotate needs arg = the degrees');
+      const deg = /^[+-]?\d{1,3}(\.\d{1,3})?$/.test(clause.arg) ? Number(clause.arg) : Number.NaN;
+      if (!Number.isFinite(deg) || Math.abs(deg) < 1 || Math.abs(deg) >= 360) return bad('DESTINATION_INVALID', 'rotate needs arg = degrees with 1 <= |deg| < 360');
+      next = { kind: 'rotate', deg };
+    } else if (clause.kind === 'against_wall') {
+      const wall: number | (typeof SLOT_WALL_SELECTORS)[number] | undefined = clause.arg === undefined ? 'nearest' : /^\d{1,2}$/.test(clause.arg) ? Number(clause.arg)
+        : (SLOT_WALL_SELECTORS as readonly string[]).includes(clause.arg) ? (clause.arg as (typeof SLOT_WALL_SELECTORS)[number]) : undefined;
+      if (wall === undefined) return bad('DESTINATION_INVALID', 'against_wall needs arg = a wall number, nearest or behind');
+      let wallIndex: number | undefined;
+      if (typeof wall === 'number') {
+        if (wall < 1 || (resolver && wall > resolver.wallCount)) return bad('DESTINATION_INVALID', resolver ? `the room has ${resolver.wallCount} walls, not ${wall}` : 'wall numbers start at 1');
+        wallIndex = wall - 1;
+      } else {
+        if (!resolver) return bad('DESTINATION_SLOT_UNRESOLVED', `against_wall "${wall}" needs the room to resolve`);
+        wallIndex = resolver.wall(wall);
+        if (wallIndex === undefined) return bad('DESTINATION_INVALID', resolver.several ? `several items move: give the wall number as arg (a "${wall}" wall is per item)` : `no wall can hold the item (${wall})`);
+      }
+      next = { kind: 'against_wall', wallIndex };
+    } else if (clause.kind === 'beside') {
+      const reference = slot(clause.ref);
+      if (typeof reference !== 'string') return reference;
+      if (clause.arg !== undefined && clause.arg !== 'left' && clause.arg !== 'right') return bad('DESTINATION_INVALID', 'beside needs arg = left or right (or omit it)');
+      const named = clause.arg as 'left' | 'right' | undefined;
+      const side = named ?? (resolver ? resolver.side(reference, undefined) : undefined);
+      if (!side) return bad(resolver ? 'DESTINATION_INVALID' : 'DESTINATION_SLOT_UNRESOLVED', resolver ? (resolver.several ? 'several items move: give arg left or right (a side cannot be picked for each)' : 'neither side of the reference is free inside the room') : 'beside needs a side');
+      next = { kind: 'beside', referenceId: reference, side };
+    } else if (clause.kind === 'facing') {
+      const reference = slot(clause.ref);
+      if (typeof reference !== 'string') return reference;
+      next = { kind: 'facing', referenceId: reference };
+    } else if (clause.kind === 'displacement') {
       if (!clause.direction) return bad('DESTINATION_INVALID', 'displacement needs a direction');
       const frame = clause.frame ?? frameOfDirection(clause.direction);
       let referenceId: string | undefined;
@@ -175,6 +239,15 @@ export function canonicalFromSlots(clauses: readonly DestinationSlotClause[], re
 export const canonicalOfHint = (hint: DestinationHint): SpatialDestination[] => {
   const clause = destinationClauseOf(hint, (itemId) => itemId);
   return clause ? [clause] : [];
+};
+
+/**
+ * FIX-01 Part 6: a turn the user asked for (`rotate`) cannot be combined with a clause that decides the final facing itself (`facing`,
+ * `against_wall`) or with a second `rotate`: the two would fight over the same rotation. Refused, never reconciled.
+ */
+export const turningConflict = (destination: readonly CanonicalDestination[]): boolean => {
+  // every clause that fixes the final rotation (the executor treats `beside` as an exact pose too): more than one fights over it
+  return destination.filter((c) => c.kind === 'rotate' || c.kind === 'facing' || c.kind === 'against_wall' || c.kind === 'beside').length > 1;
 };
 
 /** Every item id a canonical destination names. */

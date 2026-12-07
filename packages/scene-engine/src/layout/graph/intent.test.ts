@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DestinationSchema, destinationInconsistency, displacementFrame, type LayoutRelation } from '../relations';
 import { optimizeLayout } from '../search/optimizer';
-import { destinationGap, destinationOffsets, directionVector, effectiveProhibitions, evaluateDestination, intentOutcomeOf, preferredStepM, prohibitionBreach } from './intent';
+import { heldStill, destinationGap, destinationOffsets, directionVector, effectiveProhibitions, evaluateDestination, intentOutcomeOf, preferredStepM, prohibitionBreach } from './intent';
 import { candidate, placeItem, scenario } from './objective.scenes.fixture';
 import { layoutObjectiveOf, prepareObjective } from './objective';
 import { selectLayout } from './select';
@@ -283,6 +283,20 @@ describe('S1.2.1 prohibitions are restrictions, not preferences', () => {
     expect(g.objective(g.at('t', 2.6)).breakdown.restrictions.prohibited).toBeUndefined();
     safety.recovery = { reason: 'PROHIBITED_BY_USER' };
     expect(g.objective(g.at('t', 2.6)).breakdown.restrictions.prohibited).toEqual(['moved']);
+  });
+
+  it('noMove with turnOk (FIX-01 Part 6): a pure turn about the own centre is allowed, any translation still breaches, and it never holds the target still', () => {
+    const g = guarded({ destination: [{ kind: 'rotate', deg: 90 }] }, { prohibitions: [{ kind: 'noMove', turnOk: true }] });
+    const turned = { ...g.base.scene, items: g.base.scene.items.map(i => (i.id === 'moved' ? { ...i, rotationY: i.rotationY + Math.PI / 2 } : i)) };
+    const slid = { ...turned, items: turned.items.map(i => (i.id === 'moved' ? { ...i, position: { ...i.position, x: i.position.x + 0.05 } } : i)) };
+    const safety: IntentSafety = { prohibitions: [{ kind: 'noMove', turnOk: true }] };
+    expect(prohibitionBreach(g.ctx, turned, 'moved', safety, undefined, true)).toBeUndefined();
+    expect(prohibitionBreach(g.ctx, slid, 'moved', safety, undefined, true)).toBe('noMove');
+    expect(heldStill(safety)).toBe(false);
+    // the plain noMove keeps its full meaning: the same pure turn breaches it, and it holds the target
+    const plain: IntentSafety = { prohibitions: [{ kind: 'noMove' }] };
+    expect(prohibitionBreach(g.ctx, turned, 'moved', plain, undefined, true)).toBe('noMove');
+    expect(heldStill(plain)).toBe(true);
   });
 
   it('an explicit reference on the prohibition overrides the request reference; no measurable reference is no breach', () => {

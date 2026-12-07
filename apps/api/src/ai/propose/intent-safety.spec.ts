@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyseBrief, assessTargetedIntent, fallbackFromBrief, hasMovementClause, intentSafetyOf, primeIntentSafety, scopeKeepToItems, type RelationLike } from './intent-safety';
+import { asksForTurn, canonicalProhibitionVeto, analyseBrief, assessTargetedIntent, fallbackFromBrief, hasMovementClause, intentSafetyOf, primeIntentSafety, scopeKeepToItems, type RelationLike } from './intent-safety';
 
 /** "notCloser", "notDirection:left", "noMove" ... of the analysis. */
 const prohibitionsOf = (brief: string): string[] => analyseBrief(brief).prohibitions.map((p) => (p.kind === 'notDirection' ? `notDirection:${p.direction}` : p.kind)).sort();
@@ -433,5 +433,49 @@ describe('S4.0 scope of a keep cue: the remainder protects, a named item prohibi
   });
   it('"geri kalan" is a scope, not the direction backward', () => {
     expect(positivesOf('Lambayı güneye taşı; geri kalan her şey olduğu yerde kalsın.')).not.toContain('direction:backward');
+  });
+});
+
+describe('FIX-01 Part 6: noMove means "do not translate" when the same message asks for a turn (and only then)', () => {
+  const rotate = [{ kind: 'rotate', deg: 90 }];
+  it.each([
+    'yerinden oynatma, sadece 90 derece döndür', 'kanepeyi oynatma ama döndür', "don't move it, just turn it 90 degrees", "Don't move the sofa, rotate it 90 degrees.",
+  ])('a turn-only destination with a turn cue is NOT vetoed: %s', (brief) => {
+    expect(canonicalProhibitionVeto(brief, rotate)).toBeUndefined();
+  });
+  it('the same holds for facing', () => {
+    expect(canonicalProhibitionVeto("don't move it, just turn it to face the tv", [{ kind: 'facing', referenceId: 'tv' }])).toBeUndefined();
+  });
+  it('priming turns noMove into noMove{turnOk} and drops the keep, only for a turn-only request with a turn cue', () => {
+    const turn = primeIntentSafety({ canonicalDestination: rotate }, "don't move it, just turn it 90 degrees");
+    expect(turn.prohibitions).toEqual([{ kind: 'noMove', turnOk: true }]);
+    expect(turn.keep).toBe(false);
+    expect(turn.keepOnly).toBe(false);
+  });
+  it('without the turn cue the keep keeps its full meaning (still vetoed, still a plain noMove)', () => {
+    expect(canonicalProhibitionVeto("don't move it", rotate)?.reason).toBe('PROHIBITED_BY_USER');
+    expect(canonicalProhibitionVeto('kanepeyi yerinden oynatma', rotate)?.reason).toBe('PROHIBITED_BY_USER');
+    const kept = primeIntentSafety({ canonicalDestination: rotate }, "don't move it");
+    expect(kept.prohibitions).toEqual([{ kind: 'noMove' }]);
+    expect(kept.keep).toBe(true);
+  });
+  it('a positional clause keeps the full noMove even when a turn is mentioned', () => {
+    const slide = [{ kind: 'displacement', direction: 'left', frame: 'view', amount: 'little' }];
+    expect(canonicalProhibitionVeto("don't move it, turn it and slide it left", slide)?.reason).toBe('PROHIBITED_BY_USER');
+    expect(canonicalProhibitionVeto("don't move it, turn it and slide it left", [...rotate, ...slide])?.reason).toBe('PROHIBITED_BY_USER');
+    expect(primeIntentSafety({ canonicalDestination: slide }, "don't move it, turn it").prohibitions).toEqual([{ kind: 'noMove' }]);
+  });
+  it.each([
+    'yerinden oynatma, döndürme', 'kanepeyi oynatma ve çevirme', "don't move it and don't rotate it", "don't move it, do not turn it", 'do not move or rotate it',
+    'yerinden oynatma, 90 derece', "don't move it, 90 degrees", 'oynatma, dönmesin', "don't move it, don't just spin it",
+  ])('a NEGATED or absent turn is not a turn cue: the keep still vetoes (%s)', (brief) => {
+    expect(asksForTurn(brief)).toBe(false);
+    expect(canonicalProhibitionVeto(brief, rotate), brief).toBeDefined();
+    expect(primeIntentSafety({ canonicalDestination: rotate }, brief).prohibitions.every((p) => p.kind !== 'noMove' || p.turnOk !== true), brief).toBe(true);
+  });
+  it.each(['yerinden oynatma, sadece döndür', 'oynatma ama çevir', 'oynatma, dön', "don't move it, just rotate it", "don't move it, but turn it around", 'kanepe televizyona baksın, yerinden oynatma'])(
+    'a positive turn cue is recognised (%s)', (brief) => { expect(asksForTurn(brief), brief).toBe(true); });
+  it('an unrelated prohibition still binds a turn-only request', () => {
+    expect(canonicalProhibitionVeto('do not rotate it', rotate)?.reason).toBeDefined();
   });
 });

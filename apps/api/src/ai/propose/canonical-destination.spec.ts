@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { destinationInconsistency } from '@keyif/scene-engine';
-import { canonicalFromSlots, canonicalNeedsHeading, canonicalOfHint, canonicalReferenceIds, canonicalVeto, type DestinationSlotClause } from './targeted-move';
+import { destinationInconsistency, type CanonicalDestination } from '@keyif/scene-engine';
+import { DestinationSlotClauseSchema, turningConflict, type SlotResolver, canonicalFromSlots, canonicalNeedsHeading, canonicalOfHint, canonicalReferenceIds, canonicalVeto, type DestinationSlotClause } from './targeted-move';
 
 const refs = ['sofa', 'tv'];
 const ok = (clauses: DestinationSlotClause[], r: readonly string[] = refs) => { const result = canonicalFromSlots(clauses, r); if (!result.ok) throw new Error(`${result.error}: ${result.reason}`); return result.destination; };
@@ -66,5 +66,75 @@ describe('S1.4 canonicalVeto: the user\'s own words against the structured claus
     expect(canonicalVeto({ userRequest: '10 cm closer', destination: metric })?.reason).toBe('CONTRADICTORY');
     expect(canonicalVeto({ userRequest: '10 cm closer', destination: closer })?.reason).toBe('MISSING_QUANTITY');
     expect(canonicalVeto({ userRequest: "don't move the chair, move the lamp closer", destination: closer, keepItemIds: ['chair'] })).toBeUndefined();
+  });
+});
+
+describe('FIX-01 Part 6: facing / beside / against_wall / rotate slots', () => {
+  const resolver = (over: Partial<SlotResolver> = {}): SlotResolver => ({ wallCount: 4, side: () => 'left', wall: (which) => (which === 'nearest' ? 2 : 0), ...over });
+  it('maps each kind to a concrete canonical clause', () => {
+    expect(ok([{ kind: 'facing', ref: 'ref2' }])).toEqual([{ kind: 'facing', referenceId: 'tv' }]);
+    expect(ok([{ kind: 'beside', ref: 'ref1', arg: 'right' }])).toEqual([{ kind: 'beside', referenceId: 'sofa', side: 'right' }]);
+    expect(ok([{ kind: 'rotate', arg: '90' }])).toEqual([{ kind: 'rotate', deg: 90 }]);
+    expect(ok([{ kind: 'rotate', arg: '-45.5' }])).toEqual([{ kind: 'rotate', deg: -45.5 }]);
+  });
+  it('beside without a side is resolved by the server, with a side it never asks the resolver', () => {
+    const calls: unknown[] = [];
+    const r = resolver({ side: (id, named) => { calls.push([id, named]); return 'right'; } });
+    const out = canonicalFromSlots([{ kind: 'beside', ref: 'ref1' }], refs, r);
+    expect(out.ok && out.destination).toEqual([{ kind: 'beside', referenceId: 'sofa', side: 'right' }]);
+    expect(calls).toEqual([['sofa', undefined]]);
+    expect(canonicalFromSlots([{ kind: 'beside', ref: 'ref1', arg: 'left' }], refs, r)).toMatchObject({ ok: true, destination: [{ kind: 'beside', side: 'left' }] });
+    expect(calls).toHaveLength(1);
+  });
+  it('against_wall: a wall NUMBER is 1-based and range-checked, nearest / behind / omitted go through the resolver', () => {
+    expect(canonicalFromSlots([{ kind: 'against_wall', arg: '3' }], refs, resolver())).toMatchObject({ ok: true, destination: [{ kind: 'against_wall', wallIndex: 2 }] });
+    expect(canonicalFromSlots([{ kind: 'against_wall', arg: '5' }], refs, resolver())).toMatchObject({ ok: false, error: 'DESTINATION_INVALID' });
+    expect(canonicalFromSlots([{ kind: 'against_wall', arg: 'behind' }], refs, resolver())).toMatchObject({ ok: true, destination: [{ kind: 'against_wall', wallIndex: 0 }] });
+    expect(canonicalFromSlots([{ kind: 'against_wall' }], refs, resolver())).toMatchObject({ ok: true, destination: [{ kind: 'against_wall', wallIndex: 2 }] });
+  });
+  it('refuses, never guesses: nothing fits, no resolver for a deferred value, missing / out-of-range members, members a kind does not take', () => {
+    expect(fails([{ kind: 'beside', ref: 'ref1' }])).toBe('DESTINATION_SLOT_UNRESOLVED');
+    expect(canonicalFromSlots([{ kind: 'beside', ref: 'ref1' }], refs, resolver({ side: () => undefined }))).toMatchObject({ ok: false, error: 'DESTINATION_INVALID' });
+    expect(canonicalFromSlots([{ kind: 'against_wall' }], refs, resolver({ wall: () => undefined }))).toMatchObject({ ok: false, error: 'DESTINATION_INVALID' });
+    expect(fails([{ kind: 'against_wall', arg: 'nearest' }])).toBe('DESTINATION_SLOT_UNRESOLVED');
+    expect(fails([{ kind: 'facing' }])).toBe('DESTINATION_INVALID');
+    expect(fails([{ kind: 'facing', ref: 'ref1', arg: 'left' }])).toBe('DESTINATION_INVALID');
+    expect(fails([{ kind: 'rotate' }])).toBe('DESTINATION_INVALID');
+    for (const arg of ['0', '0.5', '360', '-360', '400', 'abc', '90deg', '1e2', '']) expect(fails([{ kind: 'rotate', arg }]), arg).toBe('DESTINATION_INVALID');
+    expect(fails([{ kind: 'rotate', arg: '90', ref: 'ref1' }])).toBe('DESTINATION_INVALID');
+    expect(fails([{ kind: 'against_wall', arg: '0' }], refs)).toBe('DESTINATION_INVALID');
+    expect(fails([{ kind: 'against_wall', arg: 'left' }], refs)).toBe('DESTINATION_INVALID');
+    expect(fails([{ kind: 'beside', ref: 'ref1', arg: 'front' }])).toBe('DESTINATION_INVALID');
+    expect(fails([{ kind: 'beside', ref: 'ref1', arg: 'front' }], refs)).toBe('DESTINATION_INVALID');
+  });
+  it('the tool schema takes the new members strictly', () => {
+    const parse = (v: unknown) => DestinationSlotClauseSchema.safeParse(v).success;
+    expect(parse({ kind: 'rotate', arg: '90' })).toBe(true);
+    expect(parse({ kind: 'against_wall', arg: 'behind' })).toBe(true);
+    expect(parse({ kind: 'beside', ref: 'ref1', arg: 'left' })).toBe(true);
+    expect(parse({ kind: 'rotate', arg: 90 })).toBe(false); // a number is not the text the server parses
+    expect(parse({ kind: 'rotate', arg: '' })).toBe(false);
+    expect(parse({ kind: 'rotate', deg: 90 })).toBe(false); // strict: side / wall / deg are not members (one shared optional `arg`)
+    expect(parse({ kind: 'against_wall', wallIndex: 1 })).toBe(false);
+    // `frame` is not a model-facing member (the provider caps optional parameters): its ONE legal value is accepted and dropped, any other refused
+    const parsed = (v: unknown) => { const r = DestinationSlotClauseSchema.safeParse(v); return r.success ? r.data : undefined; };
+    expect(parsed({ kind: 'displacement', direction: 'left', frame: 'view', amount: 'little' })).toEqual({ kind: 'displacement', direction: 'left', amount: 'little' });
+    expect(parsed({ kind: 'displacement', direction: 'toward', frame: 'reference', ref: 'ref1', distanceM: 0.1 })).toEqual({ kind: 'displacement', direction: 'toward', ref: 'ref1', distanceM: 0.1 });
+    expect(parse({ kind: 'displacement', direction: 'left', frame: 'world', amount: 'little' })).toBe(false);
+    expect(parsed({ kind: 'between', ref: 'ref1', otherRef: 'ref2' })).toEqual({ kind: 'between', ref: 'ref1', otherRef: 'ref2' }); // otherRef stays a member
+    expect(parse({ kind: 'between', ref: 'ref1', otherRef: 'ref1' })).toBe(false);
+  });
+  it('at most one clause fixes the rotation (rotate, facing, against_wall, beside)', () => {
+    const c = (...x: CanonicalDestination[]) => turningConflict(x);
+    expect(c({ kind: 'rotate', deg: 90 }, { kind: 'facing', referenceId: 'a' })).toBe(true);
+    expect(c({ kind: 'rotate', deg: 90 }, { kind: 'against_wall', wallIndex: 0 })).toBe(true);
+    expect(c({ kind: 'rotate', deg: 90 }, { kind: 'rotate', deg: 10 })).toBe(true);
+    expect(c({ kind: 'rotate', deg: 90 }, { kind: 'beside', referenceId: 'a', side: 'left' })).toBe(true);
+    expect(c({ kind: 'facing', referenceId: 'a' }, { kind: 'against_wall', wallIndex: 0 })).toBe(true);
+    expect(c({ kind: 'facing', referenceId: 'a' }, { kind: 'facing', referenceId: 'b' })).toBe(true);
+    expect(c({ kind: 'beside', referenceId: 'a', side: 'left' }, { kind: 'facing', referenceId: 'b' })).toBe(true);
+    expect(c({ kind: 'beside', referenceId: 'a', side: 'left' }, { kind: 'closer', referenceId: 'b' })).toBe(false);
+    expect(c({ kind: 'rotate', deg: 90 }, { kind: 'closer', referenceId: 'a' })).toBe(false);
+    expect(c({ kind: 'facing', referenceId: 'a' })).toBe(false);
   });
 });

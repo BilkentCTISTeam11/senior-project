@@ -26,13 +26,13 @@ export type DisplacementFrame = (typeof DISPLACEMENT_FRAMES)[number];
  * brief by the API's clause-aware analyser (apps/api intent-safety.ts), enforced by the graph objective as an L2 restriction breach
  * (a candidate that violates one can never win; the baseline stays). Footprint-gap progress uses the same TARGET_PROGRESS_M as
  * `closer` / `farther` clauses.
- *  - noMove: the item keeps its pose (any translation or rotation beyond the locked-pose epsilon is a breach).
+ *  - noMove: the item keeps its pose (any translation or rotation beyond the locked-pose epsilon is a breach); with `turnOk` only a translation or an anchor change is.
  *  - notCloser / notFarther: the footprint gap to `referenceId` (default: the request's reference item) must not shrink / grow.
  *  - notDirection: no progress along that direction (view-frame directions need the request's view heading; without it they cannot be measured).
  */
 export const PROHIBITION_KINDS = ['noMove', 'notCloser', 'notFarther', 'notDirection'] as const;
 export type Prohibition =
-  | { kind: 'noMove' }
+  | { kind: 'noMove'; /** FIX-01 Part 6: the user asked for a TURN and to keep the item in place: only a translation (not a turn about its own centre) breaches. */ turnOk?: true }
   | { kind: 'notCloser' | 'notFarther'; referenceId?: string }
   | { kind: 'notDirection'; direction: (typeof DISPLACEMENT_DIRECTIONS)[number] };
 
@@ -88,14 +88,14 @@ function baseDestinationMembers(ref: z.ZodType<string>) {
  *  - facing: rotate the target so its front (+Z local) faces the reference; position unchanged unless another clause moves it.
  *  - beside: `Relation.beside` semantics (see below), `side` required.
  *  - against_wall: `Relation.against` semantics (back flush to the wall, facing into the room), `wallIndex` required.
- *  - rotate: a RELATIVE turn about the item's own centre, degrees (positive = rotationY increases), finite, non-zero, |deg| <= 360.
+ *  - rotate: a RELATIVE turn about the item's own centre, degrees (positive = rotationY increases), finite, 1 <= |deg| < 360 (a full turn or a sub-degree turn is not a turn).
  */
 function extraDestinationMembers(ref: z.ZodType<string>) {
   return [
     z.object({ kind: z.literal('facing'), referenceId: ref }).strict(),
     z.object({ kind: z.literal('beside'), referenceId: ref, side: z.enum(['left', 'right']), gapM: z.number().finite().min(0).max(2).optional() }).strict(),
     z.object({ kind: z.literal('against_wall'), wallIndex: WallIndex }).strict(),
-    z.object({ kind: z.literal('rotate'), deg: z.number().finite().min(-360).max(360).refine(v => v !== 0, 'ROTATE_NON_ZERO') }).strict(),
+    z.object({ kind: z.literal('rotate'), deg: z.number().finite().refine(v => Math.abs(v) >= 1 && Math.abs(v) < 360, 'ROTATE_RANGE') }).strict(),
   ] as const;
 }
 

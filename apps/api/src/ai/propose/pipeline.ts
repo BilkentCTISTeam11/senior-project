@@ -2697,6 +2697,9 @@ export class ProposalPipeline {
     const canonicalClauses = isTargeted && input.canonicalDestination?.length ? [...input.canonicalDestination] : undefined;
     const canonicalByAlias = new Map<string, CanonicalDestination[]>();
     const preRecovery = a5Intent && !canonicalClauses ? betweenReferenceCheck(requestText, a5Intent.references) : undefined;
+    // FIX-01 Part 6: facing / beside / against_wall / rotate need the targeted executor. This is the legacy (A5) path, so a request that carries one
+    // never pays for A5 (the guard below turns it into a recovery; the scene stays unchanged).
+    const unavailableKind = canonicalClauses?.some((c) => !LEGACY_CANONICAL_KINDS.has(c.kind)) === true;
     const messageBase = () => ({
       style: brief?.style ?? [], room: roomSummary(room, { plan: true, opposite: true }), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
       fixed: fixed.map((f) => existingItemRow(f, catalog.dims)),
@@ -2718,7 +2721,7 @@ export class ProposalPipeline {
     const replay = cached && cached.aliases === aliases;
     if (replay) {
       a5 = cached.parsed;
-    } else if (preRecovery) {
+    } else if (preRecovery || unavailableKind) {
       a5 = { relations: [], dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 };
     } else if (a5Instances.length === 0) {
       // With only code-placed items left there is nothing to ask (an `items: []` request could not satisfy `min(1)`; review M2a).
@@ -2767,7 +2770,7 @@ export class ProposalPipeline {
       if (canonicalClauses.some((c) => !LEGACY_CANONICAL_KINDS.has(c.kind))) {
         // FIX-01 Part 5: facing / beside / against_wall / rotate are realised only by the targeted executor. This is the A5 / legacy path
         // (executor off, request not eligible, or the executor failed): it cannot realise them, so nothing moves and the user is told.
-        safety.recovery ??= { reason: 'MISSING_DESTINATION', detail: 'this kind of destination needs the targeted executor' };
+        safety.recovery ??= { reason: 'MOVE_UNAVAILABLE', detail: 'this kind of move is not available on this path' };
       } else if (canonicalClauses.some((c) => c.kind === 'between' && c.referenceId === c.otherReferenceId)) {
         safety.recovery ??= { reason: 'MISSING_REFERENCE', detail: 'between needs two different references' };
       } else if (!canonicalReferenceIds(canonicalClauses).every((id) => fixed.some((f) => f.item.id === id))) {

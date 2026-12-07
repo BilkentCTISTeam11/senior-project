@@ -100,7 +100,7 @@ export interface AiSuggestion {
 
 export type AiIntentStatus = 'satisfied' | 'reduced' | 'partial' | 'unsupported' | 'infeasible' | 'unresolved' | 'recovery_needed';
 /** S1.2.1: why a targeted request needs a follow-up question (nothing moved). */
-export const RECOVERY_REASONS = ['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER', 'UNVERIFIED_REQUIREMENTS'] as const;
+export const RECOVERY_REASONS = ['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER', 'UNVERIFIED_REQUIREMENTS', 'MOVE_UNAVAILABLE'] as const;
 export type AiRecoveryReason = (typeof RECOVERY_REASONS)[number];
 export interface AiIntentOutcomeItem {
   itemId: string;
@@ -220,7 +220,7 @@ export interface DestinationHint { kind: string; referenceId?: string; direction
  * S1.4: one clause of the CANONICAL destination of a targeted move (the engine's destination clause: closer, farther, near, distance,
  * displacement, between; item ids of FIXED items). Resolved by the chat tool; passed through to the body unchanged, never computed here.
  */
-export interface CanonicalClause { kind: string; referenceId?: string; otherReferenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number }
+export interface CanonicalClause { kind: string; referenceId?: string; otherReferenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number; /** FIX-01 Part 6: beside / against_wall / rotate members (resolved by the chat tool). */ side?: 'left' | 'right'; gapM?: number; wallIndex?: number; deg?: number }
 
 /**
  * S2.3: the coordinated multi-action plan a chat card carries (UNTRUSTED: the server rebuilds every authority, scope and digest from it

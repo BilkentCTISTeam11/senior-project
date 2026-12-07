@@ -1,4 +1,4 @@
-import { destinationInconsistency, displacementFrame, DISPLACEMENT_DIRECTIONS, type Prohibition } from '@keyif/scene-engine';
+import { destinationInconsistency, displacementFrame, DISPLACEMENT_DIRECTIONS, type CanonicalDestination, type Prohibition } from '@keyif/scene-engine';
 import { z } from 'zod';
 import { AiError } from '../ai.errors';
 import type { AiRequest } from '../ai.types';
@@ -36,7 +36,7 @@ export const SemanticExtractionSchema = z.strictObject({
 export type SemanticExtraction = z.infer<typeof SemanticExtractionSchema>;
 export const semanticExtractionProvider = providerSchema(SemanticExtractionSchema);
 
-type Destination = PlanProposalAction['destination'][number];
+type Destination = PlanProposalAction['destination'][number] | CanonicalDestination;
 type Point = Readonly<{ x: number; z: number }>;
 export interface SemanticSceneItem {
   itemId: string;

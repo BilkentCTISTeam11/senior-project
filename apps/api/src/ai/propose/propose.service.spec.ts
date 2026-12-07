@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import { prepareBriefImages } from './brief-images';
 import type { PipelineInput } from './pipeline';
+import { wallsOf } from '@keyif/scene-engine';
 import { emptyScene } from '@keyif/scene-schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QuotaExceededException } from '../../entitlements/entitlements.service';
@@ -340,6 +341,22 @@ describe('AiProposeService.propose', () => {
       // A residual requirement without a target must fail rather than becoming an unrelated whole-room move.
       await rule({ userRequest: 'x', extraConstraints: ['y'] }).rejects.toMatchObject({ response: { details: { rule: 'EXTRA_CONSTRAINTS_INVALID' } } });
       await rule({ moveItemIds: ['chair-a'], extraConstraints: [' '] }).rejects.toMatchObject({ response: { details: { rule: 'EXTRA_CONSTRAINTS_INVALID' } } });
+    });
+    it('FIX-01 Part 6: a turn cannot be combined with facing / against_wall / a second turn (CANONICAL_INVALID), and a wall the room does not have is refused', async () => {
+      const h = make();
+      const rule = (over: Partial<ProposeDto>) => expect(h.service.propose('u1', designId, move(over)));
+      const turn = { kind: 'rotate', deg: 90 } as const;
+      const walls = wallsOf(world.room.floorPolygon).length; // the first index the room does not have
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [turn, { kind: 'facing', referenceId: 'chair-b' }] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [turn, { kind: 'against_wall', wallIndex: 0 }] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [turn, { kind: 'rotate', deg: 10 }] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'against_wall', wallIndex: walls }] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_INVALID' } } });
+      // valid: a turn alone, a turn with a position, an existing wall
+      await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], canonicalDestination: [turn] }));
+      expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ canonicalDestination: [turn] }));
+      const wall = make();
+      await wall.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'against_wall', wallIndex: walls - 1 }] }));
+      expect(wall.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ canonicalDestination: [{ kind: 'against_wall', wallIndex: walls - 1 }] }));
     });
     it('passes the ids to the pipeline and hashes them; absent leaves the input untouched', async () => {
       const h = make();

@@ -324,3 +324,21 @@ it('S1.4 keeps canonicalDestination, userRequest and extraConstraints of a targe
     expect(parsePlacement({ ...base, ...bad }), JSON.stringify(bad)).toBeUndefined();
   }
 });
+
+it('FIX-01 Part 6: the resolved members of beside / against_wall / rotate survive the card parse (the zod is not strict: an unlisted key would be dropped silently)', () => {
+  const base = { designId, kind: 'rearrange', products: [], moveItemIds: ['lamp'] };
+  for (const clause of [{ kind: 'rotate', deg: 90 }, { kind: 'beside', referenceId: 'sofa', side: 'left', gapM: 0.2 }, { kind: 'against_wall', wallIndex: 2 }, { kind: 'facing', referenceId: 'tv' }])
+    expect(parsePlacement({ ...base, canonicalDestination: [clause] }), clause.kind).toMatchObject({ canonicalDestination: [clause] });
+  for (const bad of [{ kind: 'beside', referenceId: 'sofa', side: 'front' }, { kind: 'against_wall', wallIndex: -1 }, { kind: 'against_wall', wallIndex: 1.5 }, { kind: 'rotate', deg: Number.NaN }, { kind: 'rotate', deg: 999 }])
+    expect(parsePlacement({ ...base, canonicalDestination: [bad] }), JSON.stringify(bad)).toBeUndefined();
+});
+it('FIX-01 Part 6: a card with a turn / beside / wall clause says what Apply will do (labels), a plain move card shows none', async () => {
+  useAuthStore.setState({ principal: { id: 'u', role: 'END_USER', email: 'u@test' } });
+  useEditorStore.setState({ designId, scene: emptyScene('r'), readOnly: false, aiPhase: 'idle' });
+  useAiPanelStore.setState({ view: 'chat' });
+  await render({ kind: 'rearrange', designId, products: [], moveItemIds: ['lamp'], canonicalDestination: [{ kind: 'rotate', deg: -90 }] } as Placement);
+  expect([...host!.querySelectorAll('[data-testid="clause-labels"] li')].map((li) => li.textContent)).toEqual(['assistant.design.clause.rotate']);
+  act(() => root?.unmount()); host?.remove();
+  await render({ kind: 'rearrange', designId, products: [], moveItemIds: ['lamp'], moveReferenceItemId: 'sofa', canonicalDestination: [{ kind: 'closer', referenceId: 'sofa', amount: 'little' }] } as Placement);
+  expect(host!.querySelector('[data-testid="clause-labels"]')).toBeNull();
+});

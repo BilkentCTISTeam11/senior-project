@@ -9918,7 +9918,17 @@
       "intentInfeasible": "İstenen taşıma bu oda geometrisinde mümkün değil. Eşyalar yerinde kaldı.",
       "intentUnresolved": "İstenen konumu sağlayan bir düzen bulunamadı. Eşyalar yerinde kaldı.",
       "intentViewUnsupported": "Yön, kameranın baktığı yöne göre belirlenemedi; lütfen bir eşyaya veya duvara göre tarif et.",
+      "clause": {
+        "rotate": "{{deg}}° döndürülecek",
+        "facing": "Belirttiğin eşyaya bakacak şekilde çevrilecek",
+        "beside": "Belirttiğin eşyanın yanına yerleştirilecek",
+        "besideLeft": "Belirttiğin eşyanın soluna yerleştirilecek",
+        "besideRight": "Belirttiğin eşyanın sağına yerleştirilecek",
+        "againstWall": "Arkası {{wall}}. duvara yaslanacak",
+        "againstWallAny": "Arkası en yakın duvara yaslanacak"
+      },
       "intentRecovery": {
+        "MOVE_UNAVAILABLE": "Bu tür bir hareket (eşyayı döndürmek, bir şeye baktırmak, başka bir eşyanın yanına ya da duvara yaslamak) şu anda kullanılamıyor. Eşyalar yerinde kaldı.",
         "MISSING_DESTINATION": "Eşyayı nereye taşıyacağımı anlayamadım; yeni konumu ya da yönü biraz daha net söyler misin? Eşyalar yerinde kaldı.",
         "MISSING_REFERENCE": "Hangi iki eşyanın arasına koyacağımı anlayamadım; ikisini de belirtir misin? Eşyalar yerinde kaldı.",
         "MISSING_QUANTITY": "Mesafeyi tam anlayamadım; kaç santim ya da metre olacağını yazar mısın? Eşyalar yerinde kaldı.",
@@ -9951,7 +9961,10 @@
         "reducedGeneric": "Daha fazla güvenli alan yoktu; eşya istenenden daha az taşındı.",
         "doneCloser": "{{achieved}} yaklaştırıldı",
         "doneFarther": "{{achieved}} uzaklaştırıldı",
-        "doneOther": "{{achieved}} taşındı"
+        "doneOther": "{{achieved}} taşındı",
+        "doneTurned": "{{deg}}° döndürüldü",
+        "partialTurned": "{{name}} yalnızca {{deg}}° döndürülebildi",
+        "reducedTurned": "{{name}} {{deg}}° döndürüldü"
       },
       "placedPartial": "Yerleşim uygulandı. Bazı eşya veya kullanım gereksinimleri karşılanamamış olabilir.",
       "placedInRoom": "Odaya yerleştirildi.",

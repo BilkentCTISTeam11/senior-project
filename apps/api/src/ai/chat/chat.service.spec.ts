@@ -309,6 +309,25 @@ describe('P2 design context boundary', () => {
     expect(h.tools.execute).toHaveBeenCalledWith('propose_placement', expect.anything(), 'u');
     expect(h.events).toContainEqual({ event: 'placement', data: placement });
   });
+  it('FIX-01 Part 6: a rotate / facing / beside / against_wall card passes the chat placement schema (it is not dropped as invalid)', async () => {
+    const h = setup(); h.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }]);
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    const canonicalDestination = [{ kind: 'rotate', deg: -90 }];
+    const placement = { designId: card.id, kind: 'rearrange', designVersion: 8, products: [], note: 'turn', moveItemIds: ['chair'], canonicalDestination, userRequest: 'Berjeri 90 derece sola döndür' };
+    h.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_rearrange', { designId: card.id, note: 'turn' })], 'tool_use'));
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement }), placement } as never);
+    await h.service.send('u', 'c', { text: 'Berjeri 90 derece sola döndür', designId: card.id }, h.emit, h.abort.signal);
+    expect(h.events).toContainEqual({ event: 'placement', data: expect.objectContaining({ canonicalDestination }) });
+    for (const clause of [{ kind: 'facing', referenceId: 'tv' }, { kind: 'beside', referenceId: 'sofa', side: 'left' }, { kind: 'against_wall', wallIndex: 1 }]) {
+      const again = setup(); again.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }]);
+      again.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+      const card2 = { ...placement, canonicalDestination: [clause] };
+      again.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_rearrange', { designId: card.id, note: 'x' })], 'tool_use'));
+      again.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement: card2 }), placement: card2 } as never);
+      await again.service.send('u', 'c', { text: 'taşı', designId: card.id }, again.emit, again.abort.signal);
+      expect(again.events, clause.kind).toContainEqual({ event: 'placement', data: expect.objectContaining({ canonicalDestination: [clause] }) });
+    }
+  });
   it('S1.4: propose_rearrange gets the user\'s own message (verbatim, at most 2000 characters) as the turn; other tools do not; the canonical card passes through', async () => {
     const h = setup(); h.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }, { name: 'propose_placement' }]);
     h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });

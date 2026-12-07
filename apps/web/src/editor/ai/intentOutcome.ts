@@ -42,7 +42,7 @@ const Cap = { closer: 'Closer', farther: 'Farther', other: 'Other' } as const;
 /** Partial result: what could be done, what was missed, and the question (the card's text above Approve / Reject). */
 export function describePartial(t: Translate, locale: string, facts: readonly MoveFact[]): string {
   if (facts.length === 0) return t('assistant.design.intent.partialGeneric');
-  const moved = facts.map((f) => t(`assistant.design.intent.partialMoved${Cap[f.verb]}`, { name: f.name, achieved: formatDistance(f.achievedM, locale) })).join(', ');
+  const moved = facts.map((f) => (onlyTurned(f) ? t('assistant.design.intent.partialTurned', { name: f.name, deg: turnedDegOf(f)! }) : t(`assistant.design.intent.partialMoved${Cap[f.verb]}`, { name: f.name, achieved: formatDistance(f.achievedM, locale) }))).join(', ');
   const missed = facts.find((f) => f.targetM !== undefined);
   const gap = missed ? `; ${t('assistant.design.intent.partialMissed', { target: formatDistance(missed.targetM!, locale) })}` : '';
   return `${moved}${gap}. ${t('assistant.design.intent.partialAsk')}`;
@@ -51,14 +51,36 @@ export function describePartial(t: Translate, locale: string, facts: readonly Mo
 /** Reduced result (applied): why it went less far than asked. */
 export function describeReduced(t: Translate, locale: string, facts: readonly MoveFact[]): string {
   if (facts.length === 0) return t('assistant.design.intent.reducedGeneric');
-  const moved = facts.map((f) => t(`assistant.design.intent.reduced${Cap[f.verb]}`, { name: f.name, achieved: formatDistance(f.achievedM, locale) })).join(', ');
+  const moved = facts.map((f) => (onlyTurned(f) ? t('assistant.design.intent.reducedTurned', { name: f.name, deg: turnedDegOf(f)! }) : t(`assistant.design.intent.reduced${Cap[f.verb]}`, { name: f.name, achieved: formatDistance(f.achievedM, locale) }))).join(', ');
   const target = facts.find((f) => f.targetM !== undefined);
   return `${t('assistant.design.intent.reducedLead')} ${moved}${target ? ` ${t('assistant.design.intent.reducedTarget', { target: formatDistance(target.targetM!, locale) })}` : ''}.`;
 }
 
-/** Satisfied result (applied): a short "20 cm closer". */
+/** FIX-01 Part 6: the turn a fact reports, in whole degrees (the direction is not told: the item is where the user can see it), or undefined when it did not turn. */
+export const turnedDegOf = (f: MoveFact): number | undefined => (f.turnedDeg !== undefined && Math.abs(f.turnedDeg) >= 1 ? Math.round(Math.abs(f.turnedDeg)) : undefined);
+/** A fact that only turned: the item stayed where it was (under 5 mm), so no distance is told. */
+const onlyTurned = (f: MoveFact): boolean => turnedDegOf(f) !== undefined && f.achievedM < 0.005;
+
+/** Satisfied result (applied): a short "20 cm closer" or "90° turned". */
 export function describeDone(t: Translate, locale: string, facts: readonly MoveFact[]): string {
-  return facts.map((f) => t(`assistant.design.intent.done${Cap[f.verb]}`, { achieved: formatDistance(f.achievedM, locale) })).join(', ');
+  return facts.map((f) => {
+    const deg = turnedDegOf(f);
+    const turned = deg !== undefined ? t('assistant.design.intent.doneTurned', { deg }) : undefined;
+    if (turned && onlyTurned(f)) return turned;
+    const moved = t(`assistant.design.intent.done${Cap[f.verb]}`, { achieved: formatDistance(f.achievedM, locale) });
+    return turned ? `${moved}, ${turned}` : moved;
+  }).join(', ');
+}
+
+/** FIX-01 Part 6: one short line for a card clause of the new kinds (what pressing Apply will do); other kinds have none (their card text is the note). */
+export function clauseLabel(t: Translate, clause: { kind: string; side?: string; wallIndex?: number; deg?: number }): string | undefined {
+  switch (clause.kind) {
+    case 'rotate': return clause.deg === undefined ? undefined : t('assistant.design.clause.rotate', { deg: Math.round(Math.abs(clause.deg)) });
+    case 'facing': return t('assistant.design.clause.facing');
+    case 'beside': return t(clause.side === 'left' ? 'assistant.design.clause.besideLeft' : clause.side === 'right' ? 'assistant.design.clause.besideRight' : 'assistant.design.clause.beside');
+    case 'against_wall': return clause.wallIndex === undefined ? t('assistant.design.clause.againstWallAny') : t('assistant.design.clause.againstWall', { wall: clause.wallIndex + 1 });
+    default: return undefined;
+  }
 }
 
 /** The engine could not use the camera direction for a view-relative command. */

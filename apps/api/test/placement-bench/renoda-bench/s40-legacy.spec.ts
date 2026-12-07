@@ -113,7 +113,7 @@ describe('[scripted / constructed] group cue: singular `all` clarifies, an expli
     'Move the armchair all the way east, 30 cm.', // "all the way" is not a quantifier
     // M1 (review): a quantifier elsewhere in the sentence is not attached to the armchair noun
     'Move the armchair 30 cm east, next to the sofa, all good.', 'Put the armchair 30 cm east near all windows.', 'Move the armchair 30 cm east each time.', 'Move the armchair the two metres east.',
-    'Berjerleri birlikte 30 cm doğuya al.', // adverb without a quantifier: clarify (documented)
+    // FIX-01 R3 (architect-approved): an explicit Turkish plural on the noun is now a group cue ('Berjerleri birlikte ...' moved to the group list)
     // round 2 (review): a quantifier in ANOTHER clause or on ANOTHER noun
     'Move the armchair 30 cm east, both lamps stay.', 'Move the armchair 30 cm east, both of the lamps.', 'Move the armchair 30 cm east and both sofas.', 'Move the armchair 30 cm east near both windows.',
     'Move the armchair 30 cm east; both', "That's all, move the armchair 30 cm east.", 'Okay all, move the armchair 30 cm east.', 'Move the armchair 30 cm east both lamps stay.',
@@ -125,7 +125,7 @@ describe('[scripted / constructed] group cue: singular `all` clarifies, an expli
   });
   it.each([
     'Move both armchairs 30 cm east.', 'Move all the armchairs 30 cm east.', 'Shift every armchair 30 cm east.', 'Move each armchair 30 cm east.', 'Move the two armchairs 30 cm east.',
-    'Berjerlerin ikisini de 30 cm doğuya kaydır.', 'Tüm berjerleri 30 cm doğuya al.', 'BÜTÜN BERJERLERİ 30 cm doğuya al.', 'Berjerlerin hepsini 30 cm doğuya kaydır.', 'Berjerlerin İKİSİNİ de 30 cm doğuya al.',
+    'Berjerlerin ikisini de 30 cm doğuya kaydır.', 'Tüm berjerleri 30 cm doğuya al.', 'BÜTÜN BERJERLERİ 30 cm doğuya al.', 'Berjerlerin hepsini 30 cm doğuya kaydır.', 'Berjerlerin İKİSİNİ de 30 cm doğuya al.', 'Berjerleri birlikte 30 cm doğuya al.',
   ])('explicit group (EN/TR) -> a two-action plan, executed and measured: %s', async (request) => {
     const result = await call(S18, request, both());
     expect(result.is_error, result.content).toBeUndefined();
@@ -145,11 +145,11 @@ describe('[scripted / constructed] group cue: singular `all` clarifies, an expli
     const result = await chatTools(S18 as never).execute('propose_rearrange', { designId: DESIGN_ID, note: 'move both', ...both() }, OWNER, undefined, {});
     expect(decode(result.content).error).toBe('ITEM_AMBIGUOUS');
   });
-  it('groupCueFor: bound to the category mention, closed set, no numerals / plural morphology / adverbs', () => {
+  it('groupCueFor: bound to the category mention, closed set, no numerals / partitives / adverbs (FIX-01: explicit Turkish plural is a cue)', () => {
     const yes: [string, string][] = [['Move both armchairs east', 'berjer'], ['all of the armchairs', 'berjer'], ['every armchair', 'berjer'], ['the two armchairs', 'berjer'], ['berjerlerin ikisini de', 'berjer'],
-      ['her iki berjeri', 'berjer'], ['berjerlerin hepsini', 'berjer'], ['tüm berjerler', 'berjer'], ['both of the armchairs', 'berjer'], ['TÜM BERJERLERİ', 'berjer'], ['bütün kanepeleri', 'kanepe'], ['both the lamps', 'lambader']];
+      ['her iki berjeri', 'berjer'], ['berjerlerin hepsini', 'berjer'], ['tüm berjerler', 'berjer'], ['both of the armchairs', 'berjer'], ['TÜM BERJERLERİ', 'berjer'], ['bütün kanepeleri', 'kanepe'], ['both the lamps', 'lambader'], ['berjerleri sağa al', 'berjer']];
     const no: [string, string][] = [['the armchair next to the sofa, all good', 'berjer'], ['armchair near all windows', 'berjer'], ['the armchair each time', 'berjer'], ['the armchair the two metres east', 'berjer'],
-      ['all the way', 'berjer'], ['next to each other', 'berjer'], ['berjerleri sağa al', 'berjer'], ['move both', 'berjer'], ['both sofas', 'berjer'], ['', 'berjer'],
+      ['all the way', 'berjer'], ['next to each other', 'berjer'], ['berjerlerden birini sağa al', 'berjer'], ['berjerlerin birini al', 'berjer'], ['move both', 'berjer'], ['both sofas', 'berjer'], ['', 'berjer'],
       ['move the armchair left, both lamps stay', 'berjer'], ['move the armchair, both of the lamps', 'berjer'], ['move the armchair and both sofas', 'berjer'], ['move the armchair near both windows', 'berjer'],
       ['armchair; both', 'berjer'], ["that's all, move the armchair left", 'berjer'], ['okay all, move the armchair', 'berjer'], ['move the sofa next to both armchairs', 'berjer'],
       ['sandalyeyi sağa al, ikisini de', 'sandalye'], ['kanepeyi berjerin yanına al, hepsini', 'berjer']];

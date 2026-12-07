@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import en from '../../i18n/locales/en.json';
 import tr from '../../i18n/locales/tr.json';
-import { describeDone, describePartial, describeReduced, formatDistance, isViewUnsupported, moveFacts, recoveryKey, verbOf } from './intentOutcome';
+import { clauseLabel, describeDone, describePartial, describeReduced, formatDistance, isViewUnsupported, moveFacts, recoveryKey, verbOf } from './intentOutcome';
 
 /** A small translator over the real locale files (key lookup + {{value}} interpolation), so the sentences are checked as users read them. */
 const translator = (locale: unknown) => (key: string, values?: Record<string, string | number>) => {
@@ -91,5 +91,35 @@ describe('facts', () => {
     expect(isViewUnsupported({ intentOutcome: { status: 'unsupported', items: [{ itemId: 'a', operation: 'move', frame: 'view', achievedM: 0 }] } })).toBe(true);
     expect(isViewUnsupported({ intentOutcome: { status: 'unsupported', items: [{ itemId: 'a', operation: 'move', frame: 'world', achievedM: 0 }] } })).toBe(false);
     expect(isViewUnsupported(null)).toBe(false);
+  });
+});
+
+describe('FIX-01 Part 6: a turn is told in plain words', () => {
+  const turned = { name: 'Koltuk', verb: 'other', achievedM: 0, turnedDeg: -90 } as const;
+  it('a turn-only result says "90° döndürüldü" / "Turned 90°" (the sign is not told, whole degrees)', () => {
+    expect(describeDone(T, 'tr', [turned])).toBe('90° döndürüldü');
+    expect(describeDone(E, 'en', [{ ...turned, turnedDeg: 89.6 }])).toBe('Turned 90°');
+  });
+  it('a result that moved AND turned tells both; a plain move and a sub-degree turn tell only the move', () => {
+    expect(describeDone(T, 'tr', [{ name: 'Koltuk', verb: 'closer', achievedM: 0.2, turnedDeg: 45 }])).toBe('20 cm yaklaştırıldı, 45° döndürüldü');
+    expect(describeDone(T, 'tr', [{ name: 'Koltuk', verb: 'closer', achievedM: 0.2 }])).toBe('20 cm yaklaştırıldı');
+    expect(describeDone(T, 'tr', [{ name: 'Koltuk', verb: 'closer', achievedM: 0.2, turnedDeg: 0.4 }])).toBe('20 cm yaklaştırıldı');
+  });
+  it('partial and reduced results of a turn use the turn sentence, not "0 cm"', () => {
+    expect(describePartial(T, 'tr', [turned])).toContain('Koltuk yalnızca 90° döndürülebildi');
+    expect(describeReduced(E, 'en', [turned])).toContain('Koltuk was turned 90°');
+    expect(describePartial(T, 'tr', [turned])).not.toContain('0 cm');
+  });
+  it('clauseLabel: one line for each new kind (both locales), nothing for the plan kinds', () => {
+    expect(clauseLabel(T, { kind: 'rotate', deg: -90 })).toBe('90° döndürülecek');
+    expect(clauseLabel(E, { kind: 'rotate', deg: 45 })).toBe('It will be turned 45°');
+    expect(clauseLabel(T, { kind: 'facing' })).toContain('bakacak');
+    expect(clauseLabel(T, { kind: 'beside', side: 'left' })).toContain('soluna');
+    expect(clauseLabel(T, { kind: 'beside', side: 'right' })).toContain('sağına');
+    expect(clauseLabel(E, { kind: 'beside' })).toContain('next to');
+    expect(clauseLabel(T, { kind: 'against_wall', wallIndex: 2 })).toBe('Arkası 3. duvara yaslanacak');
+    expect(clauseLabel(E, { kind: 'against_wall' })).toContain('nearest wall');
+    expect(clauseLabel(T, { kind: 'closer' })).toBeUndefined();
+    expect(clauseLabel(T, { kind: 'rotate' })).toBeUndefined();
   });
 });

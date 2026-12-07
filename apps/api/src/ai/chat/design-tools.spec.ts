@@ -1,6 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
+import { wallsOf } from '@keyif/scene-engine';
 import type { ProductsService } from '../../catalog/products.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { DesignsService } from '../../rooms/designs.service';
@@ -529,7 +530,7 @@ describe('owner-scoped chat design tools', () => {
           const on = world();
           const definition = on.tools.definitions.find((d) => d.name === 'propose_rearrange')!;
           const schema = JSON.stringify(definition.input_schema);
-          expect(schema).toContain('destination'); expect(schema).toContain('extraConstraints'); expect(schema).toContain('ref1'); expect(schema).toContain('otherRef');
+          expect(schema).toContain('destination'); expect(schema).toContain('extraConstraints'); expect(schema).toContain('ref1'); expect(schema).toContain('otherRef'); expect(schema).not.toContain('"frame"'); expect(schema).toContain('"arg"');
           expect(definition.description).toContain('DESTINATION'); expect(definition.description).toContain('extraConstraints');
           expect(definition.strict).toBe(false);
         } finally { afterEach_(); }
@@ -654,6 +655,133 @@ describe('owner-scoped chat design tools', () => {
           // a reachable distance is untouched
           expect((await go(on, { destination: [{ kind: 'displacement', direction: 'right', distanceM: 0.5 }] }, 'lambayı 50 cm sağa kaydır')).placement).toBeDefined();
         } finally { afterEach_(); }
+      });
+
+      describe('FIX-01 Part 6: facing / beside / against_wall / rotate (only with AI_TARGETED_EXECUTOR=on)', () => {
+        const withExecutor = async (mode: string | undefined, fn: () => Promise<void>) => {
+          const was = process.env.AI_TARGETED_EXECUTOR;
+          if (mode === undefined) delete process.env.AI_TARGETED_EXECUTOR; else process.env.AI_TARGETED_EXECUTOR = mode;
+          try { await fn(); } finally { if (was === undefined) delete process.env.AI_TARGETED_EXECUTOR; else process.env.AI_TARGETED_EXECUTOR = was; afterEach_(); }
+        };
+        const kinds = [{ kind: 'rotate', arg: '90' }, { kind: 'facing', ref: 'ref1' }, { kind: 'beside', ref: 'ref1', arg: 'left' }, { kind: 'against_wall', arg: '1' }];
+
+        it('executor off (default) or shadow: every one is DESTINATION_UNSUPPORTED, no card; the plan kinds still work', async () => {
+          for (const mode of [undefined, 'off', 'shadow']) await withExecutor(mode, async () => {
+            const on = world();
+            for (const clause of kinds) {
+              const refused = await go(on, { moveReference: sofa, destination: [clause] }, 'Lambayı çevir');
+              expect(refused.placement, `${clause.kind}/${mode}`).toBeUndefined();
+              expect(err(refused), `${clause.kind}/${mode}`).toMatchObject({ error: 'DESTINATION_UNSUPPORTED' });
+            }
+            expect((await go(on, { moveReference: sofa, destination: [{ kind: 'near', ref: 'ref1' }] }, 'lambayı kanepenin yanına al')).placement).toBeDefined();
+          });
+        });
+
+        it('executor OFF (the production default): the routing text is the pre-Part-6 wording (facing / next to stay extraConstraints examples) and teaches none of the new kinds', async () => {
+          await withExecutor('off', async () => {
+            const description = world().tools.definitions.find((d) => d.name === 'propose_rearrange')!.description;
+            expect(description).toContain('facing the sofa');
+            expect(description).toContain('otherRef: ref2');
+            for (const text of ['NOT extraConstraints', 'against_wall {arg}', 'rotate {arg}', 'facing {ref}', 'beside {ref, arg}']) expect(description, text).not.toContain(text);
+          });
+        });
+
+        it('executor on: the card carries concrete clauses (the server resolved side and wall), the description teaches the kinds, executor off hides the teaching', async () => {
+          await withExecutor('on', async () => {
+            const on = world();
+            const definition = on.tools.definitions.find((d) => d.name === 'propose_rearrange')!;
+            for (const word of ['facing {ref}', 'beside {ref, arg}', 'against_wall {arg}', 'rotate {arg}', 'duvara yasla', 'döndür', 'karşısına']) expect(definition.description, word).toContain(word);
+            expect(definition.description).toContain('are NOT extraConstraints');
+            expect(definition.description).toContain('moveTargets [{category, selector: all}]');
+            expect((await go(on, { destination: [{ kind: 'rotate', arg: '90' }] }, 'lambayı 90 derece döndür')).placement).toMatchObject({ canonicalDestination: [{ kind: 'rotate', deg: 90 }], moveItemIds: [ids.lamp], userRequest: 'lambayı 90 derece döndür' });
+            expect((await go(on, { moveReference: sofa, destination: [{ kind: 'facing', ref: 'ref1' }] }, 'lambader kanepeye baksın')).placement).toMatchObject({ canonicalDestination: [{ kind: 'facing', referenceId: ids.sofa }], moveReferenceItemId: ids.sofa });
+            // an explicit side is kept; none: the feasible side (the sofa at x 1 has its left edge in the room's west wall: right is the only one that fits)
+            expect((await go(on, { moveReference: sofa, destination: [{ kind: 'beside', ref: 'ref1', arg: 'left' }] }, 'lambayı kanepenin soluna koy')).placement).toMatchObject({ canonicalDestination: [{ kind: 'beside', referenceId: ids.sofa, side: 'left' }] });
+            // the armchair b stands in the lamp's way on the right of the sofa (and the left is outside the room): no free side -> refused, nothing guessed
+            expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'beside', ref: 'ref1' }] }, 'lambayı kanepenin yanına koy'))).toMatchObject({ error: 'DESTINATION_INVALID', reason: expect.stringContaining('free') });
+            const moved = on.detail.scene.items.find((i) => i.id === ids.chairB)!; moved.position = { x: 4, y: 0, z: 3.5 };
+            expect((await go(on, { moveReference: sofa, destination: [{ kind: 'beside', ref: 'ref1' }] }, 'lambayı kanepenin yanına koy')).placement).toMatchObject({ canonicalDestination: [{ kind: 'beside', referenceId: ids.sofa, side: 'right' }] });
+            // against_wall: a number is 1-based; omitted / nearest / behind are resolved; a wall the room lacks is refused
+            expect((await go(on, { destination: [{ kind: 'against_wall', arg: '2' }] }, 'lambayı 2. duvara daya')).placement).toMatchObject({ canonicalDestination: [{ kind: 'against_wall', wallIndex: 1 }] });
+            const south = wallsOf(room().floorPolygon).find((w) => w.inwardNormal[1] === -1)!.index; // the lamp stands at z = 3 (the south wall)
+            expect((await go(on, { destination: [{ kind: 'against_wall' }] }, 'lambayı duvara yasla')).placement).toMatchObject({ canonicalDestination: [{ kind: 'against_wall', wallIndex: south }] });
+            expect((await go(on, { destination: [{ kind: 'against_wall', arg: 'nearest' }] }, 'lambayı en yakın duvara daya')).placement).toMatchObject({ canonicalDestination: [{ kind: 'against_wall', wallIndex: south }] });
+            expect(err(await go(on, { destination: [{ kind: 'against_wall', arg: '9' }] }, 'lambayı 9. duvara daya'))).toMatchObject({ error: 'DESTINATION_INVALID' });
+            expect(err(await go(on, { destination: [{ kind: 'rotate', arg: '400' }] }, 'lambayı 400 derece döndür'))).toMatchObject({ error: 'DESTINATION_INVALID' });
+            expect(on.tools.definitions.find((d) => d.name === 'propose_rearrange')!.input_schema).toBeDefined();
+          });
+          await withExecutor(undefined, async () => expect(world().tools.definitions.find((d) => d.name === 'propose_rearrange')!.description).not.toContain('rotate {arg}'));
+        });
+
+        it('a turn cannot be combined with facing / against_wall / a second turn (CANONICAL_INVALID, no card)', async () => {
+          await withExecutor('on', async () => {
+            const on = world();
+            for (const clauses of [[{ kind: 'rotate', arg: '90' }, { kind: 'facing', ref: 'ref1' }], [{ kind: 'rotate', arg: '90' }, { kind: 'against_wall', arg: '1' }], [{ kind: 'rotate', arg: '90' }, { kind: 'rotate', arg: '10' }]]) {
+              const refused = await go(on, { moveReference: sofa, destination: clauses }, 'lambayı çevir');
+              expect(refused.placement).toBeUndefined();
+              expect(err(refused)).toMatchObject({ error: 'CANONICAL_INVALID' });
+            }
+          });
+        });
+
+        it('"yerinden oynatma, sadece 90 derece döndür" makes a rotate card; the same words with a position (or no turn cue) stay vetoed', async () => {
+          await withExecutor('on', async () => {
+            const on = world();
+            const rotate = { destination: [{ kind: 'rotate', arg: '90' }] };
+            for (const request of ['Lambayı yerinden oynatma, sadece 90 derece döndür', "don't move it, just turn it 90 degrees", 'lambayı oynatma ama döndür'])
+              expect((await go(on, rotate, request)).placement, request).toMatchObject({ canonicalDestination: [{ kind: 'rotate', deg: 90 }] });
+            expect(err(await go(on, rotate, 'lambayı yerinden oynatma'))).toMatchObject({ error: 'PROHIBITED_BY_USER' });
+            expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1', amount: 'little' }] }, "don't move it, just turn it"))).toMatchObject({ error: 'PROHIBITED_BY_USER' });
+          });
+        });
+
+        it('rotate repeat / reverse follow-ups go through the slot (executor on), and are refused with the executor off', async () => {
+          const spin = context([applied({ kind: 'rotate', referenceIds: [], canonicalDestination: [{ kind: 'rotate', deg: 90 }] })]);
+          await withExecutor('on', async () => {
+            const on = world();
+            expect((await run(on, { followUp: { mode: 'repeat' } }, spin)).placement).toMatchObject({ moveItemIds: [ids.lamp], canonicalDestination: [{ kind: 'rotate', deg: 90 }] });
+            expect((await run(on, { followUp: { mode: 'reverse' } }, spin)).placement).toMatchObject({ canonicalDestination: [{ kind: 'rotate', deg: -90 }] });
+            expect(err(await run(on, { followUp: { mode: 'more' } }, spin))).toMatchObject({ error: 'FOLLOW_UP_UNSUPPORTED' });
+          });
+          await withExecutor('off', async () => expect(err(await run(world(), { followUp: { mode: 'repeat' } }, spin))).toMatchObject({ error: 'DESTINATION_UNSUPPORTED' }));
+        });
+
+        it('a new-kind card the executor would decline (extraConstraints, added products) is refused at chat time, not after the click', async () => {
+          await withExecutor('on', async () => {
+            const on = world();
+            const rotate = { destination: [{ kind: 'rotate', arg: '90' }] };
+            const withExtra = await go(on, { ...rotate, extraConstraints: ['in the corner'] }, 'lambayı köşede 90 derece döndür');
+            expect(withExtra.placement).toBeUndefined();
+            expect(err(withExtra)).toMatchObject({ error: 'DESTINATION_UNSUPPORTED', reason: 'EXTRA_CONSTRAINTS' });
+            // a plan kind with the same extras is unchanged (A5 handles it)
+            expect((await go(on, { moveReference: sofa, destination: [{ kind: 'near', ref: 'ref1' }], extraConstraints: ['in the corner'] }, 'lambayı köşede kanepeye yaklaştır')).placement).toBeDefined();
+          });
+        });
+
+        it('two identical items: "ikisini de" with the group selector moves both (rotate, one card)', async () => {
+          await withExecutor('on', async () => {
+            const on = world();
+            const both = await on.tools.execute('propose_rearrange', { designId, moveTargets: [{ category: 'berjer', selector: 'all' }], destination: [{ kind: 'rotate', arg: '90' }] }, 'owner', undefined, { userRequest: 'iki berjeri de 90 derece döndür' });
+            expect(both.placement).toMatchObject({ moveItemIds: expect.arrayContaining([ids.chairA, ids.chairB]), canonicalDestination: [{ kind: 'rotate', deg: 90 }] });
+            // several items cannot share one resolved side / wall: that needs the model to say it
+            expect(err(await on.tools.execute('propose_rearrange', { designId, moveTargets: [{ category: 'berjer', selector: 'all' }], moveReference: sofa, destination: [{ kind: 'beside', ref: 'ref1' }] }, 'owner', undefined, { userRequest: 'iki berjeri de kanepenin yanına koy' }))).toMatchObject({ error: 'DESTINATION_INVALID', reason: expect.stringContaining('several items move') });
+          });
+        });
+
+        it('plan actions never carry the executor-only kinds (the plan schema refuses them)', async () => {
+          await withExecutor('on', async () => {
+            process.env.AI_ACTION_PLAN_EXECUTOR = 'on';
+            try {
+              const on = world();
+              const refused = await on.tools.execute('propose_rearrange', { designId, note: 'x', actions: [
+                { target: { category: 'lambader', selector: 'only' }, mode: 'move', destination: [{ kind: 'rotate', arg: '90' }] },
+                { target: { category: 'kanepe', selector: 'only' }, mode: 'move', references: [{ category: 'lambader', selector: 'only' }], destination: [{ kind: 'near', ref: 'ref1' }] },
+              ] }, 'owner', undefined, { userRequest: 'lambayı çevir, kanepeyi lambaya yaklaştır' });
+              expect(refused.is_error).toBe(true);
+              expect(refused.placement).toBeUndefined();
+            } finally { delete process.env.AI_ACTION_PLAN_EXECUTOR; }
+          });
+        });
       });
 
       it('a stop / keep cue or a violated prohibition in the user\'s own words is PROHIBITED_BY_USER (veto only); keepTargets scopes "don\'t move X" to X; a follow-up cannot bypass it', async () => {

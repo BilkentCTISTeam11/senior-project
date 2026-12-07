@@ -5,7 +5,7 @@ import type { PlanItem } from './renoda-plan-cases';
 export function scoreS32(item: PlanItem, card: Placement | undefined) {
   const plan = card?.kind === 'rearrange' ? card.planProposal : undefined;
   const moves = card?.kind === 'rearrange' ? plan?.actions ?? (card.moveItemIds ?? []).map(targetId =>
-    ({ targetId, mode: 'move', destination: card.canonicalDestination ?? [] })) : [];
+    ({ targetId, mode: 'move', destination: (card.canonicalDestination ?? []) as NonNullable<typeof plan>['actions'][number]['destination'] })) : [];
   const match = (targetId: string, predicate: (d: NonNullable<typeof plan>['actions'][number]['destination'][number]) => boolean) =>
     moves.some(a => a.targetId === targetId && a.mode === 'move' && a.destination.length === 1 && predicate(a.destination[0]!));
   const displacement = (target: string, direction: string, distanceM: number) => match(target, d =>

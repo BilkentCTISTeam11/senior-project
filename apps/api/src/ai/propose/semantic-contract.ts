@@ -8,7 +8,7 @@ import { foldBrief } from './intent-vocabulary';
  */
 
 /** Why the request needs a follow-up question (a frozen response contract, mirrored by the web i18n keys). */
-export const RECOVERY_REASONS = ['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER', 'UNVERIFIED_REQUIREMENTS'] as const;
+export const RECOVERY_REASONS = ['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER', 'UNVERIFIED_REQUIREMENTS', 'MOVE_UNAVAILABLE'] as const;
 export type RecoveryReason = (typeof RECOVERY_REASONS)[number];
 export interface IntentRecovery { reason: RecoveryReason; detail?: string }
 

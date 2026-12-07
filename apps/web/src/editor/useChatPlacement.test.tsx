@@ -8,6 +8,8 @@ import type * as EditorApi from './editor.api';
 import { fetchProductsBatch } from './editor.api';
 import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
 import { buildProposeBody } from './ai/ai.api';
+import { CanonicalDestinationSchema } from '@keyif/scene-engine';
+import { parsePlacement } from '../assistant/DesignCards';
 import { useChatPlacement } from './useChatPlacement';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { meQueryKey } from '../auth/auth.api';
@@ -273,6 +275,18 @@ it('S1.2 satisfied: the achieved movement is added to the applied card and notic
   await act(async () => { useAiStore.setState({ proposal: { warnings: [], intentOutcome: outcomeOf2('satisfied', [{ itemId: 'n0', operation: 'closer', requestedM: 0.2, achievedM: 0.2 }]) } as never }); ready(); });
   expect(placed()).toMatchObject({ status: 'applied', note: 'done', moves: [{ achievedM: 0.2 }] });
   expect(useEditorStore.getState().placementNotice).toBe('assistant.design.placedInRoomMoved');
+});
+it('FIX-01 Part 6: a pure TURN (satisfied, no translation, no `unchanged`) is applied and told as a turn, never "already there"', async () => {
+  const apply = applyStub();
+  startPending();
+  await mount({ chatPlacement: placeIntent });
+  await act(async () => { useAiStore.setState({ proposal: { warnings: [], intentOutcome: outcomeOf2('satisfied', [{ itemId: 'n0', operation: 'rotate', achievedM: 0, turnedDeg: 90 }]) } as never }); ready(); });
+  expect(apply).toHaveBeenCalledOnce();
+  expect(placed()).toMatchObject({ status: 'applied', note: 'done', moves: [{ achievedM: 0, turnedDeg: 90 }] });
+  expect(placed()).not.toEqual({ status: 'unchanged' });
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.placedInRoomMoved');
+  expect(useEditorStore.getState().placementNotice).not.toBe('assistant.design.alreadyThere');
+  expect(String(useEditorStore.getState().placementNoticeParams?.values.note)).toContain('doneTurned');
 });
 it('S1.2 a FALLBACK trace warning alone shows nothing extra', async () => {
   applyStub();
@@ -839,6 +853,23 @@ it('S1.4 the canonical destination, the user\'s own message and the extra constr
   expect(interactionOp()).toMatchObject({ status: 'applied', canonicalDestination: canonical, extraConstraints: ['in the corner'] });
   useEditorStore.setState({ scene: before, past: [], future: [useEditorStore.getState().scene!] });
   expect(interactionOp()).toMatchObject({ status: 'undone', canonicalDestination: canonical });
+});
+it.each([
+  [{ kind: 'rotate', deg: 90 }], [{ kind: 'rotate', deg: -45.5 }], [{ kind: 'facing', referenceId: 'r1' }], [{ kind: 'beside', referenceId: 'r1', side: 'left' }],
+  [{ kind: 'beside', referenceId: 'r1', side: 'right', gapM: 0.3 }], [{ kind: 'against_wall', wallIndex: 3 }],
+])('FIX-01 Part 6 round trip: the chat card clause %j survives card parse -> chat intent -> proposal form -> propose body and is a valid engine CanonicalDestination', async (clause) => {
+  beforeMove(); applyStub(); startPending();
+  const card = parsePlacement({ kind: 'rearrange', designId, designVersion: 4, products: [], moveItemIds: ['n0'], ...('referenceId' in clause ? { moveReferenceItemId: 'r1' } : {}), canonicalDestination: [clause], userRequest: 'çevir' })!;
+  expect(card).toMatchObject({ canonicalDestination: [clause] });
+  const destination = (card as { canonicalDestination: typeof clause[] }).canonicalDestination;
+  const intent = { designId, userId: 'u1', cardId: 'c1', kind: 'rearrange', designVersion: 4, moveItemIds: ['n0'], ...('referenceId' in clause ? { moveReferenceItemId: 'r1' } : {}), canonicalDestination: destination, userRequest: 'çevir' };
+  await mount({ chatPlacement: intent });
+  const form = useAiStore.getState().form;
+  expect(form.canonicalDestination).toEqual([clause]);
+  const body = buildProposeBody({ requestKey: 'k', baseVersion: 4, scene: sceneWith(1) as never, form });
+  expect(body.canonicalDestination).toEqual([clause]);
+  // the server's own schema accepts exactly what was sent (no member dropped on the way, none invented)
+  expect(CanonicalDestinationSchema.parse(body.canonicalDestination![0])).toEqual(clause);
 });
 it('S1.3 lifecycle: waiting partial preview -> previewing; Reject -> rejected, never applied', async () => {
   beforeMove(); applyStub(); startPending();

@@ -31,7 +31,7 @@ export const FAILURE_CATEGORY_OF_CODE: Readonly<Record<string, FailureCategory>>
   UNSUPPORTED_OPERATION: 'unsupported', UNRESOLVED_ACTION: 'wrong_target', INVALID_REQUIREMENT_BINDING: 'missing_requirement', DROPPED_REQUIREMENT: 'missing_requirement',
   // semantic-contract.ts recovery reasons
   MISSING_DESTINATION: 'missing_requirement', MISSING_QUANTITY: 'quantity_mismatch', CONTRADICTORY: 'contradiction',
-  AMBIGUOUS_INSTRUCTION: 'wrong_target', PROHIBITED_BY_USER: 'contradiction', UNVERIFIED_REQUIREMENTS: 'missing_requirement',
+  AMBIGUOUS_INSTRUCTION: 'wrong_target', PROHIBITED_BY_USER: 'contradiction', UNVERIFIED_REQUIREMENTS: 'missing_requirement', MOVE_UNAVAILABLE: 'unsupported',
   // plan-proposal.ts build refusals
   PLAN_INVALID: 'integration_conflict', PLAN_DESIGN_MISMATCH: 'integration_conflict', PLAN_STALE: 'revision_conflict', PLAN_ITEM_UNKNOWN: 'wrong_target', PLAN_VETO: 'contradiction',
   COMPOSITION_MEMBER_UNSUPPORTED: 'unsupported', EXCHANGE_NOOP: 'unsupported', EXCHANGE_INVALID: 'wrong_reference',

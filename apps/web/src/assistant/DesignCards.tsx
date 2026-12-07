@@ -8,6 +8,7 @@ import { cardKey, needsProposalView, useAiPanelStore, type ChatPlacementIntent }
 import { useAuthStore } from '../auth/auth.store';
 import { materialByKey } from '../editor/materials';
 import { itemNamer, requestedPlanView, planProposalSchema } from '../editor/ai/planView';
+import { clauseLabel } from '../editor/ai/intentOutcome';
 import { ApplyFooter } from './ApplyFooter';
 import { PlanSummary } from './PlanSummary';
 import { RemoveCard } from './RemoveCard';
@@ -38,7 +39,7 @@ const replaceCurrent = z.object({ price: z.number().finite().nonnegative().optio
   dimsCm: z.object({ width: z.number().finite().positive(), depth: z.number().finite().positive(), height: z.number().finite().positive() }).optional() });
 const removeItemCard = z.object({ itemId: z.string().min(1).max(128), name: z.string().max(160), image: z.string().nullable(), price: z.number().finite().nonnegative().optional() });
 const destinationHint = z.object({ kind: z.string().min(1).max(64), referenceId: z.string().min(1).max(128).optional(), direction: z.string().min(1).max(64).optional(), frame: z.string().min(1).max(32).optional(), amount: z.string().min(1).max(64).optional(), distanceM: z.number().finite().positive().max(100).optional() });
-const canonicalClause = z.object({ kind: z.string().min(1).max(64), referenceId: z.string().min(1).max(128).optional(), otherReferenceId: z.string().min(1).max(128).optional(), direction: z.string().min(1).max(64).optional(), frame: z.string().min(1).max(32).optional(), amount: z.string().min(1).max(64).optional(), distanceM: z.number().finite().min(0).max(100).optional() });
+const canonicalClause = z.object({ kind: z.string().min(1).max(64), referenceId: z.string().min(1).max(128).optional(), otherReferenceId: z.string().min(1).max(128).optional(), direction: z.string().min(1).max(64).optional(), frame: z.string().min(1).max(32).optional(), amount: z.string().min(1).max(64).optional(), distanceM: z.number().finite().min(0).max(100).optional(), /* FIX-01 Part 6: the resolved members of beside / against_wall / rotate (strict values: the server resolved them) */ side: z.enum(['left', 'right']).optional(), gapM: z.number().finite().min(0).max(2).optional(), wallIndex: z.number().int().min(0).max(39).optional(), deg: z.number().finite().min(-360).max(360).optional() });
 const canonicalDestination = z.array(canonicalClause).min(1).max(2);
 const userRequest = z.string().min(1).max(2000);
 const extraConstraints = z.array(z.string().min(1).max(60)).min(1).max(4);
@@ -263,6 +264,8 @@ function PlacementCard({ placement, cardId, userId, onConfirm, navigate }: {
         </li>)}
       </ul>
       {(placement.kind === 'rearrange' || placement.kind === 'place' || placement.kind === undefined) && placement.note && <p className="mt-2 text-sm text-ink-900">{placement.note}</p>}
+      {placement.kind === 'rearrange' && !placement.planProposal && placement.canonicalDestination?.some((clause) => clauseLabel(t, clause)) && (
+        <ul className="mt-1 text-xs text-ink-700" data-testid="clause-labels">{placement.canonicalDestination.flatMap((clause, index) => { const text = clauseLabel(t, clause); return text ? [<li key={index}>{text}</li>] : []; })}</ul>)}
       {placement.kind === 'rearrange' && placement.planProposal && <RequestedPlan plan={placement.planProposal} designId={placement.designId} cardId={cardId} />}
       <ApplyFooter outcomeKey={cardKey(cardId)} designId={placement.designId}
         cta={label} hint={t('assistant.design.placeHint')} applyingKey="assistant.design.proposalOpening" doneKey="assistant.design.proposalPlaced" testId="proposal" undo skeleton confirm={confirm} />

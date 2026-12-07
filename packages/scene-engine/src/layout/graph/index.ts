@@ -10,6 +10,7 @@ export {
 export { RELATION_TEMPLATES, TEMPLATE_INDEX, templateById, resolveDSPath, validateTemplates } from './templates';
 export { buildRelationGraph, edgeIdOf } from './graph';
 export { intentOutcomeOf, preferredStepM, TARGET_PROGRESS_M, DISTANCE_TOLERANCE_M, destinationOffsets, adaptiveDestinationOffsets, destinationCandidates, adaptiveDestinationCandidates, ROTATE_TOLERANCE_RAD, wrapAngle, type DestinationCandidate, evaluateDestination } from './intent';
+export { resolveBesideSide, resolveAgainstWall, type SlotRoom } from './resolveSlots';
 export { toLayoutGroups } from './adapter';
 export { evaluateRelationGraph, isGraphExtra } from './evaluate';
 export { diffQualityReports, type LegacyDiffContext } from './diff';

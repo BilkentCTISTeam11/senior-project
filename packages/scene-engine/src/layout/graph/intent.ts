@@ -75,6 +75,8 @@ export function directionVector(ctx: ObjectiveContext, d: Extract<CanonicalDesti
   }
 }
 
+/** The most a `noMove { turnOk }` target may translate (the locked-pose position epsilon, 1 mm). */
+const TURN_ONLY_TRANSLATION_M = 1e-3;
 /** One degree: the same turn epsilon the objective uses to decide that a target without a destination has changed (`changed(id, ..., 1)`). */
 export const ROTATE_TOLERANCE_RAD = Math.PI / 180;
 /** Wraps an angle to (-PI, PI]. */
@@ -211,7 +213,7 @@ export function effectiveProhibitions(safety: IntentSafety | undefined): readonl
 }
 
 /** True when a target is held still (an explicit noMove or a recovery): its destination is not evaluated, nothing may move it. */
-export const heldStill = (safety: IntentSafety | undefined): boolean => effectiveProhibitions(safety).some(p => p.kind === 'noMove');
+export const heldStill = (safety: IntentSafety | undefined): boolean => effectiveProhibitions(safety).some(p => p.kind === 'noMove' && !p.turnOk);
 
 /**
  * S1.2.1: the first user prohibition a candidate scene violates for target `id`, as a short label, else undefined. Measured against
@@ -231,7 +233,12 @@ export function prohibitionBreach(
   const relation = ctx.targetRelations?.find(entry => entry.item === id);
   const clauseRefs = (relation?.destination ?? []).flatMap(d => [('referenceId' in d ? d.referenceId : undefined), d.kind === 'between' ? d.otherReferenceId : undefined]);
   for (const p of prohibitions) {
-    if (p.kind === 'noMove') { if (poseChanged) return 'noMove'; continue; }
+    if (p.kind === 'noMove') {
+      // `turnOk`: the user asked for a turn only; a pure rotation about the item's own centre is not a movement.
+      const breached = p.turnOk ? Math.hypot(item.position.x - start.position.x, item.position.z - start.position.z) > TURN_ONLY_TRANSLATION_M || item.anchor !== start.anchor : poseChanged;
+      if (breached) return 'noMove';
+      continue;
+    }
     if (p.kind === 'notDirection') {
       const u = directionVector(ctx, { kind: 'displacement', direction: p.direction }, start);
       if (!u) continue;

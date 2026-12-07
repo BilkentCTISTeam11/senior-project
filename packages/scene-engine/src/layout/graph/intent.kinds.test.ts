@@ -41,10 +41,10 @@ describe('schemas: the plan vocabulary is unchanged, the canonical one adds four
   it('the canonical schema adds facing / beside / against_wall / rotate', () => {
     expect(kinds(CanonicalDestinationSchema)).toEqual(['closer', 'farther', 'near', 'distance', 'displacement', 'between', 'facing', 'beside', 'against_wall', 'rotate']);
     for (const ok of [{ kind: 'facing', referenceId: 'tv' }, { kind: 'beside', referenceId: 'sofa', side: 'left' }, { kind: 'beside', referenceId: 'sofa', side: 'right', gapM: 0.2 },
-      { kind: 'against_wall', wallIndex: 2 }, { kind: 'rotate', deg: 90 }, { kind: 'rotate', deg: -180 }, { kind: 'rotate', deg: 360 }])
+      { kind: 'against_wall', wallIndex: 2 }, { kind: 'rotate', deg: 90 }, { kind: 'rotate', deg: -180 }, { kind: 'rotate', deg: 1 }, { kind: 'rotate', deg: -359.5 }])
       expect(CanonicalDestinationSchema.safeParse(ok).success, JSON.stringify(ok)).toBe(true);
     for (const bad of [{ kind: 'beside', referenceId: 'sofa' }, { kind: 'beside', referenceId: 'sofa', side: 'front' }, { kind: 'against_wall' }, { kind: 'against_wall', wallIndex: -1 },
-      { kind: 'rotate', deg: 0 }, { kind: 'rotate', deg: 361 }, { kind: 'rotate', deg: Number.NaN }, { kind: 'rotate', deg: Number.POSITIVE_INFINITY }, { kind: 'rotate' }, { kind: 'facing' }])
+      { kind: 'rotate', deg: 0 }, { kind: 'rotate', deg: 0.5 }, { kind: 'rotate', deg: -0.99 }, { kind: 'rotate', deg: 360 }, { kind: 'rotate', deg: -360 }, { kind: 'rotate', deg: 361 }, { kind: 'rotate', deg: Number.NaN }, { kind: 'rotate', deg: Number.POSITIVE_INFINITY }, { kind: 'rotate' }, { kind: 'facing' }])
       expect(CanonicalDestinationSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
   });
   it('itemReferences reads the reference of facing / beside and none from against_wall / rotate', () => {
@@ -194,13 +194,23 @@ describe('beside', () => {
 
 describe('the new kinds reuse the item-level evaluators (one rule, not two)', () => {
   /** A clause and the matching relation field must give the same verdict on a grid of poses. */
-  const poses: [number, number, number][] = [[3, 2.5, 0], [3, 0.4505, 0], [3, 0.5, 0.05], [3, 0.9, 0], [0.4505 + 0.0, 2, Math.PI / 2], [5.5, 2, -Math.PI / 2], [1, 1, 1], [2, 2, 2.4]];
+  const poses: [number, number, number][] = [[3, 2.5, 0], [3, 0.4505, 0], [3, 0.5, 0.05], [3, 0.9, 0], [0.4505 + 0.0, 2, Math.PI / 2], [5.5, 2, -Math.PI / 2], [1, 1, 1], [2, 2, 2.4],
+    // SATISFYING poses of the 0.4-deep `ns` (so the grid cannot agree only by being unmet everywhere): flush to the north wall, and beside the sofa.
+    [3, 0.2005, 0], [1, 0.2005, 0.01], [4.39, 2.25, 0], [1.61, 2.25, 0]];
   const verdictOf = (rel: Partial<LayoutRelation>, p: [number, number, number], items: PlacedItem[]) => {
     const ctx: ObjectiveContext = { room: room(6, 5), products: PRODUCTS, baseline: scene(items), completeness: { required: new Set(['moved']), optional: new Map() },
       targetRelations: [{ item: 'moved', ...rel } as LayoutRelation], targetZones: [] };
     return evaluateDestination(ctx, withPose(ctx, ...p), 'moved').status;
   };
   const items = [item('moved', 'ns', 1, 4, 0), item('ref', 'sofa', 3, 2.5, 0)];
+  it('the grid really contains satisfied verdicts of the field path (not a vacuous agreement)', () => {
+    // The relation FIELDS (`against` / `beside`) are the pre-refactor verdict path; the clause must reproduce their positives, not only their negatives.
+    expect(verdictOf({ against: { wallIndex: 0 } }, [3, 0.2005, 0], items)).toBe('satisfied');
+    expect(verdictOf({ destination: [{ kind: 'against_wall', wallIndex: 0 }] }, [3, 0.2005, 0], items)).toBe('satisfied');
+    expect(verdictOf({ beside: { itemId: 'ref', side: 'right', gapM: 0.15 } }, [4.39, 2.25, 0], items)).toBe('satisfied');
+    expect(verdictOf({ destination: [{ kind: 'beside', referenceId: 'ref', side: 'right' }] }, [4.39, 2.25, 0], items)).toBe('satisfied');
+    expect(verdictOf({ destination: [{ kind: 'beside', referenceId: 'ref', side: 'left' }] }, [1.61, 2.25, 0], items)).toBe('satisfied');
+  });
   it('against_wall == against', () => { for (const p of poses) for (const w of [0, 1, 2, 3]) expect(verdictOf({ destination: [{ kind: 'against_wall', wallIndex: w }] }, p, items)).toBe(verdictOf({ against: { wallIndex: w } }, p, items)); });
   it('facing == facing', () => { for (const p of poses) expect(verdictOf({ destination: [{ kind: 'facing', referenceId: 'ref' }] }, p, items)).toBe(verdictOf({ facing: 'ref' }, p, items)); });
   it('beside == beside', () => {

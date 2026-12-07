@@ -1,4 +1,4 @@
-import type { SpatialDestination } from '@keyif/scene-engine';
+import type { CanonicalDestination } from '@keyif/scene-engine';
 import type { PlanProposal } from '../propose/plan-proposal';
 import type { DestinationHint } from '../propose/targeted-move';
 import type { LayoutAlternativesRequestCard } from './layout-alternatives-request';
@@ -39,7 +39,7 @@ export type Placement =
       /** Legacy spelling of a one-clause canonical destination; only read from OLD stored cards (the chat tool now sets `canonicalDestination`). */
       destinationHint?: DestinationHint;
       /** S1.4: the CANONICAL destination (1-2 engine clauses, real item ids of fixed items) the chat tool resolved from the model's slots, or from the last applied operation for a follow-up. Passed to the proposal as is. */
-      canonicalDestination?: SpatialDestination[];
+      canonicalDestination?: CanonicalDestination[];
       /** S1.4: the user's own chat message that triggered the call, verbatim (at most 2000 characters); read only by the deterministic veto checks. */
       userRequest?: string;
       /** S1.4: spatial constraints the model could not express as a clause (short phrases); the arrangement step must still honour them. */

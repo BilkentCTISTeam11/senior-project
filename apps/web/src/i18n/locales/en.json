@@ -9925,7 +9925,17 @@
       "intentInfeasible": "The requested move is impossible with this room geometry. Your furniture stayed in place.",
       "intentUnresolved": "No layout met the requested destination. Your furniture stayed in place.",
       "intentViewUnsupported": "The direction could not be worked out from where the camera is looking; please describe it relative to an item or a wall.",
+      "clause": {
+        "rotate": "It will be turned {{deg}}°",
+        "facing": "It will be turned to face the item you named",
+        "beside": "It will be placed next to the item you named",
+        "besideLeft": "It will be placed to the left of the item you named",
+        "besideRight": "It will be placed to the right of the item you named",
+        "againstWall": "Back flat against wall {{wall}}",
+        "againstWallAny": "Back flat against the nearest wall"
+      },
       "intentRecovery": {
+        "MOVE_UNAVAILABLE": "That kind of move (turning an item, facing it to something, placing it beside another item or against a wall) is not available right now. Your furniture stayed in place.",
         "MISSING_DESTINATION": "I could not work out where to move it; could you say the new position or direction more clearly? Your furniture stayed in place.",
         "MISSING_REFERENCE": "I could not tell which two items to put it between; could you name both? Your furniture stayed in place.",
         "MISSING_QUANTITY": "I could not pin down the distance; how many centimetres or metres should it be? Your furniture stayed in place.",
@@ -9958,7 +9968,10 @@
         "reducedGeneric": "There was no more safe space; the item moved less than requested.",
         "doneCloser": "Moved {{achieved}} closer",
         "doneFarther": "Moved {{achieved}} farther away",
-        "doneOther": "Moved {{achieved}}"
+        "doneOther": "Moved {{achieved}}",
+        "doneTurned": "Turned {{deg}}°",
+        "partialTurned": "{{name}} could only be turned {{deg}}°",
+        "reducedTurned": "{{name}} was turned {{deg}}°"
       },
       "placedPartial": "Layout applied. Some furnishing or functional requirements could not be confirmed.",
       "placedInRoom": "Placed in the room.",

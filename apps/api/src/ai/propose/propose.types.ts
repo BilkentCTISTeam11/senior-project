@@ -215,7 +215,7 @@ export const ProposalResponseSchema = z.object({
      * or quantity, a contradiction, an ambiguity, a prohibition); the scene is returned unchanged and the user is asked. Absent otherwise.
      */
     recovery: z.object({
-      reason: z.enum(['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER', 'UNVERIFIED_REQUIREMENTS']),
+      reason: z.enum(['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER', 'UNVERIFIED_REQUIREMENTS', 'MOVE_UNAVAILABLE']),
       detail: z.string().max(160).optional(),
     }).strict().optional(),
   }).strict().optional(),

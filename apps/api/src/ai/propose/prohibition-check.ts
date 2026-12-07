@@ -9,6 +9,8 @@ import type { PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
  */
 export const PROHIBITION_PROGRESS_M = 0.005;
 const POSE_EPS_M = 1e-6;
+/** `noMove { turnOk }`: the most a turn-only target may translate (matches the engine objective). */
+const TURN_ONLY_TRANSLATION_M = 1e-3;
 const POSE_EPS_RAD = 1e-6;
 
 export interface ProhibitionCheck {
@@ -70,7 +72,10 @@ export function checkFinalProhibitions(c: ProhibitionCheck): ProhibitionVerdict[
     const result = (status: ProhibitionVerdict['status'], label: string = p.kind): ProhibitionVerdict => ({ itemId, index, status, label });
     if (!start || !now) return result('unverified');
     const changed = poseChanged(start, now);
-    if (p.kind === 'noMove') return result(changed ? 'unmet' : 'satisfied');
+    if (p.kind === 'noMove') {
+      const translated = Math.hypot(now.position.x - start.position.x, now.position.z - start.position.z) > TURN_ONLY_TRANSLATION_M || now.anchor !== start.anchor;
+      return result((p.turnOk ? translated : changed) ? 'unmet' : 'satisfied');
+    }
     if (p.kind === 'notDirection') {
       const dx = now.position.x - start.position.x, dz = now.position.z - start.position.z;
       if (Math.hypot(dx, dz) <= POSE_EPS_M) return result('satisfied');

@@ -50,7 +50,7 @@ import { amountOfFolded, foldBrief } from './intent-vocabulary';
  * are still detected here.
  */
 
-export type SafetyRecoveryReason = 'PROHIBITED_BY_USER' | 'CONTRADICTORY' | 'AMBIGUOUS_INSTRUCTION' | 'MISSING_DESTINATION' | 'MISSING_REFERENCE' | 'MISSING_QUANTITY';
+export type SafetyRecoveryReason = 'PROHIBITED_BY_USER' | 'CONTRADICTORY' | 'AMBIGUOUS_INSTRUCTION' | 'MISSING_DESTINATION' | 'MISSING_REFERENCE' | 'MISSING_QUANTITY' | 'MOVE_UNAVAILABLE';
 export interface SafetyRecovery { reason: SafetyRecoveryReason; detail?: string }
 
 /** What the compatibility fallback may add for an A5 answer without a destination clause. */
@@ -584,9 +584,25 @@ export function modelBreach(relation: RelationLike, prohibitions: readonly Prohi
  * `scopedKeep`: the request names objects to keep (`keepItemIds`), so noMove / keep statements are theirs, not the target's.
  */
 export function canonicalProhibitionVeto(text: string, destination: readonly { kind: string; direction?: string; [key: string]: unknown }[], opts: { scopedKeep?: boolean } = {}): SafetyRecovery | undefined {
-  const analysis = opts.scopedKeep ? scopeKeepToItems(analyseBrief(text)) : analyseBrief(text);
-  return canonicalVetoOf(analysis, destination);
+  const base = opts.scopedKeep || turnOnlyRequest(text, destination) ? scopeKeepToItems(analyseBrief(text)) : analyseBrief(text);
+  return canonicalVetoOf(base, destination);
 }
+
+/**
+ * FIX-01 Part 6: "don't move it, just turn it 90 degrees". When the structured destination is ONLY a turn (rotate / facing) and the user's
+ * own words ask for a turn, a "don't move / keep it where it is" cue means "do not TRANSLATE it": the turn is the request. Every other
+ * request keeps the full noMove meaning (no turn cue, or any positional clause, and the keep cue still vetoes).
+ */
+/** A turn the user ASKS for: the verb stems, never a negated one ("döndürme", "çevirme", "don't rotate it", "do not just turn it"). Degrees alone are not a cue. */
+const NEGATOR = String.raw`(?:don['\u2019]?t|do\s+not|dont|never|not|no|without|stop|avoid)`;
+const TURN_CUES: readonly RegExp[] = [
+  /d[oö]nd[uü]r(?!m[ea]|mey)/i, /[cç]evir(?!m[ea]|mey)/i, /(?<![a-zçğıöşü])d[oö]n(?![a-zçğıöşü'\u2019])/i, /baks[ıi]n/i,
+  new RegExp(String.raw`(?<!\b${NEGATOR}\s+(?:\w+\s+){0,3})\b(?:rotate|turn|spin|face|facing)\b`, 'i'),
+];
+export const asksForTurn = (text: string): boolean => TURN_CUES.some((cue) => cue.test(text));
+export const turnOnlyDestination = (destination: readonly { kind: string }[]): boolean =>
+  destination.length > 0 && destination.every((c) => c.kind === 'rotate' || c.kind === 'facing');
+export const turnOnlyRequest = (text: string, destination: readonly { kind: string }[]): boolean => turnOnlyDestination(destination) && asksForTurn(text);
 function canonicalVetoOf(analysis: BriefAnalysis, destination: readonly { kind: string; direction?: string; [key: string]: unknown }[]): SafetyRecovery | undefined {
   if (analysis.prohibitions.some((p) => p.kind === 'noMove') || analysis.keep) return { reason: 'PROHIBITED_BY_USER', detail: 'the request asks to keep the item where it is' };
   const breach = modelBreach({ item: '', destination }, analysis.prohibitions);
@@ -679,10 +695,13 @@ export function primeIntentSafety(request: object, brief: string | undefined): I
     // S1.3: with `keepItemIds` on the request the brief's noMove / keep statements are about those (locked) objects, not about the target.
     const keeps = (request as { keepItemIds?: readonly string[] }).keepItemIds;
     const a = keeps?.length ? scopeKeepToItems(analyseBrief(brief)) : analyseBrief(brief);
-    state.prohibitions = a.prohibitions;
-    state.keep = a.keep;
+    // FIX-01 Part 6: a turn-only structured request with a turn cue reads "don't move it" as "do not translate it" (noMove with turnOk).
+    const destination = (request as { canonicalDestination?: readonly { kind: string }[] }).canonicalDestination;
+    const turnOnly = !!destination?.length && turnOnlyRequest(brief, destination);
+    state.prohibitions = turnOnly ? a.prohibitions.map((p): Prohibition => (p.kind === 'noMove' ? { kind: 'noMove', turnOk: true } : p)) : a.prohibitions;
+    state.keep = turnOnly ? false : a.keep;
     state.keepRest = a.keepRest;
-    state.keepOnly = a.keep && !a.positives.length;
+    state.keepOnly = !turnOnly && a.keep && !a.positives.length;
   }
   return state;
 }

@@ -17,13 +17,13 @@ const TOOL_CONTRACT = new Set([
   'INVALID_TOOL_INPUT', 'EXCHANGE_INVALID', 'UNSUPPORTED_NEEDS_ACTIONS', 'SINGLE_ACTION_USE_MOVE_TARGETS', 'ACTIONS_EXCLUSIVE', 'DESTINATION_NEEDS_TARGETS',
   'EXTRA_CONSTRAINTS_NEEDS_TARGETS', 'FOLLOW_UP_WITH_DESTINATION', 'ADD_NEEDS_TARGETS', 'ACTION_TARGET_NOT_SINGLE', 'ACTION_TARGET_DUPLICATE',
   'ACTION_LINK_INVALID', 'REFERENCES_NOT_DISTINCT', 'DESTINATION_SLOT_UNRESOLVED', 'DESTINATION_INVALID', 'DESTINATION_CONTRADICTORY', 'REFERENCE_IS_TARGET',
-  'KEEP_IS_MOVE_TARGET', 'PLAN_INVALID',
+  'KEEP_IS_MOVE_TARGET', 'PLAN_INVALID', 'CANONICAL_INVALID',
 ]);
 /** A model-chosen number / clause / reference that disagrees with the user's own words (the veto and the recovery reasons). */
 // Review fix: MISSING_DESTINATION / MISSING_REFERENCE mean the user did not say it: they are clarifications, never a model-filled retry.
 const SEMANTIC = new Set(['CONTRADICTORY', 'MISSING_QUANTITY']);
 const AMBIGUOUS = new Set(['MISSING_DESTINATION', 'MISSING_REFERENCE', 'ITEM_AMBIGUOUS', 'ITEM_NOT_FOUND', 'TARGET_NOT_FOUND', 'SELECTOR_UNAVAILABLE', 'TOO_MANY_TARGETS', 'AMBIGUOUS_INSTRUCTION']);
-const UNSUPPORTED = new Set(['COMPOSITION_MEMBER_UNSUPPORTED', 'EXCHANGE_NOOP', 'UNSUPPORTED_OPERATION', 'PLAN_DISABLED', 'NOTHING_TO_ARRANGE', 'NO_PREVIOUS_MOVEMENT', 'EDITOR_MERGE_UNSUPPORTED']);
+const UNSUPPORTED = new Set(['MOVE_UNAVAILABLE', 'COMPOSITION_MEMBER_UNSUPPORTED', 'EXCHANGE_NOOP', 'UNSUPPORTED_OPERATION', 'PLAN_DISABLED', 'NOTHING_TO_ARRANGE', 'NO_PREVIOUS_MOVEMENT', 'EDITOR_MERGE_UNSUPPORTED', 'MOVE_UNAVAILABLE', 'DESTINATION_UNSUPPORTED']);
 const PHYSICAL = new Set(['INFEASIBLE', 'UNSAFE_BASELINE', 'DESTINATION_INFEASIBLE']);
 const EXHAUSTED = new Set(['NOT_FOUND', 'BUDGET_EXHAUSTED', 'REPLAN_EXHAUSTED']);
 const PLAN_CATEGORY: Readonly<Record<string, RecoveryCategory>> = {
@@ -133,6 +133,8 @@ const QUESTION: Readonly<Record<string, readonly [string, string]>> = (() => {
       'Ne kadar taşımamı istediğinizi netleştirir misiniz (örneğin 50 cm)?', 'How far should it move (for example 50 cm)?'),
     ...ask(['SEMANTIC_DIRECTION_MISMATCH', 'SEMANTIC_FRAME_MISMATCH'],
       'Hangi yöne taşımamı istediğinizi netleştirir misiniz (sol, sağ, ileri, geri)?', 'Which direction should it move (left, right, forward, back)?'),
+    ...ask(['CANONICAL_INVALID'],
+      'Bu hareketi bu şekilde birleştiremiyorum (örneğin döndürme ile bir şeye baktırma ya da duvara yaslama aynı anda). Hangisini yapayım?', 'I cannot combine those moves in one step (for example turning together with facing something or against a wall). Which one should I do?'),
     ...ask(['ACTION_TARGET_NOT_SINGLE', 'ACTION_TARGET_DUPLICATE', 'EXTRA_CONSTRAINTS_NEEDS_TARGETS', 'DESTINATION_NEEDS_TARGETS', 'ACTION_LINK_INVALID'],
       'Her taşıma için hangi eşyanın nereye gideceğini ayrı ayrı söyler misiniz?', 'For each move, could you tell me which item goes where?'),
     ...ask(['UNSUPPORTED_OPERATION', 'UNVERIFIED_REQUIREMENTS', 'SEMANTIC_UNASSESSED_EXTRA_CONSTRAINTS', 'SEMANTIC_RESIDUAL_MISSING', 'SEMANTIC_RESIDUAL_UNMATCHED', 'SEMANTIC_RESIDUAL_STATUS_MISMATCH', 'SEMANTIC_RESIDUAL_STATUS_CONFLICT', 'DESTINATION_UNSUPPORTED'],
