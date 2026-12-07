@@ -1,245 +1,263 @@
 # OC-14 turn detection on the phone: detector D in Swift (spec, draft)
 
-Date 2026-12-07. Status: draft for the architect review.
+Date 2026-12-07. Status: draft, revision 2 (after the architect review of 620b54f22: 5 blockers, 10 should-fix).
 
 Sources:
-- `OC-14-turn-detect-spike.md` (84ff703a3). Its scripts are `spikes/oc14-turn/` on branch `spike/oc-14-wp0`
-  (9fc01f350; the worktree is `/home/ulas/work/object-capture-oc14`). Its outputs are in `~/work/oc14-turn-spike/out/`.
-- `OC-14-flow-modes-spec.md` §10–§11. The owner rules out taps: the app infers turns and fixed vs turnable. The approved
-  question is a last resort only.
-- The flow fix b6a9b73e8: `frontSource`, `priorBox` and the relocalisation gate.
+- `OC-14-turn-detect-spike.md` (84ff703a3), with its scripts in `spikes/oc14-turn/` on `spike/oc-14-wp0` (9fc01f350;
+  worktree `/home/ulas/work/object-capture-oc14`) and its outputs in `~/work/oc14-turn-spike/out/`.
+- `OC-14-flow-modes-spec.md` §10–§11. The owner wants no taps; the approved question is a last resort only.
+- Flow fix b6a9b73e8: `frontSource`, `priorBox` and the relocalisation gate.
 
-Code lines are cited at 88ae148fc (the tree is clean). This detector becomes **Part 1's detector** in the flow-modes
-spec.
+Code lines are cited at 76f41ecd8. Detector D is the turn detector of the flow-modes spec's Part 1.
+
+The oracle is being hardened in parallel (**oracle v2**): deterministic subsampling, one point and mask path,
+provisional stamps, the blind-frame rule, and resume → unresolved. This spec is written to that target. Numbers that
+oracle v2 will produce are marked **TBD-v2**.
 
 ## 0. Rules that apply
 
 - **Workflow** (`OC-14-wp0-spec.md` §0): verify, spec, architect review, implement, review, checks, local commit. No push,
   PR or deploy. Every claim needs evidence. Talk to the owner in Turkish.
-- **Rule 19 / 40b:** a side counts only when the phone knows it. An unknown side is stamped unresolved and resolved on
-  the server, or filled.
-- **Rule 22:** no new or changed vendor wording in this change (§9).
-- **No paid calls.** The recordings are the owner's own; they are read by path and never committed.
+- **Rule 19 / 40b:** a side counts only when the phone knows it. Otherwise it is unresolved, then resolved on the server
+  or filled.
+- **Rule 22:** no new or changed vendor wording (§9).
+- **No paid calls.** The recordings are the owner's own, read by path and never committed.
 
-## 1. What D is (the spike's frozen detector)
-
-A product model, held in the product frame, is checked against every depth frame. A turn is a sustained "see-through" of
-the model, and its amount comes from a multi-hypothesis registration that may answer "unresolved".
+## 1. Detector D, as oracle v2 defines it
 
 - **States per ARKit segment:**
-  - `STABLE` (the yaw `psi` is known);
-  - `CHANGED` (a trigger, or a new segment, collecting settled frames);
-  - `UNRESOLVED` (registration not decisive; it keeps collecting into an orphan model and retries).
-- **Trigger.**
-  - The model points (product frame → world with the current yaw and shift) are projected into the depth frame.
-  - A point is *seen through* when the 3×3-minimum observed depth lies more than `tau` behind it **and** the dilated
-    phone mask does not cover the pixel.
-  - The see-through share is above `vHigh` on `nTrigger` consecutive frames, with at least `nCheck` points checked.
-- **Settle:** `settle` consecutive frames whose points agree with each other (see-through < `vLow` against their own
-  temporary model).
+  - `STABLE`: yaw `a` and shift `t` known;
+  - `CHANGED`: a trigger or a new segment, collecting settled frames;
+  - `UNRESOLVED`: registration not decisive; collecting an orphan model and retrying.
+- **A checked frame** has at least `minPoints` masked points and at least `nCheck` model points checked.
+- **Trigger, as hysteresis** (the spike's `bad`, `detect.py:88–89`):
+  - A checked frame with see-through above `vHigh` adds 1 to `bad`.
+  - Only a frame below `vLow` resets `bad` to 0. A frame between the two leaves it as it is.
+  - `bad ≥ nTrigger` fires the trigger.
+  - In `UNRESOLVED`, any frame that does not violate resets `bad` (`detect.py:100–102`). That asymmetry is kept.
+- **See-through.** A model point is seen through when the 3×3-minimum observed depth lies more than `tau` behind it, and
+  the dilated phone mask does not cover that pixel.
+- **Settle:** `settle` consecutive frames that agree with each other.
 - **Register:**
-  - 4-DoF trimmed point-to-point ICP (yaw about the vertical, floor shift) from `seeds` yaw seeds, `icpIters`
-    iterations, pairs within `icpDmax`.
-  - Score = overlap (share within `ovDist`) minus the see-through share of the model at that hypothesis, over the settled
-    frames.
-  - Accept when the best's see-through ≤ `accViol` and it beats the best rival at least 30° away by `margin`.
-  - Otherwise the epoch is unresolved, and it is retried every `retryEvery` consistent frames.
-- **Retroactive:** a group resolved late gives its `psi` to every frame and still of that group. The product was
-  verified static in between, because there was no trigger.
-- **Model update:** only a `STABLE` frame with see-through < `vLow` adds its masked points.
-- **The tracker yaw is never used.** Spike result: the native live yaw was wrong on 124 of 230 test 6 frames, with 8
-  false jumps; test 7 still 1 was stamped 59.7°.
+  - The target is the model's points seen in at least 2 frames (`pts(2)`, as in the spike).
+  - An empty target means unresolved.
+  - Search: `seeds` yaw seeds, 4-DoF trimmed ICP (`icpIters`, `icpDmax`).
+  - Score: overlap within `ovDist`, minus the see-through share over the settled frames.
+  - Accept when see-through ≤ `accViol` and (there is no rival at least 30° away, or the best beats it by `margin`). A
+    missing rival accepts, as in the spike.
+  - The `UNRESOLVED` retry runs every `retryEvery` orphan frames, on the last `settle` orphans.
+- **Yaw only when known (B1, B2).**
+  - D reports a yaw only in `STABLE` with `bad == 0` (`detect.py:134`).
+  - It also needs a checked frame no older than `blindMax`, 1.0 s (TBD-v2).
+  - A gap longer than `blindMax` (blind frames, FIFO drops, an interruption) forces `CHANGED`. A blind frame never
+    counts as `STABLE` (it is the spike's l. 78 path).
+- **Resume (B3).**
+  - Only the capture's first session may start `STABLE` at `a = −lockYaw` with an empty model (`detect.py:74–75`).
+  - Every later session (resume, append, retry) starts `UNRESOLVED` and resolves only by registration against a model
+    built in that session. The model is not persisted (§10).
+  - Group ids start past the draft's highest `turnGroup`, as `productCaptureNextTurnEpoch` does for epochs
+    (`ProductCaptureTurn.swift:603–609`).
+- **Determinism (B4).**
+  - Subsampling is a fixed stride over points sorted by voxel key, with no RNG.
+  - Voxel iteration order is sorted by key, both in Python and in Swift (never dictionary order).
+- **Points and mask (B5): one path for live and replay.**
+  - Points: depth within 0.2–4 m, confidence ≥ `confMin` (1), inside the phone mask, and clipped to the lock box's
+    cylinder: horizontal radius < half the box's footprint diagonal + 0.2 m, height from floor + 0.02 m to top + 0.15 m.
+  - This is **not** `productCaptureInstancePoints`/`productCapturePoints`, which keep confidence ≥ 2
+    (`ProductCaptureMath.swift:15, 378`) and do no clip. D gets its own extractor, shared with the replay.
+  - Mask: the instance mask is rendered at 512 px, as `productCaptureMask` writes it for the recorder (`recordedMask`,
+    `ProductDepthCapture.swift:1776`), then sampled at depth-pixel centres. The replay reads the recorded 512 px mask
+    with the same sampling.
 
-## 2. Constants (`ProductCaptureTurnDetectLimits`, the spike's `P0`, `detect.py:13–15`)
+## 2. Constants (`ProductCaptureTurnDetectLimits`; spike `P0`, `detect.py:13–15`)
 
 `tau` 0.05 m · `confMin` 1 · `nCheck` 300 · `vHigh` 0.25 · `vLow` 0.10 · `nTrigger` 2 · `settle` 3 · `seeds` 12 ·
 `icpIters` 20 · `icpDmax` 0.05 m · `srcMax` 1500 · `modelMax` 6000 · `checkMax` 4000 · `ovDist` 0.02 m · `accViol` 0.15 ·
-`margin` 0.10 · `rivalSeparation` 30° · `retryEvery` 4 · `minPoints` 300 · `maskDilate` 2 px (depth grid) · `voxel`
-0.01 m · model points: voxels seen in ≥ 2 frames (≥ 1 until the model has 3 frames) · near-depth window 3×3.
+`margin` 0.10 · `rivalSeparation` 30° · `retryEvery` 4 · `minPoints` 300 · `maskDilate` 2 · `voxel` 0.01 m ·
+`blindMax` 1.0 s (TBD-v2) · `orphanMax` (TBD-v2, §7) · `stillMatch` 0.6 s.
 
-**Margin warning.** These values are tuned on 2 recordings (in-sample).
-- The static see-through reached 0.21 on test 7, against the trigger at 0.25.
+**Margin warning.** These values are tuned in-sample on 2 recordings.
+- The static see-through reached 0.21, against the 0.25 trigger.
 - `confMin` 2 and `accViol` 0.25 each gave a false turn.
-- Subsample seeds 1 and 2 and `tau` 0.03 fired a trigger on the static test 7 (no false turn, but 4–9 frames
-  unresolved).
+- RNG seeds 1 and 2 and `tau` 0.03 fired a trigger on the static test 7.
+- Oracle v2's deterministic results replace the spike's tables (TBD-v2).
 
-Every constant stays a named assumption (D6) until the device recordings of §8 re-tune them. The flag stays off until
-then.
+All values are D6 assumptions until the §8 recordings have been replayed. The flag stays off until then.
 
-## 3. Native integration (Swift)
+## 3. Stamps: productYaw, productShift, turnPivot, unresolved
 
-- **New file** `ProductCaptureTurnDetect.swift`:
-  - a pure `struct ProductCaptureTurnDetector` (the state machine, model and registration);
-  - the voxel model;
-  - the free-space test;
-  - the yaw ICP. It reuses `productCaptureTurnRotate` (`ProductCaptureTurn.swift`) for the yaw sense; the spike's
-    `rot_xz` is the same rotation.
-  - No camera and no UI, so it can run on the host.
-- **Queue.**
-  - It gets its own serial `detectQueue`. Frames are fed in order through a bounded FIFO of 4.
-  - On overflow the oldest frame is dropped, the consecutive counters are reset, and a `turnDetectDrop` event is
+- **The anchor (S2).** For each segment, D's anchor is the lock box at D's segment start: centre, floorY, yaw and size.
+  It is frozen. A later re-lock (`lockIfConfirmed`, `ProductDepthCapture.swift:1292–1300`) does not move it; it resets D
+  through `clearTurn` (§4).
+- **What is stamped (S3).** With D's `(a, t)` about the anchor centre:
+  - `productYaw = −psi` (radians), where `psi = wrap(lockYaw + a)`. This is absolute in the anchor frame, not relative
+    to the first still. The server composes the frames relative to each other (`fusion.ts:784–789`).
+  - `productShift = t` [x, z];
+  - `turnPivot` = the anchor centre [x, z]. The clip also uses it (`fusion.ts:746–750`).
+  - `turnEpoch` stays the native epoch (`turnEpochs.stamp`, line 1156).
+- **The sign and shift** are unit-tested against `productCaptureTurnRotate` and by a vitest in `packages/photo-model`:
+  - a synthetic two-epoch manifest stamped this way fuses within tolerance;
+  - a second case with a shift.
+- **Provisional stamps (B1).**
+  - A still gets a **provisional** stamp from the D frame nearest its time within `stillMatch`, only if that frame
+    reports a yaw.
+  - It is **confirmed** once `nTrigger` clean D frames (checked, below `vLow`) with `frameT` later than the still's time
+    have arrived and no trigger fired.
+  - If a trigger fires first, the still is a mid-turn or pre-trigger still. It is moved into the new group, so it
+    resolves with the new group's yaw (or stays unresolved), via `setFrameTurn`.
+  - Without a provisional stamp, the still is `turnUnresolved: true` with its group.
+  - The spike's `psi_retro` (`detect.py:137`) gave the pre-trigger bad frame the old epoch's yaw. Oracle v2 removes
+    this, and so does the Swift detector.
+- **Manifest strip (S7).**
+  - `turnGroup` and the provisional flag are draft-only. They are stripped in the manifest writer for every mode, by
+    their own strip, not only `productCaptureWalkFrame` (`ProductDepthCaptureStore.swift:368–373`).
+  - Per mode with the flag on:
+    - `both` and `turn` write D's stamps;
+    - `walk` keeps today's behaviour: D does not run and all turn fields are stripped. The server needs `both` for
+      `mayBeUnresolved` (`skeleton.ts:488`).
+  - A provisional stamp still unconfirmed when the manifest is written is written as `turnUnresolved`.
+
+## 4. Native wiring (Part 2)
+
+- **Pure core (Part 1).** `ProductCaptureTurnDetect.swift` holds `ProductCaptureTurnDetector` (the state machine, model,
+  extractor, free-space test and yaw ICP, with no camera or UI), plus `ProductCaptureTurnDetectFrame`.
+  - It is added to `run-host-tests.sh` under `productcapture` and `productreplay`, and to an `-O` cost test like
+    `productcaptureopt` (S10).
+- **Queue (S10).**
+  - A serial `detectQueue` at `.utility` QoS, like `visionQueue` (`ProductDepthCapture.swift:489`).
+  - A FIFO of 4 frames. On overflow the oldest frame is dropped, which counts as a gap (§1), and `turnDetectDrop` is
     recorded.
-  - A 0.3–0.4 s registration therefore never blocks `visionQueue`.
-- **Per-frame input** (`ProductCaptureTurnDetectFrame`), built in `startVision`'s Vision block
-  (`ProductDepthCapture.swift:1741`, where the instance and its points exist, lines 1776–1785) and only with the box
-  locked:
-  - depth and confidence (`RoomDepthMap`, 256×192, copied);
-  - the instance mask resampled to the depth grid (from `instances.labels`/`label`, as `productCaptureMask`);
-  - the masked world points (`productCaptureInstancePoints`, line 1784);
+- **Input.** Built in `startVision`'s Vision block (`ProductDepthCapture.swift:1741`, instance at line 1776) once the box
+  is locked. It carries:
+  - copies of depth and confidence;
+  - the 512 px mask;
   - the depth intrinsics and transform;
-  - the frame time;
-  - the segment;
-  - the lock box: centre, floorY, size and yaw, from `referenceBox` as used by `turnInput` (lines 1278–1281).
-  - Cadence: Vision's `visionInterval` 0.5 s (`ProductDepthCapture.swift:60`), which is 2 Hz, as recorded.
-- **Output** goes back on the main queue in `visionFinished` (`ProductDepthCapture.swift:1848`) as `detectState`:
-  `{ state: stable|changed|unresolved, psi (deg), shift [x, z], group, frameT }`. Then:
-  - signals get `productTurn` next to today's `turn` (line 1691): `{ psi, state, group }`. JS reads it in `parseSignals`
-    (`guidance.ts:361` area).
-  - `usedBox` (line 1273) turns the reference box by D's `psi` instead of `turn.yaw`.
-  - `turn.apply(turned)` and the `turnAlignment` record (lines 1854–1855) run only with the flag off. With the flag on,
-    the tracker is not fed at all (`input.turn` nil, line 1752). Its CPU goes to D.
-  - Events: `turnDetect` (trigger, settled with ok/a/ov/viol/rival, resolved_late, segment start), `turnDetectDrop`, and
-    the per-frame see-through share (throttled to 1 Hz) into `record(...)` and the diagnostics file.
-- **Stills.**
-  - `ProductCaptureStill.write` (`ProductDepthCapture.swift:325–365`) stamps from D, not from `tracker.still`
-    (line 346) and `productCaptureTurnRecord` (line 356):
-    - with D `stable` for a frame no older than 0.6 s and no trigger since: `productYaw` = the yaw relative to the
-      epoch's reference still (the tracker's contract, so the epoch's first still stamps 0);
-    - otherwise `turnUnresolved: true`, with `turnEpoch` as today (`turnEpochs.stamp`, line 1156).
-  - The sign: the spike's `psi = −productYaw` (`detect.py` `run_NAT`). It is unit-tested against
-    `productCaptureTurnRotate` and the server's fusion fixture.
-  - D's `group` is kept in the draft frame as `turnGroup` and stripped from the manifest, as the walk keys are
-    (`ProductDepthCaptureStore.swift:372`). So there is no schema change.
-- **Retroactive relabel.**
-  - A new native `setFrameTurn(index, productYaw | unresolved)`, beside `setFrameLabel` (`ProductDepthCapture.swift:972`),
-    rewrites the draft frames of a group when it resolves late, then calls `persistDraft`.
-  - A `turnRelabel` event `{ group, psi, stills: [index] }` goes to JS.
-  - There is no rewrite after the manifest is written: those stills stay unresolved for the server.
-- **Segments and resume.**
-  - A new segment starts in `CHANGED` (the spike's `segment` source) and registers against the kept model.
-  - The model is held in product coordinates in memory, and per session only. A resumed capture starts a new model
-    from its first settled frames, anchored by the lock.
-  - With b6a9b73e8's `frontSource: "prior"` the lock front is the capture's front, so D's `psi` on a resume is in the
-    capture's frame. With `viewer`, D's first registration against an empty model cannot resolve, so the resumed
-    session's stills are unresolved until it does.
-  - Persisting the model in the draft is out of scope (§10).
-- **The server is unchanged.**
-  - The manifest keeps `captureMode: "both"`, so `mayBeUnresolved` → `fuseUnresolvedFrames`
-    (`packages/photo-model/src/fit/skeleton.ts:488`) remains the fallback for unresolved stills.
-  - `realTurn` (`skeleton.ts:332`) sees D's yaws (constant within a group, different across a turn) and fuses a real
-    turn.
-  - Verify with a synthetic manifest test (vitest, `packages/photo-model`) that a turn stamped this way fuses within
-    the existing tolerance.
+  - `frameT`, the segment and `turnGeneration`;
+  - the anchor.
+- **Output (S1).** Its own main-queue hop: `detectFinished(output, frameT, generation)`. It drops an output whose
+  generation is stale (as `visionFinished`, line 1848, does). Then it:
+  - puts `productTurn {state, psi, group, frameT}` into the signals next to `turn` (line 1691);
+  - turns `usedBox` (line 1273) by D's yaw and shift when it reports a yaw;
+  - confirms or moves provisional stills (§3);
+  - records `turnDetect` events: trigger, settled (ok, a, ov, viol, rival), resolved_late, segment start, blind gap.
+- **Reset (S1).** `clearTurn` (`ProductDepthCapture.swift:1284–1289`) also resets D: a new tap, "Doğru", "Yeniden ölç", a
+  re-lock, a mode change, a retry. A new anchor and a new group follow.
+- **The tracker with the flag on.** It gets no input (`input.turn` nil, line 1752; the still's `tracker.still`, line
+  346, is skipped). `turn.apply` and `turnAlignment` (lines 1854–1855) do not run.
+- **Stills in flight (S4).**
+  - At `stillArrived` (line 1141), the still's time, group and provisional stamp are noted.
+  - The record joins `frames` only in `stillWritten` (lines 1177, 1205–1206). Any resolution or move that arrived in
+    between is applied on that append.
+  - `setFrameTurn(index, …)` (new, beside `setFrameLabel`, line 972) rewrites a stored draft frame and calls
+    `persistDraft`. It sends `turnRelabel {group, psi | unresolved, stills}` to JS.
+  - Nothing is rewritten after the manifest.
+- **Server.** No code change. The vitest of §3 is added.
 
-## 4. JS (Part 2 of the flow-modes spec)
+## 5. JS (Part 3)
 
-- `parseSignals` reads `productTurn`, and `stillBox`/`liveAzimuthKnown` (`guidedController.ts:976`, `1029`) pose a
-  still against the lock turned by D's `psi` when `state` is `stable`. When it is not, the azimuth is unknown, so the
-  still counts for top and bottom only, and the AI's `front`/`back` may label it (Fix A: never left/right).
-- `walkLike` (line 837) and the `liveTurn` path (line 833) stop using the tracker yaw.
-- On `turnRelabel`, the named stills are re-posed with the group's `psi`, and `writeLabel` (line 996) runs. Earlier
-  epochs' rules (`earlierEpoch`, the resume `keepLabels` at line 953) are unchanged.
-- The vendor is never interrupted for an unresolved state (§10 of the flow-modes spec). The approved question
-  ("Ürünün yönü değişti. Ürünün önü ne tarafa bakıyor?") is a later, separate decision. This build does not show it.
-- **Fixed vs turnable**, inferred:
-  - No trigger in the capture means no turn has been seen: guidance stays as today's `both` line.
-  - The first resolved turn marks the product turnable, recorded as `turnable: true` in the recorder and the draft.
-  - The guidance may then prefer turn wording, but this build keeps today's lines (rule 22; §11 of the flow-modes spec
-    keeps tap-free asks for a later reading).
-  - A side never reached is dropped by the two-miss rule and filled (rule 40b).
-- `moved` (azimuth around the lock, flow-modes §3.1) stays for the guidance and the diagnostics. It is not turn
-  evidence.
-
-## 5. Flag and rollout
-
-- **The flag.** A start option `turnDetect: true`, sent only when `EXPO_PUBLIC_PRODUCT_TURN_DETECT=1` and the test stack
-  is on (the pattern of `diagnosticsOption`/`recordOption`, `guidedCapture.ts:143–147`). The default is off.
-- **Flag off:** today's tracker, under flow-modes Part 1's rule (no prior → no applied turn; a stood still for a
-  different side → unresolved).
-- **Flag on:** D is the only turn evidence. The recorder start event carries `turnDetect: true`. The diagnostics carry
-  per-frame milliseconds, registration milliseconds, the FIFO depth and drops, and the thermal state.
-- **Turning it on** is the owner's decision, after the §8 recordings have been replayed offline (§6) with 0
-  confident-wrong stills and 0 false turns.
+- **Poses (S5).** A still is posed from **its own stamp**, returned in the still's completion: `productYaw`,
+  `productShift`, `turnUnresolved`, `group`. The latest `productTurn` signal is not used for it.
+  - `stillBox`/`liveAzimuthKnown` (`guidedController.ts:976, 1029`) use D's state for the live pose.
+  - Without a yaw, the azimuth is unknown: the still counts for top and bottom only, and the AI may label front/back
+    (never left/right).
+- **Late relabels (S5).** `turnRelabel` re-poses and relabels the named stills (`writeLabel`, line 996), then calls
+  `countShots`. A request dropped (P1.4) on a still that a relabel now credits is taken back: `setDropped` is resent
+  without it.
+- **No interruption.** The question is not shown. Guidance keeps today's lines.
+- **Fixed vs turnable.** No trigger means no turn seen. The first resolved turn records `turnable: true` (recorder and
+  draft). The wording does not change (§9).
+- **The flag (S8).** The start option `turnDetect: true` is sent only with `EXPO_PUBLIC_PRODUCT_TURN_DETECT=1` and the
+  test stack. When off, the key is **absent**, not false (the pattern of `diagnosticsOption`/`recordOption`,
+  `guidedCapture.ts:143–153`).
+- **Flag off is today's behaviour at HEAD:** the tracker, plus b6a9b73e8's walk-mode rules. Flow-modes Part 1 is not at
+  HEAD; it is spec only. A jest test asserts strict snapshot equality of the controller's outputs, flag off versus HEAD,
+  on the existing replay fixtures.
 
 ## 6. Tests
 
-- **Python oracle (Linux, kept):**
-  - `spikes/oc14-turn/detect.py` `run_D` with `P0`, on branch `spike/oc-14-wp0`.
-  - It exports **shared vectors** as small JSON: per frame, the see-through share, the state and `psi`; per
-    registration, the best and rival hypotheses.
-  - Synthetic vectors (a rendered box-and-legs product: static walk, a 90° turn, a 180° turn of a near-symmetric box) are
-    committed under `apps/mobile/modules/capabilities/tests/fixtures/turn-detect/`, below 1 MB.
-  - Vectors from the owner's recordings stay in `~/work/` and are never committed.
-- **Swift host tests (Mac)**, `run-host-tests.sh productcapture`, a new `ProductCaptureTurnDetectTests.swift`:
-  - the free-space test, the mask gate, the voxel model and `icpYaw` against the synthetic vectors (yaw within 1°);
-  - the state machine on the synthetic sequences: no trigger on the static walk; 90° resolved; the symmetric 180° stays
-    unresolved, never wrong;
-  - the stamp rule: stable → `productYaw` relative to the epoch's reference, otherwise unresolved;
-  - `setFrameTurn` round trip in the draft;
-  - `turnGroup` stripped from the manifest.
-- **Recorded replay (Mac, by path, not committed)**, like `productreplay` (`KEYIF_PRODUCT_REPLAY`):
-  - `KEYIF_TURN_DETECT_REPLAY=<recording folder>` feeds the recorder frames (depth, conf, mask, transform, signals box)
-    to the Swift detector and compares with the oracle's vectors.
-  - Pass: the same trigger frames, `psi` within 2°, the same unresolved frames.
-  - Test 6 must find both turns, with errors under 10°. Test 7 must have 0 false turns.
-  - Size: the raw recordings are 176 MB (test 6) and 152 MB (test 7), and the spike's caches are 15 MB and 13.5 MB
-    (`out/test*.npz`). A trimmed fixture of the 4 key windows (about 100 frames) is about 10 MB. All of these are too big
-    for git, so they stay by path.
-- **jest (Linux):**
-  - `productTurn` parsing;
-  - stills posed by `psi`;
-  - `turnRelabel` re-poses and relabels;
-  - the flag off leaves today's behaviour;
-  - the controller replay (`objectCaptureRecordingRun`) on test 6/7 with a recorded or oracle-made `productTurn`
-    stream.
+- **Oracle v2 (Linux):** deterministic, with one extractor and mask path. It exports **shared vectors** (JSON):
+  - per frame: points checked, see-through share, `bad`, state, yaw;
+  - per registration: the hypotheses;
+  - RNG-free unit vectors for `consistency` and `icp_yaw` on synthetic clouds.
+- **Committed fixtures** (synthetic only, under 1 MB): a box-and-legs product walked statically, turned 90°, and a
+  near-symmetric box turned 180°.
+- **Parity (B4).** Swift and Python decisions (trigger, settle, accept, state) are compared only where the deciding value
+  lies at least 0.02 from its threshold. Closer frames are listed, not failed. Yaws agree within 1°.
+- **Swift host tests (Mac):**
+  - the extractor's clip and confidence;
+  - the hysteresis;
+  - the blind gap → `CHANGED`;
+  - resume → `UNRESOLVED`, with the group past the draft's highest;
+  - provisional → confirmed or moved;
+  - the stamps (yaw, shift, pivot);
+  - `setFrameTurn` and its strip;
+  - the stale generation dropped;
+  - `clearTurn` resets D.
+- **Recorded replay (Mac, by path)**, `KEYIF_TURN_DETECT_REPLAY=<folder>` through `productreplay`:
+  - test 6: both turns, with errors TBD-v2 (spike: 4° and 6°);
+  - test 7: no false turn;
+  - no confidently wrong still, mid-turn stills included.
+  - Fixtures: raw 176/152 MB, caches 15/13.5 MB, about 10 MB trimmed. All stay by path.
+- **jest:** `productTurn` parsing; a still posed from its own stamp; `turnRelabel` with `setDropped` reconciled; flag off
+  equals HEAD.
 
-## 7. Performance budget (measured on the device)
+## 7. Performance (S6, S10)
 
-- **Spike:**
-  - 16–23 ms per frame median on one Ryzen core;
-  - 0.3–0.4 s per registration;
-  - model ≤ 1 MB (12–30k voxels).
-- **Budget on the phone:**
-  - per frame: p95 ≤ 40 ms;
-  - registration: p95 ≤ 0.8 s;
-  - D's memory ≤ 4 MB;
-  - no change in ARKit frame delivery (the recorder's `droppedFrames` and the signal interval);
-  - FIFO drops ≤ 1 %.
-- **Measured** from the diagnostics on the owner's §8 recordings (p50/p95 per capture). A budget miss blocks turning
-  the flag on.
-- **Accelerate** for the projection and the minimum filter. A grid-hash nearest neighbour, as the turn grid does. No
-  Metal.
+- **Spike:** 16–23 ms per frame and 0.3–0.4 s per registration, on one Ryzen core.
+- **Memory (S6).** Orphan buffers are bounded: at most `orphanMax` frames (TBD-v2; the last `settle` are used for each
+  retry), not the whole history. The spike's unbounded `buf_o` is about 300 KB per frame, about 14 MB for a 24 s turn.
+  - The model is capped at 60k voxels.
+  - D's total budget is ≤ 4 MB.
+- **Budget:** per frame p95 ≤ 40 ms; registration p95 ≤ 0.8 s; FIFO drops ≤ 1 %; no change in ARKit frame delivery (the
+  recorder's `droppedFrames`, the signal interval) or in the Vision pass time.
+- **Measured** on the oldest LiDAR iPhone available (TBD with the owner) and on his current one. The diagnostics give
+  per-frame and registration times, the queue depth, `ProcessInfo.thermalState`, and the Vision time with D on vs off.
+  The `-O` host cost test sets a regression bound.
 
-## 8. Device recordings the owner makes (from the spike §5; flag on, recorder on, 2–3 min each)
+## 8. Device recordings and acceptance
+
+The owner makes these with the flag on and the recorder on, 2–3 min each:
 
 1. Hand turns of 30–45°, 90° and 180° with the camera standing, at least 3 per product.
 2. A turn made while stepping, in a narrow space.
-3. A slow 360° walk plus top views of a static product, in clutter (a drift check).
+3. A slow 360° walk plus top views, static, in clutter.
 4. A product pushed without turning, and one touched without turning.
-5. A near-symmetric product (square stool or table, box cabinet).
-6. A thin, black or glossy product, including a case where the mask bleeds onto the surroundings (missed-turn risk).
+5. A near-symmetric product.
+6. A thin, black or glossy product, including a case where the mask bleeds.
 7. A product under 40 cm.
 8. A resume that shows a seen side, and one that shows an unseen side.
 
+**Acceptance, per category:**
+- 0 confidently wrong stills, mid-turn included;
+- 0 false turns;
+- the unresolved rate reported.
+
+Categories 5–7 are expected to be unresolved, and must never be wrong. Turning the flag on is the owner's decision after
+that.
+
 ## 9. Wording
 
-None. With the flag on, the vendor sees today's lines. The approved §9 asks of the flow-modes spec keep their tap tail,
-and a tap-free version needs the owner's reading (flow-modes §11).
+None. The vendor sees today's lines. Tap-free turn asks are a later reading (flow-modes §11).
 
-## 10. Out of scope
+## 10. Parts
 
-- Persisting the model across sessions or in the draft.
-- Rewriting stills after the manifest.
-- The server's own resolution beyond `fuseUnresolvedFrames`.
-- Merging D with server pass A (spike §2, the next step).
-- The question as a last resort.
-- AI front/back settling a 180° tie.
-- Upload (WP6).
+1. Oracle v2, the pure `ProductCaptureTurnDetector`, and the host and replay tests.
+2. Native wiring behind the flag, and the server vitest.
+3. JS.
+
+Each part is reviewed on its own.
+
+**Out of scope:**
+- persisting the model across sessions;
+- rewriting after the manifest;
+- the question as a last resort;
+- AI front/back settling a 180° tie;
+- merging D with server pass A;
+- upload (WP6).
 
 ## 11. Open questions for the owner
 
-a. May the eight §8 recordings be made on his own products, with the recorder on (they stay on ai-server, never
-   committed)?
-b. The flag stays off until those replay clean. Is a test build with the flag on, for these recordings only, acceptable?
-c. When D marks a product turnable, should the guidance later switch to tap-free turn asks? That is a wording change
-   (the tail "sonra 'Yönü değiştirdim'e dokun" dropped), so it needs his reading.
+a. Make the eight §8 recordings on his own products (kept on ai-server, never committed)?
+b. A test build with the flag on, only for those recordings?
+c. Which is the oldest LiDAR iPhone available for the performance check?
+d. Later: tap-free turn asks for a product D marks turnable (a wording change for his reading).
