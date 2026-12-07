@@ -3,6 +3,8 @@ import { act, StrictMode, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router';
 import { I18nextProvider } from 'react-i18next';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { emptyScene } from '@keyif/scene-schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testI18n } from '../test-i18n';
 import { useAuthStore } from '../auth/auth.store';
@@ -14,6 +16,7 @@ import type { Recognition } from './useDictation';
 import type { ProductCard } from './chat.api';
 import { useEditorStore } from '../editor/editor.store';
 import { resetInteractionLog } from '../editor/ai-panel/interactionLog';
+import { useAlternativesStore } from '../editor/alternatives/alternatives.store';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock('maplibre-gl', () => {
@@ -164,7 +167,71 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   useAuthStore.setState({ accessToken: null, principal: null });
+});
+
+describe('Assistant layout request cards', () => {
+  const designId = '019a1122-1234-7123-8123-123456789abc';
+  const request = {
+    requestId: '019a1122-1234-7123-8123-abcdef012345', designId, baseVersion: 3,
+    scope: 'whole-room', requestText: 'Rearrange the room, but keep the sofa in place.', protectedItemIds: ['protected-sofa'],
+  };
+  const alternativeCalls = () => fetcher.mock.calls.filter(([url]) => String(url).includes('/ai/layout-alternatives'));
+  const mountWithEditor = async () => {
+    useAlternativesStore.getState().reset();
+    useEditorStore.setState({ designId, scene: emptyScene('room'), version: 3, dirty: false, readOnly: false, roomSavePending: false, aiPhase: 'idle' });
+    await mount(<QueryClientProvider client={new QueryClient()}><Assistant designId={designId} /></QueryClientProvider>);
+  };
+  it('waits for a completed server turn and an explicit scope click, then sends the issued request only', async () => {
+    vi.stubEnv('DEV', true); vi.stubEnv('VITE_DESIGN_ALTERNATIVES_DEV', 'on');
+    const previousFetch = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => String(url).includes('/ai/layout-alternatives')
+      ? new Response(JSON.stringify({ statusCode: 404, code: 'ALT_CHAT_REQUEST_NOT_FOUND' }), { status: 404 })
+      : previousFetch(url, init));
+    await mountWithEditor();
+    await typeDraft(request.requestText);
+    await clickLabel('Send');
+    await emit('layout_alternatives_request', request);
+    expect(container.querySelector('[data-testid="alt-chat-confirm"]')).toBeNull();
+    await emit('done', { messageId: request.requestId }, true);
+    expect(container.querySelector('[data-testid="alt-chat-request-text"]')?.textContent).toBe(request.requestText);
+    expect(container.querySelector('[data-testid="alt-chat-protected"]')?.textContent).toContain('protected-sofa');
+    expect(alternativeCalls()).toHaveLength(0);
+    await click('Confirm scope and generate');
+    const [url, sent] = alternativeCalls()[0]!;
+    expect(String(url)).toBe(`/api/v1/designs/${designId}/ai/layout-alternatives`);
+    expect(sent?.method).toBe('POST');
+    expect(JSON.parse(String(sent?.body))).toEqual({ chatRequestId: request.requestId, confirmedScope: 'whole-room' });
+    expect(container.textContent).toContain('layout request is unavailable');
+  });
+
+  it.each(['production build', 'gate off', 'wrong design', 'wrong message', 'incomplete turn', 'unresolved scope'] as const)('exposes no authorization for %s', async (caseName) => {
+    vi.stubEnv('DEV', caseName !== 'production build'); vi.stubEnv('VITE_DESIGN_ALTERNATIVES_DEV', caseName === 'gate off' ? 'off' : 'on');
+    await mountWithEditor();
+    await typeDraft('Rearrange the room.'); await clickLabel('Send');
+    if (caseName === 'unresolved scope') await emit('delta', { text: 'Which items should stay in place?' });
+    else await emit('layout_alternatives_request', caseName === 'wrong design' ? { ...request, designId: request.requestId } : request);
+    if (caseName === 'incomplete turn') await emit('error', { code: 'CHAT_FAILED' }, true);
+    else await emit('done', { messageId: caseName === 'wrong message' ? designId : request.requestId }, true);
+    expect(container.querySelector('[data-testid="alt-panel"]')).toBeNull();
+    expect(alternativeCalls()).toHaveLength(0);
+  });
+
+  it('restores an owned history card without authorizing generation', async () => {
+    vi.stubEnv('DEV', true); vi.stubEnv('VITE_DESIGN_ALTERNATIVES_DEV', 'on');
+    writeChatResume('u1', designId, { conversationId: 'c1' });
+    const previousFetch = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => String(url).endsWith('/conversations/c1')
+      ? json({ messages: [
+        { id: request.requestId, role: 'assistant', text: 'Confirm the scope.', products: [], layoutAlternativesRequest: request },
+        { id: designId, role: 'assistant', text: 'An unrelated answer.', products: [], layoutAlternativesRequest: request },
+      ] })
+      : previousFetch(url, init));
+    await mountWithEditor();
+    expect(container.querySelectorAll('[data-testid="alt-chat-confirm"]')).toHaveLength(1);
+    expect(alternativeCalls()).toHaveLength(0);
+  });
 });
 
 describe('Assistant', () => {

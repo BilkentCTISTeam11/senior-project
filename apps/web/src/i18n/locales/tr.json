@@ -6329,6 +6329,28 @@
       "preset": "Ön ayar",
       "profile": "Profil örneği",
       "profileNone": "Profil yok",
+      "chat": {
+        "title": "Yerleşim alternatifleri",
+        "request": "İsteğiniz",
+        "scope": "Tüm odadaki mobilya yerleşimi. Korunan eşyaların konumu, ürünler ve yüzey kaplamaları aynı kalır.",
+        "protected_one": "{{count}} korunan öğe yerinde kalacak",
+        "protected_other": "{{count}} korunan öğe yerinde kalacak",
+        "protected_zero": "Korunacak öğe belirtilmedi",
+        "balance": {
+          "symmetric": "Bu istekteki simetri tercihini kullan",
+          "asymmetric": "Bu istekteki asimetri tercihini kullan"
+        },
+        "pendingConsent": "Yerleşim kapsamını onaylamanız bekleniyor.",
+        "confirm": "Kapsamı onayla ve alternatifleri üret",
+        "showCurrent": "Mevcut yerleşimi göster",
+        "readPrevious": "Önceki incelemeyi kontrol et",
+        "checking": "Kaydedilen inceleme kontrol ediliyor…",
+        "preference": "Bu istekteki tercihle uyumlu. Ölçülmüş bir iyileşme yok.",
+        "rejected": "Alternatifler reddedildi. Mevcut yerleşim korunuyor.",
+        "stale": "Tasarım değişti. Bu sohbette yeni alternatifler isteyin.",
+        "closed": "Bu inceleme kapatıldı. Bu sohbette yeni alternatifler isteyin.",
+        "editorUnavailable": "Yerleşim alternatiflerini incelemek için editördeki açık işlemi tamamlayın."
+      },
       "presets": {
         "free": "Serbest: her eşya taşınabilir",
         "protect-seating": "Oturma grubunu koru",
@@ -6414,6 +6436,8 @@
         "ALT_APPLY_BLOCKED": "Yerleşim kuralları incelenirken uygulama engelli.",
         "ALT_NOT_ACCEPTED": "Yalnızca uygulanmış bir öneri geri alınabilir.",
         "ALT_NOTHING_TO_ARRANGE": "Bu ön ayarla yeniden düzenlenebilecek bir şey yok.",
+        "ALT_CHAT_REQUEST_NOT_FOUND": "Bu yerleşim isteği artık kullanılamıyor. Bu tasarım için yeniden alternatif isteyin.",
+        "ALT_CHAT_CONFIRMATION_MISMATCH": "Bu isteğin farklı bir tercihle hazırlanmış bir incelemesi var. Tercihi değiştirmek için yeni alternatifler isteyin.",
         "ALT_GENERATION_FAILED": "Alternatifler üretilemedi.",
         "ALT_TOO_LARGE": "Öneri saklanamayacak kadar büyük.",
         "VALIDATION_FAILED": "Bilinmeyen ön ayar veya profil.",

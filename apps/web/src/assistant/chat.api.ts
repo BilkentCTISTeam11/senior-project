@@ -2,6 +2,7 @@ import { useAuthStore } from '../auth/auth.store';
 import { api, ApiError } from '../api/client';
 import { purgeAllResume } from '../editor/ai/aiResume';
 import type { CanonicalClause, PlanProposalWire } from '../editor/ai/ai.types';
+import type { LayoutAlternativesRequest } from '../editor/alternatives/alternatives.types';
 
 export type ChatMode = 'auto' | 'fast' | 'balanced' | 'strong';
 export interface ProductCard {
@@ -26,6 +27,7 @@ export interface ChatMessage {
   tier?: string;
   map?: StoreMap;
   placement?: Placement;
+  layoutAlternativesRequest?: LayoutAlternativesRequest;
   fit?: Fit;
   budget?: BudgetSplit;
   inquiries?: InquiryDraft[];

@@ -24,7 +24,7 @@ export class LayoutAlternativesController {
   @HttpCode(200)
   @UseGuards(AiUserThrottlerGuard)
   @Throttle({ default: { limit: 6, ttl: 60_000 } })
-  @ApiOperation({ summary: 'DEV: generate verified, materialized layout alternatives for an allowlisted preset (no model call, no allowance)' })
+  @ApiOperation({ summary: 'DEV: generate verified alternatives from a confirmed chat request or an allowlisted preset' })
   create(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateLayoutAlternativesDto) {
     return this.service.create(user.id, id, dto);
   }

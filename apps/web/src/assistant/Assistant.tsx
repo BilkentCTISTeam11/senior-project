@@ -46,6 +46,9 @@ import { useDictation } from './useDictation';
 import { saveOpenDesignBeforeChat } from './saveBeforeChat';
 import { buildInteractionContext, cardMoveOf, markProposed } from '../editor/ai-panel/interactionLog';
 import { cardKey } from '../editor/ai-panel/ai-panel.store';
+import { alternativesEnabled } from '../editor/alternatives/alternatives.api';
+import { DesignAlternativesPanel } from '../editor/alternatives/DesignAlternativesPanel';
+import { layoutAlternativesRequestSchema } from '../editor/alternatives/alternatives.types';
 
 const upgradeDetailsSchema = z.object({
   currentPlan: z
@@ -62,6 +65,12 @@ type UpgradeDetails = z.infer<typeof upgradeDetailsSchema>;
 function upgradeDetails(data: unknown): UpgradeDetails {
   const parsed = upgradeDetailsSchema.safeParse(data);
   return parsed.success ? parsed.data : {};
+}
+
+function alternativesRequestFor(value: unknown, designId?: string): ChatMessage['layoutAlternativesRequest'] {
+  if (!designId || !alternativesEnabled()) return undefined;
+  const request = layoutAlternativesRequestSchema.safeParse(value);
+  return request.success && request.data.designId === designId ? request.data : undefined;
 }
 const modes: ChatMode[] = ['auto', 'fast', 'balanced', 'strong'];
 const toolNames: readonly string[] = CHAT_TOOL_NAMES;
@@ -252,7 +261,11 @@ function AssistantSession({
       const data = await chatJson<{ messages: ChatMessage[] }>(`/conversations/${encodeURIComponent(id)}`, signal);
       if (signal.aborted) return;
       rememberConversation(id);
-      setMessages(data.messages);
+      setMessages(data.messages.map((row) => {
+        if (!row.layoutAlternativesRequest) return row;
+        const request = row.role === 'assistant' ? alternativesRequestFor(row.layoutAlternativesRequest, designId) : undefined;
+        return { ...row, layoutAlternativesRequest: request?.requestId === row.id ? request : undefined };
+      }));
       if (activate) panel?.onChat();
     } catch (failure) {
       if (signal.aborted) return;
@@ -463,6 +476,7 @@ function AssistantSession({
       clearPhoto();
     }
     let terminal = false;
+    let layoutAlternativesRequest: ChatMessage['layoutAlternativesRequest'];
     const update = (fn: (row: ChatMessage) => ChatMessage) => {
       if (!run.signal.aborted)
         setMessages((old) => old.map((row) => (row.id === assistantId ? fn(row) : row)));
@@ -531,6 +545,8 @@ function AssistantSession({
           const move = placement?.kind === 'rearrange' ? cardMoveOf(placement) : null;
           if (move) markProposed(cardKey(assistantId), move);
         }
+        if (name === 'layout_alternatives_request' && authenticated)
+          layoutAlternativesRequest = alternativesRequestFor(data, designId);
         if (name === 'inquiry' && authenticated) {
           const inquiry = parseInquiry(data);
           if (inquiry) update((row) => ({ ...row, inquiries: [...(row.inquiries ?? []), inquiry].slice(0, 3) }));
@@ -565,7 +581,8 @@ function AssistantSession({
           setTools((old) => ({ ...old, [data.name as string]: String(data.status) }));
         }
         if (name === 'notice' && typeof data.code === 'string') {
-          if (data.code === 'reset_text')
+          if (data.code === 'reset_text') {
+            layoutAlternativesRequest = undefined;
             update((row) => ({
               ...row,
               text: '',
@@ -576,7 +593,7 @@ function AssistantSession({
               inquiries: undefined,
               modular: undefined,
             }));
-          else if (['tier_capped', 'refusal', 'max_tokens'].includes(data.code))
+          } else if (['tier_capped', 'refusal', 'max_tokens'].includes(data.code))
             setNotice(data.code);
           if (data.code === 'max_tokens') update((row) => ({ ...row, truncated: true }));
         }
@@ -612,6 +629,8 @@ function AssistantSession({
         }
         if (name === 'done') {
           terminal = true;
+          const request = layoutAlternativesRequest;
+          if (request?.requestId === data.messageId) update((row) => ({ ...row, layoutAlternativesRequest: request }));
           // Transport may stay open after done; Stop must not interrupt a completed turn.
           turnRow.current = null;
         }
@@ -909,6 +928,9 @@ function AssistantSession({
                     </p>
                   )}
                   <DesignCards message={row} onPlacementConfirmed={onPlacementConfirmed} />
+                  {authenticated && row.layoutAlternativesRequest && panel?.active !== false && panel?.view !== 'home' && (
+                    <DesignAlternativesPanel request={row.layoutAlternativesRequest} turnPending={busy} />
+                  )}
                   <CommerceCards message={row} />
                   {row.map && <StoreMiniMap map={row.map} />}
                   {row.products.length > 0 && (

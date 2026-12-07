@@ -1,6 +1,7 @@
 # deps / build
 node_modules/
 dist/
+/apps/api/.s51-dist/
 build/
 .turbo/
 *.tsbuildinfo

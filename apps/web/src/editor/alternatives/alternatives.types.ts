@@ -1,4 +1,5 @@
 import type { SceneDocument } from '@keyif/scene-schema';
+import { z } from 'zod';
 
 /** S4.5 Phase C (development only): the wire shapes of `/designs/:id/ai/layout-alternatives` (read from the API service, never invented client-side). */
 export type AltPreset = 'free' | 'protect-seating' | 'scope-living';
@@ -6,6 +7,21 @@ export type AltProfile = 'fixture-symmetric' | 'fixture-asymmetric';
 export const ALT_PRESETS: readonly AltPreset[] = ['free', 'protect-seating', 'scope-living'];
 export const ALT_PROFILES: readonly AltProfile[] = ['fixture-symmetric', 'fixture-asymmetric'];
 export const MAX_ALTERNATIVES = 3;
+
+export const layoutAlternativesRequestSchema = z.object({
+  requestId: z.uuid(),
+  designId: z.uuid(),
+  baseVersion: z.number().int().nonnegative(),
+  scope: z.literal('whole-room'),
+  requestText: z.string().min(1).max(4000),
+  protectedItemIds: z.array(z.string().min(1).max(128)).max(64),
+  preferences: z.object({ balance: z.enum(['symmetric', 'asymmetric']) }).optional(),
+});
+export type LayoutAlternativesRequest = z.infer<typeof layoutAlternativesRequestSchema>;
+export type AltCreateBody = { preset: AltPreset; profile?: AltProfile } | {
+  chatRequestId: string; confirmedScope: LayoutAlternativesRequest['scope'];
+  confirmedBalance?: NonNullable<LayoutAlternativesRequest['preferences']>['balance'];
+};
 
 export type AltKind = 'objective_improvement' | 'preference_recommendation' | 'no_measured_gain';
 export interface AltCheck { id: string; outcome: 'pass' | 'fail' | 'unmeasurable' | 'contradictory'; itemIds: string[] }

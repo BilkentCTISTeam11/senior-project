@@ -10,12 +10,16 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { DesignsService } from '../../rooms/designs.service';
 import { sceneDigestOf } from '../propose/action-plan';
 import { canonicalJson } from '../propose/input-hash';
+import { textOfStoredContent } from '../propose/user-turn';
+import { buildLayoutRequest, chatLayoutProfile, resolveLayoutRequest, storedLayoutRequestOf, type LayoutBalance, type LayoutRequestIntent } from '../chat/layout-alternatives-request';
+import type { InteractionContext } from '../propose/interaction-context';
 import { unreachableOpeningIdsOf } from '../propose/plan-proposal';
 import { finalPhysicalSafetyGate, finalSaveGate } from '../propose/save-gate';
 import type { PooledLayoutRunner } from '../propose/solver-runner';
 import { LAYOUT_ALTERNATIVES_POLICY } from './layout-alternatives.verify-task';
 import { LAYOUT_ALTERNATIVES_APPLY_GATE, LAYOUT_ALTERNATIVES_RUNNER, type AlternativesApplyGate } from './layout-alternatives.gate';
-import { isLayoutPresetId, isLayoutProfileId, LAYOUT_PRESETS, layoutProfile, type LayoutPresetId, type LayoutProfileId } from './layout-alternatives.presets';
+import { chatLayoutConstraints, isLayoutPresetId, isLayoutProfileId, LAYOUT_PRESETS, layoutProfile } from './layout-alternatives.presets';
+import { z } from 'zod';
 
 /** The retention and size bounds of the dev table. */
 export const LAYOUT_PROPOSAL_KEEP_DECIDED = 5;
@@ -23,6 +27,11 @@ export const LAYOUT_PROPOSAL_MAX_BYTES = 2_000_000;
 /** What the service needs of a runner: a PooledLayoutRunner (the dedicated alternatives pool in the module). */
 export type AlternativesRunner = Pick<PooledLayoutRunner, 'workers' | 'alternatives' | 'verify'>;
 const sha256 = (value: unknown): string => createHash('sha256').update(canonicalJson(value)).digest('hex');
+const chatRequestCutoff = () => new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+const chatRequestInput = z.strictObject({
+  chatRequestId: z.string().uuid(), confirmedScope: z.literal('whole-room'), confirmedBalance: z.enum(['symmetric', 'asymmetric']).optional(),
+});
+const presetInput = z.strictObject({ preset: z.string(), profile: z.string().optional() });
 const err = (status: 404 | 409 | 422 | 503, code: string, message: string, details?: unknown): HttpException => {
   const body = { code, message, ...(details !== undefined ? { details } : {}) };
   return status === 404 ? new NotFoundException(body) : status === 409 ? new ConflictException(body) : status === 503 ? new ServiceUnavailableException(body) : new UnprocessableEntityException(body);
@@ -89,18 +98,94 @@ export class LayoutAlternativesService {
     if (this.runner.workers < 1) throw err(503, 'ALT_POOL_REQUIRED', 'Layout alternatives need a solver worker pool (AI_SOLVER_WORKERS >= 1).');
   }
 
-  async create(userId: string, designId: string, dto: { preset: string; profile?: string }): Promise<LayoutAlternativesView> {
+  private async sourceMessage(userId: string, conversationId: string, messageId: string) {
+    return this.prisma.aiChatMessage.findFirst({
+      where: { id: messageId, conversationId, role: 'user', createdAt: { gte: chatRequestCutoff() }, conversation: { userId, deletedAt: null } },
+      select: { content: true, createdAt: true },
+    });
+  }
+
+  /** The candidate scope and profile claims from the model are evidence for review, not authority. */
+  async prepareChatRequest(userId: string, designId: string, source: { conversationId: string; messageId: string },
+    intent: LayoutRequestIntent, interaction?: InteractionContext) {
+    const message = await this.sourceMessage(userId, source.conversationId, source.messageId);
+    if (!message || intent.scope !== 'whole-room' || intent.unsupported.length) return;
+    const requestText = textOfStoredContent(message.content);
+    const design = await this.designs.owned(userId, designId);
+    const selectedItemIds = [...new Set(interaction?.selectedItemIds ?? [])].sort();
+    if (selectedItemIds.length && (interaction?.designId !== design.id || interaction.designVersion !== design.version)) return;
+    const ctx = await this.context(design);
+    const protectedItemIds = resolveLayoutRequest(intent, requestText, ctx.room, ctx.scene, ctx.products, selectedItemIds);
+    if (!protectedItemIds || !chatLayoutConstraints({ ...ctx, baseVersion: design.version }, protectedItemIds).movable.length) return;
+    return buildLayoutRequest({
+      designId, baseVersion: design.version, baselineDigest: sceneDigestOf(design.scene as SceneDocument),
+      userMessageId: source.messageId, requestText, intent, selectedItemIds, protectedItemIds,
+    });
+  }
+
+  private assertChatRevision(design: Pick<Design, 'version' | 'scene'>, request: { baseVersion: number; baselineDigest: string }) {
+    if (design.version !== request.baseVersion || sceneDigestOf(design.scene as SceneDocument) !== request.baselineDigest) {
+      throw err(409, 'ALT_STALE', 'The design changed after this chat request. Ask for alternatives again in the current design.',
+        { baseVersion: request.baseVersion, currentVersion: design.version });
+    }
+  }
+
+  private async chatAuthorization(userId: string, design: Design, ctx: Awaited<ReturnType<LayoutAlternativesService['context']>>,
+    requestId: string, confirmedBalance?: LayoutBalance) {
+    const missing = () => err(404, 'ALT_CHAT_REQUEST_NOT_FOUND', 'This chat request is unavailable. Ask for alternatives again in the current design.');
+    const row = await this.prisma.aiChatMessage.findFirst({
+      where: { id: requestId, role: 'assistant', truncated: false, createdAt: { gte: chatRequestCutoff() }, conversation: { userId, deletedAt: null } },
+      select: { conversationId: true, content: true, createdAt: true },
+    });
+    const request = row && storedLayoutRequestOf(row.content);
+    if (!row || !request || request.designId !== design.id) throw missing();
+    this.assertChatRevision(design, request);
+    const message = await this.sourceMessage(userId, row.conversationId, request.userMessageId);
+    if (!message || message.createdAt > row.createdAt || textOfStoredContent(message.content) !== request.requestText) throw missing();
+    const protectedIds = resolveLayoutRequest(request.intent, request.requestText, ctx.room, ctx.scene, ctx.products, request.selectedItemIds);
+    if (!protectedIds || sha256(protectedIds) !== sha256(request.protectedItemIds)) {
+      throw err(409, 'ALT_STALE', 'Protected items or preferences no longer match this chat request. Ask for alternatives again.');
+    }
+    if (confirmedBalance !== undefined && request.intent.preference?.balance !== confirmedBalance) {
+      throw err(409, 'ALT_CHAT_CONFIRMATION_MISMATCH', 'The preference does not match the chat request. Review the card and confirm again.');
+    }
+    return {
+      request, selection: chatLayoutConstraints({ ...ctx, baseVersion: design.version }, protectedIds),
+      profile: confirmedBalance ? chatLayoutProfile(userId, requestId, request, confirmedBalance, message.createdAt) : undefined,
+    };
+  }
+
+  async create(userId: string, designId: string, dto: { preset?: string; profile?: string; chatRequestId?: string; confirmedScope?: string; confirmedBalance?: LayoutBalance }): Promise<LayoutAlternativesView> {
     const started = Date.now();
     this.requirePool();
+    const body = Object.fromEntries(Object.entries(dto).filter(([, value]) => value !== undefined));
+    const chatInput = chatRequestInput.safeParse(body);
+    const manual = presetInput.safeParse(body);
+    const fixture = manual.success && isLayoutPresetId(manual.data.preset) && (manual.data.profile === undefined || isLayoutProfileId(manual.data.profile))
+      ? { preset: manual.data.preset, profile: isLayoutProfileId(manual.data.profile) ? manual.data.profile : undefined } : undefined;
+    if (!chatInput.success && !fixture) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Choose a preset or confirm an issued chat request.' });
     const design = await this.designs.owned(userId, designId);
-    if (!isLayoutPresetId(dto.preset) || (dto.profile !== undefined && !isLayoutProfileId(dto.profile))) {
-      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Unknown preset or profile.' });
-    }
-    const preset: LayoutPresetId = dto.preset;
     const ctx = await this.context(design);
-    const { constraints, movable } = LAYOUT_PRESETS[preset]({ baseVersion: design.version, scene: ctx.scene, products: ctx.products });
-    if (movable.length === 0) throw err(422, 'ALT_NOTHING_TO_ARRANGE', 'No item of this design can be rearranged with this preset.');
-    const loaded = layoutProfileOf(dto.profile as LayoutProfileId | undefined, userId);
+    const chatRequestId = chatInput.success ? chatInput.data.chatRequestId : undefined;
+    const confirmedBalance = chatInput.success ? chatInput.data.confirmedBalance : undefined;
+    const chat = chatRequestId ? await this.chatAuthorization(userId, design, ctx, chatRequestId, confirmedBalance) : undefined;
+    const preset = chat ? 'chat' : fixture!.preset;
+    const proposed = chat?.selection ?? LAYOUT_PRESETS[fixture!.preset]({ ...ctx, baseVersion: design.version });
+    const { constraints, movable } = proposed;
+    if (movable.length === 0) throw err(422, 'ALT_NOTHING_TO_ARRANGE', 'No eligible item can be rearranged in this scope.');
+    const loaded = chat ? chat.profile : fixture?.profile ? layoutProfile(fixture.profile, userId) : undefined;
+    const assertSameConfirmation = (previous: AiLayoutProposal) => {
+      if (sha256(previous.profileRef) !== sha256(loaded?.ref ?? null)) {
+        throw err(409, 'ALT_CHAT_CONFIRMATION_MISMATCH', 'This request already has a proposal with a different preference choice. Ask for alternatives again.');
+      }
+    };
+    if (chatRequestId) {
+      const previous = await this.prisma.aiLayoutProposal.findFirst({ where: { id: chatRequestId, userId, designId } });
+      if (previous) {
+        assertSameConfirmation(previous);
+        return this.view(previous);
+      }
+    }
     const loadMs = Date.now() - started;
 
     const input: LayoutAlternativesInput = {
@@ -121,19 +206,21 @@ export class LayoutAlternativesService {
     const candidates: StoredCandidates = { digest: sha256(list), list };
     const knowledgeJson = {
       pipelineStatus: result.status, knowledge: result.knowledge, missingEvidence: result.missingEvidence, rejected: result.rejected, diagnostics: result.diagnostics,
-      timings: result.timings, inline, constraintsHash: result.constraintsHash,
+      timings: result.timings, inline, constraintsHash: result.constraintsHash, ...(chatRequestId ? { chatRequestId, confirmedBalance: confirmedBalance ?? null } : {}),
     };
     const baselineScene = design.scene;
     const data = {
+      ...(chatRequestId ? { id: chatRequestId } : {}),
       userId, designId, baseVersion: design.version, baselineSceneDigest: sceneDigestOf(baselineScene as SceneDocument), baselineScene: baselineScene as Prisma.InputJsonValue, preset,
       constraintsJson: constraints as unknown as Prisma.InputJsonValue, constraintsDigest: sha256(constraints),
       ...(loaded ? { profileRef: loaded.ref as unknown as Prisma.InputJsonValue } : {}),
       knowledgeJson: knowledgeJson as unknown as Prisma.InputJsonValue, candidatesJson: candidates as unknown as Prisma.InputJsonValue,
       referenceJson: result.reference as unknown as Prisma.InputJsonValue, status: 'open',
     };
+    if (chat) this.assertChatRevision(await this.designs.owned(userId, designId), chat.request);
     // No alternative: nothing is stored and no earlier open proposal is superseded; the diagnostics come back with proposalId null.
     if (list.length === 0) {
-      return this.view({ id: null, createdAt: new Date(), decidedAt: null, acceptedCandidateId: null, acceptedVersion: null, acceptedSceneDigest: null, undoneVersion: null, profileRef: loaded?.ref ?? null, ...data } as never,
+      return this.view({ ...data, id: null, createdAt: new Date(), decidedAt: null, acceptedCandidateId: null, acceptedVersion: null, acceptedSceneDigest: null, undoneVersion: null, profileRef: loaded?.ref ?? null } as never,
         { loadMs, runMs, persistMs: 0, totalMs: Date.now() - started });
     }
     if (JSON.stringify(data).length > LAYOUT_PROPOSAL_MAX_BYTES) throw err(422, 'ALT_TOO_LARGE', 'The proposal is too large to store.');
@@ -141,6 +228,16 @@ export class LayoutAlternativesService {
     const row = await this.prisma.$transaction(async (tx) => {
       // serialises concurrent creates of one design, so at most one proposal stays open
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${designId}))`;
+      if (chatRequestId && chat) {
+        const current = await tx.design.findFirst({ where: { id: designId, userId, deletedAt: null }, select: { version: true, scene: true } });
+        if (!current) throw err(404, 'NOT_FOUND', 'Design not found.');
+        this.assertChatRevision(current, chat.request);
+        const previous = await tx.aiLayoutProposal.findFirst({ where: { id: chatRequestId, userId, designId } });
+        if (previous) {
+          assertSameConfirmation(previous);
+          return previous;
+        }
+      }
       await tx.aiLayoutProposal.updateMany({ where: { userId, designId, status: 'open' }, data: { status: 'superseded', decidedAt: new Date() } });
       const created = await tx.aiLayoutProposal.create({ data });
       // retention: keep the newest few decided rows of this user and design
@@ -189,9 +286,25 @@ export class LayoutAlternativesService {
     if (!candidate) throw err(404, 'NOT_FOUND', 'Alternative not found.');
     if (sceneDigestOf(candidate.scene) !== candidate.sceneDigest) throw tampered('scene');
 
-    // the trusted context is RECOMPUTED server-side from the preset id, the current design, catalogue and room; the stored constraints are never used
-    if (!isLayoutPresetId(row.preset)) throw tampered('preset');
-    const constraints = LAYOUT_PRESETS[row.preset]({ baseVersion: design.version, scene: ctx.scene, products: ctx.products }).constraints;
+    // Re-derive all authority from the current design and the preset or the issued chat request.
+    const { chatRequestId, confirmedBalance } = (row.knowledgeJson ?? {}) as Record<string, unknown>;
+    if ((row.preset === 'chat' || chatRequestId !== undefined) && (row.preset !== 'chat' || chatRequestId !== row.id)) throw tampered('chat-source');
+    if (row.preset !== 'chat') {
+      // A proposal with the ID of a sealed request cannot be reclassified as a fixture preset.
+      const source = await this.prisma.aiChatMessage.findFirst({
+        where: { id: row.id, role: 'assistant', conversation: { userId } }, select: { content: true },
+      });
+      if (source && storedLayoutRequestOf(source.content)) throw tampered('chat-source');
+    }
+    if (row.preset === 'chat' && confirmedBalance !== null && confirmedBalance !== 'symmetric' && confirmedBalance !== 'asymmetric') {
+      throw tampered('chat-profile');
+    }
+    const chat = row.preset === 'chat' ? await this.chatAuthorization(
+      userId, design, ctx, row.id, confirmedBalance === 'symmetric' || confirmedBalance === 'asymmetric' ? confirmedBalance : undefined,
+    ) : undefined;
+    if (chat && sha256(chat.profile?.ref ?? null) !== sha256(row.profileRef)) throw tampered('chat-profile');
+    if (!chat && !isLayoutPresetId(row.preset)) throw tampered('preset');
+    const constraints = chat ? chat.selection.constraints : LAYOUT_PRESETS[row.preset as keyof typeof LAYOUT_PRESETS]({ ...ctx, baseVersion: design.version }).constraints;
     if (sha256(constraints) !== row.constraintsDigest) throw err(409, 'ALT_STALE', 'The constraints of this proposal no longer match the current design.', { what: 'constraints' });
     if (constraintsHash(constraints) !== candidate.verification.constraintsHash) throw tampered('constraints-hash');
     const { result: report } = await this.runner.verify({
@@ -327,8 +440,6 @@ export class LayoutAlternativesService {
     };
   }
 }
-
-const layoutProfileOf = (id: LayoutProfileId | undefined, userId: string) => (id ? layoutProfile(id, userId) : undefined);
 
 const entryView = (e: { id: string; kind: 'floor' | 'circulation'; ruleId: string; unit: string; baseline?: number; candidate?: number }): AdvisoryEntryView =>
   ({ id: e.id, kind: e.kind, ruleId: e.ruleId, unit: e.unit, ...(e.baseline !== undefined ? { baseline: e.baseline } : {}), ...(e.candidate !== undefined ? { candidate: e.candidate } : {}) });

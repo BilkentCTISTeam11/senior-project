@@ -9,7 +9,8 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { SceneDocumentSchema } from '@keyif/scene-schema';
-import passwordModule from '../../../api/.s45-dist/auth/password.js';
+const buildDir = process.env.S51_SEED === '1' ? '.s51-dist' : '.s45-dist';
+const { default: passwordModule } = await import(`../../../api/${buildDir}/auth/password.js`);
 
 const out = process.argv[2];
 if (!out) throw Error('usage: s45-seed.mjs <out.json>');

@@ -1,5 +1,5 @@
 import type { ContentBlock, ImageBlockParam, MessageParam, ToolResultBlockParam } from '@anthropic-ai/sdk/resources/messages';
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { decodeComposeDraft } from '@keyif/scene-schema';
@@ -33,6 +33,11 @@ import { semanticCorrectionEnabled, SemanticCorrectionTurn, SemanticTurnBudget, 
 import { recoveryParentOf, type RecoverySink } from './recovery-turn';
 import { toolRecoveryEnabled } from '../propose/semantic-contract';
 import { assessCard, semanticSceneOf, SEMANTIC_CLARIFY, SEMANTIC_CLARIFY_EN, SEMANTIC_RETRY, TOOL_RETRY, unavailableSemanticCheck } from './semantic-chat';
+import { LayoutAlternativesService } from '../layout-alternatives/layout-alternatives.service';
+import {
+  isLayoutRequestBlock, layoutRequestCard, LAYOUT_REQUEST_PROMPT, LAYOUT_REQUEST_TOOL, LAYOUT_REQUEST_TOOL_DEFINITION, LAYOUT_REQUEST_TOOL_INPUT,
+  LAYOUT_SCOPE_CLARIFY, storedLayoutRequestOf, type LayoutAlternativesRequestCard, type StoredLayoutRequest,
+} from './layout-alternatives-request';
 
 import { completeToolHistory, DETAIL_ROW_LIMIT, fitHistory, FETCH_ROW_LIMIT, omittedNote, usableRows } from './history-window';
 
@@ -153,7 +158,7 @@ const designCardSchemas = {
 };
 /** A turn keeps every inquiry draft its tools prepared, up to this many. */
 const INQUIRY_CARD_LIMIT = 3;
-type DesignCards = { placement?: Placement; fit?: Fit; budget?: BudgetSplit; inquiries?: InquiryDraft[]; modular?: ModularConfiguration };
+type DesignCards = { placement?: Placement; fit?: Fit; budget?: BudgetSplit; inquiries?: InquiryDraft[]; modular?: ModularConfiguration; layoutAlternativesRequest?: LayoutAlternativesRequestCard };
 const ONE_CARD_HINT = 'Only one change card per turn. Tell the user this change will be prepared next, after they apply the current card.';
 /** A change card (the single placement slot) already exists in this turn. */
 /** S1.4 / S3.1: what the tool learns about the turn: the user's own message and the stored chat message it came from (`source`, read back by the server). */
@@ -221,6 +226,7 @@ export class ChatService {
     private readonly delegate: ChatDelegate,
     private readonly commerce: ChatCommerceTools,
     private readonly visual: ChatVisualSearch,
+    @Optional() private readonly layoutAlternatives?: LayoutAlternativesService,
   ) {}
 
   private configured() {
@@ -277,6 +283,10 @@ export class ChatService {
         const plan = issuedPlanCardOf(row.content, row.id);
         const source = plan?.planProposal.source;
         if (plan && source?.conversationId === id && source.messageId === userMessageId) designCards.placement = plan;
+        const layoutRequest = this.config.aiDesignAlternativesDev ? storedLayoutRequestOf(row.content) : undefined;
+        if (layoutRequest && layoutRequest.userMessageId === userMessageId && row.createdAt >= cutoff()) {
+          designCards.layoutAlternativesRequest = layoutRequestCard(row.id, layoutRequest);
+        }
       }
       if (terminalAssistant) userMessageId = undefined;
       // Intermediate tool-use prose does not establish action success. Keep cards pending until a terminal answer;
@@ -308,7 +318,7 @@ export class ChatService {
       const status = await this.credits.assertTurn(userId, dto.mode ?? 'auto');
       // Newest rows only; whole turns, with a crashed (unmatched tool_use) turn skipped instead of ending the conversation.
       const stored = (await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: FETCH_ROW_LIMIT })).reverse();
-      const history = usableRows(stored.map((row) => ({ ...row, content: blocks(row.content).filter((block) => !isPlanCardBlock(block)) })));
+      const history = usableRows(stored.map((row) => ({ ...row, content: blocks(row.content).filter((block) => !isPlanCardBlock(block) && !isLayoutRequestBlock(block)) })));
       await this.limits.assertUserMonthlyBudget(userId, reservation(this.config.chat.fast), status.monthlyCostCapMicroUsd);
       // Image decoding (sharp) is CPU work, so it only runs once the credit, history and budget checks have passed.
       const image = await prepareChatImage(dto.image, dto.imageConsent);
@@ -370,9 +380,13 @@ export class ChatService {
     let turnMap: StoreMap | undefined;
     const turnCards: DesignCards = {};
     let pendingPlanCard: ReturnType<typeof storePlanCard>;
+    let pendingLayoutRequest: StoredLayoutRequest | undefined;
+    let layoutClarification = false;
     // The semantic retry can retain the first rejected attempt for the corrected card's provenance.
     let rejectedPlanAttempt: PlanCardAttempt | undefined;
     const canUseOwnerTools = Boolean(ctx.userId && ctx.tier !== 'fast');
+    const layoutDev = Boolean(this.config.aiDesignAlternativesDev && canUseOwnerTools);
+    const canRequestLayout = Boolean(layoutDev && ctx.designId && ctx.source && this.layoutAlternatives && !ctx.image);
     // `verify`: the S3.2 semantic verifier runs (AI_SEMANTIC_CORRECTION). `recovery`: S3.3 tool-error recovery shares the same single retry (AI_TOOL_RECOVERY).
     const verifyOn = semanticCorrectionEnabled(), recoveryOn = toolRecoveryEnabled();
     const semantic = canUseOwnerTools && ctx.source && ctx.designId && (verifyOn || recoveryOn)
@@ -393,7 +407,8 @@ export class ChatService {
     const catalogueTools = this.tools.definitionsFor(canUseOwnerTools ? ctx.userId : undefined).filter((tool) => canUseOwnerTools || publicTools.has(tool.name));
     // Same condition as the design tools above: without them the prompt says design changes need Balanced mode (O7).
     const system = chatSystem(canUseOwnerTools);
-    const definitions = [...catalogueTools, ...(canUseOwnerTools ? this.commerce.definitions : []), ...(ctx.userId && ctx.image && !semantic ? [this.visual.definition] : []), ...(canDelegate ? [this.delegate.definition] : [])];
+    const definitions = [...catalogueTools, ...(canUseOwnerTools ? this.commerce.definitions : []), ...(ctx.userId && ctx.image && !semantic ? [this.visual.definition] : []), ...(canDelegate ? [this.delegate.definition] : []),
+      ...(canRequestLayout ? [LAYOUT_REQUEST_TOOL_DEFINITION] : [])];
     try { for (;;) {
       if (ctx.signal.aborted) throw new AiError('AI_ABORTED');
       // The cap is checked before the call: with the budget used up the model answers once more, without tools, from what it has.
@@ -423,6 +438,7 @@ export class ChatService {
             ...system,
             ...(note ? [{ type: 'text' as const, text: note }] : []),
             ...(ctx.designId ? [{ type: 'text' as const, text: `Verified open design context: ${ctx.designId}. Use this designId for design tools unless the user asks for another owned design.` }] : []),
+            ...(canRequestLayout ? [{ type: 'text' as const, text: LAYOUT_REQUEST_PROMPT }] : []),
             ...(wrapUp ? [{ type: 'text' as const, text: WRAP_UP_HINT }] : []),
             ...(correctionRound ? [{ type: 'text' as const, text: semantic?.turn.toolScope ? TOOL_RETRY : SEMANTIC_RETRY }] : []),
           ], messages: window.messages, tools: definitions, effort: ctx.tier === 'fast' || wrapUp ? 'low' : 'medium',
@@ -516,6 +532,19 @@ export class ChatService {
               output = { content: untrustedData({ error: 'RECOVERY_NO_RETRY', hint: 'The previous error is final for this turn. Do not call propose_rearrange again; explain it to the user in one short sentence or ask the ONE question the error names.' }), is_error: true };
             } else if (toolName === 'unknown') {
               output = { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
+            } else if (call.name === LAYOUT_REQUEST_TOOL) {
+              if (pendingLayoutRequest || pendingPlanCard || cardTaken(turnCards)) {
+                output = { content: untrustedData({ error: 'ONE_CARD_PER_TURN', hint: ONE_CARD_HINT }), is_error: true };
+              } else {
+                const intent = LAYOUT_REQUEST_TOOL_INPUT.safeParse(call.input);
+                if (canRequestLayout && intent.success) {
+                  pendingLayoutRequest = await this.layoutAlternatives!.prepareChatRequest(ctx.userId!, ctx.designId!, ctx.source!, intent.data, ctx.interaction);
+                }
+                layoutClarification = !pendingLayoutRequest;
+                output = pendingLayoutRequest
+                  ? { content: untrustedData({ kind: 'layout_confirmation_pending', hint: 'Tell the user to confirm the scope in the editor before generating alternatives. No layout has been generated.' }) }
+                  : { content: untrustedData({ error: 'LAYOUT_SCOPE_CLARIFICATION_REQUIRED', hint: LAYOUT_SCOPE_CLARIFY }), is_error: true };
+              }
             } else if (call.name === 'visual_search') {
               if (!ctx.userId || !ctx.image || visualSearched) {
                 output = { content: untrustedData({ error: 'IMAGE_REQUIRED' }), is_error: true };
@@ -532,7 +561,7 @@ export class ChatService {
                 delegated += 1;
                 output = await this.delegate.execute(call.input, { userId: ctx.userId, operationId: ctx.operationId, lease: ctx.lease, signal: ctx.signal });
               }
-            } else if (call.name.startsWith('propose_') && (pendingPlanCard || cardTaken(turnCards))) {
+            } else if (call.name.startsWith('propose_') && (pendingLayoutRequest || pendingPlanCard || cardTaken(turnCards))) {
               // Y1: one change card per turn. The first card stays; this call is not executed.
               output = { content: untrustedData({ error: 'ONE_CARD_PER_TURN', hint: ONE_CARD_HINT }), is_error: true };
             } else {
@@ -544,6 +573,12 @@ export class ChatService {
           } catch (error) {
             if (isFatalToolError(error)) fatalToolError = error;
             output = { content: untrustedData({ error: 'TOOL_FAILED' }), is_error: true };
+          }
+          if (layoutDev && output.placement?.kind === 'rearrange' && !output.placement.planProposal && !output.placement.moveItemIds?.length) {
+            // The legacy unscoped card must never bypass the new whole-room confirmation while the dev flow is on.
+            layoutClarification = true;
+            output = { content: untrustedData({ error: 'LAYOUT_SCOPE_CONFIRMATION_REQUIRED', hint: canRequestLayout
+              ? 'Use request_layout_alternatives for a whole-room request or ask which items should move.' : LAYOUT_SCOPE_CLARIFY }), is_error: true };
           }
           const placement = output.placement;
           const rearranged = placement?.kind === 'rearrange' ? placement : undefined;
@@ -636,6 +671,13 @@ export class ChatService {
       }
       if (correctionRound) { await clarify(); return; }
       if (calls.length) throw new ChatError('CHAT_FAILED');
+      if (layoutClarification && !pendingLayoutRequest && !pendingPlanCard && !cardTaken(turnCards)) {
+        const text = 'Tüm oda için mi alternatif istiyorsunuz? Hangi eşyaların yerinde kalması gerektiğini de belirtir misiniz?\n\nWould you like alternatives for the whole room? Please also tell me which items should stay in place.';
+        ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
+        ctx.emit({ event: 'delta', data: { text } });
+        const lastMessageId = await this.save(ctx, [{ type: 'text', text }], result, false);
+        await this.finish(ctx, lastMessageId); return;
+      }
       const text = textOf(result.message.content);
       if (!text.trim() && wrapUp) {
         ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
@@ -645,10 +687,11 @@ export class ChatService {
       }
       if (!text.trim()) throw new ChatError('CHAT_FAILED');
       if (!partial && text) ctx.emit({ event: 'delta', data: { text } });
-      const lastMessageId = await this.save(ctx, pendingPlanCard ? [...result.message.content, pendingPlanCard] : result.message.content, result, false);
+      const lastMessageId = await this.save(ctx, pendingPlanCard ? [...result.message.content, pendingPlanCard] : result.message.content, result, false, 'assistant', pendingLayoutRequest);
       ctx.emit({ event: 'products', data: { items: referencedProducts(text, products.values()) } });
       const placement = pendingPlanCard ? issuedPlanCardOf([pendingPlanCard], lastMessageId) : turnCards.placement;
       if (placement) ctx.emit({ event: 'placement', data: placement });
+      if (pendingLayoutRequest) ctx.emit({ event: 'layout_alternatives_request', data: layoutRequestCard(lastMessageId, pendingLayoutRequest) });
       if (turnCards.fit) ctx.emit({ event: 'fit', data: turnCards.fit });
       if (turnCards.budget) ctx.emit({ event: 'budget', data: turnCards.budget });
       for (const inquiry of turnCards.inquiries ?? []) ctx.emit({ event: 'inquiry', data: inquiry });
@@ -667,7 +710,7 @@ export class ChatService {
     }
   }
 
-  private async save(ctx: { conversationId?: string; tier: ChatTier; model: string; operationId: string }, content: unknown, result: AiChatResult | undefined, truncated: boolean, role = 'assistant') {
+  private async save(ctx: { conversationId?: string; tier: ChatTier; model: string; operationId: string }, content: unknown, result: AiChatResult | undefined, truncated: boolean, role = 'assistant', layoutRequest?: StoredLayoutRequest) {
     if (!ctx.conversationId) return randomUUID();
     let measured = result;
     if (!measured && role === 'assistant') {
@@ -678,8 +721,10 @@ export class ChatService {
         if (last) measured = { usage: { inputTokens: last.inputTokens ?? 0, outputTokens: last.outputTokens ?? 0, cacheReadTokens: last.cacheReadTokens ?? 0, cacheWriteTokens: last.cacheWriteTokens ?? 0 }, costMicroUsd: last.costMicroUsd ?? 0n } as AiChatResult;
       } catch { /* Keep the partial text even when ledger inspection is unavailable. */ }
     }
+    const cleanContent = Array.isArray(content) ? content.filter((block) => !isLayoutRequestBlock(block)) : content;
+    const sealedContent = layoutRequest && Array.isArray(cleanContent) ? [...cleanContent, layoutRequest] : cleanContent;
     const row = await this.prisma.aiChatMessage.create({ data: {
-      conversationId: ctx.conversationId, role, content: json(content), tier: ctx.tier, model: ctx.model, truncated,
+      conversationId: ctx.conversationId, role, content: json(sealedContent), tier: ctx.tier, model: ctx.model, truncated,
       inputTokens: measured?.usage.inputTokens ?? 0, outputTokens: measured?.usage.outputTokens ?? 0,
       cacheReadTokens: measured?.usage.cacheReadTokens ?? 0, cacheWriteTokens: measured?.usage.cacheWriteTokens ?? 0,
       costMicroUsd: measured?.costMicroUsd ?? 0n,

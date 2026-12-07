@@ -1,6 +1,6 @@
 import { api, isApiError } from '../../api/client';
 import type { SceneDocument } from '@keyif/scene-schema';
-import type { AltApproveResult, AltCandidate, AltPreset, AltProfile, AltUndoResult, AltView } from './alternatives.types';
+import type { AltApproveResult, AltCandidate, AltCreateBody, AltUndoResult, AltView } from './alternatives.types';
 
 /**
  * S4.5 Phase C: development only. Off unless this is a dev build AND VITE_DESIGN_ALTERNATIVES_DEV=on. Read at call time (not module load) so a
@@ -9,7 +9,8 @@ import type { AltApproveResult, AltCandidate, AltPreset, AltProfile, AltUndoResu
 export const alternativesEnabled = (): boolean => import.meta.env.DEV === true && import.meta.env.VITE_DESIGN_ALTERNATIVES_DEV === 'on';
 
 const base = (designId: string) => `/designs/${designId}/ai/layout-alternatives`;
-export const createAlternatives = (designId: string, body: { preset: AltPreset; profile?: AltProfile }) => api<AltView>(base(designId), { method: 'POST', body });
+export const createAlternatives = (designId: string, body: AltCreateBody) => api<AltView>(base(designId), { method: 'POST', body });
+export const readAlternatives = (designId: string, proposalId: string) => api<AltView>(`${base(designId)}/${proposalId}`);
 export const approveAlternative = (designId: string, proposalId: string, candidateId: string) =>
   api<AltApproveResult>(`${base(designId)}/${proposalId}/approve`, { method: 'POST', body: { candidateId } });
 export const rejectAlternatives = (designId: string, proposalId: string) => api<{ proposalId: string; status: 'rejected' }>(`${base(designId)}/${proposalId}/reject`, { method: 'POST', body: {} });
@@ -18,7 +19,8 @@ export const undoAlternative = (designId: string, proposalId: string) => api<Alt
 /** Every server code of these routes has an EN and TR text under `editor.alternatives.errors.<key>`; anything else is `UNKNOWN`. */
 export const ALT_ERROR_CODES = [
   'ALT_STALE', 'ALT_TAMPERED', 'ALT_UNSAFE', 'ALT_UNDO_STALE', 'ALT_UNDO_BLOCKED', 'ALT_POOL_REQUIRED', 'ALT_NOT_OPEN', 'ALT_APPLY_BLOCKED',
-  'ALT_NOT_ACCEPTED', 'ALT_NOTHING_TO_ARRANGE', 'ALT_GENERATION_FAILED', 'ALT_TOO_LARGE', 'VALIDATION_FAILED', 'NOT_FOUND', 'FLAG_OFF', 'RATE_LIMITED', 'NETWORK', 'DIRTY',
+  'ALT_NOT_ACCEPTED', 'ALT_NOTHING_TO_ARRANGE', 'ALT_GENERATION_FAILED', 'ALT_TOO_LARGE', 'ALT_CHAT_REQUEST_NOT_FOUND', 'ALT_CHAT_CONFIRMATION_MISMATCH',
+  'VALIDATION_FAILED', 'NOT_FOUND', 'FLAG_OFF', 'RATE_LIMITED', 'NETWORK', 'DIRTY',
 ] as const;
 export type AltErrorKey = (typeof ALT_ERROR_CODES)[number] | 'UNKNOWN';
 

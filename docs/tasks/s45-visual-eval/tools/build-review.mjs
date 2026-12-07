@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DOC = join(HERE, '..');
-const VE = '/tmp/renoda-s4-5/visual-eval';
+const VE = process.env.VISUAL_EVAL_OUT ?? '/tmp/renoda-s4-5/visual-eval';
+const v2 = process.env.VISUAL_EVAL_CATALOGUE === 's51';
+if (v2 && !process.env.VISUAL_EVAL_OUT) throw new Error('Use a new output directory for the catalogue render');
+const rendering = v2 ? 'S5.1 catalogue proxies v2' : 'S4.5 boxes v1';
 const pairs = JSON.parse(readFileSync(join(DOC, 'pairs.json'), 'utf8'));
 const shas = JSON.parse(readFileSync(join(DOC, 'scene-shas.json'), 'utf8'));
 const form = JSON.parse(readFileSync(join(DOC, 'rating-form.json'), 'utf8'));
@@ -20,7 +23,7 @@ const items = pairs.pairs.map((p) => {
     images: p.kind === 'single' ? { L: img('L') } : { L: img('L'), R: img('R') },
     sceneSha: p.kind === 'single' ? { L: s.left.sceneSha } : { L: s.left.sceneSha, R: s.right.sceneSha } };
 });
-const manifest = { schemaVersion: 1, source: 'pairs.json (stripped)', pairsJsonSha256: shas.pairsJsonSha256, count: items.length, items };
+const manifest = { schemaVersion: 1, source: 'pairs.json (stripped)', pairsJsonSha256: shas.pairsJsonSha256, count: items.length, ...(v2 ? { rendering } : {}), items };
 writeFileSync(join(VE, 'manifest.json'), JSON.stringify(manifest, null, 2));
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -35,11 +38,11 @@ writeFileSync(join(VE, 'contact-sheet.html'), `<!doctype html><meta charset="utf
 const embedded = JSON.stringify({ manifest, form }).replace(/</g, '\\u003c');
 writeFileSync(join(VE, 'review.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Layout review</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>${css}.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}button{padding:6px 12px;border:1px solid #888;background:#fff;border-radius:4px;cursor:pointer}button.primary{background:#2f5f9e;color:#fff;border-color:#2f5f9e}fieldset{border:1px solid #ddd;margin:8px 0;background:#fff}label{display:inline-block;margin:2px 10px 2px 0}textarea{width:100%;height:60px}.miss{color:#a33}.cell{flex:1;min-width:0}.desc{background:#eef3fa;padding:8px;border-radius:4px}</style></head>
-<body><div id="app"></div>
+<body>${v2 ? '<p>Catalogue-model proxies were fit to the frozen fixture sizes. An unavailable model is shown as a category box.</p>' : ''}<div id="app"></div>
 <script type="application/json" id="data">${embedded}</script>
 <script>
 (function(){
-var D=JSON.parse(document.getElementById('data').textContent), M=D.manifest, F=D.form, KEY='s45-visual-eval-v1';
+var D=JSON.parse(document.getElementById('data').textContent), M=D.manifest, F=D.form, KEY='${v2 ? 's51-visual-eval-models-v2' : 's45-visual-eval-v1'}';
 var st=JSON.parse(localStorage.getItem(KEY)||'null')||{lang:'en',idx:0,rater:{},ratings:{},started:new Date().toISOString()};
 var T={en:{title:'Layout review',item:'Item',of:'of',prev:'Previous',next:'Next',exp:'Export JSON',reset:'Clear my answers',person:'Person described',persp:'perspective',top:'from above',layout:'Layout',about:'Background (optional, self-reported)',code:'Your own code (no name or contact data)',missing:'Unanswered required questions',done:'Complete',saved:'Saved in this browser',confirmReset:'Delete all saved answers in this browser?'},
 tr:{title:'Yerleşim değerlendirmesi',item:'Madde',of:'/',prev:'Önceki',next:'Sonraki',exp:'JSON olarak dışa aktar',reset:'Cevaplarımı sil',person:'Anlatılan kişi',persp:'perspektif',top:'yukarıdan',layout:'Yerleşim',about:'Geçmiş (isteğe bağlı, kendi beyanınız)',code:'Kendi seçtiğiniz kod (ad veya iletişim bilgisi girmeyin)',missing:'Cevaplanmamış zorunlu sorular',done:'Tamamlandı',saved:'Bu tarayıcıda kaydedildi',confirmReset:'Bu tarayıcıdaki tüm cevaplar silinsin mi?'}};
@@ -66,7 +69,7 @@ function setA(it,q,v,quiet){var r=st.ratings[it.id]||(st.ratings[it.id]={answers
 function go(d){st.idx=Math.max(0,Math.min(M.count-1,st.idx+d));save();render();window.scrollTo(0,0)}
 function exportJson(){var out={schemaVersion:1,pairsJsonSha256:M.pairsJsonSha256,exportedAt:new Date().toISOString(),rater:st.rater,language:st.lang,
  ratings:M.items.map(function(it){var r=st.ratings[it.id]||{answers:{}};return {pairId:it.id,order:it.order,sceneSha:it.sceneSha,complete:missing(it)===0,answers:r.answers}})};
- var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(out,null,2)],{type:'application/json'}));a.download='s45-visual-eval-ratings.json';a.click()}
+ var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(out,null,2)],{type:'application/json'}));a.download='${v2 ? 's51-visual-eval-model-ratings-v2.json' : 's45-visual-eval-ratings.json'}';a.click()}
 render();
 })();
 </script></body></html>`);

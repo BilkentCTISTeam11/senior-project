@@ -12,9 +12,10 @@
 //   node --env-file=.env s45-tamper.mjs design <designId>                print version and scene of a design
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { canonicalJson } from '../../../api/.s45-dist/ai/propose/input-hash.js';
 import { sceneHashOf } from '@keyif/scene-engine';
-import { sceneDigestOf } from '../../../api/.s45-dist/ai/propose/action-plan.js';
+const buildDir = process.env.S51_SEED === '1' ? '.s51-dist' : '.s45-dist';
+const { canonicalJson } = await import(`../../../api/${buildDir}/ai/propose/input-hash.js`);
+const { sceneDigestOf } = await import(`../../../api/${buildDir}/ai/propose/action-plan.js`);
 
 const db = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '::1'].includes(db.hostname) || db.pathname !== '/keyif_ai_rules') throw Error('Unexpected DB (expected a local keyif_ai_rules)');

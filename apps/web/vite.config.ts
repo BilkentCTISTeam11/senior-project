@@ -3,11 +3,13 @@ import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { CATALOGUE_CDN_ORIGIN, LOCAL_CATALOGUE_PREFIX, localCatalogueProxyPattern } from './src/lib/localCatalogueAssets.ts';
 
 // Dev server port and API proxy target, overridable so a second worktree can run beside the default stack.
-const rootEnv = { ...loadEnv('development', fileURLToPath(new URL('../..', import.meta.url)), 'WEB_DEV_'), ...process.env };
+const rootEnv = { ...loadEnv('development', fileURLToPath(new URL('../..', import.meta.url)), ['WEB_DEV_', 'ASSET_PUBLIC_URL', 'VITE_LOCAL_CATALOGUE_ASSETS']), ...process.env };
 const devPort = Number(rootEnv.WEB_DEV_PORT ?? 5173);
 const apiTarget = rootEnv.WEB_DEV_API_PROXY ?? 'http://localhost:3000';
+const assetBridge = rootEnv.VITE_LOCAL_CATALOGUE_ASSETS === 'on' && rootEnv.ASSET_PUBLIC_URL?.replace(/\/$/, '') === CATALOGUE_CDN_ORIGIN;
 
 // Test time budgets scale with PERF_BUDGET_SCALE (CI sets 5; unset or below 1 means 1, so local runs are unchanged).
 const perfScale = Number(process.env.PERF_BUDGET_SCALE);
@@ -24,6 +26,29 @@ export default defineConfig({
       // Same-origin API in dev so auth cookies work without CORS friction.
       '/api': { target: apiTarget, changeOrigin: true },
       '/docs': { target: apiTarget, changeOrigin: true },
+      ...(assetBridge ? {
+        [localCatalogueProxyPattern]: {
+          target: CATALOGUE_CDN_ORIGIN,
+          changeOrigin: true,
+          proxyTimeout: 20_000,
+          followRedirects: false,
+          rewrite: (path: string) => path.slice(LOCAL_CATALOGUE_PREFIX.length),
+          bypass(req) {
+            const address = req.socket.localAddress;
+            if ((req.method !== 'GET' && req.method !== 'HEAD') ||
+              !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address ?? '')) return false;
+          },
+          configure(proxy) {
+            proxy.on('proxyReq', (request) => {
+              for (const name of ['cookie', 'authorization', 'proxy-authorization', 'origin', 'referer']) request.removeHeader(name);
+            });
+            proxy.on('proxyRes', (response) => {
+              delete response.headers['set-cookie'];
+              delete response.headers.location;
+            });
+          },
+        },
+      } : {}),
     },
   },
   test: {

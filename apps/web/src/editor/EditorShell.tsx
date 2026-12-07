@@ -42,6 +42,7 @@ import { CostSheet, CostSummaryProvider, useShellCost } from './sheets/CostSheet
 import { ModularSheet } from './sheets/ModularSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
+import { CatalogueModelDiagnostics } from './three/catalogueModelDiagnostics';
 import { designZonesEditEnabled } from './designZones/designZonesGate';
 import { DesignZonesPanel } from './designZones/DesignZonesPanel';
 import { designWallsEditEnabled } from './designWalls/designWallsGate';
@@ -161,6 +162,7 @@ export function EditorShell({
       <div className="absolute inset-0">
         {/* MOD-3 §3.4: the configurator canvas must hold the only WebGL context, so the Viewport is not mounted while it is open. */}
         {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : modularOpen ? null : <Viewport />}
+        {mode !== 'FLOOR_PLAN' && !modularOpen && <CatalogueModelDiagnostics />}
       </div>
 
       {shellActionError && !structureMoveError && (

@@ -67,6 +67,6 @@ import { RoomDraftService } from './room-draft/room-draft.service';
       },
     },
   ],
-  exports: [AiClient, AiLeaseService, AiUsageService, CandidateQueryService, AiUserLimitsService],
+  exports: [AiClient, AiLeaseService, AiUsageService, CandidateQueryService, AiUserLimitsService, LayoutAlternativesService],
 })
 export class AiModule {}

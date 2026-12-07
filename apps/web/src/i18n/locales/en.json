@@ -6336,6 +6336,28 @@
       "preset": "Preset",
       "profile": "Profile fixture",
       "profileNone": "No profile",
+      "chat": {
+        "title": "Layout alternatives",
+        "request": "Your request",
+        "scope": "Whole-room furniture placement. Protected items, products and finishes stay as they are.",
+        "protected_one": "{{count}} protected item will stay in place",
+        "protected_other": "{{count}} protected items will stay in place",
+        "protected_zero": "No protected items were specified",
+        "balance": {
+          "symmetric": "Use the symmetry preference from this request",
+          "asymmetric": "Use the asymmetry preference from this request"
+        },
+        "pendingConsent": "Waiting for you to confirm the movement scope.",
+        "confirm": "Confirm scope and generate",
+        "showCurrent": "Show current layout",
+        "readPrevious": "Check previous review",
+        "checking": "Checking the saved review…",
+        "preference": "Matches the preference in this request. No measured improvement.",
+        "rejected": "Alternatives rejected. The current layout stays as it is.",
+        "stale": "The design changed. Ask for new alternatives in this chat.",
+        "closed": "This review is closed. Ask for new alternatives in this chat.",
+        "editorUnavailable": "Finish the open editor operation to review layout alternatives."
+      },
       "presets": {
         "free": "Free: any item may move",
         "protect-seating": "Protect seating",
@@ -6421,6 +6443,8 @@
         "ALT_APPLY_BLOCKED": "Applying is blocked while the layout rules are under review.",
         "ALT_NOT_ACCEPTED": "Only an applied proposal can be undone.",
         "ALT_NOTHING_TO_ARRANGE": "Nothing can be rearranged with this preset.",
+        "ALT_CHAT_REQUEST_NOT_FOUND": "This layout request is unavailable. Ask for alternatives again in this design.",
+        "ALT_CHAT_CONFIRMATION_MISMATCH": "This request already has a review with a different preference choice. Ask for new alternatives to change it.",
         "ALT_GENERATION_FAILED": "The alternatives could not be generated.",
         "ALT_TOO_LARGE": "The proposal is too large to store.",
         "VALIDATION_FAILED": "Unknown preset or profile.",

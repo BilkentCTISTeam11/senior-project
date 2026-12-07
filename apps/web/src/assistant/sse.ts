@@ -9,6 +9,7 @@ const EVENTS = new Set([
   'products',
   'map',
   'placement',
+  'layout_alternatives_request',
   'fit',
   'budget',
   'inquiry',

@@ -63,11 +63,15 @@ describe('flag AI_DESIGN_ALTERNATIVES_DEV=off', () => {
     const http = request(nest.getHttpServer());
     expect((await http.post(`/designs/${DESIGN}/ai/layout-alternatives`).send({ preset: 'free' })).status).toBe(200);
     expect((await http.post(`/designs/${DESIGN}/ai/layout-alternatives`).send({ preset: 'free', profile: 'fixture-symmetric' })).status).toBe(200);
-    expect(service.create).toHaveBeenCalledTimes(2);
-    for (const body of [{ preset: 'everything' }, { preset: 'free', constraints: { protectedObjectIds: [] } }, { preset: 'free', profile: { balance: 'x' } }, { preset: 'free', poses: [] }, {}]) {
+    const chat = { chatRequestId: PROPOSAL, confirmedScope: 'whole-room' };
+    expect((await http.post(`/designs/${DESIGN}/ai/layout-alternatives`).send(chat)).status).toBe(200);
+    expect(service.create).toHaveBeenLastCalledWith('u1', DESIGN, expect.objectContaining(chat));
+    for (const body of [{ preset: 'everything' }, { preset: 'free', constraints: { protectedObjectIds: [] } }, { preset: 'free', profile: { balance: 'x' } }, { preset: 'free', poses: [] }, {},
+      { chatRequestId: PROPOSAL }, { confirmedScope: 'whole-room' }, { ...chat, chatRequestId: 'not-a-uuid' }, { ...chat, confirmedScope: 'targeted' },
+      { ...chat, preset: 'free' }, { ...chat, profile: 'fixture-symmetric' }, { ...chat, room: {} }, { ...chat, protectedItemIds: [] }]) {
       expect((await http.post(`/designs/${DESIGN}/ai/layout-alternatives`).send(body)).status, JSON.stringify(body)).toBe(400);
     }
-    expect(service.create).toHaveBeenCalledTimes(2);
+    expect(service.create).toHaveBeenCalledTimes(3);
     expect((await http.post(`/designs/${DESIGN}/ai/layout-alternatives/${PROPOSAL}/approve`).send({ candidateId: 'c:1' })).status).toBe(200);
     for (const body of [{}, { candidateId: 'c:1', scene: {} }, { candidateId: '' }]) {
       expect((await http.post(`/designs/${DESIGN}/ai/layout-alternatives/${PROPOSAL}/approve`).send(body)).status, JSON.stringify(body)).toBe(400);

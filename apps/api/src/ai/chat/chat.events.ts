@@ -1,6 +1,7 @@
 import type { SpatialDestination } from '@keyif/scene-engine';
 import type { PlanProposal } from '../propose/plan-proposal';
 import type { DestinationHint } from '../propose/targeted-move';
+import type { LayoutAlternativesRequestCard } from './layout-alternatives-request';
 export type ChatTier = 'fast' | 'balanced' | 'strong';
 export type ChatMode = 'auto' | ChatTier;
 export interface ChatStatus {
@@ -70,6 +71,7 @@ export type ChatEvent =
   | { event: 'inquiry'; data: InquiryDraft }
   | { event: 'modular'; data: ModularConfiguration }
   | { event: 'placement'; data: Placement }
+  | { event: 'layout_alternatives_request'; data: LayoutAlternativesRequestCard }
   | { event: 'fit'; data: Fit }
   | { event: 'budget'; data: BudgetSplit }
   | { event: 'notice'; data: { code: string; message?: string } }

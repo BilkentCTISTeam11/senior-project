@@ -68,6 +68,11 @@ export class FakePrisma {
   loseNextUpdate = false;
   private seq = 0;
   constructor(private readonly designs: FakeDesigns) {}
+  aiChatMessage = { findFirst: async (_args: unknown): Promise<unknown> => null };
+  design = { findFirst: async ({ where }: { where: { id: string; userId: string } }) => {
+    const row = this.designs.design;
+    return row.id === where.id && row.userId === where.userId ? row : null;
+  } };
 
   private match(r: Row, where: Record<string, unknown>): boolean { return Object.entries(where).every(([k, v]) => r[k] === v); }
   aiLayoutProposal = {

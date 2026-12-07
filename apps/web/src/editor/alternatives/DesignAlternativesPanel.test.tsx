@@ -8,12 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError } from '../../api/client';
 import type * as ClientModule from '../../api/client';
 import { testI18n } from '../../test-i18n';
+import { useAuthStore } from '../../auth/auth.store';
 import { useEditorStore } from '../editor.store';
 import { DesignAlternativesPanel } from './DesignAlternativesPanel';
 import { altErrorKey, movesOf } from './alternatives.api';
 import { useAlternativesStore } from './alternatives.store';
 import { ALT_ERROR_CODES } from './alternatives.api';
-import type { AltAdvisory, AltCandidate, AltHardStatus, AltKind, AltPolicy, AltVerification, AltView } from './alternatives.types';
+import type { AltAdvisory, AltCandidate, AltHardStatus, AltKind, AltPolicy, AltVerification, AltView, LayoutAlternativesRequest } from './alternatives.types';
 import en from '../../i18n/locales/en.json';
 import tr from '../../i18n/locales/tr.json';
 
@@ -64,7 +65,7 @@ beforeEach(async () => {
   apiMock.mockReset(); useAlternativesStore.getState().reset(); setEditor();
   qc = new QueryClient(); host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
-afterEach(() => { act(() => root.unmount()); host.remove(); vi.unstubAllEnvs(); });
+afterEach(() => { act(() => root.unmount()); useAuthStore.setState({ principal: null }); host.remove(); vi.unstubAllEnvs(); });
 
 describe('S4.5 design alternatives panel (dev)', () => {
   it('renders nothing and requests nothing with the client flag off', async () => {
@@ -156,6 +157,129 @@ describe('S4.5 design alternatives panel (dev)', () => {
   });
   it('Generate is off while the editor has unsaved changes', async () => {
     useEditorStore.setState({ dirty: true }); await mount(); expect((q('alt-generate') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('S5.1 alternatives from a chat request', () => {
+  const request: LayoutAlternativesRequest = {
+    requestId: '019a1122-1234-7123-8123-abcdef012345', designId, baseVersion: 3,
+    scope: 'whole-room', requestText: 'Rearrange the room. Keep the sofa in place. I prefer symmetry.',
+    protectedItemIds: ['i1'], preferences: { balance: 'symmetric' },
+  };
+  const path = `/designs/${designId}/ai/layout-alternatives`;
+  const asChatView = (result: AltView): AltView => ({ ...result, proposalId: result.proposalId ? request.requestId : null });
+  const mountChat = async () => {
+    useAuthStore.setState({ principal: { id: 'owner', email: 'owner@example.test', role: 'END_USER' } });
+    await act(async () => root.render(<QueryClientProvider client={qc}><DesignAlternativesPanel request={request} /></QueryClientProvider>));
+  };
+
+  it('requires scope confirmation, excludes diagnostics, previews the selected scene and uses the existing apply and undo endpoints', async () => {
+    const current = useEditorStore.getState().scene;
+    const v = asChatView(view(['objective_improvement', 'no_measured_gain', 'objective_improvement', 'objective_improvement', 'objective_improvement', 'objective_improvement'], true, 'open'));
+    v.alternatives[0]!.verification.verified = false;
+    v.alternatives[2]!.changedItemIds = ['i1'];
+    await mountChat();
+    expect(apiMock).not.toHaveBeenCalled();
+    expect(q('alt-generate')).toBeNull();
+    expect(q('alt-chat-request-text')?.textContent).toBe(request.requestText);
+    expect((q('alt-chat-balance') as HTMLInputElement).checked).toBe(false);
+    expect(q('alt-chat-protected')?.textContent).toContain('i1');
+    expect(q('alt-status')?.textContent).toContain('Waiting for you');
+    apiMock.mockResolvedValueOnce(v);
+    await click(q('alt-chat-confirm'));
+    expect(apiMock).toHaveBeenCalledExactlyOnceWith(path, { method: 'POST', body: { chatRequestId: request.requestId, confirmedScope: 'whole-room' } });
+    expect(q('alt-reference')).not.toBeNull();
+    expect(host.querySelectorAll('input[type="radio"]')).toHaveLength(3);
+    expect(q('alt-kind-0')?.textContent).toContain('no measured gain');
+    expect((q('alt-approve') as HTMLButtonElement).disabled).toBe(true);
+    expect(useEditorStore.getState().aiPreview).toBeNull();
+    await click(q('alt-option-0'));
+    const selected = v.alternatives[1]!;
+    expect(useEditorStore.getState()).toMatchObject({ scene: current, aiPreview: selected.scene, dirty: false, version: 3 });
+    await click(q('alt-chat-reference'));
+    expect(useEditorStore.getState().aiPreview).toBeNull();
+    await click(q('alt-option-0'));
+    const saved = { ...selected.scene };
+    apiMock.mockResolvedValueOnce({ design: { id: designId, version: 4, scene: saved }, receipt: {
+      proposalId: request.requestId, candidateId: selected.candidateId, sceneDigest: 'exact', savedVersion: 4,
+    } });
+    await click(q('alt-approve'));
+    expect(apiMock).toHaveBeenLastCalledWith(`${path}/${request.requestId}/approve`, { method: 'POST', body: { candidateId: selected.candidateId } });
+    expect(useEditorStore.getState().scene).toBe(saved);
+    apiMock.mockResolvedValueOnce({ design: { id: designId, version: 5, scene: current }, receipt: {
+      proposalId: request.requestId, undoneVersion: 5, sceneDigest: 'original',
+    } });
+    await click(q('alt-undo'));
+    expect(apiMock).toHaveBeenLastCalledWith(`${path}/${request.requestId}/undo`, { method: 'POST', body: {} });
+    expect(useEditorStore.getState()).toMatchObject({ version: 5, scene: current, aiPreview: null, dirty: false });
+    expect(q('alt-status')?.textContent).toContain('original restored');
+  });
+
+  it('rejects using the exact proposal id and leaves the design and history intact', async () => {
+    await mountChat();
+    const current = useEditorStore.getState().scene;
+    apiMock.mockResolvedValueOnce(asChatView(view(['objective_improvement'], true, 'open')));
+    await click(q('alt-chat-confirm'));
+    await click(q('alt-option-0'));
+    apiMock.mockResolvedValueOnce({ proposalId: request.requestId, status: 'rejected' });
+    await click(q('alt-reject'));
+    expect(apiMock).toHaveBeenLastCalledWith(`${path}/${request.requestId}/reject`, { method: 'POST', body: {} });
+    expect(useEditorStore.getState()).toMatchObject({ version: 3, scene: current, aiPreview: null, past: [], dirty: false });
+    expect(q('alt-status')?.textContent).toContain('Alternatives rejected');
+    expect(q('alt-approve')).toBeNull();
+  });
+
+  it('sends the displayed balance only after the user opts in', async () => {
+    await mountChat();
+    await click(q('alt-chat-balance'));
+    expect(apiMock).not.toHaveBeenCalled();
+    apiMock.mockResolvedValueOnce(asChatView(view([])));
+    await click(q('alt-chat-confirm'));
+    expect(apiMock).toHaveBeenCalledExactlyOnceWith(path, { method: 'POST', body: {
+      chatRequestId: request.requestId, confirmedScope: 'whole-room', confirmedBalance: 'symmetric',
+    } });
+  });
+
+  it('blocks changed revisions and makes unavailable authorization explicit', async () => {
+    await mountChat();
+    await act(async () => useEditorStore.setState({ version: 4 }));
+    expect((q('alt-chat-confirm') as HTMLButtonElement).disabled).toBe(true);
+    expect(q('alt-status')?.textContent).toContain('Ask for new alternatives');
+    await click(q('alt-chat-confirm'));
+    expect(apiMock).not.toHaveBeenCalled();
+    await act(async () => useEditorStore.setState({ version: 3 }));
+    apiMock.mockRejectedValueOnce(ApiErr(404, 'ALT_CHAT_REQUEST_NOT_FOUND'));
+    await click(q('alt-chat-confirm'));
+    expect(q('alt-status')?.textContent).toContain('layout request is unavailable');
+    expect((q('alt-chat-confirm') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('continues to show the current reference when the apply gate is blocked', async () => {
+    await mountChat();
+    apiMock.mockResolvedValueOnce(asChatView(view(['objective_improvement'], true, 'blocked')));
+    await click(q('alt-chat-confirm'));
+    expect(q('alt-reference')).not.toBeNull();
+    expect(q('alt-status')?.textContent).toContain('application blocked');
+    expect(q('alt-option-0')).toBeNull();
+    expect(q('alt-approve')).toBeNull();
+    expect(useEditorStore.getState().aiPreview).toBeNull();
+  });
+
+  it('recovers one-step undo from a saved chat review without generating again', async () => {
+    await mountChat();
+    await act(async () => useEditorStore.setState({ version: 4 }));
+    const applied = asChatView(view(['objective_improvement'], false, 'open'));
+    apiMock.mockResolvedValueOnce({ ...applied, status: 'accepted', acceptedVersion: 4, acceptedCandidateId: 'c0' });
+    await click(q('alt-chat-previous'));
+    expect(apiMock).toHaveBeenCalledExactlyOnceWith(`${path}/${request.requestId}`);
+    expect(q('alt-approve')).toBeNull();
+    const original = sceneOf([0, 0.5]);
+    apiMock.mockResolvedValueOnce({ design: { id: designId, version: 5, scene: original }, receipt: {
+      proposalId: request.requestId, undoneVersion: 5, sceneDigest: 'original',
+    } });
+    await click(q('alt-undo'));
+    expect(apiMock).toHaveBeenLastCalledWith(`${path}/${request.requestId}/undo`, { method: 'POST', body: {} });
+    expect(useEditorStore.getState().scene).toBe(original);
   });
 });
 

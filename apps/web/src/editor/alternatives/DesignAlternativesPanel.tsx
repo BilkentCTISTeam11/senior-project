@@ -1,10 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { effectiveProduct } from '@keyif/scene-engine';
+import type { SceneDocument } from '@keyif/scene-schema';
+import { useAuthStore } from '../../auth/auth.store';
 import { useEditorStore } from '../editor.store';
 import { alternativesEnabled, movesOf } from './alternatives.api';
-import { useAlternativesStore } from './alternatives.store';
-import { ALT_PRESETS, ALT_PROFILES, type AltAdvisoryEntry, type AltCandidate, type AltDelta, type AltKind, type AltPolicy, type AltView } from './alternatives.types';
+import { canApplyAlternative, useAlternativesStore } from './alternatives.store';
+import { ALT_PRESETS, ALT_PROFILES, type AltAdvisoryEntry, type AltCandidate, type AltDelta, type AltKind, type AltPolicy, type AltView, type LayoutAlternativesRequest } from './alternatives.types';
 
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600';
 const btn = `min-h-11 rounded-lg px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${focus}`;
@@ -66,21 +69,26 @@ function Deltas({ title, items, testid }: { title: string; items: readonly AltDe
     <ul className="list-disc pl-5 text-xs text-ink-700">{items.map((d) => <li key={`${d.dimension}:${d.ruleId}`}>{d.dimension} ({d.unit}): {num(d.baseline)} → {num(d.candidate)} · {t(`editor.alternatives.evidence.${d.evidence}`, { defaultValue: d.evidence })}</li>)}</ul></div>;
 }
 
-function Card({ alt, index, view, selected, onSelect, name }: { alt: AltCandidate; index: number; view: AltView; selected: boolean; onSelect: () => void; name: string }) {
+function Card({ alt, index, view, selected, onSelect, name, base, disabled, chat }: {
+  alt: AltCandidate; index: number; view: AltView; selected: boolean; onSelect: () => void; name: string;
+  base: SceneDocument | null; disabled: boolean; chat: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language?.startsWith('en') ? 'en' : 'tr';
-  const base = useAlternativesStore((s) => s.base);
   const products = useEditorStore((s) => s.products);
   const s = alt.suggestion;
   const blocked = isBlocked(alt);
+  const label = blocked ? 'editor.alternatives.diagnosticOnly'
+    : chat && s.kind === 'preference_recommendation' ? 'editor.alternatives.chat.preference'
+    : `editor.alternatives.kind.${KIND_KEY[s.kind]}`;
   const moves = base ? movesOf(base, alt.scene) : [];
   const missing = [...new Set([...s.missingEvidence, ...view.missingEvidence])];
   const sym = (id: string) => products[id]?.name ?? id;
   return <li className={`rounded-xl border p-3 ${selected ? 'border-emerald-600 bg-emerald-50' : 'border-ink-200 bg-ink-50'}`}>
     <label className="flex cursor-pointer items-start gap-2">
-      <input type="radio" name={name} data-testid={`alt-option-${index}`} checked={selected} onChange={onSelect} className="mt-1 size-4" />
+      <input type="radio" name={name} data-testid={`alt-option-${index}`} checked={selected} onChange={onSelect} disabled={disabled} className="mt-1 size-4" />
       <span className="min-w-0 flex-1">
-        <strong data-testid={`alt-kind-${index}`} className="block text-sm">{blocked ? t('editor.alternatives.diagnosticOnly') : t(`editor.alternatives.kind.${KIND_KEY[s.kind]}`)}</strong>
+        <strong data-testid={`alt-kind-${index}`} className="block text-sm">{t(label)}</strong>
         {!blocked && <span className="block text-xs text-ink-700">{s.text[lang]}</span>}
       </span>
     </label>
@@ -105,7 +113,7 @@ function Card({ alt, index, view, selected, onSelect, name }: { alt: AltCandidat
         <ul className="list-disc pl-5 text-xs text-ink-700">{(alt.advisory.unmeasured.length ? alt.advisory.unmeasured : ['advisory']).map((u) => <li key={u}>{t(`editor.alternatives.advisory.part.${u}`, { defaultValue: t('editor.alternatives.advisory.part.other') })}</li>)}</ul></div>}
       {missing.length > 0 && <div data-testid={`alt-missing-${index}`}><p className="text-xs font-semibold">{t('editor.alternatives.missing')}</p>
         <ul className="list-disc pl-5 text-xs text-ink-700">{missing.map((m) => <li key={m}>{t(`editor.alternatives.evidenceCode.${m.replace(/[.:]/g, '_')}`, { defaultValue: m })}</li>)}</ul></div>}
-      {!blocked && view.profile && <p data-testid={`alt-profile-${index}`} className="text-xs text-ink-700">{t(s.kind === 'preference_recommendation' ? 'editor.alternatives.profileChanged' : 'editor.alternatives.profileUnchanged', { id: view.profile.id })}</p>}
+      {!chat && !blocked && view.profile && <p data-testid={`alt-profile-${index}`} className="text-xs text-ink-700">{t(s.kind === 'preference_recommendation' ? 'editor.alternatives.profileChanged' : 'editor.alternatives.profileUnchanged', { id: view.profile.id })}</p>}
     </div>
   </li>;
 }
@@ -123,56 +131,121 @@ function Reference({ view }: { view: AltView }) {
   </section>;
 }
 
-function Panel() {
+function ChatScope({ request, showPreferenceChoice, includePreference, onPreference }: {
+  request: LayoutAlternativesRequest; showPreferenceChoice: boolean; includePreference: boolean; onPreference: (include: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const scene = useEditorStore((s) => s.scene);
+  const products = useEditorStore((s) => s.products);
+  return <div className="space-y-2 text-xs">
+    <div><p className="font-semibold">{t('editor.alternatives.chat.request')}</p>
+      <blockquote data-testid="alt-chat-request-text" className="whitespace-pre-wrap break-words">{request.requestText}</blockquote></div>
+    <p>{t('editor.alternatives.chat.scope')}</p>
+    <p className="font-semibold">{t('editor.alternatives.chat.protected', { count: request.protectedItemIds.length })}</p>
+    {request.protectedItemIds.length > 0 && <ul data-testid="alt-chat-protected" className="list-disc break-all pl-5">
+      {request.protectedItemIds.map((id) => {
+        const item = scene?.items.find((entry) => entry.id === id);
+        const name = item ? effectiveProduct(item, products[item.productId])?.name : undefined;
+        return <li key={id}>{name ? `${name} (${id})` : id}</li>;
+      })}
+    </ul>}
+    {showPreferenceChoice && request.preferences && <label className="flex min-h-11 cursor-pointer items-center gap-2">
+      <input type="checkbox" data-testid="alt-chat-balance" className="size-4" checked={includePreference} onChange={(event) => onPreference(event.target.checked)} />
+      {t(`editor.alternatives.chat.balance.${request.preferences.balance}`)}
+    </label>}
+  </div>;
+}
+
+interface PanelProps { request?: LayoutAlternativesRequest; turnPending?: boolean }
+
+function Panel({ request, turnPending = false }: PanelProps) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const group = useId();
+  const [includePreference, setIncludePreference] = useState(false);
   const st = useAlternativesStore();
   const designId = useEditorStore((s) => s.designId);
+  const version = useEditorStore((s) => s.version);
   const dirty = useEditorStore((s) => s.dirty);
-  useEffect(() => () => useAlternativesStore.getState().reset(), []);
-  useEffect(() => { if (st.designId && designId !== st.designId) useAlternativesStore.getState().reset(); }, [designId, st.designId]);
-  const view = st.view;
-  const alt = st.selected === null ? undefined : view?.alternatives[st.selected];
+  const editorUnavailable = useEditorStore((s) => s.readOnly || s.aiPhase !== 'idle' || s.roomSavePending || s.scene === null);
+  const userId = useAuthStore((s) => s.principal?.id ?? null);
+  const requestId = request?.requestId ?? null;
+  const ownsReview = st.designId === designId && st.ownerId === userId && st.requestId === requestId;
+  const phase = ownsReview ? st.phase : 'idle';
+  const view = ownsReview ? st.view : null;
+  const error = ownsReview ? st.error : null;
+  const selected = ownsReview ? st.selected : null;
+  const staleRequest = request && (request.designId !== designId || request.baseVersion !== version);
+  useEffect(() => () => {
+    const current = useAlternativesStore.getState();
+    if (current.designId !== designId || current.ownerId !== userId || current.requestId !== requestId) return;
+    if (requestId) current.clearPreview();
+    else current.reset();
+  }, [designId, requestId, userId]);
+  const alt = selected === null ? undefined : view?.alternatives[selected];
   const blocked = view !== null && view.applyGate !== 'open';
   const selectedBlocked = alt ? isBlocked(alt) : false;
-  const canApprove = Boolean(alt?.applicable) && !selectedBlocked && st.phase === 'ready' && !st.busy;
-  const status = st.error ? t(`editor.alternatives.errors.${st.error}`, { defaultValue: t('editor.alternatives.errors.UNKNOWN') })
-    : st.phase === 'loading' ? t('editor.alternatives.loading') : st.phase === 'none' ? t('editor.alternatives.none')
-    : st.phase === 'applied' ? t('editor.alternatives.applied', { n: st.appliedVersion }) : st.phase === 'undone' ? t('editor.alternatives.undone', { n: st.appliedVersion })
-    : dirty ? t('editor.alternatives.errors.DIRTY') : '';
-  return <section data-testid="alt-panel" aria-label={t('editor.alternatives.title')} className="mb-4 space-y-3 rounded-xl border border-amber-500 bg-ink-50 p-3">
-    <h3 className="text-sm font-bold">{t('editor.alternatives.title')}</h3>
-    <div className="flex flex-wrap items-center gap-2">
+  const unavailable = dirty || editorUnavailable || turnPending || st.busy;
+  const canApprove = canApplyAlternative(view, alt) && phase === 'ready' && !unavailable && version === view?.baseVersion;
+  const canUndo = phase === 'applied' && !unavailable && version === st.appliedVersion
+    && !['ALT_UNDO_STALE', 'ALT_UNDO_BLOCKED', 'ALT_NOT_ACCEPTED', 'ALT_TAMPERED'].some((code) => code === error);
+  const invalidRequest = error === 'ALT_CHAT_REQUEST_NOT_FOUND' || error === 'ALT_NOT_OPEN' || error === 'ALT_STALE';
+  const status = request && error === 'ALT_STALE' ? t('editor.alternatives.chat.stale')
+    : request && error === 'ALT_NOT_OPEN' ? t('editor.alternatives.chat.closed')
+    : error ? t(`editor.alternatives.errors.${error}`, { defaultValue: t('editor.alternatives.errors.UNKNOWN') })
+    : phase === 'loading' ? t('editor.alternatives.loading')
+    : phase === 'checking' ? t('editor.alternatives.chat.checking')
+    : phase === 'none' ? t(blocked && request ? 'editor.alternatives.blocked' : 'editor.alternatives.none')
+    : phase === 'applied' ? t(version === st.appliedVersion ? 'editor.alternatives.applied' : 'editor.alternatives.errors.ALT_UNDO_STALE', { n: st.appliedVersion })
+    : phase === 'undone' ? t('editor.alternatives.undone', { n: st.appliedVersion })
+    : phase === 'rejected' ? t('editor.alternatives.chat.rejected')
+    : staleRequest ? t('editor.alternatives.chat.stale')
+    : dirty ? t('editor.alternatives.errors.DIRTY')
+    : request && editorUnavailable ? t('editor.alternatives.chat.editorUnavailable')
+    : request && phase === 'idle' ? t('editor.alternatives.chat.pendingConsent') : '';
+  const title = t(request ? 'editor.alternatives.chat.title' : 'editor.alternatives.title');
+  if (request && (!userId || request.designId !== designId)) return null;
+  return <section data-testid="alt-panel" data-request-id={requestId ?? undefined} aria-label={title} className="mb-4 space-y-3 rounded-xl border border-amber-500 bg-ink-50 p-3">
+    <h3 className="text-sm font-bold">{title}</h3>
+    {request ? <>
+      <ChatScope request={request} showPreferenceChoice={phase === 'idle' && !staleRequest}
+        includePreference={includePreference} onPreference={setIncludePreference} />
+      {phase === 'idle' && <button type="button" data-testid="alt-chat-confirm" disabled={Boolean(staleRequest) || unavailable || invalidRequest}
+        className={`${btn} bg-emerald-600 text-ink-50 hover:bg-emerald-500`} onClick={() => void st.generate(request.designId, request, includePreference)}>{t('editor.alternatives.chat.confirm')}</button>}
+      {phase === 'idle' && staleRequest && <button type="button" data-testid="alt-chat-previous" disabled={unavailable || error === 'NOT_FOUND'}
+        className={`${btn} border border-ink-300 hover:bg-ink-100`} onClick={() => void st.readPrevious(request)}>{t('editor.alternatives.chat.readPrevious')}</button>}
+    </> : <div className="flex flex-wrap items-center gap-2">
       <label className="text-xs">{t('editor.alternatives.preset')}
         <select data-testid="alt-preset" className={`ml-1 min-h-11 rounded border border-ink-300 bg-ink-50 px-2 ${focus}`} value={st.preset} onChange={(e) => st.setPreset(e.target.value as never)}>
           {ALT_PRESETS.map((p) => <option key={p} value={p}>{t(`editor.alternatives.presets.${p}`)}</option>)}</select></label>
       <label className="text-xs">{t('editor.alternatives.profile')}
         <select data-testid="alt-profile" className={`ml-1 min-h-11 rounded border border-ink-300 bg-ink-50 px-2 ${focus}`} value={st.profile} onChange={(e) => st.setProfile(e.target.value as never)}>
           <option value="">{t('editor.alternatives.profileNone')}</option>{ALT_PROFILES.map((p) => <option key={p} value={p}>{t(`editor.alternatives.profiles.${p}`)}</option>)}</select></label>
-      <button type="button" data-testid="alt-generate" disabled={st.busy || dirty || !designId} className={`${btn} bg-emerald-600 text-ink-50 hover:bg-emerald-500`} onClick={() => designId && void st.generate(designId)}>{t('editor.alternatives.generate')}</button>
-    </div>
+      <button type="button" data-testid="alt-generate" disabled={unavailable || !designId} className={`${btn} bg-emerald-600 text-ink-50 hover:bg-emerald-500`} onClick={() => designId && void st.generate(designId)}>{t('editor.alternatives.generate')}</button>
+    </div>}
     <p data-testid="alt-status" role="status" className="text-xs">{status}</p>
-    {st.phase === 'applied' && <p data-testid="alt-applied-version" className="text-xs font-semibold">{t('editor.alternatives.applied', { n: st.appliedVersion })}</p>}
-    {view && st.phase === 'ready' && <>
+    {phase === 'applied' && <p data-testid="alt-applied-version" className="text-xs font-semibold">{t('editor.alternatives.applied', { n: st.appliedVersion })}</p>}
+    {view && phase === 'ready' && <>
       <Reference view={view} />
+      {request && selected !== null && <button type="button" data-testid="alt-chat-reference" className={`${btn} border border-ink-300`} disabled={unavailable}
+        onClick={st.clearPreview}>{t('editor.alternatives.chat.showCurrent')}</button>}
       <fieldset className="space-y-2"><legend className="text-xs font-semibold">{t('editor.alternatives.options', { n: view.alternatives.length })}</legend>
         <ul className="space-y-2" role="radiogroup" aria-label={t('editor.alternatives.options', { n: view.alternatives.length })}>
-          {view.alternatives.map((a, i) => <Card key={a.candidateId} alt={a} index={i} view={view} selected={st.selected === i} name={group} onSelect={() => st.select(i)} />)}</ul></fieldset>
+          {view.alternatives.map((a, i) => <Card key={a.candidateId} alt={a} index={i} view={view} base={st.base} chat={Boolean(request)} disabled={unavailable} selected={selected === i} name={group} onSelect={() => st.select(i)} />)}</ul></fieldset>
       {blocked && <p data-testid="alt-blocked" className="text-xs font-semibold text-amber-700">{t('editor.alternatives.blocked')}</p>}
     </>}
-    {view && st.phase === 'none' && <Reference view={view} />}
+    {view && phase === 'none' && <Reference view={view} />}
     <div className="flex flex-wrap gap-2">
-      {st.phase === 'ready' && <>
+      {phase === 'ready' && <>
         {!selectedBlocked && <button type="button" data-testid="alt-approve" disabled={!canApprove} className={`${btn} bg-emerald-600 text-ink-50 hover:bg-emerald-500`} onClick={() => void st.approve(qc)}>{t('editor.alternatives.approve')}</button>}
-        <button type="button" data-testid="alt-reject" disabled={st.busy} className={`${btn} border border-ink-300 hover:bg-ink-100`} onClick={() => void st.reject()}>{t('editor.alternatives.reject')}</button></>}
-      {st.phase === 'applied' && <button type="button" data-testid="alt-undo" disabled={st.busy} className={`${btn} border border-ink-300 hover:bg-ink-100`} onClick={() => void st.undo(qc)}>{t('editor.alternatives.undo')}</button>}
+        <button type="button" data-testid="alt-reject" disabled={unavailable} className={`${btn} border border-ink-300 hover:bg-ink-100`} onClick={() => void st.reject()}>{t('editor.alternatives.reject')}</button></>}
+      {phase === 'applied' && <button type="button" data-testid="alt-undo" disabled={!canUndo} className={`${btn} border border-ink-300 hover:bg-ink-100`} onClick={() => void st.undo(qc)}>{t('editor.alternatives.undo')}</button>}
     </div>
   </section>;
 }
 
 /** The dev-only grouped panel. The flag check runs before ANY hook or request, so with the flag off nothing renders and nothing is fetched. */
-export function DesignAlternativesPanel() {
+export function DesignAlternativesPanel(props: PanelProps = {}) {
   if (!alternativesEnabled()) return null;
-  return <Panel />;
+  return <Panel key={props.request?.requestId ?? 'manual'} {...props} />;
 }

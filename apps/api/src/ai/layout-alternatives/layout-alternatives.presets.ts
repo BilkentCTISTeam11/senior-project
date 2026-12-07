@@ -53,6 +53,18 @@ export const LAYOUT_PRESETS: Readonly<Record<LayoutPresetId, Preset>> = Object.f
   'scope-living': (input) => build(input, (_i, slug) => LIVING.test(slug)),
 });
 
+/** A named keep also protects every host that would otherwise carry it. */
+export function chatLayoutConstraints(input: PresetInput, protectedIds: readonly string[]): PresetOutput {
+  const items = new Map(input.scene.items.map((item) => [item.id, item]));
+  const locked = new Set(protectedIds);
+  for (const id of locked) {
+    const item = items.get(id);
+    if (item?.slot?.hostItemId) locked.add(item.slot.hostItemId);
+    if (item?.parentItemId) locked.add(item.parentItemId);
+  }
+  return build(input, (item) => !locked.has(item.id));
+}
+
 export const isLayoutPresetId = (v: unknown): v is LayoutPresetId => typeof v === 'string' && (LAYOUT_PRESET_IDS as readonly string[]).includes(v);
 export const isLayoutProfileId = (v: unknown): v is LayoutProfileId => typeof v === 'string' && (LAYOUT_PROFILE_IDS as readonly string[]).includes(v);
 

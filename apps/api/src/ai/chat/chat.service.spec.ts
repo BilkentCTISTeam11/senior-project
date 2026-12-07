@@ -16,12 +16,13 @@ import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { ProductsService } from '../../catalog/products.service';
 import type { DesignsService } from '../../rooms/designs.service';
+import { buildLayoutRequest, LAYOUT_REQUEST_TOOL, type LayoutRequestIntent } from './layout-alternatives-request';
 
 const card: ProductCard = { id: '019a1122-1234-7123-8123-123456789abc', slug: 'sofa', name: 'Sofa', price: 10, currency: 'TRY', vendor: 'Vendor', category: 'Sofa', dimsCm: { width: 200, depth: 90, height: 80 }, colours: [], styleTags: [], image: null };
 const text = (value: string) => ({ type: 'text', text: value });
 const call = (id = 't1', name = 'search_products', input: unknown = { limit: 2 }) => ({ type: 'tool_use', id, name, input });
 const result = (content: unknown[] = [text('Merhaba')], stop_reason = 'end_turn', outputTokens = 10) => ({ message: { content, stop_reason }, callId: 'a', costMicroUsd: 100n, usage: { inputTokens: 10, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 }, durationMs: 1 } as unknown as AiChatResult);
-function setup(history: { role: string; content: unknown }[] = []) {
+function setup(history: { role: string; content: unknown }[] = [], layoutDev = false) {
   const events: ChatEvent[] = [];
   const saved: Record<string, unknown>[] = [];
   const db = {
@@ -38,15 +39,16 @@ function setup(history: { role: string; content: unknown }[] = []) {
   const leases = { acquire: vi.fn().mockResolvedValue(lease) };
   const limits = { assertUserMonthlyBudget: vi.fn().mockResolvedValue(undefined) };
   const usage = { operationUsage: vi.fn().mockResolvedValue({ rows: [] }) };
-  const config = { chat: { enabled: true, anonEnabled: true, fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5' }, ai: { key: 'test-key' } };
+  const config = { chat: { enabled: true, anonEnabled: true, fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5' }, ai: { key: 'test-key' }, aiDesignAlternativesDev: layoutDev };
   const delegate = { definition: { name: 'delegate' }, execute: vi.fn().mockResolvedValue({ content: untrustedData({ summary: 'Worker private output', items: [card] }), products: [card] }) };
   const commerce = { definitions: [{ name: 'draft_inquiry' }, { name: 'configure_modular' }], execute: vi.fn().mockResolvedValue({ content: untrustedData({ pending: true }) }) };
   const visual = { definition: { name: 'visual_search' }, execute: vi.fn().mockResolvedValue({ content: untrustedData({ kind: 'style_matches', items: [card] }), products: [card] }) };
   type Args = ConstructorParameters<typeof ChatService>;
-  const service = new ChatService(db as unknown as Args[0], credits as unknown as Args[1], router as unknown as Args[2], tools as unknown as Args[3], ai as unknown as Args[4], leases as unknown as Args[5], limits as unknown as Args[6], usage as unknown as Args[7], config as unknown as Args[8], delegate as unknown as Args[9], commerce as unknown as Args[10], visual as unknown as Args[11]);
+  const layout = { prepareChatRequest: vi.fn() };
+  const service = new ChatService(db as unknown as Args[0], credits as unknown as Args[1], router as unknown as Args[2], tools as unknown as Args[3], ai as unknown as Args[4], leases as unknown as Args[5], limits as unknown as Args[6], usage as unknown as Args[7], config as unknown as Args[8], delegate as unknown as Args[9], commerce as unknown as Args[10], visual as unknown as Args[11], layout as unknown as Args[12]);
   const abort = new AbortController();
   const emit = (event: ChatEvent) => events.push(event);
-  return { commerce, visual, delegate, limits, service, db, credits, router, tools, ai, leases, lease, config, saved, events, abort, emit, send: () => service.send('u', 'c', { text: 'Koltuk' }, emit, abort.signal) };
+  return { commerce, visual, delegate, limits, service, db, credits, router, tools, ai, leases, lease, config, saved, events, abort, emit, layout, send: () => service.send('u', 'c', { text: 'Koltuk' }, emit, abort.signal) };
 }
 describe('chat agent loop', () => {
   it('streams ordered tier, provisional delta, tools, final delta, grounded products, usage and done', async () => {
@@ -1117,4 +1119,73 @@ describe('S3.3 bounded tool recovery (scripted provider, scripted tool; AI_TOOL_
     expect(h.proposeCalls()).toHaveLength(2);
     expect(clarified(h.events)).toBe(false);
   });
+});
+
+describe('S5.1 scoped layout request card', () => {
+  const idOf = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const intent: LayoutRequestIntent = {
+    scope: 'whole-room', scopeQuote: 'Suggest layout alternatives for this room.',
+    keepTargets: [{ category: 'kanepe', selector: 'only', quote: 'Keep the sofa where it is.' }],
+    unsupported: [], preference: { balance: 'symmetric', quote: 'I prefer a symmetric layout.' },
+  };
+  const instruction = [intent.scopeQuote, intent.keepTargets[0]!.quote, intent.preference!.quote].join(' ');
+  const fixture = (on: boolean) => {
+    const history: { role: string; content: unknown; id: string; createdAt: Date; truncated?: boolean }[] = [];
+    const h = setup(history, on);
+    h.db.aiChatMessage.create.mockImplementation(async ({ data }) => {
+      const id = idOf(history.length + 1);
+      history.push({ id, role: String(data.role), content: data.content, createdAt: new Date(), truncated: data.truncated === true });
+      return { id };
+    });
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    h.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }]);
+    const send = (userText = instruction) => h.service.send('u', 'c', { text: userText, designId: card.id }, h.emit, h.abort.signal);
+    const stored = buildLayoutRequest({ userMessageId: idOf(1), designId: card.id, baseVersion: 8, baselineDigest: 'a'.repeat(64),
+      requestText: instruction, intent, selectedItemIds: [], protectedItemIds: ['sofa'] })!;
+    return { ...h, history, send, stored };
+  };
+
+  it('persists and replays the same scope card, strips duplicate model blocks and keeps server metadata out of provider history', async () => {
+    const h = fixture(true);
+    h.layout.prepareChatRequest.mockResolvedValue(h.stored);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('scope', LAYOUT_REQUEST_TOOL, intent)], 'tool_use'))
+      .mockResolvedValueOnce(result([text('Confirm room scope.'), { ...h.stored, protectedItemIds: [] }]));
+    await h.send();
+    expect(h.ai.streamChat.mock.calls[0]![0].tools.some(({ name }) => name === LAYOUT_REQUEST_TOOL)).toBe(true);
+    expect(h.layout.prepareChatRequest).toHaveBeenCalledWith('u', card.id, { conversationId: 'c', messageId: idOf(1) }, intent, undefined);
+    const expected = { requestId: idOf(4), designId: card.id, baseVersion: 8, scope: 'whole-room', requestText: instruction,
+      protectedItemIds: ['sofa'], preferences: { balance: 'symmetric' } };
+    expect(h.history.at(-1)?.content).toEqual([text('Confirm room scope.'), h.stored]);
+    expect(h.events).toContainEqual({ event: 'layout_alternatives_request', data: expected });
+    expect(h.events).not.toContainEqual(expect.objectContaining({ event: 'placement' }));
+    expect((await h.service.detail('u', 'c')).messages.at(-1)?.layoutAlternativesRequest).toEqual(expected);
+    await h.send();
+    expect(JSON.stringify(h.ai.streamChat.mock.calls[2]![0].messages)).not.toContain(h.stored.type);
+  });
+
+  it.each([
+    [{ protectedItemIds: [], scope: 'whole-room' }, instruction, 0],
+    [{ ...intent, scope: 'targeted' }, 'Move the sofa beside the door.', 1],
+  ])('clarifies an unauthorized request without issuing a scope card', async (input, userText, calls) => {
+    const h = fixture(true);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('scope', LAYOUT_REQUEST_TOOL, input)], 'tool_use'))
+      .mockResolvedValueOnce(result([text('I moved it.')]));
+    await h.send(userText);
+    expect(h.layout.prepareChatRequest).toHaveBeenCalledTimes(calls);
+    expect(h.events).not.toContainEqual(expect.objectContaining({ event: 'layout_alternatives_request' }));
+    expect((await h.service.detail('u', 'c')).messages.at(-1)?.text).toContain('which items should stay in place');
+  });
+
+  it.each([[false, false], [true, false], [true, true]])('keeps the legacy prompt and blocks only unscoped dev cards (dev=%s, targeted=%s)', async (on, targeted) => {
+    const h = fixture(on);
+    const placement = { designId: card.id, kind: 'rearrange', products: [], ...(targeted ? { moveItemIds: ['sofa'] } : {}) };
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', placement }), placement } as never);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('old', 'propose_rearrange', { designId: card.id })], 'tool_use'))
+      .mockResolvedValueOnce(result([text('Pending.')]));
+    await h.send();
+    expect(h.ai.streamChat.mock.calls[0]![0].tools.some(({ name }) => name === LAYOUT_REQUEST_TOOL)).toBe(on);
+    expect(h.ai.streamChat.mock.calls[0]![0].system.some(({ text }) => text.includes(LAYOUT_REQUEST_TOOL))).toBe(on);
+    expect(h.events.some(({ event }) => event === 'placement')).toBe(!on || targeted);
+  });
+
 });
