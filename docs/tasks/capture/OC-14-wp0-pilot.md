@@ -251,3 +251,12 @@ benzetemedim".
 - the curve of the chrome leg toward the back.
 
 These are already in the v1 rules above: curves are not flattened, and tube bends follow the photo.
+
+**Owner, more on test8 (both samples).**
+- **Thickness.** The backrest and seat cushions are too thick. This repeats the test7 feedback ("seat base too thick").
+- **The joint.** Where the backrest meets the seat must be fixed. This is in line with test7's "one surface where
+  they join".
+
+Both are already in the v1 rules: thicknesses come from the photos' edge views, not a default, and surfaces that are
+one piece in the photo stay one piece. Test8 is the second product to show both, so the rules are general and not
+tuned to one product.
