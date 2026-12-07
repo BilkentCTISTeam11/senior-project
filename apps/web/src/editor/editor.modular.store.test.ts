@@ -749,3 +749,55 @@ describe('openModularSheet and closeModularSheet housekeeping', () => {
     expect(state().pendingCameraPose).not.toBeNull();
   });
 });
+
+describe('E6 (MOD manual test 2026-11-10): removing the left-end module never moves the survivors', () => {
+  /** The stored group moved so its bounding rectangle's left/back/right edges are at the given distances from the walls. */
+  const placedAt = (where: { left?: number; back?: number; right?: number }) => {
+    const first = storedGroup();
+    const rect = compositionBounds(first.comp, rev)!.rect;
+    const roomW = baseRoom.floorPolygon[1]![0];
+    let x = first.comp.position.x;
+    let z = first.comp.position.z;
+    if (where.left !== undefined) x = x - rect.minX + where.left;
+    if (where.right !== undefined) x = x + (roomW - where.right - rect.maxX);
+    if (where.back !== undefined) z = z - rect.minZ + where.back;
+    return storedGroup(undefined, { x, z });
+  };
+  const survivorsAfterRemoving = (id: string) => {
+    const before = positions().filter((p) => p[0] !== id);
+    expect(state().removeModuleFromComposition(id).ok).toBe(true);
+    const after = positions();
+    expect(after.map((p) => p[0])).toEqual(before.map((p) => p[0]));
+    return { before, after };
+  };
+  const expectUnmoved = ({ before, after }: ReturnType<typeof survivorsAfterRemoving>) =>
+    after.forEach((p, i) => {
+      for (const k of [1, 2, 3] as const) expect(Math.abs(p[k] - before[i]![k]), `${p[0]}[${k}]`).toBeLessThan(1e-6);
+    });
+
+  it.each([
+    ['away from every wall', {}],
+    ['5 cm from the left wall', { left: 0.05 }],
+    ['at the wall clearance from the left wall', { left: MODULAR_WALL_CLEARANCE }],
+    ['5 cm from the back wall', { back: 0.05 }],
+    ['5 cm from the left and back walls (corner)', { left: 0.05, back: 0.05 }],
+    ['5 cm from the right wall', { right: 0.05 }],
+  ])('left end (the anchor) removed %s: m1 and m2 keep their world transforms', (_label, where) => {
+    loadGroup(placedAt(where).scene);
+    expect(compOf()!.anchorItemId).toBe('m0');
+    expectUnmoved(survivorsAfterRemoving('m0'));
+    expect(compOf()!.anchorItemId).toBe('m1');
+    expect(issueCodes()).not.toContain('BLOCK:COMPOSITION_LAYOUT_MISMATCH');
+  });
+
+  it('left end removed from a group turned a quarter near the back wall: the survivors do not move', () => {
+    loadGroup(placedAt({ back: 0.05 }).scene);
+    expect(state().rotateCompositionBy(90, 'c1').ok).toBe(true);
+    expectUnmoved(survivorsAfterRemoving('m0'));
+  });
+
+  it('right end removed near the left wall: m0 and m1 do not move', () => {
+    loadGroup(placedAt({ left: 0.05, back: 0.05 }).scene);
+    expectUnmoved(survivorsAfterRemoving('m2'));
+  });
+});

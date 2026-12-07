@@ -182,10 +182,12 @@ test.describe('flag on', () => {
     expect(widerSize).not.toBe(lSize);
     expect(await noHorizontalScroll(page)).toBe(true);
 
-    // 4. the group finish Linen: the corner has no Linen product, so the notice says one module is left as it was
+    // 4. the group finish Linen: the corner has no Linen product and stays Dove. It exists in one finish only, so no
+    // "N modülde yok" notice (MOD-7 7a-2).
     await page.getByTestId('finish-linen').click();
-    await expect(page.getByTestId('notice')).toHaveText('1 modülde yok');
     await expect(page.getByTestId('finish-linen')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: /^Köşe, Dove$/ })).toBeVisible();
+    await expect(page.getByTestId('notice')).toHaveCount(0);
     // two Linen armless chairs, the Dove corner, the Linen right-arm loveseat
     const linenTotal = PRICE.armlessLinen * 2 + PRICE.cornerDove + PRICE.rafLinen;
     expect(linenTotal).toBe(113000);
