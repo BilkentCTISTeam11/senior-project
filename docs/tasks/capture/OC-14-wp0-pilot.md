@@ -283,3 +283,10 @@ What s2's `build.py` does:
 
 **v1 rule candidate.** A continuous tube is one path. Segments are not duplicated, and every tube end meets another
 part.
+
+**Owner's preference on test8.** He calls sample 1 much better than sample 2, and says sample 2 does badly. This makes
+three products out of three (test6, test7, test8) where he prefers s1.
+- The judge agrees on test8 (s1 82, s2 78), but under rule 21 the judge does not rank.
+- Large run-to-run spread is a WP0 finding.
+- **Gate A question.** Does each product get one run, or two runs with a pick? A pick needs a person or a rule, and the
+  judge cannot be that rule (rule 21). This is the owner's decision at Gate A.
