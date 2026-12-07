@@ -222,3 +222,10 @@ These answers come from the owner, quoted and translated.
 4. **Test 7 size:** tape, width 50 × depth 60 × height 90 cm (the owner first wrote 40 × 50 × 90 and corrected it).
    This matches the earlier estimate of 49–50 × 58–60 × 88–92 cm.
 5. **iOS build and Swift tests on the owner's Mac: yes.**
+
+## 10. Mac host tests (2026-12-07)
+
+The owner ran `run-host-tests.sh productcapture` on the Mac at `de6df4829`, in the `oc-phone` worktree.
+`ProductCaptureMathTests: OK` and `ProductCaptureCostTests: OK`; the latter gave p50 1.54 ms against a 10 ms limit.
+`ProductCaptureReplayTests` was skipped because `KEYIF_PRODUCT_REPLAY` was unset. This was the first compile of the
+Swift changes, and it passed. The iOS build and the device acceptance come next.
