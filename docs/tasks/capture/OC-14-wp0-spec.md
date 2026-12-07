@@ -81,7 +81,7 @@ piece, one round piece and four the owner picks. **Every product has a full phon
 | Product | Stills | Recording | Size (m) | Role on the Gate A page |
 | --- | --- | --- | --- | --- |
 | test6 chair | 9 × 4032×3024 | 1 724 files | tape 0.50 × 0.60 × 1.01 | **in-sample**: the OC-13 spike was tuned on it |
-| test7 store chair | 7 × 4032×3024 | 1 441 files | tape 0.40 × 0.50 × 0.90 (owner, 2026-12-07; measuring points to confirm; the earlier estimate was 0.49–0.50 × 0.58–0.60 × 0.88–0.92) | **in-sample**, pilot product |
+| test7 store chair | 7 × 4032×3024 | 1 441 files | tape 0.50 × 0.60 × 0.90 (owner, 2026-12-07, corrected the same day from 0.40 × 0.50; the earlier estimate was 0.49–0.50 × 0.58–0.60 × 0.88–0.92) | **in-sample**, pilot product |
 | 8 new owner captures | to come | to come | tape at capture | **held-out**: the set that decides |
 
 Rules for the inputs:

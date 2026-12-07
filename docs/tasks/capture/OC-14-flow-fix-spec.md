@@ -216,6 +216,6 @@ These answers come from the owner, quoted and translated.
 2. **Fix A in turn and "İkisi" mode as well: yes.** The owner accepts that the approved sentences then appear in new
    situations (rule 22): "emin değilim" for left and right, and no "…zaten var; ürünü çevir" for left and right.
 3. **A product turned between sessions: keep the stored front.**
-4. **Test 7 size:** the owner gives 40 × 50 × 90 cm for the grey fabric chair. Whether this is a tape measurement, and
+4. **Test 7 size:** tape, width 50 × depth 60 × height 90 cm (the owner first wrote 40 × 50 × 90 and corrected it), and
    at which points, is asked back. It differs from the earlier estimate of 49–50 × 58–60 × 88–92 cm.
 5. **iOS build and Swift tests on the owner's Mac: yes.**
