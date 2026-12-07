@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, destinationInconsistency, frameOfDirection, type ComparativeAmount, type DisplacementDirection, type DisplacementFrame, type SpatialDestination } from '@keyif/scene-engine';
+import { COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, destinationInconsistency, frameOfDirection, type ComparativeAmount, type DisplacementDirection, type CanonicalDestination, type DisplacementFrame, type SpatialDestination } from '@keyif/scene-engine';
 import type { PlacedItem, SceneDocument } from '@keyif/scene-schema';
 import { z } from 'zod';
 import { analyseBrief, canonicalProhibitionVeto, fallbackFromBrief, type MoveFallback, type RelationLike } from './intent-safety';
@@ -178,11 +178,11 @@ export const canonicalOfHint = (hint: DestinationHint): SpatialDestination[] => 
 };
 
 /** Every item id a canonical destination names. */
-export const canonicalReferenceIds = (destination: readonly SpatialDestination[]): string[] =>
+export const canonicalReferenceIds = (destination: readonly CanonicalDestination[]): string[] =>
   [...new Set(destination.flatMap((c) => ('referenceId' in c && c.referenceId !== undefined ? [c.referenceId] : []).concat('otherReferenceId' in c ? [c.otherReferenceId] : [])))];
 
 /** A view-frame clause cannot be measured without the request's camera heading (the pipeline recovers when it is absent). */
-export const canonicalNeedsHeading = (destination: readonly SpatialDestination[]): boolean =>
+export const canonicalNeedsHeading = (destination: readonly CanonicalDestination[]): boolean =>
   destination.some((c) => c.kind === 'displacement' && (c.frame ?? (c.direction ? frameOfDirection(c.direction) : undefined)) === 'view');
 
 /**
@@ -193,7 +193,7 @@ export const canonicalNeedsHeading = (destination: readonly SpatialDestination[]
  *    unscoped negation is AMBIGUOUS_INSTRUCTION. `keepItemIds` scopes the brief's "do not move X" to those objects.
  * `userRequest` absent: no veto (nothing to compare against). Precedence: prohibition before quantity (acting against "no" is worse).
  */
-export function canonicalVeto(args: { userRequest: string | undefined; destination: readonly SpatialDestination[]; keepItemIds?: readonly string[] | undefined }): IntentRecovery | undefined {
+export function canonicalVeto(args: { userRequest: string | undefined; destination: readonly CanonicalDestination[]; keepItemIds?: readonly string[] | undefined }): IntentRecovery | undefined {
   if (!args.userRequest?.trim()) return undefined;
   return canonicalProhibitionVeto(args.userRequest, args.destination, { scopedKeep: !!args.keepItemIds?.length }) ?? canonicalQuantityCheck(args.userRequest, args.destination);
 }

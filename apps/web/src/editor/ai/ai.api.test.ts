@@ -270,6 +270,12 @@ describe('S1.2 intentOutcome', () => {
     expect(parsed?.warnings.map((w) => w.code)).toEqual(['LAYOUT_INTENT_REDUCED', 'LAYOUT_INTENT_FALLBACK']);
     expect(parseProposal(clone(proposalOf()))?.intentOutcome).toBeUndefined();
   });
+  it('keeps turnedDeg of a turning request (FIX-01 Part 5) and drops a malformed one', () => {
+    const turned = { status: 'satisfied', items: [{ itemId: 'i1', operation: 'rotate', achievedM: 0, turnedDeg: -90 }] };
+    expect(parseProposal({ ...clone(proposalOf()), intentOutcome: turned })?.intentOutcome).toEqual(turned);
+    expect(parseProposal({ ...clone(proposalOf()), intentOutcome: { ...turned, items: [{ ...turned.items[0], turnedDeg: 'much' }] } })?.intentOutcome)
+      .toEqual({ status: 'satisfied', items: [{ itemId: 'i1', operation: 'rotate', achievedM: 0 }] });
+  });
   it('is lenient: optional item fields may be missing or malformed; a malformed outcome is dropped, never the whole proposal', () => {
     const lenient = parseProposal({ ...clone(proposalOf()), intentOutcome: { status: 'unsupported', items: [{ itemId: 'i1', operation: 'move', frame: 'sideways', requestedM: 'far', achievedM: 0 }] } });
     expect(lenient?.intentOutcome).toEqual({ status: 'unsupported', items: [{ itemId: 'i1', operation: 'move', achievedM: 0 }] });

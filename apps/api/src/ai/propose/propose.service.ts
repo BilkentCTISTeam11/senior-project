@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { designRulesMode, DestinationSchema, destinationInconsistency, effectiveRoom, itemDims, layoutUnreachableOpenings, withSnappedLayer, type LayoutContext, type SpatialDestination } from '@keyif/scene-engine';
+import { CanonicalDestinationSchema, designRulesMode, destinationInconsistency, effectiveRoom, itemDims, layoutUnreachableOpenings, withSnappedLayer, type CanonicalDestination, type LayoutContext, type SpatialDestination } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { EntitlementsService } from '../../entitlements/entitlements.service';
@@ -121,12 +121,12 @@ export class AiProposeService {
     }
     // S1.4: ONE representation of the destination. The canonical clauses (1-2 engine clauses with item ids) are what the pipeline reads; the
     // legacy one-clause `destinationHint` is mapped onto them here and never reaches the pipeline. Both together are a client error.
-    let canonicalDestination: SpatialDestination[] | undefined;
+    let canonicalDestination: CanonicalDestination[] | undefined;
     if (dto.canonicalDestination?.length) {
       const reject = (rule: string): never => { throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'canonicalDestination is not consistent with the request.', details: { rule } }); };
       if (!moveItemIds) reject('CANONICAL_NEEDS_TARGETS');
       if (destinationHint) reject('CANONICAL_AND_HINT');
-      const parsed = dto.canonicalDestination.map((clause) => DestinationSchema.safeParse(clause));
+      const parsed = dto.canonicalDestination.map((clause) => CanonicalDestinationSchema.safeParse(clause));
       if (parsed.some((p) => !p.success)) reject('CANONICAL_INVALID');
       canonicalDestination = parsed.flatMap((p) => (p.success ? [p.data] : []));
       if (canonicalDestination.some((clause) => destinationInconsistency(clause) || (clause.kind === 'between' && clause.referenceId === clause.otherReferenceId))) reject('CANONICAL_INVALID');

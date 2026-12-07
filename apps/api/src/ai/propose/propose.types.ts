@@ -201,6 +201,8 @@ export const ProposalResponseSchema = z.object({
     items: z.array(z.object({
       itemId: z.string(), operation: z.string(), frame: z.enum(['view', 'world', 'reference']).optional(), direction: z.string().optional(),
       requestedM: z.number().optional(), preferredM: z.number().optional(), achievedM: z.number(),
+      /** FIX-01 Part 5: degrees a facing / rotate / beside / against_wall target turned (signed, rotationY increase positive). Absent for a move without a turn. */
+      turnedDeg: z.number().optional(),
     }).strict()).max(40),
     /** FIX-01 R4: set (true) only with status `satisfied` when the shipped scene equals the baseline for every target: the request already held, nothing moved. Absent otherwise. */
     unchanged: z.literal(true).optional(),

@@ -4,7 +4,7 @@ import {
   BAR_STOOLS, CURTAIN_CATEGORIES, POPULATION_SETS, DINING_CHAIR, DINING_TABLE, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
   compareLayoutQuality, createRuleCaches, designRulesMode, evaluateRules, qualityGateMode, ruleModes,
   convexPolygonsOverlap, footprintCorners, footprintOf, itemDims, openingHoleOf, orphanRoomTypeOk, placeAccents, placeOrphanCoffee, polygonDistance, previousAnchorsOf, previousSurfaceBindingsOf, roomOpenings, solveLayout, validateScene,
-  candidateIdOf, optimizeLayout, type SpatialDestination, type OptimizationRequest, type OptimizationResult, type CostSummary, type LayoutContext, type LayoutInput, type LayoutQualityReport, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
+  candidateIdOf, optimizeLayout, type CanonicalDestination, type SpatialDestination, type OptimizationRequest, type OptimizationResult, type CostSummary, type LayoutContext, type LayoutInput, type LayoutQualityReport, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
 import { explainFit, explainNoSpace, fitArgument, type FitCode, type FitExplanation } from './fit-argument';
@@ -235,7 +235,7 @@ export interface PipelineInput {
    * `destinationHint` onto it and no longer sets `destinationHint`. Present = positive authorisation for the targets (regex analysers
    * may only veto it, see `assessTargetedIntent({ canonicalDestination })` and `canonicalVeto`).
    */
-  canonicalDestination?: import('@keyif/scene-engine').SpatialDestination[];
+  canonicalDestination?: import('@keyif/scene-engine').CanonicalDestination[];
   canonicalSource?: 'followup_hint';
   /** S1.4: the user's own last chat message, verbatim (at most 2000 characters); NOT the model's note. What the veto analysers read. */
   userRequest?: string;
@@ -467,6 +467,8 @@ function targetedReference(input: PipelineInput, instances: readonly Instance[],
  * "next to" signal (only a reference), and a missing movement clause is not permission to move; an item without any clause now asks
  * (MISSING_DESTINATION) before the solver runs, so the requirement could only fire for answers that already carry some other clause.
  */
+/** The canonical kinds the A5 / legacy path can carry (the pre-Part-5 vocabulary). */
+const LEGACY_CANONICAL_KINDS: ReadonlySet<string> = new Set(['closer', 'farther', 'near', 'distance', 'displacement', 'between']);
 const withoutImplicitNear = (policy: ReturnType<typeof preservationPolicyOf>): ReturnType<typeof preservationPolicyOf> =>
   policy.targeted ? { ...policy, targeted: { ...policy.targeted, implicitNear: false } } : policy;
 const importanceOfInstance = (inst: Instance): { priority: number; essential: boolean } => ({
@@ -2693,7 +2695,7 @@ export class ProposalPipeline {
     // S1.4: a canonical destination is AUTHORITATIVE for its targets on this (A5) path: no regex "missing / contradictory clause" check reads
     // the brief against it (the veto below can still stop it), A5 never overrides, repairs or neutralises it.
     const canonicalClauses = isTargeted && input.canonicalDestination?.length ? [...input.canonicalDestination] : undefined;
-    const canonicalByAlias = new Map<string, SpatialDestination[]>();
+    const canonicalByAlias = new Map<string, CanonicalDestination[]>();
     const preRecovery = a5Intent && !canonicalClauses ? betweenReferenceCheck(requestText, a5Intent.references) : undefined;
     const messageBase = () => ({
       style: brief?.style ?? [], room: roomSummary(room, { plan: true, opposite: true }), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
@@ -2762,7 +2764,11 @@ export class ProposalPipeline {
       safety.recovery ??= { reason: 'MISSING_REFERENCE', detail: 'the follow-up reference is not a fixed item of the design' };
     }
     if (safety && canonicalClauses) {
-      if (canonicalClauses.some((c) => c.kind === 'between' && c.referenceId === c.otherReferenceId)) {
+      if (canonicalClauses.some((c) => !LEGACY_CANONICAL_KINDS.has(c.kind))) {
+        // FIX-01 Part 5: facing / beside / against_wall / rotate are realised only by the targeted executor. This is the A5 / legacy path
+        // (executor off, request not eligible, or the executor failed): it cannot realise them, so nothing moves and the user is told.
+        safety.recovery ??= { reason: 'MISSING_DESTINATION', detail: 'this kind of destination needs the targeted executor' };
+      } else if (canonicalClauses.some((c) => c.kind === 'between' && c.referenceId === c.otherReferenceId)) {
         safety.recovery ??= { reason: 'MISSING_REFERENCE', detail: 'between needs two different references' };
       } else if (!canonicalReferenceIds(canonicalClauses).every((id) => fixed.some((f) => f.item.id === id))) {
         safety.recovery ??= { reason: 'MISSING_REFERENCE', detail: 'a destination reference is not a fixed item of the design' };
@@ -2964,7 +2970,7 @@ export class ProposalPipeline {
         const inst = e.itemId ? a5Instances.find((i) => i.requestId === e.itemId) : undefined;
         if (!inst) continue;
         const canonical = canonicalByAlias.get(inst.alias);
-        if (canonical) neutral.set(inst.alias, { item: inst.alias, destination: canonical });
+        if (canonical) neutral.set(inst.alias, { item: inst.alias, destination: canonical as SpatialDestination[] });
         else if (!isTargeted || !input.moveItemIds?.includes(inst.requestId)) neutral.set(inst.alias, { item: inst.alias });
       }
       const again = await solve(neutral, excluded);

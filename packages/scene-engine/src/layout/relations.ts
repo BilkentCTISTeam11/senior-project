@@ -51,7 +51,7 @@ export function displacementFrame(d: { direction?: DisplacementDirection; frame?
  * Cross-field rules of one clause that a plain object schema cannot hold (a refined zod object cannot be extended for the provider
  * schema). Returns a short code, or undefined when the clause is consistent. Used by the tolerant parser (trimmed code SHAPE).
  */
-export function destinationInconsistency(d: SpatialDestination): string | undefined {
+export function destinationInconsistency(d: CanonicalDestination): string | undefined {
   if (d.kind !== 'displacement') return undefined;
   const hasAmount = d.amount !== undefined, hasDistance = d.distanceM !== undefined;
   if (hasAmount === hasDistance) return 'DISTANCE_XOR_AMOUNT';
@@ -66,10 +66,10 @@ export function destinationInconsistency(d: SpatialDestination): string | undefi
 }
 
 /** Explicit destinations. Relative distance uses horizontal footprint separation against the starting scene. */
-export function makeDestinationSchema(ref: z.ZodType<string>) {
+function baseDestinationMembers(ref: z.ZodType<string>) {
   const distanceM = z.number().finite().min(0).max(100);
   const amount = z.enum(COMPARATIVE_AMOUNTS);
-  return z.discriminatedUnion('kind', [
+  return [
     z.object({ kind: z.literal('closer'), referenceId: ref, amount: amount.optional() }).strict(),
     z.object({ kind: z.literal('farther'), referenceId: ref, amount: amount.optional() }).strict(),
     z.object({ kind: z.literal('near'), referenceId: ref }).strict(),
@@ -78,11 +78,51 @@ export function makeDestinationSchema(ref: z.ZodType<string>) {
       referenceId: ref.optional(), direction: z.enum(DISPLACEMENT_DIRECTIONS).optional(),
       frame: z.enum(DISPLACEMENT_FRAMES).optional(), amount: amount.optional() }).strict(),
     z.object({ kind: z.literal('between'), referenceId: ref, otherReferenceId: ref }).strict(),
-  ]);
+  ] as const;
 }
 
+/**
+ * FIX-01 P1 / Part 5: the extra kinds of the CANONICAL (targeted) clause. They are NOT part of the A5 provider schema or the plan
+ * schema (those use the default `makeDestinationSchema(ref)` and keep exactly the six kinds above). Every field a chat turn resolves
+ * later is required here: `side` and `wallIndex` are concrete values, never "the better side" / "the nearest wall".
+ *  - facing: rotate the target so its front (+Z local) faces the reference; position unchanged unless another clause moves it.
+ *  - beside: `Relation.beside` semantics (see below), `side` required.
+ *  - against_wall: `Relation.against` semantics (back flush to the wall, facing into the room), `wallIndex` required.
+ *  - rotate: a RELATIVE turn about the item's own centre, degrees (positive = rotationY increases), finite, non-zero, |deg| <= 360.
+ */
+function extraDestinationMembers(ref: z.ZodType<string>) {
+  return [
+    z.object({ kind: z.literal('facing'), referenceId: ref }).strict(),
+    z.object({ kind: z.literal('beside'), referenceId: ref, side: z.enum(['left', 'right']), gapM: z.number().finite().min(0).max(2).optional() }).strict(),
+    z.object({ kind: z.literal('against_wall'), wallIndex: WallIndex }).strict(),
+    z.object({ kind: z.literal('rotate'), deg: z.number().finite().min(-360).max(360).refine(v => v !== 0, 'ROTATE_NON_ZERO') }).strict(),
+  ] as const;
+}
+
+/** The default call is byte-for-byte the pre-Part-5 schema (A5 and the plan). `{ extended: true }` adds the canonical-only kinds. */
+export function makeDestinationSchema(ref: z.ZodType<string>): z.ZodDiscriminatedUnion<ReturnType<typeof baseDestinationMembers>>;
+export function makeDestinationSchema(ref: z.ZodType<string>, opts: { extended: true }): z.ZodDiscriminatedUnion<[...ReturnType<typeof baseDestinationMembers>, ...ReturnType<typeof extraDestinationMembers>]>;
+export function makeDestinationSchema(ref: z.ZodType<string>, opts?: { extended?: boolean }): unknown {
+  return opts?.extended
+    ? z.discriminatedUnion('kind', [...baseDestinationMembers(ref), ...extraDestinationMembers(ref)])
+    : z.discriminatedUnion('kind', [...baseDestinationMembers(ref)]);
+}
+
+/** The A5 / plan / chat-slot clause vocabulary (unchanged): `SpatialDestination` stays exactly the six pre-Part-5 kinds. */
 export const DestinationSchema = makeDestinationSchema(ItemId);
 export type SpatialDestination = z.infer<typeof DestinationSchema>;
+/**
+ * The canonical / targeted clause vocabulary (what the targeted executor, the interaction context, the DTO and the input hash carry): the
+ * plan kinds plus facing / beside / against_wall / rotate. A `SpatialDestination` is always a valid `CanonicalDestination`.
+ */
+export const CanonicalDestinationSchema = makeDestinationSchema(ItemId, { extended: true });
+export type CanonicalDestination = z.infer<typeof CanonicalDestinationSchema>;
+
+/** The kinds only the canonical vocabulary carries. */
+export const EXTENDED_DESTINATION_KINDS = ['facing', 'beside', 'against_wall', 'rotate'] as const;
+export type ExtendedDestination = Extract<CanonicalDestination, { kind: (typeof EXTENDED_DESTINATION_KINDS)[number] }>;
+/** Default gap of a `beside` clause without `gapM`: the same default `Relation.beside` applies. */
+export const BESIDE_DEFAULT_GAP_M = 0.15;
 
 const Target = z.discriminatedUnion('type', [
   z.object({ type: z.literal('wall'), wallIndex: WallIndex }).strict(),
@@ -128,7 +168,7 @@ const Relation = z
     above: ItemId.optional(),
     onSurface: ItemId.optional(),
     zone: ItemId.optional(),
-    destination: z.array(DestinationSchema).min(1).max(4).optional(),
+    destination: z.array(CanonicalDestinationSchema).min(1).max(4).optional(),
   })
   .strict()
   .superRefine((r, ctx) => {
@@ -210,7 +250,7 @@ export function itemReferences(
     r.above,
     r.beside?.itemId,
     r.facing,
-    ...(r.destination ?? []).flatMap(d => [d.referenceId, d.kind === 'between' ? d.otherReferenceId : undefined]),
+    ...(r.destination ?? []).flatMap(d => [('referenceId' in d ? d.referenceId : undefined), d.kind === 'between' ? d.otherReferenceId : undefined]),
     ...(r.under ?? []),
     r.centeredOn?.type === 'item' ? r.centeredOn.itemId : undefined,
   ].filter((id): id is string => id !== undefined);

@@ -1,8 +1,8 @@
 import {
-  adaptiveDestinationOffsets, buildRelationGraph, candidateIdOf, DEFAULT_GRAPH_OPTIONS, DESIGN_STANDARDS, destinationOffsets, evaluateDestination, intentOutcomeOf, layoutUnreachableOpenings,
-  previousAnchorsOf, previousSurfaceBindingsOf, selectLayout, templateById, validateScene,
-  type CandidateInput, type CompletenessSpec, type GraphEntity, type IntentOutcome, type LayoutRelation, type LayoutResult, type ObjectiveContext,
-  type PreservationPolicy, type ProductDims, type RelationGraph, type SpatialDestination,
+  adaptiveDestinationCandidates, buildRelationGraph, candidateIdOf, DEFAULT_GRAPH_OPTIONS, DESIGN_STANDARDS, destinationCandidates, evaluateDestination, intentOutcomeOf, layoutUnreachableOpenings,
+  previousAnchorsOf, previousSurfaceBindingsOf, selectLayout, templateById, validateScene, wrapAngle,
+  type CandidateInput, type DestinationCandidate, type CompletenessSpec, type GraphEntity, type IntentOutcome, type LayoutRelation, type LayoutResult, type ObjectiveContext,
+  type PreservationPolicy, type ProductDims, type RelationGraph, type CanonicalDestination,
 } from '@keyif/scene-engine';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import type { ArrangeIntent } from './arrange-intent';
@@ -29,8 +29,12 @@ export function targetedExecutorMode(env: NodeJS.ProcessEnv = process.env): Targ
   return v === 'shadow' || v === 'on' ? v : 'off';
 }
 
-/** The destination kinds the executor realises. (`DestinationSchema` has no zone / centeredOn-item clause: those stay with A5.) */
-export const EXECUTOR_KINDS: ReadonlySet<string> = new Set(['closer', 'farther', 'near', 'distance', 'displacement', 'between']);
+/**
+ * The destination kinds the executor realises. (`DestinationSchema` has no zone / centeredOn-item clause: those stay with A5.)
+ * FIX-01 Part 5: facing / beside / against_wall / rotate turn the target, so a candidate is a RIGID motion (turn about the target's
+ * centre, then translate) of the target and everything resting on it.
+ */
+export const EXECUTOR_KINDS: ReadonlySet<string> = new Set(['closer', 'farther', 'near', 'distance', 'displacement', 'between', 'facing', 'beside', 'against_wall', 'rotate']);
 /** Hard bound on the candidates one execution may evaluate (baseline included). */
 export const EXECUTOR_MAX_CANDIDATES = 96;
 /** Candidates reserved for the +-1 / 2.5 cm refinement around the first winner (per target). */
@@ -45,9 +49,9 @@ const r2 = (ms: number) => Math.round(ms * 100) / 100;
 type Vec2 = [number, number];
 
 export type ExecutorIneligible = 'NO_CANONICAL' | 'EXTRA_CONSTRAINTS' | 'REQUESTED_ADDITIONS' | 'UNSUPPORTED_KIND' | 'NO_TARGET' | 'TARGET_NOT_MOVABLE' | 'REFERENCE_MISSING' | 'REFERENCE_IS_TARGET' | 'BETWEEN_SAME_REFERENCE';
-export interface ExecutorEligibility { eligible: boolean; reason?: ExecutorIneligible; clauses: SpatialDestination[]; targets: string[] }
+export interface ExecutorEligibility { eligible: boolean; reason?: ExecutorIneligible; clauses: CanonicalDestination[]; targets: string[] }
 
-const referenceIdsOf = (clauses: readonly SpatialDestination[]): string[] =>
+const referenceIdsOf = (clauses: readonly CanonicalDestination[]): string[] =>
   [...new Set(clauses.flatMap((c) => [('referenceId' in c ? c.referenceId : undefined), ('otherReferenceId' in c ? c.otherReferenceId : undefined)]).filter((x): x is string => typeof x === 'string'))];
 
 /** The moving set of a target: itself and everything resting on it (parentItemId chain). */
@@ -66,7 +70,7 @@ export function movingSetOf(scene: SceneDocument, id: string): Set<string> {
  * own translation may move (a FLOOR item that is not part of a run / slot / host / composition). Pure.
  */
 export function executorEligibility(args: {
-  canonicalDestination?: readonly SpatialDestination[]; extraConstraints?: readonly string[]; moveItemIds?: readonly string[]; working: SceneDocument;
+  canonicalDestination?: readonly CanonicalDestination[]; extraConstraints?: readonly string[]; moveItemIds?: readonly string[]; working: SceneDocument;
   requestedAdditions?: boolean;
 }): ExecutorEligibility {
   const clauses = [...(args.canonicalDestination ?? [])];
@@ -99,6 +103,25 @@ export function translate(scene: SceneDocument, moving: ReadonlySet<string>, dx:
   return { ...scene, items: scene.items.map((i) => (moving.has(i.id) ? { ...i, position: { x: i.position.x + dx, y: i.position.y, z: i.position.z + dz } } : i)) };
 }
 
+/**
+ * FIX-01 Part 5: the rigid motion of a target and what rests on it. Every member of `moving` is turned by `rotation` radians about
+ * the centre of `pivotId` (rotationY += rotation, in the engine's convention that an item faces (sin r, cos r), so a plan vector
+ * (x, z) becomes (x cos a + z sin a, -x sin a + z cos a)), then the whole set is translated by (dx, dz). SURFACE children keep their
+ * offset in the parent's frame and turn with it. Heights are untouched. Without a turn this is exactly `translate`.
+ */
+export function rigidMove(scene: SceneDocument, moving: ReadonlySet<string>, pivotId: string, dx: number, dz: number, rotation = 0): SceneDocument {
+  if (!rotation) return translate(scene, moving, dx, dz);
+  const pivot = scene.items.find((i) => i.id === pivotId);
+  if (!pivot) return scene;
+  const sin = Math.sin(rotation), cos = Math.cos(rotation);
+  const px = pivot.position.x, pz = pivot.position.z;
+  return { ...scene, items: scene.items.map((i) => {
+    if (!moving.has(i.id)) return i;
+    const vx = i.position.x - px, vz = i.position.z - pz;
+    return { ...i, rotationY: wrapAngle(i.rotationY + rotation), position: { x: px + dx + vx * cos + vz * sin, y: i.position.y, z: pz + dz - vx * sin + vz * cos } };
+  }) };
+}
+
 /** Footprint-free projection of `p` onto the line through `a` and `b` (centres). */
 function projectOnLine(p: Vec2, a: Vec2, b: Vec2): Vec2 {
   const ax = b[0] - a[0], az = b[1] - a[1], len2 = ax * ax + az * az;
@@ -116,7 +139,7 @@ export interface ExecutorArgs {
   entities: readonly GraphEntity[];
   completeness: CompletenessSpec;
   targets: readonly string[];
-  clauses: readonly SpatialDestination[];
+  clauses: readonly CanonicalDestination[];
   viewHeadingRad?: number;
   seatingIntent?: 'tv' | 'conversation';
   maxCandidates?: number;
@@ -222,41 +245,41 @@ export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
   const byId = new Map(baseline.items.map((i) => [i.id, i]));
   const movingOf = new Map(args.targets.map((t) => [t, movingSetOf(baseline, t)] as const));
   const sorted = [...args.targets].sort();
-  const offsetsOf = new Map<string, Vec2[]>();
+  const offsetsOf = new Map<string, DestinationCandidate[]>();
   for (const id of sorted) {
     if (!inTime()) break;
     const item = byId.get(id);
-    if (item) offsetsOf.set(id, destinationOffsets(ctx, item) as Vec2[]);
+    if (item) offsetsOf.set(id, destinationCandidates(ctx, item));
   }
   // A between clause keeps the target on the reference axis: every generated point also gets an axis-snapped twin, so a compound request
   // ("keep it between the sofa and the TV, a bit closer to the TV") cannot drift off the axis it was told to keep.
-  const between = args.clauses.find((c): c is Extract<SpatialDestination, { kind: 'between' }> => c.kind === 'between');
+  const between = args.clauses.find((c): c is Extract<CanonicalDestination, { kind: 'between' }> => c.kind === 'between');
   const axis = between && byId.get(between.referenceId) && byId.get(between.otherReferenceId)
     ? [[byId.get(between.referenceId)!.position.x, byId.get(between.referenceId)!.position.z], [byId.get(between.otherReferenceId)!.position.x, byId.get(between.otherReferenceId)!.position.z]] as [Vec2, Vec2]
     : undefined;
   const reserve = Math.min(cap - 1, args.targets.length * REFINE_STEPS_M.length);
   const generationCap = Math.max(1, cap - reserve);
-  const offerOffset = (id: string, dx: number, dz: number, origin: string) => {
+  const offerOffset = (id: string, dx: number, dz: number, origin: string, rotation?: number) => {
     if (pool.size >= generationCap) return;
     const item = byId.get(id)!;
     const moving = movingOf.get(id)!;
-    offer(translate(baseline, moving, dx, dz), origin);
+    offer(rigidMove(baseline, moving, id, dx, dz, rotation), origin);
     if (axis) {
       const p = projectOnLine([item.position.x + dx, item.position.z + dz], axis[0], axis[1]);
-      if (pool.size < generationCap) offer(translate(baseline, moving, p[0] - item.position.x, p[1] - item.position.z), `${origin}:axis`);
+      if (pool.size < generationCap) offer(rigidMove(baseline, moving, id, p[0] - item.position.x, p[1] - item.position.z, rotation), `${origin}:axis`);
     }
   };
   // 1. every target's own offsets, one target at a time (everything else stays at its input pose).
   for (const id of sorted) {
     const offsets = offsetsOf.get(id) ?? [];
-    for (let k = 0; k < offsets.length; k++) offerOffset(id, offsets[k]![0], offsets[k]![1], `executor:offset:${id}:${k}`);
+    for (let k = 0; k < offsets.length; k++) offerOffset(id, offsets[k]!.offset[0], offsets[k]!.offset[1], `executor:offset:${id}:${k}`, offsets[k]!.rotation);
   }
   // 2. several targets: the combination of every target's first (preferred) offset, as the optimizer's directed prefix does.
   if (sorted.length > 1) {
     let combined = baseline;
     for (const id of sorted) {
       const first = offsetsOf.get(id)?.[0];
-      if (first) combined = translate(combined, movingOf.get(id)!, first[0], first[1]);
+      if (first) combined = rigidMove(combined, movingOf.get(id)!, id, first.offset[0], first.offset[1], first.rotation);
     }
     if (combined !== baseline) offer(combined, 'executor:combined');
   }
@@ -274,17 +297,22 @@ export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
   let sel = select();
   // 3. a small bounded refinement (+-1 / 2.5 cm along the direction already chosen) around the first winner.
   let refined = 0;
-  if (!sel.winner.isBaseline) {
+  // An exact-pose clause (flush to a wall, beside a reference) has nothing to refine: scaling its translation would only push the pose off the
+  // alignment it was built to hit. facing / rotate refine fine: the turn is kept and only the length varies.
+  const exactPose = args.clauses.some((c) => c.kind === 'against_wall' || c.kind === 'beside');
+  if (!sel.winner.isBaseline && !exactPose) {
     const winnerScene = sel.winner.scene;
     for (const id of sorted) {
       const start = byId.get(id), now2 = winnerScene.items.find((i) => i.id === id);
       if (!start || !now2) continue;
       const dx = now2.position.x - start.position.x, dz = now2.position.z - start.position.z, len = Math.hypot(dx, dz);
-      if (len < 1e-6) continue;
+      if (len < 1e-6) continue; // a turn in place has nothing to scale
+      // The winner's turn is kept on every refinement: only the length of the translation is varied.
+      const turn = wrapAngle(now2.rotationY - start.rotationY);
       for (const step of REFINE_STEPS_M) {
         if (len + step <= 0.004) continue;
         const k = (len + step) / len;
-        const scene = translate(baseline, movingOf.get(id)!, dx * k, dz * k);
+        const scene = rigidMove(baseline, movingOf.get(id)!, id, dx * k, dz * k, turn);
         if (offer(scene, `executor:refine:${id}`)) refined++;
       }
     }
@@ -311,9 +339,10 @@ export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
     for (const id of sorted) {
       const item = byId.get(id), seedItem = seed.items.find(i => i.id === id);
       if (!item || !seedItem || !canProbe()) continue;
-      for (const [dx, dz] of adaptiveDestinationOffsets(ctx, item, consumeProbe)) {
+      for (const { offset: [dx, dz], rotation } of adaptiveDestinationCandidates(ctx, item, consumeProbe)) {
         const adjX = item.position.x + dx - seedItem.position.x, adjZ = item.position.z + dz - seedItem.position.z;
-        const scene = translate(seed, movingOf.get(id)!, adjX, adjZ);
+        // The candidate's turn is relative to the BASELINE pose; the seed may already be turned, so turn by the difference.
+        const scene = rigidMove(seed, movingOf.get(id)!, id, adjX, adjZ, rotation === undefined ? 0 : wrapAngle(item.rotationY + rotation - seedItem.rotationY));
         const entry = offer(scene, `executor:adaptive:${id}`);
         if (!entry) continue;
         validated++;
@@ -383,7 +412,7 @@ const ENTRY_RANK = { satisfied: 2, partial: 1, unmet: 0, infeasible: 0, unsuppor
  * everywhere contradicts it and is dropped (the canonical clause is authoritative). `extras` is a relation in REAL ids with `zones`.
  */
 export function canonicalExtrasCompatible(args: {
-  room: RoomDocument; products: ReadonlyMap<string, ProductDims>; baseline: SceneDocument; itemId: string; clauses: readonly SpatialDestination[];
+  room: RoomDocument; products: ReadonlyMap<string, ProductDims>; baseline: SceneDocument; itemId: string; clauses: readonly CanonicalDestination[];
   extras: Omit<LayoutRelation, 'item' | 'destination'>; zones: readonly { id: string; polygon: Vec2[] }[]; viewHeadingRad?: number;
 }): boolean {
   const item = args.baseline.items.find((i) => i.id === args.itemId);
@@ -395,7 +424,7 @@ export function canonicalExtrasCompatible(args: {
     room: args.room, products: args.products, baseline: args.baseline, completeness, targetRelations: [relation], targetZones: [...args.zones],
   });
   const moving = movingSetOf(args.baseline, args.itemId);
-  const scenes = [args.baseline, ...(destinationOffsets(ctxOf(alone), item) as Vec2[]).slice(0, 24).map(([dx, dz]) => translate(args.baseline, moving, dx, dz))];
+  const scenes = [args.baseline, ...destinationCandidates(ctxOf(alone), item).slice(0, 24).map(({ offset: [dx, dz], rotation }) => rigidMove(args.baseline, moving, args.itemId, dx, dz, rotation))];
   const best = (relation: LayoutRelation) => Math.max(...scenes.map((s) => ENTRY_RANK[evaluateDestination(ctxOf(relation), s, args.itemId).status]));
   const combined = { ...args.extras, item: args.itemId, destination: [...args.clauses] } as LayoutRelation;
   return best(combined) >= best(alone);

@@ -77,6 +77,15 @@ describe('facts', () => {
     ]);
     expect(moveFacts(undefined, scene, products, 'x')).toEqual([]);
   });
+  it('carries the degrees a facing / rotate request turned the item (FIX-01 Part 5), and nothing for a plain move', () => {
+    const scene = { items: [{ id: 'i1', productId: 'p1' }] } as never;
+    const products = { p1: { name: 'Koltuk' } } as never;
+    const outcome = { status: 'satisfied', items: [{ itemId: 'i1', operation: 'rotate', achievedM: 0, turnedDeg: -90 }, { itemId: 'i1', operation: 'closer', achievedM: 0.2 }] } as const;
+    expect(moveFacts(outcome as never, scene, products, 'Eşya')).toEqual([
+      { name: 'Koltuk', verb: 'other', achievedM: 0, turnedDeg: -90 },
+      { name: 'Koltuk', verb: 'closer', achievedM: 0.2 },
+    ]);
+  });
   it('recognises the operation direction and a view-relative unsupported outcome', () => {
     expect([verbOf('move_closer'), verbOf('farther'), verbOf('slide')]).toEqual(['closer', 'farther', 'other']);
     expect(isViewUnsupported({ intentOutcome: { status: 'unsupported', items: [{ itemId: 'a', operation: 'move', frame: 'view', achievedM: 0 }] } })).toBe(true);

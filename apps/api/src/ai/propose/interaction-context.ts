@@ -1,4 +1,4 @@
-import { COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, DestinationSchema, destinationInconsistency, frameOfDirection, type ComparativeAmount, type DisplacementDirection, type DisplacementFrame, type SpatialDestination } from '@keyif/scene-engine';
+import { CanonicalDestinationSchema, COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, destinationInconsistency, frameOfDirection, type ComparativeAmount, type DisplacementDirection, type DisplacementFrame, type CanonicalDestination, type SpatialDestination } from '@keyif/scene-engine';
 import { z } from 'zod';
 import { canonicalOfHint, canonicalReferenceIds, ExtraConstraintsSchema, type DestinationHint } from './targeted-move';
 
@@ -23,7 +23,7 @@ export const InteractionOperationSchema = z.object({
   kind: z.string().min(1).max(40).optional(),
   targetIds: z.array(id).max(8),
   referenceIds: z.array(id).max(4),
-  canonicalDestination: z.array(DestinationSchema.refine((clause) => !destinationInconsistency(clause) && (clause.kind !== 'between' || clause.referenceId !== clause.otherReferenceId))).min(1).max(2).optional(),
+  canonicalDestination: z.array(CanonicalDestinationSchema.refine((clause) => !destinationInconsistency(clause) && (clause.kind !== 'between' || clause.referenceId !== clause.otherReferenceId))).min(1).max(2).optional(),
   extraConstraints: ExtraConstraintsSchema.optional(),
   direction: z.string().min(1).max(20).optional(),
   amount: z.string().min(1).max(40).optional(),
@@ -112,7 +112,7 @@ export interface InteractionDigest {
   stale?: { reason: StaleReason; itemId: string };
   selected: ItemLabel[];
   /** The previous movement: the last operation that was APPLIED. Proposed, previewing, rejected and undone operations are never it. */
-  lastApplied: { operationId: string; target: ItemLabel[]; reference: ItemLabel[]; kind?: string; direction?: string; amount?: string; frame?: string; achievedM?: number; canonicalDestination?: SpatialDestination[]; extraConstraints?: string[] } | null;
+  lastApplied: { operationId: string; target: ItemLabel[]; reference: ItemLabel[]; kind?: string; direction?: string; amount?: string; frame?: string; achievedM?: number; canonicalDestination?: CanonicalDestination[]; extraConstraints?: string[] } | null;
   /** Open operations (not applied yet): context only, never a previous movement. */
   pending: { operationId: string; status: OperationStatus; kind?: string; target: ItemLabel[]; reference: ItemLabel[] }[];
 }
@@ -188,7 +188,7 @@ export function followUpHintOf(op: InteractionOperation, mode: FollowUpMode, use
     ? { kind: outWord as 'closer' | 'farther' | 'near', referenceId: reference!, ...(outWord !== 'near' && amount ? { amount } : {}) }
     : { kind: 'displacement', direction: outWord as DisplacementDirection, frame: frame ?? frameOfDirection(outWord as DisplacementDirection),
         ...(frame === 'reference' ? { referenceId: reference! } : {}), ...(distanceM !== undefined ? { distanceM } : { amount: amount ?? 'default' }) };
-  const inconsistent = hint.kind === 'displacement' ? destinationInconsistency(hint as SpatialDestination) : undefined;
+  const inconsistent = hint.kind === 'displacement' ? destinationInconsistency(hint as CanonicalDestination) : undefined;
   if (inconsistent) return fail(`inconsistent follow-up (${inconsistent})`);
   return { ok: true, hint };
 }
@@ -199,15 +199,28 @@ export function operationReferenceIds(op: InteractionOperation): string[] {
 
 /** Keep all clauses. A directional follow-up needs a single clause that can supply the direction. */
 export function followUpDestinationOf(op: InteractionOperation, mode: FollowUpMode, amount?: ComparativeAmount):
-  { ok: true; destination: SpatialDestination[] } | ({ ok: false } & FollowUpFailure) {
+  { ok: true; destination: CanonicalDestination[] } | ({ ok: false } & FollowUpFailure) {
   const clauses = op.canonicalDestination;
   if (!clauses) {
     const result = followUpHintOf(op, mode, amount);
     return result.ok ? { ok: true, destination: canonicalOfHint(result.hint) } : result;
   }
+  // FIX-01 Part 5: facing / beside / against_wall are states, not movements: there is no "a bit more" and no opposite. Refused explicitly
+  // (never mapped through the displacement rules below). `rotate` is the one new kind with a follow-up: repeat the same turn, or reverse it.
+  if (clauses.some((clause) => clause.kind === 'facing' || clause.kind === 'beside' || clause.kind === 'against_wall')) {
+    return { ok: false, error: 'FOLLOW_UP_UNSUPPORTED', reason: 'The previous request placed the item relative to a reference or a wall; a follow-up cannot adjust it.' };
+  }
+  const rotates = clauses.filter((clause) => clause.kind === 'rotate');
+  if (rotates.length) {
+    if (clauses.length !== 1 || amount) return { ok: false, error: 'FOLLOW_UP_UNSUPPORTED', reason: 'A follow-up can only repeat or reverse a plain rotation.' };
+    const [turn] = rotates;
+    if (mode === 'repeat') return { ok: true, destination: clauses };
+    if (mode === 'reverse' && turn?.kind === 'rotate') return { ok: true, destination: [{ kind: 'rotate', deg: -turn.deg }] };
+    return { ok: false, error: 'FOLLOW_UP_UNSUPPORTED', reason: 'A rotation cannot be made more or less; repeat or reverse it.' };
+  }
   if (mode === 'repeat' && !amount) return { ok: true, destination: clauses };
 
-  const directional = clauses.filter((clause) => clause.kind !== 'between' && clause.kind !== 'distance');
+  const directional = clauses.filter((clause): clause is SpatialDestination => clause.kind !== 'between' && clause.kind !== 'distance' && clause.kind !== 'facing' && clause.kind !== 'beside' && clause.kind !== 'against_wall' && clause.kind !== 'rotate');
   const [clause] = directional;
   if (directional.length !== 1 || !clause) {
     return { ok: false, error: 'FOLLOW_UP_UNSUPPORTED', reason: 'The previous movement does not identify a single direction to adjust.' };

@@ -811,12 +811,15 @@ export interface ObjectiveCell {
  */
 export interface IntentMeasure {
   itemId: string;
-  operation: 'closer' | 'farther' | 'distance' | 'displacement';
+  operation: 'closer' | 'farther' | 'distance' | 'displacement' | 'facing' | 'beside' | 'against_wall' | 'rotate';
   frame?: 'view' | 'world' | 'reference';
   direction?: string;
   requestedM?: number;
   preferredM?: number;
+  /** Metres the target's centre moved (for facing / rotate: 0 unless another clause moved it). */
   achievedM: number;
+  /** FIX-01 Part 5: degrees the target turned about its own centre, signed (positive = rotationY increased), wrapped to (-180, 180]. Only on a turning kind. */
+  turnedDeg?: number;
 }
 export type IntentStatus = 'satisfied' | 'reduced' | 'partial' | 'unsupported' | 'infeasible' | 'unresolved';
 export interface IntentOutcome { status: IntentStatus; items: IntentMeasure[] }

@@ -111,6 +111,8 @@ export interface AiIntentOutcomeItem {
   requestedM?: number;
   preferredM?: number;
   achievedM: number;
+  /** FIX-01 Part 5: degrees the item turned (signed, rotationY increase positive); only on a turning request. */
+  turnedDeg?: number;
 }
 export interface AiIntentOutcome {
   status: AiIntentStatus;

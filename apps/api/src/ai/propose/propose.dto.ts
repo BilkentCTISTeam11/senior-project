@@ -9,7 +9,7 @@ import { SEATING_INTENTS, type SeatingIntent } from './seating-group';
 import { CANONICAL_DESTINATION_MAX, EXTRA_CONSTRAINTS_MAX, MOVE_ITEM_IDS_MAX, USER_REQUEST_MAX } from './targeted-move';
 import { BRIEF_IMAGE_MAX_BASE64_LENGTH } from './brief-images';
 import { PlanProposalSchema, type PlanProposal } from './plan-proposal';
-import { COMPARATIVE_AMOUNTS, DestinationSchema, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, type ComparativeAmount, type DisplacementDirection, type DisplacementFrame, type SpatialDestination } from '@keyif/scene-engine';
+import { CanonicalDestinationSchema, COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, type CanonicalDestination, type ComparativeAmount, type DisplacementDirection, type DisplacementFrame, type SpatialDestination } from '@keyif/scene-engine';
 
 export class PriceBandDto {
   @ApiProperty({ description: 'TRY, advisory lower bound' }) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) min!: number;
@@ -79,11 +79,11 @@ export class ProposeDto {
   @IsOptional() @IsArray() @ArrayMinSize(2) @ArrayMaxSize(2) @ArrayUnique() @IsString({ each: true }) @Length(1, 128, { each: true }) moveReferenceItemIds?: string[];
   @ApiPropertyOptional({ type: DestinationHintDto, description: 'S1.3: the structured destination of a follow-up request ("a bit more"), derived from the last applied operation. Becomes an explicit destination clause for the moved items. Needs moveItemIds.' })
   @IsOptional() @ValidateNested() @Type(() => DestinationHintDto) destinationHint?: DestinationHintDto;
-  @ApiPropertyOptional({ description: 'S1.4: the CANONICAL destination of a targeted move: 1 or 2 engine destination clauses (closer, farther, near, distance, displacement, between) whose item ids are FIXED items of the design (never in moveItemIds). Positive authorisation for the moved items. Not together with destinationHint (the legacy one-clause spelling). Needs moveItemIds.' })
+  @ApiPropertyOptional({ description: 'S1.4: the CANONICAL destination of a targeted move: 1 or 2 engine destination clauses (closer, farther, near, distance, displacement, between, facing, beside, against_wall, rotate) whose item ids are FIXED items of the design (never in moveItemIds). Positive authorisation for the moved items. Not together with destinationHint (the legacy one-clause spelling). Needs moveItemIds.' })
   @Transform(({ obj }: { obj: Record<string, unknown> }) => obj.canonicalDestination)
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(CANONICAL_DESTINATION_MAX)
-  @ValidateBy({ name: 'canonicalDestination', validator: { validate: (value: unknown) => Array.isArray(value) && value.every((clause) => DestinationSchema.safeParse(clause).success) } })
-  canonicalDestination?: SpatialDestination[];
+  @ValidateBy({ name: 'canonicalDestination', validator: { validate: (value: unknown) => Array.isArray(value) && value.every((clause) => CanonicalDestinationSchema.safeParse(clause).success) } })
+  canonicalDestination?: CanonicalDestination[];
   @ApiPropertyOptional({ description: 'S1.4: the user\'s own chat message that asked for the move, verbatim (1..2000 characters). Read only by the deterministic veto checks (stop / keep / prohibition / quantity), never as an instruction. Needs moveItemIds.' })
   @IsOptional() @IsString() @Length(1, USER_REQUEST_MAX) userRequest?: string;
   @ApiPropertyOptional({ type: [String], description: 'S1.4: short phrases of spatial constraints the chat model could not express as a destination clause ("in the corner"). These are required even without canonicalDestination. Needs moveItemIds.' })

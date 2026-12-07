@@ -508,7 +508,7 @@ export function measureRequirements(c: PlanCase, final: Poses): RequirementMeasu
     for (const ref of action.requirements ?? []) {
       const requirement = c.authority.find(a => a.id === ref.intentId)!.intent.requirements.find(r => r.id === ref.requirementId)!;
       if (!('clause' in requirement)) continue;
-      const m = measureClause(requirement.clause, action.targetId!, start, final, sizes, c.viewHeadingRad);
+      const m = measureClause(requirement.clause as SpatialDestination, action.targetId!, start, final, sizes, c.viewHeadingRad);
       out.push({ actionId: action.id, targetId: action.targetId!, requirementId: ref.requirementId, kind: requirement.clause.kind, ...m });
     }
   }

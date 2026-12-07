@@ -132,7 +132,7 @@ export {
   type ObjectiveFamily, type ObjectiveDemotion, type ObjectiveKey, type ObjectiveCell, type ObjectiveBreakdown, type ObjectiveLevel,
   type ObjectiveRationale, type ObjectiveConfig, type CompletenessSpec, type CandidateInput, type ObjectiveContext, type PreparedObjective,
   type SelectionUnresolved, type RankedCandidate, type SelectionResult, type LockedSet,
-  intentOutcomeOf, preferredStepM, TARGET_PROGRESS_M, DISTANCE_TOLERANCE_M, destinationOffsets, adaptiveDestinationOffsets, evaluateDestination, type IntentMeasure, type IntentOutcome, type IntentStatus,
+  intentOutcomeOf, preferredStepM, TARGET_PROGRESS_M, DISTANCE_TOLERANCE_M, destinationOffsets, adaptiveDestinationOffsets, destinationCandidates, adaptiveDestinationCandidates, ROTATE_TOLERANCE_RAD, wrapAngle, type DestinationCandidate, evaluateDestination, type IntentMeasure, type IntentOutcome, type IntentStatus,
 } from './graph';
 export { optimizeLayout, DEFAULT_SEARCH_BUDGET, type OptimizationRequest, type OptimizationResult, type SearchBudget, type SearchStats } from './search/optimizer';
 

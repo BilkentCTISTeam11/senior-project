@@ -10,7 +10,7 @@ import { RECOVERY_REASONS, type AiIntentOutcome, type AiProposal, type AiRecover
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 export type MoveVerb = 'closer' | 'farther' | 'other';
 /** One moved item: what moved, how far it got and how far it was asked to go (metres; `targetM` is the same quantity as `achievedM`). */
-export interface MoveFact { name: string; verb: MoveVerb; achievedM: number; targetM?: number }
+export interface MoveFact { name: string; verb: MoveVerb; achievedM: number; targetM?: number; /** FIX-01 Part 5: degrees the item turned (signed), when the request turned it. */ turnedDeg?: number }
 
 /** Distances under 1 m are told in whole cm (never "0 cm" for a real move), larger ones in m with up to 2 decimals; decimals follow the locale. */
 export function formatDistance(metres: number, locale: string): string {
@@ -33,7 +33,7 @@ export function moveFacts(outcome: AiIntentOutcome | undefined, scene: SceneDocu
   return outcome.items.slice(0, 3).map((item) => {
     const placed = scene?.items.find((candidate) => candidate.id === item.itemId);
     const target = item.requestedM ?? item.preferredM;
-    return { name: (placed && effectiveProduct(placed, products[placed.productId])?.name) || fallbackName, verb: verbOf(item.operation), achievedM: item.achievedM, ...(target !== undefined && target > 0 ? { targetM: target } : {}) };
+    return { name: (placed && effectiveProduct(placed, products[placed.productId])?.name) || fallbackName, verb: verbOf(item.operation), achievedM: item.achievedM, ...(target !== undefined && target > 0 ? { targetM: target } : {}), ...(item.turnedDeg !== undefined ? { turnedDeg: item.turnedDeg } : {}) };
   });
 }
 

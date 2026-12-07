@@ -4,12 +4,14 @@ import { aabbOf, footprintCorners, placedItemRotationY, polygonDistance } from '
 import { itemDims } from '../../itemDims';
 import { pointInPolygon, wallsOf } from '../../polygon';
 import { itemWallSegment } from '../../runs/walls';
+import { SNAP_INSET } from '../../snap';
 import { footprintOf } from '../../validation';
 import { DESIGN_STANDARDS } from '../designStandards';
 import { VIEWING_ANGLE_RAD } from '../effective';
-import { displacementFrame, type DisplacementFrame, type LayoutRelation, type LayoutRelations, type Prohibition, type SpatialDestination } from '../relations';
-import { pointRelationDistance, polygonCentre, wallFit, WALL_ANGLE_RAD, WALL_FLUSH_M, OPENING_ALIGNMENT_M } from '../scoring';
+import { BESIDE_DEFAULT_GAP_M, displacementFrame, type DisplacementFrame, type LayoutRelation, type LayoutRelations, type Prohibition, type CanonicalDestination } from '../relations';
+import { angleError, besidePoint, facingAngle, pointRelationDistance, polygonCentre, wallFit, WALL_ANGLE_RAD, WALL_FLUSH_M, OPENING_ALIGNMENT_M } from '../scoring';
 import type { LayoutInput } from '../types';
+import type { ProductDims } from '../../validation';
 import type { IntentMeasure, IntentOutcome, IntentSafety, IntentStatus, ObjectiveContext } from './types';
 
 export const TARGET_PROGRESS_M = 0.005;
@@ -47,7 +49,7 @@ export function destinationGap(ctx: ObjectiveContext, scene: SceneDocument, a: P
  * north = -z, south = +z, east = +x, west = -x (the plan has no real heading). Reference frame: from the item's start toward the
  * reference's start centre ('away' reversed). Undefined when the direction cannot be known (never guessed).
  */
-export function directionVector(ctx: ObjectiveContext, d: Extract<SpatialDestination, { kind: 'displacement' }>, start: PlacedItem): Vec2 | undefined {
+export function directionVector(ctx: ObjectiveContext, d: Extract<CanonicalDestination, { kind: 'displacement' }>, start: PlacedItem): Vec2 | undefined {
   const frame = displacementFrame(d);
   switch (d.direction) {
     case undefined: return undefined;
@@ -73,9 +75,42 @@ export function directionVector(ctx: ObjectiveContext, d: Extract<SpatialDestina
   }
 }
 
-function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: PlacedItem, d: SpatialDestination, sink?: IntentMeasure[]): Check {
+/** One degree: the same turn epsilon the objective uses to decide that a target without a destination has changed (`changed(id, ..., 1)`). */
+export const ROTATE_TOLERANCE_RAD = Math.PI / 180;
+/** Wraps an angle to (-PI, PI]. */
+export const wrapAngle = (a: number): number => {
+  const w = Math.atan2(Math.sin(a), Math.cos(a));
+  return w <= -Math.PI + 1e-12 ? Math.PI : w;
+};
+
+/** A minimal trusted `LayoutInput` for the shared item-level evaluators (`beside` reads only the room and the product dims). */
+const layoutInputOf = (ctx: ObjectiveContext, scene: SceneDocument, relations: LayoutRelations): LayoutInput =>
+  ({ room: ctx.room, scene, products: new Map(ctx.products), fixtures: new Map(), requests: [], relations });
+
+/**
+ * The ONE rule for each of the three item-level relations. Both the relation fields (`facing` / `against` / `beside`) and the
+ * canonical destination kinds (`facing` / `against_wall` / `beside`) call these, so no second gap / side / facing rule exists.
+ */
+function facingSatisfied(ctx: ObjectiveContext, item: PlacedItem, target: PlacedItem): boolean {
+  const delta = placedItemRotationY(item, ctx.room.floorPolygon) - Math.atan2(target.position.x - item.position.x, target.position.z - item.position.z);
+  return Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))) <= VIEWING_ANGLE_RAD;
+}
+function againstSatisfied(ctx: ObjectiveContext, item: PlacedItem, dims: ProductDims, wallIndex: number): boolean | undefined {
+  const wall = wallsOf(ctx.room.floorPolygon)[wallIndex];
+  const fit = wall && wallFit(item, dims, wall, ctx.room.floorPolygon);
+  return fit ? Math.abs(fit.gap) <= WALL_FLUSH_M && fit.angle <= WALL_ANGLE_RAD && fit.along >= 0 && fit.along <= wall.length : undefined;
+}
+function besideSatisfied(ctx: ObjectiveContext, scene: SceneDocument, item: PlacedItem, beside: NonNullable<LayoutRelation['beside']>): boolean | undefined {
+  const relation: LayoutRelation = { item: item.id, beside };
+  const distance = pointRelationDistance(layoutInputOf(ctx, scene, { items: [relation], zones: [] }), scene, item, relation, { items: [relation], zones: [] });
+  return distance === undefined ? undefined : distance <= OPENING_ALIGNMENT_M;
+}
+const besideOf = (d: { referenceId: string; side: 'left' | 'right'; gapM?: number }): NonNullable<LayoutRelation['beside']> =>
+  ({ itemId: d.referenceId, side: d.side, gapM: d.gapM ?? BESIDE_DEFAULT_GAP_M });
+
+function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: PlacedItem, d: CanonicalDestination, sink?: IntentMeasure[]): Check {
   const start = itemOf(ctx.baseline, item.id);
-  const target = d.referenceId ? itemOf(scene, d.referenceId) : undefined;
+  const target = 'referenceId' in d && d.referenceId ? itemOf(scene, d.referenceId) : undefined;
   const at = centre(item);
   const room = aabbOf(ctx.room.floorPolygon);
   const diameter = Math.hypot(room.maxX - room.minX, room.maxZ - room.minZ);
@@ -108,7 +143,35 @@ function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: P
     return result(Math.abs(moved - d.distanceM!) <= Math.min(DISTANCE_TOLERANCE_M, d.distanceM! / 4), moved > EPS && moved < 2 * d.distanceM!);
   }
 
+  /** The measured fact of a turning kind: metres the centre moved and degrees turned from the starting pose. */
+  const fact = (operation: 'facing' | 'beside' | 'against_wall' | 'rotate') => {
+    if (!start) return;
+    const turn = wrapAngle(placedItemRotationY(item, ctx.room.floorPolygon) - placedItemRotationY(start, ctx.room.floorPolygon)) * 180 / Math.PI;
+    sink?.push({ itemId: item.id, operation, achievedM: Math.hypot(at[0] - start.position.x, at[1] - start.position.z), ...(Math.abs(turn) >= 0.05 ? { turnedDeg: turn } : {}) });
+  };
+  if (d.kind === 'against_wall') {
+    const dims = itemDims(item, ctx.products), wall = wallsOf(ctx.room.floorPolygon)[d.wallIndex];
+    if (!dims || !wall) return 'unsupported';
+    if (item.anchor === 'FLOOR' && dims.width - DISTANCE_TOLERANCE_M > wall.length) return 'infeasible';
+    const ok = againstSatisfied(ctx, item, dims, d.wallIndex);
+    fact('against_wall');
+    return ok === undefined ? 'unsupported' : result(ok);
+  }
+  if (d.kind === 'rotate') {
+    if (!start) return 'unsupported';
+    const poly = ctx.room.floorPolygon, wanted = d.deg * Math.PI / 180;
+    const error = angleError(placedItemRotationY(item, poly) - placedItemRotationY(start, poly), wanted);
+    fact('rotate');
+    return result(error <= ROTATE_TOLERANCE_RAD, error < Math.abs(wrapAngle(wanted)) - ROTATE_TOLERANCE_RAD);
+  }
+
   if (!target) { if (d.kind === 'closer' || d.kind === 'farther') sink?.push({ itemId: item.id, operation: d.kind, preferredM: preferredStepM(d.amount), achievedM: 0 }); return 'unsupported'; }
+  if (d.kind === 'facing') { fact('facing'); return result(facingSatisfied(ctx, item, target)); }
+  if (d.kind === 'beside') {
+    const ok = besideSatisfied(ctx, scene, item, besideOf(d));
+    fact('beside');
+    return ok === undefined ? 'unsupported' : result(ok);
+  }
   if (d.kind === 'between') {
     const other = itemOf(scene, d.otherReferenceId);
     if (!other || other.id === target.id) return 'unsupported';
@@ -166,7 +229,7 @@ export function prohibitionBreach(
   const start = itemOf(ctx.baseline, id), item = itemOf(scene, id);
   if (!start || !item) return undefined;
   const relation = ctx.targetRelations?.find(entry => entry.item === id);
-  const clauseRefs = (relation?.destination ?? []).flatMap(d => [d.referenceId, d.kind === 'between' ? d.otherReferenceId : undefined]);
+  const clauseRefs = (relation?.destination ?? []).flatMap(d => [('referenceId' in d ? d.referenceId : undefined), d.kind === 'between' ? d.otherReferenceId : undefined]);
   for (const p of prohibitions) {
     if (p.kind === 'noMove') { if (poseChanged) return 'noMove'; continue; }
     if (p.kind === 'notDirection') {
@@ -199,7 +262,7 @@ export function evaluateDestination(ctx: ObjectiveContext, scene: SceneDocument,
   if (!item || !dims) return { status: 'unsupported', unsupportedPredicates: ['subject'], measures: [], preferenceErrorM: 0 };
   const r: LayoutRelation = relation ?? { item: id };
   const relations: LayoutRelations = { items: [r], zones: [...(ctx.targetZones ?? [])] };
-  const input: LayoutInput = { room: ctx.room, scene, products: new Map(ctx.products), fixtures: new Map(), requests: [], relations };
+  const input: LayoutInput = layoutInputOf(ctx, scene, relations);
   const checks: Check[] = [], unsupportedPredicates: string[] = [], measures: IntentMeasure[] = [];
   const check = (field: string, value: Check | boolean | undefined) => {
     if (value === undefined || value === 'unsupported') unsupportedPredicates.push(field);
@@ -212,16 +275,13 @@ export function evaluateDestination(ctx: ObjectiveContext, scene: SceneDocument,
         for (const d of r.destination ?? []) check(d.kind, measureDestination(ctx, scene, item, d, measures));
         break;
       case 'against': {
-        const wall = wallsOf(ctx.room.floorPolygon)[r.against!.wallIndex];
-        const fit = wall && wallFit(item, dims, wall, ctx.room.floorPolygon);
-        check(field, fit && Math.abs(fit.gap) <= WALL_FLUSH_M && fit.angle <= WALL_ANGLE_RAD && fit.along >= 0 && fit.along <= wall.length);
+        check(field, againstSatisfied(ctx, item, dims, r.against!.wallIndex));
         break;
       }
       case 'facing': {
         const target = itemOf(scene, r.facing!);
         if (!target) { check(field, undefined); break; }
-        const delta = placedItemRotationY(item, ctx.room.floorPolygon) - Math.atan2(target.position.x - item.position.x, target.position.z - item.position.z);
-        check(field, Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))) <= VIEWING_ANGLE_RAD);
+        check(field, facingSatisfied(ctx, item, target));
         break;
       }
       case 'zone': {
@@ -296,7 +356,7 @@ export function intentOutcomeOf(
   targetStatus: 'satisfied' | 'partial' | 'unsupported' | 'unmet' | 'infeasible' | undefined, measures: readonly IntentMeasure[],
 ): IntentOutcome | undefined {
   if (!targetStatus || (!measures.length && targetStatus === 'satisfied')) return undefined;
-  const items = measures.map(m => ({ ...m, achievedM: mm(m.achievedM), ...(m.requestedM !== undefined ? { requestedM: mm(m.requestedM) } : {}),
+  const items = measures.map(m => ({ ...m, achievedM: mm(m.achievedM), ...(m.turnedDeg !== undefined ? { turnedDeg: Math.round(m.turnedDeg * 10) / 10 } : {}), ...(m.requestedM !== undefined ? { requestedM: mm(m.requestedM) } : {}),
     ...(m.preferredM !== undefined ? { preferredM: mm(m.preferredM) } : {}) }));
   const share = DESIGN_STANDARDS.targeted.reducedBelowShare;
   const status: IntentStatus = targetStatus === 'unmet' ? 'unresolved' : targetStatus === 'satisfied'
@@ -335,11 +395,50 @@ function lengthForProgress(ctx: ObjectiveContext, item: PlacedItem, target: Plac
   return high;
 }
 
-/** Reference-directed translations from the original pose, ordered ahead of general search. */
-export function destinationOffsets(ctx: ObjectiveContext, item: PlacedItem): Vec2[] {
+/**
+ * One candidate pose change of a target, from its ORIGINAL pose. `offset` is the translation of the target's centre (metres);
+ * `rotation`, when present, is the RELATIVE turn about the target's own centre in radians (positive = rotationY increases),
+ * applied before the translation (a rigid motion of the target and everything resting on it). Absent = no turn.
+ */
+export interface DestinationCandidate { offset: Vec2; rotation?: number }
+
+/** The turn (radians, relative to the item's current rotation) that makes `item` face `ref` from a centre displaced by `offset`. */
+function turnToFace(ctx: ObjectiveContext, item: PlacedItem, ref: PlacedItem, offset: Vec2): number {
+  const from = { ...item, position: { ...item.position, x: item.position.x + offset[0], z: item.position.z + offset[1] } };
+  return wrapAngle(facingAngle(from, ref) - placedItemRotationY(item, ctx.room.floorPolygon));
+}
+
+/**
+ * Candidate poses for a flush `against_wall` clause: back to the wall (front = the inward normal), centre `depth / 2` off the wall,
+ * sliding along the wall. `alongs` are distances along the wall from its start; each is clamped to keep the footprint on the wall.
+ */
+function againstWallPoses(ctx: ObjectiveContext, item: PlacedItem, wallIndex: number, alongs: readonly number[]): DestinationCandidate[] {
+  const wall = wallsOf(ctx.room.floorPolygon)[wallIndex], dims = itemDims(item, ctx.products);
+  if (!wall || !dims) return [];
+  const half = dims.width / 2;
+  const lo = Math.min(half, wall.length / 2), hi = Math.max(wall.length - half, wall.length / 2);
+  const rotation = wrapAngle(Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]) - placedItemRotationY(item, ctx.room.floorPolygon));
+  const out: DestinationCandidate[] = [];
+  for (const a of alongs) {
+    const along = Math.min(hi, Math.max(lo, a));
+    const reach = dims.depth / 2 + SNAP_INSET;
+    const x = wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * reach, z = wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * reach;
+    if (!out.some(c => Math.hypot(c.offset[0] - (x - item.position.x), c.offset[1] - (z - item.position.z)) < 1e-4))
+      out.push({ offset: [x - item.position.x, z - item.position.z], rotation });
+  }
+  return out;
+}
+
+/**
+ * Reference-directed candidates from the original pose, ordered ahead of general search. Translation clauses (closer / farther / near /
+ * distance / displacement / between) produce translations; `facing` and `rotate` add a turn to every translation (so a compound
+ * request keeps its turn at the new position) and a turn in place; `beside` and `against_wall` produce a position plus the turn
+ * their relation requires.
+ */
+export function destinationCandidates(ctx: ObjectiveContext, item: PlacedItem): DestinationCandidate[] {
   const r = ctx.targetRelations?.find(entry => entry.item === item.id);
   if (!r) return [];
-  const at = centre(item), offsets: Vec2[] = [];
+  const at = centre(item), offsets: Vec2[] = [], placed: DestinationCandidate[] = [];
   const aim = (p: Vec2, lengths?: number[]) => {
     const x = p[0] - at[0], z = p[1] - at[1], magnitude = Math.hypot(x,z);
     if (!lengths) offsets.push([x,z]);
@@ -353,7 +452,28 @@ export function destinationOffsets(ctx: ObjectiveContext, item: PlacedItem): Vec
       along(u, d.distanceM !== undefined ? [d.distanceM] : aroundPreferred(preferredStepM(d.amount)));
       continue;
     }
-    const target = d.referenceId ? itemOf(ctx.baseline, d.referenceId) : undefined;
+    if (d.kind === 'facing' || d.kind === 'rotate') continue; // turns are applied to the candidates below
+    if (d.kind === 'against_wall') {
+      const wall = wallsOf(ctx.room.floorPolygon)[d.wallIndex];
+      const own = wall && itemDims(item, ctx.products);
+      if (!wall || !own) continue;
+      const current = (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
+      placed.push(...againstWallPoses(ctx, item, d.wallIndex, [current, wall.length / 2]));
+      continue;
+    }
+    const target = 'referenceId' in d && d.referenceId ? itemOf(ctx.baseline, d.referenceId) : undefined;
+    if (d.kind === 'beside') {
+      const own = itemDims(item, ctx.products);
+      if (!target || !own) continue;
+      const point = besidePoint(layoutInputOf(ctx, ctx.baseline, { items: [], zones: [] }), ctx.baseline, own, { item: item.id, beside: besideOf(d) });
+      if (!point) continue;
+      // `Relation.beside` measures only the point, assuming the item stands aligned with the target (the gap is then width-to-width).
+      // Offer the current rotation first, then the target's own rotation.
+      const offset: Vec2 = [point[0] - at[0], point[1] - at[1]];
+      const aligned = wrapAngle(placedItemRotationY(target, ctx.room.floorPolygon) - placedItemRotationY(item, ctx.room.floorPolygon));
+      placed.push({ offset }, ...(Math.abs(aligned) > 1e-6 ? [{ offset, rotation: aligned }] : []));
+      continue;
+    }
     if (d.kind === 'displacement' && !target) {
       if (d.distanceM !== undefined) offsets.push([d.distanceM,0], [-d.distanceM,0], [0,d.distanceM], [0,-d.distanceM]);
       continue;
@@ -401,7 +521,26 @@ export function destinationOffsets(ctx: ObjectiveContext, item: PlacedItem): Vec
     const reference = itemOf(ctx.baseline, center.itemId);
     if (reference) aim(centre(reference));
   }
-  return offsets;
+  // A facing / rotate clause turns the item at whatever position the other clauses choose (a facing turn is recomputed per position).
+  const facing = (r.destination ?? []).find((d): d is Extract<CanonicalDestination, { kind: 'facing' }> => d.kind === 'facing');
+  const facingRef = facing && itemOf(ctx.baseline, facing.referenceId);
+  const rotate = (r.destination ?? []).find((d): d is Extract<CanonicalDestination, { kind: 'rotate' }> => d.kind === 'rotate');
+  const turnAt = (offset: Vec2): number | undefined => facingRef ? turnToFace(ctx, item, facingRef, offset) : rotate ? rotate.deg * Math.PI / 180 : undefined;
+  const out: DestinationCandidate[] = [];
+  const push = (offset: Vec2, own?: number) => { const rotation = turnAt(offset) ?? own; out.push({ offset, ...(rotation !== undefined ? { rotation } : {}) }); };
+  for (const o of offsets) push(o);
+  for (const c of placed) {
+    if (facingRef && c.rotation !== undefined && (r.destination ?? []).some(d => d.kind === 'against_wall')) out.push(c); // the wall fixes the turn
+    else push(c.offset, c.rotation);
+  }
+  const hasTurn = turnAt([0, 0]) !== undefined;
+  if (hasTurn && !(r.destination ?? []).some(d => d.kind === 'against_wall')) push([0, 0]);
+  return out;
+}
+
+/** Reference-directed translations from the original pose (the turn-free candidates of `destinationCandidates`). */
+export function destinationOffsets(ctx: ObjectiveContext, item: PlacedItem): Vec2[] {
+  return destinationCandidates(ctx, item).filter(c => c.rotation === undefined).map(c => c.offset);
 }
 
 const ADAPTIVE_BEARINGS = 32;
@@ -413,12 +552,40 @@ const ADAPTIVE_STEPS = [
 ];
 const GAP_REFINEMENT_STEPS = 18;
 
+/** Turn-free adaptive translations (the `rotation`-less yields of `adaptiveDestinationCandidates`). */
+export function* adaptiveDestinationOffsets(ctx: ObjectiveContext, item: PlacedItem, probe: () => boolean): Generator<Vec2> {
+  for (const c of adaptiveDestinationCandidates(ctx, item, probe)) if (c.rotation === undefined) yield c.offset;
+}
+
 /**
- * A bounded repair pass for an unmet targeted move. This produces translations only. The caller validates
- * the complete scene, including obstacles and circulation, and ranks it with the ordinary objective.
- * The probe callback covers missed rays as well as yielded poses.
+ * A bounded repair pass for an unmet targeted move. Translations, plus (for `against_wall`) positions sliding along the wall with the
+ * required turn. A `facing` / `rotate` clause turns every yielded translation. The caller validates the complete scene, including
+ * obstacles and circulation, and ranks it with the ordinary objective. The probe callback covers missed rays as well as yielded poses.
  */
-export function* adaptiveDestinationOffsets(
+export function* adaptiveDestinationCandidates(
+  ctx: ObjectiveContext, item: PlacedItem, probe: () => boolean,
+): Generator<DestinationCandidate> {
+  const clauses = ctx.targetRelations?.find(r => r.item === item.id)?.destination ?? [];
+  const facing = clauses.find((d): d is Extract<CanonicalDestination, { kind: 'facing' }> => d.kind === 'facing');
+  const facingRef = facing && itemOf(ctx.baseline, facing.referenceId);
+  const rotate = clauses.find((d): d is Extract<CanonicalDestination, { kind: 'rotate' }> => d.kind === 'rotate');
+  const turned = (offset: Vec2): DestinationCandidate => {
+    const rotation = facingRef ? turnToFace(ctx, item, facingRef, offset) : rotate ? rotate.deg * Math.PI / 180 : undefined;
+    return { offset, ...(rotation !== undefined ? { rotation } : {}) };
+  };
+  for (const c of adaptiveTranslations(ctx, item, probe)) yield turned(c);
+  const wall = clauses.find((d): d is Extract<CanonicalDestination, { kind: 'against_wall' }> => d.kind === 'against_wall');
+  const w = wall && wallsOf(ctx.room.floorPolygon)[wall.wallIndex];
+  if (w) {
+    // Fast path: the item's current position along the wall and the wall's middle. Fill in the rest of the wall.
+    for (const f of [0.25, 0.75, 0.125, 0.375, 0.625, 0.875, 0.05, 0.95]) {
+      if (!probe()) return;
+      yield* againstWallPoses(ctx, item, wall.wallIndex, [w.length * f]);
+    }
+  }
+}
+
+function* adaptiveTranslations(
   ctx: ObjectiveContext, item: PlacedItem, probe: () => boolean,
 ): Generator<Vec2> {
   const clauses = ctx.targetRelations?.find(r => r.item === item.id)?.destination ?? [];
@@ -443,6 +610,7 @@ export function* adaptiveDestinationOffsets(
       }
       continue;
     }
+    if (clause.kind === 'facing' || clause.kind === 'beside' || clause.kind === 'against_wall' || clause.kind === 'rotate') continue;
     const target = itemOf(ctx.baseline, clause.referenceId);
     if (!target) continue;
     const anchor = centre(target);

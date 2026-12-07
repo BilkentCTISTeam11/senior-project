@@ -563,7 +563,9 @@ export function modelBreach(relation: RelationLike, prohibitions: readonly Prohi
   for (const d of relation.destination ?? []) {
     for (const p of prohibitions) {
       if (p.kind === 'noMove') return `noMove vs ${d.kind}`;
-      if (p.kind === 'notCloser' && (d.kind === 'closer' || d.kind === 'near' || (d.kind === 'displacement' && d.direction === 'toward'))) return `notCloser vs ${d.kind}`;
+      // `beside` (FIX-01 Part 5) puts the item next to its reference: it is a "closer". facing / rotate / against_wall carry no distance claim; their
+      // geometric effect on a prohibition is judged by the objective's own L2 restriction on the candidate scene.
+      if (p.kind === 'notCloser' && (d.kind === 'closer' || d.kind === 'near' || d.kind === 'beside' || (d.kind === 'displacement' && d.direction === 'toward'))) return `notCloser vs ${d.kind}`;
       if (p.kind === 'notFarther' && (d.kind === 'farther' || (d.kind === 'displacement' && d.direction === 'away'))) return `notFarther vs ${d.kind}`;
       if (p.kind === 'notDirection' && d.kind === 'displacement' && d.direction === p.direction) return `notDirection ${p.direction} vs ${d.kind}`;
     }

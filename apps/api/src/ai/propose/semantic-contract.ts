@@ -21,7 +21,7 @@ export const RECOVERY_STATUS = 'recovery_needed' as const;
 export interface SemanticReport { schemaValid: true; complete: boolean; missing: string[]; recovery?: IntentRecovery }
 
 /** A movement clause as the semantic check needs it (structural subset of `SpatialDestination`). */
-export interface ClauseView { kind: string; referenceId?: string | undefined; otherReferenceId?: string | undefined; distanceM?: number | undefined }
+export interface ClauseView { kind: string; referenceId?: string | undefined; otherReferenceId?: string | undefined; distanceM?: number | undefined; gapM?: number | undefined }
 
 // -- between ----------------------------------------------------------------------------------------------------------------------------
 
@@ -112,7 +112,13 @@ export function quantitiesOfBrief(brief: string, options: { fractions?: boolean 
   return out;
 }
 
-const hasDistance = (c: ClauseView): c is ClauseView & { distanceM: number } => (c.kind === 'displacement' || c.kind === 'distance') && typeof c.distanceM === 'number';
+/**
+ * The metric view of a clause: a displacement / distance clause states `distanceM`; a canonical `beside` clause with an explicit `gapM` states its
+ * gap ("10 cm yanina") as the same quantity. Every other clause (and a beside clause on the default gap) states no number.
+ */
+const numericView = (c: ClauseView): (ClauseView & { distanceM: number })[] =>
+  (c.kind === 'displacement' || c.kind === 'distance') && typeof c.distanceM === 'number' ? [c as ClauseView & { distanceM: number }]
+    : c.kind === 'beside' && typeof c.gapM === 'number' ? [{ ...c, distanceM: c.gapM }] : [];
 
 /**
  * The brief carries a number+unit movement but the answer does not say it. `clausesOf` = the destination clauses of each moved item.
@@ -125,7 +131,7 @@ export function numericMovementCheck(brief: string, clausesOf: readonly (readonl
   if (!wanted.length) return undefined;
   const all = clausesOf.flatMap((c) => c ?? []);
   if (!all.length) return { reason: 'MISSING_DESTINATION', detail: `brief has ${wanted.map((q) => q.text).join(', ')} but the answer has no destination` };
-  const numeric = all.filter(hasDistance);
+  const numeric = all.flatMap(numericView);
   if (!numeric.length) return { reason: 'MISSING_QUANTITY', detail: `brief has ${wanted.map((q) => q.text).join(', ')} but no clause carries a distance` };
   const off = numeric.find((c) => !wanted.some((q) => Math.abs(q.metres - c.distanceM) <= QUANTITY_TOLERANCE_M));
   if (off) return { reason: 'MISSING_QUANTITY', detail: `answer distance ${off.distanceM} m is not one of ${wanted.map((q) => `${q.metres} m`).join(', ')}` };
@@ -146,7 +152,7 @@ function omittedQuantity(wanted: readonly BriefQuantity[], numeric: readonly (Cl
 export function canonicalQuantityCheck(userRequest: string, destination: readonly ClauseView[]): IntentRecovery | undefined {
   const wanted = quantitiesOfBrief(userRequest);
   if (!wanted.length) return undefined;
-  const numeric = destination.filter(hasDistance);
+  const numeric = destination.flatMap(numericView);
   if (!numeric.length) return { reason: 'MISSING_QUANTITY', detail: `the request has ${wanted.map((q) => q.text).join(', ')} but no clause carries a distance` };
   const off = numeric.find((c) => !wanted.some((q) => Math.abs(q.metres - c.distanceM) <= QUANTITY_TOLERANCE_M));
   if (off) return { reason: 'CONTRADICTORY', detail: `distance ${off.distanceM} m is none of ${wanted.map((q) => `${q.metres} m`).join(', ')}` };
@@ -176,7 +182,7 @@ export function quantityCounts(userRequest: string): { metres: number; stated: n
 export function planQuantityCheck(userRequest: string, perAction: readonly (readonly ClauseView[])[]): IntentRecovery | undefined {
   const wanted = quantityCounts(userRequest);
   if (!wanted.length) return undefined;
-  const numeric = perAction.flatMap((clauses) => clauses.filter(hasDistance));
+  const numeric = perAction.flatMap((clauses) => clauses.flatMap(numericView));
   if (!numeric.length) return { reason: 'MISSING_QUANTITY', detail: `the request has ${wanted.map((q) => q.text).join(', ')} but no clause carries a distance` };
   const used = new Map<number, number>();
   for (const clause of numeric) {

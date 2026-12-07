@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
   evaluateDestination, intentOutcomeOf, type IntentMeasure, type LayoutRelation, type LayoutRelations, type ObjectiveContext,
-  type ProductDims, type Prohibition, type SpatialDestination,
+  type ProductDims, type Prohibition, type CanonicalDestination,
 } from '@keyif/scene-engine';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { checkFinalProhibitions } from './prohibition-check';
@@ -15,7 +15,7 @@ import { canonicalReferenceIds } from './targeted-move';
 export type MovementMode = 'move' | 'achieve' | 'maintain';
 
 export type IntentRequirement =
-  | { id: string; source: 'canonical' | 'followup_hint'; clause: SpatialDestination; mode?: MovementMode }
+  | { id: string; source: 'canonical' | 'followup_hint'; clause: CanonicalDestination; mode?: MovementMode }
   | { id: string; source: 'user_extra'; text: string }
   | { id: string; source: 'keep'; itemId: string }
   | { id: string; source: 'prohibition'; rule: Prohibition };
@@ -29,7 +29,7 @@ export interface AuthoritativeIntent {
 
 export function authoritativeIntentOf(input: {
   brief: string; userRequest?: string; moveItemIds?: readonly string[]; keepItemIds?: readonly string[];
-  canonicalDestination?: readonly SpatialDestination[]; canonicalSource?: 'followup_hint'; extraConstraints?: readonly string[];
+  canonicalDestination?: readonly CanonicalDestination[]; canonicalSource?: 'followup_hint'; extraConstraints?: readonly string[];
   moveReferenceItemId?: string; moveReferenceItemIds?: readonly string[]; movementMode?: MovementMode;
 }, prohibitions: readonly Prohibition[] = []): AuthoritativeIntent {
   const source = input.canonicalSource ?? 'canonical';
@@ -58,7 +58,7 @@ export function intentPromptOf(intent: AuthoritativeIntent, aliasOf: ReadonlyMap
     references: intent.references.map(alias),
     requirements: intent.requirements.map(r => {
       if ('clause' in r) {
-        const { referenceId, otherReferenceId, ...fields } = r.clause as SpatialDestination & { referenceId?: string; otherReferenceId?: string };
+        const { referenceId, otherReferenceId, ...fields } = r.clause as CanonicalDestination & { referenceId?: string; otherReferenceId?: string };
         return { id: r.id, source: r.source, predicate: {
           ...fields, ...(referenceId ? { referenceId: alias(referenceId) } : {}), ...(otherReferenceId ? { otherReferenceId: alias(otherReferenceId) } : {}),
         } };

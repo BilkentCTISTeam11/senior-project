@@ -597,7 +597,10 @@ export class ChatDesignTools {
           const result = followUpDestinationOf(last, followUp.mode, followUp.amount);
           if (!result.ok) return fail(result.error, { reason: result.reason, hint: 'This kind of movement cannot be followed up. Ask the user where to move the item.' });
           // S1.4: a follow-up fills the SAME canonical structure a first-turn destination does.
-          canonicalDestination = result.destination;
+          // FIX-01 Part 5: only a `rotate` follow-up leaves the plan / chat-slot vocabulary; Part 6 widens this slot. Until then it is refused here, not mistyped.
+          const planClauses = result.destination.filter((clause): clause is SpatialDestination => clause.kind !== 'rotate' && clause.kind !== 'facing' && clause.kind !== 'beside' && clause.kind !== 'against_wall');
+          if (planClauses.length !== result.destination.length) return fail('FOLLOW_UP_UNSUPPORTED', { hint: 'This kind of movement cannot be followed up here. Ask the user where to move the item.' });
+          canonicalDestination = planClauses;
           followTargets = last.targetIds;
           const residuals = [...new Set([...(last.extraConstraints ?? []), ...(requestedExtraConstraints ?? [])])];
           if (residuals.length && !ExtraConstraintsSchema.safeParse(residuals).success) return fail('FOLLOW_UP_UNSUPPORTED', { hint: 'Ask which placement constraints to keep.' });

@@ -232,6 +232,8 @@ const IntentOutcomeGuard = z.object({
         requestedM: z.number().finite().optional().catch(undefined),
         preferredM: z.number().finite().optional().catch(undefined),
         achievedM: z.number().finite(),
+        // FIX-01 Part 5: degrees a facing / rotate / beside / against_wall target turned (signed); a malformed value is dropped.
+        turnedDeg: z.number().finite().optional().catch(undefined),
       }),
     )
     .default([]),
