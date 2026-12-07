@@ -315,3 +315,13 @@ What this changes in §1–§9:
 - **§9's question and answers** ("Ürünün yönü değişti. Ürünün önü ne tarafa bakıyor?") are at most a last resort.
   Whether they stay at all is asked back.
 - **"Çevrilemiyor"** is dropped.
+
+## 11. Wording approved (2026-12-07)
+
+- **Approval.** The owner read and approved the Turkish draft sentences in the §9 table: "Yön sorusunun taslak
+  cümlelerini kabul ediyorum". They are released, and English follows them.
+- **How they are used under §10.** The turn asks guide a vendor who stands in front of a missing side. The question
+  "Ürünün yönü değişti. Ürünün önü ne tarafa bakıyor?" is a last resort only, used when the detector cannot decide and
+  the side matters.
+- **A later wording change.** If the detector proves reliable, the asks no longer need the tap. The tail "sonra 'Yönü
+  değiştirdim'e dokun" would then be dropped, which changes approved wording and needs the owner's reading again.
