@@ -270,3 +270,16 @@ tuned to one product.
 - **General v0 finding.** When the declared size and the measured layout disagree, both runs stretch the whole layout
   along one axis. Part thicknesses and slopes are stretched along with it.
 - **v1 candidate.** Keep part thicknesses as measured and absorb the difference in the parts that span the axis.
+
+**Owner: s2 added extra metal at the back (2026-12-07).** He gave no feedback that would cause this. Runs never see
+the owner's feedback: each run gets only `/in` and the toolkit, and s2 ran before the feedback.
+
+What s2's `build.py` does:
+- `frame_base` runs from the arms down the front legs, along the floor runners and across the rear floor crossbar.
+- `seat_rail_L/R` is a second tube. It runs from the front leg back under the seat, makes the rear C bend down to the
+  floor, then runs 13 cm forward along the floor (y 0.30 → 0.17).
+- At the back, the two tubes therefore overlap. On the real chair this is one continuous tube.
+- The C bend itself is in the photos (s2 cites still3 and still15). Its connection is wrong.
+
+**v1 rule candidate.** A continuous tube is one path. Segments are not duplicated, and every tube end meets another
+part.
