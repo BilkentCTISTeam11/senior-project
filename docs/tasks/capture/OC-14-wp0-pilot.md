@@ -108,3 +108,33 @@ What the runs show:
   widens upward. In both, the photo's rear legs, which splay backwards in a curve, come out straight and upright, and
   the backrest's rake is smaller than in the photo.
 - **Comparison page.** https://claude.ai/artifact/SyU5JDtCtmXd5UZtf2TYW5 (version 2).
+
+## Judge (2026-12-07, spike `8101974ef`)
+
+- **Setup.** This is the app's capture judge: the prompt and schema are imported from the app source, and the source
+  hash is recorded. It runs on `claude-opus-5-5`, 3 calls per model, each still placed beside its trusted render from
+  the same camera, plus the turntable views.
+- **Status of the scores.** The scores cannot be compared with OC-08, because the prompt was written for scans. Under
+  rule 21 they neither rank nor gate.
+- **Spend.** The judge spent 0.939 USD in all. Each request was reserved from `count_tokens`, and every estimate error
+  was 0.
+
+| Run | Overall: median (range) | Layout | Detail | Materials |
+| --- | --- | --- | --- | --- |
+| test7 s1 | 64 (0) | 88 | 76 | 42 |
+| test7 s2 | 66 (6) | 88 | 78 | 45 |
+| test6 s1 | 78 (11) | 88 | 80 | 64 |
+| test6 s2 | 84 (10) | 92 | 86 | 72 |
+
+What the judge noted:
+
+- **test7.** It confirms the shape, the legs and the ring. It flags the lost bouclé texture and a darker, flat
+  surface, and advises a surface close-up.
+- **test6.** It finds the shape and the turned legs clean. It flags a colour darker than the champagne leather, and
+  that the curve of the rear legs is flattened.
+- **Against the owner.** The judge scored test7 s2 slightly above s1, while the owner liked s1. This agrees with
+  rule 21: the score informs and does not choose.
+
+**Ledger.** The total stands at 15.966 USD: 6.027 for the builders, the 9.000 judge reserve and 0.939 of judge spend.
+The reserve is not released as the judge spends, so the ledger overstates the total by up to 9 USD, which is the safe
+direction for the 209 USD cap.
