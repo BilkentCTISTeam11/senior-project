@@ -62,12 +62,22 @@ The owner said: "çok beğendim, sadece 2 adet fark görüyorum". He liked every
      just under the seat.
    - **Attachment.** In the photo the ring meets the legs and is fixed to them. In the model it hangs around them
      without visibly touching them.
-2. **A part shown in a screenshot on the owner's Mac.** The file is not on this host, so it is still to be received.
+2. **The back joint where the side supports meet the backrest.** In the owner's words: "yanal desteğin olduğu arka
+   taraftaki birleşme kısmının fotoğraftaki gibi birbiriyle aynı düzlemde ayrılmadan gitmesi gerekiyor". Still 1
+   confirms it:
+   - **In the photo**, the backrest's side edge runs straight into the raised side of the seat shell. It is one
+     continuous upholstered surface.
+   - **In the model**, the backrest is a separate slab standing behind the seat bowl. A step shows between them, and
+     the bowl's side wing is a separate thin flare.
 3. **The fabric texture.** The model is one flat colour. Toolkit v0 has no photo texture.
 
 Under rule 40c none of these is fixed for test7 alone. Each becomes a general toolkit or instruction change, a new
 freeze, and a re-run of the whole set. Candidates:
 
 - the brief's `closeup` tool;
-- an instruction rule that parts which touch in a photo must touch in the model;
+- an instruction rule that parts which touch in a photo must touch in the model, and that one continuous surface in a
+  photo stays one surface in the model;
 - the swatch and texture tool from WP2.
+
+**Owner decision (2026-12-07): Gate A is judged on toolkit v0**, as it is, without texture. The points above go to
+the toolkit's next version after Gate A: WP2, and the WP7 regression set.
