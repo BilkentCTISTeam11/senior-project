@@ -214,3 +214,40 @@ b. The quarter-turn ask and "Çevirdim" would appear for any vendor who stands s
 c. The AI lines ("Yapay zekâ bakıyor…", "Gördüğüm: …") would show for vendors who walk around too. Keep them, or show them
    only after a turn is suspected?
 d. The removed chips "İkisi / Etrafında dolaşacağım / Ürünü çevireceğim": confirm they go with no replacement line.
+
+## 9. Owner answers (2026-12-07) and the draft wording for his reading
+
+The owner's answers to questions a–d:
+
+- **a.** He does not want "Ne kadar çevirdin?". He wants "Ürünün yönü değişti, ürün ne tarafa bakıyor." The vendor names
+  where the product's front points now, which is an absolute answer, instead of how far it was turned.
+- **b.** He does not want "çeyrek tur çevir". He wants phrases such as "ürünün önü sağa / sola" or "ürünün önü kameraya
+  dönük". "Çevirdim" becomes something like "yön değişti mi" or "ürün önünün yönü ne tarafa".
+- **c.** Show the AI lines to every vendor.
+- **d.** Remove the mode chips with nothing in their place.
+
+Draft Turkish sentences, **not released until the owner has read them** (rule 22). They follow the existing approved
+`turn.actions` wording, "önü senin soluna baksın":
+
+| Key (today) | Today | Draft |
+| --- | --- | --- |
+| `turn.quarter.left` | Ürünü çeyrek tur sola çevir, sonra 'Çevirdim'e dokun. | Ürünü çevir: önü senin soluna baksın, sonra 'Yönü değiştirdim'e dokun. |
+| `turn.quarter.right` | Ürünü çeyrek tur sağa çevir, sonra 'Çevirdim'e dokun. | Ürünü çevir: önü senin sağına baksın, sonra 'Yönü değiştirdim'e dokun. |
+| `turn.quarter.half` | Ürünü yarım tur çevir, sonra 'Çevirdim'e dokun. | Ürünü çevir: arkası sana baksın, sonra 'Yönü değiştirdim'e dokun. |
+| `turn.turned` | Çevirdim | Yönü değiştirdim |
+| `turn.question` | Ürün dönmüş görünüyor. Ne kadar çevirdin? | Ürünün yönü değişti. Ürünün önü ne tarafa bakıyor? |
+| `turn.answers` | Çeyrek sola · Çeyrek sağa · Yarım tur · Çevirmedim | Bana · Soluma · Sağıma · Arkası bana dönük |
+
+How the draft changes the logic:
+
+- **Absolute answers.** The answers to `turn.question` give the front's direction relative to the vendor, not an
+  amount. The app works out the turn from the stored front (§9 of the flow-fix spec: the stored front is kept).
+  - "Bana" means the front faces the camera.
+  - "Soluma" means the front points to the vendor's left.
+  - "Sağıma" means the front points to the vendor's right.
+  - "Arkası bana dönük" means the back faces the camera.
+- **No "Çevirmedim".** "Bana", or the direction it already had, covers it.
+- **Which side the camera sees.** The mapping to the side the camera sees follows the code's convention (`coverage.ts`
+  product frame) and is unit-tested for all four answers. Pointing the front to the vendor's right shows the product's
+  left (−x).
+- **English.** The English strings follow the Turkish wording once the owner approves it.
