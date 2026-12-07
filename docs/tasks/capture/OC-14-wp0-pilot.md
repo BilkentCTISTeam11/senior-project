@@ -184,3 +184,41 @@ benzetemedim".
   WP0 finding.
 - **The test7 back was never shot** (Finding E). The owner's points about the test7 back come from seeing the chair
   in the store, not from a photo in the bundle. The model's back is `filled_unseen`.
+
+## Test 8, the chrome cantilever chair (2026-12-07)
+
+**Prep.**
+- The frozen 3600 s timeout stopped the prep. 479 masked frames; test7 had 247.
+- The same `pipeline.py` with the same PARAMS finished in 6997 s.
+- Owner decision: the bundle reuses that output through `--pipeline-dir`, and the manifest records it. The timeout is
+  now 10800 s (spike `05ef7fd82`), a runtime limit only.
+- Result: 17 of 18 stills tracked; still9 (bottom) is nominal. The cloud is 60.0 × 59.4 × 89.4 cm. Below 20 cm it
+  holds about 3900 points, so the chrome sled is nearly missing.
+- Capture notes:
+  - still0 looks blurred, as if a finger covered the lens.
+  - The still5 mask covers the wall (score 0.05).
+  - still7 is an underside close-up taken with the chair tipped. Its pose is doubtful, because the pipeline models
+    yaw only.
+
+**Run s1.**
+- 2.62 USD, 54 requests, 993 s; the export is byte-identical.
+- Trusted validate: 61.5 × 74.8 × 90.0 cm, 4196 triangles; materials `fabric_1`, `fabric_2`, `metal_chrome_1`,
+  `plastic_1`; no issues.
+- Depth conflict reported by the agent:
+  - the tracked cameras put the sled front-to-back at 64.5 cm, against the declared 75 cm;
+  - following the rule, it scaled the layout by 1.163 in y;
+  - `SY = 1.0` in `build.py` gives 64.5 cm;
+  - in 12 of 17 tracked views the 64.5 cm model fits better;
+  - it asks the vendor to re-measure.
+
+**Owner's feedback on s1.**
+- **Back.** The backrest's curve, seen from the back side, is missing; the model's back is flat.
+- **Sled.** The zigzag of the chrome legs is not shown; the model's tubes run straight.
+- **Arms.** Where the arms meet the back, the square block should not be black.
+- **Arm joint.** The arm must connect to the black back shell behind the backrest.
+
+**Recorded for v1 (rule 40c, nothing tuned per product).**
+- Curved surfaces follow the curvature the photos show and are not flattened.
+- The bends of thin tubes follow the photo, including zigzags and kinks.
+- The colour of a part comes from the photo of that part, not from a neighbouring part.
+- Parts that touch in the photo are connected in the model.
