@@ -1,6 +1,27 @@
 # OC-14 turn detection on the phone: detector D in Swift (spec, draft)
 
-Date 2026-12-07. Status: draft, revision 7. Revisions so far:
+Date 2026-12-07. Status: **parked until after Gate A** (owner, 2026-12-07). Draft, revision 7, not approved; no Swift
+is written.
+
+**Why parked.** The rev-7 review (`OC-14-turn-detect-native-review-rev7.md`) showed that a depth-only D sees only
+turns that change the depth. The confident-wrong cases are therefore wider than the named limit in §2:
+- a round table turned 90° in view: 20 wrong stills; turned slowly: 74;
+- a near-symmetric table turned 180° between two frames: 14 wrong stills;
+- a weakly asymmetric product turned very slowly: a few wrong stills.
+
+An ablation (freezing the model at the start of the turn) did not help the round+block case: 1 wrong still became 20.
+The slow-turn misses come from dilution, not from the model absorbing the moved part, so they belong to the limit.
+
+Closing the limit needs a cue other than depth (image texture or colour), which is new design work. One of the 8 Gate A
+products is round. Until D returns, Gate A captures use today's flow, with the "Ürünü çevireceğim" / "Çevirdim" taps.
+
+**Picking this up again:**
+- Oracle v6.1 (b439a586b) drops the late seed (rev-7 B2).
+- Rev 7's should-fixes are still open: the reset contract, the dump format, cost at the cap and stale cites.
+- The next review question should be closed: is there a wrong stamp where D had evidence (a frame that is not clean,
+  unchecked or missing) and ignored it?
+
+Draft revision 7. Revisions so far:
 - revision 2 followed the architect review of 620b54f22;
 - revision 3 (776fdb0c3): not approved, 4 blockers (`OC-14-turn-detect-native-review-rev3.md`);
 - revision 4 (c3cd91526): not approved, 3 blockers (`OC-14-turn-detect-native-review-rev4.md`);
@@ -660,6 +681,7 @@ e. **Timing.** Earlier decisions say "only flow bugs before Gate A" and put flow
    is flow-modes Part 1. May Part 1 (the pure core, with no app wiring) be coded before Gate A, or does it wait?
    **Answered 2026-12-07: once the review approves, Part 1 is coded before Gate A.** Parts 2 and 3 are not covered by
    this answer.
+   **Superseded 2026-12-07, after the rev-7 review: D is parked until after Gate A.**
 g. **What the vendor sees after an app restart.** Every later still is then unresolved, because the model is only in
    memory. This is needed before Part 3, not Part 1.
 f. **v3's trade.** v3 never rejoins an unresolved group. That leaves test 6's still 4 (back) and 31 frames unresolved,
