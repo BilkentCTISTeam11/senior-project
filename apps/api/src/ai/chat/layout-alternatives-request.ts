@@ -84,21 +84,44 @@ function accountsFor(text: string, phrases: readonly string[]): boolean {
   return Array.from(text.split('').filter((_, i) => !covered[i]).join('')).every((character) => /[\p{P}\s]/u.test(character));
 }
 
+const plain = (text: string) => text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
+const SCOPE_VERB = /^(?:(?:oda(?:yi)?|bunu|the room|it)\s+)?(?:toparla|duzenle|duzelt|derle topla|yerlesim(?:i)? (?:oner|goster|degistir)|tidy(?: it)?(?: up)?|rearrange|re-?organi[sz]e)(?:\s+(?:the room|it|please|lutfen))?$/;
+const STATE_ONLY = /^(?:(?:oda|the room|it|room)\s+(?:(?:looks?|feels?|seems?|is)\s+)?)?(?:(?:cok|biraz|fazla|very|too|so|a bit)\s+)?(?:daginik|karisik|kalabalik|sikisik|duzensiz|messy|cluttered|crowded|cramped|untidy)(?:\s+(?:gorunuyor|duruyor))?$/;
+/** Exactly one pure state description (no verb of action) plus one whole-room verb from the allowlist, in either order. */
+function stateAndSceneVerb(text: string): boolean {
+  const parts = text.split(',').map(plain);
+  if (parts.length !== 2) return false;
+  const [a, b] = parts as [string, string];
+  return (STATE_ONLY.test(a) && SCOPE_VERB.test(b)) || (SCOPE_VERB.test(a) && STATE_ONLY.test(b));
+}
+
 /** Existing movement and reference checks only veto claims. Authorization comes from the later scope confirmation. */
 export function resolveLayoutRequest(
   intent: LayoutRequestIntent, text: string, room: RoomDocument, scene: SceneDocument, products: ReadonlyMap<string, ProductDims>,
   selectedItemIds: readonly string[],
 ): string[] | undefined {
+  // FIX-01 P2b.3: the model often copies the WHOLE message as the scope quote ("Show other layouts but keep the sofa") and the keep quote again inside it.
+  // The keep quote is cut out of the scope quote (so the quotes no longer overlap and the scope is judged without the protected item); a dangling
+  // connective ("but", "ama") is not part of the scope. Anything specific that remains is still refused below.
+  const keepQuotes = [...new Set(intent.keepTargets.map(({ quote }) => quote))];
+  let scopeCover = intent.scopeQuote;
+  for (const keep of keepQuotes) { const at = scopeCover.indexOf(keep); if (at >= 0) scopeCover = scopeCover.slice(0, at) + scopeCover.slice(at + keep.length); }
+  scopeCover = scopeCover.trim();
+  const scopeText = scopeCover === intent.scopeQuote ? scopeCover : scopeCover.replace(/[\s,;:.-]*(?:ama|fakat|ancak|ve|ya da|but|and|while|yet)[\s,;:.-]*$/iu, '').trim();
+  if (!scopeText) return;
   if (intent.scope !== 'whole-room' || intent.unsupported.length || !accountsFor(text,
-    [intent.scopeQuote, ...intent.keepTargets.map(({ quote }) => quote), ...(intent.preference ? [intent.preference.quote] : [])])) return;
+    [scopeCover, ...keepQuotes, ...(intent.preference ? [intent.preference.quote] : [])])) return;
 
-  const scope = analyseBrief(intent.scopeQuote);
+  const scope = analyseBrief(scopeText);
   const categoryOf = (item: PlacedItem) => itemDims(item, products)?.categorySlug;
   const sceneCategories = [...new Set(scene.items.map(categoryOf))];
   const containsItem = (quote: string) => sceneCategories.some((category) => category && mentionsCategory(quote, category));
   // Specific movements, destinations or extra clauses may not enter the generic room scope.
-  if (scope.clauses.length !== 1 || scope.numeric || scope.keep || scope.keepRest || scope.negated
-      || scope.positives.length || containsItem(intent.scopeQuote)) return;
+  // FIX-01 P2b.3: two clauses are one plain request only as "<state description>, <whole-room verb>" ("Oda çok dağınık görünüyor, toparla"). Any other second
+  // clause may carry an action nobody listed (paint, add a rug, a budget), so it keeps asking.
+  const plainComma = scope.clauses.length === 2 && stateAndSceneVerb(scopeText);
+  if ((scope.clauses.length > 1 && !plainComma) || scope.numeric || scope.keep || scope.keepRest || scope.negated
+      || scope.positives.length || containsItem(scopeText)) return;
 
   if (intent.preference) {
     const evidence = analyseBrief(intent.preference.quote);

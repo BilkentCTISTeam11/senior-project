@@ -30,7 +30,9 @@ import { isPlanCardBlock, issuedPlanCardOf, startPlanCardAttempt, storePlanCard,
 import { PlanProposalSchema } from '../propose/plan-proposal';
 import { storedUserText, userRequestOfStored } from '../propose/user-turn';
 import { semanticCorrectionEnabled, SemanticCorrectionTurn, SemanticTurnBudget, type TurnLedger } from './semantic-correction';
-import { recoveryParentOf, type RecoverySink } from './recovery-turn';
+import { clarificationOf, recoveryParentOf, type RecoverySink } from './recovery-turn';
+import { priorTurnOf } from './prior-turn';
+import type { PriorTurn } from '../propose/target-resolver';
 import { toolRecoveryEnabled } from '../propose/semantic-contract';
 import { assessCard, semanticSceneOf, SEMANTIC_CLARIFY, SEMANTIC_CLARIFY_EN, SEMANTIC_RETRY, TOOL_RETRY, unavailableSemanticCheck } from './semantic-chat';
 import { LayoutAlternativesService } from '../layout-alternatives/layout-alternatives.service';
@@ -162,8 +164,8 @@ type DesignCards = { placement?: Placement; fit?: Fit; budget?: BudgetSplit; inq
 const ONE_CARD_HINT = 'Only one change card per turn. Tell the user this change will be prepared next, after they apply the current card.';
 /** A change card (the single placement slot) already exists in this turn. */
 /** S1.4 / S3.1: what the tool learns about the turn: the user's own message and the stored chat message it came from (`source`, read back by the server). */
-const turnOf = (ctx: { userRequest?: string; source?: { conversationId: string; messageId: string } }): { userRequest?: string; source?: { conversationId: string; messageId: string } } =>
-  ({ ...(ctx.userRequest !== undefined ? { userRequest: ctx.userRequest } : {}), ...(ctx.source ? { source: ctx.source } : {}) });
+const turnOf = (ctx: { userRequest?: string; source?: { conversationId: string; messageId: string }; prior?: PriorTurn }): { userRequest?: string; source?: { conversationId: string; messageId: string }; prior?: PriorTurn } =>
+  ({ ...(ctx.userRequest !== undefined ? { userRequest: ctx.userRequest } : {}), ...(ctx.source ? { source: ctx.source } : {}), ...(ctx.prior ? { prior: ctx.prior } : {}) });
 const cardTaken = (cards: DesignCards) => cards.placement !== undefined;
 /** Later single cards replace earlier ones; inquiry drafts accumulate. */
 function mergeDesignCards(base: DesignCards, next: DesignCards): DesignCards {
@@ -343,7 +345,8 @@ export class ChatService {
         return row.role === 'assistant' && !content.length ? [] : [{ role: row.role as 'user' | 'assistant', content }];
       });
       messages.push({ role: 'user', content: [{ type: 'text', text: image ? `${text}\n[A consented photo is available for visual_search in this turn only. Use visual_search for style-based catalogue matches.]` : text }] });
-      await this.loop({ userId, conversationId: id, operationId, tier: route.tier, model: route.model, messages, lease, emit, signal, designId: dto.designId, image, ...(ledger ? { ledger } : {}), interaction: interactionOf(dto), userRequest: userRequestOfStored(storedText), ...(userMessageId ? { source: { conversationId: id, messageId: userMessageId } } : {}) });
+      const prior = priorTurnOf(messages);
+      await this.loop({ userId, conversationId: id, operationId, tier: route.tier, model: route.model, messages, lease, emit, signal, designId: dto.designId, image, ...(ledger ? { ledger } : {}), interaction: interactionOf(dto), userRequest: userRequestOfStored(storedText), ...(prior ? { prior } : {}), ...(userMessageId ? { source: { conversationId: id, messageId: userMessageId } } : {}) });
     } catch (error) {
       if (!signal.aborted) emit(this.errorEvent(error));
     } finally { await lease?.release(); }
@@ -369,7 +372,7 @@ export class ChatService {
 
   private async loop(ctx: {
     userId?: string; conversationId?: string; operationId: string; tier: ChatTier; model: string;
-    messages: MessageParam[]; designId?: string; interaction?: InteractionContext; /** S1.4: the user's own message of this turn, verbatim (at most 2000 characters); reaches propose_rearrange. */ userRequest?: string; /** S3.1: the stored user message of this turn; the plan card carries it so the server can read the user's own words back. */ source?: { conversationId: string; messageId: string }; image?: ImageBlockParam; /** S3.3: the per-turn ledger already carrying the routing call. */ ledger?: TurnLedger; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
+    messages: MessageParam[]; designId?: string; interaction?: InteractionContext; /** S1.4: the user's own message of this turn, verbatim (at most 2000 characters); reaches propose_rearrange. */ userRequest?: string; /** FIX-01 R3: the previous user message and the ITEM_AMBIGUOUS candidates it ended with (server-derived from the history). */ prior?: PriorTurn; /** S3.1: the stored user message of this turn; the plan card carries it so the server can read the user's own words back. */ source?: { conversationId: string; messageId: string }; image?: ImageBlockParam; /** S3.3: the per-turn ledger already carrying the routing call. */ ledger?: TurnLedger; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
   }) {
     const products = new Map<string, ProductCard>();
     for (const message of ctx.messages) for (const product of productsFromHistory(message.content)) products.set(product.id, product);
@@ -392,9 +395,12 @@ export class ChatService {
     const semantic = canUseOwnerTools && ctx.source && ctx.designId && (verifyOn || recoveryOn)
       ? { turn: new SemanticCorrectionTurn(), budget: ctx.ledger ?? new SemanticTurnBudget(), remembered: {}, verify: verifyOn, recovery: recoveryOn } : undefined;
     const normalizedBy = new Set<string>();
+    // FIX-01 P2b.2: the typed codes that ended the turn (tool error first, then verifier failures), so the final question names the missing piece.
+    const endedBy: string[] = [];
     const clarify = async () => {
       // Locale is not part of this chat DTO. Offer both concise versions instead of guessing the language.
-      const text = `${SEMANTIC_CLARIFY}\n\n${SEMANTIC_CLARIFY_EN}`;
+      const named = clarificationOf(endedBy);
+      const text = named ? `${named.tr}\n\n${named.en}` : `${SEMANTIC_CLARIFY}\n\n${SEMANTIC_CLARIFY_EN}`;
       ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
       ctx.emit({ event: 'delta', data: { text } });
       if (semantic) semantic.budget.confirmations++;
@@ -592,6 +598,7 @@ export class ChatService {
             // S3.3: a tool error on the FIRST attempt. tool_contract / semantic take the ONE shared retry (the typed error is the tool result the planner sees);
             // ambiguous / unsupported / infeasible / exhausted / security never retry; a retry without a server-derived scope is a clarification.
             examined = true;
+            endedBy.push(sink.errorCode);
             const failed = semantic.turn.failTool(sink.errorCode, sink.scope, toolRoundMessageId);
             if (failed.kind === 'clarify') semanticStop = true;
           }
@@ -628,6 +635,7 @@ export class ChatService {
               }
               if (decision.kind === 'accept') correctedCard = Boolean(decision.parentAttemptId && (rejectedPlanAttempt || retriedFromToolError));
               else {
+                endedBy.push(...decision.failures.map((failure) => failure.code));
                 const retry = decision.kind === 'retry' && Boolean(planAttempt);
                 if (retry) rejectedPlanAttempt = planAttempt;
                 else semanticStop = true;

@@ -75,6 +75,10 @@ export function ApplyFooter({ outcomeKey, designId, cta, hint, applyingKey, done
       </div>
     </div>
   );
+  // FIX-01 R4: the item is already where it was asked to be; neutral, not a failure, and nothing left to apply.
+  if (outcome?.status === 'unchanged') return (
+    <p role="status" data-testid={`${testId}-unchanged`} className="mt-3 flex items-center gap-1.5 text-sm font-medium text-ink-700"><Check aria-hidden className="size-4" />{t('assistant.design.alreadyThere')}</p>
+  );
   const applying = outcome?.status === 'applying';
   return (
     <>

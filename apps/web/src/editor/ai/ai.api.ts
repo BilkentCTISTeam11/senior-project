@@ -218,6 +218,8 @@ const IntentOutcomeGuard = z.object({
     source: z.enum(['canonical', 'followup_hint', 'user_extra', 'keep', 'prohibition', 'legacy_a5', 'pinned']),
     status: z.enum(['satisfied', 'partial', 'unmet', 'unsupported', 'infeasible', 'unverified']),
   })).max(64).optional().catch(undefined),
+  // FIX-01 R4: an already-true request; anything but literal true is dropped.
+  unchanged: z.literal(true).optional().catch(undefined),
   // S1.2.1: the typed question of a recovery_needed outcome; a malformed or unknown value is dropped, never crashes the panel.
   recovery: z.object({ reason: z.enum(RECOVERY_REASONS), detail: z.string().optional().catch(undefined) }).optional().catch(undefined),
   items: z

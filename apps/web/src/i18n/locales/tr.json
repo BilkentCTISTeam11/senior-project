@@ -9835,6 +9835,7 @@
       "proposalPlaced": "Odaya yerleştirildi. Beğenmezsen geri alabilirsin.",
       "placeFailed": "Yerleştirilemedi. Tekrar dene.",
       "placeNothing": "Bu ürünler için odada uygun yer bulunamadı.",
+      "alreadyThere": "Zaten istenen konumda.",
       "moveNothing": "Eşya istenen yere taşınamadı: orası odaya uymuyor (örneğin bir pencerenin ya da geçiş yolunun önünü kapatıyor), bu yüzden yerinde bırakıldı. Elle taşıyabilir ya da başka bir yer isteyebilirsin.",
       "placeQuota": "Planındaki ürün sınırı aşılacağı için yerleştirilemedi.",
       "placeBlocked": "Bu yerleşim odaya uymuyor (çakışma ya da geçiş sorunu). Farklı bir istekle tekrar dene.",

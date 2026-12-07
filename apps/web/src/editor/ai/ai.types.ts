@@ -120,6 +120,8 @@ export interface AiIntentOutcome {
     source: 'canonical' | 'followup_hint' | 'user_extra' | 'keep' | 'prohibition' | 'legacy_a5' | 'pinned';
     status: 'satisfied' | 'partial' | 'unmet' | 'unsupported' | 'infeasible' | 'unverified';
   }[];
+  /** FIX-01 R4: the request already held; nothing moved (only with `satisfied`). */
+  unchanged?: true;
   /** S1.2.1: set with `recovery_needed` only. */
   recovery?: { reason: AiRecoveryReason; detail?: string };
 }

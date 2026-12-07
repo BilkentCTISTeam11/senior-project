@@ -24,7 +24,7 @@ const TOOL_CONTRACT = new Set([
 const SEMANTIC = new Set(['CONTRADICTORY', 'MISSING_QUANTITY']);
 const AMBIGUOUS = new Set(['MISSING_DESTINATION', 'MISSING_REFERENCE', 'ITEM_AMBIGUOUS', 'ITEM_NOT_FOUND', 'TARGET_NOT_FOUND', 'SELECTOR_UNAVAILABLE', 'TOO_MANY_TARGETS', 'AMBIGUOUS_INSTRUCTION']);
 const UNSUPPORTED = new Set(['COMPOSITION_MEMBER_UNSUPPORTED', 'EXCHANGE_NOOP', 'UNSUPPORTED_OPERATION', 'PLAN_DISABLED', 'NOTHING_TO_ARRANGE', 'NO_PREVIOUS_MOVEMENT', 'EDITOR_MERGE_UNSUPPORTED']);
-const PHYSICAL = new Set(['INFEASIBLE', 'UNSAFE_BASELINE']);
+const PHYSICAL = new Set(['INFEASIBLE', 'UNSAFE_BASELINE', 'DESTINATION_INFEASIBLE']);
 const EXHAUSTED = new Set(['NOT_FOUND', 'BUDGET_EXHAUSTED', 'REPLAN_EXHAUSTED']);
 const PLAN_CATEGORY: Readonly<Record<string, RecoveryCategory>> = {
   missing_requirement: 'semantic', wrong_target: 'semantic', wrong_reference: 'semantic', quantity_mismatch: 'semantic', direction_mismatch: 'semantic',
@@ -113,4 +113,43 @@ export function recoveryParentOf(scope: RecoveryScope, attemptId: string, next: 
   const { deferred: _d, unsupported: _u, ...kept } = next.proposal;
   const deferred = strings('deferred'), unsupported = strings('unsupported');
   return { attemptId, proposal: { ...kept, ...(deferred.length ? { deferred } : {}), ...(unsupported.length ? { unsupported } : {}) } };
+}
+
+// -- the final clarification (FIX-01 P2b.2) ----------------------------------------------------------------------------------------------------
+
+/** One short question per cause (Turkish, English), named by the typed code that ended the turn. The generic text is only for a code nobody mapped. */
+const QUESTION: Readonly<Record<string, readonly [string, string]>> = (() => {
+  const ask = (codes: string[], tr: string, en: string) => codes.map((code) => [code, [tr, en] as const] as const);
+  return Object.fromEntries([
+    ...ask(['ITEM_AMBIGUOUS', 'AMBIGUOUS_REFERENCE', 'AMBIGUOUS_INSTRUCTION', 'UNRESOLVED_ACTION', 'OUT_OF_SCOPE'],
+      'Hangi eşyayı kastettiğinizi tam olarak anlayamadım. Hangisini taşımamı istiyorsunuz?', 'I could not tell exactly which item you mean. Which one should I move?'),
+    ...ask(['TARGET_NOT_FOUND', 'ITEM_NOT_FOUND', 'PLAN_ITEM_UNKNOWN', 'SELECTOR_UNAVAILABLE', 'TOO_MANY_TARGETS'],
+      'Taşımamı istediğiniz eşyayı odada bulamadım. Hangi eşyayı kastediyorsunuz?', 'I could not find the item you want moved in this room. Which item do you mean?'),
+    ...ask(['MISSING_DESTINATION', 'SEMANTIC_CLAUSE_MISSING', 'SEMANTIC_MOVE_MISSING'],
+      'Eşyanın nereye taşınmasını istediğinizi anlayamadım. Nereye koyayım?', 'I could not tell where the item should go. Where should I put it?'),
+    ...ask(['MISSING_REFERENCE', 'DESTINATION_SLOT_UNRESOLVED', 'REFERENCE_NEEDS_TARGETS', 'REFERENCE_IS_TARGET', 'REFERENCES_NOT_DISTINCT', 'SEMANTIC_REFERENCE_MISMATCH'],
+      'Hangi eşyaya (ya da kapıya / pencereye) göre taşıyacağımı anlayamadım. Hangisi?', 'I could not tell which item (or door / window) it should be placed relative to. Which one?'),
+    ...ask(['MISSING_QUANTITY', 'SEMANTIC_AMOUNT_MISMATCH', 'SEMANTIC_DISTANCE_MISMATCH'],
+      'Ne kadar taşımamı istediğinizi netleştirir misiniz (örneğin 50 cm)?', 'How far should it move (for example 50 cm)?'),
+    ...ask(['SEMANTIC_DIRECTION_MISMATCH', 'SEMANTIC_FRAME_MISMATCH'],
+      'Hangi yöne taşımamı istediğinizi netleştirir misiniz (sol, sağ, ileri, geri)?', 'Which direction should it move (left, right, forward, back)?'),
+    ...ask(['ACTION_TARGET_NOT_SINGLE', 'ACTION_TARGET_DUPLICATE', 'EXTRA_CONSTRAINTS_NEEDS_TARGETS', 'DESTINATION_NEEDS_TARGETS', 'ACTION_LINK_INVALID'],
+      'Her taşıma için hangi eşyanın nereye gideceğini ayrı ayrı söyler misiniz?', 'For each move, could you tell me which item goes where?'),
+    ...ask(['UNSUPPORTED_OPERATION', 'UNVERIFIED_REQUIREMENTS', 'SEMANTIC_UNASSESSED_EXTRA_CONSTRAINTS', 'SEMANTIC_RESIDUAL_MISSING', 'SEMANTIC_RESIDUAL_UNMATCHED', 'SEMANTIC_RESIDUAL_STATUS_MISMATCH', 'SEMANTIC_RESIDUAL_STATUS_CONFLICT', 'DESTINATION_UNSUPPORTED'],
+      'İstediğiniz koşullardan biri (örneğin yön, köşe ya da stil) güvenle doğrulanamıyor. Yalnızca konumu mu değiştireyim, yoksa o koşulu başka bir şekilde mi söylersiniz?',
+      'One of the conditions you asked for (for example a direction, corner or style) cannot be checked reliably. Should I only change the position, or can you phrase that condition differently?'),
+    ...ask(['PROHIBITED_BY_USER', 'CONTRADICTORY', 'DESTINATION_CONTRADICTORY', 'KEEP_IS_MOVE_TARGET', 'SEMANTIC_PROHIBITION_BREACH', 'SEMANTIC_PROHIBITION_MISSING', 'SEMANTIC_KEEP_MISSING'],
+      'Hangi eşyanın yerinde kalacağı ve hangisinin taşınacağı çelişiyor. Hangisini taşıyayım, hangisine dokunmayayım?', 'It is unclear which item stays and which one moves. Which should I move and which should I leave alone?'),
+    ...ask(['DESTINATION_INFEASIBLE', 'INFEASIBLE'],
+      'İstediğiniz yer odaya sığmıyor. Daha kısa bir mesafe ya da başka bir yer söyler misiniz?', 'That spot does not fit the room. Could you give a shorter distance or another place?'),
+  ]);
+})();
+
+/** The question for the NEWEST typed code that has one (the last failure is why the turn ended); undefined when none is mapped (the caller keeps the generic text). */
+export function clarificationOf(codes: readonly (string | undefined)[]): { tr: string; en: string } | undefined {
+  for (const code of [...codes].reverse()) {
+    const pair = code ? QUESTION[code] : undefined;
+    if (pair) return { tr: pair[0], en: pair[1] };
+  }
+  return undefined;
 }

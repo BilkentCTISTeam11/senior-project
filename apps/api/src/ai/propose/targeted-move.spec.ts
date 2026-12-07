@@ -27,7 +27,7 @@ const closerTo = (x: number, z: number): Responder => (request) => {
   return { relations: trusted.items.map((i) => (i.alias === 'a1' ? { item: i.alias, destination: [{ kind: 'closer', referenceId: target.alias }] } : { item: i.alias })) };
 };
 
-function setup(options: { world?: World; relations?: Responder } = {}) {
+function setup(options: { world?: World; relations?: Responder; notes?: boolean } = {}) {
   const world = options.world ?? new World();
   const armchair: WorldProduct = { id: uuid(910), name: 'Berjer Krem', category: 'berjer', kind: 'OBJECT', price: 12_000, dims: [0.8, 0.8, 0.9], anchor: 'FLOOR', allowed: ['FLOOR'], assetVersion: 2, tags: { style: ['modern'], colour: ['gri'], material: ['kumaş'] } };
   world.products.push(armchair);
@@ -42,7 +42,7 @@ function setup(options: { world?: World; relations?: Responder } = {}) {
   const ai = new FakeAi(usage, { relations });
   const pipeline = new ProposalPipeline({
     ai, usage, candidates: world.candidates, products: world.productsPort as never, layout: inlineLayoutRunner, model: usage.model, catalog: world.catalog,
-  }, { ...DEFAULT_OPTIONS, notes: false, existingSuggestions: false });
+  }, { ...DEFAULT_OPTIONS, notes: options.notes ?? false, existingSuggestions: false });
   const lease = { subject: 'user:u1', renew: async () => undefined, release: async () => undefined };
   const scene: SceneDocument = {
     ...emptyScene(uuid(1)),
@@ -63,7 +63,7 @@ function setup(options: { world?: World; relations?: Responder } = {}) {
       ...(JSON.parse((c.request.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string; category: string }[]; fixed: unknown[] }),
       brief: (JSON.parse((c.request.messages[0]!.content[1] as { text: string }).text.split('\n')[1]!) as { brief: string }).brief,
     }));
-  return { pipeline, input, scene, relationItems, world };
+  return { pipeline, input, scene, relationItems, world, ai };
 }
 
 describe('targetedMoveIds', () => {
@@ -540,5 +540,40 @@ describe('archived targeted A5 replay', () => {
     // what the old fallback would have added is traced as a diagnostic only
     expect(events.find(e => e.phase === 'hard-check')).toMatchObject({ suggestedIntent: [{ itemId: archive.movedId, kind: 'closer', amount: 'little' }] });
     expect(events.find(e => e.phase === 'finish')?.hardCheck).toMatchObject({ passed: true, saveRulesPassed: true });
+  });
+});
+
+describe('FIX-01: notes stage skipped for a targeted move; intentOutcome.unchanged for an already-true request', () => {
+  const before = { targeted: process.env.AI_TARGETED_MOVE };
+  beforeEach(() => { process.env.AI_TARGETED_MOVE = '1'; });
+  afterEach(() => { if (before.targeted === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = before.targeted; });
+
+  it('R5: a targeted PLACE_ONLY move makes no notes call and returns no notes', async () => {
+    const { pipeline, input, ai } = setup({ notes: true });
+    const out = await pipeline.run(input({ moveItemIds: ['chair-a'] }));
+    expect(ai.calls.some((c) => c.feature === 'notes')).toBe(false);
+    expect(out.notes).toBeUndefined();
+  });
+
+  it('R5 control: without moveItemIds (whole-room PLACE_ONLY) the notes stage still runs', async () => {
+    const { pipeline, input, ai } = setup({ notes: true });
+    await pipeline.run(input());
+    expect(ai.calls.some((c) => c.feature === 'notes')).toBe(true);
+  });
+
+  it('R4: an already-true "near" request is satisfied, nothing moves, and intentOutcome.unchanged is true', async () => {
+    const base = setup();
+    // The table already stands where "near the sofa" would put it (its pose is the solved position of the same request).
+    const scene = { ...base.scene, items: base.scene.items.map((i) => (i.id === 'table-1' ? { ...i, position: { ...i.position, x: 3.825 }, rotationY: Math.PI / 2 } : i)) };
+    const out = await base.pipeline.run(base.input({ moveItemIds: ['table-1'], canonicalDestination: [{ kind: 'near', referenceId: 'sofa-1' }], working: scene, stored: scene }));
+    expect(out.intentOutcome).toMatchObject({ status: 'satisfied', unchanged: true });
+    const pose = (doc: SceneDocument) => { const t = doc.items.find((i) => i.id === 'table-1')!; return [t.position, t.rotationY]; };
+    expect(pose(out.scene)).toEqual(pose(scene));
+  });
+
+  it('R4: a request that really moves the item is not marked unchanged', async () => {
+    const { pipeline, input } = setup();
+    const out = await pipeline.run(input({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'near', referenceId: 'sofa-1' }] }));
+    expect(out.intentOutcome?.unchanged).toBeUndefined();
   });
 });

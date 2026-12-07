@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mechanismOf, recoveryCategoryOf, recoveryCategoryOfFailure, recoveryParentOf, residualKey, scopeIntegrity, type RecoveryScope } from './recovery-turn';
+import { clarificationOf, mechanismOf, recoveryCategoryOf, recoveryCategoryOfFailure, recoveryParentOf, residualKey, scopeIntegrity, type RecoveryScope } from './recovery-turn';
 import { SemanticCorrectionTurn, SemanticTurnBudget } from './semantic-correction';
 import type { Placement } from './chat.events';
 import type { PlanCardAttempt } from '../propose/plan-card-integrity';
@@ -130,4 +130,24 @@ describe('S3.3 review fixes (Opus)', () => {
     const conflict: RecoveryScope = { ...scope, modes: { chair: 'conflict' } };
     expect(scopeIntegrity(conflict, plan()).map(f => f.code)).toContain('CORRECTION_AUTHORIZATION_CHANGED');
   });
+});
+
+describe('FIX-01 P2b.2: the final clarification names the missing piece', () => {
+  it('maps a typed code to its own question and takes the first code that has one', () => {
+    expect(clarificationOf(['ITEM_AMBIGUOUS'])?.tr).toContain('Hangi eşyayı kastettiğinizi');
+    expect(clarificationOf(['RECOVERY_SCOPE_UNRESOLVED', 'MISSING_DESTINATION'])?.tr).toContain('nereye taşınmasını');
+    // two mapped codes: the newest one (the failure that ended the turn) wins
+    expect(clarificationOf(['ITEM_AMBIGUOUS', 'SEMANTIC_DIRECTION_MISMATCH'])?.tr).toContain('Hangi yöne');
+    expect(clarificationOf(['DESTINATION_UNSUPPORTED'])?.en).toContain('cannot be checked reliably');
+  });
+  it('an unmapped or missing code gives nothing (the caller keeps the generic text)', () => {
+    expect(clarificationOf(['CORRECTION_LIMIT'])).toBeUndefined();
+    expect(clarificationOf([undefined])).toBeUndefined();
+    expect(clarificationOf([])).toBeUndefined();
+  });
+});
+
+it('FIX-01 R9: DESTINATION_INFEASIBLE is a physical infeasibility: reported to the user, never retried', () => {
+  expect(recoveryCategoryOf('DESTINATION_INFEASIBLE')).toBe('physical_infeasibility');
+  expect(mechanismOf(recoveryCategoryOf('DESTINATION_INFEASIBLE'))).toBe('report');
 });

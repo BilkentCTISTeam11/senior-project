@@ -1,7 +1,7 @@
 import { RoomDocumentSchema, type PlacedItem } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import type { InteractionView } from './interaction-context';
-import { AMBIGUITY_M, doorCentres, nearestDoorM, openingCentres, resolveReference, resolveTargets, type ResolveContext } from './target-resolver';
+import { AMBIGUITY_M, doorCentres, groupCueFor, idsGroupFailure, nearestDoorM, openingCentres, resolveReference, resolveTargets, type ResolveContext } from './target-resolver';
 
 /** The owner's live-test room (capture eb3d3170): 4.8 x 5.6, door on wall 0 (z = 0) offset 0.3 width 0.95, window on wall 1. */
 const room = RoomDocumentSchema.parse({
@@ -69,6 +69,38 @@ describe('resolveTargets (server-side referent resolution)', () => {
     expect(resolveTargets(ctx(), all, { groupCue: { userRequest: undefined } })).toMatchObject({ ok: false, error: 'ITEM_AMBIGUOUS' });
     expect(resolveTargets(ctx(), all, { groupCue: { userRequest: 'Move both armchairs right.' } })).toEqual({ ok: true, itemIds: ['s2-1', 's2-2'] });
     expect(resolveTargets(ctx(), all)).toEqual({ ok: true, itemIds: ['s2-1', 's2-2'] }); // without the option nothing changes
+  });
+  it('FIX-01 R3: the explicit Turkish plural on the category noun is a group cue; the singular, a prefix look-alike, ablative / genitive and "one of them" are not', () => {
+    for (const [text, category] of [['lambaderleri kapının önüne taşı', 'lambader'], ['Lambaderler sağa gitsin', 'lambader'], ['berjerleri sağa al', 'berjer'], ['sandalyeleri yaklaştır', 'sandalye'], ['berjerlere bak', 'berjer'], ['berjerlerle birlikte taşı', 'berjer']] as const) {
+      expect(groupCueFor(text, category), text).toBe(true);
+    }
+    for (const [text, category] of [['lambaderi kapının önüne taşı', 'lambader'], ['berjeri sağa al', 'berjer'], ['lambaderin yanına taşı', 'lambader'], ['Move the armchairs right', 'berjer'],
+      ['berjerlerden birini kapıya taşı', 'berjer'], ['lambaderlerden birini sağa al', 'lambader'], ['sandalyelerden sadece birini yaklaştır', 'sandalye'], ['berjerlerin birini taşı', 'berjer'],
+      ['berjerleri sadece birini taşı', 'berjer'], ['berjerleri tek tek taşı', 'berjer']] as const) {
+      expect(groupCueFor(text, category), text).toBe(false);
+    }
+    expect(resolveTargets(ctx(), [{ category: 'berjer', selector: 'all' }], { groupCue: { userRequest: 'berjerleri sağa al' } })).toEqual({ ok: true, itemIds: ['s2-1', 's2-2'] });
+  });
+  it('FIX-01 R3: "ikisini de" borrows the previous message only as the answer to an ITEM_AMBIGUOUS of the same category', () => {
+    const all = [{ category: 'berjer', selector: 'all' as const }];
+    const prior = { userRequest: 'berjerleri kapının önüne taşı', ambiguousIds: ['s2-1', 's2-2'], ambiguousCategory: 'berjer' };
+    expect(resolveTargets(ctx(), all, { groupCue: { userRequest: 'ikisini de taşı' } })).toMatchObject({ ok: false, error: 'ITEM_AMBIGUOUS' });
+    expect(resolveTargets(ctx(), all, { groupCue: { userRequest: 'ikisini de taşı', prior } })).toEqual({ ok: true, itemIds: ['s2-1', 's2-2'] });
+    // no ambiguity before it (turn 1 was simply applied): "sadece birini" must not inherit the old plural
+    expect(resolveTargets(ctx(), all, { groupCue: { userRequest: 'şimdi sadece birini kapıya yaklaştır', prior: { userRequest: 'berjerleri sağa al' } } })).toMatchObject({ ok: false, error: 'ITEM_AMBIGUOUS' });
+    expect(resolveTargets(ctx(), all, { groupCue: { userRequest: 'ikisini de taşı', prior: { ...prior, ambiguousCategory: 'kanepe' } } })).toMatchObject({ ok: false, error: 'ITEM_AMBIGUOUS' });
+    expect(resolveTargets(ctx(), all, { groupCue: { userRequest: 'berjeri sola al', prior } })).toMatchObject({ ok: false, error: 'ITEM_AMBIGUOUS' });
+  });
+  it('FIX-01 R3: explicit ids equal (as a set) to the previous ITEM_AMBIGUOUS candidates are accepted only when the current message picks them all', () => {
+    const c = ctx();
+    const prior = { ambiguousIds: ['s2-2', 's2-1'], ambiguousCategory: 'berjer' };
+    expect(idsGroupFailure(c, ['s2-1', 's2-2'], 'ikisini de taşı')).toMatchObject({ error: 'ITEM_AMBIGUOUS' });
+    for (const said of ['ikisini de taşı', 'hepsini taşı', 'tümünü taşı', 'move both', 'move them all', 'berjerleri taşı']) expect(idsGroupFailure(c, ['s2-1', 's2-2'], said, prior), said).toBeUndefined();
+    expect(idsGroupFailure(c, ['s2-1', 's2-2'], 'taşı', prior)).toMatchObject({ error: 'ITEM_AMBIGUOUS' });
+    // partitive "one of the two / of all" never picks all
+    for (const said of ['ikisinden birini taşı', 'hepsinden birini taşı', 'move one of them', 'ikisini değil sadece birini taşı']) expect(idsGroupFailure(c, ['s2-1', 's2-2'], said, prior), said).toMatchObject({ error: 'ITEM_AMBIGUOUS' });
+    expect(idsGroupFailure(c, ['s2-1'], 'ikisini de taşı', prior)).toMatchObject({ error: 'ITEM_AMBIGUOUS', category: 'berjer' });
+    expect(idsGroupFailure(c, ['s2-1', 's2-2', 's1'], 'ikisini de taşı', prior)).toMatchObject({ error: 'ITEM_AMBIGUOUS' });
   });
   it('"all" takes every item of the category; targets are deduplicated and bounded', () => {
     expect(resolveTargets(ctx(), [{ category: 'berjer', selector: 'all' }, { category: 'berjer', selector: 'nearest_door' }])).toEqual({ ok: true, itemIds: ['s2-1', 's2-2'] });

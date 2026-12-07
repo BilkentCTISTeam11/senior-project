@@ -144,6 +144,10 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
         if (plan.baseVersion !== useEditorStore.getState().version) { giveUp(STALE_CARD, { at: 'plan-version' }, planView(plan)); return; }
         if (!((plan.outcome === 'satisfied' && (plan.applicable || plan.requiresApproval)) || (plan.outcome === 'partial' && plan.requiresApproval))) { giveUp(planReasonKey(plan), { at: 'plan-refused', outcome: plan.outcome }, planView(plan)); return; }
       }
+      // FIX-01 R4: an already-true request (satisfied, nothing moved) is told as such, not as a failed move.
+      if (!planned && state.proposal?.intentOutcome?.status === 'satisfied' && state.proposal.intentOutcome.unchanged) {
+        stop(); useAiStore.getState().discard(); notice('assistant.design.alreadyThere'); rejectedMove(intent); outcomeOf(intent, { status: 'unchanged' }); return;
+      }
       if (state.productsStatus === 'error') { giveUp('assistant.design.placeFailed', { at: 'products' }); return; }
       if (state.productsStatus !== 'ready' || !state.review) return; // the product batch of the review is still loading
       const intentWarnings = state.proposal?.warnings ?? [];

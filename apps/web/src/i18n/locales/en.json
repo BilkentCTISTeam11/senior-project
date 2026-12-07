@@ -9842,6 +9842,7 @@
       "proposalPlaced": "Placed in the room. You can undo it if you do not like it.",
       "placeFailed": "Could not place it. Try again.",
       "placeNothing": "There is no suitable spot in the room for these products.",
+      "alreadyThere": "It is already where you asked.",
       "moveNothing": "The item could not be moved there: that spot does not fit the room (for example it would block a window or a walkway), so it was left where it was. You can move it by hand or ask for a different spot.",
       "placeQuota": "It would go over the product limit of your plan.",
       "placeBlocked": "This placement does not fit the room (an overlap or a blocked way). Try again with a different request.",

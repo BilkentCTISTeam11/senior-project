@@ -462,6 +462,15 @@ it('a move that changes nothing says the item was left where it was, on the card
   expect(useEditorStore.getState().placementNotice).toBe('assistant.design.moveNothing');
   expect(useEditorStore.getState().sheet).not.toBe('ai');
 });
+it('FIX-01 R4: an already-true move (satisfied, unchanged) says it is already there: a non-failure outcome, not moveNothing', async () => {
+  withItem();
+  startPending();
+  await mount(intent('rearrange', { cardId: 'c1', designVersion: useEditorStore.getState().version, note: 'sofa near the window', moveItemIds: [itemId] }));
+  await act(async () => { ready({ previewScene: null, proposal: { intentOutcome: { status: 'satisfied', items: [], unchanged: true }, warnings: [] } as never }); });
+  expect(placed()).toEqual({ status: 'unchanged' });
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.alreadyThere');
+  expect(useEditorStore.getState().sheet).not.toBe('ai');
+});
 it('does not rearrange an empty scene', async () => {
   await mount(intent('rearrange'));
   expect(submit).not.toHaveBeenCalled(); expect(useEditorStore.getState().placementNotice).toBe('assistant.design.nothingToArrange');

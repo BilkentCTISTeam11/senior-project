@@ -92,6 +92,18 @@ export interface VerifyIntentArgs {
   products: ReadonlyMap<string, ProductDims>; legacy?: LayoutRelations | undefined; viewHeadingRad?: number | undefined; holdOnly?: boolean;
 }
 
+/** FIX-01 R4: true when any target differs from the baseline beyond the existing epsilons (5 mm, 1 degree, anchor / wall / parent). */
+export function targetsMoved(baseline: SceneDocument, scene: SceneDocument, targets: readonly string[]): boolean {
+  return targets.some(id => {
+    const before = baseline.items.find(i => i.id === id);
+    const after = scene.items.find(i => i.id === id);
+    if (!before || !after) return false;
+    return Math.hypot(before.position.x - after.position.x, before.position.y - after.position.y, before.position.z - after.position.z) >= 0.005
+      || Math.abs(before.rotationY - after.rotationY) >= Math.PI / 180
+      || before.anchor !== after.anchor || before.wallIndex !== after.wallIndex || before.parentItemId !== after.parentItemId;
+  });
+}
+
 /**
  * The COMPLETE verification ledger: every verdict row and every measure, no presentation slicing. Decisions (the plan executor) read
  * only this; `verifyAuthoritativeIntent` slices it for display after the status is decided.
@@ -128,14 +140,7 @@ export function verifyAuthoritativeIntentComplete(args: VerifyIntentArgs): { sta
     const r = prohibitions[checked.index]!;
     verdicts.push({ id: r.id, itemId: checked.itemId, source: r.source, predicate: r.rule.kind, status: checked.status });
   }
-  const moved = intent.targets.some(id => {
-    const before = baseline.items.find(i => i.id === id);
-    const after = scene.items.find(i => i.id === id);
-    if (!before || !after) return false;
-    return Math.hypot(before.position.x - after.position.x, before.position.y - after.position.y, before.position.z - after.position.z) >= 0.005
-      || Math.abs(before.rotationY - after.rotationY) >= Math.PI / 180
-      || before.anchor !== after.anchor || before.wallIndex !== after.wallIndex || before.parentItemId !== after.parentItemId;
-  });
+  const moved = targetsMoved(baseline, scene, intent.targets);
   if (!args.holdOnly && !canonical && !intent.requirements.some(r => r.source === 'user_extra')) {
     for (const [index, item] of intent.targets.entries()) {
       const relation = legacy?.items.find(r => r.item === item);

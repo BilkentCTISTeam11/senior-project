@@ -286,6 +286,15 @@ describe('owner-scoped chat design tools', () => {
       expect(several.is_error).toBe(true);
       expect(decode(several.content)).toMatchObject({ error: 'ITEM_AMBIGUOUS', reason: 'SEVERAL', candidates: [{ itemId: 'near' }, { itemId: 'far' }] });
       expect((await on.tools.execute('propose_rearrange', { designId, note, moveTargets: [{ category: 'yatak', selector: 'only' }] }, 'owner')).is_error).toBe(true);
+      // FIX-01 R3: "ikisini de taşı" after the ambiguity question: both ids equal the candidates of the previous ITEM_AMBIGUOUS, so they are the user's answer.
+      const answer = (turn: Record<string, unknown>) => on.tools.execute('propose_rearrange', { designId, note, moveItemIds: ['near', 'far'] }, 'owner', undefined, turn);
+      expect(decode((await answer({ userRequest: 'ikisini de taşı' })).content)).toMatchObject({ error: 'ITEM_AMBIGUOUS' });
+      expect((await answer({ userRequest: 'ikisini de taşı', prior: { userRequest: 'berjerleri kapının önüne taşı', ambiguousIds: ['far', 'near'], ambiguousCategory: 'berjer' } })).placement).toMatchObject({ moveItemIds: ['near', 'far'] });
+      // a previous message alone (no ambiguity question before it) is not an answer: it must not widen this request
+      expect(decode((await answer({ userRequest: 'ikisini de taşı', prior: { userRequest: 'berjerleri kapının önüne taşı' } })).content)).toMatchObject({ error: 'ITEM_AMBIGUOUS' });
+      // the candidate set needs the current message to pick them all
+      expect(decode((await answer({ userRequest: 'taşı', prior: { ambiguousIds: ['near', 'far'], ambiguousCategory: 'berjer' } })).content)).toMatchObject({ error: 'ITEM_AMBIGUOUS' });
+      expect(decode((await answer({ userRequest: 'ikisini de taşı', prior: { ambiguousIds: ['near', 'ghost'] } })).content)).toMatchObject({ error: 'ITEM_AMBIGUOUS' });
       expect(decode((await on.tools.execute('propose_rearrange', { designId, moveTargets: [{ category: 'berjer', selector: 'nearest_door' }] }, 'owner')).content)).toMatchObject({ error: 'NOTE_REQUIRED', hint: expect.any(String) });
       // Live test 2026-11-12: the model sent moveReferenceItemId "" / "other" with a reference descriptor and no note, and looped on errors.
       for (const junk of ['', 'other']) {
@@ -627,6 +636,23 @@ describe('owner-scoped chat design tools', () => {
           expect((await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1', distanceM: 0.1 }] }, ask)).placement).toMatchObject({ canonicalDestination: [{ kind: 'displacement', direction: 'toward', frame: 'reference', referenceId: ids.sofa, distanceM: 0.1 }] });
           expect((await go(on, { destination: [{ kind: 'displacement', direction: 'left', distanceM: 1.5 }] }, 'lambayı 1,5 metre sola kaydır')).placement).toMatchObject({ canonicalDestination: [{ distanceM: 1.5 }] });
           expect((await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1', amount: 'little' }] }, 'lambayı kanepeye biraz yaklaştır')).placement).toBeDefined();
+        } finally { afterEach_(); }
+      });
+
+      it('FIX-01 R9: a numeric displacement beyond what the room allows in ANY direction is DESTINATION_INFEASIBLE with the maximum feasible distance, and no card', async () => {
+        try {
+          const on = world();
+          const refused = await go(on, { destination: [{ kind: 'displacement', direction: 'right', distanceM: 10 }] }, 'lambayı 10 metre sağa kaydır');
+          expect(refused.placement).toBeUndefined();
+          const body = err(refused) as { error: string; maxFeasibleM: number; hint: string };
+          expect(body.error).toBe('DESTINATION_INFEASIBLE');
+          // the 4 x 3 m room: no point of it is 5 m from anywhere inside, so the bound is below the room diagonal, rounded down to 0.1 m
+          expect(body.maxFeasibleM).toBeGreaterThan(0);
+          expect(body.maxFeasibleM).toBeLessThan(5);
+          expect(Math.abs(body.maxFeasibleM * 10 - Math.round(body.maxFeasibleM * 10))).toBeLessThan(1e-9);
+          expect(body.hint).toContain(body.maxFeasibleM.toFixed(1));
+          // a reachable distance is untouched
+          expect((await go(on, { destination: [{ kind: 'displacement', direction: 'right', distanceM: 0.5 }] }, 'lambayı 50 cm sağa kaydır')).placement).toBeDefined();
         } finally { afterEach_(); }
       });
 

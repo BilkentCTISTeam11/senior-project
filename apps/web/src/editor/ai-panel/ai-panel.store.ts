@@ -22,6 +22,8 @@ export type ReplaceOutcome =
   | { status: 'applied'; itemId: string; before: SceneDocument | null; after: SceneDocument | null; note?: 'reduced' | 'done'; moves?: MoveFact[]; /** S2.3: the plan's requested and measured actions. */ plan?: PlanView }
   /** S1.2 partial result: the proposal is shown as a preview in the room and waits for Approve (one undo step) or Reject (nothing changes). */
   | { status: 'preview'; moves: MoveFact[]; plan?: PlanView }
+  /** FIX-01 R4: the request already held (the item is where it was asked to be); nothing moved and nothing failed. */
+  | { status: 'unchanged' }
   | { status: 'failed'; reason: string; plan?: PlanView };
 export const replaceKey = (designId: string, itemId: string, productId: string) => `${designId}:${itemId}:${productId}`;
 /** The result key of a remove card: the design and the (sorted) ids it removes, so two cards for the same items share one result. */

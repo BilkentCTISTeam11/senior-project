@@ -31,7 +31,7 @@ import { pinnedPick, type PinnedProduct } from './pinned';
 import { assessTargetedIntent, intentSafetyOf, primeIntentSafety, type SafetyRecovery } from './intent-safety';
 import { checkFinalProhibitions } from './prohibition-check';
 import { finalSaveGate } from './save-gate';
-import { authoritativeIntentOf, canonicalRequirementRelations, intentPromptOf, preservesVerifiedRequirements, verifyAuthoritativeIntent } from './authoritative-intent';
+import { authoritativeIntentOf, canonicalRequirementRelations, intentPromptOf, preservesVerifiedRequirements, targetsMoved, verifyAuthoritativeIntent } from './authoritative-intent';
 import { canonicalReferenceIds, canonicalVeto, destinationClauseOf, enforceTargetedLock, targetedBriefNote, targetedMoveIds, withDestination, type DestinationHint, type MoveFallback, type TargetedReference } from './targeted-move';
 import {
   A5_EXTRA_FIELDS, canonicalExtrasCompatible, executorEligibility, runTargetedExecutor, targetedExecutorMode, type ExecutorTrace, type TargetedExecution,
@@ -1011,6 +1011,9 @@ export class ProposalPipeline {
     // S1.2: the measured outcome of a targeted movement request (additive; absent otherwise and on older receipts).
     if (verified) {
       core.intentOutcome = verified;
+      // FIX-01 R4: an already-true request is "satisfied" with zero movement; say so, so the web does not read it as a failed move.
+      if (!reverted && verified.status === 'satisfied' && authoritative!.targets.length > 0 && scene.items.length === working.items.length
+        && scene.items.every((item) => working.items.some((before) => before.id === item.id)) && !targetsMoved(working, scene, working.items.map((item) => item.id))) core.intentOutcome = { ...verified, unchanged: true };
       const items = authoritative!.targets.slice(0, 20);
       const outcomeCode = {
         satisfied: undefined, reduced: 'LAYOUT_INTENT_REDUCED', partial: 'LAYOUT_INTENT_PARTIAL',
@@ -1035,7 +1038,9 @@ export class ProposalPipeline {
     }
     // ── AI-15 designer notes and AI-20a existing-item suggestions (optional, in parallel, after the finished proposal) ─────
     const [notes, existingSuggestions] = await Promise.all([
-      this.options.notes === false ? Promise.resolve([] as DesignerNote[]) : this.designerNotes(runner, input, brief, core, evaluated.dims, picks),
+      // FIX-01 R5: a targeted move from a chat card (PLACE_ONLY with named items; a plan runs through its own executor and never reaches here) needs no designer notes: the card text already says what moves.
+      this.options.notes === false || input.mode === 'PLACE_ONLY' && Boolean(targeted?.size)
+        ? Promise.resolve([] as DesignerNote[]) : this.designerNotes(runner, input, brief, core, evaluated.dims, picks),
       // Code review 1 (belt and braces): the optional stage never holds the finished proposal past half the grace.
       new Promise<ExistingSuggestion[]>((resolve) => {
         const timer = setTimeout(() => resolve([]), Math.max(0, runner.timeLeftMs() + runner.graceMs / 2));

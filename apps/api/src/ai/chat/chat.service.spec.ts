@@ -1015,6 +1015,16 @@ describe('S3.3 bounded tool recovery (scripted provider, scripted tool; AI_TOOL_
     expect(placementOf(h.events)).toBeUndefined();
   });
 
+  it('FIX-01 P2b.2: the final clarification names the missing piece of the last typed error, not the generic text', async () => {
+    const h = turn([failure('ACTION_TARGET_NOT_SINGLE'), failure('ACTION_TARGET_NOT_SINGLE')], [propose('first'), propose('second')]);
+    await h.send(RECOVERY);
+    const said = JSON.stringify(h.events);
+    expect(said).toContain('Her taşıma için hangi eşyanın nereye gideceğini');
+    expect(said).toContain('For each move, could you tell me which item goes where?');
+    expect(clarified(h.events)).toBe(false);
+    expect(placementOf(h.events)).toBeUndefined();
+  });
+
   it('tool error, a repaired card, then a SEMANTIC failure: no second correction (one shared attempt) -> clarification', async () => {
     const wrong = plan(); wrong.actions[0]!.destination = [{ kind: 'displacement', direction: 'east', frame: 'world', distanceM: 0.2 }];
     const extraction = result([text(JSON.stringify({ moves: [{ targetId: 'chair', mode: 'move', quote: 'Move the chair 20 cm west', clauses: [{ destination: { kind: 'displacement', direction: 'west', frame: 'world', distanceM: 0.2 }, quote: '20 cm west' }] }],
@@ -1023,7 +1033,8 @@ describe('S3.3 bounded tool recovery (scripted provider, scripted tool; AI_TOOL_
     await h.send({ ...RECOVERY, AI_SEMANTIC_CORRECTION: 'on' });
     expect(h.ai.streamChat).toHaveBeenCalledTimes(3);
     expect(h.proposeCalls()).toHaveLength(2);
-    expect(clarified(h.events)).toBe(true);
+    // FIX-01 P2b.2: the last typed failure (a wrong direction) is named, not the generic text.
+    expect(JSON.stringify(h.events)).toContain('Hangi yöne taşımamı istediğinizi');
     expect(placementOf(h.events)).toBeUndefined();
   });
 

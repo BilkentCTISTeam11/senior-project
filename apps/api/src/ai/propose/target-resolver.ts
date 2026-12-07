@@ -205,10 +205,10 @@ const AFTER_SKIP = new Set(['de', 'da', 'of', 'them', 'the']);
 const REF_BEFORE = new Set(['near', 'next', 'beside', 'by', 'with', 'between', 'behind', 'from', 'toward', 'towards', 'than', 'nearest']);
 const REF_AFTER = new Set(['yanina', 'yaninda', 'yanindaki', 'onune', 'onunde', 'arkasina', 'arkasinda', 'karsisina', 'ustune', 'altina', 'arasina', 'yakinina', 'yakin']);
 const stemOf = (word: string) => (word.length >= 5 ? word.slice(0, -1) : word);
-interface Mentions { tr: string | undefined; en: string[][] }
+interface Mentions { tr: string | undefined; /** FIX-01 R3: the full folded head noun, for the Turkish plural check (the stem above is for inflection matching only). */ head: string | undefined; en: string[][] }
 const mentionsOf = (category: string): Mentions => {
   const head = fold(category.split('-').pop() ?? '');
-  return { tr: head.length >= 3 ? stemOf(head) : undefined, en: (EN_ALIASES[category] ?? []).map((alias) => alias.split(' ')) };
+  return { tr: head.length >= 3 ? stemOf(head) : undefined, head: head.length >= 3 ? head : undefined, en: (EN_ALIASES[category] ?? []).map((alias) => alias.split(' ')) };
 };
 const enWord = (token: string, word: string) => token === word || token === `${word}s` || token === `${word}es`;
 /** Length of the mention that starts at tokens[i] (0 = none). */
@@ -251,11 +251,32 @@ function objectMentions(userRequest: string, category: string) {
 export function mentionsCategory(userRequest: string | undefined, category: string): boolean {
   return Boolean(userRequest) && objectMentions(userRequest!, category).length > 0;
 }
+/**
+ * FIX-01 R3: the Turkish plural on the category's own head noun is a group cue, in the EXPLICIT forms only: -ler / -leri / -lere / -lerle and the -lar
+ * twins (folded text, so -ları = -lari). Never a prefix match, and never the ablative / genitive ("berjerlerden birini", "berjerlerin birini": one of them),
+ * and not when a "one / only" word follows ("berjerleri sadece birini ..."). English plurals are not cues.
+ */
+const PLURAL_SUFFIXES = ['ler', 'leri', 'lere', 'lerle', 'lar', 'lari', 'lara', 'larla'];
+const ONE_WORD = (token: string) => /^bir(?:i\w*)?$/.test(token) || token === 'sadece' || token === 'tek' || token.startsWith('yalniz');
+const turkishPlural = (tokens: readonly string[], i: number, head: string | undefined) => {
+  const token = tokens[i]!;
+  if (head === undefined || !token.startsWith(head) || !PLURAL_SUFFIXES.includes(token.slice(head.length))) return false;
+  return !tokens.slice(i + 1, i + 4).some(ONE_WORD);
+};
+/** The user's answer to "which one?" that picks several: ikisi*, hepsi*, tümü, both, all, them (no noun needed). */
+// Never the partitive "one of the two / of all" ("ikisinden birini", "hepsinden birini", "one of them"): ablative/genitive forms and a following
+// "one / only" word within 3 tokens do not pick all.
+const PARTITIVE = /^(?:ikisi|hepsi|tumu)(?:nden|nin|ndan|nun)$/;
+const answersAll = (text: string | undefined) => Boolean(text) && clausesOf(text!).some((tokens) => tokens.some((t, i) =>
+  (t.startsWith('ikisi') || t.startsWith('hepsi') || t.startsWith('tumu') || t === 'both' || t === 'all' || t === 'them')
+  && !PARTITIVE.test(t) && !(i > 0 && tokens[i - 1] === 'of') && !tokens.slice(i + 1, i + 4).some(ONE_WORD)));
 /** True when a group quantifier of the closed set is attached to the mention of `category`, in the same clause. */
 export function groupCueFor(userRequest: string | undefined, category: string): boolean {
   if (!userRequest) return false;
   const slug = category.trim().toLowerCase();
+  const head = mentionsOf(slug).head;
   return objectMentions(userRequest, slug).some(({ tokens, i, len }) => {
+    if (len === 1 && turkishPlural(tokens, i, head)) return true;
     let k = i - 1;
     while (k >= 0 && FILLERS.has(tokens[k]!)) k--;
     if (k >= 0 && (isBeforeCue(tokens, k) || (tokens[k] === 'two' && k === i - 1))) return true;
@@ -264,11 +285,26 @@ export function groupCueFor(userRequest: string | undefined, category: string): 
   });
 }
 
+/** What the turn before this one left behind (FIX-01 R3): the user's previous message and the candidate ids of an ITEM_AMBIGUOUS it ended with. */
+export interface PriorTurn { userRequest?: string; ambiguousIds?: string[]; /** The category of those candidates. */ ambiguousCategory?: string }
+/** A group cue in the current message, or (when the current one does not name the category itself, e.g. "ikisini de taşı") in the immediately previous one. */
+export function groupCueIn(userRequest: string | undefined, prior: PriorTurn | undefined, category: string): boolean {
+  if (groupCueFor(userRequest, category)) return true;
+  // Only the answer to the assistant's own "which one?" borrows the previous message: the previous turn ended in an ITEM_AMBIGUOUS of THIS category,
+  // the current message picks all of them ("ikisini de") and does not name the category itself.
+  return Boolean(prior?.userRequest && prior.ambiguousIds && prior.ambiguousCategory === category && answersAll(userRequest)
+    && !mentionsCategory(userRequest, category) && groupCueFor(prior.userRequest, category));
+}
+
 /**
  * S4.0 (moveItemIds without descriptors): several ids are a group only when the user's words say so. Ids of one category need a group cue bound to that
  * category; every category present (an enumeration) must be named in the user text. Otherwise ITEM_AMBIGUOUS with the candidates.
  */
-export function idsGroupFailure(ctx: ResolveContext, ids: readonly string[], userRequest: string | undefined): ResolveFailure | undefined {
+export function idsGroupFailure(ctx: ResolveContext, ids: readonly string[], userRequest: string | undefined, prior?: PriorTurn): ResolveFailure | undefined {
+  // FIX-01 R3: the ids are exactly (as a set) the candidates of the ITEM_AMBIGUOUS the assistant just asked about: they are the user's answer to it.
+  // The current message must itself pick all of them (ikisini de, hepsi, both, ...) or carry a plural cue for that category.
+  if (prior?.ambiguousIds && prior.ambiguousIds.length === ids.length && ids.every((id) => prior.ambiguousIds!.includes(id))
+    && (answersAll(userRequest) || (prior.ambiguousCategory !== undefined && groupCueFor(userRequest, prior.ambiguousCategory)))) return undefined;
   const byCategory = new Map<string, string[]>();
   for (const id of ids) {
     const item = ctx.items.find((i) => i.id === id);
@@ -276,7 +312,7 @@ export function idsGroupFailure(ctx: ResolveContext, ids: readonly string[], use
     byCategory.set(category, [...(byCategory.get(category) ?? []), id]);
   }
   for (const [category, members] of byCategory) {
-    const ok = category !== '' && (members.length > 1 ? groupCueFor(userRequest, category) : mentionsCategory(userRequest, category));
+    const ok = category !== '' && (members.length > 1 ? groupCueIn(userRequest, prior, category) : mentionsCategory(userRequest, category));
     if (!ok) return { error: 'ITEM_AMBIGUOUS', reason: 'SEVERAL', category, selector: 'moveItemIds', candidates: members.map((id) => view(ctx, ctx.items.find((i) => i.id === id)!)) };
   }
   return undefined;
@@ -287,12 +323,12 @@ export function idsGroupFailure(ctx: ResolveContext, ids: readonly string[], use
  * `options.groupCue` (S4.0, opt-in): a descriptor `all` that resolves to MORE than one item is a group request only when the user's own words say
  * so (`hasGroupCue`); otherwise it is ITEM_AMBIGUOUS with the candidates and never a card. Without a user message the cue cannot be shown: ask.
  */
-export function resolveTargets(ctx: ResolveContext, targets: readonly TargetDescriptor[], options: { groupCue?: { userRequest: string | undefined } } = {}): Resolved {
+export function resolveTargets(ctx: ResolveContext, targets: readonly TargetDescriptor[], options: { groupCue?: { userRequest: string | undefined; prior?: PriorTurn } } = {}): Resolved {
   const ids: string[] = [];
   for (const target of targets) {
     const one = target.selector === 'other' ? resolveOtherTarget(ctx, target) : resolveDescriptor(ctx, target);
     if (!one.ok) return one;
-    if (options.groupCue && target.selector === 'all' && one.itemIds.length > 1 && !groupCueFor(options.groupCue.userRequest, target.category)) {
+    if (options.groupCue && target.selector === 'all' && one.itemIds.length > 1 && !groupCueIn(options.groupCue.userRequest, options.groupCue.prior, target.category)) {
       return { ok: false, error: 'ITEM_AMBIGUOUS', reason: 'SEVERAL', category: target.category.trim().toLowerCase(), selector: 'all', candidates: one.itemIds.map((id) => view(ctx, ctx.items.find((i) => i.id === id)!)) };
     }
     for (const id of one.itemIds) if (!ids.includes(id)) ids.push(id);
