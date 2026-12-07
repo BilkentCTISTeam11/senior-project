@@ -260,3 +260,13 @@ These are already in the v1 rules above: curves are not flattened, and tube bend
 Both are already in the v1 rules: thicknesses come from the photos' edge views, not a default, and surfaces that are
 one piece in the photo stay one piece. Test8 is the second product to show both, so the rules are general and not
 tuned to one product.
+
+**Why the cushions are thick (checked in s1's `build.py`).**
+- **Backrest.** `BACK_T = 0.075` m goes through `Y()`, so the depth stretch (`SY` 1.163) also scales it, to about
+  8.7 cm. The same stretch makes the backward lean steeper.
+- **Seat.** The seat is 13.3 cm, from cloud slices in z (`SEAT_Z0`/`Z1` 0.335–0.468). It is not stretched. The slices
+  probably include the seat's underside shell.
+- **s2.** It stretches by `DS` 1.2. Whether this also reaches the backrest thickness was not checked.
+- **General v0 finding.** When the declared size and the measured layout disagree, both runs stretch the whole layout
+  along one axis. Part thicknesses and slopes are stretched along with it.
+- **v1 candidate.** Keep part thicknesses as measured and absorb the difference in the parts that span the axis.
