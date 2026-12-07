@@ -81,3 +81,30 @@ freeze, and a re-run of the whole set. Candidates:
 
 **Owner decision (2026-12-07): Gate A is judged on toolkit v0**, as it is, without texture. The points above go to
 the toolkit's next version after Gate A: WP2, and the WP7 regression set.
+
+## Batch 1 (2026-12-07, same freeze, run one at a time)
+
+| Run | Size W × D × H (cm) | Tape | Triangles | Median `iou_union` (tracked views) | Agent time | Spend |
+| --- | --- | --- | --- | --- | --- | --- |
+| test7 s1 (pilot) | 50.0 × 60.4 × 90.0 | 50 × 60 × 90 | 6 636 | 0.655 | 472 s | 1.527 USD |
+| test7 s2 | 49.8 × 59.9 × 89.8 | 50 × 60 × 90 | 7 760 | 0.728 | 482 s | 1.520 USD |
+| test6 s1 | 50.0 × 60.4 × 101.0 | 50 × 60 × 101 | 9 920 | 0.777 | 412 s | 1.343 USD |
+| test6 s2 | 50.0 × 59.7 × 100.9 | 50 × 60 × 101 | 4 036 | 0.742 | 480 s | 1.637 USD |
+
+All four runs passed the same checks:
+
+- the rebuild gave byte-identical exports;
+- `validate` found no issues;
+- there were no refusals and the fuse never tripped.
+
+The builder runs cost 6.03 USD together. The ledger total is 15.03 USD, which includes the 9 USD judge reserve.
+
+What the runs show:
+
+- **Test 7, sample to sample.** The two samples differ in shape. s1 builds the shell seat with its side supports. s2
+  builds a flat round cushion and a flat backrest slab. s2 has the higher IoU, so IoU alone does not pick the better
+  model.
+- **Test 6, both samples close.** Both have turned front legs, straight rear legs, a leather seat and a backrest that
+  widens upward. In both, the photo's rear legs, which splay backwards in a curve, come out straight and upright, and
+  the backrest's rake is smaller than in the photo.
+- **Comparison page.** https://claude.ai/artifact/SyU5JDtCtmXd5UZtf2TYW5 (version 2).
