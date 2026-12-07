@@ -151,8 +151,8 @@ The CPU times are measured on a Ryzen 7800X3D, numpy, one core, pinned.
 
 ## Oracle v2 (2026-12-07, after the architect review of the native port)
 
-Code: `~/work/oc14-turn-spike/scripts/` `common2.py`, `d2.py`, `evaluate2.py`, `sweep2.py`, `vectors.py`. They are copied,
-uncommitted, to `object-capture-oc14/spikes/oc14-turn/`. Outputs: `out/eval_v2.json` and `out/sweep_v2.txt`.
+Code: `common2.py`, `d2.py`, `evaluate2.py`, `sweep2.py` and `vectors.py`, committed in `spikes/oc14-turn/` on
+`spike/oc-14-wp0` at 66f94a25c. Outputs: `out/eval_v2.json` and `out/sweep_v2.txt`.
 
 ### Fixes
 
@@ -216,3 +216,40 @@ only score-based trigger is 0.338. The margin has not moved since v1.
 - **Risk:** with `v_hi=0.35`, frames 229–232 are confirmed with the side from before the turn. By eye the chair is
   probably already being handled at 231–232. That is the confident-wrong direction, so the trigger must not be loosened
   without the new recordings.
+
+## Oracle v3 (2026-12-07, after the architect review of spec rev 3)
+
+The code is `spikes/oc14-turn/d2.py` at 153b27983; the sweep is in `sweep_v3.txt`. The scripts run from
+`~/work/oc14-turn-spike/scripts` so that `../out` resolves.
+
+**Changes:**
+- **X1, the rival test on rejoin.** A rejoin must win the same rival test as a registration: the best hypothesis within
+  30° of the held yaw beats the best one more than 30° away by `margin`. Refused rejoins are logged as `rejoin_refused`.
+- **No rejoin into an unresolved group.** Its orphan model claims no yaw, so a turn hidden for more than 1 s could merge
+  two orientations into one group.
+- **X3 variant.** `session_keep_model=0` drops the model at a new session. The default, 1, keeps it as v2 did.
+- **S5, the parity export.** Per frame the log records `bad` and `n_checked`. `settled` events carry every hypothesis.
+
+**Checks:**
+- With `rejoin_rival=0 rejoin_unresolved=1`, v3 reproduces v2 exactly: 230/0/0 late labels and 6 transitions confirmed
+  on test 6, the same as before.
+- Two runs give the same log digest, and `vectors.py check vectors.json` passes.
+
+**Results, frozen:**
+
+| | test 6 | test 7 |
+|---|---|---|
+| side frames, segment 0 | 199/0/31 (later 199/0/31) | 171/0/6 (later 172/0/5) |
+| appended sessions, model kept | 0/0/18 | 28/0/42 (later 55/0/15) |
+| appended sessions, model reset | 0/0/18 | 0/0/70; stills 4 and 6 unresolved |
+| turns | −88° (error 3°); −97° (error 7°), 35.6 s late | none |
+| transitions confirmed | 3 of 24 | — |
+| wrong frames, wrong stills, false turns | 0, 0, 0 | 0, 0, 0 |
+
+**What v3 costs.**
+- Refusing the rejoin into an unresolved group (test 6, frame 308) leaves 31 frames and still 4 (back) unresolved; v2
+  labelled them right.
+- The rival test changes nothing on these two recordings.
+
+**Sweep.** 23 runs: 0 wrong frames and 0 wrong stills in every run. `CONF_MIN=2`, which gave v2's only false turn, now
+gives none.
