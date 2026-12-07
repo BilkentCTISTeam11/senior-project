@@ -17,7 +17,7 @@ for WP0 only.
 - **Output.** `raw.glb` is rebuilt from `build.py` in a fresh container.
 - **Order.** Step 0 makes no paid call. Then one pilot on test7. Then the other 19 runs, on test6 and the 8 new
   captures. The judge runs 3 × 20 times.
-- **Gate A.** One page, with both samples side by side. The owner says go or no-go.
+- **Gate A.** One page, one sample per product (§9.13; it was two). The owner says go or no-go.
 - **Settled with the owner.** A 209 USD cap, the server's own key, Opus at a fixed effort and stage gates recorded
   only (§9).
 - **Before the 8 captures.** The flow-bug fix, with its own spec (§9.11).
@@ -363,6 +363,17 @@ The Gate A page has one block per product:
 12. **The GPU in the sandbox is accepted** (owner, 2026-12-07, after the security review). CDI injects more than the
     device: driver libraries, `/run/nvidia-persistenced/socket` and the video group. The container runs as a uid
     distinct from the host user.
+
+13. **One run per product** (owner, 2026-12-07, after test8). The 8 new captures get one sample each, not two:
+    - the owner preferred s1 on test6, test7 and test8, and judged s2 worse;
+    - picking between samples would need a person or a rule, and the judge cannot be that rule (rule 21).
+
+    **What this changes:**
+    - §6 and §7: the Gate A page shows one sample per product;
+    - step 2 becomes the 8 new captures × 1 run, plus the judge at 3 calls per run;
+    - the existing s2 runs of test6, test7 and test8 stay recorded as the run-to-run spread finding.
+
+    Spend: about 1.3–2.6 USD per run plus about 0.25 USD for its judge, so roughly 12–23 USD for the 8.
 
 ## 10. Brief against the live code and the rules (reported, not changed)
 
