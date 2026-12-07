@@ -132,9 +132,18 @@ export const USER_REQUEST_MAX = 2000;
 
 export type CanonicalFailure = { ok: false; error: 'DESTINATION_SLOT_UNRESOLVED' | 'DESTINATION_INVALID' | 'DESTINATION_CONTRADICTORY'; reason: string };
 export type CanonicalResult = { ok: true; destination: CanonicalDestination[] } | CanonicalFailure;
+/**
+ * FIX-01 Part 7: a slot reference that is a WALL OPENING (door / window of `room.openings`) is carried in the `refs` list as `opening:<id>`
+ * (the prefix starts with a NUL character, which no item id contains). `canonicalFromSlots` turns it into `openingId`; the kinds with no opening form refuse it.
+ */
+export const OPENING_REF_PREFIX = '\u0000opening:';
+export const openingRef = (openingId: string): string => `${OPENING_REF_PREFIX}${openingId}`;
+export const isOpeningRef = (ref: string): boolean => ref.startsWith(OPENING_REF_PREFIX);
 /** Chat-time resolution of what the user did not state (see the engine's `resolveBesideSide` / `resolveAgainstWall`); `undefined` = nothing fits. */
 export interface SlotResolver {
   side(referenceId: string, named: 'left' | 'right' | undefined): 'left' | 'right' | undefined;
+  /** The side of a wall opening (seen from inside facing it); same rules as `side`. */
+  openingSide?(openingId: string, named: 'left' | 'right' | undefined): 'left' | 'right' | undefined;
   wall(which: 'nearest' | 'behind'): number | undefined;
   /** Number of walls of the room (a wall number past it is invalid). */
   wallCount: number;
@@ -193,44 +202,51 @@ export function canonicalFromSlots(clauses: readonly DestinationSlotClause[], re
       if (typeof reference !== 'string') return reference;
       if (clause.arg !== undefined && clause.arg !== 'left' && clause.arg !== 'right') return bad('DESTINATION_INVALID', 'beside needs arg = left or right (or omit it)');
       const named = clause.arg as 'left' | 'right' | undefined;
-      const side = named ?? (resolver ? resolver.side(reference, undefined) : undefined);
+      const side = named ?? (resolver ? (isOpeningRef(reference) ? resolver.openingSide?.(reference.slice(OPENING_REF_PREFIX.length), undefined) : resolver.side(reference, undefined)) : undefined);
       if (!side) return bad(resolver ? 'DESTINATION_INVALID' : 'DESTINATION_SLOT_UNRESOLVED', resolver ? (resolver.several ? 'several items move: give arg left or right (a side cannot be picked for each)' : 'neither side of the reference is free inside the room') : 'beside needs a side');
-      next = { kind: 'beside', referenceId: reference, side };
+      next = isOpeningRef(reference) ? { kind: 'beside', openingId: reference.slice(OPENING_REF_PREFIX.length), side } : { kind: 'beside', referenceId: reference, side };
     } else if (clause.kind === 'facing') {
       const reference = slot(clause.ref);
       if (typeof reference !== 'string') return reference;
+      if (isOpeningRef(reference)) return bad('DESTINATION_INVALID', 'facing takes an item, not a door or window');
       next = { kind: 'facing', referenceId: reference };
     } else if (clause.kind === 'displacement') {
       if (!clause.direction) return bad('DESTINATION_INVALID', 'displacement needs a direction');
       const frame = clause.frame ?? frameOfDirection(clause.direction);
       let referenceId: string | undefined;
       if (clause.ref !== undefined) { const r = slot(clause.ref); if (typeof r !== 'string') return r; referenceId = r; }
-      next = { kind: 'displacement', direction: clause.direction, frame, ...(referenceId !== undefined ? { referenceId } : {}),
+      const openingId = referenceId !== undefined && isOpeningRef(referenceId) ? referenceId.slice(OPENING_REF_PREFIX.length) : undefined;
+      if (openingId !== undefined) referenceId = undefined;
+      next = { kind: 'displacement', direction: clause.direction, frame, ...(referenceId !== undefined ? { referenceId } : {}), ...(openingId !== undefined ? { openingId } : {}),
         ...(clause.distanceM !== undefined ? { distanceM: clause.distanceM } : {}), ...(clause.amount ? { amount: clause.amount } : {}) };
     } else {
       const reference = slot(clause.ref);
       if (typeof reference !== 'string') return reference;
+      const opening = isOpeningRef(reference) ? reference.slice(OPENING_REF_PREFIX.length) : undefined;
+      if (opening !== undefined && (clause.kind === 'between' || clause.kind === 'distance')) return bad('DESTINATION_INVALID', `${clause.kind} takes items, not a door or window`);
       if (clause.kind === 'between') {
         const other = slot(clause.otherRef);
         if (typeof other !== 'string') return other;
+        if (isOpeningRef(other)) return bad('DESTINATION_INVALID', 'between takes items, not a door or window');
         if (other === reference) return bad('DESTINATION_INVALID', 'between needs two different references');
         next = { kind: 'between', referenceId: reference, otherReferenceId: other };
-      } else if (clause.kind === 'near') next = { kind: 'near', referenceId: reference };
+      } else if (clause.kind === 'near') next = opening !== undefined ? { kind: 'near', openingId: opening } : { kind: 'near', referenceId: reference };
       else if (clause.kind === 'distance') {
         if (clause.distanceM === undefined) return bad('DESTINATION_INVALID', 'distance needs distanceM');
         next = { kind: 'distance', referenceId: reference, distanceM: clause.distanceM };
       } else if (clause.distanceM !== undefined) {
         if (clause.amount) return bad('DESTINATION_INVALID', `${clause.kind} takes a distance or an amount, not both`);
-        next = { kind: 'displacement', direction: clause.kind === 'closer' ? 'toward' : 'away', frame: 'reference', referenceId: reference, distanceM: clause.distanceM };
-      } else next = { kind: clause.kind, referenceId: reference, ...(clause.amount ? { amount: clause.amount } : {}) };
+        next = { kind: 'displacement', direction: clause.kind === 'closer' ? 'toward' : 'away', frame: 'reference', ...(opening !== undefined ? { openingId: opening } : { referenceId: reference }), distanceM: clause.distanceM };
+      } else next = { kind: clause.kind, ...(opening !== undefined ? { openingId: opening } : { referenceId: reference }), ...(clause.amount ? { amount: clause.amount } : {}) };
     }
     const inconsistent = destinationInconsistency(next);
     if (inconsistent) return bad('DESTINATION_INVALID', inconsistent);
     out.push(next);
   }
-  const wants = (kind: string, id: string) => out.some((c) => c.kind === kind && 'referenceId' in c && c.referenceId === id);
+  const refOf = (c: CanonicalDestination) => ('referenceId' in c && c.referenceId !== undefined ? c.referenceId : 'openingId' in c && c.openingId !== undefined ? openingRef(c.openingId) : undefined);
+  const wants = (kind: string, id: string | undefined) => id !== undefined && out.some((c) => c.kind === kind && refOf(c) === id);
   for (const c of out) {
-    if ((c.kind === 'closer' && wants('farther', c.referenceId)) || (c.kind === 'near' && wants('farther', c.referenceId))) return bad('DESTINATION_CONTRADICTORY', 'closer and farther of the same item');
+    if ((c.kind === 'closer' && wants('farther', refOf(c))) || (c.kind === 'near' && wants('farther', refOf(c)))) return bad('DESTINATION_CONTRADICTORY', 'closer and farther of the same item');
   }
   return { ok: true, destination: out };
 }
@@ -253,6 +269,10 @@ export const turningConflict = (destination: readonly CanonicalDestination[]): b
 /** Every item id a canonical destination names. */
 export const canonicalReferenceIds = (destination: readonly CanonicalDestination[]): string[] =>
   [...new Set(destination.flatMap((c) => ('referenceId' in c && c.referenceId !== undefined ? [c.referenceId] : []).concat('otherReferenceId' in c ? [c.otherReferenceId] : [])))];
+
+/** FIX-01 Part 7: every wall-opening id a canonical destination names (never an item id). */
+export const canonicalOpeningIds = (destination: readonly CanonicalDestination[]): string[] =>
+  [...new Set(destination.flatMap((c) => ('openingId' in c && c.openingId !== undefined ? [c.openingId] : [])))];
 
 /** A view-frame clause cannot be measured without the request's camera heading (the pipeline recovers when it is absent). */
 export const canonicalNeedsHeading = (destination: readonly CanonicalDestination[]): boolean =>

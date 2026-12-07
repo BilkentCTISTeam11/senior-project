@@ -33,7 +33,7 @@ export type DisplacementFrame = (typeof DISPLACEMENT_FRAMES)[number];
 export const PROHIBITION_KINDS = ['noMove', 'notCloser', 'notFarther', 'notDirection'] as const;
 export type Prohibition =
   | { kind: 'noMove'; /** FIX-01 Part 6: the user asked for a TURN and to keep the item in place: only a translation (not a turn about its own centre) breaches. */ turnOk?: true }
-  | { kind: 'notCloser' | 'notFarther'; referenceId?: string }
+  | { kind: 'notCloser' | 'notFarther'; referenceId?: string; /** FIX-01 Part 7: a wall opening (door / window) instead of an item; exclusive with `referenceId`. */ openingId?: string }
   | { kind: 'notDirection'; direction: (typeof DISPLACEMENT_DIRECTIONS)[number] };
 
 /** The frame a direction lives in. */
@@ -52,6 +52,11 @@ export function displacementFrame(d: { direction?: DisplacementDirection; frame?
  * schema). Returns a short code, or undefined when the clause is consistent. Used by the tolerant parser (trimmed code SHAPE).
  */
 export function destinationInconsistency(d: CanonicalDestination): string | undefined {
+  // FIX-01 Part 7: near / closer / farther / beside name exactly ONE reference, an item or a wall opening (displacement checks its own below).
+  if (d.kind === 'near' || d.kind === 'closer' || d.kind === 'farther' || d.kind === 'beside') {
+    return (d.referenceId === undefined) === (d.openingId === undefined) ? 'REFERENCE_XOR_OPENING' : undefined;
+  }
+  if (d.kind === 'displacement' && d.referenceId !== undefined && d.openingId !== undefined) return 'REFERENCE_XOR_OPENING';
   if (d.kind !== 'displacement') return undefined;
   const hasAmount = d.amount !== undefined, hasDistance = d.distanceM !== undefined;
   if (hasAmount === hasDistance) return 'DISTANCE_XOR_AMOUNT';
@@ -60,8 +65,9 @@ export function destinationInconsistency(d: CanonicalDestination): string | unde
   if (!d.direction) return undefined;
   const frame = frameOfDirection(d.direction);
   if (d.frame && d.frame !== frame) return 'FRAME_DIRECTION_MISMATCH';
-  if (frame === 'reference' && d.referenceId === undefined) return 'REFERENCE_NEEDS_REFERENCE';
-  if (frame !== 'reference' && d.referenceId !== undefined) return 'FRAME_REFERENCE_MISMATCH';
+  const named = d.referenceId !== undefined || d.openingId !== undefined;
+  if (frame === 'reference' && !named) return 'REFERENCE_NEEDS_REFERENCE';
+  if (frame !== 'reference' && named) return 'FRAME_REFERENCE_MISMATCH';
   return undefined;
 }
 
@@ -82,6 +88,25 @@ function baseDestinationMembers(ref: z.ZodType<string>) {
 }
 
 /**
+ * FIX-01 Part 7: the CANONICAL near / closer / farther / beside / displacement members. Each names its reference EITHER as an item
+ * (`referenceId`) or as a wall opening of the room (`openingId`, door or window); `destinationInconsistency` enforces "exactly one"
+ * (a plain object member cannot, and a refined one cannot sit in a discriminated union). The A5 / plan schema never sees these.
+ */
+function openingCapableMembers(ref: z.ZodType<string>) {
+  const distanceM = z.number().finite().min(0).max(100);
+  const amount = z.enum(COMPARATIVE_AMOUNTS);
+  const opening = ref.optional();
+  return [
+    z.object({ kind: z.literal('closer'), referenceId: ref.optional(), openingId: opening, amount: amount.optional() }).strict(),
+    z.object({ kind: z.literal('farther'), referenceId: ref.optional(), openingId: opening, amount: amount.optional() }).strict(),
+    z.object({ kind: z.literal('near'), referenceId: ref.optional(), openingId: opening }).strict(),
+    z.object({ kind: z.literal('displacement'), distanceM: distanceM.positive().optional(),
+      referenceId: ref.optional(), openingId: opening, direction: z.enum(DISPLACEMENT_DIRECTIONS).optional(),
+      frame: z.enum(DISPLACEMENT_FRAMES).optional(), amount: amount.optional() }).strict(),
+  ] as const;
+}
+
+/**
  * FIX-01 P1 / Part 5: the extra kinds of the CANONICAL (targeted) clause. They are NOT part of the A5 provider schema or the plan
  * schema (those use the default `makeDestinationSchema(ref)` and keep exactly the six kinds above). Every field a chat turn resolves
  * later is required here: `side` and `wallIndex` are concrete values, never "the better side" / "the nearest wall".
@@ -93,7 +118,7 @@ function baseDestinationMembers(ref: z.ZodType<string>) {
 function extraDestinationMembers(ref: z.ZodType<string>) {
   return [
     z.object({ kind: z.literal('facing'), referenceId: ref }).strict(),
-    z.object({ kind: z.literal('beside'), referenceId: ref, side: z.enum(['left', 'right']), gapM: z.number().finite().min(0).max(2).optional() }).strict(),
+    z.object({ kind: z.literal('beside'), referenceId: ref.optional(), openingId: ref.optional(), side: z.enum(['left', 'right']), gapM: z.number().finite().min(0).max(2).optional() }).strict(),
     z.object({ kind: z.literal('against_wall'), wallIndex: WallIndex }).strict(),
     z.object({ kind: z.literal('rotate'), deg: z.number().finite().refine(v => Math.abs(v) >= 1 && Math.abs(v) < 360, 'ROTATE_RANGE') }).strict(),
   ] as const;
@@ -101,10 +126,12 @@ function extraDestinationMembers(ref: z.ZodType<string>) {
 
 /** The default call is byte-for-byte the pre-Part-5 schema (A5 and the plan). `{ extended: true }` adds the canonical-only kinds. */
 export function makeDestinationSchema(ref: z.ZodType<string>): z.ZodDiscriminatedUnion<ReturnType<typeof baseDestinationMembers>>;
-export function makeDestinationSchema(ref: z.ZodType<string>, opts: { extended: true }): z.ZodDiscriminatedUnion<[...ReturnType<typeof baseDestinationMembers>, ...ReturnType<typeof extraDestinationMembers>]>;
+export function makeDestinationSchema(ref: z.ZodType<string>, opts: { extended: true }): z.ZodDiscriminatedUnion<[ReturnType<typeof baseDestinationMembers>[3], ReturnType<typeof baseDestinationMembers>[5], ...ReturnType<typeof openingCapableMembers>, ...ReturnType<typeof extraDestinationMembers>]>;
 export function makeDestinationSchema(ref: z.ZodType<string>, opts?: { extended?: boolean }): unknown {
   return opts?.extended
-    ? z.discriminatedUnion('kind', [...baseDestinationMembers(ref), ...extraDestinationMembers(ref)])
+    ? z.discriminatedUnion('kind', [
+      baseDestinationMembers(ref)[3], baseDestinationMembers(ref)[5], // distance, between: item references only
+      ...openingCapableMembers(ref), ...extraDestinationMembers(ref)])
     : z.discriminatedUnion('kind', [...baseDestinationMembers(ref)]);
 }
 
@@ -256,6 +283,11 @@ export function itemReferences(
   ].filter((id): id is string => id !== undefined);
 }
 
+/** FIX-01 Part 7: the wall openings a relation's destination clauses name (never items). */
+export function openingReferences(r: Pick<LayoutRelation, 'destination'>): string[] {
+  return [...new Set((r.destination ?? []).flatMap((d) => ('openingId' in d && d.openingId !== undefined ? [d.openingId] : [])))];
+}
+
 /**
  * One failed cross reference. `itemId`/`requestIndex` identify the request whose relation caused it,
  * or are `null` for document-level problems that cannot be attributed to one request (for example a
@@ -304,6 +336,9 @@ export function layoutRelationErrors(
     }
     for (const id of itemReferences(r))
       if (!requests.has(id) && !existing.has(id)) report('UNKNOWN_ITEM');
+    // FIX-01 Part 7: an opening reference is never an item (no UNKNOWN_ITEM); it must be a wall opening of the room.
+    for (const id of openingReferences(r))
+      if (!input.room.openings.some((o) => o.id === id && validWall(o.wallIndex))) report('UNKNOWN_OPENING');
     if (r.against && !validWall(r.against.wallIndex)) report('UNKNOWN_WALL');
     if (r.centeredOn?.type === 'wall' && !validWall(r.centeredOn.wallIndex)) report('UNKNOWN_WALL');
     if (r.zone && !zones.has(r.zone)) report('UNKNOWN_ZONE');

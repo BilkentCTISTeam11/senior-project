@@ -9931,6 +9931,12 @@
         "beside": "It will be placed next to the item you named",
         "besideLeft": "It will be placed to the left of the item you named",
         "besideRight": "It will be placed to the right of the item you named",
+        "openingNear": "It will be placed next to the door or window you named (never in the way of the door)",
+        "openingBesideLeft": "It will be placed to the left of the door or window you named, seen from inside",
+        "openingBesideRight": "It will be placed to the right of the door or window you named, seen from inside",
+        "openingCloser": "It will be moved closer to the door or window you named",
+        "openingFarther": "It will be moved farther from the door or window you named",
+        "openingMove": "It will be moved toward / away from the door or window you named",
         "againstWall": "Back flat against wall {{wall}}",
         "againstWallAny": "Back flat against the nearest wall"
       },

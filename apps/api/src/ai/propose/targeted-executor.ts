@@ -72,6 +72,8 @@ export function movingSetOf(scene: SceneDocument, id: string): Set<string> {
 export function executorEligibility(args: {
   canonicalDestination?: readonly CanonicalDestination[]; extraConstraints?: readonly string[]; moveItemIds?: readonly string[]; working: SceneDocument;
   requestedAdditions?: boolean;
+  /** FIX-01 Part 7: the room's wall openings; an `openingId` the room lacks is `REFERENCE_MISSING`. Absent: not checked. */
+  openings?: readonly { id: string }[];
 }): ExecutorEligibility {
   const clauses = [...(args.canonicalDestination ?? [])];
   const out = (reason: ExecutorIneligible, targets: string[] = []): ExecutorEligibility => ({ eligible: false, reason, clauses, targets });
@@ -94,6 +96,7 @@ export function executorEligibility(args: {
     if (!args.working.items.some((i) => i.id === ref)) return out('REFERENCE_MISSING', targets);
     if (moving.has(ref)) return out('REFERENCE_IS_TARGET', targets);
   }
+  if (args.openings && clauses.some((c) => 'openingId' in c && c.openingId !== undefined && !args.openings!.some((o) => o.id === c.openingId))) return out('REFERENCE_MISSING', targets);
   if (clauses.some((c) => c.kind === 'between' && c.referenceId === c.otherReferenceId)) return out('BETWEEN_SAME_REFERENCE', targets);
   return { eligible: true, clauses, targets };
 }

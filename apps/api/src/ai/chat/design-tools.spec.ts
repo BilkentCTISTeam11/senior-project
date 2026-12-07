@@ -758,6 +758,73 @@ describe('owner-scoped chat design tools', () => {
           });
         });
 
+        describe('FIX-01 Part 7: a door or window as the reference (moveOpening)', () => {
+          const window = (id: string, offset: number, width = 1.4) => ({ id, type: 'WINDOW' as const, wallIndex: 0, width, height: 1.2, sillHeight: 0.9, offset, swing: 'NONE' as const });
+          const opening = (on: ReturnType<typeof world>, ...windows: ReturnType<typeof window>[]) => { on.document.openings.push(...windows as never[]); return on; };
+          const schemaOf = () => JSON.stringify(world().tools.definitions.find((d) => d.name === 'propose_rearrange')!.input_schema);
+
+          it('executor ON: the descriptor resolves the window, "camın oraya" becomes openingId (no item reference) and the side is resolved at chat time', async () => {
+            await withExecutor('on', async () => {
+              const on = opening(world(), window('win-1', 1.2));
+              const near = await go(on, { moveOpening: { opening: 'window', which: '', wallNumber: 0 }, destination: [{ kind: 'near', ref: 'ref1' }] }, 'lambaderi camın oraya taşı');
+              expect(near.placement).toMatchObject({ canonicalDestination: [{ kind: 'near', openingId: 'win-1' }], moveItemIds: [ids.lamp] });
+              expect((near.placement as { moveReferenceItemId?: string }).moveReferenceItemId).toBeUndefined();
+              const beside = await go(on, { moveOpening: { opening: 'window', which: '', wallNumber: 1 }, destination: [{ kind: 'beside', ref: 'ref1' }] }, 'lambaderi pencerenin yanına koy');
+              expect(beside.placement).toMatchObject({ canonicalDestination: [{ kind: 'beside', openingId: 'win-1', side: expect.stringMatching(/^(left|right)$/) }] });
+              const toward = await go(on, { moveOpening: { opening: 'window', which: '', wallNumber: 0 }, destination: [{ kind: 'closer', ref: 'ref1', distanceM: 0.5 }] }, 'lambaderi pencereye doğru 50 cm taşı');
+              expect(toward.placement).toMatchObject({ canonicalDestination: [{ kind: 'displacement', direction: 'toward', frame: 'reference', openingId: 'win-1', distanceM: 0.5 }] });
+            });
+          });
+
+          it('executor ON: two windows are OPENING_AMBIGUOUS with candidates (the model asks ONE question); a door that does not exist is OPENING_NOT_FOUND; kinds with no opening form refuse it', async () => {
+            await withExecutor('on', async () => {
+              const two = opening(world(), window('win-1', 0.3, 1), window('win-2', 2.6, 1));
+              const ambiguous = await go(two, { moveOpening: { opening: 'window', which: '', wallNumber: 0 }, destination: [{ kind: 'near', ref: 'ref1' }] }, 'lambaderi camın oraya taşı');
+              expect(ambiguous.placement).toBeUndefined();
+              expect(err(ambiguous)).toMatchObject({ error: 'OPENING_AMBIGUOUS', candidates: expect.any(Array) });
+              expect(err(await go(two, { moveOpening: { opening: 'window', which: '', wallNumber: 3 }, destination: [{ kind: 'near', ref: 'ref1' }] }, 'x'))).toMatchObject({ error: 'OPENING_NOT_FOUND' });
+              const one = opening(world(), window('win-1', 1.2));
+              for (const clause of [{ kind: 'distance', ref: 'ref1', distanceM: 1 }, { kind: 'facing', ref: 'ref1' }]) {
+                expect(err(await go(one, { moveOpening: { opening: 'window', which: '', wallNumber: 0 }, destination: [clause] }, 'x')), clause.kind).toMatchObject({ error: 'DESTINATION_INVALID' });
+              }
+              // one reference per request
+              expect(err(await go(one, { moveReference: sofa, moveOpening: { opening: 'window', which: '', wallNumber: 0 }, destination: [{ kind: 'near', ref: 'ref1' }] }, 'x'))).toMatchObject({ error: 'OPENING_AND_ITEM_REFERENCE' });
+              // a plan action has no opening form: the field is exclusive with actions
+              const plan = await one.tools.execute('propose_rearrange', { designId, moveOpening: { opening: 'window', which: '', wallNumber: 0 }, actions: [] }, 'owner', undefined, { userRequest: 'x' });
+              expect(plan.is_error).toBe(true);
+            });
+          });
+
+          it('executor ON: a card the executor would decline (extraConstraints) is refused at chat time, also with an opening reference', async () => {
+            await withExecutor('on', async () => {
+              const on = opening(world(), window('win-1', 1.2));
+              const refused = await go(on, { moveOpening: { opening: 'window', which: '', wallNumber: 0 }, destination: [{ kind: 'near', ref: 'ref1' }], extraConstraints: ['in the corner'] }, 'x');
+              expect(err(refused)).toMatchObject({ error: 'DESTINATION_UNSUPPORTED', reason: 'EXTRA_CONSTRAINTS' });
+            });
+          });
+
+          it('executor OFF (default) or shadow: the input schema and the description are byte-identical to before, and a call with moveOpening is refused', async () => {
+            for (const mode of [undefined, 'off', 'shadow']) await withExecutor(mode, async () => {
+              expect(schemaOf()).not.toContain('moveOpening');
+              expect(world().tools.definitions.find((d) => d.name === 'propose_rearrange')!.description).not.toContain('moveOpening');
+              const on = opening(world(), window('win-1', 1.2));
+              const refused = await go(on, { moveOpening: { opening: 'window', which: '', wallNumber: 0 }, destination: [{ kind: 'near', ref: 'ref1' }] }, 'x');
+              expect(refused.placement).toBeUndefined();
+              expect(refused.is_error).toBe(true);
+            });
+            await withExecutor('on', async () => { expect(schemaOf()).toContain('moveOpening'); });
+          });
+
+          it('a follow-up "biraz daha" of a movement toward an opening keeps the opening (closer, a little more)', async () => {
+            await withExecutor('on', async () => {
+              const on = opening(world(), window('win-1', 1.2));
+              const previous = context([applied({ kind: 'closer', amount: 'little', targetIds: [ids.lamp], referenceIds: [], canonicalDestination: [{ kind: 'closer', openingId: 'win-1', amount: 'little' }] } as never)]);
+              const more = await run(on, { note: 'biraz daha', followUp: { mode: 'more' } }, previous);
+              expect(more.placement, JSON.stringify(err(more))).toMatchObject({ canonicalDestination: [{ kind: 'closer', openingId: 'win-1' }] });
+            });
+          });
+        });
+
         it('two identical items: "ikisini de" with the group selector moves both (rotate, one card)', async () => {
           await withExecutor('on', async () => {
             const on = world();

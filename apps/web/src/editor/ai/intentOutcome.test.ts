@@ -122,4 +122,13 @@ describe('FIX-01 Part 6: a turn is told in plain words', () => {
     expect(clauseLabel(T, { kind: 'closer' })).toBeUndefined();
     expect(clauseLabel(T, { kind: 'rotate' })).toBeUndefined();
   });
+  it('FIX-01 Part 7 clauseLabel: a door or window reference says so, in both locales; an item reference of the same kind still has no label', () => {
+    expect(clauseLabel(T, { kind: 'near', openingId: 'w' })).toContain('kapı ya da pencerenin');
+    expect(clauseLabel(T, { kind: 'beside', side: 'left', openingId: 'w' })).toContain('solunda');
+    expect(clauseLabel(T, { kind: 'beside', side: 'right', openingId: 'w' })).toContain('sağında');
+    expect(clauseLabel(T, { kind: 'farther', openingId: 'w' })).toContain('uzaklaştırılacak');
+    expect(clauseLabel(E, { kind: 'closer', openingId: 'w' })).toContain('closer to the door or window');
+    expect(clauseLabel(E, { kind: 'displacement', openingId: 'w' })).toContain('door or window');
+    expect(clauseLabel(T, { kind: 'closer' })).toBeUndefined();
+  });
 });

@@ -134,7 +134,7 @@ export {
   type SelectionUnresolved, type RankedCandidate, type SelectionResult, type LockedSet,
   intentOutcomeOf, preferredStepM, TARGET_PROGRESS_M, DISTANCE_TOLERANCE_M, destinationOffsets, adaptiveDestinationOffsets, destinationCandidates, adaptiveDestinationCandidates, ROTATE_TOLERANCE_RAD, wrapAngle, type DestinationCandidate, evaluateDestination, type IntentMeasure, type IntentOutcome, type IntentStatus,
 } from './graph';
-export { resolveBesideSide, resolveAgainstWall, type SlotRoom } from './graph/resolveSlots';
+export { resolveOpeningSide, resolveBesideSide, resolveAgainstWall, type SlotRoom } from './graph/resolveSlots';
 export { optimizeLayout, DEFAULT_SEARCH_BUDGET, type OptimizationRequest, type OptimizationResult, type SearchBudget, type SearchStats } from './search/optimizer';
 
 export { DESIGN_KNOWLEDGE_V1, compileDesignKnowledge, type DesignKnowledgeVersion, type DesignKnowledgeInputs, type DesignRule,
@@ -150,3 +150,5 @@ export { type CirculationOptions, type CirculationReport, type SpatialConnection
 export * from './visual-composition';
 export * from './preferences';
 export * from './alternatives';
+
+export { itemOpeningGap, openingGeo, nearOpening, reachesSill, blocksDoor, openingGap, type OpeningGeo } from './graph/openingTarget';

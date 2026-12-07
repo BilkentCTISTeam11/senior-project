@@ -5,7 +5,7 @@ import {
 } from '@keyif/scene-engine';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { checkFinalProhibitions } from './prohibition-check';
-import { canonicalReferenceIds } from './targeted-move';
+import { canonicalOpeningIds, canonicalReferenceIds } from './targeted-move';
 
 /**
  * S2.3 A1: how a destination requirement relates to movement. `move` (the default when absent) = the subject itself must travel at least
@@ -24,6 +24,8 @@ export interface AuthoritativeIntent {
   originalRequest: string;
   targets: readonly string[];
   references: readonly string[];
+  /** FIX-01 Part 7: the wall openings (door / window ids) the canonical clauses name; never item ids. */
+  openings: readonly string[];
   requirements: readonly IntentRequirement[];
 }
 
@@ -38,6 +40,7 @@ export function authoritativeIntentOf(input: {
     targets: [...new Set(input.moveItemIds)],
     references: input.canonicalDestination?.length ? canonicalReferenceIds(input.canonicalDestination)
       : input.moveReferenceItemIds ?? (input.moveReferenceItemId ? [input.moveReferenceItemId] : []),
+    openings: input.canonicalDestination?.length ? canonicalOpeningIds(input.canonicalDestination) : [],
     requirements: [
       ...(input.canonicalDestination ?? []).map((clause, index) => ({
         id: `destination:${index + 1}`, source, clause: { ...clause }, ...(input.movementMode ? { mode: input.movementMode } : {}),
@@ -135,7 +138,7 @@ export function verifyAuthoritativeIntentComplete(args: VerifyIntentArgs): { sta
   }
   const prohibitions = intent.requirements.filter(r => r.source === 'prohibition');
   for (const checked of checkFinalProhibitions({ baseline, final: scene, targetIds: intent.targets, products, floorPolygon: room.floorPolygon,
-    prohibitions: prohibitions.map(r => r.rule), referenceIds: intent.references, ...(args.viewHeadingRad !== undefined ? { heading: args.viewHeadingRad } : {}),
+    prohibitions: prohibitions.map(r => r.rule), referenceIds: intent.references, openingIds: intent.openings, room, ...(args.viewHeadingRad !== undefined ? { heading: args.viewHeadingRad } : {}),
   })) {
     const r = prohibitions[checked.index]!;
     verdicts.push({ id: r.id, itemId: checked.itemId, source: r.source, predicate: r.rule.kind, status: checked.status });

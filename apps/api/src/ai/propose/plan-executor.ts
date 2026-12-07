@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   adaptiveDestinationOffsets, buildRelationGraph, candidateIdOf, compareObjectiveKeys, DEFAULT_GRAPH_OPTIONS, destinationOffsets, evaluateDestination,
   isUnsafeLayoutIssue, layoutUnreachableOpenings, TARGET_PROGRESS_M, previousAnchorsOf, previousSurfaceBindingsOf, selectLayout, validateScene,
-  type CandidateInput, type CompletenessSpec, type GraphEntity, type LayoutRelation, type ObjectiveContext, type ObjectiveKey,
+  type CandidateInput, type CanonicalDestination, type CompletenessSpec, type GraphEntity, type LayoutRelation, type ObjectiveContext, type ObjectiveKey,
   type PreservationPolicy, type ProductDims, type RelationGraph,
 } from '@keyif/scene-engine';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
@@ -589,7 +589,7 @@ function movedBy(env: Env, scene: SceneDocument, targetId: string): boolean {
  * is the subject's own. Motion in the wrong direction or pure reference motion cannot satisfy it.
  */
 function effectsOf(env: Env, scene: SceneDocument, move: PlannedMove, refs: readonly { intentId: string; requirementId: string }[]): ActionEffect[] {
-  const clauses: { requirementId: string; clause: Extract<PlannedMove['destination'][number], { kind: 'closer' | 'farther' }> }[] = [];
+  const clauses: { requirementId: string; clause: Extract<CanonicalDestination, { kind: 'closer' | 'farther' }> }[] = [];
   for (const ref of refs) {
     const requirement = env.args.validation.authority.find(a => a.id === ref.intentId)?.intent.requirements.find(r => r.id === ref.requirementId);
     const clause = requirement && 'clause' in requirement ? requirement.clause : undefined;

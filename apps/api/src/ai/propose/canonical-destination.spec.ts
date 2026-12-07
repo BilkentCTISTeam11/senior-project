@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { destinationInconsistency, type CanonicalDestination } from '@keyif/scene-engine';
-import { DestinationSlotClauseSchema, turningConflict, type SlotResolver, canonicalFromSlots, canonicalNeedsHeading, canonicalOfHint, canonicalReferenceIds, canonicalVeto, type DestinationSlotClause } from './targeted-move';
+import { openingRef, canonicalOpeningIds, DestinationSlotClauseSchema, turningConflict, type SlotResolver, canonicalFromSlots, canonicalNeedsHeading, canonicalOfHint, canonicalReferenceIds, canonicalVeto, type DestinationSlotClause } from './targeted-move';
 
 const refs = ['sofa', 'tv'];
 const ok = (clauses: DestinationSlotClause[], r: readonly string[] = refs) => { const result = canonicalFromSlots(clauses, r); if (!result.ok) throw new Error(`${result.error}: ${result.reason}`); return result.destination; };
@@ -136,5 +136,33 @@ describe('FIX-01 Part 6: facing / beside / against_wall / rotate slots', () => {
     expect(c({ kind: 'beside', referenceId: 'a', side: 'left' }, { kind: 'closer', referenceId: 'b' })).toBe(false);
     expect(c({ kind: 'rotate', deg: 90 }, { kind: 'closer', referenceId: 'a' })).toBe(false);
     expect(c({ kind: 'facing', referenceId: 'a' })).toBe(false);
+  });
+});
+
+describe('FIX-01 Part 7: a wall opening as the slot reference', () => {
+  const win = [openingRef('win')];
+  const resolver: SlotResolver = { side: () => 'right', openingSide: (_id, named) => named ?? 'left', wall: () => 0, wallCount: 4 };
+  it('near / closer / farther / beside / displacement toward-away name the opening, never an item', () => {
+    expect(ok([{ kind: 'near', ref: 'ref1' }], win)).toEqual([{ kind: 'near', openingId: 'win' }]);
+    expect(ok([{ kind: 'closer', ref: 'ref1', amount: 'little' }], win)).toEqual([{ kind: 'closer', openingId: 'win', amount: 'little' }]);
+    expect(ok([{ kind: 'farther', ref: 'ref1' }], win)).toEqual([{ kind: 'farther', openingId: 'win' }]);
+    expect(ok([{ kind: 'closer', ref: 'ref1', distanceM: 0.5 }], win)).toEqual([{ kind: 'displacement', direction: 'toward', frame: 'reference', openingId: 'win', distanceM: 0.5 }]);
+    expect(ok([{ kind: 'displacement', direction: 'away', ref: 'ref1', distanceM: 0.3 }], win)).toEqual([{ kind: 'displacement', direction: 'away', frame: 'reference', openingId: 'win', distanceM: 0.3 }]);
+    const built = canonicalFromSlots([{ kind: 'beside', ref: 'ref1' }], win, resolver);
+    expect(built).toEqual({ ok: true, destination: [{ kind: 'beside', openingId: 'win', side: 'left' }] });
+    expect(canonicalFromSlots([{ kind: 'beside', ref: 'ref1', arg: 'right' }], win, resolver)).toEqual({ ok: true, destination: [{ kind: 'beside', openingId: 'win', side: 'right' }] });
+    for (const clause of ok([{ kind: 'near', ref: 'ref1' }], win)) expect(destinationInconsistency(clause)).toBeUndefined();
+    expect(canonicalReferenceIds(ok([{ kind: 'near', ref: 'ref1' }], win))).toEqual([]);
+    expect(canonicalOpeningIds(ok([{ kind: 'near', ref: 'ref1' }], win))).toEqual(['win']);
+  });
+  it('kinds with no opening form refuse it; an unresolvable side is refused, not guessed', () => {
+    for (const clause of [{ kind: 'distance', ref: 'ref1', distanceM: 1 }, { kind: 'facing', ref: 'ref1' }] as DestinationSlotClause[]) expect(fails([clause], win), clause.kind).toBe('DESTINATION_INVALID');
+    expect(fails([{ kind: 'between', ref: 'ref1', otherRef: 'ref2' }], [openingRef('win'), 'tv'])).toBe('DESTINATION_INVALID');
+    expect(fails([{ kind: 'between', ref: 'ref1', otherRef: 'ref2' }], ['tv', openingRef('win')])).toBe('DESTINATION_INVALID');
+    expect(canonicalFromSlots([{ kind: 'beside', ref: 'ref1' }], win, { ...resolver, openingSide: () => undefined })).toMatchObject({ ok: false, error: 'DESTINATION_INVALID' });
+    expect(canonicalFromSlots([{ kind: 'beside', ref: 'ref1' }], win)).toMatchObject({ ok: false, error: 'DESTINATION_SLOT_UNRESOLVED' });
+  });
+  it('closer and farther of the same opening contradict, like items', () => {
+    expect(fails([{ kind: 'closer', ref: 'ref1' }, { kind: 'farther', ref: 'ref1' }], win)).toBe('DESTINATION_CONTRADICTORY');
   });
 });

@@ -857,6 +857,8 @@ it('S1.4 the canonical destination, the user\'s own message and the extra constr
 it.each([
   [{ kind: 'rotate', deg: 90 }], [{ kind: 'rotate', deg: -45.5 }], [{ kind: 'facing', referenceId: 'r1' }], [{ kind: 'beside', referenceId: 'r1', side: 'left' }],
   [{ kind: 'beside', referenceId: 'r1', side: 'right', gapM: 0.3 }], [{ kind: 'against_wall', wallIndex: 3 }],
+  [{ kind: 'near', openingId: 'win-1' }], [{ kind: 'beside', openingId: 'win-1', side: 'left' }], [{ kind: 'closer', openingId: 'win-1', amount: 'little' }],
+  [{ kind: 'displacement', direction: 'toward', frame: 'reference', openingId: 'win-1', distanceM: 0.5 }],
 ])('FIX-01 Part 6 round trip: the chat card clause %j survives card parse -> chat intent -> proposal form -> propose body and is a valid engine CanonicalDestination', async (clause) => {
   beforeMove(); applyStub(); startPending();
   const card = parsePlacement({ kind: 'rearrange', designId, designVersion: 4, products: [], moveItemIds: ['n0'], ...('referenceId' in clause ? { moveReferenceItemId: 'r1' } : {}), canonicalDestination: [clause], userRequest: 'çevir' })!;

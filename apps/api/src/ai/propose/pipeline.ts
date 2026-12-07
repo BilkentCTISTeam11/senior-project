@@ -469,6 +469,8 @@ function targetedReference(input: PipelineInput, instances: readonly Instance[],
  */
 /** The canonical kinds the A5 / legacy path can carry (the pre-Part-5 vocabulary). */
 const LEGACY_CANONICAL_KINDS: ReadonlySet<string> = new Set(['closer', 'farther', 'near', 'distance', 'displacement', 'between']);
+/** FIX-01 Part 6 / 7: a clause the legacy (A5) path cannot realise: an executor-only kind, or any clause that names a wall opening instead of an item. */
+const legacyCannotRealise = (c: CanonicalDestination): boolean => !LEGACY_CANONICAL_KINDS.has(c.kind) || ('openingId' in c && c.openingId !== undefined);
 const withoutImplicitNear = (policy: ReturnType<typeof preservationPolicyOf>): ReturnType<typeof preservationPolicyOf> =>
   policy.targeted ? { ...policy, targeted: { ...policy.targeted, implicitNear: false } } : policy;
 const importanceOfInstance = (inst: Instance): { priority: number; essential: boolean } => ({
@@ -885,7 +887,7 @@ export class ProposalPipeline {
     if (targeted && authoritative && safetyState && !safetyRecovery && !keptStill && safetyState.prohibitions.length) {
       const checks = checkFinalProhibitions({
         baseline: working, final: scene, targetIds: targeted, prohibitions: safetyState.prohibitions, products: baseCatalog.dims, floorPolygon: room.floorPolygon,
-        referenceIds: authoritative.references, ...(input.viewHeadingRad !== undefined ? { heading: input.viewHeadingRad } : {}),
+        referenceIds: authoritative.references, openingIds: authoritative.openings, room, ...(input.viewHeadingRad !== undefined ? { heading: input.viewHeadingRad } : {}),
       });
       const breach = checks.find(check => check.status === 'unmet')?.label;
       if (breach) {
@@ -1490,7 +1492,7 @@ export class ProposalPipeline {
     trace: ExecutorTrace, timeLeftMs: () => number): TargetedExecution | undefined {
     const eligibility = executorEligibility({
       canonicalDestination: input.canonicalDestination, extraConstraints: input.extraConstraints, moveItemIds: input.moveItemIds, working: input.working,
-      requestedAdditions: input.pinned.length > 0,
+      requestedAdditions: input.pinned.length > 0, openings: input.room.openings,
     });
     trace.eligible = eligibility.eligible;
     if (!eligibility.eligible) {
@@ -2699,7 +2701,7 @@ export class ProposalPipeline {
     const preRecovery = a5Intent && !canonicalClauses ? betweenReferenceCheck(requestText, a5Intent.references) : undefined;
     // FIX-01 Part 6: facing / beside / against_wall / rotate need the targeted executor. This is the legacy (A5) path, so a request that carries one
     // never pays for A5 (the guard below turns it into a recovery; the scene stays unchanged).
-    const unavailableKind = canonicalClauses?.some((c) => !LEGACY_CANONICAL_KINDS.has(c.kind)) === true;
+    const unavailableKind = canonicalClauses?.some(legacyCannotRealise) === true;
     const messageBase = () => ({
       style: brief?.style ?? [], room: roomSummary(room, { plan: true, opposite: true }), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
       fixed: fixed.map((f) => existingItemRow(f, catalog.dims)),
@@ -2767,7 +2769,7 @@ export class ProposalPipeline {
       safety.recovery ??= { reason: 'MISSING_REFERENCE', detail: 'the follow-up reference is not a fixed item of the design' };
     }
     if (safety && canonicalClauses) {
-      if (canonicalClauses.some((c) => !LEGACY_CANONICAL_KINDS.has(c.kind))) {
+      if (canonicalClauses.some(legacyCannotRealise)) {
         // FIX-01 Part 5: facing / beside / against_wall / rotate are realised only by the targeted executor. This is the A5 / legacy path
         // (executor off, request not eligible, or the executor failed): it cannot realise them, so nothing moves and the user is told.
         safety.recovery ??= { reason: 'MOVE_UNAVAILABLE', detail: 'this kind of move is not available on this path' };

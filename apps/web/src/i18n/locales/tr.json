@@ -9924,6 +9924,12 @@
         "beside": "Belirttiğin eşyanın yanına yerleştirilecek",
         "besideLeft": "Belirttiğin eşyanın soluna yerleştirilecek",
         "besideRight": "Belirttiğin eşyanın sağına yerleştirilecek",
+        "openingNear": "Söylediğiniz kapı ya da pencerenin yanına konacak (kapının önünü kapatmaz)",
+        "openingBesideLeft": "Söylediğiniz kapı ya da pencerenin solunda (içeriden bakınca) duracak",
+        "openingBesideRight": "Söylediğiniz kapı ya da pencerenin sağında (içeriden bakınca) duracak",
+        "openingCloser": "Söylediğiniz kapıya ya da pencereye yaklaştırılacak",
+        "openingFarther": "Söylediğiniz kapıdan ya da pencereden uzaklaştırılacak",
+        "openingMove": "Söylediğiniz kapıya ya da pencereye doğru / uzağa taşınacak",
         "againstWall": "Arkası {{wall}}. duvara yaslanacak",
         "againstWallAny": "Arkası en yakın duvara yaslanacak"
       },

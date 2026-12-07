@@ -1,4 +1,4 @@
-import { footprintCorners, footprintOf, itemDims, polygonDistance, type Prohibition, type ProductDims } from '@keyif/scene-engine';
+import { footprintCorners, footprintOf, itemDims, itemOpeningGap, polygonDistance, type Prohibition, type ProductDims } from '@keyif/scene-engine';
 import type { PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
 
 /**
@@ -21,6 +21,9 @@ export interface ProhibitionCheck {
   prohibitions: readonly Prohibition[];
   /** Fixed references the request names (`moveReferenceItemId(s)`), used by notCloser / notFarther without their own reference. */
   referenceIds: readonly string[];
+  /** FIX-01 Part 7: the wall openings the request names, and the room (its openings + floor) to measure them in. */
+  openingIds?: readonly string[];
+  room?: Parameters<typeof itemOpeningGap>[0];
   products: ReadonlyMap<string, ProductDims>;
   floorPolygon: readonly Vec2[];
   /** Camera heading (rotationY convention) for view-frame directions; without it those cannot be measured. */
@@ -84,8 +87,14 @@ export function checkFinalProhibitions(c: ProhibitionCheck): ProhibitionVerdict[
       return dx * u[0] + dz * u[1] > PROHIBITION_PROGRESS_M
         ? result('unmet', `notDirection:${p.direction}`) : result('satisfied');
     }
-    const refs = (p.referenceId ? [p.referenceId] : c.referenceIds).filter(r => r !== itemId);
-    let unknown = !refs.length;
+    const refs = (p.openingId ? [] : p.referenceId ? [p.referenceId] : c.referenceIds).filter(r => r !== itemId);
+    const openings = c.room ? (p.openingId ? [p.openingId] : p.referenceId ? [] : c.openingIds ?? []) : [];
+    let unknown = !refs.length && !openings.length;
+    for (const openingId of openings) {
+      const g0 = itemOpeningGap(c.room!, c.products, start, openingId), g1 = itemOpeningGap(c.room!, c.products, now, openingId);
+      if (g0 === undefined || g1 === undefined) { unknown = true; continue; }
+      if (p.kind === 'notCloser' ? g0 - g1 > PROHIBITION_PROGRESS_M : g1 - g0 > PROHIBITION_PROGRESS_M) return result('unmet', `${p.kind}:${openingId}`);
+    }
     for (const ref of refs) {
       const g0 = gap(before, itemId, ref), g1 = gap(after, itemId, ref);
       if (g0 === undefined || g1 === undefined) { unknown = true; continue; }

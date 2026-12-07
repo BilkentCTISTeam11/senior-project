@@ -332,6 +332,17 @@ it('FIX-01 Part 6: the resolved members of beside / against_wall / rotate surviv
   for (const bad of [{ kind: 'beside', referenceId: 'sofa', side: 'front' }, { kind: 'against_wall', wallIndex: -1 }, { kind: 'against_wall', wallIndex: 1.5 }, { kind: 'rotate', deg: Number.NaN }, { kind: 'rotate', deg: 999 }])
     expect(parsePlacement({ ...base, canonicalDestination: [bad] }), JSON.stringify(bad)).toBeUndefined();
 });
+it('FIX-01 Part 7: openingId survives the card parse (non-strict zod) and the card labels it; a clause with neither id is still parsed (the server refuses it)', async () => {
+  const base = { designId, kind: 'rearrange', products: [], moveItemIds: ['lamp'] };
+  for (const clause of [{ kind: 'near', openingId: 'win-1' }, { kind: 'beside', openingId: 'win-1', side: 'right' }, { kind: 'displacement', direction: 'toward', frame: 'reference', openingId: 'win-1', distanceM: 0.5 }])
+    expect(parsePlacement({ ...base, canonicalDestination: [clause] }), clause.kind).toMatchObject({ canonicalDestination: [clause] });
+  useAuthStore.setState({ principal: { id: 'u', role: 'END_USER', email: 'u@test' } });
+  useEditorStore.setState({ designId, scene: emptyScene('r'), readOnly: false, aiPhase: 'idle' });
+  useAiPanelStore.setState({ view: 'chat' });
+  await render({ ...base, canonicalDestination: [{ kind: 'near', openingId: 'win-1' }] } as Placement);
+  expect([...host!.querySelectorAll('[data-testid="clause-labels"] li')].map((li) => li.textContent)).toEqual(['assistant.design.clause.openingNear']);
+  act(() => root?.unmount()); host?.remove();
+});
 it('FIX-01 Part 6: a card with a turn / beside / wall clause says what Apply will do (labels), a plain move card shows none', async () => {
   useAuthStore.setState({ principal: { id: 'u', role: 'END_USER', email: 'u@test' } });
   useEditorStore.setState({ designId, scene: emptyScene('r'), readOnly: false, aiPhase: 'idle' });

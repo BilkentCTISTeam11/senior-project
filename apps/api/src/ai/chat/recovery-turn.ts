@@ -17,12 +17,12 @@ const TOOL_CONTRACT = new Set([
   'INVALID_TOOL_INPUT', 'EXCHANGE_INVALID', 'UNSUPPORTED_NEEDS_ACTIONS', 'SINGLE_ACTION_USE_MOVE_TARGETS', 'ACTIONS_EXCLUSIVE', 'DESTINATION_NEEDS_TARGETS',
   'EXTRA_CONSTRAINTS_NEEDS_TARGETS', 'FOLLOW_UP_WITH_DESTINATION', 'ADD_NEEDS_TARGETS', 'ACTION_TARGET_NOT_SINGLE', 'ACTION_TARGET_DUPLICATE',
   'ACTION_LINK_INVALID', 'REFERENCES_NOT_DISTINCT', 'DESTINATION_SLOT_UNRESOLVED', 'DESTINATION_INVALID', 'DESTINATION_CONTRADICTORY', 'REFERENCE_IS_TARGET',
-  'KEEP_IS_MOVE_TARGET', 'PLAN_INVALID', 'CANONICAL_INVALID',
+  'KEEP_IS_MOVE_TARGET', 'PLAN_INVALID', 'CANONICAL_INVALID', 'OPENING_AND_ITEM_REFERENCE',
 ]);
 /** A model-chosen number / clause / reference that disagrees with the user's own words (the veto and the recovery reasons). */
 // Review fix: MISSING_DESTINATION / MISSING_REFERENCE mean the user did not say it: they are clarifications, never a model-filled retry.
 const SEMANTIC = new Set(['CONTRADICTORY', 'MISSING_QUANTITY']);
-const AMBIGUOUS = new Set(['MISSING_DESTINATION', 'MISSING_REFERENCE', 'ITEM_AMBIGUOUS', 'ITEM_NOT_FOUND', 'TARGET_NOT_FOUND', 'SELECTOR_UNAVAILABLE', 'TOO_MANY_TARGETS', 'AMBIGUOUS_INSTRUCTION']);
+const AMBIGUOUS = new Set(['OPENING_AMBIGUOUS', 'OPENING_NOT_FOUND', 'MISSING_DESTINATION', 'MISSING_REFERENCE', 'ITEM_AMBIGUOUS', 'ITEM_NOT_FOUND', 'TARGET_NOT_FOUND', 'SELECTOR_UNAVAILABLE', 'TOO_MANY_TARGETS', 'AMBIGUOUS_INSTRUCTION']);
 const UNSUPPORTED = new Set(['MOVE_UNAVAILABLE', 'COMPOSITION_MEMBER_UNSUPPORTED', 'EXCHANGE_NOOP', 'UNSUPPORTED_OPERATION', 'PLAN_DISABLED', 'NOTHING_TO_ARRANGE', 'NO_PREVIOUS_MOVEMENT', 'EDITOR_MERGE_UNSUPPORTED', 'MOVE_UNAVAILABLE', 'DESTINATION_UNSUPPORTED']);
 const PHYSICAL = new Set(['INFEASIBLE', 'UNSAFE_BASELINE', 'DESTINATION_INFEASIBLE']);
 const EXHAUSTED = new Set(['NOT_FOUND', 'BUDGET_EXHAUSTED', 'REPLAN_EXHAUSTED']);
@@ -123,6 +123,8 @@ const QUESTION: Readonly<Record<string, readonly [string, string]>> = (() => {
   return Object.fromEntries([
     ...ask(['ITEM_AMBIGUOUS', 'AMBIGUOUS_REFERENCE', 'AMBIGUOUS_INSTRUCTION', 'UNRESOLVED_ACTION', 'OUT_OF_SCOPE'],
       'Hangi eşyayı kastettiğinizi tam olarak anlayamadım. Hangisini taşımamı istiyorsunuz?', 'I could not tell exactly which item you mean. Which one should I move?'),
+    ...ask(['OPENING_AMBIGUOUS', 'OPENING_NOT_FOUND'],
+      'Hangi kapıyı ya da pencereyi kastettiğinizi anlayamadım. Hangisi (örneğin duvar numarası ya da boyutu)?', 'I could not tell which door or window you mean. Which one (for example its wall number or size)?'),
     ...ask(['TARGET_NOT_FOUND', 'ITEM_NOT_FOUND', 'PLAN_ITEM_UNKNOWN', 'SELECTOR_UNAVAILABLE', 'TOO_MANY_TARGETS'],
       'Taşımamı istediğiniz eşyayı odada bulamadım. Hangi eşyayı kastediyorsunuz?', 'I could not find the item you want moved in this room. Which item do you mean?'),
     ...ask(['MISSING_DESTINATION', 'SEMANTIC_CLAUSE_MISSING', 'SEMANTIC_MOVE_MISSING'],

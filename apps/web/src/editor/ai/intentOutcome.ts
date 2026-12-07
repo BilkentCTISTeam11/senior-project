@@ -73,7 +73,18 @@ export function describeDone(t: Translate, locale: string, facts: readonly MoveF
 }
 
 /** FIX-01 Part 6: one short line for a card clause of the new kinds (what pressing Apply will do); other kinds have none (their card text is the note). */
-export function clauseLabel(t: Translate, clause: { kind: string; side?: string; wallIndex?: number; deg?: number }): string | undefined {
+export function clauseLabel(t: Translate, clause: { kind: string; side?: string; wallIndex?: number; deg?: number; openingId?: string }): string | undefined {
+  // FIX-01 Part 7: a door or window of the room is the reference (the card names no type: "the door or window you named").
+  if (clause.openingId !== undefined) {
+    switch (clause.kind) {
+      case 'beside': return t(clause.side === 'left' ? 'assistant.design.clause.openingBesideLeft' : clause.side === 'right' ? 'assistant.design.clause.openingBesideRight' : 'assistant.design.clause.openingNear');
+      case 'near': return t('assistant.design.clause.openingNear');
+      case 'closer': return t('assistant.design.clause.openingCloser');
+      case 'farther': return t('assistant.design.clause.openingFarther');
+      case 'displacement': return t('assistant.design.clause.openingMove');
+      default: return undefined;
+    }
+  }
   switch (clause.kind) {
     case 'rotate': return clause.deg === undefined ? undefined : t('assistant.design.clause.rotate', { deg: Math.round(Math.abs(clause.deg)) });
     case 'facing': return t('assistant.design.clause.facing');

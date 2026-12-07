@@ -31,7 +31,7 @@ import type { PlanOutcome } from './plan-executor';
 import { newOperationId, PROPOSE_COST_CAP_MICRO_USD } from './stage-runner';
 import { AI_MAX_NEW_ITEMS } from './slots';
 import { seatingGroupsEnabled } from './seating-group';
-import { canonicalOfHint, canonicalReferenceIds, targetedMoveEnabled, targetedMoveIds, turningConflict, type DestinationHint } from './targeted-move';
+import { canonicalOfHint, canonicalOpeningIds, canonicalReferenceIds, targetedMoveEnabled, targetedMoveIds, turningConflict, type DestinationHint } from './targeted-move';
 import { unfitFloorItemIds } from './fit-argument';
 import { StyleVocabularyService } from './style-vocabulary.service';
 import { textOfStoredContent, userRequestOfStored } from './user-turn';
@@ -198,6 +198,10 @@ export class AiProposeService {
     // LV-8 ADR-1 §3.4: the AI works on the room as designed (the working scene's layer); `evaluate` below merges it too.
     const room = effectiveRoom(await this.designs.roomDocument(design.roomId), working);
     // FIX-01 Part 6: an `against_wall` clause names a wall of THIS room; an index past the last wall is a client error.
+    // FIX-01 Part 7: an opening reference must be a wall opening of THIS room (never an item id, never an interior structure opening).
+    if (canonicalDestination && canonicalOpeningIds(canonicalDestination).some((id) => !room.openings.some((o) => o.id === id && o.wallIndex < wallsOf(room.floorPolygon).length))) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'canonicalDestination names an opening the room does not have.', details: { rule: 'CANONICAL_INVALID' } });
+    }
     if (canonicalDestination?.some((clause) => clause.kind === 'against_wall' && clause.wallIndex >= wallsOf(room.floorPolygon).length)) {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'canonicalDestination names a wall the room does not have.', details: { rule: 'CANONICAL_INVALID' } });
     }

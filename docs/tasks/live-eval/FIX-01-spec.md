@@ -162,3 +162,7 @@ The architect's required changes are binding. They override the sections above w
 | 9 | `in_front_of`, `corner`, "karşısına" (opposite + facing), B11 per-target sides |
 
 After each part: independent code review → fixes → tests → local commit. After all parts: rebuild, restart the live API, and re-run the 86-prompt eval.
+
+## Known limitations
+
+- A prohibition that names a door or window the request does not use as its destination reference (for example "sola kaydır ama kapıya yaklaştırma") stays `unverified` and is then treated as `unsupported`: it is never a silent pass, but it is not measured either. Only a prohibition on the opening the clause itself names, or one that falls back to the clauses' own opening references, is measured.

@@ -193,6 +193,8 @@ export function followUpHintOf(op: InteractionOperation, mode: FollowUpMode, use
   return { ok: true, hint };
 }
 
+const OPENING_PLACEHOLDER = '\u0000opening';
+
 export function operationReferenceIds(op: InteractionOperation): string[] {
   return op.canonicalDestination ? canonicalReferenceIds(op.canonicalDestination) : op.referenceIds;
 }
@@ -225,14 +227,18 @@ export function followUpDestinationOf(op: InteractionOperation, mode: FollowUpMo
   if (directional.length !== 1 || !clause) {
     return { ok: false, error: 'FOLLOW_UP_UNSUPPORTED', reason: 'The previous movement does not identify a single direction to adjust.' };
   }
+  // FIX-01 Part 7: a wall opening is the reference: the hint machinery works on one reference id, so a placeholder stands for the opening and is swapped back.
+  const openingId = (clause as { openingId?: string }).openingId;
   const result = followUpHintOf({
-    ...op, kind: clause.kind, referenceIds: canonicalReferenceIds([clause]),
+    ...op, kind: clause.kind, referenceIds: openingId !== undefined ? [OPENING_PLACEHOLDER] : canonicalReferenceIds([clause]),
     direction: clause.kind === 'displacement' ? clause.direction : undefined,
     frame: clause.kind === 'displacement' ? clause.frame : undefined,
     amount: 'amount' in clause ? clause.amount : undefined, achievedM: undefined,
   }, mode, amount);
   if (!result.ok) return result;
-  const [adjusted] = canonicalOfHint(result.hint);
+  const [hinted] = canonicalOfHint(result.hint);
+  const adjusted = hinted && openingId !== undefined && 'referenceId' in hinted && hinted.referenceId === OPENING_PLACEHOLDER
+    ? ((({ referenceId: _drop, ...rest }) => ({ ...rest, openingId }))(hinted) as unknown as CanonicalDestination) : hinted;
   if (!adjusted) return { ok: false, error: 'FOLLOW_UP_UNSUPPORTED', reason: 'The adjusted movement is incomplete.' };
   const replacement = mode === 'reverse' && !amount && clause.kind === 'displacement' && adjusted.kind === 'displacement' && clause.distanceM !== undefined
     ? { ...adjusted, amount: undefined, distanceM: clause.distanceM }

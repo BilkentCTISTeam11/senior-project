@@ -12,6 +12,7 @@ import { BESIDE_DEFAULT_GAP_M, displacementFrame, type DisplacementFrame, type L
 import { angleError, besidePoint, facingAngle, pointRelationDistance, polygonCentre, wallFit, WALL_ANGLE_RAD, WALL_FLUSH_M, OPENING_ALIGNMENT_M } from '../scoring';
 import type { LayoutInput } from '../types';
 import type { ProductDims } from '../../validation';
+import { blocksDoor, cornersOf, inFrontOfWindow, nearOpening, openingGap, openingGeo, openingSidePoses } from './openingTarget';
 import type { IntentMeasure, IntentOutcome, IntentSafety, IntentStatus, ObjectiveContext } from './types';
 
 export const TARGET_PROGRESS_M = 0.005;
@@ -60,8 +61,10 @@ export function directionVector(ctx: ObjectiveContext, d: Extract<CanonicalDesti
     case 'toward':
     case 'away': {
       const reference = d.referenceId ? itemOf(ctx.baseline, d.referenceId) : undefined;
-      if (!reference || frame !== 'reference') return undefined;
-      const x = reference.position.x - start.position.x, z = reference.position.z - start.position.z, length = Math.hypot(x, z);
+      // FIX-01 Part 7: toward / away a wall opening is measured to the centre of the opening on its wall.
+      const aim: Vec2 | undefined = reference ? [reference.position.x, reference.position.z] : d.openingId ? openingGeo(ctx.room, d.openingId)?.centre : undefined;
+      if (!aim || frame !== 'reference') return undefined;
+      const x = aim[0] - start.position.x, z = aim[1] - start.position.z, length = Math.hypot(x, z);
       if (length <= EPS) return undefined;
       const sign = d.direction === 'toward' ? 1 : -1;
       return [sign * x / length, sign * z / length];
@@ -107,8 +110,8 @@ function besideSatisfied(ctx: ObjectiveContext, scene: SceneDocument, item: Plac
   const distance = pointRelationDistance(layoutInputOf(ctx, scene, { items: [relation], zones: [] }), scene, item, relation, { items: [relation], zones: [] });
   return distance === undefined ? undefined : distance <= OPENING_ALIGNMENT_M;
 }
-const besideOf = (d: { referenceId: string; side: 'left' | 'right'; gapM?: number }): NonNullable<LayoutRelation['beside']> =>
-  ({ itemId: d.referenceId, side: d.side, gapM: d.gapM ?? BESIDE_DEFAULT_GAP_M });
+const besideOf = (d: { referenceId?: string; side: 'left' | 'right'; gapM?: number }): NonNullable<LayoutRelation['beside']> =>
+  ({ itemId: d.referenceId!, side: d.side, gapM: d.gapM ?? BESIDE_DEFAULT_GAP_M });
 
 function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: PlacedItem, d: CanonicalDestination, sink?: IntentMeasure[]): Check {
   const start = itemOf(ctx.baseline, item.id);
@@ -124,10 +127,17 @@ function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: P
       ...(d.distanceM !== undefined ? { requestedM: d.distanceM } : { preferredM: preferredStepM(d.amount) }), achievedM,
     });
     if (!start || (d.distanceM === undefined && !d.amount)) { note(0); return 'unsupported'; }
-    if (d.direction && frame === 'reference' && !target) { note(0); return 'unsupported'; }
+    if (d.direction && frame === 'reference' && !target && !(d.openingId && openingGeo(ctx.room, d.openingId))) { note(0); return 'unsupported'; }
     if (d.distanceM !== undefined && d.distanceM - DISTANCE_TOLERANCE_M > diameter && start.anchor === 'FLOOR' && item.anchor === 'FLOOR') { note(0); return 'infeasible'; }
     const dx = at[0] - start.position.x, dz = at[1] - start.position.z;
     const moved = Math.hypot(dx, dz);
+    /** FIX-01 Part 7: "toward" a door / window is "closer" for the two rules: not in the door's way, not in front of a window the item reaches. */
+    const openingRules = (verdict: Check): Check => {
+      const geo = d.direction === 'toward' && d.openingId ? openingGeo(ctx.room, d.openingId) : undefined, dims = itemDims(item, ctx.products);
+      if (verdict !== 'satisfied' || !geo || !dims) return verdict;
+      const corners = cornersOf(ctx, item, dims);
+      return blocksDoor(item, corners, geo) || (openingGap(corners, geo) <= DESIGN_STANDARDS.targeted.nextToMaxGapM + EPS && inFrontOfWindow(item, dims, corners, geo)) ? 'unmet' : verdict;
+    };
     if (d.direction) {
       const u = directionVector(ctx, d, start);
       if (!u) { note(0); return 'unsupported'; }
@@ -136,10 +146,10 @@ function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: P
       note(along);
       if (d.distanceM === undefined) {
         // Vague amount: any clean movement of at least TARGET_PROGRESS_M along the direction meets it; the preferred amount only ranks.
-        return result(along + EPS >= TARGET_PROGRESS_M && lateral <= DISTANCE_TOLERANCE_M, along > EPS);
+        return openingRules(result(along + EPS >= TARGET_PROGRESS_M && lateral <= DISTANCE_TOLERANCE_M, along > EPS));
       }
-      return result(Math.abs(along - d.distanceM) <= Math.min(DISTANCE_TOLERANCE_M, d.distanceM / 4) && lateral <= DISTANCE_TOLERANCE_M,
-        along > EPS && Math.hypot(along - d.distanceM, lateral) < d.distanceM - EPS);
+      return openingRules(result(Math.abs(along - d.distanceM) <= Math.min(DISTANCE_TOLERANCE_M, d.distanceM / 4) && lateral <= DISTANCE_TOLERANCE_M,
+        along > EPS && Math.hypot(along - d.distanceM, lateral) < d.distanceM - EPS));
     }
     note(moved);
     return result(Math.abs(moved - d.distanceM!) <= Math.min(DISTANCE_TOLERANCE_M, d.distanceM! / 4), moved > EPS && moved < 2 * d.distanceM!);
@@ -167,6 +177,7 @@ function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: P
     return result(error <= ROTATE_TOLERANCE_RAD, error < Math.abs(wrapAngle(wanted)) - ROTATE_TOLERANCE_RAD);
   }
 
+  if ('openingId' in d && d.openingId !== undefined && (d.kind === 'near' || d.kind === 'closer' || d.kind === 'farther' || d.kind === 'beside')) return measureOpeningClause(ctx, scene, item, d, sink);
   if (!target) { if (d.kind === 'closer' || d.kind === 'farther') sink?.push({ itemId: item.id, operation: d.kind, preferredM: preferredStepM(d.amount), achievedM: 0 }); return 'unsupported'; }
   if (d.kind === 'facing') { fact('facing'); return result(facingSatisfied(ctx, item, target)); }
   if (d.kind === 'beside') {
@@ -203,6 +214,30 @@ function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: P
   const translated = Math.hypot(item.position.x - start.position.x, item.position.z - start.position.z);
   return result(progress + EPS >= TARGET_PROGRESS_M && translated + EPS >= TARGET_PROGRESS_M, progress > EPS && translated > EPS);
 }
+
+/** FIX-01 Part 7: near / beside / closer / farther of a wall opening (a door or a window), with the window and door rules in the verdict. */
+function measureOpeningClause(
+  ctx: ObjectiveContext, scene: SceneDocument, item: PlacedItem, d: Extract<CanonicalDestination, { kind: 'near' | 'closer' | 'farther' | 'beside' }>, sink?: IntentMeasure[],
+): Check {
+  const geo = openingGeo(ctx.room, d.openingId!), dims = itemDims(item, ctx.products), start = itemOf(ctx.baseline, item.id);
+  if (!geo || !dims) return 'unsupported';
+  if (d.kind === 'near' || d.kind === 'beside') {
+    const ok = nearOpening(ctx, item, geo, d.kind === 'beside' ? d.side : undefined);
+    if (d.kind === 'beside' && start) sink?.push({ itemId: item.id, operation: 'beside', achievedM: Math.hypot(item.position.x - start.position.x, item.position.z - start.position.z) });
+    return ok === undefined ? 'unsupported' : result(ok);
+  }
+  const startDims = start && itemDims(start, ctx.products);
+  if (!start || !startDims) { sink?.push({ itemId: item.id, operation: d.kind, preferredM: preferredStepM(d.amount), achievedM: 0 }); return 'unsupported'; }
+  const oldGap = openingGap(cornersOf(ctx, start, startDims), geo), corners = cornersOf(ctx, item, dims), gap = openingGap(corners, geo);
+  const progress = d.kind === 'closer' ? oldGap - gap : gap - oldGap;
+  sink?.push({ itemId: item.id, operation: d.kind, preferredM: preferredStepM(d.amount), achievedM: progress });
+  if (d.kind === 'closer' && oldGap + EPS < TARGET_PROGRESS_M) return 'infeasible';
+  if (d.kind === 'closer' && blocksDoor(item, corners, geo)) return 'unmet'; // never closer by standing in the door's way
+  if (d.kind === 'closer' && gap <= DESIGN_STANDARDS.targeted.nextToMaxGapM + EPS && inFrontOfWindow(item, dims, corners, geo)) return 'unmet'; // nor in front of the glass
+  const translated = Math.hypot(item.position.x - start.position.x, item.position.z - start.position.z);
+  return result(progress + EPS >= TARGET_PROGRESS_M && translated + EPS >= TARGET_PROGRESS_M, progress > EPS && translated > EPS);
+}
+const result = (ok: boolean, progress = false): Check => ok ? 'satisfied' : progress ? 'partial' : 'unmet';
 
 /**
  * S1.2.1: the prohibitions that bind a target. A recovery (the API could not carry the request out safely) acts as `noMove`.
@@ -245,7 +280,15 @@ export function prohibitionBreach(
       if ((item.position.x - start.position.x) * u[0] + (item.position.z - start.position.z) * u[1] > TARGET_PROGRESS_M) return `notDirection:${p.direction}`;
       continue;
     }
-    const refs = new Set((p.referenceId ? [p.referenceId] : [referenceId, ...clauseRefs]).filter((r): r is string => r !== undefined && r !== id));
+    // FIX-01 Part 7: a prohibition (or, without one of its own, the target's clauses) may name a wall opening: its gap is the footprint-to-frame separation.
+    const openRefs = p.openingId ? [p.openingId] : p.referenceId ? [] : [...new Set((relation?.destination ?? []).flatMap(d => ('openingId' in d && d.openingId ? [d.openingId] : [])))];
+    for (const openingId of openRefs) {
+      const geo = openingGeo(ctx.room, openingId), now = itemDims(item, ctx.products), before = itemDims(start, ctx.products);
+      if (!geo || !now || !before) continue;
+      const gap = openingGap(cornersOf(ctx, item, now), geo), oldGap = openingGap(cornersOf(ctx, start, before), geo);
+      if (p.kind === 'notCloser' ? oldGap - gap > TARGET_PROGRESS_M : gap - oldGap > TARGET_PROGRESS_M) return `${p.kind}:${openingId}`;
+    }
+    const refs = new Set((p.openingId ? [] : p.referenceId ? [p.referenceId] : [referenceId, ...clauseRefs]).filter((r): r is string => r !== undefined && r !== id));
     for (const ref of refs) {
       const now = itemOf(scene, ref), before = itemOf(ctx.baseline, ref);
       if (!now || !before) continue;
@@ -468,6 +511,20 @@ export function destinationCandidates(ctx: ObjectiveContext, item: PlacedItem): 
       placed.push(...againstWallPoses(ctx, item, d.wallIndex, [current, wall.length / 2]));
       continue;
     }
+    // FIX-01 Part 7: a wall opening is the reference: wall-flush poses beside its span (each side, or the named one) and translations toward it.
+    if ('openingId' in d && d.openingId !== undefined && (d.kind === 'near' || d.kind === 'closer' || d.kind === 'farther' || d.kind === 'beside')) {
+      const geo = openingGeo(ctx.room, d.openingId), own = itemDims(item, ctx.products);
+      if (!geo || !own) continue;
+      placed.push(...openingSidePoses(ctx, item, geo, d.kind === 'beside' ? [d.side] : ['right', 'left'], d.kind === 'beside' && d.gapM !== undefined ? [d.gapM] : undefined));
+      if (d.kind !== 'beside') {
+        const gap = openingGap(cornersOf(ctx, item, own), geo), step = d.kind === 'farther' ? -1 : 1;
+        const lengths: number[] = [];
+        for (const n of [...(d.kind === 'near' && gap - DESIGN_STANDARDS.targeted.nextToMaxGapM > 0 ? [gap - DESIGN_STANDARDS.targeted.nextToMaxGapM + 0.01] : []),
+          ...(d.kind === 'near' ? [] : aroundPreferred(preferredStepM(d.amount))), 0.05, 0.10, 0.025, 0.15, 0.25, 0.50]) if (!lengths.some(l => Math.abs(l - n) < 0.002)) lengths.push(n);
+        aim(geo.centre, lengths.map(n => n * step));
+      }
+      continue;
+    }
     const target = 'referenceId' in d && d.referenceId ? itemOf(ctx.baseline, d.referenceId) : undefined;
     if (d.kind === 'beside') {
       const own = itemDims(item, ctx.products);
@@ -581,6 +638,14 @@ export function* adaptiveDestinationCandidates(
     return { offset, ...(rotation !== undefined ? { rotation } : {}) };
   };
   for (const c of adaptiveTranslations(ctx, item, probe)) yield turned(c);
+  // FIX-01 Part 7: wall-flush poses beside a wall opening, at more gaps than the first-pass candidates.
+  for (const clause of clauses) {
+    if (!('openingId' in clause) || clause.openingId === undefined || (clause.kind !== 'near' && clause.kind !== 'beside')) continue;
+    const geo = openingGeo(ctx.room, clause.openingId);
+    if (!geo || !probe()) continue;
+    for (const pose of openingSidePoses(ctx, item, geo, clause.kind === 'beside' ? [clause.side] : ['right', 'left'], [0.1, 0.2, 0.35, 0.5, 0.02]))
+      yield { offset: pose.offset, rotation: pose.rotation };
+  }
   const wall = clauses.find((d): d is Extract<CanonicalDestination, { kind: 'against_wall' }> => d.kind === 'against_wall');
   const w = wall && wallsOf(ctx.room.floorPolygon)[wall.wallIndex];
   if (w) {
@@ -618,9 +683,12 @@ function* adaptiveTranslations(
       continue;
     }
     if (clause.kind === 'facing' || clause.kind === 'beside' || clause.kind === 'against_wall' || clause.kind === 'rotate') continue;
-    const target = itemOf(ctx.baseline, clause.referenceId);
-    if (!target) continue;
-    const anchor = centre(target);
+    // FIX-01 Part 7: an opening reference rays out from the opening centre on its wall (the frame is the reference shape).
+    const geo = 'openingId' in clause && clause.openingId ? openingGeo(ctx.room, clause.openingId) : undefined;
+    if ('openingId' in clause && clause.openingId && !geo) continue;
+    const target = clause.referenceId ? itemOf(ctx.baseline, clause.referenceId) : undefined;
+    if (!target && !geo) continue;
+    const anchor = geo ? geo.centre : centre(target!);
     if (clause.kind === 'between') {
       const second = itemOf(ctx.baseline, clause.otherReferenceId);
       if (!second) continue;
@@ -633,9 +701,9 @@ function* adaptiveTranslations(
       continue;
     }
 
-    const targetDims = itemDims(target, ctx.products);
-    if (!targetDims || !inBounds(anchor)) continue;
-    const targetShape = footprintCorners(footprintOf(target, targetDims, ctx.room.floorPolygon));
+    const targetDims = target && itemDims(target, ctx.products);
+    if ((!targetDims && !geo) || !inBounds(anchor)) continue;
+    const targetShape = geo ? geo.frame : footprintCorners(footprintOf(target!, targetDims!, ctx.room.floorPolygon));
     const gapAt = (p: Vec2) => polygonDistance(shape.map(([x, z]) => [x + p[0], z + p[1]]), targetShape);
     const originalGap = gapAt(at);
     const wantedStep = clause.kind === 'closer' || clause.kind === 'farther' ? preferredStepM(clause.amount) : 0;
@@ -643,7 +711,7 @@ function* adaptiveTranslations(
       : clause.kind === 'near' ? [DESIGN_STANDARDS.targeted.nextToMaxGapM, DESIGN_STANDARDS.targeted.nextToMaxGapM / 2]
         : clause.kind === 'closer' ? [Math.max(originalGap - wantedStep, 0), originalGap - TARGET_PROGRESS_M - 0.001]
           : [originalGap + wantedStep, originalGap + TARGET_PROGRESS_M + 0.001];
-    const paired = between && (between.referenceId === target.id || between.otherReferenceId === target.id)
+    const paired = target && between && (between.referenceId === target.id || between.otherReferenceId === target.id)
       ? itemOf(ctx.baseline, between.referenceId === target.id ? between.otherReferenceId : between.referenceId)
       : undefined;
     // On a radial request constrained to an axis, try the other endpoint's bearing first.

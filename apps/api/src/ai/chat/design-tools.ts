@@ -1,5 +1,5 @@
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
-import { COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, effectiveRoom, floorArea, itemDims, openingProductRefs, resolveAgainstWall, resolveBesideSide, roomOpenings, summarizeCost, wallsOf, type CanonicalDestination, type ProductDims, type SpatialDestination } from '@keyif/scene-engine';
+import { COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, effectiveRoom, floorArea, itemDims, openingProductRefs, resolveAgainstWall, resolveBesideSide, resolveOpeningSide, roomOpenings, summarizeCost, wallsOf, type CanonicalDestination, type ProductDims, type SpatialDestination } from '@keyif/scene-engine';
 import { effectiveAnchor, RoomDocumentSchema, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { z } from 'zod';
@@ -16,7 +16,7 @@ import { curtainedWindowIds } from '../propose/code-placed';
 import { seatingGroupsEnabled } from '../propose/seating-group';
 import { idsGroupFailure, doorCentres, type PriorTurn, MOVE_TARGET_SELECTORS, nearestDoorM, REFERENCE_SELECTORS, resolveReference, resolveTargets, TARGET_SELECTORS, type ResolveContext, type ResolveFailure } from '../propose/target-resolver';
 import { FOLLOW_UP_MODES, followUpDestinationOf, interactionDigest, interactionViewOf, lastAppliedOperation, operationReferenceIds, type InteractionContext } from '../propose/interaction-context';
-import { canonicalFromSlots, canonicalReferenceIds, canonicalVeto, DESTINATION_SLOT_REFS, EXECUTOR_ONLY_SLOT_KINDS, PLAN_SLOT_KINDS, turningConflict, type SlotResolver, DestinationSlotClauseSchema, ExtraConstraintsSchema, MOVE_ITEM_IDS_MAX, targetedMoveEnabled, targetedMoveIds } from '../propose/targeted-move';
+import { canonicalFromSlots, canonicalOpeningIds, canonicalReferenceIds, openingRef, canonicalVeto, DESTINATION_SLOT_REFS, EXECUTOR_ONLY_SLOT_KINDS, PLAN_SLOT_KINDS, turningConflict, type SlotResolver, DestinationSlotClauseSchema, ExtraConstraintsSchema, MOVE_ITEM_IDS_MAX, targetedMoveEnabled, targetedMoveIds } from '../propose/targeted-move';
 import { executorEligibility, targetedExecutorMode } from '../propose/targeted-executor';
 import { betweenBrief, toolRecoveryEnabled } from '../propose/semantic-contract';
 import { EXCHANGE_HINT, legacyGroupToPlan, normalizeRearrange, unsupportedNeedsActionsHint } from './tool-normalize';
@@ -123,11 +123,21 @@ export interface ChatTurn {
   /** FIX-01 R3: the previous user message and the candidate ids of an ITEM_AMBIGUOUS the previous turn ended with (derived from the conversation by the chat service). */
   prior?: PriorTurn;
 }
-const rearrangeFullInput = rearrangeInput.extend({ ...seatingFields, ...targetedFields, ...planFields });
+/**
+ * FIX-01 Part 7: a WALL opening (door / window) as the reference of a move ("camın oraya", "kapıdan uzaklaştır"). Advertised ONLY with
+ * AI_TARGETED_EXECUTOR=on (the clauses naming an opening are realised only by the executor), so executor-off schemas are unchanged. Every
+ * field is required inside (the provider caps optional parameters): `which` '' and `wallNumber` 0 mean "not given".
+ */
+const openingReferenceFields = {
+  moveOpening: z.object({
+    opening: z.enum(['window', 'door']), which: z.enum(['', 'entrance', 'largest', 'smallest']), wallNumber: z.number().int().min(0).max(40),
+  }).strict().optional(),
+};
+const rearrangeFullInput = rearrangeInput.extend({ ...seatingFields, ...targetedFields, ...openingReferenceFields, ...planFields });
 /** The rearrange schema for the current flags: `intent` with AI_SEATING_GROUPS, the move fields with AI_TARGETED_MOVE, neither off. */
 const rearrangeFor = () => {
   const seating = seatingGroupsEnabled(), targeted = targetedMoveEnabled();
-  return seating || targeted ? rearrangeInput.extend({ ...(seating ? seatingFields : {}), ...(targeted ? targetedFields : {}), ...(planAdvertised() ? planFields : {}) }) : rearrangeInput;
+  return seating || targeted ? rearrangeInput.extend({ ...(seating ? seatingFields : {}), ...(targeted ? targetedFields : {}), ...(targeted && targetedExecutorMode() === 'on' ? openingReferenceFields : {}), ...(planAdvertised() ? planFields : {}) }) : rearrangeInput;
 };
 const replaceInput = designInput.extend({ itemId: z.string().min(1).max(128), productId: id });
 // A repeated id is a quantity (4 chairs = the same id four times); 12 in all, as many as one proposal takes.
@@ -190,7 +200,7 @@ const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
 const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveTargets, a list of {category, selector}: category = the category value get_my_design shows for the item (berjer, kanepe, ...), selector = only (the single item of that category), all, nearest_door, farthest_door, nearest_window, farthest_window, nearest_tv or farthest_tv. Do NOT pick an itemId yourself and do not guess which of two identical items is meant: the server measures the room and resolves it. When the user says where it goes relative to another item ("next to the other armchair") also give moveReference {category, selector} (selector other = the other item of that category that is not moving). BETWEEN ("put the lamp between the sofa and the armchair"): give moveReferences, a list of exactly TWO {category, selector} for both items (never moveReference alone); if you cannot name the second item ask the user, do not guess. FOLLOW-UPS AND CONTEXT: get_my_design returns `interaction` (selected items; lastApplied = the previous movement the user APPLIED; pending = not applied, never a previous movement). Selectors last_moved (targets of lastApplied), last_reference (its reference), selected (items selected in the editor) and other (the other item of that category than the last moved / selected one) name items by what the user just did. For a bit more, less, the other way, again about the last applied movement pass followUp {mode: more|less|reverse|repeat, amount only when the user gave one: slight|little|default|significant}; the server derives target, reference and direction from lastApplied. keepTargets [{category, selector}] lists objects the user explicitly forbade moving (for example do not move the chair, move the table closer: moveTargets table, keepTargets chair); never list a moved item there. On CONTEXT_STALE, CONTEXT_MISSING, NO_PREVIOUS_MOVEMENT or ITEM_AMBIGUOUS ask the user ONE short question; never guess an item or a direction. A movement the user did not describe (no destination in their words) is not a movement: ask where it goes. If the answer is ITEM_AMBIGUOUS, ask the user ONE short question using the candidates (atM, nearestDoorM) and call again after they answer. moveItemIds (itemId values from get_my_design) is only a fallback when no descriptor fits; when both are given the descriptor wins. ALWAYS put the user\'s instruction in note (required with moveTargets or moveItemIds, max 200 characters). Preserve comparisons, amounts, direction and all named references, for example "between the sofa and TV, closer to the TV". Only the resolved items move; every other item stays exactly where it is. Never use these for tidy or fix-layout requests of the whole room, and never list items the user did not name. DESTINATION (the structured intent; use it whenever you can state where the item goes completely): pass destination, 1 or 2 clauses {kind, ref, ...}. ref ref1 / ref2 = the first / second item of moveReference / moveReferences (you never write an item id). closer / farther {ref, amount: slight|little|default|significant, or distanceM}; near {ref}; distance {ref, distanceM} (that far from ref); displacement {direction: left|right|forward|backward (as the user sees the room), north|south|east|west, or toward|away (with ref), and amount or distanceM}; between {ref: ref1, otherRef: ref2}. Distances are in metres (10 cm = 0.1): copy every number+unit the user said into distanceM exactly, and never invent a number or amount the user did not say (a vague "a little" is amount little). A compound request uses two clauses ("between the sofa and the TV, a bit closer to the TV": between {ref1, ref2} + closer {ref2, amount little}). destination only holds what it can say: if the user also asks for something it cannot (in the corner, facing the sofa, on the table, next to the window, centred on something), keep the structured part in destination and copy every explicit remaining placement constraint into extraConstraints as a required short phrase. Omit preferences and inferred constraints. If none of the placement can be expressed in destination, send the requirements in extraConstraints without destination and give the complete instruction in note. Without a destination in the user words, ask. On MISSING_QUANTITY, CONTRADICTORY, PROHIBITED_BY_USER, AMBIGUOUS_INSTRUCTION, DESTINATION_SLOT_UNRESOLVED, DESTINATION_INVALID or DESTINATION_INFEASIBLE (the distance does not fit the room: say the maximum in maxFeasibleM) ask the user ONE short question; PROHIBITED_BY_USER means do not move. For "in line with the window" moves, pass the wording verbatim in note (for example "table in line with the window") so the arrangement step can handle it.';
 /** S2.3: appended only when `actions` is advertised. */
 /** FIX-01 Part 6: the executor-only destination kinds, taught only while the targeted executor is `on` (otherwise the server answers DESTINATION_UNSUPPORTED). */
-const EXECUTOR_KINDS_HINT = ' TURNS AND PLACEMENT AGAINST ITEMS / WALLS (more destination kinds; the user\'s own words choose them): facing {ref} = the item turns to face ref ("koltuk televizyona baksın", "TV\'ye doğru çevir", "face the TV"); beside {ref, arg} = next to ref, arg = left|right ONLY when the user said sol / sağ (left / right), otherwise omit arg and the server picks the side ("masanın yanına", "yan yana koy", "next to the table"); against_wall {arg} = back flat against a wall ("duvara yasla", "duvara daya", "against the wall"); arg = the wall NUMBER the user said ("3"), or nearest | behind (the wall behind the item), omit for nearest; rotate {arg} = turn in place, arg = the degrees as text ("90 derece döndür", "çevir", "turn it 90 degrees"; positive = counter-clockwise seen from above, i.e. a turn to the item\'s left, negative = to its right; a turn with no direction word is its number as said; 1 to 359 only). "Yerinden oynatma, sadece döndür" is a rotate, not a refusal. Do NOT combine rotate with facing or against_wall. "X\'in karşısına koy" (opposite X) is a POSITION, not facing alone: never map it to facing alone (use near / distance as before when a position is implied, or ask where). With these kinds listed, facing an item, beside an item, against a wall and turning are NOT extraConstraints (ignore any earlier example that puts "facing the sofa" or "next to the window" there for an ITEM or wall); extraConstraints stays for style, colour, symmetry and what no kind can say (in the corner, on the table). Two identical items with "ikisini de / both / iki X\'i de": moveTargets [{category, selector: all}] (both move; never ask which one).';
+const EXECUTOR_KINDS_HINT = ' TURNS AND PLACEMENT AGAINST ITEMS / WALLS (more destination kinds; the user\'s own words choose them): facing {ref} = the item turns to face ref ("koltuk televizyona baksın", "TV\'ye doğru çevir", "face the TV"); beside {ref, arg} = next to ref, arg = left|right ONLY when the user said sol / sağ (left / right), otherwise omit arg and the server picks the side ("masanın yanına", "yan yana koy", "next to the table"); against_wall {arg} = back flat against a wall ("duvara yasla", "duvara daya", "against the wall"); arg = the wall NUMBER the user said ("3"), or nearest | behind (the wall behind the item), omit for nearest; rotate {arg} = turn in place, arg = the degrees as text ("90 derece döndür", "çevir", "turn it 90 degrees"; positive = counter-clockwise seen from above, i.e. a turn to the item\'s left, negative = to its right; a turn with no direction word is its number as said; 1 to 359 only). "Yerinden oynatma, sadece döndür" is a rotate, not a refusal. Do NOT combine rotate with facing or against_wall. "X\'in karşısına koy" (opposite X) is a POSITION, not facing alone: never map it to facing alone (use near / distance as before when a position is implied, or ask where). A DOOR or WINDOW as the reference: moveOpening {opening: window|door, which: ""|entrance|largest|smallest, wallNumber: 0 or the wall number} (instead of moveReference; slot ref1 then means that opening): "camın oraya / pencerenin yanına koy" = beside {ref: ref1} or near {ref: ref1} (a tall item goes BESIDE the window span, never in front of the glass; omit arg unless the user said sol / sağ), "pencereye doğru 50 cm" = displacement {direction: toward, ref: ref1, distanceM: 0.5}, "kapıdan uzaklaştır" = farther {ref: ref1}, "kapıya yaklaştır" = closer {ref: ref1}. "Kapının önüne koy" never blocks the door: near {ref: ref1} puts the item beside the door; if the user insists on standing in the doorway, say in ONE short sentence that the door must stay clear. "Pencerenin önüne koy" with a TALL item (it reaches the sill) would block the window: say so in ONE short sentence and offer beside / next to the window instead (a low item may stand in front). Openings are not items: never give them to moveReference, distance, between or facing. With these kinds listed, facing an item, beside an item, against a wall and turning are NOT extraConstraints (ignore any earlier example that puts "facing the sofa" or "next to the window" there for an ITEM or wall); extraConstraints stays for style, colour, symmetry and what no kind can say (in the corner, on the table). Two identical items with "ikisini de / both / iki X\'i de": moveTargets [{category, selector: all}] (both move; never ask which one).';
 const PLAN_HINT = ' COORDINATED PLAN: when ONE user message asks for 2 to 8 movements of DIFFERENT existing items ("move the chair near the table and the lamp next to the sofa"), call this ONCE with actions instead of moveTargets: each action {target {category, selector}, mode, references [{category, selector}] (ref1 / ref2 of THAT action; never the item that moves in that action), destination (the same structured clauses as above), dependsOn / jointWith (1-based action numbers)}. mode: move = the item must actually move (default for "move / put / take"), achieve = the final layout must satisfy the clause (it may already hold), maintain = it must hold before AND after ("keep the armchair next to the table"). An action that needs another item to move first lists it in dependsOn; two actions that must be solved together list each other in jointWith. EVERY part of the message that THIS card does not do must be named, never omitted: unsupported = you cannot express it (in the corner, facing the sofa, on the table); deferred = ONLY an operation an existing tool performs and you will call in your next message (changing a wall colour with propose_wall_finish); unsupported = everything no tool can do (wallpaper, tile, floor or ceiling finishes, in the corner, facing the sofa, on the table). Short phrases. Such a card is a PARTIAL plan the user approves knowing what it leaves out; a single action is allowed when it carries unsupported or deferred. SWAP / EXCHANGE POSITIONS ("swap the table and the armchair"): two actions, each with ONE clause {kind: original_pose_of, ref: ref1} where ref1 is the OTHER item (never combine it with another clause, mode move), and each lists the other in jointWith; put no number in it. Several different numbers: put each number in the action it belongs to, exactly as the user paired them; the server cannot check the pairing, so the user will be asked to approve it. keepTargets and note work as above. Never combine actions with moveTargets, moveReference(s), destination, followUp or addProductIds. One card is returned; never split a multi-action request into several single-item calls.';
 /** S3.3: appended only with AI_TOOL_RECOVERY=on (flag off: the description is byte-identical). How to express what the first live attempts got wrong. */
 const RECOVERY_HINT = ' CALL SHAPE (checked by the server; a wrong shape costs the user\'s one retry): an EXCHANGE has exactly two actions and EACH one names the OTHER item in references ([{category, selector}], never empty) next to its single {kind: original_pose_of, ref: ref1} clause, mode move, each listing the other in jointWith. When the message also asks for something this card does not do (painting, a corner, facing), use actions (even ONE action is valid) together with deferred / unsupported; moveTargets cannot carry deferred or unsupported. Quantities: put exactly the number the user said in metres ("half a metre" = 0.5, "yarım metre" = 0.5, 30 cm = 0.3).';
@@ -553,7 +563,7 @@ export class ChatDesignTools {
         // S3.3 (AI_TOOL_RECOVERY=on): unambiguous call-shape repairs BEFORE the authoritative validation below; every one is named in `normalized`.
         const normalised = toolRecoveryEnabled() && planAdvertised() ? normalizeRearrange(rearrangeFullInput.parse(parsed.data)) : undefined;
         if (normalised?.applied.length && turn?.recovery) turn.recovery.normalized = [...normalised.applied];
-        const { note: givenNote, intent, arrangeVariant, moveItemIds: namedIds, moveTargets, moveReference: singleReference, moveReferences, moveReferenceItemId: givenReferenceId, addProductIds, followUp, keepTargets, destination, extraConstraints: requestedExtraConstraints, actions, unsupported, deferred } = normalised ? normalised.fields : rearrangeFullInput.parse(parsed.data);
+        const { note: givenNote, intent, arrangeVariant, moveItemIds: namedIds, moveTargets, moveReference: singleReference, moveReferences, moveOpening, moveReferenceItemId: givenReferenceId, addProductIds, followUp, keepTargets, destination, extraConstraints: requestedExtraConstraints, actions, unsupported, deferred } = normalised ? normalised.fields : rearrangeFullInput.parse(parsed.data);
         // S1.2.1: `moveReferences` (one or two descriptors) wins over the single `moveReference`; two of them are a between request.
         const referenceList = moveReferences ?? (singleReference ? [singleReference] : []);
         const moveReference = referenceList[0];
@@ -581,7 +591,7 @@ export class ChatDesignTools {
           if (actions.length < 2 && !unsupported?.length && !deferred?.length && !planOnly) {
             return fail('SINGLE_ACTION_USE_MOVE_TARGETS', { hint: 'One plain movement is not a plan: use moveTargets (and moveReference(s), destination). actions is for 2 or more movements, or one action together with unsupported / deferred, or mode achieve / maintain, or an exchange.' });
           }
-          if (namedIds || moveTargets || referenceList.length || givenReferenceId || followUp || destination || requestedExtraConstraints?.length || addProductIds?.length) {
+          if (namedIds || moveTargets || referenceList.length || moveOpening || givenReferenceId || followUp || destination || requestedExtraConstraints?.length || addProductIds?.length) {
             return fail('ACTIONS_EXCLUSIVE', { hint: 'actions replaces moveTargets, moveReference(s), destination, extraConstraints, followUp and addProductIds. Put each movement into its own action.' });
           }
           const card = await this.planCard({ designId, design, room, actions, unsupported, deferred, keepTargets, note: givenNote, interactionView, turn, fail, refuse });
@@ -593,19 +603,21 @@ export class ChatDesignTools {
         let canonicalDestination: CanonicalDestination[] | undefined;
         let followTargets: string[] | undefined;
         let followReferences: string[] = [];
+        let followOpenings: string[] = [];
         let extraConstraints = requestedExtraConstraints;
         if (followUp) {
           const last = scopedInteraction ? lastAppliedOperation(scopedInteraction) : undefined;
           if (!scopedInteraction || !last) return fail('NO_PREVIOUS_MOVEMENT', { hint: 'No movement was applied yet in this design (a proposed, previewed, rejected or undone one does not count). Ask the user what to move and where; do not use followUp.' });
           if (interactionView?.stale) return refuse({ error: 'CONTEXT_STALE', selector: 'followUp', reason: interactionView.stale.reason, itemId: interactionView.stale.itemId });
           followReferences = operationReferenceIds(last);
+          followOpenings = canonicalOpeningIds(last.canonicalDestination ?? []);
           const gone = [...last.targetIds, ...followReferences].filter((itemId) => !known(itemId));
           if (gone.length) return fail('ITEM_NOT_FOUND', { itemIds: gone, selector: 'followUp' });
           const result = followUpDestinationOf(last, followUp.mode, followUp.amount);
           if (!result.ok) return fail(result.error, { reason: result.reason, hint: 'This kind of movement cannot be followed up. Ask the user where to move the item.' });
           // S1.4: a follow-up fills the SAME canonical structure a first-turn destination does.
           // FIX-01 Part 6: a rotate follow-up (repeat / reverse) is a destination of the executor-only kind: refused while the executor is not on.
-          if (targetedExecutorMode() !== 'on' && result.destination.some((clause) => (EXECUTOR_ONLY_SLOT_KINDS as readonly string[]).includes(clause.kind))) {
+          if (targetedExecutorMode() !== 'on' && result.destination.some((clause) => (EXECUTOR_ONLY_SLOT_KINDS as readonly string[]).includes(clause.kind) || ('openingId' in clause && clause.openingId !== undefined))) {
             return fail('DESTINATION_UNSUPPORTED', { hint: 'This kind of movement (a turn, facing, beside, against a wall) is not available right now. Tell the user in ONE short sentence; do not make a card.' });
           }
           canonicalDestination = result.destination;
@@ -621,7 +633,9 @@ export class ChatDesignTools {
         // S1.4: with a `destination` the structured clause is the intent; the note then only needs to be present (the user's words when known).
         const note = givenNote || (followUp ? `Follow-up of the previous movement: ${followUp.mode}.` : destination ? (turn?.userRequest?.trim().slice(0, 200) || 'Move it as specified.') : (moveReference || namedReferenceId) ? 'Move it next to the reference item.' : undefined);
         if ((namedIds || moveTargets || followUp) && !note) return fail('NOTE_REQUIRED', { hint: 'Add "note": the user\'s instruction in a few words (e.g. "into the corner by the window"), then call again.' });
-        if ((moveReference || namedReferenceId) && !(namedIds || moveTargets || followUp)) return fail('REFERENCE_NEEDS_TARGETS');
+        if ((moveReference || namedReferenceId || moveOpening) && !(namedIds || moveTargets || followUp)) return fail('REFERENCE_NEEDS_TARGETS');
+        if (moveOpening && (moveReference || moveReferences || namedReferenceId)) return fail('OPENING_AND_ITEM_REFERENCE', { hint: 'moveOpening and moveReference(s) are alternatives: one reference per request. Use moveOpening for a door or window, moveReference for an item.' });
+        if (moveOpening && targetedExecutorMode() !== 'on') return fail('DESTINATION_UNSUPPORTED', { hint: 'A door or window as the reference of a move is not available right now. Tell the user in ONE short sentence; do not make a card.' });
         if (keepTargets && !(namedIds || moveTargets || followUp)) return fail('KEEP_NEEDS_TARGETS', { hint: 'keepTargets goes with the item(s) that DO move: name them in moveTargets.' });
         // A named item must be an item of this design; never silently dropped.
         if (namedIds && !namedIds.every(known)) return fail('ITEM_NOT_FOUND');
@@ -633,7 +647,7 @@ export class ChatDesignTools {
         }
         let moveItemIds = namedIds ?? followTargets;
         let ctx: ResolveContext | undefined;
-        if (moveTargets || moveReference || keepTargets) {
+        if (moveTargets || moveReference || moveOpening || keepTargets) {
           const catalogue = await this.designs.catalogFor(design.scene);
           ctx = { room, items: design.scene.items, categoryOf: (item) => catalogue.dims.get(item.productId)?.categorySlug };
           if (interactionView) ctx.interaction = interactionView;
@@ -664,11 +678,21 @@ export class ChatDesignTools {
           if (resolvedIds.length === 2 && resolvedIds[0] === resolvedIds[1]) return fail('REFERENCES_NOT_DISTINCT', { hint: 'The two references resolve to the same item. Describe two different items (for example by category and nearest_door / nearest_tv) or ask the user which two they mean.' });
           if (resolvedIds.length === 2) moveReferenceItemIds = [resolvedIds[0]!, resolvedIds[1]!]; else moveReferenceItemId = resolvedIds[0];
         }
+        // FIX-01 Part 7: the opening descriptor, resolved on the room's WALL openings only (an interior structure opening is never a reference).
+        let referenceOpeningId: string | undefined;
+        if (moveOpening) {
+          const catalogue = await this.designs.catalogFor(design.scene);
+          const resolved = resolveOpening({ room: { ...room, structureOpenings: [] }, items: design.scene.items, categoryOf: (item) => catalogue.dims.get(item.productId)?.categorySlug, scene: design.scene },
+            { kind: moveOpening.opening === 'window' ? 'WINDOW' : 'DOOR', ...(moveOpening.which ? { which: moveOpening.which } : {}), ...(moveOpening.wallNumber ? { wallNumber: moveOpening.wallNumber } : {}) });
+          if (!resolved.ok) return fail(resolved.error, { ...('candidates' in resolved ? { candidates: resolved.candidates } : {}), hint: resolved.error === 'OPENING_AMBIGUOUS' ? `${resolved.hint} Ask the user ONE short question; do not guess.` : resolved.hint });
+          referenceOpeningId = resolved.opening.id;
+        }
         // S1.3 follow-up: same target, same reference as the last applied operation (a different one is a new request, not a follow-up).
         if (followUp && canonicalDestination) {
           const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((itemId) => b.includes(itemId));
           const referenceIds = moveReferenceItemIds ? [...moveReferenceItemIds] : moveReferenceItemId ? [moveReferenceItemId] : [];
           if (!moveItemIds || !sameSet(moveItemIds, followTargets ?? [])) return fail('FOLLOW_UP_MISMATCH', { expectedTargets: followTargets, hint: 'A follow-up repeats, reduces or reverses the LAST applied movement of the same item(s). For other items make a new request without followUp.' });
+          if (referenceOpeningId !== undefined && !followOpenings.includes(referenceOpeningId)) return fail('FOLLOW_UP_MISMATCH', { expectedOpenings: followOpenings, hint: 'A follow-up keeps the door or window of the last applied movement. Drop moveOpening, or make it a new request without followUp.' });
           if (referenceIds.length && !sameSet(referenceIds, followReferences)) return fail('FOLLOW_UP_MISMATCH', { expectedReferences: followReferences, hint: 'A follow-up keeps the reference of the last applied movement. Drop the reference fields, or make a new request without followUp.' });
         }
         // S1.3 keepTargets: objects the user explicitly forbade moving. They must not be moved items; they become keepItemIds (locked, and the
@@ -700,10 +724,11 @@ export class ChatDesignTools {
             resolver = {
               wallCount: wallsOf(room.floorPolygon).length, several: !single,
               side: (referenceId, named) => (single ? resolveBesideSide(slotScene, single, referenceId, named) : undefined),
+              openingSide: (openingId, named) => (single ? resolveOpeningSide(slotScene, single, openingId, named) : undefined),
               wall: (which) => (single ? resolveAgainstWall(slotScene, single, which) : undefined),
             };
           }
-          const built = canonicalFromSlots(destination, moveReferenceItemIds ? [...moveReferenceItemIds] : moveReferenceItemId ? [moveReferenceItemId] : [], resolver);
+          const built = canonicalFromSlots(destination, referenceOpeningId !== undefined ? [openingRef(referenceOpeningId)] : moveReferenceItemIds ? [...moveReferenceItemIds] : moveReferenceItemId ? [moveReferenceItemId] : [], resolver);
           if (!built.ok) return fail(built.error, { reason: built.reason, hint: built.error === 'DESTINATION_SLOT_UNRESOLVED'
             ? 'Name the fixed item(s) the destination refers to with moveReference (ref1) or moveReferences (ref1, ref2), or ask the user which item they mean.'
             : 'Fix the destination clauses (see the tool description) or ask the user ONE short question; do not guess. (With several items, give the side / wall number in arg explicitly, or ask.)' });
@@ -730,8 +755,8 @@ export class ChatDesignTools {
         }
         // FIX-01 Part 6: a card the executor would decline (extraConstraints, added products, a target it cannot move) can only end as a recovery AFTER the
         // user pressed Apply: the same eligibility question is asked here, once, and answered with no card.
-        if (moveItemIds && canonicalDestination?.some((clause) => (EXECUTOR_ONLY_SLOT_KINDS as readonly string[]).includes(clause.kind))) {
-          const eligibility = executorEligibility({ canonicalDestination, ...(extraConstraints?.length ? { extraConstraints } : {}), moveItemIds, working: design.scene, requestedAdditions: !!addProductIds?.length });
+        if (moveItemIds && canonicalDestination?.some((clause) => (EXECUTOR_ONLY_SLOT_KINDS as readonly string[]).includes(clause.kind) || ('openingId' in clause && clause.openingId !== undefined))) {
+          const eligibility = executorEligibility({ openings: room.openings, canonicalDestination, ...(extraConstraints?.length ? { extraConstraints } : {}), moveItemIds, working: design.scene, requestedAdditions: !!addProductIds?.length });
           if (!eligibility.eligible) {
             return fail('DESTINATION_UNSUPPORTED', { reason: eligibility.reason, hint: eligibility.reason === 'EXTRA_CONSTRAINTS' || eligibility.reason === 'REQUESTED_ADDITIONS'
               ? 'A turn / facing / beside / against-wall request cannot carry extraConstraints or added products. Make it a request of its own, or tell the user in ONE short sentence what you cannot do together; do not make a card.'
