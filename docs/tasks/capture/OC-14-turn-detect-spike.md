@@ -253,3 +253,40 @@ The code is `spikes/oc14-turn/d2.py` at 153b27983; the sweep is in `sweep_v3.txt
 
 **Sweep.** 23 runs: 0 wrong frames and 0 wrong stills in every run. `CONF_MIN=2`, which gave v2's only false turn, now
 gives none.
+
+## Oracle v4 (2026-12-07, after the architect review of spec rev 4)
+
+The code is `spikes/oc14-turn/` at 287bc9fd7. The outputs are `sweep_v4.txt`, `synth_v4.txt`, and `eval_v4.json` in
+`~/work/oc14-turn-spike/out/`.
+
+**Changes:**
+- **B1, the lock-anchored cache.** `cache3.py` takes each segment's lock from the first `confirmed` box. The old cache
+  took the first box of any source, which before the lock is the live depth box. `OC14_CACHE=v2` reproduces v2 and v3.
+- **B2.** `common2.manifest_pose` gives the manifest stamp of (a, t). The `manifest_pose` vector has a residual of
+  4e-16.
+- **B3, input gaps.**
+  - An input gap over `blind_s` in the same segment opens a group before the frame is processed.
+  - `stamp()` refuses a frame older than `still_match` (0.6 s).
+  - Dropping test 7's n 109–114 now fires the gap, and the group rejoins only after the rival test.
+- **`blind_s` 0.75 s** (1.5 cadences). Any value from 0.52 to 1.03 s gives identical logs. At 1.0 s, a phone at exactly
+  0.5 s would never fire.
+- **The strict clean rule (`clean_lo`).** A frame stands for the pose only if `vio < v_lo`. On a synthetic 1°-per-frame
+  turn, v3's rule reported the old pose up to 31° off. v4's rule keeps it within 20°, with 0 wrong.
+- **The late seed.** If the first locked frame has no points, the first frame with points seeds the model, within
+  `seed_window` (0.75 s). Before, the whole session stayed unresolved.
+- **Retries** log a `retry` event with every hypothesis.
+- **`synth.py`:** ray-cast fixtures for a near-symmetric table and an asymmetric chair. The cases are a 180° turn hidden
+  by a gap, a 180° turn hidden by frames with no mask, a 90° turn in view, a 1°-per-frame 90° turn, and an unseeded first
+  frame. Every case has 0 wrong frames and 0 wrong stills.
+
+**Results, frozen:**
+- test 6 is 168/0/31 from the lock;
+- test 7 is 88/0/7 from the lock, with appended frames 19/0/51 (45/0/25 with late labels);
+- turns: 2.8° and 7.8° error;
+- 0 false turns;
+- 27 sweep runs, all with 0 wrong.
+
+**Held out, test 8.** D's psi against the offline prep's per-frame yaw:
+- 162 frames;
+- median 1.5°, p95 15.2°;
+- 2 frames over 30°, where the offline yaw itself jumps by 30–50° between neighbours.
