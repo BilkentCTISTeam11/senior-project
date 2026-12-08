@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import {
   DEFAULT_FIXTURE_COLOR,
   DEFAULT_FIXTURE_INTENSITY,
@@ -50,9 +49,8 @@ let cacheKey: readonly unknown[] | null = null;
 let cacheValue: ResolvedLights = { resolved: [], litIds: new Set() };
 
 /**
- * The resolved lights and the lit set of a scene (at most `interiorSlots`; both tiers use the same count). One single-entry cache
- * shared by the viewport lights, the per-item `lit` flag, the toolbar marker and the Lamps list: a scene change resolves ONCE,
- * however many components ask (CV2-14 review 7).
+ * The engine's resolved live lights and lit set of a scene (at most `interiorSlots`), single-entry cached. S1-03b: the live view no longer
+ * reads it (no lamp is a light object); kept for inspection only: unit tests and the `cv220-baseline` e2e probe.
  */
 export function resolveLights(
   room: RoomDocument | null | undefined,
@@ -82,19 +80,6 @@ export function resolveLights(
 /** The real device tier of this session (read once, like `Lights`). */
 export const sessionTier = (): DeviceTier =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? deviceTier() : 'desktop';
-
-export function useResolvedLights(
-  room: RoomDocument | null | undefined,
-  scene: SceneDocument | null | undefined,
-  products: Record<string, EditorProduct>,
-  tier: DeviceTier = sessionTier(),
-): ResolvedLights {
-  return useMemo(
-    () => resolveLights(room, scene, products, tier),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the cookie flag is module state the resolution reads
-    [room, scene, products, tier, renderCapabilities.cookieOptics],
-  );
-}
 
 /**
  * The `PlacedItemMesh` props a fixture needs: on (glow) and the glow strength/colour. S1-03b: there is no "lit" any more (no fixture is a

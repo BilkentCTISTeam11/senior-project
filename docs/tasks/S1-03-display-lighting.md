@@ -310,6 +310,35 @@ line of sight, and the desktop rerun passed.
   - After that update: full suite 331/333 files; the 2 failing files were perf budgets under load (`buildingPerfProxies`,
     `layout/performance`). Rerun alone with the guard: 3/3 files, 16/16 tests.
 
+**Code review fixes (after 0b955db8c).**
+- **M1 (off disc after a fade).** `applyItemFade` caches a material's `depthWrite` on its first faded frame and writes it back on
+  every faded frame. With a switch-dependent depth write, an off disc got `depthWrite` back after a ceiling fade: an invisible disc that
+  punched a hole in the depth buffer.
+  - Fix: the disc never writes depth (on or off) and draws after the opaque objects (`renderOrder` 1), in front of its own base 4 mm away.
+    The fade code is unchanged, which keeps the fix local to the one material whose state depends on the switch.
+  - Rejected: skipping colourless materials in `applyItemFade`. A disc faded while on, unfaded while off and switched on at rest would
+    keep its stale faded opacity, because the fade loop stops at alpha 1.
+  - Test: `fixtureGlow.test.tsx` "review M1" runs fade → off → unfade → on, then off → fade → on, and asserts colour follows the switch
+    and depth is never written. It fails with the old switch-dependent depth write.
+- **Halos, per frame:** no allocations; each source carries its fade item id and `itemFadeAlpha` argument.
+  - Same rules as its item: hidden at alpha ≤ 0.02, the kitchen-run wall fade (`runFade`), and the selected item or its run root at
+    least half visible. Curtain ghosting does not apply (a lamp is never a curtain).
+  - Billboarded with the camera's world position and orientation.
+- **Captured lights were already uncapped for halos.** `fixtureDrafts` → `capturedFixtureDrafts` applies no cap; `MAX_CAPTURED_LIGHTS`
+  belongs to the engine's live stage 2 only. Comment fixed, and `fixtureHalo.test.ts` asserts 8 captured lights give 8 halos.
+- **Dead code:** `lightQuality`, `setLightQuality` and `LIGHT_QUALITY_KEY` removed (an old stored `keyif.editor.lightQuality` is never
+  read). `useResolvedLights` removed. `resolveLights` documented as inspection-only (unit tests, the `cv220-baseline` probe). The
+  `renderCapabilities` comment is corrected.
+- **Test:** `Lights.fixtures.test.tsx` now places the flush panel (9 spots + panel) and asserts its disc draws on (1) / off (0) / on (1),
+  still mounted while off.
+- **Note, no change (review 3):** `lighting.fixtureItemId` is now hidden state that the AI still reads and writes.
+  `apps/api/src/ai/propose/existing-suggestions.ts:74` refuses to remove that lamp; `compose.ts:71` and `mergeProposal.ts:282` write it.
+  The sheet no longer shows or edits it.
+- **Rerun after the fixes:**
+  - Checks: web typecheck pass; eslint pass; `vitest src/editor src/i18n` 403 passed / 1 skipped files, 4934 tests; scene-engine guard 2/2.
+  - Display-lighting Playwright: 4 passed. Every wall, program, light, caster, quad and halo-rise number in the table above is unchanged.
+  - Frame time, median on / off: desktop 65.0 / 66.7 ms (Δ −1.7), phone 55.8 / 51.9 ms (Δ +3.9), i.e. noise-level.
+
 **Deviations.**
 - 03b also removes the priority shadow source picker (owner decision).
 - A SPOT halo grows with the spot's size (keeps CV2-16c2 owner O5 "Ø200 brighter than Ø100").

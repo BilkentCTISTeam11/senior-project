@@ -36,11 +36,12 @@ export const HALO_TEXELS = 64;
 
 /** One halo quad: world position of its light point, diameter (m), linear colour weight already scaled by brightness and type. */
 export interface HaloSource {
-  /** Item id, or `cap:<objectId>` for a captured light. */
+  /** Unique per quad: the item id (or `cap:<objectId>`), `#k` for the k-th quad of a long strip. */
   id: string;
-  /** For the item / ceiling fade (`itemFadeAlpha`): the source's anchor and wall. */
-  anchor: string | undefined;
-  wallIndex: number | undefined;
+  /** The item (or `cap:` light) the quad fades with: precomputed, nothing is allocated per frame. */
+  itemId: string;
+  /** The `itemFadeAlpha` argument of that item (its anchor and wall), precomputed for the same reason. */
+  fade: { anchor: string; wallIndex?: number };
   position: [number, number, number];
   diameter: number;
   /** sRGB hex of the light colour (the colour temperature override, else the fixture default). */
@@ -96,7 +97,8 @@ function pointsOf(draft: FixtureDraft): [number, number, number][] {
 
 /**
  * Every halo of the scene: every switched-on fixture (placed items, default spots, captured lights; the engine's stage-1 `fixtureDrafts`:
- * the own switch, the default-spots and scanned-lights switches, no budget, no merge, no cap), in a stable order.
+ * the own switch, the default-spots and scanned-lights switches, no budget, no merge, no cap: captured lights are NOT limited to the live
+ * light budget's `MAX_CAPTURED_LIGHTS`, which applies only in the engine's stage 2), in a stable order.
  */
 export function haloSources(
   room: RoomDocument | null | undefined,
@@ -115,10 +117,12 @@ export function haloSources(
     const color = draft.colorTempK === undefined ? DEFAULT_FIXTURE_COLOR : kelvinToHex(draft.colorTempK);
     const diameter = haloDiameter(draft.fixtureType, draft.size);
     const item = draft.source.item;
+    const wallIndex = item?.wallIndex;
+    const fade = { anchor: item?.anchor ?? draft.anchor ?? '', ...(wallIndex === undefined ? {} : { wallIndex }) };
     return pointsOf(draft).map((position, k) => ({
       id: k === 0 ? draft.itemId : `${draft.itemId}#${k}`,
-      anchor: item?.anchor ?? draft.anchor,
-      wallIndex: item?.wallIndex,
+      itemId: draft.itemId,
+      fade,
       position,
       diameter,
       color,
@@ -126,9 +130,6 @@ export function haloSources(
     }));
   });
 }
-
-/** The item id a halo fades with (`cap:` ids and strip segments map back to their source). */
-export const haloItemId = (id: string): string => id.split('#')[0]!;
 
 let gradient: DataTexture | null = null;
 

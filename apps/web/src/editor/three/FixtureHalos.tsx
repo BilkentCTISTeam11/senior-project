@@ -8,6 +8,7 @@ import {
   Matrix4,
   MeshBasicMaterial,
   PlaneGeometry,
+  Quaternion,
   Vector3,
 } from 'three';
 import { resolveExterior } from '@keyif/scene-engine';
@@ -15,7 +16,8 @@ import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { renderExclude } from '../render/renderTags';
-import { HALO_CAMERA_OFFSET, haloGradient, haloItemId, haloOpacity, haloSources } from './fixtureHalo';
+import { runFade } from '../runs';
+import { HALO_CAMERA_OFFSET, haloGradient, haloOpacity, haloSources } from './fixtureHalo';
 import { inspectedItemAlpha, itemFadeAlpha, shellFade } from './shellFade';
 
 /** Instances allocated up front (grown in steps when a scene has more), so a lamp switched on never rebuilds the mesh. */
@@ -26,6 +28,10 @@ const AT = new Vector3();
 const TO_CAMERA = new Vector3();
 const SCALE = new Vector3();
 const COLOR = new Color();
+const CAMERA_AT = new Vector3();
+const CAMERA_TURN = new Quaternion();
+/** Below this an item is hidden by its fade (`applyItemFade`); its halo goes with it. */
+const HIDDEN_BELOW = 0.02;
 
 /**
  * S1-03b: the glow halos of every switched-on fixture, ONE InstancedMesh of camera-facing additive quads (one draw call for all of them).
@@ -85,22 +91,28 @@ export function FixtureHalos({
     const haloMaterial = target.material as MeshBasicMaterial;
     haloMaterial.userData.base = opacity;
     haloMaterial.opacity = opacity;
-    const selectedId = useEditorStore.getState().selectedId;
+    const { selectedId, room, scene, templates } = useEditorStore.getState();
+    // The kitchen-run fade of a lamp standing on a run module (cached per scene by `runFade`).
+    const run = runFade(room, scene, templates);
+    // World pose of the camera (it may sit in a moved rig).
+    camera.getWorldPosition(CAMERA_AT);
+    camera.getWorldQuaternion(CAMERA_TURN);
     let count = 0;
     for (const source of sources) {
-      const itemId = haloItemId(source.id);
-      const faded = inspectedItemAlpha(itemId, itemFadeAlpha({ anchor: source.anchor ?? '', ...(source.wallIndex === undefined ? {} : { wallIndex: source.wallIndex }) }, shellFade));
-      // As its item: the selected lamp stays at least half visible.
-      const alpha = itemId === selectedId ? Math.max(0.5, faded) : faded;
-      const weight = source.strength * alpha;
-      if (weight <= 0.002 || count >= colors.count) continue;
+      // The item's own alpha (PlacedItemMesh): wall / ceiling / run-wall fade, inspect, the selected item (or its run root) at least half
+      // visible. Curtain ghosting does not apply (a lamp is never a curtain).
+      const base = inspectedItemAlpha(source.itemId, itemFadeAlpha(source.fade, shellFade, run.walls.get(source.itemId)));
+      const shown = source.itemId === selectedId || (selectedId !== null && run.roots.get(source.itemId) === selectedId) ? Math.max(0.5, base) : base;
+      if (shown <= HIDDEN_BELOW || count >= colors.count) continue;
+      const weight = source.strength * shown;
+      if (weight <= 0) continue;
       AT.set(...source.position);
-      TO_CAMERA.copy(camera.position).sub(AT);
+      TO_CAMERA.copy(CAMERA_AT).sub(AT);
       const distance = TO_CAMERA.length();
       // Pulled toward the camera (never past it), facing it: the quad shares the camera's orientation.
       if (distance > 1e-6) AT.addScaledVector(TO_CAMERA, Math.min(HALO_CAMERA_OFFSET, distance * 0.5) / distance);
       SCALE.set(source.diameter, source.diameter, 1);
-      MATRIX.compose(AT, camera.quaternion, SCALE);
+      MATRIX.compose(AT, CAMERA_TURN, SCALE);
       target.setMatrixAt(count, MATRIX);
       COLOR.set(source.color).multiplyScalar(weight);
       colors.setXYZ(count, COLOR.r, COLOR.g, COLOR.b);

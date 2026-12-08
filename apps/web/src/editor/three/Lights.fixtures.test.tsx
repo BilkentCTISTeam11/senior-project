@@ -75,9 +75,13 @@ const at = (id: string, productId: string, anchor: PlacedItem['anchor'], x: numb
   origin: 'MANUAL',
   ...extra,
 });
-/** A 6 × 6 × 3 living room with 20 fixtures of every kind (10 spots, 2 pendants, a chandelier, 2 floor and 2 table lamps, 2 sconces, a strip) and a sofa. */
+/**
+ * A 6 × 6 × 3 living room with 20 fixtures of every kind (9 spots, a flush panel, 2 pendants, a chandelier, 2 floor and 2 table lamps,
+ * 2 sconces, a strip) and a sofa. The panel (no Glow mesh, flush) is the one fixture with a light disc.
+ */
 const ITEMS: PlacedItem[] = [
-  ...Array.from({ length: 10 }, (_, i) => at(`spot-${i}`, 'spot', 'CEILING', 0.8 + (i % 5) * 1.1, 2.94, i < 5 ? 1.2 : 4.8)),
+  ...Array.from({ length: 9 }, (_, i) => at(`spot-${i}`, 'spot', 'CEILING', 0.8 + (i % 5) * 1.1, 2.94, i < 5 ? 1.2 : 4.8)),
+  at('panel-0', 'panel', 'CEILING', 5.2, 2.96, 4.8),
   at('pendant-0', 'pendant', 'CEILING', 2.2, 2.1, 3),
   at('pendant-1', 'pendant', 'CEILING', 3.8, 2.1, 3),
   at('chandelier-0', 'chandelier', 'CEILING', 3, 2.2, 2),
@@ -167,7 +171,7 @@ function facts() {
     }
     if ((o as InstancedMesh).isInstancedMesh && o.name === 'fixture-halos') halos.push(o as InstancedMesh);
     const material = (o as Mesh).material as MeshBasicMaterial | undefined;
-    if ((o as Mesh).isMesh && material instanceof MeshBasicMaterial && material.toneMapped === false && material.colorWrite && material.name !== 'fixture-halo')
+    if ((o as Mesh).isMesh && o.name === 'fixture-disc' && material instanceof MeshBasicMaterial && material.colorWrite)
       drawnDiscs.push(o as Mesh);
   });
   return {
@@ -210,6 +214,8 @@ describe('S1-03b: fixtures add no light to the live rig', () => {
     expect(on.halos).toHaveLength(1);
     // One quad per lamp, the 1.5 m strip in four 0.4 m steps: 19 + 4.
     expect(on.halos[0]!.count).toBe(23);
+    // The panel's light disc draws while on.
+    expect(on.drawnDiscs).toBe(1);
     // L5: a switched-on lamp casts no shadow under the key.
     expect(castingFixtureMeshes()).toBe(0);
 
@@ -224,6 +230,9 @@ describe('S1-03b: fixtures add no light to the live rig', () => {
     expect(off.halos).toHaveLength(1);
     expect(off.halos[0]).toBe(on.halos[0]);
     expect(off.halos[0]!.count).toBe(0);
+    // Its disc stays mounted but draws nothing.
+    expect(off.drawnDiscs).toBe(0);
+    expect(sceneRoot().getObjectByName('fixture-disc')).toBeDefined();
     // Off, the lamps cast their shadow again (they are products like any other).
     expect(castingFixtureMeshes()).toBeGreaterThan(0);
 
@@ -233,6 +242,7 @@ describe('S1-03b: fixtures add no light to the live rig', () => {
     expect(back.lights.map((light) => light.uuid)).toEqual(on.lights.map((light) => light.uuid));
     expect(back.halos[0]).toBe(on.halos[0]);
     expect(back.halos[0]!.count).toBe(23);
+    expect(back.drawnDiscs).toBe(1);
   });
 
   it('the halo strength is day/night (userData.base, as ledLook), stronger at night; never pickable, no shadow, no depth write, not tone mapped', async () => {
@@ -259,7 +269,7 @@ describe('S1-03b: fixtures add no light to the live rig', () => {
     await mount();
     const halo = facts().halos[0]!;
     const colourOf = (k: number) => new THREE.Color().fromBufferAttribute(halo.instanceColor!, k);
-    const index = 10; // pendant-0: items come in scene order, the 10 spots first
+    const index = 10; // pendant-0: items come in scene order, the 9 spots and the panel first
     const full = colourOf(index).r;
     await act(async () => state().setFixtureLight('pendant-0', { intensity: 0.5 }));
     await frames(2);

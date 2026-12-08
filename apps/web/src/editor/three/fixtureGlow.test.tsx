@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { _roots, act, createRoot, events, extend, type ReconcilerRoot } from '@react-three/fiber';
+import { _roots, act, advance, createRoot, events, extend, type ReconcilerRoot } from '@react-three/fiber';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { type Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera } from 'three';
@@ -10,6 +10,7 @@ import { useEditorStore } from '../editor.store';
 import { loadScene, product, sceneOf, state } from '../recessTestKit';
 import { fixtureProps } from './fixtureLights';
 import { onLampShadowRefresh } from './lampShadows';
+import { CEILING_ITEM_GHOST, shellFade } from './shellFade';
 import { Model, type ModelGlass, PlacedItemMesh } from './PlacedItemMesh';
 
 // CV2-14b: the self-glow of `on` fixtures, asserted on the material uniforms (never on pixels) in a real R3F tree with a
@@ -142,9 +143,8 @@ const bodyOf = (x: number, z: number) => standardMeshes(groupOf(x, z)).find((mes
 const materialOf = (mesh: Mesh) => mesh.material as MeshStandardMaterial;
 /** The light proxies (disc / rectangle) mounted under an item, drawn or not. */
 const mountedProxies = (x: number, z: number) => meshesOf(groupOf(x, z)).filter((mesh) => mesh.material instanceof MeshBasicMaterial && (mesh.material as MeshBasicMaterial).toneMapped === false);
-/** S1-03b: the proxies that draw: an off (or dimmed to 0) fixture keeps its disc mounted but writes neither colour nor depth. */
-const proxyMeshes = (x: number, z: number) =>
-  mountedProxies(x, z).filter((mesh) => (mesh.material as MeshBasicMaterial).colorWrite && (mesh.material as MeshBasicMaterial).depthWrite);
+/** S1-03b: the proxies that draw: an off (or dimmed to 0) fixture keeps its disc mounted but writes no colour (and no disc writes depth). */
+const proxyMeshes = (x: number, z: number) => mountedProxies(x, z).filter((mesh) => (mesh.material as MeshBasicMaterial).colorWrite);
 const setLight = (itemId: string, patch: Parameters<ReturnType<typeof state>['setFixtureLight']>[1]) =>
   act(async () => state().setFixtureLight(itemId, patch));
 
@@ -366,6 +366,49 @@ describe('on fixtures: shadows and proxies (CV2-14b; S1-03b: no lit set, every o
     await setLight('f1', { on: false });
     expect(proxyMeshes(4, 4)).toHaveLength(0);
     expect(mountedProxies(4, 4)[0]!.material).toBe(material);
+  });
+
+  it('review M1: a ceiling fade and a lamp switch in any order never give the disc a depth write; colour follows the switch', async () => {
+    const flush = lamp('flush', 'PENDANT', { anchorType: 'CEILING', height: 0.12 });
+    await mount([flush], [ceilingItem('f1', 'flush', 4, 4, 2.88)]);
+    let clock = 1000;
+    const frames = async (n = 3) => {
+      for (let i = 0; i < n; i++) await act(async () => advance((clock += 16)));
+    };
+    const disc = () => mountedProxies(4, 4)[0]!;
+    const state = () => {
+      const m = disc().material as MeshBasicMaterial;
+      return { colorWrite: m.colorWrite, depthWrite: m.depthWrite, opacity: Math.round(m.opacity * 100) / 100 };
+    };
+    expect(disc().renderOrder).toBe(1);
+    expect(state()).toEqual({ colorWrite: true, depthWrite: false, opacity: 1 });
+    try {
+      // Faded with the ceiling (orbit from above): the disc ghosts with its lamp.
+      shellFade.ceiling = 0;
+      await frames();
+      expect(state()).toEqual({ colorWrite: true, depthWrite: false, opacity: CEILING_ITEM_GHOST });
+      // Switched off while faded, frames keep fading: it draws nothing and writes no depth (no invisible hole).
+      await setLight('f1', { on: false });
+      await frames();
+      expect(state()).toMatchObject({ colorWrite: false, depthWrite: false });
+      // The ceiling comes back while it is off, then it is switched on: drawn, full, still no depth write.
+      shellFade.ceiling = 1;
+      await frames();
+      expect(state()).toEqual({ colorWrite: false, depthWrite: false, opacity: 1 });
+      await setLight('f1', { on: true });
+      await frames();
+      expect(state()).toEqual({ colorWrite: true, depthWrite: false, opacity: 1 });
+      // Off first, then faded, then on while faded.
+      await setLight('f1', { on: false });
+      shellFade.ceiling = 0;
+      await frames();
+      expect(state()).toMatchObject({ colorWrite: false, depthWrite: false });
+      await setLight('f1', { on: true });
+      await frames();
+      expect(state()).toEqual({ colorWrite: true, depthWrite: false, opacity: CEILING_ITEM_GHOST });
+    } finally {
+      shellFade.ceiling = 1;
+    }
   });
 
   it('a flush PANEL or LINEAR light shows its footprint rectangle, not a disc', async () => {

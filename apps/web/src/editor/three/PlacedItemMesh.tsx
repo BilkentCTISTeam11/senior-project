@@ -759,9 +759,12 @@ function displayDegrees(radians: number): string {
 /**
  * CV2-14b: the visible diffuser of a switched-on flush ceiling fixture (the disc under a flush mount). Unlit, faded by the brightness
  * override, not part of the model clone, never pickable and never in a shadow pass. Models with a "Glow" mesh get none.
- * S1-03b: mounted on and off; off (brightness 0) it writes neither colour nor depth, so its program exists either way and a lamp switch never
- * compiles one; the off disc is also left out of the Render view (`glow-halo`, as before 03b when it was unmounted). Unchanged strength:
- * unlit and not tone mapped, a full-brightness disc is already near white over the display base.
+ * S1-03b: mounted on and off; off (brightness 0) it writes no colour, so its program exists either way and a lamp switch never compiles
+ * one; the off disc is also left out of the Render view (`glow-halo`, as before 03b when it was unmounted). It never writes depth, on or
+ * off (review M1): `applyItemFade` caches a material's depthWrite and writes it back on every faded frame, so a switch-dependent depth
+ * write would come back on an off disc after a ceiling fade and punch an invisible hole. Without a depth write it is drawn after the
+ * opaque objects (`renderOrder` 1), in front of its own fixture's base (4 mm below it). Unchanged strength: unlit and not tone mapped, a
+ * full-brightness disc is already near white over the display base.
  */
 const ON_DISC_TAG = Object.freeze({});
 const OFF_DISC_TAG = renderExclude('glow-halo').userData;
@@ -770,15 +773,17 @@ function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; c
   const drawn = brightness > 0;
   return (
     <mesh
+      name="fixture-disc"
       position={[0, shape.offsetY, 0]}
       rotation={[Math.PI / 2, 0, 0]}
       raycast={() => null}
       castShadow={false}
       receiveShadow={false}
+      renderOrder={1}
       userData={drawn ? ON_DISC_TAG : OFF_DISC_TAG}
     >
       {shape.kind === 'rect' ? <planeGeometry args={[shape.width, shape.depth]} /> : <circleGeometry args={[shape.radius, 32]} />}
-      <meshBasicMaterial color={tinted} toneMapped={false} colorWrite={drawn} depthWrite={drawn} />
+      <meshBasicMaterial color={tinted} toneMapped={false} colorWrite={drawn} depthWrite={false} />
     </mesh>
   );
 }

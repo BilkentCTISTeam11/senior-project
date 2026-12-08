@@ -674,11 +674,6 @@ export interface EditorState extends KitchenSlice, StorageSlice {
     selection: AiSelection,
     context?: AiMergeContext,
   ) => PlacementResult<{ itemIds: string[]; finishCount: number }>;
-  /**
-   * CV2-16a: `high` draws panel and linear lights as real area lights (desktop only, remembered in localStorage like
-   * `measurements`); `standard` keeps the downward cone. Not offered on touch.
-   */
-  lightQuality: LightQuality;
 
   load: (args: {
     designId: string;
@@ -801,7 +796,6 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   enterPresentation: () => boolean;
   exitPresentation: () => void;
   setPresentationOption: (key: keyof PresentationOptions, value: boolean) => void;
-  setLightQuality: (quality: LightQuality) => void;
   setDragging: (dragging: boolean, pointerId?: number) => void;
   cancelDrag: () => void;
 
@@ -1534,25 +1528,8 @@ function writeMeasurementsPref(prefs: MeasurementPrefs): void {
   }
 }
 
-export type LightQuality = 'standard' | 'high';
-export const LIGHT_QUALITY_KEY = 'keyif.editor.lightQuality';
-
-// Same per-viewer convenience as the measurements: a missing or throwing storage reads as `standard`.
-function readLightQualityPref(): LightQuality {
-  try {
-    return localStorage.getItem(LIGHT_QUALITY_KEY) === 'high' ? 'high' : 'standard';
-  } catch {
-    return 'standard';
-  }
-}
-
-function writeLightQualityPref(quality: LightQuality): void {
-  try {
-    localStorage.setItem(LIGHT_QUALITY_KEY, quality);
-  } catch {
-    /* not remembered this time */
-  }
-}
+// S1-03b: the CV2-16a light-quality preference (`keyif.editor.lightQuality`) is gone with the live area lights; an old stored value
+// is simply never read.
 
 /** Plan zoom plus the matching zoom-button limits. */
 function planZoomState(planZoom: number) {
@@ -4721,7 +4698,6 @@ const state: EditorState = {
       .map((item) => item.id);
     return { ok: true, value: { itemIds, finishCount: countFinishChanges(scene, merged) } };
   },
-  lightQuality: readLightQualityPref(),
   draftOpeningId: null,
   structureDrafts: null,
   activeOpeningId: null,
@@ -5419,10 +5395,6 @@ const state: EditorState = {
     set((s) => (s.presenting ? { presenting: false, placementNotice: null, placementNoticeParams: null } : s)),
   setPresentationOption: (key, value) =>
     set((s) => (s.presentationOptions[key] === value ? s : { presentationOptions: { ...s.presentationOptions, [key]: value } })),
-  setLightQuality: (quality) => {
-    writeLightQualityPref(quality);
-    set({ lightQuality: quality });
-  },
   setZoomAtLimit: (limit) =>
     set((s) =>
       s.zoomAtLimit.in === limit.in && s.zoomAtLimit.out === limit.out ? s : { zoomAtLimit: limit },
