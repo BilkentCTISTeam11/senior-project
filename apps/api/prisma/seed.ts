@@ -14,6 +14,7 @@ import { runLineSeed } from '../src/config-lines/seed/line-seed';
 import { devKitchenServices, perfSeedGate, seedPerfKitchen } from './dev/perf-kitchen';
 import { seedPassword } from './dev/seed-credentials';
 import { seedCatalog } from './seed/catalog';
+import { createEnvLightProfileStorage, seedLightProfiles } from '../src/catalog/seed-light-profiles';
 
 loadEnv({ path: ['.env', '../../.env'], quiet: true });
 
@@ -62,6 +63,9 @@ async function main(): Promise<void> {
   await seedPlansStep();
   await seedAdmin();
   await seedCatalog(prisma);
+  const lpStorage = await createEnvLightProfileStorage(process.env);
+  const lpResult = await seedLightProfiles(prisma, lpStorage);
+  console.log(`light-profiles: ${lpResult.profiles} profiles, ${lpResult.typeMappings} type mappings seeded`);
   await seedKitchenLine();
 }
 

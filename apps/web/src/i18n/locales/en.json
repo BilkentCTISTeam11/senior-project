@@ -546,6 +546,39 @@
       "DRAPE": "Drape (fon)",
       "BLACKOUT": "Blackout (karartma)"
     },
+    "lightProfile": {
+      "heading": "Light profile (IES)",
+      "help": "Choose the photometric distribution used in render and light baking. Users can switch only within the allowed profiles for this type.",
+      "subtypeLabel": "Luminaire subtype",
+      "subtypeAuto": "Automatic (from category / recess)",
+      "subtypes": {
+        "spot": "Spot",
+        "track-spot": "Track spot",
+        "downlight": "Recessed downlight",
+        "wall-washer": "Wall washer",
+        "pendant": "Pendant",
+        "ceiling-flush": "Flush ceiling"
+      },
+      "profileLabel": "Default light profile",
+      "profileDefault": "Type default",
+      "lumensLabel": "Luminous flux (lumens)",
+      "cctLabel": "Colour temperature (Kelvin)",
+      "optionalPlaceholder": "Profile default",
+      "customIesTitle": "Manufacturer IES file (optional)",
+      "customIesHelp": "Upload a luminaire's own LM-63 .ies photometric file. Source URL and licence/terms are required.",
+      "saveFirstHint": "Save the product as a draft first to upload an IES file.",
+      "iesFileLabel": "IES file (.ies, max 512 KB)",
+      "sourceUrlLabel": "Source URL (https://...)",
+      "licenceTermsLabel": "Licence / terms",
+      "licenceTermsPlaceholder": "e.g. Manufacturer visualisation permission, CC0",
+      "uploadIes": "Upload IES file",
+      "removeIes": "Remove IES file",
+      "iesUploaded": "Manufacturer IES file uploaded.",
+      "iesRemoved": "Manufacturer IES file removed.",
+      "iesFileRequired": "Please select an .ies file.",
+      "sourceUrlRequired": "Source URL is required.",
+      "licenceTermsRequired": "Licence / terms are required."
+    },
     "validation": {
       "name": "Product name must be 2–140 characters.",
       "description": "Description can be up to 4000 characters.",
@@ -3668,6 +3701,8 @@
     "lowLightAnnounce": "Lighting is too low",
     "defaultSpotsHeldOff": "Default spots are off; switch them on first.",
     "renderOnlyNote": "Used by the render and light baking",
+    "lightProfileCaption": "Light profile",
+    "manufacturerProfile": "Manufacturer profile (IES)",
     "lightState": {
       "on": "on",
       "off": "off"

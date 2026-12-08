@@ -33,6 +33,7 @@ export * from './renderLights';
 export * from './renderDaylight';
 export * from './spotOptics';
 export * from './lightSpecs';
+export * from './lightProfiles';
 export * from './washOptics';
 export * from './snap';
 export * from './openingCollision';

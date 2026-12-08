@@ -4,6 +4,7 @@ import { InteractionType, Prisma, type AnchorType, type FamilyAxis, type Curtain
 import { AppConfigService } from '../config/app-config.service';
 import { paramSpecOf } from './param-spec';
 import { curtainSpecOf } from './curtain-spec';
+import { lightSpecOfProduct } from './light-spec';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
 import { publicContactPrefs } from './contact-prefs';
@@ -347,6 +348,7 @@ export class ProductsService {
     surface: ProductSurfaceSpec | null;
     opening: ProductOpeningSpec | null;
     curtain: { curtainType: CurtainType } | null;
+    lightSpec?: import('../generated/prisma/client').ProductLightSpec | null;
     paramSpec: ProductParamSpec | null;
     id: string;
     slug: string;
@@ -413,6 +415,7 @@ export class ProductsService {
       surface: p.surface,
       opening: p.opening,
       curtain: curtainSpecOf(p.curtain, p.category.slug),
+      lightSpec: lightSpecOfProduct(p.lightSpec, p.fixtureType, p.category.slug, currentValidated?.recessShape),
       paramSpec: paramSpecOf(p.paramSpec),
       id: p.id,
       slug: p.slug,
@@ -493,6 +496,7 @@ export class ProductsService {
       surface: true,
       opening: true,
       curtain: true,
+      lightSpec: true,
       paramSpec: true,
       vendor: { select: { id: true, slug: true, companyName: true, status: true, isTest: true, ...IMPORT_VENDOR_SELECT } },
       ...DISPLAY_ONLY_PRODUCT_SELECT,
@@ -581,6 +585,7 @@ export class ProductsService {
         surface: true,
         opening: true,
         curtain: true,
+        lightSpec: true,
         paramSpec: true,
         ...DISPLAY_ONLY_PRODUCT_SELECT,
         vendor: {
@@ -676,6 +681,7 @@ export class ProductsService {
       surface: p.surface,
       opening: p.opening,
       curtain: curtainSpecOf(p.curtain, p.category.slug),
+      lightSpec: lightSpecOfProduct(p.lightSpec, p.fixtureType, p.category.slug, currentValidated?.recessShape),
       paramSpec: paramSpecOf(p.paramSpec),
       id: p.id,
       slug: p.slug,

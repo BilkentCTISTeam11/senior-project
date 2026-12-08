@@ -22,7 +22,7 @@ const run = KitchenRunSchema.parse({ id: 'r1', kind: 'BASE', wall: { wallId: 'w-
 
 describe('MOD-1a scene capabilities', () => {
   it('modular-v1 is appended after the CV3 keys', () => {
-    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1']);
+    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1', 'light-profiles-v1']);
   });
 
   it('every capability has a flag', () => {
@@ -38,6 +38,7 @@ describe('MOD-1a scene capabilities', () => {
     expect(SCENE_CAPABILITY_FLAGS['curtain-layers-v1']).toBe('CURTAIN_LAYERS_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['match-origin-v1']).toBe('ROOM_MATCH_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['saved-cameras-v1']).toBe('SAVED_CAMERAS_ENABLED');
+    expect(SCENE_CAPABILITY_FLAGS['light-profiles-v1']).toBe('LIGHT_PROFILES_ENABLED');
   });
 
   it('M9-4 P1c: an item with origin MATCH needs match-origin-v1 (after the design-layer keys); MANUAL and AI need nothing', () => {
@@ -124,7 +125,7 @@ describe('CV2-25a1 skirting presets', () => {
   const wall = { wallIndex: 0, at: [0, 0] as [number, number], enabled: false };
 
   it('is gated by SKIRTING_ENABLED and precedes material-color-v1', () => {
-    expect(SCENE_CAPABILITIES.at(-10)).toBe('skirting-v1');
+    expect(SCENE_CAPABILITIES.at(-11)).toBe('skirting-v1');
     expect(SCENE_CAPABILITY_FLAGS['skirting-v1']).toBe('SKIRTING_ENABLED');
   });
 
@@ -157,7 +158,7 @@ describe('LV-8 ADR-1 1a material-color-v1', () => {
   const colour = { key: 'wall/paint-white', colorHex: '#aabbcc' };
 
   it('is gated by MATERIAL_COLOR_ENABLED and precedes the design-layer keys', () => {
-    expect(SCENE_CAPABILITIES.at(-9)).toBe('material-color-v1');
+    expect(SCENE_CAPABILITIES.at(-10)).toBe('material-color-v1');
     expect(SCENE_CAPABILITY_FLAGS['material-color-v1']).toBe('MATERIAL_COLOR_ENABLED');
   });
 
@@ -238,7 +239,7 @@ describe('CV3-10 wall-treatments-v1', () => {
   const withZones = (zones: unknown[]) => SceneDocumentSchema.parse({ ...scene, designZones: zones });
 
   it('precedes saved-cameras-v1 and is gated by WALL_TREATMENTS_ENABLED', () => {
-    expect(SCENE_CAPABILITIES.at(-2)).toBe('wall-treatments-v1');
+    expect(SCENE_CAPABILITIES.at(-3)).toBe('wall-treatments-v1');
     expect(SCENE_CAPABILITY_FLAGS['wall-treatments-v1']).toBe('WALL_TREATMENTS_ENABLED');
   });
 
@@ -248,5 +249,38 @@ describe('CV3-10 wall-treatments-v1', () => {
     expect(requiredSceneCapabilities(withZones([{ ...lining, recesses: [] }]))).toEqual(['design-walls-v1', 'wall-treatments-v1']);
     const led = SceneDocumentSchema.parse({ ...scene, lighting: { preset: 'DAYLIGHT', fixtureItemId: null, builtInLedOn: false } });
     expect(requiredSceneCapabilities(led)).toEqual(['wall-treatments-v1']);
+  });
+});
+
+describe('S7-02 light-profiles-v1', () => {
+  const scene = emptyScene('room');
+
+  it('is last in SCENE_CAPABILITIES and gated by LIGHT_PROFILES_ENABLED', () => {
+    expect(SCENE_CAPABILITIES.at(-1)).toBe('light-profiles-v1');
+    expect(SCENE_CAPABILITY_FLAGS['light-profiles-v1']).toBe('LIGHT_PROFILES_ENABLED');
+  });
+
+  it('parses valid profileId, drops invalid/empty profileId without rejecting scene, and requires light-profiles-v1 only when set', () => {
+    const withProfile = SceneDocumentSchema.parse({
+      ...scene,
+      lighting: { preset: 'DAYLIGHT', fixtureItemId: null, fixtures: [{ itemId: 'f1', profileId: 'spot-24' }] },
+    });
+    expect(withProfile.lighting.fixtures?.[0]?.profileId).toBe('spot-24');
+    expect(requiredSceneCapabilities(withProfile)).toEqual(['light-profiles-v1']);
+
+    const withInvalid = SceneDocumentSchema.parse({
+      ...scene,
+      lighting: { preset: 'DAYLIGHT', fixtureItemId: null, fixtures: [{ itemId: 'f1', profileId: '' }, { itemId: 'f2', profileId: 123 }] },
+    });
+    expect(withInvalid.lighting.fixtures?.[0]?.profileId).toBeUndefined();
+    expect(withInvalid.lighting.fixtures?.[1]?.profileId).toBeUndefined();
+    expect(requiredSceneCapabilities(withInvalid)).toEqual([]);
+
+    const legacy = SceneDocumentSchema.parse({
+      ...scene,
+      lighting: { preset: 'DAYLIGHT', fixtureItemId: null, fixtures: [{ itemId: 'f1', beam: 36, optic: 'OPAL' }] },
+    });
+    expect(legacy.lighting.fixtures?.[0]).toMatchObject({ beam: 36, optic: 'OPAL' });
+    expect(requiredSceneCapabilities(legacy)).toEqual([]);
   });
 });

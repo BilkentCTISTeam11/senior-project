@@ -1,5 +1,14 @@
-import { lightSpecOf, SPOT_DEFAULT_ANGLE_DEG, washGeometry, type LightSpec } from '@keyif/scene-engine';
+import {
+  LIGHT_PROFILE_BY_ID,
+  lightSpecOf,
+  resolveFixtureProfile,
+  SPOT_DEFAULT_ANGLE_DEG,
+  washGeometry,
+  type LightProfileType,
+  type LightSpec,
+} from '@keyif/scene-engine';
 import { type FixtureLight, type LightOptic, type RoomDocument } from '@keyif/scene-schema';
+import { type ProductLightSpec } from './lightProfiles.api';
 
 /**
  * CV2-20 20d: what the editor offers for a spot. Light data is never shown in the product list or on cards (owner rule 1): it lives only in
@@ -64,5 +73,80 @@ export function cctLabelKey(kelvin: number): string | null {
     6500: 'editor.cct6500',
   };
   return keys[kelvin] ?? null;
+}
+
+/** S7-02 (Işık-2): one profile option shown in the Lighting sheet or spot toolbar. */
+export type ProfileChoice =
+  | { kind: 'custom'; id: null; filename: string }
+  | { kind: 'profile'; id: string };
+
+export interface FixtureProfileProductInfo {
+  id: string;
+  fixtureType: string;
+  categorySlug?: string | null;
+  asset?: { recessShape?: string | null } | null;
+  lightSpec?: ProductLightSpec | null;
+}
+
+export function productLightSpecData(spec: ProductLightSpec | null | undefined) {
+  if (!spec) return null;
+  return {
+    lightType: spec.lightType,
+    profileId: spec.profileId,
+    lumens: spec.lumens,
+    cct: spec.cct,
+    customIesUrl: spec.customIes?.url ?? null,
+  };
+}
+
+/**
+ * S7-02 (Işık-2): allowed light profiles for a placed fixture product, plus a leading manufacturer IES
+ * option when the product carries its own uploaded `.ies` file.
+ */
+export function offeredProfilesForFixture(
+  product: FixtureProfileProductInfo | undefined,
+): { lightType: LightProfileType | null; choices: ProfileChoice[]; allowedProfileIds: readonly string[] } {
+  if (!product || product.fixtureType === 'NONE') {
+    return { lightType: null, choices: [], allowedProfileIds: [] };
+  }
+  const resolved = resolveFixtureProfile({
+    fixtureType: product.fixtureType,
+    categorySlug: product.categorySlug,
+    recessShape: product.asset?.recessShape,
+    productId: product.id,
+    productLightSpec: productLightSpecData(product.lightSpec),
+  });
+  const choices: ProfileChoice[] = [];
+  if (product.lightSpec?.customIes) {
+    choices.push({ kind: 'custom', id: null, filename: product.lightSpec.customIes.filename });
+  }
+  for (const id of resolved.allowedProfileIds) {
+    choices.push({ kind: 'profile', id });
+  }
+  return { lightType: resolved.lightType, choices, allowedProfileIds: resolved.allowedProfileIds };
+}
+
+/** S7-02 (Işık-2): which profile id (`null` = manufacturer IES) is currently active for a placed fixture. */
+export function activeProfileIdForFixture(
+  product: FixtureProfileProductInfo | undefined,
+  light: FixtureLight | undefined,
+): string | null {
+  if (!product || product.fixtureType === 'NONE') return null;
+  const resolved = resolveFixtureProfile({
+    fixtureType: product.fixtureType,
+    categorySlug: product.categorySlug,
+    recessShape: product.asset?.recessShape,
+    productId: product.id,
+    productLightSpec: productLightSpecData(product.lightSpec),
+    override: light,
+  });
+  return resolved.usesCustomIes ? null : resolved.activeProfileId;
+}
+
+/** Localised TR/EN display label for a built-in LightProfile id. */
+export function profileDisplayName(profileId: string, language: string): string {
+  const entry = LIGHT_PROFILE_BY_ID[profileId];
+  if (!entry) return profileId;
+  return language.toLowerCase().startsWith('en') ? entry.name.en : entry.name.tr;
 }
 

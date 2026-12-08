@@ -32,6 +32,7 @@ import { api, isApiError } from '../api/client';
 import { useEditorStore } from './editor.store';
 import { showToast } from '../components/ui/Toast';
 import { type OpeningSpec, type SurfaceSpec } from './surfaceProducts';
+import { type ProductLightSpec } from './lightProfiles.api';
 import { type FamilyAxis, type ProductFamilyDetail } from '../catalog/family';
 
 export interface EditorProduct {
@@ -66,6 +67,8 @@ export interface EditorProduct {
   recessEligible?: boolean;
   recessPlacementReason?: 'recess-depth' | 'recess-shape' | null;
   fixtureType: string;
+  /** S7-02 (Işık-2): photometric profile and optional manufacturer IES of a lighting product. */
+  lightSpec?: ProductLightSpec | null;
   categorySlug?: string;
   /** CV3-01b §6.4: template slots accept guests by category id. Absent on older payloads. */
   categoryId?: string;
@@ -135,7 +138,7 @@ export interface DesignWithEvaluation extends DesignView {
   /** LV-8g-2: whether the room's ceiling is open to the sky (recomputed per GET; absent from an older API). */
   ceilingExposure?: 'TOP' | 'COVERED' | 'UNKNOWN';
   /** CV3-01a: the gated features this environment offers (read and save; absent from an older API). */
-  features?: { customFurniture: boolean; customStorage?: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallThickness?: boolean; wallTreatments?: boolean; savedCameras?: boolean };
+  features?: { customFurniture: boolean; customStorage?: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallThickness?: boolean; wallTreatments?: boolean; savedCameras?: boolean; lightProfiles?: boolean };
 }
 
 export interface RoomView {
@@ -351,6 +354,8 @@ export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [
   // S1-01: saved cameras (`scene.cameras`) round-trip and are restored from the Kamera menu, so a design holding one opens editable;
   // the server still gates a new or changed camera by SAVED_CAMERAS_ENABLED (`features.savedCameras` hides the save item while off).
   'saved-cameras-v1',
+  // S7-02 (Işık-2): per-fixture light profile selection (`FixtureLight.profileId`).
+  'light-profiles-v1',
 ];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */

@@ -545,6 +545,39 @@
       "DRAPE": "Fon",
       "BLACKOUT": "Karartma (blackout)"
     },
+    "lightProfile": {
+      "heading": "Işık profili (IES)",
+      "help": "Render ve ışık pişirmede kullanılacak fotometrik dağılımı seçin. Kullanıcılar yalnızca bu türe izin verilen profiller arasında geçiş yapabilir.",
+      "subtypeLabel": "Armatür alt türü",
+      "subtypeAuto": "Otomatik (kategori / gömme bilgisine göre)",
+      "subtypes": {
+        "spot": "Spot",
+        "track-spot": "Ray spot",
+        "downlight": "Gömme downlight",
+        "wall-washer": "Duvar yıkayıcı",
+        "pendant": "Sarkıt",
+        "ceiling-flush": "Plafonyer (tavan)"
+      },
+      "profileLabel": "Varsayılan ışık profili",
+      "profileDefault": "Tür varsayılanı",
+      "lumensLabel": "Işık akısı (lümen)",
+      "cctLabel": "Renk sıcaklığı (Kelvin)",
+      "optionalPlaceholder": "Profil varsayılanı",
+      "customIesTitle": "Üretici IES dosyası (isteğe bağlı)",
+      "customIesHelp": "Ürüne ait gerçek LM-63 .ies fotometrik dosyasını yükleyebilirsiniz. Kaynak URL ve lisans/kullanım koşulları zorunludur.",
+      "saveFirstHint": "IES dosyası yüklemek için önce ürünü taslak olarak kaydedin.",
+      "iesFileLabel": "IES dosyası (.ies, en fazla 512 KB)",
+      "sourceUrlLabel": "Kaynak URL (https://...)",
+      "licenceTermsLabel": "Lisans / kullanım koşulları",
+      "licenceTermsPlaceholder": "Örn. Üretici görselleştirme izni, CC0 vb.",
+      "uploadIes": "IES dosyasını yükle",
+      "removeIes": "IES dosyasını kaldır",
+      "iesUploaded": "Üretici IES dosyası yüklendi.",
+      "iesRemoved": "Üretici IES dosyası kaldırıldı.",
+      "iesFileRequired": "Lütfen bir .ies dosyası seçin.",
+      "sourceUrlRequired": "Kaynak URL zorunludur.",
+      "licenceTermsRequired": "Lisans / kullanım koşulları zorunludur."
+    },
     "validation": {
       "name": "Ürün adı 2–140 karakter olmalı.",
       "description": "Açıklama en fazla 4000 karakter olabilir.",
@@ -3667,6 +3700,8 @@
     "lowLightAnnounce": "Aydınlatma yetersiz",
     "defaultSpotsHeldOff": "Varsayılan spotlar kapalı; önce onları açın.",
     "renderOnlyNote": "Render ve ışık pişirmede kullanılır",
+    "lightProfileCaption": "Işık profili",
+    "manufacturerProfile": "Üretici profili (IES)",
     "lightState": {
       "on": "açık",
       "off": "kapalı"

@@ -894,6 +894,11 @@ export const FixtureLightSchema = z.object({
    * its light-emitting face shows. Absent means flush below the ceiling, as before.
    */
   recess: z.number().min(0).max(0.3).optional(),
+  /**
+   * S7-02 (Işık-2): chosen light profile id (one of the seeded LightProfile ids; absent = product default).
+   * Tolerant on parse: an invalid or empty value is dropped, never rejecting the whole scene.
+   */
+  profileId: z.string().min(1).max(64).optional().catch(undefined),
 });
 export type FixtureLight = z.infer<typeof FixtureLightSchema>;
 

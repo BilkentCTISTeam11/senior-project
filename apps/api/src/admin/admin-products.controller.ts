@@ -1,5 +1,6 @@
-import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiConflictResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConflictResponse, ApiConsumes, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsDefined, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength, ValidateIf, ValidateNested } from 'class-validator';
 import { AdminAreas } from './admin-access';
@@ -15,6 +16,9 @@ import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { assertCurtainWritable, curtainSpecOf, writeCurtainType } from '../catalog/curtain-spec';
+import { ProductLightSpecResponse } from '../catalog/dto/light-profile.dto';
+import { MAX_IES_BYTES } from '../catalog/ies-validate';
+import { currentRecessShapeOf, deleteProductCustomIes, lightSpecOfProduct, uploadProductCustomIes } from '../catalog/light-spec';
 import { CurtainSpecDto } from '../catalog/dto/surface-spec.dto';
 import { AdminFamilyResponse, UpdateFamilyMemberDto } from './admin-product-family.dto';
 import { AdminProductFamilyService } from './admin-product-family.service';
@@ -180,6 +184,7 @@ export class AdminProductsController {
         surface: true,
         opening: true,
         curtain: true,
+        lightSpec: true,
         category: { select: { id: true, name: true, slug: true, depth: true, placementRule: true } },
         images: { orderBy: { sortOrder: 'asc' }, select: { id: true, url: true, width: true, height: true } },
         assets: { where: { isCurrent: true }, take: 1, select: { id: true, status: true, tier: true, glbObjectKey: true, version: true } },
@@ -197,7 +202,7 @@ export class AdminProductsController {
       // CV2-05v-3c: the family this product belongs to, hidden members included, so one colour is moderated with its context.
       this.families.forProduct(id),
     ]);
-    const { searchVector: _sv, moderatedById: _mb, takenDownById: _tb, assets: _assets, curtain: curtainRow, ...rest } = product as typeof product & { searchVector?: unknown };
+    const { searchVector: _sv, moderatedById: _mb, takenDownById: _tb, assets: _assets, curtain: curtainRow, lightSpec: lightSpecRow, ...rest } = product as typeof product & { searchVector?: unknown };
     // Same rule as the asset detail: no raw model URL before approval; the admin gets a short-lived signed link.
     const current = product.assets[0];
     const model = current
@@ -213,6 +218,7 @@ export class AdminProductsController {
       ...rest,
       // CV2-21 (R8): the type only while the leaf is `perde`.
       curtain: curtainSpecOf(curtainRow, product.category?.slug),
+      lightSpec: lightSpecOfProduct(lightSpecRow, product.fixtureType, product.category?.slug, currentRecessShapeOf(product.assets)),
       price: Number(product.price),
       averageScore: Number(product.averageScore),
       model,
@@ -265,6 +271,100 @@ export class AdminProductsController {
         );
       }
       return { id, curtain: after ? { curtainType: after } : null };
+    });
+  }
+
+  @Post(':id/light-ies')
+  @AdminAreas('catalog')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_IES_BYTES, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'S7-02 (Işık-2): Upload a manufacturer IES file on a lighting product (audited, admin only).' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file', 'sourceUrl', 'licenceTerms'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+        sourceUrl: { type: 'string' },
+        licenceTerms: { type: 'string' },
+      },
+    },
+  })
+  @ApiOkResponse({ type: ProductLightSpecResponse })
+  async uploadLightIes(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() body: { sourceUrl?: unknown; licenceTerms?: unknown },
+    @CurrentUser() admin: AuthUser,
+  ): Promise<ProductLightSpecResponse> {
+    return this.prisma.$transaction(async (tx) => {
+      const product = await tx.product.findFirst({
+        where: { id, deletedAt: null },
+        include: {
+          lightSpec: true,
+          category: { select: { slug: true } },
+          assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { isCurrent: true, status: true, recessShape: true }, take: 1 },
+        },
+      });
+      if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+      const result = await uploadProductCustomIes({
+        prisma: tx,
+        storage: this.storage,
+        product,
+        file,
+        sourceUrl: body?.sourceUrl,
+        licenceTerms: body?.licenceTerms,
+      });
+      await this.audit.record(
+        {
+          actorId: admin.id,
+          action: 'product.light_ies_upload',
+          targetType: 'product',
+          targetId: id,
+          targetLabel: product.name,
+          metadata: { vendorId: product.vendorId, sha256: result.customIes?.sha256, sourceUrl: result.customIes?.sourceUrl },
+        },
+        tx,
+      );
+      return result;
+    });
+  }
+
+  @Delete(':id/light-ies')
+  @AdminAreas('catalog')
+  @ApiOperation({ summary: 'S7-02 (Işık-2): Remove the custom manufacturer IES file from a lighting product (audited, admin only).' })
+  @ApiOkResponse({ type: ProductLightSpecResponse, nullable: true })
+  async deleteLightIes(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() admin: AuthUser,
+  ): Promise<ProductLightSpecResponse | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const product = await tx.product.findFirst({
+        where: { id, deletedAt: null },
+        include: {
+          lightSpec: true,
+          category: { select: { slug: true } },
+          assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { isCurrent: true, status: true, recessShape: true }, take: 1 },
+        },
+      });
+      if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+      const result = await deleteProductCustomIes({
+        prisma: tx,
+        storage: this.storage,
+        product,
+      });
+      await this.audit.record(
+        {
+          actorId: admin.id,
+          action: 'product.light_ies_delete',
+          targetType: 'product',
+          targetId: id,
+          targetLabel: product.name,
+          metadata: { vendorId: product.vendorId },
+        },
+        tx,
+      );
+      return result;
     });
   }
 

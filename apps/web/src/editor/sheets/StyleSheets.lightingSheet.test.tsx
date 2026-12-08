@@ -94,7 +94,8 @@ describe('S1-03b Lighting sheet', () => {
     expect(host.querySelectorAll('[role="switch"][aria-label$="ışığı aç/kapat"]')).toHaveLength(8);
     expect(host.querySelectorAll('input[type="range"][aria-label$="parlaklığı"]')).toHaveLength(8);
     const notes = host.querySelectorAll('[data-testid="render-only-note"]');
-    expect(notes).toHaveLength(1);
+    // S7-02 (Işık-2): every lighting fixture now has light profile controls under the render-only note.
+    expect(notes).toHaveLength(8);
     expect(notes[0]!.textContent).toBe('Render ve ışık pişirmede kullanılır');
   });
 

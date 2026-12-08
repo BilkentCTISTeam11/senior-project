@@ -4,7 +4,7 @@
  * every live-only fudge (profile gains, lumenScale, flux boost, LINEAR halving, merge sqrt). Daylight: `renderDaylight.ts`.
  * The spec's section 2 "exposure suggestion" is intentionally NOT implemented: exposure is image-based (section 9).
  */
-import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { type FixtureLight, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { SPOT_LUMEN_BY_PRODUCT_ID } from './defaultSpotProduct';
 import { effectiveRoom } from './effectiveRoom';
 import {
@@ -13,9 +13,15 @@ import {
   type FixtureDraft,
   type RenderFixtureType,
 } from './lighting';
+import {
+  LIGHT_PROFILE_BY_ID,
+  resolveFixtureProfile,
+  spotFallbackFromProfileId,
+} from './lightProfiles';
 import { DEFAULT_LAMP_CCT_K, type RenderVec3 } from './photometry';
 import { renderDaylight, type RenderDaylight, type RenderWebFacts } from './renderDaylight';
 import { OPTIC_TRANSMISSION } from './spotOptics';
+import { washGeometry } from './washOptics';
 
 export type RenderEmitterKind = 'POINT' | 'SPOT' | 'AREA_RECT' | 'AREA_DISC' | 'LINE' | 'STRIP';
 
@@ -137,8 +143,12 @@ export interface RenderLight {
   penumbra?: number;
   /** Metres: width along `axis`, height across; a disc's width is its diameter; a point is 0 x 0. */
   size: { width: number; height: number };
-  /** True unless the lumens come from product data (`SPOT_LUMEN_BY_PRODUCT_ID`): drives the "tahmini ışık" note. */
+  /** True unless the lumens come from product data (`productLightSpec.lumens` or `SPOT_LUMEN_BY_PRODUCT_ID`): drives the "tahmini ışık" note. */
   estimated: boolean;
+  /** S7-02 (Işık-2): resolved built-in light profile id (absent when using a custom manufacturer IES). */
+  profileId?: string;
+  /** S7-02 (Işık-2): product's custom manufacturer IES URL when active. */
+  customIesUrl?: string;
 }
 
 export interface RenderLightsInput {
@@ -203,12 +213,50 @@ function extentAlong(draft: FixtureDraft, direction: RenderVec3): number {
   return Math.abs(direction[0] * x[0] + direction[2] * x[2]) * width + Math.abs(direction[1]) * height + Math.abs(direction[0] * z[0] + direction[2] * z[2]) * depth;
 }
 
-function renderLightOf(draft: FixtureDraft): RenderLight | undefined {
+function renderLightOf(
+  draft: FixtureDraft,
+  context?: { room: RoomDocument; item?: PlacedItem; dims?: FixtureDims; override?: FixtureLight },
+): RenderLight | undefined {
   const type = draft.fixtureType;
   const kind = RENDER_EMITTER_KIND[type];
   const position = draft.position;
   if (!position.every(Number.isFinite)) return undefined;
-  const direction = unit(draft.aim, [0, -1, 0]);
+
+  const resolvedProfile = draft.captured
+    ? null
+    : resolveFixtureProfile({
+        fixtureType: type,
+        categorySlug: context?.dims?.categorySlug,
+        recessShape: context?.dims?.recessShape,
+        productId: draft.productId,
+        productLightSpec: context?.dims?.lightSpec,
+        override: context?.override,
+      });
+
+  // B1: When a SPOT uses an ACCEPTED explicit `override.profileId` (without legacy beam/optic), derive fallback
+  // beamDeg & wall-wash aim so RenderView spots stay accurate before Işık-3 evaluates IES textures directly.
+  const useProfileSpotFallback =
+    type === 'SPOT' &&
+    resolvedProfile !== null &&
+    resolvedProfile.explicitProfileChoice &&
+    resolvedProfile.activeProfileId !== null &&
+    context?.override?.profileId === resolvedProfile.activeProfileId &&
+    context.override.beam === undefined &&
+    context.override.optic === undefined;
+  const spotFallback = useProfileSpotFallback ? spotFallbackFromProfileId(resolvedProfile.activeProfileId) : null;
+  let effectiveAim = draft.aim;
+  if (spotFallback?.isWallWash && context?.item) {
+    const wash = washGeometry(context.room, context.item, position);
+    if (wash) {
+      effectiveAim = [
+        wash.target[0] - position[0],
+        wash.target[1] - position[1],
+        wash.target[2] - position[2],
+      ];
+    }
+  }
+
+  const direction = unit(effectiveAim, [0, -1, 0]);
   const width = Math.max(0, finite(draft.size.width, 0));
   const depth = Math.max(0, finite(draft.size.depth, 0));
   const height = Math.max(0, finite(draft.size.height, 0));
@@ -239,7 +287,9 @@ function renderLightOf(draft: FixtureDraft): RenderLight | undefined {
   const dot = axis[0] * direction[0] + axis[1] * direction[1] + axis[2] * direction[2];
   axis = unit([axis[0] - dot * direction[0], axis[1] - dot * direction[1], axis[2] - dot * direction[2]], unit(cross(direction, [0, 0, 1]), [1, 0, 0]));
 
-  const productLumen = productLumens(draft.productId);
+  const specLumens = context?.dims?.lightSpec?.lumens;
+  const validSpecLumens = typeof specLumens === 'number' && Number.isFinite(specLumens) && specLumens > 0 ? specLumens : undefined;
+  const productLumen = validSpecLumens ?? productLumens(draft.productId);
   const base = productLumen ?? RENDER_LUMENS_BY_TYPE[type];
   const perMetre = productLumen === undefined && RENDER_LUMENS_PER_METRE_TYPES.has(type);
   // LV-8i: an optic only loses light; WASH's x2 is a live-view lift, not photometry, so it counts as 1.
@@ -247,6 +297,18 @@ function renderLightOf(draft: FixtureDraft): RenderLight | undefined {
   const multiplier = clamp(finite(draft.intensityMul, 1), RENDER_INTENSITY_RANGE.min, RENDER_INTENSITY_RANGE.max);
   const lumens = base * (perMetre ? length : 1) * multiplier * transmission;
   const offset = RENDER_EMITTER_OFFSET_M[type] + (needsExtent(draft) ? extentAlong(sized, direction) : 0);
+
+  const specCct = context?.dims?.lightSpec?.cct;
+  const profileCct =
+    resolvedProfile?.explicitProfileChoice && resolvedProfile.activeProfileId
+      ? LIGHT_PROFILE_BY_ID[resolvedProfile.activeProfileId]?.cct
+      : undefined;
+  const rawCct =
+    draft.colorTempK ??
+    (typeof specCct === 'number' && Number.isFinite(specCct) ? specCct : undefined) ??
+    profileCct ??
+    DEFAULT_LAMP_CCT_K;
+  const beamDeg = spotFallback ? spotFallback.beamDeg : finite(draft.beamDeg ?? 100, 100);
 
   return {
     id: draft.itemId,
@@ -260,11 +322,15 @@ function renderLightOf(draft: FixtureDraft): RenderLight | undefined {
     direction,
     axis,
     lumens,
-    cctK: draft.colorTempK === undefined ? DEFAULT_LAMP_CCT_K : clamp(finite(draft.colorTempK, DEFAULT_LAMP_CCT_K), RENDER_CCT_RANGE_K.min, RENDER_CCT_RANGE_K.max),
-    ...(type === 'SPOT' ? { beamDeg: finite(draft.beamDeg ?? 100, 100) } : {}),
+    cctK: clamp(finite(rawCct, DEFAULT_LAMP_CCT_K), RENDER_CCT_RANGE_K.min, RENDER_CCT_RANGE_K.max),
+    ...(type === 'SPOT' ? { beamDeg } : {}),
     ...(type === 'SPOT' && draft.penumbra !== undefined && Number.isFinite(draft.penumbra) ? { penumbra: clamp(draft.penumbra, 0, 1) } : {}),
     size,
     estimated: productLumen === undefined,
+    ...(resolvedProfile?.explicitProfileChoice && resolvedProfile.activeProfileId ? { profileId: resolvedProfile.activeProfileId } : {}),
+    ...(resolvedProfile?.usesCustomIes && context?.dims?.lightSpec?.customIesUrl
+      ? { customIesUrl: context.dims.lightSpec.customIesUrl }
+      : {}),
   };
 }
 
@@ -275,9 +341,14 @@ function renderLightOf(draft: FixtureDraft): RenderLight | undefined {
  */
 export function renderLights(input: RenderLightsInput): RenderLight[] {
   const room = effectiveRoom(input.room, input.scene);
+  const itemsById = new Map(input.scene.items.map((item) => [item.id, item]));
+  const overridesById = new Map(input.scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]));
   return fixtureDrafts({ ...input, room }).flatMap((draft) => {
     try {
-      const light = renderLightOf(draft);
+      const item = draft.captured ? undefined : itemsById.get(draft.itemId);
+      const dims = item ? input.fixtures.get(item.productId) : undefined;
+      const override = draft.captured ? undefined : overridesById.get(draft.itemId);
+      const light = renderLightOf(draft, { room, item, dims, override });
       return light ? [light] : [];
     } catch {
       // LV-8i: stored garbage must not take the inventory down.

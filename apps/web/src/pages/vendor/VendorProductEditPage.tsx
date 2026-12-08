@@ -1,5 +1,6 @@
 import { SurfaceSpecFields, surfaceWasteProblems } from '../../vendor/SurfaceSpecFields';
 import { CurtainTypeField } from '../../vendor/CurtainTypeField';
+import { LightProfileFields, type LightProfileFormValue } from '../../vendor/LightProfileFields';
 import { OpeningSpecFields, openingSpecBody, openingSpecProblems } from '../../vendor/OpeningSpecFields';
 import { defaultSurface, type CurtainType, type SurfaceSpec, type OpeningSpec } from '../../vendor/products.api';
 import { VendorListingAssistant, type ListingDraft } from '../../vendor/components/VendorListingAssistant';
@@ -86,6 +87,7 @@ interface ProductFormState {
   heightCm: string;
   anchorType: AnchorType;
   fixtureType: FixtureType;
+  lightProfile: LightProfileFormValue;
   materials: string[];
   colours: string[];
   styleTags: string[];
@@ -155,6 +157,7 @@ const emptyForm = (): ProductFormState => ({
   heightCm: '',
   anchorType: 'FLOOR',
   fixtureType: 'NONE',
+  lightProfile: { lightType: '', profileId: '', lumens: '', cct: '' },
   materials: [],
   colours: [],
   styleTags: [],
@@ -209,6 +212,20 @@ function inputFromForm(form: ProductFormState, isCurtain: boolean): ProductInput
     // CV2-21: only a perde OBJECT sends the type field (an unset choice removes it). Elsewhere it is left out, so a row kept from an
     // earlier perde category is never touched (R8 option a).
     curtain: form.kind === 'OBJECT' && isCurtain ? (form.curtainType ? { curtainType: form.curtainType } : null) : undefined,
+    // S7-02 (Işık-2): only lighting OBJECT products send lightSpec; omitted when fixtureType is NONE.
+    lightSpec:
+      form.kind === 'OBJECT' && form.fixtureType !== 'NONE'
+        ? (() => {
+            const lp = form.lightProfile;
+            const lightType = lp.lightType || null;
+            const profileId = lp.profileId || null;
+            const lumens = lp.lumens.trim() ? Number(lp.lumens) : null;
+            const cct = lp.cct.trim() ? Number(lp.cct) : null;
+            return lightType === null && profileId === null && lumens === null && cct === null
+              ? null
+              : { lightType, profileId, lumens, cct };
+          })()
+        : undefined,
     name: form.name.trim(),
     description: form.description.trim() || undefined,
     categoryId: form.categoryId,
@@ -306,6 +323,12 @@ export function VendorProductEditPage() {
       heightCm: String(Math.round(value.height * 10000) / 100),
       anchorType: value.anchorType,
       fixtureType: value.fixtureType ?? 'NONE',
+      lightProfile: {
+        lightType: value.lightSpec?.lightType ?? '',
+        profileId: value.lightSpec?.profileId ?? '',
+        lumens: value.lightSpec?.lumens != null ? String(value.lightSpec.lumens) : '',
+        cct: value.lightSpec?.cct != null ? String(value.lightSpec.cct) : '',
+      },
       materials: value.materials ?? [],
       colours: value.colours ?? [],
       styleTags: value.styleTags ?? [],
@@ -997,19 +1020,41 @@ export function VendorProductEditPage() {
             </div>
           </fieldset>
           {showFixture && (
-            <Select
-              className="mt-4 max-w-md"
-              label={t('vendorProducts.fields.fixtureType')}
-              value={form.fixtureType}
-              error={errors.fixtureType}
-              onChange={(event) => setField('fixtureType', event.target.value as FixtureType)}
-            >
-              {FIXTURES.map((fixture) => (
-                <option key={fixture} value={fixture}>
-                  {t(`vendorProducts.fixtures.${fixture}`)}
-                </option>
-              ))}
-            </Select>
+            <>
+              <Select
+                className="mt-4 max-w-md"
+                label={t('vendorProducts.fields.fixtureType')}
+                value={form.fixtureType}
+                error={errors.fixtureType}
+                onChange={(event) => {
+                  const nextFixture = event.target.value as FixtureType;
+                  setForm((prev) => ({
+                    ...prev,
+                    fixtureType: nextFixture,
+                    lightProfile:
+                      nextFixture === prev.fixtureType
+                        ? prev.lightProfile
+                        : { ...prev.lightProfile, lightType: '', profileId: '' },
+                  }));
+                }}
+              >
+                {FIXTURES.map((fixture) => (
+                  <option key={fixture} value={fixture}>
+                    {t(`vendorProducts.fixtures.${fixture}`)}
+                  </option>
+                ))}
+              </Select>
+              {form.fixtureType !== 'NONE' && (
+                <LightProfileFields
+                  productId={id}
+                  fixtureType={form.fixtureType}
+                  categorySlug={leafCategory?.slug}
+                  value={form.lightProfile}
+                  customIes={product.data?.lightSpec?.customIes ?? null}
+                  onChange={(lightProfile) => setField('lightProfile', lightProfile)}
+                />
+              )}
+            </>
           )}
         </FormSection>
 

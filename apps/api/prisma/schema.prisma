@@ -949,6 +949,63 @@ model ProductCurtainSpec {
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@map("product_curtain_specs")
 }
+
+/// S7-02 (Işık-2): Built-in photometric light profile (IES LM-63-2002 file stored in S3/R2, CC0-1.0).
+model LightProfile {
+  id        String   @id
+  nameTr    String   @map("name_tr")
+  nameEn    String   @map("name_en")
+  iesKey    String   @map("ies_key")
+  iesUrl    String   @map("ies_url")
+  sha256    String
+  symmetric Boolean  @default(true)
+  lumens    Int
+  cct       Int
+  licence   String
+  sourceUrl String?  @map("source_url")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  typeMappings LightTypeProfile[]
+  productSpecs ProductLightSpec[]
+
+  @@map("light_profiles")
+}
+
+/// S7-02 (Işık-2): Allowed light profiles per LightProfileType (sortOrder = 0 is the type's default).
+model LightTypeProfile {
+  lightType String       @map("light_type")
+  profileId String       @map("profile_id")
+  sortOrder Int          @default(0) @map("sort_order")
+  profile   LightProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@id([lightType, profileId])
+  @@index([lightType, sortOrder])
+  @@map("light_type_profiles")
+}
+
+/// S7-02 (Işık-2): 1:1 photometric spec of a lighting OBJECT product (fixtureType != NONE).
+/// Holds an optional LightProfileType subtype, a default built-in LightProfile, optional lumens/CCT overrides,
+/// and/or a vendor/admin-uploaded manufacturer IES file with mandatory source URL and licence terms.
+model ProductLightSpec {
+  productId             String        @id @map("product_id")
+  lightType             String?       @map("light_type")
+  profileId             String?       @map("profile_id")
+  lumens                Int?
+  cct                   Int?
+  customIesKey          String?       @map("custom_ies_key")
+  customIesUrl          String?       @map("custom_ies_url")
+  customIesFilename     String?       @map("custom_ies_filename")
+  customIesSha256       String?       @map("custom_ies_sha256")
+  customIesSourceUrl    String?       @map("custom_ies_source_url")
+  customIesLicenceTerms String?       @map("custom_ies_licence_terms")
+  customIesUploadedAt   DateTime?     @map("custom_ies_uploaded_at")
+  product               Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  profile               LightProfile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
+
+  @@map("product_light_specs")
+}
 /// CV2-16e0b: how a stretchable OBJECT is billed (spec 4.1). M2 needs two axes and is rejected by the API until then.
 enum ParamPriceUnit {
   PIECE
@@ -1049,6 +1106,8 @@ model Product {
   paramSpec ProductParamSpec?
   /// CV2-21: the curtain type of a `perde` OBJECT (absent row = unknown; exposed only while the leaf is `perde`).
   curtain ProductCurtainSpec?
+  /// S7-02 (Işık-2): photometric profile & optional manufacturer IES of a lighting OBJECT (exposed only when fixtureType != NONE).
+  lightSpec ProductLightSpec?
 
   vendor          VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   category        Category           @relation(fields: [categoryId], references: [id])

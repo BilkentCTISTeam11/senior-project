@@ -98,7 +98,7 @@ const DEFAULT_ENTRIES = [
 const setup = (
   stored: SceneDocument,
   flags: {
-    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; match?: boolean; noDetector?: boolean; noRun?: boolean; scanCount?: number; entries?: unknown[]; surface?: unknown[]; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallTreatments?: boolean; savedCameras?: boolean; room?: RoomDocument; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
+    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; match?: boolean; noDetector?: boolean; noRun?: boolean; scanCount?: number; entries?: unknown[]; surface?: unknown[]; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallTreatments?: boolean; savedCameras?: boolean; lightProfiles?: boolean; room?: RoomDocument; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
     currentRev?: number; productStatus?: string;
     /** CV3-09: CUSTOM_STORAGE_ENABLED and the module type of the `module` template (default BASE). */
     storage?: boolean; moduleType?: string;
@@ -196,7 +196,9 @@ const setup = (
                               ? flags.wallTreatments ?? false
                               : key === 'SAVED_CAMERAS_ENABLED'
                                 ? flags.savedCameras ?? false
-                                : false,
+                                : key === 'LIGHT_PROFILES_ENABLED'
+                                  ? flags.lightProfiles ?? false
+                                  : false,
   } as unknown as AppConfigService;
   const empty = new EmptyModularCatalogProvider();
   const modular = { forScene: vi.fn(async (...args: Parameters<EmptyModularCatalogProvider['forScene']>) => flags.catalog ?? empty.forScene(...args)) };
@@ -266,10 +268,10 @@ describe('custom-furniture flag (CV3-01a Part E)', () => {
   });
 
   it('get reports features.customFurniture from the flag (false by default)', async () => {
-    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, customStorage: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false });
-    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, customStorage: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false });
-    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, customStorage: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false });
-    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, customStorage: false, modular: false, itemParams: true, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false });
+    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, customStorage: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false, lightProfiles: false });
+    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, customStorage: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false, lightProfiles: false });
+    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, customStorage: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false, lightProfiles: false });
+    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, customStorage: false, modular: false, itemParams: true, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false, lightProfiles: false });
   });
 });
 
@@ -281,7 +283,7 @@ describe('save write and limits (CV3-01a-2 review)', () => {
   });
 
   it('save returns features too, so the design cache keeps them', async () => {
-    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, customStorage: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false });
+    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, customStorage: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false, lightProfiles: false });
   });
 
   it('refuses more than 400 items before the quota and validation (save and check)', async () => {
@@ -1751,6 +1753,47 @@ describe('saved cameras (S1-01: saved-cameras-v1, SAVED_CAMERAS_ENABLED)', () =>
     expect(await codeOf(save(service, withCameras(cam('a', { aspect: 1.6 })), KEYS))).toBe('OK');
     expect((update.mock.calls[0]![0].data.scene as SceneDocument).cameras).toEqual([cam('a', { aspect: 1.6 })]);
     expect((await setup(plain, { savedCameras: true }).service.get('u', 'd')).features).toMatchObject({ savedCameras: true });
-    expect((await setup(plain).service.get('u', 'd')).features).toMatchObject({ savedCameras: false });
+    expect((await setup(plain).service.get('u', 'd')).features).toMatchObject({ savedCameras: false, lightProfiles: false });
+  });
+});
+
+describe('light profiles (S7-02: light-profiles-v1, LIGHT_PROFILES_ENABLED)', () => {
+  const KEYS = new Set(['light-profiles-v1']);
+  const plain = emptyScene('room');
+  const withProfile = (profileId: string): SceneDocument => ({
+    ...plain,
+    lighting: { ...plain.lighting, fixtures: [{ itemId: 'f1', on: true, intensity: 1, profileId }] },
+  });
+  const details = async (promise: Promise<unknown>) =>
+    promise.then(() => null, (e: { getResponse: () => { code: string; details?: unknown } }) => e.getResponse());
+
+  it('has its own feature check', () => {
+    expect(SCENE_FEATURE_CHECKS['light-profiles-v1']).toBe('assertLightProfiles');
+  });
+
+  it('a stale client (no key) gets 409 SCENE_CAPABILITY_REQUIRED missing light-profiles-v1, stored or submitted, nothing written', async () => {
+    for (const [from, to] of [[plain, withProfile('spot-24')], [withProfile('spot-24'), plain], [withProfile('spot-24'), withProfile('spot-24')]] as const) {
+      const { service, update } = setup(from, { lightProfiles: true });
+      await expect(save(service, to)).rejects.toMatchObject({ response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['light-profiles-v1'] } } });
+      expect(await codeOf(service.check('u', 'd', to, new Set(['future-key'])))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: a new or changed profileId is 422 FEATURE_DISABLED; unchanged stored profileId and removal are accepted', async () => {
+    expect(await details(save(setup(plain).service, withProfile('spot-24'), KEYS))).toMatchObject({
+      code: 'FEATURE_DISABLED',
+      details: { feature: 'light-profiles-v1', flag: 'LIGHT_PROFILES_ENABLED' },
+    });
+    expect(await codeOf(save(setup(withProfile('spot-24')).service, withProfile('spot-36'), KEYS))).toBe('422 FEATURE_DISABLED');
+    expect(await codeOf(save(setup(withProfile('spot-24')).service, withProfile('spot-24'), KEYS))).toBe('OK');
+    expect(await codeOf(save(setup(withProfile('spot-24')).service, plain, KEYS))).toBe('OK');
+  });
+
+  it('flag on: a new profileId saves and features report lightProfiles', async () => {
+    const { service, update } = setup(plain, { lightProfiles: true });
+    expect(await codeOf(save(service, withProfile('spot-24'), KEYS))).toBe('OK');
+    expect((update.mock.calls[0]![0].data.scene as SceneDocument).lighting.fixtures?.[0]?.profileId).toBe('spot-24');
+    expect((await setup(plain, { lightProfiles: true }).service.get('u', 'd')).features).toMatchObject({ lightProfiles: true });
   });
 });
