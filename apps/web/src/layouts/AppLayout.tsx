@@ -2,7 +2,7 @@ import { Compass, Heart, Mail, MapPin, MessageSquare, Sofa, User } from 'lucide-
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { useIsAuthenticated } from '../auth/auth.store';
-import { RenodaIcon, RenodaLogo } from '../components/brand/RenodaLogo';
+import { ICON_COLOR, RenodaIcon, RenodaLogo } from '../components/brand/RenodaLogo';
 import { SearchBar } from '../components/catalog/SearchBar';
 import { LocationPicker } from '../components/LocationPicker';
 import { ProfileMenu } from '../components/ProfileMenu';
@@ -45,7 +45,8 @@ export function AppLayout() {
               to="/"
               aria-label={t('app.name')}
               onClick={toTop}
-              className="flex shrink-0 items-center gap-2 text-emerald-600"
+              className="flex shrink-0 items-center gap-2"
+              style={{ color: ICON_COLOR }}
             >
               <RenodaIcon size="lg" />
               <RenodaLogo size="lg" />
@@ -102,7 +103,7 @@ export function AppLayout() {
       {/* Mobile: compact top bar, logo only — primary nav lives in the bottom tab bar below. */}
       <header className={cn('sticky top-0 z-20 border-b bg-ink-50/90 backdrop-blur md:hidden', fullBleed ? 'border-transparent' : 'border-ink-200')}>
         <div className="mx-auto flex h-14 w-full items-center px-4">
-          <NavLink to="/" aria-label={t('app.name')} onClick={toTop} className="flex items-center gap-1.5 text-emerald-600">
+          <NavLink to="/" aria-label={t('app.name')} onClick={toTop} className="flex items-center gap-1.5" style={{ color: ICON_COLOR }}>
             <RenodaIcon size="md" />
             <RenodaLogo size="md" />
           </NavLink>

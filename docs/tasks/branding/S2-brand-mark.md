@@ -187,6 +187,11 @@ await png(iconSvg({ size: 1024, ratio: 0.96 }), join(mobileAssets, 'splash-icon.
   before the wordmark in the customer header (desktop `lg`, phone `md`), vendor header and admin header (white on
   ink). Auth pages keep the wordmark alone.
 
+## Revision 2 (2026-12-08, owner)
+
+- Both greens `#2F5D46`: the customer header (desktop and phone) draws the wordmark in `ICON_COLOR` (inline
+  `style`, no new token) instead of `text-emerald-600`, so icon and wordmark match. Other headers unchanged.
+
 ## Results (2026-12-08)
 
 - `pnpm lint` and `pnpm typecheck`: clean.

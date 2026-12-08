@@ -1,7 +1,10 @@
 import { cn } from '../../lib/cn';
 import { ICON_PATH, ICON_VIEW_BOX, WORDMARK_PATH, WORDMARK_VIEW_BOX } from './brandPaths';
 
-/** Brand colour of the icon (owner decision 2026-12-08: `#2F5D46`, the icon's own colour, not a theme token). */
+/**
+ * Brand green (owner decisions 2026-12-08: `#2F5D46`, the icon's own colour, not a theme token). The icon always uses it;
+ * the customer header also draws the wordmark in it so both greens match.
+ */
 export const ICON_COLOR = '#2F5D46';
 
 /**
