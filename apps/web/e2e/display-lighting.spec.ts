@@ -169,6 +169,22 @@ const fixtureScene = {
 };
 const fixtureDesign = { ...design, id: 'd2', name: 'Salon lambalar', itemCount: fixtureScene.items.length, scene: fixtureScene };
 
+/**
+ * S1-03c: the lamp-lit Salon with one window on the back wall (z = 0, wall 0), placed where both pinned cameras see the whole glass with
+ * nothing in front of it (x 0.7-1.7, sill 0.95, top 2.1: over the sofa, left of the 03a back-wall patches). The sconce of the back wall
+ * (x 1.8) would sit on the frame, so this room leaves it out. Plain procedural window (style SINGLE: no mullion over the glass).
+ */
+const WINDOW = { id: 'win-1', wallIndex: 0, type: 'WINDOW', width: 1.0, height: 1.15, sillHeight: 0.95, offset: 0.7, swing: 'NONE' };
+const windowRoomDocument = { ...roomDocument, openings: [WINDOW] };
+const windowRoom = { ...room, id: 'r2', document: windowRoomDocument };
+const windowScene = {
+  ...fixtureScene,
+  roomId: 'r2',
+  items: fixtureScene.items.filter((i) => i.id !== 'sconce-0'),
+  openings: [{ openingId: WINDOW.id, style: 'SINGLE' }],
+};
+const windowDesign = { ...design, id: 'd3', roomId: 'r2', name: 'Salon pencere', itemCount: windowScene.items.length, scene: windowScene };
+
 async function mockApi(page: Page) {
   await page.addInitScript(([key, value]) => localStorage.setItem(key!, value!), ['keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 })]);
   await page.route('https://assets.test/*.glb', (route) => {
@@ -183,7 +199,9 @@ async function mockApi(page: Page) {
     if (route.request().method() !== 'GET') return json({ statusCode: 503, code: 'TEST_NO_SAVE' }, 503);
     if (path === '/designs/d1') return json(design);
     if (path === '/designs/d2') return json(fixtureDesign);
+    if (path === '/designs/d3') return json(windowDesign);
     if (path === '/rooms/r1') return json(room);
+    if (path === '/rooms/r2') return json(windowRoom);
     if (path === '/products/batch') return json([...PRODUCTS, ...FIXTURE_PRODUCTS].map(product));
     return json({ items: [], data: [], total: 0, page: 1, pageSize: 20, nextCursor: null });
   });
@@ -696,5 +714,116 @@ test('S1-03b fixture independence: 20 lamps on vs off change no light, shadow ma
 
     // A delta, not a device claim (headless GPU is not throttled): only a loose bound.
     if (timing) expect(timing.onMs.median).toBeLessThanOrEqual(Math.max(timing.offMs.median * 1.5, timing.offMs.median + 4));
+  }
+});
+
+/**
+ * The window's glass as seen through the live camera: the pane inside the frame (`OPENING_FRAME_WIDTH` 0.06 m) inset 3 cm more, on the
+ * wall's room-side plane, as a CSS-px quad (null when a corner is off screen).
+ */
+const GLASS_INSET = 0.06 + 0.03;
+const glassQuad = (page: Page) =>
+  project(page, [
+    [WINDOW.offset + GLASS_INSET, WINDOW.sillHeight + GLASS_INSET, 0],
+    [WINDOW.offset + WINDOW.width - GLASS_INSET, WINDOW.sillHeight + GLASS_INSET, 0],
+    [WINDOW.offset + WINDOW.width - GLASS_INSET, WINDOW.sillHeight + WINDOW.height - GLASS_INSET, 0],
+    [WINDOW.offset + GLASS_INSET, WINDOW.sillHeight + WINDOW.height - GLASS_INSET, 0],
+  ]);
+
+/** Every pixel (screenshot px) inside a convex CSS-px quad: min luma, mean RGB, count. */
+function quadPixels(img: Frame, quad: [number, number][]) {
+  const pts = quad.map(([x, y]) => [x * img.scale, y * img.scale] as [number, number]);
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  const inside = (x: number, y: number) => {
+    let sign = 0;
+    for (let k = 0; k < pts.length; k++) {
+      const [ax, ay] = pts[k]!;
+      const [bx, by] = pts[(k + 1) % pts.length]!;
+      const cross = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+      if (cross === 0) continue;
+      if (sign === 0) sign = Math.sign(cross);
+      else if (Math.sign(cross) !== sign) return false;
+    }
+    return true;
+  };
+  let n = 0;
+  let minLuma = Infinity;
+  const sum = [0, 0, 0];
+  for (let y = Math.ceil(Math.min(...ys)); y < Math.floor(Math.max(...ys)); y++)
+    for (let x = Math.ceil(Math.min(...xs)); x < Math.floor(Math.max(...xs)); x++) {
+      if (!inside(x + 0.5, y + 0.5)) continue;
+      const i = (y * img.width + x) * 4;
+      minLuma = Math.min(minLuma, lumaAt(img, i));
+      sum[0] += img.data[i]!;
+      sum[1] += img.data[i + 1]!;
+      sum[2] += img.data[i + 2]!;
+      n++;
+    }
+  const mean = sum.map((v) => Math.round((v / n) * 10) / 10) as [number, number, number];
+  return { pixels: n, minLuma: Math.round(minLuma * 10) / 10, mean, meanLuma: Math.round((0.2126 * mean[0] + 0.7152 * mean[1] + 0.0722 * mean[2]) * 10) / 10 };
+}
+
+/** The window night sky cards in the scene, and how many of them are drawn now (every ancestor visible). */
+const nightSkyCards = (page: Page) =>
+  page.evaluate(() => {
+    let total = 0;
+    let shown = 0;
+    (window as any).__root().scene.traverse((o: any) => {
+      if (o.name !== 'window-night-sky') return;
+      total++;
+      let visible = true;
+      for (let c = o; c; c = c.parent) visible &&= c.visible;
+      if (visible) shown++;
+    });
+    return { total, shown };
+  });
+
+const MOON = { mode: 'MOON', intensity: 0.1, colorTemp: 6500 };
+/**
+ * The day glass of this room before S1-03c: mean sRGB over `glassQuad`, halos hidden, measured on 8fc79ee8d with this same test
+ * (2026-12-08). Night then read 161 / 164 / 166 (desktop): the grey scene background through 35 % glass.
+ */
+const DAY_GLASS_BEFORE_03C: Record<keyof typeof CAMERAS, [number, number, number]> = { desktop: [211.4, 216, 219.6], mobile: [211, 215.5, 218.9] };
+
+test('S1-03c night look: the window shows a deep-blue night sky with no near-black pixel; by day it is unchanged', async ({ page }, info) => {
+  const view = info.project.name === 'desktop' ? 'desktop' : 'mobile';
+  await open(page, view, 'd3');
+  await setAllLamps(page, true);
+  const quad = await glassQuad(page);
+  for (const [k, p] of quad.entries()) expect(p, `glass corner ${k} on screen`).not.toBeNull();
+  const corners = quad as [number, number][];
+
+  const dayCards = await nightSkyCards(page);
+  await frame(page, '03c-day');
+  const day = quadPixels(await frameWithoutHalos(page), corners);
+
+  await page.evaluate((moon) => (window as any).__store.getState().setExteriorLight(moon, { transient: false }), MOON);
+  await page.waitForTimeout(1500);
+  const nightCards = await nightSkyCards(page);
+  await frame(page, '03c-night');
+  const night = quadPixels(await frameWithoutHalos(page), corners);
+
+  await page.evaluate(() => (window as any).__store.getState().setExteriorLight({ mode: 'SUN', intensity: 1, colorTemp: null }, { transient: false }));
+  await page.waitForTimeout(1500);
+  const dayAgain = quadPixels(await frameWithoutHalos(page), corners);
+  const dayAgainCards = await nightSkyCards(page);
+
+  const result = { project: info.project.name, quad: corners, cards: { day: dayCards, night: nightCards, dayAgain: dayAgainCards }, day, night, dayAgain };
+  console.log(JSON.stringify(result));
+  if (shots) writeFileSync(join(shots, `${info.project.name}-03c-numbers.json`), `${JSON.stringify(result, null, 2)}\n`);
+
+  expect(day.pixels).toBeGreaterThan(500);
+  // Night: one card per window, drawn; every glass pixel at luma ≥ 10 and the glass blue-dominant on average.
+  expect(nightCards).toEqual({ total: 1, shown: 1 });
+  expect(night.minLuma).toBeGreaterThanOrEqual(10);
+  expect(night.mean[2]).toBeGreaterThan(night.mean[0]);
+  expect(night.mean[2]).toBeGreaterThan(night.mean[1]);
+  // Day: no card at all, before and after a night, and the glass reads as it did before 03c (measured on 8fc79ee8d, ± 2 levels).
+  expect(dayCards.total).toBe(0);
+  expect(dayAgainCards.total).toBe(0);
+  for (let c = 0; c < 3; c++) {
+    expect(Math.abs(dayAgain.mean[c]! - day.mean[c]!)).toBeLessThanOrEqual(1);
+    expect(Math.abs(day.mean[c]! - DAY_GLASS_BEFORE_03C[view][c]!)).toBeLessThanOrEqual(2);
   }
 });

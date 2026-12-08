@@ -9,13 +9,17 @@ import {
   KEY_ELEVATION_MAX,
   KEY_ELEVATION_MIN,
   KEY_MAX,
+  NIGHT_TINT_KELVIN,
+  NIGHT_TINT_WHITE_SHARE,
   displayBase,
   displayBaseLights,
   displayShadowMapSize,
   keyDirection,
   keyElevation,
   keyLight,
+  nightTint,
 } from './displayRig';
+import { kelvinToHex } from '@keyif/scene-engine';
 
 /**
  * S1-03a: the irradiance budget of the display rig, modelled as three r186 shades a Lambertian wall (see `displayRig.ts`):
@@ -38,11 +42,15 @@ const screen = (irradiance: number) => srgb(neutral((PAINT * irradiance) / Math.
 
 /** Wall facing `wallAz` (its outward-facing-the-room normal points toward the azimuth `wallAz` on the compass). */
 function wallIrradiance(mode: 'SUN' | 'MOON', key: { intensity: number; direction: number[] }, normal: [number, number, number]) {
-  const { ambient, hemisphere } = displayBaseLights(mode);
+  // S1-03c: the light objects' own colours and intensities (at night the tint × gain), so the model checks what is mounted.
+  const { ambient, hemisphere, sky, ground, gain } = displayBaseLights(mode);
+  const s = linearLuminance(sky);
+  const g = linearLuminance(ground);
   const up = normal[1];
-  const hemi = hemisphere * (GROUND + (SKY - GROUND) * (0.5 * up + 0.5));
+  const hemi = hemisphere * gain * (g + (s - g) * (0.5 * up + 0.5));
   const dot = Math.max(0, normal[0] * key.direction[0]! + normal[1] * key.direction[1]! + normal[2] * key.direction[2]!);
-  return ambient + hemi + key.intensity * dot;
+  // The ambient in units of the day sky colour, as the 03a budget counts it (E = A + …).
+  return (ambient * gain * s) / SKY + hemi + key.intensity * dot;
 }
 const exterior = (azimuth: number, elevation: number, intensity = 1, mode: 'SUN' | 'MOON' = 'SUN') => ({ azimuth, elevation, intensity, color: '#ffffff', mode });
 /** The four walls of a rectangular room, as normals facing into the room (the key shines on the one facing it). */
@@ -82,6 +90,43 @@ describe('display rig colours', () => {
     expect(DISPLAY_SHADOWS.type).toBe(PCFShadowMap);
     expect(displayShadowMapSize('desktop')).toBe(2048);
     expect(displayShadowMapSize('touch')).toBe(1024);
+  });
+});
+
+describe('S1-03c night tint (spec L4: 3000 K blended ~50 % toward white, normalised to the day luminance)', () => {
+  const day = displayBaseLights('SUN');
+  const night = displayBaseLights('MOON');
+
+  it('is 3000 K half-way to white: warm (r > g > b) but not orange (blue over half of red, linear light)', () => {
+    expect(NIGHT_TINT_KELVIN).toBe(3000);
+    expect(NIGHT_TINT_WHITE_SHARE).toBe(0.5);
+    const warm = new Color(kelvinToHex(3000));
+    const tint = nightTint();
+    expect(Math.max(tint.r, tint.g, tint.b)).toBeCloseTo(1);
+    // Half-way in linear light: each channel's distance from white is half of 3000 K's (3000 K's red is already 1, so no rescale).
+    expect(warm.r).toBeCloseTo(1);
+    expect(1 - tint.g).toBeCloseTo((1 - warm.g) / 2, 3);
+    expect(1 - tint.b).toBeCloseTo((1 - warm.b) / 2, 3);
+    const sky = new Color(night.sky);
+    expect(sky.r).toBeGreaterThan(sky.g);
+    expect(sky.g).toBeGreaterThan(sky.b);
+    expect(sky.b / sky.r).toBeGreaterThan(0.5);
+    // 3000 K alone would be orange: blue under a fifth of red.
+    expect(warm.b / warm.r).toBeLessThan(0.2);
+  });
+
+  it("carries the day colours' luminance: walls, ceiling and floor get exactly half the day's base at night", () => {
+    expect(day.gain).toBe(1);
+    expect(day.sky).toBe(DISPLAY_SKY_COLOR);
+    expect(day.ground).toBe(DISPLAY_GROUND_COLOR);
+    expect(night.gain * linearLuminance(night.sky)).toBeCloseTo(SKY, 6);
+    // The ground keeps the day's ground / sky ratio (8-bit rounding only).
+    expect(linearLuminance(night.ground) / linearLuminance(night.sky)).toBeCloseTo(GROUND / SKY, 2);
+    const noKey = { intensity: 0, direction: [0, 1, 0] };
+    for (const n of [...WALLS, CEILING, [0, 1, 0] as [number, number, number]])
+      expect(wallIrradiance('MOON', noKey, n) / wallIrradiance('SUN', noKey, n)).toBeCloseTo(0.5, 2);
+    // The environment strengths follow the budget, not the gain.
+    expect(displayBase('MOON')).toBeCloseTo(0.5);
   });
 });
 

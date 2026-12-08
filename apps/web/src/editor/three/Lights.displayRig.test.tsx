@@ -8,7 +8,7 @@ import { sunAngles } from '@keyif/scene-engine';
 import { useEditorStore } from '../editor.store';
 import { loadScene, room } from '../recessTestKit';
 import { Lights } from './Lights';
-import { DISPLAY_GROUND_COLOR, DISPLAY_SKY_COLOR, displayBaseLights, KEY_ELEVATION_MIN, KEY_ELEVATION_MAX, KEY_PER_EXTERIOR } from './displayRig';
+import { DISPLAY_GROUND_COLOR, DISPLAY_NIGHT_GROUND_COLOR, DISPLAY_NIGHT_SKY_COLOR, DISPLAY_SKY_COLOR, displayBaseLights, KEY_ELEVATION_MIN, KEY_ELEVATION_MAX, KEY_PER_EXTERIOR } from './displayRig';
 import { useSkylightStatus } from './skylight/skylightStatus';
 
 // S1-03a (replaces the LV-8g-2 skylight fill and LV-8f-4 designed-opening fill tests): the live view is lit by the display rig: a
@@ -107,8 +107,14 @@ describe('S1-03a display rig in the live view', () => {
     expect(hemi!.color.getHexString()).toBe(DISPLAY_SKY_COLOR.slice(1));
     expect(hemi!.groundColor.getHexString()).toBe(DISPLAY_GROUND_COLOR.slice(1));
     await act(async () => useEditorStore.setState((s) => ({ scene: { ...s.scene!, lighting: (exterior({ mode: 'MOON', intensity: 0.1 }) as { lighting: never }).lighting } })));
-    expect(hemi!.intensity).toBeCloseTo(displayBaseLights('MOON').hemisphere);
-    expect(ambient!.intensity).toBeCloseTo(displayBaseLights('MOON').ambient);
+    // S1-03c: at night the base carries the warm tint, its intensities raised by the tint's gain (same luminance budget, half the day's).
+    const night = displayBaseLights('MOON');
+    expect(hemi!.intensity).toBeCloseTo(night.hemisphere * night.gain);
+    expect(ambient!.intensity).toBeCloseTo(night.ambient * night.gain);
+    expect(night.gain).toBeGreaterThan(1);
+    expect(hemi!.color.getHexString()).toBe(DISPLAY_NIGHT_SKY_COLOR.slice(1));
+    expect(hemi!.groundColor.getHexString()).toBe(DISPLAY_NIGHT_GROUND_COLOR.slice(1));
+    expect(ambient!.color.getHexString()).toBe(DISPLAY_NIGHT_SKY_COLOR.slice(1));
   });
 
   it('one shadow-casting key: the sun handle\'s azimuth, elevation clamped to 40…60°, 1024 on touch and 2048 on desktop', async () => {

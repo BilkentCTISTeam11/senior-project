@@ -86,6 +86,7 @@ import { frameTopDraw } from './frameTopDraw';
 import { SkylightWells } from './skylight/SkylightWells';
 import { useSkylightStatus } from './skylight/skylightStatus';
 import { SkylightSkyCard } from './skylight/SkylightSkyCard';
+import { WindowNightSky } from './WindowNightSky';
 import { ceilingCutRings, skylightMeshes, skylightRings } from './skylight/skylightGeometry';
 import { requestLampShadowRefresh } from './lampShadows';
 import { isMultiTouchGesture } from './touchGesture';
@@ -1757,6 +1758,15 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                             leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }}
                           />
                         )}
+                        {/* S1-03c: at night a glazed opening looks out on a deep-blue sky card (in this wall's group: it fades with it). */}
+                        <WindowNightSky
+                          opening={o}
+                          style={resolveOpeningFinish(scene, o).style}
+                          fitted={o.id !== draftOpeningId && Boolean(fittedOf(o)?.glbUrl)}
+                          wallThickness={outlineDepth}
+                          ceilingHeight={room.ceilingHeight}
+                          lighting={scene.lighting}
+                        />
                       </group>
                       {arc && <ArcOverlay openingId={o.id} points={arc} />}
                     </group>

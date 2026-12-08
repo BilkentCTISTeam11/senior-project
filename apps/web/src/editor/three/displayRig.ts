@@ -2,9 +2,10 @@ import {
   type DeviceTier,
   type ExteriorMode,
   type ResolvedExterior,
+  kelvinToHex,
   sunVector,
 } from '@keyif/scene-engine';
-import { NeutralToneMapping, PCFShadowMap } from 'three';
+import { Color, LinearSRGBColorSpace, NeutralToneMapping, PCFShadowMap } from 'three';
 
 /**
  * S1-03a (Işık-1): the live editor's display rig. Lights exist for legibility, not realism (owner decision; real light comes from
@@ -37,7 +38,9 @@ import { NeutralToneMapping, PCFShadowMap } from 'three';
  *   toward the ambient (A 1.4, H 0.8: a hemisphere small enough that the ceiling stays near the walls, large enough that tops
  *   read lighter than undersides) and K 0.3.
  * - night (MOON): the base halves (A + H = 1.1 ⇒ walls ≈ 137, ceiling ≈ 134); the key keeps following the moon's own intensity
- *   (0.1 of the day's ⇒ K 0.03), so it adds ≈ 2/255. 03c tunes the night tint.
+ *   (0.1 of the day's ⇒ K 0.03), so it adds ≈ 2/255.
+ * - S1-03c night tint (spec L4): the night base is warm, 3000 K blended 50 % toward white, normalised to the day colours' luminance
+ *   (`displayBaseLights`), so the budget above holds at night unchanged and the walls read a warm off-white, not orange.
  */
 export const DISPLAY_SKY_COLOR = '#fffaf2';
 export const DISPLAY_GROUND_COLOR = '#e7e2db';
@@ -61,20 +64,66 @@ export const DISPLAY_SHADOWS = { type: PCFShadowMap } as const;
 /** The Canvas `gl` props: neutral tone mapping at exposure 1 (R3F's default is ACES Filmic). */
 export const DISPLAY_GL = { toneMapping: DISPLAY_TONE_MAPPING, toneMappingExposure: DISPLAY_EXPOSURE } as const;
 
+/** S1-03c: the night base's colour temperature and how far it is blended toward white (spec L4: "3000 K blended ~50 % toward white"). */
+export const NIGHT_TINT_KELVIN = 3000;
+export const NIGHT_TINT_WHITE_SHARE = 0.5;
+
 export interface DisplayBase {
+  /**
+   * The luminance budget, in units of the day colours (sky `#fffaf2` for the ambient and the hemisphere's sky, `#e7e2db` for its
+   * ground): what the wall / ceiling model in this file and in `displayRig.test.ts` works with. Halved at night.
+   */
   ambient: number;
   hemisphere: number;
+  /** The colours the lights carry: the day's, or the night tint (sky) and the tint at the day's ground / sky ratio (ground). */
+  sky: string;
+  ground: string;
+  /**
+   * What the light objects' intensities are multiplied by so the tinted colours deliver the budget's luminance: 1 by day,
+   * lum(day sky) / lum(night sky) at night (a tint whose largest channel is 1 is darker than the near-white day sky).
+   */
+  gain: number;
 }
 
-/** The base rig's intensities for the exterior mode. */
+/** Linear luminance of a three colour (its components are linear: ColorManagement converts sRGB hex on `set`). */
+const linearLuminance = (c: Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+
+/**
+ * S1-03c: the night tint, linear RGB with its largest channel 1: `NIGHT_TINT_KELVIN` (scene-engine's `kelvinToHex`, ≈ #ffb16e) mixed
+ * `NIGHT_TINT_WHITE_SHARE` toward white in linear light. 3000 K alone turns white paint orange; half-way it is a warm off-white.
+ */
+export function nightTint(): Color {
+  const warm = new Color(kelvinToHex(NIGHT_TINT_KELVIN));
+  const tint = new Color(1, 1, 1).lerp(warm, 1 - NIGHT_TINT_WHITE_SHARE);
+  return tint.multiplyScalar(1 / Math.max(tint.r, tint.g, tint.b));
+}
+
+const DAY_SKY_LUMINANCE = linearLuminance(new Color(DISPLAY_SKY_COLOR));
+const DAY_GROUND_LUMINANCE = linearLuminance(new Color(DISPLAY_GROUND_COLOR));
+const NIGHT_SKY = nightTint();
+const NIGHT_GROUND = NIGHT_SKY.clone().multiplyScalar(DAY_GROUND_LUMINANCE / DAY_SKY_LUMINANCE);
+/** sRGB hex of the night sky / ground colours (8-bit; the gain is computed from the rounded sky). */
+export const DISPLAY_NIGHT_SKY_COLOR = `#${NIGHT_SKY.getHexString()}`;
+export const DISPLAY_NIGHT_GROUND_COLOR = `#${new Color().setRGB(NIGHT_GROUND.r, NIGHT_GROUND.g, NIGHT_GROUND.b, LinearSRGBColorSpace).getHexString()}`;
+const NIGHT_GAIN = DAY_SKY_LUMINANCE / linearLuminance(new Color(DISPLAY_NIGHT_SKY_COLOR));
+
+/** The base rig for the exterior mode: its luminance budget, the colours and the gain the light objects use. */
 export function displayBaseLights(mode: ExteriorMode): DisplayBase {
-  const f = mode === 'MOON' ? DISPLAY_NIGHT_FACTOR : 1;
-  return { ambient: DISPLAY_AMBIENT_DAY * f, hemisphere: DISPLAY_HEMISPHERE_DAY * f };
+  const night = mode === 'MOON';
+  const f = night ? DISPLAY_NIGHT_FACTOR : 1;
+  return {
+    ambient: DISPLAY_AMBIENT_DAY * f,
+    hemisphere: DISPLAY_HEMISPHERE_DAY * f,
+    sky: night ? DISPLAY_NIGHT_SKY_COLOR : DISPLAY_SKY_COLOR,
+    ground: night ? DISPLAY_NIGHT_GROUND_COLOR : DISPLAY_GROUND_COLOR,
+    gain: night ? NIGHT_GAIN : 1,
+  };
 }
 
 /**
  * The base level of the mode as a share of the day's (1 by day, 0.5 at night): what the room environment on metals and cabinets
- * follows (`editorMetalEnvIntensity`, `cabinetEnvStrength`), so a fixed bright environment does not glow in a darker room.
+ * follows (`editorMetalEnvIntensity`, `cabinetEnvStrength`), so a fixed bright environment does not glow in a darker room. Read from
+ * the luminance budget, not the light objects' intensities (the night tint's gain only makes up for the colour).
  */
 export function displayBase(mode: ExteriorMode): number {
   const of = (m: ExteriorMode) => {

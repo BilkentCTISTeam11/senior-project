@@ -7,8 +7,6 @@ import { deviceTier } from '../../lib/device';
 import { useEditorStore } from '../editor.store';
 import { onLampShadowRefresh } from './lampShadows';
 import {
-  DISPLAY_GROUND_COLOR,
-  DISPLAY_SKY_COLOR,
   displayBaseLights,
   displayShadowMapSize,
   keyLight,
@@ -76,7 +74,8 @@ export const VIEW_ONLY_KEYS: ReadonlySet<string> = new Set([
 
 /**
  * S1-03a: the display rig's base, a warm hemisphere (sky from above, a warm near-white "ground" standing in for the light bounced
- * off the floor and walls) plus an ambient light; halved at night. The budget is worked out in `displayRig.ts`.
+ * off the floor and walls) plus an ambient light; halved at night, and warm at night (S1-03c: 3000 K half-way to white, at the day's
+ * luminance through `gain`). The budget is worked out in `displayRig.ts`.
  */
 function DisplayBase({ mode }: { mode: ReturnType<typeof resolveExterior>['mode'] }) {
   const base = displayBaseLights(mode);
@@ -84,11 +83,11 @@ function DisplayBase({ mode }: { mode: ReturnType<typeof resolveExterior>['mode'
     <>
       <hemisphereLight
         name="display-hemisphere"
-        color={DISPLAY_SKY_COLOR}
-        groundColor={DISPLAY_GROUND_COLOR}
-        intensity={base.hemisphere}
+        color={base.sky}
+        groundColor={base.ground}
+        intensity={base.hemisphere * base.gain}
       />
-      <ambientLight name="display-ambient" color={DISPLAY_SKY_COLOR} intensity={base.ambient} />
+      <ambientLight name="display-ambient" color={base.sky} intensity={base.ambient * base.gain} />
     </>
   );
 }

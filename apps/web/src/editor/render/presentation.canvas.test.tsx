@@ -185,6 +185,16 @@ describe('S1-02: presentation mode in the live scene', () => {
     expect(violations(live.scene)).toEqual([]);
   });
 
+  it('S1-03c: at night the window\'s night sky card stays in the picture (content, `sky-card`)', async () => {
+    live = await mount({ outline: false, sizeLabel: false });
+    expect(findings(live.scene).filter((f) => f.object.name === 'window-night-sky')).toEqual([]);
+    await live.update((s) => ({ ...s, lighting: { ...s.lighting, exterior: { azimuth: 180, elevation: 30, intensity: 0.1, mode: 'MOON' } } }), 4);
+    const cards = findings(live.scene).filter((f) => f.object.name === 'window-night-sky');
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.reasons).toEqual(['sky-card']);
+    expect(violations(live.scene)).toEqual([]);
+  });
+
   it('a draft door / window left from the openings sheet keeps its frame but not its "placing" outline', async () => {
     const draftOutlines = (scene: Object3D) => findings(scene).filter((f) => f.reasons.includes('pick-box') && f.reasons.includes('outline'));
     live = await mount({ outline: true, sizeLabel: true }, false, 'window-1');
