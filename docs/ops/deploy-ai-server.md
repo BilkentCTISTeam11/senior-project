@@ -20,6 +20,7 @@ phone ───https──> m.renoda.app ───┤
 | `renoda.app`        | browsers (team, advisor, invited investors) | Cloudflare Access + app login                        |
 | `m.renoda.app`      | the mobile app (API and the editor WebView) | app login only; sign-up and `/docs` return 404 there |
 | `assets.renoda.app` | product photos and GLBs (R2 public bucket)  | none (random object keys)                            |
+| `www.renoda.app`    | the public landing pages (LP-01, §1b)       | none (static pages only; no app, no API)             |
 
 Access cannot sit in front of `m.renoda.app` because the native app cannot complete its browser
 login. The app has no "close registration" setting, so `infra/Caddyfile.tunnel` blocks
@@ -134,6 +135,44 @@ What each host shows once its line is set (checked by `infra/test/surface-matrix
 
 Every path not in that table is not filtered by host; the API's own role checks decide. Rollback: empty the lines and
 redeploy (`VITE_SURFACE_HOSTS` is baked into the web image, so the deploy rebuilds it). The Cloudflare host names may stay.
+
+## 1b. www.renoda.app — public landing pages (LP-01; Cloudflare steps for the founder)
+
+Spec: [LP-01-spec.md](../tasks/landing/LP-01-spec.md) §4. The landing (`apps/landing`) is built into the same web image and
+served by the same Caddy, but only on `LANDING_HOST`: a separate site in `infra/Caddyfile.tunnel` that serves nothing but
+`/srv/landing` (the app, `/api`, `/docs`, `/admin`, `/vendor`, `/p/*`, `/v/*` answer the landing 404 page there). Every
+other host is unchanged (`infra/test/surface-matrix.sh`, profiles `landing` and `landing-index`). This host has **no Access**
+on purpose, so the order matters.
+
+**Sıra önemli: önce sunucu, sonra yol (tunnel).** Tunnel satırı `LANDING_HOST` canlıya çıkmadan eklenirse
+`www.renoda.app` tüm uygulamayı (API ve `/docs` dahil) Access olmadan herkese açar.
+
+1. **Sunucuda** (deploy eden kişi): `infra/.env.production` içinde `LANDING_HOST=www.renoda.app` yaz ve normal deploy'u
+   çalıştır. Diğer `LANDING_*` satırları boş kalsın (fiyat yok, butonlar `mailto:info@renoda.app`, arama motorlarına kapalı).
+   Kontrol, sunucuda: `docker compose … exec web wget -qSO- --header 'Host: www.renoda.app' http://localhost/` landing
+   sayfasını, aynı komut `/api/v1/health` için 404 döndürmeli.
+   Ayrıca DNS ve tunnel'da `www`'yu şimdiden `web:80`'e gönderen bir kayıt olmadığından emin ol (ör. `*.renoda.app` joker
+   public hostname); varsa `www` 1. adım canlıya çıkmadan açık kalır. Var olan bir `www` DNS kaydı ya da www→apex
+   yönlendirme kuralı yeni hostname ile çakışır: önce onları kaldır.
+2. **Zero Trust → Access → Applications:** `www.renoda.app`'i kapsayan bir uygulama olmasın. `*.renoda.app` gibi bir
+   joker uygulama varsa `www.renoda.app` için ayrı bir uygulama ekle, policy: _Bypass_ → _Everyone_.
+3. **Zero Trust → Networks → Tunnels → `renoda-demo` → Public hostnames → Add a public hostname:** subdomain `www`,
+   domain `renoda.app`, service `HTTP`, URL `web:80`. _Protect with Access_ kapalı.
+4. **Bu alan adı için Cloudflare özellikleri kapalı olsun:** Web Analytics otomatik ekleme (lansmana kadar analitik yok,
+   D10), _Email Address Obfuscation_ (`mailto:` bağlantılarını değiştirip sayfaya script ekler) ve _Rocket Loader_. Açık
+   kalırlarsa sayfanın güvenlik politikası (CSP) bunları engeller ya da kararlar bozulur. Bunlar alan adı geneli
+   ayarlarsa, yalnızca `www.renoda.app` için bir _Configuration Rule_ ile kapat.
+5. **Kontrol:** gizli pencerede `https://www.renoda.app` kod sormadan açılmalı; `https://www.renoda.app/api/v1/health` ve
+   `https://www.renoda.app/admin` "Sayfa bulunamadı" göstermeli; `https://renoda.app` hâlâ Access kodu istemeli.
+   Sondaki noktalı ad da aynı kalmalı: `https://www.renoda.app./api/v1/health` → 404. _Always Use HTTPS_ `www` için açık
+   olsun (Caddy yalnızca http konuşur, HSTS göndermez).
+
+**Geri alma, ters sırada:** önce tunnel'daki `www` satırını sil, sonra `LANDING_HOST=` satırını boşalt ve deploy et.
+`www` için açılan Bypass Access uygulamasını ve DNS kaydını ancak tunnel satırı silindikten sonra kaldır.
+
+`SEO_INDEXING` (the app) stays off; the landing has its own `LANDING_INDEXING` (build arg and Caddy `X-Robots-Tag`). Pricing
+(`LANDING_SHOW_PRICING`) and the CTA switch to the app (`LANDING_CTA_MODE=app`, `LANDING_APP_URL`, `LANDING_PARTNER_URL`) are
+launch decisions; each is a rebuild of the web image through the normal deploy.
 
 ## 2. The server (once)
 

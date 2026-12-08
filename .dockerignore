@@ -13,6 +13,9 @@ apps/mobile/android
 apps/mobile/.expo
 infra/data
 playwright-report
+# Landing (LP-01): the generated Vite root and the animatic exports are rebuilt, never copied in.
+apps/landing/.generated
+apps/landing/out
 test-results
 .git
 .claude

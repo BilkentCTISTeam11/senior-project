@@ -1,0 +1,147 @@
+{
+  "common": {
+    "skipLink": "İçeriğe geç",
+    "homeLabel": "Renoda ana sayfa",
+    "langSwitch": "EN",
+    "langSwitchLabel": "English",
+    "headerNav": "Menü",
+    "footerNav": "Diğer sayfalar",
+    "copyright": "© 2026 Renoda",
+    "audience": { "homeowner": "Ev sahipleri", "studio": "İç mimarlar", "vendor": "Satıcılar" },
+    "cta": {
+      "early": "Erken erişim iste",
+      "join": "Erken erişime katıl",
+      "app": "Renoda'yı aç",
+      "call": "Görüşme ayarla",
+      "partner": "Satıcı paneline git"
+    },
+    "mailSubject": {
+      "homeowner": "Erken erişim",
+      "studio": "Studio erken erişim",
+      "vendor": "Satıcı görüşmesi"
+    },
+    "pricing": { "perMonth": "/ay", "vat": "Fiyatlara KDV dahildir." },
+    "shotPending": "Görsel bekleniyor",
+    "vsl": {
+      "label": "Tanıtım videosu",
+      "play": "Videoyu oynat",
+      "pause": "Duraklat",
+      "replay": "Yeniden oynat",
+      "mute": "Sesi kapat",
+      "unmute": "Sesi aç",
+      "fullscreen": "Tam ekran",
+      "exitFullscreen": "Tam ekrandan çık",
+      "seek": "Video konumu",
+      "draft": "Taslak animatik",
+      "pending": "Görsel bekleniyor",
+      "transcript": "Video metni"
+    }
+  },
+  "homeowner": {
+    "title": "Renoda — Almadan önce, evinde gör",
+    "description": "Odanı telefonla tara, ürünleri gerçek ölçüsüyle yerleştir, gündüz ve gece gör.",
+    "h1": "Almadan önce, evinde gör.",
+    "lead": "Tara. Yerleştir. Gündüz ve gece gör.",
+    "watch": "90 sn izle",
+    "light": "Işık",
+    "day": "Gündüz",
+    "night": "Gece",
+    "fitChip": "212 × 92 cm · sığıyor",
+    "videoHeading": "Renoda, 90 saniyede.",
+    "stepsHeading": "Üç adım.",
+    "steps": [
+      { "title": "1 · Tara", "text": "Telefonla tara, kat planın hazır." },
+      { "title": "2 · Yerleştir", "text": "Gerçek ölçü. Sığmazsa söyleriz." },
+      { "title": "3 · Gez ve gör", "text": "İçinde dolaş, gündüz ve gece gör." }
+    ],
+    "beforeAfterHeading": "Boş odadan, hayalindeki eve.",
+    "before": "Önce",
+    "after": "Sonra",
+    "featuresLabel": "Özellikler",
+    "features": [
+      "Tüm ev ve bahçe",
+      "Yapay zekâ ile tasarla",
+      "Gündüz ve gece ışığı",
+      "Modüler kanepe ve dolap"
+    ],
+    "catalogHeading": "Satıcıların ürünleri, tek katalogda.",
+    "pricingHeading": "Planlar",
+    "plans": [
+      { "name": "Plus", "price": "499 TL", "detail": "200 kredi · 20 oda" },
+      { "name": "Pro", "price": "999 TL", "detail": "400 kredi · 60 oda" }
+    ],
+    "finalHeading": "İlk odanı bugün tasarla."
+  },
+  "studio": {
+    "title": "Renoda Studio — Tasarımını müşterine gezdir",
+    "description": "İç mimarlar için plan, 3D, katalog, render ve sunum tek yerde.",
+    "badge": "Studio",
+    "eyebrow": "İç mimarlar için",
+    "h1": "Tasarımını müşterine gezdir.",
+    "lead": "Plan, 3D, katalog, render ve sunum tek yerde.",
+    "watch": "90 sn izle",
+    "toolsLabel": "Araçlar",
+    "tools": ["Tarama", "Kat planı", "3D", "Katalog", "Render", "Sunum"],
+    "bentoHeading": "Tek oda değil, tüm proje.",
+    "tiles": {
+      "S2": "Katlar, dış cephe, bahçe",
+      "S3": "Gündüz ve gece render",
+      "S4": "Özel üretim",
+      "S5": "Müşterin içinde gezsin",
+      "S6": "Gerçek ürünler, gerçek ölçü"
+    },
+    "pricingHeading": "Studio",
+    "plan": {
+      "name": "Studio",
+      "price": "2.499 TL",
+      "detail": "1.500 kredi · 200 oda · tüm modlar"
+    },
+    "finalHeading": "Bir sonraki sunumunu Renoda'da yap."
+  },
+  "vendor": {
+    "title": "Renoda Satıcı — Ürünün, müşterinin odasında",
+    "description": "Ürünlerin müşterinin kendi odasında, gerçek ölçüsüyle görünsün; müşteri tasarımıyla birlikte sana yazsın.",
+    "badge": "Satıcı",
+    "h1": "Ürünün, müşterinin odasında.",
+    "lead": "Web sitesi, reklam bütçesi gerekmez. Müşteri ürününü kendi evinde görür, sana yazar.",
+    "watch": "60 sn izle",
+    "storeTag": "Senin mağazan",
+    "homeTag": "Müşterinin evi",
+    "stepsHeading": "Üç adımda vitrindesin.",
+    "steps": ["1 · Ürününü ekle", "2 · 3B tara", "3 · Müşteri sana yazsın"],
+    "benefitsLabel": "Neden Renoda",
+    "benefits": [
+      { "title": "Yeni kitle", "text": "Mağazana hiç gelmeyecek alıcılar." },
+      { "title": "Emin alıcı", "text": "Müşteri almadan önce sığdığını görür." },
+      { "title": "İç mimarlar", "text": "Projelerine ürünlerini ekleyen profesyoneller." }
+    ],
+    "finalHeading": "Kataloğunu konuşalım.",
+    "finalLead": "Planları ve koşulları birebir görüşmede anlatıyoruz."
+  },
+  "shots": {
+    "H1": "Döşenmiş salon, gündüz ışığı",
+    "H2": "Aynı salon, gece; lambalar yanık",
+    "H3": "Elinde telefonla odayı tarayan kişi; ekranda oluşan kat planı",
+    "H4": "Editörde kanepe sürükleniyor; ölçü etiketi görünür",
+    "H5": "Aynı oda, gece render'ı; lambader yanık",
+    "H6": "Taranmış boş oda, 3D",
+    "H7": "Aynı oda, yapay zekâ ile döşenmiş render",
+    "H8-1": "Satıcı ürünü: kanepe",
+    "H8-2": "Satıcı ürünü: berjer",
+    "H8-3": "Satıcı ürünü: sehpa",
+    "H8-4": "Satıcı ürünü: lambader",
+    "H8-5": "Satıcı ürünü: yemek masası",
+    "H8-6": "Satıcı ürünü: halı",
+    "S1": "İç mimar, müşterisine laptopta villa render'ını gösteriyor",
+    "S2": "Villa: katlar, dış cephe ve bahçe, 3D kuşbakışı",
+    "S3": "Aynı salon: gündüz ve gece yan yana",
+    "S4": "Modüler kanepe yapılandırıcı",
+    "S5": "Gezinti modu, birinci şahıs",
+    "S6": "Çok satıcılı katalog ızgarası",
+    "V1": "Satıcının ürün fotoğrafı, stüdyo çekimi",
+    "V2": "Aynı ürün, müşterinin taranmış odasında render",
+    "V3": "Satıcı paneli: ürün ekleme",
+    "V4": "Telefonla ürünün etrafında dönerek 3B tarama",
+    "V5": "Gelen kutusu: tasarım ekli müşteri mesajı"
+  }
+}

@@ -26,6 +26,16 @@ The web app bundles the variable display font Bricolage Grotesque (`apps/web/src
   the **SIL Open Font License, Version 1.1** (http://scripts.sil.org/OFL; https://openfontlicense.org). The font files are served unmodified
   as packaged by Fontsource. The licence text is the `LICENSE` file of the npm package and must accompany any redistribution of the font.
 
+## Landing site fonts (LP-01)
+
+The public landing pages (`apps/landing`) bundle Bricolage Grotesque (as above) and the variable text font Inter through the npm package
+`@fontsource-variable/inter@5.3.0`, self-hosted with the site (no request to a font host).
+
+- **Inter**: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter), licensed under the **SIL Open Font License, Version 1.1**
+  (https://openfontlicense.org). The font files are served unmodified as packaged by Fontsource. The licence text is the `LICENSE` file of the npm
+  package and must accompany any redistribution of the font.
+- **Landing brand marks** (`apps/landing/public/brand/`): Renoda's own wordmark and icon, from the owner (2026-12-08).
+
 ## Scan-to-editor matcher image embedder (M9-4 P1b)
 
 The matcher (`apps/worker/src/room-match`, the `matcher` compose service) embeds catalogue photos and the crops of a scanned object with the vision
