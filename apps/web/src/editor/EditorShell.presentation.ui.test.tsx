@@ -80,7 +80,18 @@ const CHROME = [
 ];
 const chromeLeft = () => CHROME.filter((selector) => q(selector) !== null);
 
-async function render({ readOnly = false, withPageKeys = true }: { readOnly?: boolean; withPageKeys?: boolean } = {}) {
+async function render({
+  readOnly = false,
+  withPageKeys = true,
+  pageKeysFirst = false,
+}: { readOnly?: boolean; withPageKeys?: boolean; pageKeysFirst?: boolean } = {}) {
+  const installPageKeys = () => {
+    pageKeys = (event: KeyboardEvent) => editorKeydown(event, save);
+    window.addEventListener('keydown', pageKeys);
+  };
+  // In EditorPage the page's keydown effect runs on its first mount, before the shell mounts (it waits for the load): the page
+  // listener comes first. The default here installs it after the shell's; both orders must toggle once.
+  if (withPageKeys && pageKeysFirst) installPageKeys();
   state().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room: guestRoom, scene: guestScene(worldItems()), products: guestProducts, readOnly });
   useEditorStore.setState({ cameraMode: 'ORBIT', sheet: null, aiPhase: 'idle', presenting: false, presentationOptions: { outline: true, sizeLabel: true } });
   host = document.createElement('div');
@@ -97,11 +108,8 @@ async function render({ readOnly = false, withPageKeys = true }: { readOnly?: bo
       </QueryClientProvider>,
     );
   });
-  // What EditorPage installs (after the shell's own effects, as in the page: child effects run first).
-  if (withPageKeys) {
-    pageKeys = (event: KeyboardEvent) => editorKeydown(event, save);
-    window.addEventListener('keydown', pageKeys);
-  }
+  // What EditorPage installs (`editorKeydown`).
+  if (withPageKeys && !pageKeysFirst) installPageKeys();
 }
 
 beforeEach(() => {
@@ -288,11 +296,15 @@ describe('S1-02: the read-only viewer', () => {
     expect(menuItem('Seçim çerçevesi')).toBeNull();
   });
 
-  it('a read-only editor page has both listeners: one P toggles once', async () => {
-    await render({ readOnly: true, withPageKeys: true });
+  it.each([false, true])('a read-only editor page has both listeners: one P toggles once (page listener first: %s)', async (pageKeysFirst) => {
+    await render({ readOnly: true, withPageKeys: true, pageKeysFirst });
     key({ key: 'p' });
     expect(state().presenting).toBe(true);
     key({ key: 'p' });
+    expect(state().presenting).toBe(false);
+    key({ key: 'p' });
+    expect(state().presenting).toBe(true);
+    key({ key: 'Escape' });
     expect(state().presenting).toBe(false);
     key({ key: 'Escape' });
     expect(state().presenting).toBe(false);

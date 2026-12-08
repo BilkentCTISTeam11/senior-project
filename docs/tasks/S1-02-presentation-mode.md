@@ -136,34 +136,51 @@ Branch `s1-02-presentation` (from 068113615), web only, no API / schema change. 
 
 ### Decisions beyond the letter of §3 (found by the `renderExclude` sweep)
 
+- **Needs the owner's confirmation:** a scanned object without a model is drawn as a translucent stand-in box (`proxy-box`).
+  Presentation mode hides it, as the render does, so such an object disappears from the frame (visible room content). This is
+  the one place the mode removes content; it is a one-line gate in `CapturedObjectsMesh.tsx` (`CapturedBox`) if it should stay.
 - Shell outlines (wall / floor / ceiling / opening / structure): hover outline never; the selected element's outline follows
   "Seçim çerçevesi" (it is the same selection outline as an item's).
 - Captured (scanned) object: its selection `Edges` follow "Seçim çerçevesi"; the translucent stand-in box (`proxy-box`, a scan
   without a model) is hidden, like in the render.
 - Door swing arc (`door-arc`): hidden (it shows for the selected / hovered / active door only).
+- A draft door / window left from the openings sheet (closing the sheet does not cancel it): its emerald "placing" outline is
+  hidden; the draft itself stays (the wall already has its hole). Cancelling it on entry would change the room, not view state.
 - Not hidden, by design (test policy `content` / `colourless`): `sky-card` (the sky through a skylight is part of the picture),
   `leaving` (a finish's fade-out after an undo), `shadow-caster` and `pick-box` (no colour write: they change no pixel).
-- Viewer: the two switches are not offered in a read-only Kamera menu (they would do nothing, P4).
+- Viewer: the two switches are not offered in a read-only Kamera menu (they would do nothing, P4). A viewer's Ctrl/Cmd+S in the
+  mode is ignored by the mode and so still opens the browser's own dialog, as it does outside the mode (a viewer has no save).
+- The exit button blurs itself after a pointer reveal (a focused button could turn `:focus-visible` on a later key press and pin
+  itself on screen).
+
+### Other edits
+
+- `three/surfacePickGuards.test.tsx`: `SunHandle({ room, scene })!` — the component now returns null in the mode, so its return
+  type includes null.
+- This spec's Status line.
 
 ### Tests
 
 - `editor.presentation.store.test.ts` (17): every refusal, what entry closes (incl. the catalogue opened from the guest list
   closing to nothing), selection kept, not dirty / no undo entry, viewer, options survive exit/enter, load / plan / tour / AI leave.
-- `EditorShell.presentation.ui.test.tsx` (11): no chrome and only the exit button in the DOM, runtime stays mounted, Esc / `P`
+- `EditorShell.presentation.ui.test.tsx` (12): no chrome and only the exit button in the DOM, runtime stays mounted, Esc / `P`
   leave and restore, `P` in a text field types, Esc during a drag cancels only the drag, undo / redo / save work and other keys are
   ignored, fake-timer fade + reveal-then-exit, keyboard press exits at once, menu entry + switches + disabled reason in the plan,
-  viewer Esc / `P`, read-only page with both listeners toggles once.
-- `render/presentation.canvas.test.tsx` (5), full live scene (LV-8i kit): an exhaustive `Record<RenderExcludeReason, policy>`;
+  viewer Esc / `P`, read-only page with both listeners toggles once in either registration order (in EditorPage the page's
+  listener is installed first, the shell mounts after the load).
+- `render/presentation.canvas.test.tsx` (6), full live scene (LV-8i kit): an exhaustive `Record<RenderExcludeReason, policy>`;
   with the mode on, every visible (ancestors visible, material visible + colorWrite + opacity > 0, or an `Html` label) object
   inside an excluded subtree is the selected item's outline / W/D/H label, the selected scanned object's or door's outline, with its
-  switch on; a control run without the mode finds the sun handle, spacing, door arc, height handle, proxy box and hover outline.
+  switch on; a control run without the mode finds the sun handle, spacing, door arc, height handle, proxy box and hover outline;
+  a draft window keeps its frame and loses its outline (control: the outline is there outside the mode).
   Not mounted by the kit (so gated and covered elsewhere): KitchenGhost / KitchenTargetChips / area-edit handles (Viewport gates),
   placement hint line and ceiling hole preview (need a drag; one-line component gates).
 - `e2e/presentation-mode.spec.ts` + `playwright.presentation.config.ts` (port 5352, desktop 1440×900 DPR 1 and Pixel 7,
   mocked API, reload retry), in `testIgnore` of `playwright.config.ts`. Desktop: menu entry, no chrome by test id / role (only one
   button left), exit button visible then opacity 0, `elementsFromPoint` on a 16×12 grid hits only the canvas (or the exit button),
-  a toast raised meanwhile never shows, H4: click selects a chair (projected from the camera probe), drag (store `dragging`) with
-  W/D/H labels visible and no toolbar, outline red pixels present and gone with the switch off, Escape restores the chrome and the
+  a toast raised meanwhile is dropped from the toast store at once and never shows, H4: click selects a chair (projected from the
+  camera probe), drag (store `dragging`) with W/D/H labels visible and no toolbar, outline red pixels present mid-drag and after
+  the drop, and gone with the switch off, Escape restores the chrome and the
   item toolbar, `P` enters and leaves. Phone: menu entry, no chrome, grid check, 44 px bottom-left, first tap reveals, then after
   the fade a tap reveals and the next leaves.
 
@@ -171,9 +188,10 @@ Branch `s1-02-presentation` (from 068113615), web only, no API / schema change. 
 
 - `pnpm --filter @keyif/web typecheck`: pass (exit 0).
 - `npx eslint apps/web --max-warnings 0`: pass (exit 0).
-- `npx vitest run src/editor src/i18n` (apps/web): 407 files passed, 1 skipped; 5014 tests passed, 3 skipped (two full runs, both
-  green). The three new files alone: 33/33.
-- `pnpm exec playwright test -c playwright.presentation.config.ts`: 2 passed (desktop 27 s, mobile 18 s), 2 skipped (each test
-  is project-specific). Earlier runs failed on timing only, fixed in the spec: a locator `tap()` took ~1 s on the loaded box, so
+- `npx vitest run src/editor src/i18n` (apps/web): 407 files passed, 1 skipped; 5016 tests passed, 3 skipped (final run; two
+  earlier full runs were green too, 5014 before the review follow-ups). The three new files alone: 35/35.
+- `pnpm exec playwright test -c playwright.presentation.config.ts`: 2 passed (desktop 28 s, mobile 22 s), 2 skipped (each test
+  is project-specific); green before and after the review follow-ups (one run each). Earlier runs failed on timing only, fixed
+  in the spec: a locator `tap()` took ~1 s on the loaded box, so
   the second tap landed after the 2 s re-fade (now raw touchscreen taps after waiting for the fade); the hover sweep that found the
   chair was too slow (now a camera projection plus a small confirm sweep).

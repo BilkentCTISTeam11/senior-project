@@ -223,7 +223,10 @@ test.describe('presentation mode', () => {
     await expect.poll(() => exitOpacity(page), { timeout: 5_000 }).toBe('0');
     await gridHitsOnlyCanvas(page);
     // A toast raised meanwhile is dropped (never shown, not shown on exit either).
-    await inModule(page, '/src/components/ui/Toast.tsx', 'showToast', 'store("S1-02 test toast")');
+    // (Checked in the toast store at once: its own 1.8 s timer would clear it anyway.)
+    expect(
+      await inModule<number, void>(page, '/src/components/ui/Toast.tsx', 'useToastStore', 'store.getState().show("S1-02 test toast"); return store.getState().toasts.length'),
+    ).toBe(0);
     await expect(page.getByText('S1-02 test toast')).toHaveCount(0);
 
     // H4: select a chair (a canvas click still selects), drag it: outline and W/D/H label visible, no toolbar.
@@ -251,7 +254,8 @@ test.describe('presentation mode', () => {
     await page.mouse.move(5, 5);
     await page.waitForTimeout(300);
     const withOutline = await outlinePixels(page);
-    expect(Math.max(outlined, withOutline)).toBeGreaterThan(50);
+    expect(outlined).toBeGreaterThan(50); // mid-drag (the H4 frame)
+    expect(withOutline).toBeGreaterThan(50);
     await inStore(page, "store.getState().setPresentationOption('outline', false); store.getState().setPresentationOption('sizeLabel', false)");
     await page.waitForTimeout(300);
     expect(await outlinePixels(page)).toBeLessThan(withOutline / 4);

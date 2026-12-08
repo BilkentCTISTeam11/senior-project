@@ -52,6 +52,8 @@ export function PresentationExit() {
     // A pointer tap on the transparent button only shows it; Enter / Space (detail 0) leaves at once.
     if (!revealed && event.detail !== 0) {
       reveal();
+      // A clicked button keeps focus; a later key press could make that `:focus-visible` and pin the button on screen.
+      event.currentTarget.blur();
       return;
     }
     useEditorStore.getState().exitPresentation();

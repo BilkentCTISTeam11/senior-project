@@ -21,8 +21,10 @@ import { CAPTURED_GROUP_PREFIX, PLACED_ITEM_PREFIX, type RenderExcludeReason } f
  * - `switch`: allowed only as the selection outline (P4 "Seçim çerçevesi") of the selected item / scanned object / shell element, or
  *   as the selected item's W/D/H label (P4 "Ölçü etiketi", its lines are `line` under the `label` group), each with its switch on.
  * - `chrome`: never.
- * Not mounted by the kit (see its header): KitchenGhost, KitchenTargetChips, area-edit handles (gated in `Viewport.tsx`), the draft
- * opening, the placement hint line and the ceiling hole preview (need a drag; gated in their components).
+ * A drawn object whose only tags are colourless ones is content inside a hit box (the draft door / window's frame inside its pick
+ * box: the wall has its hole, so the draft stays in the frame; only its "placing" outline goes).
+ * Not mounted by the kit (see its header): KitchenGhost, KitchenTargetChips, area-edit handles (gated in `Viewport.tsx`), the
+ * placement hint line and the ceiling hole preview (need a drag; one-line gates in their components).
  */
 const POLICY: Record<RenderExcludeReason, 'colourless' | 'content' | 'switch' | 'chrome'> = {
   'shadow-caster': 'colourless',
@@ -84,6 +86,7 @@ function findings(scene: Object3D): Finding[] {
     const openingOutline = named('opening-outline-');
     // A drawn child of a colourless parent (the captured selection edges sit in the pick box) is judged by its own tags.
     const tags = reasons.filter((r) => POLICY[r] !== 'colourless');
+    if (tags.length === 0) return;
     const onlySwitch = tags.length > 0 && tags.every((r) => POLICY[r] === 'switch');
     let allowed: Finding['allowed'] = null;
     if (onlySwitch && item !== undefined && item === s.selectedId) {
@@ -110,9 +113,10 @@ function violations(scene: Object3D): string[] {
     .map(describeFinding);
 }
 
-const mount = (presentationOptions: { outline: boolean; sizeLabel: boolean }, presenting = true) =>
+const mount = (presentationOptions: { outline: boolean; sizeLabel: boolean }, presenting = true, draftOpeningId?: string) =>
   mountLiveScene({
     selectedId: 'pendant-1',
+    ...(draftOpeningId ? { draftOpeningId } : {}),
     store: {
       presenting,
       presentationOptions,
@@ -166,5 +170,15 @@ describe('S1-02: presentation mode in the live scene', () => {
     });
     expect(colourless.length).toBeGreaterThan(10);
     for (const o of colourless) expect(drawsColour(o), o.name).toBe(false);
+  });
+
+  it('a draft door / window left from the openings sheet keeps its frame but not its "placing" outline', async () => {
+    const draftOutlines = (scene: Object3D) => findings(scene).filter((f) => f.reasons.includes('pick-box') && f.reasons.includes('outline'));
+    live = await mount({ outline: true, sizeLabel: true }, false, 'window-1');
+    expect(draftOutlines(live.scene).length).toBeGreaterThan(0);
+    await live.unmount();
+    live = await mount({ outline: true, sizeLabel: true }, true, 'window-1');
+    expect(draftOutlines(live.scene)).toEqual([]);
+    expect(violations(live.scene)).toEqual([]);
   });
 });
