@@ -7,14 +7,14 @@ convention.
 
 Everything in this bundle:
 
-| Path | What |
-| --- | --- |
-| `LP-01-landing-and-vsl-handoff.md` | this file |
-| `design/Main.dc.html` | Homeowner page (TR) — visual reference |
-| `design/Studio.dc.html` | Interior designer page (TR) — visual reference |
-| `design/Satici.dc.html` | Vendor page (TR) — visual reference |
-| `design/Cekim.dc.html` | Shot list: every image slot, its ID, size and framing |
-| `brand/renoda-wordmark.svg`, `brand/renoda-wordmark-light.svg`, `brand/renoda-icon.svg` | Logo files (from the owner's Drive) |
+| Path                                                                                    | What                                                  |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `LP-01-landing-and-vsl-handoff.md`                                                      | this file                                             |
+| `design/Main.dc.html`                                                                   | Homeowner page (TR) — visual reference                |
+| `design/Studio.dc.html`                                                                 | Interior designer page (TR) — visual reference        |
+| `design/Satici.dc.html`                                                                 | Vendor page (TR) — visual reference                   |
+| `design/Cekim.dc.html`                                                                  | Shot list: every image slot, its ID, size and framing |
+| `brand/renoda-wordmark.svg`, `brand/renoda-wordmark-light.svg`, `brand/renoda-icon.svg` | Logo files (from the owner's Drive)                   |
 
 The `.dc.html` files are Claude Design artboards. They use a small runtime (`<x-dc>`, `{{holes}}`, `<sc-if>`), so do not
 ship them: read them for layout, spacing, copy and tokens, and rebuild the pages as plain static HTML. `/_blob/…`
@@ -24,18 +24,18 @@ image URLs in them are the logo files above.
 
 ## 0. Decisions already taken (do not change)
 
-| # | Decision | Source |
-| --- | --- | --- |
-| D1 | Three separate landing pages, one per audience: homeowner, interior designer ("Studio"), vendor. Each has its own VSL. | owner, 2026-12-07 |
-| D2 | TR and EN. TR is the default. | owner |
-| D3 | Little text, image-led. The design canvas is the reference. | owner |
-| D4 | No competitor or vendor brand names anywhere. | owner |
-| D5 | In-app purchase is **not** open: never say "satın al / buy". Buyers message vendors. | owner |
-| D6 | Photoreal render runs on desktop only. Baked-light walkthrough is planned, **not** shipped: do not claim it. | owner |
-| D7 | User prices are fixed TL list prices, VAT included: Plus **499 TL**, Pro **999 TL**, Studio **2.499 TL** per month. Credits: Plus 200, Pro 400, Studio 1.500. | owner + `gelir-modeli.md` |
-| D8 | Prices and the word "ücretsiz/free" stay **out** of public content until the company is incorporated and paid plans open (revenue model, "Bot'lar için"). Pricing blocks are built but hidden behind a build flag. | `gelir-modeli.md` |
-| D9 | Vendor prices are never shown on the site; they are given one-to-one. | `gelir-modeli.md` |
-| D10 | No analytics until launch; cookieless after (subdomains plan D8). | `docs/architecture/subdomains-partner-admin.md` |
+| #   | Decision                                                                                                                                                                                                           | Source                                          |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| D1  | Three separate landing pages, one per audience: homeowner, interior designer ("Studio"), vendor. Each has its own VSL.                                                                                             | owner, 2026-12-07                               |
+| D2  | TR and EN. TR is the default.                                                                                                                                                                                      | owner                                           |
+| D3  | Little text, image-led. The design canvas is the reference.                                                                                                                                                        | owner                                           |
+| D4  | No competitor or vendor brand names anywhere.                                                                                                                                                                      | owner                                           |
+| D5  | In-app purchase is **not** open: never say "satın al / buy". Buyers message vendors.                                                                                                                               | owner                                           |
+| D6  | Photoreal render runs on desktop only. Baked-light walkthrough is planned, **not** shipped: do not claim it.                                                                                                       | owner                                           |
+| D7  | User prices are fixed TL list prices, VAT included: Plus **499 TL**, Pro **999 TL**, Studio **2.499 TL** per month. Credits: Plus 200, Pro 400, Studio 1.500.                                                      | owner + `gelir-modeli.md`                       |
+| D8  | Prices and the word "ücretsiz/free" stay **out** of public content until the company is incorporated and paid plans open (revenue model, "Bot'lar için"). Pricing blocks are built but hidden behind a build flag. | `gelir-modeli.md`                               |
+| D9  | Vendor prices are never shown on the site; they are given one-to-one.                                                                                                                                              | `gelir-modeli.md`                               |
+| D10 | No analytics until launch; cookieless after (subdomains plan D8).                                                                                                                                                  | `docs/architecture/subdomains-partner-admin.md` |
 
 ## 1. The problem with today's domain (read before building)
 
@@ -91,11 +91,11 @@ S4, S5, S6) → [Studio pricing, hidden] → final CTA.
 
 ### 2.4 Flags (build-time, documented in `apps/landing/README.md`)
 
-| Flag | Default | Effect |
-| --- | --- | --- |
-| `LANDING_SHOW_PRICING` | `false` | renders the pricing blocks (homeowner, Studio) |
-| `LANDING_CTA_MODE` | `early-access` | `app` points CTAs at `APP_URL` / `PARTNER_URL` |
-| `LANDING_INDEXING` | `false` | `false` → `<meta name="robots" content="noindex">` + disallow-all robots.txt |
+| Flag                   | Default        | Effect                                                                       |
+| ---------------------- | -------------- | ---------------------------------------------------------------------------- |
+| `LANDING_SHOW_PRICING` | `false`        | renders the pricing blocks (homeowner, Studio)                               |
+| `LANDING_CTA_MODE`     | `early-access` | `app` points CTAs at `APP_URL` / `PARTNER_URL`                               |
+| `LANDING_INDEXING`     | `false`        | `false` → `<meta name="robots" content="noindex">` + disallow-all robots.txt |
 
 ### 2.5 Quality bar
 
@@ -119,8 +119,14 @@ the owner can judge pacing and copy. When the real MP4 lands, the same slot play
   "durationSec": 62,
   "voiceover": "vsl/homeowner.tr.mp3",
   "scenes": [
-    { "id": "s1", "start": 0, "end": 6, "visual": { "kind": "shot", "ref": "H3", "move": "push-in" },
-      "caption": "Bu kanepe salonuna sığar mı?", "vo": "Bu kanepe salonuna sığar mı? Akşam ışığında nasıl görünür?" }
+    {
+      "id": "s1",
+      "start": 0,
+      "end": 6,
+      "visual": { "kind": "shot", "ref": "H3", "move": "push-in" },
+      "caption": "Bu kanepe salonuna sığar mı?",
+      "vo": "Bu kanepe salonuna sığar mı? Akşam ışığında nasıl görünür?"
+    }
   ]
 }
 ```
@@ -148,37 +154,37 @@ never presented as app output.
 
 **Homeowner (~60 s)**
 
-| t | VO | Visual |
-| --- | --- | --- |
-| 0–6 | Bu kanepe salonuna sığar mı? Akşam ışığında nasıl görünür? | Person measuring an empty room (lifestyle) |
-| 6–14 | Mağaza mağaza geziyorsun. Ölçüyü tahmin ediyorsun. Sonra eve yanlış ürün geliyor. | Store aisles; sofa stuck in a doorway (lifestyle) |
-| 14–17 | Renoda'yla tahmin bitti. | Title: wordmark |
-| 17–27 | Telefonunla odanı tara. Kat planın ve 3D modelin hazır. | Screen: scan → floor plan (H3) |
-| 27–37 | Farklı satıcıların ürünlerini gerçek ölçüsüyle yerleştir. Sığmazsa söyleriz. | Screen: drag sofa, size chip, warning (H4) |
-| 37–49 | Ne istediğini anlat, yapay zekâ odanı kursun. Sonra içinde gez; gündüz ve gece gör. | Screen: assistant → walkthrough → H1 → H2 |
-| 49–55 | Beğendiğin ürün için satıcıya tasarımınla birlikte yaz. | Screen: message with design attached |
-| 55–62 | Renoda. Almadan önce, evinde gör. | End card + CTA text (early access) |
+| t     | VO                                                                                  | Visual                                            |
+| ----- | ----------------------------------------------------------------------------------- | ------------------------------------------------- |
+| 0–6   | Bu kanepe salonuna sığar mı? Akşam ışığında nasıl görünür?                          | Person measuring an empty room (lifestyle)        |
+| 6–14  | Mağaza mağaza geziyorsun. Ölçüyü tahmin ediyorsun. Sonra eve yanlış ürün geliyor.   | Store aisles; sofa stuck in a doorway (lifestyle) |
+| 14–17 | Renoda'yla tahmin bitti.                                                            | Title: wordmark                                   |
+| 17–27 | Telefonunla odanı tara. Kat planın ve 3D modelin hazır.                             | Screen: scan → floor plan (H3)                    |
+| 27–37 | Farklı satıcıların ürünlerini gerçek ölçüsüyle yerleştir. Sığmazsa söyleriz.        | Screen: drag sofa, size chip, warning (H4)        |
+| 37–49 | Ne istediğini anlat, yapay zekâ odanı kursun. Sonra içinde gez; gündüz ve gece gör. | Screen: assistant → walkthrough → H1 → H2         |
+| 49–55 | Beğendiğin ürün için satıcıya tasarımınla birlikte yaz.                             | Screen: message with design attached              |
+| 55–62 | Renoda. Almadan önce, evinde gör.                                                   | End card + CTA text (early access)                |
 
 **Studio (~60 s)**
 
-| t | VO | Visual |
-| --- | --- | --- |
-| 0–6 | Müşterin planı anlamıyor. Render'ı bekliyor. | Designer and client at a table (lifestyle, faces not shown) |
-| 6–18 | Evi tara: katlar, dış cephe, bahçe. Tek oda değil, tüm proje. | Screen: villa scan → S2 |
-| 18–30 | Farklı satıcıların ürünlerini ve özel üretim modülleri gerçek ölçüsüyle yerleştir. | Screen: catalog → configurator (S4) |
-| 30–44 | Gündüz ve gece render al. Müşterin evin içinde gezsin. | Render: S3 split → S5 walkthrough |
-| 44–52 | Plan, 3D, katalog, render ve sunum tek yerde. | Tools strip as a title |
-| 52–60 | Bir sonraki sunumunu Renoda'da yap. | End card |
+| t     | VO                                                                                 | Visual                                                      |
+| ----- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| 0–6   | Müşterin planı anlamıyor. Render'ı bekliyor.                                       | Designer and client at a table (lifestyle, faces not shown) |
+| 6–18  | Evi tara: katlar, dış cephe, bahçe. Tek oda değil, tüm proje.                      | Screen: villa scan → S2                                     |
+| 18–30 | Farklı satıcıların ürünlerini ve özel üretim modülleri gerçek ölçüsüyle yerleştir. | Screen: catalog → configurator (S4)                         |
+| 30–44 | Gündüz ve gece render al. Müşterin evin içinde gezsin.                             | Render: S3 split → S5 walkthrough                           |
+| 44–52 | Plan, 3D, katalog, render ve sunum tek yerde.                                      | Tools strip as a title                                      |
+| 52–60 | Bir sonraki sunumunu Renoda'da yap.                                                | End card                                                    |
 
 **Vendor (~50 s, no prices, no plan names)**
 
-| t | VO | Visual |
-| --- | --- | --- |
-| 0–6 | Ürünlerin iyi. Ama onları sadece mağazana gelenler görüyor. | Vendor in a showroom (lifestyle) |
-| 6–16 | Renoda'da ürünün, müşterinin kendi odasında, gerçek ölçüsüyle görünür. | V1 → V2 |
-| 16–28 | Ürününü ekle, telefonla etrafında dönerek 3B tara. | Screen: V3, then V4 |
-| 28–40 | Müşteri ürününü odasına yerleştirir ve tasarımıyla birlikte sana yazar. | Screen: V5 inbox |
-| 40–50 | Kataloğunu konuşalım. | End card: "Görüşme ayarla" |
+| t     | VO                                                                      | Visual                           |
+| ----- | ----------------------------------------------------------------------- | -------------------------------- |
+| 0–6   | Ürünlerin iyi. Ama onları sadece mağazana gelenler görüyor.             | Vendor in a showroom (lifestyle) |
+| 6–16  | Renoda'da ürünün, müşterinin kendi odasında, gerçek ölçüsüyle görünür.  | V1 → V2                          |
+| 16–28 | Ürününü ekle, telefonla etrafında dönerek 3B tara.                      | Screen: V3, then V4              |
+| 28–40 | Müşteri ürününü odasına yerleştirir ve tasarımıyla birlikte sana yazar. | Screen: V5 inbox                 |
+| 40–50 | Kataloğunu konuşalım.                                                   | End card: "Görüşme ayarla"       |
 
 ## 4. Part C — serving the landing host
 
@@ -254,7 +260,6 @@ touched, so no backup is needed for this change, but follow the deploy doc.
 - Logo session (S2) may change the brand files; this site uses the files in `brand/` and does not depend on the app's
   logo component.
 
-
 ## 9. Environment (home server, parallel sessions)
 
 Run on the owner's home server over Tailscale. Start this session in its own worktree:
@@ -262,14 +267,15 @@ Run on the owner's home server over Tailscale. Start this session in its own wor
 `origin/main` inside it. Install dependencies in the worktree (`pnpm install`); copy `.env` from the main checkout and
 change only the values below.
 
-| | |
-| --- | --- |
-| Worktree | `.claude/worktrees/s3` |
-| Branch | `feature/s3-landing` |
-| Landing dev port | `5303` |
-| Database / Redis / bucket | none (static site) |
+|                           |                        |
+| ------------------------- | ---------------------- |
+| Worktree                  | `.claude/worktrees/s3` |
+| Branch                    | `feature/s3-landing`   |
+| Landing dev port          | `5303`                 |
+| Database / Redis / bucket | none (static site)     |
 
 Rules for this machine:
+
 - The **live stack (renoda.app) runs on this server**. Never run, stop, rebuild or `down` anything from
   `infra/docker-compose.prod.yml` / `docker-compose.tunnel.yml`, never touch its containers, volumes or database, and
   never run `infra/deploy.sh`. Dev and e2e only against the names in the table.

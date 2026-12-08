@@ -53,6 +53,21 @@ function notFoundPage(): string {
   );
 }
 
+/** Font files served from /fonts/ under fixed names (preloaded by every page; see src/styles/site.css). */
+export const FONT_FILES = [
+  ['@fontsource-variable/inter', 'inter-latin-wght-normal.woff2'],
+  ['@fontsource-variable/inter', 'inter-latin-ext-wght-normal.woff2'],
+  ['@fontsource-variable/bricolage-grotesque', 'bricolage-grotesque-latin-opsz-normal.woff2'],
+  ['@fontsource-variable/bricolage-grotesque', 'bricolage-grotesque-latin-ext-opsz-normal.woff2'],
+] as const;
+
+async function copyFonts(pkgDir: string, publicDir: string): Promise<void> {
+  await mkdir(join(publicDir, 'fonts'), { recursive: true });
+  for (const [pkg, file] of FONT_FILES) {
+    await cp(join(pkgDir, 'node_modules', pkg, 'files', file), join(publicDir, 'fonts', file));
+  }
+}
+
 export async function renderSite(opts: RenderOptions): Promise<RenderResult> {
   const { pkgDir, outDir, flags } = opts;
   const publicDir = join(outDir, 'public');
@@ -69,6 +84,7 @@ export async function renderSite(opts: RenderOptions): Promise<RenderResult> {
       return !rel.endsWith('README.md');
     },
   });
+  await copyFonts(pkgDir, publicDir);
   const shots = await deriveShots({
     shotsDir: shotsSrc,
     outDir: publicDir,

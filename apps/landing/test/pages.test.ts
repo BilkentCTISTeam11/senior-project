@@ -114,6 +114,28 @@ describe('pages without any shot', () => {
     }
   });
 
+  it('preload the fonts the first screen needs and ship them under /fonts/', async () => {
+    const { readdir } = await import('node:fs/promises');
+    const fonts = await readdir(join(r.dir, 'public', 'fonts'));
+    expect(fonts.sort()).toEqual([
+      'bricolage-grotesque-latin-ext-opsz-normal.woff2',
+      'bricolage-grotesque-latin-opsz-normal.woff2',
+      'inter-latin-ext-wght-normal.woff2',
+      'inter-latin-wght-normal.woff2',
+    ]);
+    const preloads = (html: string) =>
+      [
+        ...html.matchAll(
+          /<link rel="preload" href="\/fonts\/([^"]+)" as="font" type="font\/woff2" crossorigin>/g,
+        ),
+      ].map((m) => m[1]);
+    expect(preloads(r.files.get('index.html')!)).toHaveLength(4);
+    expect(preloads(r.files.get('en/index.html')!)).toEqual([
+      'inter-latin-wght-normal.woff2',
+      'bricolage-grotesque-latin-opsz-normal.woff2',
+    ]);
+  });
+
   it('write a 404 page', () => {
     expect(r.files.get('404.html')).toContain('Sayfa bulunamadı');
   });
@@ -130,6 +152,7 @@ describe('pages with delivered files', () => {
     // A copy of the package with fixture shots, a voice-over, a screen clip and one real MP4.
     pkg = await tempDir('pkg');
     await symlink(join(PKG_DIR, 'src'), join(pkg, 'src'));
+    await symlink(join(PKG_DIR, 'node_modules'), join(pkg, 'node_modules'));
     await cp(join(PKG_DIR, 'public'), join(pkg, 'public'), { recursive: true });
     const img = (w: number, h: number) =>
       sharp({ create: { width: w, height: h, channels: 3, background: '#a08060' } }).jpeg();

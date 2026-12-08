@@ -78,7 +78,4 @@ build time (no gaps or overlaps, known shot IDs, kinds and moves). Visual kinds:
 - Voice-over comes from ElevenLabs or the owner's own voice, depending on the page. Drop the export at the script's
   `voiceover` path.
 - Brand colours: icon `#2F5D46` (the handoff value; the Drive file had `#47664a`), wordmark `#3B2A20`.
-
-## Open for the owner
-
-- EN copy is a translation of the TR design copy, not yet reviewed.
+- EN copy (a translation of the TR design copy) approved by the owner.

@@ -85,6 +85,17 @@ function head(ctx: PageContext): string {
     `<meta${attrs({ name: 'twitter:title', content: meta.title })}>`,
     `<meta${attrs({ name: 'twitter:description', content: meta.description })}>`,
     og ? `<meta${attrs({ name: 'twitter:image', content: og })}>` : '',
+    // Preload the fonts the first screen needs; Turkish pages also need the latin-ext subset (ş, ğ, İ).
+    ...[
+      'inter-latin-wght-normal.woff2',
+      'bricolage-grotesque-latin-opsz-normal.woff2',
+      ...(lang === 'tr'
+        ? ['inter-latin-ext-wght-normal.woff2', 'bricolage-grotesque-latin-ext-opsz-normal.woff2']
+        : []),
+    ].map(
+      (f) =>
+        `<link${attrs({ rel: 'preload', href: `/fonts/${f}`, as: 'font', type: 'font/woff2', crossorigin: true })}>`,
+    ),
     '<link rel="stylesheet" href="/_src/styles/site.css">',
     '<script type="module" src="/_src/main.ts"></script>',
   ]

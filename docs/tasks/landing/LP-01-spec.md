@@ -353,3 +353,4 @@ host-matched rule in `:80`, a separate change.
 2. The walkthrough copy means the shipped walkthrough. The baked-light walkthrough is the next increment.
 3. Voice-over: ElevenLabs or the owner, depending on the context.
 4. Icon colour: the handoff's `#2F5D46` is correct; `public/brand/renoda-icon.svg` was changed from the Drive file's `#47664a`.
+5. EN copy approved. Lighthouse, push, PR and deploy authorised (2026-12-08).
