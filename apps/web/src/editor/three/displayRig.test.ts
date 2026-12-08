@@ -12,6 +12,7 @@ import {
   displayBase,
   displayBaseLights,
   displayShadowMapSize,
+  keyDirection,
   keyElevation,
   keyLight,
 } from './displayRig';
@@ -43,7 +44,7 @@ function wallIrradiance(mode: 'SUN' | 'MOON', key: { intensity: number; directio
   const dot = Math.max(0, normal[0] * key.direction[0]! + normal[1] * key.direction[1]! + normal[2] * key.direction[2]!);
   return ambient + hemi + key.intensity * dot;
 }
-const exterior = (azimuth: number, elevation: number, intensity = 1) => ({ azimuth, elevation, intensity, color: '#ffffff' });
+const exterior = (azimuth: number, elevation: number, intensity = 1, mode: 'SUN' | 'MOON' = 'SUN') => ({ azimuth, elevation, intensity, color: '#ffffff', mode });
 /** The four walls of a rectangular room, as normals facing into the room (the key shines on the one facing it). */
 const WALLS: [number, number, number][] = [
   [1, 0, 0],
@@ -97,7 +98,10 @@ describe('key light', () => {
     expect(keyLight(exterior(0, 45, 1)).intensity).toBeCloseTo(0.3);
     expect(keyLight(exterior(0, 45, 3)).intensity).toBe(KEY_MAX);
     expect(KEY_MAX).toBeLessThanOrEqual(0.8);
-    expect(keyLight(exterior(0, 45, 0.1)).intensity).toBeCloseTo(0.03); // the moon preset
+    expect(keyLight(exterior(0, 45, 0.1, 'MOON')).intensity).toBeCloseTo(0.03); // the moon preset
+    // The cap follows the base: half at night.
+    expect(keyLight(exterior(0, 45, 3, 'MOON')).intensity).toBeCloseTo(KEY_MAX / 2);
+    expect(keyDirection({ azimuth: 90, elevation: 10 })).toEqual(keyLight(exterior(90, 10)).direction);
     expect(keyLight({ ...exterior(0, 45), color: '#123456' }).color).toBe('#123456');
   });
 });
@@ -107,7 +111,7 @@ describe('irradiance budget (spec §3: walls 175-225 day, 90-150 night; ceiling 
     const out: { walls: number[]; ceiling: number }[] = [];
     for (let az = 0; az < 360; az += 15)
       for (let el = 5; el <= 90; el += 5) {
-        const key = keyLight(exterior(az, el, intensity));
+        const key = keyLight(exterior(az, el, intensity, mode));
         const walls = WALLS.map((n) => screen(wallIrradiance(mode, key, n)));
         out.push({ walls, ceiling: screen(wallIrradiance(mode, key, CEILING)) });
       }
@@ -128,14 +132,15 @@ describe('irradiance budget (spec §3: walls 175-225 day, 90-150 night; ceiling 
     }
   });
 
-  it('night (moon preset 0.1): walls 90-150, ceiling within 15', () => {
-    for (const { walls, ceiling } of sweep('MOON', 0.1)) {
+  it('night (moon preset 0.1, and the moon slider at 1 and 3): walls 90-150, spread ≤ 20, ceiling within 15 of the wall mean', () => {
+    for (const { walls, ceiling } of [...sweep('MOON', 0.1), ...sweep('MOON', 1), ...sweep('MOON', 3)]) {
       for (const w of walls) {
         expect(w).toBeGreaterThanOrEqual(90);
         expect(w).toBeLessThanOrEqual(150);
       }
       expect(Math.max(...walls) - Math.min(...walls)).toBeLessThanOrEqual(20);
-      expect(Math.abs(ceiling - walls[0]!)).toBeLessThanOrEqual(15);
+      const mean = walls.reduce((a, b) => a + b, 0) / walls.length;
+      expect(Math.abs(ceiling - mean)).toBeLessThanOrEqual(15);
     }
   });
 

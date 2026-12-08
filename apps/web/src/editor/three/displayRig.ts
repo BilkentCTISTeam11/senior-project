@@ -90,17 +90,27 @@ export function keyElevation(elevation: number): number {
 }
 
 /**
- * The directional key: the exterior's azimuth and colour, the clamped elevation, and the user's exterior intensity times
- * `KEY_PER_EXTERIOR`, capped at `KEY_MAX` (the default day 1 gives 0.3; the moon preset's 0.1 gives 0.03).
+ * The key's direction from the room toward the light: the exterior's azimuth at the clamped elevation. The sun handle is drawn here
+ * too, so dragging it shows what the key does; the stored exterior keeps the real angles (the render and the bake use the real sun).
  */
-export function keyLight(exterior: Pick<ResolvedExterior, 'azimuth' | 'elevation' | 'intensity' | 'color'>): {
+export function keyDirection(exterior: Pick<ResolvedExterior, 'azimuth' | 'elevation'>): [number, number, number] {
+  return sunVector(exterior.azimuth, keyElevation(exterior.elevation));
+}
+
+/**
+ * The directional key: the exterior's azimuth and colour, the clamped elevation, and the user's exterior intensity times
+ * `KEY_PER_EXTERIOR` (the default day 1 gives 0.3; the moon preset's 0.1 gives 0.03), capped at `KEY_MAX` scaled by the mode's base
+ * (`displayBase`: 0.45 by day, 0.225 at night), so a moon slider pushed to 1…3 keeps the night walls in 90-150 and within 20 of
+ * each other, as the day cap does by day.
+ */
+export function keyLight(exterior: Pick<ResolvedExterior, 'azimuth' | 'elevation' | 'intensity' | 'color' | 'mode'>): {
   direction: [number, number, number];
   intensity: number;
   color: string;
 } {
   return {
-    direction: sunVector(exterior.azimuth, keyElevation(exterior.elevation)),
-    intensity: Math.min(KEY_MAX, Math.max(0, exterior.intensity) * KEY_PER_EXTERIOR),
+    direction: keyDirection(exterior),
+    intensity: Math.min(KEY_MAX * displayBase(exterior.mode), Math.max(0, exterior.intensity) * KEY_PER_EXTERIOR),
     color: exterior.color,
   };
 }
