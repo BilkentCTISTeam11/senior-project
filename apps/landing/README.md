@@ -70,8 +70,15 @@ build time (no gaps or overlaps, known shot IDs, kinds and moves). Visual kinds:
 - Real video: `public/vsl/<page>.<lang>.mp4` turns the slot into a plain `<video>` with the VTT captions; the animatic and its
   player are no longer loaded.
 
+## Owner decisions (2026-12-08)
+
+- The "90 sn izle" / "60 sn izle" buttons stay as designed, even though the scripts run ~62 s / ~60 s / ~50 s.
+- "İçinde dolaş / Müşterin evin içinde gezsin" refers to the shipped walkthrough. The baked-light walkthrough comes in a
+  later increment; do not claim it before then (D6).
+- Voice-over comes from ElevenLabs or the owner's own voice, depending on the page. Drop the export at the script's
+  `voiceover` path.
+- Brand colours: icon `#2F5D46` (the handoff value; the Drive file had `#47664a`), wordmark `#3B2A20`.
+
 ## Open for the owner
 
 - EN copy is a translation of the TR design copy, not yet reviewed.
-- The buttons say "90 sn izle" / "60 sn izle" (design copy) while the scripts run ~62 s / ~60 s / ~50 s.
-- Voice-over files (who records them, when).

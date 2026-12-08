@@ -346,3 +346,10 @@ Zaraz, Always Use HTTPS and the rollback order for the Bypass app. Booleans are 
 case-sensitive and fails safe to noindex). **Pre-existing, out of scope (owner follow-up):** `m.renoda.app.` (trailing dot)
 already bypasses the mobile host's sign-up and `/docs` blocks on `origin/main`; the same two-address fix applies to every
 host-matched rule in `:80`, a separate change.
+
+## 10. Owner answers (2026-12-08, after implementation)
+
+1. "90 sn izle" / "60 sn izle" stay as designed.
+2. The walkthrough copy means the shipped walkthrough. The baked-light walkthrough is the next increment.
+3. Voice-over: ElevenLabs or the owner, depending on the context.
+4. Icon colour: the handoff's `#2F5D46` is correct; `public/brand/renoda-icon.svg` was changed from the Drive file's `#47664a`.
