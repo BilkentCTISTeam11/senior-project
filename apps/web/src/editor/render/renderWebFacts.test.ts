@@ -63,7 +63,7 @@ describe('renderWebFacts parity with windowFillFacts', () => {
 
     // The inventory's daylight openings are exactly the openings the live fills light, with the same factors.
     const exterior = resolveExterior(state.scene!.lighting);
-    const liveFills = windowFillLights(room, state.scene!, exterior, { ...live, gain: 1 });
+    const liveFills = windowFillLights(room, state.scene!, exterior, { ...live, max: 4, gain: 1 });
     const daylight = renderDaylight({ room, scene: state.scene!, webFacts: facts });
     expect(daylight.openings.map((o) => o.id).sort()).toEqual(liveFills.map((f) => f.openingId).sort());
     off();

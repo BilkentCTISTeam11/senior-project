@@ -182,7 +182,7 @@ describe('S1-03a: no sun caster for fitted doors and windows', () => {
     const offs = [registerOpeningGlass('door', glass, null), registerOpeningGlass('inner', glass, null)];
     for (const productId of ['barn', 'pocket', 'surme', 'hinged', 'nullMode']) {
       const scene = sceneWith([{ openingId: 'door', productId }, { openingId: 'inner', productId }]);
-      for (const openDoors of [{}, { door: true as const, inner: true as const }]) {
+      for (const openDoors of [{}, { door: true, inner: true }] as Record<string, true>[]) {
         useEditorStore.setState({ openDoors });
         expect(Object.keys(casters(scene)), productId).toEqual([]);
       }

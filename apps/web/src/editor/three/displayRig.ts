@@ -24,21 +24,26 @@ import { NeutralToneMapping, PCFShadowMap } from 'three';
  *   ground is g = 0.797 of the sky (a stand-in for light bounced off the floor and walls, not the floor's own tone).
  *
  * Luminance-weighted irradiance (A ambient, H hemisphere, K key, s = 0.960 sky, gd = 0.765 ground):
- * - wall (n·up = 0):     E = A + H·(s + gd)/2 + K·cos(el)·max(cos Δaz, 0) = 0.9 + 1.3·0.863 = 2.02 (+ up to 0.45·0.766 = 0.34 on
- *                         the wall the key faces) ⇒ sRGB ≈ 189 unlit, ≈ 204 key-lit at the lowest clamped elevation.
- * - ceiling (n·up = −1): E = A + H·gd = 0.9 + 1.3·0.765 = 1.89 ⇒ sRGB ≈ 184 (the key comes from above and never reaches it),
- *                         ≈ 5 below the unlit walls and ≈ 20 below a fully key-lit one at 40°, ≈ 13 at the 55° default.
+ * - wall (n·up = 0):     E = A + H·(s + gd)/2 + K·cos(el)·max(cos Δaz, 0) = 1.4 + 0.8·0.863 = 2.09 (+ up to 0.3·0.766 = 0.23 on
+ *                         the wall the key faces) ⇒ sRGB ≈ 194 unlit, ≈ 204 key-lit at the lowest clamped elevation.
+ * - ceiling (n·up = −1): E = A + H·gd = 1.4 + 0.8·0.765 = 2.01 ⇒ sRGB ≈ 191 (the key comes from above and never reaches it).
  * - floor (n·up = 1):    E = A + H·s + K·sin(el).
- * - spread between walls = the key term alone: K·cos(el) at 40° (the worst clamped elevation) with K ≤ KEY_MAX = 0.55 is 0.42,
- *   ≈ 19/255 near 190 (≈ 40/255 per unit of E there); the default K = 0.45 gives ≈ 16.
- * - night (MOON): the base halves (A + H = 1.1 ⇒ walls ≈ 133, ceiling ≈ 129); the key keeps following the moon's own intensity
- *   (0.1 of the day's), so it adds ≈ 2/255. 03c tunes the night tint.
+ * - spread between walls = the key term alone: K·cos(el) at 40° (the worst clamped elevation) with K ≤ KEY_MAX = 0.45 is 0.34,
+ *   ≈ 15/255 near 195 (≈ 40/255 per unit of E there); the default K = 0.3 gives ≈ 10.
+ * - ceiling against the walls' mean: the hemisphere gap (H·(s − gd)/2 ≈ 3.5/255) plus half the key spread (≈ 5 at the default,
+ *   ≈ 7.5 at KEY_MAX). Measured (desktop probe, first tuning A 0.9 / H 1.3 / K 0.45): the ceiling seen at a grazing angle reads
+ *   ≈ 5 below this model (the specular share of the indirect diffuse grows toward grazing; the warm-white ceiling paint `#f2eee7`
+ *   is also a little darker), the walls ≈ 1.3 below, and the ceiling landed 15.7 under the mean. Hence the base is weighted
+ *   toward the ambient (A 1.4, H 0.8: a hemisphere small enough that the ceiling stays near the walls, large enough that tops
+ *   read lighter than undersides) and K 0.3.
+ * - night (MOON): the base halves (A + H = 1.1 ⇒ walls ≈ 137, ceiling ≈ 134); the key keeps following the moon's own intensity
+ *   (0.1 of the day's ⇒ K 0.03), so it adds ≈ 2/255. 03c tunes the night tint.
  */
 export const DISPLAY_SKY_COLOR = '#fffaf2';
 export const DISPLAY_GROUND_COLOR = '#e7e2db';
 /** Day ambient and hemisphere intensities (A + H = 2.2: the "≈ 2.0" of the spec plus the few percent the specular lobe takes). */
-export const DISPLAY_AMBIENT_DAY = 0.9;
-export const DISPLAY_HEMISPHERE_DAY = 1.3;
+export const DISPLAY_AMBIENT_DAY = 1.4;
+export const DISPLAY_HEMISPHERE_DAY = 0.8;
 /** MOON: the base at this share of the day's (spec L4: about half). */
 export const DISPLAY_NIGHT_FACTOR = 0.5;
 
@@ -46,8 +51,8 @@ export const DISPLAY_NIGHT_FACTOR = 0.5;
 export const KEY_ELEVATION_MIN = 40;
 export const KEY_ELEVATION_MAX = 60;
 /** Key intensity per unit of the user's exterior intensity (1 = the default day), capped so walls differ by at most 20/255. */
-export const KEY_PER_EXTERIOR = 0.45;
-export const KEY_MAX = 0.55;
+export const KEY_PER_EXTERIOR = 0.3;
+export const KEY_MAX = 0.45;
 
 export const DISPLAY_TONE_MAPPING = NeutralToneMapping;
 export const DISPLAY_EXPOSURE = 1;
@@ -86,7 +91,7 @@ export function keyElevation(elevation: number): number {
 
 /**
  * The directional key: the exterior's azimuth and colour, the clamped elevation, and the user's exterior intensity times
- * `KEY_PER_EXTERIOR`, capped at `KEY_MAX` (the default day 1 gives 0.45; the moon preset's 0.1 gives 0.045).
+ * `KEY_PER_EXTERIOR`, capped at `KEY_MAX` (the default day 1 gives 0.3; the moon preset's 0.1 gives 0.03).
  */
 export function keyLight(exterior: Pick<ResolvedExterior, 'azimuth' | 'elevation' | 'intensity' | 'color'>): {
   direction: [number, number, number];

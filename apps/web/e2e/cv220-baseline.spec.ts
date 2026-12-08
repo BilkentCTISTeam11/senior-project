@@ -6,7 +6,7 @@
  *
  * Built on `default-spots.spec.ts` (fixture, user/room set-up, spot product answered from the committed seed GLB) and the canvas
  * pixel reader of `lighting.spec.ts:163-192` (Playwright's own screenshot decoded through an <img> + 2D canvas, never readPixels).
- * Projecting world points to the screen and the camera moves follow `evidence-57.spec.ts`. The editor's overlay UI is hidden before the readings
+ * Projecting world points to the screen and the camera moves follow `evidence-57.spec.ts` (retired by S1-03a; in git history). The editor's overlay UI is hidden before the readings
  * (a canvas screenshot captures the buttons and hint cards laid over it; the first runs read the walkthrough hint card as wall pixels).
  *
  * Runs only through `apps/api/test/run-cv220-baseline.cjs` (scratch database, API 3101, web 5274, Redis DB 6), which sets

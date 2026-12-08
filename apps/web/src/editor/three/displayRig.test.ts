@@ -94,10 +94,10 @@ describe('key light', () => {
       expect(angles.azimuth).toBeCloseTo(az, 6);
       expect(angles.elevation).toBeCloseTo(keyElevation(el), 6);
     }
-    expect(keyLight(exterior(0, 45, 1)).intensity).toBeCloseTo(0.45);
+    expect(keyLight(exterior(0, 45, 1)).intensity).toBeCloseTo(0.3);
     expect(keyLight(exterior(0, 45, 3)).intensity).toBe(KEY_MAX);
     expect(KEY_MAX).toBeLessThanOrEqual(0.8);
-    expect(keyLight(exterior(0, 45, 0.1)).intensity).toBeCloseTo(0.045); // the moon preset
+    expect(keyLight(exterior(0, 45, 0.1)).intensity).toBeCloseTo(0.03); // the moon preset
     expect(keyLight({ ...exterior(0, 45), color: '#123456' }).color).toBe('#123456');
   });
 });
@@ -143,8 +143,8 @@ describe('irradiance budget (spec §3: walls 175-225 day, 90-150 night; ceiling 
     const unlit = screen(wallIrradiance('SUN', { intensity: 0, direction: [0, 1, 0] }, WALLS[0]!));
     const ceiling = screen(wallIrradiance('SUN', { intensity: 0, direction: [0, 1, 0] }, CEILING));
     const night = screen(wallIrradiance('MOON', { intensity: 0, direction: [0, 1, 0] }, WALLS[0]!));
-    expect(unlit).toBeCloseTo(189, -1);
-    expect(ceiling).toBeCloseTo(184, -1);
-    expect(night).toBeCloseTo(133, -1);
+    expect(unlit).toBeCloseTo(194, 0);
+    expect(ceiling).toBeCloseTo(191, 0);
+    expect(night).toBeCloseTo(137, 0);
   });
 });

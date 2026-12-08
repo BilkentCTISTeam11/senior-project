@@ -8,7 +8,7 @@ import { sunAngles } from '@keyif/scene-engine';
 import { useEditorStore } from '../editor.store';
 import { loadScene, room } from '../recessTestKit';
 import { Lights } from './Lights';
-import { DISPLAY_GROUND_COLOR, DISPLAY_SKY_COLOR, displayBaseLights, KEY_ELEVATION_MIN, KEY_ELEVATION_MAX } from './displayRig';
+import { DISPLAY_GROUND_COLOR, DISPLAY_SKY_COLOR, displayBaseLights, KEY_ELEVATION_MIN, KEY_ELEVATION_MAX, KEY_PER_EXTERIOR } from './displayRig';
 import { useSkylightStatus } from './skylight/skylightStatus';
 
 // S1-03a (replaces the LV-8g-2 skylight fill and LV-8f-4 designed-opening fill tests): the live view is lit by the display rig: a
@@ -125,7 +125,7 @@ describe('S1-03a display rig in the live view', () => {
       const angles = sunAngles([dir.x, dir.y, dir.z]);
       expect(angles.azimuth).toBeCloseTo(90, 4);
       expect(angles.elevation).toBeCloseTo(KEY_ELEVATION_MIN, 4);
-      expect(key.intensity).toBeCloseTo(0.45);
+      expect(key.intensity).toBeCloseTo(KEY_PER_EXTERIOR);
       await act(async () => useEditorStore.setState((s) => ({ scene: { ...s.scene!, lighting: (exterior({ azimuth: 200, elevation: 85 }) as { lighting: never }).lighting } })));
       const high = key.position.clone().sub(key.target.position);
       expect(sunAngles([high.x, high.y, high.z]).elevation).toBeCloseTo(KEY_ELEVATION_MAX, 4);
