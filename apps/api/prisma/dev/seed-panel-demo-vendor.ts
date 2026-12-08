@@ -1,6 +1,7 @@
 /**
- * S4-01 §3 (docs/tasks/S4-01-demo-vendor.md): Renoda's panel demo store `renoda-ornek-magaza` with 15 products, 3 invented
- * customers, their rooms/designs and 3 sample inquiry threads. Development/test only, idempotent.
+ * S4-01 §3 (docs/tasks/S4-01-demo-vendor.md): Renoda's panel demo store `renoda-ornek-magaza` with 15–18 products (one
+ * image each, rendered from its model by `render-panel-demo-images.ts`), 3 invented customers, their rooms/designs and
+ * 3 sample inquiry threads. Development/test only, idempotent.
  *
  *   pnpm --filter @keyif/api seed:panel-demo -- --expect-database <db> --expect-bucket <bucket> [--dry-run]
  *
@@ -11,7 +12,8 @@
  * password (create or --reset-owner-password) is resolved and checked. --dry-run reads and prints the plan, writes
  * nothing and uploads nothing.
  * Direct Prisma writes only (no messaging service): no mail and no notification is sent.
- * A rerun restores the products (active, not deleted, not taken down; asset v1 current) and the sample threads' messages,
+ * A rerun restores the products (active, not deleted, not taken down; asset v1 current; opening/curtain spec as listed) and
+ * soft-deletes the store's earlier `ornek-` products that the list no longer has; it restores the sample threads' messages,
  * but does not remove MessageReport rows filed in the sample threads (a report on a removed message keeps its row, with
  * `messageId` set null by the foreign key).
  */
@@ -51,6 +53,7 @@ import {
   PANEL_DEMO_LOCATION,
   PANEL_DEMO_OWNER_NAME,
   PANEL_DEMO_PLAN_CODE,
+  PANEL_DEMO_PRODUCT_PREFIX,
   PANEL_DEMO_PRODUCTS,
   PANEL_DEMO_SLUG,
   PANEL_DEMO_TAX_ID,
@@ -79,7 +82,6 @@ import { randomSeedPassword, type SeedPassword } from './seed-credentials';
 loadEnv({ path: ['.env', '../../.env'], quiet: true });
 
 const repoRoot = path.resolve(__dirname, '../../../..');
-const imagesRoot = path.join(repoRoot, 'seed/assets/images');
 const log = (line: string) => console.log(line);
 
 /** The owner's password for this run, resolved (and refused) in main() before any write. */
@@ -92,6 +94,8 @@ interface Plan {
   ownerExists: boolean;
   vendorId: string | null;
   existingProducts: Map<string, string>;
+  /** The store's earlier `ornek-` products that the list no longer has and are not deleted yet (soft-deleted on apply). */
+  staleProducts: { id: string; slug: string }[];
   existingCustomers: Set<string>;
 }
 
@@ -177,8 +181,25 @@ async function readPlan(prisma: PrismaClient, ownerEmail: string): Promise<Plan>
     ownerExists: !!owner,
     vendorId: vendor?.id ?? null,
     existingProducts: new Map(products.map((p) => [p.slug, p.id])),
+    staleProducts: vendor ? await staleDemoProducts(prisma, vendor.id) : [],
     existingCustomers: new Set(customers.map((c) => c.email)),
   };
+}
+
+/**
+ * The store's own `ornek-` products that `PANEL_DEMO_PRODUCTS` no longer lists and that are not soft-deleted yet. Only this
+ * vendor's rows: another vendor's product is never touched.
+ */
+async function staleDemoProducts(prisma: PrismaClient, vendorId: string): Promise<{ id: string; slug: string }[]> {
+  return prisma.product.findMany({
+    where: {
+      vendorId,
+      slug: { startsWith: PANEL_DEMO_PRODUCT_PREFIX, notIn: PANEL_DEMO_PRODUCTS.map((p) => p.slug) },
+      OR: [{ status: { not: ProductStatus.DELETED } }, { deletedAt: null }],
+    },
+    select: { id: true, slug: true },
+    orderBy: { slug: 'asc' },
+  });
 }
 
 function printPlan(plan: Plan, publicUrl: string): void {
@@ -187,10 +208,13 @@ function printPlan(plan: Plan, publicUrl: string): void {
   log(`owner ${plan.ownerEmail}: ${verb(plan.ownerExists)}${plan.ownerExists ? ' (password unchanged)' : ' (new password)'}`);
   log(`vendor ${PANEL_DEMO_SLUG} "${PANEL_DEMO_COMPANY_NAME}": ${verb(!!plan.vendorId)}; member OWNER; location "${PANEL_DEMO_LOCATION.name}"`);
   for (const p of PANEL_DEMO_PRODUCTS) {
-    log(`product ${p.slug} [${p.categorySlug}] ${p.price} TRY: ${verb(plan.existingProducts.has(p.slug))}`);
+    const spec = p.opening ? `, opening ${p.opening.openingType}/${p.opening.operation}` : p.curtainType ? `, curtain ${p.curtainType}` : '';
+    log(`product ${p.slug} [${p.categorySlug}, ${p.anchorType}/${p.fixtureType}${spec}] ${p.price} TRY: ${verb(plan.existingProducts.has(p.slug))}`);
     log(`  upload if changed: products/${p.slug}/${path.basename(p.sourceFile)} -> ${publicUrl}/products/${p.slug}/${path.basename(p.sourceFile)}`);
-    for (const image of p.images) log(`  upload if changed: products/${p.slug}/${image}`);
+    log(`  upload if changed: products/${p.slug}/${path.basename(p.image)} (from ${p.image})`);
   }
+  if (plan.staleProducts.length === 0) log('stale ornek- products: none');
+  for (const p of plan.staleProducts) log(`stale product ${p.slug}: soft-delete (status DELETED, deletedAt now), as the vendor panel's delete`);
   for (const c of PANEL_DEMO_CUSTOMERS) {
     log(`customer ${c.email}: ${verb(plan.existingCustomers.has(c.email))}${plan.existingCustomers.has(c.email) ? '' : ' (random password, never printed)'}`);
     log(`  home/level/space/room ${c.roomId} "${c.roomName}", design ${c.designId} "${c.designName}" (${c.items.length} items)`);
@@ -231,12 +255,23 @@ async function upsertProducts(prisma: PrismaClient, plan: Plan, vendorId: string
     ids.set(item.slug, product.id);
     await prisma.productVariant.deleteMany({ where: { productId: product.id } });
 
-    const images: Prisma.ProductImageCreateManyInput[] = [];
-    for (const [sortOrder, file] of item.images.entries()) {
-      const objectKey = `products/${item.slug}/${file}`;
-      if (await uploadIfChanged(storage.client, storage.bucket, objectKey, path.join(imagesRoot, file), 'image/jpeg')) uploads += 1;
-      images.push({ productId: product.id, objectKey, url: `${storage.publicUrl}/${objectKey}`, ...IMAGE_SIZE, sortOrder });
-    }
+    // Doors/windows and curtains get the spec rows `prisma/seed` writes for the seed's kapi/pencere/perde products
+    // (`seed/surfaces.ts`, `DEMO_CURTAIN_TYPES`); a rerun restores them and removes a spec the product should not have.
+    if (item.opening) {
+      const opening = { ...item.opening, clearWidth: null, clearHeight: null, sillHeight: null, slideDepth: null, stackHint: null, slideMode: null };
+      await prisma.productOpeningSpec.upsert({ where: { productId: product.id }, create: { productId: product.id, ...opening }, update: opening });
+    } else await prisma.productOpeningSpec.deleteMany({ where: { productId: product.id } });
+    if (item.curtainType) {
+      const curtain = { curtainType: item.curtainType };
+      await prisma.productCurtainSpec.upsert({ where: { productId: product.id }, create: { productId: product.id, ...curtain }, update: curtain });
+    } else await prisma.productCurtainSpec.deleteMany({ where: { productId: product.id } });
+
+    // One image, rendered from the product's own model (`render-panel-demo-images.ts`).
+    const imageKey = `products/${item.slug}/${path.basename(item.image)}`;
+    if (await uploadIfChanged(storage.client, storage.bucket, imageKey, path.join(repoRoot, item.image), 'image/jpeg')) uploads += 1;
+    const images: Prisma.ProductImageCreateManyInput[] = [
+      { productId: product.id, objectKey: imageKey, url: `${storage.publicUrl}/${imageKey}`, ...IMAGE_SIZE, sortOrder: 0 },
+    ];
     // Replaced as in the seed, but only when different: every image row write bumps the product's content version.
     const current = await prisma.productImage.findMany({ where: { productId: product.id }, orderBy: { sortOrder: 'asc' } });
     const same =
@@ -272,8 +307,15 @@ async function upsertProducts(prisma: PrismaClient, plan: Plan, vendorId: string
     if (existing) await prisma.asset3D.update({ where: { id: existing.id }, data: assetData });
     else await prisma.asset3D.create({ data: { productId: product.id, ...assetData } });
   }
-  log(`products: ${PANEL_DEMO_PRODUCTS.length} upserted, 3D assets: ${PANEL_DEMO_PRODUCTS.length} upserted`);
+  log(`products: ${PANEL_DEMO_PRODUCTS.length} upserted, 3D assets: ${PANEL_DEMO_PRODUCTS.length} upserted, images: ${PANEL_DEMO_PRODUCTS.length}`);
   log(`S3 objects: ${uploads} uploaded; unchanged objects skipped`);
+
+  // Products the list no longer has: soft-deleted as the vendor panel deletes (vendor-products.controller.ts `remove`),
+  // so designs and threads that point at them keep working. Re-read here: only rows still not deleted are written.
+  const stale = await staleDemoProducts(prisma, vendorId);
+  for (const p of stale)
+    await prisma.product.update({ where: { id: p.id }, data: { status: ProductStatus.DELETED, deletedAt: new Date() } });
+  log(`stale ornek- products soft-deleted: ${stale.length ? stale.map((p) => p.slug).join(', ') : 'none'}`);
   return ids;
 }
 
@@ -450,6 +492,14 @@ export async function demoDigest(prisma: PrismaClient, ownerEmail: string): Prom
     assets: await prisma.asset3D.findMany({ where: { productId: { in: productIds } }, orderBy: [{ productId: 'asc' }, { version: 'asc' }] }),
     variants: (await prisma.productVariant.findMany({ where: { productId: { in: productIds } }, orderBy: [{ productId: 'asc' }, { sortOrder: 'asc' }] })).map(({ id: _id, ...v }) => v),
     images: (await prisma.productImage.findMany({ where: { productId: { in: productIds } }, orderBy: [{ productId: 'asc' }, { sortOrder: 'asc' }] })).map(({ id: _id, ...v }) => v),
+    openingSpecs: await prisma.productOpeningSpec.findMany({ where: { productId: { in: productIds } }, orderBy: { productId: 'asc' } }),
+    curtainSpecs: await prisma.productCurtainSpec.findMany({ where: { productId: { in: productIds } }, orderBy: { productId: 'asc' } }),
+    // The store's other ornek- products (no longer listed): their soft-delete state.
+    removedProducts: await prisma.product.findMany({
+      where: { vendorId, slug: { startsWith: PANEL_DEMO_PRODUCT_PREFIX }, id: { notIn: productIds } },
+      select: { slug: true, status: true, deletedAt: true },
+      orderBy: { slug: 'asc' },
+    }),
     homes: await prisma.home.findMany({ where: { id: { in: c.map((x) => x.homeId) } }, orderBy: { id: 'asc' } }),
     homeLevels: await prisma.homeLevel.findMany({ where: { id: { in: c.map((x) => x.levelId) } }, orderBy: { id: 'asc' } }),
     homeSpaces: await prisma.homeSpace.findMany({ where: { id: { in: c.map((x) => x.spaceId) } }, orderBy: { id: 'asc' } }),

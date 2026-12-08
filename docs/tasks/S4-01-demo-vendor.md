@@ -11,7 +11,7 @@ A Renoda-owned demo store for the landing shots V3 (product form) and V5 (inbox 
 - signs in on the partner surface only, also under `NODE_ENV=production`;
 - is invisible in every public listing (catalogue, search, discover, map, sitemap, SEO pages, AI tools, editor
   availability), exactly like the seed demo vendors;
-- holds 15 products with clean licences (owner decision 2026-12-08: the repo's Kenney CC0 models and our generated CC0
+- holds 18 products with clean licences (owner decision 2026-12-08: the repo's Kenney CC0 models and our generated CC0
   models; no ABO / Açık Katalog item);
 - has 3 sample inquiry threads from invented customers, each with a design attached, clearly marked "Örnek";
 - shows no plan name and no price in the panel;

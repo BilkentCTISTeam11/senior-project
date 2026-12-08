@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 
 // The real former defaults are only kept as digests in src/bootstrap/admin.ts; a stand-in proves the wiring.
@@ -11,8 +12,11 @@ import { Prisma } from '../../src/generated/prisma/client';
 import { PANEL_DEMO_CUSTOMER_EMAIL_SUFFIX, PANEL_DEMO_VENDOR_SLUGS } from '../../src/common/demo-vendors';
 import {
   footprintOf,
-  IMAGE_LICENCE,
+  IMAGE_SIZE,
   PANEL_DEMO_CUSTOMERS,
+  PANEL_DEMO_IMAGES_DIR,
+  PANEL_DEMO_MAX_PRODUCTS,
+  PANEL_DEMO_PRODUCT_PREFIX,
   PANEL_DEMO_PRODUCTS,
   PANEL_DEMO_SLUG,
   panelDemoRoomDocument,
@@ -192,30 +196,96 @@ describe('panel demo guards (S4-01 §3)', () => {
 describe('panel demo data (S4-01 §3)', () => {
   const register = readFileSync(path.join(repoRoot, 'seed/assets/LICENSES.md'), 'utf8');
 
-  it('is the panel demo slug and 15 ornek- products with unique slugs', () => {
+  it('is the panel demo slug and 15–18 ornek- products with unique slugs', () => {
     expect(PANEL_DEMO_VENDOR_SLUGS).toContain(PANEL_DEMO_SLUG);
-    expect(PANEL_DEMO_PRODUCTS).toHaveLength(15);
-    expect(new Set(PANEL_DEMO_PRODUCTS.map((p) => p.slug)).size).toBe(15);
+    expect(PANEL_DEMO_PRODUCTS.length).toBeGreaterThanOrEqual(15);
+    expect(PANEL_DEMO_PRODUCTS.length).toBeLessThanOrEqual(PANEL_DEMO_MAX_PRODUCTS);
+    expect(PANEL_DEMO_MAX_PRODUCTS).toBe(18);
+    expect(new Set(PANEL_DEMO_PRODUCTS.map((p) => p.slug)).size).toBe(PANEL_DEMO_PRODUCTS.length);
     for (const p of PANEL_DEMO_PRODUCTS) {
-      expect(p.slug.startsWith('ornek-')).toBe(true);
+      expect(p.slug.startsWith(PANEL_DEMO_PRODUCT_PREFIX)).toBe(true);
       expect(p.price).toBeGreaterThan(0);
       expect(Math.min(p.width, p.depth, p.height)).toBeGreaterThan(0);
     }
   });
 
-  it('uses only registered CC0 models that exist, and existing seed images', () => {
+  it('uses only registered CC0 models that exist: Kenney with its upstream file, generated with its generator', () => {
     for (const p of PANEL_DEMO_PRODUCTS) {
       expect(existsSync(path.join(repoRoot, p.sourceFile)), p.sourceFile).toBe(true);
-      expect(p.licence).toBe('CC0 1.0');
-      // The register names the file (`proxy-meshes/x.glb` or `x.glb`) next to its upstream file.
+      // The register names the file (`proxy-meshes/x.glb` or `x.glb`).
       const registered = p.sourceFile.replace(/^seed\/(assets\/models\/)?/, '');
       const row = register.split('\n').find((line) => line.startsWith(`| \`${registered}\``));
       expect(row, `${registered} in LICENSES.md`).toBeDefined();
-      expect(row).toContain(`\`${p.upstream}\``);
-      for (const image of p.images) expect(existsSync(path.join(repoRoot, 'seed/assets/images', image)), image).toBe(true);
-      expect(p.imageLicence).toBe(p.images.length ? IMAGE_LICENCE : null);
-      // The demo section of the register lists every demo product.
-      expect(register).toContain(`\`${p.slug}\``);
+      if (p.licence === 'CC0 1.0') {
+        expect(row).toContain(`\`${p.upstream}\``);
+        expect(row).toContain('| Kenney |');
+      } else {
+        expect(p.licence).toBe('CC0 1.0 (generated)');
+        expect(row).toContain('CC0 1.0 (generated)');
+        expect(existsSync(path.join(repoRoot, p.upstream)), p.upstream).toBe(true);
+        expect(register).toContain(path.basename(p.upstream));
+      }
+      // The demo section of the register lists every demo product with its model and image.
+      const demoRow = register.split('\n').find((line) => line.startsWith(`| \`${p.slug}\``));
+      expect(demoRow, `${p.slug} in the demo section`).toBeDefined();
+      expect(demoRow).toContain(`\`${registered}\``);
+      expect(demoRow).toContain(`\`${path.basename(p.image)}\``);
+    }
+  });
+
+  it('every product has its own rendered 1200 x 900 JPEG and none uses seed/assets/images', async () => {
+    for (const p of PANEL_DEMO_PRODUCTS) {
+      expect(p.image).toBe(`${PANEL_DEMO_IMAGES_DIR}/${p.slug}.jpg`);
+      const file = path.join(repoRoot, p.image);
+      expect(existsSync(file), p.image).toBe(true);
+      const meta = await sharp(file).metadata();
+      expect([meta.format, meta.width, meta.height], p.image).toEqual(['jpeg', IMAGE_SIZE.width, IMAGE_SIZE.height]);
+      expect(p.imageLicence).toBe(`rendered from ${p.sourceFile} (same licence as the model)`);
+    }
+    expect(JSON.stringify(PANEL_DEMO_PRODUCTS)).not.toContain('seed/assets/images');
+    for (const source of ['panel-demo-data.ts', 'seed-panel-demo-vendor.ts', 'render-panel-demo-images.ts'])
+      expect(readFileSync(path.join(__dirname, source), 'utf8'), source).not.toContain('seed/assets/images');
+  });
+
+  it('wall-bound products copy the seed product of the same model (category, anchor, fixture, size) and its spec', () => {
+    const seed = JSON.parse(readFileSync(path.join(repoRoot, 'seed/catalog.json'), 'utf8')) as {
+      products: {
+        categorySlug: string;
+        anchorType: string;
+        fixtureType: string;
+        width: number;
+        depth: number;
+        height: number;
+        asset?: { file: string };
+      }[];
+    };
+    const curtainTypes: Record<string, string> = {
+      'curtain-blackout.glb': 'BLACKOUT',
+      'curtain-sheer.glb': 'SHEER',
+      'curtain-patterned.glb': 'DRAPE',
+    };
+    const wallBound = PANEL_DEMO_PRODUCTS.filter((p) => ['kapi', 'pencere', 'perde'].includes(p.categorySlug));
+    expect(wallBound.length).toBeGreaterThan(0);
+    for (const p of PANEL_DEMO_PRODUCTS) {
+      if (!wallBound.includes(p)) {
+        expect(p.anchorType, p.slug).not.toBe('WALL');
+        expect([p.opening, p.curtainType], p.slug).toEqual([null, null]);
+        continue;
+      }
+      const twin = seed.products.find((s) => s.asset?.file === path.basename(p.sourceFile));
+      expect(twin, p.slug).toBeDefined();
+      expect([p.categorySlug, p.anchorType, p.fixtureType, p.width, p.depth, p.height], p.slug).toEqual([
+        twin!.categorySlug,
+        twin!.anchorType,
+        twin!.fixtureType,
+        twin!.width,
+        twin!.depth,
+        twin!.height,
+      ]);
+      expect(p.view, p.slug).toBe('front');
+      if (p.categorySlug === 'kapi') expect([p.opening, p.curtainType]).toEqual([{ openingType: 'DOOR', operation: 'SINGLE_LEAF' }, null]);
+      if (p.categorySlug === 'pencere') expect([p.opening, p.curtainType]).toEqual([{ openingType: 'WINDOW', operation: 'FIXED' }, null]);
+      if (p.categorySlug === 'perde') expect([p.opening, p.curtainType]).toEqual([null, curtainTypes[path.basename(p.sourceFile)]]);
     }
   });
 

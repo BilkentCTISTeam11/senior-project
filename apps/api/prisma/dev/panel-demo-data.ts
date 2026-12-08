@@ -2,9 +2,10 @@
  * S4-01 §3: the data of the panel demo store (`renoda-ornek-magaza`), pure and deterministic. The script
  * (`seed-panel-demo-vendor.ts`) writes it; the unit tests check it without a database.
  *
- * Licences: every model is a file of the repository's seed register `seed/assets/LICENSES.md` (Kenney Furniture Kit,
- * CC0 1.0). No ABO / Açık Katalog item. Images come from `seed/assets/images`, Renoda's own production per the owner's
- * decision of 2026-12-08 (S4-01 amendment 11); `IMAGE_LICENCE` records it.
+ * Licences: every model is a file of the repository's seed register `seed/assets/LICENSES.md`: Kenney Furniture Kit
+ * (CC0 1.0) or a model generated in code by this repository (CC0 1.0, no upstream). No ABO / Açık Katalog item. Each
+ * product's single image is rendered from its own model by `render-panel-demo-images.ts` into
+ * `seed/assets/panel-demo-images/<slug>.jpg` (S4-01 amendment 11), so it carries the model's licence.
  */
 import {
   emptyScene,
@@ -36,8 +37,24 @@ export const PANEL_DEMO_LOCATION = {
   longitude: 29.0286,
 } as const;
 
-type Anchor = 'FLOOR' | 'SURFACE';
-type Fixture = 'NONE' | 'FLOOR_LAMP' | 'TABLE_LAMP';
+type Anchor = 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
+type Fixture = 'NONE' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SPOT' | 'LED_STRIP';
+
+/**
+ * Camera of the product render (`render-panel-demo-images.ts`): a 3/4 front view for furniture, a higher camera for flat
+ * floor items (rugs), a front view slightly off-axis (16° to the side, 6° up, so depth and folds read) for wall-bound
+ * products (curtains, windows, doors).
+ */
+export type PanelDemoView = 'three-quarter' | 'high' | 'front';
+
+/**
+ * The opening spec of a door or window, as `prisma/seed/surfaces.ts` writes it for the seed's `kapi` / `pencere`
+ * products (DOOR + SINGLE_LEAF, WINDOW + FIXED; the optional dimensions stay null).
+ */
+export interface PanelDemoOpening {
+  openingType: 'DOOR' | 'WINDOW';
+  operation: 'SINGLE_LEAF' | 'FIXED';
+}
 
 export interface PanelDemoProduct {
   slug: string;
@@ -48,7 +65,8 @@ export interface PanelDemoProduct {
   price: number;
   /**
    * Listed product dimensions in metres (the catalogue's width/depth/height, chosen for the listing). Not checked against
-   * the model: the measured bounds are stored separately on the 3D asset (`inspectModel`).
+   * the model: the measured bounds are stored separately on the 3D asset (`inspectModel`). Wall-bound products copy the
+   * seed product of the same model (`seed/catalog.json`).
    */
   width: number;
   depth: number;
@@ -58,169 +76,207 @@ export interface PanelDemoProduct {
   materials: string[];
   colours: string[];
   styleTags: string[];
+  /** Doors and windows (`kapi`, `pencere`): the opening spec the seed writes; null otherwise. */
+  opening: PanelDemoOpening | null;
+  /** Curtains (`perde`): the curtain type the seed writes (`DEMO_CURTAIN_TYPES`); null otherwise. */
+  curtainType: 'SHEER' | 'DRAPE' | 'BLACKOUT' | null;
   /** Repository path of the model, relative to the repo root; listed in `seed/assets/LICENSES.md`. */
   sourceFile: string;
-  /** The upstream file it was converted from (LICENSES.md "Source model"). */
+  /** Kenney: the upstream file it was converted from (LICENSES.md "Source model"); generated: the generator script. */
   upstream: string;
   author: string;
+  /** As the register states it: `CC0 1.0` (Kenney) or `CC0 1.0 (generated)`. */
   licence: string;
+  /** Render camera (see `PanelDemoView`). */
+  view: PanelDemoView;
   /**
-   * Product images, files of `seed/assets/images` (the image of the seed product that uses the same model). Per S4-01
-   * amendment 11 (owner decision 2026-12-08) those images are Renoda's own production, see `IMAGE_LICENCE`.
+   * Render only: yaw in degrees that turns the model's front to the camera. The Kenney files of `seed/assets/models` have
+   * their front on -Z (180); the proxy meshes and the generated models have it on +Z (0). Checked on the renders.
    */
-  images: string[];
-  /** Provenance of `images` (`IMAGE_LICENCE`), null when the product has none. */
-  imageLicence: string | null;
+  renderTurn: 0 | 180;
+  /** The product's single image, rendered from `sourceFile`: `seed/assets/panel-demo-images/<slug>.jpg`. */
+  image: string;
+  /** Provenance of `image`: rendered from the model, so the model's licence. */
+  imageLicence: string;
 }
 
-/** Provenance of `seed/assets/images`, as the owner stated it on 2026-12-08. */
-export const IMAGE_LICENCE = "Renoda (owner's Blender renders), owner statement 2026-12-08";
-/** Seed image size (`seed/assets/images` are 1200 x 900 JPEGs, as `prisma/seed/catalog.ts` records them). */
+/** Directory of the rendered product images, relative to the repo root. */
+export const PANEL_DEMO_IMAGES_DIR = 'seed/assets/panel-demo-images';
+/** Rendered image size (`render-panel-demo-images.ts`). */
 export const IMAGE_SIZE = { width: 1200, height: 900 } as const;
 
 const KENNEY = { author: 'Kenney (Furniture Kit, https://kenney.nl/assets/furniture-kit)', licence: 'CC0 1.0' } as const;
+/** Models built in code by `generateBuildingElementModels.ts` (LICENSES.md "Procedurally generated models (task 18)"). */
+const GENERATED = {
+  upstream: 'apps/api/prisma/seed/generateBuildingElementModels.ts',
+  author: 'Renoda (generated in code, no upstream)',
+  licence: 'CC0 1.0 (generated)',
+} as const;
+const NOT_OPENING = { opening: null, curtainType: null } as const;
+const DOOR: PanelDemoOpening = { openingType: 'DOOR', operation: 'SINGLE_LEAF' };
+const WINDOW: PanelDemoOpening = { openingType: 'WINDOW', operation: 'FIXED' };
 
-const PRODUCTS: readonly Omit<PanelDemoProduct, 'imageLicence'>[] = [
+const PRODUCTS: readonly Omit<PanelDemoProduct, 'image' | 'imageLicence'>[] = [
+  // Kenney furniture: the ten pieces the sample designs place.
   {
     slug: 'ornek-lina-uclu-kanepe',
     name: 'Lina Üçlü Kanepe',
-    description: 'Yumuşak minderli, ahşap ayaklı üç kişilik kanepe. Kumaş kılıfı çıkarılıp yıkanabilir.',
+    description: 'Uzanma modüllü, ahşap ayaklı üç kişilik kanepe. Kumaş kılıfı çıkarılıp yıkanabilir.',
     categorySlug: 'kanepe', price: 46900, width: 1.9, depth: 0.86, height: 0.9, anchorType: 'FLOOR', fixtureType: 'NONE',
-    materials: ['kumaş', 'kayın'], colours: ['bej'], styleTags: ['modern', 'minimal'],
-    sourceFile: 'seed/assets/models/sofa.glb', upstream: 'loungeSofaLong.obj', ...KENNEY,
-    images: ['mercan-ikili-kanepe-1.jpg'],
-  },
-  {
-    slug: 'ornek-defne-kose-kanepe',
-    name: 'Defne L Köşe Kanepe',
-    description: 'Geniş oturumlu L köşe kanepe; köşe modülü sağa veya sola kurulabilir.',
-    categorySlug: 'kanepe', price: 72500, width: 2.5, depth: 1.65, height: 0.9, anchorType: 'FLOOR', fixtureType: 'NONE',
-    materials: ['kumaş', 'çam'], colours: ['antrasit'], styleTags: ['modern'],
-    sourceFile: 'seed/proxy-meshes/corner-sofa.glb', upstream: 'loungeSofaCorner.glb', ...KENNEY,
-    images: [],
+    materials: ['kumaş', 'kayın'], colours: ['mercan'], styleTags: ['modern', 'minimal'], ...NOT_OPENING,
+    sourceFile: 'seed/assets/models/sofa.glb', upstream: 'loungeSofaLong.obj', ...KENNEY, renderTurn: 180, view: 'three-quarter',
   },
   {
     slug: 'ornek-pera-berjer',
     name: 'Pera Berjer',
     description: 'Yüksek sırtlı, kolçaklı okuma berjeri. Kadife döşeme, masif ayaklar.',
     categorySlug: 'berjer', price: 18900, width: 0.82, depth: 0.88, height: 0.88, anchorType: 'FLOOR', fixtureType: 'NONE',
-    materials: ['kadife', 'kayın'], colours: ['zeytin yeşili'], styleTags: ['klasik'],
-    sourceFile: 'seed/assets/models/armchair.glb', upstream: 'loungeChair.obj', ...KENNEY,
-    images: ['peri-keten-berjer-1.jpg'],
-  },
-  {
-    slug: 'ornek-ada-tekli-koltuk',
-    name: 'Ada Tekli Koltuk',
-    description: 'Salon ve çalışma köşesi için kompakt tekli koltuk; keten görünümlü kumaş.',
-    categorySlug: 'koltuk', price: 21400, width: 0.82, depth: 0.88, height: 0.88, anchorType: 'FLOOR', fixtureType: 'NONE',
-    materials: ['keten'], colours: ['kum'], styleTags: ['iskandinav'],
-    sourceFile: 'seed/assets/models/armchair.glb', upstream: 'loungeChair.obj', ...KENNEY,
-    images: ['nisan-kadife-koltuk-1.jpg'],
+    materials: ['kadife', 'kayın'], colours: ['mercan'], styleTags: ['klasik'], ...NOT_OPENING,
+    sourceFile: 'seed/assets/models/armchair.glb', upstream: 'loungeChair.obj', ...KENNEY, renderTurn: 180, view: 'three-quarter',
   },
   {
     slug: 'ornek-mira-orta-sehpa',
     name: 'Mira Orta Sehpa',
     description: 'Dikdörtgen tablalı, alt raflı orta sehpa. Meşe kaplama, mat cila.',
     categorySlug: 'sehpa', price: 9900, width: 1.0, depth: 0.65, height: 0.42, anchorType: 'FLOOR', fixtureType: 'NONE',
-    materials: ['meşe kaplama'], colours: ['naturel meşe'], styleTags: ['iskandinav', 'minimal'],
-    sourceFile: 'seed/assets/models/coffee-table.glb', upstream: 'tableCoffee.obj', ...KENNEY,
-    images: ['yuvarlak-mese-sehpa-1.jpg'],
-  },
-  {
-    slug: 'ornek-cinar-yan-sehpa',
-    name: 'Çınar Yan Sehpa',
-    description: 'Kanepe ya da yatak yanına küçük kare yan sehpa.',
-    categorySlug: 'yan-sehpa', price: 4300, width: 0.5, depth: 0.5, height: 0.5, anchorType: 'FLOOR', fixtureType: 'NONE',
-    materials: ['ceviz kaplama'], colours: ['ceviz'], styleTags: ['modern'],
-    sourceFile: 'seed/proxy-meshes/side-table.glb', upstream: 'sideTable.glb', ...KENNEY,
-    images: [],
+    materials: ['meşe kaplama'], colours: ['naturel meşe'], styleTags: ['iskandinav', 'minimal'], ...NOT_OPENING,
+    sourceFile: 'seed/assets/models/coffee-table.glb', upstream: 'tableCoffee.obj', ...KENNEY, renderTurn: 180, view: 'three-quarter',
   },
   {
     slug: 'ornek-nova-salon-halisi',
     name: 'Nova Salon Halısı',
     description: 'Kısa havlı, 200 × 300 cm salon halısı. Yıkanabilir, kaymaz tabanlı.',
     categorySlug: 'hali', price: 8750, width: 2.0, depth: 3.0, height: 0.015, anchorType: 'FLOOR', fixtureType: 'NONE',
-    materials: ['polyester'], colours: ['krem', 'gri'], styleTags: ['modern'],
-    sourceFile: 'seed/assets/models/rug.glb', upstream: 'rugRectangle.obj', ...KENNEY,
-    images: ['keten-dokulu-salon-halisi-1.jpg'],
+    materials: ['polyester'], colours: ['mercan'], styleTags: ['modern'], ...NOT_OPENING,
+    sourceFile: 'seed/assets/models/rug.glb', upstream: 'rugRectangle.obj', ...KENNEY, renderTurn: 180, view: 'high',
   },
   {
     slug: 'ornek-sevda-lambader',
     name: 'Sevda Lambader',
     description: 'Kumaş başlıklı, metal gövdeli lambader; ayak anahtarlı.',
     categorySlug: 'lambader', price: 5600, width: 0.52, depth: 0.52, height: 1.72, anchorType: 'FLOOR', fixtureType: 'FLOOR_LAMP',
-    materials: ['metal', 'kumaş'], colours: ['siyah', 'beyaz'], styleTags: ['modern'],
-    sourceFile: 'seed/assets/models/floor-lamp.glb', upstream: 'lampRoundFloor.obj', ...KENNEY,
-    images: ['yel-kavisli-lambader-1.jpg'],
-  },
-  {
-    slug: 'ornek-pina-masa-lambasi',
-    name: 'Pina Masa Lambası',
-    description: 'Komodin ve çalışma masası için küçük masa lambası; sıcak beyaz ışık.',
-    categorySlug: 'masa-lambasi', price: 1950, width: 0.28, depth: 0.28, height: 0.46, anchorType: 'SURFACE', fixtureType: 'TABLE_LAMP',
-    materials: ['seramik', 'kumaş'], colours: ['beyaz'], styleTags: ['minimal'],
-    sourceFile: 'seed/assets/models/table-lamp.glb', upstream: 'lampRoundTable.obj', ...KENNEY,
-    images: ['minik-seramik-masa-lambasi-1.jpg'],
+    materials: ['metal', 'kumaş'], colours: ['krem', 'gümüş'], styleTags: ['modern'], ...NOT_OPENING,
+    sourceFile: 'seed/assets/models/floor-lamp.glb', upstream: 'lampRoundFloor.obj', ...KENNEY, renderTurn: 180, view: 'three-quarter',
   },
   {
     slug: 'ornek-asude-yemek-masasi',
     name: 'Asude Yemek Masası',
     description: '6 kişilik dikdörtgen yemek masası, 185 × 92 cm. Masif ayaklı, meşe kaplama tabla.',
     categorySlug: 'yemek-masasi', price: 32900, width: 1.85, depth: 0.92, height: 0.76, anchorType: 'FLOOR', fixtureType: 'NONE',
-    materials: ['meşe kaplama', 'masif kayın'], colours: ['naturel meşe'], styleTags: ['iskandinav'],
-    sourceFile: 'seed/assets/models/dining-table.glb', upstream: 'table.obj', ...KENNEY,
-    images: ['liman-alti-kisilik-yemek-masasi-1.jpg'],
+    materials: ['meşe kaplama', 'masif kayın'], colours: ['naturel meşe'], styleTags: ['iskandinav'], ...NOT_OPENING,
+    sourceFile: 'seed/assets/models/dining-table.glb', upstream: 'table.obj', ...KENNEY, renderTurn: 180, view: 'three-quarter',
   },
   {
     slug: 'ornek-ela-sandalye',
     name: 'Ela Sandalye',
     description: 'Minderli oturumu olan ahşap yemek sandalyesi.',
     categorySlug: 'sandalye', price: 4650, width: 0.48, depth: 0.52, height: 0.84, anchorType: 'FLOOR', fixtureType: 'NONE',
-    materials: ['kayın', 'kumaş'], colours: ['naturel', 'gri'], styleTags: ['iskandinav'],
-    sourceFile: 'seed/assets/models/dining-chair.glb', upstream: 'chairCushion.obj', ...KENNEY,
-    images: ['doruk-dosemeli-sandalye-1.jpg'],
+    materials: ['kayın', 'kumaş'], colours: ['naturel', 'mercan'], styleTags: ['iskandinav'], ...NOT_OPENING,
+    sourceFile: 'seed/assets/models/dining-chair.glb', upstream: 'chairCushion.obj', ...KENNEY, renderTurn: 180, view: 'three-quarter',
   },
   {
     slug: 'ornek-ruya-cift-kisilik-karyola',
     name: 'Rüya Çift Kişilik Karyola',
     description: '160 × 200 cm yatak için başlıklı karyola. Döşemeli başlık, sağlam lamel taban.',
     categorySlug: 'yatak', price: 39900, width: 1.74, depth: 2.16, height: 1.08, anchorType: 'FLOOR', fixtureType: 'NONE',
-    materials: ['kumaş', 'mdf'], colours: ['açık gri'], styleTags: ['modern'],
-    sourceFile: 'seed/assets/models/bed.glb', upstream: 'bedDouble.obj', ...KENNEY,
-    images: ['yalin-cift-kisilik-yatak-1.jpg'],
+    materials: ['kumaş', 'mdf'], colours: ['naturel', 'mercan'], styleTags: ['modern'], ...NOT_OPENING,
+    sourceFile: 'seed/assets/models/bed.glb', upstream: 'bedDouble.obj', ...KENNEY, renderTurn: 180, view: 'three-quarter',
   },
   {
     slug: 'ornek-zeren-komodin',
     name: 'Zeren Komodin',
-    description: 'İki çekmeceli komodin; yumuşak kapanan raylar.',
+    description: 'Tek çekmeceli, ince ayaklı komodin; yumuşak kapanan ray.',
     categorySlug: 'komodin', price: 6200, width: 0.48, depth: 0.4, height: 0.55, anchorType: 'FLOOR', fixtureType: 'NONE',
-    materials: ['mdf', 'meşe kaplama'], colours: ['beyaz', 'meşe'], styleTags: ['modern'],
-    sourceFile: 'seed/assets/models/nightstand.glb', upstream: 'cabinetBedDrawerTable.obj', ...KENNEY,
-    images: ['ceviz-cekmeceli-komodin-1.jpg'],
-  },
-  {
-    slug: 'ornek-kumsal-tv-unitesi',
-    name: 'Kumsal TV Ünitesi',
-    description: '150 cm TV ünitesi; kapaklı dolap ve açık raf bölmesi.',
-    categorySlug: 'tv-unitesi', price: 14800, width: 1.5, depth: 0.4, height: 0.55, anchorType: 'FLOOR', fixtureType: 'NONE',
-    materials: ['mdf'], colours: ['beyaz'], styleTags: ['minimal'],
-    sourceFile: 'seed/proxy-meshes/tv-unit.glb', upstream: 'cabinetTelevision.glb', ...KENNEY,
-    images: [],
+    materials: ['mdf', 'meşe kaplama'], colours: ['naturel meşe'], styleTags: ['modern'], ...NOT_OPENING,
+    sourceFile: 'seed/assets/models/nightstand.glb', upstream: 'cabinetBedDrawerTable.obj', ...KENNEY, renderTurn: 180, view: 'three-quarter',
   },
   {
     slug: 'ornek-yesil-salon-bitkisi',
     name: 'Yeşil Salon Bitkisi (yapay)',
-    description: 'Seramik saksıda yapay salon bitkisi, bakım gerektirmez.',
+    description: 'Ahşap saksıda yapay salon bitkisi, bakım gerektirmez.',
     categorySlug: 'bitki', price: 2350, width: 0.55, depth: 0.55, height: 1.2, anchorType: 'FLOOR', fixtureType: 'NONE',
-    materials: ['seramik', 'plastik'], colours: ['yeşil', 'beyaz'], styleTags: ['doğal'],
-    sourceFile: 'seed/proxy-meshes/plant.glb', upstream: 'pottedPlant.glb', ...KENNEY,
-    images: [],
+    materials: ['ahşap', 'plastik'], colours: ['yeşil', 'naturel'], styleTags: ['doğal'], ...NOT_OPENING,
+    sourceFile: 'seed/proxy-meshes/plant.glb', upstream: 'pottedPlant.glb', ...KENNEY, renderTurn: 0, view: 'three-quarter',
+  },
+  // Generated curtains (`perde`): WALL, curtain type as the seed's blackout-perde / tul-perde / desenli-perde.
+  {
+    slug: 'ornek-gece-karartma-perde',
+    name: 'Gece Karartma Perde',
+    description: 'Kalın dokulu karartma perde; dış ışığı büyük ölçüde keser. Yatak odası ve çalışma odası için.',
+    categorySlug: 'perde', price: 1690, width: 1.6, depth: 0.12, height: 2.3, anchorType: 'WALL', fixtureType: 'NONE',
+    materials: ['polyester'], colours: ['gri'], styleTags: ['modern', 'karartma'], opening: null, curtainType: 'BLACKOUT',
+    sourceFile: 'seed/assets/models/curtain-blackout.glb', ...GENERATED, renderTurn: 0, view: 'front',
+  },
+  {
+    slug: 'ornek-sabah-tul-perde',
+    name: 'Sabah Tül Perde',
+    description: 'Yarı saydam tül perde; gün ışığını yumuşatır, mahremiyeti korur.',
+    categorySlug: 'perde', price: 960, width: 1.6, depth: 0.06, height: 2.3, anchorType: 'WALL', fixtureType: 'NONE',
+    materials: ['polyester tül'], colours: ['beyaz'], styleTags: ['zarif', 'aydınlık'], opening: null, curtainType: 'SHEER',
+    sourceFile: 'seed/assets/models/curtain-sheer.glb', ...GENERATED, renderTurn: 0, view: 'front',
+  },
+  {
+    slug: 'ornek-bahar-fon-perde',
+    name: 'Bahar Fon Perde',
+    description: 'Derin pileli, dokulu kumaştan fon perde; ışığı yumuşatır ama tamamen kesmez.',
+    categorySlug: 'perde', price: 1290, width: 1.6, depth: 0.1, height: 2.3, anchorType: 'WALL', fixtureType: 'NONE',
+    materials: ['keten karışımı'], colours: ['adaçayı yeşili'], styleTags: ['dokulu', 'sıcak'], opening: null, curtainType: 'DRAPE',
+    sourceFile: 'seed/assets/models/curtain-patterned.glb', ...GENERATED, renderTurn: 0, view: 'front',
+  },
+  // Generated windows (`pencere`): WALL, opening WINDOW + FIXED as the seed's tek-kanat-pvc-pencere.
+  {
+    slug: 'ornek-tek-kanat-pencere',
+    name: 'Tek Kanatlı PVC Pencere',
+    description: 'Isı yalıtımlı çift camlı, tek kanatlı PVC pencere; 100 × 120 cm.',
+    categorySlug: 'pencere', price: 5100, width: 1.0, depth: 0.06, height: 1.2, anchorType: 'WALL', fixtureType: 'NONE',
+    materials: ['PVC', 'çift cam'], colours: ['beyaz'], styleTags: ['minimal', 'işlevsel'], opening: WINDOW, curtainType: null,
+    sourceFile: 'seed/assets/models/window-single.glb', ...GENERATED, renderTurn: 0, view: 'front',
+  },
+  {
+    slug: 'ornek-cift-kanat-pencere',
+    name: 'Çift Kanatlı Pencere',
+    description: 'Orta kayıtlı çift kanatlı PVC pencere; 140 × 130 cm, salon ve yatak odası için.',
+    categorySlug: 'pencere', price: 6750, width: 1.4, depth: 0.06, height: 1.3, anchorType: 'WALL', fixtureType: 'NONE',
+    materials: ['PVC', 'çift cam'], colours: ['beyaz'], styleTags: ['klasik', 'ferah'], opening: WINDOW, curtainType: null,
+    sourceFile: 'seed/assets/models/window-double.glb', ...GENERATED, renderTurn: 0, view: 'front',
+  },
+  // Generated doors (`kapi`): WALL, opening DOOR + SINGLE_LEAF as the seed's beyaz-lake-ic-kapi.
+  {
+    slug: 'ornek-sade-lake-ic-kapi',
+    name: 'Sade Lake İç Kapı',
+    description: 'Düz yüzeyli beyaz lake iç kapı; 80 × 200 cm, MDF gövde.',
+    categorySlug: 'kapi', price: 4450, width: 0.8, depth: 0.045, height: 2.0, anchorType: 'WALL', fixtureType: 'NONE',
+    materials: ['MDF lake'], colours: ['beyaz'], styleTags: ['minimal', 'modern'], opening: DOOR, curtainType: null,
+    sourceFile: 'seed/assets/models/door-flat.glb', ...GENERATED, renderTurn: 0, view: 'front',
+  },
+  {
+    slug: 'ornek-isik-camli-ic-kapi',
+    name: 'Işık Camlı İç Kapı',
+    description: 'Buzlu cam panelli iç kapı; koridora gün ışığı taşır. 80 × 200 cm.',
+    categorySlug: 'kapi', price: 5350, width: 0.8, depth: 0.045, height: 2.0, anchorType: 'WALL', fixtureType: 'NONE',
+    materials: ['MDF lake', 'temperli cam'], colours: ['koyu gri'], styleTags: ['modern', 'aydınlık'], opening: DOOR, curtainType: null,
+    sourceFile: 'seed/assets/models/door-glazed.glb', ...GENERATED, renderTurn: 0, view: 'front',
+  },
+  {
+    slug: 'ornek-klasik-panel-kapi',
+    name: 'Klasik Panel Kapı',
+    description: 'Kabartma panelli iç kapı; 90 × 205 cm, çalışma ve yatak odaları için.',
+    categorySlug: 'kapi', price: 4890, width: 0.9, depth: 0.045, height: 2.05, anchorType: 'WALL', fixtureType: 'NONE',
+    materials: ['MDF lake'], colours: ['açık gri'], styleTags: ['klasik', 'dayanıklı'], opening: DOOR, curtainType: null,
+    sourceFile: 'seed/assets/models/door-paneled.glb', ...GENERATED, renderTurn: 0, view: 'front',
   },
 ];
 
-/** The 15 demo products. Names, descriptions and prices are the demo store's own (not the seed vendors' copy). */
+/** Most products the demo store lists (S4-01: 15 at least, at most 18). */
+export const PANEL_DEMO_MAX_PRODUCTS = 18;
+
+/** The demo products. Names, descriptions and prices are the demo store's own (not the seed vendors' copy). */
 export const PANEL_DEMO_PRODUCTS: readonly PanelDemoProduct[] = Object.freeze(
-  PRODUCTS.map((p) => ({ ...p, imageLicence: p.images.length ? IMAGE_LICENCE : null })),
+  PRODUCTS.map((p) => ({
+    ...p,
+    image: `${PANEL_DEMO_IMAGES_DIR}/${p.slug}.jpg`,
+    imageLicence: `rendered from ${p.sourceFile} (same licence as the model)`,
+  })),
 );
 
 /** Fixed ids where no natural key exists (S4-01 §3). Valid UUIDs; `5401` marks the task. */

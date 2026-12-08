@@ -88,26 +88,39 @@ The Furniture Kit has no dishwasher model; that kind keeps the box fallback unti
 ## Panel demo store products (S4-01)
 
 The development-only panel demo store `renoda-ornek-magaza` (`apps/api/prisma/dev/seed-panel-demo-vendor.ts`, data in
-`apps/api/prisma/dev/panel-demo-data.ts`, table `PANEL_DEMO_PRODUCTS`) reuses the registered model files above; no new
-model and no ABO / Açık Katalog item. Names, descriptions and prices are the demo store's own.
+`apps/api/prisma/dev/panel-demo-data.ts`, table `PANEL_DEMO_PRODUCTS`) reuses the registered model files above: Kenney
+Furniture Kit models (CC0 1.0) and models generated in code by `apps/api/prisma/seed/generateBuildingElementModels.ts`
+(CC0 1.0, no upstream). No new model and no ABO / Açık Katalog item. Names, descriptions and prices are the demo store's
+own.
 
-Product images: `seed/assets/images` is Renoda's own production (the owner's Blender renders), per the owner's statement
-of 2026-12-08. Each demo product uses the image of the seed product that shares its model, where one exists.
+`seed/assets/images` holds flat placeholder fills (gradients and plain colours from the repository's start, e.g. the
+placeholders `generateBuildingElementModels.ts` writes), not product photos; the demo store does not use them.
 
-| Demo product | Model file | Upstream | Author | Licence | Image (`seed/assets/images`) |
+### Rendered product images (`seed/assets/panel-demo-images`)
+
+Each demo product has one image, `seed/assets/panel-demo-images/<slug>.jpg` (1200 × 900 JPEG), rendered from the
+product's own model file by `apps/api/prisma/dev/render-panel-demo-images.ts`
+(`pnpm --filter @keyif/api render:panel-demo-images`): three.js in Playwright's headless Chromium, a plain studio
+background, an environment light and one key light, no other input. An image is a derived render of its model, so it
+carries the model's licence (CC0 1.0); its source model is listed below.
+
+| Demo product | Model file | Upstream | Author | Licence | Image (`seed/assets/panel-demo-images`) |
 | --- | --- | --- | --- | --- | --- |
-| `ornek-lina-uclu-kanepe` | `sofa.glb` | `loungeSofaLong.obj` | Kenney | CC0 1.0 | `mercan-ikili-kanepe-1.jpg` |
-| `ornek-defne-kose-kanepe` | `proxy-meshes/corner-sofa.glb` | `loungeSofaCorner.glb` | Kenney | CC0 1.0 | none |
-| `ornek-pera-berjer` | `armchair.glb` | `loungeChair.obj` | Kenney | CC0 1.0 | `peri-keten-berjer-1.jpg` |
-| `ornek-ada-tekli-koltuk` | `armchair.glb` | `loungeChair.obj` | Kenney | CC0 1.0 | `nisan-kadife-koltuk-1.jpg` |
-| `ornek-mira-orta-sehpa` | `coffee-table.glb` | `tableCoffee.obj` | Kenney | CC0 1.0 | `yuvarlak-mese-sehpa-1.jpg` |
-| `ornek-cinar-yan-sehpa` | `proxy-meshes/side-table.glb` | `sideTable.glb` | Kenney | CC0 1.0 | none |
-| `ornek-nova-salon-halisi` | `rug.glb` | `rugRectangle.obj` | Kenney | CC0 1.0 | `keten-dokulu-salon-halisi-1.jpg` |
-| `ornek-sevda-lambader` | `floor-lamp.glb` | `lampRoundFloor.obj` | Kenney | CC0 1.0 | `yel-kavisli-lambader-1.jpg` |
-| `ornek-pina-masa-lambasi` | `table-lamp.glb` | `lampRoundTable.obj` | Kenney | CC0 1.0 | `minik-seramik-masa-lambasi-1.jpg` |
-| `ornek-asude-yemek-masasi` | `dining-table.glb` | `table.obj` | Kenney | CC0 1.0 | `liman-alti-kisilik-yemek-masasi-1.jpg` |
-| `ornek-ela-sandalye` | `dining-chair.glb` | `chairCushion.obj` | Kenney | CC0 1.0 | `doruk-dosemeli-sandalye-1.jpg` |
-| `ornek-ruya-cift-kisilik-karyola` | `bed.glb` | `bedDouble.obj` | Kenney | CC0 1.0 | `yalin-cift-kisilik-yatak-1.jpg` |
-| `ornek-zeren-komodin` | `nightstand.glb` | `cabinetBedDrawerTable.obj` | Kenney | CC0 1.0 | `ceviz-cekmeceli-komodin-1.jpg` |
-| `ornek-kumsal-tv-unitesi` | `proxy-meshes/tv-unit.glb` | `cabinetTelevision.glb` | Kenney | CC0 1.0 | none |
-| `ornek-yesil-salon-bitkisi` | `proxy-meshes/plant.glb` | `pottedPlant.glb` | Kenney | CC0 1.0 | none |
+| `ornek-lina-uclu-kanepe` | `sofa.glb` | `loungeSofaLong.obj` | Kenney | CC0 1.0 | `ornek-lina-uclu-kanepe.jpg` |
+| `ornek-pera-berjer` | `armchair.glb` | `loungeChair.obj` | Kenney | CC0 1.0 | `ornek-pera-berjer.jpg` |
+| `ornek-mira-orta-sehpa` | `coffee-table.glb` | `tableCoffee.obj` | Kenney | CC0 1.0 | `ornek-mira-orta-sehpa.jpg` |
+| `ornek-nova-salon-halisi` | `rug.glb` | `rugRectangle.obj` | Kenney | CC0 1.0 | `ornek-nova-salon-halisi.jpg` |
+| `ornek-sevda-lambader` | `floor-lamp.glb` | `lampRoundFloor.obj` | Kenney | CC0 1.0 | `ornek-sevda-lambader.jpg` |
+| `ornek-asude-yemek-masasi` | `dining-table.glb` | `table.obj` | Kenney | CC0 1.0 | `ornek-asude-yemek-masasi.jpg` |
+| `ornek-ela-sandalye` | `dining-chair.glb` | `chairCushion.obj` | Kenney | CC0 1.0 | `ornek-ela-sandalye.jpg` |
+| `ornek-ruya-cift-kisilik-karyola` | `bed.glb` | `bedDouble.obj` | Kenney | CC0 1.0 | `ornek-ruya-cift-kisilik-karyola.jpg` |
+| `ornek-zeren-komodin` | `nightstand.glb` | `cabinetBedDrawerTable.obj` | Kenney | CC0 1.0 | `ornek-zeren-komodin.jpg` |
+| `ornek-yesil-salon-bitkisi` | `proxy-meshes/plant.glb` | `pottedPlant.glb` | Kenney | CC0 1.0 | `ornek-yesil-salon-bitkisi.jpg` |
+| `ornek-gece-karartma-perde` | `curtain-blackout.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-gece-karartma-perde.jpg` |
+| `ornek-sabah-tul-perde` | `curtain-sheer.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-sabah-tul-perde.jpg` |
+| `ornek-bahar-fon-perde` | `curtain-patterned.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-bahar-fon-perde.jpg` |
+| `ornek-tek-kanat-pencere` | `window-single.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-tek-kanat-pencere.jpg` |
+| `ornek-cift-kanat-pencere` | `window-double.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-cift-kanat-pencere.jpg` |
+| `ornek-sade-lake-ic-kapi` | `door-flat.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-sade-lake-ic-kapi.jpg` |
+| `ornek-isik-camli-ic-kapi` | `door-glazed.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-isik-camli-ic-kapi.jpg` |
+| `ornek-klasik-panel-kapi` | `door-paneled.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-klasik-panel-kapi.jpg` |
