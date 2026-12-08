@@ -304,13 +304,14 @@ line of sight, and the desktop rerun passed.
 - `npx vitest run src/editor src/i18n`: 402 passed / 1 skipped files, 4931 tests.
 - `pnpm --filter @keyif/scene-engine test`: 331/333 files.
   - `layout/performance.test.ts`: a benchmark under load; passed rerun alone (11/11).
-  - `itemDims.guard.test.ts`: **fails for real**. Its reviewed-line allowlist in `packages/scene-engine` lists web source lines that 03b
-    removed or changed (the `lightOptics.ts` cookie check, the picker's `products[f.productId]!.name`, the disc's `lit &&` line) or added
-    (`fixtureHalo.ts`: a `products[...]` category lookup). Updating that allowlist is a scene-engine change, outside this part's rules: left
-    for the orchestrator.
+  - `itemDims.guard.test.ts`: its reviewed-line allowlist named web lines that 03b removed or changed (the `lightOptics.ts` cookie check,
+    the picker's `products[f.productId]!.name`, the disc's `lit &&` line) and lacked one it added (`fixtureHalo.ts`: a `products[...]`
+    category lookup). With orchestrator approval, only that allowlist was updated (3 lines out, 2 in); nothing else in scene-engine changed.
+  - After that update: full suite 331/333 files; the 2 failing files were perf budgets under load (`buildingPerfProxies`,
+    `layout/performance`). Rerun alone with the guard: 3/3 files, 16/16 tests.
 
 **Deviations.**
 - 03b also removes the priority shadow source picker (owner decision).
 - A SPOT halo grows with the spot's size (keeps CV2-16c2 owner O5 "Ø200 brighter than Ø100").
 - Captured lights get a halo for the first time; before, they were only real lights.
-- The engine allowlist above.
+- The scene-engine guard allowlist update above (test data only, approved).
