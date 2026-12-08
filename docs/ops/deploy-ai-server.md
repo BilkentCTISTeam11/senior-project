@@ -218,7 +218,9 @@ a migration that dropped or renamed something needs a database restore (section 
 **Render build (S1-04)**: the editor's Render action (the WebGPU path tracer, LV-8i) is a web build flag,
 `VITE_RENDER`. Only `true` turns it on; empty (the default in `infra/.env.production.example`, the tunnel compose
 `web.build.args` and `infra/docker/web.Dockerfile`) builds a bundle with no render code and no denoiser weights.
-**renoda.app stays off: leave `VITE_RENDER` empty in `infra/.env.production`.** Switching it on there is a later owner
+**renoda.app stays off: leave `VITE_RENDER` empty in `infra/.env.production`.** Never `export VITE_RENDER` (or any
+`VITE_*` build variable) in the server shell: Compose interpolation prefers shell variables over `--env-file`, so
+`deploy.sh` would bake it into renoda.app. Switching it on there is a later owner
 decision with its own conditions (`docs/tasks/S1-04-render-build-flag.md` §2.1: S1-03 live, a real-GPU test, the bundle
 cost measured, the product decision, then the owner's go). Until then a render-enabled build runs only in one of these ways:
 

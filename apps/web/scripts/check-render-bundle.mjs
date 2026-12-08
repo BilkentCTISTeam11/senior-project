@@ -19,6 +19,8 @@ import { fileURLToPath, URL } from 'node:url';
 
 const webDir = resolve(fileURLToPath(new URL('..', import.meta.url)));
 /** Tracer-only literals: lines of the readback compute shader, kept verbatim inside the template string by the minifier. */
+/** The dev-only e2e seam of RenderView.tsx: never in a production build's JS, with or without the flag. */
+const DEV_SEAM = '__keyifRenderStub';
 const TRACER_LITERALS = ['textureLoad(src, vec2i(gid.xy), 0)', 'var<storage, read_write> dst : array<vec4f>'];
 
 function files(dir) {
@@ -36,7 +38,8 @@ function inspectDist(dist) {
   const literalHits = Object.fromEntries(
     TRACER_LITERALS.map((literal) => [literal, scripts.filter((path) => readFileSync(path, 'utf8').includes(literal)).map((path) => path.slice(dist.length + 1))]),
   );
-  return { tza: tza.map((path) => path.slice(dist.length + 1)), scripts: scripts.length, literalHits };
+  const stubHits = scripts.filter((path) => readFileSync(path, 'utf8').includes(DEV_SEAM)).map((path) => path.slice(dist.length + 1));
+  return { tza: tza.map((path) => path.slice(dist.length + 1)), scripts: scripts.length, literalHits, stubHits };
 }
 
 /** Throws with the reason when the dist does not match `expect`. */
@@ -48,9 +51,10 @@ function assertDist(dist, expect) {
     if (expect === 'on' && hits.length === 0) problems.push(`tracer literal missing: ${literal}`);
     if (expect === 'off' && hits.length > 0) problems.push(`tracer literal present in ${hits.join(', ')}: ${literal}`);
   }
+  if (found.stubHits.length > 0) problems.push(`dev seam ${DEV_SEAM} present in ${found.stubHits.join(', ')}`);
   if (expect === 'on' && found.tza.length === 0) problems.push('no *.tza denoiser weights');
   if (expect === 'off' && found.tza.length > 0) problems.push(`denoiser weights present: ${found.tza.join(', ')}`);
-  const summary = `${expect}: ${found.scripts} js files, tza=[${found.tza.join(', ')}], literal chunks=${JSON.stringify(found.literalHits)}`;
+  const summary = `${expect}: ${found.scripts} js files, tza=[${found.tza.join(', ')}], literal chunks=${JSON.stringify(found.literalHits)}, ${DEV_SEAM} in js=${found.stubHits.length}`;
   if (problems.length) throw new Error(`${dist} (${summary}):\n  ${problems.join('\n  ')}`);
   return summary;
 }

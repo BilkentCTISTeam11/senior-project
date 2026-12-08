@@ -9,7 +9,7 @@ import { EV_RANGE, WB_RANGE } from './exposure';
 import type { RenderCapability, RenderCapabilityReason } from './gpuCapability';
 import { defaultCapability, defaultRenderDeps } from './renderDefaults';
 import { renderNotes, type RenderNote } from './renderNotes';
-import { renderableCameras, restoreForRender, type RestoreForRenderResult } from './renderCamera';
+import { renderableCameras, restoreForRender, type RestoreForRenderResult, type RestoreOptions } from './renderCamera';
 import {
   readBudgetChoice,
   RENDER_BUDGET_CHOICES,
@@ -40,7 +40,7 @@ export interface RenderServices {
   start(prepared: Prepared, onProgress: (progress: RenderProgress) => void, budget: RenderBudget): RenderHandle;
   deliver(blob: Blob, title: string, mode: 'save' | 'share'): Promise<void>;
   /** S1-04: restores a saved camera instantly and resolves once the live camera is on it (with its saved aspect). */
-  restoreCamera(id: string): Promise<RestoreForRenderResult>;
+  restoreCamera(id: string, options?: RestoreOptions): Promise<RestoreForRenderResult>;
 }
 
 export const defaultServices: RenderServices = {
@@ -62,7 +62,7 @@ export const defaultServices: RenderServices = {
       defaultRenderDeps(prepared.frameLoop),
     ),
   deliver: (blob, title, mode) => deliverImage(blob, title, mode === 'save' ? { download: true } : {}),
-  restoreCamera: (id) => restoreForRender(id),
+  restoreCamera: (id, options) => restoreForRender(id, options),
 };
 
 /**
@@ -121,6 +121,8 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
   const dialog = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const handle = useRef<RenderHandle | null>(null);
+  /** The saved-camera wait of the current run; aborted (its poll timer cleared) when the run ends. */
+  const restoreAbort = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const [stage, setStage] = useState<Stage>({ kind: 'checking' });
   const [progress, setProgress] = useState<RenderProgress | null>(null);
@@ -164,7 +166,10 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
         // S1-04: a saved camera lands at once; the render waits until the live camera is on it, then renders with its saved aspect.
         let aspect: number | undefined;
         if (camera !== null) {
-          const restored = await services.restoreCamera(camera);
+          const waiting = new AbortController();
+          restoreAbort.current = waiting;
+          const restored = await services.restoreCamera(camera, { isStale: stale, signal: waiting.signal });
+          if (restoreAbort.current === waiting) restoreAbort.current = null;
           if (stale()) return;
           if (!restored.ok) {
             setStage({ kind: 'refused', reason: 'CAMERA_NOT_READY' });
@@ -213,6 +218,7 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
       // The counter and the handle are plain refs on purpose: the cleanup must see the latest values, not the ones from the mount.
       // eslint-disable-next-line react-hooks/exhaustive-deps
       generation.current++;
+      restoreAbort.current?.abort();
       void handle.current?.cancel();
       handle.current = null;
     };
@@ -220,6 +226,7 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
 
   const close = useCallback(async () => {
     generation.current++;
+    restoreAbort.current?.abort();
     setStopping(true);
     await handle.current?.cancel();
     handle.current = null;
@@ -269,6 +276,7 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
     setCameraId(camera);
     if (next.budget) writeBudgetChoice(next.budget);
     generation.current++;
+    restoreAbort.current?.abort();
     clearRun();
     await handle.current?.cancel();
     handle.current = null;
@@ -435,6 +443,12 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
               <p className="text-lg font-semibold">{t('render.refusalTitle')}</p>
               <p className="text-sm text-ink-300">{t(`render.refusals.${stage.reason}`)}</p>
             </div>
+            {/* Picking the same camera again fires no change event: a not-ready saved camera gets its own retry. */}
+            {stage.reason === 'CAMERA_NOT_READY' && (
+              <Button variant="secondary" size="sm" onClick={() => void restart()}>
+                {t('render.retry')}
+              </Button>
+            )}
             <div className="flex flex-wrap items-center justify-center gap-2" data-testid="render-choices">
               {choices}
             </div>

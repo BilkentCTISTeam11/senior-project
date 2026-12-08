@@ -111,7 +111,9 @@ Implemented as §3. Decisions made in implementation:
 - Quality budget reference: the 1280×720 frame = 60 s (the frame the 60 s default was set for). "Yüksek kalite" cap =
   clamp(round(60 · w·h / 921 600), 60, 240) s, denoise 120 s: 1280×720 → 60 s, 1920×1080 → 135 s, 2400×1276 → 199 s,
   2400×1350 → 211 s, 2400×1800 and taller → 240 s. "Hızlı" stays 60 s / 60 s at every size. Remembered under
-  `keyif.render.budget` (read and write in try/catch; falls back to "Hızlı"). Owner note: at 1280 the two budgets are equal.
+  `keyif.render.budget` (read and write in try/catch; falls back to "Hızlı"). At 1280 the two caps are equal (only the denoise timeout differs).
+  **Owner 2026-12-08:** "Yüksek kalite" keeps this pixel-scaled budget (60-240 s; option a, not a flat 240 s), and after a
+  render from a saved camera the editor stays on that camera (as implemented).
 - The 7.5 MP cap applies to every size (only the shot size can reach it); refusal `TOO_LARGE`. A saved camera that does not
   reach its pose within 2 s is refusal `CAMERA_NOT_READY`. The size, time and camera choices are also shown under a refusal or
   a prepare failure, so a refused current view can be left by picking a saved camera.
@@ -120,6 +122,11 @@ Implemented as §3. Decisions made in implementation:
   `CameraRestoreRequest`; the rig passes it as the `cut` of `flyTo`), then polling `readSavedCameraSource()` every 30 ms until
   mode, position, target and fov match within 1e-6. `RenderServices` gained `restoreCamera(id)`; `start` takes the budget as a
   third argument; `prepare` takes `{ longSide } | { width }` plus an optional `aspect`.
+- After a render from a saved camera the editor stays on that camera and its mode (S1-01 restore semantics: the restore is a
+  normal camera change, closing Render does not fly back); covered by `renderCamera.test.ts` and `RenderView.test.tsx`.
+- Review fixes: `CAMERA_NOT_READY` has its own Retry (re-picking the same camera fires no change event); the camera wait takes
+  `{ isStale, signal }` from the view and stops polling (and clears its timer) when the run ends (another choice, Kapat, unmount);
+  the bundle check also asserts that no `.js` of either build contains `__keyifRenderStub`.
 - Browser test seam: `window.__keyifRenderStub` (capability / start only), behind a literal `import.meta.env.DEV` ternary. It is
   absent from the production JS (only the `.map` source file mentions it).
 - Staging: no other web build-args list exists in the repo (only `docker-compose.tunnel.yml` builds `web.Dockerfile`).
@@ -148,3 +155,6 @@ Results:
   2400×1920 (shot). The live camera is on the saved pose within 1e-6. The session got 60 s / 60 s, then 240 s / 120 s for
   "Yüksek kalite". Added to `testIgnore` of `playwright.config.ts`.
 - Manual real-GPU renders (§4 last item): owner, not run here.
+- Rerun after the review fixes: typecheck pass; eslint `apps/web` pass; vitest `src/editor src/i18n` 410 files passed, 1
+  skipped, 5062 tests passed, 3 skipped; bundle check ok (off: 48 js, no `.tza`, no tracer literal; on: 52 js, `.tza` and both
+  literals in `renderTracer-*.js`; `__keyifRenderStub` in 0 js files in both); render Playwright on 5355: 1 passed.

@@ -38,29 +38,56 @@ export function poseMatches(live: SavedCameraSourcePose | null, camera: SavedCam
   return !!live && live.mode === camera.mode && near(live.position, camera.position) && near(live.target, camera.target) && Math.abs(live.fov - camera.fov) <= POSE_TOLERANCE;
 }
 
-export type RestoreForRenderResult = { ok: true; aspect?: number } | { ok: false };
+export type RestoreForRenderResult = { ok: true; aspect?: number } | { ok: false; reason?: 'STALE' };
+
+/** The caller's run ended (another choice, Kapat, unmount): stop polling at once; `signal` also clears a pending poll timer. */
+export interface RestoreOptions {
+  isStale?: () => boolean;
+  signal?: AbortSignal;
+}
 
 export interface RestoreDeps {
   now(): number;
-  sleep(ms: number): Promise<void>;
+  /** Resolves after `ms`, or at once (timer cleared) when `signal` aborts. */
+  sleep(ms: number, signal?: AbortSignal): Promise<void>;
   readPose(): SavedCameraSourcePose | null;
+}
+
+export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+  });
 }
 
 const realDeps: RestoreDeps = {
   now: () => performance.now(),
-  sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  sleep: abortableSleep,
   readPose: readSavedCameraSource,
 };
 
-/** Restores the camera instantly and resolves once the live camera is on its pose; `{ ok: false }` when it is gone or not there in 2 s. */
-export async function restoreForRender(id: string, deps: RestoreDeps = realDeps): Promise<RestoreForRenderResult> {
+/**
+ * Restores the camera instantly and resolves once the live camera is on its pose; `{ ok: false }` when it is gone or not there in 2 s,
+ * and `{ ok: false, reason: 'STALE' }` as soon as the caller's run has ended (no further polling, no timer left behind).
+ */
+export async function restoreForRender(id: string, options: RestoreOptions = {}, deps: RestoreDeps = realDeps): Promise<RestoreForRenderResult> {
+  const stale = () => options.isStale?.() === true || options.signal?.aborted === true;
+  if (stale()) return { ok: false, reason: 'STALE' };
   const state = useEditorStore.getState();
   const camera = renderableCameras(state.room, state.scene?.cameras, state.aiPreview ?? state.scene).find((candidate) => candidate.id === id);
   if (!camera || !state.restoreCamera(id, { instant: true }).ok) return { ok: false };
   const started = deps.now();
   while (!poseMatches(deps.readPose(), camera)) {
+    if (stale()) return { ok: false, reason: 'STALE' };
     if (deps.now() - started >= RESTORE_TIMEOUT_MS) return { ok: false };
-    await deps.sleep(RESTORE_POLL_MS);
+    await deps.sleep(RESTORE_POLL_MS, options.signal);
+    if (stale()) return { ok: false, reason: 'STALE' };
   }
   return camera.aspect !== undefined && camera.aspect > 0 ? { ok: true, aspect: camera.aspect } : { ok: true };
 }

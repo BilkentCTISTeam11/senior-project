@@ -621,10 +621,62 @@ describe('render view: shot size, time budget and saved camera (S1-04)', () => {
     await pick('1');
     await flush();
     expect(order).toEqual(['cancel', 'restore', 'prepare']);
-    expect(services.restoreCamera).toHaveBeenCalledWith('1');
+    expect(services.restoreCamera).toHaveBeenCalledWith('1', expect.objectContaining({ isStale: expect.any(Function), signal: expect.any(AbortSignal) }));
     expect(services.prepare).toHaveBeenLastCalledWith({ width: 2400, aspect: 2400 / 1275 });
     expect(view().dataset.width).toBe('2400');
     expect(view().dataset.height).toBe('1276');
+  });
+
+  it('CAMERA_NOT_READY offers a retry that restores the same camera again (re-picking it fires no change)', async () => {
+    withCameras(cam('1'));
+    await mount();
+    services.restoreCamera.mockImplementation(async () => ({ ok: false }));
+    await pick('1');
+    await flush();
+    expect(text()).toContain('render.refusals.CAMERA_NOT_READY');
+    services.restoreCamera.mockImplementation(async () => ({ ok: true, aspect: 1.6 }));
+    await act(async () => button('render.retry')!.click());
+    await flush();
+    expect(services.restoreCamera).toHaveBeenCalledTimes(2);
+    expect(services.restoreCamera.mock.calls[1]![0]).toBe('1');
+    expect(services.prepare).toHaveBeenLastCalledWith({ longSide: 1280, aspect: 1.6 });
+    expect(text()).not.toContain('render.refusals.CAMERA_NOT_READY');
+  });
+
+  it('the camera wait is told when its run ends: stale and aborted on unmount', async () => {
+    withCameras(cam('1'));
+    await mount();
+    let options: { isStale: () => boolean; signal: AbortSignal } | undefined;
+    services.restoreCamera.mockImplementation((_id: string, o: typeof options) => {
+      options = o;
+      return new Promise(() => {});
+    });
+    await pick('1');
+    await flush();
+    expect(options!.isStale()).toBe(false);
+    expect(options!.signal.aborted).toBe(false);
+    await act(async () => root.render(<div />));
+    expect(options!.isStale()).toBe(true);
+    expect(options!.signal.aborted).toBe(true);
+  });
+
+  it('closing after a render from a saved camera leaves the editor where the camera put it', async () => {
+    withCameras(cam('1'));
+    useEditorStore.setState({ cameraMode: 'ORBIT', cameraRestore: null } as never);
+    await mount();
+    services.restoreCamera.mockImplementation(async () => {
+      useEditorStore.setState({ cameraMode: 'ORBIT', cameraRestore: { pose: { position: [2, 1.5, 4.5], target: [3, 1, 2], fov: 50 }, mode: 'ORBIT', elevationWall: null, instant: true, nonce: 99 } } as never);
+      return { ok: true, aspect: 1.6 };
+    });
+    await pick('1');
+    await flush();
+    const before = useEditorStore.getState();
+    await act(async () => button('render.close')!.click());
+    expect(onClose).toHaveBeenCalled();
+    const after = useEditorStore.getState();
+    expect(after.cameraMode).toBe('ORBIT');
+    expect(after.cameraRestore).toBe(before.cameraRestore);
+    expect(after.cameraRequest).toBe(before.cameraRequest);
   });
 
   it('a saved camera that does not get ready in time is a refusal with its own text; the choices stay reachable', async () => {
