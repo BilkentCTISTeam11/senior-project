@@ -7,6 +7,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { IMPORT_VENDOR_SELECT, isPriceIndicative } from './price-indicative';
+import { DISPLAY_ONLY_PRODUCT_SELECT, isDisplayOnly } from './display-only';
 import { newestGroupIds } from './product-families.query';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from './public-where';
 import { NOT_CEILING_RECESS_INPUT } from './recess';
@@ -185,6 +186,7 @@ export class SeoPagesController {
         variants: { select: { available: true, stock: true, leadTimeDays: true } },
         // Public name and slug only: no contact fields of the vendor ever reach this page.
         vendor: { select: { slug: true, companyName: true, ...IMPORT_VENDOR_SELECT } },
+        ...DISPLAY_ONLY_PRODUCT_SELECT,
         category: { select: { ...CATEGORY_SELECT, parent: { select: { ...CATEGORY_SELECT, parent: { select: CATEGORY_SELECT } } } } },
       },
     });
@@ -202,6 +204,7 @@ export class SeoPagesController {
       price,
       currency: p.currency,
       priceIndicative: isPriceIndicative(p.vendor),
+      displayOnly: isDisplayOnly(p),
       ...(unit === 'M2' ? { unitCode: 'MTK' as const } : unit === 'LITRE' ? { unitCode: 'LTR' as const } : {}),
       availability: availabilityOf(units),
       materials: p.materials,

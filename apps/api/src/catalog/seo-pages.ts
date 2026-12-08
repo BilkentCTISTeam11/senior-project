@@ -167,6 +167,8 @@ export interface SeoProductPage {
   currency: string;
   /** CV2-16b1a: an importer's estimate ("Tahmini"), not the vendor's own quote. */
   priceIndicative: boolean;
+  /** S5: a display product (Açık Katalog / ABO, CC BY-NC): never sold, so never an Offer. */
+  displayOnly: boolean;
   unitCode?: 'MTK' | 'LTR';
   availability: Availability;
   materials: string[];
@@ -250,7 +252,7 @@ export function productBreadcrumb(base: string, p: Pick<SeoProductPage, 'slug' |
 
 /** The offers of this page's product: one (its vendor) or none (no sellable price, or an importer's estimate). */
 export function productOffers(base: string, p: SeoProductPage): SeoOffer[] {
-  if (p.price === null || p.priceIndicative) return [];
+  if (p.price === null || p.priceIndicative || p.displayOnly) return [];
   return [
     {
       price: p.price,
@@ -390,7 +392,12 @@ function imgHtml(base: string, img: SeoImage | undefined, alt: string, max: numb
   return `<img src="${escHtml(src)}" alt="${escHtml(alt)}"${size} style="${IMG_STYLE}" />`;
 }
 
-export function priceText(p: Pick<SeoProductPage, 'price' | 'currency' | 'priceIndicative' | 'unitCode'>): string | null {
+/** S5: web `catalog.displayOnly` (tr). */
+export const DISPLAY_ONLY_TEXT = 'Gösterim ürünü · satışta değil';
+
+export function priceText(p: Pick<SeoProductPage, 'price' | 'currency' | 'priceIndicative' | 'displayOnly' | 'unitCode'>): string | null {
+  // S5: the same label the catalogue card shows; a display product's estimate is never presented as a price to pay.
+  if (p.displayOnly) return DISPLAY_ONLY_TEXT;
   if (p.price === null) return null;
   const amount = formatPrice(p.price, p.currency);
   const unit = p.unitCode ? ` / ${UNIT_LABEL[p.unitCode]}` : '';

@@ -7,6 +7,7 @@ import { InquiryStatus, InteractionType, type MessageReportReason, Prisma, Repor
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
+import { assertPurchasable, assertVendorSells, DISPLAY_ONLY_PRODUCT_SELECT, displayOnlyIds, PRODUCT_DISPLAY_ONLY } from '../catalog/display-only';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from '../catalog/public-where';
 
 export interface DesignSnapshot {
@@ -71,8 +72,13 @@ export class MessagingService {
     let vendorId = input.vendorId;
     let productId: string | null = null;
     if (input.productId) {
-      const product = await this.prisma.product.findFirst({ where: { id: input.productId, ...PUBLIC_PRODUCT_INPUT } });
+      const product = await this.prisma.product.findFirst({
+        where: { id: input.productId, ...PUBLIC_PRODUCT_INPUT },
+        include: { vendor: { select: { slug: true } }, ...DISPLAY_ONLY_PRODUCT_SELECT },
+      });
       if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+      // S5: a display product (Açık Katalog / ABO) takes no inquiry, whatever the vendor's editable contact preferences say.
+      assertPurchasable(product);
       vendorId = product.vendorId;
       productId = product.id;
     }
@@ -86,6 +92,8 @@ export class MessagingService {
       include: { user: { select: { email: true } } },
     });
     if (!vendor) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Vendor not found.' });
+    // S5: nor does a display-only vendor (vendor-level and design inquiries), before the editable contact preferences.
+    assertVendorSells(vendor);
     // CV2-05g / F15: a vendor who switched inquiries off (or nobody serves yet, e.g. an imported catalogue
     // vendor) takes no new inquiry thread (product or design), whatever client or deep link asked. Existing threads, product questions
     // and reviews never pass through here.
@@ -223,6 +231,13 @@ export class MessagingService {
     }
     if (thread.status === InquiryStatus.CLOSED) throw new ForbiddenException({ code: 'THREAD_CLOSED', message: 'This conversation is closed.' });
     if (thread.restrictedAt) throw new ForbiddenException({ code: 'THREAD_RESTRICTED', message: 'This conversation was restricted by the Renoda team.' });
+    // S5: a thread opened before the display-only rule (or while a vendor switch was on) takes no new customer message for a
+    // display-only vendor or product; the vendor side may still answer.
+    if (!isVendorSide) {
+      assertVendorSells(thread.vendor);
+      if (thread.productId && (await displayOnlyIds(this.prisma, [thread.productId])).size)
+        throw new ConflictException({ code: PRODUCT_DISPLAY_ONLY, message: 'This is a display product and is not for sale.' });
+    }
     const attachment =
       !isVendorSide && input.designId
         ? await this.designAttachment(user.id, input.designId, thread.vendorId)
@@ -368,12 +383,16 @@ export class MessagingService {
     const cost = summarizeCost(scene, priced, effectiveRoom(RoomDocumentSchema.parse(design.room.document), scene));
     const vendors = cost.vendors.filter((v) => v.vendorId === recipientVendorId);
     const lines = cost.lines.filter((l) => l.vendorId === recipientVendorId);
+    const surfaceLines = cost.surfaceLines.filter((line) => line.vendorId === recipientVendorId);
+    // S5: the licence follows the asset; a display-only line (an ABO product, under any vendor) is never sent out as a quoted line.
+    if ((await displayOnlyIds(this.prisma, [...lines.map((l) => l.productId), ...surfaceLines.map((l) => l.productId)])).size)
+      throw new ConflictException({ code: PRODUCT_DISPLAY_ONLY, message: 'This design holds display products that are not for sale.' });
     const snapshot: DesignSnapshot = {
       designName: design.name,
       roomName: design.room.name,
       version: design.version,
       capturedAt: new Date().toISOString(),
-      surfaceLines: cost.surfaceLines.filter((line) => line.vendorId === recipientVendorId),
+      surfaceLines,
       currency: (lines[0] ? priced.get(lines[0].productId)?.currency : undefined) ?? cost.currency,
       total: vendors[0]?.subtotal ?? 0,
       otherVendorCount: cost.vendors.length - vendors.length,

@@ -140,6 +140,12 @@
       "import": "./dist/tr-fold.js",
       "require": "./dist/tr-fold.cjs",
       "default": "./dist/tr-fold.js"
+    },
+    "./display-only": {
+      "types": "./dist/display-only.d.ts",
+      "import": "./dist/display-only.js",
+      "require": "./dist/display-only.cjs",
+      "default": "./dist/display-only.js"
     }
   },
   "typesVersions": {
@@ -170,6 +176,9 @@
       ],
       "tr-fold": [
         "./dist/tr-fold.d.ts"
+      ],
+      "display-only": [
+        "./dist/display-only.d.ts"
       ],
       "opening-g1a": [
         "./dist/opening-g1a.d.ts"

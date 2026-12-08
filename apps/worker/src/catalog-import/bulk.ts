@@ -48,6 +48,7 @@ import { batch as loadBatch, changeStatus, rollback, type BatchMutation } from '
 import { requireVendorFreePlan, scopeOfBulk, snapshot } from './snapshot.js';
 import type { ObjectStore } from './target.js';
 import { uploadObjects, type ConditionalMode } from './upload.js';
+import { flagTestListing } from './test-listing.js';
 
 const PLACEMENT_MIGRATION = '20261031090000_catalog_mount_widening_bulk';
 const HEAD_CONCURRENCY = 8;
@@ -463,6 +464,7 @@ async function insertBulkRecord(
     is_bundle: false,
     updated_at: SQL_NOW,
   });
+  await flagTestListing(client, m.ids.productId, m.publicName);
   await insert(client, 'assets_3d', {
     id: m.ids.assetId,
     product_id: m.ids.productId,

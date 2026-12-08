@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InteractionType, type Prisma, ReportSource, ReportStatus, ReviewStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { assertPurchasable, DISPLAY_ONLY_PRODUCT_SELECT } from '../catalog/display-only';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from '../catalog/public-where';
 
 type ReviewInput = { rating: number; body: string };
@@ -232,7 +233,13 @@ export class ReviewsService {
   }
 
   async askQuestion(userId: string, productId: string, body: string) {
-    await this.livePublicProduct(productId);
+    // S5: a question goes to the vendor; a display product (Açık Katalog / ABO) has no vendor to answer it.
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, ...PUBLIC_PRODUCT_INPUT },
+      select: { id: true, vendor: { select: { slug: true } }, ...DISPLAY_ONLY_PRODUCT_SELECT },
+    });
+    if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+    assertPurchasable(product);
     return this.prisma.productQuestion.create({ data: { productId, userId, body: body.trim() } });
   }
 

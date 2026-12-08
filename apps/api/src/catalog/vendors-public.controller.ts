@@ -65,7 +65,7 @@ export class VendorsPublicController {
           ...PUBLIC_VENDOR_INPUT,
           ...(vendor ? { slug: vendor } : {}),
           ...(category
-            ? { products: { some: { status: 'ACTIVE', deletedAt: null, takenDownAt: null, category: { OR: [{ slug: category }, { parent: { slug: category } }, { parent: { parent: { slug: category } } }] } } } }
+            ? { products: { some: { status: 'ACTIVE', deletedAt: null, takenDownAt: null, isTestListing: false, category: { OR: [{ slug: category }, { parent: { slug: category } }, { parent: { parent: { slug: category } } }] } } } }
             : {}),
         },
         ...(city ? { city: { equals: city, mode: 'insensitive' } } : {}),

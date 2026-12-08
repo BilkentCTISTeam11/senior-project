@@ -10541,6 +10541,8 @@ export interface components {
             /** @description CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name). */
             curtain: components["schemas"]["CurtainSpecDto"] | null;
             depth: number;
+            /** @description S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about. */
+            displayOnly: boolean;
             familyAxis: components["schemas"]["FamilyAxis"] | null;
             /** @description Family of this product; also set for a withdrawn (inactive or taken down) placed sibling so a design can swap out of it. */
             familyId: string | null;
@@ -10615,6 +10617,8 @@ export interface components {
             category: components["schemas"]["ProductCategoryResponse"];
             currency: string;
             depth: number;
+            /** @description S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about. */
+            displayOnly: boolean;
             /** @description Colour/material/size siblings; null without a family or with fewer than two visible members. */
             family: components["schemas"]["ProductCardFamilyResponse"] | null;
             has3d: boolean;
@@ -10722,6 +10726,8 @@ export interface components {
             curtain: components["schemas"]["CurtainSpecDto"] | null;
             depth: number;
             description: string;
+            /** @description S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about. */
+            displayOnly: boolean;
             externalUrl: string | null;
             /** @description Visible members of this product family (the requested one flagged selected), or null. */
             family: components["schemas"]["ProductFamilyDetailResponse"] | null;

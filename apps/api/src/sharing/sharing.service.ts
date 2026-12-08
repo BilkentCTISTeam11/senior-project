@@ -136,7 +136,8 @@ export class SharingService {
       // takenDownAt: an admin takedown also removes the product from an already shared link (same rule as PUBLIC_WHERE).
       // CV3-01b §3.3 (third allow-list place): a platform template product of a non-DRAFT line, keyed on the binding.
       where: {
-        id: { in: ids }, status: 'ACTIVE', deletedAt: null, takenDownAt: null,
+        // S5: a test listing is not priced on a share either (vendor `isTest` is in PUBLIC_VENDOR_INPUT).
+        id: { in: ids }, status: 'ACTIVE', deletedAt: null, takenDownAt: null, isTestListing: false,
         OR: [{ vendor: PUBLIC_VENDOR_INPUT }, PLATFORM_SHARE_PRODUCT],
       },
       select: { id: true },

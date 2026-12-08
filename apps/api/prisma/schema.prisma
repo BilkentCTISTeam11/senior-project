@@ -576,6 +576,8 @@ model VendorProfile {
   /// Which contact options customers see: { inquiry, directions, website } (V25).
   contactPrefs   Json?        @map("contact_prefs")
   status         VendorStatus @default(PENDING)
+  /// S5: a test vendor (set by an admin with the owner's list): its store and products are hidden from every public surface.
+  isTest         Boolean      @default(false) @map("is_test")
   decisionReason String?      @map("decision_reason")
   decidedAt      DateTime?    @map("decided_at")
   decidedById    String?      @map("decided_by_id")
@@ -1035,6 +1037,8 @@ model Product {
   takenDownAt      DateTime? @map("taken_down_at")
   takedownReason   String?   @map("takedown_reason")
   takenDownById    String?   @map("taken_down_by_id")
+  /// S5: a data-set test row ("(test listing)" in the title): hidden from every public surface, never deleted.
+  isTestListing    Boolean   @default(false) @map("is_test_listing")
 
   /// Identity, immutable after creation (products_kind_immutable, CV2-03r). OBJECT is the placeable catalogue item;
   /// SURFACE is a finish sold per area or litre and has exactly one `surface` spec (deferred consistency trigger).

@@ -477,10 +477,13 @@ describe('catalog credits (CV2-05g)', () => {
 
   it('exposes the vendor contact switches on the product detail (F15)', async () => {
     const off = await t.http().get(`/api/v1/products/${slugs.abo}`).expect(200);
+    // S5: an ABO-source product is display-only under this (non-ABO) vendor too: no contact route besides directions.
+    expect(off.body.displayOnly).toBe(true);
+    expect(off.body.externalUrl).toBeNull();
     expect(off.body.vendor.contactPrefs).toEqual({
       inquiry: false,
       directions: true,
-      website: true,
+      website: false,
     });
     const on = await t.http().get(`/api/v1/products/${slugs.plain}`).expect(200);
     expect(on.body.vendor.contactPrefs).toEqual({ inquiry: true, directions: true, website: true });
@@ -497,7 +500,8 @@ describe('catalog credits (CV2-05g)', () => {
       .set(auth)
       .send({ productId: ids.productIds.abo, body: 'Is it in stock?' })
       .expect(409);
-    expect(refused.body.code).toBe('INQUIRY_DISABLED');
+    // S5: an ABO product is display-only; that product rule answers before the vendor's contact switch.
+    expect(refused.body.code).toBe('PRODUCT_DISPLAY_ONLY');
     expect(await t.prisma.inquiryThread.count({ where: { productId: ids.productIds.abo } })).toBe(
       0,
     );
@@ -535,13 +539,21 @@ describe('catalog credits (CV2-05g)', () => {
         .send({ vendorId: ids.vendorOn, body: 'Hello vendor' })
         .expect(409);
       expect(refusedVendorOnly.body.code).toBe('INQUIRY_DISABLED');
-      // Product questions are a separate surface and stay open.
+      // Product questions are a separate surface and stay open while a vendor's inquiry switch is off.
       await t
+        .http()
+        .post(`/api/v1/products/${ids.productIds.plain}/questions`)
+        .set(auth)
+        .send({ body: 'Does it come in black?' })
+        .expect(201);
+      // S5: a display-only (ABO) product takes no question at all.
+      const refusedQuestion = await t
         .http()
         .post(`/api/v1/products/${ids.productIds.abo}/questions`)
         .set(auth)
         .send({ body: 'Does it come in black?' })
-        .expect(201);
+        .expect(409);
+      expect(refusedQuestion.body.code).toBe('PRODUCT_DISPLAY_ONLY');
     } finally {
       await t.prisma.vendorProfile.update({
         where: { id: ids.vendorOn },

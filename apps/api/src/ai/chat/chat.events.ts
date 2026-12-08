@@ -14,6 +14,9 @@ export interface ProductCard {
   id: string; slug: string; name: string; price: number; currency: string;
   vendor: string; category: string; dimsCm: { width: number; depth: number; height: number };
   colours: string[]; styleTags: string[]; image: string | null;
+  /** S5: a display product (Açık Katalog / ABO): never for sale, quote or inquiry. A hint for the model and the chat card only (set
+   *  where a catalogue card is mapped); enforcement is server-side (catalog/display-only.ts). */
+  displayOnly?: boolean;
 }
 /** AI-25: a vendor's store locations for the small map under an answer (public data, coordinates required). */
 export interface StoreMap {
