@@ -84,3 +84,30 @@ The existing seed models are reused with their recorded conversions above. New m
 | `proxy-meshes/plant.glb` | `pottedPlant.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(2.593614, 1.834815, 2.277792)` |
 
 The Furniture Kit has no dishwasher model; that kind keeps the box fallback until the team adds one.
+
+## Panel demo store products (S4-01)
+
+The development-only panel demo store `renoda-ornek-magaza` (`apps/api/prisma/dev/seed-panel-demo-vendor.ts`, data in
+`apps/api/prisma/dev/panel-demo-data.ts`, table `PANEL_DEMO_PRODUCTS`) reuses the registered model files above; no new
+model and no ABO / Açık Katalog item. Names, descriptions and prices are the demo store's own.
+
+Product images: `seed/assets/images` is Renoda's own production (the owner's Blender renders), per the owner's statement
+of 2026-12-08. Each demo product uses the image of the seed product that shares its model, where one exists.
+
+| Demo product | Model file | Upstream | Author | Licence | Image (`seed/assets/images`) |
+| --- | --- | --- | --- | --- | --- |
+| `ornek-lina-uclu-kanepe` | `sofa.glb` | `loungeSofaLong.obj` | Kenney | CC0 1.0 | `mercan-ikili-kanepe-1.jpg` |
+| `ornek-defne-kose-kanepe` | `proxy-meshes/corner-sofa.glb` | `loungeSofaCorner.glb` | Kenney | CC0 1.0 | none |
+| `ornek-pera-berjer` | `armchair.glb` | `loungeChair.obj` | Kenney | CC0 1.0 | `peri-keten-berjer-1.jpg` |
+| `ornek-ada-tekli-koltuk` | `armchair.glb` | `loungeChair.obj` | Kenney | CC0 1.0 | `nisan-kadife-koltuk-1.jpg` |
+| `ornek-mira-orta-sehpa` | `coffee-table.glb` | `tableCoffee.obj` | Kenney | CC0 1.0 | `yuvarlak-mese-sehpa-1.jpg` |
+| `ornek-cinar-yan-sehpa` | `proxy-meshes/side-table.glb` | `sideTable.glb` | Kenney | CC0 1.0 | none |
+| `ornek-nova-salon-halisi` | `rug.glb` | `rugRectangle.obj` | Kenney | CC0 1.0 | `keten-dokulu-salon-halisi-1.jpg` |
+| `ornek-sevda-lambader` | `floor-lamp.glb` | `lampRoundFloor.obj` | Kenney | CC0 1.0 | `yel-kavisli-lambader-1.jpg` |
+| `ornek-pina-masa-lambasi` | `table-lamp.glb` | `lampRoundTable.obj` | Kenney | CC0 1.0 | `minik-seramik-masa-lambasi-1.jpg` |
+| `ornek-asude-yemek-masasi` | `dining-table.glb` | `table.obj` | Kenney | CC0 1.0 | `liman-alti-kisilik-yemek-masasi-1.jpg` |
+| `ornek-ela-sandalye` | `dining-chair.glb` | `chairCushion.obj` | Kenney | CC0 1.0 | `doruk-dosemeli-sandalye-1.jpg` |
+| `ornek-ruya-cift-kisilik-karyola` | `bed.glb` | `bedDouble.obj` | Kenney | CC0 1.0 | `yalin-cift-kisilik-yatak-1.jpg` |
+| `ornek-zeren-komodin` | `nightstand.glb` | `cabinetBedDrawerTable.obj` | Kenney | CC0 1.0 | `ceviz-cekmeceli-komodin-1.jpg` |
+| `ornek-kumsal-tv-unitesi` | `proxy-meshes/tv-unit.glb` | `cabinetTelevision.glb` | Kenney | CC0 1.0 | none |
+| `ornek-yesil-salon-bitkisi` | `proxy-meshes/plant.glb` | `pottedPlant.glb` | Kenney | CC0 1.0 | none |

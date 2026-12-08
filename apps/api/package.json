@@ -22,6 +22,7 @@
     "seed": "tsx prisma/seed.ts",
     "count-wall-overlap": "tsx prisma/scripts/countWallOverlapDesigns.ts",
     "seed:bootstrap": "tsx prisma/seed-bootstrap.ts",
+    "seed:panel-demo": "tsx prisma/dev/seed-panel-demo-vendor.ts",
     "detector:register": "tsx src/scripts/detector-register.ts",
     "crops:purge": "tsx src/scripts/crops-purge.ts",
     "purge:user": "tsx src/scripts/purge-user.ts",

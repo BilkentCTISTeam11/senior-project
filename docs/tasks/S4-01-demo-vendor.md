@@ -206,8 +206,13 @@ These override the sections above where they differ.
     `createStorage`, `uploadIfChanged`, `inspectModel` from `prisma/seed/catalog.ts` into `prisma/seed/storage.ts`
     (catalog.ts imports them; importing catalog.ts reads catalog.json at load). `--dry-run` never calls
     `uploadIfChanged`.
-11. **Images:** `seed/assets/images` has no licence entry, so the demo products get **no images**; the panel shows its
-    no-image state (checked in the smoke).
+11. **Images (owner decision 2026-12-08, second answer):** the `seed/assets/images` files are flat placeholder fills
+    from the repo's start, not product photos, so they are **not** used. Each demo product gets an image rendered
+    from its own GLB model (three.js in headless Chromium via Playwright; Blender is not installed on this host). The
+    renders are committed under `seed/assets/panel-demo-images/` with a deterministic generator script, and
+    `LICENSES.md` records them as derived from the CC0 / generated models (same licence). Product mix: the owner
+    allows everything made by the owner's code and Blender work (generated curtains, windows, doors, etc.) plus the
+    Kenney CC0 furniture. Vendor-supplied products (image-to-3D) are out for now. ABO stays out (CC BY-NC 4.0).
 12. **E2E command** (the guard is opt-in; plain `test:e2e` would hit `keyif_s4`):
     `KEYIF_E2E_REQUIRE_ISOLATED=1 DATABASE_URL=…/keyif_s4_e2e REDIS_URL=redis://localhost:6379/12 S3_BUCKET=keyif-s4-e2e
     S3_PRIVATE_BUCKET=keyif-s4-e2e-private ASSET_PUBLIC_URL=http://localhost:9010/keyif-s4-e2e API_PORT=3254
