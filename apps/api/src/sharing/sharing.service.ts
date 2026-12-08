@@ -150,7 +150,11 @@ export class SharingService {
     // Published products only; a removed module takes its slot guests along and an emptied run goes too (CV3-01a).
     // MOD-1b §6.1: and only the composition records of ACTIVE systems (the others' members stay as plain items), so an
     // anonymous viewer never learns a non-public system id.
-    const shown = await this.activeCompositionsOnly(filterSceneItems(scene, (i) => publishedIds.has(i.productId)));
+    // S1-01 (owner 2026-12-08): saved cameras are the author's own views; an anonymous viewer gets none (no `cameras` key).
+    const { cameras: _cameras, ...withoutCameras } = await this.activeCompositionsOnly(
+      filterSceneItems(scene, (i) => publishedIds.has(i.productId)),
+    );
+    const shown = withoutCameras;
     const products = await this.products.editorBatch(published.map((p) => p.id), { placement: 'saved' });
     // CV3-01b §5: the pinned revisions and line catalogues the shown configured items need (the viewer has no account).
     const config = await this.configLines.sceneReads(shown.items, products);
@@ -317,6 +321,13 @@ export class SharingService {
         uses: async () => needs.has('wall-treatments-v1'),
         message: 'This design uses wall panels, niches or built-in LED, which are not available yet.',
       },
+      // S1-01 (spec §3): saved cameras are the author's views; `claim` strips `cameras` from the copy before this check, so a copy is
+      // never refused for them (kept for the key).
+      'saved-cameras-v1': {
+        flag: this.config.get('SAVED_CAMERAS_ENABLED'),
+        uses: async () => false,
+        message: 'This design uses saved cameras, which are not available yet.',
+      },
     };
     for (const feature of SCENE_CAPABILITIES) {
       const { flag, uses, message } = refusals[feature];
@@ -434,7 +445,9 @@ export class SharingService {
       const copyRoom = RoomDocumentSchema.parse(invite.design.room.document); // raw-room: outline and wall ids, for the 1 cm snap
       // M9-4 P1c: a copy owes nothing to the original account's matcher runs: its matcher items become ordinary placements (and count toward the
       // recipient's plan quota like any other).
-      const scene = demoteMatchOrigin(withSnappedLayer(SceneDocumentSchema.parse(invite.design.scene), copyRoom.floorPolygon, copyRoom.walls));
+      // S1-01 (spec §3): a saved camera is the author's view, so the copy carries none (no `cameras` key at all).
+      const { cameras: _cameras, ...copied } = SceneDocumentSchema.parse(invite.design.scene);
+      const scene = demoteMatchOrigin(withSnappedLayer(copied, copyRoom.floorPolygon, copyRoom.walls));
       await this.assertCopyFeatures(tx, scene);
       await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
       await this.entitlements.assertUser(userId, 'design.create', undefined, tx);

@@ -813,6 +813,25 @@ describe('magnetic flush snap on a run drag (CV3-05a3 phone test)', () => {
     s().cancelRunDrag();
   });
 
+  it('S1-01 D2: a camera saved during a run drag survives its cancel and a refused drop (review 2)', () => {
+    k2();
+    const panel = at('w0', 'BASE', 2.2);
+    const camera = { id: 'cam', name: 'H1', mode: 'ORBIT' as const, position: [1, 1.2, 3] as [number, number, number], target: [2, 1, 1] as [number, number, number], fov: 50 };
+    s().startRunDrag(panel, 1);
+    s().moveRunDrag(2.43);
+    useEditorStore.setState({ scene: { ...s().scene!, cameras: [camera] } });
+    s().cancelRunDrag();
+    expect(s().scene!.cameras).toEqual([camera]);
+    expect(item(panel).runOffset).toBe(2.2);
+    // And a camera deleted during a drag stays deleted.
+    s().startRunDrag(panel, 2);
+    s().moveRunDrag(2.43);
+    const { cameras: _gone, ...without } = s().scene!;
+    useEditorStore.setState({ scene: without });
+    s().cancelRunDrag();
+    expect(s().scene!.cameras).toBeUndefined();
+  });
+
   it('the hinted layout gives the same parts as a fresh derivation (m10)', () => {
     k2();
     const panel = at('w0', 'BASE', 2.2);

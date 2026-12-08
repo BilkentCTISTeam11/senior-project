@@ -135,7 +135,7 @@ export interface DesignWithEvaluation extends DesignView {
   /** LV-8g-2: whether the room's ceiling is open to the sky (recomputed per GET; absent from an older API). */
   ceilingExposure?: 'TOP' | 'COVERED' | 'UNKNOWN';
   /** CV3-01a: the gated features this environment offers (read and save; absent from an older API). */
-  features?: { customFurniture: boolean; customStorage?: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallThickness?: boolean; wallTreatments?: boolean };
+  features?: { customFurniture: boolean; customStorage?: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallThickness?: boolean; wallTreatments?: boolean; savedCameras?: boolean };
 }
 
 export interface RoomView {
@@ -348,10 +348,13 @@ export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [
   // CV3-10-2: wall treatments (relief panels, recesses, shelves, built-in LED and its switch) round-trip, render (`WallTreatmentZone`) and light
   // the Render view, so a design holding one opens editable; the server still gates a new or changed treatment by WALL_TREATMENTS_ENABLED.
   'wall-treatments-v1',
+  // S1-01: saved cameras (`scene.cameras`) round-trip and are restored from the Kamera menu, so a design holding one opens editable;
+  // the server still gates a new or changed camera by SAVED_CAMERAS_ENABLED (`features.savedCameras` hides the save item while off).
+  'saved-cameras-v1',
 ];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
-export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> & Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes' | 'designZones' | 'lighting'>>): (SceneCapability | typeof DESIGN_ZONES_FUTURE)[] => [
+export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> & Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes' | 'designZones' | 'lighting' | 'cameras'>>): (SceneCapability | typeof DESIGN_ZONES_FUTURE)[] => [
   ...requiredSceneCapabilities(scene).filter((key) => !SUPPORTED_SCENE_CAPABILITIES.includes(key)),
   // ADR §5.5: a layer entry of a kind this build does not know can never be declared, so such a design is always read-only here.
   ...undeclarableSceneCapabilities(scene),

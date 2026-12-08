@@ -146,6 +146,12 @@ export const envSchema = z.object({
    * The zones are WALL_ZONEs, so writing them also needs DESIGN_WALLS_ENABLED. Off until the owner round (spec §11).
    */
   WALL_TREATMENTS_ENABLED: bool.default(false),
+  /**
+   * S1-01 saved cameras (`saved-cameras-v1`: `scene.cameras`). While false a new camera id or a changed camera entry is refused
+   * (422 FEATURE_DISABLED); stored cameras stay saveable, and deleting or reordering them is always allowed. A share copy drops
+   * the cameras (they are the author's views), so it is never refused for them. Off until the owner turns it on.
+   */
+  SAVED_CAMERAS_ENABLED: bool.default(false),
 
   /**
    * M9-4 scan-to-editor matcher (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md §6). While false (the default) nothing is

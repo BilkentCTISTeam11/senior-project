@@ -1285,6 +1285,33 @@ export type Joinery = z.infer<typeof JoinerySchema>;
 export type CeilingOpening = z.infer<typeof CeilingOpeningSchema>;
 export type WallOpening = z.infer<typeof WallOpeningSchema>;
 
+/**
+ * S1-01 (capability `saved-cameras-v1`, flag SAVED_CAMERAS_ENABLED): a named camera pose of THIS design, restored exactly.
+ * Only the perspective orbit views; the plan, the orthographic top view and the walkthrough are not saved (spec D3).
+ */
+export const SAVED_CAMERAS_MAX = 20;
+export const SAVED_CAMERA_NAME_MAX = 60;
+export const SAVED_CAMERA_MODES = ['ORBIT', 'TOP_3D', 'DOLLHOUSE', 'ELEVATION'] as const;
+export type SavedCameraMode = (typeof SAVED_CAMERA_MODES)[number];
+/** A world-space point as the rig's `CameraPose` tuple, metres: [x, y, z] (the object-form `Vec3Schema` is for items). */
+export const CameraVec3Schema = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
+export const SavedCameraSchema = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().trim().min(1).max(SAVED_CAMERA_NAME_MAX),
+  mode: z.enum(SAVED_CAMERA_MODES),
+  /** Camera position, world space. */
+  position: CameraVec3Schema,
+  /** The orbit target the camera looks at. */
+  target: CameraVec3Schema,
+  /** Vertical field of view, degrees (three.js `PerspectiveCamera.fov`). */
+  fov: z.number().min(10).max(120),
+  /** ELEVATION only: the wall index the view faces. */
+  elevationWall: z.number().int().min(0).optional(),
+  /** Canvas width / height when saved; informational (render export, a size hint). */
+  aspect: z.number().positive().max(10).optional(),
+});
+export type SavedCamera = z.infer<typeof SavedCameraSchema>;
+
 export const SceneDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   roomId: z.string().min(1),
@@ -1315,6 +1342,8 @@ export const SceneDocumentSchema = z.object({
    * `DESIGN_LIMITS` validator / API checks, not zod limits (a stored scene must keep parsing).
    */
   designZones: z.array(DesignZoneSchema).max(DESIGN_ZONES_MAX).optional(),
+  /** S1-01 (`saved-cameras-v1`): the design's saved camera poses, in save order. Absent = none; older documents parse unchanged. */
+  cameras: z.array(SavedCameraSchema).max(SAVED_CAMERAS_MAX).optional(),
   lighting: z
     .object({
       preset: LightingPresetSchema.default('DAYLIGHT'),

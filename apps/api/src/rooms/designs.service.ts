@@ -14,6 +14,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
 import {
   emptyScene,
   isStorageModuleType,
@@ -174,6 +175,8 @@ export const SCENE_FEATURE_CHECKS = {
   'storage-shelf-v1': 'assertShelfHosting',
   // CV3-10: wall treatments (a new or changed panel / recesses or LED switch needs WALL_TREATMENTS_ENABLED; removal-only edits never do).
   'wall-treatments-v1': 'assertWallTreatments',
+  // S1-01: saved camera poses (a new id or a changed entry needs SAVED_CAMERAS_ENABLED; deletion and reordering never do).
+  'saved-cameras-v1': 'assertSavedCameras',
 } as const satisfies Record<SceneCapability, string>;
 
 export interface CatalogSnapshot {
@@ -277,7 +280,7 @@ export interface DesignModularCatalogue {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; customStorage: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; designWallOpenings: boolean; wallThickness: boolean; wallTreatments: boolean };
+  features: { customFurniture: boolean; customStorage: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; designWallOpenings: boolean; wallThickness: boolean; wallTreatments: boolean; savedCameras: boolean };
   /**
    * LV-8g spec §4.1: whether the room's ceiling is open to the sky, recomputed on EVERY read (a level added later changes it). Only a hint so the
    * editor can grey the skylight tool out early; the server stays the authority. Present only while `DESIGN_OPENINGS_ENABLED` is on or the
@@ -353,6 +356,7 @@ export class DesignsService {
       designWallOpenings: this.config.get('DESIGN_WALL_OPENINGS_ENABLED'),
       wallThickness: this.config.get('WALL_THICKNESS_ENABLED'),
       wallTreatments: this.config.get('WALL_TREATMENTS_ENABLED'),
+      savedCameras: this.config.get('SAVED_CAMERAS_ENABLED'),
     };
   }
 
@@ -1301,6 +1305,22 @@ export class DesignsService {
         code: 'FEATURE_DISABLED',
         message: 'Wall panels, niches and built-in LED are not available yet.',
         details: { feature: 'wall-treatments-v1', flag: 'WALL_TREATMENTS_ENABLED' },
+      });
+  }
+
+  /**
+   * S1-01 (spec §3): a saved camera whose `id` is not in the stored scene, or whose entry differs from the stored one with the
+   * same id, needs `SAVED_CAMERAS_ENABLED` (422 `FEATURE_DISABLED {feature: 'saved-cameras-v1', flag}`). Stored cameras stay
+   * saveable with the flag off; deletion and reordering are always accepted. The comparison ignores key order.
+   */
+  private assertSavedCameras(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('SAVED_CAMERAS_ENABLED')) return;
+    const was = new Map((stored.cameras ?? []).map((c) => [c.id, c] as const));
+    if ((scene.cameras ?? []).some((c) => { const prev = was.get(c.id); return prev === undefined || !isDeepStrictEqual(prev, c); }))
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Saved cameras are not available yet.',
+        details: { feature: 'saved-cameras-v1', flag: 'SAVED_CAMERAS_ENABLED' },
       });
   }
 

@@ -130,6 +130,7 @@ export function EditorPage() {
           wallThicknessEnabled: design.data!.features?.wallThickness ?? false,
           customStorageEnabled: design.data!.features?.customStorage ?? false,
           wallTreatmentsEnabled: design.data!.features?.wallTreatments ?? false,
+          savedCamerasEnabled: design.data!.features?.savedCameras ?? false,
           ceilingExposure: design.data!.ceilingExposure ?? null,
           modularCatalog: modular?.catalog ?? null,
           ...(modular ? { modularVisibleProductIds: modular.visibleProductIds } : {}),

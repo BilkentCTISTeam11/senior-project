@@ -28,7 +28,13 @@ import {
   type Vec2,
   type SceneDocument,
   type StructureOpening,
+  SAVED_CAMERA_NAME_MAX,
+  SAVED_CAMERAS_MAX,
+  type SavedCamera,
+  type SavedCameraMode,
+  SavedCameraSchema,
 } from '@keyif/scene-schema';
+import { isSavedCameraMode, readSavedCameraSource, sameCameraName, withCurrentCameras } from './savedCameraSource';
 import {
   capturedEditFor,
   effectiveCapturedObjects,
@@ -340,6 +346,20 @@ export interface PendingCameraPose {
 }
 
 /**
+ * S1-01 §4: a saved camera waiting for the 3D rig. The rig consumes it once it runs in `mode` (and, for ELEVATION, on
+ * `elevationWall`), so a request made from the plan or the walkthrough (no rig mounted) is picked up when the rig mounts.
+ */
+export interface CameraRestoreRequest {
+  pose: PendingCameraPose;
+  mode: SavedCameraMode;
+  /** The wall of an ELEVATION camera, else null. */
+  elevationWall: number | null;
+  nonce: number;
+}
+
+let cameraRestoreNonce = 0;
+
+/**
  * INS-00 inspect mode (view only; never persisted, never dirty, never in the undo stack). `itemId` is the selected item,
  * for a modular composition the tapped member (`compositionId` then names the group). `returnPose` is written by the rig
  * when it enters (INS-3), `null` until then. `switched` is set once the inspect-owned switch to ORBIT has landed.
@@ -478,6 +498,10 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   customStorageEnabled: boolean;
   /** CV3-10 `features.wallTreatments` (WALL_TREATMENTS_ENABLED): the hub's wall cards open the wall tool only while it is on (with `designWallsEnabled`); stored treatments always render. */
   wallTreatmentsEnabled: boolean;
+  /** S1-01 `features.savedCameras` (SAVED_CAMERAS_ENABLED): "Bu görünümü kaydet" and rename show only while it is on; stored cameras still restore and delete. */
+  savedCamerasEnabled: boolean;
+  /** S1-01: a saved camera the 3D rig has yet to fly to (see `CameraRestoreRequest`). */
+  cameraRestore: CameraRestoreRequest | null;
   /** LV-8g-2: the API's hint whether the room's ceiling is open to the sky (recomputed per design GET); null = an older API. Greys the tool out and gates the sky card; the server stays the authority. */
   ceilingExposure: CeilingExposure | null;
   /**
@@ -683,6 +707,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
     customStorageEnabled?: boolean;
     /** CV3-10: `features.wallTreatments`. */
     wallTreatmentsEnabled?: boolean;
+    /** S1-01: `features.savedCameras`. */
+    savedCamerasEnabled?: boolean;
     ceilingExposure?: CeilingExposure | null;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
@@ -1068,6 +1094,20 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   openModularSheet: (request: ModularSheetRequest) => boolean;
   closeModularSheet: () => void;
   setPendingCameraPose: (pose: PendingCameraPose | null) => void;
+  /**
+   * S1-01 §4: saves the live 3D pose as a named camera of this design (outside undo, spec D2). Refused while the flag is off, in
+   * the plan / 2D top / walkthrough views, during inspect or a camera flight, read-only or during an AI phase, for an empty or taken
+   * name, and past `SAVED_CAMERAS_MAX`. The value is the new camera's id.
+   */
+  saveCamera: (name: string) => PlacementResult<string>;
+  /** S1-01: renames a saved camera (outside undo); same name rules as `saveCamera`. Refused while the flag is off (the server would refuse the changed entry). */
+  renameCamera: (id: string, name: string) => PlacementResult;
+  /** S1-01: removes a saved camera (outside undo); allowed with the flag off (the server passes a removal). */
+  deleteCamera: (id: string) => PlacementResult;
+  /** S1-01: flies to a saved camera, switching to its view (and wall) first. A viewer action: read-only and AI phases may restore. */
+  restoreCamera: (id: string) => PlacementResult;
+  /** S1-01: the rig consumed the restore request `nonce` (a newer request is kept). */
+  clearCameraRestore: (nonce: number) => void;
   /**
    * INS-00 §3.1: starts inspecting the selected item (or its composition). Refused (false) for a viewer or during an AI
    * phase (the editing guard), while already inspecting (exit first), for TOP_DOWN, FLOOR_PLAN and WALKTHROUGH, for an
@@ -3845,7 +3885,9 @@ export function computeReplacement(
 }
 
 /** All new actions default to editing-only; only this explicit viewer allowlist bypasses the guard. */
-export const VIEWER_ACTIONS = new Set(['compositionOf', 'groupAccessOf', 'closeModularSheet', 'load', 'openSheet', 'setSheetSnap', 'setCameraMode', 'setElevationWall', 'enterWalkthrough', 'exitWalkthrough', 'requestCamera', 'setZoomAtLimit', 'toggleMeasurement', 'setOrbiting']);
+export const VIEWER_ACTIONS = new Set(['compositionOf', 'groupAccessOf', 'closeModularSheet', 'load', 'openSheet', 'setSheetSnap', 'setCameraMode', 'setElevationWall', 'enterWalkthrough', 'exitWalkthrough', 'requestCamera', 'setZoomAtLimit', 'toggleMeasurement', 'setOrbiting',
+  // S1-01: restoring a saved camera is a view change (the writes saveCamera / renameCamera / deleteCamera stay guarded).
+  'restoreCamera', 'clearCameraRestore']);
 
 /** MOD-3b: the group actions that resolve to a `ModularResult` (a read-only editor answers `READ_ONLY`, never `undefined`). */
 const MODULAR_RESULT_ACTIONS = new Set([
@@ -3928,6 +3970,7 @@ function readOnlyFallback(name: string): unknown {
   if (name === 'applyAiProposal') return { ok: false, reason: 'editor.ai.blocked' };
   if (name === 'loadKitchenCatalog' || name === 'loadLineCatalog') return Promise.resolve(false);
   if (name === 'runEditingEnabled') return false;
+  if (name === 'saveCamera' || name === 'renameCamera' || name === 'deleteCamera') return { ok: false, reason: 'editor.cameras.locked' };
   if (name === 'previewKitchen' || name === 'previewStorage') return { refused: 'unavailable' };
   if (name === 'cancelRunDrag') return undefined;
   if (RUN_ACTION_NAMES.has(name)) return RUN_ACTIONS_READ_ONLY;
@@ -3942,6 +3985,29 @@ const RUN_ACTION_NAMES = new Set([
   // CV3-09m (09m2): "Tümü" interior edits.
   'setRunInterior',
 ]);
+
+/** S1-01: why `name` cannot name a camera among `cameras` (`selfId` is the one being renamed), or null. */
+function cameraNameError(cameras: readonly SavedCamera[], name: string, selfId: string | null): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return 'editor.cameras.nameEmpty';
+  if (trimmed.length > SAVED_CAMERA_NAME_MAX) return 'editor.cameras.nameTooLong';
+  if (cameras.some((c) => c.id !== selfId && sameCameraName(c.name, trimmed))) return 'editor.cameras.nameTaken';
+  return null;
+}
+
+/**
+ * S1-01 D2: the raw write of `scene.cameras`: dirty (so autosave stores it) but no undo snapshot. An emptied list drops the key, so a
+ * design without cameras keeps the document it had (and needs no `saved-cameras-v1`).
+ */
+function writeCameras(set: (patch: Partial<EditorState>) => void, scene: SceneDocument, cameras: SavedCamera[]): void {
+  let next: SceneDocument;
+  if (cameras.length) next = { ...scene, cameras };
+  else {
+    const { cameras: _dropped, ...rest } = scene;
+    next = rest;
+  }
+  set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+}
 
 function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {
   return (...args: never[]) => readOnly() ? fallback : action(...args);
@@ -4445,6 +4511,8 @@ const state: EditorState = {
   wallThicknessEnabled: false,
   customStorageEnabled: false,
   wallTreatmentsEnabled: false,
+  savedCamerasEnabled: false,
+  cameraRestore: null,
   ceilingExposure: null,
   layerTarget: null,
   modularCatalog: null,
@@ -4600,6 +4668,7 @@ const state: EditorState = {
     wallThicknessEnabled = false,
     customStorageEnabled = false,
     wallTreatmentsEnabled = false,
+    savedCamerasEnabled = false,
     ceilingExposure = null,
     modularCatalog = null,
     modularVisibleProductIds,
@@ -4648,6 +4717,8 @@ const state: EditorState = {
       wallThicknessEnabled,
       customStorageEnabled,
       wallTreatmentsEnabled,
+      savedCamerasEnabled,
+      cameraRestore: null,
       ceilingExposure,
       modularCatalog,
       modularVisibleProductIds,
@@ -4923,11 +4994,12 @@ const state: EditorState = {
   setOrbiting: (orbiting) => set(orbiting ? { orbiting, hoveredShell: null } : { orbiting }),
   // FR-DSN-17: selection and scene untouched. Entering the plan starts at its default zoom.
   // S9: the shell selection belongs to the 3D views; the plan and the tour drop it (items stay selected).
+  // S1-01: a view the user picks wins over a saved camera the rig has not flown to yet.
   setCameraMode: (mode) =>
     set(
       mode === 'FLOOR_PLAN'
-        ? { cameraMode: mode, surfacePick: null, ...planZoomState(1), selectedShell: null, hoveredShell: null }
-        : { cameraMode: mode, surfacePick: null },
+        ? { cameraMode: mode, surfacePick: null, ...planZoomState(1), selectedShell: null, hoveredShell: null, cameraRestore: null }
+        : { cameraMode: mode, surfacePick: null, cameraRestore: null },
     ),
   setElevationWall: (wall) => set({ elevationWall: wall }),
   // FR-DSN-17: entering / leaving the tour never touches the scene or the selection.
@@ -5324,8 +5396,10 @@ const state: EditorState = {
     const { dragging, dragPointerId, dragStartScene, scene, room, products } = get();
     if (!dragging || dragPointerId === null || !dragStartScene) return;
     const changed = scene !== dragStartScene;
+    // S1-01 D2: a camera saved while the drag ran stays.
+    const restored = withCurrentCameras(dragStartScene, scene);
     set({
-      scene: dragStartScene,
+      scene: restored,
       dragging: false,
       ceilingDragProbe: null,
       placementHint: null,
@@ -5333,7 +5407,7 @@ const state: EditorState = {
       dragStartScene: null,
       ...(changed ? { dirty: true, lastChangeAt: Date.now() } : {}),
       validation: room
-        ? validateEditorScene(room, dragStartScene, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline)
+        ? validateEditorScene(room, restored, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline)
         : get().validation,
     });
   },
@@ -7049,8 +7123,10 @@ const state: EditorState = {
     // m6: a pending chain of stepper presses is one step of its own; it is committed first (mn2: a failure stops here).
     if (!get().flushRunSteps().ok) return;
     const { past, scene, room, products } = get();
-    const prev = past[past.length - 1];
-    if (!prev || !scene || !room) return;
+    const snapshot = past[past.length - 1];
+    if (!snapshot || !scene || !room) return;
+    // S1-01 D2: saved cameras are not part of the history; undoing a sofa move keeps the camera saved after it.
+    const prev = withCurrentCameras(snapshot, scene);
     set({
       scene: prev,
       capturedNotice: null,
@@ -7068,8 +7144,9 @@ const state: EditorState = {
     if (get().runDrag) return;
     if (!get().flushRunSteps().ok) return;
     const { future, scene, room, products } = get();
-    const next = future[0];
-    if (!next || !scene || !room) return;
+    const snapshot = future[0];
+    if (!snapshot || !scene || !room) return;
+    const next = withCurrentCameras(snapshot, scene); // S1-01 D2
     set({
       scene: next,
       capturedNotice: null,
@@ -7400,6 +7477,74 @@ const state: EditorState = {
   closeModularSheet: () =>
     set((s) => ({ modularSheet: null, ...(s.cameraMode === 'FLOOR_PLAN' || s.cameraMode === 'WALKTHROUGH' ? { pendingCameraPose: null } : {}) })),
   setPendingCameraPose: (pendingCameraPose) => set({ pendingCameraPose }),
+
+  // ───────────── S1-01: saved cameras (outside undo, spec D2) ─────────────
+  saveCamera: (name) => {
+    const s = get();
+    if (!s.scene) return { ok: false, reason: 'editor.cameras.missing' };
+    if (!s.savedCamerasEnabled) return { ok: false, reason: 'editor.cameras.disabled' };
+    if (!isSavedCameraMode(s.cameraMode)) return { ok: false, reason: 'editor.cameras.unavailableView' };
+    if (s.inspect) return { ok: false, reason: 'editor.cameras.unavailableInspect' };
+    const cameras = s.scene.cameras ?? [];
+    const nameError = cameraNameError(cameras, name, null);
+    if (nameError) return { ok: false, reason: nameError };
+    if (cameras.length >= SAVED_CAMERAS_MAX) return { ok: false, reason: 'editor.cameras.limit', params: { max: SAVED_CAMERAS_MAX } };
+    const live = readSavedCameraSource();
+    // No rig, or the camera is still moving (a flight, a mode transition): the pose would not be the one on screen.
+    if (!live || live.mode !== s.cameraMode) return { ok: false, reason: 'editor.cameras.busy' };
+    const parsed = SavedCameraSchema.safeParse({
+      id: newId(),
+      name: name.trim(),
+      mode: live.mode,
+      position: live.position,
+      target: live.target,
+      fov: live.fov,
+      ...(live.mode === 'ELEVATION' && live.elevationWall !== undefined ? { elevationWall: live.elevationWall } : {}),
+      ...(live.aspect !== undefined && live.aspect > 0 && live.aspect <= 10 ? { aspect: live.aspect } : {}),
+    });
+    if (!parsed.success) return { ok: false, reason: 'editor.cameras.invalid' };
+    writeCameras(set, s.scene, [...cameras, parsed.data]);
+    return { ok: true, value: parsed.data.id };
+  },
+  renameCamera: (id, name) => {
+    const s = get();
+    const cameras = s.scene?.cameras ?? [];
+    const camera = cameras.find((c) => c.id === id);
+    if (!s.scene || !camera) return { ok: false, reason: 'editor.cameras.missing' };
+    if (!s.savedCamerasEnabled) return { ok: false, reason: 'editor.cameras.disabled' };
+    const nameError = cameraNameError(cameras, name, id);
+    if (nameError) return { ok: false, reason: nameError };
+    const trimmed = name.trim();
+    if (trimmed !== camera.name) writeCameras(set, s.scene, cameras.map((c) => (c.id === id ? { ...c, name: trimmed } : c)));
+    return { ok: true, value: undefined };
+  },
+  deleteCamera: (id) => {
+    const s = get();
+    const cameras = s.scene?.cameras ?? [];
+    if (!s.scene || !cameras.some((c) => c.id === id)) return { ok: false, reason: 'editor.cameras.missing' };
+    writeCameras(set, s.scene, cameras.filter((c) => c.id !== id));
+    return { ok: true, value: undefined };
+  },
+  restoreCamera: (id) => {
+    const s = get();
+    const camera = s.scene?.cameras?.find((c) => c.id === id);
+    if (!camera || !s.room) return { ok: false, reason: 'editor.cameras.missing' };
+    const wall = camera.mode === 'ELEVATION' ? (camera.elevationWall ?? 0) : null;
+    if (wall !== null && wall >= s.room.floorPolygon.length) return { ok: false, reason: 'editor.cameras.wallMissing' };
+    const pose: PendingCameraPose = { position: [...camera.position], target: [...camera.target], fov: camera.fov };
+    // One write: inspect ends (its return pose is dropped, a later mode switch must not fly there), the view (and wall) switch, and
+    // the request the rig flies. Not `exitInspect`: that one is guarded and does nothing during an AI phase.
+    set({
+      ...(s.inspect ? { inspect: null } : {}),
+      cameraMode: camera.mode,
+      surfacePick: null,
+      ...(wall !== null ? { elevationWall: wall } : {}),
+      pendingCameraPose: null,
+      cameraRestore: { pose, mode: camera.mode, elevationWall: wall, nonce: ++cameraRestoreNonce },
+    });
+    return { ok: true, value: undefined };
+  },
+  clearCameraRestore: (nonce) => set((s) => (s.cameraRestore?.nonce === nonce ? { cameraRestore: null } : s)),
 
   // ───────────── INS-00: product inspect mode ─────────────
   enterInspect: (itemId) => {

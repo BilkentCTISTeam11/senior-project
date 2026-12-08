@@ -98,7 +98,7 @@ const DEFAULT_ENTRIES = [
 const setup = (
   stored: SceneDocument,
   flags: {
-    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; match?: boolean; noDetector?: boolean; noRun?: boolean; scanCount?: number; entries?: unknown[]; surface?: unknown[]; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallTreatments?: boolean; room?: RoomDocument; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
+    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; match?: boolean; noDetector?: boolean; noRun?: boolean; scanCount?: number; entries?: unknown[]; surface?: unknown[]; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallTreatments?: boolean; savedCameras?: boolean; room?: RoomDocument; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
     currentRev?: number; productStatus?: string;
     /** CV3-09: CUSTOM_STORAGE_ENABLED and the module type of the `module` template (default BASE). */
     storage?: boolean; moduleType?: string;
@@ -194,7 +194,9 @@ const setup = (
                             ? flags.match ?? false
                             : key === 'WALL_TREATMENTS_ENABLED'
                               ? flags.wallTreatments ?? false
-                              : false,
+                              : key === 'SAVED_CAMERAS_ENABLED'
+                                ? flags.savedCameras ?? false
+                                : false,
   } as unknown as AppConfigService;
   const empty = new EmptyModularCatalogProvider();
   const modular = { forScene: vi.fn(async (...args: Parameters<EmptyModularCatalogProvider['forScene']>) => flags.catalog ?? empty.forScene(...args)) };
@@ -264,10 +266,10 @@ describe('custom-furniture flag (CV3-01a Part E)', () => {
   });
 
   it('get reports features.customFurniture from the flag (false by default)', async () => {
-    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, customStorage: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false });
-    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, customStorage: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false });
-    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, customStorage: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false });
-    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, customStorage: false, modular: false, itemParams: true, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false });
+    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, customStorage: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false });
+    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, customStorage: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false });
+    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, customStorage: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false });
+    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, customStorage: false, modular: false, itemParams: true, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false });
   });
 });
 
@@ -279,7 +281,7 @@ describe('save write and limits (CV3-01a-2 review)', () => {
   });
 
   it('save returns features too, so the design cache keeps them', async () => {
-    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, customStorage: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false });
+    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, customStorage: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false });
   });
 
   it('refuses more than 400 items before the quota and validation (save and check)', async () => {
@@ -1694,5 +1696,61 @@ describe('wall treatments (CV3-10: wall-treatments-v1, WALL_TREATMENTS_ENABLED)'
   it('flags on: a RECESS_* rule rides the save as 422 with details.recessId (new content)', async () => {
     const deep = { ...emptyScene('room'), designZones: [{ ...lining, to: 2, protrusion: 0.15, recesses: [{ id: 'r1', from: 0.5, to: 1.1, bottom: 0.9, top: 1.8, depth: 0.14 }] }] } as SceneDocument;
     expect(await details(save(setup(plain, { designWalls: true, wallTreatments: true }).service, deep, KEYS))).toMatchObject({ code: 'RECESS_TOO_DEEP' });
+  });
+});
+
+describe('saved cameras (S1-01: saved-cameras-v1, SAVED_CAMERAS_ENABLED)', () => {
+  const KEYS = new Set(['saved-cameras-v1']);
+  const cam = (id: string, extra: object = {}) => ({ id, name: `Kamera ${id}`, mode: 'ORBIT', position: [3, 1.6, 4], target: [2.5, 1, 2], fov: 50, ...extra });
+  const withCameras = (...cameras: object[]): SceneDocument => ({ ...emptyScene('room'), cameras } as SceneDocument);
+  const plain = emptyScene('room');
+  const details = async (promise: Promise<unknown>) =>
+    promise.then(() => null, (e: { getResponse: () => { code: string; details?: unknown } }) => e.getResponse());
+
+  it('has its own feature check', () => {
+    expect(SCENE_FEATURE_CHECKS['saved-cameras-v1']).toBe('assertSavedCameras');
+  });
+
+  it('a stale client (no key) gets 409 SCENE_CAPABILITY_REQUIRED missing saved-cameras-v1, stored or submitted, nothing written', async () => {
+    for (const [from, to] of [[plain, withCameras(cam('a'))], [withCameras(cam('a')), plain], [withCameras(cam('a')), withCameras(cam('a'))]] as const) {
+      const { service, update } = setup(from, { savedCameras: true });
+      await expect(save(service, to)).rejects.toMatchObject({ response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['saved-cameras-v1'] } } });
+      expect(await codeOf(service.check('u', 'd', to, new Set(['future-key'])))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: a new camera id or a changed camera entry is 422 FEATURE_DISABLED with the flag, on save and check', async () => {
+    expect(await details(save(setup(plain).service, withCameras(cam('a')), KEYS))).toMatchObject({ code: 'FEATURE_DISABLED', details: { feature: 'saved-cameras-v1', flag: 'SAVED_CAMERAS_ENABLED' } });
+    expect(await codeOf(setup(plain).service.check('u', 'd', withCameras(cam('a')), KEYS))).toBe('422 FEATURE_DISABLED');
+    const stored = withCameras(cam('a'), cam('b'));
+    for (const to of [
+      withCameras(cam('a'), cam('b'), cam('c')), // a new id
+      withCameras(cam('a', { name: 'Salon' }), cam('b')), // renamed
+      withCameras(cam('a', { position: [3, 1.6, 4.01] }), cam('b')), // moved
+      withCameras(cam('a', { aspect: 1.6 }), cam('b')), // an optional field added
+      withCameras(cam('a', { mode: 'ELEVATION', elevationWall: 1 }), cam('b')),
+    ]) {
+      const { service, update } = setup(stored);
+      expect(await codeOf(save(service, to, KEYS))).toBe('422 FEATURE_DISABLED');
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: unchanged stored cameras, deletion and reordering are accepted', async () => {
+    const stored = withCameras(cam('a'), cam('b', { mode: 'ELEVATION', elevationWall: 2, aspect: 1.5 }));
+    for (const to of [stored, withCameras(cam('a')), withCameras(cam('b', { aspect: 1.5, elevationWall: 2, mode: 'ELEVATION' }), cam('a')), plain, { ...plain, cameras: [] } as SceneDocument]) {
+      const { service, update } = setup(stored);
+      expect(await codeOf(save(service, to, KEYS))).toBe('OK');
+      expect(update).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('flag on: a new camera saves and is written back whole; features report savedCameras', async () => {
+    const { service, update } = setup(plain, { savedCameras: true });
+    expect(await codeOf(save(service, withCameras(cam('a', { aspect: 1.6 })), KEYS))).toBe('OK');
+    expect((update.mock.calls[0]![0].data.scene as SceneDocument).cameras).toEqual([cam('a', { aspect: 1.6 })]);
+    expect((await setup(plain, { savedCameras: true }).service.get('u', 'd')).features).toMatchObject({ savedCameras: true });
+    expect((await setup(plain).service.get('u', 'd')).features).toMatchObject({ savedCameras: false });
   });
 });
