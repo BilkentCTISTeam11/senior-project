@@ -11,34 +11,55 @@ deployed; no live, staging or `keyif_mobile*` database touched.
   create-only owner, JwtAuthGuard also covers members without `vendorId`, refresh only maps "not found" to 401, reset
   in one transaction with refresh tokens revoked, rerun restores product state, digest canonicalisation).
 
-## Unit, typecheck, lint
+## Unit, typecheck, lint (HEAD of the branch)
 
-- API typecheck, web typecheck, mobile typecheck: clean. ESLint `--max-warnings 0` on touched files: clean.
-- `pnpm --filter @keyif/api test`: all pass except `src/ai/ai.client.stream.spec.ts` (3) and
-  `src/ai/propose/solver-differential.spec.ts` (3), which fail the same way without these changes.
-- Web vendor folders: pass, including `VendorPlanHidden.test.tsx`.
+- Root `pnpm lint` and `pnpm typecheck`: exit 0.
+- Root `pnpm test` stopped at `@keyif/scene-engine`: `itemDims.guard.test.ts` pointed at the old location of a line
+  the snapshot extraction moved (fixed in 820d66549, 2/2 pass); the other scene-engine failures were timing budgets
+  under load (load average up to 54 from other sessions) and pass with `PERF_BUDGET_SCALE=4`.
+- Remaining packages run separately (`--no-bail`): every web, worker and API file that failed under load passes when
+  rerun at low load (web 14 files / 425 tests, worker 9 / 272, API `rooms.frame-profile` 34), except:
+  - `src/ai/ai.client.stream.spec.ts` (3) and `src/ai/propose/solver-differential.spec.ts` (3): environment (the
+    solver worker cannot load `.ts` here; the local SSE test gets `AI_UNAVAILABLE`). The branch has no diff under
+    `apps/api/src/ai`. Not verified on the base commit.
+- Mobile: 10 suites (stairs, capture) failed with timeouts while the server load was 194 from other sessions; the
+  branch changes one mobile test fixture (`vendorOverview.test.tsx`), which passes 18/18. The 10 suites were not
+  rerun at low load.
 
 ## API e2e (isolated: `keyif_s4_e2e`, Redis DB 12, `keyif-s4-e2e` buckets, `KEYIF_E2E_REQUIRE_ISOLATED=1`)
 
-- `demo-vendors.e2e.ts` (incl. the panel slug): 2/2 pass.
-- Full suite: 92/114 files pass on the branch. Of the 22 failing files:
-  - `vendor-access`, `vendor-application-plan`: caused by the new `planHidden` field; assertions updated
-    (6d32c6cb0), both 8/8 pass.
-  - `kitchen-runs`, `config-lines-storage`, `config-line-seed`: pinned to `keyif_cv3_e2e` ("This suite runs on
-    keyif_cv3_e2e only").
-  - The other 17 (`homes`, `capture`, `homes-capture`, `home-designs`, `buildings`, `homes-merge`, `sharing`,
-    `default-spots`, `custom-furniture-guard`, `rooms`, `interior-wall-openings`, `assets`, `room-edit-guard`,
-    `area-outline`, `admin-moderation`, `room-capture-validation`, `home-designs-apply`) were rerun one by one on the
-    branch and on the base commit `0f1eebb4d` (separate worktree, same env): **identical failure counts on both**
-    (mostly 429 rate limits from the copied dev `.env`, worker/timeouts). Not caused by S4-01.
+- First full run used the copied dev `.env`: 92/114 files passed. The failures had three causes:
+  - `vendor-access`, `vendor-application-plan`: the new `planHidden` field; assertions updated (6d32c6cb0).
+  - `kitchen-runs`, `config-lines-storage`, `config-line-seed`: pinned to `keyif_cv3_e2e`, not runnable here.
+  - The other 17: the dev environment, not CI's. The same files failed with identical counts on the base commit
+    `0f1eebb4d` (separate worktree, same env). CI runs e2e with `RATE_LIMIT_ENABLED=false`, `MAIL_PROVIDER=noop`
+    and plan limits `PLAN_FREE_USER_ROOMS=1`, `PLAN_FREE_USER_DESIGNS=1`, `PLAN_FREE_USER_PLACEMENTS=50`,
+    `PLAN_FREE_VENDOR_LISTINGS=10` (`.github/workflows/ci.yml`); the dev `.env` gave 429s and different plan quotas.
+- Rerun on the branch with CI's settings and `keyif_s4_e2e` recreated and seeded under them: `homes` 57,
+  `capture` 50, `homes-capture` 40, `home-designs` 26, `buildings` 24, `homes-merge` 23, `sharing` 16,
+  `default-spots` 6, `custom-furniture-guard` 14, `rooms` 14, `interior-wall-openings` 14, `area-outline` 10,
+  `home-designs-apply` 15, `vendor-access` 8, `vendor-application-plan` 8, `demo-vendors` 2: **all pass**.
+- Still failing, worker-dependent (no worker process here; same on the base commit): `assets` (4, 30 s timeouts
+  waiting for the worker), `room-capture-validation` (6, "Capture worker did not finish"), `admin-moderation` (1,
+  GLB delivery timeout), `room-edit-guard` (1, capture revision). CI must gate these.
 
 ## Seed script (`keyif_s4` / `keyif-s4`)
 
 - Guards refuse a mismatched `--expect-database`/`--expect-bucket` and `NODE_ENV=production` (dry runs, nothing
   written); later guards also refuse non-local hosts and non `keyif_sN` names (unit tested).
-- Dry run, real run, second real run: demo rows unchanged by the second run, sha256
-  `ed9184be963c04343aa150ebdc63535740f4ba2230b2c1f3e38acc8f54c240a7`. 18 products, 18 assets, 18 rendered images,
-  3 customers, 3 designs, 3 threads, 8 messages (1 thread unread).
+- First-run (create) path at the final code: the 4 demo users were deleted from `keyif_s4` (cascading the store and
+  sample data), then two runs with the owner password from the private creds file: run 1 created everything,
+  run 2 left the demo rows unchanged (sha256 `a1ed9d35fc2b6c988ca87647fee7dc82dd1a64f4e1102cc40bedce729a2e91e1`).
+  18 products, 18 assets, 18 rendered images, 5 opening specs, 3 curtain specs, 3 customers, 3 designs, 3 threads,
+  8 messages (1 thread unread). A later run after the review fixes was again unchanged.
+
+## Panel screenshots (dev API 3204 + web 5304, signed in as the demo owner)
+
+Home, products, product form, inquiries, inquiry detail with the attached design, inbox, settings, and `/vendor/plan`
+(redirects to `/vendor`). No plan name or price on any of them; "Örnek" visible on the customer screens; the
+customers' `.invalid` e-mail is not shown (the panel keeps customer contact private); product images load (0 broken).
+The home card shows the listing count `18 / 200` (a quota, not the plan name). The door/window product forms show
+empty "net geçiş" fields (same as the seed doors); a furniture product is the better V3 subject.
 
 ## Production-mode smoke
 
@@ -80,4 +101,6 @@ for the control too); they use the same `PUBLIC_*` predicate.
 - Live: the account can sign in only once `PARTNER_HOST` is set (partner cut-over, z8tj1j60fj). Running the seed on
   staging/live needs the owner's go, a backup and a follow-up spec (the script refuses non-local targets today).
 - Kenney models face −Z while the editor treats +Z as the front (renders use a 180° turn); pre-existing for the seed
-  products as well, not changed here.
+  products as well, not changed here (owner decision pending).
+- `infra/Caddyfile` (unused, baked into the web image) got `header_up X-Renoda-Surface all`; not validated with
+  `caddy validate` (no caddy binary on this host).
