@@ -214,3 +214,5 @@ Branch `s1-02-presentation` (from 068113615), web only, no API / schema change. 
 - Results: typecheck exit 0; eslint exit 0; `vitest src/editor src/i18n src/embed` 417 files passed, 1 skipped, 5158 tests passed,
   3 skipped; presentation e2e 2 passed, 2 skipped (project-specific); saved-cameras e2e 2 passed, 2 skipped.
 
+
+- Owner 2026-12-08: a scanned object without a 3D model (the translucent stand-in box) stays hidden in the mode, as in the render.
