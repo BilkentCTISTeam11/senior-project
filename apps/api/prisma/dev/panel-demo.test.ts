@@ -18,6 +18,7 @@ import {
   PANEL_DEMO_MAX_PRODUCTS,
   PANEL_DEMO_PRODUCT_PREFIX,
   PANEL_DEMO_PRODUCTS,
+  PANEL_DEMO_RETIRED_SLUGS,
   PANEL_DEMO_SLUG,
   panelDemoRoomDocument,
   panelDemoScene,
@@ -207,6 +208,15 @@ describe('panel demo data (S4-01 §3)', () => {
       expect(p.price).toBeGreaterThan(0);
       expect(Math.min(p.width, p.depth, p.height)).toBeGreaterThan(0);
     }
+  });
+
+  it('the retired slug list is fixed, unique and never overlaps the current products', () => {
+    expect(PANEL_DEMO_RETIRED_SLUGS.length).toBeGreaterThan(0);
+    expect(new Set(PANEL_DEMO_RETIRED_SLUGS).size).toBe(PANEL_DEMO_RETIRED_SLUGS.length);
+    const current = new Set(PANEL_DEMO_PRODUCTS.map((p) => p.slug));
+    expect(PANEL_DEMO_RETIRED_SLUGS.filter((s) => current.has(s))).toEqual([]);
+    // A panel-made product with the same prefix (e.g. "Örnek Masa") is not on the list.
+    expect(PANEL_DEMO_RETIRED_SLUGS).not.toContain('ornek-masa');
   });
 
   it('uses only registered CC0 models that exist: Kenney with its upstream file, generated with its generator', () => {

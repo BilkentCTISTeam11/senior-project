@@ -13,7 +13,8 @@
  * nothing and uploads nothing.
  * Direct Prisma writes only (no messaging service): no mail and no notification is sent.
  * A rerun restores the products (active, not deleted, not taken down; asset v1 current; opening/curtain spec as listed) and
- * soft-deletes the store's earlier `ornek-` products that the list no longer has; it restores the sample threads' messages,
+ * soft-deletes the store's retired products (`PANEL_DEMO_RETIRED_SLUGS`, a fixed list; a product the demo user made in the
+ * panel is never touched); a product slug held by another vendor is refused, never moved; it restores the sample threads' messages,
  * but does not remove MessageReport rows filed in the sample threads (a report on a removed message keeps its row, with
  * `messageId` set null by the foreign key).
  */
@@ -53,8 +54,8 @@ import {
   PANEL_DEMO_LOCATION,
   PANEL_DEMO_OWNER_NAME,
   PANEL_DEMO_PLAN_CODE,
-  PANEL_DEMO_PRODUCT_PREFIX,
   PANEL_DEMO_PRODUCTS,
+  PANEL_DEMO_RETIRED_SLUGS,
   PANEL_DEMO_SLUG,
   PANEL_DEMO_TAX_ID,
   panelDemoRoomDocument,
@@ -187,14 +188,14 @@ async function readPlan(prisma: PrismaClient, ownerEmail: string): Promise<Plan>
 }
 
 /**
- * The store's own `ornek-` products that `PANEL_DEMO_PRODUCTS` no longer lists and that are not soft-deleted yet. Only this
- * vendor's rows: another vendor's product is never touched.
+ * The store's retired products (`PANEL_DEMO_RETIRED_SLUGS`, a fixed list) that are not soft-deleted yet. Only this vendor's
+ * rows and only these slugs: another vendor's product, or one the demo user created in the panel, is never touched.
  */
 async function staleDemoProducts(prisma: PrismaClient, vendorId: string): Promise<{ id: string; slug: string }[]> {
   return prisma.product.findMany({
     where: {
       vendorId,
-      slug: { startsWith: PANEL_DEMO_PRODUCT_PREFIX, notIn: PANEL_DEMO_PRODUCTS.map((p) => p.slug) },
+      slug: { in: [...PANEL_DEMO_RETIRED_SLUGS] },
       OR: [{ status: { not: ProductStatus.DELETED } }, { deletedAt: null }],
     },
     select: { id: true, slug: true },
@@ -213,8 +214,8 @@ function printPlan(plan: Plan, publicUrl: string): void {
     log(`  upload if changed: products/${p.slug}/${path.basename(p.sourceFile)} -> ${publicUrl}/products/${p.slug}/${path.basename(p.sourceFile)}`);
     log(`  upload if changed: products/${p.slug}/${path.basename(p.image)} (from ${p.image})`);
   }
-  if (plan.staleProducts.length === 0) log('stale ornek- products: none');
-  for (const p of plan.staleProducts) log(`stale product ${p.slug}: soft-delete (status DELETED, deletedAt now), as the vendor panel's delete`);
+  if (plan.staleProducts.length === 0) log('retired products: none to soft-delete');
+  for (const p of plan.staleProducts) log(`retired product ${p.slug}: soft-delete (status DELETED, deletedAt now), as the vendor panel's delete`);
   for (const c of PANEL_DEMO_CUSTOMERS) {
     log(`customer ${c.email}: ${verb(plan.existingCustomers.has(c.email))}${plan.existingCustomers.has(c.email) ? '' : ' (random password, never printed)'}`);
     log(`  home/level/space/room ${c.roomId} "${c.roomName}", design ${c.designId} "${c.designName}" (${c.items.length} items)`);
@@ -251,7 +252,12 @@ async function upsertProducts(prisma: PrismaClient, plan: Plan, vendorId: string
       takedownReason: null,
       takenDownById: null,
     };
-    const product = await prisma.product.upsert({ where: { slug: item.slug }, create: { slug: item.slug, ...data }, update: data });
+    // Never moves another vendor's product: the slug is re-checked here (readPlan refused it already) before the update.
+    const found = await prisma.product.findUnique({ where: { slug: item.slug }, select: { id: true, vendorId: true } });
+    if (found && found.vendorId !== vendorId) throw new PanelDemoRefusal(`Product slug ${item.slug} is owned by another vendor.`);
+    const product = found
+      ? await prisma.product.update({ where: { id: found.id }, data })
+      : await prisma.product.create({ data: { slug: item.slug, ...data } });
     ids.set(item.slug, product.id);
     await prisma.productVariant.deleteMany({ where: { productId: product.id } });
 
@@ -310,12 +316,12 @@ async function upsertProducts(prisma: PrismaClient, plan: Plan, vendorId: string
   log(`products: ${PANEL_DEMO_PRODUCTS.length} upserted, 3D assets: ${PANEL_DEMO_PRODUCTS.length} upserted, images: ${PANEL_DEMO_PRODUCTS.length}`);
   log(`S3 objects: ${uploads} uploaded; unchanged objects skipped`);
 
-  // Products the list no longer has: soft-deleted as the vendor panel deletes (vendor-products.controller.ts `remove`),
+  // Retired products (fixed list): soft-deleted as the vendor panel deletes (vendor-products.controller.ts `remove`),
   // so designs and threads that point at them keep working. Re-read here: only rows still not deleted are written.
   const stale = await staleDemoProducts(prisma, vendorId);
   for (const p of stale)
     await prisma.product.update({ where: { id: p.id }, data: { status: ProductStatus.DELETED, deletedAt: new Date() } });
-  log(`stale ornek- products soft-deleted: ${stale.length ? stale.map((p) => p.slug).join(', ') : 'none'}`);
+  log(`retired products soft-deleted: ${stale.length ? stale.map((p) => p.slug).join(', ') : 'none'}`);
   return ids;
 }
 
@@ -494,9 +500,9 @@ export async function demoDigest(prisma: PrismaClient, ownerEmail: string): Prom
     images: (await prisma.productImage.findMany({ where: { productId: { in: productIds } }, orderBy: [{ productId: 'asc' }, { sortOrder: 'asc' }] })).map(({ id: _id, ...v }) => v),
     openingSpecs: await prisma.productOpeningSpec.findMany({ where: { productId: { in: productIds } }, orderBy: { productId: 'asc' } }),
     curtainSpecs: await prisma.productCurtainSpec.findMany({ where: { productId: { in: productIds } }, orderBy: { productId: 'asc' } }),
-    // The store's other ornek- products (no longer listed): their soft-delete state.
+    // The store's retired products (fixed list): their soft-delete state.
     removedProducts: await prisma.product.findMany({
-      where: { vendorId, slug: { startsWith: PANEL_DEMO_PRODUCT_PREFIX }, id: { notIn: productIds } },
+      where: { vendorId, slug: { in: [...PANEL_DEMO_RETIRED_SLUGS] } },
       select: { slug: true, status: true, deletedAt: true },
       orderBy: { slug: 'asc' },
     }),

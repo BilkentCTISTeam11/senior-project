@@ -3,7 +3,7 @@ import { BadRequestException, NotFoundException, UnauthorizedException, Validati
 import { Reflector } from '@nestjs/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../auth/auth.service';
-import { JwtAuthGuard, PANEL_DEMO_IDS_TTL_MS } from '../auth/guards/jwt-auth.guard';
+import { JwtAuthGuard, PANEL_DEMO_IDS_NEGATIVE_TTL_MS, PANEL_DEMO_IDS_TTL_MS } from '../auth/guards/jwt-auth.guard';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { Prisma, Role, VendorMemberRole } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -243,17 +243,43 @@ describe('S4-01 JwtAuthGuard: a panel demo store token works only on partner in 
     await expect(other.run('all')).resolves.toMatchObject({ ok: true });
   });
 
-  it('an empty lookup (no panel demo store yet) is never cached: the next request reads again', async () => {
+  it('an empty lookup (no panel demo store yet) is cached for the negative TTL only, then read again', async () => {
     vi.stubEnv('NODE_ENV', 'production');
+    vi.useFakeTimers({ toFake: ['Date'] });
     const g = jwtGuard({ vendorId: 'vp' }, []);
     await expect(g.run('all')).resolves.toMatchObject({ ok: true });
-    await expect(g.run('all')).resolves.toMatchObject({ ok: true });
-    expect(g.prisma.vendorProfile.findMany).toHaveBeenCalledTimes(2);
-    // Once the store exists it is seen at once, then cached.
+    expect(g.prisma.vendorProfile.findMany).toHaveBeenCalledTimes(1);
+    // The store is seeded now, but within the negative TTL the empty answer still stands: no second query.
     g.prisma.vendorProfile.findMany.mockResolvedValue(PANEL_ROWS);
+    vi.setSystemTime(Date.now() + PANEL_DEMO_IDS_NEGATIVE_TTL_MS - 1);
+    await expect(g.run('all')).resolves.toMatchObject({ ok: true });
+    expect(g.prisma.vendorProfile.findMany).toHaveBeenCalledTimes(1);
+    // After it the store is read and seen, then kept for the full TTL.
+    vi.setSystemTime(Date.now() + 2);
     await expect(g.run('all')).rejects.toMatchObject({ response: { code: 'TOKEN_INVALID' } });
     await expect(g.run('all')).rejects.toMatchObject({ response: { code: 'TOKEN_INVALID' } });
-    expect(g.prisma.vendorProfile.findMany).toHaveBeenCalledTimes(3);
+    expect(g.prisma.vendorProfile.findMany).toHaveBeenCalledTimes(2);
+    vi.setSystemTime(Date.now() + PANEL_DEMO_IDS_NEGATIVE_TTL_MS + 1);
+    await expect(g.run('all')).rejects.toMatchObject({ response: { code: 'TOKEN_INVALID' } });
+    expect(g.prisma.vendorProfile.findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('concurrent requests share one in-flight lookup; a failed lookup is not kept', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const g = jwtGuard({ vendorId: 'vp' });
+    let release!: (rows: unknown[]) => void;
+    g.prisma.vendorProfile.findMany.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    const pending = [g.run('all'), g.run('all'), g.run('consumer')];
+    await vi.waitFor(() => expect(g.prisma.vendorProfile.findMany).toHaveBeenCalledTimes(1));
+    release(PANEL_ROWS);
+    for (const p of pending) await expect(p).rejects.toMatchObject({ response: { code: 'TOKEN_INVALID' } });
+    expect(g.prisma.vendorProfile.findMany).toHaveBeenCalledTimes(1);
+
+    const failing = jwtGuard({ vendorId: 'vp' });
+    failing.prisma.vendorProfile.findMany.mockRejectedValueOnce(new Error('db down'));
+    await expect(failing.run('all')).rejects.toThrow('db down');
+    await expect(failing.run('all')).rejects.toMatchObject({ response: { code: 'TOKEN_INVALID' } });
+    expect(failing.prisma.vendorProfile.findMany).toHaveBeenCalledTimes(2);
   });
 
   it('on a public route off partner the token holder is a guest', async () => {

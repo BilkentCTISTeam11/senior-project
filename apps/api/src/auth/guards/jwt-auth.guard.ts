@@ -25,16 +25,18 @@ import { type AccessTokenPayload, type AuthUser } from '../auth.types';
  * `partner` surface, whatever SURFACE_ENFORCEMENT says: elsewhere it is a guest on a public route and an ordinary
  * `401 TOKEN_INVALID` otherwise. The team is the token's vendor (by id) or its user (the store's owner or a member, for a
  * VENDOR_USER token without `vendorId`). The store's vendor and team user ids are read by slug and kept for
- * {@link PANEL_DEMO_IDS_TTL_MS}; an empty result is not kept.
+ * {@link PANEL_DEMO_IDS_TTL_MS}; an empty result for {@link PANEL_DEMO_IDS_NEGATIVE_TTL_MS}.
  */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   private readonly log = new Logger(JwtAuthGuard.name);
   /**
-   * Vendor ids of the panel demo store(s), resolved by slug, and the user ids of their owners and members; `null` until
-   * first needed, after it expires, and while no such store exists.
+   * Vendor ids of the panel demo store(s), resolved by slug, and the user ids of their owners and members (both empty while
+   * no such store exists); `null` until first needed. Refreshed once `until` has passed.
    */
-  private panelDemoIds: { ids: ReadonlySet<string>; userIds: ReadonlySet<string>; until: number } | null = null;
+  private panelDemoIds: PanelDemoIds | null = null;
+  /** The lookup in flight, shared by concurrent requests. */
+  private panelDemoIdsLoading: Promise<PanelDemoIds> | null = null;
 
   constructor(
     private readonly reflector: Reflector,
@@ -125,29 +127,43 @@ export class JwtAuthGuard implements CanActivate {
 
   /**
    * True when the token's vendor is a panel demo store, or its user is that store's owner or a member (a VENDOR_USER token
-   * minted without `vendorId`). An empty answer (no such store yet) is never cached, so a store seeded later is seen at once.
+   * minted without `vendorId`). A found store is kept for {@link PANEL_DEMO_IDS_TTL_MS}; an empty answer (no such store yet)
+   * for {@link PANEL_DEMO_IDS_NEGATIVE_TTL_MS}, so a store seeded later is seen within a minute. Concurrent requests share one
+   * in-flight lookup.
    */
   private async isPanelDemoTeam(userId: string, vendorId: string | undefined): Promise<boolean> {
-    const now = Date.now();
-    let cached = this.panelDemoIds && this.panelDemoIds.until > now ? this.panelDemoIds : null;
-    if (!cached) {
-      const rows = await this.prisma.vendorProfile.findMany({
-        where: { slug: { in: [...PANEL_DEMO_VENDOR_SLUGS] } },
-        select: { id: true, userId: true, members: { select: { userId: true } } },
-      });
-      cached = {
-        ids: new Set(rows.map((r) => r.id)),
-        userIds: new Set(rows.flatMap((r) => [r.userId, ...r.members.map((m) => m.userId)])),
-        until: now + PANEL_DEMO_IDS_TTL_MS,
-      };
-      this.panelDemoIds = rows.length ? cached : null;
-    }
+    const cached = this.panelDemoIds && this.panelDemoIds.until > Date.now() ? this.panelDemoIds : await this.loadPanelDemoIds();
     return (vendorId !== undefined && cached.ids.has(vendorId)) || cached.userIds.has(userId);
+  }
+
+  private loadPanelDemoIds(): Promise<PanelDemoIds> {
+    this.panelDemoIdsLoading ??= (async () => {
+      try {
+        const rows = await this.prisma.vendorProfile.findMany({
+          where: { slug: { in: [...PANEL_DEMO_VENDOR_SLUGS] } },
+          select: { id: true, userId: true, members: { select: { userId: true } } },
+        });
+        const loaded: PanelDemoIds = {
+          ids: new Set(rows.map((r) => r.id)),
+          userIds: new Set(rows.flatMap((r) => [r.userId, ...r.members.map((m) => m.userId)])),
+          until: Date.now() + (rows.length ? PANEL_DEMO_IDS_TTL_MS : PANEL_DEMO_IDS_NEGATIVE_TTL_MS),
+        };
+        this.panelDemoIds = loaded;
+        return loaded;
+      } finally {
+        this.panelDemoIdsLoading = null;
+      }
+    })();
+    return this.panelDemoIdsLoading;
   }
 }
 
+type PanelDemoIds = { ids: ReadonlySet<string>; userIds: ReadonlySet<string>; until: number };
+
 /** How long the panel demo store's vendor ids are cached (the slug never changes; a new store is seen within this time). */
 export const PANEL_DEMO_IDS_TTL_MS = 5 * 60 * 1000;
+/** How long an empty lookup (no panel demo store) is cached, so unseeded environments do not query on every request. */
+export const PANEL_DEMO_IDS_NEGATIVE_TTL_MS = 60_000;
 
 function extractBearer(req: Request): string | undefined {
   const header = req.headers.authorization;

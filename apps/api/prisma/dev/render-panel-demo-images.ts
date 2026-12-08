@@ -37,6 +37,7 @@ interface PwRoute {
 interface PwPage {
   route(pattern: string, handler: (route: PwRoute) => Promise<void>): Promise<void>;
   on(event: 'console' | 'pageerror', handler: (arg: { text?: () => string; message?: string }) => void): void;
+  on(event: 'requestfailed', handler: (request: { url(): string; failure(): { errorText: string } | null }) => void): void;
   goto(url: string): Promise<unknown>;
   waitForFunction(expression: string): Promise<unknown>;
   evaluate<T>(expression: string): Promise<T>;
@@ -237,11 +238,18 @@ function startServer(models: ReadonlyMap<string, string>): Promise<Server> {
       res.end(PAGE);
       return;
     }
-    if (url.pathname.startsWith('/three/')) {
-      const candidate = path.resolve(threeRoot, `.${decodeURIComponent(url.pathname.slice('/three'.length))}`);
-      if (candidate.startsWith(threeRoot + path.sep)) file = candidate;
-    } else if (url.pathname.startsWith('/model/')) {
-      file = models.get(decodeURIComponent(url.pathname.slice('/model/'.length))) ?? null;
+    try {
+      if (url.pathname.startsWith('/three/')) {
+        const candidate = path.resolve(threeRoot, `.${decodeURIComponent(url.pathname.slice('/three'.length))}`);
+        if (candidate.startsWith(threeRoot + path.sep)) file = candidate;
+      } else if (url.pathname.startsWith('/model/')) {
+        file = models.get(decodeURIComponent(url.pathname.slice('/model/'.length))) ?? null;
+      }
+    } catch {
+      // A malformed percent-encoding (URIError) is a bad request, not a crash of the server.
+      res.writeHead(400);
+      res.end();
+      return;
     }
     if (!file || !existsSync(file) || !statSync(file).isFile()) {
       res.writeHead(404);
@@ -283,9 +291,26 @@ async function main(): Promise<void> {
   });
   try {
     const page = await browser.newPage({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 1 });
+    // Any page error, failed request or blocked request fails the run (after the loop), so a broken render is never kept
+    // silently.
+    const problems: string[] = [];
     // No network: only this process's server.
-    await page.route('**/*', (route) => (route.request().url().startsWith(`${origin}/`) ? route.continue() : route.abort()));
-    page.on('pageerror', (err) => console.error(`page error: ${err.message ?? ''}`));
+    await page.route('**/*', (route) => {
+      const url = route.request().url();
+      if (url.startsWith(`${origin}/`)) return route.continue();
+      problems.push(`aborted request: ${url}`);
+      return route.abort();
+    });
+    page.on('pageerror', (err) => {
+      problems.push(`page error: ${err.message ?? ''}`);
+      console.error(`page error: ${err.message ?? ''}`);
+    });
+    page.on('requestfailed', (request) => {
+      if (!request.url().startsWith(`${origin}/`)) return; // already recorded as an aborted request
+      const message = `request failed: ${request.url()} (${request.failure()?.errorText ?? 'unknown'})`;
+      problems.push(message);
+      console.error(message);
+    });
     page.on('console', (msg) => console.log(`page: ${msg.text?.() ?? ''}`));
     await page.goto(`${origin}/`);
     await page.waitForFunction('window.rendererReady === true');
@@ -299,6 +324,8 @@ async function main(): Promise<void> {
       const sha = createHash('sha256').update(jpeg).digest('hex').slice(0, 16);
       console.log(`${p.slug}: ${path.relative(repoRoot, file)} (${p.view}, ${jpeg.length} bytes, sha256 ${sha}…)`);
     }
+    if (problems.length)
+      throw new Error(`Rendering reported ${problems.length} problem(s); do not use the images written above:\n${problems.join('\n')}`);
   } finally {
     await browser.close();
     server.close();

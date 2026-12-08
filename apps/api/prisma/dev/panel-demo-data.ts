@@ -27,6 +27,18 @@ export const PANEL_DEMO_TAX_ID = '0000000000';
 export const PANEL_DEMO_DESCRIPTION =
   'Renoda’nın tanıtım görselleri için hazırlanmış örnek mağaza. Gerçek satış yapmaz; ürünler ve mesajlar örnektir.';
 export const PANEL_DEMO_PRODUCT_PREFIX = 'ornek-';
+/**
+ * Products an earlier version of this seed created and the current list no longer has. A rerun soft-deletes exactly these
+ * (on the demo store only); a product the demo user creates in the panel (e.g. "Örnek Masa" → `ornek-masa`) is never touched,
+ * even though it shares the `ornek-` prefix.
+ */
+export const PANEL_DEMO_RETIRED_SLUGS: readonly string[] = [
+  'ornek-defne-kose-kanepe',
+  'ornek-ada-tekli-koltuk',
+  'ornek-cinar-yan-sehpa',
+  'ornek-pina-masa-lambasi',
+  'ornek-kumsal-tv-unitesi',
+];
 
 export const PANEL_DEMO_LOCATION = {
   name: 'Renoda Örnek Mağaza – Kadıköy',

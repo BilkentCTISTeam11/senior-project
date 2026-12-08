@@ -185,6 +185,9 @@ These override the sections above where they differ.
    plan; `POST /vendor/me/plan` is refused (403 `PLAN_CHANGE_NOT_ALLOWED`) for a panel demo vendor. **Web:**
    `VendorPlanPage` redirects to `/vendor` when `planHidden` (no `ApplicationState`). `VendorListingAssistant` needs no
    change. Mobile `VendorOverview` shows the plan, but the account is refused on `app`/`all` in production.
+   *Amended (review 2026-12-08):* the API still returns the plan name and code to the demo store elsewhere
+   (`/vendor/me`, `/vendor/products`, `currentPlanCode`); only the panel hides it. Accepted for the screenshots; S6
+   (and any later screen that shows a plan) must keep honouring `planHidden`.
 7. **Plan:** `vendor_pro_monthly` (quota 200, no payment path, price display only). Side effects accepted for dev:
    `aiAllowance 30`, `modelQuota 5`, counted in admin plan stats. Before any live run, a later spec decides whether
    AI drafts / model requests / team invites are refused for the demo store in production.
@@ -213,6 +216,11 @@ These override the sections above where they differ.
     `LICENSES.md` records them as derived from the CC0 / generated models (same licence). Product mix: the owner
     allows everything made by the owner's code and Blender work (generated curtains, windows, doors, etc.) plus the
     Kenney CC0 furniture. Vendor-supplied products (image-to-3D) are out for now. ABO stays out (CC BY-NC 4.0).
+    *Amended (review 2026-12-08):* the products of the earlier placeholder-image list are retired by a fixed list,
+    `PANEL_DEMO_RETIRED_SLUGS` in `panel-demo-data.ts`; a rerun soft-deletes only those slugs on the demo store (never by
+    the `ornek-` prefix, so a product the demo user creates in the panel, e.g. `ornek-masa`, is never touched). Their
+    placeholder image objects (`products/<retired slug>/…`) may remain in the dev bucket: the script does not delete
+    objects.
 12. **E2E command** (the guard is opt-in; plain `test:e2e` would hit `keyif_s4`):
     `KEYIF_E2E_REQUIRE_ISOLATED=1 DATABASE_URL=…/keyif_s4_e2e REDIS_URL=redis://localhost:6379/12 S3_BUCKET=keyif-s4-e2e
     S3_PRIVATE_BUCKET=keyif-s4-e2e-private ASSET_PUBLIC_URL=http://localhost:9010/keyif-s4-e2e API_PORT=3254
