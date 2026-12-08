@@ -146,7 +146,7 @@ const FIXTURE_ITEMS: FixturePlaced[] = [
   { id: 'track-1', productId: 'p-track', anchor: 'CEILING', x: 3.0, y: H - 0.12, z: 3.4 },
   { id: 'pendant-0', productId: 'p-pendant', anchor: 'CEILING', x: 3.6, y: H - 0.72, z: 2.6 },
   { id: 'pendant-1', productId: 'p-pendant', anchor: 'CEILING', x: 2.4, y: H - 0.72, z: 2.0 },
-  { id: 'chandelier', productId: 'p-chandelier', anchor: 'CEILING', x: 3.0, y: H - 0.65, z: 1.1 },
+  { id: 'chandelier', productId: 'p-chandelier', anchor: 'CEILING', x: 4.0, y: H - 0.65, z: 2.0 },
   { id: 'floorlamp-0', productId: 'p-floorlamp', anchor: 'FLOOR', x: 0.4, y: 0, z: 0.4 },
   { id: 'floorlamp-1', productId: 'p-floorlamp', anchor: 'FLOOR', x: 3.15, y: 0, z: 0.35 },
   { id: 'tablelamp-0', productId: 'p-tablelamp', anchor: 'FLOOR', x: 1.6, y: 0, z: 3.3 },

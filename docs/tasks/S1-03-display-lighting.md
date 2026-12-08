@@ -214,3 +214,103 @@ luminance readings). Commit a514b6338 alone does not typecheck (two test typings
 StorageInteriorEditor axe, WallTool.recess, ConfiguredItemMesh perf, ceilingHoleGeometry benchmark) and all 5 passed rerun alone
 (110/110); `pnpm --filter @keyif/scene-engine test` 324/333 files, 13 perf/time-budget tests failed while vitest ran in parallel, the
 9 files rerun alone 123/123 (no scene-engine file changed); display-lighting Playwright 2/2.
+
+## 7. Validation (03b)
+
+Branch `s1-03b-fixtures` (from fcce7f4d5). `packages/scene-engine` unchanged (JSON goldens untouched); no API, schema or store-format change.
+
+**Code.**
+- `Lights.tsx` mounts only `KeyLight` + `DisplayBase`. Removed from the live path: `InteriorLights`, `FixtureSlot`, `AreaLights` and
+  `RectAreaLightUniformsLib.init()`, cookie arming (`useCookieSlots`, `cookiePlan`, `cookieBudget`, `cookieTextures`, with `frameGate` and
+  `flagMaterials`, used only by them), `planShadows`, and `sceneCanWearCookie`. Deleted with their tests. The render view
+  (`renderLightRig.ts`, its own cookies) and the engine light data are untouched; render/* tests pass.
+- `fixtureLights.ts` drops `useLitFixtureIds`, `shadowSlotsOf`, `drawnAsArea` and `lightAtSlot`; `fixtureProps` no longer takes `lit`.
+  `resolveLights` stays (engine data for `cv220-baseline` and a parity test).
+- Halos: `fixtureHalo.ts` (pure) + `FixtureHalos.tsx`, one always-mounted InstancedMesh (capacity 64, count 0 when all lamps are off) for
+  every on fixture.
+  - Sources: the engine's stage-1 `fixtureDrafts` (items, default spots, captured lights; no budget, merge or cap).
+  - Quads: camera-facing additive quads, `depthWrite` off, `toneMapped` false, pulled 0.15 m toward the camera, `raycast` null, no shadow.
+  - Strength: `userData.base` = opacity 0.55 by day / 0.85 at night.
+  - Fade: per-lamp fade, inspect alpha, the selected-item 0.5 minimum and the dimmer go into the instance colour (additive, so colour =
+    opacity), because one material cannot carry per-lamp opacity. The kitchen-run wall fade is not followed (lamps are not run modules).
+  - Size: SPOT `clamp(4·across, 0.35, 0.9)`; pendant and chandelier `clamp(1.8·across, 0.5, 1.4)`; lamps `clamp(1.8·across, 0.45, 1.1)`;
+    sconce `clamp(2·max(w, h), 0.4, 0.9)`; panel `clamp(1.3·across, 0.5, 1.4)`; LINEAR and LED_STRIP one 0.4 m quad per 0.4 m of length.
+    A ceiling-fan category is weaker (category glow / type glow).
+  - Gradient: gaussian × edge window, stored to the power 2.2, because the output is sRGB-encoded before the additive blend.
+- New render reason `'glow-halo'`, policy `'content'` (presentation shows it; `presentation.canvas.test.tsx` asserts one instanced halo with
+  3 quads). The test kit mounts `FixtureHalos`.
+- `PlacedItemMesh`: no "lit". The disc is for every on flush ceiling fixture and stays mounted when off: it writes no colour or depth then
+  (no program added or dropped) and is tagged `glow-halo`, so it is not in the Render view (as before, when it unmounted). The toolbar bulb
+  is `on`/`off` (`data-light-state`); the dashed "glow only" glyph and label are gone.
+- Lighting sheet (L3):
+  - Removed: the light-quality switch (`keyif.editor.lightQuality` stays as a no-op), the "sadece parlıyor" badge, the lamp-priority hint and
+    the "Gölge oluşturur" badge.
+  - Owner decision 2026-12-08: the "Öncelikli gölge kaynağı" picker is removed, with `setFixture` and the `priorityShadowSource` /
+    `noFixtureLight` keys. The stored `lighting.fixtureItemId` is untouched (loads and saves as is; asserted).
+  - `lightingNote` reworded (lamps glow here; their light is the render's and the bake's).
+  - Spots with a light spec show "Render ve ışık pişirmede kullanılır" / "Used by the render and light baking" above beam and optics.
+- **L5:** switched-on lamps cast no shadow under the key (`applyFixtureEmission`, unchanged). An off lamp casts like any product.
+
+**Tuning.**
+- Disc: unchanged (unlit, not tone mapped; already near white over the base).
+- Emissive glow: unchanged (engine `FIXTURE_PROFILES.glow`; cannot change in 03b).
+- LED wash: unchanged at 0.25 / 0.6. Not measured: the probe room has no built-in LED.
+- By day the halo carries "on": per-lamp core rise ≥ 24 levels over the same pixels off, on 190-200 walls. At night it is ≥ 62.
+- Screenshots: "on" is obvious by day and stronger at night. No retune was needed after the first measured run.
+
+**Unit acceptance** (`Lights.fixtures.test.tsx`, mounted live rig, 20 fixtures + a sofa, all on vs all off vs on again):
+- Lights: the same 3 light objects (hemisphere, ambient, one directional; same uuids); 1 shadow caster.
+- Halos: one InstancedMesh, the same object throughout, 23 quads on / 0 off.
+- Shadows: no lamp body casts while on; they cast when off.
+- Strength and dimming: day/night `userData.base`; dimming halves the quad colour; an off lamp drops its quad.
+- `renderer.info.programs` needs real WebGL, so it is measured in Playwright.
+
+**Playwright** (`playwright.display-lighting.config.ts`, port 5354, mocked API, seed CC0 GLBs): **4 passed**. The new test first failed on
+desktop because the chandelier's emissive body covered a back-wall patch (walls on 201.1 vs off 196.9); the chandelier was moved off that
+line of sight, and the desktop rerun passed.
+- Room: the 03a Salon plus 20 lamps of every kind (8 recessed + 2 track spots, 2 pendants, a chandelier, 2 floor lamps, 2 table lamps,
+  2 sconces, a 1.5 m ceiling strip). Day, then MOON; lamps on → all off → on.
+- Walls are read with the halo mesh hidden for one frame: a halo is a glow drawn over the image, not light on the wall.
+
+| | programs on/off/on | lights / casters | quads on/off | walls on (back/left) | walls off | halo rise min-max (n on screen) |
+| --- | --- | --- | --- | --- | --- | --- |
+| desktop day | 8/8/8 | 3 / 1 | 23/0 | 199.2 / 190.1 | 197.7 / 190.1 | 24.2-75.3 (19) |
+| desktop night | 8/8/8 | 3 / 1 | 23/0 | 135.2 / 133.7 | 134.9 / 133.7 | 62.8-128.9 (19) |
+| phone day | 8/8/8 | 3 / 1 | 23/0 | 198.7 / 189.6 | 198.7 / 189.6 | 24.2-74.9 (11) |
+| phone night | 8/8/8 | 3 / 1 | 23/0 | 134.9 / 133.2 | 134.9 / 133.2 | 62.4-128.2 (11) |
+
+- Walls with lamps on equal the lamp-free room (03a: 199.2 / 190.1 desktop day): lamps no longer brighten walls. Off is ≤ 1.5 lower, from
+  the off lamps' own key shadows.
+- On desktop every lamp kind has an on-screen halo that passes (≥ 10 by day, ≥ 15 at night).
+- Frame time, Chromium with 4× CPU throttle via CDP, median of 40 `gl.render` + 1-pixel `readPixels`: desktop on 64.6 / off 61.5 ms
+  (Δ +3.1), phone on 56.6 / off 52.5 ms (Δ +4.1). Headless GPU is not throttled, so this is a delta, not a device claim. Asserted only
+  on ≤ max(1.5 × off, off + 4).
+- Screenshots: `/tmp/claude-1000/-home-ulas-projects-senior-project--claude-worktrees-s1/6081d8da-6882-4c1d-b1c1-fa0785798cf8/scratchpad/lighting03b/`
+  (`{desktop,mobile}-fixtures-{day,night}.png`, `*-fixtures-numbers.json`). Looked at: every lamp reads as on by day; at night the glow is
+  clearly stronger, with no hard quad edges. The pendants close to the pinned camera dominate the top of the frame (a placement choice of
+  the probe room).
+- The 03a test still passes with unchanged numbers.
+
+**e2e not run (real API / scratch DB runners):**
+- `fixture-glow.spec.ts`: on/off state, no badge or hint or quality switch.
+- `default-spots.spec.ts`: Ø200 > Ø100, without the 2 % margin.
+- `cv216-taxonomy.spec.ts`: the light-quality and area-light branch replaced by "switch hidden, on > off".
+- `object-spot-cv216.spec.ts`: comments only.
+- `recessed-deep-spot.spec.ts`: nothing light-related, unchanged.
+
+**Checks (2026-12-08, shared box):**
+- `pnpm --filter @keyif/web typecheck`: pass.
+- `npx eslint apps/web --max-warnings 0`: pass.
+- `npx vitest run src/editor src/i18n`: 402 passed / 1 skipped files, 4931 tests.
+- `pnpm --filter @keyif/scene-engine test`: 331/333 files.
+  - `layout/performance.test.ts`: a benchmark under load; passed rerun alone (11/11).
+  - `itemDims.guard.test.ts`: **fails for real**. Its reviewed-line allowlist in `packages/scene-engine` lists web source lines that 03b
+    removed or changed (the `lightOptics.ts` cookie check, the picker's `products[f.productId]!.name`, the disc's `lit &&` line) or added
+    (`fixtureHalo.ts`: a `products[...]` category lookup). Updating that allowlist is a scene-engine change, outside this part's rules: left
+    for the orchestrator.
+
+**Deviations.**
+- 03b also removes the priority shadow source picker (owner decision).
+- A SPOT halo grows with the spot's size (keeps CV2-16c2 owner O5 "Ø200 brighter than Ø100").
+- Captured lights get a halo for the first time; before, they were only real lights.
+- The engine allowlist above.
