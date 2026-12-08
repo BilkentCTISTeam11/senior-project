@@ -18,8 +18,7 @@ import {
   type RenderLight,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { isEmbedded } from '../../embed/host';
-import { checkRenderCapability, getGpu, isPhoneLike, type RenderCapability } from '../render/gpuCapability';
+import { type RenderCapability } from '../render/gpuCapability';
 import { buildRenderScene } from '../render/buildRenderScene';
 import { parseIesToTexture, type ParsedIesProfile } from '../render/iesTexture';
 import { placedItemIdOf } from '../render/renderTags';
@@ -39,7 +38,8 @@ import {
   type BakeManifest,
   type DesignBakeRecord,
 } from './bake.api';
-import { type BakePhase } from './bake.store';
+import { type BakeBlobs, type BakePhase } from './bake.store';
+import { detectClientBakeCapability } from './startClientBake';
 
 export const DEFAULT_BAKE_SPP = 32;
 const DENOISE_TIMEOUT_MS = 60_000;
@@ -239,24 +239,15 @@ async function traceAndDenoiseAtlas(
   }
 }
 
-export function checkBakeCapability(): Promise<RenderCapability> {
-  const matches = (query: string) =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
-  const touch = isPhoneLike({
-    coarse: matches('(pointer: coarse)'),
-    anyFine: matches('(any-pointer: fine)'),
-    shortSide: typeof screen === 'undefined' ? Number.POSITIVE_INFINITY : Math.min(screen.width, screen.height),
-  });
-  return checkRenderCapability({ touch, embedded: isEmbedded(), gpu: getGpu() });
-}
-
 /**
- * S7-03 (Işık-3): Runs the full client-side WebGPU lightmap bake (Day + Night on a single BVH),
+ * S7-03 (Işık-3) + S7-04 (Işık-4): Runs the full client-side WebGPU lightmap bake (Day + Night on a single BVH),
+ * snapshots day+night rigs before tracing so mid-bake edits never corrupt the night pass,
  * encodes HDR-normalized sRGB WebP lightmaps, and uploads them to `POST /designs/:id/bakes`.
  */
 export async function runClientBake(options: RunBakeOptions): Promise<{
   bake: DesignBakeRecord;
   nightDarkNotice: boolean;
+  blobs: BakeBlobs;
 }> {
   const {
     designId,
@@ -275,7 +266,10 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
   const t0 = performance.now();
   onProgress('preparing', 2);
 
-  const checkCap = deps.checkCapability ?? checkBakeCapability;
+  // Architect A3: capture the canonical start signature before any awaits or tracing.
+  const startSignaturePromise = computeSceneBakeSignature(room, scene);
+
+  const checkCap = deps.checkCapability ?? detectClientBakeCapability;
   const capability = await checkCap();
   if (!capability.ok) {
     throw new Error(capability.detail ?? `WebGPU bake unavailable: ${capability.reason}`);
@@ -339,6 +333,22 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
   // Include built-in LED emitters (e.g. cove/niche/panel LEDs) so LED-lit rooms bake night lighting too.
   const nightHasLitFixtures =
     nightLighting.lights.some((l) => l.lumens > 0) || dayBuilt.report.ledEmitters > 0;
+
+  // Architect A3: build the night light rig from the same start snapshot BEFORE long day tracing starts,
+  // so mid-bake edits to `liveScene` cannot corrupt the night pass.
+  const nightBuilt = nightHasLitFixtures
+    ? buildRenderScene(liveScene, {
+        camera: dummyCam,
+        room,
+        lighting: nightLighting,
+        bakeMode: true,
+        iesByLightId,
+      })
+    : null;
+  if (nightBuilt && !nightBuilt.ok) {
+    dayBuilt.dispose();
+    throw new Error(nightBuilt.message);
+  }
 
   let tracer: BakeTracerApi | null = null;
   const clonedGeometries: BufferGeometry[] = [];
@@ -461,7 +471,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
     let nightShellEncoded;
     let nightItemsEncoded = null;
 
-    if (!nightHasLitFixtures) {
+    if (!nightHasLitFixtures || !nightBuilt || !nightBuilt.ok) {
       // Valid black night lightmap (exposureScale = 1, no NaN) when all lamps are switched off
       nightShellEncoded = recoverAndEncodeLightmap(
         new Float32Array(shellGBuf.width * shellGBuf.height * 4),
@@ -481,72 +491,60 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
       }
       onProgress('baking-night', 88);
     } else {
-      const nightBuilt = buildRenderScene(liveScene, {
-        camera: dummyCam,
-        room,
-        lighting: nightLighting,
-        bakeMode: true,
-        iesByLightId,
-      });
-      if (!nightBuilt.ok) throw new Error(nightBuilt.message);
-      try {
-        // Swap lights in dayBuilt.scene so BVH geometry stays intact
-        const removeLights: Object3D[] = [];
-        dayBuilt.scene.traverse((o) => {
-          if ((o as { isLight?: boolean }).isLight || o.userData?.renderLight || o.userData?.renderDaylight) {
-            removeLights.push(o);
-          }
-        });
-        for (const l of removeLights) l.parent?.remove(l);
-
-        const nightLights: Object3D[] = [];
-        nightBuilt.scene.traverse((o) => {
-          if ((o as { isLight?: boolean }).isLight || o.userData?.renderLight) nightLights.push(o);
-        });
-        for (const l of nightLights) dayBuilt.scene.add(l);
-        dayBuilt.scene.background = nightBuilt.scene.background;
-        dayBuilt.scene.backgroundIntensity = nightBuilt.scene.backgroundIntensity;
-
-        tracer.setAtlas(shellGBuf);
-        tracer.updateLights();
-        const nightShellHdr = await traceAndDenoiseAtlas(
-          tracer,
-          samplesPerTexel,
-          shellGBuf.validTexels,
-          shellGBuf.width,
-          shellGBuf.height,
-          signal,
-          (f) => onProgress('baking-night', 52 + f * (itemsGBuf ? 24 : 36)),
-        );
-        nightShellEncoded = recoverAndEncodeLightmap(
-          nightShellHdr,
-          shellGBuf.albedoData,
-          shellGBuf.posData,
-          shellGBuf.width,
-          shellGBuf.height,
-        );
-
-        if (itemsGBuf) {
-          tracer.setAtlas(itemsGBuf);
-          const nightItemsHdr = await traceAndDenoiseAtlas(
-            tracer,
-            Math.max(16, Math.round(samplesPerTexel / 2)),
-            itemsGBuf.validTexels,
-            itemsGBuf.width,
-            itemsGBuf.height,
-            signal,
-            (f) => onProgress('baking-night', 76 + f * 12),
-          );
-          nightItemsEncoded = recoverAndEncodeLightmap(
-            nightItemsHdr,
-            itemsGBuf.albedoData,
-            itemsGBuf.posData,
-            itemsGBuf.width,
-            itemsGBuf.height,
-          );
+      // Swap lights in dayBuilt.scene from the start-snapshot `nightBuilt` so BVH geometry stays intact
+      const removeLights: Object3D[] = [];
+      dayBuilt.scene.traverse((o) => {
+        if ((o as { isLight?: boolean }).isLight || o.userData?.renderLight || o.userData?.renderDaylight) {
+          removeLights.push(o);
         }
-      } finally {
-        nightBuilt.dispose();
+      });
+      for (const l of removeLights) l.parent?.remove(l);
+
+      const nightLights: Object3D[] = [];
+      nightBuilt.scene.traverse((o) => {
+        if ((o as { isLight?: boolean }).isLight || o.userData?.renderLight) nightLights.push(o);
+      });
+      for (const l of nightLights) dayBuilt.scene.add(l);
+      dayBuilt.scene.background = nightBuilt.scene.background;
+      dayBuilt.scene.backgroundIntensity = nightBuilt.scene.backgroundIntensity;
+
+      tracer.setAtlas(shellGBuf);
+      tracer.updateLights();
+      const nightShellHdr = await traceAndDenoiseAtlas(
+        tracer,
+        samplesPerTexel,
+        shellGBuf.validTexels,
+        shellGBuf.width,
+        shellGBuf.height,
+        signal,
+        (f) => onProgress('baking-night', 52 + f * (itemsGBuf ? 24 : 36)),
+      );
+      nightShellEncoded = recoverAndEncodeLightmap(
+        nightShellHdr,
+        shellGBuf.albedoData,
+        shellGBuf.posData,
+        shellGBuf.width,
+        shellGBuf.height,
+      );
+
+      if (itemsGBuf) {
+        tracer.setAtlas(itemsGBuf);
+        const nightItemsHdr = await traceAndDenoiseAtlas(
+          tracer,
+          Math.max(16, Math.round(samplesPerTexel / 2)),
+          itemsGBuf.validTexels,
+          itemsGBuf.width,
+          itemsGBuf.height,
+          signal,
+          (f) => onProgress('baking-night', 76 + f * 12),
+        );
+        nightItemsEncoded = recoverAndEncodeLightmap(
+          nightItemsHdr,
+          itemsGBuf.albedoData,
+          itemsGBuf.posData,
+          itemsGBuf.width,
+          itemsGBuf.height,
+        );
       }
     }
 
@@ -559,7 +557,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
       encode(nightShellEncoded),
       dayItemsEncoded ? encode(dayItemsEncoded) : Promise.resolve(null),
       nightItemsEncoded ? encode(nightItemsEncoded) : Promise.resolve(null),
-      computeSceneBakeSignature(room, scene),
+      startSignaturePromise,
     ]);
 
     const manifest: BakeManifest = {
@@ -594,9 +592,19 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
     });
 
     onProgress('done', 100);
-    return { bake, nightDarkNotice: !nightHasLitFixtures };
+    return {
+      bake,
+      nightDarkNotice: !nightHasLitFixtures,
+      blobs: {
+        dayShell: dayShellBlob,
+        nightShell: nightShellBlob,
+        dayItems: dayItemsBlob,
+        nightItems: nightItemsBlob,
+      },
+    };
   } finally {
     await tracer?.dispose();
+    if (nightBuilt?.ok) nightBuilt.dispose();
     dayBuilt.dispose();
     for (const g of clonedGeometries) g.dispose();
     for (const ies of iesByLightId.values()) ies.texture.dispose();

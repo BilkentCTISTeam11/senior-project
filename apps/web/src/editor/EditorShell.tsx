@@ -58,6 +58,7 @@ import { designOpeningsEditEnabled } from './designOpenings/designOpeningsGate';
 import { DesignOpeningsPanel } from './designOpenings/DesignOpeningsPanel';
 import { PresentationExit } from './chrome/PresentationExit';
 import { presentationEnterKey, presentationKeydown } from './presentationKeys';
+import { BakeStaleBanner } from './bake/BakeStaleBanner';
 
 /** Bottom offset of the phone bottom row while it rides on a small sheet (the sheet's height already holds the safe area). */
 const KitchenModulePicker = lazy(() => import('./KitchenModulePicker').then((m) => ({ default: m.KitchenModulePicker })));
@@ -188,6 +189,8 @@ export function EditorShell({
       {!presenting && (
       <>
 
+      {/* S7-04 (Işık-4): stale lightmap banner ("Işık güncel değil · Yeniden pişir"), hidden in presentation/walkthrough/modular/readOnly/AI lock. */}
+      {!readOnly && !walking && !modularOpen && !aiLocked && <BakeStaleBanner />}
       {shellActionError && !structureMoveError && (
         <div className="pointer-events-none absolute inset-x-3 top-20 z-20 flex justify-center md:top-24">
           <div role="alert" className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-medium text-white shadow-lg">

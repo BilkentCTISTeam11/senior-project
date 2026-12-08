@@ -3731,6 +3731,9 @@
       "sceneNotReady": "3B sahne henüz hazır değil. Lütfen birkaç saniye sonra tekrar deneyin.",
       "nightDarkNotice": "Gece ışığı karanlık pişirildi — oda içinde açık lamba yoktu.",
       "lastBaked": "Son ışık pişirme hazır ({{resolution}} px).",
+      "staleLabel": "Işık güncel değil",
+      "rebakeAction": "Yeniden pişir",
+      "freshBadge": "Güncel",
       "phase": {
         "preparing": "Hazırlanıyor",
         "baking-day": "Gündüz pişiriliyor",

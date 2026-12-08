@@ -182,3 +182,4 @@ export * from './envelopeMeshes';
 export * from './surroundings';
 export * from './buildingExterior';
 export * from './buildingSynthetic';
+export * from './bakeSignature';

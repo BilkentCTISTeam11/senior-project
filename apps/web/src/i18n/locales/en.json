@@ -3732,6 +3732,9 @@
       "sceneNotReady": "3D scene is not ready yet. Please try again in a moment.",
       "nightDarkNotice": "Night lighting was baked dark — no interior lamps were turned on.",
       "lastBaked": "Latest lightmap ready ({{resolution}} px).",
+      "staleLabel": "Lighting is out of date",
+      "rebakeAction": "Re-bake",
+      "freshBadge": "Up to date",
       "phase": {
         "preparing": "Preparing",
         "baking-day": "Baking day",

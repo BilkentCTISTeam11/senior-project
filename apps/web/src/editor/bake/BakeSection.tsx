@@ -1,45 +1,29 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Sparkles } from 'lucide-react';
-import { isEmbedded } from '../../embed/host';
 import { useMe } from '../../auth/auth.api';
 import { Button } from '../../components/ui/Button';
-import { checkRenderCapability, getGpu, isPhoneLike, type RenderCapability } from '../render/gpuCapability';
-import { currentRenderSource } from '../render/renderSource';
+import type { RenderCapability } from '../render/gpuCapability';
 import { useEditorStore } from '../editor.store';
-import { useBakeStore } from './bake.store';
-
-function detectClientBakeCapability(): Promise<RenderCapability> {
-  const matches = (query: string) =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
-  const touch = isPhoneLike({
-    coarse: matches('(pointer: coarse)'),
-    anyFine: matches('(any-pointer: fine)'),
-    shortSide: typeof screen === 'undefined' ? Number.POSITIVE_INFINITY : Math.min(screen.width, screen.height),
-  });
-  return checkRenderCapability({ touch, embedded: isEmbedded(), gpu: getGpu() });
-}
+import { bakeFreshnessOf, useBakeStore } from './bake.store';
+import { detectClientBakeCapability, triggerClientBake } from './startClientBake';
 
 /**
- * S7-03 (Işık-3): Lighting sheet section for triggering a client-side WebGPU lightmap bake.
- * - Desktop with WebGPU: shows "Işığı pişir" button, status, and last bake info.
- * - Phone / embedded mobile WebView: shows a clear notice that baking happens on desktop and syncs to phone.
- * - Desktop without WebGPU: shows a WebGPU-required notice.
+ * S7-03 (Işık-3) + S7-04 (Işık-4): Lighting sheet section for triggering a client-side WebGPU
+ * lightmap bake and displaying bake freshness (fresh / stale) or desktop-only phone notice.
  */
 export function BakeSection() {
   const { t } = useTranslation();
   const me = useMe();
   const designId = useEditorStore((s) => s.designId);
-  const version = useEditorStore((s) => s.version);
-  const room = useEditorStore((s) => s.room);
-  const scene = useEditorStore((s) => s.scene);
-  const products = useEditorStore((s) => s.products);
   const readOnly = useEditorStore((s) => s.readOnly);
 
   const phase = useBakeStore((s) => s.phase);
   const error = useBakeStore((s) => s.error);
   const nightDarkNotice = useBakeStore((s) => s.nightDarkNotice);
   const latestBake = useBakeStore((s) => s.latestBake);
+  const activeBake = useBakeStore((s) => s.activeBake);
+  const freshness = useBakeStore((s) => bakeFreshnessOf(s));
   const limits = useBakeStore((s) => s.limits);
 
   const [capability, setCapability] = useState<RenderCapability | null>(null);
@@ -62,42 +46,7 @@ export function BakeSection() {
 
   const maxResolution = me.data?.entitlements?.bakeMaxResolution ?? limits.maxResolution;
 
-  const handleBake = async () => {
-    if (!designId || !room || !scene || readOnly || running) return;
-    const source = currentRenderSource();
-    if (!source) {
-      useBakeStore.getState().fail(t('editor.bake.sceneNotReady'));
-      return;
-    }
-
-    const controller = new AbortController();
-    useBakeStore.getState().start(controller);
-
-    try {
-      const { runClientBake } = await import('./bakeSession');
-      const result = await runClientBake({
-        designId,
-        designVersion: version,
-        room,
-        scene,
-        products,
-        liveScene: source.scene,
-        maxResolution,
-        signal: controller.signal,
-        onProgress: (p, pct) => {
-          if (!controller.signal.aborted) {
-            useBakeStore.getState().setProgress(p, pct);
-          }
-        },
-      });
-      if (!controller.signal.aborted) {
-        useBakeStore.getState().finish(result.bake, result.nightDarkNotice);
-      }
-    } catch (err) {
-      if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
-      useBakeStore.getState().fail(err instanceof Error ? err.message : t('common.error'));
-    }
-  };
+  const displayedBake = activeBake ?? latestBake;
 
   return (
     <section
@@ -109,9 +58,20 @@ export function BakeSection() {
           <Sparkles className="size-4 text-amber-600" aria-hidden />
           <h3 className="text-sm font-semibold text-ink-900">{t('editor.bake.title')}</h3>
         </div>
-        {latestBake && (
-          <span className="text-[11px] text-ink-500">
-            {latestBake.resolution} px
+        {freshness === 'fresh' && (
+          <span
+            data-testid="bake-fresh-badge"
+            className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800"
+          >
+            {t('editor.bake.freshBadge')}
+          </span>
+        )}
+        {freshness === 'stale' && (
+          <span
+            data-testid="bake-stale-badge"
+            className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900"
+          >
+            {t('editor.bake.staleLabel')}
           </span>
         )}
       </div>
@@ -138,10 +98,14 @@ export function BakeSection() {
             size="sm"
             data-testid="bake-start-btn"
             disabled={running || readOnly || !designId}
-            onClick={() => void handleBake()}
+            onClick={() => void triggerClientBake(t, maxResolution)}
             className="w-full"
           >
-            {running ? t('editor.bake.runningButton') : t('editor.bake.button')}
+            {running
+              ? t('editor.bake.runningButton')
+              : freshness === 'stale'
+                ? t('editor.bake.rebakeAction')
+                : t('editor.bake.button')}
           </Button>
         </div>
       )}
@@ -164,10 +128,10 @@ export function BakeSection() {
         </p>
       )}
 
-      {latestBake && phase !== 'error' && (
+      {displayedBake && phase !== 'error' && (
         <p data-testid="bake-latest-info" className="mt-2 text-[11px] text-ink-500">
           {t('editor.bake.lastBaked', {
-            resolution: latestBake.resolution,
+            resolution: displayedBake.resolution,
           })}
         </p>
       )}
