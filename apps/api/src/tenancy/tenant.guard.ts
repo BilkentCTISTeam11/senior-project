@@ -10,6 +10,7 @@ import { type Request } from 'express';
 import { type AuthUser } from '../auth/auth.types';
 import { Role, VendorMemberRole, VendorStatus } from '../generated/prisma/client';
 import { demoVendorsBlocked, mayUseDemoGatedAccount } from '../common/demo-vendors';
+import { strictRequestSurface } from '../common/surface';
 import { PrismaService } from '../prisma/prisma.service';
 
 export const VENDOR_SCOPED_KEY = 'keyif:vendorScoped';
@@ -80,9 +81,14 @@ export class TenantGuard implements CanActivate {
       throw new ForbiddenException({ code: 'VENDOR_MEMBERSHIP_ENDED', message: 'You are no longer a member of this vendor team.' });
     }
     // Owner decision 2026-11-30: in production a demo vendor of the development seed has no panel, even with a live token.
+    // S4-01: the panel demo store's panel opens only on the `partner` surface, whatever SURFACE_ENFORCEMENT says.
     if (
       demoVendorsBlocked() &&
-      !mayUseDemoGatedAccount({ email: user.email, vendorSlug: membership.vendor.slug, vendorOwnerEmail: membership.vendor.user.email })
+      !mayUseDemoGatedAccount(
+        { email: user.email, vendorSlug: membership.vendor.slug, vendorOwnerEmail: membership.vendor.user.email },
+        true,
+        strictRequestSurface(req),
+      )
     ) {
       throw new ForbiddenException({ code: 'VENDOR_NOT_APPROVED', status: VendorStatus.SUSPENDED, message: 'This vendor account is not available.' });
     }

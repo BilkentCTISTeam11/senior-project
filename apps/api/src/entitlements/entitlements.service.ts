@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PlanAudience, type Prisma, Role, SubscriptionStatus } from '../generated/prisma/client';
 import { VENDOR_APPLICATION_PLAN } from '../bootstrap/plans';
+import { isPanelDemoVendorSlug } from '../common/demo-vendors';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Every plan-gated action funnels through here (FR-SUB-14: enforced server-side at the point of action). */
@@ -43,7 +44,15 @@ export interface UserEntitlements {
 
 export interface VendorEntitlements {
   plan: { id: string; code: string; name: string; period: string };
+  /** S4-01 §2: the panel shows no plan name or price (the panel demo store, in every environment). */
+  planHidden: boolean;
   activeListings: QuotaLine;
+}
+
+export class PlanChangeNotAllowedException extends ForbiddenException {
+  constructor() {
+    super({ code: 'PLAN_CHANGE_NOT_ALLOWED', message: 'This store cannot change its plan.' });
+  }
 }
 
 export class QuotaExceededException extends ForbiddenException {
@@ -328,6 +337,7 @@ export class EntitlementsService {
         name: vendor.plan.name,
         period: vendor.plan.period,
       },
+      planHidden: isPanelDemoVendorSlug(vendor.slug),
       activeListings: { used: active, limit: vendor.plan.listingQuota },
     };
   }
@@ -344,14 +354,16 @@ export class EntitlementsService {
   }
 
   async switchVendorPlan(vendorId: string, planCode: string): Promise<VendorEntitlements> {
+    const current = await this.prisma.vendorProfile.findUniqueOrThrow({
+      where: { id: vendorId },
+      select: { planId: true, slug: true, plan: { select: { code: true } } },
+    });
+    // S4-01 amendment 6: the panel demo store's plan is fixed (and never shown), whatever plan is asked for.
+    if (isPanelDemoVendorSlug(current.slug)) throw new PlanChangeNotAllowedException();
     const plan = await this.prisma.planDefinition.findUnique({ where: { code: planCode } });
     if (!plan || plan.audience !== PlanAudience.VENDOR) {
       throw new ForbiddenException({ code: 'PLAN_UNKNOWN', message: 'Unknown plan.' });
     }
-    const current = await this.prisma.vendorProfile.findUniqueOrThrow({
-      where: { id: vendorId },
-      select: { planId: true, plan: { select: { code: true } } },
-    });
     if (current.planId === plan.id) return this.forVendor(vendorId);
     // P7 (D3): an applicant cannot pick a plan itself (no plan is promised before the listing terms exist), and a plan
     // that is not public (the platform plan, the application plan) is never self-service.

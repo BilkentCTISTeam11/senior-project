@@ -1,8 +1,9 @@
 # Caddy: automatic TLS, static web client, reverse proxy to the API (Tech Stack §17).
 # DOMAIN is provided by the compose environment (e.g. keyif.example.com or localhost).
-# Not in use (the live server runs infra/Caddyfile.tunnel). It serves one host as the single `all` surface: no surface map, no
-# X-Renoda-Surface header, no partner/admin host rules (docs/architecture/subdomains-partner-admin.md 4.2). Extend it only when a
-# VPS deployment becomes real.
+# Not in use (the live server runs infra/Caddyfile.tunnel). It serves one host as the single `all` surface: no surface map and
+# no partner/admin host rules (docs/architecture/subdomains-partner-admin.md 4.2). Extend it only when a VPS deployment becomes
+# real. S4-01 (amendment 3): every proxy still sets `X-Renoda-Surface all` (header_up replaces any client value), so no Caddy
+# config in the repo passes a client-chosen surface (e.g. `partner`, which opens the panel demo store) through to the API.
 
 # SEO-02: the SPA shell exactly as the catch-all serves it, for the server-rendered pages' fallbacks.
 (spa_shell) {
@@ -19,20 +20,28 @@
 
 	# API (and Swagger docs) go to the NestJS container.
 	handle /api/* {
-		reverse_proxy api:3000
+		reverse_proxy api:3000 {
+			header_up X-Renoda-Surface all
+		}
 	}
 	handle /docs* {
-		reverse_proxy api:3000
+		reverse_proxy api:3000 {
+			header_up X-Renoda-Surface all
+		}
 	}
 
 	# SEO-01: crawl policy and sitemap come from the API (SEO_INDEXING decides; off until launch).
 	handle /robots.txt {
 		rewrite * /api/v1/seo/robots.txt
-		reverse_proxy api:3000
+		reverse_proxy api:3000 {
+			header_up X-Renoda-Surface all
+		}
 	}
 	handle /sitemap.xml {
 		rewrite * /api/v1/seo/sitemap.xml
-		reverse_proxy api:3000
+		reverse_proxy api:3000 {
+			header_up X-Renoda-Surface all
+		}
 	}
 
 	# SEO-02: product and vendor store pages come from the API (the SPA's index.html with the page's head and a content
@@ -42,6 +51,7 @@
 	handle @seoPage {
 		rewrite * /api/v1/seo/pages{path}
 		reverse_proxy api:3000 {
+			header_up X-Renoda-Surface all
 			# A hung API must not hang the page: after 5 s the error route below serves the SPA.
 			transport http {
 				response_header_timeout 5s

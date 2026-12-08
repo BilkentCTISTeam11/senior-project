@@ -29,6 +29,8 @@ export interface PlanOverview {
   currentPlanCode: string;
   /** True for an applicant: `plans` is empty and the page shows the application state, no prices. */
   application: boolean;
+  /** S4-01: the panel demo store; `plans` is empty and the plan page is not shown. */
+  planHidden?: boolean;
   vendorStatus: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
   period: { start: string; end: string };
   usage: { key: QuotaKey; used: number; limit: number | null }[];

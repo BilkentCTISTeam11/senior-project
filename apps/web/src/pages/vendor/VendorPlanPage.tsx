@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { planName } from '../../lib/localNames';
-import { Link } from 'react-router';
+import { Link, Navigate } from 'react-router';
 import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -28,7 +28,7 @@ const fmt = (value: number, locale: string) => value.toLocaleString(locale);
  */
 export function VendorPlanPage() {
   const { t, i18n } = useTranslation();
-  const { isOwner, canWrite } = useVendorAccess();
+  const { isOwner, canWrite, vendor } = useVendorAccess();
   const plan = useVendorPlan();
   const change = useSwitchPlan();
   const cards = useRef<HTMLDivElement>(null);
@@ -54,6 +54,9 @@ export function VendorPlanPage() {
     isApiError(error)
       ? toErrorText(t, error, 'vendorPlan')
       : t('common.error');
+
+  // S4-01: the panel demo store has no plan page (no plan name, no price); its links are hidden, a typed URL goes home.
+  if (vendor.entitlements.planHidden || data?.planHidden) return <Navigate to="/vendor" replace />;
 
   return (
     <section className="space-y-6">

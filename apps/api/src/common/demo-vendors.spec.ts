@@ -13,10 +13,17 @@ import {
   DEMO_VENDOR_SLUGS,
   demoVendorsBlocked,
   isDemoVendorEmail,
+  isHiddenDemoVendorSlug,
+  isPanelDemoCustomerEmail,
+  isPanelDemoVendorSlug,
   mayUseDemoGatedAccount,
   notDemoVendorInput,
   notDemoVendorSql,
+  PANEL_DEMO_CUSTOMER_EMAIL_SUFFIX,
+  PANEL_DEMO_VENDOR_SLUGS,
 } from './demo-vendors';
+import { RESERVED_VENDOR_SLUGS } from './reserved-identity';
+import { SURFACES, type Surface } from './surface';
 
 const catalog = JSON.parse(readFileSync(path.resolve(__dirname, '../../../../seed/catalog.json'), 'utf8')) as {
   vendors: { email: string; slug: string }[];
@@ -60,7 +67,7 @@ describe('demo vendors (owner decision 2026-11-30: off in production)', () => {
     expect(prod).toEqual({
       status: 'APPROVED',
       isTest: false,
-      NOT: [{ slug: { in: [...DEMO_VENDOR_SLUGS] } }, { user: { email: { endsWith: DEMO_VENDOR_EMAIL_SUFFIX } } }],
+      NOT: [{ slug: { in: [...DEMO_VENDOR_SLUGS, ...PANEL_DEMO_VENDOR_SLUGS] } }, { user: { email: { endsWith: DEMO_VENDOR_EMAIL_SUFFIX } } }],
     });
     expect(publicProductInput(true).vendor).toEqual(prod);
 
@@ -69,7 +76,7 @@ describe('demo vendors (owner decision 2026-11-30: off in production)', () => {
     const sql = publicWhere('p2', 'v2', true);
     expect(sql.sql).toContain("v2.status = 'APPROVED' AND p2.is_test_listing = false AND v2.is_test = false AND v2.slug <> ALL(");
     expect(sql.sql).toContain('du.id = v2.user_id AND lower(du.email) LIKE');
-    expect(sql.values).toEqual([[...DEMO_VENDOR_SLUGS], `%${DEMO_VENDOR_EMAIL_SUFFIX}`]);
+    expect(sql.values).toEqual([[...DEMO_VENDOR_SLUGS, ...PANEL_DEMO_VENDOR_SLUGS], `%${DEMO_VENDOR_EMAIL_SUFFIX}`]);
   });
 
   describe('sign-in (token minting)', () => {
@@ -96,7 +103,7 @@ describe('demo vendors (owner decision 2026-11-30: off in production)', () => {
   });
 
   describe('vendor panel (TenantGuard)', () => {
-    const run = (email: string, vendor: { slug: string; owner: string }) => {
+    const run = (email: string, vendor: { slug: string; owner: string }, surface?: string) => {
       const prisma = {
         vendorMember: {
           findUnique: vi.fn().mockResolvedValue({
@@ -108,7 +115,7 @@ describe('demo vendors (owner decision 2026-11-30: off in production)', () => {
       };
       const reflector = new Reflector();
       vi.spyOn(reflector, 'getAllAndOverride').mockImplementation((key) => (key === VENDOR_SCOPED_KEY ? {} : undefined));
-      const req = { method: 'GET', user: { id: 'u1', email, role: Role.VENDOR_USER } };
+      const req = { method: 'GET', headers: surface ? { 'x-renoda-surface': surface } : {}, user: { id: 'u1', email, role: Role.VENDOR_USER } };
       const context = { getHandler: () => null, getClass: () => null, switchToHttp: () => ({ getRequest: () => req }) };
       return new TenantGuard(reflector, prisma as unknown as PrismaService).canActivate(context as never);
     };
@@ -122,6 +129,83 @@ describe('demo vendors (owner decision 2026-11-30: off in production)', () => {
       await expect(run('owner@shop.com', { slug: 'shop', owner: 'owner@shop.com' })).resolves.toBe(true);
       vi.stubEnv('NODE_ENV', 'test');
       await expect(run('odak-nesne@vendor.keyif.local', { slug: 'odak-nesne', owner: 'odak-nesne@vendor.keyif.local' })).resolves.toBe(true);
+    });
+
+    it('S4-01: opens the panel demo store only on partner in production; the seed demo vendors stay closed on partner too', async () => {
+      const panel = { slug: PANEL_DEMO_VENDOR_SLUGS[0]!, owner: 'ornek-magaza@renoda.invalid' };
+      vi.stubEnv('NODE_ENV', 'production');
+      await expect(run('ornek-magaza@renoda.invalid', panel, 'partner')).resolves.toBe(true);
+      await expect(run('staff@renoda.app', panel, 'partner')).resolves.toBe(true);
+      for (const surface of [undefined, 'all', 'consumer', 'app', 'admin', 'PARTNER-ish']) {
+        await expect(run('ornek-magaza@renoda.invalid', panel, surface), String(surface)).rejects.toMatchObject({
+          response: { code: 'VENDOR_NOT_APPROVED' },
+        });
+      }
+      await expect(run('lal-ev@vendor.keyif.local', { slug: 'lal-ev', owner: 'lal-ev@vendor.keyif.local' }, 'partner')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(run('owner@shop.com', { slug: 'shop', owner: 'owner@shop.com' }, 'all')).resolves.toBe(true);
+      vi.stubEnv('NODE_ENV', 'test');
+      for (const surface of [undefined, 'all', 'consumer']) await expect(run('ornek-magaza@renoda.invalid', panel, surface)).resolves.toBe(true);
+    });
+  });
+
+  describe('S4-01 panel demo store: the full sign-in matrix', () => {
+    const PANEL = PANEL_DEMO_VENDOR_SLUGS[0]!;
+    const SEED = DEMO_VENDOR_SLUGS[0]!;
+    /** Account class → the input `mayUseDemoGatedAccount` gets, and whether only `partner` (in production) lets it in. */
+    const accounts: { name: string; account: Parameters<typeof mayUseDemoGatedAccount>[0]; production: 'yes' | 'no' | 'partner' }[] = [
+      { name: 'normal vendor', account: { email: 'owner@shop.com', vendorSlug: 'shop', vendorOwnerEmail: 'owner@shop.com' }, production: 'yes' },
+      { name: 'normal customer', account: { email: 'ada@example.com' }, production: 'yes' },
+      { name: 'seed demo e-mail', account: { email: `lal-ev${DEMO_VENDOR_EMAIL_SUFFIX}` }, production: 'no' },
+      { name: 'seed demo slug (team member)', account: { email: 'staff@example.com', vendorSlug: SEED, vendorOwnerEmail: 'owner@example.com' }, production: 'no' },
+      { name: 'seed demo owner e-mail', account: { email: 'staff@example.com', vendorSlug: 'x', vendorOwnerEmail: `x${DEMO_VENDOR_EMAIL_SUFFIX}` }, production: 'no' },
+      { name: 'panel demo vendor owner', account: { email: 'ornek-magaza@renoda.invalid', vendorSlug: PANEL, vendorOwnerEmail: 'ornek-magaza@renoda.invalid' }, production: 'partner' },
+      { name: 'panel demo team member', account: { email: 'staff@renoda.app', vendorSlug: PANEL, vendorOwnerEmail: 'ornek-magaza@renoda.invalid' }, production: 'partner' },
+      { name: 'panel demo customer', account: { email: `ornek-musteri-1${PANEL_DEMO_CUSTOMER_EMAIL_SUFFIX}` }, production: 'no' },
+      { name: 'panel demo customer (upper case)', account: { email: `  ORNEK-MUSTERI-2${PANEL_DEMO_CUSTOMER_EMAIL_SUFFIX.toUpperCase()} ` }, production: 'no' },
+    ];
+    const surfaces: (Surface | null)[] = [...SURFACES, null];
+
+    it('covers every surface the strict header reading can produce', () => {
+      expect([...SURFACES].sort()).toEqual(['admin', 'all', 'app', 'consumer', 'partner']);
+    });
+
+    for (const { name, account, production } of accounts) {
+      for (const surface of surfaces) {
+        it(`${name} on ${surface ?? 'no header'}`, () => {
+          const expected = production === 'yes' || (production === 'partner' && surface === 'partner');
+          expect(mayUseDemoGatedAccount(account, true, surface)).toBe(expected);
+          expect(mayUseDemoGatedAccount(account, false, surface)).toBe(true);
+        });
+      }
+    }
+
+    it('defaults to no surface: the panel demo store is refused when the caller passes none', () => {
+      expect(mayUseDemoGatedAccount({ email: 'staff@renoda.app', vendorSlug: PANEL }, true)).toBe(false);
+    });
+
+    it('slug and e-mail predicates', () => {
+      expect(isPanelDemoVendorSlug(PANEL)).toBe(true);
+      expect(isPanelDemoVendorSlug(SEED)).toBe(false);
+      expect(isHiddenDemoVendorSlug(PANEL)).toBe(true);
+      expect(isHiddenDemoVendorSlug(SEED)).toBe(true);
+      expect(isHiddenDemoVendorSlug('shop')).toBe(false);
+      expect(isPanelDemoCustomerEmail('ornek-musteri-3@ornek.renoda.invalid')).toBe(true);
+      expect(isPanelDemoCustomerEmail('ornek-musteri-3@ornek.renoda.invalid.example.com')).toBe(false);
+      expect(isPanelDemoCustomerEmail('ornek-magaza@renoda.invalid')).toBe(false);
+    });
+
+    it('the hiding predicates carry the panel slug only in production', () => {
+      expect(notDemoVendorInput(false)).toEqual({});
+      expect(JSON.stringify(notDemoVendorInput(true))).toContain(PANEL);
+      expect(notDemoVendorSql('v', false).values).toEqual([]);
+      expect(notDemoVendorSql('v', true).values[0]).toContain(PANEL);
+      expect(publicWhere('p', 'v', false).values).not.toContainEqual(expect.arrayContaining([PANEL]));
+    });
+
+    it('amendment 4: the panel demo slug is reserved for registration', () => {
+      for (const slug of PANEL_DEMO_VENDOR_SLUGS) expect(RESERVED_VENDOR_SLUGS.has(slug)).toBe(true);
     });
   });
 });

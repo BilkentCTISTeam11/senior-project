@@ -4,6 +4,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { PlanAudience, Role } from '../generated/prisma/client';
 import { VENDOR_APPLICATION_PLAN } from '../bootstrap/plans';
+import { isPanelDemoVendorSlug } from '../common/demo-vendors';
 import { PrismaService } from '../prisma/prisma.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { monthWindow, quotaUsage } from './quota-usage';
@@ -26,13 +27,15 @@ export class VendorPlanController {
     const { start, end } = monthWindow();
     const vendor = await this.prisma.vendorProfile.findUniqueOrThrow({
       where: { id: vendorId },
-      select: { planId: true, plan: true, status: true },
+      select: { planId: true, plan: true, status: true, slug: true },
     });
     // P7 (D3): an applicant is offered nothing (no cards, no prices) until listing terms exist; everyone else sees the
     // public plans plus their own current plan, so the imported and platform vendors keep their "current plan" card.
     const application = vendor.plan.code === VENDOR_APPLICATION_PLAN;
+    // S4-01 §2: the panel demo store sees no plan name and no price either (no cards; the usage lines stay).
+    const planHidden = isPanelDemoVendorSlug(vendor.slug);
     const [plans, usage] = await Promise.all([
-      application
+      application || planHidden
         ? Promise.resolve([])
         : this.prisma.planDefinition.findMany({
             where: { audience: PlanAudience.VENDOR, OR: [{ isPublic: true }, { id: vendor.planId }] },
@@ -44,6 +47,7 @@ export class VendorPlanController {
       currentPlanId: vendor.planId,
       currentPlanCode: vendor.plan.code,
       application,
+      planHidden,
       vendorStatus: vendor.status,
       period: { start, end },
       usage,

@@ -22313,10 +22313,15 @@
           },
           "plan": {
             "$ref": "#/components/schemas/VendorMePlanResponse"
+          },
+          "planHidden": {
+            "description": "S4-01: the panel shows no plan name or price (the panel demo store)",
+            "type": "boolean"
           }
         },
         "required": [
           "plan",
+          "planHidden",
           "activeListings"
         ],
         "type": "object"
@@ -38710,7 +38715,7 @@
             "bearer": []
           }
         ],
-        "summary": "Switch vendor plan — entitlements change directly, no payment (FR-SUB-02, CON-02)",
+        "summary": "Switch vendor plan — entitlements change directly, no payment (FR-SUB-02, CON-02); 403 PLAN_CHANGE_NOT_ALLOWED for the panel demo store",
         "tags": [
           "vendor"
         ]
