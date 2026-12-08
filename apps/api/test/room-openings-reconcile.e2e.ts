@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { emptyScene, type SceneDocument } from '@keyif/scene-schema';
 import { RoomsService } from '../src/rooms/rooms.service';
-import { bearer, createTestApp, registerUser, registerVendor, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, registerVendor, type TestApp, assignPlan } from './helpers/app';
 
 /** CV2-16d0b: a room PATCH that moves or resizes a window moves the rail and curtains of every design of the room. */
 describe('room PATCH reconciles the openings of every design (CV2-16d0b)', () => {
@@ -57,7 +57,7 @@ describe('room PATCH reconciles the openings of every design (CV2-16d0b)', () =>
     t = await createTestApp();
     const user = await registerUser(t);
     token = user.accessToken;
-    await t.http().post('/api/v1/users/me/plan').set(bearer(token)).send({ planCode: 'user_plus_monthly' }).expect(201);
+    await assignPlan(t, token, 'user_plus_monthly');
     userId = (await t.prisma.user.findUniqueOrThrow({ where: { email: user.email } })).id;
     const vendor = await registerVendor(t);
     const vendorProfile = await t.prisma.vendorProfile.findFirstOrThrow({ where: { user: { email: vendor.email } } });

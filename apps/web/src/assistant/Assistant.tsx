@@ -54,7 +54,8 @@ const upgradeDetailsSchema = z.object({
     })
     .strict()
     .optional(),
-  requiredTier: z.enum(['fast', 'balanced', 'strong']).optional(),
+  // S6: MODE_NOT_IN_PLAN names the chosen mode, which may be auto on a plan without it.
+  requiredTier: z.enum(['auto', 'fast', 'balanced', 'strong']).optional(),
 });
 type UpgradeDetails = z.infer<typeof upgradeDetailsSchema>;
 function upgradeDetails(data: unknown): UpgradeDetails {
@@ -588,7 +589,8 @@ function AssistantSession({
           if (typeof data.code === 'string') endChatSessionIfRevoked(data.code);
           terminal = true;
           turnRow.current = null;
-          const code = typeof data.code === 'string' ? data.code : 'CHAT_FAILED';
+          // S6: an explicit mode outside the plan (MODE_NOT_IN_PLAN) is the same upgrade card as before.
+          const code = typeof data.code === 'string' ? (data.code === 'MODE_NOT_IN_PLAN' ? 'CHAT_UPGRADE_REQUIRED' : data.code) : 'CHAT_FAILED';
           setError(code);
           setResend(lastSend.current && retryableErrors.has(code) ? { text: lastSend.current.text, code } : null);
           setUpgradeInfo(upgradeDetails(data));
@@ -636,7 +638,8 @@ function AssistantSession({
     error &&
     [
       'CHAT_UPGRADE_REQUIRED',
-      'CHAT_CREDITS_EXHAUSTED',
+      'CREDITS_EXHAUSTED',
+      'CHAT_TURN_LIMIT',
       'CHAT_DAILY_LIMIT',
       'CHAT_TOO_LONG',
       'AI_NOT_CONFIGURED',
@@ -659,17 +662,18 @@ function AssistantSession({
       : 'CHAT_FAILED';
   const upgrade =
     error === 'CHAT_UPGRADE_REQUIRED' ||
-    error === 'CHAT_CREDITS_EXHAUSTED' ||
+    error === 'CREDITS_EXHAUSTED' ||
     (authenticated && status?.enabled === false);
   // The upgrade card already says what the banner would say, so those two codes get only the card.
-  const showBanner = Boolean(error) && error !== 'CHAT_UPGRADE_REQUIRED' && error !== 'CHAT_CREDITS_EXHAUSTED';
+  const showBanner = Boolean(error) && error !== 'CHAT_UPGRADE_REQUIRED' && error !== 'CREDITS_EXHAUSTED';
   const recoverable =
     errorKey === 'CHAT_DAILY_LIMIT' ||
     errorKey === 'AI_RATE_LIMITED' ||
     errorKey === 'CHAT_TOO_LONG' ||
     String(errorKey).startsWith('IMAGE');
   const lockedMode = (value: ChatMode) =>
-    !authenticated ? value !== 'fast' : value !== 'auto' && !status?.tiers.includes(value);
+    // S6: an explicit mode is gated by the plan's modes (chat tiers stay the router's internal cap for auto).
+    !authenticated ? value !== 'fast' : value !== 'auto' && !(status?.modes ?? status?.tiers ?? []).includes(value);
   const canContinueFast =
     authenticated &&
     status?.enabled &&
@@ -677,7 +681,7 @@ function AssistantSession({
     status.creditsLeft > 0 &&
     status.dailyLeft > 0 &&
     (!upgradeInfo.currentPlan || upgradeInfo.currentPlan.id === status.currentPlan.id) &&
-    error !== 'CHAT_CREDITS_EXHAUSTED' &&
+    error !== 'CREDITS_EXHAUSTED' &&
     error !== 'CHAT_DAILY_LIMIT';
   const lastRow = messages[messages.length - 1];
   const streaming = busy && lastRow?.role === 'assistant' && lastRow.text !== '';

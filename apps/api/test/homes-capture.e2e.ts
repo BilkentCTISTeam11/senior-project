@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { compensateOriginShift, spaceToHome, StairParamsSchema, type Vec2 } from '@keyif/scene-schema';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 
 /** P3-2a multi-room capture API (docs/tasks/mobile/P3-2-multi-room-capture.md §5, §8.2). */
 const stairParamsOk = (p: unknown) => StairParamsSchema.safeParse(p).success;
@@ -15,7 +15,7 @@ describe('homes capture', () => {
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
   async function user(planCode: string | null = 'user_plus_monthly'): Promise<User> {
     const u = await registerUser(t);
-    if (planCode) await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode }).expect(201);
+    if (planCode) await assignPlan(t, u.accessToken, planCode);
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
     users.push(row.id);
     return { ...u, id: row.id };

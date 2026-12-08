@@ -4,7 +4,7 @@ import { emptyScene, homeToSpace, RoomDocumentSchema, spaceToHome, type Vec2 } f
 import { rebaseStairParams } from '@keyif/scene-engine';
 import { type Prisma } from '../src/generated/prisma/client';
 import { HomesService } from '../src/homes/homes.service';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 
 /** P3-0 home model (docs/tasks/mobile/P3-0-home-model.md §5, §9). */
 describe('homes', () => {
@@ -16,7 +16,7 @@ describe('homes', () => {
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
   async function premium(): Promise<User> {
     const user = await registerUser(t);
-    await t.http().post(`${api}/users/me/plan`).set(bearer(user.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
+    await assignPlan(t, user.accessToken, 'user_plus_monthly');
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: user.email } });
     users.push(row.id);
     return { ...user, id: row.id };

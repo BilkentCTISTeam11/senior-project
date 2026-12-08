@@ -62,7 +62,7 @@ let root: Root;
 let host: HTMLDivElement;
 let client: QueryClient;
 const me = (remaining: number, aiEnabled = true, limit: number | null = null): Me =>
-  ({ id: 'u1', entitlements: { aiEnabled, aiAllowanceRemaining: remaining, plan: { code: 'FREE' }, placementsPerDesign: { used: 0, limit } } }) as unknown as Me;
+  ({ id: 'u1', entitlements: { aiEnabled, credits: { total: remaining }, plan: { code: 'FREE' }, placementsPerDesign: { used: 0, limit } } }) as unknown as Me;
 
 function render(onClose = vi.fn()) {
   act(() => root.render(<QueryClientProvider client={client}><MemoryRouter><AiSheet onClose={onClose} /><AiPreviewBanner /></MemoryRouter></QueryClientProvider>));
@@ -111,8 +111,8 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(meQueryKey, me(3));
   client.setQueryData(['plans', 'END_USER'], [
-    { code: 'FREE', price: 0, aiEnabled: true, aiAllowance: 3 },
-    { code: 'PREMIUM', price: 99, aiEnabled: true, aiAllowance: 50 },
+    { code: 'FREE', price: 0, monthlyCredits: 3 },
+    { code: 'PREMIUM', price: 99, monthlyCredits: 50 },
   ]);
   // The editor page has already loaded the room (AiForm reads its name for the examples, AI-12 F2): no fetch here.
   client.setQueryData(['room', 'room-1'], { id: 'room-1', name: '' });

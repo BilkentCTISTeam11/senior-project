@@ -8,12 +8,12 @@ it('requires a valid name, e-mail, long password and privacy consent', () => {
 });
 
 it('shows exactly the plan capabilities and disabled features', () => {
-  const plan = { roomQuota: 1, designQuota: null, placementQuota: 3, captureEnabled: false, aiEnabled: true } as Plan;
+  const plan = { roomQuota: null, placementQuota: 3, captureEnabled: false, monthlyCredits: 20 } as Plan;
   const lines = planFeatureLines(plan, (key, values) => `${key}:${JSON.stringify(values ?? {})}`);
   expect(lines).toHaveLength(5);
   expect(lines.map((line) => line.ok)).toEqual([true, true, false, true, true]);
-  expect(lines[0]?.text).toContain('"count":1');
   expect(lines[0]?.text).toContain('plans.unlimited');
+  expect(planFeatureLines({ ...plan, monthlyCredits: 0 }, (key) => key)[3]?.ok).toBe(false);
 });
 
 it.each([
@@ -24,7 +24,7 @@ it.each([
   [50, '50 homes or single rooms (up to 30 rooms per home) · 50 designs', '50 placements per design', '50 ev ya da tek oda (ev başına 30 odaya kadar) · 50 tasarım', 'Tasarım başına 50 ürün'],
   [null, 'Unlimited homes or single rooms (up to 30 rooms per home) · Unlimited designs', 'Unlimited placements per design', 'Sınırsız ev ya da tek oda (ev başına 30 odaya kadar) · Sınırsız tasarım', 'Tasarım başına Sınırsız ürün'],
 ] as const)('formats plan quotas of %s in English and Turkish', (quota, english, placements, turkish, products) => {
-  const plan = { roomQuota: quota, designQuota: quota, placementQuota: quota, captureEnabled: false, aiEnabled: true } as Plan;
+  const plan = { roomQuota: quota, placementQuota: quota, captureEnabled: false, monthlyCredits: 20 } as Plan;
   const en = planFeatureLines(plan, i18n.getFixedT('en'));
   const tr = planFeatureLines(plan, i18n.getFixedT('tr'));
   expect(en[0]?.text).toBe(english);

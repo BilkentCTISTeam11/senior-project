@@ -3,6 +3,8 @@ import { prepareBriefImages } from './brief-images';
 import type { PipelineInput } from './pipeline';
 import { emptyScene } from '@keyif/scene-schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CREDIT_COSTS } from '../../billing/catalogue';
+import { CreditsExhaustedException } from '../../billing/credits.service';
 import { QuotaExceededException } from '../../entitlements/entitlements.service';
 import { AiHttpException } from '../ai-http';
 import { AiError } from '../ai.errors';
@@ -46,13 +48,14 @@ function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInL
     aiProposalReceipt: vi.fn(async (_userId: string, _identity: unknown) => { order.push('receipt'); return opts.receipt?.() ?? receipts[0] ?? null; }),
     assertUser: vi.fn(async (_u: string, action: string) => { order.push(`assert:${action}`); }),
     // The in-lease check on the in-lease forUser result (mirrors the real one).
-    assertAiPropose: vi.fn((ent: { aiAllowanceRemaining: number }) => {
+    assertAiPropose: vi.fn((ent: { credits: { total: number } }, charge: { job: 'room_design' | 'product_suggestion'; mode: 'fast' | 'auto' }) => {
       order.push('assert:ai.propose');
-      if (ent.aiAllowanceRemaining <= 0) throw new QuotaExceededException('ai.propose', { used: 0, limit: 0 });
+      const needed = CREDIT_COSTS[charge.job][charge.mode];
+      if (ent.credits.total < needed) throw new CreditsExhaustedException(needed, ent.credits.total);
     }),
     // The plan may change between the pre-lease read and the lease (m16): `planInLease` is what forUser answers once the lease is held.
-    forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: opts.placementLimit === undefined ? 15 : opts.placementLimit }, aiAllowanceRemaining: 2, ...(order.includes('lease') ? (opts.planInLease ?? opts.plan ?? FREE) : (opts.plan ?? FREE)) })),
-    consumeAiProposal: vi.fn(async (_u: string, _c: unknown, snapshot: unknown) => { order.push('consume'); const r = { id: 'receipt-1', proposalJson: snapshot }; receipts.push(r); return r; }),
+    forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: opts.placementLimit === undefined ? 15 : opts.placementLimit }, credits: { total: 2 }, ...(order.includes('lease') ? (opts.planInLease ?? opts.plan ?? FREE) : (opts.plan ?? FREE)) })),
+    consumeAiProposal: vi.fn(async (_u: string, _c: unknown, snapshot: unknown, _charge?: unknown) => { order.push('consume'); const r = { id: 'receipt-1', proposalJson: snapshot }; receipts.push(r); return r; }),
   };
   const lease = { subject: 'user:u1', renew: vi.fn(), release: vi.fn(async () => { order.push('release'); }) };
   const leases = { acquire: vi.fn(async () => { order.push('lease'); return lease; }) };
@@ -73,6 +76,34 @@ function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInL
 }
 
 describe('AiProposeService.propose', () => {
+  it('S6 §4.4: charges FULL_ROOM / PLACE_ONLY as room_design and PICK_ONLY as product_suggestion, default mode auto, checked before and under the lease', async () => {
+    const h = make();
+    await h.service.propose('u1', designId, dto());
+    expect(h.entitlements.assertAiPropose.mock.calls.map((c) => c[1])).toEqual([{ job: 'room_design', mode: 'auto' }, { job: 'room_design', mode: 'auto' }]);
+    expect(h.entitlements.consumeAiProposal.mock.calls[0]![3]).toEqual({ job: 'room_design', mode: 'auto' });
+    const pick = make();
+    await pick.service.propose('u1', designId, dto({ mode: 'PICK_ONLY', aiMode: 'auto' }));
+    expect(pick.entitlements.consumeAiProposal.mock.calls[0]![3]).toEqual({ job: 'product_suggestion', mode: 'auto' });
+  });
+
+  it('S6 §4.4: the AI mode is part of the input hash (auto and an omitted mode hash alike, so earlier receipts still replay)', async () => {
+    const base = { designId, baseVersion: 3, scene: null, brief: normaliseBrief(dto().brief), priceBand: { min: 0, max: 100 }, mode: 'FULL_ROOM', allowMoveManual: false, pinned: [] };
+    const plain = proposalInputHash(base);
+    expect(proposalInputHash({ ...base, aiMode: 'auto' })).toBe(plain);
+    expect(proposalInputHash({ ...base, aiMode: 'fast' })).not.toBe(plain);
+    const h = make();
+    await h.service.propose('u1', designId, dto({ aiMode: 'fast' }));
+    expect(h.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: proposalInputHash({ ...base, aiMode: 'fast' }) });
+  });
+
+  it('S6: a pool below the price is refused before the lease (CREDITS_EXHAUSTED), with no provider call or charge', async () => {
+    const h = make();
+    h.entitlements.forUser.mockImplementation(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, credits: { total: 1 }, ...FREE }));
+    await expect(h.service.propose('u1', designId, dto())).rejects.toMatchObject({ response: { code: 'CREDITS_EXHAUSTED', needed: 2, total: 1 } });
+    expect(h.leases.acquire).not.toHaveBeenCalled(); expect(h.pipeline.run).not.toHaveBeenCalled();
+    expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled();
+  });
+
   it('runs the effects in the documented order and consumes exactly once', async () => {
     const h = make();
     const out = await h.service.propose('u1', designId, dto());
@@ -358,18 +389,17 @@ describe('AiProposeService.propose', () => {
     expect(asserts[1]).toBeLessThan(h.order.indexOf('run'));
   });
 
-  it('S2: two requests with two keys and ONE allowance unit: the second never reaches the provider', async () => {
-    // In-memory fakes: a one-at-a-time lease queue and an allowance that is only debited when a proposal is stored.
-    let allowance = 1;
-    const quota = () => new QuotaExceededException('ai.propose', { used: 0, limit: 0 });
+  it('S2: two requests with two keys and credits for ONE room design: the second never reaches the provider', async () => {
+    // In-memory fakes: a one-at-a-time lease queue and a credit pool that is only charged when a proposal is stored.
+    let allowance = 2;
+    const quota = () => new CreditsExhaustedException(2, allowance);
     const h = make();
-    h.entitlements.assertUser.mockImplementation(async (_u: string, action: string) => { if (action === 'ai.propose' && allowance <= 0) throw quota(); });
     h.entitlements.consumeAiProposal.mockImplementation(async (_u: string, c: unknown, snapshot: unknown) => {
-      if (allowance <= 0) throw quota();
-      allowance -= 1;
+      if (allowance < 2) throw quota();
+      allowance -= 2;
       return { id: `receipt-${(c as { requestKey: string }).requestKey}`, proposalJson: snapshot };
     });
-    h.entitlements.forUser.mockImplementation(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, aiAllowanceRemaining: allowance, ...FREE }));
+    h.entitlements.forUser.mockImplementation(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, credits: { total: allowance }, ...FREE }));
     let holder: Promise<void> = Promise.resolve();
     let waiting!: () => void;
     const secondIsWaiting = new Promise<void>((resolve) => { waiting = resolve; });
@@ -395,7 +425,7 @@ describe('AiProposeService.propose', () => {
     await secondIsWaiting; // B passed the pre-lease checks (allowance still 1) and queues for the lease
     finishRun();
     await expect(a).resolves.toMatchObject({ replayed: false, proposalId: 'receipt-key-a', allowance: { remaining: 0 } });
-    await expect(b).rejects.toBeInstanceOf(QuotaExceededException);
+    await expect(b).rejects.toBeInstanceOf(CreditsExhaustedException);
     expect(h.pipeline.run).toHaveBeenCalledTimes(1);
     expect(h.limits.assertDailyOperations).toHaveBeenCalledTimes(1);
     expect(h.entitlements.consumeAiProposal).toHaveBeenCalledTimes(1);
@@ -426,7 +456,7 @@ describe('AiProposeService.propose', () => {
     expect(h.receipts).toHaveLength(0);
     expect(h.lease.release).toHaveBeenCalledTimes(1);
     // the user's allowance as read afterwards is what it was before
-    expect((await h.entitlements.forUser()).aiAllowanceRemaining).toBe(2);
+    expect((await h.entitlements.forUser()).credits.total).toBe(2);
   });
 
   it('a duplicate that finished while we waited for the lease is served as a replay (re-check under the lease)', async () => {

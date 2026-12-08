@@ -1,7 +1,8 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayContains, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { AI_MODES, DEFAULT_AI_MODE } from '../billing/catalogue';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -9,11 +10,14 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { InteractionType, ModelRequestStatus, PlanAudience, type PlanDefinition, Prisma, ProductStatus, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { monthWindow } from '../vendor/quota-usage';
+import { utcMonth } from '../entitlements/user-lock';
 import { AdminAreas } from './admin-access';
 import { StepUp } from '../auth/step-up/step-up.guard';
 
 const MAX_LIMIT = 1_000_000;
 const utc = (d: Date) => Prisma.sql`${d}::timestamptz AT TIME ZONE 'UTC'`;
+/** `credit_ledger.period_start` is a UTC timestamp without zone: compare it with the month start converted the same way. */
+const utcMonthStart = (d: Date) => utc(utcMonth(d));
 
 /** The limits an admin may change. Price, name and period stay as seeded (no payments, CON-02). */
 export class PlanLimitsDto {
@@ -57,7 +61,7 @@ export class PlanLimitsDto {
   @Max(MAX_LIMIT)
   designQuota?: number | null;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiPropertyOptional({ nullable: true, description: 'End user: placements per room (design); null = unlimited' })
   @IsOptional()
   @ValidateIf((_o, v) => v !== null)
   @IsInt()
@@ -65,12 +69,45 @@ export class PlanLimitsDto {
   @Max(MAX_LIMIT)
   placementQuota?: number | null;
 
+  @ApiPropertyOptional({ nullable: true, description: 'End user: placements across all designs; null = unlimited' })
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @IsInt()
+  @Min(0)
+  @Max(MAX_LIMIT)
+  placementTotalQuota?: number | null;
+
+  // S6 §4.2: NOT NULL plan columns; `undefined` = not sent, `null` is rejected.
+  @ApiPropertyOptional({ minimum: 0, maximum: MAX_LIMIT, description: 'End user: the monthly credit pool' })
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(MAX_LIMIT)
+  monthlyCredits?: number;
+
+  @ApiPropertyOptional({ type: [String], enum: AI_MODES, isArray: true, description: `End user: AI modes the user may choose; must contain the default mode (${DEFAULT_AI_MODE})` })
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsArray()
+  @ArrayMinSize(1)
+  // Every request without a mode runs the default one: a plan without it would refuse them all.
+  @ArrayContains([DEFAULT_AI_MODE], { message: `modes must contain the default mode ${DEFAULT_AI_MODE}` })
+  @ArrayUnique()
+  @IsIn(AI_MODES, { each: true })
+  modes?: string[];
+
+  @ApiPropertyOptional({ minimum: 0, maximum: MAX_LIMIT, description: 'Vendor: scan credits granted per month' })
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(MAX_LIMIT)
+  scanCreditsMonthly?: number;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()
   aiEnabled?: boolean;
 
-  @ApiPropertyOptional({ description: 'AI uses per period' })
+  @ApiPropertyOptional({ description: 'Vendor: listing-assistant uses per month' })
   @IsOptional()
   @IsInt()
   @Min(0)
@@ -88,13 +125,6 @@ export class PlanLimitsDto {
   @ArrayUnique()
   @IsIn(['fast', 'balanced', 'strong'], { each: true })
   chatTiers?: string[];
-
-  @ApiPropertyOptional({ minimum: 0, maximum: MAX_LIMIT })
-  @ValidateIf((_o, v) => v !== undefined)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_LIMIT)
-  chatMonthlyCredits?: number;
 
   @ApiPropertyOptional({ minimum: 0, maximum: MAX_LIMIT })
   @ValidateIf((_o, v) => v !== undefined)
@@ -124,10 +154,16 @@ export class PlanLimitsDto {
   aiMonthlyCostCapCents?: number;
 }
 
-const LIMIT_KEYS = ['listingQuota', 'modelQuota', 'visualSearchQuota', 'roomQuota', 'designQuota', 'placementQuota', 'aiEnabled', 'aiAllowance', 'captureEnabled', 'aiDailyAttempts', 'aiMonthlyCostCapCents', 'chatEnabled', 'chatTiers', 'chatMonthlyCredits', 'chatDailyMessages'] as const;
+/**
+ * S6: END_USER plans are edited through `monthlyCredits`, `modes` and `placementTotalQuota`; `aiAllowance` is a vendor limit
+ * only (the listing assistant) and `chat_monthly_credits` is no longer read (kept in the DB until the S6-7 contract migration).
+ */
+export const LIMIT_KEYS = ['listingQuota', 'modelQuota', 'visualSearchQuota', 'scanCreditsMonthly', 'roomQuota', 'designQuota', 'placementQuota', 'placementTotalQuota', 'monthlyCredits', 'modes', 'aiEnabled', 'aiAllowance', 'captureEnabled', 'aiDailyAttempts', 'aiMonthlyCostCapCents', 'chatEnabled', 'chatTiers', 'chatDailyMessages'] as const;
 type LimitKey = (typeof LIMIT_KEYS)[number];
-const VENDOR_KEYS: LimitKey[] = ['listingQuota', 'modelQuota', 'visualSearchQuota', 'aiEnabled', 'aiAllowance'];
-const USER_KEYS: LimitKey[] = ['roomQuota', 'designQuota', 'placementQuota', 'aiEnabled', 'aiAllowance', 'captureEnabled', 'aiDailyAttempts', 'aiMonthlyCostCapCents', 'chatEnabled', 'chatTiers', 'chatMonthlyCredits', 'chatDailyMessages'];
+const VENDOR_KEYS: LimitKey[] = ['listingQuota', 'modelQuota', 'visualSearchQuota', 'scanCreditsMonthly', 'aiEnabled', 'aiAllowance'];
+const USER_KEYS: LimitKey[] = ['roomQuota', 'designQuota', 'placementQuota', 'placementTotalQuota', 'monthlyCredits', 'modes', 'aiEnabled', 'captureEnabled', 'aiDailyAttempts', 'aiMonthlyCostCapCents', 'chatEnabled', 'chatTiers', 'chatDailyMessages'];
+const ARRAY_KEYS: LimitKey[] = ['chatTiers', 'modes'];
+const keysOf = (plan: Pick<PlanDefinition, 'audience'>) => (plan.audience === PlanAudience.VENDOR ? VENDOR_KEYS : USER_KEYS);
 
 class UpdatePlanDto {
   @ApiProperty({ type: PlanLimitsDto, description: 'New values' })
@@ -156,7 +192,8 @@ class PreviewDto {
   limits!: PlanLimitsDto;
 }
 
-const pick = (plan: PlanDefinition) => Object.fromEntries(LIMIT_KEYS.map((k) => [k, plan[k]])) as Record<LimitKey, number | boolean | string[] | null>;
+/** The limits of the plan's own audience only (an END_USER plan never shows the vendor-only `aiAllowance`, and vice versa). */
+const pick = (plan: PlanDefinition) => Object.fromEntries(keysOf(plan).map((k) => [k, plan[k]])) as Partial<Record<LimitKey, number | boolean | string[] | null>>;
 
 /**
  * A19 Plan, Kota ve AI Limitleri [FR-ADM-04, FR-SUB-13]: the plan matrix, this month's use against it, and editing
@@ -211,6 +248,8 @@ export class AdminPlansController {
         period: p.period,
         price: Number(p.price),
         currency: p.currency,
+        // S6: the row's USD price for its period, read-only here (prices are not admin-editable).
+        priceUsdCents: p.priceUsdCents,
         isDefault: p.isDefault,
         limits: pick(p),
         members: members.get(p.id) ?? 0,
@@ -241,16 +280,13 @@ export class AdminPlansController {
     if (keys.some((k) => expected[k] === undefined)) throw new BadRequestException({ code: 'PLAN_EXPECTED', message: 'Send the current value of every changed limit.' });
     const impact = await this.impact(plan, dto.limits);
     return this.prisma.$transaction(async (tx) => {
-      const where: Prisma.PlanDefinitionWhereInput = { id, AND: keys.map((k) => ({ [k]: k === 'chatTiers' ? { equals: expected[k] } : expected[k] })) };
+      const where: Prisma.PlanDefinitionWhereInput = { id, AND: keys.map((k) => ({ [k]: ARRAY_KEYS.includes(k) ? { equals: expected[k] } : expected[k] })) };
       const data = Object.fromEntries(keys.map((k) => [k, (dto.limits as Record<string, unknown>)[k]])) as Prisma.PlanDefinitionUpdateManyMutationInput;
       const claimed = await tx.planDefinition.updateMany({ where, data });
       if (claimed.count === 0) throw new ConflictException({ code: 'PLAN_CHANGED', message: 'The plan was changed meanwhile; reload it.' });
       const after = await tx.planDefinition.findUniqueOrThrow({ where: { id } });
-      // AI-12 F5 (m14): a changed monthly allowance applies at once. A NULL period start is stale, so the next read
-      // recomputes remaining = new allowance - this month's receipts. The new per-plan limits are read live.
-      if (plan.aiAllowance !== after.aiAllowance) {
-        await tx.userSubscription.updateMany({ where: { planId: id, status: 'ACTIVE' }, data: { aiAllowancePeriodStart: null } });
-      }
+      // S6: a changed `monthlyCredits` applies at once with no reset step: the balance is computed from the ledger on every read
+      // (new monthly credits − this month's plan-bucket spend).
       await this.audit.record(
         {
           actorId: admin.id,
@@ -275,7 +311,7 @@ export class AdminPlansController {
 
   /** A vendor plan takes vendor limits only, an end-user plan end-user limits only. */
   private assertKeys(plan: PlanDefinition, limits: PlanLimitsDto) {
-    const allowed = plan.audience === PlanAudience.VENDOR ? VENDOR_KEYS : USER_KEYS;
+    const allowed = keysOf(plan);
     const wrong = Object.keys(limits).filter((k) => (limits as Record<string, unknown>)[k] !== undefined && !allowed.includes(k as LimitKey));
     if (wrong.length) throw new BadRequestException({ code: 'PLAN_FIELD', message: `Not a limit of this plan: ${wrong.join(', ')}.` });
   }
@@ -314,6 +350,18 @@ export class AdminPlansController {
                  AND (SELECT count(DISTINCT COALESCE(hs.home_id, r.id)) FROM rooms r LEFT JOIN home_spaces hs ON hs.room_id = r.id
                        WHERE r.user_id = s.user_id AND r.deleted_at IS NULL AND r.is_template = false) > ${limits.roomQuota}`
           )[0]?.n ?? 0;
-    return { members, overLimit: { rooms: overRooms } };
+    // S6: members who have already used at least the new monthly credits this UTC month (they would have no plan credits left).
+    const overCredits =
+      limits.monthlyCredits === undefined
+        ? 0
+        : (
+            await this.prisma.$queryRaw<{ n: number }[]>`
+              SELECT count(*)::int AS n FROM user_subscriptions s
+               WHERE s.plan_id = ${plan.id} AND s.status = 'ACTIVE'
+                 AND (SELECT COALESCE(-sum(l.delta), 0) FROM credit_ledger l
+                       WHERE l.user_id = s.user_id AND l.bucket = 'PLAN' AND l.kind IN ('SPEND', 'REFUND')
+                         AND l.period_start = ${utcMonthStart(new Date())}) >= ${limits.monthlyCredits}`
+          )[0]?.n ?? 0;
+    return { members, overLimit: { rooms: overRooms, credits: overCredits } };
   }
 }

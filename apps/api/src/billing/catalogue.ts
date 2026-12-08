@@ -23,14 +23,33 @@ export const CREDIT_COSTS: Readonly<Record<CreditJob, Readonly<Record<AiMode, nu
 };
 
 /**
- * Modes a job can actually run with today; a mode outside this list answers MODE_UNAVAILABLE (§4.4). The propose
- * pipeline runs one model (balanced/strong need model routing, a follow-up); realistic image has no server job yet.
+ * Modes a job can actually run with today; a mode outside this list answers MODE_UNAVAILABLE (§4.4). The propose pipeline
+ * runs one model and does not route by mode, so room design and product suggestion offer `auto` only: fast, balanced and
+ * strong open (with their CREDIT_COSTS prices) once the pipeline routes by mode. Realistic image has no server job yet.
  */
 export const JOB_MODES: Readonly<Record<CreditJob, readonly AiMode[]>> = {
-  room_design: ['fast', 'auto'],
-  product_suggestion: ['fast', 'auto'],
+  room_design: ['auto'],
+  product_suggestion: ['auto'],
   chat_message: ['fast', 'auto', 'balanced', 'strong'],
   realistic_image: [],
+};
+
+/**
+ * S6 §4.4: provider-cost ceiling of ONE chat turn (router, every tool round, delegate and visual_search together) in
+ * micro-USD, per chosen mode. A turn costs a fixed number of credits, so this bounds what one paid message may burn; the
+ * user's monthly `aiMonthlyCostCapCents` stays the margin guard on top (the turn budget is the smaller of the two).
+ *
+ * Sizing (2026-12 price table, `ai-pricing.ts`): before every call the client compares its worst case (the counted prompt as
+ * a cache write + the output allowance) with what is left of the turn. A typical chat prompt is ~20–30K tokens with 4,000
+ * output tokens: one Haiku round ≈ 0.04 $, one Sonnet round ≈ 0.12 $, one Opus round ≈ 0.23 $ worst case, and later
+ * rounds actually cost far less (cache reads). The caps let one worst-case call of the tier's model plus a few cached tool
+ * rounds through and stop runaway loops; `auto` may route to the strong tier, so it gets the strong ceiling.
+ */
+export const CHAT_TURN_COST_CAP_MICRO_USD: Readonly<Record<AiMode, bigint>> = {
+  fast: 150_000n,
+  auto: 1_000_000n,
+  balanced: 500_000n,
+  strong: 1_000_000n,
 };
 
 /** Add-on credits: blocks of 100 at $6 / 309 TL; web usage billing stops at the user's cap (default $20). */

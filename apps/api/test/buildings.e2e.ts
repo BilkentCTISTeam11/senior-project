@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { homeAreaTable, type HomePlanInput } from '@keyif/scene-engine';
 import { BuildingsService } from '../src/buildings/buildings.service';
 import { Prisma } from '../src/generated/prisma/client';
-import { bearer, createTestApp, pinPlanLimits, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, pinPlanLimits, registerUser, type TestApp, assignPlan } from './helpers/app';
 
 /** P3-8a building model (docs/tasks/mobile/P3-8a-building-model.md §4-§8, §10). */
 describe('buildings', () => {
@@ -14,7 +14,7 @@ describe('buildings', () => {
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
   async function user(planCode?: string): Promise<User> {
     const u = await registerUser(t);
-    if (planCode) await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode }).expect(201);
+    if (planCode) await assignPlan(t, u.accessToken, planCode);
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
     users.push(row.id);
     return { ...u, id: row.id };

@@ -14,8 +14,8 @@ import { AiUsageService } from '../ai-usage.service';
 import { AiUserLimitsService } from '../ai-user-limits.service';
 import { aiCostMicroUsd } from '../ai-pricing';
 import type { AiChatResult } from '../ai.types';
-import { ChatCreditsService } from './credits.service';
-import { ChatError, type ChatEvent, type ChatTier, type ProductCard, type StoreMap, type Placement, type Fit, type BudgetSplit, type InquiryDraft, type ModularConfiguration } from './chat.events';
+import { ChatAccessService } from './chat-access.service';
+import { ChatError, type ChatEvent, type ChatMode, type ChatTier, type ProductCard, type StoreMap, type Placement, type Fit, type BudgetSplit, type InquiryDraft, type ModularConfiguration } from './chat.events';
 import { type AnonymousChatDto, type ChatMessageDto } from './chat.dto';
 import { chatSystem } from './chat.prompt';
 import { ChatRouter } from './router';
@@ -182,7 +182,7 @@ export class ChatService {
   private readonly logger = new Logger(ChatService.name);
   constructor(
     private readonly prisma: PrismaService,
-    private readonly credits: ChatCreditsService,
+    private readonly access: ChatAccessService,
     private readonly router: ChatRouter,
     private readonly tools: ChatTools,
     private readonly ai: AiClient,
@@ -205,7 +205,7 @@ export class ChatService {
     return row;
   }
   async status(userId: string) {
-    const { monthlyCostCapMicroUsd: _cap, remainingMicroUsd: _remaining, ...status } = await this.credits.status(userId);
+    const { monthlyCostCapMicroUsd: _cap, customer: _customer, ...status } = await this.access.status(userId);
     return { ...status, enabled: status.enabled && this.config.chat.enabled };
   }
   async create(userId: string) {
@@ -261,6 +261,8 @@ export class ChatService {
 
   async send(userId: string, id: string, dto: ChatMessageDto, emit: (event: ChatEvent) => void, signal: AbortSignal) {
     let lease: AiLease | undefined;
+    /** Set once the turn's credits are charged (S6 §4.4); the refund rule needs it. */
+    let charged: string | undefined;
     try {
       this.configured();
       const text = dto.text.trim();
@@ -269,7 +271,8 @@ export class ChatService {
       // Recheck ownership under the lease; no stale deleted conversation may start a paid turn.
       const conversation = await this.owned(userId, id);
       if (dto.designId) await this.tools.assertDesignOwner(userId, dto.designId);
-      const status = await this.credits.assertTurn(userId, dto.mode ?? 'auto');
+      const mode: ChatMode = dto.mode ?? 'auto';
+      const status = await this.access.assertTurn(userId, mode);
       // Newest rows only; whole turns, with a crashed (unmatched tool_use) turn skipped instead of ending the conversation.
       const stored = (await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: FETCH_ROW_LIMIT })).reverse();
       const history = usableRows(stored);
@@ -278,12 +281,18 @@ export class ChatService {
       const image = await prepareChatImage(dto.image, dto.imageConsent);
       const storedText = image ? `${text}\n[Fotoğraf eklendi; saklanmadı.]` : text;
       if (signal.aborted) throw new AiError('AI_ABORTED');
+      // S6 §4.4: one credit charge per user message, after every turn check, under the lease. Router, tool rounds, delegate
+      // and visual_search are included in it.
+      const operationId = `chat-${randomUUID()}`;
+      await this.access.charge(userId, mode, operationId);
+      charged = operationId;
       await this.prisma.$transaction(async (tx) => {
         await tx.aiChatMessage.create({ data: { conversationId: id, role: 'user', content: [{ type: 'text', text: storedText }] } });
         await tx.aiConversation.updateMany({ where: { id, userId, deletedAt: null }, data: { title: conversation.title === 'Yeni konuşma' ? text.slice(0, 80) : conversation.title, updatedAt: new Date() } });
       });
-      const operationId = `chat-${randomUUID()}`;
-      const route = await this.router.choose({ text, conversationLength: history.length, mode: dto.mode ?? 'auto', status, userId, operationId, lease, signal, designId: dto.designId, hasImage: Boolean(image) });
+      // The monthly cost cap was checked just above (before the charge) with a full-call reserve, which covers the classifier.
+      const routeBudget = await this.access.turnBudgetMicroUsd(mode, operationId);
+      const route = await this.router.choose({ text, conversationLength: history.length, mode, status, userId, operationId, lease, signal, designId: dto.designId, hasImage: Boolean(image), maxCostMicroUsd: routeBudget });
       emit({ event: 'tier', data: { tier: route.tier, model: route.model, reason: route.reason } });
       if (route.notice) emit({ event: 'notice', data: route.notice });
       // A real new user turn may change tier, tools or design context. Prior-turn signed thinking is optional and
@@ -293,8 +302,10 @@ export class ChatService {
         return row.role === 'assistant' && !content.length ? [] : [{ role: row.role as 'user' | 'assistant', content }];
       });
       messages.push({ role: 'user', content: [{ type: 'text', text: image ? `${text}\n[A consented photo is available for visual_search in this turn only. Use visual_search for style-based catalogue matches.]` : text }] });
-      await this.loop({ userId, conversationId: id, operationId, tier: route.tier, model: route.model, messages, lease, emit, signal, designId: dto.designId, image });
+      await this.loop({ userId, conversationId: id, operationId, tier: route.tier, model: route.model, messages, lease, emit, signal, designId: dto.designId, image, mode, monthlyCostCapMicroUsd: status.monthlyCostCapMicroUsd });
     } catch (error) {
+      // S6 §4.4: refund only a server-side failure before any billed provider call; a client abort is never refunded.
+      if (charged && !signal.aborted) await this.access.refundUnbilled(userId, charged);
       if (!signal.aborted) emit(this.errorEvent(error));
     } finally { await lease?.release(); }
   }
@@ -320,6 +331,8 @@ export class ChatService {
   private async loop(ctx: {
     userId?: string; conversationId?: string; operationId: string; tier: ChatTier; model: string;
     messages: MessageParam[]; designId?: string; image?: ImageBlockParam; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
+    /** Signed-in turns: the chosen mode and the plan's monthly AI cost cap, for the per-call cost budget. */
+    mode?: ChatMode; monthlyCostCapMicroUsd?: bigint;
   }) {
     const products = new Map<string, ProductCard>();
     for (const message of ctx.messages) for (const product of productsFromHistory(message.content)) products.set(product.id, product);
@@ -345,9 +358,13 @@ export class ChatService {
       let toolRound = false;
       let result: AiChatResult;
       try {
-        const status = ctx.userId ? await this.credits.status(ctx.userId) : undefined;
-        if (status && status.remainingMicroUsd <= 0n) throw new ChatError('CHAT_CREDITS_EXHAUSTED', { currentPlan: status.currentPlan });
-        if (ctx.userId && status) await this.limits.assertUserMonthlyBudget(ctx.userId, reservation(ctx.model), status.monthlyCostCapMicroUsd);
+        // S6: the turn is paid already; a round checks only the provider-cost limits: the monthly cap (AI_BUDGET_EXCEEDED),
+        // then the turn ceiling (CHAT_TURN_LIMIT).
+        let maxCostMicroUsd: bigint | undefined;
+        if (ctx.userId && ctx.monthlyCostCapMicroUsd !== undefined) {
+          await this.limits.assertUserMonthlyBudget(ctx.userId, reservation(ctx.model), ctx.monthlyCostCapMicroUsd);
+          maxCostMicroUsd = await this.access.turnBudgetMicroUsd(ctx.mode ?? 'auto', ctx.operationId);
+        }
         // Only the newest whole turns are sent; the stored conversation is never cut.
         const window = fitHistory(ctx.messages);
         const note = omittedNote(window);
@@ -361,7 +378,7 @@ export class ChatService {
             ...(wrapUp ? [{ type: 'text' as const, text: WRAP_UP_HINT }] : []),
           ], messages: window.messages, tools: definitions, effort: ctx.tier === 'fast' || wrapUp ? 'low' : 'medium',
           ...(wrapUp ? { toolChoice: 'none' as const } : {}),
-          maxTokens: wrapUp ? WRAP_UP_TOKENS : Math.max(1, 4000 - outputTokens), lease: ctx.lease, signal: ctx.signal, maxCostMicroUsd: status?.remainingMicroUsd,
+          maxTokens: wrapUp ? WRAP_UP_TOKENS : Math.max(1, 4000 - outputTokens), lease: ctx.lease, signal: ctx.signal, maxCostMicroUsd,
           onToolUse: () => { toolRound = true; },
           onText: (text) => { partial += text; if (!ctx.signal.aborted) ctx.emit({ event: 'delta', data: { text } }); },
         });
@@ -441,7 +458,7 @@ export class ChatService {
                 output = { content: untrustedData({ error: 'IMAGE_REQUIRED' }), is_error: true };
               } else {
                 visualSearched = true;
-                output = await this.visual.execute(call.input, { userId: ctx.userId, operationId: ctx.operationId, lease: ctx.lease, signal: ctx.signal }, ctx.image);
+                output = await this.visual.execute(call.input, { userId: ctx.userId, operationId: ctx.operationId, lease: ctx.lease, signal: ctx.signal, mode: ctx.mode }, ctx.image);
               }
             } else if (this.commerce.definitions.some((tool) => tool.name === call.name)) {
               output = await this.commerce.execute(call.name, call.input, ctx.userId);
@@ -450,7 +467,7 @@ export class ChatService {
                 output = { content: untrustedData({ error: 'DELEGATE_UNAVAILABLE' }), is_error: true };
               } else {
                 delegated += 1;
-                output = await this.delegate.execute(call.input, { userId: ctx.userId, operationId: ctx.operationId, lease: ctx.lease, signal: ctx.signal });
+                output = await this.delegate.execute(call.input, { userId: ctx.userId, operationId: ctx.operationId, lease: ctx.lease, signal: ctx.signal, mode: ctx.mode });
               }
             } else if (call.name.startsWith('propose_') && cardTaken(turnCards)) {
               // Y1: one change card per turn. The first card stays; this call is not executed.
@@ -528,7 +545,8 @@ export class ChatService {
   private async finish(ctx: { userId?: string; emit: (event: ChatEvent) => void; signal: AbortSignal }, messageId: string) {
     if (ctx.signal.aborted) return;
     if (ctx.userId) {
-      const status = await this.credits.status(ctx.userId);
+      // S6: creditsLeft = the whole pool, creditsUsed = plan credits used this month.
+      const status = await this.access.status(ctx.userId);
       ctx.emit({ event: 'usage', data: { creditsUsed: status.creditsUsed, creditsLeft: status.creditsLeft, dailyLeft: status.dailyLeft } });
     }
     ctx.emit({ event: 'done', data: { messageId } });
@@ -543,7 +561,8 @@ export class ChatService {
         at: error instanceof TypeError ? error.stack?.split('\n').slice(1, 5).map((line) => line.trim()).join(' | ') : undefined });
     }
     if (error instanceof AiHttpException && error.publicCode === 'AI_USER_BUDGET_EXCEEDED') return { event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } };
-    if (error instanceof AiChatCreditsError) return { event: 'error', data: { code: 'CHAT_CREDITS_EXHAUSTED' } };
+    // S6: AiChatCreditsError is the turn's provider-cost ceiling (the answer got too long), not the credit pool.
+    if (error instanceof AiChatCreditsError) return { event: 'error', data: { code: 'CHAT_TURN_LIMIT' } };
     if (error instanceof NotFoundException) return { event: 'error', data: { code: 'NOT_FOUND' } };
     if (error instanceof ChatError) return { event: 'error', data: { code: error.code, ...error.details } } as ChatEvent;
     if (error instanceof AiError) {

@@ -132,8 +132,8 @@ Vendor scan-credit tables are **deferred** until Q2 is answered (review #10).
 
 | Job | Code path | Charged when | Modes offered now |
 | --- | --- | --- | --- |
-| room_design | `POST /designs/:id/ai/propose` with `mode` FULL_ROOM or PLACE_ONLY | on the stored, validated proposal (same place `consumeAiProposal` charges today) | fast, auto — the pipeline runs one model; balanced/strong need model routing in the pipeline (follow-up) |
-| product_suggestion | same endpoint with `mode` PICK_ONLY | same | fast, auto (same reason) |
+| room_design | `POST /designs/:id/ai/propose` with `mode` FULL_ROOM or PLACE_ONLY | on the stored, validated proposal (same place `consumeAiProposal` charges today) | auto — the pipeline runs one model and does not route by mode; fast/balanced/strong open once it does (S6-2 review) |
+| product_suggestion | same endpoint with `mode` PICK_ONLY | same | auto (same reason) |
 | chat_message | `POST /ai/chat/:id/messages` | at turn start under the lease; refunded if the turn fails before the first answer token | fast, auto, balanced, strong (router exists) |
 | realistic_image | none | — | catalogue only; no endpoint in S6 |
 

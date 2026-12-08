@@ -1,3 +1,5 @@
+import { CreditsService } from '../src/billing/credits.service';
+import { EntitlementsService } from '../src/entitlements/entitlements.service';
 import { hashPassword } from '../src/auth/password';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Queue } from 'bullmq';
@@ -172,26 +174,23 @@ describe('admin insights', () => {
     expect(audit?.metadata).toMatchObject({ modelQuota: { from: current, to: 7 } });
   });
 
-  it('AI-12 F5: end-user plans carry non-nullable AI daily attempts and cost cap; an allowance edit applies at once', async () => {
+  it('AI-12 F5 + S6: end-user plans carry non-nullable AI limits; a monthly credits or modes edit applies at once', async () => {
     // A dedicated END_USER plan, so the shared user_free/premium rows other suites read are never edited here.
     const plan = await t.prisma.planDefinition.create({
-      data: { code: `ins-ai-${stamp}`, audience: 'END_USER', name: `Ins AI ${stamp}`, aiEnabled: true, aiAllowance: 5 },
+      data: { code: `ins-ai-${stamp}`, audience: 'END_USER', name: `Ins AI ${stamp}`, isPublic: false, aiEnabled: true, monthlyCredits: 5, modes: ['fast', 'auto'] },
     });
     planIds.push(plan.id);
     const u = await registerUser(t);
     emails.push(u.email);
     const userId = (await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } })).id;
-    const now = new Date();
-    // Registration starts the allowance month (AI-12 F5): no NULL period on a new account.
-    expect((await t.prisma.userSubscription.findFirstOrThrow({ where: { userId, status: 'ACTIVE' } })).aiAllowancePeriodStart)
-      .toEqual(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)));
     await t.prisma.userSubscription.updateMany({ where: { userId, status: 'ACTIVE' }, data: { status: 'CANCELLED' } });
-    await t.prisma.userSubscription.create({
-      data: { userId, planId: plan.id, aiAllowanceRemaining: 5, aiAllowancePeriodStart: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)) },
-    });
+    await t.prisma.userSubscription.create({ data: { userId, planId: plan.id } });
 
     const row = (await t.http().get('/api/v1/admin/plans').set(bearer(admin)).expect(200)).body.plans.find((p: { id: string }) => p.id === plan.id);
-    expect(row.limits).toMatchObject({ aiAllowance: 5, aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 });
+    expect(row.limits).toMatchObject({ monthlyCredits: 5, modes: ['fast', 'auto'], aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 });
+    // S6: the END_USER allowance and chat credits are not plan limits any more.
+    expect(row.limits).not.toHaveProperty('aiAllowance');
+    expect(row.limits).not.toHaveProperty('chatMonthlyCredits');
 
     const patch = (limits: Record<string, unknown>, expected: Record<string, unknown>) =>
       t.http().patch(`/api/v1/admin/plans/${plan.id}`).set(bearer(admin)).send({ limits, expected, note: 'AI limitleri' });
@@ -199,25 +198,34 @@ describe('admin insights', () => {
       await patch({ aiDailyAttempts: bad }, { aiDailyAttempts: 10 }).expect(400);
       await patch({ aiMonthlyCostCapCents: bad }, { aiMonthlyCostCapCents: 50 }).expect(400);
     }
+    // Modes must be a non-empty subset of the AI modes that keeps the default mode (auto).
+    for (const bad of [[], ['turbo'], null, ['fast'], ['fast', 'balanced', 'strong']]) await patch({ modes: bad }, { modes: ['fast', 'auto'] }).expect(400);
+    expect((await patch({ aiAllowance: 8 }, { aiAllowance: 0 }).expect(400)).body.code).toBe('PLAN_FIELD');
+    await patch({ chatMonthlyCredits: 8 }, { chatMonthlyCredits: 0 }).expect(400);
     // A vendor plan does not take them.
     const vendorPlan = await t.prisma.planDefinition.findUniqueOrThrow({ where: { code: 'vendor_free' } });
     expect((await t.http().post(`/api/v1/admin/plans/${vendorPlan.id}/preview`).set(bearer(admin)).send({ limits: { aiDailyAttempts: 5 } }).expect(400)).body.code).toBe('PLAN_FIELD');
+    expect((await t.http().post(`/api/v1/admin/plans/${vendorPlan.id}/preview`).set(bearer(admin)).send({ limits: { monthlyCredits: 5 } }).expect(400)).body.code).toBe('PLAN_FIELD');
 
     const changed = (await patch({ aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 }, { aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 }).expect(200)).body;
     expect(changed.limits).toMatchObject({ aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 });
     const audit = await t.prisma.adminAuditLog.findFirst({ where: { action: 'plan.update', targetId: plan.id }, orderBy: { createdAt: 'desc' } });
     expect(audit?.metadata).toMatchObject({ aiDailyAttempts: { from: 10, to: 30 }, aiMonthlyCostCapCents: { from: 50, to: 200 } });
-    // Read live: no subscription reset is needed for these two.
-    expect((await t.prisma.userSubscription.findFirstOrThrow({ where: { userId, status: 'ACTIVE' } })).aiAllowancePeriodStart).not.toBeNull();
     const me = (await t.http().get('/api/v1/users/me').set(bearer(u.accessToken)).expect(200)).body;
-    expect(me.entitlements).toMatchObject({ aiAllowanceRemaining: 5, aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 });
+    expect(me.entitlements).toMatchObject({ credits: { total: 5 }, modes: ['fast', 'auto'] });
+    // The hidden safety limits are read live server-side and never shown to the client.
+    expect(me.entitlements).not.toHaveProperty('aiDailyAttempts');
+    expect(me.entitlements).not.toHaveProperty('aiMonthlyCostCapCents');
+    expect(await t.app.get(EntitlementsService).forUser(userId)).toMatchObject({ aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 });
 
-    // m14: changing aiAllowance resets the plan's ACTIVE subscriptions, so the next read shows the new remaining.
-    await patch({ aiAllowance: 8 }, { aiAllowance: 5 }).expect(200);
-    expect((await t.prisma.userSubscription.findFirstOrThrow({ where: { userId, status: 'ACTIVE' } })).aiAllowancePeriodStart).toBeNull();
+    // S6: monthly credits and modes are read live from the plan row on every balance read (nothing to reset).
+    const credits = t.app.get(CreditsService);
+    await credits.spend(userId, { job: 'room_design', mode: 'auto', operationKey: `ins:${stamp}` });
+    const preview = (await t.http().post(`/api/v1/admin/plans/${plan.id}/preview`).set(bearer(admin)).send({ limits: { monthlyCredits: 2 } }).expect(201)).body;
+    expect(preview).toMatchObject({ members: 1, overLimit: { credits: 1 } });
+    await patch({ monthlyCredits: 8, modes: ['fast', 'auto', 'strong'] }, { monthlyCredits: 5, modes: ['fast', 'auto'] }).expect(200);
     const after = (await t.http().get('/api/v1/users/me').set(bearer(u.accessToken)).expect(200)).body;
-    expect(after.entitlements.aiAllowanceRemaining).toBe(8);
-    expect((await t.prisma.userSubscription.findFirstOrThrow({ where: { userId, status: 'ACTIVE' } })).aiAllowancePeriodStart).not.toBeNull();
+    expect(after.entitlements).toMatchObject({ credits: { total: 6, plan: { limit: 8, used: 2 } }, modes: ['fast', 'auto', 'strong'] });
   });
 
   it('costs: real counts, estimates only with unit prices, failed 3D jobs can be retried once', async () => {

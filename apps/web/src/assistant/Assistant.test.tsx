@@ -578,10 +578,35 @@ describe('Assistant', () => {
     expect(document.body.textContent).not.toContain('Requested mode:');
     expect(document.body.textContent).not.toContain('Unvalidated Plan');
   });
+  it('S6: CHAT_TURN_LIMIT says the answer got too long, with no plans upsell and no retry', async () => {
+    await mount();
+    await click('Find comfortable sofas');
+    await emit('error', { code: 'CHAT_TURN_LIMIT' }, true);
+    expect(document.body.textContent).toContain('The answer was cut because it got too long');
+    expect(container.querySelector('a[href="/plans"]')).toBeNull();
+    expect(buttons('Try again')).toHaveLength(0);
+  });
+  it('S6: MODE_NOT_IN_PLAN is the same upgrade card with the requested mode', async () => {
+    await mount();
+    await click('Find comfortable sofas');
+    await emit('error', { code: 'MODE_NOT_IN_PLAN', currentPlan: { id: 'server-plan', code: 'user_free', name: 'Server Plan' }, requiredTier: 'balanced' }, true);
+    expect(document.body.textContent).toContain('Your current plan: Server Plan');
+    expect(document.body.textContent).toContain('Requested mode: Balanced');
+    expect(container.querySelector('a[href="/plans"]')).not.toBeNull();
+    expect(buttons('Try again')).toHaveLength(0);
+  });
+  it('S6: CREDITS_EXHAUSTED with the plan and the needed/total figures still renders the upgrade card', async () => {
+    await mount();
+    await click('Find comfortable sofas');
+    await emit('error', { code: 'CREDITS_EXHAUSTED', currentPlan: { id: 'server-plan', code: 'user_free', name: 'Server Plan' }, needed: 2, total: 1 }, true);
+    expect(document.body.textContent).toContain('Your current plan: Server Plan');
+    expect(container.querySelector('a[href="/plans"]')).not.toBeNull();
+    expect(buttons('Continue with Fast')).toHaveLength(0);
+  });
   it('does not offer Fast after the server reports exhausted credits, even with stale status', async () => {
     await mount();
     await click('Find comfortable sofas');
-    await emit('error', { code: 'CHAT_CREDITS_EXHAUSTED' }, true);
+    await emit('error', { code: 'CREDITS_EXHAUSTED' }, true);
     expect(container.querySelector('a[href="/plans"]')).not.toBeNull();
     expect(buttons('Continue with Fast')).toHaveLength(0);
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'))).toHaveLength(1);

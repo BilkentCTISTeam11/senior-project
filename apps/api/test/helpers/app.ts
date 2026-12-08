@@ -14,6 +14,7 @@ import { NoopMailer } from '../../src/mail/adapters';
 import { MailerPort } from '../../src/mail/mailer.port';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { planDefinitions } from '../../src/bootstrap/plans';
+import { EntitlementsService } from '../../src/entitlements/entitlements.service';
 import { E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD } from './e2e-admin';
 import { e2eGuardProblems } from './e2e-guard';
 
@@ -130,6 +131,15 @@ export async function adminToken(t: TestApp): Promise<string> {
 }
 
 export const bearer = (token: string): Record<string, string> => ({ authorization: `Bearer ${token}` });
+
+/**
+ * S6 §4.9: paid plans are admin-assigned while payments are off (`POST /users/me/plan` takes the free plan only), so a suite
+ * that needs a paid plan assigns it through the same service the admin route uses (`EntitlementsService.switchUserPlan`).
+ */
+export async function assignPlan(t: TestApp, accessToken: string, planCode: string): Promise<void> {
+  const me = await t.http().get('/api/v1/users/me').set(bearer(accessToken)).expect(200);
+  await t.app.get(EntitlementsService).switchUserPlan(me.body.id as string, planCode);
+}
 
 type PinnablePlanLimits = Partial<
   Record<'roomQuota' | 'designQuota' | 'placementQuota' | 'placementTotalQuota', number | null> & { buildingQuota: number }

@@ -584,7 +584,7 @@ enum CreditLedgerKind {
 }
 
 /// S6 §4.2: one header per credit charge, inserted first so a retry can never charge again (unique per user + key).
-/// `job` and `mode` are catalogue values (billing/catalogue.ts), held by CHECK constraints in the migration.
+/// `job` and `mode` are catalogue values (billing/catalogue.ts), held by CHECK constraints in the migrations, as is cost > 0.
 model CreditOperation {
   id           String                @id @default(uuid(7))
   userId       String                @map("user_id")
@@ -604,7 +604,7 @@ model CreditOperation {
 }
 
 /// S6 §4.2: credit movements per bucket; balances are sums of this table (no cached balance). CHECKs in the migration:
-/// delta <> 0, SPEND < 0, GRANT/REFUND > 0, ADJUST either sign.
+/// delta <> 0, SPEND < 0, GRANT/REFUND > 0, ADJUST either sign; a PLAN SPEND/REFUND has a period_start (S6-2 review).
 model CreditLedgerEntry {
   id          String           @id @default(uuid(7))
   userId      String           @map("user_id")

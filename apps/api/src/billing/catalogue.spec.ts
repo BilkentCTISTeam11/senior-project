@@ -35,8 +35,8 @@ describe('credit catalogue (owner table, S6 §3)', () => {
 
   it('job modes are what can run today', () => {
     expect(JOB_MODES).toEqual({
-      room_design: ['fast', 'auto'],
-      product_suggestion: ['fast', 'auto'],
+      room_design: ['auto'],
+      product_suggestion: ['auto'],
       chat_message: ['fast', 'auto', 'balanced', 'strong'],
       realistic_image: [],
     });

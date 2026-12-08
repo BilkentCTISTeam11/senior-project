@@ -9,7 +9,7 @@ import { StorageService } from '../src/storage/storage.service';
 import { AccountDeletionService } from '../src/users/account-deletion.service';
 import { ConsentEvidenceService } from '../src/users/consent-evidence.service';
 import { assertE2eTarget } from './helpers/e2e-guard';
-import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendor, type TestApp } from './helpers/app';
+import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendor, type TestApp, assignPlan } from './helpers/app';
 
 vi.hoisted(() => {
   process.env.RATE_LIMIT_ENABLED = 'false';
@@ -44,7 +44,7 @@ describe('account deletion', () => {
     const u = await registerUser(t, { name: 'Ayşe Gizli' });
     const row = await t.prisma.user.update({ where: { email: u.email }, data: { features: ['ROOM_DETECTOR'] } });
     users.push(row.id);
-    await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
+    await assignPlan(t, u.accessToken, 'user_plus_monthly');
     await grantConsents(t, u.accessToken); // M9-3b: DETECTOR, OBJECT_PHOTOS, OBJECT_PHOTOS_GEN
     const rooms: { id: string; objectRef: string; glb: string }[] = [];
     for (let i = 0; i < roomCount; i++) {

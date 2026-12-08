@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { compensateOriginShift, StairParamsSchema } from '@keyif/scene-schema';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 
 /**
  * P3-5 5b S2 (docs/tasks/mobile/P3-5-resume-later.md Rev 2 D1-D8): the session pose of an unplaced capture room and
@@ -16,7 +16,7 @@ describe('homes capture blocks', () => {
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
   async function user(): Promise<User> {
     const u = await registerUser(t);
-    await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
+    await assignPlan(t, u.accessToken, 'user_plus_monthly');
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
     users.push(row.id);
     return { ...u, id: row.id };

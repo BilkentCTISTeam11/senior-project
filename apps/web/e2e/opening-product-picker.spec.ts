@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { assignPlan } from './assignPlan';
 
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -14,7 +15,7 @@ async function setup(page: Page, opening: Record<string, unknown>, extraDesigns 
   expect(registration.ok()).toBeTruthy();
   const { accessToken } = (await registration.json()) as { accessToken: string };
   const headers = { Authorization: `Bearer ${accessToken}` };
-  await page.request.post('/api/v1/users/me/plan', { headers, data: { planCode: 'user_plus_monthly' } });
+  await assignPlan(page.request, headers, 'user_plus_monthly');
   const created = await page.request.post('/api/v1/rooms/rect', { headers, data: { name: 'Picker room', ceilingHeight: 2.7, width: 3, depth: 3 } });
   const { id: roomId } = (await created.json()) as { id: string };
   expect((await page.request.patch(`/api/v1/rooms/${roomId}`, { headers, data: { openings: [opening] } })).ok()).toBeTruthy();

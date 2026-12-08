@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec2 } from '@keyif/scene-schema';
-import { adminToken, bearer, createTestApp, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
+import { adminToken, bearer, createTestApp, registerUser, registerVendor, type TestApp, unique, assignPlan } from './helpers/app';
 import type { Prisma } from '../src/generated/prisma/client';
 
 /**
@@ -16,7 +16,7 @@ describe('home design sets', () => {
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
   async function user(plan: 'free' | 'premium' = 'premium'): Promise<User> {
     const u = await registerUser(t);
-    if (plan === 'premium') await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
+    if (plan === 'premium') await assignPlan(t, u.accessToken, 'user_plus_monthly');
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
     users.push(row.id);
     return { ...u, id: row.id };

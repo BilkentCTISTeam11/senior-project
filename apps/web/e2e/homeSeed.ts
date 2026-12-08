@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { assignPlan } from './assignPlan';
 
 /**
  * Seeding for the home specs (P3 gate 2 side, docs/tasks/mobile/P3-gates.md). Every test builds the home it needs through the API routes
  * that exist, as its own fresh user (tests own their data and tolerate parallel siblings):
  *
  *   POST /api/v1/auth/register                       a fresh customer
- *   POST /api/v1/users/me/plan { planCode }          premium (the capture route needs the plan; the same dev endpoint room-height.spec.ts uses)
+ *   POST /api/v1/admin/users/:id/plan { planCode }   a paid plan, assigned by the seeded admin (S6: paid plans are admin-only; capture needs one)
  *   POST /api/v1/homes/capture/rooms                 one room into a home (first call without homeId creates the home); a placement x/z/rotationY
  *                                                    maps the submitted polygon into the home frame, so with 0/0/0 the polygon IS the home frame
  *   POST /api/v1/homes/:id/connections               a STAIR (params in the home frame, lower space must be a STAIR_HALL)
@@ -34,8 +35,7 @@ export async function premiumCustomer(request: APIRequestContext, prefix = 'e2e-
   expect(registration.ok(), await registration.text()).toBeTruthy();
   const { accessToken } = (await registration.json()) as { accessToken: string };
   const headers = { Authorization: `Bearer ${accessToken}` };
-  const plan = await request.post(`${API}/users/me/plan`, { headers, data: { planCode: 'user_plus_monthly' } });
-  expect(plan.ok(), await plan.text()).toBeTruthy();
+  await assignPlan(request, headers, 'user_plus_monthly');
   return { accessToken, headers };
 }
 

@@ -25,13 +25,14 @@ export function useAiAllowance(): AiAllowance {
   const entitlements = me.data?.entitlements;
   const list = plans.data ?? [];
   const current = entitlements ? list.find((p) => p.code === entitlements.plan.code) : undefined;
-  const paidPlans = list.filter((p) => p.price > 0 && p.aiEnabled).sort((a, b) => a.price - b.price);
+  // S6: the allowance is the credit pool now (the per-mode cost display is S6-6).
+  const paidPlans = list.filter((p) => p.price > 0 && p.monthlyCredits > 0).sort((a, b) => a.price - b.price);
   return {
     enabled: entitlements ? entitlements.aiEnabled : true,
-    remaining: entitlements?.aiAllowanceRemaining ?? 0,
-    exhausted: entitlements ? entitlements.aiAllowanceRemaining <= 0 : false,
-    total: current ? current.aiAllowance : null,
-    premiumAllowance: paidPlans[0]?.aiAllowance ?? null,
+    remaining: entitlements?.credits?.total ?? 0,
+    exhausted: entitlements ? (entitlements.credits?.total ?? 0) <= 0 : false,
+    total: current ? current.monthlyCredits : null,
+    premiumAllowance: paidPlans[0]?.monthlyCredits ?? null,
     paid: (current?.price ?? 0) > 0,
     userId: me.data?.id,
   };

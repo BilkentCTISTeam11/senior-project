@@ -3,7 +3,7 @@ import { ROOM_CAPTURE_QUEUE, type ValidateRoomCaptureJob } from '@keyif/jobs';
 import type { Queue } from 'bullmq';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 
 /** P3-2g interior-wall openings on the capture path (docs/tasks/mobile/P3-2g-interior-wall-openings.md §5, §9 API). */
 describe('interior-wall openings from a capture', () => {
@@ -29,7 +29,7 @@ describe('interior-wall openings from a capture', () => {
 
   async function user(): Promise<User> {
     const u = await registerUser(t);
-    await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
+    await assignPlan(t, u.accessToken, 'user_plus_monthly');
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
     users.push(row.id);
     return { ...u, id: row.id };

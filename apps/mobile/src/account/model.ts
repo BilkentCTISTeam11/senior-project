@@ -35,10 +35,11 @@ export function planFeatureLines(plan: Plan, t: (key: string, values?: Record<st
   const quota = (value: number | null) => value === null ? t('plans.unlimited') : String(value);
   const counted = (key: string, value: number | null) => t(key, { count: value ?? 0, n: quota(value) });
   return [
-    { ok: true, text: `${counted('plans.f.rooms', plan.roomQuota)} · ${counted('plans.f.designs', plan.designQuota)}` },
+    // S6: the design quota is a hidden limit equal to the room quota (one design per room); AI is on when the plan has credits.
+    { ok: true, text: `${counted('plans.f.rooms', plan.roomQuota)} · ${counted('plans.f.designs', plan.roomQuota)}` },
     { ok: true, text: t('plans.f.configurator') },
     { ok: plan.captureEnabled, text: t('plans.f.capture') },
-    { ok: plan.aiEnabled, text: t('plans.f.ai') },
+    { ok: plan.monthlyCredits > 0, text: t('plans.f.ai') },
     { ok: true, text: counted('plans.f.placements', plan.placementQuota) },
   ];
 }

@@ -124,7 +124,8 @@ async function check() {
   verdicts.designs_used = ent?.designs?.used ?? null;
   verdicts.designs_limit = ent?.designs?.limit ?? null;
   verdicts.capture_enabled = ent?.captureEnabled ?? null;
-  verdicts.ai_allowance_remaining = ent?.aiAllowanceRemaining ?? null;
+  // S6: the proposal allowance is the credit pool now.
+  verdicts.credits_total = ent?.credits?.total ?? null;
   expect('plan_is_premium', ent?.plan?.code === options.planCode);
   expect('capture_enabled_ok', ent?.captureEnabled === true);
   expect(

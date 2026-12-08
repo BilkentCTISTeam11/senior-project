@@ -26,7 +26,8 @@ export async function updateMe(body: { name?: string; locale?: 'tr' | 'en' }) {
 export function usePlans() {
   return useQuery({
     queryKey: ['plans', 'END_USER'],
-    queryFn: () => unwrap<Plan[]>(client.GET('/api/v1/plans', { params: { query: { audience: 'END_USER' } } })),
+    // S6: GET /plans answers { plans, creditCosts, ... }; this screen needs the plan rows only (S6-6 adds the price list).
+    queryFn: async () => (await unwrap<{ plans: Plan[] }>(client.GET('/api/v1/plans', { params: { query: { audience: 'END_USER' } } }))).plans,
     staleTime: 300_000,
   });
 }

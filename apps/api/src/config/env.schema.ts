@@ -62,6 +62,11 @@ export const envSchema = z.object({
   ASSET_CORS_ORIGINS: optionalString,
   /** Set to false only on a developer machine to run browser E2E suites; ignored in production. */
   RATE_LIMIT_ENABLED: bool.default(true),
+  /**
+   * S6 §4.6: paid checkout switch. Only the exact strings 'true' / 'false' (a typo must not hide); default off. No checkout
+   * exists yet, so production refuses 'true' (billing/rules.ts `assertPaymentsDisabled` refuses it on every money path too).
+   */
+  PAYMENTS_ENABLED: z.enum(['true', 'false']).default('false'),
   /** SEO-01: false until launch → robots.txt disallows everything and the sitemap is empty. */
   SEO_INDEXING: bool.default(false),
   /**
@@ -383,6 +388,9 @@ export const envSchema = z.object({
   for (const problem of privateStorageProblems(env)) ctx.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
   for (const key of ['PARTNER_PUBLIC_URL', 'ADMIN_PUBLIC_URL'] as const) {
     if (env.NODE_ENV === 'production' && env[key]?.startsWith('http:')) ctx.addIssue({ code: 'custom', path: [key], message: 'must use https in production' });
+  }
+  if (env.NODE_ENV === 'production' && env.PAYMENTS_ENABLED === 'true') {
+    ctx.addIssue({ code: 'custom', path: ['PAYMENTS_ENABLED'], message: 'must stay false in production until a checkout exists' });
   }
   if (env.NODE_ENV === 'production' && !env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY'], message: 'is required in production (>= 32 characters, kept for as long as consent evidence is kept)' });

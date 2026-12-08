@@ -10,10 +10,11 @@ import { cn } from '../lib/cn';
 function featureLines(p: PlanDefinition, t: (k: string, o?: Record<string, unknown>) => string) {
   const q = (n: number | null) => (n === null ? t('plans.unlimited') : String(n));
   return [
-    { ok: true, text: t('plans.f.rooms', { rooms: q(p.roomQuota), designs: q(p.designQuota) }) },
+    // S6: the design quota is a hidden limit equal to the room quota (one design per room); AI comes with the credits.
+    { ok: true, text: t('plans.f.rooms', { rooms: q(p.roomQuota), designs: q(p.roomQuota) }) },
     { ok: true, text: t('plans.f.configurator') },
     { ok: p.captureEnabled, text: t('plans.f.capture') },
-    { ok: p.aiEnabled, text: t('plans.f.ai') },
+    { ok: p.monthlyCredits > 0, text: t('plans.f.ai') },
     { ok: true, text: t('plans.f.placements', { n: q(p.placementQuota) }) },
   ];
 }
@@ -52,7 +53,7 @@ export function PlansPage() {
           const hero = p.code === highlighted;
           return (
             <div
-              key={p.id}
+              key={p.code}
               className={cn(
                 'flex flex-col rounded-xl border bg-ink-50 p-4',
                 hero ? 'border-emerald-500' : 'border-ink-200',

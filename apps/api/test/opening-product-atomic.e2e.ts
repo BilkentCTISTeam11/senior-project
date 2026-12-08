@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyScene, type SceneDocument } from '@keyif/scene-schema';
 import { RoomsService } from '../src/rooms/rooms.service';
-import { bearer, createTestApp, registerUser, registerVendor, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, registerVendor, type TestApp, assignPlan } from './helpers/app';
 
 /** CV2-16d0c: `POST /designs/:id/opening-product` applies the opening patch, the fan-out and the product in one transaction. */
 describe('atomic opening product pick (CV2-16d0c)', () => {
@@ -55,7 +55,7 @@ describe('atomic opening product pick (CV2-16d0c)', () => {
     t = await createTestApp();
     const user = await registerUser(t);
     token = user.accessToken;
-    await t.http().post('/api/v1/users/me/plan').set(bearer(token)).send({ planCode: 'user_plus_monthly' }).expect(201);
+    await assignPlan(t, token, 'user_plus_monthly');
     userId = (await t.prisma.user.findUniqueOrThrow({ where: { email: user.email } })).id;
     const vendor = await registerVendor(t);
     const vendorProfile = await t.prisma.vendorProfile.findFirstOrThrow({ where: { user: { email: vendor.email } } });

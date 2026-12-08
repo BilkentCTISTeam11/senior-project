@@ -65,9 +65,7 @@ export class VendorMeController {
   @VendorScoped({ access: 'draft', ownerOnly: true })
   @Post('plan')
   @StepUp('vendor.plan')
-  @ApiOperation({
-    summary: 'Switch vendor plan — entitlements change directly, no payment (FR-SUB-02, CON-02); 403 PLAN_CHANGE_NOT_ALLOWED for the panel demo store',
-  })
+  @ApiOperation({ summary: 'Switch vendor plan; paid plans answer PLAN_ADMIN_ONLY while payments are off; the panel demo store answers PLAN_CHANGE_NOT_ALLOWED' })
   switchPlan(@VendorId() vendorId: string, @Body() dto: SwitchVendorPlanDto) {
     return this.entitlements.switchVendorPlan(vendorId, dto.planCode);
   }

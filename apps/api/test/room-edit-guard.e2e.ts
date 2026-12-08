@@ -1,12 +1,12 @@
 import type { CaptureReport } from '@keyif/scene-engine';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 let app: TestApp;
 let token: string;
 beforeAll(async () => {
   app = await createTestApp();
   token = (await registerUser(app)).accessToken;
-  await app.http().post('/api/v1/users/me/plan').set(bearer(token)).send({ planCode: 'user_plus_monthly' }).expect(201);
+  await assignPlan(app, token, 'user_plus_monthly');
 });
 afterAll(async () => {
   await app.close();

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { HOME_BOXES_MAX } from '@keyif/scene-engine';
 import { type Prisma } from '../src/generated/prisma/client';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 
 /** P3-3e-3 S2 (docs/tasks/mobile/P3-3e3-furniture-boxes.md §2): GET /homes/:id/contents. Run only with the isolated e2e wrapper. */
 describe('GET /homes/:id/contents', () => {
@@ -13,7 +13,7 @@ describe('GET /homes/:id/contents', () => {
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
   async function premium(): Promise<User> {
     const u = await registerUser(t);
-    await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
+    await assignPlan(t, u.accessToken, 'user_plus_monthly');
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
     users.push(row.id);
     return { ...u, id: row.id };

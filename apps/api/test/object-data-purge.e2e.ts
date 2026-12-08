@@ -6,7 +6,7 @@ import { ObjectCropsService } from '../src/capture/object-crops.service';
 import { PrivateStorageService } from '../src/storage/private-storage.service';
 import { StorageService } from '../src/storage/storage.service';
 import { assertE2eTarget } from './helpers/e2e-guard';
-import { adminToken, bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { adminToken, bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 import { grantConsents } from './helpers/consents';
 
 vi.hoisted(() => {
@@ -40,7 +40,7 @@ describe('object data purge (crops + generated models)', () => {
     const u = await registerUser(t);
     const row = await t.prisma.user.update({ where: { email: u.email }, data: { features: ['ROOM_DETECTOR'] } });
     users.push(row.id);
-    await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
+    await assignPlan(t, u.accessToken, 'user_plus_monthly');
     await grantConsents(t, u.accessToken); // M9-3b: DETECTOR, OBJECT_PHOTOS, OBJECT_PHOTOS_GEN
     const rooms: { id: string; objectRef: string }[] = [];
     for (let i = 0; i < roomCount; i++) {

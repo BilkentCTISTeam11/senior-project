@@ -53,6 +53,10 @@
     "FAMILY_CONSTRAINT": "This change would break the rules of the option set this product belongs to. Reload and try again.",
     "QUOTA_EXCEEDED": "Your plan quota is used up. Upgrade your plan to continue.",
     "FEATURE_NOT_IN_PLAN": "This feature is available on paid plans.",
+    "CREDITS_EXHAUSTED": "Your credits for this month have run out. Compare plans to continue.",
+    "MODE_NOT_IN_PLAN": "This mode is available on paid plans.",
+    "MODE_UNAVAILABLE": "This mode is not available for this job yet.",
+    "PLAN_ADMIN_ONLY": "Paid plans are set up by the Renoda team for now; payments are not open yet.",
     "ASSET_IN_REVIEW": "The 3D model is in admin review; the listing stays a draft until it is approved.",
     "ASSET_NOT_VALIDATED": "The 3D model has not been validated yet.",
     "ASSET_NOT_EDITABLE": "The recess depth of this version can no longer be edited.",
@@ -2381,8 +2385,11 @@
         "aiMonthlyCostCapCents": "AI cost cap / month (US cents)",
         "chatEnabled": "Chat enabled",
         "chatTiers": "Chat tiers",
-        "chatMonthlyCredits": "Chat credits / month",
-        "chatDailyMessages": "Chat messages / day"
+        "chatDailyMessages": "Chat messages / day",
+        "monthlyCredits": "Credits / month",
+        "modes": "AI modes",
+        "placementTotalQuota": "Placements in total",
+        "scanCreditsMonthly": "Scan credits / month"
       },
       "on": "On",
       "off": "Off",
@@ -2419,7 +2426,9 @@
         "visualSearch_one": "{{count}} vendor over the new visual search limit this month",
         "visualSearch_other": "{{count}} vendors over the new visual search limit this month",
         "rooms_one": "{{count}} customer over the new home or single room limit",
-        "rooms_other": "{{count}} customers over the new home or single room limit"
+        "rooms_other": "{{count}} customers over the new home or single room limit",
+        "credits_one": "{{count}} customer has already used the new monthly credits this month (no credits left)",
+        "credits_other": "{{count}} customers have already used the new monthly credits this month (no credits left)"
       },
       "note": "Release note",
       "notePlaceholder": "Write why it changes (added to the activity log)…",
@@ -2434,7 +2443,15 @@
         "fast": "Fast",
         "balanced": "Balanced",
         "strong": "Strong"
-      }
+      },
+      "modes": {
+        "fast": "Fast",
+        "auto": "Auto",
+        "balanced": "Balanced",
+        "strong": "Strong"
+      },
+      "usd": "USD {{price}}",
+      "modesNeedAuto": "Auto must stay on (requests without a mode use it)."
     },
     "costs": {
       "title": "Costs & Infrastructure",
@@ -5157,6 +5174,9 @@
         "AI_PROPOSAL_INVALID": "Something went wrong. Try again later.",
         "PAYLOAD_TOO_LARGE": "The request is too large. Remove some items and retry.",
         "FEATURE_NOT_IN_PLAN": "Renoda AI is not in your plan.",
+        "CREDITS_EXHAUSTED": "Your Renoda AI credits for this month have run out.",
+        "MODE_NOT_IN_PLAN": "This mode is not in your plan.",
+        "MODE_UNAVAILABLE": "This mode is not available for room proposals yet.",
         "NOT_FOUND": "Design not found.",
         "VERSION_CONFLICT": "This design was changed elsewhere.",
         "VERSION_CONFLICT_REFRESH": "The design changed; request the proposal again with the current design.",
@@ -10280,7 +10300,8 @@
     },
     "errors": {
       "CHAT_UPGRADE_REQUIRED": "Upgrade your plan to use this mode.",
-      "CHAT_CREDITS_EXHAUSTED": "Your monthly chat credits have run out.",
+      "CREDITS_EXHAUSTED": "Your credits for this month have run out.",
+      "CHAT_TURN_LIMIT": "The answer was cut because it got too long. Try a shorter question or split it into parts.",
       "CHAT_DAILY_LIMIT": "You have reached your daily message limit. Try again tomorrow.",
       "CHAT_TOO_LONG": "This conversation is getting long. Start a new chat.",
       "AI_NOT_CONFIGURED": "Renoda AI is currently unavailable.",

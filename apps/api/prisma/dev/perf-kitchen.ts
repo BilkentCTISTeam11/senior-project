@@ -22,6 +22,7 @@ import { validateEnv, type Env } from '../../src/config/env.schema';
 import { ConfigLinesService } from '../../src/config-lines/config-lines.service';
 import { stableJson } from '../../src/config-lines/seed/line-seed';
 import { EntitlementsService } from '../../src/entitlements/entitlements.service';
+import { CreditsService } from '../../src/billing/credits.service';
 import { type Prisma } from '../../src/generated/prisma/client';
 import { HomesService } from '../../src/homes/homes.service';
 import { PrismaService } from '../../src/prisma/prisma.service';
@@ -362,7 +363,7 @@ export function devKitchenServices(env: NodeJS.ProcessEnv = process.env) {
   const values: Env = validateEnv({ ...env, CUSTOM_FURNITURE_ENABLED: 'true' });
   const config = new AppConfigService({ get: (key: keyof Env) => values[key] } as unknown as ConstructorParameters<typeof AppConfigService>[0]);
   const prisma = new PrismaService(config);
-  const entitlements = new EntitlementsService(prisma);
+  const entitlements = new EntitlementsService(prisma, new CreditsService(prisma));
   // Task 61-H (merge): the room service checks the room's designs through the designs service.
   const homes = new HomesService(prisma);
   const designs = new DesignsService(prisma, entitlements, config, new EmptyModularCatalogProvider(), homes);

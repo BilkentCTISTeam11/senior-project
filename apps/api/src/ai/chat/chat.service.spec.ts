@@ -22,8 +22,11 @@ function setup(history: { role: string; content: unknown }[] = []) {
     aiChatMessage: { findMany: vi.fn(async (args?: { orderBy?: { createdAt?: string }[] }) => (args?.orderBy?.[0]?.createdAt === 'desc' ? [...history].reverse() : history)), create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { saved.push(data); return { id: `m${saved.length}` }; }) },
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(db)),
   };
-  const status: ChatStatus = { currentPlan: { id: 'p', code: 'free', name: 'Free' }, enabled: true, tiers: ['fast', 'balanced'], creditsUsed: 1, creditsLeft: 299, dailyLeft: 29, monthlyCostCapMicroUsd: 10000000n, remainingMicroUsd: 299000n };
-  const credits = { assertTurn: vi.fn().mockResolvedValue(status), status: vi.fn().mockResolvedValue(status) };
+  const status: ChatStatus = { currentPlan: { id: 'p', code: 'free', name: 'Free' }, customer: true, enabled: true, tiers: ['fast', 'balanced'], modes: ['fast', 'auto'], creditsUsed: 1, creditsLeft: 19, dailyLeft: 29, monthlyCostCapMicroUsd: 10000000n };
+  const credits = {
+    assertTurn: vi.fn().mockResolvedValue(status), status: vi.fn().mockResolvedValue(status), charge: vi.fn().mockResolvedValue(undefined),
+    turnBudgetMicroUsd: vi.fn().mockResolvedValue(299000n), refundUnbilled: vi.fn().mockResolvedValue(true),
+  };
   const router = { choose: vi.fn().mockResolvedValue({ tier: 'fast', model: 'claude-haiku-5-5', reason: 'score_simple' }) };
   const tools = { assertDesignOwner: vi.fn().mockResolvedValue(undefined), definitionsFor: vi.fn().mockReturnValue([{ name: 'search_products' }, { name: 'propose_placement' }]), definitions: [{ name: 'search_products' }], execute: vi.fn().mockResolvedValue({ content: untrustedData({ items: [card] }), products: [card] }) };
   const ai = { streamChat: vi.fn<(request: AiChatRequest) => Promise<AiChatResult>>().mockResolvedValue(result()) };
@@ -208,11 +211,12 @@ describe('chat agent loop', () => {
     expect(h.events.some((e) => e.event === 'done' || e.event === 'error')).toBe(false);
     expect(h.lease.release).toHaveBeenCalledOnce();
   });
-  it.each(['CHAT_CREDITS_EXHAUSTED', 'CHAT_DAILY_LIMIT', 'AI_NOT_CONFIGURED'])('rejects %s before routing or model calls', async (code) => {
+  it.each(['CREDITS_EXHAUSTED', 'MODE_NOT_IN_PLAN', 'CHAT_DAILY_LIMIT', 'AI_NOT_CONFIGURED'])('rejects %s before routing, model calls or a charge', async (code) => {
     const h = setup();
     if (code === 'AI_NOT_CONFIGURED') h.config.ai.key = ''; else h.credits.assertTurn.mockRejectedValue(new ChatError(code));
     await h.send(); expect(h.events).toEqual([{ event: 'error', data: { code } }]);
     expect(h.router.choose).not.toHaveBeenCalled(); expect(h.ai.streamChat).not.toHaveBeenCalled();
+    expect(h.credits.charge).not.toHaveBeenCalled(); expect(h.credits.refundUnbilled).not.toHaveBeenCalled();
   });
   it('deletes only an owned conversation under the user lease', async () => {
     const h = setup(); await h.service.remove('u', 'c');
@@ -261,10 +265,11 @@ it('keeps total chat output within 4000 tokens across tool rounds', async () => 
   expect(h.ai.streamChat.mock.calls[0]![0].maxTokens).toBe(4000);
   expect(h.ai.streamChat.mock.calls[1]![0].maxTokens).toBe(1000);
 });
-it('distinguishes credit exhaustion and the existing per-user budget cap without sending model requests', async () => {
+it('distinguishes the turn cost ceiling and the existing per-user budget cap without sending model requests', async () => {
   const h = setup(); h.ai.streamChat.mockRejectedValueOnce(new AiChatCreditsError());
   await h.send();
-  expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: 'CHAT_CREDITS_EXHAUSTED' } });
+  // S6 review: the client's refusal against the turn budget is the turn ceiling (no credits upsell).
+  expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: 'CHAT_TURN_LIMIT' } });
   const monthly = setup(); monthly.limits.assertUserMonthlyBudget.mockRejectedValueOnce(new AiHttpException(429, 'AI_USER_BUDGET_EXCEEDED', 'budget'));
   await monthly.send(); expect(monthly.ai.streamChat).not.toHaveBeenCalled();
   expect(monthly.events.at(-1)).toEqual({ event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } });
@@ -332,10 +337,13 @@ describe('P3 delegate and strong orchestration', () => {
   it('keeps one operation, user lease and abort signal when delegating without streaming worker prose', async () => {
     const h = balanced(); h.ai.streamChat.mockResolvedValueOnce(result([call('w', 'delegate', { task: 'Shortlist', productIds: [card.id] })], 'tool_use'));
     await h.send();
-    expect(h.delegate.execute).toHaveBeenCalledWith({ task: 'Shortlist', productIds: [card.id] }, { userId: 'u', operationId: h.ai.streamChat.mock.calls[0]![0].operationId, lease: h.lease, signal: h.abort.signal });
+    expect(h.delegate.execute).toHaveBeenCalledWith({ task: 'Shortlist', productIds: [card.id] }, { userId: 'u', operationId: h.ai.streamChat.mock.calls[0]![0].operationId, lease: h.lease, signal: h.abort.signal, mode: 'auto' });
     expect(h.tools.execute).not.toHaveBeenCalled();
     expect(h.events.filter((e) => e.event === 'delta').map((e) => e.data)).not.toContainEqual(expect.objectContaining({ text: expect.stringContaining('Worker private output') }));
-    expect(h.credits.status).toHaveBeenCalledTimes(3); // parent before, parent after worker, final usage
+    // S6: the delegate is included in the turn's one charge; each parent round re-reads only the cost budget.
+    expect(h.credits.charge).toHaveBeenCalledTimes(1);
+    expect(h.credits.turnBudgetMicroUsd).toHaveBeenCalledTimes(3); // router, parent before, parent after worker
+    expect(h.credits.status).toHaveBeenCalledTimes(1); // final usage only
   });
   it.each(['fast', 'anonymous'])('does not advertise or execute delegate in %s calls', async (kind) => {
     const h = setup(); h.ai.streamChat.mockResolvedValueOnce(result([call('w', 'delegate', {})], 'tool_use'));
@@ -358,8 +366,9 @@ describe('P3 delegate and strong orchestration', () => {
     expect(rejected?.content).toEqual([expect.objectContaining({ tool_use_id: 'three', is_error: true })]);
   });
   it.each([
-    [new ChatError('CHAT_CREDITS_EXHAUSTED'), 'CHAT_CREDITS_EXHAUSTED'],
-    [new AiChatCreditsError(), 'CHAT_CREDITS_EXHAUSTED'],
+    [new ChatError('CREDITS_EXHAUSTED'), 'CREDITS_EXHAUSTED'],
+    [new AiChatCreditsError(), 'CHAT_TURN_LIMIT'],
+    [new ChatError('CHAT_TURN_LIMIT'), 'CHAT_TURN_LIMIT'],
     [new AiError('AI_BUDGET_EXCEEDED'), 'AI_BUDGET_EXCEEDED'],
     [new AiHttpException(429, 'AI_USER_BUDGET_EXCEEDED', 'budget'), 'AI_BUDGET_EXCEEDED'],
   ])('propagates delegate cap failure without resuming or executing more tools: %s', async (error, code) => {
@@ -661,5 +670,77 @@ describe('AI-30 review fixes', () => {
   it('O7: anonymous visitors get the no-design-tools prompt', async () => {
     const h = setup(); await h.service.anonymous({ text: 'Hi' }, h.emit, h.abort.signal);
     expect(h.ai.streamChat.mock.calls[0]![0].system[0]!.text).toContain('Balanced mode');
+  });
+});
+
+describe('S6 §4.4 chat credits', () => {
+  it('charges the chosen mode once per user message, after the turn checks and before routing, under the lease', async () => {
+    const h = setup();
+    const order: string[] = [];
+    h.credits.assertTurn.mockImplementationOnce(async () => { order.push('assertTurn'); return h.credits.status(); });
+    h.credits.charge.mockImplementationOnce(async () => { order.push('charge'); });
+    h.router.choose.mockImplementationOnce(async () => { order.push('route'); return { tier: 'fast', model: 'claude-haiku-5-5', reason: 'score_simple' }; });
+    h.ai.streamChat.mockResolvedValueOnce(result([call()], 'tool_use'));
+    await h.service.send('u', 'c', { text: 'Koltuk', mode: 'fast' }, h.emit, h.abort.signal);
+    expect(order).toEqual(['assertTurn', 'charge', 'route']);
+    expect(h.credits.charge).toHaveBeenCalledTimes(1);
+    const operationId = h.ai.streamChat.mock.calls[0]![0].operationId;
+    expect(h.credits.charge).toHaveBeenCalledWith('u', 'fast', operationId);
+    expect(h.credits.assertTurn).toHaveBeenCalledWith('u', 'fast');
+    expect(h.leases.acquire.mock.invocationCallOrder[0]).toBeLessThan(h.credits.charge.mock.invocationCallOrder[0]!);
+    expect(h.credits.refundUnbilled).not.toHaveBeenCalled();
+    expect(h.events.find((e) => e.event === 'usage')?.data).toEqual({ creditsUsed: 1, creditsLeft: 19, dailyLeft: 29 });
+  });
+  it('defaults to auto and passes the turn budget, not the credits, as every call\'s cost ceiling', async () => {
+    const h = setup(); h.credits.turnBudgetMicroUsd.mockResolvedValue(123n);
+    await h.send();
+    expect(h.credits.charge).toHaveBeenCalledWith('u', 'auto', expect.stringMatching(/^chat-/));
+    expect(h.router.choose).toHaveBeenCalledWith(expect.objectContaining({ maxCostMicroUsd: 123n, mode: 'auto' }));
+    expect(h.ai.streamChat.mock.calls[0]![0].maxCostMicroUsd).toBe(123n);
+    expect(h.credits.turnBudgetMicroUsd).toHaveBeenCalledWith('auto', expect.stringMatching(/^chat-/));
+  });
+  it('does not end a paid turn because the pool reached zero: a later round checks only the cost budget', async () => {
+    const h = setup();
+    h.credits.status.mockResolvedValue({ ...(await h.credits.status()), creditsLeft: 0 });
+    h.ai.streamChat.mockResolvedValueOnce(result([call()], 'tool_use'));
+    await h.send();
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(2); expect(h.events.at(-1)?.event).toBe('done');
+  });
+  it('a used-up turn ceiling stops the next round with CHAT_TURN_LIMIT (no upsell) and no provider call', async () => {
+    const h = setup(); h.credits.turnBudgetMicroUsd.mockResolvedValueOnce(299000n).mockRejectedValueOnce(new ChatError('CHAT_TURN_LIMIT'));
+    await h.send();
+    expect(h.ai.streamChat).not.toHaveBeenCalled();
+    expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: 'CHAT_TURN_LIMIT' } });
+  });
+  it('the monthly cost cap is checked before the charge: an exhausted cap answers AI_BUDGET_EXCEEDED and never charges', async () => {
+    const h = setup(); h.limits.assertUserMonthlyBudget.mockRejectedValueOnce(new AiHttpException(429, 'AI_USER_BUDGET_EXCEEDED', 'budget'));
+    await h.send();
+    expect(h.credits.charge).not.toHaveBeenCalled(); expect(h.router.choose).not.toHaveBeenCalled(); expect(h.credits.refundUnbilled).not.toHaveBeenCalled();
+    expect(h.events).toEqual([{ event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } }]);
+  });
+  it('a router failure on the monthly cap (provider-side budget) also answers AI_BUDGET_EXCEEDED', async () => {
+    const h = setup(); h.router.choose.mockRejectedValueOnce(new AiHttpException(429, 'AI_USER_BUDGET_EXCEEDED', 'budget'));
+    await h.send();
+    expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } });
+  });
+  it('asks for a refund (unbilled only) when the turn fails on the server after the charge', async () => {
+    const h = setup(); h.router.choose.mockRejectedValueOnce(new AiError('AI_UNAVAILABLE'));
+    await h.send();
+    const operationId = h.credits.charge.mock.calls[0]![2];
+    expect(h.credits.refundUnbilled).toHaveBeenCalledWith('u', operationId);
+    expect(h.events.at(-1)?.event).toBe('error');
+  });
+  it('never refunds a client abort', async () => {
+    const h = setup(); h.ai.streamChat.mockImplementationOnce(async () => { h.abort.abort(); throw new AiError('AI_ABORTED'); });
+    await h.send();
+    expect(h.credits.charge).toHaveBeenCalledTimes(1);
+    expect(h.credits.refundUnbilled).not.toHaveBeenCalled();
+  });
+  it('a failed charge (exhausted under the lease) stops before the message is stored or routed', async () => {
+    const h = setup(); h.credits.charge.mockRejectedValueOnce(new ChatError('CREDITS_EXHAUSTED', { needed: 1, total: 0 }));
+    await h.send();
+    expect(h.saved).toHaveLength(0); expect(h.router.choose).not.toHaveBeenCalled();
+    expect(h.credits.refundUnbilled).not.toHaveBeenCalled();
+    expect(h.events).toEqual([{ event: 'error', data: { code: 'CREDITS_EXHAUSTED', needed: 1, total: 0 } }]);
   });
 });

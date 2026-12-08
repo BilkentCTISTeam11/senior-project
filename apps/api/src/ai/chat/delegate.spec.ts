@@ -45,10 +45,9 @@ function setup() {
     enabled: true,
     tiers: ['fast', 'balanced'],
     currentPlan: { id: 'p', code: 'free', name: 'Free' },
-    remainingMicroUsd: 300000n,
     monthlyCostCapMicroUsd: 1000000n,
   };
-  const credits = { status: vi.fn().mockResolvedValue(status) };
+  const credits = { status: vi.fn().mockResolvedValue(status), turnBudgetMicroUsd: vi.fn().mockResolvedValue(300000n) };
   const limits = { assertUserMonthlyBudget: vi.fn().mockResolvedValue(undefined) };
   const config = { chat: { fast: 'claude-haiku-5-5' } };
   type Args = ConstructorParameters<typeof ChatDelegate>;
@@ -130,10 +129,11 @@ describe('bounded catalogue delegation', () => {
       const h = setup();
       if (kind === 'disabled') h.status.enabled = false;
       if (kind === 'fast-only') h.status.tiers = ['fast'];
-      if (kind === 'credits') h.status.remainingMicroUsd = 0n;
+      // S6: the turn is paid already; only its cost budget (turn ceiling / monthly cap) can stop the worker.
+      if (kind === 'credits') h.credits.turnBudgetMicroUsd.mockRejectedValue(new ChatError('CHAT_TURN_LIMIT'));
       if (kind === 'budget')
         h.limits.assertUserMonthlyBudget.mockRejectedValue(new ChatError('AI_BUDGET_EXCEEDED'));
-      await expect(h.run()).rejects.toBeInstanceOf(ChatError);
+      await expect(h.run()).rejects.toHaveProperty('code');
       expect(h.ai.streamChat).not.toHaveBeenCalled();
     },
   );
