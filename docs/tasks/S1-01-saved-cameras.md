@@ -35,7 +35,8 @@ render build are S1-02…04.
 | Version / dirty / undo | a camera save is a scene edit: marks dirty, autosave bumps `vN`, undoable | no version bump, no undo |
 | DB | none | migration (additive column or table), live DB change on deploy |
 
-Mobile (`apps/mobile`) does not write scenes (only home-design membership), so the only "older client" is a stale web
+Mobile (`apps/mobile`) does not write scenes: it creates, renames and duplicates designs and edits home-design membership,
+none of which carries a scene or runs the capability check (only design save/check and home-design apply do), so the only "older client" is a stale web
 bundle; with the capability it opens such a design read-only (`missingSceneCapabilities`, `editor.api.ts:352`) instead of
 stripping it. Further A costs (none decisive): every camera save bumps `vN` and can meet a VERSION_CONFLICT from another
 tab; the scene feeds the AI input hash (`ai/propose/input-hash.ts:21`), so a camera save changes it; cameras show in
@@ -172,8 +173,9 @@ No migration (option A). No push/PR/deploy.
 
 - Reviews: architect review 1 (B1-B3 folded into §4/§5/§7); code review 1: no blocker; fixed — the default Playwright config
   ignores the new spec, kitchen run-drag swaps keep the current cameras (`withCurrentCameras`, now in `savedCameraSource.ts`),
-  any non-restore flight ends the widened restore limits, an inspect fly-back restores them, the late-retry restore guards
-  the mode effect's retry. Not changed (suggestion 4): the first user move after a restore drops the widened limits at once,
+  any non-restore flight ends the widened restore limits (no test reaches the one path this adds, the interior framer's own
+  flight; a reset frame already cleared them), an inspect fly-back restores them (tested: fails without the fix), the
+  late-retry restore guards the mode effect's retry. Not changed (suggestion 4): the first user move after a restore drops the widened limits at once,
   so a pose saved farther than the mode allows snaps to the mode limit on that move (spec §5 behaviour).
 - Web flag-off rule: rename is refused with the flag off (the API refuses a changed camera); delete is allowed.
 - `pnpm lint`, `pnpm typecheck`: exit 0. scene-schema 537/537. Web `vitest src/editor src/i18n`: 4981 passed, 3 skipped.

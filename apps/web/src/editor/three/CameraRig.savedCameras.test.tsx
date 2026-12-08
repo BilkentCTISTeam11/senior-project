@@ -230,7 +230,7 @@ describe('restore: during inspect', () => {
     expectAt(far);
   });
 
-  it('review 3: another flight (a reset frame) ends the widened limits of a restored pose', () => {
+  it('a reset frame after a restore brings back the mode limits', () => {
     reduceMotion(false);
     const far = saved('far-orbit', 'ORBIT', at([2.5, 0.9, 2], 40, 60));
     mount();
