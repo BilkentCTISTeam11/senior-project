@@ -187,3 +187,18 @@ No migration (option A). No push/PR/deploy.
   both → DOLLHOUSE → restore (C): C equals A byte for byte (canvas pixels, chrome hidden); phone (Pixel 7) save/restore via
   the menu, the menu stays on screen. 2 passed. The dev box sometimes fails module loads with `net::ERR_NETWORK_CHANGED`; the
   spec reloads up to three times.
+- Follow-up checks (2026-12-08, after commit): API e2e `modular-guard` + `custom-furniture-guard` against `keyif_s1_e2e`
+  (migrated and seeded) 28/28. The 6 AI spec failures also fail on the base `0f1eebb4d` (pre-existing). Root `pnpm test`
+  stopped on a scene-engine timing test (64 wardrobes 18-21 s vs a 15 s budget, a loaded shared box); worker 1785/1785 and
+  the failing mobile file 55/55 when rerun. Inspect and touch e2e: Chromium projects pass (one pinch case passed on rerun);
+  WebKit is not installed on this box.
+- Real stack (API 3201 with `SAVED_CAMERAS_ENABLED=true`, web 5301, `keyif_s1`): save "H1" → saved v2 → `scene.cameras` in
+  Postgres → reload → listed → move → restore: probe equals the stored pose (Δ 0; an in-room pose at the polar limit Δ 0;
+  restore from the plan view switches to ORBIT and lands exactly). Flag off: save item hidden, H1 still restores, delete
+  autosaved (v3, key gone); a PUT adding a camera with the browser's capability header → 422 FEATURE_DISABLED, without
+  `saved-cameras-v1` → 409 SCENE_CAPABILITY_REQUIRED.
+- Shot reachability (real mouse input, ORBIT): camera (0.57, 1.10, 2.05), 0.57 m from a wall, looking across 5.2 m, target
+  2.03 m ahead; limits met: polar ≤ 88° (always 2° down), min distance 1.2 m, target within the room box ± 1.5 m. Enough for
+  H1/H5; the walkthrough stays out (D3).
+- UI polish found (to do after S1-02 merges, same file): the row "…" menu wraps "Yeniden adlandır" beside a loose "Sil"; the
+  saved list (`max-h-40`) shows 3 of 5 with no scroll cue; the default name reuses the first free "Kamera N".
