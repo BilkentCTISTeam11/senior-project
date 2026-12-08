@@ -4,7 +4,7 @@
  * frameloop 'never', `advance` runs the real fade loops) and hands back the three `Scene`. IMPORT THIS FILE FIRST in a test: its `vi.mock`s
  * (drei, device, proxy texture, i18n, proxy templates) are registered when it evaluates, before the editor modules load.
  *
- * Real: RoomShell (walls, floor, ceiling, openings, door arc, outlines, shadow stand-ins, the real fade frame loop), PlacedItemMesh items
+ * Real: RoomShell (walls, floor, ceiling, openings, door arc, outlines, the real fade frame loop), PlacedItemMesh items
  * (plain, fixture, metal GLB, a wall item that fades, a placeholder box), CapturedObjectsMesh, SunHandle, RoomMeasurements, ItemMeasurement,
  * SpacingLines, selection ring / outline / height handle.
  * Stand-ins: drei `Line` / `Edges` / `Html` are forwarded to a plain three `Line` / `LineSegments` / `Group` carrying the same props

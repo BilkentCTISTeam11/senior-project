@@ -5,6 +5,7 @@ import type { EditorProduct } from '../../editor/editor.api';
 import { useEditorStore } from '../../editor/editor.store';
 import { product } from '../../editor/recessTestKit';
 import { RenderBridge } from '../../editor/render/RenderBridge';
+import { DISPLAY_GL, DISPLAY_SHADOWS } from '../../editor/three/displayRig';
 import { RenderHost, RenderWalkButton } from '../../editor/render/RenderEntry';
 import { useRenderUi } from '../../editor/render/renderUi.store';
 import { fixtureProps } from '../../editor/three/fixtureLights';
@@ -134,7 +135,8 @@ export function RenderHarnessPage() {
     <div className="fixed inset-0 bg-ink-100" data-testid="render-harness">
       <Canvas
         frameloop={loopPaused ? 'never' : 'always'}
-        shadows
+        shadows={DISPLAY_SHADOWS}
+        gl={DISPLAY_GL}
         dpr={[1, 1.75]}
         camera={{ fov: 60, position: outside ? [9, 5, 10] : [2.5, 1.5, 3.7], near: 0.05, far: 200 }}
         onCreated={({ camera }) => camera.lookAt(2.5, outside ? 0.5 : 1.1, outside ? 2 : 0)}

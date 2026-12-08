@@ -1,10 +1,11 @@
 import { useThree } from '@react-three/fiber';
-import { type ExteriorMode, INTERIOR_BASE_DAY, interiorBaseIntensity, resolveExterior } from '@keyif/scene-engine';
+import { type ExteriorMode, resolveExterior } from '@keyif/scene-engine';
 import { useLayoutEffect } from 'react';
 import { CanvasTexture, Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshStandardMaterial, RGBAFormat, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
 import { CABINET_FINISH_LOOKS, cabinetFinishOf, type CabinetMaterialDef, type CabinetLook } from '../materials';
 import { useEditorStore } from '../editor.store';
 import { editorEnvironment } from './editorEnvironment';
+import { displayBase } from './displayRig';
 import { applyGlassFresnel } from './glassMaterial';
 import { applyEdgeBand } from './edgeBand';
 import { grainLine, rgba, rng, shade } from './surfaceTextures';
@@ -300,7 +301,8 @@ const ALBEDO_ENV_CUT_NIGHT = 0.6;
  * By day only a mild albedo cut applies, so the 09r-1 look stays close. Pure; `baseStrength` is the finish class's day strength.
  */
 export function cabinetEnvStrength(baseStrength: number, luminance: number, mode: ExteriorMode): number {
-  const ratio = interiorBaseIntensity(mode) / INTERIOR_BASE_DAY;
+  // S1-03a: the display rig's base as a share of the day's (1 by day, 0.5 at night).
+  const ratio = displayBase(mode);
   const night = mode === 'MOON';
   const lightFactor = ratio * ratio;
   const cut = night ? ALBEDO_ENV_CUT_NIGHT : ALBEDO_ENV_CUT_DAY;

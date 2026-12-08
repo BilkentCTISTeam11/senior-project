@@ -24,7 +24,8 @@ describe('LV-8i: the live scene lint', () => {
     const violations = renderSceneLint(live.scene);
     expect(violations).toEqual([]);
     // The mount really has the editor-only objects the lint has to excuse (otherwise "clean" proves nothing).
-    expect(named(live.scene, (n) => n === 'shell-shadow-caster').length).toBeGreaterThan(10);
+    // S1-03a: the shell's shadow stand-ins are gone (the display rig's key is shadowed by products only).
+    expect(named(live.scene, (n) => n === 'shell-shadow-caster')).toEqual([]);
     expect(named(live.scene, (n) => n.startsWith('wall-outline-') || n.startsWith('opening-outline-')).length).toBeGreaterThan(0);
     expect(named(live.scene, (n) => n === 'door-arc-door-1')).toHaveLength(1);
     const types = new Set<string>();

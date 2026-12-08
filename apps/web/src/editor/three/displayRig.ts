@@ -1,0 +1,106 @@
+import {
+  type DeviceTier,
+  type ExteriorMode,
+  type ResolvedExterior,
+  sunVector,
+} from '@keyif/scene-engine';
+import { NeutralToneMapping, PCFShadowMap } from 'three';
+
+/**
+ * S1-03a (Işık-1): the live editor's display rig. Lights exist for legibility, not realism (owner decision; real light comes from
+ * the bake later): a white room reads white whether or not it has a window, and every product stands out from what is behind it.
+ * Replaces task 57-A's dark "daylight only through the openings" base (0.15 ambient, a sealed room's walls ≈ 43/255).
+ *
+ * Irradiance budget, three r186 (physically based lights; `useLegacyLights` is gone):
+ * - Lambert: outgoing radiance L = albedo · E / π for the ambient, the hemisphere and the directional key alike
+ *   (`BRDF_Lambert = diffuse · RECIPROCAL_PI`; ambient irradiance = colour · intensity; hemisphere irradiance =
+ *   mix(ground, sky, 0.5·n·up + 0.5) · intensity; directional = colour · intensity · max(n·l, 0)). The physical material also
+ *   gives a few percent of the indirect diffuse to its specular lobe (`RE_IndirectDiffuse_Physical`), so the formula is an upper
+ *   bound; the Playwright probe measured it (see the spec's validation section).
+ * - NeutralToneMapping, exposure 1: subtracts a 0.04 toe once the darkest channel is ≥ 0.08, and is the identity below 0.76 after
+ *   that; walls stay in the linear part, so sRGB(L − 0.04) is what the screen shows.
+ * - Wall paint `#f3f0ea`: linear luminance 0.873. Targets 175 / 200 / 225 / 255 ⇔ L ≈ 0.47 / 0.62 / 0.79 ⇔ E ≈ 1.7 / 2.2 / 2.85.
+ * - Colours are sRGB hex; three converts them to linear. Sky `#fffaf2` has linear luminance 0.960, ground `#e7e2db` 0.765, so the
+ *   ground is g = 0.797 of the sky (a stand-in for light bounced off the floor and walls, not the floor's own tone).
+ *
+ * Luminance-weighted irradiance (A ambient, H hemisphere, K key, s = 0.960 sky, gd = 0.765 ground):
+ * - wall (n·up = 0):     E = A + H·(s + gd)/2 + K·cos(el)·max(cos Δaz, 0) = 0.9 + 1.3·0.863 = 2.02 (+ up to 0.45·0.766 = 0.34 on
+ *                         the wall the key faces) ⇒ sRGB ≈ 189 unlit, ≈ 204 key-lit at the lowest clamped elevation.
+ * - ceiling (n·up = −1): E = A + H·gd = 0.9 + 1.3·0.765 = 1.89 ⇒ sRGB ≈ 184 (the key comes from above and never reaches it),
+ *                         ≈ 5 below the unlit walls and ≈ 20 below a fully key-lit one at 40°, ≈ 13 at the 55° default.
+ * - floor (n·up = 1):    E = A + H·s + K·sin(el).
+ * - spread between walls = the key term alone: K·cos(el) at 40° (the worst clamped elevation) with K ≤ KEY_MAX = 0.55 is 0.42,
+ *   ≈ 19/255 near 190 (≈ 40/255 per unit of E there); the default K = 0.45 gives ≈ 16.
+ * - night (MOON): the base halves (A + H = 1.1 ⇒ walls ≈ 133, ceiling ≈ 129); the key keeps following the moon's own intensity
+ *   (0.1 of the day's), so it adds ≈ 2/255. 03c tunes the night tint.
+ */
+export const DISPLAY_SKY_COLOR = '#fffaf2';
+export const DISPLAY_GROUND_COLOR = '#e7e2db';
+/** Day ambient and hemisphere intensities (A + H = 2.2: the "≈ 2.0" of the spec plus the few percent the specular lobe takes). */
+export const DISPLAY_AMBIENT_DAY = 0.9;
+export const DISPLAY_HEMISPHERE_DAY = 1.3;
+/** MOON: the base at this share of the day's (spec L4: about half). */
+export const DISPLAY_NIGHT_FACTOR = 0.5;
+
+/** The key light follows the sun handle's azimuth; its elevation is clamped so a low sun does not light one wall and shade the room. */
+export const KEY_ELEVATION_MIN = 40;
+export const KEY_ELEVATION_MAX = 60;
+/** Key intensity per unit of the user's exterior intensity (1 = the default day), capped so walls differ by at most 20/255. */
+export const KEY_PER_EXTERIOR = 0.45;
+export const KEY_MAX = 0.55;
+
+export const DISPLAY_TONE_MAPPING = NeutralToneMapping;
+export const DISPLAY_EXPOSURE = 1;
+/** The Canvas `shadows` prop: PCF (three r186 has dropped PCFSoft and warns), stable so R3F does not reconfigure. */
+export const DISPLAY_SHADOWS = { type: PCFShadowMap } as const;
+/** The Canvas `gl` props: neutral tone mapping at exposure 1 (R3F's default is ACES Filmic). */
+export const DISPLAY_GL = { toneMapping: DISPLAY_TONE_MAPPING, toneMappingExposure: DISPLAY_EXPOSURE } as const;
+
+export interface DisplayBase {
+  ambient: number;
+  hemisphere: number;
+}
+
+/** The base rig's intensities for the exterior mode. */
+export function displayBaseLights(mode: ExteriorMode): DisplayBase {
+  const f = mode === 'MOON' ? DISPLAY_NIGHT_FACTOR : 1;
+  return { ambient: DISPLAY_AMBIENT_DAY * f, hemisphere: DISPLAY_HEMISPHERE_DAY * f };
+}
+
+/**
+ * The base level of the mode as a share of the day's (1 by day, 0.5 at night): what the room environment on metals and cabinets
+ * follows (`editorMetalEnvIntensity`, `cabinetEnvStrength`), so a fixed bright environment does not glow in a darker room.
+ */
+export function displayBase(mode: ExteriorMode): number {
+  const of = (m: ExteriorMode) => {
+    const b = displayBaseLights(m);
+    return b.ambient + b.hemisphere;
+  };
+  return of(mode) / of('SUN');
+}
+
+/** The key's elevation: the sun handle's, clamped to 40…60°. */
+export function keyElevation(elevation: number): number {
+  return Math.min(KEY_ELEVATION_MAX, Math.max(KEY_ELEVATION_MIN, elevation));
+}
+
+/**
+ * The directional key: the exterior's azimuth and colour, the clamped elevation, and the user's exterior intensity times
+ * `KEY_PER_EXTERIOR`, capped at `KEY_MAX` (the default day 1 gives 0.45; the moon preset's 0.1 gives 0.045).
+ */
+export function keyLight(exterior: Pick<ResolvedExterior, 'azimuth' | 'elevation' | 'intensity' | 'color'>): {
+  direction: [number, number, number];
+  intensity: number;
+  color: string;
+} {
+  return {
+    direction: sunVector(exterior.azimuth, keyElevation(exterior.elevation)),
+    intensity: Math.min(KEY_MAX, Math.max(0, exterior.intensity) * KEY_PER_EXTERIOR),
+    color: exterior.color,
+  };
+}
+
+/** The key's one shadow map (products only cast into it): 2048 on desktop, 1024 on touch. */
+export function displayShadowMapSize(tier: DeviceTier): number {
+  return tier === 'desktop' ? 2048 : 1024;
+}

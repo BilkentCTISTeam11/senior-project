@@ -10,22 +10,13 @@ import {
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import {
   exteriorLight,
-  INTERIOR_BASE_COLOR,
   INTERIOR_SLOTS,
-  interiorBaseIntensity,
   lightBudget,
-  maxWindowFills,
   resolveExterior,
-  windowFillSlots,
   type resolveFixtureLights,
   roomBounds,
   SPOT_PENUMBRA,
   type DeviceTier,
-  type WindowFillLight,
-  windowFillLights,
-  designOf,
-  effectiveRoom,
-  withDesignedOpenings,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
@@ -37,16 +28,14 @@ import { flagMaterialsForUpdate } from './flagMaterials';
 import { type CookieMap, planCookieElements, planShadows } from './cookiePlan';
 import { ovalCookie, padCookie, washCookie } from './cookieTextures';
 import { useCookieSlots } from './useCookieSlots';
-import { useOpeningGlass } from './glazedOpenings';
-import { windowFillFacts } from './windowFillFacts';
 import { onLampShadowRefresh } from './lampShadows';
-import { SHADOW_ONLY_LAYER } from './shadowLayers';
-import { mergeFillLights, skylightFillLights } from './skylight/skylightFill';
-import { useSkylightStatus } from './skylight/skylightStatus';
-
-// Task 57-A: the window fills are RectAreaLights, whose shaders need the LTC lookup tables. Once, before
-// any of them renders.
-RectAreaLightUniformsLib.init();
+import {
+  DISPLAY_GROUND_COLOR,
+  DISPLAY_SKY_COLOR,
+  displayBaseLights,
+  displayShadowMapSize,
+  keyLight,
+} from './displayRig';
 
 export function Lights({
   room,
@@ -94,17 +83,11 @@ export function Lights({
   );
   return (
     <>
-      <ExteriorLight room={room} exterior={exterior} budget={budget} />
-      {/* Task 57-A: a low, neutral base in every camera mode instead of the old sky-white hemisphere,
-          which lit a sealed room as if it had no ceiling. Daylight comes in through the openings. */}
-      <ambientLight color={INTERIOR_BASE_COLOR} intensity={interiorBaseIntensity(exterior.mode)} />
-      <WindowFills
-        room={room}
-        scene={scene}
-        products={products}
-        exterior={exterior}
-        max={maxWindowFills(tier)}
-      />
+      {/* S1-03a: the display rig (`displayRig.ts`). A warm hemisphere + ambient base lights every room the same whether or not
+          it has windows (task 57-A's dark base and its window-fill area lights are retired), and one key light casts the
+          products' shadows. */}
+      <KeyLight room={room} exterior={exterior} budget={budget} tier={tier} />
+      <DisplayBase mode={exterior.mode} />
       <InteriorLights
         room={room}
         scene={scene}
@@ -180,94 +163,12 @@ function AreaLights({
   );
 }
 
-/**
- * Task 57-A: daylight entering through each window, glazed door and open passage, as an area light
- * just inside the opening facing into the room (`windowFillLights`). The slots mounted are the fills
- * needed rounded up to a bucket of 0, 2 or 4 (`windowFillSlots`), unused ones at intensity 0: a sealed
- * room pays for no area light, and adding a window only recompiles the lit materials' shaders when the
- * room crosses a bucket. RectAreaLights cast no shadow and only light Standard/Physical materials.
- *
- * A fitted door/window product counts only once its model has loaded (`useOpeningGlass`); until then,
- * or if it fails, the procedural fallback's finish style decides, as for RoomShell's sun stand-in.
- */
-function WindowFills({
-  room,
-  scene,
-  products,
-  exterior,
-  max,
-}: {
-  room: RoomDocument;
-  scene: SceneDocument;
-  products: Record<string, EditorProduct>;
-  exterior: ReturnType<typeof resolveExterior>;
-  max: number;
-}) {
-  const openDoors = useEditorStore((s) => s.openDoors);
-  const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
-  const ceilingExposure = useEditorStore((s) => s.ceilingExposure);
-  const skylightCutFailed = useSkylightStatus((s) => s.cutFailed);
-  const glass = useOpeningGlass();
-  const fills = useMemo(() => {
-    // LV-8f-4: windows and doors come from the EFFECTIVE room (a designed wall opening is a `dz:` entry), like the render's `renderDaylight`; the same
-    // room object without a layer, so live view and render never diverge and rooms without a designed opening are unchanged.
-    // Only its openings come from the effective room, so a design with other zones but no designed opening is byte-identical.
-    const eff = withDesignedOpenings(room, effectiveRoom(room, { designZones: scene.designZones }));
-    const facts = windowFillFacts(eff, scene, products, { glass, openDoors, draftOpeningId });
-    const windows = windowFillLights(eff, scene, exterior, {
-      max,
-      fittedOpeningIds: facts.fittedOpeningIds,
-      glazedOpenings: facts.glazedOpenings,
-      openGlazedOpenings: facts.openGlazedOpenings,
-      openDoors: facts.openDoors,
-      curtains: facts.curtains,
-      curtainRoles: facts.curtainRoles,
-    });
-    // LV-8g-2: a skylight's sky fill shares the window slots (a room without one gets its window fills back untouched).
-    // A covered ceiling (a room above) sees no sky, and a skylight whose slab cut failed lets nothing in.
-    if (ceilingExposure === 'COVERED' || skylightCutFailed || !scene.designZones?.some((z) => z.kind === 'CEILING_OPENING')) return windows;
-    const design = designOf(effectiveRoom(room, { designZones: scene.designZones }));
-    return mergeFillLights(windows, skylightFillLights(room, design, exterior, { max }), max);
-  }, [room, scene, products, exterior, max, openDoors, draftOpeningId, glass, ceilingExposure, skylightCutFailed]);
-  const slots = windowFillSlots(fills.length, max);
-  const park = useParkPosition(room);
-  return (
-    <>
-      {Array.from({ length: slots }, (_, slot) => (
-        <WindowFillSlot key={slot} fill={fills[slot]} park={park} />
-      ))}
-    </>
-  );
-}
-
 /** Where an unused light waits: the room's centre at half height. */
 function useParkPosition(room: RoomDocument): [number, number, number] {
   return useMemo(() => {
     const b = roomBounds(room);
     return [b.cx, b.height / 2, b.cz];
   }, [room]);
-}
-
-function WindowFillSlot({
-  fill,
-  park,
-}: {
-  fill: WindowFillLight | undefined;
-  park: [number, number, number];
-}) {
-  return (
-    <rectAreaLight
-      name="window-fill"
-      position={fill?.position ?? park}
-      // A skylight's fill faces down (-z turned to -y), a window's fill is upright; the yaw is applied last as for the fixture area lights.
-      rotation={fill && fill.direction[1] < -0.5 ? [-Math.PI / 2, fill.rotationY, 0, 'YXZ'] : [0, fill?.rotationY ?? 0, 0]}
-      width={fill?.width ?? 1}
-      height={fill?.height ?? 1}
-      intensity={fill?.intensity ?? 0}
-      color={fill?.color ?? '#ffffff'}
-      userData={{ openingId: fill?.openingId ?? null }}
-    />
-  );
 }
 
 /**
@@ -277,7 +178,7 @@ function WindowFillSlot({
  */
 export const SUN_SHADOW_REFRESH_FRAMES = 3;
 
-/** Editor store fields that change only the view or the UI around it, never what casts a shadow (see ExteriorLight). */
+/** Editor store fields that change only the view or the UI around it, never what casts a shadow (see KeyLight). */
 export const VIEW_ONLY_KEYS: ReadonlySet<string> = new Set([
   'orbiting',
   'hoveredItemId',
@@ -303,28 +204,49 @@ export const VIEW_ONLY_KEYS: ReadonlySet<string> = new Set([
   'pendingCameraPose',
 ]);
 
-function ExteriorLight({
+/**
+ * S1-03a: the display rig's base, a warm hemisphere (sky from above, a warm near-white "ground" standing in for the light bounced
+ * off the floor and walls) plus an ambient light; halved at night. The budget is worked out in `displayRig.ts`.
+ */
+function DisplayBase({ mode }: { mode: ReturnType<typeof resolveExterior>['mode'] }) {
+  const base = displayBaseLights(mode);
+  return (
+    <>
+      <hemisphereLight
+        name="display-hemisphere"
+        color={DISPLAY_SKY_COLOR}
+        groundColor={DISPLAY_GROUND_COLOR}
+        intensity={base.hemisphere}
+      />
+      <ambientLight name="display-ambient" color={DISPLAY_SKY_COLOR} intensity={base.ambient} />
+    </>
+  );
+}
+
+/**
+ * S1-03a: the key light. Follows the sun handle's azimuth with its elevation clamped to 40…60° and a capped intensity
+ * (`keyLight`), aimed at the room centre; its one shadow map (2048 desktop / 1024 touch) is cast by products only: the
+ * shell's shadow stand-ins are gone, so nothing puts the room's interior in the shade.
+ */
+function KeyLight({
   room,
   exterior,
   budget,
+  tier,
 }: {
   room: RoomDocument;
   exterior: ReturnType<typeof resolveExterior>;
   budget: ReturnType<typeof lightBudget>;
+  tier: DeviceTier;
 }) {
   const light = useRef<DirectionalLight | null>(null);
-  // Mark the exterior shadow pass; shell occluders suppress writes for all other lights.
-  useEffect(() => {
-    light.current?.shadow.camera.layers.enable(SHADOW_ONLY_LAYER);
-  }, []);
   const params = useMemo(
     () =>
-      exteriorLight(
-        room,
-        { direction: exterior.direction, intensity: exterior.sunIntensity, color: exterior.color },
-        budget,
-      ),
-    [room, exterior, budget],
+      exteriorLight(room, keyLight(exterior), {
+        ...budget,
+        exteriorShadowMapSize: displayShadowMapSize(tier),
+      }),
+    [room, exterior, budget, tier],
   );
   // The sun's shadow camera is fixed to the room, so its map does not depend on the view: it is drawn on demand, not
   // every frame (CV3-02b review 3a). Any editor store change (items, room, structure and opening drafts, products,

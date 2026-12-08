@@ -3,8 +3,8 @@
  * `Object3D.userData`, set where the object is born, so the live view is unchanged. R3F overwrites `userData` with the prop value, so
  * every tag is a FRESH or FROZEN object, never one shared mutable one; a source that has own userData merges via `renderTag`'s `extra`.
  *
- * - `userData.render = 'exclude'` (+ `renderReason`): editor-only (helpers, handles, outlines, lines, labels, pick boxes, shadow
- *   stand-ins, leaving duplicates). The whole subtree is dropped from the render scene.
+ * - `userData.render = 'exclude'` (+ `renderReason`): editor-only (helpers, handles, outlines, lines, labels, pick boxes, leaving
+ *   duplicates; S1-03a retired the shell's shadow stand-ins and their `shadow-caster` reason). The whole subtree is dropped from the render scene.
  * - `userData.render = 'keep'`: drawn in the render, but the live view may hide or fade it (shell fade, item fade, ceiling fade,
  *   occlusion hide). The hand-over forces it visible and restores its materials' resting opacity.
  * - Material resting state (read by the hand-over; materials are never tagged `render`):
@@ -14,7 +14,6 @@
  */
 
 export const RENDER_EXCLUDE_REASONS = [
-  'shadow-caster',
   'sky-card',
   'line',
   'label',

@@ -144,7 +144,7 @@ describe('buildRenderScene: dropping editor-only objects', () => {
     const pick = new Mesh(new BoxGeometry(), new MeshStandardMaterial({ colorWrite: false }));
     Object.assign(pick, renderExclude('pick-box'));
     const shadow = new Mesh(new BoxGeometry(), new MeshBasicMaterial({ colorWrite: false }));
-    Object.assign(shadow, renderExclude('shadow-caster'));
+    Object.assign(shadow, renderExclude('helper'));
     const hidden = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
     hidden.visible = false;
     const line = new Line(new BufferGeometry(), new LineBasicMaterial());
@@ -154,7 +154,7 @@ describe('buildRenderScene: dropping editor-only objects', () => {
     live.add(pick, shadow, hidden, line, real, new DirectionalLight(), new PerspectiveCamera());
     const out = build(live);
     expect(meshes(out.scene).map((m) => m.name)).toEqual(['real']);
-    expect(out.report.excluded).toMatchObject({ 'pick-box': 1, 'shadow-caster': 1, invisible: 1, line: 1, light: 1, camera: 1 });
+    expect(out.report.excluded).toMatchObject({ 'pick-box': 1, helper: 1, invisible: 1, line: 1, light: 1, camera: 1 });
     expect(out.report.unsupported.map((u) => u.kind)).toContain('object-type');
     expect(renderSceneLint(live).map((v) => v.rule).sort()).toEqual(['invisible', 'object-type']);
     expect(out.report.lint).toEqual([]);

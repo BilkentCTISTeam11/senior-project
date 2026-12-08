@@ -33,7 +33,7 @@ import { fixtureProps, useLitFixtureIds } from './fixtureLights';
 import { Lights } from './Lights';
 import { captureSize, registerCapture } from '../share/image';
 import { SunHandle } from './SunHandle';
-import { SHADOW_ONLY_LAYER } from './shadowLayers';
+import { DISPLAY_GL, DISPLAY_SHADOWS } from './displayRig';
 import { SecondFingerCancel } from './SecondFingerCancel';
 import { RendererInfoProbe, rendererOverlayEnabled } from './RendererInfoProbe';
 import { useAreaEdit } from '../areaEdit.store';
@@ -332,7 +332,9 @@ export function Viewport() {
     <div className="relative size-full bg-ink-100">
       <Canvas
         frameloop={loopPaused ? 'never' : 'always'}
-        shadows
+        // S1-03a: PCF (r186 dropped PCFSoft) and neutral tone mapping at exposure 1 (`displayRig.ts`).
+        shadows={DISPLAY_SHADOWS}
+        gl={DISPLAY_GL}
         dpr={[1, 1.75]}
         orthographic={ortho}
         camera={
@@ -348,8 +350,6 @@ export function Viewport() {
         // Pointer-lock click target for the walkthrough (see WALK_LOCK_SELECTOR).
         data-walk-lock=""
         onCreated={({ camera }) => {
-          // WebGLShadowMap filters casters against the view camera's layers.
-          camera.layers.enable(SHADOW_ONLY_LAYER);
           if (ortho) camera.up.set(0, 0, -1);
           camera.rotation.order = 'YXZ';
           camera.rotation.x = -MathUtils.degToRad(30);

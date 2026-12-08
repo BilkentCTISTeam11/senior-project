@@ -7,9 +7,8 @@ import { useSkylightStatus } from '../three/skylight/skylightStatus';
 import { windowFillFacts } from '../three/windowFillFacts';
 
 /**
- * LV-8i-1b: the web-only inputs of the render inventory (`RenderWebFacts`, engine side), gathered by the SAME function the live window
- * fills use (`windowFillFacts`), so live and render agree on which openings are glazed, open or curtained. The two skylight gates are
- * `Lights.tsx`'s own (`ceilingExposure`, `skylightCutFailed`).
+ * LV-8i-1b: the web-only inputs of the render inventory (`RenderWebFacts`, engine side), gathered by `windowFillFacts` (which openings
+ * are glazed, open or curtained). The two skylight gates are the store's `ceilingExposure` and the skylight status's `skylightCutFailed`.
  */
 export interface RenderWebFactsInput {
   room: RoomDocument;

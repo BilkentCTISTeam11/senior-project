@@ -16,7 +16,7 @@ import { CAPTURED_GROUP_PREFIX, PLACED_ITEM_PREFIX, type RenderExcludeReason } f
  * "Visible" = every ancestor visible, and a material that draws colour (visible, colorWrite, opacity > 0), or a drei `Html` label
  * (the kit's stand-in is a Group tagged `label`; in the app it is a DOM node). Each reason has a policy, so a new reason fails to
  * compile here until it is decided:
- * - `colourless`: functional, never draws colour (shadow stand-ins cast shadows, pick boxes take the ray); asserted to stay so.
+ * - `colourless`: functional, never draws colour (pick boxes take the ray); asserted to stay so.
  * - `content`: part of the picture although the render rebuilds it on its own (the skylight's sky, a finish's fade-out on undo).
  * - `switch`: allowed only as the selection outline (P4 "Seçim çerçevesi") of the selected item / scanned object / shell element, or
  *   as the selected item's W/D/H label (P4 "Ölçü etiketi", its lines are `line` under the `label` group), each with its switch on.
@@ -27,7 +27,6 @@ import { CAPTURED_GROUP_PREFIX, PLACED_ITEM_PREFIX, type RenderExcludeReason } f
  * placement hint line and the ceiling hole preview (need a drag; one-line gates in their components).
  */
 const POLICY: Record<RenderExcludeReason, 'colourless' | 'content' | 'switch' | 'chrome'> = {
-  'shadow-caster': 'colourless',
   'pick-box': 'colourless',
   'sky-card': 'content',
   leaving: 'content',
@@ -168,7 +167,8 @@ describe('S1-02: presentation mode in the live scene', () => {
       const reason = reasonOf(o);
       if (reason && POLICY[reason] === 'colourless') colourless.push(o);
     });
-    expect(colourless.length).toBeGreaterThan(10);
+    // S1-03a: the shell's shadow stand-ins (most of the colourless objects before) are gone; the pick boxes remain.
+    expect(colourless.length).toBeGreaterThan(0);
     for (const o of colourless) expect(drawsColour(o), o.name).toBe(false);
   });
 
