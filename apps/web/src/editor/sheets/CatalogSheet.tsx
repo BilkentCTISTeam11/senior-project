@@ -21,6 +21,7 @@ import { rememberModularSlug } from './ModularSheet';
 import { LoadMoreFooter, useLoadMore } from './LoadMoreFooter';
 import { Sheet } from './Sheet';
 import { useCatalogScrollMemory } from './useCatalogScrollMemory';
+import { DisplayOnlyBadge } from '../../components/catalog/DisplayOnlyBadge';
 
 /** The catalogue's kitchen root (seed `mutfak`): its top shows the "Mutfak tasarla" card. */
 const KITCHEN_BRANCH = 'mutfak';
@@ -482,6 +483,7 @@ export function CatalogSheet({
                   })
                 : formatPrice(p.price, p.currency)}
             </p>
+            {p.displayOnly && <DisplayOnlyBadge />}
             <p className="text-[11px] text-ink-500" data-testid={series ? 'card-series-modules' : undefined}>
               {series ? (
                 t('catalog.series.modules', { count: series.moduleCount })

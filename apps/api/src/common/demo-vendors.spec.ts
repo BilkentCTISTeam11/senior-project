@@ -48,11 +48,18 @@ describe('demo vendors (owner decision 2026-11-30: off in production)', () => {
 
   it('public catalogue predicates exclude demo vendors in production only', () => {
     expect(notDemoVendorInput(false)).toEqual({});
-    expect(publicVendorInput(false)).toEqual({ status: 'APPROVED' });
-    expect(publicProductInput(false)).toEqual({ status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } });
+    expect(publicVendorInput(false)).toEqual({ status: 'APPROVED', isTest: false });
+    expect(publicProductInput(false)).toEqual({
+      status: 'ACTIVE',
+      deletedAt: null,
+      takenDownAt: null,
+      isTestListing: false,
+      vendor: { status: 'APPROVED', isTest: false },
+    });
     const prod = publicVendorInput(true);
     expect(prod).toEqual({
       status: 'APPROVED',
+      isTest: false,
       NOT: [{ slug: { in: [...DEMO_VENDOR_SLUGS] } }, { user: { email: { endsWith: DEMO_VENDOR_EMAIL_SUFFIX } } }],
     });
     expect(publicProductInput(true).vendor).toEqual(prod);
@@ -60,7 +67,7 @@ describe('demo vendors (owner decision 2026-11-30: off in production)', () => {
     expect(notDemoVendorSql('v', false).sql).toBe('');
     expect(publicWhere('p', 'v', false).sql).not.toContain('slug');
     const sql = publicWhere('p2', 'v2', true);
-    expect(sql.sql).toContain("v2.status = 'APPROVED' AND v2.slug <> ALL(");
+    expect(sql.sql).toContain("v2.status = 'APPROVED' AND p2.is_test_listing = false AND v2.is_test = false AND v2.slug <> ALL(");
     expect(sql.sql).toContain('du.id = v2.user_id AND lower(du.email) LIKE');
     expect(sql.values).toEqual([[...DEMO_VENDOR_SLUGS], `%${DEMO_VENDOR_EMAIL_SUFFIX}`]);
   });

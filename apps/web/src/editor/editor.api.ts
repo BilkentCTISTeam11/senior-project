@@ -47,6 +47,8 @@ export interface EditorProduct {
   currency: string;
   /** CV2-16b1a: an importer's estimate ("Tahmini"); absent on older payloads. */
   priceIndicative?: boolean;
+  /** S5: a display product (Renoda Açık Katalog / ABO, CC BY-NC): shown, never sold, quoted or inquired about. */
+  displayOnly: boolean;
   width: number;
   depth: number;
   height: number;

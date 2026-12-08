@@ -22,6 +22,7 @@ const room: RoomDocument = {
   ],
 };
 const lamp: EditorProduct = {
+  displayOnly: false,
   id: 'lamp',
   slug: 'lamp',
   name: 'Lamp',

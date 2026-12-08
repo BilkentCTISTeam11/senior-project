@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { type SurfaceCostLine } from '@keyif/scene-engine';
 import { formatPrice } from '../../catalog/catalog.api';
+import { DisplayOnlyBadge } from '../../components/catalog/DisplayOnlyBadge';
 import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
 import { designZonesEditEnabled } from '../designZones/designZonesGate';
 import { ZoneCostLabel } from '../designZones/ZoneCostLabel';
@@ -25,11 +26,14 @@ export function SurfaceCostLines({
   lines,
   currency,
   indicative,
+  displayOnly,
 }: {
   lines: SurfaceCostLine[];
   currency: string;
   /** CV2-16b1a: the product's price is an importer's estimate ("Tahmini"). */
   indicative?: (productId: string) => boolean;
+  /** S5: a display product (not for sale); its badge replaces "Tahmini". */
+  displayOnly?: (productId: string) => boolean;
 }) {
   const { t } = useTranslation();
   if (!lines.length) return null;
@@ -113,7 +117,11 @@ export function SurfaceCostLines({
                 </span>
                 <strong>
                   {formatPrice(line.total, currency)}
-                  {indicative?.(line.productId) && <IndicativeBadge />}
+                  {displayOnly?.(line.productId) ? (
+                    <DisplayOnlyBadge />
+                  ) : (
+                    indicative?.(line.productId) && <IndicativeBadge />
+                  )}
                 </strong>
               </div>
             </li>

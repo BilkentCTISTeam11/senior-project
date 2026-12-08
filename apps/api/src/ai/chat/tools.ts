@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
 import { z } from 'zod';
 import { ProductsService, type ProductCard as CatalogCard } from '../../catalog/products.service';
+import { DISPLAY_ONLY_PRODUCT_SELECT, isDisplayOnly } from '../../catalog/display-only';
 import { providerSchema } from '../provider-schema';
 import { searchVariants } from './search-expansion';
 import type { ProductCard, StoreMap, Placement, Fit, BudgetSplit, InquiryDraft, ModularConfiguration } from './chat.events';
@@ -34,12 +35,12 @@ function card(p: CatalogCard, tags?: { colours: string[]; styleTags: string[] })
   return { id: p.id, slug: p.slug, name: compactText(p.name), price: p.price, currency: p.currency,
     vendor: compactText(p.vendor.companyName), category: compactText(p.category.name),
     dimsCm: { width: p.width * 100, depth: p.depth * 100, height: p.height * 100 },
-    colours: (tags?.colours ?? []).slice(0, 10).map((value) => compactText(value, 40)), styleTags: (tags?.styleTags ?? []).slice(0, 10).map((value) => compactText(value, 40)), image: p.thumbnailUrl };
+    colours: (tags?.colours ?? []).slice(0, 10).map((value) => compactText(value, 40)), styleTags: (tags?.styleTags ?? []).slice(0, 10).map((value) => compactText(value, 40)), image: p.thumbnailUrl, displayOnly: p.displayOnly };
 }
 @Injectable()
 export class ChatTools {
   readonly definitions: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
-    name, description: ({ search_products: 'Search publicly visible catalogue products. Always pass query words or a category slug (a call with neither is refused). Product names are mostly English and many products have no colour/style tags, so the server also tries English words, colour words in the text and the category as words, always keeping price and size limits; widenedSearch lists which of these found extra items. Put the colour in colours or the query, not both. Category is a slug (e.g. berjer, kanepe, sehpa); similar items may be filed under a neighbouring category. Dimensions are centimetres. Door, window and curtain rows carry an opening spec (type, operation, clear size, sill) or curtain type. To list only doors/windows that fit one opening pass forOpening {designId, openingId (from get_my_design), kind, widthCm, heightCm} with "" or 0 for fields not used: designId+openingId, or designId+kind when the design has a single opening of that kind, or kind+widthCm+heightCm for a bare size; each row is marked fits or needs_opening_resize. With a window and category perde only curtains whose width suits the window are listed.', get_product: 'Read a public product by UUID.', compare_products: 'Compare 2 to 4 public products by UUID.', vendor_locations: 'Where can the user see or buy a product: the store addresses of its vendor. The app shows them on a small map under your answer, so describe them in one short sentence (city, district) and do not list coordinates.' })[name],
+    name, description: ({ search_products: 'Search publicly visible catalogue products. Always pass query words or a category slug (a call with neither is refused). Product names are mostly English and many products have no colour/style tags, so the server also tries English words, colour words in the text and the category as words, always keeping price and size limits; widenedSearch lists which of these found extra items. Put the colour in colours or the query, not both. Category is a slug (e.g. berjer, kanepe, sehpa); similar items may be filed under a neighbouring category. Dimensions are centimetres. Door, window and curtain rows carry an opening spec (type, operation, clear size, sill) or curtain type. To list only doors/windows that fit one opening pass forOpening {designId, openingId (from get_my_design), kind, widthCm, heightCm} with "" or 0 for fields not used: designId+openingId, or designId+kind when the design has a single opening of that kind, or kind+widthCm+heightCm for a bare size; each row is marked fits or needs_opening_resize. With a window and category perde only curtains whose width suits the window are listed.', get_product: 'Read a public product by UUID. displayOnly: true means a display product that is not for sale, quote or inquiry.', compare_products: 'Compare 2 to 4 public products by UUID.', vendor_locations: 'Where can the user see or buy a product: the store addresses of its vendor. A display product (displayOnly: true) is not for sale anywhere: say so. The app shows them on a small map under your answer, so describe them in one short sentence (city, district) and do not list coordinates.' })[name],
     input_schema: providerSchema(schema).schema as Tool['input_schema'], strict: !LOOSE_TOOLS.has(name),
   }));
   constructor(private readonly products: ProductsService, private readonly prisma: PrismaService, @Optional() private readonly designTools?: ChatDesignTools) {}
@@ -100,7 +101,7 @@ export class ChatTools {
         const { productId } = locate.parse(parsed.data);
         const product = await this.prisma.product.findFirst({
           where: { id: productId, ...PUBLIC_PRODUCT_INPUT },
-          select: { vendor: { select: { companyName: true, slug: true, locations: {
+          select: { ...DISPLAY_ONLY_PRODUCT_SELECT, vendor: { select: { companyName: true, slug: true, locations: {
             where: { latitude: { not: null }, longitude: { not: null } }, take: 10, orderBy: { name: 'asc' },
             select: { id: true, name: true, address: true, city: true, district: true, latitude: true, longitude: true },
           } } } },
@@ -111,7 +112,7 @@ export class ChatTools {
           locations: product.vendor.locations.map((l) => ({ id: l.id, name: compactText(l.name), address: compactText(l.address, 200), city: compactText(l.city, 60),
             district: l.district ? compactText(l.district, 60) : null, latitude: l.latitude!, longitude: l.longitude! })),
         };
-        return { content: untrustedData({ kind: 'store_map', ...map }), map };
+        return { content: untrustedData({ kind: 'store_map', displayOnly: isDisplayOnly(product), ...map }), map };
       }
       const ids = name === 'get_product' ? [get.parse(parsed.data).id] : compare.parse(parsed.data).ids;
       const details = await Promise.all(ids.map((productId) => this.products.detailForAiById(productId)));
@@ -120,6 +121,7 @@ export class ChatTools {
         vendor: compactText(p.vendor.companyName), category: compactText(p.category.name),
         dimsCm: { width: p.width * 100, depth: p.depth * 100, height: p.height * 100 },
         colours: p.colours.slice(0, 10).map((value) => compactText(value, 40)), styleTags: p.styleTags.slice(0, 10).map((value) => compactText(value, 40)), image: p.images[0]?.url ?? null,
+        displayOnly: p.displayOnly,
       }));
       const rows = details.map((p, i) => ({ ...items[i], description: compactText(p.description ?? '', 500), stock: p.stock, leadTimeDays: p.leadTimeDays, brand: p.brand ? compactText(p.brand) : null, materials: p.materials.slice(0, 10).map((value) => compactText(value, 40)),
         ...(p.opening ? { opening: openingSpecView(p.opening as OpeningSpecRow) } : {}), ...(p.curtain ? { curtain: { type: p.curtain.curtainType } } : {}),

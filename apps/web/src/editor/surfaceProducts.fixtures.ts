@@ -15,6 +15,7 @@ export const surfaceRoom = RoomDocumentSchema.parse({
   ceilingHeight: 2.5,
 });
 export const oak: EditorProduct = {
+  displayOnly: false,
   id: '00000000-0000-4000-8000-000000000001',
   slug: 'surface-demo-oak-parquet',
   name: 'Meşe parke',

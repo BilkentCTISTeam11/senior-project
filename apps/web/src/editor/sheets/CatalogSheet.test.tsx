@@ -261,6 +261,7 @@ it('keeps the catalogue open with a notice when replace or bundle placement is r
     anchorType: 'SURFACE' as const,
     fixtureType: 'NONE' as const,
     available: true,
+    displayOnly: false,
     thumbnailUrl: null,
     variants: [],
     assetVersions: [],

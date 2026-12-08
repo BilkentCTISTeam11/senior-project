@@ -39,6 +39,8 @@
     "POLYGON_INVALID": "Odanın şekli geçersiz: duvarlar kesişmemeli ve her köşe ayrı olmalı.",
     "POLYGON_TOO_LARGE": "Bir oda en fazla 1000 m genişliğinde olabilir.",
     "INQUIRY_DISABLED": "Bu satıcı şu anda ürün sorusu almıyor.",
+    "PRODUCT_DISPLAY_ONLY": "Bu bir gösterim ürünü; satışta değil, bu yüzden satıcıya soru veya teklif isteği gönderilemez.",
+    "VENDOR_DISPLAY_ONLY": "Bu satıcı yalnızca gösterim ürünleri sunuyor; mesaj veya teklif isteği almıyor.",
     "VENDOR_MEMBERSHIP_ENDED": "Artık bu satıcının ekibinde değilsin; oturumun kapatıldı.",
     "NOT_FOUND": "Bulunamadı. Silinmiş olabilir ya da görme yetkin yok.",
     "FORBIDDEN": "Bu işlem için yetkin yok.",
@@ -3211,7 +3213,9 @@
       "moreOptions_other": "{{count}} seçenek daha"
     },
     "indicative": "Tahmini",
-    "indicativeHint": "Fiyat tahminidir; kesin fiyat için satıcıdan teklif isteyin."
+    "indicativeHint": "Fiyat tahminidir; kesin fiyat için satıcıdan teklif isteyin.",
+    "displayOnly": "Gösterim ürünü · satışta değil",
+    "displayOnlyHint": "Bu ürün yalnızca tasarımda göstermek içindir; satın alınamaz, teklif veya mesaj alınmaz."
   },
   "favorites": {
     "title": "Favorilerim",

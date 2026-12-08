@@ -51,6 +51,7 @@ const scene: SceneDocument = {
 };
 
 const wallProduct: EditorProduct = {
+  displayOnly: false,
   id: 'wall-product',
   slug: 'wall-product',
   name: 'Tall mirror',

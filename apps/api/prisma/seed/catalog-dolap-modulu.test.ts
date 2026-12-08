@@ -11,9 +11,10 @@ const code = sql.split('\n').filter((line) => !line.startsWith('--')).join('\n')
 
 /** CV3-09f §6 / R4: the reserved `dolap-modulu` leaf and the two template functions keyed on the line kind (pattern: catalog-mutfak-modulu.test.ts). */
 describe('dolap-modulu migration SQL contract (no database)', () => {
-  it('sorts after every other migration and after the enum values and the kitchen leaf it builds on', () => {
+  it('sorts after the enum values and the kitchen leaf it builds on', () => {
     expect(directory).toBeDefined();
-    expect(directories.at(-1)).toBe(directory);
+    // S5: no longer necessarily the newest migration (20261208120000_s5_test_listing_flags is additive and unrelated); what matters
+    // is the order against the migrations it builds on, checked below.
     for (const earlier of ['_cv3_storage_module_types', '_cv3_kitchen_module_leaf', '_cv3_reserved_guards', '_cv3_config_templates'])
       expect(directory > directories.find((name) => name.endsWith(earlier))!, earlier).toBe(true);
   });

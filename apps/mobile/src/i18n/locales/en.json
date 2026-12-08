@@ -252,6 +252,8 @@
   "catalog": {
     "indicative": "Estimate",
     "indicativeHint": "Estimated price; ask the vendor for a quote.",
+    "displayOnly": "Display product · not for sale",
+    "displayOnlyHint": "This product is only for showing in designs; it cannot be bought, quoted or messaged about.",
     "searchPlaceholder": "Search products, vendors, materials",
     "all": "All",
     "empty": "No products for this selection.",
@@ -1656,6 +1658,8 @@
     "discard": "Discard",
     "retryAvailable": "Message not sent. You can retry it now.",
     "inquiryDisabled": "This vendor is not taking product inquiries right now.",
+    "displayOnly": "This is a display product and not for sale, so no question or quote request can be sent.",
+    "vendorDisplayOnly": "This vendor only shows display products and does not take messages or quote requests.",
     "vendorsSkipped": "{{names}} do not accept messages right now, so they were skipped.",
     "vendorSkipped": "{{name}} does not accept messages right now and is skipped."
   },

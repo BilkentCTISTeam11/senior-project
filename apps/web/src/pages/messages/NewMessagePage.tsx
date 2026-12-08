@@ -200,8 +200,13 @@ function NewMessageSession({ userId }: { userId: string | null }) {
           })}
         </Alert>
       )}
-      {product.data?.vendor.contactPrefs?.inquiry === false && (
-        <Alert tone="warning">{t('apiErrors.INQUIRY_DISABLED')}</Alert>
+      {/* S5: a display product is never inquired about (deep links still reach this page). */}
+      {product.data?.displayOnly ? (
+        <Alert tone="warning">{t('apiErrors.PRODUCT_DISPLAY_ONLY')}</Alert>
+      ) : (
+        product.data?.vendor.contactPrefs?.inquiry === false && (
+          <Alert tone="warning">{t('apiErrors.INQUIRY_DISABLED')}</Alert>
+        )
       )}
       {error && <Alert tone="danger">{error}</Alert>}
       <TextArea
@@ -220,6 +225,7 @@ function NewMessageSession({ userId }: { userId: string | null }) {
         disabled={
           !body.trim() ||
           product.data?.vendor.contactPrefs?.inquiry === false ||
+          product.data?.displayOnly === true ||
           (!product.data && !(design.data && sendable.length > 0))
         }
       >

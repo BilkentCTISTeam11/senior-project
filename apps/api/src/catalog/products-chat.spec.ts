@@ -20,7 +20,7 @@ describe('catalogue chat reads', () => {
     const load = vi.spyOn(internal, 'loadDetail').mockResolvedValue(row);
     const detail = vi.spyOn(internal, 'detailOf').mockResolvedValue({ id: 'p' });
     expect(await service.detailForAiById('p')).toMatchObject({ id: 'p', stock: 4, leadTimeDays: 3, brand: 'Brand' });
-    expect(load).toHaveBeenCalledWith(expect.objectContaining({ id: 'p', status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } }));
+    expect(load).toHaveBeenCalledWith(expect.objectContaining({ id: 'p', status: 'ACTIVE', deletedAt: null, takenDownAt: null, isTestListing: false, vendor: { status: 'APPROVED', isTest: false } }));
     expect(detail).toHaveBeenCalledWith(row, undefined, false);
   });
 });

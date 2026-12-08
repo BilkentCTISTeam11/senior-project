@@ -52,6 +52,7 @@ const product = (over: Partial<SeoProductPage> = {}): SeoProductPage => ({
   price: '12999.90',
   currency: 'TRY',
   priceIndicative: false,
+  displayOnly: false,
   availability: 'InStock',
   materials: ['kumaş'],
   colours: ['gri'],
@@ -156,6 +157,16 @@ describe('SEO-02 product page', () => {
     expect(est).toContain('Tahmini fiyat: ₺12.999,90');
     expect(est).not.toContain('product:price:amount');
     expect(productJsonLd(BASE, product({ price: null })).offers).toBeUndefined();
+  });
+
+  it('S5: a display product has no Offer and shows the display label instead of a price', () => {
+    const shown = renderProductPage(SHELL, BASE, product({ priceIndicative: true, displayOnly: true }));
+    expect(node(shown, 'Product')!.offers).toBeUndefined();
+    expect(shown).toContain('Gösterim ürünü · satışta değil');
+    expect(shown).not.toContain('Tahmini fiyat');
+    expect(shown).not.toContain('product:price:amount');
+    // The source arm alone (a non-import vendor) never emits an Offer either.
+    expect(productJsonLd(BASE, product({ displayOnly: true })).offers).toBeUndefined();
   });
 
   it('a surface finish carries its unit price', () => {
@@ -303,6 +314,8 @@ describe('SEO-02 SeoPagesController over HTTP', () => {
     images: [{ url: 'https://cdn.renoda.app/p/1.jpg', width: null, height: null }],
     variants: [],
     vendor: { slug: 'ev-mobilya', companyName: 'Ev Mobilya', catalogImportVendor: null },
+    catalogSourceProduct: null,
+    catalogSourceModel: null,
     category: { slug: 'koltuk', name: 'Koltuk', status: 'ACTIVE', parent: { slug: 'oturma', name: 'Oturma', status: 'ACTIVE', parent: null } },
   };
 
@@ -347,7 +360,7 @@ describe('SEO-02 SeoPagesController over HTTP', () => {
     // Only public fields are asked for: no vendor contact data, no view counter, the public visibility rule.
     const args = prisma.product.findFirst.mock.calls[0]![0];
     expect(Object.keys(args.select.vendor.select).sort()).toEqual(['catalogImportVendor', 'companyName', 'slug']);
-    expect(args.where).toMatchObject({ id: 'p1', status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } });
+    expect(args.where).toMatchObject({ id: 'p1', status: 'ACTIVE', deletedAt: null, takenDownAt: null, isTestListing: false, vendor: { status: 'APPROVED', isTest: false } });
     expect(args.where.NOT).toBeDefined();
   });
 
@@ -381,7 +394,7 @@ describe('SEO-02 SeoPagesController over HTTP', () => {
   it('an unknown or unapproved vendor is a 404', async () => {
     prisma.vendorProfile.findFirst.mockResolvedValue(null);
     await request(app.getHttpServer()).get('/api/seo/pages/v/yok').expect(404);
-    expect(prisma.vendorProfile.findFirst.mock.calls[0]![0].where).toEqual({ slug: 'yok', status: 'APPROVED' });
+    expect(prisma.vendorProfile.findFirst.mock.calls[0]![0].where).toEqual({ slug: 'yok', status: 'APPROVED', isTest: false });
   });
 
   it('answers 503 (Caddy serves the plain SPA) when the shell cannot be fetched', async () => {

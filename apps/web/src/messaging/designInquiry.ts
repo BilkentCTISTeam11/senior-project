@@ -18,9 +18,13 @@ export function partitionVendors<T extends DesignInquiryVendor>(
   return { sendable, skipped };
 }
 
+/** F15 + S5: a vendor that takes no inquiry, or whose lines hold a display product (Açık Katalog / ABO), is skipped. */
+const SKIP_CODES: readonly string[] = ['INQUIRY_DISABLED', 'VENDOR_DISPLAY_ONLY', 'PRODUCT_DISPLAY_ONLY'];
+
 /**
  * One thread per vendor. A 409 `INQUIRY_DISABLED` (the vendor switched inquiries off after the page loaded) marks
- * that vendor as skipped and the loop continues; any other failure still aborts and is shown to the user.
+ * that vendor as skipped and the loop continues, as does S5's `VENDOR_DISPLAY_ONLY` (a display-only catalogue vendor);
+ * any other failure still aborts and is shown to the user.
  */
 export async function sendDesignInquiries<T extends DesignInquiryVendor>(
   vendors: readonly T[],
@@ -32,7 +36,8 @@ export async function sendDesignInquiries<T extends DesignInquiryVendor>(
     try {
       threadIds.push((await open(vendor)).thread.id);
     } catch (error) {
-      if (isApiError(error) && error.code === 'INQUIRY_DISABLED') skipped.push(vendor);
+      if (isApiError(error) && SKIP_CODES.includes(error.code))
+        skipped.push(vendor);
       else throw error;
     }
   }

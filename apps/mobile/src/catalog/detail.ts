@@ -15,8 +15,12 @@ export function rating(score: number, count: number, locale: string) {
 export const variantPrice = (base: number, delta?: number) => base + (delta ?? 0);
 export const productShareUrl = (slug: string) => `${WEB_URL.replace(/\/$/, '')}/p/${encodeURIComponent(slug)}`;
 
-/** F15: only an explicit `false` hides the contact action. */
-export const canInquire = (product: { vendor: { contactPrefs?: { inquiry?: boolean } | null } }) => product.vendor.contactPrefs?.inquiry !== false;
+/**
+ * F15: only an explicit `false` hides the contact action. S5: a display product (Renoda Açık Katalog / ABO) is never
+ * inquired about, so `displayOnly` is required and hides it too.
+ */
+export const canInquire = (product: { displayOnly: boolean; vendor: { contactPrefs?: { inquiry?: boolean } | null } }) =>
+  !product.displayOnly && product.vendor.contactPrefs?.inquiry !== false;
 
 /** CV2-16b1a: a SURFACE detail's price unit (per m² or per litre); null for an object. */
 export const detailPriceUnit = (product: Pick<ProductDetail, 'kind' | 'surface'>) =>

@@ -15,7 +15,7 @@ describe('ProductsService.aiCandidateTagsByIds', () => {
     const { service, findMany } = build(rows);
     await expect(service.aiCandidateTagsByIds(['a', 'b'])).resolves.toEqual(rows);
     expect(findMany).toHaveBeenCalledWith({
-      where: { id: { in: ['a', 'b'] }, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
+      where: { id: { in: ['a', 'b'] }, status: 'ACTIVE', deletedAt: null, takenDownAt: null, isTestListing: false, vendor: { status: 'APPROVED', isTest: false } },
       select: { id: true, materials: true, colours: true, styleTags: true },
     });
   });

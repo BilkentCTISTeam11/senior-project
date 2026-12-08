@@ -39,6 +39,8 @@ export default defineConfig({
     'src/surface-import.ts',
     'src/object-import.ts',
     'src/tr-fold.ts',
+    // `display-only` (S5): the licence vendor/source constants and the test-listing pattern; the API and importer load it, zero imports.
+    'src/display-only.ts',
     'src/slug-refold.ts',
     'src/opening-delta.ts',
     'src/opening-g1a.ts',

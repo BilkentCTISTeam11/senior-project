@@ -15361,6 +15361,10 @@
           "depth": {
             "type": "number"
           },
+          "displayOnly": {
+            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.",
+            "type": "boolean"
+          },
           "familyAxis": {
             "anyOf": [
               {
@@ -15533,6 +15537,7 @@
           "price",
           "currency",
           "priceIndicative",
+          "displayOnly",
           "width",
           "depth",
           "height",
@@ -15679,6 +15684,10 @@
           "depth": {
             "type": "number"
           },
+          "displayOnly": {
+            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.",
+            "type": "boolean"
+          },
           "family": {
             "anyOf": [
               {
@@ -15778,6 +15787,7 @@
           "price",
           "currency",
           "priceIndicative",
+          "displayOnly",
           "priceUnit",
           "width",
           "depth",
@@ -16194,6 +16204,10 @@
           "description": {
             "type": "string"
           },
+          "displayOnly": {
+            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.",
+            "type": "boolean"
+          },
           "externalUrl": {
             "type": [
               "string",
@@ -16371,6 +16385,7 @@
           "price",
           "currency",
           "priceIndicative",
+          "displayOnly",
           "width",
           "depth",
           "height",

@@ -12,6 +12,8 @@ describe('CV2-17 resolveVisibleProduct (security review L2)', () => {
     expect(sql.text).toMatch(
       /p\.status = 'ACTIVE' AND p\.deleted_at IS NULL AND p\.taken_down_at IS NULL AND v\.status = 'APPROVED'/,
     );
+    // S5: test listings and test vendors are not public either.
+    expect(sql.text).toMatch(/AND p\.is_test_listing = false AND v\.is_test = false/);
     expect(sql.text).toMatch(
       /p\.slug = \$1\s+OR \(NOT EXISTS \(SELECT 1 FROM products l WHERE l\.slug = \$2\)/,
     );

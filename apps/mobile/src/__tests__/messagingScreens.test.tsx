@@ -38,7 +38,8 @@ let mockMe: { role: string; vendor: { status: string } | null } | undefined = { 
 jest.mock('../rooms/rooms.api', () => ({ useDesigns: () => ({ data: [{ id: 'saved', name: 'Saved room' }] }) }));
 let mockParams: { id: string; product?: string; design?: string } = { id: 'thread', product: 'chair' };
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useFocusEffect: (callback: () => void) => jest.requireActual('react').useEffect(callback, [callback]), useLocalSearchParams: () => mockParams }));
-jest.mock('../catalog/queries', () => ({ useProduct: () => ({ data: { id: 'product', name: 'Chair', price: 500, currency: 'TRY', vendor: { id: 'vendor', companyName: 'Vendor' }, images: [] } }) }));
+let mockDisplayOnly = false;
+jest.mock('../catalog/queries', () => ({ useProduct: () => ({ data: { id: 'product', name: 'Chair', price: 500, currency: 'TRY', displayOnly: mockDisplayOnly, vendor: { id: 'vendor', companyName: 'Vendor' }, images: [] } }) }));
 jest.mock('../messaging/messaging.api', () => ({
   useInquiries: () => ({ data: mockInquiries, isError: mockListError, isRefetching: mockListFetching, refetch: mockListRefetch }),
   useOpenThread: () => ({ mutate: mockOpen, isError: !!mockOpenError, error: mockOpenError }),
@@ -55,6 +56,7 @@ beforeEach(async () => {
   mockReplyError = null;
   mockMe = { role: 'END_USER', vendor: null };
   mockParams = { id: 'thread', product: 'chair' };
+  mockDisplayOnly = false;
   await i18n.changeLanguage('en');
   useSession.setState({ status: 'authenticated', principal: { id: 'user', email: 'user@test.local', role: 'END_USER' } });
   mockVisible = true;
@@ -161,10 +163,21 @@ it('keeps the new inquiry composer available when the conversation list fails', 
 it.each([
   [404, 'NOT_FOUND', 'This product or vendor is no longer available for inquiries.'],
   [429, 'RATE_LIMITED', 'Too many messages. Please wait a minute and try again.'],
+  [409, 'PRODUCT_DISPLAY_ONLY', 'This is a display product and not for sale, so no question or quote request can be sent.'],
+  [409, 'VENDOR_DISPLAY_ONLY', 'This vendor only shows display products and does not take messages or quote requests.'],
 ] as const)('maps inquiry creation HTTP %i to a specific translated message', async (status, code, label) => {
   mockOpenError = new ApiError(status, code, 'Error');
   const screen = await render(wrap(<NewInquiryScreen />));
   expect(screen.getByText(label)).toBeTruthy();
+});
+
+it('S5: a display product (deep link) shows the not-for-sale notice instead of the composer', async () => {
+  mockDisplayOnly = true;
+  const screen = await render(wrap(<NewInquiryScreen />));
+  expect(screen.getByTestId('display-only-notice')).toBeTruthy();
+  expect(screen.getByText('This is a display product and not for sale, so no question or quote request can be sent.')).toBeTruthy();
+  expect(screen.queryByTestId('message-body')).toBeNull();
+  expect(screen.queryByTestId('message-send')).toBeNull();
 });
 
 it('includes the relative time in the conversation row accessibility label', async () => {

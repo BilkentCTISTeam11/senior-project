@@ -6,6 +6,7 @@ import { isReplaceableProduct, replaceFitFor } from './replaceFit';
 
 const room: RoomDocument = { schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: rectangularRoomPolygon(4, 3), ceilingHeight: 2.7, openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [] };
 const product = (overrides: Partial<EditorProduct>): EditorProduct => ({
+  displayOnly: false,
   id: 'chair', slug: 'chair', name: 'Chair', price: 100, currency: 'TRY', width: 0.6, depth: 0.6, height: 0.9, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'],
   categorySlug: 'sandalye', fixtureType: 'NONE', thumbnailUrl: null, available: true, vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [],
   asset: { id: 'a', version: 1, tier: 'TIER_1', glbUrl: 'https://example.test/c.glb' }, assetVersions: [], ...overrides,

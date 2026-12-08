@@ -73,6 +73,7 @@ const item: PlacedItem = {
   origin: 'MANUAL',
 };
 const product: EditorProduct = {
+  displayOnly: false,
   id: 'shelf-p',
   slug: 'shelf',
   name: 'Shelf',

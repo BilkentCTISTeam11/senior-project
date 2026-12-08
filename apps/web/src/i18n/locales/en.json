@@ -39,6 +39,8 @@
     "POLYGON_INVALID": "The room's shape is invalid: walls must not cross and every corner must be distinct.",
     "POLYGON_TOO_LARGE": "A room can be at most 1000 m across.",
     "INQUIRY_DISABLED": "This vendor is not taking product inquiries right now.",
+    "PRODUCT_DISPLAY_ONLY": "This is a display product and not for sale, so no question or quote request can be sent.",
+    "VENDOR_DISPLAY_ONLY": "This vendor only shows display products and does not take messages or quote requests.",
     "VENDOR_MEMBERSHIP_ENDED": "You are no longer on this vendor team; you have been signed out.",
     "NOT_FOUND": "Not found. It may have been deleted, or you may not have access.",
     "FORBIDDEN": "You are not allowed to do this.",
@@ -3212,7 +3214,9 @@
       "moreOptions_other": "{{count}} more options"
     },
     "indicative": "Estimate",
-    "indicativeHint": "Estimated price; ask the vendor for a quote."
+    "indicativeHint": "Estimated price; ask the vendor for a quote.",
+    "displayOnly": "Display product · not for sale",
+    "displayOnlyHint": "This product is only for showing in designs; it cannot be bought, quoted or messaged about."
   },
   "favorites": {
     "title": "Favorites",

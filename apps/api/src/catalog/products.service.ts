@@ -9,6 +9,7 @@ import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
 import { publicContactPrefs } from './contact-prefs';
 import { allowsAnchorSql, mountableSql, PLACEMENT_CATEGORY_SELECT, publicPlacement } from './placement';
 import { cardPriceUnit, IMPORT_VENDOR_SELECT, isPriceIndicative } from './price-indicative';
+import { DISPLAY_ONLY_PRODUCT_SELECT, isDisplayOnly, type DisplayOnlyInput } from './display-only';
 import {
   type ProductCardFamily,
   collapsedCountSql,
@@ -39,6 +40,8 @@ export interface ProductCard {
   currency: string;
   /** CV2-16b1a: the price is an importer's estimate ("Tahmini"): the vendor is importer-bound. */
   priceIndicative: boolean;
+  /** S5: shown, never sold, quoted or inquired about (catalog/display-only.ts). */
+  displayOnly: boolean;
   /** CV2-16b1a: a SURFACE's unit (per m² or per litre); null for an object. */
   priceUnit: SurfacePriceUnit | null;
   width: number;
@@ -245,6 +248,7 @@ export class ProductsService {
         where: { id: { in: ids }, ...PUBLIC_PRODUCT_INPUT, ...(this.config.get('RECESS_ENABLED') ? {} : NOT_CEILING_RECESS_INPUT) },
         include: {
           vendor: { select: { id: true, slug: true, companyName: true, ...IMPORT_VENDOR_SELECT } },
+          ...DISPLAY_ONLY_PRODUCT_SELECT,
           surface: { select: { priceUnit: true } },
           category: { select: { ...PLACEMENT_CATEGORY_SELECT, id: true, name: true } },
           images: { orderBy: { sortOrder: 'asc' }, select: { url: true, width: true, height: true } },
@@ -273,6 +277,7 @@ export class ProductsService {
         price: Number(p.price),
         currency: p.currency,
         priceIndicative: isPriceIndicative(p.vendor),
+        displayOnly: isDisplayOnly(p),
         priceUnit: cardPriceUnit(p.kind, p.surface),
         width: p.width,
         depth: p.depth,
@@ -356,6 +361,7 @@ export class ProductsService {
     status: string;
     deletedAt: Date | null;
     takenDownAt: Date | null;
+    isTestListing: boolean;
     isBundle: boolean;
     categoryId: string;
     category: {
@@ -370,7 +376,9 @@ export class ProductsService {
       } | null;
     };
     images: { url: string }[];
-    vendor: { id: string; slug: string; companyName: string; status: string; catalogImportVendor?: { id: string } | null };
+    vendor: { id: string; slug: string; companyName: string; status: string; isTest: boolean; catalogImportVendor?: { id: string } | null };
+    catalogSourceProduct: DisplayOnlyInput['catalogSourceProduct'];
+    catalogSourceModel: DisplayOnlyInput['catalogSourceModel'];
     variants: {
       id: string;
       name: string;
@@ -412,6 +420,7 @@ export class ProductsService {
       price: Number(p.price),
       currency: p.currency,
       priceIndicative: isPriceIndicative(p.vendor),
+      displayOnly: isDisplayOnly(p),
       width: p.width,
       depth: p.depth,
       height: p.height,
@@ -426,6 +435,9 @@ export class ProductsService {
         p.status === 'ACTIVE' &&
         !p.deletedAt &&
         !p.takenDownAt &&
+        // S5: a test listing or a test vendor's product is not offered either (catalog/public-where.ts).
+        !p.isTestListing &&
+        !p.vendor.isTest &&
         p.vendor.status === 'APPROVED' &&
         // In production a demo vendor of the development seed is never available (common/demo-vendors.ts).
         !(demoVendorsBlocked() && isDemoVendorSlug(p.vendor.slug)),
@@ -482,7 +494,8 @@ export class ProductsService {
       opening: true,
       curtain: true,
       paramSpec: true,
-      vendor: { select: { id: true, slug: true, companyName: true, status: true, ...IMPORT_VENDOR_SELECT } },
+      vendor: { select: { id: true, slug: true, companyName: true, status: true, isTest: true, ...IMPORT_VENDOR_SELECT } },
+      ...DISPLAY_ONLY_PRODUCT_SELECT,
       category: { select: PLACEMENT_CATEGORY_SELECT },
       images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } },
       variants: { orderBy: { sortOrder: 'asc' as const } },
@@ -493,7 +506,7 @@ export class ProductsService {
       include: {
         ...memberInclude,
         // CV3-01b §3.3 platform binding plus CV2-16b1a import binding (priceIndicative), as the member include has it.
-        vendor: { select: { id: true, slug: true, companyName: true, status: true, ...IMPORT_VENDOR_SELECT, ...PLATFORM_BINDING_SELECT } },
+        vendor: { select: { id: true, slug: true, companyName: true, status: true, isTest: true, ...IMPORT_VENDOR_SELECT, ...PLATFORM_BINDING_SELECT } },
         configTemplate: { select: TEMPLATE_REF_SELECT },
         bundleMembers: {
           orderBy: { sortOrder: 'asc' },
@@ -569,6 +582,7 @@ export class ProductsService {
         opening: true,
         curtain: true,
         paramSpec: true,
+        ...DISPLAY_ONLY_PRODUCT_SELECT,
         vendor: {
           select: {
             id: true,
@@ -653,6 +667,9 @@ export class ProductsService {
     const asset = assets[0];
     const { currentValidated, ...recess } = assembleRecess({ enabled: this.config.get('RECESS_ENABLED') && object, isBundle: p.isBundle, rule: p.category.placementRule, assets });
     const { catalogImportVendor: _importVendor, ...vendor } = p.vendor;
+    // S5: a display product offers no contact route, even to an old client that does not read `displayOnly`.
+    const displayOnly = isDisplayOnly(p);
+    const contactPrefs = publicContactPrefs(vendor.contactPrefs);
     return {
       kind: p.kind,
       categorySlug: p.category.slug,
@@ -667,6 +684,7 @@ export class ProductsService {
       price: Number(p.price),
       currency: p.currency,
       priceIndicative: isPriceIndicative(p.vendor),
+      displayOnly,
       width: p.width,
       depth: p.depth,
       height: p.height,
@@ -676,7 +694,7 @@ export class ProductsService {
       materials: p.materials,
       colours: p.colours,
       styleTags: p.styleTags,
-      externalUrl: p.externalUrl,
+      externalUrl: displayOnly ? null : p.externalUrl,
       averageScore: Number(p.averageScore),
       reviewCount: p.reviewCount,
       images: p.images.map((i) => ({ id: i.id, url: i.url, width: i.width, height: i.height })),
@@ -702,7 +720,7 @@ export class ProductsService {
         : null,
       currentValidatedAsset: currentValidatedAssetOf(currentValidated),
       ...recess,
-      vendor: { ...vendor, contactPrefs: publicContactPrefs(vendor.contactPrefs), averageRating: Number(vendor.averageRating) },
+      vendor: { ...vendor, contactPrefs: displayOnly ? { ...contactPrefs, inquiry: false, website: false } : contactPrefs, averageRating: Number(vendor.averageRating) },
       category: {
         id: p.category.id,
         slug: p.category.slug,
