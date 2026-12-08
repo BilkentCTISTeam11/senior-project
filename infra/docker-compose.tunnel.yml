@@ -73,6 +73,14 @@ services:
         VITE_ROOM_MATCH_CALIBRATION: ${VITE_ROOM_MATCH_CALIBRATION:-}
         # Host-to-surface map baked into the SPA (docs/architecture/subdomains-partner-admin.md 2.4); empty = every host `all`.
         VITE_SURFACE_HOSTS: ${VITE_SURFACE_HOSTS:-}
+        # LP-01 landing build flags (apps/landing/README.md); empty = the landing defaults (no pricing, mailto CTAs, noindex).
+        LANDING_SHOW_PRICING: ${LANDING_SHOW_PRICING:-}
+        LANDING_CTA_MODE: ${LANDING_CTA_MODE:-}
+        LANDING_INDEXING: ${LANDING_INDEXING:-}
+        LANDING_ORIGIN: ${LANDING_ORIGIN:-}
+        # Prefixed in the env file so they cannot collide with any other service's settings.
+        APP_URL: ${LANDING_APP_URL:-}
+        PARTNER_URL: ${LANDING_PARTNER_URL:-}
     environment:
       MOBILE_HOST: ${MOBILE_HOST:?set MOBILE_HOST}
       # Surface map and host rules in Caddyfile.tunnel (docs/architecture/subdomains-partner-admin.md 4.2, mobile-admin-vendor-access.md
@@ -83,6 +91,9 @@ services:
       SURFACE_DEFAULT: ${SURFACE_DEFAULT:-all}
       APP_ADMIN: ${APP_ADMIN:-on}
       LEGACY_PANEL_REDIRECTS: ${LEGACY_PANEL_REDIRECTS:-off}
+      # LP-01 public landing host (Caddyfile.tunnel). Never empty: an empty site address would take every host.
+      LANDING_HOST: ${LANDING_HOST:-landing.invalid}
+      LANDING_INDEXING: ${LANDING_INDEXING:-false}
     ports: !reset []
     volumes:
       - ./Caddyfile.tunnel:/etc/caddy/Caddyfile:ro

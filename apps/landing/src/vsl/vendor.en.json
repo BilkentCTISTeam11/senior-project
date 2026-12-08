@@ -1,0 +1,85 @@
+{
+  "id": "vendor",
+  "durationSec": 50,
+  "voiceover": "vsl/vendor.en.mp3",
+  "scenes": [
+    {
+      "id": "s1",
+      "start": 0,
+      "end": 6,
+      "visual": {
+        "kind": "placeholder",
+        "label": "Lifestyle: a vendor in a showroom",
+        "move": "push-in"
+      },
+      "caption": "Your products are good. But only people who walk into your store see them.",
+      "vo": "Your products are good. But only people who walk into your store see them."
+    },
+    {
+      "id": "s2",
+      "start": 6,
+      "end": 11,
+      "visual": { "kind": "shot", "ref": "V1", "move": "push-in" },
+      "caption": "On Renoda, your product appears in the customer's own room, at its real size.",
+      "vo": "On Renoda, your product appears in the customer's own room, at its real size."
+    },
+    {
+      "id": "s3",
+      "start": 11,
+      "end": 16,
+      "visual": { "kind": "shot", "ref": "V2", "move": "pull-out" },
+      "caption": "On Renoda, your product appears in the customer's own room, at its real size.",
+      "vo": ""
+    },
+    {
+      "id": "s4",
+      "start": 16,
+      "end": 22,
+      "visual": {
+        "kind": "screen",
+        "ref": "vendor-add-product",
+        "shot": "V3",
+        "label": "Screen recording: vendor panel, adding a product",
+        "move": "pan-right"
+      },
+      "caption": "Add your product and scan it in 3D by walking around it with your phone.",
+      "vo": "Add your product and scan it in 3D by walking around it with your phone."
+    },
+    {
+      "id": "s5",
+      "start": 22,
+      "end": 28,
+      "visual": {
+        "kind": "screen",
+        "ref": "vendor-scan",
+        "shot": "V4",
+        "label": "Scanning a product in 3D by walking around it",
+        "move": "push-in"
+      },
+      "caption": "Add your product and scan it in 3D by walking around it with your phone.",
+      "vo": ""
+    },
+    {
+      "id": "s6",
+      "start": 28,
+      "end": 40,
+      "visual": {
+        "kind": "screen",
+        "ref": "vendor-inbox",
+        "shot": "V5",
+        "label": "Screen recording: a customer message with the design attached",
+        "move": "push-in"
+      },
+      "caption": "Customers place your product in their room and write to you with their design.",
+      "vo": "Customers place your product in their room and write to you with their design."
+    },
+    {
+      "id": "s7",
+      "start": 40,
+      "end": 50,
+      "visual": { "kind": "title", "ref": "end" },
+      "caption": "Let's talk about your catalogue.",
+      "vo": "Let's talk about your catalogue."
+    }
+  ]
+}

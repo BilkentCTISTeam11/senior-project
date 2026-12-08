@@ -1,5 +1,7 @@
 # Renoda wordmark
 
+> Superseded on 2026-12-08 by the owner's lowercase wordmark and icon: see `S2-brand-mark.md`. Kept as history.
+
 ## Design rationale
 
 - **Wordmark only**: the uppercase name RENODA, no pictogram. It sits where the old plain-text name was (the
