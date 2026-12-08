@@ -87,15 +87,12 @@ const PATCHES: Record<keyof typeof CAMERAS, Record<'back' | 'left' | 'ceiling', 
     ceiling: [[1.4, H, 1.4], [1.8, H, 1.2], [1.2, H, 1.9]],
   },
 };
-/** Null controls for the product contrast: an empty wall patch and an empty floor patch, measured like a product. */
-const CONTROLS: Record<keyof typeof CAMERAS, Record<string, number[]>> = {
-  desktop: { wall: [0, 1.9, 3.4], floor: [3.2, 0, 1.3] },
-  mobile: { wall: [0, 1.9, 1.0], floor: [2.4, 0, 2.6] },
-};
 /**
  * Worst case for the wall spread: the sun square on the back wall's room side (azimuth 180: the room-to-sun vector points to +z, so
  * the light falls on the face whose inward normal is +z), stored at 20°, below the key's 40° clamp. The left wall gets no key at all.
  */
+// The Salon's light oak (DISPLAY_LIGHTING_FLOOR=floor/grey-laminate is the darker comparison run in the validation section).
+const FLOOR = process.env.DISPLAY_LIGHTING_FLOOR ?? 'floor/oak-light';
 const DAY = { azimuth: 180, elevation: 20, intensity: 1, mode: 'SUN' };
 const scene = {
   schemaVersion: 1, roomId: 'r1',
@@ -103,8 +100,7 @@ const scene = {
     id: i.id, productId: i.productId, variantId: null, assetVersion: 1, position: { x: i.x, y: 0, z: i.z }, rotationY: i.rotationY,
     anchor: 'FLOOR', origin: 'MANUAL',
   })),
-  // Grey laminate, not light oak: the Kenney coffee table is light wood, and a light-on-light pair is a material problem no rig fixes.
-  floor: { key: 'floor/grey-laminate' }, defaultWall: { key: 'wall/paint-white' }, walls: [], openings: [],
+  floor: { key: FLOOR }, defaultWall: { key: 'wall/paint-white' }, walls: [], openings: [],
   lighting: { preset: 'DAYLIGHT', fixtureItemId: null, exterior: DAY },
   cameras: [CAMERAS.desktop, CAMERAS.mobile],
 };
@@ -200,18 +196,24 @@ async function open(page: Page, view: keyof typeof CAMERAS) {
       { timeout: 60_000 },
     )
     .toBe(0);
-  await page.evaluate((id) => (window as any).__store.getState().restoreCamera(id), CAMERAS[view].id);
+  const restored = await page.evaluate((id) => (window as any).__store.getState().restoreCamera(id), CAMERAS[view].id);
+  expect(restored).toMatchObject({ ok: true });
   await settle(page);
+  // The view is the pinned one (the rig landed exactly on the saved pose, as in saved-cameras.spec.ts).
+  const pose = (await page.evaluate(() => (window as any).__keyifInspect.probe())) as { position: number[]; target: number[]; fov: number };
+  expect(pose.position).toEqual(CAMERAS[view].position.map((v) => expect.closeTo(v, 6)));
+  expect(pose.target).toEqual(CAMERAS[view].target.map((v) => expect.closeTo(v, 6)));
+  expect(pose.fov).toBe(CAMERAS[view].fov);
 }
 
 /** The canvas pixels only (the chrome over it hidden), decoded; `scale` = screenshot px per CSS px. */
-async function frame(page: Page, label: string) {
+async function frame(page: Page, label: string | null) {
   const style = await page.addStyleTag({ content: '* { visibility: hidden !important; } canvas { visibility: visible !important; }' });
   const canvas = page.locator('canvas').first();
   const png = await canvas.screenshot({ animations: 'disabled' });
   const box = (await canvas.boundingBox())!;
   await style.evaluate((el) => el.remove());
-  if (shots) writeFileSync(join(shots, `${test.info().project.name}-${label}.png`), png);
+  if (shots && label) writeFileSync(join(shots, `${test.info().project.name}-${label}.png`), png);
   const image = PNG.sync.read(png);
   return { ...image, scale: image.width / box.width };
 }
@@ -229,29 +231,6 @@ function meanLuma(img: Frame, x0: number, y0: number, x1: number, y1: number): n
     }
   return n ? sum / n : Number.NaN;
 }
-/**
- * Separation of a region from the ring around it (between `pad0` and `pad1` outside it): the mean absolute luma difference between the
- * region's mean and each ring pixel. A plain mean of the ring would call an orange sofa invisible when half its ring is a white wall and
- * half a grey floor (the two average to the sofa's tone); per pixel, it is clearly apart from both.
- */
-function ringSeparation(img: Frame, inner: Rect, pad0: number, pad1: number, tone: number): { ring: number; separation: number } {
-  const outer = { x0: inner.x0 - pad1, y0: inner.y0 - pad1, x1: inner.x1 + pad1, y1: inner.y1 + pad1 };
-  const hole = { x0: inner.x0 - pad0, y0: inner.y0 - pad0, x1: inner.x1 + pad0, y1: inner.y1 + pad0 };
-  let sum = 0;
-  let diff = 0;
-  let n = 0;
-  for (let y = Math.max(0, Math.round(outer.y0)); y < Math.min(img.height, Math.round(outer.y1)); y++)
-    for (let x = Math.max(0, Math.round(outer.x0)); x < Math.min(img.width, Math.round(outer.x1)); x++) {
-      if (x >= hole.x0 && x < hole.x1 && y >= hole.y0 && y < hole.y1) continue;
-      const i = (y * img.width + x) * 4;
-      const v = 0.2126 * img.data[i]! + 0.7152 * img.data[i + 1]! + 0.0722 * img.data[i + 2]!;
-      sum += v;
-      diff += Math.abs(v - tone);
-      n++;
-    }
-  return n ? { ring: sum / n, separation: diff / n } : { ring: Number.NaN, separation: Number.NaN };
-}
-interface Rect { x0: number; y0: number; x1: number; y1: number }
 
 /** CSS px of world points through the live camera (null when behind it, or off screen unless `offScreen`). */
 const project = (page: Page, points: number[][], offScreen = false) =>
@@ -285,19 +264,22 @@ async function measure(page: Page, img: Frame, view: keyof typeof CAMERAS) {
   return out as { back: number; left: number; ceiling: number };
 }
 
-/** Per product on screen: the middle of its projected box against a ring 6-18 CSS px outside the box; plus the null controls. */
-async function productContrast(page: Page, img: Frame, view: keyof typeof CAMERAS) {
-  const out: Record<string, { product: number; ring: number; separation: number }> = {};
-  for (const [name, point] of Object.entries(CONTROLS[view])) {
-    const [p] = await project(page, [point]);
-    expect(p, `control ${name} on screen`).not.toBeNull();
-    const [x, y] = p!.map((c) => c * img.scale) as [number, number];
-    // A box of a small product's size (60 CSS px) on an empty surface.
-    const h = 30 * img.scale;
-    const box = { x0: x - h, y0: y - h, x1: x + h, y1: y + h };
-    const tone = meanLuma(img, x - 0.4 * h, y - 0.4 * h, x + 0.4 * h, y + 0.4 * h);
-    out[`control:${name}`] = { product: tone, ...ringSeparation(img, box, 6 * img.scale, 18 * img.scale, tone) };
-  }
+const lumaAt = (img: Frame, i: number) => 0.2126 * img.data[i]! + 0.7152 * img.data[i + 1]! + 0.0722 * img.data[i + 2]!;
+
+/**
+ * Per product (box at least a third on screen): how far it stands out in luminance from what is behind it. The item's group is hidden
+ * for one frame (its shadow stays: the key's map is redrawn only on store changes), so every pixel inside its projected box that
+ * changes is the product's silhouette, and the frame without it gives the very background each of those pixels covers. Separation =
+ * median |luma with − luma without| over the silhouette: a product toned like its background scores ≈ 0 whatever surrounds it, which
+ * a ring around the box could not show (an earlier ring metric passed a wall-toned box on the wall-floor edge, and read the wall
+ * through an open bookcase as the bookcase's own tone). `noise` counts pixels that change between two frames with nothing hidden.
+ */
+async function productContrast(page: Page, img: Frame) {
+  const out: Record<string, { pixels: number; separation: number; p25: number }> = {};
+  const repeat = await frame(page, null);
+  let changed = 0;
+  for (let i = 0; i < img.data.length; i += 4) if (Math.abs(lumaAt(img, i) - lumaAt(repeat, i)) > 2) changed++;
+  out.noise = { pixels: changed, separation: 0, p25: 0 };
   for (const item of ITEMS) {
     const spec = PRODUCTS.find((p) => p.id === item.productId)!;
     const c = Math.cos(item.rotationY);
@@ -314,11 +296,28 @@ async function productContrast(page: Page, img: Frame, view: keyof typeof CAMERA
     // The part of the box inside the frame (the phone's narrow frame cuts the sofa and the armchair); at least a third of it.
     const box = { x0: Math.max(0, full.x0), y0: Math.max(0, full.y0), x1: Math.min(img.width, full.x1), y1: Math.min(img.height, full.y1) };
     if ((box.x1 - box.x0) * (box.y1 - box.y0) < ((full.x1 - full.x0) * (full.y1 - full.y0)) / 3) continue;
-    const w = box.x1 - box.x0;
-    const h = box.y1 - box.y0;
-    // The middle 40 % of the box: inside the silhouette for these solid pieces, whatever the outline.
-    const product = meanLuma(img, box.x0 + 0.3 * w, box.y0 + 0.3 * h, box.x1 - 0.3 * w, box.y1 - 0.3 * h);
-    out[item.id] = { product, ...ringSeparation(img, box, 6 * img.scale, 18 * img.scale, product) };
+    const setVisible = (visible: boolean) =>
+      page.evaluate(
+        ({ id, visible }) => {
+          (window as any).__root().scene.getObjectByName(`placed-item-${id}`).visible = visible;
+        },
+        { id: item.id, visible },
+      );
+    await setVisible(false);
+    await page.waitForTimeout(300);
+    const without = await frame(page, null);
+    await setVisible(true);
+    await page.waitForTimeout(300);
+    const diffs: number[] = [];
+    for (let y = Math.round(box.y0); y < Math.round(box.y1); y++)
+      for (let x = Math.round(box.x0); x < Math.round(box.x1); x++) {
+        const i = (y * img.width + x) * 4;
+        const rgb = Math.max(...[0, 1, 2].map((k) => Math.abs(img.data[i + k]! - without.data[i + k]!)));
+        if (rgb > 2) diffs.push(Math.abs(lumaAt(img, i) - lumaAt(without, i)));
+      }
+    diffs.sort((a, b) => a - b);
+    const q = (f: number) => (diffs.length ? diffs[Math.floor(f * (diffs.length - 1))]! : 0);
+    out[item.id] = { pixels: diffs.length, separation: q(0.5), p25: q(0.25) };
   }
   return out;
 }
@@ -345,8 +344,12 @@ const rigFacts = (page: Page) =>
     return { toneMapping: gl.toneMapping, exposure: gl.toneMappingExposure, shadowType: gl.shadowMap.type, lights, casters, mapSize, shellCasters };
   });
 
-/** Minimum separation of a product from the ring around it, and its margin over the null controls: see the spec's validation section. */
-const PRODUCT_SEPARATION_MIN = 20;
+/**
+ * Minimum median luma separation of a product from what is behind it (sRGB levels). 12 levels is ≥ 13 % luminance contrast at the
+ * day wall level (~190) and ≥ 19 % at the night level (~110): many times the ≈ 1-2 % Weber threshold, enough to read an outline without
+ * any hue cue. The light-wood pieces on light oak / against white paint are the binding cases (see the validation section).
+ */
+const PRODUCT_SEPARATION_MIN = 12;
 
 test('display lighting: white walls by day and at night from a pinned camera, products stand out', async ({ page }, info) => {
   const view = info.project.name === 'desktop' ? 'desktop' : 'mobile';
@@ -364,13 +367,13 @@ test('display lighting: white walls by day and at night from a pinned camera, pr
 
   const day = await frame(page, 'day');
   const dayWalls = await measure(page, day, view);
-  const dayProducts = await productContrast(page, day, view);
+  const dayProducts = await productContrast(page, day);
 
   await page.evaluate(() => (window as any).__store.getState().setExteriorLight({ mode: 'MOON', intensity: 0.1, colorTemp: 6500 }, { transient: false }));
   await page.waitForTimeout(1500);
   const night = await frame(page, 'night');
   const nightWalls = await measure(page, night, view);
-  const nightProducts = await productContrast(page, night, view);
+  const nightProducts = await productContrast(page, night);
 
   const result = { project: info.project.name, facts, day: { walls: dayWalls, products: dayProducts }, night: { walls: nightWalls, products: nightProducts } };
   if (shots) writeFileSync(join(shots, `${info.project.name}-numbers.json`), `${JSON.stringify(result, null, 2)}\n`);
@@ -391,12 +394,13 @@ test('display lighting: white walls by day and at night from a pinned camera, pr
   expect(Math.abs(nightWalls.ceiling - (nightWalls.back + nightWalls.left) / 2)).toBeLessThanOrEqual(15);
 
   for (const products of [dayProducts, nightProducts]) {
-    const entries = Object.entries(products).filter(([id]) => !id.startsWith('control:'));
+    // Two frames of the unchanged scene (nearly) agree: the silhouette is the product, not render noise.
+    expect(products.noise!.pixels).toBeLessThan(50);
+    const entries = Object.entries(products).filter(([id]) => id !== 'noise');
     expect(entries.length).toBeGreaterThanOrEqual(view === 'desktop' ? ITEMS.length : 2);
-    const noise = Math.max(...Object.entries(products).filter(([id]) => id.startsWith('control:')).map(([, c]) => c.separation));
     for (const [id, c] of entries) {
+      expect(c.pixels, `${id} silhouette`).toBeGreaterThan(500);
       expect(c.separation, id).toBeGreaterThanOrEqual(PRODUCT_SEPARATION_MIN);
-      expect(c.separation, `${id} vs the empty-surface noise ${noise}`).toBeGreaterThanOrEqual(2 * noise);
     }
   }
 });
