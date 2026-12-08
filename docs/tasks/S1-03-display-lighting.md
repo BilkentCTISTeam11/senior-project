@@ -155,20 +155,31 @@ Result 2026-12-08: **2 passed** (desktop 1440×900 DPR 1, Pixel 7). Patch means 
 | phone day | 198.7 | 189.6 | 9.1 | 182.8 | −11.3 |
 | phone night | 134.9 | 133.2 | 1.6 | 128.6 | −5.5 |
 
-Product separation: each item's group is hidden for one frame (its shadow stays: the key's map redraws only on store changes);
-the pixels inside its projected box that change are its silhouette, and the hidden frame gives the background behind each of them.
-Separation = median |luma with − luma without| over the silhouette; render noise (two frames, nothing hidden) was 0 changed pixels.
-Two earlier metrics were dropped: a ring mean around the box (calls the orange sofa invisible when its ring is half white wall, half
-floor) and the mean |ring pixel − box-middle tone| (it passed a wall-toned negative-control box on the wall-floor edge, 23.1 ≥ 20, and
-read the wall through the open bookcase as the bookcase's tone). Threshold **12** levels: ≥ 13 % luminance contrast at the day wall
-level (~190) and ≥ 19 % at night (~110), many times the ≈ 1-2 % Weber threshold, enough to read an outline without a hue cue.
-Measured on light oak (day / night): desktop sofa 36.7 / 31.4, armchair 39.2 / 32.4, table 19.2 / 14.7, bookcase 16.1 / 17.0;
-phone (sofa and armchair partly framed, clipped box) sofa 32.0 / 31.2, armchair 40.0 / 32.1, table 19.2 / 15.0. The binding cases are
-material, not light: light-wood table on light oak (14.7 at night) and the light-wood bookcase against white paint (16.1 by day).
+Product separation (review fix): a mask pass draws the item flat magenta (unlit, not tone mapped) for its visible silhouette; the
+item's group hidden for one frame (its shadow stays: the key's map redraws only on store changes) gives the background behind every
+silhouette pixel. Separation = median |luma with − luma without| over ALL mask pixels, the parts toned like their background
+included. Render noise (two frames, nothing changed): 0 pixels. Negative control: a 0.6 m wall-toned panel (`#f3f0ea`, roughness
+0.95) laid on the left wall from the floor up, measured the same way, must FAIL: it scored 0-0.7. Earlier metrics, dropped: a ring
+mean around the box (calls the orange sofa invisible when its ring is half wall, half floor), the mean |ring pixel − box-middle tone|
+(passed a wall-toned control box on the wall-floor edge, 23.1 ≥ 20, and read the wall through the open bookcase as its tone), and
+the median over changed pixels only (drops background-toned parts, biased upward). Threshold **12** levels: ≥ 13 % luminance
+contrast at the day wall level (~190) and ≥ 19 % at night (~110), many times the ≈ 1-2 % Weber threshold. Not re-tuned.
+Measured on light oak, median (day / night): desktop sofa 34.3 / 31.4, armchair 39.2 / 32.4, table 19.2 / 14.7, bookcase 17.2 / 17.7,
+control 0.7 / 0.0; phone (bookcase out of frame) sofa 32.0 / 31.2, armchair 40.0 / 32.1, table 19.9 / 15.3, control 0.7 / 0.2.
+The binding cases are material, not light: light-wood table on light oak (14.7 at night) and the light-wood bookcase against white
+paint (17.2 by day).
 Screenshots: `/tmp/claude-1000/-home-ulas-projects-senior-project/6081d8da-6882-4c1d-b1c1-fa0785798cf8/scratchpad/lighting03a/`
 (`{desktop,mobile}-{day,night}.png`, `*-numbers.json`). Looked at: walls read off-white (warm), the ceiling a light warm grey, the
 furniture clearly legible day and night; product shadows are present but soft and faint (bookcase shelves on the wall, under the
 sofa); night is evenly dimmer with no shadows to speak of (key 0.03) — 03c owns the night look.
+
+**Review fixes (after d63a4a937):** `keyLight` caps the key at `KEY_MAX × displayBase(mode)` (0.45 day, 0.225 night): before it, a
+moon slider at 1.0 gave a key-lit night wall ≈ 152 and at ≥ 2.5 a spread ≈ 22; `displayRig.test.ts` now sweeps MOON at 0.1, 1 and 3
+and compares the night ceiling with the wall mean. The sun handle is drawn at the key's direction (`keyDirection`: elevation
+clamped 40-60°; `SunHandle.keyClamp.test.tsx`, which fails without the fix); the stored exterior keeps the real angles for the render
+and the bake. `pngjs` 7.0.0 (MIT) is an exact apps/web devDependency (lockfile updated) instead of a `.pnpm` path. "One shadow map"
+holds in the probe room (no lamps); with switched-on lamps the 03a fixture slots still mount up to 2 / 1 interior shadow maps, so
+"one shadow map with lamps on" is asserted only after 03b.
 
 **Tests changed:** `Lights.skylight.test.tsx` → `Lights.displayRig.test.tsx` (no area light for window/designed opening/skylight,
 base intensities day/night, key azimuth/clamp/map size); `Lights.slide.test.tsx` → `windowFillFacts.slide.test.ts` and

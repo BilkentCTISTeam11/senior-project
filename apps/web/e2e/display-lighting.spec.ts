@@ -17,8 +17,8 @@ import { fileURLToPath } from 'node:url';
 const shots = process.env.DISPLAY_LIGHTING_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-// pngjs is not a dependency of the web app; the workspace has it (a Playwright transitive), pinned by path.
-const { PNG } = createRequire(import.meta.url)(fileURLToPath(new URL('../../../node_modules/.pnpm/pngjs@7.0.0/node_modules/pngjs', import.meta.url))) as {
+// pngjs (MIT, a devDependency of the web app) ships no types: required through createRequire with the one call used here.
+const { PNG } = createRequire(import.meta.url)('pngjs') as {
   PNG: { sync: { read: (buffer: Buffer) => { width: number; height: number; data: Buffer } } };
 };
 const MODELS = fileURLToPath(new URL('../../../seed/assets/models/', import.meta.url));
@@ -74,6 +74,11 @@ const CAMERAS = {
   desktop: { id: 'cam-h1', name: 'H1', mode: 'ORBIT', position: [4.75, 1.5, 3.8], target: [1.7, 1.3, 0.9], fov: 60 },
   mobile: { id: 'cam-phone', name: 'Telefon', mode: 'ORBIT', position: [5.0, 1.6, 3.95], target: [1.0, 1.15, 0.9], fov: 60 },
 };
+/**
+ * The negative control of the product separation: a 0.6 m wall-toned panel (the paint's colour and roughness) laid on the left wall
+ * from the floor up, per pinned view. Nobody can see it, so its separation must stay under the threshold, or the metric proves nothing.
+ */
+const CONTROL_PANEL: Record<keyof typeof CAMERAS, [number, number, number]> = { desktop: [0.006, 0.3, 1.2], mobile: [0.006, 0.3, 0.6] };
 /** World points of the measured patches, per pinned view (each must project on screen). */
 const PATCHES: Record<keyof typeof CAMERAS, Record<'back' | 'left' | 'ceiling', number[][]>> = {
   desktop: {
@@ -266,59 +271,105 @@ async function measure(page: Page, img: Frame, view: keyof typeof CAMERAS) {
 
 const lumaAt = (img: Frame, i: number) => 0.2126 * img.data[i]! + 0.7152 * img.data[i + 1]! + 0.0722 * img.data[i + 2]!;
 
+/** A frame with the named object's meshes drawn flat magenta (unlit, not tone mapped): its visible silhouette, occlusion included. */
+async function maskOf(page: Page, name: string): Promise<boolean[]> {
+  await page.evaluate((name) => {
+    const object = (window as any).__root().scene.getObjectByName(name);
+    object.traverse((o: any) => {
+      if (!o.isMesh || !o.material) return;
+      const one = (m: any) => {
+        const flat = m.clone();
+        flat.userData = { ...m.userData, maskOriginal: m };
+        flat.map = null;
+        flat.emissiveMap = null;
+        flat.envMap = null;
+        flat.color?.set('#000000');
+        flat.emissive?.set('#ff00ff');
+        flat.emissiveIntensity = 1;
+        flat.metalness = 0;
+        flat.roughness = 1;
+        flat.toneMapped = false;
+        flat.transparent = false;
+        flat.opacity = 1;
+        return flat;
+      };
+      o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material);
+    });
+  }, name);
+  await page.waitForTimeout(300);
+  const img = await frame(page, null);
+  await page.evaluate((name) => {
+    (window as any).__root().scene.getObjectByName(name).traverse((o: any) => {
+      if (!o.isMesh || !o.material) return;
+      const back = (m: any) => m.userData?.maskOriginal ?? m;
+      o.material = Array.isArray(o.material) ? o.material.map(back) : back(o.material);
+    });
+  }, name);
+  await page.waitForTimeout(300);
+  const mask: boolean[] = [];
+  for (let i = 0; i < img.data.length; i += 4) mask.push(img.data[i]! > 200 && img.data[i + 1]! < 60 && img.data[i + 2]! > 200);
+  return mask;
+}
+
+/** Median and 25th percentile of |luma(a) − luma(b)| over the mask's pixels (all of them, changed or not). */
+function maskedSeparation(a: Frame, b: Frame, mask: boolean[]) {
+  const diffs: number[] = [];
+  mask.forEach((on, p) => {
+    if (on) diffs.push(Math.abs(lumaAt(a, p * 4) - lumaAt(b, p * 4)));
+  });
+  diffs.sort((x, y) => x - y);
+  const q = (f: number) => (diffs.length ? diffs[Math.floor(f * (diffs.length - 1))]! : 0);
+  return { pixels: diffs.length, separation: q(0.5), p25: q(0.25) };
+}
+
 /**
- * Per product (box at least a third on screen): how far it stands out in luminance from what is behind it. The item's group is hidden
- * for one frame (its shadow stays: the key's map is redrawn only on store changes), so every pixel inside its projected box that
- * changes is the product's silhouette, and the frame without it gives the very background each of those pixels covers. Separation =
- * median |luma with − luma without| over the silhouette: a product toned like its background scores ≈ 0 whatever surrounds it, which
- * a ring around the box could not show (an earlier ring metric passed a wall-toned box on the wall-floor edge, and read the wall
- * through an open bookcase as the bookcase's own tone). `noise` counts pixels that change between two frames with nothing hidden.
+ * Per product: how far it stands out in luminance from what is behind it. A mask pass (the item drawn flat magenta) gives its visible
+ * silhouette; the item's group hidden for one frame (its shadow stays: the key's map is redrawn only on store changes) gives the very
+ * background each silhouette pixel covers. Separation = median |luma with − luma without| over ALL silhouette pixels, the parts toned
+ * like their background included (a median over changed pixels only would drop exactly those). Earlier ring-around-the-box metrics
+ * passed an invisible control and misread open pieces. `noise` counts pixels that change between two frames with nothing changed;
+ * `control` is the wall-toned panel (`CONTROL_PANEL`), measured the same way, which must FAIL the threshold.
  */
-async function productContrast(page: Page, img: Frame) {
+async function productContrast(page: Page, img: Frame, view: keyof typeof CAMERAS) {
   const out: Record<string, { pixels: number; separation: number; p25: number }> = {};
   const repeat = await frame(page, null);
   let changed = 0;
   for (let i = 0; i < img.data.length; i += 4) if (Math.abs(lumaAt(img, i) - lumaAt(repeat, i)) > 2) changed++;
   out.noise = { pixels: changed, separation: 0, p25: 0 };
   for (const item of ITEMS) {
-    const spec = PRODUCTS.find((p) => p.id === item.productId)!;
-    const c = Math.cos(item.rotationY);
-    const s = Math.sin(item.rotationY);
-    const corners: number[][] = [];
-    for (const dx of [-spec.width / 2, spec.width / 2])
-      for (const dz of [-spec.depth / 2, spec.depth / 2])
-        for (const y of [0, spec.height]) corners.push([item.x + dx * c + dz * s, y, item.z - dx * s + dz * c]);
-    const at = (await project(page, corners, true)).filter((p): p is [number, number] => p !== null);
-    if (at.length < 8) continue;
-    const xs = at.map((p) => p[0] * img.scale);
-    const ys = at.map((p) => p[1] * img.scale);
-    const full = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
-    // The part of the box inside the frame (the phone's narrow frame cuts the sofa and the armchair); at least a third of it.
-    const box = { x0: Math.max(0, full.x0), y0: Math.max(0, full.y0), x1: Math.min(img.width, full.x1), y1: Math.min(img.height, full.y1) };
-    if ((box.x1 - box.x0) * (box.y1 - box.y0) < ((full.x1 - full.x0) * (full.y1 - full.y0)) / 3) continue;
+    const name = `placed-item-${item.id}`;
+    const mask = await maskOf(page, name);
     const setVisible = (visible: boolean) =>
-      page.evaluate(
-        ({ id, visible }) => {
-          (window as any).__root().scene.getObjectByName(`placed-item-${id}`).visible = visible;
-        },
-        { id: item.id, visible },
-      );
+      page.evaluate(({ name, visible }) => {
+        (window as any).__root().scene.getObjectByName(name).visible = visible;
+      }, { name, visible });
     await setVisible(false);
     await page.waitForTimeout(300);
     const without = await frame(page, null);
     await setVisible(true);
     await page.waitForTimeout(300);
-    const diffs: number[] = [];
-    for (let y = Math.round(box.y0); y < Math.round(box.y1); y++)
-      for (let x = Math.round(box.x0); x < Math.round(box.x1); x++) {
-        const i = (y * img.width + x) * 4;
-        const rgb = Math.max(...[0, 1, 2].map((k) => Math.abs(img.data[i + k]! - without.data[i + k]!)));
-        if (rgb > 2) diffs.push(Math.abs(lumaAt(img, i) - lumaAt(without, i)));
-      }
-    diffs.sort((a, b) => a - b);
-    const q = (f: number) => (diffs.length ? diffs[Math.floor(f * (diffs.length - 1))]! : 0);
-    out[item.id] = { pixels: diffs.length, separation: q(0.5), p25: q(0.25) };
+    const m = maskedSeparation(img, without, mask);
+    if (m.pixels >= 500) out[item.id] = m; // the phone frame leaves the bookcase out
   }
+  // The negative control: add the panel, take its mask and the frame with it; the frame without it is `img`.
+  await page.evaluate(async (at) => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const THREE = await import(/* @vite-ignore */ resources.find((n) => /\/deps\/three\.js/.test(n))!);
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.6, 0.6), new THREE.MeshStandardMaterial({ color: '#f3f0ea', roughness: 0.95 }));
+    panel.name = 'display-control-panel';
+    panel.position.set(at[0], at[1], at[2]);
+    panel.receiveShadow = true;
+    (window as any).__root().scene.add(panel);
+  }, CONTROL_PANEL[view]);
+  await page.waitForTimeout(300);
+  const withPanel = await frame(page, null);
+  const panelMask = await maskOf(page, 'display-control-panel');
+  out.control = maskedSeparation(withPanel, img, panelMask);
+  await page.evaluate(() => {
+    const scene = (window as any).__root().scene;
+    scene.remove(scene.getObjectByName('display-control-panel'));
+  });
+  await page.waitForTimeout(300);
   return out;
 }
 
@@ -367,13 +418,13 @@ test('display lighting: white walls by day and at night from a pinned camera, pr
 
   const day = await frame(page, 'day');
   const dayWalls = await measure(page, day, view);
-  const dayProducts = await productContrast(page, day);
+  const dayProducts = await productContrast(page, day, view);
 
   await page.evaluate(() => (window as any).__store.getState().setExteriorLight({ mode: 'MOON', intensity: 0.1, colorTemp: 6500 }, { transient: false }));
   await page.waitForTimeout(1500);
   const night = await frame(page, 'night');
   const nightWalls = await measure(page, night, view);
-  const nightProducts = await productContrast(page, night);
+  const nightProducts = await productContrast(page, night, view);
 
   const result = { project: info.project.name, facts, day: { walls: dayWalls, products: dayProducts }, night: { walls: nightWalls, products: nightProducts } };
   if (shots) writeFileSync(join(shots, `${info.project.name}-numbers.json`), `${JSON.stringify(result, null, 2)}\n`);
@@ -396,7 +447,10 @@ test('display lighting: white walls by day and at night from a pinned camera, pr
   for (const products of [dayProducts, nightProducts]) {
     // Two frames of the unchanged scene (nearly) agree: the silhouette is the product, not render noise.
     expect(products.noise!.pixels).toBeLessThan(50);
-    const entries = Object.entries(products).filter(([id]) => id !== 'noise');
+    // The invisible wall-toned panel must not count as a visible product.
+    expect(products.control!.pixels, 'control panel silhouette').toBeGreaterThan(500);
+    expect(products.control!.separation, 'control panel').toBeLessThan(PRODUCT_SEPARATION_MIN);
+    const entries = Object.entries(products).filter(([id]) => id !== 'noise' && id !== 'control');
     expect(entries.length).toBeGreaterThanOrEqual(view === 'desktop' ? ITEMS.length : 2);
     for (const [id, c] of entries) {
       expect(c.pixels, `${id} silhouette`).toBeGreaterThan(500);
