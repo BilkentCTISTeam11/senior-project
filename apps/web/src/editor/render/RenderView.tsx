@@ -1,5 +1,5 @@
 import { Loader2, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
@@ -9,42 +9,77 @@ import { EV_RANGE, WB_RANGE } from './exposure';
 import type { RenderCapability, RenderCapabilityReason } from './gpuCapability';
 import { defaultCapability, defaultRenderDeps } from './renderDefaults';
 import { renderNotes, type RenderNote } from './renderNotes';
-import { type PrepareRefusal, type Prepared, type PrepareResult, prepareRender } from './renderPrepare';
+import { renderableCameras, restoreForRender, type RestoreForRenderResult } from './renderCamera';
 import {
-  RENDER_LONG_SIDE,
-  type RenderHandle,
-  type RenderOutcome,
-  type RenderProgress,
+  readBudgetChoice,
+  RENDER_BUDGET_CHOICES,
+  RENDER_SIZE_CHOICES,
+  RENDER_SIZES,
+  type RenderBudget,
+  renderBudget,
+  type RenderBudgetChoice,
   type RenderSizeChoice,
-  startRender,
-} from './renderSession';
+  writeBudgetChoice,
+} from './renderChoices';
+import { type PrepareRefusal, type Prepared, type PrepareResult, prepareRender, type RenderPrepareRequest } from './renderPrepare';
+import { type RenderHandle, type RenderOutcome, type RenderProgress, startRender } from './renderSession';
 
 /**
  * LV-8i-1d: the full-screen render view. Flow: device check -> camera guard -> session. While the session runs the picture fills in as it
  * converges; Durdur ends the accumulation early (the picture so far is denoised and kept); then Kaydet / Paylaş (the editor's share-image
  * path), the Parlaklık slider (an EV offset on the stored HDR image: no re-render), the size choice (restarts the render), Kapat.
+ * S1-04: a third size (Çekim, 2400 px wide), the time budget (Hızlı / Yüksek kalite, remembered per browser) and the camera (the current
+ * view or a saved camera the render accepts: restored instantly, rendered with its saved aspect). Each choice restarts the render; the
+ * choices stay reachable when the current view or size is refused.
  *
  * The services are injectable so the view is tested without a GPU or a live canvas; `defaultServices` wire the real ones.
  */
 export interface RenderServices {
   capability(): Promise<RenderCapability>;
-  prepare(longSide: number): PrepareResult;
-  start(prepared: Prepared, onProgress: (progress: RenderProgress) => void): RenderHandle;
+  prepare(request: RenderPrepareRequest): PrepareResult;
+  start(prepared: Prepared, onProgress: (progress: RenderProgress) => void, budget: RenderBudget): RenderHandle;
   deliver(blob: Blob, title: string, mode: 'save' | 'share'): Promise<void>;
+  /** S1-04: restores a saved camera instantly and resolves once the live camera is on it (with its saved aspect). */
+  restoreCamera(id: string): Promise<RestoreForRenderResult>;
 }
 
 export const defaultServices: RenderServices = {
   capability: defaultCapability,
   prepare: prepareRender,
-  start: (prepared, onProgress) =>
+  start: (prepared, onProgress, budget) =>
     startRender(
-      { scene: prepared.scene, camera: prepared.camera, width: prepared.width, height: prepared.height, onProgress, release: prepared.release, illuminant: prepared.report.illuminantRgb },
+      {
+        scene: prepared.scene,
+        camera: prepared.camera,
+        width: prepared.width,
+        height: prepared.height,
+        onProgress,
+        release: prepared.release,
+        illuminant: prepared.report.illuminantRgb,
+        timeCapSeconds: budget.timeCapSeconds,
+        denoiseTimeoutMs: budget.denoiseTimeoutMs,
+      },
       defaultRenderDeps(prepared.frameLoop),
     ),
   deliver: (blob, title, mode) => deliverImage(blob, title, mode === 'save' ? { download: true } : {}),
+  restoreCamera: (id) => restoreForRender(id),
 };
 
-type Stage = { kind: 'checking' } | { kind: 'error' } | { kind: 'unsupported'; reason: RenderCapabilityReason } | { kind: 'refused'; reason: PrepareRefusal } | { kind: 'session' };
+/**
+ * S1-04 e2e seam, dev server only (dropped from a production build with `import.meta.env.DEV`): a browser test without WebGPU replaces the
+ * device check and the session start (`window.__keyifRenderStub`); the hand-over (`prepare`) and the camera restore stay real.
+ */
+type RenderStub = Partial<Pick<RenderServices, 'capability' | 'start'>>;
+// A ternary on the literal flag, so a production build drops the seam (and its name) entirely.
+const servicesForPage: () => RenderServices = import.meta.env.DEV
+  ? () => {
+      const stub = typeof window === 'undefined' ? undefined : (window as unknown as { __keyifRenderStub?: RenderStub }).__keyifRenderStub;
+      return stub ? { ...defaultServices, ...stub } : defaultServices;
+    }
+  : () => defaultServices;
+
+type Refusal = PrepareRefusal | 'CAMERA_NOT_READY';
+type Stage = { kind: 'checking' } | { kind: 'error' } | { kind: 'unsupported'; reason: RenderCapabilityReason } | { kind: 'refused'; reason: Refusal } | { kind: 'session' };
 
 /** A value that changes at most once per `ms` (the screen-reader announcement of the progress). */
 function useThrottled<T>(value: T, ms: number): T {
@@ -63,7 +98,7 @@ function useThrottled<T>(value: T, ms: number): T {
 /** At most one progress announcement per this many ms. */
 export const ANNOUNCE_MS = 5000;
 
-const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), [tabindex="0"]';
+const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]';
 
 /** A placed item's product name for the notes; falls back to the object's own name. */
 function itemName(itemId: string | undefined, fallback: string): string {
@@ -72,9 +107,17 @@ function itemName(itemId: string | undefined, fallback: string): string {
   return (item && state.products[item.productId]?.name) || fallback;
 }
 
-export function RenderView({ onClose, services = defaultServices }: { onClose: () => void; services?: RenderServices }) {
+const SIZE_LABEL: Record<RenderSizeChoice, string> = { standard: 'render.sizeStandard', large: 'render.sizeLarge', shot: 'render.sizeShot' };
+const BUDGET_LABEL: Record<RenderBudgetChoice, string> = { fast: 'render.budgetFast', quality: 'render.budgetQuality' };
+
+export function RenderView({ onClose, services: injected }: { onClose: () => void; services?: RenderServices }) {
   const { t } = useTranslation();
+  const services = useMemo(() => injected ?? servicesForPage(), [injected]);
   const designName = useEditorStore((s) => s.name);
+  const room = useEditorStore((s) => s.room);
+  const savedCameras = useEditorStore((s) => s.scene?.cameras);
+  const shownScene = useEditorStore((s) => s.aiPreview ?? s.scene);
+  const cameras = useMemo(() => renderableCameras(room, savedCameras, shownScene), [room, savedCameras, shownScene]);
   const dialog = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const handle = useRef<RenderHandle | null>(null);
@@ -87,6 +130,12 @@ export function RenderView({ onClose, services = defaultServices }: { onClose: (
   /** The Renk slider: -1 Sıcak .. +1 Soğuk around the automatic white balance (0). */
   const [colour, setColour] = useState(0);
   const [size, setSize] = useState<RenderSizeChoice>('standard');
+  const [budget, setBudget] = useState<RenderBudgetChoice>(readBudgetChoice);
+  /** The saved camera rendered from; null = the current view. */
+  const [cameraId, setCameraId] = useState<string | null>(null);
+  /** The output size of the prepared render (data-width / data-height). */
+  const [dims, setDims] = useState<{ width: number; height: number } | null>(null);
+  const initialBudget = useRef(budget);
   const [busy, setBusy] = useState<'save' | 'share' | null>(null);
   const [error, setError] = useState('');
   const [stopping, setStopping] = useState(false);
@@ -97,11 +146,12 @@ export function RenderView({ onClose, services = defaultServices }: { onClose: (
     setProgress(null);
     setNotes([]);
     setError('');
+    setDims(null);
     setStage({ kind: 'checking' });
   };
 
   const begin = useCallback(
-    async (choice: RenderSizeChoice) => {
+    async (choice: RenderSizeChoice, budgetChoice: RenderBudgetChoice, camera: string | null) => {
       const run = ++generation.current;
       const stale = () => generation.current !== run;
       try {
@@ -111,16 +161,32 @@ export function RenderView({ onClose, services = defaultServices }: { onClose: (
           setStage({ kind: 'unsupported', reason: capability.reason });
           return;
         }
-        const prepared = services.prepare(RENDER_LONG_SIDE[choice]);
+        // S1-04: a saved camera lands at once; the render waits until the live camera is on it, then renders with its saved aspect.
+        let aspect: number | undefined;
+        if (camera !== null) {
+          const restored = await services.restoreCamera(camera);
+          if (stale()) return;
+          if (!restored.ok) {
+            setStage({ kind: 'refused', reason: 'CAMERA_NOT_READY' });
+            return;
+          }
+          aspect = restored.aspect;
+        }
+        const prepared = services.prepare({ ...RENDER_SIZES[choice], ...(aspect !== undefined ? { aspect } : {}) });
         if (!prepared.ok) {
           setStage({ kind: 'refused', reason: prepared.reason });
           return;
         }
+        setDims({ width: prepared.width, height: prepared.height });
         let started: RenderHandle;
         try {
-          started = services.start(prepared, (next) => {
-            if (generation.current === run) setProgress(next);
-          });
+          started = services.start(
+            prepared,
+            (next) => {
+              if (generation.current === run) setProgress(next);
+            },
+            renderBudget(budgetChoice, prepared.width, prepared.height),
+          );
         } catch (error) {
           prepared.release();
           throw error;
@@ -142,7 +208,7 @@ export function RenderView({ onClose, services = defaultServices }: { onClose: (
   useEffect(() => {
     // The session is an external system: starting it sets state only from its callbacks (after the first await).
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void begin('standard');
+    void begin('standard', initialBudget.current, null);
     return () => {
       // The counter and the handle are plain refs on purpose: the cleanup must see the latest values, not the ones from the mount.
       // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -193,13 +259,20 @@ export function RenderView({ onClose, services = defaultServices }: { onClose: (
     context.putImageData(new ImageData(picture.data as Uint8ClampedArray<ArrayBuffer>, picture.width, picture.height), 0, 0);
   }, [version, ev, colour, outcome]);
 
-  const restart = async (choice: RenderSizeChoice) => {
+  /** Any choice restarts: the running render is cancelled first (that resumes the live frame loop the camera restore needs). */
+  const restart = async (next: { size?: RenderSizeChoice; budget?: RenderBudgetChoice; camera?: string | null } = {}) => {
+    const choice = next.size ?? size;
+    const budgetChoice = next.budget ?? budget;
+    const camera = next.camera === undefined ? cameraId : next.camera;
     setSize(choice);
+    setBudget(budgetChoice);
+    setCameraId(camera);
+    if (next.budget) writeBudgetChoice(next.budget);
     generation.current++;
     clearRun();
     await handle.current?.cancel();
     handle.current = null;
-    void begin(choice);
+    void begin(choice, budgetChoice, camera);
   };
 
   const deliver = useCallback(
@@ -266,6 +339,46 @@ export function RenderView({ onClose, services = defaultServices }: { onClose: (
   const throttled = useThrottled(`${phaseText} ${progressText}`.trim(), ANNOUNCE_MS);
   const announced = progress?.phase === 'accumulating' && !stopping ? throttled : `${phaseText} ${progressText}`.trim();
 
+  const radio = (selected: boolean) => cn('h-9 rounded-lg px-3', selected ? 'bg-ink-50 text-ink-950' : 'bg-ink-900 text-ink-50 hover:bg-ink-700');
+  // S1-04: size, time budget and camera. Each restarts the render; shown with the session and with a refusal (so a refused view or size
+  // can be left by another choice).
+  const choices = (
+    <>
+      <div role="radiogroup" aria-label={t('render.size')} className="flex items-center gap-1 text-sm">
+        {RENDER_SIZE_CHOICES.map((choice) => (
+          <button key={choice} type="button" role="radio" aria-checked={size === choice} onClick={() => size !== choice && void restart({ size: choice })} className={radio(size === choice)}>
+            {t(SIZE_LABEL[choice])}
+          </button>
+        ))}
+      </div>
+      <div role="radiogroup" aria-label={t('render.budget')} className="flex items-center gap-1 text-sm">
+        {RENDER_BUDGET_CHOICES.map((choice) => (
+          <button key={choice} type="button" role="radio" aria-checked={budget === choice} onClick={() => budget !== choice && void restart({ budget: choice })} className={radio(budget === choice)}>
+            {t(BUDGET_LABEL[choice])}
+          </button>
+        ))}
+      </div>
+      {cameras.length > 0 && (
+        <label className="flex items-center gap-2 text-sm">
+          {t('render.camera')}
+          <select
+            value={cameraId ?? ''}
+            onChange={(event) => void restart({ camera: event.target.value === '' ? null : event.target.value })}
+            data-testid="render-camera"
+            className="h-9 max-w-48 rounded-lg bg-ink-900 px-2 text-ink-50"
+          >
+            <option value="">{t('render.cameraCurrent')}</option>
+            {cameras.map((camera) => (
+              <option key={camera.id} value={camera.id}>
+                {camera.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </>
+  );
+
   return (
     <div
       ref={dialog}
@@ -278,6 +391,8 @@ export function RenderView({ onClose, services = defaultServices }: { onClose: (
       data-samples={progress ? progress.samples.toFixed(1) : '0'}
       data-seconds={progress ? progress.seconds.toFixed(1) : '0'}
       data-outcome={outcome?.status ?? ''}
+      data-width={dims?.width ?? ''}
+      data-height={dims?.height ?? ''}
       data-denoised={outcome?.status === 'done' ? String(outcome.denoised) : ''}
       data-denoise-error={outcome?.status === 'done' ? (outcome.denoiseError ?? '') : ''}
       data-failure={outcome?.status === 'failed' ? `${outcome.reason}: ${outcome.message}` : outcome?.status === 'unsupported' ? `${outcome.reason}${outcome.detail ? `: ${outcome.detail}` : ''}` : ''}
@@ -308,15 +423,21 @@ export function RenderView({ onClose, services = defaultServices }: { onClose: (
           <div role="alert" className="max-w-md space-y-2 text-center">
             <p className="text-lg font-semibold">{t('render.failureTitle')}</p>
             <p className="text-sm text-ink-300">{t('render.failures.PREPARE_FAILED')}</p>
-            <Button variant="secondary" size="sm" onClick={() => void restart(size)}>
+            <Button variant="secondary" size="sm" onClick={() => void restart()}>
               {t('render.retry')}
             </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">{choices}</div>
           </div>
         )}
         {stage.kind === 'refused' && (
-          <div role="alert" className="max-w-md space-y-1 text-center">
-            <p className="text-lg font-semibold">{t('render.refusalTitle')}</p>
-            <p className="text-sm text-ink-300">{t(`render.refusals.${stage.reason}`)}</p>
+          <div className="max-w-xl space-y-3 text-center">
+            <div role="alert" className="space-y-1">
+              <p className="text-lg font-semibold">{t('render.refusalTitle')}</p>
+              <p className="text-sm text-ink-300">{t(`render.refusals.${stage.reason}`)}</p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2" data-testid="render-choices">
+              {choices}
+            </div>
           </div>
         )}
         {sessionStage && !unsupported && (
@@ -374,7 +495,7 @@ export function RenderView({ onClose, services = defaultServices }: { onClose: (
               {t('render.share')}
             </Button>
             {failed && (
-              <Button variant="secondary" size="sm" onClick={() => void restart(size)}>
+              <Button variant="secondary" size="sm" onClick={() => void restart()}>
                 {t('render.retry')}
               </Button>
             )}
@@ -411,20 +532,7 @@ export function RenderView({ onClose, services = defaultServices }: { onClose: (
               />
               <span className="text-xs text-ink-300">{t('render.colourCool')}</span>
             </label>
-            <div role="radiogroup" aria-label={t('render.size')} className="flex items-center gap-1 text-sm">
-              {(['standard', 'large'] as const).map((choice) => (
-                <button
-                  key={choice}
-                  type="button"
-                  role="radio"
-                  aria-checked={size === choice}
-                  onClick={() => size !== choice && void restart(choice)}
-                  className={cn('h-9 rounded-lg px-3', size === choice ? 'bg-ink-50 text-ink-950' : 'bg-ink-900 text-ink-50 hover:bg-ink-700')}
-                >
-                  {t(choice === 'standard' ? 'render.sizeStandard' : 'render.sizeLarge')}
-                </button>
-              ))}
-            </div>
+            {choices}
           </div>
 
           {error && (

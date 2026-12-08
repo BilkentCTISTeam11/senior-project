@@ -675,9 +675,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       c.minDistance = Math.min(c.minDistance, limits.minDistance);
       c.maxDistance = Math.max(c.maxDistance, limits.maxDistance);
       setRestoreLimits(limits);
-      // Always a flight (zero-length under reduced motion or on the first frame): a mode change already set `transitioning`, and
-      // only a landing clears it. The landing is `applyPose(pose)`, exact.
-      flyTo({ position: [...request.pose.position], target: [...request.pose.target], fov: request.pose.fov }, false, true);
+      // Always a flight (zero-length under reduced motion, on the first frame, or for an `instant` request, S1-04): a mode change already
+      // set `transitioning`, and only a landing clears it. The landing is `applyPose(pose)`, exact.
+      flyTo({ position: [...request.pose.position], target: [...request.pose.target], fov: request.pose.fov }, request.instant === true, true);
       if (!transition.current) {
         // Landed at once: the limit props may not change value in this render, so the controls get them here.
         c.minDistance = limits.minDistance;

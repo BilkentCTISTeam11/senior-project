@@ -7,6 +7,9 @@ import { useEditorStore } from '../editor.store';
 import type { RenderSceneReport } from './buildRenderScene';
 import type { RenderCapability } from './gpuCapability';
 import { RenderView, type RenderServices } from './RenderView';
+import { emptyScene, rectangularRoomPolygon, type RoomDocument, type SavedCamera } from '@keyif/scene-schema';
+import type { RestoreForRenderResult } from './renderCamera';
+import { RENDER_BUDGET_STORAGE_KEY } from './renderChoices';
 import type { PrepareResult } from './renderPrepare';
 import type { RenderHandle, RenderOutcome, RenderProgress } from './renderSession';
 
@@ -50,12 +53,13 @@ function fakeHandle() {
 interface Setup {
   capability?: RenderCapability;
   prepare?: PrepareResult;
+  restore?: RestoreForRenderResult;
 }
 let root: Root;
 let container: HTMLDivElement;
 let fake: ReturnType<typeof fakeHandle>;
 let onProgress: ((p: RenderProgress) => void) | null;
-let services: RenderServices & { capability: ReturnType<typeof vi.fn>; prepare: ReturnType<typeof vi.fn>; start: ReturnType<typeof vi.fn>; deliver: ReturnType<typeof vi.fn> };
+let services: RenderServices & { capability: ReturnType<typeof vi.fn>; prepare: ReturnType<typeof vi.fn>; start: ReturnType<typeof vi.fn>; deliver: ReturnType<typeof vi.fn>; restoreCamera: ReturnType<typeof vi.fn> };
 const onClose = vi.fn();
 
 const flush = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 5))));
@@ -85,6 +89,7 @@ async function mount(setup: Setup = {}) {
       return fake.handle;
     }),
     deliver: vi.fn(async () => {}),
+    restoreCamera: vi.fn(async (): Promise<RestoreForRenderResult> => setup.restore ?? { ok: true }),
   };
   container = document.createElement('div');
   document.body.append(container);
@@ -161,6 +166,7 @@ describe('render view: lifecycle', () => {
         return fake.handle;
       }),
       deliver: vi.fn(async () => {}),
+      restoreCamera: vi.fn(async () => ({ ok: true as const })),
     };
     container = document.createElement('div');
     document.body.append(container);
@@ -187,7 +193,7 @@ describe('render view: lifecycle', () => {
 describe('render view: a running render', () => {
   it('starts at 1280 on the long side and shows the progress line, the remaining time and Durdur', async () => {
     await mount();
-    expect(services.prepare).toHaveBeenCalledWith(1280);
+    expect(services.prepare).toHaveBeenCalledWith({ longSide: 1280 });
     expect(services.start).toHaveBeenCalledTimes(1);
     await emit({});
     expect(text()).toContain('render.progress{"percent":42,"seconds":17}');
@@ -225,7 +231,7 @@ describe('render view: a running render', () => {
     await act(async () => button('render.sizeLarge')!.click());
     await flush();
     expect(fake.handle.cancel).toHaveBeenCalled();
-    expect(services.prepare).toHaveBeenLastCalledWith(1920);
+    expect(services.prepare).toHaveBeenLastCalledWith({ longSide: 1920 });
     expect(services.start).toHaveBeenCalledTimes(2);
   });
 
@@ -369,6 +375,7 @@ describe('render view: a failed phase and a thrown hand-over', () => {
       }),
       start: vi.fn(() => fake.handle),
       deliver: vi.fn(async () => {}),
+      restoreCamera: vi.fn(async () => ({ ok: true as const })),
     };
     container = document.createElement('div');
     document.body.append(container);
@@ -396,6 +403,7 @@ describe('render view: a failed phase and a thrown hand-over', () => {
         throw new Error('boom');
       }),
       deliver: vi.fn(async () => {}),
+      restoreCamera: vi.fn(async () => ({ ok: true as const })),
     };
     container = document.createElement('div');
     document.body.append(container);
@@ -439,6 +447,7 @@ describe('render view: closing, background tab, keyboard and focus', () => {
         return fake.handle;
       }),
       deliver: vi.fn(async () => {}),
+      restoreCamera: vi.fn(async () => ({ ok: true as const })),
     };
     // the editor and the view are siblings, as in the editor shell
     const tree = (open: boolean) => (
@@ -518,5 +527,118 @@ describe('render view: closing, background tab, keyboard and focus', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('render view: shot size, time budget and saved camera (S1-04)', () => {
+  const room: RoomDocument = {
+    schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: rectangularRoomPolygon(6, 6), ceilingHeight: 3,
+    openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
+  };
+  const cam = (id: string, extra: Partial<SavedCamera> = {}): SavedCamera => ({
+    id, name: `Kamera ${id}`, mode: 'ORBIT', position: [2, 1.5, 4.5], target: [3, 1, 2], fov: 50, aspect: 2400 / 1275, ...extra,
+  });
+  const withCameras = (...cameras: SavedCamera[]) =>
+    useEditorStore.setState({ room, scene: { ...emptyScene('r'), cameras }, aiPreview: null } as never);
+  const radio = (label: string) => [...container.querySelectorAll('[role=radio]')].find((b) => b.textContent === label) as HTMLButtonElement;
+  const select = () => container.querySelector<HTMLSelectElement>('[data-testid=render-camera]');
+  const pick = (value: string) =>
+    act(async () => {
+      const element = select()!;
+      element.value = value;
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  const view = () => container.querySelector<HTMLElement>('[data-testid=render-view]')!;
+
+  beforeEach(() => localStorage.removeItem(RENDER_BUDGET_STORAGE_KEY));
+
+  it('the shot size prepares 2400 wide and the view reports the prepared size', async () => {
+    await mount();
+    expect(view().dataset.width).toBe('1280');
+    expect(view().dataset.height).toBe('720');
+    services.prepare.mockImplementation(() => prepared({ width: 2400, height: 1350 }));
+    await act(async () => radio('render.sizeShot').click());
+    await flush();
+    expect(services.prepare).toHaveBeenLastCalledWith({ width: 2400 });
+    expect(view().dataset.width).toBe('2400');
+    expect(view().dataset.height).toBe('1350');
+  });
+
+  it('a frame above 7.5 MP is refused with its message, and the size choice stays reachable', async () => {
+    await mount({ prepare: { ok: false, reason: 'TOO_LARGE' } });
+    expect(text()).toContain('render.refusals.TOO_LARGE');
+    expect(services.start).not.toHaveBeenCalled();
+    services.prepare.mockImplementation(() => prepared());
+    await act(async () => radio('render.sizeLarge').click());
+    await flush();
+    expect(services.prepare).toHaveBeenLastCalledWith({ longSide: 1920 });
+    expect(services.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('the time budget starts "fast" (60 s / 60 s denoise); "quality" restarts with the scaled cap and is remembered', async () => {
+    await mount();
+    expect(services.start.mock.calls[0]![2]).toEqual({ timeCapSeconds: 60, denoiseTimeoutMs: 60_000 });
+    services.prepare.mockImplementation(() => prepared({ width: 2400, height: 1350 }));
+    await act(async () => radio('render.budgetQuality').click());
+    await flush();
+    expect(fake.handle.cancel).toHaveBeenCalled();
+    expect(services.start.mock.calls.at(-1)![2]).toEqual({ timeCapSeconds: 211, denoiseTimeoutMs: 120_000 });
+    expect(localStorage.getItem(RENDER_BUDGET_STORAGE_KEY)).toBe('quality');
+    await act(async () => root.unmount());
+    await mount();
+    expect(radio('render.budgetQuality').getAttribute('aria-checked')).toBe('true');
+    expect(services.start.mock.calls[0]![2]).toMatchObject({ timeCapSeconds: 60, denoiseTimeoutMs: 120_000 });
+  });
+
+  it('lists only the cameras the render accepts, and none when there are none', async () => {
+    await mount();
+    expect(select()).toBeNull();
+    await act(async () => root.unmount());
+    withCameras(cam('1'), cam('out', { position: [9, 1.5, 3] }), cam('doll', { mode: 'DOLLHOUSE', position: [3, 2, 3] }), cam('2'));
+    await mount();
+    expect([...select()!.options].map((o) => o.textContent)).toEqual(['render.cameraCurrent', 'Kamera 1', 'Kamera 2']);
+    expect(select()!.value).toBe('');
+  });
+
+  it('a saved camera cancels the running render, is restored first, then prepared with its saved aspect', async () => {
+    withCameras(cam('1'));
+    await mount();
+    await emit({});
+    expect(services.restoreCamera).not.toHaveBeenCalled();
+    const order: string[] = [];
+    services.restoreCamera.mockImplementation(async () => {
+      order.push('restore');
+      return { ok: true, aspect: 2400 / 1275 };
+    });
+    services.prepare.mockImplementation(() => {
+      order.push('prepare');
+      return prepared({ width: 2400, height: 1276 });
+    });
+    fake.handle.cancel.mockImplementation(async () => void order.push('cancel'));
+    await act(async () => radio('render.sizeShot').click());
+    await flush();
+    order.length = 0;
+    await pick('1');
+    await flush();
+    expect(order).toEqual(['cancel', 'restore', 'prepare']);
+    expect(services.restoreCamera).toHaveBeenCalledWith('1');
+    expect(services.prepare).toHaveBeenLastCalledWith({ width: 2400, aspect: 2400 / 1275 });
+    expect(view().dataset.width).toBe('2400');
+    expect(view().dataset.height).toBe('1276');
+  });
+
+  it('a saved camera that does not get ready in time is a refusal with its own text; the choices stay reachable', async () => {
+    withCameras(cam('1'));
+    await mount();
+    services.restoreCamera.mockImplementation(async () => ({ ok: false }));
+    const prepares = services.prepare.mock.calls.length;
+    await pick('1');
+    await flush();
+    expect(text()).toContain('render.refusals.CAMERA_NOT_READY');
+    expect(services.prepare.mock.calls.length).toBe(prepares);
+    await pick('');
+    await flush();
+    expect(services.prepare.mock.calls.length).toBe(prepares + 1);
+    expect(text()).not.toContain('render.refusals.CAMERA_NOT_READY');
   });
 });

@@ -9984,7 +9984,9 @@
       "CAMERA_MODE": "Render yalnızca oda içinden yapılır. Kamera menüsünden gezinti görünümünü seçin.",
       "NOT_PERSPECTIVE": "Render yalnızca oda içinden yapılır. Kamera menüsünden gezinti görünümünü seçin.",
       "NO_SOURCE": "Görünüm henüz hazır değil. Biraz sonra tekrar deneyin.",
-      "NO_ROOM": "Oda henüz yüklenmedi."
+      "NO_ROOM": "Oda henüz yüklenmedi.",
+      "TOO_LARGE": "Bu görüntü oranı Çekim boyutu için fazla uzun (en çok 7,5 MP). Daha küçük bir boyut ya da başka bir kamera seçin.",
+      "CAMERA_NOT_READY": "Kayıtlı kamera hazır olmadı. Tekrar seçin ya da şu anki görünümü kullanın."
     },
     "failureTitle": "Render durdu",
     "failures": {
@@ -10020,6 +10022,12 @@
     "size": "Boyut",
     "sizeStandard": "Standart (1280)",
     "sizeLarge": "Büyük (1920)",
+    "sizeShot": "Çekim · 2400 px",
+    "budget": "Süre",
+    "budgetFast": "Hızlı · 60 sn",
+    "budgetQuality": "Yüksek kalite · 240 sn",
+    "camera": "Kamera",
+    "cameraCurrent": "Şu anki görünüm",
     "saveFailed": "Görüntü kaydedilemedi.",
     "imageAlt": "Render görüntüsü",
     "notes": {

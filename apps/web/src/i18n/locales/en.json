@@ -9992,7 +9992,9 @@
       "CAMERA_MODE": "Render works from inside the room only. Choose the walkthrough view in the Camera menu.",
       "NOT_PERSPECTIVE": "Render works from inside the room only. Choose the walkthrough view in the Camera menu.",
       "NO_SOURCE": "The view is not ready yet. Try again in a moment.",
-      "NO_ROOM": "The room has not loaded yet."
+      "NO_ROOM": "The room has not loaded yet.",
+      "TOO_LARGE": "This aspect ratio is too tall for the Shot size (7.5 MP at most). Pick a smaller size or another camera.",
+      "CAMERA_NOT_READY": "The saved camera did not get ready. Pick it again or use the current view."
     },
     "failureTitle": "Render stopped",
     "failures": {
@@ -10028,6 +10030,12 @@
     "size": "Size",
     "sizeStandard": "Standard (1280)",
     "sizeLarge": "Large (1920)",
+    "sizeShot": "Shot · 2400 px",
+    "budget": "Time",
+    "budgetFast": "Fast · 60 s",
+    "budgetQuality": "High quality · 240 s",
+    "camera": "Camera",
+    "cameraCurrent": "Current view",
     "saveFailed": "The image could not be saved.",
     "imageAlt": "Rendered image",
     "notes": {

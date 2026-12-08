@@ -103,3 +103,48 @@ to be reviewed in that test. The live switch-on itself still waits for (1)-(3) a
 ## 5. Not touched
 
 The render pipeline itself, the live site, `renoda.app` configuration, Caddyfiles, deploy runs.
+
+## 6. Validation (2026-12-08, branch `s1-04-render`)
+
+Implemented as §3. Decisions made in implementation:
+
+- Quality budget reference: the 1280×720 frame = 60 s (the frame the 60 s default was set for). "Yüksek kalite" cap =
+  clamp(round(60 · w·h / 921 600), 60, 240) s, denoise 120 s: 1280×720 → 60 s, 1920×1080 → 135 s, 2400×1276 → 199 s,
+  2400×1350 → 211 s, 2400×1800 and taller → 240 s. "Hızlı" stays 60 s / 60 s at every size. Remembered under
+  `keyif.render.budget` (read and write in try/catch; falls back to "Hızlı"). Owner note: at 1280 the two budgets are equal.
+- The 7.5 MP cap applies to every size (only the shot size can reach it); refusal `TOO_LARGE`. A saved camera that does not
+  reach its pose within 2 s is refusal `CAMERA_NOT_READY`. The size, time and camera choices are also shown under a refusal or
+  a prepare failure, so a refused current view can be left by picking a saved camera.
+- Camera list: ORBIT cameras whose eye is inside the effective room (same `insidePolygon` / floor / ceiling test as
+  `CAMERA_OUTSIDE`), in `renderCamera.ts`. Restore = `restoreCamera(id, { instant: true })` (new optional `instant` on
+  `CameraRestoreRequest`; the rig passes it as the `cut` of `flyTo`), then polling `readSavedCameraSource()` every 30 ms until
+  mode, position, target and fov match within 1e-6. `RenderServices` gained `restoreCamera(id)`; `start` takes the budget as a
+  third argument; `prepare` takes `{ longSide } | { width }` plus an optional `aspect`.
+- Browser test seam: `window.__keyifRenderStub` (capability / start only), behind a literal `import.meta.env.DEV` ternary. It is
+  absent from the production JS (only the `.map` source file mentions it).
+- Staging: no other web build-args list exists in the repo (only `docker-compose.tunnel.yml` builds `web.Dockerfile`).
+  `infra/deploy.sh` unchanged.
+
+Results:
+
+- `node apps/web/scripts/check-render-bundle.mjs` (two `nice vite build`s, `VITE_RENDER` set in the process env, separate
+  out dirs under `$TMPDIR`): off → 48 js files, no `*.tza`, no chunk with the readback-WGSL literals; on → 52 js files,
+  `rt_hdr_alb_nrm-*.tza`, both literals in `renderTracer-*.js`. `WebGPUPathTracer` is not used as a marker: the minifier
+  renames it (absent from both builds). `--dist <dir> on|off` checks an existing dist (e.g. copied out of an image).
+- Optional image check: **skipped**. Load average was about 13 on 16 cores with the live stack running (66 containers), and two
+  full image builds would add a lot. Run it later as in §4 with the script's `--dist` mode.
+- `env -u VITE_RENDER ENV_FILE=.env.production.example docker compose -f infra/docker-compose.prod.yml -f
+  infra/docker-compose.tunnel.yml --env-file infra/.env.production.example config` (config only): `web.build.args`
+  includes `VITE_RENDER: ""`.
+- `pnpm --filter @keyif/web typecheck`: pass. `npx eslint apps/web --max-warnings 0`: pass.
+- `npx vitest run src/editor src/i18n` (apps/web): 410 files passed, 1 skipped; 5055 tests passed, 3 skipped. New or changed tests:
+  `renderChoices.test.ts` (2400 wide at 16:9 / 4:3 / 4:5, H1 2400×1276, the 7.5 MP refusal, budget scaling, storage that
+  throws), `renderCamera.test.ts` (only renderable cameras, instant request, waiting for the pose, saved aspect, 2 s timeout),
+  `RenderView.test.tsx` (new `prepare` signature, shot size and data-width/height, budget, camera order cancel → restore →
+  prepare with aspect, CAMERA_NOT_READY), `renderSession.test.ts` (cap and denoise timeout from options),
+  `CameraRig.savedCameras.test.tsx` and `editor.savedCameras.store.test.ts` (instant restore), `render.i18n.test.ts`.
+- Playwright `pnpm exec playwright test -c playwright.render.config.ts` (port 5355, `VITE_RENDER=true`, mocked API, injected
+  capability and start): 1 passed. A saved camera with aspect 1.25 gives `data-width`/`data-height` 1280×1024 (standard) and
+  2400×1920 (shot). The live camera is on the saved pose within 1e-6. The session got 60 s / 60 s, then 240 s / 120 s for
+  "Yüksek kalite". Added to `testIgnore` of `playwright.config.ts`.
+- Manual real-GPU renders (§4 last item): owner, not run here.

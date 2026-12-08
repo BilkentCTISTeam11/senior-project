@@ -355,6 +355,8 @@ export interface CameraRestoreRequest {
   mode: SavedCameraMode;
   /** The wall of an ELEVATION camera, else null. */
   elevationWall: number | null;
+  /** S1-04: land without a flight (the render view restores a saved camera and renders from it at once). Absent = a flight. */
+  instant?: true;
   nonce: number;
 }
 
@@ -1106,8 +1108,9 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   renameCamera: (id: string, name: string) => PlacementResult;
   /** S1-01: removes a saved camera (outside undo); allowed with the flag off (the server passes a removal). */
   deleteCamera: (id: string) => PlacementResult;
-  /** S1-01: flies to a saved camera, switching to its view (and wall) first. A viewer action: read-only and AI phases may restore. */
-  restoreCamera: (id: string) => PlacementResult;
+  /** S1-01: flies to a saved camera, switching to its view (and wall) first. A viewer action: read-only and AI phases may restore.
+   * S1-04: `instant` lands on the pose without a flight (the render view). */
+  restoreCamera: (id: string, options?: { instant?: boolean }) => PlacementResult;
   /** S1-01: the rig consumed the restore request `nonce` (a newer request is kept). */
   clearCameraRestore: (nonce: number) => void;
   /**
@@ -7595,7 +7598,7 @@ const state: EditorState = {
     writeCameras(set, s.scene, cameras.filter((c) => c.id !== id));
     return { ok: true, value: undefined };
   },
-  restoreCamera: (id) => {
+  restoreCamera: (id, options) => {
     const s = get();
     const camera = s.scene?.cameras?.find((c) => c.id === id);
     if (!camera || !s.room) return { ok: false, reason: 'editor.cameras.missing' };
@@ -7610,7 +7613,7 @@ const state: EditorState = {
       surfacePick: null,
       ...(wall !== null ? { elevationWall: wall } : {}),
       pendingCameraPose: null,
-      cameraRestore: { pose, mode: camera.mode, elevationWall: wall, nonce: ++cameraRestoreNonce },
+      cameraRestore: { pose, mode: camera.mode, elevationWall: wall, ...(options?.instant ? { instant: true as const } : {}), nonce: ++cameraRestoreNonce },
     });
     return { ok: true, value: undefined };
   },

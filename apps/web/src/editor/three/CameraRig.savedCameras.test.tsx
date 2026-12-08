@@ -155,6 +155,29 @@ describe('restore: same mode', () => {
   });
 });
 
+describe('restore: instant (S1-04, the render view)', () => {
+  it('lands on the pose at once without reduced motion, and the pose source reports it at rest', () => {
+    reduceMotion(false);
+    mount();
+    useCameras(NEAR, FAR);
+    act(() => void expect(store().restoreCamera('far', { instant: true }).ok).toBe(true));
+    expect(store().cameraMode).toBe('DOLLHOUSE');
+    expectAt(FAR);
+    expect(controls().enabled).toBe(true);
+    expect(store().cameraRestore).toBeNull();
+    const pose = readSavedCameraSource()!;
+    expect(pose.mode).toBe('DOLLHOUSE');
+    pose.position.forEach((v, i) => expect(Math.abs(v - FAR.position[i]!)).toBeLessThan(1e-6));
+    // The same mode, instant: no flight either.
+    act(() => void expect(store().restoreCamera('far', { instant: true }).ok).toBe(true));
+    act(() => store().setCameraMode('ORBIT'));
+    land();
+    act(() => void expect(store().restoreCamera('near', { instant: true }).ok).toBe(true));
+    expectAt(NEAR);
+    expect(readSavedCameraSource()).toMatchObject({ mode: 'ORBIT', fov: NEAR.fov });
+  });
+});
+
 describe('restore: another mode', () => {
   it('flies straight to the pose (no reset frame first) and keeps a pose beyond the mode limits until the user moves', () => {
     reduceMotion(false);

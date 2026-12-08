@@ -157,6 +157,14 @@ describe('restoreCamera', () => {
     expect(state().cameraRestore!.nonce).toBeGreaterThan(request.nonce);
   });
 
+  it('S1-04: an instant restore marks the request; a plain one does not', () => {
+    const id = savedId();
+    expect(state().restoreCamera(id, { instant: true }).ok).toBe(true);
+    expect(state().cameraRestore).toMatchObject({ mode: 'ORBIT', instant: true });
+    state().restoreCamera(id);
+    expect(state().cameraRestore).not.toHaveProperty('instant');
+  });
+
   it('read-only and an AI phase may restore (a viewer action)', () => {
     const id = savedId();
     expect(VIEWER_ACTIONS.has('restoreCamera')).toBe(true);

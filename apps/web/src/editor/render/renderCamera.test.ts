@@ -1,0 +1,97 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SavedCamera } from '@keyif/scene-schema';
+import { useEditorStore } from '../editor.store';
+import { loadScene, room, sceneOf, state } from '../recessTestKit';
+import type { SavedCameraSourcePose } from '../savedCameraSource';
+import { isRenderableCamera, poseMatches, renderableCameras, RESTORE_TIMEOUT_MS, restoreForRender, type RestoreDeps } from './renderCamera';
+
+/** S1-04 R2: which saved cameras the render offers, and the instant restore it waits for. The room is 6×6 m, 3 m high. */
+const cam = (id: string, extra: Partial<SavedCamera> = {}): SavedCamera => ({
+  id, name: id, mode: 'ORBIT', position: [2, 1.5, 4.5], target: [3, 1, 2], fov: 50, aspect: 1.6, ...extra,
+});
+const INSIDE = cam('inside');
+const { aspect: _none, ...NO_ASPECT } = cam('noAspect');
+const OUTSIDE = cam('outside', { position: [8, 1.5, 3] });
+const ABOVE = cam('above', { position: [3, 3.4, 3] });
+const DOLL = cam('doll', { mode: 'DOLLHOUSE', position: [3, 2, 3] });
+const TOP = cam('top', { mode: 'TOP_3D', position: [3, 2, 3] });
+const WALL = cam('wall', { mode: 'ELEVATION', position: [3, 1.2, 3], elevationWall: 0 });
+
+const pose = (camera: SavedCamera, over: Partial<SavedCameraSourcePose> = {}): SavedCameraSourcePose => ({
+  mode: camera.mode, position: [...camera.position], target: [...camera.target], fov: camera.fov, ...over,
+});
+
+function deps(readPose: () => SavedCameraSourcePose | null): RestoreDeps & { clock: { t: number } } {
+  const clock = { t: 0 };
+  return {
+    clock,
+    now: () => clock.t,
+    sleep: vi.fn(async (ms: number) => void (clock.t += ms)),
+    readPose,
+  };
+}
+
+beforeEach(() => {
+  const scene = { ...sceneOf([]), cameras: [INSIDE, NO_ASPECT, OUTSIDE, ABOVE, DOLL, TOP, WALL] };
+  loadScene(scene, []);
+  useEditorStore.setState({ cameraRestore: null, cameraMode: 'ORBIT' });
+});
+
+describe('renderable cameras', () => {
+  it('lists only ORBIT cameras whose eye is inside the room (footprint, floor, ceiling), in saved order', () => {
+    expect(renderableCameras(state().room, state().scene!.cameras, state().scene).map((c) => c.id)).toEqual(['inside', 'noAspect']);
+    expect(isRenderableCamera(cam('floor', { position: [3, 0, 3] }), room)).toBe(false);
+    expect(isRenderableCamera(cam('ceiling', { position: [3, 3, 3] }), room)).toBe(false);
+  });
+
+  it('nothing without a room, a scene or cameras', () => {
+    expect(renderableCameras(null, [INSIDE], state().scene)).toEqual([]);
+    expect(renderableCameras(room, undefined, state().scene)).toEqual([]);
+    expect(renderableCameras(room, [INSIDE], null)).toEqual([]);
+  });
+
+  it('a pose matches within 1e-6 only, in the same mode and fov', () => {
+    expect(poseMatches(pose(INSIDE), INSIDE)).toBe(true);
+    expect(poseMatches(pose(INSIDE, { position: [2 + 5e-7, 1.5, 4.5] }), INSIDE)).toBe(true);
+    expect(poseMatches(pose(INSIDE, { position: [2 + 2e-6, 1.5, 4.5] }), INSIDE)).toBe(false);
+    expect(poseMatches(pose(INSIDE, { target: [3, 1, 2.001] }), INSIDE)).toBe(false);
+    expect(poseMatches(pose(INSIDE, { fov: 51 }), INSIDE)).toBe(false);
+    expect(poseMatches(pose(INSIDE, { mode: 'DOLLHOUSE' }), INSIDE)).toBe(false);
+    expect(poseMatches(null, INSIDE)).toBe(false);
+  });
+});
+
+describe('restore for render', () => {
+  it('asks the rig for an INSTANT restore and resolves with the saved aspect once the live pose is on the camera', async () => {
+    let reads = 0;
+    const d = deps(() => (++reads < 4 ? null : pose(INSIDE)));
+    await expect(restoreForRender('inside', d)).resolves.toEqual({ ok: true, aspect: 1.6 });
+    expect(state().cameraRestore).toMatchObject({ mode: 'ORBIT', instant: true, pose: { position: INSIDE.position } });
+    expect(d.sleep).toHaveBeenCalledTimes(3);
+  });
+
+  it('waits while the live pose is another one (still moving or not landed yet)', async () => {
+    let reads = 0;
+    const d = deps(() => (++reads < 3 ? pose(OUTSIDE) : pose(INSIDE)));
+    await expect(restoreForRender('inside', d)).resolves.toEqual({ ok: true, aspect: 1.6 });
+    expect(reads).toBe(3);
+  });
+
+  it('a camera saved without an aspect resolves without one (the live canvas aspect is used)', async () => {
+    await expect(restoreForRender('noAspect', deps(() => pose(NO_ASPECT)))).resolves.toEqual({ ok: true });
+  });
+
+  it('gives up after 2 s when the pose never arrives', async () => {
+    const d = deps(() => null);
+    await expect(restoreForRender('inside', d)).resolves.toEqual({ ok: false });
+    expect(d.clock.t).toBeGreaterThanOrEqual(RESTORE_TIMEOUT_MS);
+    expect(d.clock.t).toBeLessThan(RESTORE_TIMEOUT_MS + 100);
+  });
+
+  it('refuses a camera the render does not accept (outside, another mode) or one that is gone, without restoring', async () => {
+    for (const id of ['outside', 'doll', 'wall', 'missing']) {
+      await expect(restoreForRender(id, deps(() => null))).resolves.toEqual({ ok: false });
+    }
+    expect(state().cameraRestore).toBeNull();
+  });
+});
