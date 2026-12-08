@@ -4038,7 +4038,8 @@
       "unavailableView": "Sunum modu yalnızca 3D görünümlerde açılır (plan ve gezintide değil).",
       "aiLocked": "AI önerisi sürerken sunum moduna geçilemez.",
       "modularOpen": "Modüler düzenleyici açıkken sunum moduna geçilemez.",
-      "renderOpen": "Render görünümü açıkken sunum moduna geçilemez."
+      "renderOpen": "Render görünümü açıkken sunum moduna geçilemez.",
+      "draftOpen": "Önce mutfak taslağını bitir veya iptal et; sonra sunum moduna geçebilirsin."
     },
     "zoom": "Yakınlaştırma",
     "zoomIn": "Yakınlaştır",

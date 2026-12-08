@@ -216,3 +216,4 @@ Branch `s1-02-presentation` (from 068113615), web only, no API / schema change. 
 
 
 - Owner 2026-12-08: a scanned object without a 3D model (the translucent stand-in box) stays hidden in the mode, as in the render.
+- Owner 2026-12-08 (kitchen draft, option A): entry is refused while a kitchen or storage draft is open (`editor.presentation.draftOpen`, shown as the menu item's disabled reason); the draft and the sheet stay. Store test added.

@@ -4040,7 +4040,7 @@ export const isPresentationView = (mode: CameraMode): boolean => mode !== 'FLOOR
  * `enterPresentation` and the Kamera menu's disabled reason. `renderOpen` is the LV-8i render view (`useRenderUi`).
  */
 export function presentationBlockReason(
-  s: Pick<EditorState, 'cameraMode' | 'aiPhase' | 'modularSheet' | 'modularEnabled' | 'readOnly'>,
+  s: Pick<EditorState, 'cameraMode' | 'aiPhase' | 'modularSheet' | 'modularEnabled' | 'readOnly' | 'kitchenDraft' | 'storageDraft'>,
   renderOpen: boolean,
 ): string | null {
   if (!isPresentationView(s.cameraMode)) return 'editor.presentation.unavailableView';
@@ -4049,6 +4049,8 @@ export function presentationBlockReason(
   // The configurator sheet unmounts the Viewport (EditorShell's `modularOpen`).
   if (!s.readOnly && s.modularEnabled && s.modularSheet !== null) return 'editor.presentation.modularOpen';
   if (renderOpen) return 'editor.presentation.renderOpen';
+  // Owner 2026-12-08 (option A): entering closes the kitchen sheet, which would drop an unfinished kitchen or storage draft.
+  if (s.kitchenDraft !== null || s.storageDraft !== null) return 'editor.presentation.draftOpen';
   return null;
 }
 

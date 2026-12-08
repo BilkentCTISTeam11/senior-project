@@ -4039,7 +4039,8 @@
       "unavailableView": "Presentation mode is available in the 3D views only (not in the plan or the walkthrough).",
       "aiLocked": "Presentation mode is not available while an AI proposal is in progress.",
       "modularOpen": "Presentation mode is not available while the modular editor is open.",
-      "renderOpen": "Presentation mode is not available while the render view is open."
+      "renderOpen": "Presentation mode is not available while the render view is open.",
+      "draftOpen": "Finish or cancel the kitchen draft first, then presentation mode is available."
     },
     "zoom": "Zoom",
     "zoomIn": "Zoom in",

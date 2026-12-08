@@ -49,6 +49,20 @@ describe('enterPresentation', () => {
     expect(state().enterPresentation()).toBe(true);
   });
 
+  it('owner option A: is refused while a kitchen or storage draft is open, and the draft is kept', () => {
+    const draft = { id: 'draft' } as never;
+    useEditorStore.setState({ sheet: 'kitchen', kitchenDraft: draft });
+    expect(state().enterPresentation()).toBe(false);
+    expect(presentationBlockReason(state(), false)).toBe('editor.presentation.draftOpen');
+    expect(state().kitchenDraft).toBe(draft);
+    expect(state().sheet).toBe('kitchen');
+    useEditorStore.setState({ kitchenDraft: null, storageDraft: draft });
+    expect(state().enterPresentation()).toBe(false);
+    expect(state().storageDraft).toBe(draft);
+    useEditorStore.setState({ storageDraft: null });
+    expect(state().enterPresentation()).toBe(true);
+  });
+
   it('closes every sheet, the kitchen / storage pickers, the surface pick, both delete targets, the notice and the hover, and keeps the selection', () => {
     state().select('table');
     useEditorStore.setState({
