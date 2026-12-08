@@ -1,5 +1,5 @@
-import { Camera, MoreHorizontal, Plus, RotateCcw } from 'lucide-react';
-import { type KeyboardEvent, useId, useRef, useState } from 'react';
+import { Camera, MoreHorizontal, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SAVED_CAMERA_NAME_MAX, SAVED_CAMERAS_MAX, type SavedCamera } from '@keyif/scene-schema';
 import { cn } from '../../lib/cn';
@@ -38,8 +38,9 @@ export function CameraMenu() {
     <DropdownMenu
       label={t('editor.camera')}
       icon={<Camera className="size-5" aria-hidden />}
-      // Grows past w-56 for the saved camera rows, never past the phone screen (width or height; the saved list scrolls on its own).
-      panelClassName="bottom-full left-0 mb-2 w-64 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-6rem)] overflow-y-auto"
+      // Grows past w-56 for the saved camera rows, never past the phone screen (width or height): the whole panel scrolls, with a
+      // fade at its bottom edge while more is below (see SavedCameras).
+      panelClassName="bottom-full left-0 mb-2 w-64 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-6rem)] overflow-y-auto md:max-h-[calc(100dvh-7rem)]"
     >
       {(close) => (
         <>
@@ -133,6 +134,9 @@ const NO_CAMERAS: SavedCamera[] = [];
 const rowButton =
   'flex h-11 items-center rounded-lg px-3 text-left text-sm text-ink-950 hover:bg-ink-100 md:h-10 disabled:cursor-not-allowed disabled:opacity-40';
 const smallButton = 'h-9 shrink-0 rounded-lg px-3 text-sm font-medium';
+/** A row action ("Yeniden adlandır", "Sil"): a full-width menu row indented under its camera, icon + label on one line. */
+const actionRow =
+  'flex h-11 w-full items-center gap-2.5 whitespace-nowrap rounded-lg pl-9 pr-3 text-left text-sm hover:bg-ink-100 md:h-10';
 const inputClass =
   'h-9 min-w-0 flex-1 rounded-lg border border-ink-300 bg-white px-2 text-sm text-ink-950 focus:border-ink-950 focus:outline-none';
 
@@ -280,7 +284,7 @@ function SavedCameras({ close }: { close: () => void }) {
         </div>
       )}
       {cameras.length > 0 && (
-        <div role="group" aria-labelledby={`${ids}-list`} className="max-h-40 overflow-y-auto">
+        <div role="group" aria-labelledby={`${ids}-list`}>
           <p id={`${ids}-list`} className="px-3 pb-1 pt-2 text-xs font-medium text-ink-600">
             {t('editor.cameras.listLabel')}
           </p>
@@ -353,19 +357,20 @@ function SavedCameras({ close }: { close: () => void }) {
                   )}
                 </div>
                 {open && confirming !== camera.id && (
-                  <div className="flex items-center gap-1 pl-4">
+                  <div>
                     {enabled && !locked && (
                       <button
                         type="button"
                         role="menuitem"
                         tabIndex={-1}
-                        className={cn(rowButton, 'flex-1')}
+                        className={cn(actionRow, 'text-ink-950')}
                         onClick={() => {
                           setFailure(null);
                           setRenaming({ id: camera.id, value: camera.name });
                         }}
                       >
-                        {t('editor.cameras.rename')}
+                        <Pencil className="size-4 shrink-0 text-ink-500" aria-hidden />
+                        <span className="min-w-0 truncate">{t('editor.cameras.rename')}</span>
                       </button>
                     )}
                     {!locked && (
@@ -373,13 +378,14 @@ function SavedCameras({ close }: { close: () => void }) {
                         type="button"
                         role="menuitem"
                         tabIndex={-1}
-                        className={cn(rowButton, 'flex-1 text-red-700')}
+                        className={cn(actionRow, 'text-red-700')}
                         onClick={() => {
                           setFailure(null);
                           setConfirming(camera.id);
                         }}
                       >
-                        {t('editor.cameras.delete')}
+                        <Trash2 className="size-4 shrink-0" aria-hidden />
+                        <span className="min-w-0 truncate">{t('editor.cameras.delete')}</span>
                       </button>
                     )}
                   </div>
@@ -419,7 +425,47 @@ function SavedCameras({ close }: { close: () => void }) {
           })}
         </div>
       )}
+      {cameras.length > 0 && <ScrollCue />}
     </>
+  );
+}
+
+/**
+ * S1-01 polish: the menu panel scrolls as a whole when the saved cameras do not fit (a phone, many cameras). It opens at its top,
+ * so what is cut off is at the bottom: a fade over the bottom edge says so until the panel is scrolled to its end. Sticky inside the
+ * panel (its scroll container), decorative only.
+ */
+function ScrollCue() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const panel = ref.current?.closest<HTMLElement>('[role="menu"]');
+    if (!panel) return;
+    const update = () => setMore(panel.scrollHeight - panel.clientHeight - panel.scrollTop > 1);
+    update();
+    panel.addEventListener('scroll', update, { passive: true });
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    resize?.observe(panel);
+    // Rows open and close inside the panel (the "…" actions, a rename field): its content height changes without a resize of it.
+    const mutation = typeof MutationObserver === 'undefined' ? null : new MutationObserver(update);
+    mutation?.observe(panel, { childList: true, subtree: true });
+    return () => {
+      panel.removeEventListener('scroll', update);
+      resize?.disconnect();
+      mutation?.disconnect();
+    };
+  }, []);
+  return (
+    <div
+      ref={ref}
+      aria-hidden
+      data-testid="camera-menu-scroll-cue"
+      data-more={more ? 'true' : 'false'}
+      className={cn(
+        'pointer-events-none sticky -bottom-2 -mx-2 -mt-8 h-8 bg-linear-to-t from-ink-50 from-25% to-transparent transition-opacity duration-150 motion-reduce:transition-none',
+        more ? 'opacity-100' : 'opacity-0',
+      )}
+    />
   );
 }
 

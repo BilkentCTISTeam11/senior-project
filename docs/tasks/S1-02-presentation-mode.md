@@ -195,3 +195,22 @@ Branch `s1-02-presentation` (from 068113615), web only, no API / schema change. 
   in the spec: a locator `tap()` took ~1 s on the loaded box, so
   the second tap landed after the 2 s re-fade (now raw touchscreen taps after waiting for the fade); the hover sweep that found the
   chair was too slow (now a camera projection plus a small confirm sweep).
+
+### Review follow-ups 2 (2026-12-08)
+
+- Host back (`embed/EmbedHost.tsx`): leaves presentation mode first (no `nav`), the next back follows the old order.
+- `PresentationExit`: the safe-area inset is kept at md+ (`md:left/bottom-[max(2rem,env(safe-area-inset-*))]`).
+- `StorageLifecycle`: entering the mode from the custom-design (kitchen) sheet no longer runs `closeAll()`, so doors the user
+  opened stay open for the shot (and after exit). Unchanged by design: the close patch (§4) still clears the kitchen draft,
+  pickers, the module sheet and so the interior editor's auto-opened doors, exactly as closing the sheet does; the sheet is not
+  reopened on exit. Keeping the draft across the mode would need the sheet restored on exit (an owner decision, not done).
+- Cursor: `cursorFor({ presenting })` shows no hover hint (product, scan, shell, handle); a live drag (`grabbing`) and a camera
+  turn still change it.
+- Known limit (accessibility): with a screen reader, a double-tap on the faded exit button is a pointer activation, so it takes
+  two activations — the first reveals the button, the second leaves. A keyboard activation (`detail === 0`) leaves at once.
+- e2e: besides the `elementsFromPoint` grid, `noVisibleChrome` walks every element under the editor root: nothing with a box
+  larger than zero, `visibility: visible` and an opacity above zero along its ancestors may remain but the canvas, its wrappers
+  and its R3F container, the exit button and `.sr-only` nodes; a planted `pointer-events: none` badge is reported (self-check).
+- Results: typecheck exit 0; eslint exit 0; `vitest src/editor src/i18n src/embed` 417 files passed, 1 skipped, 5158 tests passed,
+  3 skipped; presentation e2e 2 passed, 2 skipped (project-specific); saved-cameras e2e 2 passed, 2 skipped.
+

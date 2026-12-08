@@ -88,6 +88,48 @@ describe('CameraMenu: saved cameras', () => {
     expect(names()).toEqual(['Kamera 1']);
   });
 
+  it('suggests "Kamera N" with N = count + 1, skipping a taken name', () => {
+    open();
+    for (const name of ['A', 'B', 'C', 'D', 'E']) saveAs(name);
+    click('Bu görünümü kaydet');
+    expect(input()!.value).toBe('Kamera 6');
+    type('Kamera 6');
+    press('Enter');
+    click('Bu görünümü kaydet');
+    expect(input()!.value).toBe('Kamera 7');
+  });
+
+  it('"…" opens two full-width action rows (icon + label) in menu order, Sil in the danger tone', () => {
+    open();
+    saveAs('H1');
+    saveAs('H2');
+    click('H1 için seçenekler');
+    const rename = button('Yeniden adlandır')!;
+    const remove = button('Sil')!;
+    for (const b of [rename, remove]) {
+      expect(b.getAttribute('role')).toBe('menuitem');
+      expect(b.className).toContain('w-full');
+      expect(b.className).toContain('whitespace-nowrap');
+      expect(b.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    }
+    expect(remove.className).toContain('text-red-700');
+    // Arrow-key order: the camera row, its "…", rename, delete, then the next camera.
+    const items = [...menu()!.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+    const at = items.indexOf(button('H1 için seçenekler')!);
+    expect(items.slice(at, at + 4)).toEqual([button('H1 için seçenekler'), rename, remove, button('H2')]);
+  });
+
+  it('the saved list has no inner scroll cap; the panel scrolls with a decorative bottom fade', () => {
+    open();
+    saveAs('H1');
+    const list = menu()!.querySelector('[role="group"]')!;
+    expect(list.className).not.toContain('max-h');
+    const cue = menu()!.querySelector('[data-testid="camera-menu-scroll-cue"]')!;
+    expect(cue.getAttribute('aria-hidden')).toBe('true');
+    expect(cue.className).toContain('pointer-events-none');
+    expect(cue.getAttribute('data-more')).toBe('false'); // jsdom lays nothing out: nothing below
+  });
+
   it('shows why a taken name is refused and keeps the field', () => {
     open();
     saveAs('Salon');

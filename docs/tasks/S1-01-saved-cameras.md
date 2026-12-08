@@ -137,7 +137,7 @@ deleted. The web declares `saved-cameras-v1` in its capability header (`editor.a
 
 The "Kamera" dropdown gets a section under the views:
 
-- "Bu görünümü kaydet" → a small inline name field (default "Kamera N"), Enter saves, Esc cancels. Disabled with a
+- "Bu görünümü kaydet" → a small inline name field (default "Kamera N", N = count + 1, skipping taken names), Enter saves, Esc cancels. Disabled with a
   reason in excluded views / read-only.
 - The saved cameras, by save order: tap = restore (the current one is not marked; a pose has no "current" state after
   the user moves). Each row has a "…" with "Yeniden adlandır" and "Sil" (delete without confirm, undo-free per D2 → so
@@ -202,3 +202,11 @@ No migration (option A). No push/PR/deploy.
   H1/H5; the walkthrough stays out (D3).
 - UI polish found (to do after S1-02 merges, same file): the row "…" menu wraps "Yeniden adlandır" beside a loose "Sil"; the
   saved list (`max-h-40`) shows 3 of 5 with no scroll cue; the default name reuses the first free "Kamera N".
+- UI polish done (2026-12-08): the "…" actions are two full-width menu rows under the camera ("Yeniden adlandır" with a pencil,
+  "Sil" with a bin in the danger tone; no wrapping; same `menuitem` roles and arrow order). The saved list has no inner cap: the
+  whole panel scrolls (`max-h-[calc(100dvh-6rem)]`, md+ `7rem` so it keeps a 16 px top margin) with a bottom-edge fade
+  (`aria-hidden`, `pointer-events-none`, hidden at the scroll end). Measured with 5 cameras: desktop 1440×900 shows all rows,
+  no scroll; Pixel 7 shows 4 rows and part of the 5th with the fade (panel 28-771 px of 839); with 20 cameras both scroll with
+  the fade, which disappears at the end. Default name: "Kamera N" with N = count + 1, skipping taken names (5 cameras →
+  "Kamera 6"; checked in the browser). Unit tests in `CameraMenu.savedCameras.test.tsx` and `editor.savedCameras.store.test.ts`.
+

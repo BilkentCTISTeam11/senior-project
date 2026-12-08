@@ -274,16 +274,17 @@ function CursorController({ editable, mode }: { editable: boolean; mode: CameraM
   const hoveredHandle = useEditorStore((s) => s.hoveredHandle);
   const wallPick = useEditorStore((s) => s.wallPick);
   const hoveredWall = useEditorStore((s) => s.hoveredWall);
+  const presenting = useEditorStore((s) => s.presenting);
   useEffect(() => {
     mutableGl.current.domElement.style.cursor = wallPick
       ? orbiting ? (mode === 'TOP_DOWN' ? 'grabbing' : ORBIT_CURSOR) : hoveredWall !== null ? 'pointer' : 'auto'
       : cursorFor({
           editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredCapturedMovable,
-          hoveredShell, hoveredHandle, mode,
+          hoveredShell, hoveredHandle, mode, presenting,
         });
   }, [
     editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredCapturedMovable,
-    hoveredShell, hoveredHandle, hoveredWall, wallPick, mode,
+    hoveredShell, hoveredHandle, hoveredWall, wallPick, mode, presenting,
   ]);
   return null;
 }

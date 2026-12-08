@@ -13,7 +13,8 @@ export function StorageLifecycle() {
     return useEditorStore.subscribe((s) => {
       const view = useStorageView.getState();
       if (s.designId !== prev.designId) view.closeAll();
-      else if (prev.sheet === 'kitchen' && s.sheet !== 'kitchen') view.closeAll();
+      // S1-02: entering presentation mode closes the kitchen sheet only to hide it; the doors the user opened stay open for the shot.
+      else if (prev.sheet === 'kitchen' && s.sheet !== 'kitchen' && !(!prev.presenting && s.presenting)) view.closeAll();
       // The module sheet closed or moved to another module: what the interior editor opened closes, its selection goes.
       if (prev.kitchenModule && s.kitchenModule !== prev.kitchenModule) {
         view.closeAuto();

@@ -154,6 +154,45 @@ async function gridHitsOnlyCanvas(page: Page) {
   expect(offenders).toEqual([]);
 }
 
+/**
+ * The grid above misses chrome that ignores the pointer (`pointer-events: none` wins over `elementsFromPoint`): every element under the
+ * editor root that a viewer could see — a box larger than zero, computed `visibility: visible`, opacity above zero along its
+ * ancestors — must be the canvas, its own wrappers, what renders beside it in its R3F container (in-scene labels), the exit button
+ * or a `.sr-only` live region. A planted `pointer-events: none` badge proves the check sees what the grid cannot.
+ */
+async function noVisibleChrome(page: Page) {
+  const scan = () =>
+    page.evaluate(() => {
+      const root = window.document.querySelector('[data-testid="editor"]')!;
+      const canvas = root.querySelector('canvas')!;
+      const scene = canvas.parentElement!;
+      const exit = root.querySelector('[data-testid="presentation-exit"]');
+      const opacity = (el: Element) => {
+        let value = 1;
+        for (let at: Element | null = el; at && at !== root.parentElement; at = at.parentElement) value *= Number(getComputedStyle(at).opacity);
+        return value;
+      };
+      const out: string[] = [];
+      for (const el of root.querySelectorAll('*')) {
+        if (el === canvas || el.contains(canvas) || scene.contains(el) || (exit && exit.contains(el)) || el.closest('.sr-only')) continue;
+        const box = el.getBoundingClientRect();
+        if (box.width <= 0 || box.height <= 0) continue;
+        if (getComputedStyle(el).visibility !== 'visible' || opacity(el) <= 0) continue;
+        out.push(`<${el.tagName.toLowerCase()} id="${el.id}" class="${el.getAttribute('class') ?? ''}" testid="${el.getAttribute('data-testid') ?? ''}">`);
+      }
+      return out;
+    });
+  expect(await scan()).toEqual([]);
+  await page.evaluate(() => {
+    const badge = window.document.createElement('div');
+    badge.id = 's1-planted-badge';
+    badge.setAttribute('style', 'position:absolute;left:40px;top:40px;width:80px;height:20px;pointer-events:none;background:#fff');
+    window.document.querySelector('[data-testid="editor"]')!.append(badge);
+  });
+  expect((await scan()).join('\n')).toContain('id="s1-planted-badge"');
+  await page.evaluate(() => window.document.getElementById('s1-planted-badge')?.remove());
+}
+
 /** Pixels of the selection outline's red (#b3261e) in a viewport screenshot, counted in the page (no PNG library here). */
 async function outlinePixels(page: Page): Promise<number> {
   const png = (await page.screenshot({ animations: 'disabled' })).toString('base64');
@@ -222,6 +261,7 @@ test.describe('presentation mode', () => {
     await expect(exitButton(page)).toHaveCount(1);
     await expect.poll(() => exitOpacity(page), { timeout: 5_000 }).toBe('0');
     await gridHitsOnlyCanvas(page);
+    await noVisibleChrome(page);
     // A toast raised meanwhile is dropped (never shown, not shown on exit either).
     // (Checked in the toast store at once: its own 1.8 s timer would clear it anyway.)
     expect(
@@ -286,6 +326,7 @@ test.describe('presentation mode', () => {
     await expectNoChrome(page);
     await expect.poll(() => exitOpacity(page), { timeout: 5_000 }).toBe('0');
     await gridHitsOnlyCanvas(page);
+    await noVisibleChrome(page);
     // The button sits in the bottom-left corner, 44 px.
     const box = (await exitButton(page).boundingBox())!;
     expect(box.width).toBe(44);

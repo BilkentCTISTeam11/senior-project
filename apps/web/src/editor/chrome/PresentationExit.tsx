@@ -81,7 +81,7 @@ export function PresentationExit() {
       onFocus={onFocus}
       onBlur={onBlur}
       className={cn(
-        'absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] z-10 flex size-11 items-center justify-center rounded-full bg-ink-50 text-ink-950 transition-opacity duration-300 motion-reduce:transition-none md:bottom-8 md:left-8',
+        'absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] z-10 flex size-11 items-center justify-center rounded-full bg-ink-50 text-ink-950 transition-opacity duration-300 motion-reduce:transition-none md:bottom-[max(2rem,env(safe-area-inset-bottom))] md:left-[max(2rem,env(safe-area-inset-left))]',
         FLOAT_SHADOW,
         'focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-950',
         revealed ? 'opacity-100' : 'opacity-0',

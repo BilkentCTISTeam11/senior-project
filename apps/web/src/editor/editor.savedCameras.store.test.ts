@@ -3,7 +3,7 @@ import { SAVED_CAMERAS_MAX, type SceneDocument } from '@keyif/scene-schema';
 import { missingSceneCapabilities } from './editor.api';
 import { useEditorStore, VIEWER_ACTIONS } from './editor.store';
 import { counter, hostItem, loadScene, room, sceneOf, state } from './recessTestKit';
-import { registerSavedCameraSource, type SavedCameraSourcePose } from './savedCameraSource';
+import { nextCameraName, registerSavedCameraSource, type SavedCameraSourcePose } from './savedCameraSource';
 
 /** S1-01 §4 / §7 (store): saved cameras are scene content outside undo (D2), saved from the rig's live pose, restored as a request. */
 const POSE: SavedCameraSourcePose = { mode: 'ORBIT', position: [4.123456789, 2.5, 6.75], target: [1.5, 0.945, 2.25], fov: 50, aspect: 1.6 };
@@ -221,5 +221,23 @@ describe('load', () => {
     write({ cameraMode: 'FLOOR_PLAN' });
     expect(state().restoreCamera('h1').ok).toBe(true);
     expect(state().cameraRestore).toMatchObject({ mode: 'DOLLHOUSE', pose: { position: stored.position, target: stored.target, fov: 50 } });
+  });
+});
+
+describe('nextCameraName', () => {
+  const format = (n: number) => `Kamera ${n}`;
+  const named = (...names: string[]) => names.map((name) => ({ name }));
+  it('suggests count + 1', () => {
+    expect(nextCameraName([], format)).toBe('Kamera 1');
+    expect(nextCameraName(named('Salon', 'Mutfak', 'Gece', 'Gündüz', 'Kapı'), format)).toBe('Kamera 6');
+  });
+  it('skips a taken name (compared trimmed, Turkish case-insensitive)', () => {
+    expect(nextCameraName(named('A', 'B', 'C', 'D', 'kamera 6 '), format)).toBe('Kamera 7');
+    expect(nextCameraName(named('Salon', 'Kamera 3', 'Kamera 4'), format)).toBe('Kamera 5');
+  });
+  it('after a delete it does not go back to a lower free number', () => {
+    // "Kamera 1" (or 2) of three was deleted: two remain, "Kamera 3" is taken, so "Kamera 4" (the old rule reused the gap).
+    expect(nextCameraName(named('Kamera 2', 'Kamera 3'), format)).toBe('Kamera 4');
+    expect(nextCameraName(named('Kamera 1', 'Kamera 3'), format)).toBe('Kamera 4');
   });
 });

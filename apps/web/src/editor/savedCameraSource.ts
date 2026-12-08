@@ -30,9 +30,9 @@ export function sameCameraName(a: string, b: string): boolean {
   return a.trim().toLocaleLowerCase('tr') === b.trim().toLocaleLowerCase('tr');
 }
 
-/** The smallest N whose `format(N)` is free (a deleted "Kamera 2" is reused before "Kamera 4"). */
+/** `format(N)` from N = count + 1 up, skipping taken names (5 cameras suggest "Kamera 6", or "Kamera 7" when 6 is taken). */
 export function nextCameraName(cameras: readonly Pick<SavedCamera, 'name'>[], format: (n: number) => string): string {
-  for (let n = 1; ; n++) {
+  for (let n = cameras.length + 1; ; n++) {
     const name = format(n);
     if (!cameras.some((camera) => sameCameraName(camera.name, name))) return name;
   }
