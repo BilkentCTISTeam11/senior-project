@@ -107,6 +107,10 @@ export interface BakeState {
   currentSignature: string | null;
   /** The bake matching `currentSignature` (from `bakes[]` or `localCache`), or null when stale/unbaked. */
   activeBake: DesignBakeRecord | null;
+  /** S7-05: true ONLY while `BakeLightmapLayer` has loaded & bound baked lightmaps to the live scene. */
+  lightmapApplied: boolean;
+  /** S7-05: local Day/Night viewing override (used by readOnly walkthrough viewers without mutating scene). */
+  viewMode: 'day' | 'night' | null;
   limits: { maxResolution: number; maxPerDesign: number };
   start: (controller: AbortController) => void;
   setProgress: (phase: BakePhase, progress: number) => void;
@@ -114,6 +118,8 @@ export interface BakeState {
   fail: (message: string) => void;
   cancel: () => void;
   setCurrentSignature: (signature: string | null) => void;
+  setLightmapApplied: (applied: boolean) => void;
+  setViewMode: (mode: 'day' | 'night' | null) => void;
   hydrate: (bakes: DesignBakeRecord[], limits: { maxResolution: number; maxPerDesign: number }) => void;
   reset: () => void;
 }
@@ -130,6 +136,8 @@ export const useBakeStore = create<BakeState>((set, get) => ({
   localCache: [],
   currentSignature: null,
   activeBake: null,
+  lightmapApplied: false,
+  viewMode: null,
   limits: { maxResolution: 1024, maxPerDesign: 2 },
 
   start(controller) {
@@ -192,6 +200,12 @@ export const useBakeStore = create<BakeState>((set, get) => ({
     const activeBake = resolveActiveBake(signature, state.bakes, state.localCache);
     set({ currentSignature: signature, activeBake });
   },
+  setLightmapApplied(applied) {
+    if (get().lightmapApplied !== applied) set({ lightmapApplied: applied });
+  },
+  setViewMode(mode) {
+    if (get().viewMode !== mode) set({ viewMode: mode });
+  },
   hydrate(bakes, limits) {
     const state = get();
     // Architect A4: synchronously resolve `activeBake` against already-computed `currentSignature`.
@@ -219,6 +233,8 @@ export const useBakeStore = create<BakeState>((set, get) => ({
       localCache: [],
       currentSignature: null,
       activeBake: null,
+      lightmapApplied: false,
+      viewMode: null,
     });
   },
 }));

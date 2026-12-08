@@ -16,7 +16,7 @@ import { CameraMenu, ResetViewButton } from './chrome/CameraMenu';
 import { EditorMenu } from './chrome/EditorMenu';
 import { Fab, FLOAT_SHADOW, FloatPill } from './chrome/Fab';
 import { ToolRail } from './chrome/ToolRail';
-import { WalkthroughExit, WalkthroughOverlay } from './chrome/Walkthrough';
+import { WalkthroughDayNightToggle, WalkthroughExit, WalkthroughOverlay } from './chrome/Walkthrough';
 import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { useEditorStore } from './editor.store';
 import { KitchenEstimateChip } from './KitchenEstimateChip';
@@ -460,6 +460,7 @@ export function EditorShell({
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}
       {walking ? (
         <>
+          <WalkthroughDayNightToggle />
           <div
             className={cn(
               'pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex md:bottom-8',

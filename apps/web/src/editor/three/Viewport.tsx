@@ -46,6 +46,8 @@ import { draftAreasOver } from '../areaEdit/draftShellRoom';
 import { areaEdit3dEnabled } from '../sheets/areaListGate';
 import { RenderBridge } from '../render/RenderBridge';
 import { useRenderUi } from '../render/renderUi.store';
+import { BakeLightmapLayer } from '../bake/BakeLightmapLayer';
+import { useBakeStore } from '../bake/bake.store';
 
 /**
  * Safety net for stuck drags. If a drag's own onPointerUp/onPointerCancel never runs (a lost
@@ -118,6 +120,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   const room = useEditorStore((s) => s.room);
   // AI-06: while a proposal is under review the merged preview scene is drawn instead of the real one.
   const scene = useEditorStore((s) => s.aiPreview ?? s.scene);
+  const bakeViewMode = useBakeStore((s) => s.viewMode);
   const aiLocked = useEditorStore((s) => s.aiPhase !== 'idle');
   const products = useEditorStore((s) => s.products);
   const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
@@ -182,9 +185,23 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
     scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
   );
 
+  // Architect B3: honor local readOnly Day/Night viewMode override in scene background.
+  const effectiveLighting = bakeViewMode
+    ? {
+        ...scene.lighting,
+        exterior: {
+          azimuth: scene.lighting.exterior?.azimuth ?? 140,
+          elevation: scene.lighting.exterior?.elevation ?? 45,
+          intensity: scene.lighting.exterior?.intensity ?? 1,
+          ...(scene.lighting.exterior?.colorTemp ? { colorTemp: scene.lighting.exterior.colorTemp } : {}),
+          mode: (bakeViewMode === 'night' ? 'MOON' : 'SUN') as 'SUN' | 'MOON',
+        },
+      }
+    : scene.lighting;
+
   return (
     <>
-      <color attach="background" args={[sceneBackground(scene.lighting)]} />
+      <color attach="background" args={[sceneBackground(effectiveLighting)]} />
       <CursorController editable={canvasInteractive} mode={mode} />
       <PointerCaptureSafetyNet />
       <SecondFingerCancel />
@@ -192,6 +209,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       <SurfacePicker />
       <CaptureView />
       <Lights room={room} scene={scene} />
+      <BakeLightmapLayer />
       {mode === 'WALKTHROUGH' ? (
         <WalkthroughRig room={walkRoom!} />
       ) : (

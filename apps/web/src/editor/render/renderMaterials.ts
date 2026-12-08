@@ -135,6 +135,9 @@ function standardClone(source: MeshStandardMaterial, ctx: MaterialContext): Mesh
   }
   // CV3-09r-3: the baked cavity occlusion is a raster stand-in; the tracer lights the cavity itself, so it never sees the vertex colour.
   if (source.userData.bakedAo === true) m.vertexColors = false;
+  // S7-05: strip any active WebGL baked lightmap so path-traced renders and re-bakes are never double-lit.
+  m.lightMap = null;
+  m.lightMapIntensity = 1;
   // LV-8i: the tracer ignores these; clearing them keeps a lint of the output honest.
   m.polygonOffset = false;
   return m;

@@ -3734,6 +3734,8 @@
       "staleLabel": "Işık güncel değil",
       "rebakeAction": "Yeniden pişir",
       "freshBadge": "Güncel",
+      "renderFromBake": "Pişirilmiş ışıktan hızlı çekim",
+      "renderFromBakeHint": "Anında çekim (pişirilmiş ışık haritası aktif)",
       "phase": {
         "preparing": "Hazırlanıyor",
         "baking-day": "Gündüz pişiriliyor",
@@ -3888,6 +3890,7 @@
     "walkthrough": {
       "enter": "Odada gez",
       "exit": "Turdan çık",
+      "dayNightLabel": "Gündüz ve gece ışık geçişi",
       "hintTitle": "Odada gezinti",
       "hint": "Bakmak için tıkla · WASD/ok tuşları yürü · Shift koş · Z/C dön · R başa dön · Esc duraklat · Q çık · Ekran kontrolleri de çalışır",
       "touchHint": "Yürümek için joystick'i kullan, bakmak için odayı sürükle · Dönüş düğmelerini kullan · Çıkmak için Turdan çık",

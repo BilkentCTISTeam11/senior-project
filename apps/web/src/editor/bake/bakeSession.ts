@@ -21,7 +21,6 @@ import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type RenderCapability } from '../render/gpuCapability';
 import { buildRenderScene } from '../render/buildRenderScene';
 import { parseIesToTexture, type ParsedIesProfile } from '../render/iesTexture';
-import { placedItemIdOf } from '../render/renderTags';
 import { type BakeTracerApi, type OpenBakeTracerResult } from '../render/renderTracerTypes';
 import { type EditorProduct } from '../editor.api';
 import { fetchLightProfiles } from '../lightProfiles.api';
@@ -39,6 +38,7 @@ import {
   type DesignBakeRecord,
 } from './bake.api';
 import { type BakeBlobs, type BakePhase } from './bake.store';
+import { collectBakeReceivers } from './bakeReceivers';
 import { detectClientBakeCapability } from './startClientBake';
 
 export const DEFAULT_BAKE_SPP = 32;
@@ -67,23 +67,6 @@ export interface RunBakeOptions {
 }
 
 const abortErr = (): Error => Object.assign(new Error('aborted'), { name: 'AbortError' });
-
-function isEmissiveGlowMesh(mesh: Mesh): boolean {
-  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  return mats.some((m) => {
-    const std = m as MeshStandardMaterial | undefined;
-    if (!std || typeof std.emissiveIntensity !== 'number' || std.emissiveIntensity <= 0.01) return false;
-    return Boolean(std.emissive && (std.emissive.r + std.emissive.g + std.emissive.b > 0.01 || std.emissiveMap));
-  });
-}
-
-function isTransmissiveMesh(mesh: Mesh): boolean {
-  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  return mats.some((m) => {
-    const phys = m as { transmission?: number; opacity?: number; transparent?: boolean } | undefined;
-    return Boolean(phys && ((phys.transmission ?? 0) > 0.05 || (phys.transparent && (phys.opacity ?? 1) < 0.85)));
-  });
-}
 
 function receiverAlbedoOf(mesh: Mesh): [number, number, number] {
   const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as MeshStandardMaterial | undefined;
@@ -132,41 +115,6 @@ function meshSurfaceExtents(mesh: Mesh): { widthM: number; heightM: number } {
   box.getSize(size);
   const dims = [size.x, size.y, size.z].sort((a, b) => b - a);
   return { widthM: Math.max(0.1, dims[0]!), heightM: Math.max(0.1, dims[1]!) };
-}
-
-function collectBakeReceivers(bakeScene: Object3D): {
-  shellMeshes: { key: string; mesh: Mesh }[];
-  itemMeshes: { key: string; mesh: Mesh }[];
-} {
-  const shellMeshes: { key: string; mesh: Mesh }[] = [];
-  const itemMeshes: { key: string; mesh: Mesh }[] = [];
-  const itemMeshCounters = new Map<string, number>();
-  let shellIdx = 0;
-
-  bakeScene.traverse((obj) => {
-    const mesh = obj as Mesh;
-    if (!mesh.isMesh || !mesh.geometry) return;
-    // B-2: exclude emissive Glow meshes (2000 nits) and transmissive glass from lightmap receiver atlases
-    if (isEmissiveGlowMesh(mesh) || isTransmissiveMesh(mesh)) return;
-
-    let itemId: string | undefined;
-    let cur: Object3D | null = obj;
-    while (cur && !itemId) {
-      itemId = placedItemIdOf(cur);
-      cur = cur.parent;
-    }
-
-    if (itemId) {
-      const idx = itemMeshCounters.get(itemId) ?? 0;
-      itemMeshCounters.set(itemId, idx + 1);
-      itemMeshes.push({ key: `item:${itemId}:mesh:${idx}`, mesh });
-    } else {
-      const baseName = mesh.name ? mesh.name.replace(/[^a-zA-Z0-9:_-]/g, '_') : `shell`;
-      shellMeshes.push({ key: `shell:${baseName}:${shellIdx++}`, mesh });
-    }
-  });
-
-  return { shellMeshes, itemMeshes };
 }
 
 async function resolveIesMapsForLights(

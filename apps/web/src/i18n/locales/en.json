@@ -3735,6 +3735,8 @@
       "staleLabel": "Lighting is out of date",
       "rebakeAction": "Re-bake",
       "freshBadge": "Up to date",
+      "renderFromBake": "Instant shot from baked light",
+      "renderFromBakeHint": "Instant capture (baked lightmap active)",
       "phase": {
         "preparing": "Preparing",
         "baking-day": "Baking day",
@@ -3889,6 +3891,7 @@
     "walkthrough": {
       "enter": "Walk through",
       "exit": "Exit tour",
+      "dayNightLabel": "Day and night lighting switch",
       "hintTitle": "Room walkthrough",
       "hint": "Click to look around · WASD/arrow keys walk · Shift run · Z/C turn · R restart · Esc pause · Q exit · On-screen controls also work",
       "touchHint": "Use the joystick to walk and drag the room to look around · Turn buttons rotate · Use Exit tour to leave",

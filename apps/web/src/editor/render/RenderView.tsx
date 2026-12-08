@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { useEditorStore } from '../editor.store';
-import { deliverImage } from '../share/image';
+import { useBakeStore } from '../bake/bake.store';
+import { captureImage, deliverImage } from '../share/image';
 import { EV_RANGE, WB_RANGE } from './exposure';
 import type { RenderCapability, RenderCapabilityReason } from './gpuCapability';
 import { defaultCapability, defaultRenderDeps } from './renderDefaults';
@@ -41,6 +42,8 @@ export interface RenderServices {
   deliver(blob: Blob, title: string, mode: 'save' | 'share'): Promise<void>;
   /** S1-04: restores a saved camera instantly and resolves once the live camera is on it (with its saved aspect). */
   restoreCamera(id: string, options?: RestoreOptions): Promise<RestoreForRenderResult>;
+  /** S7-05: captures the live baked-lightmap WebGL canvas for instant snapshot rendering. */
+  captureSnapshot?: () => Promise<Blob>;
 }
 
 export const defaultServices: RenderServices = {
@@ -63,6 +66,7 @@ export const defaultServices: RenderServices = {
     ),
   deliver: (blob, title, mode) => deliverImage(blob, title, mode === 'save' ? { download: true } : {}),
   restoreCamera: (id, options) => restoreForRender(id, options),
+  captureSnapshot: captureImage,
 };
 
 /**
@@ -79,7 +83,13 @@ const servicesForPage: () => RenderServices = import.meta.env.DEV
   : () => defaultServices;
 
 type Refusal = PrepareRefusal | 'CAMERA_NOT_READY';
-type Stage = { kind: 'checking' } | { kind: 'error' } | { kind: 'unsupported'; reason: RenderCapabilityReason } | { kind: 'refused'; reason: Refusal } | { kind: 'session' };
+type Stage =
+  | { kind: 'checking' }
+  | { kind: 'error' }
+  | { kind: 'unsupported'; reason: RenderCapabilityReason }
+  | { kind: 'refused'; reason: Refusal }
+  | { kind: 'session' }
+  | { kind: 'baked-snapshot'; blob: Blob; url: string };
 
 /** A value that changes at most once per `ms` (the screen-reader announcement of the progress). */
 function useThrottled<T>(value: T, ms: number): T {
@@ -117,6 +127,15 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
   const room = useEditorStore((s) => s.room);
   const savedCameras = useEditorStore((s) => s.scene?.cameras);
   const shownScene = useEditorStore((s) => s.aiPreview ?? s.scene);
+  const hasBakedLightmap = useBakeStore((s) => s.activeBake !== null && s.lightmapApplied);
+  const snapshotUrlRef = useRef<string | null>(null);
+  const revokeSnapshot = useCallback(() => {
+    if (snapshotUrlRef.current) {
+      URL.revokeObjectURL(snapshotUrlRef.current);
+      snapshotUrlRef.current = null;
+    }
+  }, []);
+  useEffect(() => () => revokeSnapshot(), [revokeSnapshot]);
   const cameras = useMemo(() => renderableCameras(room, savedCameras, shownScene), [room, savedCameras, shownScene]);
   const dialog = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -144,12 +163,36 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
 
   /** Back to "checking" with nothing from the previous run (restart, retry, another size). */
   const clearRun = () => {
+    revokeSnapshot();
     setOutcome(null);
     setProgress(null);
     setNotes([]);
     setError('');
     setDims(null);
     setStage({ kind: 'checking' });
+  };
+
+  /** S7-05 (Architect B5): captures the live baked-lightmap WebGL canvas instantly (< 200 ms). */
+  const captureFromBake = async () => {
+    const capture = services.captureSnapshot ?? captureImage;
+    const run = ++generation.current;
+    restoreAbort.current?.abort();
+    await handle.current?.cancel();
+    handle.current = null;
+    if (generation.current !== run) return;
+    setError('');
+    try {
+      const blob = await capture();
+      if (generation.current !== run) return;
+      revokeSnapshot();
+      const url = URL.createObjectURL(blob);
+      snapshotUrlRef.current = url;
+      setOutcome(null);
+      setProgress(null);
+      setStage({ kind: 'baked-snapshot', blob, url });
+    } catch {
+      if (generation.current === run) setError(t('render.saveFailed'));
+    }
   };
 
   const begin = useCallback(
@@ -285,6 +328,18 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
 
   const deliver = useCallback(
     async (mode: 'save' | 'share') => {
+      if (stage.kind === 'baked-snapshot') {
+        setBusy(mode);
+        setError('');
+        try {
+          await services.deliver(stage.blob, `${designName} render`, mode);
+        } catch {
+          setError(t('render.saveFailed'));
+        } finally {
+          setBusy(null);
+        }
+        return;
+      }
       if (!handle.current) return;
       setBusy(mode);
       setError('');
@@ -296,10 +351,10 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
         setBusy(null);
       }
     },
-    [services, designName, ev, colour, t],
+    [stage, services, designName, ev, colour, t],
   );
 
-  const finishedNow = outcome?.status === 'done';
+  const finishedNow = outcome?.status === 'done' || stage.kind === 'baked-snapshot';
   // Keys: Escape closes, Tab stays inside, Ctrl/Cmd+S saves the picture (and never the browser's "save page").
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -421,10 +476,18 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
             {t('render.checking')}
           </p>
         )}
-        {unsupported && (
-          <div role="alert" className="max-w-md space-y-1 text-center">
-            <p className="text-lg font-semibold">{t('render.unsupportedTitle')}</p>
-            <p className="text-sm text-ink-300">{t(`render.reasons.${unsupported}`)}</p>
+        {unsupported && stage.kind !== 'baked-snapshot' && (
+          <div role="alert" className="max-w-md space-y-3 text-center">
+            <div className="space-y-1">
+              <p className="text-lg font-semibold">{t('render.unsupportedTitle')}</p>
+              <p className="text-sm text-ink-300">{t(`render.reasons.${unsupported}`)}</p>
+            </div>
+            {hasBakedLightmap && (
+              <Button variant="primary" size="sm" data-testid="render-from-bake-btn" onClick={() => void captureFromBake()}>
+                {t('editor.bake.renderFromBake')}
+              </Button>
+            )}
+            {error && <p className="text-xs text-danger-400">{error}</p>}
           </div>
         )}
         {stage.kind === 'error' && (
@@ -451,8 +514,21 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
             )}
             <div className="flex flex-wrap items-center justify-center gap-2" data-testid="render-choices">
               {choices}
+              {hasBakedLightmap && (
+                <Button variant="primary" size="sm" data-testid="render-from-bake-btn" onClick={() => void captureFromBake()}>
+                  {t('editor.bake.renderFromBake')}
+                </Button>
+              )}
             </div>
           </div>
+        )}
+        {stage.kind === 'baked-snapshot' && (
+          <img
+            src={stage.url}
+            alt={t('render.imageAlt')}
+            data-testid="render-baked-snapshot-img"
+            className="h-auto max-h-full w-auto max-w-full rounded-lg bg-ink-900 object-contain"
+          />
         )}
         {sessionStage && !unsupported && (
           <canvas
@@ -464,6 +540,21 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
           />
         )}
       </div>
+
+      {stage.kind === 'baked-snapshot' && (
+        <div className="space-y-3 px-4 pb-4 pt-3">
+          <p className="text-sm text-emerald-300">{t('editor.bake.renderFromBakeHint')}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" loading={busy === 'save'} onClick={() => void deliver('save')}>
+              {t('render.save')}
+            </Button>
+            <Button variant="secondary" size="sm" loading={busy === 'share'} onClick={() => void deliver('share')}>
+              {t('render.share')}
+            </Button>
+          </div>
+          {error && <p className="text-xs text-danger-400">{error}</p>}
+        </div>
+      )}
 
       {sessionStage && !unsupported && (
         <div className="space-y-3 px-4 pb-4 pt-3">
@@ -508,6 +599,11 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
             <Button variant="secondary" size="sm" disabled={!finished} loading={busy === 'share'} onClick={() => void deliver('share')}>
               {t('render.share')}
             </Button>
+            {hasBakedLightmap && (
+              <Button variant="secondary" size="sm" data-testid="render-from-bake-btn" onClick={() => void captureFromBake()}>
+                {t('editor.bake.renderFromBake')}
+              </Button>
+            )}
             {failed && (
               <Button variant="secondary" size="sm" onClick={() => void restart()}>
                 {t('render.retry')}
