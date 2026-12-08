@@ -215,6 +215,24 @@ builds. Release tags go on `main` after the PR is merged: `git tag v0.2.0 && git
 **Rollback**: `infra/deploy.sh <previous tag>`. Migrations only move forward; rolling back across
 a migration that dropped or renamed something needs a database restore (section 5).
 
+**Render build (S1-04)**: the editor's Render action (the WebGPU path tracer, LV-8i) is a web build flag,
+`VITE_RENDER`. Only `true` turns it on; empty (the default in `infra/.env.production.example`, the tunnel compose
+`web.build.args` and `infra/docker/web.Dockerfile`) builds a bundle with no render code and no denoiser weights.
+**renoda.app stays off: leave `VITE_RENDER` empty in `infra/.env.production`.** Switching it on there is a later owner
+decision with its own conditions (`docs/tasks/S1-04-render-build-flag.md` §2.1: S1-03 live, a real-GPU test, the bundle
+cost measured, the product decision, then the owner's go). Until then a render-enabled build runs only in one of these ways:
+
+- (a) Local dev: `VITE_RENDER=true` in the repo-root `.env`, then `pnpm dev`.
+- (b) A local production-like build: `VITE_RENDER=true pnpm --filter @keyif/web build`, then
+  `pnpm --filter @keyif/web preview`. Set it in the command's environment: it wins over the repo-root `.env`
+  (`envDir: '../..'`), which would otherwise leak in.
+- (c) An image: `docker build -f infra/docker/web.Dockerfile --build-arg VITE_RENDER=true -t <own-name>:<tag> .`
+  under its **own repository name**, never `renoda/web:*`. `deploy.sh` keeps only the three newest `renoda/web` tags for
+  rollback and removes the rest, so a stray render tag there could push a real rollback build out (and a `local` tag
+  could be picked up by the compose files). Remove it with `docker image rm <own-name>:<tag>` (the exact tag, no prune).
+
+Serving such a build on an Access-protected host is a later owner decision; this release adds no service or host for it.
+
 **Blender on the server (OC-02, from this release on)**:
 
 0. Once, before the first deploy of this release: add `BLENDER_RUNNER_TOKEN=<value>` to `infra/.env.production`, with a

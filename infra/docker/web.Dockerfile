@@ -28,6 +28,10 @@ ENV VITE_ROOM_MATCH_CALIBRATION=$VITE_ROOM_MATCH_CALIBRATION
 # Empty = every host `all`, today's router. Baked in: rebuild the web image to change it.
 ARG VITE_SURFACE_HOSTS=
 ENV VITE_SURFACE_HOSTS=$VITE_SURFACE_HOSTS
+# LV-8i render (S1-04); empty = off (no render code, no denoiser weights in the bundle); `true` only for a non-production image,
+# built under its own repository name (docs/ops/deploy-ai-server.md 3, "Render build"). Baked in: rebuild the web image to change it.
+ARG VITE_RENDER=
+ENV VITE_RENDER=$VITE_RENDER
 RUN pnpm --filter './packages/*' build && pnpm --filter @keyif/web exec vite build
 # LP-01 public landing pages (apps/landing/README.md), built after the web client so flag changes keep its layer cache.
 # Empty = the landing defaults. A landing build error (e.g. a mistyped LANDING_CTA_MODE) fails this image.
