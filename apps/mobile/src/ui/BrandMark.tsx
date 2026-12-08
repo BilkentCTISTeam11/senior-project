@@ -9,12 +9,15 @@ const ratio = (viewBox: string) => {
   return width / height;
 };
 
-/** The Renoda icon in the app green. Decorative: hidden from accessibility (the wordmark or a title names the app). */
+/** Brand colour of the icon (owner decision 2026-12-08: `#2F5D46`, the icon's own colour, not a theme token). */
+export const ICON_COLOR = '#2F5D46';
+
+/** The Renoda icon in its brand green. Decorative: hidden from accessibility (the wordmark or a title names the app). */
 export function BrandMark({ size = 40 }: { size?: number }) {
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Svg width={Math.round(size * ratio(ICON_VIEW_BOX))} height={size} viewBox={ICON_VIEW_BOX}>
-        <Path d={ICON_PATH} fill={colors.emerald[600]} fillRule="evenodd" />
+        <Path d={ICON_PATH} fill={ICON_COLOR} fillRule="evenodd" />
       </Svg>
     </View>
   );

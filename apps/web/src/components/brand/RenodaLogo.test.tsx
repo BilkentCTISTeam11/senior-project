@@ -4,8 +4,8 @@ import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it } from 'vitest';
-import { WORDMARK_PATH, WORDMARK_VIEW_BOX } from './brandPaths';
-import { RenodaLogo } from './RenodaLogo';
+import { ICON_PATH, ICON_VIEW_BOX, WORDMARK_PATH, WORDMARK_VIEW_BOX } from './brandPaths';
+import { ICON_COLOR, RenodaIcon, RenodaLogo } from './RenodaLogo';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -44,6 +44,19 @@ it('is an image named Renoda, sized by full height, filled with the text colour'
 it('keeps the mono prop as a no-op', () => {
   const html = (mono: boolean) => render(<RenodaLogo mono={mono} />).innerHTML;
   expect(html(true)).toBe(html(false));
+});
+
+it('draws the icon of the brand file, in its colour, hidden from assistive technology', () => {
+  const file = brandFile('renoda-icon.svg');
+  expect(file.match(/viewBox="([^"]+)"/)?.[1]).toBe(ICON_VIEW_BOX);
+  expect(file.match(/ d="([^"]+)"/)?.[1]).toBe(ICON_PATH);
+  expect(file.match(/fill="(#[0-9A-Fa-f]{6})"/)?.[1]?.toLowerCase()).toBe(ICON_COLOR.toLowerCase());
+
+  const svg = render(<RenodaIcon size="lg" />).querySelector('svg')!;
+  expect(svg.getAttribute('aria-hidden')).toBe('true');
+  expect(svg.getAttribute('height')).toBe('30');
+  expect(svg.querySelector('path')?.getAttribute('fill')).toBe(ICON_COLOR);
+  expect(render(<RenodaIcon tone="current" />).querySelector('path')?.getAttribute('fill')).toBe('currentColor');
 });
 
 it('accepts a custom accessible label', () => {

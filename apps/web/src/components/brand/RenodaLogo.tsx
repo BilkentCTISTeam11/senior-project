@@ -1,5 +1,8 @@
 import { cn } from '../../lib/cn';
-import { WORDMARK_PATH, WORDMARK_VIEW_BOX } from './brandPaths';
+import { ICON_PATH, ICON_VIEW_BOX, WORDMARK_PATH, WORDMARK_VIEW_BOX } from './brandPaths';
+
+/** Brand colour of the icon (owner decision 2026-12-08: `#2F5D46`, the icon's own colour, not a theme token). */
+export const ICON_COLOR = '#2F5D46';
 
 /**
  * Renoda wordmark (S2, docs/tasks/branding/S2-brand-mark.md): the lowercase name as one filled outline, taken verbatim
@@ -38,6 +41,37 @@ export function RenodaLogo({ size = 'md', className, label = 'Renoda' }: Props) 
       className={cn('inline-block shrink-0 align-middle', className)}
     >
       <path fill="currentColor" fillRule="evenodd" d={WORDMARK_PATH} />
+    </svg>
+  );
+}
+
+const [, , ICON_WIDTH, ICON_HEIGHT] = ICON_VIEW_BOX.split(' ').map(Number) as [number, number, number, number];
+
+/**
+ * Renoda icon (`assets/brand/renoda-icon.svg`), shown before the wordmark in the headers. Decorative: hidden from
+ * assistive technology, since the wordmark or the surrounding link names the app. `size` uses the wordmark's heights.
+ * `tone="current"` draws it in the text colour (dark headers); the default is the brand green.
+ */
+export function RenodaIcon({
+  size = 'md',
+  tone = 'brand',
+  className,
+}: {
+  size?: RenodaLogoSize;
+  tone?: 'brand' | 'current';
+  className?: string;
+}) {
+  const height = HEIGHTS[size];
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      viewBox={ICON_VIEW_BOX}
+      height={height}
+      width={Math.round((height * ICON_WIDTH) / ICON_HEIGHT)}
+      className={cn('inline-block shrink-0 align-middle', className)}
+    >
+      <path fill={tone === 'current' ? 'currentColor' : ICON_COLOR} fillRule="evenodd" d={ICON_PATH} />
     </svg>
   );
 }

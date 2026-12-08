@@ -2,9 +2,13 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { render } from '@testing-library/react-native';
 import { ICON_PATH, ICON_VIEW_BOX, WORDMARK_PATH, WORDMARK_VIEW_BOX } from '../ui/brandPaths';
-import { BrandMark, RenodaWordmark } from '../ui/BrandMark';
+import { BrandMark, ICON_COLOR, RenodaWordmark } from '../ui/BrandMark';
 
 const brandFile = (name: string) => readFileSync(resolve(__dirname, '../../../../assets/brand', name), 'utf8');
+
+it('uses the icon colour of the brand file', () => {
+  expect(brandFile('renoda-icon.svg').match(/fill="(#[0-9A-Fa-f]{6})"/)?.[1]?.toLowerCase()).toBe(ICON_COLOR.toLowerCase());
+});
 
 it.each([
   ['renoda-icon.svg', ICON_VIEW_BOX, ICON_PATH],

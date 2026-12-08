@@ -13,7 +13,8 @@ catch drift:
 - `renoda-wordmark.svg`: lowercase "renoda", one `evenodd` path, viewBox `497 427 840 208`, fill `#3B2A20`.
 - `renoda-wordmark-light.svg`: the same path, fill `#F7F4EF`.
 - `renoda-icon.svg`: the pictogram (rounded blob with an inner slot), one `evenodd` path, viewBox `111 389 334 323`,
-  fill `#47664a` (owner decision 2026-12-08: the app green `--color-emerald-600` wins; tokens stay as they are).
+  fill `#2F5D46` (the handoff file was `#47664a`, the app green; the owner switched back to `#2F5D46` in Revision 1
+  below; theme tokens stay as they are).
 
 These files are the single truth. Code that embeds the path data is checked against them by tests.
 
@@ -122,7 +123,7 @@ const [sharpDir, brandDir, webPublic, mobileAssets] = process.argv.slice(2);
 const sharp = createRequire(import.meta.url)(sharpDir);
 
 const CREAM = '#f7f4ef';
-const GREEN = '#47664a';
+const GREEN = '#2F5D46';
 
 function readPath(file) {
   const svg = readFileSync(join(brandDir, file), 'utf8');
@@ -174,6 +175,17 @@ await png(iconSvg({ size: 1024, ratio: 0.52 }), join(mobileAssets, 'adaptive-ico
 await png(iconSvg({ size: 1024, ratio: 0.52, fill: '#000000' }), join(mobileAssets, 'adaptive-icon-monochrome.png'));
 await png(iconSvg({ size: 1024, ratio: 0.96 }), join(mobileAssets, 'splash-icon.png'));
 ```
+
+## Revision 1 (2026-12-08, owner)
+
+- **Icon colour `#2F5D46`** (the icon's original colour) instead of `#47664a`. `assets/brand/renoda-icon.svg` is
+  recoloured; favicon, apple touch icon and mobile icon/splash PNGs re-rendered (script `GREEN = '#2F5D46'`). The
+  colour is a brand constant (`ICON_COLOR` in web `RenodaLogo.tsx` and mobile `BrandMark.tsx`), not a theme token;
+  tests check it equals the brand file. The wordmark keeps following the text colour (`#47664a` in the customer
+  header).
+- **Icon in the web headers.** New `RenodaIcon` (same size scale, `aria-hidden`, `tone="current"` for dark headers)
+  before the wordmark in the customer header (desktop `lg`, phone `md`), vendor header and admin header (white on
+  ink). Auth pages keep the wordmark alone.
 
 ## Results (2026-12-08)
 
