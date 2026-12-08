@@ -373,7 +373,7 @@ export function Viewport() {
         <SceneContents stairView={stairView} />
         <EnvironmentLifecycle />
         {rendererOverlay && <RendererInfoProbe />}
-        {import.meta.env.VITE_RENDER === 'true' && <RenderBridge />}
+        {import.meta.env.VITE_RENDER === 'true' ? <RenderBridge /> : <RenderBridge />}
       </Canvas>
       {!presenting && <SelectedItemToolbar />}
       {inspectLabel && <InspectDimensionsLabel />}

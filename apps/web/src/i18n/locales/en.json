@@ -3719,6 +3719,26 @@
     "cct3000": "3000 K",
     "cct6500": "Cool 6500 K",
     "lightingNote": "Light changes with the exterior light; lamps only glow here, their real light is computed by the render and light baking. This is not a photometric simulation.",
+    "bake": {
+      "title": "Light baking",
+      "description": "Computes realistic day and night lightmaps. Once baked, they load instantly in walkthroughs and on mobile.",
+      "button": "Bake lighting",
+      "runningButton": "Baking lighting…",
+      "runningTitle": "Baking lighting",
+      "cancel": "Cancel",
+      "cancelled": "Light baking cancelled.",
+      "phoneNote": "Light baking runs on desktop — lighting you bake on desktop appears automatically on your phone.",
+      "noWebGpuNote": "Light baking requires a desktop browser with WebGPU support.",
+      "sceneNotReady": "3D scene is not ready yet. Please try again in a moment.",
+      "nightDarkNotice": "Night lighting was baked dark — no interior lamps were turned on.",
+      "lastBaked": "Latest lightmap ready ({{resolution}} px).",
+      "phase": {
+        "preparing": "Preparing",
+        "baking-day": "Baking day",
+        "baking-night": "Baking night",
+        "uploading": "Uploading"
+      }
+    },
     "variant": "Option",
     "noVariants": "This product has no vendor-defined options.",
     "sheet": {

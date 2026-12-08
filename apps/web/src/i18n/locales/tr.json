@@ -3718,6 +3718,26 @@
     "cct3000": "3000 K",
     "cct6500": "Soğuk 6500 K",
     "lightingNote": "Işık dış ışıkla değişir; lambalar burada yalnızca parlar, gerçek ışıkları render ve ışık pişirmede hesaplanır. Fotometrik simülasyon değildir.",
+    "bake": {
+      "title": "Işık pişirme",
+      "description": "Gündüz ve gece için gerçekçi ışık haritası oluşturur. Bir kez pişirildiğinde gezinti ve telefonda anında görünür.",
+      "button": "Işığı pişir",
+      "runningButton": "Işık pişiriliyor…",
+      "runningTitle": "Işık pişiriliyor",
+      "cancel": "İptal",
+      "cancelled": "Işık pişirme iptal edildi.",
+      "phoneNote": "Işık pişirme bilgisayarda yapılır — bilgisayarda pişirdiğiniz ışıklar telefonda otomatik görünür.",
+      "noWebGpuNote": "Işık pişirme için WebGPU destekleyen bir masaüstü tarayıcı gerekir.",
+      "sceneNotReady": "3B sahne henüz hazır değil. Lütfen birkaç saniye sonra tekrar deneyin.",
+      "nightDarkNotice": "Gece ışığı karanlık pişirildi — oda içinde açık lamba yoktu.",
+      "lastBaked": "Son ışık pişirme hazır ({{resolution}} px).",
+      "phase": {
+        "preparing": "Hazırlanıyor",
+        "baking-day": "Gündüz pişiriliyor",
+        "baking-night": "Gece pişiriliyor",
+        "uploading": "Kaydediliyor"
+      }
+    },
     "variant": "Seçenek",
     "noVariants": "Bu ürünün satıcı tanımlı seçeneği yok.",
     "sheet": {

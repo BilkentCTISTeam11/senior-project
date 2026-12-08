@@ -12,6 +12,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
@@ -88,6 +89,7 @@ import {
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
+import { DesignBakesService } from './design-bakes.service';
 import { type Design, InteractionType, Prisma, UserFeature } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ModularCatalogProvider } from './modular-catalog.provider';
@@ -309,6 +311,7 @@ export class DesignsService {
     private readonly config: AppConfigService,
     private readonly modularCatalogs: ModularCatalogProvider,
     private readonly homes: HomesService,
+    @Optional() private readonly bakes?: DesignBakesService,
   ) {}
 
   async listMine(userId: string, roomId?: string): Promise<DesignView[]> {
@@ -791,6 +794,7 @@ export class DesignsService {
   async remove(userId: string, id: string): Promise<void> {
     await this.owned(userId, id);
     await this.prisma.design.update({ where: { id }, data: { deletedAt: new Date() } });
+    await this.bakes?.purgeForDesignIds([id]);
   }
 
   /**

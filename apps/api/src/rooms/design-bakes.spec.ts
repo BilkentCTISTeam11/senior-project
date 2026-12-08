@@ -1,0 +1,156 @@
+import sharp from 'sharp';
+import { describe, expect, it, vi } from 'vitest';
+import { DesignBakesService } from './design-bakes.service';
+import type { DesignBake } from '../generated/prisma/client';
+
+async function makeWebp(width = 64, height = 64): Promise<Buffer> {
+  return sharp({ create: { width, height, channels: 3, background: { r: 200, g: 180, b: 150 } } })
+    .webp({ quality: 80 })
+    .toBuffer();
+}
+
+const SIG_A = 'a'.repeat(64);
+const SIG_B = 'b'.repeat(64);
+const SIG_C = 'c'.repeat(64);
+
+function makeBakeRow(id: string, designId: string, sig: string, createdAt = new Date()): DesignBake {
+  return {
+    id,
+    designId,
+    designVersion: 1,
+    sceneSignature: sig,
+    resolution: 1024,
+    itemResolution: 0,
+    manifest: { version: 1 },
+    dayShellKey: `bakes/${designId}/${id}/day-shell.webp`,
+    dayShellUrl: `https://cdn.example/bakes/${designId}/${id}/day-shell.webp`,
+    dayItemsKey: null,
+    dayItemsUrl: null,
+    nightShellKey: `bakes/${designId}/${id}/night-shell.webp`,
+    nightShellUrl: `https://cdn.example/bakes/${designId}/${id}/night-shell.webp`,
+    nightItemsKey: null,
+    nightItemsUrl: null,
+    totalBytes: 1000,
+    createdAt,
+  };
+}
+
+describe('S7-03 DesignBakesService', () => {
+  it('uploads valid day+night WebP lightmaps, deducts zero credits, and evicts oldest bakes beyond bakeMaxPerDesign post-commit', async () => {
+    const webp = await makeWebp(64, 64);
+    const put = vi.fn(async (key: string) => `https://cdn.example/${key}`);
+    const del = vi.fn(async () => undefined);
+    const storage = { put, delete: del };
+    const entitlements = {
+      forUser: vi.fn(async () => ({ bakeMaxResolution: 1024, bakeMaxPerDesign: 2 })),
+    };
+
+    const rows: DesignBake[] = [
+      makeBakeRow('b-old', 'd1', SIG_A, new Date('2026-12-01T00:00:00Z')),
+      makeBakeRow('b-mid', 'd1', SIG_B, new Date('2026-12-02T00:00:00Z')),
+    ];
+
+    const prisma = {
+      design: { findFirst: vi.fn(async ({ where }: { where: { id: string; userId: string } }) => (where.id === 'd1' && where.userId === 'u1' ? { id: 'd1' } : null)) },
+      designBake: {
+        findMany: vi.fn(async () => [...rows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())),
+        findUnique: vi.fn(async () => null),
+        upsert: vi.fn(async ({ create }: { create: DesignBake }) => {
+          const inserted = { ...create, createdAt: new Date('2026-12-08T00:00:00Z') };
+          rows.push(inserted);
+          return inserted;
+        }),
+        deleteMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => {
+          for (const id of where.id.in) {
+            const idx = rows.findIndex((r) => r.id === id);
+            if (idx >= 0) rows.splice(idx, 1);
+          }
+          return { count: where.id.in.length };
+        }),
+      },
+      $queryRaw: vi.fn(async () => [{ id: 'd1' }]),
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
+    };
+
+    const service = new DesignBakesService(prisma as never, entitlements as never, storage as never);
+    const result = await service.upload(
+      'u1',
+      'd1',
+      JSON.stringify({ designVersion: 3, sceneSignature: SIG_C, resolution: 1024, itemResolution: 0, manifest: { version: 1 } }),
+      {
+        dayShell: [{ buffer: webp } as Express.Multer.File],
+        nightShell: [{ buffer: webp } as Express.Multer.File],
+      },
+    );
+
+    expect(result.sceneSignature).toBe(SIG_C);
+    expect(put).toHaveBeenCalledTimes(2);
+    // Oldest bake ('b-old') evicted -> its 2 S3 keys deleted post-commit
+    expect(del).toHaveBeenCalledWith('bakes/d1/b-old/day-shell.webp');
+    expect(del).toHaveBeenCalledWith('bakes/d1/b-old/night-shell.webp');
+    expect(rows.map((r) => r.sceneSignature)).toEqual([SIG_B, SIG_C]);
+  });
+
+  it('rejects non-WebP files, oversized dimensions, resolution above plan limit, invalid signature, and non-owners', async () => {
+    const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: { r: 255, g: 0, b: 0 } } }).png().toBuffer();
+    const bigWebp = await makeWebp(1024, 1024);
+    const storage = { put: vi.fn(), delete: vi.fn() };
+    const entitlements = { forUser: vi.fn(async () => ({ bakeMaxResolution: 1024, bakeMaxPerDesign: 2 })) };
+    const prisma = {
+      design: { findFirst: vi.fn(async ({ where }: { where: { id: string; userId: string } }) => (where.userId === 'u1' ? { id: 'd1' } : null)) },
+    };
+    const service = new DesignBakesService(prisma as never, entitlements as never, storage as never);
+
+    // Non-owner -> 404
+    await expect(service.list('u2', 'd1')).rejects.toThrow(/Design not found/);
+
+    // Resolution > plan limit (2048 > 1024)
+    await expect(
+      service.upload('u1', 'd1', { designVersion: 1, sceneSignature: SIG_A, resolution: 2048, itemResolution: 0, manifest: {} }, {
+        dayShell: [{ buffer: bigWebp } as Express.Multer.File],
+        nightShell: [{ buffer: bigWebp } as Express.Multer.File],
+      }),
+    ).rejects.toThrow(/exceeds plan limit/);
+
+    // Invalid signature
+    await expect(
+      service.upload('u1', 'd1', { designVersion: 1, sceneSignature: 'not-hex', resolution: 512, itemResolution: 0, manifest: {} }, {
+        dayShell: [{ buffer: bigWebp } as Express.Multer.File],
+        nightShell: [{ buffer: bigWebp } as Express.Multer.File],
+      }),
+    ).rejects.toThrow(/64-char hex/);
+
+    // Spoofed PNG uploaded as WebP
+    await expect(
+      service.upload('u1', 'd1', { designVersion: 1, sceneSignature: SIG_A, resolution: 512, itemResolution: 0, manifest: {} }, {
+        dayShell: [{ buffer: png } as Express.Multer.File],
+        nightShell: [{ buffer: png } as Express.Multer.File],
+      }),
+    ).rejects.toThrow(/Invalid WebP/);
+
+    // WebP dimensions (1024) > declared resolution (512)
+    await expect(
+      service.upload('u1', 'd1', { designVersion: 1, sceneSignature: SIG_A, resolution: 512, itemResolution: 0, manifest: {} }, {
+        dayShell: [{ buffer: bigWebp } as Express.Multer.File],
+        nightShell: [{ buffer: bigWebp } as Express.Multer.File],
+      }),
+    ).rejects.toThrow(/Invalid WebP/);
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it('purgeForDesignIds deletes all DB rows and S3 keys for deleted designs', async () => {
+    const del = vi.fn(async () => undefined);
+    const deleteMany = vi.fn(async () => ({ count: 1 }));
+    const prisma = {
+      designBake: {
+        findMany: vi.fn(async () => [makeBakeRow('b1', 'd1', SIG_A)]),
+        deleteMany,
+      },
+    };
+    const service = new DesignBakesService(prisma as never, {} as never, { put: vi.fn(), delete: del } as never);
+    await service.purgeForDesignIds(['d1']);
+    expect(deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['b1'] } } });
+    expect(del).toHaveBeenCalledWith('bakes/d1/b1/day-shell.webp');
+    expect(del).toHaveBeenCalledWith('bakes/d1/b1/night-shell.webp');
+  });
+});

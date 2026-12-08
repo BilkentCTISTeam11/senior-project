@@ -25,4 +25,6 @@ export class UserEntitlementsResponse implements UserEntitlements {
   @ApiProperty({ type: Number, description: 'AI proposals the user may start per UTC day' }) aiDailyAttempts!: number;
   @ApiProperty({ type: Number, description: "Ceiling on the user's UTC-month AI spend, US cents" }) aiMonthlyCostCapCents!: number;
   @ApiProperty({ type: Boolean }) variantsEnabled!: boolean;
+  @ApiProperty({ type: Number, description: 'S7-03: max baked lightmap atlas resolution (px)' }) bakeMaxResolution!: number;
+  @ApiProperty({ type: Number, description: 'S7-03: max stored bakes per design' }) bakeMaxPerDesign!: number;
 }

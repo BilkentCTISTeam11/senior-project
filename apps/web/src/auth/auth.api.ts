@@ -20,6 +20,8 @@ export interface UserEntitlements {
   aiEnabled: boolean;
   aiAllowanceRemaining: number;
   variantsEnabled: boolean;
+  bakeMaxResolution?: number;
+  bakeMaxPerDesign?: number;
 }
 
 export interface Me {
@@ -52,6 +54,8 @@ export interface PlanDefinition {
   aiEnabled: boolean;
   aiAllowance: number;
   variantsEnabled: boolean;
+  bakeMaxResolution?: number;
+  bakeMaxPerDesign?: number;
   isDefault: boolean;
 }
 

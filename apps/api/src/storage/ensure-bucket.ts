@@ -36,6 +36,7 @@ export async function ensureBucket(client: Pick<S3Client, 'send'>, bucket: strin
                 `arn:aws:s3:::${bucket}/products/*`,
                 `arn:aws:s3:::${bucket}/proxy-meshes/*`,
                 `arn:aws:s3:::${bucket}/light-profiles/*`,
+                `arn:aws:s3:::${bucket}/bakes/*`,
                 // M9-1c trial: generated captured-object models under unguessable gen/<room>/<uuid>.glb keys.
                 `arn:aws:s3:::${bucket}/gen/*`,
               ],

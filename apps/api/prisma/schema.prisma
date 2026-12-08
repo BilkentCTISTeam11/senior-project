@@ -419,6 +419,9 @@ model PlanDefinition {
   chatMonthlyCredits Int @default(0) @map("chat_monthly_credits")
   chatDailyMessages Int @default(0) @map("chat_daily_messages")
   variantsEnabled Boolean      @default(true) @map("variants_enabled")
+  /// S7-03 (Işık-3): max client-baked lightmap atlas resolution (px) and stored bakes per design.
+  bakeMaxResolution Int        @default(1024) @map("bake_max_resolution")
+  bakeMaxPerDesign  Int        @default(2) @map("bake_max_per_design")
   /// Tier 1 model requests a vendor may open per plan (V31); null = unlimited.
   modelQuota      Int?         @map("model_quota")
   /// Visual searches that may hit a vendor's products per month (V27); null = unlimited.
@@ -2111,11 +2114,39 @@ model Design {
   shares DesignShare[]
   copyInvites DesignCopyInvite[]
   matchState RoomMatchDesignState?
+  bakes    DesignBake[]
 
   @@index([userId])
   @@index([roomId])
   @@index([homeId])
   @@map("designs")
+}
+
+/// S7-03 (Işık-3): Client WebGPU baked day/night lightmaps for a Design, bounded per design by plan.
+model DesignBake {
+  id             String   @id @default(uuid(7))
+  designId       String   @map("design_id")
+  designVersion  Int      @map("design_version")
+  sceneSignature String   @map("scene_signature")
+  resolution     Int
+  itemResolution Int      @map("item_resolution")
+  manifest       Json
+  dayShellKey    String   @map("day_shell_key")
+  dayShellUrl    String   @map("day_shell_url")
+  dayItemsKey    String?  @map("day_items_key")
+  dayItemsUrl    String?  @map("day_items_url")
+  nightShellKey  String   @map("night_shell_key")
+  nightShellUrl  String   @map("night_shell_url")
+  nightItemsKey  String?  @map("night_items_key")
+  nightItemsUrl  String?  @map("night_items_url")
+  totalBytes     Int      @map("total_bytes")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  design Design @relation(fields: [designId], references: [id], onDelete: Cascade)
+
+  @@unique([designId, sceneSignature])
+  @@index([designId, createdAt])
+  @@map("design_bakes")
 }
 
 // ───────────────────────────── Homes (P3-0) ─────────────────────────────

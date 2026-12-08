@@ -25,6 +25,9 @@ export const currentPhoneLike = (): boolean =>
   });
 export const defaultCapability = () => checkRenderCapability({ touch: currentPhoneLike(), embedded: isEmbedded(), gpu: getGpu() });
 
+/** S7-03 (Işık-3): lazy door to `openBakeTracer` inside the single `renderTracer` chunk. */
+export const loadBakeTracer = () => import('./renderTracer').then((m) => m.openBakeTracer);
+
 export function defaultRenderDeps(frameLoop: FrameLoopControl): RenderDeps {
   return {
     loadTracer: () => import('./renderTracer'),
