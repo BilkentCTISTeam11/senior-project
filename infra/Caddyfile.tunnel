@@ -35,6 +35,58 @@
 	respond {args[0]} `{"statusCode":404,"code":"NOT_FOUND"}` 404
 }
 
+# LP-01: the public landing site (docs/tasks/landing/LP-01-spec.md 4.2), a separate site on the same :80 listener. Caddy picks
+# this host-specific site before the `:80` catch-all, so the landing host never reaches the surface map, the API, /docs, the SPA
+# or the SEO routes below (and never gets X-Renoda-Surface), and the `:80` block is unchanged for every other host. Unset, the
+# address is `landing.invalid` and nothing changes. Compose passes `${LANDING_HOST:-landing.invalid}`: an empty value set by hand
+# (`docker run -e LANDING_HOST=`) would make this a bare `http://` site that takes every host, so never set it empty.
+(landing_headers) {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+	}
+	# Off until launch (LANDING_INDEXING, the same value the landing build gets; write it lowercase: `TRUE` keeps noindex here). The argument keeps the matcher name unique
+	# per import (the site and its handle_errors).
+	@landingNoIndex{args[0]} expression `!('{$LANDING_INDEXING:false}' in ['true', '1', 'on'])`
+	header @landingNoIndex{args[0]} X-Robots-Tag "noindex, nofollow"
+}
+
+# The fully qualified form (`www.renoda.app.`) is listed too: otherwise a trailing-dot Host would fall through to `:80`.
+http://{$LANDING_HOST:landing.invalid}, http://{$LANDING_HOST:landing.invalid}. {
+	encode zstd gzip
+	root * /srv/landing
+	import landing_headers Site
+
+	# Nothing of the app exists here; answered with the landing 404 page even if a file of that name ever shipped.
+	@landingBlocked path /api /api/* /docs /docs/* /admin /admin/* /vendor /vendor/* /p/* /v/*
+	error @landingBlocked 404
+
+	# Hashed build output is immutable; pages, shots and VSL files revalidate (ETag).
+	@landingHashed path /assets/*
+	header @landingHashed Cache-Control "public, max-age=31536000, immutable"
+	@landingNotHashed not path /assets/*
+	header @landingNotHashed Cache-Control "no-cache"
+
+	# Pages are flat files: /studio -> studio.html, /en/ -> en/index.html.
+	try_files {path} {path}.html {path}/index.html
+	file_server
+
+	handle_errors {
+		import landing_headers Error
+		header Cache-Control "no-cache"
+		@landingNotFound expression `{err.status_code} == 404`
+		handle @landingNotFound {
+			rewrite * /404.html
+			file_server {
+				status 404
+			}
+		}
+	}
+}
+
 :80 {
 	encode zstd gzip
 

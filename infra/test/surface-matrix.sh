@@ -10,6 +10,8 @@
 #   switch       stage 2: plus SURFACE_DEFAULT=consumer and LEGACY_PANEL_REDIRECTS=on
 #   app-admin-off  stage 2 with the APP_ADMIN kill switch off
 #   mobile-misconfig  LEGACY_PANEL_REDIRECTS=on with MOBILE_SURFACE=consumer: the mobile host still never redirects
+#   landing      stage 2 plus LANDING_HOST (LP-01): the landing host serves only /srv/landing; every other host as in `switch`
+#   landing-index  `landing` with LANDING_INDEXING=on: no X-Robots-Tag on the landing host, everything else unchanged
 #
 # Usage: infra/test/surface-matrix.sh [--caddyfile FILE] [profile ...]       (default: every profile)
 #        infra/test/surface-matrix.sh --dump PROFILE [--caddyfile FILE]       (status lines only, for diffing two files)
@@ -25,12 +27,12 @@ while (($#)); do
   case $1 in
     --caddyfile) caddyfile=$(cd "$(dirname "$2")" && pwd)/$(basename "$2"); shift 2 ;;
     --dump) dump=$2; shift 2 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) profiles+=("$1"); shift ;;
   esac
 done
 [[ -n $dump ]] && profiles=("$dump")
-((${#profiles[@]})) || profiles=(unset dark switch app-admin-off mobile-misconfig)
+((${#profiles[@]})) || profiles=(unset dark switch app-admin-off mobile-misconfig landing landing-index)
 
 image=${CADDY_IMAGE:-caddy:2}
 tag="renoda-surface-matrix-$$"
@@ -42,12 +44,23 @@ cleanup() {
 }
 trap cleanup EXIT
 
-R=renoda.app P=partner.renoda.app A=admin.renoda.app M=m.renoda.app
+R=renoda.app P=partner.renoda.app A=admin.renoda.app M=m.renoda.app L=www.renoda.app
+
+# LP-01: compose must never pass an empty LANDING_HOST (an empty site address would take every host; see the Caddyfile).
+compose="$repo/infra/docker-compose.tunnel.yml"
+grep -q 'LANDING_HOST: ${LANDING_HOST:-landing.invalid}' "$compose" \
+  || { echo "docker-compose.tunnel.yml must pass LANDING_HOST as \${LANDING_HOST:-landing.invalid}" >&2; exit 1; }
 
 # The SPA build and the stub API.
 mkdir -p "$work/web/assets"
 echo '<!doctype html><title>SPA-SHELL</title>' >"$work/web/index.html"
 echo 'console.log(1)' >"$work/web/assets/app.js"
+# A landing build (LP-01): flat pages, a 404 page and a hashed asset.
+mkdir -p "$work/landing/en" "$work/landing/assets"
+for f in index studio satici en/index en/studio en/vendors; do echo "<!doctype html><title>LANDING-PAGE $f</title>" >"$work/landing/$f.html"; done
+echo '<!doctype html><title>LANDING-404</title>' >"$work/landing/404.html"
+echo 'console.log(2)' >"$work/landing/assets/a.js"
+printf 'User-agent: *\nDisallow: /\n' >"$work/landing/robots.txt"
 cat >"$work/Caddyfile.stub" <<'EOF'
 :3000 {
 	header X-Stub-Surface "{header.X-Renoda-Surface}"
@@ -70,13 +83,15 @@ start_web() {
     switch) envs+=(-e "ADMIN_HOST=$A" -e "PARTNER_HOST=$P" -e MOBILE_SURFACE=app -e SURFACE_DEFAULT=consumer -e LEGACY_PANEL_REDIRECTS=on) ;;
     app-admin-off) envs+=(-e "ADMIN_HOST=$A" -e "PARTNER_HOST=$P" -e MOBILE_SURFACE=app -e SURFACE_DEFAULT=consumer -e LEGACY_PANEL_REDIRECTS=on -e APP_ADMIN=off) ;;
     mobile-misconfig) envs+=(-e "ADMIN_HOST=$A" -e "PARTNER_HOST=$P" -e MOBILE_SURFACE=consumer -e SURFACE_DEFAULT=consumer -e LEGACY_PANEL_REDIRECTS=on) ;;
+    landing) envs+=(-e "ADMIN_HOST=$A" -e "PARTNER_HOST=$P" -e MOBILE_SURFACE=app -e SURFACE_DEFAULT=consumer -e LEGACY_PANEL_REDIRECTS=on -e "LANDING_HOST=$L") ;;
+    landing-index) envs+=(-e "ADMIN_HOST=$A" -e "PARTNER_HOST=$P" -e MOBILE_SURFACE=app -e SURFACE_DEFAULT=consumer -e LEGACY_PANEL_REDIRECTS=on -e "LANDING_HOST=$L" -e LANDING_INDEXING=on) ;;
     *) echo "unknown profile $1" >&2; exit 2 ;;
   esac
   docker run --rm "${envs[@]}" -v "$caddyfile:/etc/caddy/Caddyfile:ro" "$image" \
     caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 \
     || { echo "caddy validate failed for profile $1" >&2; exit 1; }
   docker run -d --name "$tag-web" --network "$tag" "${envs[@]}" -p 127.0.0.1::80 \
-    -v "$caddyfile:/etc/caddy/Caddyfile:ro" -v "$work/web:/srv/web:ro" "$image" >/dev/null
+    -v "$caddyfile:/etc/caddy/Caddyfile:ro" -v "$work/web:/srv/web:ro" -v "$work/landing:/srv/landing:ro" "$image" >/dev/null
   port=$(docker port "$tag-web" 80/tcp | head -1 | sed 's/.*://')
   for _ in $(seq 50); do
     curl -s -o /dev/null "http://127.0.0.1:$port/" -H "Host: $R" && return 0
@@ -88,7 +103,9 @@ start_web() {
 pass=0 fail=0
 # check HOST PATH EXPECT [HEADER=VALUE ...]
 #   EXPECT: spa | asset | api=SURFACE (proxied, stub saw SURFACE) | 404 | 302=LOCATION | robots=deny | robots=partner
-#   HEADER checks: xfo=VALUE (X-Frame-Options), cc=VALUE (Cache-Control), ct=VALUE (Content-Type)
+#   EXPECT (LP-01): landing (a landing page) | landing404 (the landing 404 page with status 404) | landing-asset
+#   HEADER checks: xfo=VALUE (X-Frame-Options), cc=VALUE (Cache-Control), ct=VALUE (Content-Type), csp=VALUE
+#   (Content-Security-Policy), xrt=VALUE (X-Robots-Tag; empty = absent)
 # Every request carries a forged `X-Renoda-Surface: forged`; api=SURFACE therefore also proves Caddy overwrote it.
 check() {
   local host=$1 path=$2 expect=$3; shift 3
@@ -96,13 +113,18 @@ check() {
   out=$(curl -s --path-as-is -o "$work/body" -D "$work/hdr" -w '%{http_code}' \
     -H "Host: $host" -H 'X-Renoda-Surface: forged' "http://127.0.0.1:$port$path")
   code=$out body=$(cat "$work/body") hdr=$(tr -d '\r' <"$work/hdr")
-  local loc stub xfo cc ct
+  local loc stub xfo cc ct csp xrt
   loc=$(sed -n 's/^[Ll]ocation: //p' <<<"$hdr")
   stub=$(sed -n 's/^[Xx]-[Ss]tub-[Ss]urface: //p' <<<"$hdr")
   xfo=$(sed -n 's/^[Xx]-[Ff]rame-[Oo]ptions: //p' <<<"$hdr" | paste -sd, -)
   cc=$(sed -n 's/^[Cc]ache-[Cc]ontrol: //p' <<<"$hdr" | paste -sd, -)
   ct=$(sed -n 's/^[Cc]ontent-[Tt]ype: //p' <<<"$hdr" | paste -sd, -)
+  csp=$(sed -n 's/^[Cc]ontent-[Ss]ecurity-[Pp]olicy: //p' <<<"$hdr" | paste -sd, -)
+  xrt=$(sed -n 's/^[Xx]-[Rr]obots-[Tt]ag: //p' <<<"$hdr" | paste -sd, -)
   if [[ $body == STUB-API ]]; then got="api=$stub"
+  elif [[ $code == 404 && $body == *LANDING-404* ]]; then got=landing404
+  elif [[ $code == 200 && $body == *LANDING-PAGE* ]]; then got=landing
+  elif [[ $code == 200 && $body == 'console.log(2)' ]]; then got=landing-asset
   elif [[ $code == 404 ]]; then got=404
   elif [[ $code == 302 ]]; then got="302=$loc"
   elif [[ $code == 200 && $body == *SPA-SHELL* ]]; then got=spa
@@ -118,6 +140,8 @@ check() {
       xfo=*) [[ $xfo == "${extra#xfo=}" ]] || ok=0 ;;
       cc=*) [[ $cc == "${extra#cc=}" ]] || ok=0 ;;
       ct=*) [[ $ct == "${extra#ct=}" ]] || ok=0 ;;
+      csp=*) [[ $csp == "${extra#csp=}" ]] || ok=0 ;;
+      xrt=*) [[ $xrt == "${extra#xrt=}" ]] || ok=0 ;;
     esac
   done
   if ((ok)); then pass=$((pass + 1))
@@ -297,11 +321,40 @@ consumer_redirects() {
   check "$h" /register spa
 }
 
+# The landing host (LP-01): only the landing build, its CSP on every answer (the 404 page included), never the API or the SPA.
+LCSP="default-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
+landing_host() {
+  local xrt=$1
+  check $L / landing csp="$LCSP" xfo=DENY cc=no-cache xrt="$xrt"
+  check $L /studio landing csp="$LCSP" cc=no-cache
+  check $L /satici landing
+  check $L /en/ landing
+  check $L /en/studio landing
+  check $L /en/vendors landing
+  check $L /studio.html landing
+  check $L /assets/a.js landing-asset 'cc=public, max-age=31536000, immutable' csp="$LCSP"
+  check $L /robots.txt robots=deny
+  for p in /api/v1/health /api/v1/auth/login /api /docs /docs/swagger.json /admin /admin/users /vendor /vendor/products /p/x /v/y \
+    /sitemap.xml /search /nope /en/nope /assets/missing.js; do
+    check $L "$p" landing404 csp="$LCSP" xfo=DENY cc=no-cache xrt="$xrt" 'ct=text/html; charset=utf-8'
+  done
+  # Prefix rules only: /vendors is not the vendor panel (and does not exist here).
+  check $L /vendors landing404
+  # Host variants (port, case, trailing dot) stay on the landing site and never reach the app.
+  check www.renoda.app:443 / landing csp="$LCSP"
+  check WWW.RENODA.APP /api/v1/health landing404
+  check "$L." / landing csp="$LCSP"
+  check "$L." /api/v1/health landing404
+  check "$L." /docs landing404
+}
+
 for profile in "${profiles[@]}"; do
   start_web "$profile"
   case $profile in
     unset)
       all_host $R; all_host $P; all_host $A; all_host other.example
+      # Without LANDING_HOST the landing host name is just another host: today's SPA (never set the tunnel hostname first).
+      all_host $L
       mobile_today ;;
     dark)
       all_host $R; all_host other.example
@@ -318,6 +371,13 @@ for profile in "${profiles[@]}"; do
       check $M /vendor/products 404
       check $M /admin 404
       check $M /api/v1/auth/register 404 ;;
+    landing)
+      consumer_host $R; consumer_redirects $R; consumer_host other.example
+      admin_host; partner_host; mobile_app on
+      landing_host 'noindex, nofollow' ;;
+    landing-index)
+      consumer_host $R; admin_host; partner_host
+      landing_host '' ;;
   esac
 done
 
