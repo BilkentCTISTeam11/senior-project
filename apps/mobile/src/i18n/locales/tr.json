@@ -249,6 +249,8 @@
   "catalog": {
     "indicative": "Tahmini",
     "indicativeHint": "Fiyat tahminidir; kesin fiyat için satıcıdan teklif isteyin.",
+    "displayOnly": "Gösterim ürünü · satışta değil",
+    "displayOnlyHint": "Bu ürün yalnızca tasarımda göstermek içindir; satın alınamaz, teklif veya mesaj alınmaz.",
     "searchPlaceholder": "Ürün, satıcı ya da malzeme ara",
     "all": "Tümü",
     "empty": "Bu seçimde ürün yok.",
@@ -1653,6 +1655,8 @@
     "discard": "Sil",
     "retryAvailable": "Mesaj gönderilmedi. Şimdi tekrar deneyebilirsiniz.",
     "inquiryDisabled": "Bu satıcı şu anda ürün sorusu almıyor.",
+    "displayOnly": "Bu bir gösterim ürünü; satışta değil, bu yüzden satıcıya soru veya teklif isteği gönderilemez.",
+    "vendorDisplayOnly": "Bu satıcı yalnızca gösterim ürünleri sunuyor; mesaj veya teklif isteği almıyor.",
     "vendorsSkipped": "{{names}} şu anda mesaj almıyor, bu yüzden atlandı.",
     "vendorSkipped": "{{name}} şu anda mesaj almıyor, atlanacak."
   },

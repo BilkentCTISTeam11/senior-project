@@ -19,6 +19,7 @@ import { Link } from 'react-router';
 import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../auth/auth.store';
+import { DisplayOnlyBadge } from '../components/catalog/DisplayOnlyBadge';
 import { FavoriteIconButton } from '../components/catalog/FavoriteButton';
 import { DesignCards, parsePlacement, parseFit, parseBudget } from './DesignCards';
 import { CommerceCards, parseInquiry, parseModular } from './CommerceCards';
@@ -929,6 +930,7 @@ function AssistantSession({
                               {product.name}
                             </Link>
                             <p className="mt-0.5 truncate text-xs text-ink-700">{product.vendor}</p>
+                            {product.displayOnly && <DisplayOnlyBadge className="ml-0 mt-1 self-start" />}
                             <div className="mt-auto flex items-end justify-between gap-2 pt-3">
                               <p
                                 className={`min-w-0 text-sm tabular-nums ${product.price === null ? 'font-normal text-ink-700' : 'text-base font-bold text-ink-950'}`}

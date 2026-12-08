@@ -13,6 +13,7 @@ import type { EditorProduct } from './editor.api';
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const hostProduct: EditorProduct = {
+  displayOnly: false,
   id: 'host-p',
   slug: 'host',
   name: 'Host',

@@ -15,6 +15,8 @@ export interface ProductCard {
   colours: string[];
   styleTags: string[];
   image: string | null;
+  /** S5: a display product (not for sale); absent on older payloads. */
+  displayOnly?: boolean;
 }
 export interface ChatMessage {
   id: string;

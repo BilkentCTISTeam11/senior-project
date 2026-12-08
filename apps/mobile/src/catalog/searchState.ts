@@ -71,7 +71,7 @@ export async function recordRecentlyViewed(card: ProductCard) {
 }
 export function cardFromDetail(detail: ProductDetail): ProductCard {
   return { kind: detail.kind, id: detail.id, slug: detail.slug, name: detail.name, price: detail.price,
-    currency: detail.currency, priceIndicative: detail.priceIndicative,
+    currency: detail.currency, priceIndicative: detail.priceIndicative, displayOnly: detail.displayOnly,
     priceUnit: detail.kind === 'SURFACE' ? (detail.surface?.priceUnit ?? null) : null, category: { id: detail.category.id, slug: detail.category.slug, name: detail.category.name },
     vendor: { id: detail.vendor.id, slug: detail.vendor.slug, companyName: detail.vendor.companyName },
     images: detail.images.map(({ url, width, height }) => ({ url, width, height })),
