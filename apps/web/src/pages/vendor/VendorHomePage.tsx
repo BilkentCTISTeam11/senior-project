@@ -1,5 +1,6 @@
 import { Store } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { cn } from '../../lib/cn';
 import { planName } from '../../lib/localNames';
 import { Link, useNavigate } from 'react-router';
 import { Button } from '../../components/ui/Button';
@@ -33,6 +34,8 @@ export function VendorHomePage() {
   const unread = useUnreadCount();
   // P7 (D3): an applicant holds no plan offer; the cards say so instead of a plan name and "0 / 0".
   const application = isApplicationPlan(v.entitlements.plan);
+  // S4-01: the panel demo store shows no plan card (no plan name, no link to the plan page).
+  const planHidden = v.entitlements.planHidden === true;
 
   return (
     <div className="space-y-6">
@@ -56,7 +59,7 @@ export function VendorHomePage() {
         )}
       </NoticeBanner>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div className={cn('grid grid-cols-1 gap-4', planHidden ? 'md:grid-cols-2' : 'md:grid-cols-3')}>
         <StatCard
           label={t('vendorPortal.home.activeListings')}
           value={
@@ -69,13 +72,15 @@ export function VendorHomePage() {
           label={t('vendorPortal.home.newInquiries')}
           value={unread.data?.unread ?? v._count.inquiries}
         />
-        <Link to="/vendor/plan" aria-label={t('vendorPlan.title')} className="block hover:opacity-90">
-          <StatCard
-            label={t('vendorPortal.home.plan')}
-            value={application ? t('vendorPlan.application.card') : planName(t, v.entitlements.plan)}
-            className="h-full"
-          />
-        </Link>
+        {!planHidden && (
+          <Link to="/vendor/plan" aria-label={t('vendorPlan.title')} className="block hover:opacity-90">
+            <StatCard
+              label={t('vendorPortal.home.plan')}
+              value={application ? t('vendorPlan.application.card') : planName(t, v.entitlements.plan)}
+              className="h-full"
+            />
+          </Link>
+        )}
       </div>
 
       {status !== 'APPROVED' && (

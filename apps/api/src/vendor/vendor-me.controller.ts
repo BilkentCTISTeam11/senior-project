@@ -56,6 +56,7 @@ export class VendorMeController {
       _count: { products: vendor._count.products, inquiries: vendor._count.inquiries },
       entitlements: {
         plan: { name: entitlements.plan.name, code: entitlements.plan.code },
+        planHidden: entitlements.planHidden,
         activeListings: { used: entitlements.activeListings.used, limit: entitlements.activeListings.limit },
       },
     };
@@ -64,7 +65,9 @@ export class VendorMeController {
   @VendorScoped({ access: 'draft', ownerOnly: true })
   @Post('plan')
   @StepUp('vendor.plan')
-  @ApiOperation({ summary: 'Switch vendor plan — entitlements change directly, no payment (FR-SUB-02, CON-02)' })
+  @ApiOperation({
+    summary: 'Switch vendor plan — entitlements change directly, no payment (FR-SUB-02, CON-02); 403 PLAN_CHANGE_NOT_ALLOWED for the panel demo store',
+  })
   switchPlan(@VendorId() vendorId: string, @Body() dto: SwitchVendorPlanDto) {
     return this.entitlements.switchVendorPlan(vendorId, dto.planCode);
   }

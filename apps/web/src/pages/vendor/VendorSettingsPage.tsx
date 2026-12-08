@@ -40,7 +40,7 @@ const initials = (name: string) =>
  */
 export function VendorSettingsPage() {
   const { t } = useTranslation();
-  const { isOwner, canWrite } = useVendorAccess();
+  const { isOwner, canWrite, vendor } = useVendorAccess();
   const team = useTeam();
   const [inviting, setInviting] = useState(false);
   const canManage = isOwner && canWrite;
@@ -55,12 +55,14 @@ export function VendorSettingsPage() {
           </h1>
           <p className="text-sm text-ink-500">{t('vendorTeam.subtitle')}</p>
         </div>
-        <Link
-          to="/vendor/plan"
-          className="inline-flex h-[38px] items-center rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100"
-        >
-          {t('vendorTeam.planLink')}
-        </Link>
+        {!vendor.entitlements.planHidden && (
+          <Link
+            to="/vendor/plan"
+            className="inline-flex h-[38px] items-center rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100"
+          >
+            {t('vendorTeam.planLink')}
+          </Link>
+        )}
         {canManage && (
           <Button size="sm" onClick={() => setInviting((v) => !v)}>
             {t('vendorTeam.add')}

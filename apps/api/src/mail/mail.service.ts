@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { AppConfigService, type MailAudience } from '../config/app-config.service';
+import { isReservedEmail } from '../common/reserved-identity';
 import { Role } from '../generated/prisma/client';
 import { MailSuppressionService } from './mail-suppression.service';
 import { type MailMessage, MailerPort } from './mailer.port';
@@ -403,10 +404,15 @@ export class MailService {
   }
 
   /**
-   * The one place a mail leaves: skipped (and logged without the address) when bounce tracking marked the address
-   * undeliverable, otherwise handed to the provider. Never throws.
+   * The one place a mail leaves: skipped (and logged without the address) when the address is under the RFC 2606 `.invalid`
+   * TLD (system-owned and sample accounts, S4-01 amendment 14: e.g. the panel demo store's `@ornek.renoda.invalid` customers)
+   * or when bounce tracking marked it undeliverable, otherwise handed to the provider. Never throws.
    */
   private async deliver(kind: string, message: MailMessage): Promise<void> {
+    if (isReservedEmail(message.to)) {
+      this.log.log({ kind }, 'mail skipped: reserved .invalid address');
+      return;
+    }
     try {
       if (await this.suppressions?.shouldSkip(message.to)) {
         this.log.warn({ kind, ref: this.suppressions!.ref(message.to) }, 'mail skipped: address marked undeliverable');

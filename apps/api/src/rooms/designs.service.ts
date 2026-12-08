@@ -1,7 +1,6 @@
 import { curtainSpecOf } from '../catalog/curtain-spec';
 import { publicContactPrefs } from '../catalog/contact-prefs';
 import { displayOnlyIds, isDisplayOnlyVendorSlug } from '../catalog/display-only';
-import { PLACEMENT_CATEGORY_SELECT } from '../catalog/placement';
 import { assembleRecess } from '../catalog/recess';
 import { AppConfigService } from '../config/app-config.service';
 import { loadCeilingExposure, loadStairCeilingRings } from './ceiling-exposure';
@@ -80,12 +79,11 @@ import {
   openingProductRefs,
   openingProductIds,
   roomOpenings,
-  pricedSurface,
   validateScene,
   type ValidationOptions,
   type ValidationResult,
 } from '@keyif/scene-engine';
-import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
+import { placeable, toTemplateRef } from '../config-lines/template-visibility';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
 import { type Design, InteractionType, Prisma, UserFeature } from '../generated/prisma/client';
@@ -94,6 +92,7 @@ import { ModularCatalogProvider } from './modular-catalog.provider';
 import { PUBLIC_MAPPING_SELECT, publicMappingOf } from '../modular-systems/modular-systems.service';
 import { PUBLIC_PRODUCT_INPUT } from '../catalog/public-where';
 import { placeEventItems } from './place-events';
+import { CATALOGUE_PRODUCT_INCLUDE, pricedProductOf } from './priced-product';
 
 /** CV2-09a1 per-product recess metadata, server-derived from catalogue data only; never client authority. */
 export interface ProductRecessFields extends RecessResolution {
@@ -1465,17 +1464,7 @@ export class DesignsService {
     const rows = ids.length
       ? await this.prisma.product.findMany({
           where: { id: { in: ids }, deletedAt: null },
-          include: {
-            surface: true,
-            opening: true,
-            curtain: true,
-            paramSpec: true,
-            vendor: { select: { id: true, slug: true, companyName: true, status: true, ...PLATFORM_BINDING_SELECT } },
-            category: { select: PLACEMENT_CATEGORY_SELECT },
-            variants: { select: { id: true, name: true, priceDelta: true } },
-            configTemplate: { select: TEMPLATE_REF_SELECT },
-            assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { id: true, version: true, isCurrent: true, status: true, glbUrl: true, heightMap: true, boundsWidth: true, boundsDepth: true, boundsHeight: true, recessDepth: true, recessShape: true }, orderBy: { version: 'desc' }, take: 1 },
-          },
+          include: CATALOGUE_PRODUCT_INCLUDE,
         })
       : [];
     const dims = new Map<string, ProductDims>();
@@ -1489,15 +1478,7 @@ export class DesignsService {
       const visible = placeable(p);
       if (visible) shown.add(p.id);
       if (p.kind === 'SURFACE') {
-        priced.set(p.id, {
-          surface: visible && p.surface ? pricedSurface(p.surface, p.category.slug) : undefined,
-          productId: p.id,
-          name: p.name,
-          price: Number(p.price),
-          currency: p.currency,
-          vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
-          variants: p.variants.map((v) => ({ id: v.id, name: v.name, priceDelta: Number(v.priceDelta) })),
-        });
+        priced.set(p.id, pricedProductOf(p, visible));
         continue;
       }
       const placement = productPlacement(p, p.category.placementRule);
@@ -1539,23 +1520,7 @@ export class DesignsService {
       dims.set(p.id, entry);
       recess.set(p.id, recessFieldsOf(entry));
       fixtures.set(p.id, { productId: p.id, fixtureType: p.fixtureType, width: p.width, depth: p.depth, height: p.height, anchorType: p.anchorType });
-      priced.set(p.id, {
-        opening: visible && p.opening ? { openingType: p.opening.openingType } : undefined,
-        // CV3-01b §6.2: a template product is never priced by its list price or vendor (summarizeCost leaves it unpriced).
-        ...(p.configTemplate ? { configTemplate: { lineId: p.configTemplate.lineId } } : {}),
-        // CV2-16e0b: plumbing for 16e0c; `summarizeCost` does not read it yet.
-        ...(paramSpec ? { paramSpec: { priceUnit: paramSpec.priceUnit, basePrice: paramSpec.basePrice, minBillable: paramSpec.minBillable, revision: paramSpec.revision } } : {}),
-        productId: p.id,
-        name: p.name,
-        price: Number(p.price),
-        currency: p.currency,
-        vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
-        variants: p.variants.map((v) => ({
-          id: v.id,
-          name: v.name,
-          priceDelta: Number(v.priceDelta),
-        })),
-      });
+      priced.set(p.id, pricedProductOf(p, visible, paramSpec));
     }
     const [templates, modular] = await Promise.all([
       options.templates ? this.templateCatalogFor(rows, items) : new Map(),
