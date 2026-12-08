@@ -4,6 +4,7 @@ import { asProduct, BEDDING_NO_SIZE, chosenProductOf, clearFamilyMembers, beddin
 import { surfaceCameraTarget } from './surfaceCamera';
 import { create } from 'zustand';
 import { useAiPanelStore } from './ai-panel/ai-panel.store';
+import { useRenderUi } from './render/renderUi.store';
 import {
   type AnchorType,
   type Composition,
@@ -28,7 +29,13 @@ import {
   type Vec2,
   type SceneDocument,
   type StructureOpening,
+  SAVED_CAMERA_NAME_MAX,
+  SAVED_CAMERAS_MAX,
+  type SavedCamera,
+  type SavedCameraMode,
+  SavedCameraSchema,
 } from '@keyif/scene-schema';
+import { isSavedCameraMode, readSavedCameraSource, sameCameraName, withCurrentCameras } from './savedCameraSource';
 import {
   capturedEditFor,
   effectiveCapturedObjects,
@@ -340,6 +347,22 @@ export interface PendingCameraPose {
 }
 
 /**
+ * S1-01 §4: a saved camera waiting for the 3D rig. The rig consumes it once it runs in `mode` (and, for ELEVATION, on
+ * `elevationWall`), so a request made from the plan or the walkthrough (no rig mounted) is picked up when the rig mounts.
+ */
+export interface CameraRestoreRequest {
+  pose: PendingCameraPose;
+  mode: SavedCameraMode;
+  /** The wall of an ELEVATION camera, else null. */
+  elevationWall: number | null;
+  /** S1-04: land without a flight (the render view restores a saved camera and renders from it at once). Absent = a flight. */
+  instant?: true;
+  nonce: number;
+}
+
+let cameraRestoreNonce = 0;
+
+/**
  * INS-00 inspect mode (view only; never persisted, never dirty, never in the undo stack). `itemId` is the selected item,
  * for a modular composition the tapped member (`compositionId` then names the group). `returnPose` is written by the rig
  * when it enters (INS-3), `null` until then. `switched` is set once the inspect-owned switch to ORBIT has landed.
@@ -478,6 +501,10 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   customStorageEnabled: boolean;
   /** CV3-10 `features.wallTreatments` (WALL_TREATMENTS_ENABLED): the hub's wall cards open the wall tool only while it is on (with `designWallsEnabled`); stored treatments always render. */
   wallTreatmentsEnabled: boolean;
+  /** S1-01 `features.savedCameras` (SAVED_CAMERAS_ENABLED): "Bu görünümü kaydet" and rename show only while it is on; stored cameras still restore and delete. */
+  savedCamerasEnabled: boolean;
+  /** S1-01: a saved camera the 3D rig has yet to fly to (see `CameraRestoreRequest`). */
+  cameraRestore: CameraRestoreRequest | null;
   /** LV-8g-2: the API's hint whether the room's ceiling is open to the sky (recomputed per design GET); null = an older API. Greys the tool out and gates the sky card; the server stays the authority. */
   ceilingExposure: CeilingExposure | null;
   /**
@@ -629,6 +656,10 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   planZoom: number;
   /** Which cm overlays are on: room walls, product dimensions, spacing (per viewer, remembered in localStorage). */
   measurements: MeasurementPrefs;
+  /** S1-02: presentation (clean shot) mode: every piece of editor chrome is hidden. View state only (never dirty, never in undo). */
+  presenting: boolean;
+  /** S1-02 (P4): what the presentation keeps on screen; session memory, both on by default. */
+  presentationOptions: PresentationOptions;
   /**
    * AI-06: `pending` while a proposal request runs, `review` while its result is under review. Both lock editing
    * (see `AI_LOCK_EXEMPT`); only `ai.store` and the AI panel write these, through `setAiPhase`/`setAiPreview`.
@@ -645,11 +676,6 @@ export interface EditorState extends KitchenSlice, StorageSlice {
     selection: AiSelection,
     context?: AiMergeContext,
   ) => PlacementResult<{ itemIds: string[]; finishCount: number }>;
-  /**
-   * CV2-16a: `high` draws panel and linear lights as real area lights (desktop only, remembered in localStorage like
-   * `measurements`); `standard` keeps the downward cone. Not offered on touch.
-   */
-  lightQuality: LightQuality;
 
   load: (args: {
     designId: string;
@@ -683,6 +709,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
     customStorageEnabled?: boolean;
     /** CV3-10: `features.wallTreatments`. */
     wallTreatmentsEnabled?: boolean;
+    /** S1-01: `features.savedCameras`. */
+    savedCamerasEnabled?: boolean;
     ceilingExposure?: CeilingExposure | null;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
@@ -766,7 +794,10 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   requestCamera: (kind: CameraRequestKind) => void;
   setZoomAtLimit: (limit: ZoomAtLimit) => void;
   toggleMeasurement: (kind: MeasurementKind) => void;
-  setLightQuality: (quality: LightQuality) => void;
+  /** S1-02: enters presentation mode; false (nothing changes) when `presentationBlockReason` refuses. */
+  enterPresentation: () => boolean;
+  exitPresentation: () => void;
+  setPresentationOption: (key: keyof PresentationOptions, value: boolean) => void;
   setDragging: (dragging: boolean, pointerId?: number) => void;
   cancelDrag: () => void;
 
@@ -930,7 +961,6 @@ export interface EditorState extends KitchenSlice, StorageSlice {
     options?: { transient?: boolean },
   ) => void;
   resetExteriorLight: () => void;
-  setFixture: (itemId: string | null) => void;
   setFixtureLight: (
     itemId: string,
     patch: Omit<
@@ -1068,6 +1098,21 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   openModularSheet: (request: ModularSheetRequest) => boolean;
   closeModularSheet: () => void;
   setPendingCameraPose: (pose: PendingCameraPose | null) => void;
+  /**
+   * S1-01 §4: saves the live 3D pose as a named camera of this design (outside undo, spec D2). Refused while the flag is off, in
+   * the plan / 2D top / walkthrough views, during inspect or a camera flight, read-only or during an AI phase, for an empty or taken
+   * name, and past `SAVED_CAMERAS_MAX`. The value is the new camera's id.
+   */
+  saveCamera: (name: string) => PlacementResult<string>;
+  /** S1-01: renames a saved camera (outside undo); same name rules as `saveCamera`. Refused while the flag is off (the server would refuse the changed entry). */
+  renameCamera: (id: string, name: string) => PlacementResult;
+  /** S1-01: removes a saved camera (outside undo); allowed with the flag off (the server passes a removal). */
+  deleteCamera: (id: string) => PlacementResult;
+  /** S1-01: flies to a saved camera, switching to its view (and wall) first. A viewer action: read-only and AI phases may restore.
+   * S1-04: `instant` lands on the pose without a flight (the render view). */
+  restoreCamera: (id: string, options?: { instant?: boolean }) => PlacementResult;
+  /** S1-01: the rig consumed the restore request `nonce` (a newer request is kept). */
+  clearCameraRestore: (nonce: number) => void;
   /**
    * INS-00 §3.1: starts inspecting the selected item (or its composition). Refused (false) for a viewer or during an AI
    * phase (the editing guard), while already inspecting (exit first), for TOP_DOWN, FLOOR_PLAN and WALKTHROUGH, for an
@@ -1486,25 +1531,8 @@ function writeMeasurementsPref(prefs: MeasurementPrefs): void {
   }
 }
 
-export type LightQuality = 'standard' | 'high';
-export const LIGHT_QUALITY_KEY = 'keyif.editor.lightQuality';
-
-// Same per-viewer convenience as the measurements: a missing or throwing storage reads as `standard`.
-function readLightQualityPref(): LightQuality {
-  try {
-    return localStorage.getItem(LIGHT_QUALITY_KEY) === 'high' ? 'high' : 'standard';
-  } catch {
-    return 'standard';
-  }
-}
-
-function writeLightQualityPref(quality: LightQuality): void {
-  try {
-    localStorage.setItem(LIGHT_QUALITY_KEY, quality);
-  } catch {
-    /* not remembered this time */
-  }
-}
+// S1-03b: the CV2-16a light-quality preference (`keyif.editor.lightQuality`) is gone with the live area lights; an old stored value
+// is simply never read.
 
 /** Plan zoom plus the matching zoom-button limits. */
 function planZoomState(planZoom: number) {
@@ -3845,7 +3873,11 @@ export function computeReplacement(
 }
 
 /** All new actions default to editing-only; only this explicit viewer allowlist bypasses the guard. */
-export const VIEWER_ACTIONS = new Set(['compositionOf', 'groupAccessOf', 'closeModularSheet', 'load', 'openSheet', 'setSheetSnap', 'setCameraMode', 'setElevationWall', 'enterWalkthrough', 'exitWalkthrough', 'requestCamera', 'setZoomAtLimit', 'toggleMeasurement', 'setOrbiting']);
+export const VIEWER_ACTIONS = new Set(['compositionOf', 'groupAccessOf', 'closeModularSheet', 'load', 'openSheet', 'setSheetSnap', 'setCameraMode', 'setElevationWall', 'enterWalkthrough', 'exitWalkthrough', 'requestCamera', 'setZoomAtLimit', 'toggleMeasurement', 'setOrbiting',
+  // S1-01: restoring a saved camera is a view change (the writes saveCamera / renameCamera / deleteCamera stay guarded).
+  'restoreCamera', 'clearCameraRestore',
+  // S1-02: presentation mode is view state; a viewer may present (the AI check is inside `enterPresentation`).
+  'enterPresentation', 'exitPresentation', 'setPresentationOption']);
 
 /** MOD-3b: the group actions that resolve to a `ModularResult` (a read-only editor answers `READ_ONLY`, never `undefined`). */
 const MODULAR_RESULT_ACTIONS = new Set([
@@ -3928,6 +3960,7 @@ function readOnlyFallback(name: string): unknown {
   if (name === 'applyAiProposal') return { ok: false, reason: 'editor.ai.blocked' };
   if (name === 'loadKitchenCatalog' || name === 'loadLineCatalog') return Promise.resolve(false);
   if (name === 'runEditingEnabled') return false;
+  if (name === 'saveCamera' || name === 'renameCamera' || name === 'deleteCamera') return { ok: false, reason: 'editor.cameras.locked' };
   if (name === 'previewKitchen' || name === 'previewStorage') return { refused: 'unavailable' };
   if (name === 'cancelRunDrag') return undefined;
   if (RUN_ACTION_NAMES.has(name)) return RUN_ACTIONS_READ_ONLY;
@@ -3943,8 +3976,101 @@ const RUN_ACTION_NAMES = new Set([
   'setRunInterior',
 ]);
 
+/** S1-01: why `name` cannot name a camera among `cameras` (`selfId` is the one being renamed), or null. */
+function cameraNameError(cameras: readonly SavedCamera[], name: string, selfId: string | null): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return 'editor.cameras.nameEmpty';
+  if (trimmed.length > SAVED_CAMERA_NAME_MAX) return 'editor.cameras.nameTooLong';
+  if (cameras.some((c) => c.id !== selfId && sameCameraName(c.name, trimmed))) return 'editor.cameras.nameTaken';
+  return null;
+}
+
+/**
+ * S1-01 D2: the raw write of `scene.cameras`: dirty (so autosave stores it) but no undo snapshot. An emptied list drops the key, so a
+ * design without cameras keeps the document it had (and needs no `saved-cameras-v1`).
+ */
+function writeCameras(set: (patch: Partial<EditorState>) => void, scene: SceneDocument, cameras: SavedCamera[]): void {
+  let next: SceneDocument;
+  if (cameras.length) next = { ...scene, cameras };
+  else {
+    const { cameras: _dropped, ...rest } = scene;
+    next = rest;
+  }
+  set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+}
+
 function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {
   return (...args: never[]) => readOnly() ? fallback : action(...args);
+}
+
+/** S1-02 (P4): what presentation mode keeps on screen. */
+export interface PresentationOptions {
+  /** The selection outline ("Seçim çerçevesi"). */
+  outline: boolean;
+  /** The selected item's W/D/H label ("Ölçü etiketi"), whatever the measurements preference is. */
+  sizeLabel: boolean;
+}
+
+/** S1-02: the 3D views presentation mode is offered in (not the plan, not the walkthrough). */
+export const isPresentationView = (mode: CameraMode): boolean => mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH';
+
+/**
+ * S1-02 §4: why presentation mode cannot start now (an i18n key under `editor.presentation`), or null. One function for
+ * `enterPresentation` and the Kamera menu's disabled reason. `renderOpen` is the LV-8i render view (`useRenderUi`).
+ */
+export function presentationBlockReason(
+  s: Pick<EditorState, 'cameraMode' | 'aiPhase' | 'modularSheet' | 'modularEnabled' | 'readOnly' | 'kitchenDraft' | 'storageDraft'>,
+  renderOpen: boolean,
+): string | null {
+  if (!isPresentationView(s.cameraMode)) return 'editor.presentation.unavailableView';
+  // An AI preview must not be framed without its banner.
+  if (s.aiPhase !== 'idle') return 'editor.presentation.aiLocked';
+  // The configurator sheet unmounts the Viewport (EditorShell's `modularOpen`).
+  if (!s.readOnly && s.modularEnabled && s.modularSheet !== null) return 'editor.presentation.modularOpen';
+  if (renderOpen) return 'editor.presentation.renderOpen';
+  // Owner 2026-12-08 (option A): entering closes the kitchen sheet, which would drop an unfinished kitchen or storage draft.
+  if (s.kitchenDraft !== null || s.storageDraft !== null) return 'editor.presentation.draftOpen';
+  return null;
+}
+
+/**
+ * S1-02 (P3): what entering presentation mode closes, in one `set`: the patch `openSheet(null)` applies (kitchen / storage
+ * drafts and pickers, the wall pick, the replace / add targets) but never its return to the guest list, plus the surface pick,
+ * both delete confirmations, the placement notice and the hover. The selection is kept.
+ */
+function presentationClosePatch(s: EditorState): Partial<EditorState> {
+  return {
+    ...sheetPatch(s, null),
+    storageDraft: null,
+    storageSelection: null,
+    storageTool: null,
+    kitchenDraft: null,
+    kitchenModule: null,
+    kitchenPicker: null,
+    kitchenModulePicker: false,
+    kitchenModuleReplaceId: null,
+    kitchenModuleTab: null,
+    kitchenInsert: null,
+    catalogBranch: null,
+    wallPick: false,
+    hoveredWall: null,
+    replaceTarget: null,
+    guestListReturn: null,
+    addOnTopHostId: null,
+    guestMarkId: null,
+    activeOpeningId: null,
+    activeStructureId: null,
+    surfacePick: null,
+    pendingPick: null,
+    deleteTarget: null,
+    openingDeleteTarget: null,
+    placementNotice: null,
+    placementNoticeParams: null,
+    hoveredItemId: null,
+    hoveredShell: null,
+    hoveredCapturedId: null,
+    hoveredHandle: null,
+  };
 }
 
 /**
@@ -4445,6 +4571,8 @@ const state: EditorState = {
   wallThicknessEnabled: false,
   customStorageEnabled: false,
   wallTreatmentsEnabled: false,
+  savedCamerasEnabled: false,
+  cameraRestore: null,
   ceilingExposure: null,
   layerTarget: null,
   modularCatalog: null,
@@ -4502,6 +4630,8 @@ const state: EditorState = {
   zoomAtLimit: { in: false, out: false },
   planZoom: 1,
   measurements: readMeasurementsPref(),
+  presenting: false,
+  presentationOptions: { outline: true, sizeLabel: true },
   aiPhase: 'idle',
   aiPreview: null,
   aiPreviewValidation: null,
@@ -4512,6 +4642,7 @@ const state: EditorState = {
             aiPhase,
             aiPreview: null,
             aiPreviewValidation: null,
+            presenting: false,
             // Nothing the proposal was computed from may change, and nothing may keep a toolbar or a draft on screen.
             selectedId: null,
             selectedCapturedId: null,
@@ -4524,7 +4655,7 @@ const state: EditorState = {
           }
         : aiPhase === 'idle'
           ? { aiPhase, aiPreview: null, aiPreviewValidation: null, selectedId: null }
-          : { aiPhase },
+          : { aiPhase, presenting: false },
     ),
   setAiPreview: (aiPreview, aiPreviewValidation) => set({ aiPreview, aiPreviewValidation }),
   applyAiProposal: (proposal, selection, context) => {
@@ -4570,7 +4701,6 @@ const state: EditorState = {
       .map((item) => item.id);
     return { ok: true, value: { itemIds, finishCount: countFinishChanges(scene, merged) } };
   },
-  lightQuality: readLightQualityPref(),
   draftOpeningId: null,
   structureDrafts: null,
   activeOpeningId: null,
@@ -4600,6 +4730,7 @@ const state: EditorState = {
     wallThicknessEnabled = false,
     customStorageEnabled = false,
     wallTreatmentsEnabled = false,
+    savedCamerasEnabled = false,
     ceilingExposure = null,
     modularCatalog = null,
     modularVisibleProductIds,
@@ -4626,6 +4757,8 @@ const state: EditorState = {
       deleteTarget: null,
       readOnly,
       publicCost: readOnly ? publicCost ?? null : null,
+      // S1-02: a load (and so a design switch) leaves presentation mode.
+      presenting: false,
       ...(readOnly ? { sheet: null, cameraMode: 'ORBIT' as const, ...planZoomState(1) } : {}),
       // Task 68 (G4): a sheet of the previous design does not stay open on another one (first load and a reload of the same design unchanged).
       ...(get().designId !== null && get().designId !== designId ? { sheet: null } : {}),
@@ -4648,6 +4781,8 @@ const state: EditorState = {
       wallThicknessEnabled,
       customStorageEnabled,
       wallTreatmentsEnabled,
+      savedCamerasEnabled,
+      cameraRestore: null,
       ceilingExposure,
       modularCatalog,
       modularVisibleProductIds,
@@ -4923,11 +5058,12 @@ const state: EditorState = {
   setOrbiting: (orbiting) => set(orbiting ? { orbiting, hoveredShell: null } : { orbiting }),
   // FR-DSN-17: selection and scene untouched. Entering the plan starts at its default zoom.
   // S9: the shell selection belongs to the 3D views; the plan and the tour drop it (items stay selected).
+  // S1-01: a view the user picks wins over a saved camera the rig has not flown to yet.
   setCameraMode: (mode) =>
     set(
       mode === 'FLOOR_PLAN'
-        ? { cameraMode: mode, surfacePick: null, ...planZoomState(1), selectedShell: null, hoveredShell: null }
-        : { cameraMode: mode, surfacePick: null },
+        ? { cameraMode: mode, surfacePick: null, ...planZoomState(1), selectedShell: null, hoveredShell: null, cameraRestore: null, presenting: false }
+        : { cameraMode: mode, surfacePick: null, cameraRestore: null },
     ),
   setElevationWall: (wall) => set({ elevationWall: wall }),
   // FR-DSN-17: entering / leaving the tour never touches the scene or the selection.
@@ -4938,6 +5074,7 @@ const state: EditorState = {
         : {
             walkthroughReturn: s.cameraMode,
             cameraMode: 'WALKTHROUGH',
+            presenting: false,
             surfacePick: null,
             selectedShell: null,
             hoveredShell: null,
@@ -5244,10 +5381,23 @@ const state: EditorState = {
     writeMeasurementsPref(next);
     set({ measurements: next });
   },
-  setLightQuality: (quality) => {
-    writeLightQualityPref(quality);
-    set({ lightQuality: quality });
+  enterPresentation: () => {
+    const s = get();
+    if (s.presenting) return true;
+    if (presentationBlockReason(s, useRenderUi.getState().open) !== null) return false;
+    // P3: every sheet, panel, picker and pending pick closes (the close patch of `openSheet(null)`, without its return to the
+    // guest list); the selection stays. Nothing here touches the scene, `dirty` or the undo history.
+    set((state) => ({
+      presenting: true,
+      ...presentationClosePatch(state),
+    }));
+    return true;
   },
+  exitPresentation: () =>
+    // A notice raised meanwhile never ran its timer (its component is not mounted): it does not come back on exit.
+    set((s) => (s.presenting ? { presenting: false, placementNotice: null, placementNoticeParams: null } : s)),
+  setPresentationOption: (key, value) =>
+    set((s) => (s.presentationOptions[key] === value ? s : { presentationOptions: { ...s.presentationOptions, [key]: value } })),
   setZoomAtLimit: (limit) =>
     set((s) =>
       s.zoomAtLimit.in === limit.in && s.zoomAtLimit.out === limit.out ? s : { zoomAtLimit: limit },
@@ -5324,8 +5474,10 @@ const state: EditorState = {
     const { dragging, dragPointerId, dragStartScene, scene, room, products } = get();
     if (!dragging || dragPointerId === null || !dragStartScene) return;
     const changed = scene !== dragStartScene;
+    // S1-01 D2: a camera saved while the drag ran stays.
+    const restored = withCurrentCameras(dragStartScene, scene);
     set({
-      scene: dragStartScene,
+      scene: restored,
       dragging: false,
       ceilingDragProbe: null,
       placementHint: null,
@@ -5333,7 +5485,7 @@ const state: EditorState = {
       dragStartScene: null,
       ...(changed ? { dirty: true, lastChangeAt: Date.now() } : {}),
       validation: room
-        ? validateEditorScene(room, dragStartScene, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline)
+        ? validateEditorScene(room, restored, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline)
         : get().validation,
     });
   },
@@ -6806,11 +6958,6 @@ const state: EditorState = {
       const { exterior: _exterior, ...lighting } = scene.lighting;
       return { ...scene, lighting };
     }),
-  setFixture: (itemId) =>
-    get().commit((s) => ({
-      ...s,
-      lighting: { ...s.lighting, fixtureItemId: itemId },
-    })),
   setFixtureLight: (itemId, patch, options) => {
     const isFixture = () => {
       const state = get();
@@ -7049,8 +7196,10 @@ const state: EditorState = {
     // m6: a pending chain of stepper presses is one step of its own; it is committed first (mn2: a failure stops here).
     if (!get().flushRunSteps().ok) return;
     const { past, scene, room, products } = get();
-    const prev = past[past.length - 1];
-    if (!prev || !scene || !room) return;
+    const snapshot = past[past.length - 1];
+    if (!snapshot || !scene || !room) return;
+    // S1-01 D2: saved cameras are not part of the history; undoing a sofa move keeps the camera saved after it.
+    const prev = withCurrentCameras(snapshot, scene);
     set({
       scene: prev,
       capturedNotice: null,
@@ -7068,8 +7217,9 @@ const state: EditorState = {
     if (get().runDrag) return;
     if (!get().flushRunSteps().ok) return;
     const { future, scene, room, products } = get();
-    const next = future[0];
-    if (!next || !scene || !room) return;
+    const snapshot = future[0];
+    if (!snapshot || !scene || !room) return;
+    const next = withCurrentCameras(snapshot, scene); // S1-01 D2
     set({
       scene: next,
       capturedNotice: null,
@@ -7400,6 +7550,74 @@ const state: EditorState = {
   closeModularSheet: () =>
     set((s) => ({ modularSheet: null, ...(s.cameraMode === 'FLOOR_PLAN' || s.cameraMode === 'WALKTHROUGH' ? { pendingCameraPose: null } : {}) })),
   setPendingCameraPose: (pendingCameraPose) => set({ pendingCameraPose }),
+
+  // ───────────── S1-01: saved cameras (outside undo, spec D2) ─────────────
+  saveCamera: (name) => {
+    const s = get();
+    if (!s.scene) return { ok: false, reason: 'editor.cameras.missing' };
+    if (!s.savedCamerasEnabled) return { ok: false, reason: 'editor.cameras.disabled' };
+    if (!isSavedCameraMode(s.cameraMode)) return { ok: false, reason: 'editor.cameras.unavailableView' };
+    if (s.inspect) return { ok: false, reason: 'editor.cameras.unavailableInspect' };
+    const cameras = s.scene.cameras ?? [];
+    const nameError = cameraNameError(cameras, name, null);
+    if (nameError) return { ok: false, reason: nameError };
+    if (cameras.length >= SAVED_CAMERAS_MAX) return { ok: false, reason: 'editor.cameras.limit', params: { max: SAVED_CAMERAS_MAX } };
+    const live = readSavedCameraSource();
+    // No rig, or the camera is still moving (a flight, a mode transition): the pose would not be the one on screen.
+    if (!live || live.mode !== s.cameraMode) return { ok: false, reason: 'editor.cameras.busy' };
+    const parsed = SavedCameraSchema.safeParse({
+      id: newId(),
+      name: name.trim(),
+      mode: live.mode,
+      position: live.position,
+      target: live.target,
+      fov: live.fov,
+      ...(live.mode === 'ELEVATION' && live.elevationWall !== undefined ? { elevationWall: live.elevationWall } : {}),
+      ...(live.aspect !== undefined && live.aspect > 0 && live.aspect <= 10 ? { aspect: live.aspect } : {}),
+    });
+    if (!parsed.success) return { ok: false, reason: 'editor.cameras.invalid' };
+    writeCameras(set, s.scene, [...cameras, parsed.data]);
+    return { ok: true, value: parsed.data.id };
+  },
+  renameCamera: (id, name) => {
+    const s = get();
+    const cameras = s.scene?.cameras ?? [];
+    const camera = cameras.find((c) => c.id === id);
+    if (!s.scene || !camera) return { ok: false, reason: 'editor.cameras.missing' };
+    if (!s.savedCamerasEnabled) return { ok: false, reason: 'editor.cameras.disabled' };
+    const nameError = cameraNameError(cameras, name, id);
+    if (nameError) return { ok: false, reason: nameError };
+    const trimmed = name.trim();
+    if (trimmed !== camera.name) writeCameras(set, s.scene, cameras.map((c) => (c.id === id ? { ...c, name: trimmed } : c)));
+    return { ok: true, value: undefined };
+  },
+  deleteCamera: (id) => {
+    const s = get();
+    const cameras = s.scene?.cameras ?? [];
+    if (!s.scene || !cameras.some((c) => c.id === id)) return { ok: false, reason: 'editor.cameras.missing' };
+    writeCameras(set, s.scene, cameras.filter((c) => c.id !== id));
+    return { ok: true, value: undefined };
+  },
+  restoreCamera: (id, options) => {
+    const s = get();
+    const camera = s.scene?.cameras?.find((c) => c.id === id);
+    if (!camera || !s.room) return { ok: false, reason: 'editor.cameras.missing' };
+    const wall = camera.mode === 'ELEVATION' ? (camera.elevationWall ?? 0) : null;
+    if (wall !== null && wall >= s.room.floorPolygon.length) return { ok: false, reason: 'editor.cameras.wallMissing' };
+    const pose: PendingCameraPose = { position: [...camera.position], target: [...camera.target], fov: camera.fov };
+    // One write: inspect ends (its return pose is dropped, a later mode switch must not fly there), the view (and wall) switch, and
+    // the request the rig flies. Not `exitInspect`: that one is guarded and does nothing during an AI phase.
+    set({
+      ...(s.inspect ? { inspect: null } : {}),
+      cameraMode: camera.mode,
+      surfacePick: null,
+      ...(wall !== null ? { elevationWall: wall } : {}),
+      pendingCameraPose: null,
+      cameraRestore: { pose, mode: camera.mode, elevationWall: wall, ...(options?.instant ? { instant: true as const } : {}), nonce: ++cameraRestoreNonce },
+    });
+    return { ok: true, value: undefined };
+  },
+  clearCameraRestore: (nonce) => set((s) => (s.cameraRestore?.nonce === nonce ? { cameraRestore: null } : s)),
 
   // ───────────── INS-00: product inspect mode ─────────────
   enterInspect: (itemId) => {

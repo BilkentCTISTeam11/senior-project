@@ -43,6 +43,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
   const userId = useAuthStore((s) => s.principal?.id);
   const panelIntent = useAiPanelStore((s) => s.intent);
   const sheet = useEditorStore((s) => s.sheet);
+  const presenting = useEditorStore((s) => s.presenting);
   const consumed = useRef<string | null>(null);
   const mounted = useRef(false);
   const active = useRef<AbortController | null>(null);
@@ -217,7 +218,8 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     // Navigation is consumed once. Executing the queued confirmation rechecks the live identity/editor scope.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [designId, editable, location, navigate, userId]);
-  if (sheet === 'ai' || !blocked || blocked.userId !== userId || blocked.designId !== designId) return null;
+  // S1-02 §3: hidden in presentation mode (the pending choice stays and comes back on exit).
+  if (presenting || sheet === 'ai' || !blocked || blocked.userId !== userId || blocked.designId !== designId) return null;
   return createPortal(
     <div role="status" data-testid="chat-placement-blocked" className="fixed inset-x-4 top-[max(1rem,env(safe-area-inset-top))] z-[60] mx-auto max-w-lg space-y-2 rounded-xl border border-ink-200 bg-white p-4 text-ink-950 shadow-lg">
       <p>{t('assistant.design.blocked')}</p>

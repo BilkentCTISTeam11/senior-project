@@ -18,6 +18,8 @@ export function KitchenAnnouncer() {
   const notice = useEditorStore((s) => s.runNotice);
   const announcement = useEditorStore((s) => s.runAnnouncement);
   const moduleOpen = useEditorStore((s) => !!s.kitchenModule);
+  // S1-02: presentation mode shows no notice (the live region still speaks).
+  const presenting = useEditorStore((s) => s.presenting);
   const [shown, setShown] = useState<number | null>(null);
   const [spoken, setSpoken] = useState('');
   useEffect(() => {
@@ -42,7 +44,7 @@ export function KitchenAnnouncer() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seq, t]);
-  const visible = !!notice && shown === notice.seq && !moduleOpen;
+  const visible = !!notice && shown === notice.seq && !moduleOpen && !presenting;
   return (
     <>
       <StorageAnnouncer />

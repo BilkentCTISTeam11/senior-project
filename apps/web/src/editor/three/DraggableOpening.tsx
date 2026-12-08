@@ -38,6 +38,8 @@ export function DraggableOpening({
   /** The finger or mouse that is dragging this draft, with where the draft stood when it was grabbed. */
   const dragging = useRef<{ pointerId: number; target: Element; startOffset: number | undefined; touch: boolean } | null>(null);
   const moveOpeningDraft = useEditorStore((s) => s.moveOpeningDraft);
+  // S1-02 §3: the draft's "placing" outline is editor chrome (the draft door / window itself stays: the wall has its hole).
+  const presenting = useEditorStore((s) => s.presenting);
   const setDragging = useEditorStore((s) => s.setDragging);
 
   const applyRay = (clientX: number, clientY: number) => {
@@ -115,18 +117,20 @@ export function DraggableOpening({
     >
       <boxGeometry args={[opening.width, opening.height, 0.12]} />
       <meshBasicMaterial visible={false} />
-      <Edges
-        {...renderExclude('outline')}
-        color={DRAFT_OUTLINE_COLOR}
-        lineWidth={2.5}
-        renderOrder={20}
-        depthTest={false}
-        depthWrite={false}
-        // See the same prop on ItemOutline (PlacedItemMesh.tsx): drei's Line material defaults to
-        // opaque, so without this the fading wall it sits inside (transparent, drawn in the later
-        // pass) paints right over it regardless of depthTest/renderOrder.
-        transparent
-      />
+      {!presenting && (
+        <Edges
+          {...renderExclude('outline')}
+          color={DRAFT_OUTLINE_COLOR}
+          lineWidth={2.5}
+          renderOrder={20}
+          depthTest={false}
+          depthWrite={false}
+          // See the same prop on ItemOutline (PlacedItemMesh.tsx): drei's Line material defaults to
+          // opaque, so without this the fading wall it sits inside (transparent, drawn in the later
+          // pass) paints right over it regardless of depthTest/renderOrder.
+          transparent
+        />
+      )}
       <OpeningMesh opening={opening} finish={finish} {...leaf} />
     </mesh>
   );

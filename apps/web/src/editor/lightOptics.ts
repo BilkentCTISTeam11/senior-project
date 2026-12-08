@@ -10,8 +10,9 @@ import { type FixtureLight, type LightOptic, type RoomDocument } from '@keyif/sc
  * The render capability flag (spec 14.11, 14.16.6): OVAL and WASH draw as the bare spot until 20b mounts their cookies, so their chips
  * stay hidden while it is `false`. 20b turned it on once the cookie render, the K budget and the link guard were in.
  *
- * (Review L3) A constant of the build and the session, not a toggle: the chips, `resolveLights` (its cache key) and the viewport's arming read it
- * when they render, and nothing re-renders them when it changes. Only the tests flip it, before they mount.
+ * (Review L3) A constant of the build and the session, not a toggle: the optic chips read it when they render (and
+ * `resolveLights`, an inspection helper, keys its cache on it); nothing re-renders them when it changes. Only the tests flip it, before they
+ * mount. S1-03b: the live view draws no cookie at all; the flag only decides what the chips offer (the render and the bake draw them).
  */
 export const renderCapabilities: { cookieOptics: boolean } = { cookieOptics: true };
 
@@ -65,18 +66,3 @@ export function cctLabelKey(kelvin: number): string | null {
   return keys[kelvin] ?? null;
 }
 
-/**
- * Whether the scene has a spot that can wear a cookie (its product accepts OVAL or WASH) and the renderer can draw them. Cookie maps are
- * mounted from the first frame of such a scene, so picking an optic never adds a map to an unmapped light (spec 14.16.1 item 4).
- */
-export function sceneCanWearCookie(
-  scene: { items: readonly { productId: string }[] } | null | undefined,
-  products: Record<string, { fixtureType: string }>,
-): boolean {
-  if (!renderCapabilities.cookieOptics || !scene) return false;
-  return scene.items.some((item) => {
-    if (products[item.productId]?.fixtureType !== 'SPOT') return false;
-    const spec = lightSpecOf(item.productId);
-    return !!spec && (spec.accepts.includes('OVAL') || spec.accepts.includes('WASH'));
-  });
-}

@@ -56,6 +56,7 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "jsdom": "20.0.3",
     "openapi-typescript": "7.13.0",
+    "pngjs": "7.0.0",
     "tailwindcss": "4.3.3",
     "typescript": "5.9.3",
     "vite": "8.3.0",

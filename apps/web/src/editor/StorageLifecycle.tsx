@@ -13,7 +13,8 @@ export function StorageLifecycle() {
     return useEditorStore.subscribe((s) => {
       const view = useStorageView.getState();
       if (s.designId !== prev.designId) view.closeAll();
-      else if (prev.sheet === 'kitchen' && s.sheet !== 'kitchen') view.closeAll();
+      // S1-02: entering presentation mode closes the kitchen sheet only to hide it; the doors the user opened stay open for the shot.
+      else if (prev.sheet === 'kitchen' && s.sheet !== 'kitchen' && !(!prev.presenting && s.presenting)) view.closeAll();
       // The module sheet closed or moved to another module: what the interior editor opened closes, its selection goes.
       if (prev.kitchenModule && s.kitchenModule !== prev.kitchenModule) {
         view.closeAuto();
@@ -33,6 +34,8 @@ export function StorageLifecycle() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== 'o' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      // S1-02 §4: every editor shortcut but Esc / P, undo, redo and save is ignored in presentation mode.
+      if (useEditorStore.getState().presenting) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
       if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
       const id = useEditorStore.getState().selectedId;

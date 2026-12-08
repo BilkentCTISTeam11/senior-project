@@ -172,6 +172,19 @@ describe('render session state machine', () => {
     expect(handle.progress().samples).toBeLessThan(400);
   });
 
+  it('S1-04: the time cap and the denoise timeout come from the options (the quality budget), with today\'s defaults otherwise', async () => {
+    const slow = makeRig({ step: 1, stepMs: 5000, session: { timeCapSeconds: 211, denoiseTimeoutMs: 120_000 } });
+    const handle = run(slow);
+    await handle.done;
+    expect(handle.progress().timeCapSeconds).toBe(211);
+    expect(handle.progress().seconds).toBeGreaterThanOrEqual(211);
+    expect(handle.progress().seconds).toBeLessThan(220);
+    expect(slow.tracer.denoise).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 120_000 }));
+    const plain = makeRig();
+    await run(plain).done;
+    expect(plain.tracer.denoise).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 60_000 }));
+  });
+
   it('cancel while the session yields before the BVH build: the build never starts, everything is released once', async () => {
     let release!: () => void;
     const rig = makeRig({ yieldTick: () => new Promise<void>((resolve) => (release = resolve)) });

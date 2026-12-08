@@ -73,6 +73,8 @@ services:
         VITE_ROOM_MATCH_CALIBRATION: ${VITE_ROOM_MATCH_CALIBRATION:-}
         # Host-to-surface map baked into the SPA (docs/architecture/subdomains-partner-admin.md 2.4); empty = every host `all`.
         VITE_SURFACE_HOSTS: ${VITE_SURFACE_HOSTS:-}
+        # LV-8i render (S1-04); empty = off. Leave it empty for renoda.app (owner decision, docs/ops/deploy-ai-server.md 3).
+        VITE_RENDER: ${VITE_RENDER:-}
         # LP-01 landing build flags (apps/landing/README.md); empty = the landing defaults (no pricing, mailto CTAs, noindex).
         LANDING_SHOW_PRICING: ${LANDING_SHOW_PRICING:-}
         LANDING_CTA_MODE: ${LANDING_CTA_MODE:-}

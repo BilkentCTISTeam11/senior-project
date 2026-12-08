@@ -68,11 +68,13 @@ export function SurfacePlacementUI() {
   });
   // A host whose model cannot be cut is drawn as its placeholder: say so for as long as that lasts.
   const renderRefused = useRecessRenderRefused();
+  // S1-02 §3: stays mounted in presentation mode (it owns the delete dialogs, closed on entry); its visible notes hide.
+  const presenting = useEditorStore((s) => s.presenting);
   // 60-A (B2): above a small phone sheet the hints ride on it with the bottom row (`--editor-sheet-h`, 0 on md+).
   const sheetLifted = useEditorStore((s) => s.sheet !== null && s.sheetSnap === 'small');
   return (
     <>
-      {renderRefused && (
+      {renderRefused && !presenting && (
         <p
           role="status"
           data-testid="recess-render-refused"
@@ -84,7 +86,7 @@ export function SurfacePlacementUI() {
           {t('editor.recess.renderUnsupported')}
         </p>
       )}
-      {overflow && (
+      {overflow && !presenting && (
         <p
           role="status"
           data-testid="recess-overflow"

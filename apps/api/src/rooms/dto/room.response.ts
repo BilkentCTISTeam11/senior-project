@@ -134,6 +134,8 @@ export class DesignFeaturesResponse {
   wallThickness!: boolean;
   @ApiProperty({ description: 'CV3-10: wall panels, niches and built-in LED (wall-treatments-v1) are enabled in this environment (WALL_TREATMENTS_ENABLED); writing them also needs designWalls.' })
   wallTreatments!: boolean;
+  @ApiProperty({ description: 'S1-01: saving new or changed camera poses (saved-cameras-v1) is enabled in this environment (SAVED_CAMERAS_ENABLED); off, stored cameras can still be restored, kept and deleted.' })
+  savedCameras!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {

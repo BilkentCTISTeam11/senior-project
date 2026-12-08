@@ -14,7 +14,7 @@ let root: Root;
 let container: HTMLDivElement;
 const group = [{ key: 'g', kind: 'HINGE' as const, partKeys: [], zones: ['b1z1'] }];
 const seed = (scene = emptyScene('r')) => {
-  useEditorStore.setState({ designId: 'd1', sheet: null, kitchenModule: null, scene });
+  useEditorStore.setState({ designId: 'd1', sheet: null, kitchenModule: null, scene, presenting: false });
   useStorageView.setState({ open: {}, order: [], motion: {}, announcement: null });
   useStorageView.getState().register('i1', group);
   useStorageView.getState().toggleItem('i1');
@@ -43,6 +43,21 @@ describe('StorageLifecycle', () => {
     seed();
     await settle({ sheet: 'kitchen' });
     expect(useStorageView.getState().order).toEqual(['i1']);
+    await settle({ sheet: null });
+    expect(useStorageView.getState().order).toEqual([]);
+  });
+
+  it('entering presentation mode from the custom-design tool keeps the opened doors (S1-02)', async () => {
+    seed();
+    await settle({ sheet: 'kitchen', cameraMode: 'ORBIT', aiPhase: 'idle', modularSheet: null, presenting: false });
+    await act(async () => void useEditorStore.getState().enterPresentation());
+    expect(useEditorStore.getState().presenting).toBe(true);
+    expect(useEditorStore.getState().sheet).toBeNull();
+    expect(useStorageView.getState().order).toEqual(['i1']);
+    await act(async () => useEditorStore.getState().exitPresentation());
+    expect(useStorageView.getState().order).toEqual(['i1']);
+    // Control: leaving the tool any other way still closes them.
+    await settle({ sheet: 'kitchen' });
     await settle({ sheet: null });
     expect(useStorageView.getState().order).toEqual([]);
   });

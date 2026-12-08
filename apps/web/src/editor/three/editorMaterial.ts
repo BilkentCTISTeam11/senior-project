@@ -1,5 +1,6 @@
-import { type ExteriorMode, INTERIOR_BASE_DAY, interiorBaseIntensity } from '@keyif/scene-engine';
+import { type ExteriorMode } from '@keyif/scene-engine';
 import { type MeshStandardMaterial, type Texture } from 'three';
+import { displayBase } from './displayRig';
 
 /**
  * How strongly a metal reflects the room environment by day. The viewer's `scene.environmentIntensity` is 0.3 next to its own lights;
@@ -8,11 +9,11 @@ import { type MeshStandardMaterial, type Texture } from 'three';
 export const EDITOR_METAL_ENV_INTENSITY = 0.3;
 
 /**
- * The environment is a fixed bright room, so at night a metal would glow in the dark. Its strength follows the interior base light
- * (`interiorBaseIntensity`), the one level every surface of the room already follows.
+ * The environment is a fixed bright room, so at night a metal would glow in the dark. Its strength follows the display rig's base
+ * (S1-03a `displayBase`: 1 by day, 0.5 at night), the one level every surface of the room already follows.
  */
 export function editorMetalEnvIntensity(mode: ExteriorMode): number {
-  return (EDITOR_METAL_ENV_INTENSITY * interiorBaseIntensity(mode)) / INTERIOR_BASE_DAY;
+  return EDITOR_METAL_ENV_INTENSITY * displayBase(mode);
 }
 
 /** The editor has no environment map, so unmapped metals otherwise render near-black. */

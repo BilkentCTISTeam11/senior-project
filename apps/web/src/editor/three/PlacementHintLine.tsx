@@ -11,6 +11,7 @@ import { PLACEMENT_HINT_COLOR, PLACEMENT_HINT_LIFT, placementHintSegment } from 
  * group. The store selections are primitives and the points are memoised on them, so a held drag does not rebuild the line geometry per move.
  */
 export function PlacementHintLine({ room }: { room: RoomDocument }) {
+  const presenting = useEditorStore((s) => s.presenting);
   const areaId = useEditorStore((s) => (s.placementHint?.kind === 'magnet' ? s.placementHint.edge?.areaId ?? null : null));
   const ring = useEditorStore((s) => (s.placementHint?.kind === 'magnet' ? s.placementHint.edge?.ring ?? 0 : 0));
   const index = useEditorStore((s) => (s.placementHint?.kind === 'magnet' ? s.placementHint.edge?.index ?? 0 : 0));
@@ -23,6 +24,8 @@ export function PlacementHintLine({ room }: { room: RoomDocument }) {
       [b[0], y, b[1]],
     ]);
   }, [areaId, ring, index, room]);
+  // S1-02 §3: no hint line in presentation mode.
+  if (presenting) return null;
   return (
     <>
       {pieces.map((points, i) => (

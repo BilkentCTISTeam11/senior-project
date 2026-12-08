@@ -51,6 +51,7 @@ import type { KitchenPickerTarget } from './kitchenPickerData';
 import { applyLook, applyRunParts, isRefusal, lookOfItems, membersOfRun, neighbourFor, neighbourHeight, reconfigure, round4, runIdsOf } from './kitchenLook';
 import type { EditorProduct } from './editor.api';
 import type { EditorState } from './editor.store';
+import { withCurrentCameras } from './savedCameraSource';
 import type { BayPreset, InteriorEdit, InteriorView } from './storageInterior';
 import { applyCreationPreset, applyPresetWithTopBox, applyRunInterior, applyStorageRun, availablePresets, engineSpan, fitInteriorOf, STORAGE_PRESETS, storageTemplateCandidates, type StorageDraft, type StorageRunPatch } from './storage';
 import {
@@ -1310,7 +1311,8 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       // Back at the start offset: no undo step, no dirty flag (the scene is the start in everything but identity).
       if (!s.room || !s.scene || s.scene === d.start || (was !== undefined && now !== undefined && Math.abs(was - now) <= EPS)) {
         if (s.scene && s.scene !== d.start) {
-          set({ ...clear, scene: d.start, validation: validate(s.room!, d.start) });
+          const start = withCurrentCameras(d.start, s.scene); // S1-01 D2: cameras live outside the drag snapshot
+          set({ ...clear, scene: start, validation: validate(s.room!, start) });
           return { ok: true, changed: false };
         }
         set(clear);
@@ -1319,7 +1321,8 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       // The drop keeps the last valid position (the scene), checked in full against the scene before the drag.
       const result = check(d.start, s.scene);
       if (isRefusal(result)) {
-        set({ ...clear, scene: d.start, validation: validate(s.room, d.start) });
+        const start = withCurrentCameras(d.start, s.scene); // S1-01 D2
+        set({ ...clear, scene: start, validation: validate(s.room, start) });
         return failWith(result);
       }
       write(d.start, result.next, result.validation!, { ...clear, ...reseatPatch(result) });
@@ -1330,13 +1333,15 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       const d = get().runDrag;
       if (!d) return;
       const room = get().room;
+      // S1-01 D2 (a partial run-drag stub in tests carries no start: the swap is then as before).
+      const start = d.start ? withCurrentCameras(d.start, get().scene) : d.start;
       set({
         dragging: false,
         dragPointerId: null,
         dragStartScene: null,
         runDrag: null,
-        scene: d.start,
-        ...(room ? { validation: validate(room, d.start) } : {}),
+        scene: start,
+        ...(room ? { validation: validate(room, start) } : {}),
       });
     },
 

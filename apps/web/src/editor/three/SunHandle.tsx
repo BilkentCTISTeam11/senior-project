@@ -6,6 +6,7 @@ import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { isMultiTouchGesture } from './touchGesture';
 import { renderTag } from '../render/renderTags';
+import { keyDirection } from './displayRig';
 
 /**
  * A visual, direct-manipulation counterpart to the accessible compass dial. It has no semantic
@@ -15,6 +16,8 @@ import { renderTag } from '../render/renderTags';
 const SUN_HANDLE_DATA = renderTag('exclude', { editorInteraction: 'handle' }, 'sun-handle');
 
 export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
+  // S1-02 §3: not in presentation mode.
+  const presenting = useEditorStore((s) => s.presenting);
   const setExteriorLight = useEditorStore((s) => s.setExteriorLight);
   const setDragging = useEditorStore((s) => s.setDragging);
   const setHoveredHandle = useEditorStore((s) => s.setHoveredHandle);
@@ -31,7 +34,9 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const span = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
   const radius = sunHandleRadius(span);
   const center = useMemo(() => new Vector3(bounds.cx, bounds.height / 2, bounds.cz), [bounds]);
-  const direction = useMemo(() => new Vector3(...exterior.direction), [exterior.direction]);
+  // S1-03a: drawn where the display key comes from (elevation clamped to 40…60°), so a drag outside that band does not look like it
+  // does nothing; the stored exterior keeps the real angles.
+  const direction = useMemo(() => new Vector3(...keyDirection(exterior)), [exterior]);
   const handlePosition = useMemo(
     () => center.clone().addScaledVector(direction, radius),
     [center, direction, radius],
@@ -87,6 +92,7 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
     setHoveredHandle(null);
   };
 
+  if (presenting) return null;
   return (
     <group userData={SUN_HANDLE_DATA}>
       <group position={handlePosition.toArray()}>

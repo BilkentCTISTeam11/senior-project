@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
-import { ToastViewport } from '../components/ui/Toast';
+import { ToastViewport, useToastStore } from '../components/ui/Toast';
 import { fetchModularCatalogueForScene, fetchProductsBatch, fetchTemplateCatalog, missingSceneCapabilities, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { saveSkipped, useEditorStore } from './editor.store';
 import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
@@ -59,6 +59,26 @@ export function EditorPage() {
   useAiPanelResume(designId, editable);
   const chatPlacementNotice = useChatPlacement(designId, editable, applyOpeningProduct);
   const [shareOpen, setShareOpen] = useState(false);
+  // S1-02 §3: presentation mode closes the share dialog on entry, shows no toast and drops any toast raised meanwhile.
+  const presenting = useEditorStore((s) => s.presenting);
+  useEffect(
+    () =>
+      useEditorStore.subscribe((s, previous) => {
+        if (s.presenting && !previous.presenting) setShareOpen(false);
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (!presenting) return;
+    useToastStore.setState({ toasts: [] });
+    const unsubscribe = useToastStore.subscribe((s) => {
+      if (s.toasts.length > 0) useToastStore.setState({ toasts: [] });
+    });
+    return () => {
+      unsubscribe();
+      useToastStore.setState({ toasts: [] });
+    };
+  }, [presenting]);
   const { notice: placeNotice, spotsAdded, dismissSpots, limit: placementLimit } = useEditorIntents(designId, editable, applyOpeningProduct);
   // M9-1f part 2: the per-design "Yerleştirilecekler" tray and the host's one-shot `placePending` hand-off.
   usePendingPlacements(designId, editable, placementLimit);
@@ -130,6 +150,7 @@ export function EditorPage() {
           wallThicknessEnabled: design.data!.features?.wallThickness ?? false,
           customStorageEnabled: design.data!.features?.customStorage ?? false,
           wallTreatmentsEnabled: design.data!.features?.wallTreatments ?? false,
+          savedCamerasEnabled: design.data!.features?.savedCameras ?? false,
           ceilingExposure: design.data!.ceilingExposure ?? null,
           modularCatalog: modular?.catalog ?? null,
           ...(modular ? { modularVisibleProductIds: modular.visibleProductIds } : {}),
@@ -273,7 +294,8 @@ export function EditorPage() {
   /** Kaydet and Ctrl+S: a PLACEMENT_BLOCKED refusal also opens the issues panel (task 59). */
   const saveNow = async () => {
     const { blocked } = await runSave();
-    if (blocked && !useEditorStore.getState().readOnly) useEditorStore.getState().openSheet('issues');
+    // S1-02: not from presentation mode (Ctrl+S there saves; a panel would open behind the clean frame and show on exit).
+    if (blocked && !useEditorStore.getState().readOnly && !useEditorStore.getState().presenting) useEditorStore.getState().openSheet('issues');
   };
   // Task 61-H: the room form saves the open design before a room PATCH (the latest doSave, through a ref).
   const doSaveRef = useRef(doSave);
@@ -360,7 +382,7 @@ export function EditorPage() {
           image
         />
       )}
-      <ToastViewport />
+      {!presenting && <ToastViewport />}
     </>
   );
 }

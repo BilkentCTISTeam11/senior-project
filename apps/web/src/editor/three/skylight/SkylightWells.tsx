@@ -10,8 +10,8 @@ const GLASS_OPACITY = 0.35;
 
 /**
  * LV-8g-2: the skylight's shaft (opaque, ceiling finish) and glass pane. Both fade with the ceiling (`alpha`, the shell's ceiling visibility), so a camera
- * above the ceiling (TOP_3D, dollhouse) sees neither. They take no pointer (a click goes to the ceiling) and cast no shadow of their own: the shell's
- * `ShadowCaster` list holds the well geometry (an opaque shaft shades the sun patch) and the glass is clear.
+ * above the ceiling (TOP_3D, dollhouse) sees neither. They take no pointer (a click goes to the ceiling) and cast no shadow (S1-03a: the display key is
+ * shadowed by products only) and the glass is clear.
  */
 export function SkylightWells({
   wellGeo,
