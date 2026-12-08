@@ -1,6 +1,52 @@
-import { Text, View } from 'react-native';
-import { colors, radii, typography } from '../theme';
+import { View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
+import { colors } from '../theme';
+import { ICON_PATH, ICON_VIEW_BOX, WORDMARK_PATH, WORDMARK_VIEW_BOX } from './brandPaths';
 
-export function BrandMark() {
-  return <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 40, height: 40, backgroundColor: colors.emerald[500], borderRadius: radii.md, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: colors.white, fontSize: typography.sizes[18], fontWeight: typography.weights.bold }}>K</Text></View>;
+// S2 brand mark (docs/tasks/branding/S2-brand-mark.md): outlines copied from assets/brand/*.svg.
+const ratio = (viewBox: string) => {
+  const [, , width, height] = viewBox.split(' ').map(Number) as [number, number, number, number];
+  return width / height;
+};
+
+/** The Renoda icon in the app green. Decorative: hidden from accessibility (the wordmark or a title names the app). */
+export function BrandMark({ size = 40 }: { size?: number }) {
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Svg width={Math.round(size * ratio(ICON_VIEW_BOX))} height={size} viewBox={ICON_VIEW_BOX}>
+        <Path d={ICON_PATH} fill={colors.emerald[600]} fillRule="evenodd" />
+      </Svg>
+    </View>
+  );
+}
+
+/**
+ * The lowercase Renoda wordmark. `height` is the full height (top of the `d` to the baseline). Names itself through a
+ * wrapping View so screen readers read `accessibilityLabel` (default "Renoda"); pass `accessibilityRole="header"` when
+ * it is a screen title.
+ */
+export function RenodaWordmark({
+  height = 24,
+  color = colors.ink[950],
+  accessibilityLabel = 'Renoda',
+  accessibilityRole,
+}: {
+  height?: number;
+  color?: string;
+  accessibilityLabel?: string;
+  accessibilityRole?: 'header' | 'image';
+}) {
+  return (
+    <View accessible accessibilityLabel={accessibilityLabel} accessibilityRole={accessibilityRole ?? 'image'}>
+      <Svg
+        width={Math.round(height * ratio(WORDMARK_VIEW_BOX))}
+        height={height}
+        viewBox={WORDMARK_VIEW_BOX}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <Path d={WORDMARK_PATH} fill={color} fillRule="evenodd" />
+      </Svg>
+    </View>
+  );
 }
