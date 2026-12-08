@@ -1,0 +1,28 @@
+{
+  "name": "@keyif/landing",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Renoda public landing pages (homeowner, Studio, vendor; TR + EN) with VSL animatics. Static build, no runtime JS dependencies.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "export:animatic": "node scripts/export-animatic.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "5.3.0",
+    "@fontsource-variable/inter": "5.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.2",
+    "jsdom": "20.0.3",
+    "playwright": "1.63.0",
+    "sharp": "0.35.4",
+    "typescript": "5.9.3",
+    "vite": "8.3.0",
+    "vitest": "5.0.0"
+  }
+}

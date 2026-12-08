@@ -1,0 +1,85 @@
+{
+  "id": "vendor",
+  "durationSec": 50,
+  "voiceover": "vsl/vendor.tr.mp3",
+  "scenes": [
+    {
+      "id": "s1",
+      "start": 0,
+      "end": 6,
+      "visual": {
+        "kind": "placeholder",
+        "label": "Yaşam tarzı: showroom'da satıcı",
+        "move": "push-in"
+      },
+      "caption": "Ürünlerin iyi. Ama onları sadece mağazana gelenler görüyor.",
+      "vo": "Ürünlerin iyi. Ama onları sadece mağazana gelenler görüyor."
+    },
+    {
+      "id": "s2",
+      "start": 6,
+      "end": 11,
+      "visual": { "kind": "shot", "ref": "V1", "move": "push-in" },
+      "caption": "Renoda'da ürünün, müşterinin kendi odasında, gerçek ölçüsüyle görünür.",
+      "vo": "Renoda'da ürünün, müşterinin kendi odasında, gerçek ölçüsüyle görünür."
+    },
+    {
+      "id": "s3",
+      "start": 11,
+      "end": 16,
+      "visual": { "kind": "shot", "ref": "V2", "move": "pull-out" },
+      "caption": "Renoda'da ürünün, müşterinin kendi odasında, gerçek ölçüsüyle görünür.",
+      "vo": ""
+    },
+    {
+      "id": "s4",
+      "start": 16,
+      "end": 22,
+      "visual": {
+        "kind": "screen",
+        "ref": "vendor-add-product",
+        "shot": "V3",
+        "label": "Ekran kaydı: satıcı paneli, ürün ekleme",
+        "move": "pan-right"
+      },
+      "caption": "Ürününü ekle, telefonla etrafında dönerek 3B tara.",
+      "vo": "Ürününü ekle, telefonla etrafında dönerek 3B tara."
+    },
+    {
+      "id": "s5",
+      "start": 22,
+      "end": 28,
+      "visual": {
+        "kind": "screen",
+        "ref": "vendor-scan",
+        "shot": "V4",
+        "label": "Ürünün etrafında dönerek 3B tarama",
+        "move": "push-in"
+      },
+      "caption": "Ürününü ekle, telefonla etrafında dönerek 3B tara.",
+      "vo": ""
+    },
+    {
+      "id": "s6",
+      "start": 28,
+      "end": 40,
+      "visual": {
+        "kind": "screen",
+        "ref": "vendor-inbox",
+        "shot": "V5",
+        "label": "Ekran kaydı: tasarım ekli müşteri mesajı",
+        "move": "push-in"
+      },
+      "caption": "Müşteri ürününü odasına yerleştirir ve tasarımıyla birlikte sana yazar.",
+      "vo": "Müşteri ürününü odasına yerleştirir ve tasarımıyla birlikte sana yazar."
+    },
+    {
+      "id": "s7",
+      "start": 40,
+      "end": 50,
+      "visual": { "kind": "title", "ref": "end" },
+      "caption": "Kataloğunu konuşalım.",
+      "vo": "Kataloğunu konuşalım."
+    }
+  ]
+}
