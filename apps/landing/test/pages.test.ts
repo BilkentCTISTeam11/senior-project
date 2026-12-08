@@ -138,6 +138,7 @@ describe('pages with delivered files', () => {
     await img(1600, 1100)
       .png()
       .toFile(join(pkg, 'public', 'shots', 'V2.png'));
+    await mkdir(join(pkg, 'public', 'vsl', 'clips'), { recursive: true });
     await writeFile(join(pkg, 'public', 'vsl', 'homeowner.tr.mp3'), 'fake');
     await mkdir(join(pkg, 'public', 'vsl', 'clips'), { recursive: true });
     await writeFile(join(pkg, 'public', 'vsl', 'clips', 'homeowner-assistant.mp4'), 'fake');
