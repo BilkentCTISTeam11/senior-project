@@ -162,9 +162,13 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
   const showMeasurements = useEditorStore((s) => s.measurements.dimensions || s.measurements.spacing);
   // CV3-05a3 §5.3: a run drag over a refused position shows the red outline (the module stays at its last valid place).
   const dragInvalid = useEditorStore((s) => s.runDrag?.id === props.item.id && s.runDrag.invalid);
+  // S1-02 §3: presentation mode keeps the scene only: no hover outline, ring, marker or handle; the selection outline and the
+  // size label follow its two switches (P4).
+  const presenting = useEditorStore((s) => s.presenting);
+  const presentOutline = useEditorStore((s) => !s.presenting || s.presentationOptions.outline);
   // A per-item selector, not a prop from the scene loop: only this item re-renders when hover moves.
-  const hovered = useEditorStore((s) => s.hoveredItemId === props.item.id);
-  const outline = itemOutlineState({
+  const hovered = useEditorStore((s) => !s.presenting && s.hoveredItemId === props.item.id);
+  const outlineState = itemOutlineState({
     surfaceCandidate: !!surfaceCandidate,
     activeSurfaceHost,
     selected: props.selected,
@@ -172,6 +176,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
     groupSelected: !!props.groupSelected,
     editable: props.editable,
   });
+  const outline = presentOutline ? outlineState : null;
   const dragging = useEditorStore((s) => s.dragging);
   const [touch] = useState(isTouchFirst);
   // CV2-09b2: a recess participant (a positive-depth guest or a root with openings) renders the strict-current
@@ -250,11 +255,11 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
         <Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />
       )}
       {discShape && brightness > 0 && <FixtureDisc shape={discShape} color={emission.color} brightness={brightness} />}
-      {(props.selected || props.blocked || props.warned || dragInvalid) && (
+      {!presenting && (props.selected || props.blocked || props.warned || dragInvalid) && (
         <SelectionRing product={props.product} blocked={props.blocked || dragInvalid} warned={props.warned} />
       )}
       {outline && <ItemOutline size={geometricSize(props.product)} selected={outline.selected} variant={outline.variant} />}
-      {showMeasurements && props.editable && (
+      {(showMeasurements || presenting) && props.editable && (
         <ItemMeasurement
           item={props.item}
           product={props.product}
@@ -270,10 +275,11 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
           ceilingHeight={rodCeiling(room, props.item)}
         />
       )}
-      {props.item.anchor === 'CEILING' && props.selected && dragging && (
+      {!presenting && props.item.anchor === 'CEILING' && props.selected && dragging && (
         <FloorTargetMarker itemY={props.item.position.y} />
       )}
-      {props.selected &&
+      {!presenting &&
+        props.selected &&
         (props.interactive ?? props.editable) &&
         room &&
         !locked &&

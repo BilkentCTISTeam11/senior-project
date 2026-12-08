@@ -4,6 +4,7 @@ import { asProduct, BEDDING_NO_SIZE, chosenProductOf, clearFamilyMembers, beddin
 import { surfaceCameraTarget } from './surfaceCamera';
 import { create } from 'zustand';
 import { useAiPanelStore } from './ai-panel/ai-panel.store';
+import { useRenderUi } from './render/renderUi.store';
 import {
   type AnchorType,
   type Composition,
@@ -653,6 +654,10 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   planZoom: number;
   /** Which cm overlays are on: room walls, product dimensions, spacing (per viewer, remembered in localStorage). */
   measurements: MeasurementPrefs;
+  /** S1-02: presentation (clean shot) mode: every piece of editor chrome is hidden. View state only (never dirty, never in undo). */
+  presenting: boolean;
+  /** S1-02 (P4): what the presentation keeps on screen; session memory, both on by default. */
+  presentationOptions: PresentationOptions;
   /**
    * AI-06: `pending` while a proposal request runs, `review` while its result is under review. Both lock editing
    * (see `AI_LOCK_EXEMPT`); only `ai.store` and the AI panel write these, through `setAiPhase`/`setAiPreview`.
@@ -792,6 +797,10 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   requestCamera: (kind: CameraRequestKind) => void;
   setZoomAtLimit: (limit: ZoomAtLimit) => void;
   toggleMeasurement: (kind: MeasurementKind) => void;
+  /** S1-02: enters presentation mode; false (nothing changes) when `presentationBlockReason` refuses. */
+  enterPresentation: () => boolean;
+  exitPresentation: () => void;
+  setPresentationOption: (key: keyof PresentationOptions, value: boolean) => void;
   setLightQuality: (quality: LightQuality) => void;
   setDragging: (dragging: boolean, pointerId?: number) => void;
   cancelDrag: () => void;
@@ -3887,7 +3896,9 @@ export function computeReplacement(
 /** All new actions default to editing-only; only this explicit viewer allowlist bypasses the guard. */
 export const VIEWER_ACTIONS = new Set(['compositionOf', 'groupAccessOf', 'closeModularSheet', 'load', 'openSheet', 'setSheetSnap', 'setCameraMode', 'setElevationWall', 'enterWalkthrough', 'exitWalkthrough', 'requestCamera', 'setZoomAtLimit', 'toggleMeasurement', 'setOrbiting',
   // S1-01: restoring a saved camera is a view change (the writes saveCamera / renameCamera / deleteCamera stay guarded).
-  'restoreCamera', 'clearCameraRestore']);
+  'restoreCamera', 'clearCameraRestore',
+  // S1-02: presentation mode is view state; a viewer may present (the AI check is inside `enterPresentation`).
+  'enterPresentation', 'exitPresentation', 'setPresentationOption']);
 
 /** MOD-3b: the group actions that resolve to a `ModularResult` (a read-only editor answers `READ_ONLY`, never `undefined`). */
 const MODULAR_RESULT_ACTIONS = new Set([
@@ -4011,6 +4022,74 @@ function writeCameras(set: (patch: Partial<EditorState>) => void, scene: SceneDo
 
 function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {
   return (...args: never[]) => readOnly() ? fallback : action(...args);
+}
+
+/** S1-02 (P4): what presentation mode keeps on screen. */
+export interface PresentationOptions {
+  /** The selection outline ("Seçim çerçevesi"). */
+  outline: boolean;
+  /** The selected item's W/D/H label ("Ölçü etiketi"), whatever the measurements preference is. */
+  sizeLabel: boolean;
+}
+
+/** S1-02: the 3D views presentation mode is offered in (not the plan, not the walkthrough). */
+export const isPresentationView = (mode: CameraMode): boolean => mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH';
+
+/**
+ * S1-02 §4: why presentation mode cannot start now (an i18n key under `editor.presentation`), or null. One function for
+ * `enterPresentation` and the Kamera menu's disabled reason. `renderOpen` is the LV-8i render view (`useRenderUi`).
+ */
+export function presentationBlockReason(
+  s: Pick<EditorState, 'cameraMode' | 'aiPhase' | 'modularSheet' | 'modularEnabled' | 'readOnly'>,
+  renderOpen: boolean,
+): string | null {
+  if (!isPresentationView(s.cameraMode)) return 'editor.presentation.unavailableView';
+  // An AI preview must not be framed without its banner.
+  if (s.aiPhase !== 'idle') return 'editor.presentation.aiLocked';
+  // The configurator sheet unmounts the Viewport (EditorShell's `modularOpen`).
+  if (!s.readOnly && s.modularEnabled && s.modularSheet !== null) return 'editor.presentation.modularOpen';
+  if (renderOpen) return 'editor.presentation.renderOpen';
+  return null;
+}
+
+/**
+ * S1-02 (P3): what entering presentation mode closes, in one `set`: the patch `openSheet(null)` applies (kitchen / storage
+ * drafts and pickers, the wall pick, the replace / add targets) but never its return to the guest list, plus the surface pick,
+ * both delete confirmations, the placement notice and the hover. The selection is kept.
+ */
+function presentationClosePatch(s: EditorState): Partial<EditorState> {
+  return {
+    ...sheetPatch(s, null),
+    storageDraft: null,
+    storageSelection: null,
+    storageTool: null,
+    kitchenDraft: null,
+    kitchenModule: null,
+    kitchenPicker: null,
+    kitchenModulePicker: false,
+    kitchenModuleReplaceId: null,
+    kitchenModuleTab: null,
+    kitchenInsert: null,
+    catalogBranch: null,
+    wallPick: false,
+    hoveredWall: null,
+    replaceTarget: null,
+    guestListReturn: null,
+    addOnTopHostId: null,
+    guestMarkId: null,
+    activeOpeningId: null,
+    activeStructureId: null,
+    surfacePick: null,
+    pendingPick: null,
+    deleteTarget: null,
+    openingDeleteTarget: null,
+    placementNotice: null,
+    placementNoticeParams: null,
+    hoveredItemId: null,
+    hoveredShell: null,
+    hoveredCapturedId: null,
+    hoveredHandle: null,
+  };
 }
 
 /**
@@ -4570,6 +4649,8 @@ const state: EditorState = {
   zoomAtLimit: { in: false, out: false },
   planZoom: 1,
   measurements: readMeasurementsPref(),
+  presenting: false,
+  presentationOptions: { outline: true, sizeLabel: true },
   aiPhase: 'idle',
   aiPreview: null,
   aiPreviewValidation: null,
@@ -4580,6 +4661,7 @@ const state: EditorState = {
             aiPhase,
             aiPreview: null,
             aiPreviewValidation: null,
+            presenting: false,
             // Nothing the proposal was computed from may change, and nothing may keep a toolbar or a draft on screen.
             selectedId: null,
             selectedCapturedId: null,
@@ -4592,7 +4674,7 @@ const state: EditorState = {
           }
         : aiPhase === 'idle'
           ? { aiPhase, aiPreview: null, aiPreviewValidation: null, selectedId: null }
-          : { aiPhase },
+          : { aiPhase, presenting: false },
     ),
   setAiPreview: (aiPreview, aiPreviewValidation) => set({ aiPreview, aiPreviewValidation }),
   applyAiProposal: (proposal, selection, context) => {
@@ -4695,6 +4777,8 @@ const state: EditorState = {
       deleteTarget: null,
       readOnly,
       publicCost: readOnly ? publicCost ?? null : null,
+      // S1-02: a load (and so a design switch) leaves presentation mode.
+      presenting: false,
       ...(readOnly ? { sheet: null, cameraMode: 'ORBIT' as const, ...planZoomState(1) } : {}),
       // Task 68 (G4): a sheet of the previous design does not stay open on another one (first load and a reload of the same design unchanged).
       ...(get().designId !== null && get().designId !== designId ? { sheet: null } : {}),
@@ -4998,7 +5082,7 @@ const state: EditorState = {
   setCameraMode: (mode) =>
     set(
       mode === 'FLOOR_PLAN'
-        ? { cameraMode: mode, surfacePick: null, ...planZoomState(1), selectedShell: null, hoveredShell: null, cameraRestore: null }
+        ? { cameraMode: mode, surfacePick: null, ...planZoomState(1), selectedShell: null, hoveredShell: null, cameraRestore: null, presenting: false }
         : { cameraMode: mode, surfacePick: null, cameraRestore: null },
     ),
   setElevationWall: (wall) => set({ elevationWall: wall }),
@@ -5010,6 +5094,7 @@ const state: EditorState = {
         : {
             walkthroughReturn: s.cameraMode,
             cameraMode: 'WALKTHROUGH',
+            presenting: false,
             surfacePick: null,
             selectedShell: null,
             hoveredShell: null,
@@ -5316,6 +5401,23 @@ const state: EditorState = {
     writeMeasurementsPref(next);
     set({ measurements: next });
   },
+  enterPresentation: () => {
+    const s = get();
+    if (s.presenting) return true;
+    if (presentationBlockReason(s, useRenderUi.getState().open) !== null) return false;
+    // P3: every sheet, panel, picker and pending pick closes (the close patch of `openSheet(null)`, without its return to the
+    // guest list); the selection stays. Nothing here touches the scene, `dirty` or the undo history.
+    set((state) => ({
+      presenting: true,
+      ...presentationClosePatch(state),
+    }));
+    return true;
+  },
+  exitPresentation: () =>
+    // A notice raised meanwhile never ran its timer (its component is not mounted): it does not come back on exit.
+    set((s) => (s.presenting ? { presenting: false, placementNotice: null, placementNoticeParams: null } : s)),
+  setPresentationOption: (key, value) =>
+    set((s) => (s.presentationOptions[key] === value ? s : { presentationOptions: { ...s.presentationOptions, [key]: value } })),
   setLightQuality: (quality) => {
     writeLightQualityPref(quality);
     set({ lightQuality: quality });

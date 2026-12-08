@@ -4030,6 +4030,16 @@
       "wallMissing": "Bu kameranın duvarı artık yok.",
       "invalid": "Bu görünüm kaydedilemedi."
     },
+    "presentation": {
+      "enter": "Sunum modu",
+      "exit": "Sunumdan çık",
+      "outline": "Seçim çerçevesi",
+      "sizeLabel": "Ölçü etiketi",
+      "unavailableView": "Sunum modu yalnızca 3D görünümlerde açılır (plan ve gezintide değil).",
+      "aiLocked": "AI önerisi sürerken sunum moduna geçilemez.",
+      "modularOpen": "Modüler düzenleyici açıkken sunum moduna geçilemez.",
+      "renderOpen": "Render görünümü açıkken sunum moduna geçilemez."
+    },
     "zoom": "Yakınlaştırma",
     "zoomIn": "Yakınlaştır",
     "zoomOut": "Uzaklaştır",

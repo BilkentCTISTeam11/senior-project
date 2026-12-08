@@ -134,6 +134,8 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
   const selectedShell = useEditorStore((s) => s.selectedShell);
   const inspecting = useEditorStore((s) => s.inspect !== null);
+  // S1-02 §3: presentation mode keeps only the scene (plus the selection outline and size label its switches allow).
+  const presenting = useEditorStore((s) => s.presenting);
   const { invalidate } = useThree();
   // CV3-05a3 (§8): a run drag moves kitchen modules only; the room shell (walls, floor, ceiling, openings) reads none of
   // that, so it keeps the scene it had when the drag began and re-renders nothing per move.
@@ -202,9 +204,9 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       <HomeStairsLayer view={stairView} />
       <CapturedObjectsMesh objects={captured} editable={canvasInteractive} />
       {/* LV-8b step 4: the 3D "Düzenle" handles of the selected zone (flags default off: nothing is mounted). */}
-      {areaEdit3d && <AreaEditHandles3D />}
+      {areaEdit3d && !presenting && <AreaEditHandles3D />}
       {/* LV-8e-3: the zone adapter of the same 3D handles (needs the zone flag as well). */}
-      {areaEdit3d && designZonesEditEnabled() && <ZoneHandles3D />}
+      {areaEdit3d && !presenting && designZonesEditEnabled() && <ZoneHandles3D />}
       {!readOnly && sheet === 'lighting' &&
         (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
           <SunHandle room={room} scene={scene} />
@@ -216,8 +218,8 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       {/* CV3-04 §8.3: the run parts, a sibling of the item loop (worktop, plinth, cornice per run). */}
       <RunPartsLayer />
       {/* CV3-05a §6.1: the Mutfak tool's plan preview (≤ 2 draws, never raycast). */}
-      <KitchenGhost />
-      <KitchenTargetChips />
+      {!presenting && <KitchenGhost />}
+      {!presenting && <KitchenTargetChips />}
       {scene.items.map((item) => {
         // The store's own product object: PlacedItemMesh applies a configured size itself, so its memo holds (CV3-02 §9).
         const product = products[item.productId];
@@ -291,6 +293,9 @@ const MemoRoomShell = memo(RoomShell);
 
 export function Viewport() {
   const mode = useEditorStore((s) => s.cameraMode);
+  // S1-02 §3: no toolbar over the canvas in presentation mode; the inspect label follows the size label switch.
+  const presenting = useEditorStore((s) => s.presenting);
+  const inspectLabel = useEditorStore((s) => !s.presenting || s.presentationOptions.sizeLabel);
   // P3-6i: read outside the Canvas (plain React tree); a failed or missing home means no stairs.
   const stairView = useEditorHomeStairs();
   const ortho = mode === 'TOP_DOWN';
@@ -369,10 +374,10 @@ export function Viewport() {
         {rendererOverlay && <RendererInfoProbe />}
         {import.meta.env.VITE_RENDER === 'true' && <RenderBridge />}
       </Canvas>
-      <SelectedItemToolbar />
-      <InspectDimensionsLabel />
-      <ShellSelectionToolbar />
-      {areaEdit3dEnabled() && <AreaEditToolbar3D />}
+      {!presenting && <SelectedItemToolbar />}
+      {inspectLabel && <InspectDimensionsLabel />}
+      {!presenting && <ShellSelectionToolbar />}
+      {!presenting && areaEdit3dEnabled() && <AreaEditToolbar3D />}
     </div>
   );
 }

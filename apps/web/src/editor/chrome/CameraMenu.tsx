@@ -3,7 +3,7 @@ import { type KeyboardEvent, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SAVED_CAMERA_NAME_MAX, SAVED_CAMERAS_MAX, type SavedCamera } from '@keyif/scene-schema';
 import { cn } from '../../lib/cn';
-import { type CameraMode, type NoticeParams, useEditorStore } from '../editor.store';
+import { type CameraMode, type NoticeParams, presentationBlockReason, useEditorStore } from '../editor.store';
 import { isSavedCameraMode, nextCameraName } from '../savedCameraSource';
 import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
@@ -76,10 +76,56 @@ export function CameraMenu() {
               {t('render.button')}
             </MenuItem>
           )}
+          <PresentationItems close={close} />
           <SavedCameras close={close} />
         </>
       )}
     </DropdownMenu>
+  );
+}
+
+/**
+ * S1-02 (P1, P4): "Sunum modu" (disabled with the reason where it is refused: the plan, the walkthrough, an AI phase) and its two
+ * switches, "Seçim çerçevesi" and "Ölçü etiketi" (session memory, set before entering). A read-only viewer never sees an outline
+ * or a size label, so the switches are not offered there.
+ */
+function PresentationItems({ close }: { close: () => void }) {
+  const { t } = useTranslation();
+  const ids = useId();
+  const reasonId = `${ids}-presentation-reason`;
+  const renderOpen = useRenderUi((s) => s.open);
+  const blocked = useEditorStore((s) => presentationBlockReason(s, renderOpen));
+  const readOnly = useEditorStore((s) => s.readOnly);
+  const options = useEditorStore((s) => s.presentationOptions);
+  const setOption = useEditorStore((s) => s.setPresentationOption);
+  return (
+    <>
+      <MenuSeparator />
+      <MenuItem
+        disabled={blocked !== null}
+        describedBy={blocked ? reasonId : undefined}
+        onClick={() => {
+          if (useEditorStore.getState().enterPresentation()) close();
+        }}
+      >
+        {t('editor.presentation.enter')}
+      </MenuItem>
+      {blocked && (
+        <p id={reasonId} className="px-3 pb-1 text-xs text-ink-600">
+          {t(blocked)}
+        </p>
+      )}
+      {!readOnly && (
+        <>
+          <MenuItem toggled={options.outline} onClick={() => setOption('outline', !options.outline)}>
+            {t('editor.presentation.outline')}
+          </MenuItem>
+          <MenuItem toggled={options.sizeLabel} onClick={() => setOption('sizeLabel', !options.sizeLabel)}>
+            {t('editor.presentation.sizeLabel')}
+          </MenuItem>
+        </>
+      )}
+    </>
   );
 }
 

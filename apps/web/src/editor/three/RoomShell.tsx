@@ -2104,7 +2104,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
  * RoomShell from re-rendering on hover. It never takes a click (`raycast` null), so it cannot steal one from the floor.
  */
 function ArcOverlay({ openingId, points }: { openingId: string; points: [number, number][] }) {
-  const visible = useEditorStore((s) => arcVisible(openingId, s));
+  // S1-02 §3: no door arc in presentation mode.
+  const visible = useEditorStore((s) => !s.presenting && arcVisible(openingId, s));
   return visible ? <ArcMesh openingId={openingId} points={points} /> : null;
 }
 
@@ -2147,9 +2148,12 @@ function ArcMesh({ openingId, points }: { openingId: string; points: [number, nu
 
 /** Task 58-C: whether a shell element is hovered / selected, as booleans so only this leaf re-renders on hover. */
 function useShellHighlight(shell: ShellSelection) {
-  const hovered = useEditorStore((s) => sameShell(s.hoveredShell, shell));
+  // S1-02 §3: in presentation mode no hover outline, and the selection outline follows the "Seçim çerçevesi" switch.
+  const hovered = useEditorStore((s) => !s.presenting && sameShell(s.hoveredShell, shell));
   const selected = useEditorStore(
-    (s) => sameShell(s.selectedShell, shell) || (shell.kind === 'opening' && s.activeOpeningId === shell.id),
+    (s) =>
+      (!s.presenting || s.presentationOptions.outline) &&
+      (sameShell(s.selectedShell, shell) || (shell.kind === 'opening' && s.activeOpeningId === shell.id)),
   );
   return { hovered, selected };
 }

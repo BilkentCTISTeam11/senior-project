@@ -1,6 +1,6 @@
 # S1-02 — Presentation mode (clean shot)
 
-Status: in-progress (architect review 1 folded in; owner approved P1-P4 as recommended, 2026-12-08)
+Status: implemented on `s1-02-presentation`, review pending (architect review 1 folded in; owner approved P1-P4 as recommended, 2026-12-08)
 
 Source: `~/projects/handoffs/01-cekim-hazirligi/HANDOFF.md` §2; ClickUp "Editör: sunum (temiz çekim) modu"
 https://app.clickup.com/t/z8tj1j71zq. Shot list `handoffs/03-lp-01-landing/design/Cekim.dc.html`: H4 needs the sofa
@@ -99,3 +99,81 @@ Not hidden: the canvas and the P2 exit button. Interaction stays: orbit, zoom, s
 ## 6. Not touched
 
 Lighting (S1-03), render export (S1-04), saved cameras (S1-01). No API or schema change.
+
+## 7. Validation
+
+Branch `s1-02-presentation` (from 068113615), web only, no API / schema change. Implementation 2026-12-08.
+
+### What was built
+
+- Store (`editor.store.ts`): `presenting`, `presentationOptions` (both true, session memory), `enterPresentation()` /
+  `exitPresentation()` / `setPresentationOption()` (all three in `VIEWER_ACTIONS`); `presentationBlockReason()` is the one refusal
+  rule for the action and the Kamera menu; `presentationClosePatch()` is `openSheet(null)`'s close patch without the guest-list
+  return, plus surface pick (+ `pendingPick`), both delete targets, the placement notice, every hover (`hoveredItemId`, shell,
+  captured, handle) and `wallPick` (else `editable` stays false and no outline shows). `load` (so a design switch), the plan, the
+  walkthrough and a non-idle AI phase set `presenting: false`; `exitPresentation` also clears a notice raised meanwhile.
+- Shell: one `{!presenting && …}` block (incl. `topBar`); `AiRuntime`, `KitchenAnnouncer`, `StorageLifecycle`,
+  `SurfacePlacementUI`, `EditorAnnouncements` and `RenderHost` stay mounted outside it. The kitchen toast and the two recess notes
+  of `SurfacePlacementUI` hide themselves. EditorShell's unmount leaves the mode (the store is global).
+- `chrome/PresentationExit.tsx` (P2): 44 px, bottom-left safe area, fades after 2 s, pointer tap while transparent reveals, tap
+  while visible leaves, `:focus-visible` reveals, keyboard activation (click `detail === 0`) leaves at once, no `title` tooltip.
+  Mounted only while presenting (each entry starts visible). Not auto-focused (focus-visible would pin it on screen).
+- Kamera menu: "Sunum modu" (disabled + reason text via `aria-describedby`), "Seçim çerçevesi" / "Ölçü etiketi"
+  (`menuitemcheckbox`). i18n tr + en under `editor.presentation.*`.
+- Keys: `presentationKeys.ts`, shared by `editorKeydown` (in-mode branch right after the drag block; `P`-to-enter just before
+  `handleCapturedKey`, after the typing / menu / panel / surface-pick / delete-dialog rules) and the viewer handler in
+  `EditorShell`. Whoever acts calls `preventDefault`; the other skips a `defaultPrevented` event, so a read-only editor page (both
+  listeners) toggles once per `P`. `P` ignores text fields, Ctrl/Cmd/Alt and key repeat. `StorageLifecycle`'s `O` is ignored
+  in the mode.
+- EditorPage: `ToastViewport` not rendered while presenting; the toast queue is emptied on entry, on every new toast and on exit;
+  the share dialog closes on entry (store subscription); Ctrl+S from the mode does not open the issues panel on a
+  `PLACEMENT_BLOCKED` refusal (it would appear on exit). The chat blocked-placement portal returns null while presenting.
+- Canvas: gates in the leaf components (so the live-scene test exercises them): `SunHandle`, `RoomMeasurements`,
+  `SpacingLines`, `PlacedItemMesh` (hover off, outline per switch, `SelectionRing`, `FloorTargetMarker`, `VerticalHeightHandle`
+  and its `DropReadout` off, `ItemMeasurement` per `sizeLabel` regardless of the preference), `PlacementHintLine`,
+  `CeilingHolePreview`; in `Viewport.tsx` for `SelectedItemToolbar`, `ShellSelectionToolbar`, `AreaEditToolbar3D`,
+  area-edit / zone handles, `KitchenGhost`, `KitchenTargetChips`; `InspectDimensionsLabel` per `sizeLabel`.
+
+### Decisions beyond the letter of §3 (found by the `renderExclude` sweep)
+
+- Shell outlines (wall / floor / ceiling / opening / structure): hover outline never; the selected element's outline follows
+  "Seçim çerçevesi" (it is the same selection outline as an item's).
+- Captured (scanned) object: its selection `Edges` follow "Seçim çerçevesi"; the translucent stand-in box (`proxy-box`, a scan
+  without a model) is hidden, like in the render.
+- Door swing arc (`door-arc`): hidden (it shows for the selected / hovered / active door only).
+- Not hidden, by design (test policy `content` / `colourless`): `sky-card` (the sky through a skylight is part of the picture),
+  `leaving` (a finish's fade-out after an undo), `shadow-caster` and `pick-box` (no colour write: they change no pixel).
+- Viewer: the two switches are not offered in a read-only Kamera menu (they would do nothing, P4).
+
+### Tests
+
+- `editor.presentation.store.test.ts` (17): every refusal, what entry closes (incl. the catalogue opened from the guest list
+  closing to nothing), selection kept, not dirty / no undo entry, viewer, options survive exit/enter, load / plan / tour / AI leave.
+- `EditorShell.presentation.ui.test.tsx` (11): no chrome and only the exit button in the DOM, runtime stays mounted, Esc / `P`
+  leave and restore, `P` in a text field types, Esc during a drag cancels only the drag, undo / redo / save work and other keys are
+  ignored, fake-timer fade + reveal-then-exit, keyboard press exits at once, menu entry + switches + disabled reason in the plan,
+  viewer Esc / `P`, read-only page with both listeners toggles once.
+- `render/presentation.canvas.test.tsx` (5), full live scene (LV-8i kit): an exhaustive `Record<RenderExcludeReason, policy>`;
+  with the mode on, every visible (ancestors visible, material visible + colorWrite + opacity > 0, or an `Html` label) object
+  inside an excluded subtree is the selected item's outline / W/D/H label, the selected scanned object's or door's outline, with its
+  switch on; a control run without the mode finds the sun handle, spacing, door arc, height handle, proxy box and hover outline.
+  Not mounted by the kit (so gated and covered elsewhere): KitchenGhost / KitchenTargetChips / area-edit handles (Viewport gates),
+  placement hint line and ceiling hole preview (need a drag; one-line component gates).
+- `e2e/presentation-mode.spec.ts` + `playwright.presentation.config.ts` (port 5352, desktop 1440×900 DPR 1 and Pixel 7,
+  mocked API, reload retry), in `testIgnore` of `playwright.config.ts`. Desktop: menu entry, no chrome by test id / role (only one
+  button left), exit button visible then opacity 0, `elementsFromPoint` on a 16×12 grid hits only the canvas (or the exit button),
+  a toast raised meanwhile never shows, H4: click selects a chair (projected from the camera probe), drag (store `dragging`) with
+  W/D/H labels visible and no toolbar, outline red pixels present and gone with the switch off, Escape restores the chrome and the
+  item toolbar, `P` enters and leaves. Phone: menu entry, no chrome, grid check, 44 px bottom-left, first tap reveals, then after
+  the fade a tap reveals and the next leaves.
+
+### Results (2026-12-08, shared machine, load average 10-18 on 16 cores)
+
+- `pnpm --filter @keyif/web typecheck`: pass (exit 0).
+- `npx eslint apps/web --max-warnings 0`: pass (exit 0).
+- `npx vitest run src/editor src/i18n` (apps/web): 407 files passed, 1 skipped; 5014 tests passed, 3 skipped (two full runs, both
+  green). The three new files alone: 33/33.
+- `pnpm exec playwright test -c playwright.presentation.config.ts`: 2 passed (desktop 27 s, mobile 18 s), 2 skipped (each test
+  is project-specific). Earlier runs failed on timing only, fixed in the spec: a locator `tap()` took ~1 s on the loaded box, so
+  the second tap landed after the 2 s re-fade (now raw touchscreen taps after waiting for the fade); the hover sweep that found the
+  chair was too slow (now a camera projection plus a small confirm sweep).

@@ -15,6 +15,8 @@ import { renderTag } from '../render/renderTags';
 const SUN_HANDLE_DATA = renderTag('exclude', { editorInteraction: 'handle' }, 'sun-handle');
 
 export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
+  // S1-02 §3: not in presentation mode.
+  const presenting = useEditorStore((s) => s.presenting);
   const setExteriorLight = useEditorStore((s) => s.setExteriorLight);
   const setDragging = useEditorStore((s) => s.setDragging);
   const setHoveredHandle = useEditorStore((s) => s.setHoveredHandle);
@@ -87,6 +89,7 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
     setHoveredHandle(null);
   };
 
+  if (presenting) return null;
   return (
     <group userData={SUN_HANDLE_DATA}>
       <group position={handlePosition.toArray()}>

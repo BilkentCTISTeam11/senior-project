@@ -22,6 +22,7 @@ export function CeilingHolePreview({ room, scene }: { room: RoomDocument; scene:
   const selectedId = useEditorStore((s) => s.selectedId);
   const products = useEditorStore((s) => s.products);
   const probe = useEditorStore((s) => s.ceilingDragProbe);
+  const presenting = useEditorStore((s) => s.presenting);
   // Dev-server only (never in a build): the drag state, read by the Playwright editor spec.
   const state = !dragging ? null : probe?.refused ? 'refused' : 'ok';
   useEffect(() => {
@@ -30,7 +31,8 @@ export function CeilingHolePreview({ room, scene }: { room: RoomDocument; scene:
     else delete document.documentElement.dataset.ceilingDrag;
     return () => void delete document.documentElement.dataset.ceilingDrag;
   }, [state]);
-  if (!dragging) return null;
+  // S1-02 §3: no hole preview in presentation mode.
+  if (!dragging || presenting) return null;
   const item = scene.items.find((i) => i.id === selectedId);
   if (!item || item.anchor !== 'CEILING' || item.parentItemId !== undefined) return null;
   const dims = itemDims(item, dimsOf(products));

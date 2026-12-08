@@ -56,6 +56,8 @@ import { PlacementHintText } from './PlacementHintText';
 import { RenderHost, RenderWalkButton } from './render/RenderEntry';
 import { designOpeningsEditEnabled } from './designOpenings/designOpeningsGate';
 import { DesignOpeningsPanel } from './designOpenings/DesignOpeningsPanel';
+import { PresentationExit } from './chrome/PresentationExit';
+import { presentationEnterKey, presentationKeydown } from './presentationKeys';
 
 /** Bottom offset of the phone bottom row while it rides on a small sheet (the sheet's height already holds the safe area). */
 const KitchenModulePicker = lazy(() => import('./KitchenModulePicker').then((m) => ({ default: m.KitchenModulePicker })));
@@ -97,6 +99,10 @@ export function EditorShell({
   useEffect(() => {
     if (!store.readOnly) return;
     const key = (event: KeyboardEvent) => {
+      // S1-02 §4: the viewer's presentation keys (Esc / P leave, P enters from a 3D view), as on the editor page.
+      if (presentationKeydown(event)) return;
+      const inMenu = event.target instanceof HTMLElement && event.target.closest('[role="menu"], [role="dialog"]');
+      if (!inMenu && presentationEnterKey(event)) return;
       if (event.key !== 'Escape' || document.pointerLockElement) return;
       const s = useEditorStore.getState();
       if (s.sheet === 'cost') s.openSheet(null);
@@ -105,6 +111,9 @@ export function EditorShell({
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [store.readOnly]);
+  // S1-02: presentation mode is view state of this editor; it never outlives it (the store is global).
+  useEffect(() => () => useEditorStore.getState().exitPresentation(), []);
+  const presenting = store.presenting;
   const cost = useShellCost();
   // Task 59: issue pills and markers show while an issue is fresh (8 s); the status button and panel list them all.
   useIssueNoticeClock();
@@ -167,6 +176,17 @@ export function EditorShell({
         {/* MOD-3 §3.4: the configurator canvas must hold the only WebGL context, so the Viewport is not mounted while it is open. */}
         {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : modularOpen ? null : <Viewport />}
       </div>
+      {/* Renderless runtime and live regions stay mounted in presentation mode (S1-02 §3): unmounting AiRuntime unbinds the AI
+          query client; the announcers keep speaking (their visible notices hide themselves). */}
+      {!readOnly && <AiRuntime />}
+      {!readOnly && <KitchenAnnouncer />}
+      <StorageLifecycle />
+      {/* S1-02 (P2): the one control of presentation mode. */}
+      {presenting && <PresentationExit />}
+
+      {/* S1-02 §3: every piece of visible editor chrome, removed from the DOM in presentation mode. */}
+      {!presenting && (
+      <>
 
       {shellActionError && !structureMoveError && (
         <div className="pointer-events-none absolute inset-x-3 top-20 z-20 flex justify-center md:top-24">
@@ -350,7 +370,6 @@ export function EditorShell({
       {/* Walkthrough is view-only: the rail and every editing panel are hidden, state is kept. */}
       {!readOnly && !walking && <CapturedObjectToolbar />}
       {!readOnly && !walking && <ToolRail />}
-      {!readOnly && <AiRuntime />}
       {!readOnly && !walking && store.sheet === 'ai' && <AiPanel onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet !== 'ai' && <AiStatusPill />}
       {!readOnly && !walking && <AiPreviewBanner />}
@@ -419,8 +438,6 @@ export function EditorShell({
           </Suspense>
         </PickerBoundary>
       )}
-      {!readOnly && <KitchenAnnouncer />}
-      <StorageLifecycle />
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'guests' && <GuestListSheet onClose={closeSheet} />}
@@ -501,6 +518,8 @@ export function EditorShell({
             )}
           </div>
         </>
+      )}
+      </>
       )}
       {/* LV-8i: the full-screen render view (flag VITE_RENDER; a build without it drops this and the lazy chunks behind it). */}
       {import.meta.env.VITE_RENDER === 'true' && <RenderHost />}
