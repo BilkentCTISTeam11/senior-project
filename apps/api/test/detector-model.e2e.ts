@@ -50,7 +50,7 @@ async function customer(options: { flag: boolean; capture: boolean }) {
     await t.prisma.userConsent.create({ data: { userId: row.id, type: 'DETECTOR', textVersion: 1 } });
   }
   if (options.capture) {
-    await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
   } else {
     await withoutCapturePlan(row.id);
   }
@@ -166,7 +166,7 @@ describe('GET /v1/capture/detector-model — access', () => {
     emails.push(u.email);
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
     await t.prisma.user.update({ where: { id: row.id }, data: { features: ['ROOM_DETECTOR'] } });
-    await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
     expect((await t.http().get(ROUTE).set(bearer(u.accessToken)).expect(403)).body.code).toBe('DETECTOR_CONSENT_REQUIRED');
     await t.prisma.userConsent.create({ data: { userId: row.id, type: 'DETECTOR', textVersion: 1 } });
     expect((await t.http().get(ROUTE).set(bearer(u.accessToken)).expect(404)).body.code).toBe('DETECTOR_NONE');
@@ -312,7 +312,7 @@ describe.skipIf(!PRIVATE_BUCKET)(`register CLI and the download (private bucket 
     // Losing capture in the plan works the same way.
     await withoutCapturePlan(u.id);
     expect((await t.http().get(ROUTE).set(bearer(u.token)).expect(404)).body.code).toBe('DETECTOR_DISABLED');
-    await t.http().post('/api/v1/users/me/plan').set(bearer(u.token)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    await t.http().post('/api/v1/users/me/plan').set(bearer(u.token)).send({ planCode: 'user_plus_monthly' }).expect(201);
     await t.http().get(ROUTE).set(bearer(u.token)).expect(200);
   });
 

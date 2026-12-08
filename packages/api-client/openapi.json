@@ -19249,7 +19249,7 @@
       "SwitchPlanDto": {
         "properties": {
           "planCode": {
-            "example": "user_premium_monthly",
+            "example": "user_plus_monthly",
             "type": "string"
           }
         },

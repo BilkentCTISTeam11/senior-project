@@ -41,7 +41,7 @@ describe('M9-4 P1d calibration routes', () => {
   async function sourceAccount() {
     const u = await registerUser(t);
     const row = await t.prisma.user.update({ where: { email: u.email }, data: { features: ['ROOM_DETECTOR'] } });
-    await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
     await grantConsents(t, u.accessToken);
     return { token: u.accessToken, id: row.id };
   }

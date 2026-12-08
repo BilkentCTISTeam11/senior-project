@@ -122,12 +122,20 @@
   },
   "planNames": {
     "user_free": "Ücretsiz",
-    "user_premium_monthly": "Premium (Aylık)",
-    "user_premium_annual": "Premium (Yıllık)",
+    "user_plus_monthly": "Plus (Aylık)",
+    "user_plus_annual": "Plus (Yıllık)",
+    "user_pro_monthly": "Pro (Aylık)",
+    "user_pro_annual": "Pro (Yıllık)",
+    "user_studio_monthly": "Studio (Aylık)",
+    "user_studio_annual": "Studio (Yıllık)",
+    "user_premium_monthly": "Plus (Aylık)",
+    "user_premium_annual": "Plus (Yıllık)",
     "vendor_application": "Başvuru",
     "vendor_free": "Satıcı Başlangıç",
     "vendor_pro_monthly": "Satıcı Pro (Aylık)",
-    "vendor_pro_annual": "Satıcı Pro (Yıllık)"
+    "vendor_pro_annual": "Satıcı Pro (Yıllık)",
+    "vendor_business_monthly": "Satıcı Business (Aylık)",
+    "vendor_business_annual": "Satıcı Business (Yıllık)"
   },
   "roomTemplateNames": {
     "living-room": "Salon",

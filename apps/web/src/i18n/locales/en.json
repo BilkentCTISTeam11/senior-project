@@ -122,12 +122,20 @@
   },
   "planNames": {
     "user_free": "Free",
-    "user_premium_monthly": "Premium (Monthly)",
-    "user_premium_annual": "Premium (Annual)",
+    "user_plus_monthly": "Plus (Monthly)",
+    "user_plus_annual": "Plus (Annual)",
+    "user_pro_monthly": "Pro (Monthly)",
+    "user_pro_annual": "Pro (Annual)",
+    "user_studio_monthly": "Studio (Monthly)",
+    "user_studio_annual": "Studio (Annual)",
+    "user_premium_monthly": "Plus (Monthly)",
+    "user_premium_annual": "Plus (Annual)",
     "vendor_application": "Application",
     "vendor_free": "Vendor Starter",
     "vendor_pro_monthly": "Vendor Pro (Monthly)",
-    "vendor_pro_annual": "Vendor Pro (Annual)"
+    "vendor_pro_annual": "Vendor Pro (Annual)",
+    "vendor_business_monthly": "Vendor Business (Monthly)",
+    "vendor_business_annual": "Vendor Business (Annual)"
   },
   "roomTemplateNames": {
     "living-room": "Living Room",

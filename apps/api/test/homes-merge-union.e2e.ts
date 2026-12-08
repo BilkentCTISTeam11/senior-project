@@ -13,7 +13,7 @@ describe('homes merge, UNION (partly overlapping rooms)', () => {
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
   async function user(): Promise<User> {
     const u = await registerUser(t);
-    await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
     users.push(row.id);
     return { ...u, id: row.id };

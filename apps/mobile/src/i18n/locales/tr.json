@@ -1911,7 +1911,9 @@
     "planNames": {
       "vendor_free": "Satıcı Başlangıç",
       "vendor_pro_monthly": "Satıcı Pro (Aylık)",
-      "vendor_pro_annual": "Satıcı Pro (Yıllık)"
+      "vendor_pro_annual": "Satıcı Pro (Yıllık)",
+      "vendor_business_monthly": "Satıcı Business (Aylık)",
+      "vendor_business_annual": "Satıcı Business (Yıllık)"
     },
     "banner": {
       "APPROVED": "Hesabınız onaylandı — ürünlerinizi yayınlayabilirsiniz.",

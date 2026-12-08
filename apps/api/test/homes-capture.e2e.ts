@@ -13,7 +13,7 @@ describe('homes capture', () => {
   const api = '/api/v1';
 
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
-  async function user(planCode: string | null = 'user_premium_monthly'): Promise<User> {
+  async function user(planCode: string | null = 'user_plus_monthly'): Promise<User> {
     const u = await registerUser(t);
     if (planCode) await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode }).expect(201);
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });

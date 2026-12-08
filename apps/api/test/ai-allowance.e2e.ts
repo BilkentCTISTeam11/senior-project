@@ -69,8 +69,8 @@ describe('AI allowance transactional races', () => {
     const id = await user();
     await Promise.all([entitlements.forUser(id), entitlements.forUser(id)]);
     expect(await t.prisma.userSubscription.count({ where: { userId: id, status: 'ACTIVE' } })).toBe(1);
-    // AI-12 F5: the free plan is 10 per UTC month.
-    expect((await entitlements.forUser(id)).aiAllowanceRemaining).toBe(10);
+    // S6-1 interim: the free plan's legacy allowance equals its 20 monthly credits (S6-2 rewrites this suite).
+    expect((await entitlements.forUser(id)).aiAllowanceRemaining).toBe(20);
   });
 
   it('grants the final credit to only one distinct concurrent proposal', async () => {
@@ -130,21 +130,21 @@ describe('AI allowance transactional races', () => {
   it('does not replenish through plan switches, and refreshes an expired free period', async () => {
     const id = await user(10);
     await entitlements.consumeAiProposal(id, context(), {});
-    expect((await entitlements.switchUserPlan(id, 'user_premium_monthly')).aiAllowanceRemaining).toBe(299);
-    expect((await entitlements.switchUserPlan(id, 'user_free')).aiAllowanceRemaining).toBe(9);
-    expect((await entitlements.switchUserPlan(id, 'user_free')).aiAllowanceRemaining).toBe(9);
+    expect((await entitlements.switchUserPlan(id, 'user_plus_monthly')).aiAllowanceRemaining).toBe(199);
+    expect((await entitlements.switchUserPlan(id, 'user_free')).aiAllowanceRemaining).toBe(19);
+    expect((await entitlements.switchUserPlan(id, 'user_free')).aiAllowanceRemaining).toBe(19);
     await t.prisma.userSubscription.updateMany({
       where: { userId: id, status: 'ACTIVE' },
       data: { aiAllowancePeriodStart: new Date('2000-01-01T00:00:00Z'), aiAllowanceRemaining: 0 },
     });
-    expect((await entitlements.forUser(id)).aiAllowanceRemaining).toBe(9);
+    expect((await entitlements.forUser(id)).aiAllowanceRemaining).toBe(19);
   });
 
   it('AI-12 F5 (M3): free -> use 2 -> premium -> use 5 -> free -> premium never raises the month\'s total', async () => {
-    const plans = await t.prisma.planDefinition.findMany({ where: { code: { in: ['user_free', 'user_premium_monthly', 'user_premium_annual'] } } });
+    const plans = await t.prisma.planDefinition.findMany({ where: { code: { in: ['user_free', 'user_plus_monthly', 'user_plus_annual'] } } });
     const allowance = Object.fromEntries(plans.map((p) => [p.code, p.aiAllowance]));
-    expect(allowance).toEqual({ user_free: 10, user_premium_monthly: 300, user_premium_annual: 300 });
-    const id = await user(10);
+    expect(allowance).toEqual({ user_free: 20, user_plus_monthly: 200, user_plus_annual: 200 });
+    const id = await user(20);
     const use = async (n: number) => { for (let i = 0; i < n; i += 1) await entitlements.consumeAiProposal(id, context(), {}); };
     const seen: Array<[string, number]> = [];
     const check = async (code: string, used: number, remaining: number) => {
@@ -154,18 +154,18 @@ describe('AI allowance transactional races', () => {
     };
     await use(2);
     await check('user_free', 2, (await entitlements.forUser(id)).aiAllowanceRemaining);
-    await check('user_premium_monthly', 2, (await entitlements.switchUserPlan(id, 'user_premium_monthly')).aiAllowanceRemaining);
+    await check('user_plus_monthly', 2, (await entitlements.switchUserPlan(id, 'user_plus_monthly')).aiAllowanceRemaining);
     await use(5);
-    await check('user_premium_monthly', 7, (await entitlements.forUser(id)).aiAllowanceRemaining);
+    await check('user_plus_monthly', 7, (await entitlements.forUser(id)).aiAllowanceRemaining);
     await check('user_free', 7, (await entitlements.switchUserPlan(id, 'user_free')).aiAllowanceRemaining);
-    await check('user_premium_monthly', 7, (await entitlements.switchUserPlan(id, 'user_premium_monthly')).aiAllowanceRemaining);
-    await check('user_premium_annual', 7, (await entitlements.switchUserPlan(id, 'user_premium_annual')).aiAllowanceRemaining);
-    // Never more than allowance - 7 after the 7 uses, and the month's receipts stay far below 300.
+    await check('user_plus_monthly', 7, (await entitlements.switchUserPlan(id, 'user_plus_monthly')).aiAllowanceRemaining);
+    await check('user_plus_annual', 7, (await entitlements.switchUserPlan(id, 'user_plus_annual')).aiAllowanceRemaining);
+    // Never more than allowance - 7 after the 7 uses, and the month's receipts stay far below 200.
     expect(seen.slice(3).every(([code, remaining]) => remaining <= allowance[code]! - 7)).toBe(true);
     expect(await t.prisma.userSubscription.count({ where: { userId: id, status: 'ACTIVE' } })).toBe(1);
-    // receipts + remaining never exceeds the plan's monthly allowance, so the month's total can never pass 300.
+    // receipts + remaining never exceeds the plan's monthly allowance, so the month's total can never pass 200.
     const final = await entitlements.forUser(id);
-    expect(7 + final.aiAllowanceRemaining).toBeLessThanOrEqual(300);
+    expect(7 + final.aiAllowanceRemaining).toBeLessThanOrEqual(200);
   });
 
   it('AI-12 F4: an off-topic brief is 422 OFF_TOPIC with no receipt, the allowance unchanged and exactly one ai_calls row', async () => {
@@ -176,7 +176,7 @@ describe('AI allowance transactional races', () => {
       .send({ name: 'Off-topic', ceilingHeight: 2.6, width: 4, depth: 5, openings: [] }).expect(201);
     const design = await t.http().post('/api/v1/designs').set(bearer(account.accessToken)).send({ roomId: room.body.id, name: 'Off-topic' }).expect(201);
     const before = (await entitlements.forUser(id)).aiAllowanceRemaining;
-    expect(before).toBe(10);
+    expect(before).toBe(20);
     const response = await t.http().post(`/api/v1/designs/${design.body.id}/ai/propose`).set(bearer(account.accessToken)).send({
       requestKey: unique('off-topic'), baseVersion: design.body.version, brief: '17*23 kaç eder?', priceBand: { min: 0, max: 50_000 }, mode: 'FULL_ROOM',
     }).expect(422);

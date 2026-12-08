@@ -8,7 +8,7 @@ const ids = (body: { document: { walls?: { id: string }[] } }) => body.document.
 beforeAll(async () => {
   app = await createTestApp();
   token = (await registerUser(app)).accessToken;
-  await app.http().post('/api/v1/users/me/plan').set(bearer(token)).send({ planCode: 'user_premium_monthly' }).expect(201);
+  await app.http().post('/api/v1/users/me/plan').set(bearer(token)).send({ planCode: 'user_plus_monthly' }).expect(201);
 });
 afterAll(async () => {
   await app.close();

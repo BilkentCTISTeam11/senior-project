@@ -76,16 +76,16 @@ function sql(statement: string): string {
 /** Proves the API at API_URL is backed by the scratch database named in ALLOW_TARGET_DB. */
 async function proveRehearsalTarget() {
   if (sql('SELECT current_database()') !== targetDb) throw new Error('TargetDbMismatch');
-  const before = sql("SELECT name FROM plan_definitions WHERE code = 'user_premium_monthly'");
+  const before = sql("SELECT name FROM plan_definitions WHERE code = 'user_plus_monthly'");
   const canary = `OPS-CANARY-${randomBytes(8).toString('hex')}`;
-  sql(`UPDATE plan_definitions SET name = '${canary}' WHERE code = 'user_premium_monthly'`);
+  sql(`UPDATE plan_definitions SET name = '${canary}' WHERE code = 'user_plus_monthly'`);
   try {
     const plans = await call('GET', '/plans');
     if (plans.status !== 200 || !JSON.stringify(plans.json).includes(canary))
       throw new Error('TargetNotRehearsalApi');
   } finally {
     sql(
-      `UPDATE plan_definitions SET name = '${before.replaceAll("'", "''")}' WHERE code = 'user_premium_monthly'`,
+      `UPDATE plan_definitions SET name = '${before.replaceAll("'", "''")}' WHERE code = 'user_plus_monthly'`,
     );
   }
 }

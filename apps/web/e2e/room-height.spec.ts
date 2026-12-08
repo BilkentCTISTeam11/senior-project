@@ -163,7 +163,7 @@ async function setup(page: Page, { withWardrobe = true, withDoor = true, otherDe
   expect(saved.ok(), await saved.text()).toBeTruthy();
   if (otherDesign) {
     // The free plan allows one design: switch this test user to the premium plan for a second one (dev endpoint).
-    const plan = await page.request.post('/api/v1/users/me/plan', { headers, data: { planCode: 'user_premium_monthly' } });
+    const plan = await page.request.post('/api/v1/users/me/plan', { headers, data: { planCode: 'user_plus_monthly' } });
     expect(plan.ok(), await plan.text()).toBeTruthy();
     const other = await page.request.post('/api/v1/designs', { headers, data: { roomId, name: 'Misafir odası' } });
     expect(other.ok(), await other.text()).toBeTruthy();

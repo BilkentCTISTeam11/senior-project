@@ -51,7 +51,7 @@ async function account(flag = true): Promise<Account> {
   const u = await registerUser(t);
   const row = await t.prisma.user.update({ where: { email: u.email }, data: flag ? { features: ['ROOM_DETECTOR'] } : {} });
   users.push(row.id);
-  await t.http().post(`${ME}/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+  await t.http().post(`${ME}/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
   return { id: row.id, token: u.accessToken, email: u.email };
 }
 /** A room with a MANUAL box (that gives the CAPTURE consent row too). */
@@ -228,7 +228,7 @@ describe('re-consent rule: a material text change raises `required`', () => {
       const u = await registerUser(t2);
       const row = await t2.prisma.user.update({ where: { email: u.email }, data: { features: ['ROOM_DETECTOR'] } });
       users.push(row.id);
-      await t2.http().post(`${ME}/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+      await t2.http().post(`${ME}/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
       await t2.prisma.userConsent.createMany({ data: [{ userId: row.id, type: 'CAPTURE', textVersion: 3 }, { userId: row.id, type: 'DETECTOR', textVersion: 1 }] }); // granted under v1
       expect((await t2.http().get(ME).set(bearer(u.accessToken)).expect(200)).body.consentRequirements.DETECTOR).toBe(2);
       // The v1 row no longer counts: the gate asks again.

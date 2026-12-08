@@ -18,7 +18,7 @@ describe('per-design captured edits', () => {
       .http()
       .post('/api/v1/users/me/plan')
       .set(bearer(token))
-      .send({ planCode: 'user_premium_monthly' })
+      .send({ planCode: 'user_plus_monthly' })
       .expect(201);
     const product = await t.prisma.product.findFirstOrThrow({
       where: {

@@ -12,20 +12,24 @@ describe('CV2-09a2 depth-1 recess engine, gate on', () => {
   let t: TestApp;
   let w: RecessWorld;
   let version = 1;
+  let restorePlan = async (): Promise<void> => undefined;
   const reasons = (v: { issues: { code: string; details?: { reason?: string } }[] }) =>
     v.issues.filter((i) => i.code === 'ANCHOR_SURFACE').map((i) => i.details?.reason);
 
   beforeAll(async () => {
     process.env.RECESS_ENABLED = 'true';
-    const { createTestApp } = await import('./helpers/app');
+    const { createTestApp, pinPlanLimits } = await import('./helpers/app');
     const { createRecessWorld } = await import('./helpers/recess-fixture');
     t = await createTestApp();
+    // R-02 saves 13 items as a free user: pin the free plan's per-room placements to 50 (the former CI value), restored after.
+    restorePlan = await pinPlanLimits(t, 'user_free', { placementQuota: 50 });
     w = await createRecessWorld(t, 'cv2-09a2-on');
   });
 
   afterAll(async () => {
     delete process.env.RECESS_ENABLED;
     try {
+      await restorePlan();
       await w?.cleanup();
     } finally {
       await t?.close();

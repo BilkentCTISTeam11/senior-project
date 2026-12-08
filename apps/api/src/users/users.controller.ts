@@ -29,7 +29,7 @@ class OnboardingDto {
 }
 
 class SwitchPlanDto {
-  @ApiProperty({ example: 'user_premium_monthly' })
+  @ApiProperty({ example: 'user_plus_monthly' })
   @IsString()
   @Length(3, 60)
   planCode!: string;

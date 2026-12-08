@@ -250,6 +250,17 @@ price; the router's internal cap stays `chat_tiers`. Anonymous chat is unchanged
 6. **S6-6 clients** (web, mobile, admin, locales; `planNames` keep old codes for one release for store builds).
 7. **S6-7 contract migration** (drop old columns) — only after a verified deploy, separate go.
 
+**Deploy unit.** The branch deploys only as a whole (S6-1…S6-6). S6-1 alone lowers placement limits without the
+S6-3 grandfather rule and inserts public Pro/Studio/Business rows that the old `POST /users/me/plan` /
+`POST /vendor/plan` would let anyone self-switch to; S6-2/S6-3/S6-5 close both. S6-6 also fixes the web Playwright
+specs that relied on the removed `PLAN_FREE_USER_ROOMS=1` override (`apps/web/e2e/rooms.spec.ts:70-95`,
+`share.spec.ts:154`), with a pin fixture or by filling three rooms.
+
+**Rollback** (runbook item for the deploy): the old image's create-only bootstrap would re-create `user_premium_*`
+as public duplicates, so a rollback must not run the old bootstrap. Back-out SQL: rename `user_plus_*` back to
+`user_premium_*` with the old values, set `is_public = false` on `user_pro_*`, `user_studio_*`,
+`vendor_business_*`; the added columns and tables can stay (the old code ignores them).
+
 ## 6. Migration of existing users and vendors (proposal — owner decides, Q1)
 
 Facts: nobody has paid (no payment code ever existed); every paid subscription was a free self-switch. Plan rows

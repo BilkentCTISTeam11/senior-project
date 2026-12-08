@@ -34,7 +34,7 @@ export async function premiumCustomer(request: APIRequestContext, prefix = 'e2e-
   expect(registration.ok(), await registration.text()).toBeTruthy();
   const { accessToken } = (await registration.json()) as { accessToken: string };
   const headers = { Authorization: `Bearer ${accessToken}` };
-  const plan = await request.post(`${API}/users/me/plan`, { headers, data: { planCode: 'user_premium_monthly' } });
+  const plan = await request.post(`${API}/users/me/plan`, { headers, data: { planCode: 'user_plus_monthly' } });
   expect(plan.ok(), await plan.text()).toBeTruthy();
   return { accessToken, headers };
 }

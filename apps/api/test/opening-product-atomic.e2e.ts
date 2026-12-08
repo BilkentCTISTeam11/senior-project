@@ -55,7 +55,7 @@ describe('atomic opening product pick (CV2-16d0c)', () => {
     t = await createTestApp();
     const user = await registerUser(t);
     token = user.accessToken;
-    await t.http().post('/api/v1/users/me/plan').set(bearer(token)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    await t.http().post('/api/v1/users/me/plan').set(bearer(token)).send({ planCode: 'user_plus_monthly' }).expect(201);
     userId = (await t.prisma.user.findUniqueOrThrow({ where: { email: user.email } })).id;
     const vendor = await registerVendor(t);
     const vendorProfile = await t.prisma.vendorProfile.findFirstOrThrow({ where: { user: { email: vendor.email } } });

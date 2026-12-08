@@ -47,7 +47,7 @@ describe('normalized room capture', () => {
       .http()
       .post('/api/v1/users/me/plan')
       .set(bearer(user.accessToken))
-      .send({ planCode: 'user_premium_monthly' })
+      .send({ planCode: 'user_plus_monthly' })
       .expect(201);
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: user.email } });
     return { ...user, id: row.id };
@@ -664,7 +664,7 @@ describe('higher capture consent requirement via DI override', () => {
 
   it('treats missing version as 2, refuses legacy regrant at required 3 and accepts v3 without altering history', async () => {
     const user = await registerUser(t);
-    await t.http().post('/api/v1/users/me/plan').set(bearer(user.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    await t.http().post('/api/v1/users/me/plan').set(bearer(user.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
     const account = await t.prisma.user.findUniqueOrThrow({ where: { email: user.email } });
     const old = await t.prisma.userConsent.create({ data: { userId: account.id, type: 'CAPTURE' } });
     const capture = (extra: object) => t.http().post('/api/v1/rooms/capture').set(bearer(user.accessToken)).send({ ...input(), ...extra });

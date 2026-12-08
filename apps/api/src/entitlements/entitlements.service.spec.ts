@@ -159,7 +159,7 @@ describe('AI proposal allowance', () => {
     const rollover = fixture({ remaining: 0, allowance });
     vi.setSystemTime(new Date('2026-11-01T00:00:00Z'));
     expect((await rollover.service.forUser('u1')).aiAllowanceRemaining).toBe(expected);
-    const switching = fixture({ code: 'user_premium_monthly', remaining: 300, allowance });
+    const switching = fixture({ code: 'user_plus_monthly', remaining: 300, allowance });
     expect((await switching.service.switchUserPlan('u1', 'user_free')).aiAllowanceRemaining).toBe(expected);
   });
 
@@ -216,7 +216,7 @@ describe('AI proposal allowance', () => {
   });
 
   it('AI-12 F5: premium refills at the UTC month boundary to 300 minus this month\'s receipts (inverted)', async () => {
-    time(); const f = fixture({ code: 'user_premium_monthly', remaining: 17 });
+    time(); const f = fixture({ code: 'user_plus_monthly', remaining: 17 });
     // same month: a plain read, no refresh
     expect((await f.service.forUser('u1')).aiAllowanceRemaining).toBe(17);
     expect(f.tx.aiProposalReceipt.count).not.toHaveBeenCalled();
@@ -228,7 +228,7 @@ describe('AI proposal allowance', () => {
   });
 
   it('AI-12 F5: the annual plan is 300 each calendar month, not 300 a year', async () => {
-    time(); const f = fixture({ code: 'user_premium_annual', remaining: 0 });
+    time(); const f = fixture({ code: 'user_plus_annual', remaining: 0 });
     expect((await f.service.forUser('u1')).aiAllowanceRemaining).toBe(0);
     vi.setSystemTime(new Date('2026-11-01T00:00:00Z'));
     expect((await f.service.forUser('u1')).aiAllowanceRemaining).toBe(300);
@@ -237,14 +237,14 @@ describe('AI proposal allowance', () => {
   });
 
   it('AI-12 F5: a NULL period start (admin edit or migration) makes a premium row recompute on the next read', async () => {
-    time(); const f = fixture({ code: 'user_premium_monthly', period: null, remaining: 17 });
+    time(); const f = fixture({ code: 'user_plus_monthly', period: null, remaining: 17 });
     f.receipts().push({ userId: 'u1', ...context(), proposalJson: {}, createdAt: new Date() });
     expect((await f.service.forUser('u1')).aiAllowanceRemaining).toBe(299);
     expect(f.subs()[0]!.aiAllowancePeriodStart).toEqual(month);
   });
 
   it('AI-12 F5 review: the lazy refresh is compare-and-set, so an admin allowance reset made meanwhile is not overwritten', async () => {
-    time(); const f = fixture({ code: 'user_premium_monthly', remaining: 17 });
+    time(); const f = fixture({ code: 'user_plus_monthly', remaining: 17 });
     vi.setSystemTime(new Date('2026-11-01T00:00:00Z'));
     let resets = 0;
     // The admin raises the allowance and resets the period to NULL between our read and our write (once).
@@ -263,7 +263,7 @@ describe('AI proposal allowance', () => {
   it('AI-12 F5: exposes the plan\'s daily attempts and monthly cost cap', async () => {
     time();
     expect(await fixture().service.forUser('u1')).toMatchObject({ aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 });
-    expect(await fixture({ code: 'user_premium_annual' }).service.forUser('u1')).toMatchObject({ aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 });
+    expect(await fixture({ code: 'user_plus_annual' }).service.forUser('u1')).toMatchObject({ aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 });
   });
 
   it('debits one successful proposal, snapshots it, and replays without another charge', async () => {
@@ -313,13 +313,13 @@ describe('AI proposal allowance', () => {
   });
 
   it('counts receipts across subscription history when switching plans repeatedly (M3: no fresh grant)', async () => {
-    time(); const f = fixture({ code: 'user_premium_monthly', remaining: 300 });
+    time(); const f = fixture({ code: 'user_plus_monthly', remaining: 300 });
     await f.service.consumeAiProposal('u1', context(), {});
     expect(f.subs()[0]!.aiAllowanceRemaining).toBe(299);
     expect((await f.service.switchUserPlan('u1', 'user_free')).aiAllowanceRemaining).toBe(2);
     expect((await f.service.switchUserPlan('u1', 'user_free')).aiAllowanceRemaining).toBe(2);
-    expect((await f.service.switchUserPlan('u1', 'user_premium_monthly')).aiAllowanceRemaining).toBe(299);
-    expect((await f.service.switchUserPlan('u1', 'user_premium_annual')).aiAllowanceRemaining).toBe(299);
+    expect((await f.service.switchUserPlan('u1', 'user_plus_monthly')).aiAllowanceRemaining).toBe(299);
+    expect((await f.service.switchUserPlan('u1', 'user_plus_annual')).aiAllowanceRemaining).toBe(299);
     expect(f.subs().filter((s) => s.status === 'ACTIVE')).toHaveLength(1);
     expect(f.subs()[0]!.aiAllowancePeriodStart).toEqual(month);
   });
@@ -440,9 +440,9 @@ describe('building quota (P3-8a §8)', () => {
   });
 
   it('a premium plan allows 3 buildings: the third passes, the fourth is refused', async () => {
-    const two = fixture({ code: 'user_premium_monthly', buildings: 2 });
+    const two = fixture({ code: 'user_plus_monthly', buildings: 2 });
     await expect(two.service.assertBuildingCreate('u1', two.tx as never)).resolves.toBeUndefined();
-    const three = fixture({ code: 'user_premium_monthly', buildings: 3 });
+    const three = fixture({ code: 'user_plus_monthly', buildings: 3 });
     const error = await three.service.assertBuildingCreate('u1', three.tx as never).catch((e: unknown) => e);
     expect((error as QuotaExceededException).getResponse()).toMatchObject({ action: 'building.create', used: 4, limit: 3 });
   });

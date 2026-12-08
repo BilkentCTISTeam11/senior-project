@@ -32,7 +32,7 @@ const plan = (id: string, code: string, over: Partial<PlanRow['limits']> = {}): 
 });
 const overview: PlansOverview = {
   month: { start: '2026-11-01T00:00:00.000Z', end: '2026-12-01T00:00:00.000Z' },
-  plans: [plan('free', 'user_free', { aiAllowance: 10, aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 }), plan('premium', 'user_premium_monthly')],
+  plans: [plan('free', 'user_free', { aiAllowance: 10, aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 }), plan('premium', 'user_pro_monthly')],
   endUserAiThisMonth: 0,
 };
 

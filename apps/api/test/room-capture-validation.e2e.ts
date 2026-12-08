@@ -46,7 +46,7 @@ beforeAll(async () => {
     .http()
     .post('/api/v1/users/me/plan')
     .set(bearer(token))
-    .send({ planCode: 'user_premium_monthly' })
+    .send({ planCode: 'user_plus_monthly' })
     .expect(201);
 });
 afterAll(async () => {

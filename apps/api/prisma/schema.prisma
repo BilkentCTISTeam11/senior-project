@@ -53,6 +53,8 @@ model User {
   aiConversations    AiConversation[]
   aiCalls            AiCall[]
   aiProposalReceipts AiProposalReceipt[]
+  creditOperations   CreditOperation[]
+  creditLedger       CreditLedgerEntry[]
   consents           UserConsent[]
   accountDeletion    AccountDeletion?
   tokens             UserToken[]
@@ -396,11 +398,22 @@ enum PlanPeriod {
 model PlanDefinition {
   id              String       @id @default(uuid(7))
   audience        PlanAudience
-  code            String       @unique // e.g. "user_free", "user_premium_monthly", "vendor_free"
+  code            String       @unique // e.g. "user_free", "user_plus_monthly", "vendor_free"
   name            String
   period          PlanPeriod   @default(NONE)
   price           Decimal      @default(0) @db.Decimal(12, 2)
   currency        String       @default("TRY")
+  /// S6: this row's price in US cents for its period (monthly or annual); `price`/`currency` stay the fixed TL price.
+  priceUsdCents   Int?         @map("price_usd_cents")
+  /// S6: the END_USER monthly credit pool (billing/catalogue.ts); replaces the END_USER meaning of ai_allowance and
+  /// chat_monthly_credits once S6-2 lands.
+  monthlyCredits  Int          @default(0) @map("monthly_credits")
+  /// S6: the AI modes a user may choose explicitly (fast, auto, balanced, strong).
+  modes           String[]     @default([])
+  /// S6: placements over all of a user's designs; null = unlimited. `placementQuota` is per room (design).
+  placementTotalQuota Int?     @map("placement_total_quota")
+  /// S6: VENDOR scan credits granted per month (1 product scan = 10 credits).
+  scanCreditsMonthly Int       @default(0) @map("scan_credits_monthly")
   listingQuota    Int?         @map("listing_quota") // vendor
   roomQuota       Int?         @map("room_quota") // end user
   /// P3-8a: buildings an end user may create (0 = none; existing buildings stay editable after a downgrade).
@@ -537,14 +550,78 @@ model AiProposalReceipt {
   subscriptionId       String?  @map("subscription_id")
   allowancePeriodStart DateTime @map("allowance_period_start")
   proposalJson         Json     @map("proposal_json")
+  /// S6: what the proposal was charged (credits, AI mode, credit_operations id); null on pre-S6 receipts.
+  credits              Int?     @map("credits")
+  aiMode               String?  @map("ai_mode")
+  operationId          String?  @map("operation_id")
   createdAt            DateTime @default(now()) @map("created_at")
 
   user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   subscription UserSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  operation    CreditOperation?  @relation(fields: [operationId], references: [id], onDelete: SetNull)
 
   @@unique([userId, requestKey])
   @@index([userId, createdAt])
   @@map("ai_proposal_receipts")
+}
+
+enum CreditOperationStatus {
+  SPENT
+  REFUNDED
+}
+
+enum CreditBucket {
+  PLAN
+  PROMO
+  ADDON
+}
+
+enum CreditLedgerKind {
+  GRANT
+  SPEND
+  REFUND
+  ADJUST
+}
+
+/// S6 §4.2: one header per credit charge, inserted first so a retry can never charge again (unique per user + key).
+/// `job` and `mode` are catalogue values (billing/catalogue.ts), held by CHECK constraints in the migration.
+model CreditOperation {
+  id           String                @id @default(uuid(7))
+  userId       String                @map("user_id")
+  operationKey String                @map("operation_key")
+  job          String
+  mode         String
+  cost         Int
+  status       CreditOperationStatus @default(SPENT)
+  createdAt    DateTime              @default(now()) @map("created_at")
+
+  user     User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries  CreditLedgerEntry[]
+  receipts AiProposalReceipt[]
+
+  @@unique([userId, operationKey])
+  @@map("credit_operations")
+}
+
+/// S6 §4.2: credit movements per bucket; balances are sums of this table (no cached balance). CHECKs in the migration:
+/// delta <> 0, SPEND < 0, GRANT/REFUND > 0, ADJUST either sign.
+model CreditLedgerEntry {
+  id          String           @id @default(uuid(7))
+  userId      String           @map("user_id")
+  operationId String?          @map("operation_id")
+  bucket      CreditBucket
+  delta       Int
+  kind        CreditLedgerKind
+  periodStart DateTime?        @map("period_start")
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  operation CreditOperation? @relation(fields: [operationId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([userId, bucket, periodStart])
+  @@index([operationId])
+  @@map("credit_ledger")
 }
 
 // ───────────────────────────── Vendors (tenant) ─────────────────────────────

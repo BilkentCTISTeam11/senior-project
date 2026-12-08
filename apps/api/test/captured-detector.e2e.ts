@@ -67,7 +67,7 @@ beforeAll(async () => {
   // M9-3b tripwire: createCapture refuses DETECTOR boxes without the DETECTOR consent.
   const row = await t.prisma.user.findUniqueOrThrow({ where: { email: user.email } });
   await t.prisma.userConsent.create({ data: { userId: row.id, type: 'DETECTOR', textVersion: 1 } });
-  await t.http().post('/api/v1/users/me/plan').set(bearer(token)).send({ planCode: 'user_premium_monthly' }).expect(201);
+  await t.http().post('/api/v1/users/me/plan').set(bearer(token)).send({ planCode: 'user_plus_monthly' }).expect(201);
 });
 afterAll(async () => {
   await t?.close();

@@ -11524,7 +11524,7 @@ export interface components {
             reasonCode: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
         SwitchPlanDto: {
-            /** @example user_premium_monthly */
+            /** @example user_plus_monthly */
             planCode: string;
         };
         SwitchVendorPlanDto: {

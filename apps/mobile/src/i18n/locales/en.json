@@ -1914,7 +1914,9 @@
     "planNames": {
       "vendor_free": "Vendor Starter",
       "vendor_pro_monthly": "Vendor Pro (Monthly)",
-      "vendor_pro_annual": "Vendor Pro (Annual)"
+      "vendor_pro_annual": "Vendor Pro (Annual)",
+      "vendor_business_monthly": "Vendor Business (Monthly)",
+      "vendor_business_annual": "Vendor Business (Annual)"
     },
     "banner": {
       "APPROVED": "Your account is approved — you can publish your products.",

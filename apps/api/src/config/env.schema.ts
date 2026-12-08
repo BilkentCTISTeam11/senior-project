@@ -366,11 +366,6 @@ export const envSchema = z.object({
   /** Longest one solve may run on a worker before the worker is terminated and replaced (the solve then fails like a spent deadline). */
   AI_SOLVER_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(15_000),
 
-  PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(3),
-  PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(3),
-  PLAN_FREE_USER_PLACEMENTS: z.coerce.number().int().default(100),
-  PLAN_FREE_VENDOR_LISTINGS: z.coerce.number().int().default(10),
-
   ASSET_MAX_TRIANGLES: z.coerce.number().int().default(50_000),
   ASSET_MAX_FILE_BYTES: z.coerce
     .number()

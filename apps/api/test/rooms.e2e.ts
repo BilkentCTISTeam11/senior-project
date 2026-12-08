@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, pinPlanLimits, registerUser, type TestApp } from './helpers/app';
 
 /** FR-ROOM-01/02/05/06/07, FR-SUB-10/14, FR-DSN-11/16/26 (server side). Uses the seeded catalog. */
 describe('rooms and designs', () => {
@@ -7,9 +7,12 @@ describe('rooms and designs', () => {
   let token: string;
   let sofa: { id: string; width: number; depth: number };
   let lamp: { id: string } | null;
+  let restorePlan = async (): Promise<void> => undefined;
 
   beforeAll(async () => {
     t = await createTestApp();
+    // Written against a free plan of one room, one design, 50 placements (the former CI plan env): pinned, restored after.
+    restorePlan = await pinPlanLimits(t, 'user_free', { roomQuota: 1, designQuota: 1, placementQuota: 50 });
     const u = await registerUser(t);
     token = u.accessToken;
     // Excludes bundles (task 19): a bundle's own Product row carries the whole group's bounding
@@ -26,6 +29,7 @@ describe('rooms and designs', () => {
   });
 
   afterAll(async () => {
+    await restorePlan();
     await t.close();
   });
 

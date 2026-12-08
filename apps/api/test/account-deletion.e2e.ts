@@ -44,7 +44,7 @@ describe('account deletion', () => {
     const u = await registerUser(t, { name: 'Ayşe Gizli' });
     const row = await t.prisma.user.update({ where: { email: u.email }, data: { features: ['ROOM_DETECTOR'] } });
     users.push(row.id);
-    await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
     await grantConsents(t, u.accessToken); // M9-3b: DETECTOR, OBJECT_PHOTOS, OBJECT_PHOTOS_GEN
     const rooms: { id: string; objectRef: string; glb: string }[] = [];
     for (let i = 0; i < roomCount; i++) {

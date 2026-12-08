@@ -8,7 +8,7 @@
  *
  * Called from the development seed (`prisma/seed.ts`) after the line seed; the scene builder is shared with the e2e test
  * that proves the design passes the server check. Designs belong to customer accounts (`@CustomerOnly`), so the design is
- * owned by a dedicated local END_USER (PERF_EMAIL) on the premium plan (25 placements exceed the free plan's 15), not by
+ * owned by a dedicated local END_USER (PERF_EMAIL) on the Plus plan (25 placements exceed the free plan's 10), not by
  * the dev admin. Idempotent: the user, room and design are found by e-mail and name and reused.
  *
  * Opt-in (review finding 6): the step creates a known-credential account, so it runs only with CV3_PERF_SEED=1 and a
@@ -34,7 +34,7 @@ export const PERF_LINE_SLUG = 'renoda-standart';
 export const PERF_DESIGN_NAME = 'CV3 perf — U mutfak';
 export const PERF_ROOM_NAME = 'CV3 perf — mutfak';
 export const PERF_EMAIL = 'perf@keyif.local';
-const PERF_PLAN = 'user_premium_monthly';
+const PERF_PLAN = 'user_plus_monthly';
 // CV3-04: the perf runs carry `worktop`, so the seed saves with both keys.
 const CAPABILITIES: ReadonlySet<string> = new Set(['custom-furniture-v1', 'custom-furniture-v2']);
 

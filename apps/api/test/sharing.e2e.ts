@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { emptyScene, RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
 import { Prisma } from '../src/generated/prisma/client';
 import { hashToken } from '../src/sharing/sharing.views';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, pinPlanLimits, registerUser, type TestApp } from './helpers/app';
 
 describe('design sharing', () => {
   let t: TestApp;
@@ -45,8 +45,11 @@ describe('design sharing', () => {
     ];
   };
 
+  let restorePlan = async (): Promise<void> => undefined;
   beforeAll(async () => {
     t = await createTestApp();
+    // Written against a free plan of one room, one design, 50 placements (the former CI plan env): pinned, restored after.
+    restorePlan = await pinPlanLimits(t, 'user_free', { roomQuota: 1, designQuota: 1, placementQuota: 50 });
     a = await makeUser();
     b = await makeUser();
     ownerId = users[0]!;
@@ -101,8 +104,12 @@ describe('design sharing', () => {
   });
   afterAll(async () => {
     if (t) {
-      await t.prisma.user.deleteMany({ where: { id: { in: users } } });
-      await t.close();
+      try {
+        await restorePlan();
+        await t.prisma.user.deleteMany({ where: { id: { in: users } } });
+      } finally {
+        await t.close();
+      }
     }
   });
 

@@ -13,6 +13,7 @@ import { AppConfigService } from '../../src/config/app-config.service';
 import { NoopMailer } from '../../src/mail/adapters';
 import { MailerPort } from '../../src/mail/mailer.port';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { planDefinitions } from '../../src/bootstrap/plans';
 import { E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD } from './e2e-admin';
 import { e2eGuardProblems } from './e2e-guard';
 
@@ -129,3 +130,43 @@ export async function adminToken(t: TestApp): Promise<string> {
 }
 
 export const bearer = (token: string): Record<string, string> => ({ authorization: `Bearer ${token}` });
+
+type PinnablePlanLimits = Partial<
+  Record<'roomQuota' | 'designQuota' | 'placementQuota' | 'placementTotalQuota', number | null> & { buildingQuota: number }
+>;
+
+/** The END_USER plan limit columns a suite may pin; global-setup.ts re-syncs them to the catalogue at every run start. */
+export const PINNABLE_PLAN_LIMITS = [
+  'roomQuota',
+  'designQuota',
+  'placementQuota',
+  'placementTotalQuota',
+  'buildingQuota',
+] as const;
+
+/** The catalogue values (billing/catalogue.ts via planDefinitions()) of the pinnable limits of one plan code. */
+export function catalogueLimits(code: string): PinnablePlanLimits {
+  const plan = planDefinitions().find((p) => p.code === code);
+  if (!plan) throw new Error(`${code} is not a catalogue plan`);
+  return Object.fromEntries(PINNABLE_PLAN_LIMITS.map((k) => [k, plan[k] ?? null])) as PinnablePlanLimits;
+}
+
+/**
+ * S6: plan limits come from the catalogue (the PLAN_FREE_* env overrides are gone). A suite written against other limits
+ * pins them on the plan row; the returned function restores the catalogue values (not what the row held at pin time, so
+ * a pin left behind by a killed run is not carried forward). e2e files run one at a time.
+ */
+export async function pinPlanLimits(
+  t: TestApp,
+  code: string,
+  limits: PinnablePlanLimits,
+): Promise<() => Promise<void>> {
+  const catalogue = catalogueLimits(code);
+  const restore = Object.fromEntries(
+    Object.keys(limits).map((k) => [k, catalogue[k as keyof PinnablePlanLimits]]),
+  ) as PinnablePlanLimits;
+  await t.prisma.planDefinition.update({ where: { code }, data: limits });
+  return async () => {
+    await t.prisma.planDefinition.update({ where: { code }, data: restore });
+  };
+}

@@ -16,7 +16,7 @@ describe('homes', () => {
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
   async function premium(): Promise<User> {
     const user = await registerUser(t);
-    await t.http().post(`${api}/users/me/plan`).set(bearer(user.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    await t.http().post(`${api}/users/me/plan`).set(bearer(user.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: user.email } });
     users.push(row.id);
     return { ...user, id: row.id };

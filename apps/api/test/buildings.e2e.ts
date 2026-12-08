@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { homeAreaTable, type HomePlanInput } from '@keyif/scene-engine';
 import { BuildingsService } from '../src/buildings/buildings.service';
 import { Prisma } from '../src/generated/prisma/client';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, pinPlanLimits, registerUser, type TestApp } from './helpers/app';
 
 /** P3-8a building model (docs/tasks/mobile/P3-8a-building-model.md §4-§8, §10). */
 describe('buildings', () => {
@@ -19,7 +19,7 @@ describe('buildings', () => {
     users.push(row.id);
     return { ...u, id: row.id };
   }
-  const premium = () => user('user_premium_monthly');
+  const premium = () => user('user_plus_monthly');
   const as = (u: User) => bearer(u.accessToken);
   async function rect(u: User, name = 'Oda', width = 4, depth = 3) {
     const res = await t.http().post(`${api}/rooms/rect`).set(as(u)).send({ name, width, depth, ceilingHeight: 2.6 }).expect(201);
@@ -46,20 +46,26 @@ describe('buildings', () => {
     }
   });
 
-  it('quota: the free plan is refused, premium may create 3 (the 4th is refused), a downgrade keeps existing buildings editable', async () => {
+  it('quota: the free plan is refused, a paid plan may create its quota (pinned to 3 here; the 4th is refused), a downgrade keeps existing buildings editable', async () => {
     const free = await user();
     const refused = await t.http().post(`${api}/buildings`).set(as(free)).send({ name: 'X' }).expect(403);
     expect(refused.body).toMatchObject({ code: 'QUOTA_EXCEEDED', details: { action: 'building.create', limit: 0 } });
-    const u = await premium();
-    const first = await building(u);
-    await building(u, { name: 'B' });
-    await building(u, { name: 'C' });
-    const fourth = await t.http().post(`${api}/buildings`).set(as(u)).send({ name: 'D' }).expect(403);
-    expect(fourth.body).toMatchObject({ code: 'QUOTA_EXCEEDED', details: { action: 'building.create', used: 4, limit: 3 } });
-    expect((await t.http().get(`${api}/buildings`).set(as(u)).expect(200)).body).toHaveLength(3);
-    await t.http().post(`${api}/users/me/plan`).set(as(u)).send({ planCode: 'user_free' }).expect(201);
-    await t.http().patch(`${api}/buildings/${first.building.id}`).set(as(u)).send({ baseUpdatedAt: first.building.updatedAt, name: 'Yeni ad' }).expect(200);
-    await t.http().post(`${api}/buildings`).set(as(u)).send({ name: 'E' }).expect(403);
+    // The Plus row's building quota is DB state (catalogue value, admin-editable): pin it to 3 here and restore it after.
+    const restorePlan = await pinPlanLimits(t, 'user_plus_monthly', { buildingQuota: 3 });
+    try {
+      const u = await premium();
+      const first = await building(u);
+      await building(u, { name: 'B' });
+      await building(u, { name: 'C' });
+      const fourth = await t.http().post(`${api}/buildings`).set(as(u)).send({ name: 'D' }).expect(403);
+      expect(fourth.body).toMatchObject({ code: 'QUOTA_EXCEEDED', details: { action: 'building.create', used: 4, limit: 3 } });
+      expect((await t.http().get(`${api}/buildings`).set(as(u)).expect(200)).body).toHaveLength(3);
+      await t.http().post(`${api}/users/me/plan`).set(as(u)).send({ planCode: 'user_free' }).expect(201);
+      await t.http().patch(`${api}/buildings/${first.building.id}`).set(as(u)).send({ baseUpdatedAt: first.building.updatedAt, name: 'Yeni ad' }).expect(200);
+      await t.http().post(`${api}/buildings`).set(as(u)).send({ name: 'E' }).expect(403);
+    } finally {
+      await restorePlan();
+    }
   });
 
   it('creates a building with levels sorted by elevation; answers the detail shape without any room document; foreign users get 404', async () => {

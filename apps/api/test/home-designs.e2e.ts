@@ -16,7 +16,7 @@ describe('home design sets', () => {
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
   async function user(plan: 'free' | 'premium' = 'premium'): Promise<User> {
     const u = await registerUser(t);
-    if (plan === 'premium') await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    if (plan === 'premium') await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
     users.push(row.id);
     return { ...u, id: row.id };
@@ -67,7 +67,7 @@ describe('home design sets', () => {
     await t.http().get(`${api}/home-designs/not-a-uuid`).set(as(u)).expect(400);
   });
 
-  // The free plan's design quota is 3 by default and 1 in CI (PLAN_FREE_USER_DESIGNS): these tests read it instead of assuming it.
+  // The free plan's design quota comes from the plan row (billing/catalogue.ts, admin-editable): these tests read it instead of assuming it.
   it('an EMPTY set counts one unit, a member adds nothing, a standalone design adds one; the design view carries homeDesignId', async () => {
     const u = await user('free');
     const before = await used(u);
