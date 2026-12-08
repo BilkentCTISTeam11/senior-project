@@ -151,6 +151,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/openings.ts", "const product = finish?.productId ? products[finish.productId] : undefined;", "door/window finish product, not a placed item"],
   ["apps/web/src/editor/sheets/CostSheet.tsx", "const p = products[l.productId];", "cost line product"],
   ["apps/web/src/editor/sheets/CostSheet.tsx", "indicative={(productId) => products[productId]?.priceIndicative === true}", "cost line price flag (main CV2 merge)"],
+  ["apps/web/src/editor/sheets/CostSheet.tsx", "displayOnly={(productId) => products[productId]?.displayOnly === true}", "cost line display-only flag (S5; no item size)"],
   ["apps/web/src/editor/sheets/FamilyOptionsSection.tsx", "if (member.productId === product.id) return undefined;", "family identity; a sibling product before the swap"],
   ["apps/web/src/editor/sheets/FamilyOptionsSection.tsx", "const size = geometricSize(member);", "family identity; a sibling product before the swap"],
   ["apps/web/src/editor/sheets/FamilyOptionsSection.tsx", "const current = fresh.find((p) => p.id === item.productId);", "family identity; a sibling product before the swap"],
