@@ -44,14 +44,17 @@ future cart/order work (S8 SA-1) imports, and visible to customers.
 2. **One server module** `apps/api/src/catalog/display-only.ts`, next to `price-indicative.ts` (pure except the
    `ConflictException` used by `assertPurchasable`; every consumer is in the API):
    - `DISPLAY_ONLY_VENDOR_SLUGS`, `NON_COMMERCIAL_SOURCES` (readonly), `isDisplayOnlyVendorSlug(slug)`.
-   - Selects split like `IMPORT_VENDOR_SELECT`, so spreading never clobbers a caller's `vendor` select:
-     `DISPLAY_ONLY_VENDOR_SELECT = { slug: true }` (spread inside the vendor select) and
-     `DISPLAY_ONLY_PRODUCT_SELECT = { catalogSourceProduct: { select: { source } }, catalogSourceModel: { select: {
-     sourceProduct: { select: { source } } } } }`.
+   - `DISPLAY_ONLY_PRODUCT_SELECT = { catalogSourceProduct: { select: { source } }, catalogSourceModel: { select: {
+     sourceProduct: { select: { source } } } } }` is spread into the product select; the caller's own vendor select
+     must include `slug: true` (every current caller already does).
    - `type DisplayOnlyInput` with **required** keys `vendor.slug`, `catalogSourceProduct`, `catalogSourceModel`
      (nullable values), so a query that forgot the select does not type-check.
    - `isDisplayOnly(p)`, `isPurchasable(p) = !isDisplayOnly(p)`, `assertPurchasable(p)` → 409
-     `{ code: 'PRODUCT_DISPLAY_ONLY' }` (the call S8's cart/order code makes).
+     `{ code: 'PRODUCT_DISPLAY_ONLY' }` (the call S8's cart/order code makes), `assertVendorSells(vendor)` → 409
+     `VENDOR_DISPLAY_ONLY`, and `displayOnlyIds(prisma, ids)` (one query; the subset of ids that is display-only, for
+     paths holding many products such as a design's lines or a cart).
+   - Fails closed at runtime as well: a row whose `vendor.slug`, `catalogSourceProduct` or `catalogSourceModel` is
+     `undefined` (selects not loaded, cast, raw row) counts as display-only. `null` means "no provenance".
    Clients never re-derive: the API exposes `displayOnly: boolean` and web/mobile read it.
 3. **API surface.** Required `displayOnly: boolean` on `ProductCardResponse`, `ProductBatchResponse` and
    `ProductDetailResponse`; set in `cardsByIds`, `editorBatch`, `detailOf`. OpenAPI + `@keyif/api-client`
@@ -123,9 +126,44 @@ future cart/order work (S8 SA-1) imports, and visible to customers.
 - Web e2e: product page of a display-only product shows the badge and no inquiry button.
 - Lint, typecheck for api, web, mobile, worker, catalog-manifest.
 
+## Implementation notes (after code review, 2026-12-08)
+
+Reviewer findings folded in beyond the decisions above:
+
+- `MessagingService.reply`: a customer message on an older thread to the display-only vendor or about a display
+  product is refused (409 `VENDOR_DISPLAY_ONLY` / `PRODUCT_DISPLAY_ONLY`); the vendor side may still answer.
+- Design attachments (`designAttachment`): refused whole (409 `PRODUCT_DISPLAY_ONLY`) when any line for the
+  recipient vendor is display-only. `withInquiryFlags` marks such a vendor `acceptsInquiries: false` up front, and the
+  web/mobile design-inquiry loops skip all three codes.
+- Product detail of a display product returns `externalUrl: null` and `contactPrefs.inquiry = website = false`, so an
+  old client that does not read `displayOnly` offers no contact route.
+- `flagTestListing` runs in all five importers (seed `apply.ts`, `bulk.ts`, `attach.ts`, `object.ts`, `surface.ts`).
+- Editor batch keeps returning test rows (saved designs resolve them) with `available: false`.
+- `prisma/seed/catalog-dolap-modulu.test.ts` no longer asserts that migration is the newest one (it pinned "last
+  migration", which any new migration breaks); its order against its own dependencies is still checked.
+- Web: badge also on the editor catalogue cards; mobile treats the two 409 codes as permanent reply failures.
+
+## Results (2026-12-08, branch feature/s5-display-only)
+
+Commits: `b8693f8e8` (API, worker, packages, docs), `72ded4e53` (design-inquiry flags), `7cdd863b3` (web, mobile).
+
+- Root `pnpm lint`, `pnpm typecheck`, `pnpm --filter @keyif/api-client check`: exit 0.
+- API unit: 4910 passed, 6 failed. The 6 (`ai/ai.client.stream.spec.ts` ×3, `ai/propose/solver-differential.spec.ts`
+  ×3) fail identically on the base commit `0f1eebb4d` in this environment.
+- API e2e against `keyif_s5_e2e` with the CI env (NODE_ENV=test, rate limit off, CI plan limits): 12 files / 185 tests
+  passed (display-only, catalog, catalog-credits, messaging, rooms, home-designs, sharing, vendor-reviews,
+  reviews-customer, homes, config-lines, surface-share-cost); earlier also demo-vendors, slug-redirects, product-family
+  (+collapse), vendor-store, catalog-placement, catalog-surfaces, vendor-inbox: passed.
+- catalog-manifest: 983 passed. Worker: 1787 passed (db-check suites not run). Mobile: 3517 passed.
+- Web unit: 7571 passed, 1 failed under full-suite load (`src/buildings/buildingPerf.test.ts`, a timing budget;
+  20/20 alone).
+- Playwright (`mobile` + `desktop`, API on 3255, web on 5355): `display-only.spec.ts` 4/4 passed; `product3d.spec.ts`
+  passed. `catalog.spec.ts` (Discover `searchbox` role vs `SearchBar` `combobox`), `map-navigation.spec.ts` (mobile)
+  and `catalog-shortcuts.spec.ts` fail the same way on the base commit.
+
 ## Out of scope / owner follow-ups
 
-- Which live vendors are test vendors (set `vendor_profiles.is_test` at deploy, after backup).
+- Which live vendors are test vendors (set `vendor_profiles.is_test` by SQL at deploy, after backup; no admin UI yet).
 - Read-only live count for the test-listing pattern before deploy; live title scan for non-Amazon brands.
 - Q&A on display-only products is blocked here; reopen if wanted. Admin/vendor panel indicator for the flags.
 - Licence decision itself (lawyer list).
