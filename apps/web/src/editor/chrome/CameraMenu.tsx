@@ -435,13 +435,17 @@ function SavedCameras({ close }: { close: () => void }) {
  * so what is cut off is at the bottom: a fade over the bottom edge says so until the panel is scrolled to its end. Sticky inside the
  * panel (its scroll container), decorative only.
  */
+/** Hidden content below the fold, in CSS px, before the fade shows (under half a menu row). */
+const SCROLL_CUE_MIN_PX = 16;
+
 function ScrollCue() {
   const ref = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   useEffect(() => {
     const panel = ref.current?.closest<HTMLElement>('[role="menu"]');
     if (!panel) return;
-    const update = () => setMore(panel.scrollHeight - panel.clientHeight - panel.scrollTop > 1);
+    // Only a real cut-off counts: a few pixels of the panel's bottom padding below the fold would dim a fully visible row.
+    const update = () => setMore(panel.scrollHeight - panel.clientHeight - panel.scrollTop > SCROLL_CUE_MIN_PX);
     update();
     panel.addEventListener('scroll', update, { passive: true });
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);

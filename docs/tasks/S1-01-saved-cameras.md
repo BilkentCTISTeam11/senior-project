@@ -205,8 +205,12 @@ No migration (option A). No push/PR/deploy.
 - UI polish done (2026-12-08): the "…" actions are two full-width menu rows under the camera ("Yeniden adlandır" with a pencil,
   "Sil" with a bin in the danger tone; no wrapping; same `menuitem` roles and arrow order). The saved list has no inner cap: the
   whole panel scrolls (`max-h-[calc(100dvh-6rem)]`, md+ `7rem` so it keeps a 16 px top margin) with a bottom-edge fade
-  (`aria-hidden`, `pointer-events-none`, hidden at the scroll end). Measured with 5 cameras: desktop 1440×900 shows all rows,
-  no scroll; Pixel 7 shows 4 rows and part of the 5th with the fade (panel 28-771 px of 839); with 20 cameras both scroll with
+  (`aria-hidden`, `pointer-events-none`, shown only while more than 16 px is below the fold, so a few px of padding do
+  not dim a fully visible row). Measured with 5 cameras: desktop 1440×900 shows all rows,
+  no scroll; Pixel 7 shows 4 full rows and a sliver of the 5th under the fade (not all 5) (panel 28-771 px of 839); with 20 cameras both scroll with
   the fade, which disappears at the end. Default name: "Kamera N" with N = count + 1, skipping taken names (5 cameras →
   "Kamera 6"; checked in the browser). Unit tests in `CameraMenu.savedCameras.test.tsx` and `editor.savedCameras.store.test.ts`.
+  Headless-screenshot note: any overflowing scroll container (also a plain unrelated `overflow-y:auto` div planted in the page)
+  leaves a pale ghost rectangle in the canvas pixels below it in this box's Chromium screenshots; `elementsFromPoint` there finds
+  only the canvas and `overflow: hidden` removes it, so it is a compositor artifact of the test browser, not page content.
 
