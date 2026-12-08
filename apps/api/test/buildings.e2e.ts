@@ -299,24 +299,25 @@ describe('buildings', () => {
     expect((await t.http().post(`${api}/buildings/${b.building.id}/levels`).set(as(u)).send({ name: 'Fazla', elevation: 200 }).expect(422)).body.code).toBe('BUILDING_LIMIT');
   });
 
-  it('quota counting (§8): a building is one unit, a home outside it one, a legacy home-less room one; removal makes the homes count again', async () => {
+  it('quota counting (S6 §4.5): every live room counts, in a building or not; adding or removing units changes nothing', async () => {
     const u = await premium();
     const used = async () => (await t.http().get(`${api}/users/me`).set(as(u)).expect(200)).body.entitlements.rooms.used as number;
     const b = await building(u);
+    expect(await used()).toBe(0); // a building holds no room of its own
     const a = await rect(u, 'A');
     const c = await rect(u, 'C');
     const loose = await rect(u, 'Dışarıda');
     expect(await used()).toBe(3);
     await addUnit(u, b.building.id, { homeId: a.homeId }).expect(201);
     await addUnit(u, b.building.id, { homeId: c.homeId }).expect(201);
-    expect(await used()).toBe(2); // the building (A and C) + the loose home
+    expect(await used()).toBe(3); // no building collapsing: A, C and the loose room
     const doc = (await t.prisma.room.findUniqueOrThrow({ where: { id: loose.id } }));
     await t.prisma.room.create({ data: { userId: u.id, name: 'Legacy', source: 'CONFIGURATOR_RECT', floorPolygon: doc.floorPolygon as Prisma.InputJsonValue, ceilingHeight: 2.5, document: doc.document as Prisma.InputJsonValue } });
-    expect(await used()).toBe(3); // + a legacy room without a home
+    expect(await used()).toBe(4); // + a legacy room without a home
     await t.http().delete(`${api}/buildings/${b.building.id}/units/${c.homeId}`).set(as(u)).expect(204);
-    expect(await used()).toBe(4); // C counts again, A still shares the building
+    expect(await used()).toBe(4);
     await t.http().delete(`${api}/buildings/${b.building.id}`).set(as(u)).expect(204);
-    expect(await used()).toBe(4); // A counts again: A, C, loose, legacy
+    expect(await used()).toBe(4); // A, C, loose, legacy
   });
 
   it('account deletion hard-deletes the user’s buildings at once (names and numbers do not survive the anonymisation)', async () => {

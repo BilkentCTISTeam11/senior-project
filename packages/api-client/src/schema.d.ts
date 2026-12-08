@@ -12541,6 +12541,7 @@ export interface components {
             plan: components["schemas"]["VendorMePlanResponse"];
             /** @description S4-01: the panel shows no plan name or price (the panel demo store) */
             planHidden: boolean;
+            scanCredits: components["schemas"]["VendorScanCreditsSummaryResponse"] | null;
         };
         VendorMeLocationResponse: {
             address: string;
@@ -12581,6 +12582,10 @@ export interface components {
             ratingCount: number;
             slug: string;
             websiteUrl: string | null;
+        };
+        VendorScanCreditsSummaryResponse: {
+            balance: number;
+            monthly: number;
         };
         VerifyEmailDto: {
             token: string;

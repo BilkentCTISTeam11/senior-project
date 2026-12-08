@@ -11,7 +11,7 @@ import { CONSENT_POLICY, CONSENT_TEXTS, DEFAULT_CONSENT_POLICY } from '../src/us
 import { ConsentEvidenceService } from '../src/users/consent-evidence.service';
 import { TRAINING_PURGE_HOOK } from '../src/users/training-purge';
 import { assertE2eTarget } from './helpers/e2e-guard';
-import { bearer, createTestApp, registerUser, registerVendor, type TestApp } from './helpers/app';
+import { assignPlan, bearer, createTestApp, registerUser, registerVendor, type TestApp } from './helpers/app';
 import { ALL_PHOTO_CONSENTS, consentBody, type DetectorConsent, grantConsents } from './helpers/consents';
 
 vi.hoisted(() => {
@@ -51,7 +51,8 @@ async function account(flag = true): Promise<Account> {
   const u = await registerUser(t);
   const row = await t.prisma.user.update({ where: { email: u.email }, data: flag ? { features: ['ROOM_DETECTOR'] } : {} });
   users.push(row.id);
-  await t.http().post(`${ME}/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
+  // S6 §4.9: a paid plan is admin-assigned (the self-serve route takes the free plan only).
+  await assignPlan(t, u.accessToken, 'user_plus_monthly');
   return { id: row.id, token: u.accessToken, email: u.email };
 }
 /** A room with a MANUAL box (that gives the CAPTURE consent row too). */
@@ -228,7 +229,7 @@ describe('re-consent rule: a material text change raises `required`', () => {
       const u = await registerUser(t2);
       const row = await t2.prisma.user.update({ where: { email: u.email }, data: { features: ['ROOM_DETECTOR'] } });
       users.push(row.id);
-      await t2.http().post(`${ME}/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_plus_monthly' }).expect(201);
+      await assignPlan(t2, u.accessToken, 'user_plus_monthly'); // S6 §4.9: paid plans are admin-assigned
       await t2.prisma.userConsent.createMany({ data: [{ userId: row.id, type: 'CAPTURE', textVersion: 3 }, { userId: row.id, type: 'DETECTOR', textVersion: 1 }] }); // granted under v1
       expect((await t2.http().get(ME).set(bearer(u.accessToken)).expect(200)).body.consentRequirements.DETECTOR).toBe(2);
       // The v1 row no longer counts: the gate asks again.

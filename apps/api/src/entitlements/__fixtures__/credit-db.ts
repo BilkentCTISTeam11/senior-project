@@ -27,7 +27,7 @@ type Subscription = { id: string; userId: string; planId: string; status: string
 type Operation = { id: string; userId: string; operationKey: string; job: string; mode: string; cost: number; status: string; createdAt: Date };
 type Entry = { userId: string; operationId: string | null; bucket: string; delta: number; kind: string; periodStart: Date | null };
 
-export function fixture(options: { legacy?: boolean; role?: string; code?: string; credits?: number; roomUnits?: number; buildings?: number; standalone?: number; sets?: number; designQuota?: number } = {}) {
+export function fixture(options: { legacy?: boolean; role?: string; code?: string; credits?: number; rooms?: number; placements?: number; buildings?: number; standalone?: number; sets?: number; designQuota?: number } = {}) {
   freeCredits = options.credits ?? 20;
   designQuota = options.designQuota ?? 1;
   const currentPlan = plan(options.code);
@@ -35,16 +35,18 @@ export function fixture(options: { legacy?: boolean; role?: string; code?: strin
   let receipts: Receipt[] = [];
   let operations: Operation[] = [];
   let ledger: Entry[] = [];
-  // P3-quota: `rooms.used` is one raw SQL count; the user lock is the other raw query. Two spies keep them apart.
+  // S6 §4.5: `rooms.used` is a plain room count; the placements total is one raw SQL sum and the user lock the other raw query.
   const lock = vi.fn(async (_strings?: TemplateStringsArray, ..._values: unknown[]) => [{ id: 'u1' }]);
-  const roomUnits = vi.fn(async (_strings?: TemplateStringsArray, ..._values: unknown[]) => [{ n: options.roomUnits ?? 0 }]);
+  const placements = vi.fn(async (_strings?: TemplateStringsArray, ..._values: unknown[]) => [{ n: options.placements ?? 0 }]);
+  const rooms = vi.fn(async (_args?: unknown) => options.rooms ?? 0);
   const order: string[] = [];
   const sameTime = (a: Date | null, b: Date | null | undefined) => (a?.getTime() ?? null) === (b?.getTime() ?? null);
   const tx = {
     $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       if (strings.join('?').includes('FOR NO KEY UPDATE')) { order.push('lock'); return lock(strings, ...values); }
-      order.push('count'); return roomUnits(strings, ...values);
+      order.push('sum'); return placements(strings, ...values);
     }),
+    room: { count: vi.fn(async (args?: unknown) => { order.push('count'); return rooms(args); }) },
     user: { findUniqueOrThrow: vi.fn(async () => ({ role: options.role ?? 'END_USER' })) },
     design: { count: vi.fn(async (_args?: unknown) => options.standalone ?? 0) },
     homeDesign: { count: vi.fn(async (_args?: unknown) => options.sets ?? 0) },
@@ -111,7 +113,7 @@ export function fixture(options: { legacy?: boolean; role?: string; code?: strin
   const prisma = db as unknown as PrismaService;
   const credits = new CreditsService(prisma);
   return {
-    service: new EntitlementsService(prisma, credits), credits, tx, db, lock, roomUnits, order,
+    service: new EntitlementsService(prisma, credits), credits, tx, db, lock, rooms, placements, order,
     subs: () => subs, receipts: () => receipts, operations: () => operations, ledger: () => ledger,
     grant: (bucket: 'PROMO' | 'ADDON', delta: number) => { ledger.push({ userId: 'u1', operationId: null, bucket, delta, kind: 'GRANT', periodStart: null }); },
   };

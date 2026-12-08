@@ -43,14 +43,14 @@ describe('area outline (P3-2m)', () => {
     }
   });
 
-  it('creates a garden and a terrace: OUTDOOR spaces, Room.source ARKIT (stored and on the home read), no room-quota unit', async () => {
+  it('creates a garden and a terrace: OUTDOOR spaces, Room.source ARKIT (stored and on the home read), each a room of the quota (S6 §4.5)', async () => {
     const u = await user();
     const h = await house(u);
     const before = await roomsUsed(u);
     const g = (await outline(u, h.homeId, h.levelId).expect(201)).body;
     expect(g).toMatchObject({ homeId: h.homeId, levelId: h.levelId, room: { source: 'ARKIT', name: 'Bahçe' } });
     const tr = (await outline(u, h.homeId, h.levelId, { name: 'Teras', roomType: 'TERRACE', floorPolygon: rect(0, 4, 3, 2) }).expect(201)).body;
-    expect(await roomsUsed(u)).toBe(before);
+    expect(await roomsUsed(u)).toBe(before + 2);
 
     const row = await t.prisma.room.findUniqueOrThrow({ where: { id: g.room.id } });
     expect(row.source).toBe('ARKIT');

@@ -127,7 +127,7 @@ describe('P7 vendor application plan (D3)', () => {
         const first = await draftWithImage(v.token, `${v.name} ürün 1 ${stamp}`);
         await t.http().post(`/api/v1/vendor/products/${first}/activate`).set(bearer(v.token)).expect(201);
         const me = await vendorOf(v.token);
-        expect(me.entitlements).toEqual({ plan: expect.objectContaining({ code: 'vendor_free' }), activeListings: { used: 1, limit: 10 }, planHidden: false });
+        expect(me.entitlements).toEqual({ plan: expect.objectContaining({ code: 'vendor_free' }), activeListings: { used: 1, limit: 10 }, planHidden: false, scanCredits: { balance: 0, monthly: 0 } });
       }
     });
 

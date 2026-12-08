@@ -1929,7 +1929,9 @@
       "plan": "Plan",
       "noLocations": "Henüz mağaza konumu eklenmemiş.",
       "locationActive": "Haritada aktif",
-      "locationMissing": "Konum eksik"
+      "locationMissing": "Konum eksik",
+      "scanCredits": "Tarama kredisi",
+      "scanCreditsValue": "{{balance}} kredi (ayda {{monthly}})"
     },
     "nextSteps": {
       "title": "Sonraki adımlar",

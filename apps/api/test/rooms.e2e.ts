@@ -11,8 +11,8 @@ describe('rooms and designs', () => {
 
   beforeAll(async () => {
     t = await createTestApp();
-    // Written against a free plan of one room, one design, 50 placements (the former CI plan env): pinned, restored after.
-    restorePlan = await pinPlanLimits(t, 'user_free', { roomQuota: 1, designQuota: 1, placementQuota: 50 });
+    // Written against a free plan of one room, one design, 50 placements (the former CI plan env, no total limit): pinned, restored after.
+    restorePlan = await pinPlanLimits(t, 'user_free', { roomQuota: 1, designQuota: 1, placementQuota: 50, placementTotalQuota: null });
     const u = await registerUser(t);
     token = u.accessToken;
     // Excludes bundles (task 19): a bundle's own Product row carries the whole group's bounding

@@ -151,21 +151,20 @@ describe('HomeCaptureService.captureRoom (§5.2)', () => {
     tx.homeLevel.findMany.mockResolvedValue([{ id: 'ground', elevation: 0, sortOrder: 0, captureManaged: false }]);
     await service.captureRoom('user', roomDto({ homeId: 'home' }));
     expect(calls).toEqual(['gate', 'transaction']);
-    expect(rooms.createCaptureInTx).toHaveBeenLastCalledWith(tx, 'user', expect.anything(), { withHome: false, intoLiveHome: true, summaryGate: null });
+    expect(rooms.createCaptureInTx).toHaveBeenLastCalledWith(tx, 'user', expect.anything(), { withHome: false, summaryGate: null });
   });
 
-  it('P3-quota: a room into a home with live rooms uses no quota unit; a new home, or a locked home with no live room, pays one', async () => {
+  it('S6 §4.5: every captured room goes through the room write with its quota check, a room into a home with live rooms too (no bypass)', async () => {
     const { service, tx, rooms } = setup();
     tx.homeLevel.findMany.mockResolvedValue([{ id: 'ground', elevation: 0, sortOrder: 0, captureManaged: false }]);
     tx.homeSpace.count.mockResolvedValue(3);
     await service.captureRoom('user', roomDto({ homeId: 'home' }));
-    expect(rooms.createCaptureInTx).toHaveBeenLastCalledWith(tx, 'user', expect.anything(), { withHome: false, intoLiveHome: true });
-    tx.homeSpace.count.mockResolvedValue(0);
-    await service.captureRoom('user', roomDto({ homeId: 'home', captureKey: KEY2 }));
-    expect(rooms.createCaptureInTx).toHaveBeenLastCalledWith(tx, 'user', expect.anything(), { withHome: false, intoLiveHome: false });
+    const options = (rooms.createCaptureInTx.mock.lastCall as unknown[] | undefined)?.[3];
+    expect(options).toEqual({ withHome: false, summaryGate: undefined });
+    expect(options).not.toHaveProperty('intoLiveHome');
     await service.captureRoom('user', roomDto({ captureKey: '00000000-0000-4000-8000-000000000003' }));
     expect(tx.home.create).toHaveBeenCalled();
-    expect(rooms.createCaptureInTx).toHaveBeenLastCalledWith(tx, 'user', expect.anything(), { withHome: false, intoLiveHome: false });
+    expect(rooms.createCaptureInTx).toHaveBeenCalledTimes(2);
   });
 
   it('P3-quota: the 31st live room of a home is 422 HOME_LIMIT { what: rooms, limit: 30 } after the home lock, before any write', async () => {

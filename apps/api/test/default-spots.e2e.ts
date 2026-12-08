@@ -85,7 +85,8 @@ describe('default spots and the placement quota (CV2-16c2)', () => {
 
   beforeAll(async () => {
     t = await createTestApp();
-    restorePlan = await pinPlanLimits(t, 'user_free', { placementQuota: 50 });
+    // Per-room 50 and no total limit (S6 §4.5): the suite saves 50 counted placements in one design.
+    restorePlan = await pinPlanLimits(t, 'user_free', { placementQuota: 50, placementTotalQuota: null });
     const vendor = await registerVendor(t, `Spot Vendor ${stamp}`);
     emails.push(vendor.email);
     const me = await t.http().get('/api/v1/vendor/me').set(bearer(vendor.accessToken)).expect(200);

@@ -1,0 +1,118 @@
+# S6 plans and credits — session state (2026-12-08)
+
+Branch `feature/s6-plans-credits`, worktree `.claude/worktrees/s6`. Spec: `docs/tasks/plans/S6-00-plans-credits.md`.
+Handoff: `~/projects/handoffs/06-planlar-krediler/HANDOFF.md`. No push, PR or deploy (owner).
+
+## Done (local commits)
+
+| Commit    | Slice                                                                                                                                                                                                                              |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 9d759e751 | Spec, architect-reviewed, owner decisions Q1–Q3                                                                                                                                                                                    |
+| fd5e9d7ee | S6-4 pure rules (per-credit price E4, refund $12.50 example, spend split, overage, PAYMENTS_ENABLED); reviewed                                                                                                                     |
+| 01349049e | S6-1 catalogue (`apps/api/src/billing/catalogue.ts`), additive schema, data migration (Premium → Plus in place), Q4 annual TL = monthly × 10; reviewed                                                                             |
+| def387208 | S6-2 ledger CreditsService, propose/chat charging, plan gate (paid plans admin-only, SUPER_ADMIN settings endpoints), public GET /plans whitelist, migration 20261208150000 ledger CHECKs; code + security reviewed, fixes applied |
+
+## Half-done (committed as `wip:` on top)
+
+- **S6-3 limits** (rooms per room, placements per room / total, grandfather rule, `designs.placement_count`,
+  migration `20261208160000_s6_placement_count`, backfill script `apps/api/src/scripts/placement-count-backfill.ts`):
+  implemented, reviewed (approve with fixes), **all review fixes applied**, lint/typecheck clean, targeted e2e 364/364.
+  Ready to commit as a proper slice.
+- **S6-5 vendor scan credits** (migration `20261208170000_s6_vendor_scan_credits`, `billing/vendor-scan-credits.service.ts`,
+  GET /vendor/plan + /vendor/me scanCredits, web VendorPlanPage, mobile VendorOverview): implemented, reviewed (approve
+  with fixes). **All seven review fixes are present in WIP commit `7166ca952`**, verified against its diff:
+  1. refund into an expired grant → new grant in the current period;
+  2. reused op key: REFUNDED → 409 SCAN_OPERATION_REFUNDED, different kind → 409 SCAN_OPERATION_CONFLICT;
+  3. admin increase of scanCreditsMonthly tops up only the current month;
+  4. grants only for APPROVED vendors;
+  5. "bizimle iletişime geç" gets a real contact link if one exists in apps/web;
+  6. expiry shown as last usable day ("… tarihine kadar kullanılabilir");
+  7. e2e: planStartedAt 2 months back → 600; Business mid-month → +500 this month only.
+- S6-3 and S6-5 share edits in `entitlements.service.ts`, `schema.prisma`, `catalogue.ts`, spec doc, api-client.
+
+## Next steps
+
+1. Verify the S6-5 fixes above and run lint, typecheck, API unit, vendor/admin e2e (see results below).
+2. S6-3 and S6-5 share a combined local commit so the entitlement, Prisma schema and API contract
+   changes stay together. The original `--no-verify` WIP was `7166ca952` before rebase.
+   A local pre-commit hook validated the full slice with ESLint and `git diff --check`. The checkout
+   has Husky wrappers but no repository pre-commit script.
+3. **Rebased onto origin/main `d9d484ed6`** (owner, 2026-12-08). `git fetch` over SSH fails; this works:
+   `git fetch https://github.com/BilkentCTISTeam11/senior-project.git +refs/heads/main:refs/remotes/origin/main`
+   The S5 flag migration keeps `20261208120000_s5_test_listing_flags`. S6-1 now uses
+   `20261208121000_s6_plans_credits` (after S5, before 150000) with the original SQL and updated catalogue references.
+4. **Migrated `keyif_s6` and `keyif_s6_e2e`** after verifying the original checksums and renaming one
+   `_prisma_migrations` entry per database. Both report all 117 migrations applied. The E2E database had
+   applied the original `160000` file. Restored the original comments to preserve its checksum. The SQL
+   statements are identical, and the spec describes the `item_count` approximation and exact backfill.
+   Ran `pnpm --filter @keyif/api placement-count:backfill --expect-database keyif_s6 --apply` between two
+   dry runs. The local dev database held zero live designs, so the backfill wrote zero rows.
+5. S6-6 clients: web PlansPage (4 plans, TL + USD, credits, limits, modes, cost table, paid plans "yakında"/admin),
+   Assistant/AI panel wording, mobile plans screen, planNames, Playwright `rooms.spec.ts:70-95` and
+   `share.spec.ts:154` (assumed 1-room free plan), admin user/vendor plan picker UI. Then review.
+   The original handoff identifies the WIP as S6-3/S6-5. No S6-6 implementation commit was found in the local history.
+6. Final: full lint, typecheck, unit (web/api/mobile), API e2e; spec status; ClickUp status note (authorised for
+   catalog-v2 only — ask before posting to z8tj1j71zu). S6-7 contract migration (drop old columns) only after a
+   verified deploy, separate go.
+
+## Open decisions / notes for the owner
+
+Owner decisions confirmed on 2026-12-08 (application changes pending):
+
+- Room design and product suggestion start with **Otomatik** only. Enable other modes after measuring them.
+- Keep a per-turn chat cost cap. Set it with reference to the revenue model's approximately USD 0.01 per credit.
+  The exact cap by mode is still to be determined.
+- Vendor catalogue prices in TL are Satıcı Pro 2,499 and Satıcı Business 7,599. Keep prices off all public surfaces.
+- Annual mid-term cancellation refunds the price of the remaining full months plus the current month's unused
+  plan credits at the annual plan's per-credit price.
+
+- Room design & product suggestion offer only **Otomatik** until the propose pipeline routes by mode (fast would give
+  the same result at half price). Costs unchanged.
+- Chat `auto` may route to the strong model at 1 credit; bounded by the per-turn ceiling and monthly cost cap
+  (`CHAT_TURN_COST_CAP_MICRO_USD` in catalogue: fast $0.15, auto $1.00, balanced $0.50, strong $1.00).
+- Spend order promo → add-on is the spec's choice.
+- Current vendor rows have TL 0 and show USD. Image-to-3D scan cost provisional 10.
+- Chat retries are not idempotent per message (follow-up: client `messageKey`).
+- Branch deploys only as a whole; rollback must not run the old bootstrap (spec §5).
+
+## Last test results
+
+- Baseline (clean main): API unit fails only `ai.client.stream.spec.ts` (3) and `solver-differential.spec.ts` (3);
+  web `buildingPerf` timing tests flaky; worker-dependent e2e `room-capture-validation` (6), `room-edit-guard` (1)
+  fail without the queue worker; cv3-only suites (`kitchen-runs`, `config-line*`) refuse keyif_s6_e2e.
+- After S6-2 (committed): lint/typecheck 0; API unit 4970 pass / 6 baseline fail; API e2e 503/510 (7 worker-dependent).
+- S6-3 (wip): lint/typecheck 0; API unit only baseline failures; targeted e2e 16 files 364/364.
+- S6-5 stage 1 (WIP `7166ca952`): lint and typecheck passed using installed pnpm 12.8.1.
+  Vendor-filtered web unit 71/71 and mobile unit 65/65. Vendor/admin API e2e on `keyif_s6_e2e` passed
+  212/213, including all S6-5 cases. The worker-dependent GLB delivery test in `admin-moderation.e2e.ts`
+  timed out both at 30 seconds and on a 90-second rerun (9/10 in that file on rerun).
+- Full API unit with local HTTP permitted: 5,007 passed and 10 failed. The six recorded baseline failures
+  reproduced. The other four were in `layout-capture-observer.spec.ts`, whose fixture directory was under
+  `/tmp`, which contains a `.git` entry in this environment. A targeted rerun with `TMPDIR=/var/tmp`
+  passed 34/34 across the layout capture, vendor scan credits, and vendor plan controller suites.
+- Pre-rebase checks: the latest three main CI runs (48094084083, 48076281963, 48073053265) were cancelled
+  and their job logs were unavailable. Run 43585687833 passed the earlier six-case SSE suite, before the solver
+  differential suite was added. All six current failures reproduced on this host using the `origin/main`
+  sources (`b47b96c47`). Closing the test server's HTTP connection after each response made the SSE suite
+  pass 6/6 in the scratch checkout. The solver's worker failed to load its TypeScript entry point on this host.
+- For S6 tests, use the owner-only temporary directory `TMPDIR=/var/tmp/s6`. The complete layout-capture
+  suite passed 9/9 with that setting.
+- The isolated GLB delivery test passed 1/1 with an S6 worker using a disposable local Valkey DB 12, the
+  `keyif_s6_e2e` database and buckets, and `BLENDER_MODE=off` (the CI setting). The worker reached
+  `ADMIN_REVIEW`. The disposable worker and Valkey were shut down after the test.
+- After rebase: shared builds, Prisma generation, lint and typecheck passed. API unit initially passed
+  5,036/5,044, with the six upstream failures and two S1 saved-camera copy fixtures missing the S6 room
+  and placement quota mocks. Updated the fixtures and passed 41/41 on the targeted rerun (sharing,
+  catalogue, migration order and layout capture). Web unit passed 7,620 with 3 skipped. Mobile unit passed
+  3,523 with 1 todo.
+- Post-migration: both S6 databases contain the four monthly/free user plan codes, the two monthly
+  vendor scan plans, and the five checked S5/S6 columns. API E2E passed 262/262 across 28 selected files
+  (S5 flags, plan/credit limits, sharing, vendor/admin, room capture and edit guards). The GLB delivery
+  job reached `ADMIN_REVIEW` with the disposable Valkey DB 12 and worker, both shut down after the run.
+
+## Environment
+
+`.env` copied from main checkout (API 3206, web 5306, DB keyif_s6, Redis /12, bucket keyif-s6). E2E runner:
+`/tmp/claude-1000/-home-ulas-projects-senior-project/126a5469-c582-4bd6-92b3-b9ca28c90534/scratchpad/s6-e2e.sh`
+(keyif_s6_e2e, Redis 12, keyif-s6-e2e buckets, port 3256; use RATE_LIMIT_ENABLED=false). The scratchpad may be gone;
+recreate from those values. Never touch keyif-prod-_, keyif-staging-_, oc-test-_, company-os-_ containers.

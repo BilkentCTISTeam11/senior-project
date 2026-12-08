@@ -5,7 +5,7 @@ import { emptyScene } from '@keyif/scene-schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CREDIT_COSTS } from '../../billing/catalogue';
 import { CreditsExhaustedException } from '../../billing/credits.service';
-import { QuotaExceededException } from '../../entitlements/entitlements.service';
+import { placementRefusal, QuotaExceededException } from '../../entitlements/entitlements.service';
 import { AiHttpException } from '../ai-http';
 import { AiError } from '../ai.errors';
 import { uuid, World } from './__fixtures__/world';
@@ -34,9 +34,9 @@ type PlanLimits = { aiDailyAttempts: number; aiMonthlyCostCapCents: number };
 const FREE: PlanLimits = { aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 };
 const PREMIUM: PlanLimits = { aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 };
 
-function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown } = {}) {
+function make(opts: { placementLimit?: number | null; placementTotal?: number | null; others?: number; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown; stored?: unknown } = {}) {
   const order: string[] = [];
-  const design = { id: designId, roomId, version: opts.design?.version ?? 3, scene };
+  const design = { id: designId, roomId, version: opts.design?.version ?? 3, scene: opts.stored ?? scene };
   const designs = {
     owned: vi.fn(async () => { order.push('owned'); return design; }),
     roomDocument: vi.fn(async () => opts.room ?? world.room),
@@ -47,6 +47,15 @@ function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInL
   const entitlements = {
     aiProposalReceipt: vi.fn(async (_userId: string, _identity: unknown) => { order.push('receipt'); return opts.receipt?.() ?? receipts[0] ?? null; }),
     assertUser: vi.fn(async (_u: string, action: string) => { order.push(`assert:${action}`); }),
+    // S6 §4.5: the per-room and total limits and the other designs' placements (the real grandfather rule is applied on them).
+    placementHeadroom: vi.fn(async (_u: string, _designId: string) => {
+      order.push('assert:design.place');
+      return { perRoom: opts.placementLimit === undefined ? 15 : opts.placementLimit, total: opts.placementTotal ?? null, others: opts.others ?? 0 };
+    }),
+    assertPlacements: vi.fn(async (_u: string, _designId: string, counts: { before: number; after: number }) => {
+      const refusal = placementRefusal({ perRoom: opts.placementLimit === undefined ? 15 : opts.placementLimit, total: opts.placementTotal ?? null, others: opts.others ?? 0 }, counts.before, counts.after);
+      if (refusal) throw refusal;
+    }),
     // The in-lease check on the in-lease forUser result (mirrors the real one).
     assertAiPropose: vi.fn((ent: { credits: { total: number } }, charge: { job: 'room_design' | 'product_suggestion'; mode: 'fast' | 'auto' }) => {
       order.push('assert:ai.propose');
@@ -156,6 +165,7 @@ describe('AiProposeService.propose', () => {
     expect(again.leases.acquire).not.toHaveBeenCalled();
     expect(again.entitlements.consumeAiProposal).not.toHaveBeenCalled();
     expect(again.entitlements.assertUser).not.toHaveBeenCalled();
+    expect(again.entitlements.placementHeadroom).not.toHaveBeenCalled();
   });
 
   it('S1: a receipt stored before slots[].target (no target key) still replays; a stored target is returned as is', async () => {
@@ -305,6 +315,41 @@ describe('AiProposeService.propose', () => {
       await h.service.propose('u1', designId, dto());
       expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ maxNewItems: expected }));
     }
+  });
+
+  it('S6 §4.5: the remaining TOTAL placements bound the new items too, and a user at the total is refused before any model work', async () => {
+    const h = make({ placementLimit: 10, placementTotal: 30, others: 26 });
+    await h.service.propose('u1', designId, dto());
+    expect(h.entitlements.placementHeadroom).toHaveBeenCalledWith('u1', designId);
+    expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ maxNewItems: 4 }));
+    const full = make({ placementLimit: 10, placementTotal: 30, others: 30 });
+    const error = await full.service.propose('u1', designId, dto()).catch((e: unknown) => e);
+    expect((error as QuotaExceededException).getResponse()).toMatchObject({ code: 'QUOTA_EXCEEDED', action: 'design.place', used: 31, limit: 30, scope: 'total' });
+    expect(full.leases.acquire).not.toHaveBeenCalled();
+    expect(full.pipeline.run).not.toHaveBeenCalled();
+  });
+
+  it('S6 §4.5: a grandfathered design (15 stored on a limit of 10) with 3 items removed in the editor may get 3 back, never more', async () => {
+    const at = (i: number) => ({ id: `g${i}`, productId: uuid(9), variantId: null, assetVersion: 1, position: { x: 0.5 + (i % 5) * 0.6, y: 0, z: 0.5 + Math.floor(i / 5) * 0.6 }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const });
+    const stored = { ...scene, items: Array.from({ length: 15 }, (_, i) => at(i)) };
+    const h = make({ placementLimit: 10, stored });
+    await h.service.propose('u1', designId, dto({ scene: { ...stored, items: stored.items.slice(0, 12) } }));
+    expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ maxNewItems: 3 }));
+    // Unchanged (15 of 15): nothing may be added, so a full-room proposal is refused before any model work.
+    const full = make({ placementLimit: 10, stored });
+    await expect(full.service.propose('u1', designId, dto({ scene: stored }))).rejects.toMatchObject({ response: { code: 'QUOTA_EXCEEDED', scope: 'perRoom', used: 16 } });
+    expect(full.pipeline.run).not.toHaveBeenCalled();
+  });
+
+  it('S6 §4.5: the final check counts the proposed scene against the stored one (grandfathered), with a fresh read', async () => {
+    const h = make({ placementLimit: 10 });
+    let finalChecks: ((s: unknown) => Promise<void>) | undefined;
+    h.pipeline.run.mockImplementation(async (input: PipelineInput) => { finalChecks = input.finalChecks as never; return core(); });
+    await h.service.propose('u1', designId, dto());
+    const grown = { ...scene, items: Array.from({ length: 11 }, (_, i) => ({ id: `i${i}`, productId: uuid(9), variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const })) };
+    await expect(finalChecks!(grown)).rejects.toBeInstanceOf(QuotaExceededException);
+    expect(h.entitlements.assertPlacements).toHaveBeenLastCalledWith('u1', designId, { before: 0, after: 11 });
+    await expect(finalChecks!({ ...grown, items: grown.items.slice(0, 10) })).resolves.toBeUndefined();
   });
 
   it('AI-15: the locale (default tr) and the live catalogue categories reach the pipeline; en is its own hash', async () => {
@@ -553,16 +598,12 @@ describe('normaliseBrief', () => {
 describe('chat rearrangement at the placement quota', () => {
   const filled = { ...scene, items: [{ id: 'existing-item', productId: uuid(9), variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const }] };
   function atQuota() {
-    const h = make({ placementLimit: 1 });
-    h.entitlements.assertUser.mockImplementation(async (_user: string, action: string, total?: number) => {
-      if (action === 'design.place' && (total ?? 0) > 1) throw new QuotaExceededException('design.place', { used: total ?? 0, limit: 1 });
-    });
-    return h;
+    return make({ placementLimit: 1 });
   }
   it('allows zero-pin consented rearrangement when the existing design exactly fills the quota', async () => {
     const h = atQuota();
     await h.service.propose('u1', designId, dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: filled }));
-    expect(h.entitlements.assertUser).toHaveBeenCalledWith('u1', 'design.place', 1);
+    expect(h.entitlements.placementHeadroom).toHaveBeenCalledWith('u1', designId);
     expect(h.pipeline.run).toHaveBeenCalledOnce();
     expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'PLACE_ONLY', allowMoveManual: true, pinned: [] }));
   });

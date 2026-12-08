@@ -22,7 +22,7 @@ describe('CV2-09a2 depth-1 recess engine, gate on', () => {
     const { createRecessWorld } = await import('./helpers/recess-fixture');
     t = await createTestApp();
     // R-02 saves 13 items as a free user: pin the free plan's per-room placements to 50 (the former CI value), restored after.
-    restorePlan = await pinPlanLimits(t, 'user_free', { placementQuota: 50 });
+    restorePlan = await pinPlanLimits(t, 'user_free', { placementQuota: 50, placementTotalQuota: null });
     w = await createRecessWorld(t, 'cv2-09a2-on');
   });
 

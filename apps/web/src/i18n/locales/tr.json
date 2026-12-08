@@ -7839,23 +7839,11 @@
   },
   "vendorPlan": {
     "title": "Plan ve Kota",
-    "subtitle": "Ödemesiz planları karşılaştırın ve kullanım limitlerini izleyin.",
-    "change": "Planı değiştir",
-    "ownerOnly": "Planı yalnızca hesap sahibi değiştirebilir.",
+    "subtitle": "Planın, kullanım limitlerin ve tarama kredilerin.",
     "plan": "Plan",
     "currentPlan": "Mevcut plan",
     "active": "Aktif plan",
-    "select": "Bu planı seç",
     "unlimited": "Sınırsız",
-    "free": "Ücretsiz",
-    "period_NONE": "süresiz",
-    "period_MONTHLY": "ay",
-    "period_ANNUAL": "yıl",
-    "summary": "{{products}} ürün · {{models}} model",
-    "ai_one": "{{value}} AI açıklaması",
-    "ai_other": "{{value}} AI açıklaması",
-    "visualSearch": "{{value}} visual search",
-    "noCard": "Kart bilgisi gerekmez",
     "usage": "Kota kullanımı",
     "usageNote": "AI açıklaması, 3D model ve visual search sayaçları her ay başında sıfırlanır; ürün sayısı yayındaki ürünlerinizi gösterir.",
     "quota": {
@@ -7871,7 +7859,6 @@
     "period": "Kota dönemi",
     "periodBody_one": "{{count}} gün sonra, {{date}} tarihinde yenilenir.",
     "periodBody_other": "{{count}} gün sonra, {{date}} tarihinde yenilenir.",
-    "explore": "Üst planları incele",
     "toSettings": "Ekip ve bildirim ayarlarına git",
     "errors": {
       "PLAN_UNKNOWN": "Bu plan bulunamadı.",
@@ -7891,6 +7878,27 @@
       "toHome": "Genel bakışa dön",
       "subtitle": "Başvurunun durumu ve listeleme koşulları.",
       "bannerApproved": "Hesabın onaylandı. Ürün yayınlama, listeleme koşulları netleştiğinde açılacak."
+    },
+    "contact": "Plan değişikliği için bizimle iletişime geç. Ücretli satıcı planlarını şimdilik Renoda ekibi tanımlıyor; ödeme henüz açık değil.",
+    "contactAction": "Bizimle iletişime geç",
+    "tierNames": {
+      "vendor_pro": "Satıcı Pro",
+      "vendor_business": "Satıcı Business"
+    },
+    "perMonth": "{{price}} / ay",
+    "perYear": "{{price}} / yıl",
+    "listings_one": "{{value}} ürün listeleme",
+    "listings_other": "{{value}} ürün listeleme",
+    "listingsUnlimited": "Sınırsız ürün listeleme",
+    "scan": {
+      "title": "Tarama kredileri",
+      "balance_one": "{{value}} kredi",
+      "balance_other": "{{value}} kredi",
+      "monthly": "Ayda {{value}} tarama kredisi",
+      "carry": "Kullanılmayan krediler 3 ay birikir; en eski kredi önce harcanır.",
+      "carryShort": "Kullanılmayan krediler 3 ay birikir",
+      "cost": "1 ürün taraması 10 kredi. Hazır 3D model yüklemek ücretsiz.",
+      "nextExpiry": "{{value}} kredi {{date}} tarihine kadar kullanılabilir."
     }
   },
   "vendorTeam": {

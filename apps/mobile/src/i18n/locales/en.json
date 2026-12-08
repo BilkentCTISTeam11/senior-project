@@ -1932,7 +1932,9 @@
       "plan": "Plan",
       "noLocations": "No store location added yet.",
       "locationActive": "Active on map",
-      "locationMissing": "Location missing"
+      "locationMissing": "Location missing",
+      "scanCredits": "Scan credits",
+      "scanCreditsValue": "{{balance}} credits ({{monthly}} a month)"
     },
     "nextSteps": {
       "title": "Next steps",

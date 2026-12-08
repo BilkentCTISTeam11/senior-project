@@ -1,8 +1,8 @@
-import { effectiveRoom, itemDims, layoutUnreachableOpenings, withSnappedLayer } from '@keyif/scene-engine';
+import { countedPlacements, effectiveRoom, itemDims, layoutUnreachableOpenings, withSnappedLayer } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DEFAULT_AI_MODE } from '../../billing/catalogue';
-import { type AiProposalCharge, EntitlementsService } from '../../entitlements/entitlements.service';
+import { type AiProposalCharge, EntitlementsService, placementRefusal, placementsLeft } from '../../entitlements/entitlements.service';
 import { InteractionType, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AppConfigService } from '../../config/app-config.service';
@@ -135,10 +135,18 @@ export class AiProposeService {
     this.entitlements.assertAiPropose(ent, charge);
     // Rearranging existing items adds no placements; a full design can still be rearranged.
     const rearrangeOnly = dto.mode === 'PLACE_ONLY' && allowMoveManual && pinnedIds.length === 0;
-    await this.entitlements.assertUser(userId, 'design.place', working.items.length + (rearrangeOnly ? 0 : 1));
-    const limit = ent.placementsPerDesign.limit;
+    // S6 §4.5: placements counted as a save counts them (`countedPlacements`), per room and in total, grandfathered against the
+    // stored design (a design above a lowered limit can be rearranged, not grown).
+    const placedBefore = countedPlacements(stored, effectiveRoom(storedRoom, stored));
+    const placedNow = countedPlacements(working, room);
+    const headroom = await this.entitlements.placementHeadroom(userId, designId);
+    const assertPlacements = (after: number) => {
+      const refusal = placementRefusal(headroom, placedBefore, after);
+      if (refusal) throw refusal;
+    };
+    assertPlacements(placedNow + (rearrangeOnly ? 0 : 1));
     // AI-17: the AI ceiling combined with what the plan still allows; the model is told this number, never the raw plan quota.
-    const planLeft = limit === null ? null : Math.max(0, limit - working.items.length);
+    const planLeft = placementsLeft(headroom, placedBefore, placedNow);
     const maxNewItems = planLeft === null ? AI_MAX_NEW_ITEMS : Math.min(planLeft, AI_MAX_NEW_ITEMS);
 
     if (dto.mode === 'PLACE_ONLY' && pinnedIds.length === 0 && !(allowMoveManual && working.items.length > 0)) {
@@ -169,7 +177,7 @@ export class AiProposeService {
       throw new AiProposalFailedException('BASELINE_BLOCKED', { issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachableOpenings: unreachable.length });
     }
     const pinned = resolvePinned(await this.candidates.pinnedFor(pinnedIds, room), design.roomId, room, priceBand);
-    if (pinned.length > 0) await this.entitlements.assertUser(userId, 'design.place', working.items.length + pinned.length);
+    if (pinned.length > 0) assertPlacements(placedNow + pinned.length);
 
     if (closeSignal?.aborted) throw new AiError('AI_ABORTED');
     const lease = await this.leases.acquire(`user:${userId}`);
@@ -200,7 +208,8 @@ export class AiProposeService {
         curtainLayersEnabled: this.config.get('CURTAIN_LAYERS_ENABLED'),
         finalChecks: async (scene) => {
           await this.designs.assertProductRules(room, scene, stored);
-          await this.entitlements.assertUser(userId, 'design.place', scene.items.length);
+          // Read again: the user's other designs may have grown while the pipeline ran.
+          await this.entitlements.assertPlacements(userId, designId, { before: placedBefore, after: countedPlacements(scene, room) });
         },
       };
       const core = await this.pipeline.run(input);

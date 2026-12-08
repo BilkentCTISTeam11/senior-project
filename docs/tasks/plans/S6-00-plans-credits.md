@@ -170,6 +170,12 @@ price; the router's internal cap stays `chat_tiers`. Anonymous chat is unchanged
 - **Grandfather rule**: a save is refused only when it **increases** the count above the limit
   (`after > limit && after > before`). Existing designs above a new limit stay readable, editable and savable; items
   can be removed or moved, not added. Same for rooms: nothing is deleted, only new rooms are refused.
+- S6-3 as built: the migration fills `designs.placement_count` from `item_count` (an approximation: exempt default spots,
+  matcher items and run modules are not expressible in SQL); `placement-count:backfill --apply` then writes the exact
+  counts (deploy runbook, §5), and every save, duplicate, copy and room geometry write (floor PATCH, merge) keeps it exact
+  (column-only compare-and-set, `version` untouched). A save's `before` is counted from its stored scene, never read from
+  the column. QUOTA_EXCEEDED carries `scope: 'room' | 'perRoom' | 'total'`. Propose (`placementsLeft`) bounds the AI's new items
+  by the per-room and total headroom. A duplicate is checked like a new design (per room and total).
 - `designQuota`: not in the model; set to the plan's room quota (one design per room) and kept as a hidden limit.
 - `buildingQuota`: not in the model; free 0 (unchanged), paid = room quota (buildings are bounded by rooms anyway).
 - `captureEnabled`: true on every plan (unchanged for free).
@@ -255,6 +261,12 @@ S6-3 grandfather rule and inserts public Pro/Studio/Business rows that the old `
 `POST /vendor/plan` would let anyone self-switch to; S6-2/S6-3/S6-5 close both. S6-6 also fixes the web Playwright
 specs that relied on the removed `PLAN_FREE_USER_ROOMS=1` override (`apps/web/e2e/rooms.spec.ts:70-95`,
 `share.spec.ts:154`), with a pin fixture or by filling three rooms.
+
+**Placement counts** (runbook item for the deploy, after `migrate deploy` and the new API is up): run
+`pnpm --filter @keyif/api placement-count:backfill --expect-database <db>` (dry run: how many designs hold a stale
+`placement_count`), then the same with `--apply`. It is idempotent and writes only `placement_count` (compare-and-set on
+the design version; a save meanwhile wins), so a rerun is safe. Until it ran, the total is the migration's `item_count`
+approximation and may refuse growth for users near the limit (saves that do not grow are never refused).
 
 **Rollback** (runbook item for the deploy): the old image's create-only bootstrap would re-create `user_premium_*`
 as public duplicates, so a rollback must not run the old bootstrap. Back-out SQL: rename `user_plus_*` back to

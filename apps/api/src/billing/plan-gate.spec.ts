@@ -81,7 +81,8 @@ describe('S6 §4.9 vendor plan switch', () => {
     const admin = vendorService('vendor_application', vendorPro);
     const inTx = vi.fn(async () => undefined);
     await admin.service.switchVendorPlan('v1', 'vendor_pro_monthly', { by: 'admin', inTx });
-    expect(admin.update).toHaveBeenCalledWith({ where: { id: 'v1' }, data: { planId: 'vendor_pro_monthly' } });
+    // S6-5: the switch restarts the plan month the scan-credit grants count from.
+    expect(admin.update).toHaveBeenCalledWith({ where: { id: 'v1' }, data: { planId: 'vendor_pro_monthly', planStartedAt: expect.any(Date) } });
     expect(inTx).toHaveBeenCalledWith(admin.tx, { from: { id: 'vendor_application', code: 'vendor_application' }, to: { id: 'vendor_pro_monthly', code: 'vendor_pro_monthly' } });
   });
 });

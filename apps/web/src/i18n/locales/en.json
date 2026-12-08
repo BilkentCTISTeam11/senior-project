@@ -7847,23 +7847,11 @@
   },
   "vendorPlan": {
     "title": "Plan and quota",
-    "subtitle": "Compare the plans (no payment needed) and follow your usage limits.",
-    "change": "Change plan",
-    "ownerOnly": "Only the account owner can change the plan.",
+    "subtitle": "Your plan, usage limits and scan credits.",
     "plan": "Plan",
     "currentPlan": "Current plan",
     "active": "Active plan",
-    "select": "Choose this plan",
     "unlimited": "Unlimited",
-    "free": "Free",
-    "period_NONE": "forever",
-    "period_MONTHLY": "month",
-    "period_ANNUAL": "year",
-    "summary": "{{products}} products · {{models}} models",
-    "ai_one": "{{value}} AI description",
-    "ai_other": "{{value}} AI descriptions",
-    "visualSearch": "{{value}} visual searches",
-    "noCard": "No card details needed",
     "usage": "Quota usage",
     "usageNote": "AI descriptions, 3D models and visual searches reset at the start of each month; products shows your published listings.",
     "quota": {
@@ -7879,7 +7867,6 @@
     "period": "Quota period",
     "periodBody_one": "Renews in {{count}} day, on {{date}}.",
     "periodBody_other": "Renews in {{count}} days, on {{date}}.",
-    "explore": "See higher plans",
     "toSettings": "Go to team and notification settings",
     "errors": {
       "PLAN_UNKNOWN": "That plan does not exist.",
@@ -7899,6 +7886,27 @@
       "toHome": "Back to overview",
       "subtitle": "Your application and the listing terms.",
       "bannerApproved": "Your account is approved. Publishing products opens once the listing terms are settled."
+    },
+    "contact": "Contact us to change your plan. Paid vendor plans are set up by the Renoda team for now; payments are not open yet.",
+    "contactAction": "Contact us",
+    "tierNames": {
+      "vendor_pro": "Vendor Pro",
+      "vendor_business": "Vendor Business"
+    },
+    "perMonth": "{{price}} / month",
+    "perYear": "{{price}} / year",
+    "listings_one": "{{value}} product listing",
+    "listings_other": "{{value}} product listings",
+    "listingsUnlimited": "Unlimited product listings",
+    "scan": {
+      "title": "Scan credits",
+      "balance_one": "{{value}} credit",
+      "balance_other": "{{value}} credits",
+      "monthly": "{{value}} scan credits a month",
+      "carry": "Unused credits accumulate for up to 3 months; the oldest credits are spent first.",
+      "carryShort": "Unused credits accumulate for 3 months",
+      "cost": "One product scan costs 10 credits. Uploading a ready 3D model is free.",
+      "nextExpiry": "{{value}} credits are usable until {{date}}."
     }
   },
   "vendorTeam": {

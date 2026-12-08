@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FeatureNotInPlanException, QuotaExceededException } from './entitlements.service';
+import { FeatureNotInPlanException, placementRefusal, placementsLeft, QuotaExceededException } from './entitlements.service';
 import { context, fixture, month, room } from './__fixtures__/credit-db';
 
 describe('S6 credits: entitlements, proposals and plan switches', () => {
@@ -227,44 +227,104 @@ describe('AI room draft entitlement (AI-05)', () => {
   });
 });
 
-describe('room quota counts homes (P3-quota)', () => {
+describe('room quota counts every room (S6 §4.5)', () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-29T12:00:00Z')); });
   afterEach(() => vi.useRealTimers());
 
-  it('reports the home-based count as rooms.used and counts it with one SQL over homes, rooms without a space and live non-template rooms', async () => {
-    const f = fixture({ roomUnits: 4 });
+  it('reports the live non-template rooms of the user as rooms.used (no home or building collapsing)', async () => {
+    const f = fixture({ rooms: 4 });
     expect((await f.service.forUser('u1')).rooms).toEqual({ used: 4, limit: 1 });
-    const sql = (f.roomUnits.mock.calls[0]![0] as unknown as string[]).join('?');
-    // P3-8a §8: a building counts as one unit, a home outside any building as one, a legacy home-less room as one.
-    expect(sql).toContain('count(DISTINCT COALESCE(bu.building_id, s.home_id, r.id))');
-    expect(sql).toContain('LEFT JOIN home_spaces s ON s.room_id = r.id');
-    expect(sql).toContain('LEFT JOIN building_units bu ON bu.home_id = s.home_id');
-    expect(sql).toContain('r.deleted_at IS NULL');
-    expect(sql).toContain('r.is_template = false');
-    expect(f.roomUnits.mock.calls[0]!.slice(1)).toEqual(['u1']);
+    expect(f.rooms).toHaveBeenCalledWith({ where: { userId: 'u1', deletedAt: null, isTemplate: false } });
   });
 
   it('assertRoomCreate locks the user inside the given transaction (no nested transaction), then counts, then passes below the limit', async () => {
-    const f = fixture({ roomUnits: 0 });
+    const f = fixture({ rooms: 0 });
     await expect(f.service.assertRoomCreate('u1', f.tx as never)).resolves.toBeUndefined();
     expect(f.db.$transaction).not.toHaveBeenCalled();
     expect(f.order).toEqual(['lock', 'count']);
     expect((f.lock.mock.calls[0]![0] as unknown as string[]).join('?')).toContain('FOR NO KEY UPDATE');
   });
 
-  it('assertRoomCreate throws the QUOTA_EXCEEDED of assertUser(room.create) at the limit, with used = units + 1', async () => {
-    const f = fixture({ roomUnits: 1 });
+  it('assertRoomCreate throws the QUOTA_EXCEEDED (scope room) of assertUser(room.create) at the limit, with used = rooms + 1', async () => {
+    const f = fixture({ rooms: 1 });
     const error = await f.service.assertRoomCreate('u1', f.tx as never).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(QuotaExceededException);
-    expect((error as QuotaExceededException).getResponse()).toMatchObject({ code: 'QUOTA_EXCEEDED', action: 'room.create', used: 2, limit: 1 });
+    expect((error as QuotaExceededException).getResponse()).toMatchObject({ code: 'QUOTA_EXCEEDED', action: 'room.create', used: 2, limit: 1, scope: 'room' });
     const advisory = await f.service.assertUser('u1', 'room.create').catch((e: unknown) => e);
     expect((advisory as QuotaExceededException).getResponse()).toEqual((error as QuotaExceededException).getResponse());
   });
 
+  it('assertRoomCreate checks used + n for n rooms added', async () => {
+    const f = fixture({ rooms: 0 });
+    f.subs()[0]!.plan.roomQuota = 3 as never;
+    await expect(f.service.assertRoomCreate('u1', f.tx as never, 3)).resolves.toBeUndefined();
+    const error = await f.service.assertRoomCreate('u1', f.tx as never, 4).catch((e: unknown) => e);
+    expect((error as QuotaExceededException).getResponse()).toMatchObject({ used: 4, limit: 3, scope: 'room' });
+  });
+
   it('assertRoomCreate with an unlimited plan never refuses', async () => {
-    const f = fixture({ roomUnits: 500 });
+    const f = fixture({ rooms: 500 });
     f.subs()[0]!.plan.roomQuota = null as never;
     await expect(f.service.assertRoomCreate('u1', f.tx as never)).resolves.toBeUndefined();
+  });
+});
+
+describe('placements per room and in total, grandfathered (S6 §4.5)', () => {
+  const h = (perRoom: number | null, total: number | null, others: number) => ({ perRoom, total, others });
+  const body = (e: QuotaExceededException | null) => e?.getResponse();
+
+  it('placementRefusal: refuses only growth above a limit, per room first, then in total, with the count after the write', () => {
+    expect(placementRefusal(h(10, 30, 0), 0, 10)).toBeNull();
+    expect(body(placementRefusal(h(10, 30, 0), 0, 11))).toMatchObject({ code: 'QUOTA_EXCEEDED', action: 'design.place', used: 11, limit: 10, scope: 'perRoom' });
+    expect(placementRefusal(h(10, 30, 20), 5, 10)).toBeNull();
+    expect(body(placementRefusal(h(10, 30, 21), 5, 10))).toMatchObject({ used: 31, limit: 30, scope: 'total' });
+    expect(body(placementRefusal(h(10, 30, 25), 9, 11))).toMatchObject({ scope: 'perRoom' });
+    expect(placementRefusal(h(null, null, 1e6), 0, 1e4)).toBeNull();
+  });
+
+  it('placementRefusal grandfathers: an over-limit design saves while it does not grow (same, fewer, moved), never when it grows', () => {
+    // 15 items on a per-room limit of 10 and 40 in total on a limit of 30: unchanged and shrinking saves pass.
+    expect(placementRefusal(h(10, 30, 25), 15, 15)).toBeNull();
+    expect(placementRefusal(h(10, 30, 25), 15, 12)).toBeNull();
+    expect(body(placementRefusal(h(10, 30, 25), 15, 16))).toMatchObject({ used: 16, limit: 10, scope: 'perRoom' });
+    // Under the per-room limit but the user's total is over (a downgrade): adding is refused, removing passes.
+    expect(body(placementRefusal(h(10, 30, 40), 3, 4))).toMatchObject({ used: 44, limit: 30, scope: 'total' });
+    expect(placementRefusal(h(10, 30, 40), 3, 2)).toBeNull();
+  });
+
+  it('placementsLeft is the inverse of placementRefusal (grandfathered limits, never negative, null when unlimited)', () => {
+    expect(placementsLeft(h(10, 30, 0), 0, 4)).toBe(6);
+    expect(placementsLeft(h(10, 30, 25), 0, 4)).toBe(1);
+    expect(placementsLeft(h(10, 30, 40), 3, 3)).toBe(0);
+    expect(placementsLeft(h(10, 30, 0), 15, 12)).toBe(3); // back up to the stored 15, not beyond
+    expect(placementsLeft(h(null, 30, 10), 0, 0)).toBe(20);
+    expect(placementsLeft(h(null, null, 10), 0, 0)).toBeNull();
+    for (const [hh, before, current] of [[h(10, 30, 7), 2, 5], [h(10, 30, 40), 12, 8], [h(50, 1000, 990), 0, 3]] as const) {
+      const left = placementsLeft(hh, before, current)!;
+      expect(placementRefusal(hh, before, current + left)).toBeNull();
+      expect(placementRefusal(hh, before, current + left + 1)).not.toBeNull();
+    }
+  });
+
+  it('assertPlacements reads nothing for a write that does not grow and sums the OTHER live designs for one that does', async () => {
+    const f = fixture({ placements: 25 });
+    await expect(f.service.assertPlacements('u1', 'd1', { before: 40, after: 40 })).resolves.toBeNull();
+    expect(f.placements).not.toHaveBeenCalled();
+    await expect(f.service.assertPlacements('u1', 'd1', { before: 3, after: 5 })).resolves.toEqual({ perRoom: 15, total: 30, others: 25 });
+    const sql = (f.placements.mock.calls[0]![0] as unknown as string[]).join('?');
+    expect(sql).toContain('SUM(d.placement_count)');
+    expect(sql).toContain('d.deleted_at IS NULL');
+    expect(sql).toContain('h.deleted_at IS NULL');
+    expect(sql).toContain('d.id <>');
+    expect(f.placements.mock.calls[0]!.slice(1)).toEqual(['u1', 'd1', 'd1']);
+    const error = await f.service.assertPlacements('u1', 'd1', { before: 3, after: 6 }).catch((e: unknown) => e);
+    expect((error as QuotaExceededException).getResponse()).toMatchObject({ used: 31, limit: 30, scope: 'total' });
+  });
+
+  it('placementsTotal.used is the SUM over all live designs (no design excluded)', async () => {
+    const f = fixture({ placements: 17 });
+    expect((await f.service.forUser('u1')).placementsTotal).toEqual({ used: 17, limit: 30 });
+    expect(f.placements.mock.calls[0]!.slice(1)).toEqual(['u1', null, null]);
   });
 });
 

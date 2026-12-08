@@ -5,6 +5,8 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { VendorRole } from '../common/decorators/vendor-role.decorator';
 import { EntitlementsService } from '../entitlements/entitlements.service';
+import { VENDOR_APPLICATION_PLAN } from '../bootstrap/plans';
+import { VendorScanCreditsService } from '../billing/vendor-scan-credits.service';
 import { Role, type VendorMemberRole } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
@@ -29,6 +31,7 @@ export class VendorMeController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
+    private readonly scanCredits: VendorScanCreditsService,
   ) {}
 
   @Get()
@@ -42,6 +45,8 @@ export class VendorMeController {
       }),
       this.entitlements.forVendor(vendorId),
     ]);
+    // S6-5: the scan-credit balance (null for an applicant and for a vendor that is not APPROVED).
+    const scan = entitlements.planHidden || entitlements.plan.code === VENDOR_APPLICATION_PLAN ? null : await this.scanCredits.balance(vendorId);
     return {
       id: vendor.id,
       companyName: vendor.companyName,
@@ -58,6 +63,7 @@ export class VendorMeController {
         plan: { name: entitlements.plan.name, code: entitlements.plan.code },
         planHidden: entitlements.planHidden,
         activeListings: { used: entitlements.activeListings.used, limit: entitlements.activeListings.limit },
+        scanCredits: scan && { balance: scan.balance, monthly: scan.monthly },
       },
     };
   }

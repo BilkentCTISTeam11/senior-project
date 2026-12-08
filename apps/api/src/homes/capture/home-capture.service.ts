@@ -93,8 +93,8 @@ export class HomeCaptureService {
 
   /**
    * An ARKit corner-tap outline (garden or terrace) as an OUTDOOR space of a live home, in one transaction: the home lock (owner only; unknown,
-   * foreign or hidden home 404 HOME_NOT_FOUND), the room (`Room.source` ARKIT, through `RoomsService.createOutlineInTx`: no consent, no
-   * entitlement, and no unit of the room quota because it joins a live home) and its space. A GARDEN that overlaps the house outline (the union of the
+   * foreign or hidden home 404 HOME_NOT_FOUND), the room (`Room.source` ARKIT, through `RoomsService.createOutlineInTx`: no consent and no
+   * capture entitlement, but one room of the room quota, S6 §4.5) and its space. A GARDEN that overlaps the house outline (the union of the
    * indoor rooms of the GROUND level, i.e. the lowest level of the home, inner faces) by more than `OUTLINE_OVERLAP_TOLERANCE` m2 is refused 400 GARDEN_OVERLAPS_HOUSE and nothing is written.
    * A garden lies at the ground: it is stored on the lowest level (the requested `levelId` only has to be a level of the home) and its elevation is the ground (the lowest level minus the exterior's `ground.floorAboveGround`) relative to its level.
    * Not idempotent by a key (the capture step is native and not built yet): a replay writes another outline.
@@ -198,15 +198,13 @@ export class HomeCaptureService {
 
   private async writeRoom(tx: Tx, userId: string, dto: CaptureHomeRoomDto, summaryGate: string | null | undefined): Promise<CaptureHomeRoomView> {
     let homeId: string;
-    // P3-quota §2: a room joining a home that already has a live room uses no unit of the room quota (the home is the
-    // unit); a new home, or a locked home with no live room, pays one. Lock order: the home lock, then the user lock.
-    let intoLiveHome = false;
+    // S6 §4.5: every captured room is one room of the room quota, a room joining a live home too (`createCaptureInTx` checks it under
+    // the user lock). Lock order: the home lock, then the user lock.
     if (dto.homeId) {
       homeId = dto.homeId;
       await this.lockHome(tx, userId, homeId);
       const live = await tx.homeSpace.count({ where: { homeId, ...LIVE_SPACE } });
       if (live >= HOME_LIMITS.rooms) throw limit('rooms', HOME_LIMITS.rooms);
-      intoLiveHome = live > 0;
     } else {
       homeId = (await tx.home.create({ data: { userId, name: dto.homeName ?? null } })).id;
     }
@@ -215,7 +213,7 @@ export class HomeCaptureService {
     const levelId = matchLevel(level.levels, dto.levelElevation)!.id;
     if (level.created) await writeOrder(tx, level.levels, rankByElevation(level.levels));
     // Consent, quota and geometry; the room's space is ours to create (withHome: false).
-    const { room, originShift } = await this.rooms.createCaptureInTx(tx, userId, dto, { withHome: false, intoLiveHome, summaryGate });
+    const { room, originShift } = await this.rooms.createCaptureInTx(tx, userId, dto, { withHome: false, summaryGate });
     const placed = dto.placed !== false;
     // `placed: false` is stored at the home origin on its level (§5.2) until a layout places it.
     const p = placed ? capturePlacement({ x: dto.x!, z: dto.z!, rotationY: dto.rotationY! }, originShift) : { x: 0, z: 0, rotationY: 0 };

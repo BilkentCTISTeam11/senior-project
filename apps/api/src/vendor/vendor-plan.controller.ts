@@ -6,12 +6,14 @@ import { PlanAudience, Role } from '../generated/prisma/client';
 import { VENDOR_APPLICATION_PLAN } from '../bootstrap/plans';
 import { isPanelDemoVendorSlug } from '../common/demo-vendors';
 import { PrismaService } from '../prisma/prisma.service';
+import { VendorScanCreditsService } from '../billing/vendor-scan-credits.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { monthWindow, quotaUsage } from './quota-usage';
 
 /**
- * V27 Plan ve Kota [FR-SUB-01, FR-SUB-02, FR-SUB-03]: the plans a vendor can pick from and how much of the
- * current plan has been used. Switching plans stays on `POST vendor/me/plan`.
+ * V27 Plan ve Kota [FR-SUB-01, FR-SUB-02, FR-SUB-03]: the vendor plans, the current plan and how much of it has been used.
+ * S6-5 (§4.7): the only place a vendor sees vendor prices (USD; `GET /plans` never lists vendor rows) and its scan-credit
+ * balance. Paid plans are assigned by an admin while payments are off (`POST /admin/vendors/:id/plan`).
  */
 @ApiTags('vendor')
 @ApiBearerAuth()
@@ -19,7 +21,10 @@ import { monthWindow, quotaUsage } from './quota-usage';
 @VendorScoped({ access: 'any' })
 @Controller('vendor/plan')
 export class VendorPlanController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly scanCredits: VendorScanCreditsService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Vendor plans, the current plan and this month\'s quota usage' })
@@ -34,7 +39,7 @@ export class VendorPlanController {
     const application = vendor.plan.code === VENDOR_APPLICATION_PLAN;
     // S4-01 §2: the panel demo store sees no plan name and no price either (no cards; the usage lines stay).
     const planHidden = isPanelDemoVendorSlug(vendor.slug);
-    const [plans, usage] = await Promise.all([
+    const [plans, usage, scan] = await Promise.all([
       application || planHidden
         ? Promise.resolve([])
         : this.prisma.planDefinition.findMany({
@@ -42,6 +47,7 @@ export class VendorPlanController {
             orderBy: { sortOrder: 'asc' },
           }),
       quotaUsage(this.prisma, vendorId, vendor.plan),
+      application || planHidden ? Promise.resolve(null) : this.scanCredits.balance(vendorId),
     ]);
     return {
       currentPlanId: vendor.planId,
@@ -51,6 +57,12 @@ export class VendorPlanController {
       vendorStatus: vendor.status,
       period: { start, end },
       usage,
+      /** S6-5: scan credits (null for an applicant or a vendor that is not APPROVED). Unused credits stay spendable for 3 months. */
+      scanCredits: scan && {
+        balance: scan.balance,
+        monthly: scan.monthly,
+        nextExpiry: scan.nextExpiry && { at: scan.nextExpiry.at.toISOString(), amount: scan.nextExpiry.amount },
+      },
       plans: plans.map((p) => ({
         id: p.id,
         code: p.code,
@@ -58,6 +70,8 @@ export class VendorPlanController {
         period: p.period,
         price: Number(p.price),
         currency: p.currency,
+        priceUsdCents: p.priceUsdCents,
+        scanCreditsMonthly: p.scanCreditsMonthly,
         listingQuota: p.listingQuota,
         modelQuota: p.modelQuota,
         aiAllowance: p.aiEnabled ? p.aiAllowance : 0,

@@ -5,6 +5,7 @@ import { isPanelDemoVendorSlug } from '../common/demo-vendors';
 import { type AiMode, type CreditJob } from '../billing/catalogue';
 import { type CreditBalance, CreditsService, type RefundQuote, type ResolvedPlan } from '../billing/credits.service';
 import { assertSelfServePlan } from '../billing/plan-gate';
+import { ensureVendorScanGrants } from '../billing/vendor-scan-credits.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { utcMonth, withUserLock } from './user-lock';
 
@@ -12,7 +13,20 @@ export { utcMonth } from './user-lock';
 
 /** Every plan-gated action funnels through here (FR-SUB-14: enforced server-side at the point of action). */
 export type UserAction =
-  'room.create' | 'design.create' | 'design.place' | 'capture' | 'ai.room.draft' | 'building.create';
+  'room.create' | 'design.create' | 'capture' | 'ai.room.draft' | 'building.create';
+
+/** S6 §4.5: which limit a QUOTA_EXCEEDED is about, so a client can word it (rooms, placements in one room, placements in all). */
+export type QuotaScope = 'room' | 'perRoom' | 'total';
+
+/**
+ * S6 §4.5: the placement limits of one design write: the plan's per-room and total limits and `others`, the SUM of
+ * `designs.placement_count` over the user's other live designs.
+ */
+export interface PlacementHeadroom {
+  perRoom: number | null;
+  total: number | null;
+  others: number;
+}
 export type VendorAction = 'listing.activate';
 
 export interface AiProposalContext {
@@ -42,7 +56,7 @@ export interface UserEntitlements {
   rooms: QuotaLine;
   designs: QuotaLine;
   placementsPerDesign: QuotaLine;
-  /** S6 §4.5: placements across all of the user's designs. Only the limit for now (`used` is counted from S6-3 on). */
+  /** S6 §4.5: placements across all of the user's live designs (SUM of `designs.placement_count`). */
   placementsTotal: QuotaLine;
   captureEnabled: boolean;
   aiEnabled: boolean;
@@ -92,15 +106,41 @@ export class PlanChangeNotAllowedException extends ForbiddenException {
 }
 
 export class QuotaExceededException extends ForbiddenException {
-  constructor(action: string, line: QuotaLine) {
+  constructor(action: string, line: QuotaLine, scope?: QuotaScope) {
     super({
       code: 'QUOTA_EXCEEDED',
       action,
       used: line.used,
       limit: line.limit,
+      ...(scope ? { scope } : {}),
       message: 'Your current plan does not allow this. Compare plans to continue.',
     });
   }
+}
+
+/**
+ * S6 §4.5 grandfather rule, pure: a design write is refused only when it increases a count above its limit (`after > limit &&
+ * after > before`), first per room, then in total (`used` is the count after the write in that scope). `before` is the counted
+ * placements of the design as stored (0 for a new design), `after` what the write leaves. A design above a lowered limit stays
+ * savable while it does not grow.
+ */
+export function placementRefusal(h: PlacementHeadroom, before: number, after: number): QuotaExceededException | null {
+  if (after <= before) return null;
+  if (h.perRoom !== null && after > h.perRoom) return new QuotaExceededException('design.place', { used: after, limit: h.perRoom }, 'perRoom');
+  const total = h.others + after;
+  if (h.total !== null && total > h.total) return new QuotaExceededException('design.place', { used: total, limit: h.total }, 'total');
+  return null;
+}
+
+/**
+ * How many placements may still be added to a design that holds `current` and was stored with `before` (null = unlimited; never
+ * negative). The inverse of `placementRefusal`: each limit is lifted to `before` (grandfathered), so `current + left` is never refused.
+ */
+export function placementsLeft(h: PlacementHeadroom, before: number, current: number): number | null {
+  const perRoom = h.perRoom === null ? null : Math.max(h.perRoom, before) - current;
+  const total = h.total === null ? null : Math.max(h.total - h.others, before) - current;
+  const left = perRoom === null ? total : total === null ? perRoom : Math.min(perRoom, total);
+  return left === null ? null : Math.max(0, left);
 }
 
 export class FeatureNotInPlanException extends ForbiddenException {
@@ -144,9 +184,10 @@ export class EntitlementsService {
     db: Prisma.TransactionClient,
   ): Promise<UserEntitlements> {
     const plan = sub.plan;
-    const [rooms, designs, credits] = await Promise.all([
-      this.countRoomUnits(userId, db),
+    const [rooms, designs, placements, credits] = await Promise.all([
+      this.countRooms(userId, db),
       this.countDesignUnits(userId, db),
+      this.sumPlacements(userId, null, db),
       this.credits.balanceFor(userId, sub.customer ? plan.monthlyCredits : null, db),
     ]);
     return {
@@ -154,7 +195,7 @@ export class EntitlementsService {
       rooms: { used: rooms, limit: plan.roomQuota },
       designs: { used: designs, limit: plan.designQuota },
       placementsPerDesign: { used: 0, limit: plan.placementQuota },
-      placementsTotal: { used: 0, limit: plan.placementTotalQuota },
+      placementsTotal: { used: placements, limit: plan.placementTotalQuota },
       captureEnabled: plan.captureEnabled,
       // Vendor and admin accounts can never spend: the AI pre-checks answer FEATURE_NOT_IN_PLAN, not CREDITS_EXHAUSTED.
       aiEnabled: sub.customer && plan.aiEnabled,
@@ -166,20 +207,16 @@ export class EntitlementsService {
     };
   }
 
-  /**
-   * Throws 403 with a machine-readable code when the action is not allowed.
-   * `count` is the number that would exist after the action (e.g. items in the design being saved).
-   */
+  /** Throws 403 with a machine-readable code when the action is not allowed (placements: `assertPlacements`). */
   async assertUser(
     userId: string,
     action: UserAction,
-    count?: number,
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<void> {
     const ent = await this.forUser(userId, db);
     switch (action) {
       case 'room.create':
-        this.check(action, { used: ent.rooms.used + 1, limit: ent.rooms.limit });
+        this.check(action, { used: ent.rooms.used + 1, limit: ent.rooms.limit }, 'room');
         return;
       case 'design.create':
         this.check(action, { used: ent.designs.used + 1, limit: ent.designs.limit });
@@ -190,9 +227,6 @@ export class EntitlementsService {
         this.check(action, { used: (await db.building.count({ where: { userId } })) + 1, limit: sub.plan.buildingQuota });
         return;
       }
-      case 'design.place':
-        this.check(action, { used: count ?? 0, limit: ent.placementsPerDesign.limit });
-        return;
       case 'capture':
         if (!ent.captureEnabled) throw new FeatureNotInPlanException(action);
         return;
@@ -207,17 +241,44 @@ export class EntitlementsService {
   }
 
   /**
-   * P3-quota §3: the room-create quota check inside the caller's transaction. Takes the user lock (held to commit, so two
-   * first-room creates of one user cannot both pass), counts the user's units and throws the same QUOTA_EXCEEDED as
-   * `assertUser('room.create')`. A create that adds a room to a home that already has a live room skips this call.
-   * Lock order across the API: home lock first, then this user lock.
+   * P3-quota §3 + S6 §4.5: the room-create quota check inside the caller's transaction, for `added` new rooms. Takes the user lock
+   * (held to commit, so two creates of one user cannot both pass), counts the user's live rooms (every room counts: a room of a
+   * multi-room home or of a building, an outdoor outline) and throws the same QUOTA_EXCEEDED (`scope: 'room'`) as
+   * `assertUser('room.create')`. Every room-creating path calls it. Lock order across the API: home lock first, then this user lock.
    */
-  async assertRoomCreate(userId: string, tx: Prisma.TransactionClient): Promise<void> {
+  async assertRoomCreate(userId: string, tx: Prisma.TransactionClient, added = 1): Promise<void> {
     await this.withUserLock(userId, tx, async (db) => {
       const sub = await this.activeSubscription(userId, db);
-      const used = await this.countRoomUnits(userId, db);
-      this.check('room.create', { used: used + 1, limit: sub.plan.roomQuota });
+      const used = await this.countRooms(userId, db);
+      this.check('room.create', { used: used + added, limit: sub.plan.roomQuota }, 'room');
     });
+  }
+
+  /**
+   * S6 §4.5: the placement limits for a write of design `designId` (null for a design not stored yet). Not under the user lock: two
+   * concurrent saves may overshoot the total a little (accepted for a storage limit).
+   */
+  async placementHeadroom(userId: string, designId: string | null, db: Prisma.TransactionClient = this.prisma): Promise<PlacementHeadroom> {
+    const [{ plan }, others] = await Promise.all([this.credits.planOf(userId, db), this.sumPlacements(userId, designId, db)]);
+    return { perRoom: plan.placementQuota, total: plan.placementTotalQuota, others };
+  }
+
+  /**
+   * S6 §4.5: the placement check of a design write (save, AI proposal, shared copy, duplicate), grandfathered (`placementRefusal`):
+   * refused only when the write grows a count above its limit; a write that does not grow reads nothing (and returns null). Throws
+   * QUOTA_EXCEEDED with `scope` perRoom or total; returns the headroom it read, so a caller can re-check a changed count against it.
+   */
+  async assertPlacements(
+    userId: string,
+    designId: string | null,
+    counts: { before: number; after: number },
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<PlacementHeadroom | null> {
+    if (counts.after <= counts.before) return null;
+    const headroom = await this.placementHeadroom(userId, designId, db);
+    const refusal = placementRefusal(headroom, counts.before, counts.after);
+    if (refusal) throw refusal;
+    return headroom;
   }
 
   /**
@@ -445,7 +506,10 @@ export class EntitlementsService {
         if (!plan.isPublic) throw new ForbiddenException({ code: 'PLAN_UNKNOWN', message: 'Unknown plan.' });
         assertSelfServePlan(plan);
       }
-      await tx.vendorProfile.update({ where: { id: vendorId }, data: { planId: plan.id } });
+      // S6-5: grant the old plan's missing scan-credit months first (at its rate), then restart the plan month.
+      const switchedAt = new Date();
+      await ensureVendorScanGrants(tx, vendorId, switchedAt);
+      await tx.vendorProfile.update({ where: { id: vendorId }, data: { planId: plan.id, planStartedAt: switchedAt } });
       await options.inTx?.(tx, { from: { id: current.plan.id, code: current.plan.code }, to: { id: plan.id, code: plan.code } });
     });
     return this.forVendor(vendorId);
@@ -453,24 +517,30 @@ export class EntitlementsService {
 
   // ───────────────────────── internals ─────────────────────────
 
-  private check(action: string, line: QuotaLine): void {
+  private check(action: string, line: QuotaLine, scope?: QuotaScope): void {
     if (line.limit !== null && line.used > line.limit)
-      throw new QuotaExceededException(action, line);
+      throw new QuotaExceededException(action, line, scope);
   }
 
   /**
-   * P3-quota §2 + P3-8a §8: `rooms.used` counts units, not rooms: the distinct buildings that hold a home with a live room of
-   * the user (a building counts as one unit), the distinct homes outside any building that hold a live room, plus every
-   * live room without a home space (legacy rows). A soft-deleted home's unit row stays but its rooms are deleted, so it adds
-   * nothing. User-owned rooms are never templates (templates have no owner), the filter is kept for safety. Uses
-   * rooms_user_id_idx, the unique home_spaces.room_id and the primary key of building_units.
+   * S6 §4.5 ("each room of a villa counts as one room"): `rooms.used` is the user's live, non-template rooms, with no building or
+   * home collapsing (an outdoor outline is a room too). User-owned rooms are never templates (templates have no owner), the filter
+   * is kept for safety. Uses rooms_user_id_idx.
    */
-  private async countRoomUnits(userId: string, db: Prisma.TransactionClient): Promise<number> {
+  private async countRooms(userId: string, db: Prisma.TransactionClient): Promise<number> {
+    return db.room.count({ where: { userId, deletedAt: null, isTemplate: false } });
+  }
+
+  /**
+   * S6 §4.5: the SUM of `designs.placement_count` over the user's live designs (standalone and set members), leaving out the designs
+   * of a deleted home (as the design units do) and `exceptId`. Uses designs_user_id_idx.
+   */
+  private async sumPlacements(userId: string, exceptId: string | null, db: Prisma.TransactionClient): Promise<number> {
     const [row] = await db.$queryRaw<{ n: number }[]>`
-      SELECT count(DISTINCT COALESCE(bu.building_id, s.home_id, r.id))::int AS n
-        FROM rooms r LEFT JOIN home_spaces s ON s.room_id = r.id
-                     LEFT JOIN building_units bu ON bu.home_id = s.home_id
-       WHERE r.user_id = ${userId} AND r.deleted_at IS NULL AND r.is_template = false`;
+      SELECT COALESCE(SUM(d.placement_count), 0)::int AS n
+        FROM designs d LEFT JOIN homes h ON h.id = d.home_id
+       WHERE d.user_id = ${userId} AND d.deleted_at IS NULL AND (h.id IS NULL OR h.deleted_at IS NULL)
+         AND (${exceptId}::text IS NULL OR d.id <> ${exceptId})`;
     return row?.n ?? 0;
   }
 

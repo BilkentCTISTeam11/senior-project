@@ -22588,12 +22588,23 @@
           "planHidden": {
             "description": "S4-01: the panel shows no plan name or price (the panel demo store)",
             "type": "boolean"
+          },
+          "scanCredits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VendorScanCreditsSummaryResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "plan",
           "planHidden",
-          "activeListings"
+          "activeListings",
+          "scanCredits"
         ],
         "type": "object"
       },
@@ -22779,6 +22790,21 @@
           "productCount",
           "locations",
           "products"
+        ],
+        "type": "object"
+      },
+      "VendorScanCreditsSummaryResponse": {
+        "properties": {
+          "balance": {
+            "type": "number"
+          },
+          "monthly": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "balance",
+          "monthly"
         ],
         "type": "object"
       },

@@ -49,7 +49,7 @@ describe('design sharing', () => {
   beforeAll(async () => {
     t = await createTestApp();
     // Written against a free plan of one room, one design, 50 placements (the former CI plan env): pinned, restored after.
-    restorePlan = await pinPlanLimits(t, 'user_free', { roomQuota: 1, designQuota: 1, placementQuota: 50 });
+    restorePlan = await pinPlanLimits(t, 'user_free', { roomQuota: 1, designQuota: 1, placementQuota: 50, placementTotalQuota: null });
     a = await makeUser();
     b = await makeUser();
     ownerId = users[0]!;
@@ -462,7 +462,7 @@ describe('design sharing', () => {
       .set(bearer(b.accessToken))
       .expect(403);
     expect(res.body.code).toBe('QUOTA_EXCEEDED');
-    expect(res.body.details).toMatchObject({ action: 'room.create', used: 2, limit: 1 });
+    expect(res.body.details).toMatchObject({ action: 'room.create', used: 2, limit: 1, scope: 'room' });
     expect(await counts(b.email)).toEqual(before);
     expect(
       (await t.prisma.designCopyInvite.findUniqueOrThrow({ where: { id: i.id } })).usedAt,
@@ -528,8 +528,22 @@ describe('design sharing', () => {
       action: 'design.place',
       used: 51,
       limit: 50,
+      scope: 'perRoom',
     });
     expect(await counts(d.email)).toEqual([0, 0]);
+    // S6 §4.5: the copy's placements count toward the recipient's total too (31 under the per-room 50, over a total of 30).
+    await t.prisma.design.update({
+      where: { id: designId },
+      data: { scene: { ...scene, items: Array.from({ length: 31 }, (_, j) => ({ ...scene.items[0]!, id: `many-${j}` })) } as unknown as Prisma.InputJsonValue, itemCount: 31 },
+    });
+    await t.prisma.planDefinition.update({ where: { code: 'user_free' }, data: { placementTotalQuota: 30 } });
+    try {
+      const total = await t.http().post(`${path}/copy-invites/${i.code}/accept`).set(bearer(d.accessToken)).expect(403);
+      expect(total.body.details).toMatchObject({ action: 'design.place', used: 31, limit: 30, scope: 'total' });
+      expect(await counts(d.email)).toEqual([0, 0]);
+    } finally {
+      await t.prisma.planDefinition.update({ where: { code: 'user_free' }, data: { placementTotalQuota: null } });
+    }
     await t.prisma.design.update({
       where: { id: designId },
       data: { scene: row.scene as Prisma.InputJsonValue, itemCount: 1 },

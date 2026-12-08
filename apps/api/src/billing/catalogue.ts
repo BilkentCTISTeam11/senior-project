@@ -63,6 +63,18 @@ export const ADDON = {
 /** Vendors: one product scan costs 10 scan credits; unused scan credits accumulate for up to 3 months. */
 export const VENDOR_SCAN = { creditsPerProductScan: 10, carryMonths: 3 } as const;
 
+/**
+ * S6-5: the work that draws scan credits (owner Q2: only work our own infrastructure does; uploading a ready 3D file is free,
+ * Tier 1 model requests keep `modelQuota`). `image_to_3d` costs the same as a product scan for now: PROVISIONAL until the
+ * owner prices it (the generation endpoint is not in this repo yet). Values are held by a CHECK in the migration.
+ */
+export const VENDOR_SCAN_KINDS = ['product_scan', 'image_to_3d'] as const;
+export type VendorScanKind = (typeof VENDOR_SCAN_KINDS)[number];
+export const VENDOR_SCAN_COSTS: Readonly<Record<VendorScanKind, number>> = {
+  product_scan: VENDOR_SCAN.creditsPerProductScan,
+  image_to_3d: VENDOR_SCAN.creditsPerProductScan,
+};
+
 /** Paid checkout stays off until the owner opens it. */
 export const PAYMENTS_ENABLED_DEFAULT = false;
 
