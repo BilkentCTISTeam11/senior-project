@@ -3,7 +3,7 @@ import { LogOut } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useNavigate } from 'react-router';
 import { AdminBottomNav } from '../admin/components/AdminPage';
-import { RenodaLogo } from '../components/brand/RenodaLogo';
+import { RenodaIcon, RenodaLogo } from '../components/brand/RenodaLogo';
 import { useLogout, useMe } from '../auth/auth.api';
 import { usePrincipal } from '../auth/auth.store';
 import { currentSurface, surfaceUrl } from '../surface/surface';
@@ -42,7 +42,8 @@ export function AdminLayout() {
     <div className="flex min-h-full flex-col bg-ink-50">
       {!embedded && <header className="sticky top-0 z-20 bg-ink-950">
         <div className="mx-auto flex min-h-[72px] w-full max-w-[1920px] items-center gap-[22px] px-4 py-3 md:px-8">
-          <NavLink to="/admin" aria-label={t('app.name')} className="text-white">
+          <NavLink to="/admin" aria-label={t('app.name')} className="flex items-center gap-2 text-white">
+            <RenodaIcon size="lg" tone="current" />
             <RenodaLogo size="lg" />
           </NavLink>
           <span className="rounded-full bg-copper-100 px-3 py-[7px] text-xs font-semibold text-ink-900">

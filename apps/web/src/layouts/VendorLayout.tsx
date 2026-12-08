@@ -2,7 +2,7 @@ import { isEmbedded } from '../embed/host';
 import { LogOut } from 'lucide-react';
 import { Link, NavLink, Outlet, useMatch, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { RenodaLogo } from '../components/brand/RenodaLogo';
+import { RenodaIcon, RenodaLogo } from '../components/brand/RenodaLogo';
 import { Button } from '../components/ui/Button';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
 import { UnreadDot } from '../components/ui/UnreadDot';
@@ -82,7 +82,8 @@ export function VendorLayout() {
     <div className="flex min-h-full flex-col bg-ink-50">
       {!embedded && <header className="sticky top-0 z-20 border-b border-ink-200 bg-white">
         <div className="mx-auto flex min-h-[72px] w-full max-w-[1920px] items-center gap-4 px-4 py-3 md:px-8">
-          <NavLink to="/vendor" aria-label={t('app.name')} className="text-ink-900">
+          <NavLink to="/vendor" aria-label={t('app.name')} className="flex items-center gap-2 text-ink-900">
+            <RenodaIcon size="lg" />
             <RenodaLogo size="lg" />
           </NavLink>
           <div className="flex-1" />

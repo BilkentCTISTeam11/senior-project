@@ -13,6 +13,8 @@ const config: ExpoConfig = {
   scheme: ['renoda', 'keyif'],
   version: '0.1.0',
   userInterfaceStyle: 'light',
+  // S2 brand mark, rendered from assets/brand/renoda-icon.svg (docs/tasks/branding/S2-brand-mark.md).
+  icon: './assets/brand/icon.png',
   ios: {
     bundleIdentifier: 'com.keyif.app',
     infoPlist: {
@@ -27,6 +29,11 @@ const config: ExpoConfig = {
   locales: { en: './locales/en.json', tr: './locales/tr.json' },
   android: {
     package: 'com.keyif.app',
+    adaptiveIcon: {
+      foregroundImage: './assets/brand/adaptive-icon.png',
+      monochromeImage: './assets/brand/adaptive-icon-monochrome.png',
+      backgroundColor: '#f7f4ef',
+    },
   },
   plugins: [
     'expo-router',
@@ -42,6 +49,10 @@ const config: ExpoConfig = {
     'expo-secure-store',
     ['expo-local-authentication', { faceIDPermission: cameraEnglish.NSFaceIDUsageDescription }],
     'expo-web-browser',
+    [
+      'expo-splash-screen',
+      { image: './assets/brand/splash-icon.png', imageWidth: 120, resizeMode: 'contain', backgroundColor: '#f7f4ef' },
+    ],
     '@maplibre/maplibre-react-native',
     [
       'expo-build-properties',

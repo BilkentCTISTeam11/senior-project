@@ -26,8 +26,13 @@ jest.mock('../catalog/catalog', () => ({
   useProductsInfinite: () => ({ data: { pages: [{ items: [] }] }, isPending: false, isError: false, isRefetching: false, isFetchingNextPage: false }),
 }));
 
+it('renders the Discover title as the wordmark, announced as a header named Renoda', async () => {
+  useSession.setState({ status: 'guest', principal: null, accessToken: null, accessExpiresAt: null });
+  const { getByRole } = await render(<DiscoverScreen />);
+  expect(getByRole('header', { name: i18n.t('app.name') })).toBeTruthy();
+});
+
 it.each([
-  ['app.name', DiscoverScreen],
   ['gate.rooms.title', RoomsScreen],
   ['gate.messages.title', MessagesScreen],
   ['nav.profile', ProfileScreen],

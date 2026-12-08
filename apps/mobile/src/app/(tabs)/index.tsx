@@ -8,7 +8,7 @@ import { useSession } from '../../auth/session';
 import { ProductCard } from '../../catalog/ProductCard';
 import { flattenProductPages, useCategories, useProductsInfinite } from '../../catalog/catalog';
 import { colors, spacing, typography } from '../../theme';
-import { BrandMark, Button, Card, Chip, ChipRow, EmptyState, Screen, Spinner } from '../../ui';
+import { BrandMark, Button, Card, Chip, ChipRow, EmptyState, RenodaWordmark, Screen, Spinner } from '../../ui';
 import { LocationPicker } from '../../location/LocationPicker';
 import { useLocationStore } from '../../location/location.store';
 import { useAvailableCities } from '../../location/location.api';
@@ -37,7 +37,7 @@ export default function DiscoverScreen() {
   const refresh = () => { void Promise.all([categories.refetch(), products.refetch()]); };
 
   const header = <View style={{ gap: spacing[5], paddingBottom: spacing[5] }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing[3] }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}><BrandMark /><Text accessibilityRole="header" style={{ color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold }}>{t('app.name')}</Text></View><LocationPicker /></View>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing[3] }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}><BrandMark size={32} /><RenodaWordmark height={24} accessibilityRole="header" accessibilityLabel={t('app.name')} /></View><LocationPicker /></View>
     <Pressable testID="discover-search" accessibilityRole="button" accessibilityLabel={t('catalog.searchPlaceholder')} onPress={() => router.push('/search')} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing[3], paddingHorizontal: spacing[4], borderWidth: 1, borderColor: colors.ink[200], backgroundColor: colors.white }}><Search size={20} color={colors.ink[500]} /><Text style={{ color: colors.ink[500], fontSize: typography.sizes[14] }}>{t('catalog.searchPlaceholder')}</Text></Pressable>
     {status === 'guest' && <Card style={{ gap: spacing[3], backgroundColor: colors.emerald[100], borderWidth: 0 }}>
       <Text style={{ color: colors.emerald[600], fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{t('discover.signInTitle')}</Text>
