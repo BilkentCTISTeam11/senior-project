@@ -48,15 +48,23 @@ const design = {
 const room = { id: 'r1', name: 'Salon', source: 'CONFIGURATOR_RECT', area: 21.3, ceilingHeight: 2.7, designCount: 1, document, updatedAt: '2026-01-01T00:00:00.000Z' };
 
 async function mockApi(page: Page) {
+  let savedVersion = design.version;
+  let savedScene = design.scene;
   await page.addInitScript(([key, value]) => localStorage.setItem(key!, value!), ['keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 })]);
   await page.route('**/api/v1/**', async (route: Route) => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (path === '/users/me') return json(me);
     if (path === '/auth/refresh') return json({ statusCode: 401, code: 'UNAUTHORIZED' }, 401);
-    // Saves never land (the editor stays dirty); the scene under test is the store's.
+    // Answer design autosaves with 200 so a 503 save-error banner never pops up over the top-centre canvas drag.
+    if (route.request().method() === 'PUT' && path === '/designs/d1') {
+      const body = route.request().postDataJSON() as { scene?: typeof scene; name?: string } | null;
+      savedVersion += 1;
+      if (body?.scene) savedScene = body.scene;
+      return json({ ...design, version: savedVersion, name: body?.name ?? design.name, scene: savedScene, updatedAt: new Date().toISOString() });
+    }
     if (route.request().method() !== 'GET') return json({ statusCode: 503, code: 'TEST_NO_SAVE' }, 503);
-    if (path === '/designs/d1') return json(design);
+    if (path === '/designs/d1') return json({ ...design, version: savedVersion, scene: savedScene });
     if (path === '/rooms/r1') return json(room);
     if (path === '/products/batch') return json([chairProduct]);
     return json({ items: [], data: [], total: 0, page: 1, pageSize: 20, nextCursor: null });
