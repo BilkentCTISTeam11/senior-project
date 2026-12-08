@@ -86,6 +86,9 @@ const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false,
           currency: 'TRY',
           vendor: { id: 'v', slug: 'v', companyName: 'V' },
           variants: [],
+          // S5: no catalogue provenance (an ordinary vendor product); the display-only check reads these keys.
+          catalogSourceProduct: null,
+          catalogSourceModel: null,
         })),
       ),
     },
@@ -151,7 +154,7 @@ describe('design cost vendors carry the inquiry flag (CV2-05g F15)', () => {
   ])('get() marks a vendor with contactPrefs %j as acceptsInquiries=%s', async (contactPrefs, expected) => {
     const service = setup(['FLOOR']);
     const internals = service as unknown as { prisma: { vendorProfile: { findMany: ReturnType<typeof vi.fn> } } };
-    internals.prisma.vendorProfile.findMany.mockResolvedValue([{ id: 'v', contactPrefs }]);
+    internals.prisma.vendorProfile.findMany.mockResolvedValue([{ id: 'v', slug: 'v', contactPrefs }]);
     const result = await service.get('u', 'd');
     expect(result.cost.vendors.length).toBeGreaterThan(0);
     for (const vendor of result.cost.vendors) expect(vendor).toMatchObject({ vendorId: 'v', acceptsInquiries: expected });

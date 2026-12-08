@@ -1,6 +1,6 @@
 import { curtainSpecOf } from '../catalog/curtain-spec';
 import { publicContactPrefs } from '../catalog/contact-prefs';
-import { isDisplayOnlyVendorSlug } from '../catalog/display-only';
+import { displayOnlyIds, isDisplayOnlyVendorSlug } from '../catalog/display-only';
 import { PLACEMENT_CATEGORY_SELECT } from '../catalog/placement';
 import { assembleRecess } from '../catalog/recess';
 import { AppConfigService } from '../config/app-config.service';
@@ -367,8 +367,13 @@ export class DesignsService {
       where: { id: { in: cost.vendors.map((v) => v.vendorId) } },
       select: { id: true, slug: true, contactPrefs: true },
     });
-    // S5: a display-only vendor (Açık Katalog) never takes one, whatever its editable prefs say (messaging refuses it too).
-    const accepts = new Map(rows.map((r) => [r.id, !isDisplayOnlyVendorSlug(r.slug) && publicContactPrefs(r.contactPrefs).inquiry]));
+    // S5: a display-only vendor (Açık Katalog) never takes one, whatever its editable prefs say, nor does a vendor whose lines in
+    // this design hold a display product (the licence follows the asset); messaging refuses both too.
+    const shown = await displayOnlyIds(this.prisma, [...cost.lines, ...(cost.surfaceLines ?? [])].map((l) => l.productId));
+    const holdsShown = new Set([...cost.lines, ...(cost.surfaceLines ?? [])].filter((l) => shown.has(l.productId)).map((l) => l.vendorId));
+    const accepts = new Map(
+      rows.map((r) => [r.id, !isDisplayOnlyVendorSlug(r.slug) && !holdsShown.has(r.id) && publicContactPrefs(r.contactPrefs).inquiry]),
+    );
     return { ...cost, vendors: cost.vendors.map((v) => Object.assign({}, v, { acceptsInquiries: accepts.get(v.vendorId) ?? true })) };
   }
 
