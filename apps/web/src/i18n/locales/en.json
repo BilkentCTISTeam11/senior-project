@@ -3638,17 +3638,11 @@
       "northWest": "north-west"
     },
     "fixture": "Fixture",
-    "priorityShadowSource": "Priority shadow source",
-    "lightQuality": "Realistic panel light",
-    "lightQualityHint": "Panel and linear lights shine from their whole face. Uses more graphics power; computers only.",
     "lamps": "Lamps",
     "noFixture": "No lighting product in the room yet. Add a chandelier or floor lamp from the catalog.",
-    "noFixtureLight": "Automatic",
-    "castsShadow": "Casts shadow",
     "addLamp": "Add a lamp from the catalog.",
     "lightOnOff": "{{name}} light on/off",
     "toggleLight": "Light on/off",
-    "glowOnly": "glow only",
     "allLamps": "All lamps",
     "allLampsOnOff": "Switch all lamps on/off",
     "defaultSpots": "Default spots",
@@ -3673,9 +3667,9 @@
     "lowLightAdvice": "Add or switch on lamps.",
     "lowLightAnnounce": "Lighting is too low",
     "defaultSpotsHeldOff": "Default spots are off; switch them on first.",
-    "lampPriorityHint": "Of the {{total}} lamps that are on, at most {{slots}} lights cast real light; nearby spots are merged into one light. Order: the lamp chosen as priority shadow source, then chandeliers, pendants and ceiling lights, spots and panel lights, floor lamps and linear lights, table lamps, wall lamps and LED strips; within a kind, the one nearest the room centre comes first. Lamps without a light only glow.",
+    "renderOnlyNote": "Used by the render and light baking",
     "lightState": {
-      "lit": "casts light",
+      "on": "on",
       "off": "off"
     },
     "on": "On",
@@ -3689,7 +3683,7 @@
     "cool": "Cool 5500 K",
     "cct3000": "3000 K",
     "cct6500": "Cool 6500 K",
-    "lightingNote": "Light changes with the exterior light and the chosen fixture; this is not a photometric simulation.",
+    "lightingNote": "Light changes with the exterior light; lamps only glow here, their real light is computed by the render and light baking. This is not a photometric simulation.",
     "variant": "Option",
     "noVariants": "This product has no vendor-defined options.",
     "sheet": {

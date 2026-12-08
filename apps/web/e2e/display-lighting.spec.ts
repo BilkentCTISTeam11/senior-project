@@ -42,7 +42,10 @@ const roomDocument = {
   schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', ceilingHeight: H, openings: [], capturedObjects: [],
   raisedAreas: [], ceilingAreas: [], floorPolygon: [[0, 0], [W, 0], [W, D], [0, D]],
 };
-interface Spec { id: string; file: string; name: string; categorySlug: string; width: number; depth: number; height: number }
+interface Spec {
+  id: string; file: string; name: string; categorySlug: string; width: number; depth: number; height: number;
+  fixtureType?: string; anchorType?: string;
+}
 const PRODUCTS: Spec[] = [
   { id: 'p-sofa', file: 'sofa.glb', name: 'Kanepe', categorySlug: 'kanepe', width: 1.68, depth: 0.88, height: 0.84 },
   { id: 'p-armchair', file: 'armchair.glb', name: 'Koltuk', categorySlug: 'koltuk', width: 0.82, depth: 0.84, height: 0.9 },
@@ -53,7 +56,7 @@ const product = (p: Spec) => {
   const glbUrl = `https://assets.test/${p.file}`;
   return {
     kind: 'OBJECT', id: p.id, slug: p.id, name: p.name, price: 100, currency: 'TRY', width: p.width, depth: p.depth, height: p.height,
-    anchorType: 'FLOOR', fixtureType: 'NONE', categorySlug: p.categorySlug, thumbnailUrl: null, available: true,
+    anchorType: p.anchorType ?? 'FLOOR', fixtureType: p.fixtureType ?? 'NONE', categorySlug: p.categorySlug, thumbnailUrl: null, available: true,
     vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [],
     asset: { id: `${p.id}-a`, version: 1, tier: 'TIER_1', glbUrl, boundsWidth: p.width, boundsDepth: p.depth, boundsHeight: p.height },
     assetVersions: [{ version: 1, glbUrl }],
@@ -117,6 +120,55 @@ const design = {
 };
 const room = { id: 'r1', name: 'Salon', source: 'CONFIGURATOR_RECT', area: W * D, ceilingHeight: H, designCount: 1, document: roomDocument, updatedAt: '2026-01-01T00:00:00.000Z' };
 
+/**
+ * S1-03b: the same Salon with 20 lamps (the seed's CC0 lighting GLBs, sizes as in seed/catalog.json): 8 recessed and 2 track spots, 2
+ * pendants, a chandelier, 2 floor lamps, 2 table lamps, 2 wall sconces and a ceiling LED strip, every kind in the desktop frame. The wall
+ * patches are read with the halo mesh hidden for that one frame (a halo is a screen-space glow drawn over whatever is behind it, not light
+ * on the wall): what is measured is whether the lamps light the walls, which they must not any more.
+ */
+const FIXTURE_PRODUCTS: Spec[] = [
+  { id: 'p-spot', file: 'spot-recessed.glb', name: 'Gömme spot', categorySlug: 'spot', width: 0.09, depth: 0.09, height: 0.06, fixtureType: 'SPOT', anchorType: 'CEILING' },
+  { id: 'p-track', file: 'spot-track.glb', name: 'Ray spot', categorySlug: 'spot', width: 0.1, depth: 0.1, height: 0.12, fixtureType: 'SPOT', anchorType: 'CEILING' },
+  { id: 'p-pendant', file: 'pendant.glb', name: 'Sarkıt', categorySlug: 'avize-sarkit', width: 0.38, depth: 0.38, height: 0.72, fixtureType: 'PENDANT', anchorType: 'CEILING' },
+  { id: 'p-chandelier', file: 'chandelier.glb', name: 'Avize', categorySlug: 'avize-sarkit', width: 0.76, depth: 0.42, height: 0.65, fixtureType: 'CHANDELIER', anchorType: 'CEILING' },
+  { id: 'p-floorlamp', file: 'floor-lamp.glb', name: 'Lambader', categorySlug: 'lambader', width: 0.52, depth: 0.52, height: 1.72, fixtureType: 'FLOOR_LAMP', anchorType: 'FLOOR' },
+  { id: 'p-tablelamp', file: 'table-lamp.glb', name: 'Masa lambası', categorySlug: 'masa-lambasi', width: 0.28, depth: 0.28, height: 0.46, fixtureType: 'TABLE_LAMP', anchorType: 'FLOOR' },
+  { id: 'p-sconce', file: 'wall-sconce.glb', name: 'Aplik', categorySlug: 'duvar-aplik', width: 0.18, depth: 0.24, height: 0.42, fixtureType: 'SCONCE', anchorType: 'WALL' },
+  { id: 'p-strip', file: 'led-strip-ceiling.glb', name: 'LED şerit', categorySlug: 'led-serit', width: 1.5, depth: 0.02, height: 0.02, fixtureType: 'LED_STRIP', anchorType: 'CEILING' },
+];
+interface FixturePlaced { id: string; productId: string; anchor: string; x: number; y: number; z: number; rotationY?: number; wallIndex?: number }
+const FIXTURE_ITEMS: FixturePlaced[] = [
+  ...[1.2, 2.2, 3.2, 4.2].flatMap((x, i) => [
+    { id: `spot-a${i}`, productId: 'p-spot', anchor: 'CEILING', x, y: H - 0.06, z: 1.3 },
+    { id: `spot-b${i}`, productId: 'p-spot', anchor: 'CEILING', x, y: H - 0.06, z: 2.6 },
+  ]),
+  { id: 'track-0', productId: 'p-track', anchor: 'CEILING', x: 1.6, y: H - 0.12, z: 3.4 },
+  { id: 'track-1', productId: 'p-track', anchor: 'CEILING', x: 3.0, y: H - 0.12, z: 3.4 },
+  { id: 'pendant-0', productId: 'p-pendant', anchor: 'CEILING', x: 3.6, y: H - 0.72, z: 2.6 },
+  { id: 'pendant-1', productId: 'p-pendant', anchor: 'CEILING', x: 2.4, y: H - 0.72, z: 2.0 },
+  { id: 'chandelier', productId: 'p-chandelier', anchor: 'CEILING', x: 3.0, y: H - 0.65, z: 1.1 },
+  { id: 'floorlamp-0', productId: 'p-floorlamp', anchor: 'FLOOR', x: 0.4, y: 0, z: 0.4 },
+  { id: 'floorlamp-1', productId: 'p-floorlamp', anchor: 'FLOOR', x: 3.15, y: 0, z: 0.35 },
+  { id: 'tablelamp-0', productId: 'p-tablelamp', anchor: 'FLOOR', x: 1.6, y: 0, z: 3.3 },
+  { id: 'tablelamp-1', productId: 'p-tablelamp', anchor: 'FLOOR', x: 2.9, y: 0, z: 2.6 },
+  // On the back wall (z = 0, wall 0) above the sofa and on the left wall (x = 0, wall 3) above the armchair, below the patches.
+  { id: 'sconce-0', productId: 'p-sconce', anchor: 'WALL', x: 1.8, y: 1.0, z: 0.12, wallIndex: 0, rotationY: 0 },
+  { id: 'sconce-1', productId: 'p-sconce', anchor: 'WALL', x: 0.12, y: 1.0, z: 2.3, wallIndex: 3, rotationY: Math.PI / 2 },
+  { id: 'strip', productId: 'p-strip', anchor: 'CEILING', x: 2.0, y: H - 0.02, z: 0.6 },
+];
+const FIXTURE_TYPE = Object.fromEntries(FIXTURE_PRODUCTS.map((p) => [p.id, p.fixtureType!]));
+const fixtureScene = {
+  ...scene,
+  items: [
+    ...scene.items,
+    ...FIXTURE_ITEMS.map((i) => ({
+      id: i.id, productId: i.productId, variantId: null, assetVersion: 1, position: { x: i.x, y: i.y, z: i.z }, rotationY: i.rotationY ?? 0,
+      anchor: i.anchor, origin: 'MANUAL', ...(i.wallIndex === undefined ? {} : { wallIndex: i.wallIndex }),
+    })),
+  ],
+};
+const fixtureDesign = { ...design, id: 'd2', name: 'Salon lambalar', itemCount: fixtureScene.items.length, scene: fixtureScene };
+
 async function mockApi(page: Page) {
   await page.addInitScript(([key, value]) => localStorage.setItem(key!, value!), ['keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 })]);
   await page.route('https://assets.test/*.glb', (route) => {
@@ -130,8 +182,9 @@ async function mockApi(page: Page) {
     if (path === '/auth/refresh') return json({ statusCode: 401, code: 'UNAUTHORIZED' }, 401);
     if (route.request().method() !== 'GET') return json({ statusCode: 503, code: 'TEST_NO_SAVE' }, 503);
     if (path === '/designs/d1') return json(design);
+    if (path === '/designs/d2') return json(fixtureDesign);
     if (path === '/rooms/r1') return json(room);
-    if (path === '/products/batch') return json(PRODUCTS.map(product));
+    if (path === '/products/batch') return json([...PRODUCTS, ...FIXTURE_PRODUCTS].map(product));
     return json({ items: [], data: [], total: 0, page: 1, pageSize: 20, nextCursor: null });
   });
 }
@@ -175,12 +228,12 @@ async function settle(page: Page) {
   await page.waitForTimeout(800);
 }
 
-async function open(page: Page, view: keyof typeof CAMERAS) {
+async function open(page: Page, view: keyof typeof CAMERAS, designId = 'd1') {
   await page.addInitScript(() => performance.setResourceTimingBufferSize(10_000));
   await mockApi(page);
   // The shared dev box drops module loads now and then (net::ERR_NETWORK_CHANGED when other stacks change interfaces): reload.
   for (let attempt = 0; ; attempt++) {
-    await page.goto('/editor/d1');
+    await page.goto(`/editor/${designId}`);
     const shown = await page.locator('canvas').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
     if (shown) break;
     if (attempt === 2) throw new Error('the editor canvas did not appear after three loads');
@@ -379,9 +432,13 @@ const rigFacts = (page: Page) =>
     const { gl, scene } = (window as any).__root();
     const lights: Record<string, number> = {};
     let casters = 0;
+    let anyCasters = 0;
+    let lightCount = 0;
     let mapSize = 0;
     scene.traverse((o: any) => {
       if (!o.isLight) return;
+      lightCount++;
+      if (o.castShadow) anyCasters++;
       lights[o.type] = (lights[o.type] ?? 0) + 1;
       if (o.isDirectionalLight && o.castShadow) {
         casters++;
@@ -392,7 +449,10 @@ const rigFacts = (page: Page) =>
     scene.traverse((o: any) => {
       if (o.name === 'shell-shadow-caster' || (o.isRectAreaLight && o.name === 'window-fill')) shellCasters++;
     });
-    return { toneMapping: gl.toneMapping, exposure: gl.toneMappingExposure, shadowType: gl.shadowMap.type, lights, casters, mapSize, shellCasters };
+    return {
+      toneMapping: gl.toneMapping, exposure: gl.toneMappingExposure, shadowType: gl.shadowMap.type, lights, casters, mapSize, shellCasters,
+      lightCount, anyCasters, programs: gl.info.programs?.length ?? -1,
+    };
   });
 
 /**
@@ -456,5 +516,185 @@ test('display lighting: white walls by day and at night from a pinned camera, pr
       expect(c.pixels, `${id} silhouette`).toBeGreaterThan(500);
       expect(c.separation, id).toBeGreaterThanOrEqual(PRODUCT_SEPARATION_MIN);
     }
+  }
+});
+
+/** The halo quads as drawn now: CSS px centre and radius of every instance of the one `fixture-halos` InstancedMesh, in instance order. */
+const haloQuads = (page: Page) =>
+  page.evaluate(() => {
+    const { camera, size, scene } = (window as any).__root();
+    const mesh = scene.getObjectByName('fixture-halos');
+    if (!mesh) return [];
+    camera.updateMatrixWorld();
+    const right = camera.position.clone().set(1, 0, 0).applyQuaternion(camera.quaternion);
+    const px = (v: any) => [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height];
+    const a = mesh.instanceMatrix.array as Float32Array;
+    const out: { cx: number; cy: number; r: number; onScreen: boolean }[] = [];
+    for (let k = 0; k < mesh.count; k++) {
+      const o = k * 16;
+      const diameter = Math.hypot(a[o]!, a[o + 1]!, a[o + 2]!);
+      const centre = camera.position.clone().set(a[o + 12], a[o + 13], a[o + 14]);
+      const edge = centre.clone().addScaledVector(right, diameter / 2).project(camera);
+      const c = centre.project(camera);
+      const [cx, cy] = px(c) as [number, number];
+      const [ex, ey] = px(edge) as [number, number];
+      out.push({ cx, cy, r: Math.hypot(ex - cx, ey - cy), onScreen: c.z > -1 && c.z < 1 && Math.abs(c.x) < 0.95 && Math.abs(c.y) < 0.95 });
+    }
+    return out;
+  });
+type Quad = Awaited<ReturnType<typeof haloQuads>>[number];
+
+/** The fixture an instance belongs to: one quad per lamp in scene order, the 1.5 m strip (last) in four. */
+const quadName = (k: number) => {
+  const last = FIXTURE_ITEMS.length - 1;
+  return k < last ? FIXTURE_ITEMS[k]!.id : `${FIXTURE_ITEMS[last]!.id}#${k - last}`;
+};
+
+/** Mean luma of the core of each on-screen quad (a box of ±max(2, r/4) CSS px around its centre). */
+function haloCores(img: Frame, quads: Quad[]) {
+  return quads.map((q) => {
+    if (!q.onScreen) return null;
+    const h = Math.max(2, q.r / 4) * img.scale;
+    return meanLuma(img, q.cx * img.scale - h, q.cy * img.scale - h, q.cx * img.scale + h, q.cy * img.scale + h);
+  });
+}
+
+/**
+ * Median (and p90) ms of `gl.render` of the live scene, each followed by a 1-pixel readPixels so the GPU work is inside the measurement
+ * (rAF is vsync-capped and would hide the difference). The CPU is throttled by the caller.
+ */
+const renderTimes = (page: Page, runs = 40) =>
+  page.evaluate((runs) => {
+    const { gl, scene, camera } = (window as any).__root();
+    const context = gl.getContext();
+    const pixel = new Uint8Array(4);
+    const once = () => {
+      gl.render(scene, camera);
+      context.readPixels(0, 0, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel);
+    };
+    for (let i = 0; i < 5; i++) once();
+    const times: number[] = [];
+    for (let i = 0; i < runs; i++) {
+      const start = performance.now();
+      once();
+      times.push(performance.now() - start);
+    }
+    times.sort((a, b) => a - b);
+    return { median: times[Math.floor(times.length / 2)]!, p90: times[Math.floor(times.length * 0.9)]! };
+  }, runs);
+
+/** A canvas frame with the halo mesh hidden (the wall patches read the lit surfaces, not the glow drawn over them). */
+async function frameWithoutHalos(page: Page) {
+  const setHalos = (visible: boolean) =>
+    page.evaluate((visible) => {
+      (window as any).__root().scene.getObjectByName('fixture-halos').visible = visible;
+    }, visible);
+  await setHalos(false);
+  await page.waitForTimeout(300);
+  const img = await frame(page, null);
+  await setHalos(true);
+  await page.waitForTimeout(300);
+  return img;
+}
+
+const setAllLamps = async (page: Page, on: boolean) => {
+  await page.evaluate((on) => (window as any).__store.getState().setAllFixturesOn(on), on);
+  await page.waitForTimeout(1200);
+};
+
+/** Minimum luma rise of an on lamp's halo core over the same pixels with the lamps off: by day (bright walls) and at night. */
+const HALO_VISIBLE_MIN = { day: 10, night: 15 } as const;
+
+test('S1-03b fixture independence: 20 lamps on vs off change no light, shadow map or program; walls stay on target; every on lamp is visible', async ({ page }, info) => {
+  const view = info.project.name === 'desktop' ? 'desktop' : 'mobile';
+  await open(page, view, 'd2');
+  const cdp = await page.context().newCDPSession(page);
+  const result: Record<string, unknown> = { project: info.project.name };
+
+  for (const mode of ['day', 'night'] as const) {
+    if (mode === 'night') {
+      await page.evaluate(() => (window as any).__store.getState().setExteriorLight({ mode: 'MOON', intensity: 0.1, colorTemp: 6500 }, { transient: false }));
+      await page.waitForTimeout(1500);
+    }
+    await setAllLamps(page, true);
+    const onFacts = await rigFacts(page);
+    const quads = await haloQuads(page);
+    const onImg = await frame(page, `fixtures-${mode}`);
+    const onWalls = await measure(page, await frameWithoutHalos(page), view);
+    const onWallsWithHalos = await measure(page, onImg, view);
+    await setAllLamps(page, false);
+    const offFacts = await rigFacts(page);
+    const offQuads = await haloQuads(page);
+    const offImg = await frame(page, `fixtures-${mode}-off`);
+    const offWalls = await measure(page, offImg, view);
+    await setAllLamps(page, true);
+    const againFacts = await rigFacts(page);
+
+    // Reported: how far (CSS px) each wall patch is from the nearest halo edge (negative = a halo glows over it).
+    const patches = await project(page, [...PATCHES[view].back, ...PATCHES[view].left]);
+    const visibleQuads = quads.filter((q) => q.onScreen);
+    const clearance = patches.map((p) =>
+      visibleQuads.length ? Math.round(Math.min(...visibleQuads.map((q) => Math.hypot(p![0] - q.cx, p![1] - q.cy) - q.r - HALF))) : null,
+    );
+
+    const onCores = haloCores(onImg, quads);
+    const offCores = haloCores(offImg, quads);
+    const rise = Object.fromEntries(
+      quads.map((_, k) => [quadName(k), onCores[k] === null ? null : Math.round((onCores[k]! - offCores[k]!) * 10) / 10]),
+    );
+
+    let timing: { cpuThrottle: number; onMs: { median: number; p90: number }; offMs: { median: number; p90: number }; deltaMedianMs: number } | undefined;
+    if (mode === 'day') {
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      const on = await renderTimes(page);
+      await setAllLamps(page, false);
+      const off = await renderTimes(page);
+      await setAllLamps(page, true);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+      timing = { cpuThrottle: 4, onMs: on, offMs: off, deltaMedianMs: Math.round((on.median - off.median) * 100) / 100 };
+    }
+
+    result[mode] = { onFacts, offFacts, againFacts, quads: quads.length, offQuads: offQuads.length, onWalls, onWallsWithHalos, offWalls, clearance, rise, timing };
+    console.log(JSON.stringify({ project: info.project.name, mode, ...(result[mode] as object) }));
+    if (shots) writeFileSync(join(shots, `${info.project.name}-fixtures-numbers.json`), `${JSON.stringify(result, null, 2)}\n`);
+
+    for (const facts of [onFacts, offFacts, againFacts]) {
+      // Hemisphere + ambient + one directional, one shadow caster (the key), its map size as in 03a.
+      expect(facts.lightCount).toBe(3);
+      expect(facts.lights).toEqual({ HemisphereLight: 1, AmbientLight: 1, DirectionalLight: 1 });
+      expect(facts.anyCasters).toBe(1);
+      expect(facts.casters).toBe(1);
+      expect(facts.mapSize).toBe(info.project.name === 'desktop' ? 2048 : 1024);
+    }
+    // No shader program is added or dropped by switching 20 lamps (off after on, and on again).
+    expect(onFacts.programs).toBeGreaterThan(0);
+    expect(offFacts.programs).toBe(onFacts.programs);
+    expect(againFacts.programs).toBe(onFacts.programs);
+    // One quad per on lamp (the strip in four), none when all are off.
+    expect(quads.length).toBe(FIXTURE_ITEMS.length + 3);
+    expect(offQuads.length).toBe(0);
+
+    const [lo, hi] = mode === 'day' ? [175, 225] : [90, 150];
+    for (const walls of [onWalls, offWalls]) {
+      for (const wall of [walls.back, walls.left]) {
+        expect(wall).toBeGreaterThanOrEqual(lo);
+        expect(wall).toBeLessThanOrEqual(hi);
+      }
+      expect(Math.abs(walls.back - walls.left)).toBeLessThanOrEqual(20);
+    }
+    // Lamps no longer light the walls: on and off read the same (render noise and the lamps' own key shadows only).
+    expect(Math.abs(onWalls.back - offWalls.back)).toBeLessThanOrEqual(3);
+    expect(Math.abs(onWalls.left - offWalls.left)).toBeLessThanOrEqual(3);
+
+    // Per fixture: the halo region of an on lamp is brighter than the same pixels with the lamps off.
+    const visible = Object.entries(rise).filter(([, r]) => r !== null) as [string, number][];
+    for (const [name, r] of visible) expect(r, `${mode} ${name}`).toBeGreaterThanOrEqual(HALO_VISIBLE_MIN[mode]);
+    // Every kind of lamp is checked on the desktop frame (the phone's narrow portrait frame sees a few).
+    const kinds = new Set(visible.map(([name]) => FIXTURE_TYPE[FIXTURE_ITEMS.find((f) => f.id === name.split('#')[0])!.productId]));
+    if (view === 'desktop') expect([...kinds].sort()).toEqual([...new Set(Object.values(FIXTURE_TYPE))].sort());
+    else expect(visible.length, 'halos on the phone frame').toBeGreaterThanOrEqual(3);
+
+    // A delta, not a device claim (headless GPU is not throttled): only a loose bound.
+    if (timing) expect(timing.onMs.median).toBeLessThanOrEqual(Math.max(timing.offMs.median * 1.5, timing.offMs.median + 4));
   }
 });

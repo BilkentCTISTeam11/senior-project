@@ -92,7 +92,7 @@ function Contents() {
   return (
     <>
       <color attach="background" args={['#cfd6dd']} />
-      <Lights room={room} scene={scene} products={products} />
+      <Lights room={room} scene={scene} />
       <RoomShell room={room} scene={scene} />
       {scene.items.map((placed) => {
         const p = products[placed.productId];
@@ -108,7 +108,7 @@ function Contents() {
             warned={false}
             editable={false}
             interactive={false}
-            {...fixtureProps(p, { on: true }, true)}
+            {...fixtureProps(p, { on: true })}
           />
         );
       })}

@@ -24,7 +24,7 @@ let tier: 'touch' | 'desktop' = 'touch';
 function Scene() {
   const scene = useEditorStore((s) => s.scene);
   const roomDoc = useEditorStore((s) => s.room);
-  return scene && roomDoc ? <Lights room={roomDoc} scene={scene} products={{}} tier={tier as never} /> : null;
+  return scene && roomDoc ? <Lights room={roomDoc} scene={scene} tier={tier as never} /> : null;
 }
 async function mount(sceneIn: ReturnType<typeof emptyScene>, roomIn = room) {
   loadScene(sceneIn, [], roomIn);

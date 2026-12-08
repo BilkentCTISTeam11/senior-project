@@ -87,7 +87,6 @@ import { applyEditorMaterial, isEditorMetal, setEditorMetalEnvIntensity } from '
 import { editorEnvironment } from './editorEnvironment';
 import { applyCurtainLayer, cameraOnRoomSide, CURTAIN_GHOST_ALPHA, curtainLayerPlans, layerGhosted, yieldsTapToFront, type CurtainLayerPlan } from '../curtainLayerRender';
 import { type GlassCandidate, isGlassMaterial } from './glassMaterial';
-import { useLitFixtureIds } from './fixtureLights';
 import {
   applyFixtureEmission,
   type FixturePart,
@@ -131,10 +130,8 @@ interface Props {
    * Absent means the same as `editable`.
    */
   interactive?: boolean;
-  /** The fixture is switched on: its body glows (CV2-14b). */
+  /** The fixture is switched on: its body glows (CV2-14b) and a flush ceiling fixture shows its light disc (S1-03b: every on fixture). */
   emitsLight?: boolean;
-  /** The fixture is in the lit set (a real light slot): it gets the flush light disc (CV2-14b). */
-  lit?: boolean;
   /** `emissiveIntensity` while on (type/category glow x brightness) and the glow colour (CV2-14b). Primitives keep the memo. */
   glowStrength?: number;
   glowColor?: string;
@@ -185,7 +182,6 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
   const [refusedUrl, setRefusedUrl] = useState<string | null>(null);
   // CV2-14b: null until the GLB is in; a model with its own "Glow" mesh already shows its light and gets no proxy.
   const [modelHasGlow, setModelHasGlow] = useState<boolean | null>(null);
-  const lit = props.lit ?? false;
   const emission = useMemo(
     () => ({
       on: props.emitsLight ?? false,
@@ -196,11 +192,13 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
     [props.emitsLight, props.glowColor, props.glowStrength, props.glowBrightness],
   );
   const fixtureType = props.product.fixtureType;
+  // S1-03b: the disc's shape exists for every flush ceiling fixture without a Glow mesh, on or off: the disc stays mounted and an off one
+  // only stops drawing (`FixtureDisc`), so switching a lamp never adds or drops a shader program.
   const discShape = useMemo(
-    () => (lit && modelHasGlow === false && CEILING_PROXY_TYPES.has(fixtureType as FixtureType) ? fixtureProxyShape(geometricSize(props.product), fixtureType) : null),
-    [lit, modelHasGlow, fixtureType, props.product],
+    () => (modelHasGlow === false && CEILING_PROXY_TYPES.has(fixtureType as FixtureType) ? fixtureProxyShape(geometricSize(props.product), fixtureType) : null),
+    [modelHasGlow, fixtureType, props.product],
   );
-  const brightness = props.glowBrightness ?? 1;
+  const brightness = emission.on ? (props.glowBrightness ?? 1) : 0;
   // CV2-21b: a curtain on a layered rail draws in layer order with its folds compressed; any other item has no plan.
   const layerPlan = useEditorStore((s) => curtainLayerPlans(s.scene, s.room, s.products).get(props.item.id) ?? null);
   // CV3-01b: a configured module has no model url (it is built from its carcass parts).
@@ -254,7 +252,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
       ) : (
         <Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />
       )}
-      {discShape && brightness > 0 && <FixtureDisc shape={discShape} color={emission.color} brightness={brightness} />}
+      {discShape && <FixtureDisc shape={discShape} color={emission.color} brightness={brightness} />}
       {!presenting && (props.selected || props.blocked || props.warned || dragInvalid) && (
         <SelectionRing product={props.product} blocked={props.blocked || dragInvalid} warned={props.warned} />
       )}
@@ -401,9 +399,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   // a replacement and the mount switch are "Grubu yapılandır" (the store refuses them too; the group toolbar is the UI's).
   const member = item.compositionId !== undefined;
   const lightOn = scene ? fixtureOn(scene, item) : true;
-  // CV2-14d: the bulb says whether this lamp really lights the room, only glows (outside the light slots) or is off.
-  const litIds = useLitFixtureIds(room, scene, products);
-  const lightState: 'lit' | 'glow' | 'off' = !lightOn ? 'off' : litIds.has(item.id) ? 'lit' : 'glow';
+  // S1-03b: on or off (no lamp is a light object in the live view, so "casts light" and "glow only" are one state).
+  const lightState: 'on' | 'off' = lightOn ? 'on' : 'off';
 
   return (
     <FloatingSelectionToolbar label={t('editor.itemToolbar')}>
@@ -439,16 +436,14 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       )}
       {isFixture && (
         <ToolbarButton
-          label={`${t('editor.toggleLight')}: ${lightState === 'glow' ? t('editor.glowOnly') : t(`editor.lightState.${lightState}`)}`}
+          label={`${t('editor.toggleLight')}: ${t(`editor.lightState.${lightState}`)}`}
           pressed={lightOn}
           onClick={() => setFixtureLight(item.id, { on: !lightOn })}
         >
-          {/* One glyph per state: filled amber bulb (casts light), dashed amber outline (glow only), crossed bulb (off). */}
+          {/* One glyph per state: filled amber bulb (on), crossed bulb (off). */}
           <span className="flex" data-light-state={lightState}>
-            {lightState === 'lit' ? (
+            {lightState === 'on' ? (
               <Lightbulb className="size-4 text-amber-500" fill="currentColor" />
-            ) : lightState === 'glow' ? (
-              <Lightbulb className="size-4 text-amber-600 [stroke-dasharray:2.5_2]" />
             ) : (
               <LightbulbOff className="size-4" />
             )}
@@ -762,11 +757,17 @@ function displayDegrees(radians: number): string {
 }
 
 /**
- * CV2-14b: the visible diffuser of a LIT flush ceiling fixture (the disc under a flush mount). Unlit, faded by the brightness
+ * CV2-14b: the visible diffuser of a switched-on flush ceiling fixture (the disc under a flush mount). Unlit, faded by the brightness
  * override, not part of the model clone, never pickable and never in a shadow pass. Models with a "Glow" mesh get none.
+ * S1-03b: mounted on and off; off (brightness 0) it writes neither colour nor depth, so its program exists either way and a lamp switch never
+ * compiles one; the off disc is also left out of the Render view (`glow-halo`, as before 03b when it was unmounted). Unchanged strength:
+ * unlit and not tone mapped, a full-brightness disc is already near white over the display base.
  */
+const ON_DISC_TAG = Object.freeze({});
+const OFF_DISC_TAG = renderExclude('glow-halo').userData;
 function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; color: string; brightness: number }) {
   const tinted = useMemo(() => new Color(color).multiplyScalar(brightness), [color, brightness]);
+  const drawn = brightness > 0;
   return (
     <mesh
       position={[0, shape.offsetY, 0]}
@@ -774,9 +775,10 @@ function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; c
       raycast={() => null}
       castShadow={false}
       receiveShadow={false}
+      userData={drawn ? ON_DISC_TAG : OFF_DISC_TAG}
     >
       {shape.kind === 'rect' ? <planeGeometry args={[shape.width, shape.depth]} /> : <circleGeometry args={[shape.radius, 32]} />}
-      <meshBasicMaterial color={tinted} toneMapped={false} />
+      <meshBasicMaterial color={tinted} toneMapped={false} colorWrite={drawn} depthWrite={drawn} />
     </mesh>
   );
 }

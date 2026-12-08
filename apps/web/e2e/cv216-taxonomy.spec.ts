@@ -256,7 +256,7 @@ async function shot(page: Page, name: string) {
   return luminance(page, png);
 }
 
-test('a PANEL light lights the room at night; desktop `high` draws it as an area light', async ({
+test('a PANEL light glows at night (S1-03b: glow only, no light-quality switch)', async ({
   page,
   request,
 }, info) => {
@@ -307,43 +307,19 @@ test('a PANEL light lights the room at night; desktop `high` draws it as an area
     await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
     const panel = page.getByRole('dialog', { name: 'Aydınlatma' });
-    const quality = panel.getByTestId('light-quality');
-    if (!desktop) {
-      await expect(quality).toHaveCount(0); // never offered on touch
-    }
+    // S1-03b (L3): the light-quality switch is hidden on every device (no area lights in the live view any more; the stored
+    // `keyif.editor.lightQuality` is a harmless no-op).
+    await expect(panel.getByTestId('light-quality')).toHaveCount(0);
     await panel.getByRole('button', { name: 'Tüm lambaları aç/kapat' }).click();
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
     const off = await shot(page, `${project}-panel-night-off.png`);
+    // The on panel's glow (its emissive face, its disc and its halo) still brightens the night view.
     expect(on, `on ${on.toFixed(2)} vs off ${off.toFixed(2)}`).toBeGreaterThan(off + 1);
-    if (desktop) {
-      await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
-      await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
-      await panel.getByRole('button', { name: 'Tüm lambaları aç/kapat' }).click();
-      await expect(quality).toHaveAttribute('aria-checked', 'false');
-      await quality.click();
-      await expect(quality).toHaveAttribute('aria-checked', 'true');
-      expect(await page.evaluate(() => localStorage.getItem('keyif.editor.lightQuality'))).toBe(
-        'high',
-      );
-      await page.keyboard.press('Escape');
-      await expect(panel).toBeHidden();
-      await frames(page, 8);
-      const high = await shot(page, `${project}-panel-night-high.png`);
-      // The area light must give at least half of the cone's brightening (AREA_LIGHT_GAIN tuning, CV2-16a-validation.md).
-      expect(
-        high - off,
-        `high ${high.toFixed(2)}, on ${on.toFixed(2)}, off ${off.toFixed(2)}`,
-      ).toBeGreaterThan(0.5 * (on - off));
-      test.info().annotations.push({
-        type: 'luminance',
-        description: `on ${on.toFixed(2)}, off ${off.toFixed(2)}, high ${high.toFixed(2)}`,
-      });
-    } else
-      test.info().annotations.push({
-        type: 'luminance',
-        description: `on ${on.toFixed(2)}, off ${off.toFixed(2)}`,
-      });
+    test.info().annotations.push({
+      type: 'luminance',
+      description: `on ${on.toFixed(2)}, off ${off.toFixed(2)} (${desktop ? 'desktop' : 'touch'})`,
+    });
   } finally {
     await request.delete(`/api/v1/designs/${f.designId}`, { headers: f.headers });
     await request.delete(`/api/v1/rooms/${f.roomId}`, { headers: f.headers });

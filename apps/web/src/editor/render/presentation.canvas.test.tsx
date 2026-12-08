@@ -30,6 +30,8 @@ const POLICY: Record<RenderExcludeReason, 'colourless' | 'content' | 'switch' | 
   'pick-box': 'colourless',
   'sky-card': 'content',
   leaving: 'content',
+  // S1-03b: a switched-on lamp's glow is part of the picture (the render lights the lamp itself).
+  'glow-halo': 'content',
   outline: 'switch',
   selection: 'switch',
   label: 'switch',
@@ -170,6 +172,17 @@ describe('S1-02: presentation mode in the live scene', () => {
     // S1-03a: the shell's shadow stand-ins (most of the colourless objects before) are gone; the pick boxes remain.
     expect(colourless.length).toBeGreaterThan(0);
     for (const o of colourless) expect(drawsColour(o), o.name).toBe(false);
+  });
+
+  it('S1-03b: the switched-on fixtures\' glow halos stay in the picture (content), one instanced draw for every lamp', async () => {
+    live = await mount({ outline: false, sizeLabel: false });
+    const halos = findings(live.scene).filter((f) => f.reasons.includes('glow-halo'));
+    expect(halos).toHaveLength(1);
+    const mesh = halos[0]!.object as Mesh & { isInstancedMesh?: boolean; count: number };
+    expect(mesh.isInstancedMesh).toBe(true);
+    // The kit's three lamps are on (spot, floor lamp, pendant): one quad each.
+    expect(mesh.count).toBe(3);
+    expect(violations(live.scene)).toEqual([]);
   });
 
   it('a draft door / window left from the openings sheet keeps its frame but not its "placing" outline', async () => {

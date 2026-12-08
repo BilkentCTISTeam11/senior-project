@@ -96,56 +96,19 @@ export function useResolvedLights(
   );
 }
 
-/** The ids of the fixtures that really cast light: the single source for the viewport (`lit`), the list badge and the toolbar. */
-export function useLitFixtureIds(
-  room: RoomDocument | null | undefined,
-  scene: SceneDocument | null | undefined,
-  products: Record<string, EditorProduct>,
-  tier?: DeviceTier,
-): ReadonlySet<string> {
-  return useResolvedLights(room, scene, products, tier).litIds;
-}
-
-/** The `PlacedItemMesh` props a fixture needs: on (glow), lit (a real light slot: no own shadow) and the glow strength/colour. */
+/**
+ * The `PlacedItemMesh` props a fixture needs: on (glow) and the glow strength/colour. S1-03b: there is no "lit" any more (no fixture is a
+ * light object in the live view); every switched-on fixture glows the same way.
+ */
 export function fixtureProps(
   product: Pick<EditorProduct, 'fixtureType' | 'categorySlug'>,
   override: { on?: boolean; intensity?: number; colorTemp?: number } | undefined,
-  lit: boolean,
 ) {
   const emission = fixtureEmission(product.fixtureType, product.categorySlug, override);
   return {
     emitsLight: emission.on,
-    lit: emission.on && lit,
     glowStrength: emission.strength,
     glowColor: emission.color,
     glowBrightness: emission.brightness,
   };
 }
-
-/**
- * The slots whose point/spot light casts a shadow. `standard`: the engine's choice (the first `interiorShadows` slots). `high`: an
- * area light never casts, so its shadow goes to the next real (point/spot) light instead of being wasted. Only slots with a real
- * light get one: such a light renders its map every frame on desktop, so a newly assigned caster never draws from an unrendered map.
- */
-export function shadowSlotsOf(
-  resolved: ResolvedFixtureLight[],
-  areaLights: boolean,
-  interiorShadows: number,
-): ReadonlySet<number> {
-  // Captured lights (M9-1c2-c) sit at slots >= interiorShadows, so they never change this set.
-  if (!areaLights) return new Set(Array.from({ length: interiorShadows }, (_, slot) => slot));
-  return new Set(
-    resolved
-      .filter((light) => !drawnAsArea(light, true) && light.captured !== true)
-      .slice(0, interiorShadows)
-      .map((light) => light.slot),
-  );
-}
-
-/** True when a resolved light is drawn by its area light (desktop `high`): a PANEL/LINEAR light with an emitting face. */
-export const drawnAsArea = (light: ResolvedFixtureLight | undefined, areaLights: boolean) =>
-  areaLights && light?.area !== undefined;
-
-/** The resolved light that drives a slot (slots can skip numbers: captured lights start after the shadow slots). */
-export const lightAtSlot = (resolved: readonly ResolvedFixtureLight[], slot: number) =>
-  resolved.find((light) => light.slot === slot);

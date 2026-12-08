@@ -8,7 +8,7 @@ import type { PlacedItem } from '@keyif/scene-schema';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { loadScene, product, sceneOf, state } from '../recessTestKit';
-import { fixtureProps, useLitFixtureIds } from './fixtureLights';
+import { fixtureProps } from './fixtureLights';
 import { onLampShadowRefresh } from './lampShadows';
 import { Model, type ModelGlass, PlacedItemMesh } from './PlacedItemMesh';
 
@@ -75,12 +75,10 @@ const stubRenderer = (target: HTMLCanvasElement) => ({
   dispose: () => {},
 });
 
-/** The Viewport's per-item wiring: lit set + fixture props. */
+/** The Viewport's per-item wiring: fixture props. */
 function Items() {
   const scene = useEditorStore((s) => s.scene);
-  const roomDoc = useEditorStore((s) => s.room);
   const products = useEditorStore((s) => s.products);
-  const litIds = useLitFixtureIds(roomDoc, scene, products);
   const overrides = new Map(scene?.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]));
   return scene?.items.map((item) => (
     <PlacedItemMesh
@@ -91,7 +89,7 @@ function Items() {
       blocked={false}
       warned={false}
       editable
-      {...fixtureProps(products[item.productId]!, overrides.get(item.id), litIds.has(item.id))}
+      {...fixtureProps(products[item.productId]!, overrides.get(item.id))}
     />
   ));
 }
@@ -142,7 +140,11 @@ const meshesOf = (object: THREE.Object3D) => {
 const standardMeshes = (object: THREE.Object3D) => meshesOf(object).filter((mesh) => mesh.material instanceof MeshStandardMaterial);
 const bodyOf = (x: number, z: number) => standardMeshes(groupOf(x, z)).find((mesh) => mesh.name !== 'Glow')!;
 const materialOf = (mesh: Mesh) => mesh.material as MeshStandardMaterial;
-const proxyMeshes = (x: number, z: number) => meshesOf(groupOf(x, z)).filter((mesh) => mesh.material instanceof MeshBasicMaterial && (mesh.material as MeshBasicMaterial).toneMapped === false);
+/** The light proxies (disc / rectangle) mounted under an item, drawn or not. */
+const mountedProxies = (x: number, z: number) => meshesOf(groupOf(x, z)).filter((mesh) => mesh.material instanceof MeshBasicMaterial && (mesh.material as MeshBasicMaterial).toneMapped === false);
+/** S1-03b: the proxies that draw: an off (or dimmed to 0) fixture keeps its disc mounted but writes neither colour nor depth. */
+const proxyMeshes = (x: number, z: number) =>
+  mountedProxies(x, z).filter((mesh) => (mesh.material as MeshBasicMaterial).colorWrite && (mesh.material as MeshBasicMaterial).depthWrite);
 const setLight = (itemId: string, patch: Parameters<ReturnType<typeof state>['setFixtureLight']>[1]) =>
   act(async () => state().setFixtureLight(itemId, patch));
 
@@ -283,48 +285,39 @@ describe('fixture self-glow (CV2-14b)', () => {
   });
 });
 
-describe('lit set: shadows and proxies (CV2-14b)', () => {
+describe('on fixtures: shadows and proxies (CV2-14b; S1-03b: no lit set, every on fixture is the same)', () => {
   const eight = Array.from({ length: 8 }, (_, i) => placed(`t${i}`, 'table', 1 + i * 0.5, 1 + (i % 2)));
 
   const ceilingItem = (id: string, productId: string, x: number, z: number, y: number) =>
     placed(id, productId, x, z, { anchor: 'CEILING', position: { x, y, z } });
-
-  /** The 6 spots nearest the room centre (3, 3) (all on z = 2: only x decides). */
-  const expectedLitSpots = (list: PlacedItem[]) =>
-    [...list]
-      .sort((x, y) => (x.position.x - 3) ** 2 - (y.position.x - 3) ** 2 || x.id.localeCompare(y.id))
-      .slice(0, 6)
-      .map((item) => item.id)
-      .sort();
   const castersOf = (list: PlacedItem[]) => list.filter((item) => bodyOf(item.position.x, item.position.z).castShadow).map((item) => item.id);
+  /** Seven flush spots without a Glow mesh, 1.6 m apart (more than the old 6 light slots, none merged). */
+  const sevenSpots = () => Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 1.6, 2, 2.9));
 
-  it('an on fixture casts no shadow, lit or glow only (measured: glow-only shadow casters cost +45 % frame time), and every on fixture glows', async () => {
+  it('an on fixture casts no shadow (spec L5; measured: glow-only shadow casters cost +45 % frame time), and every on fixture glows', async () => {
     await mount([lamp('table', 'TABLE_LAMP')], eight);
     expect(castersOf(eight)).toEqual([]);
     const glowing = eight.filter((item) => materialOf(bodyOf(item.position.x, item.position.z)).emissiveIntensity > 0);
     expect(glowing).toHaveLength(8);
   });
 
-  it('switching a lamp off gives its shadow back; the freed light slot goes to the nearest glow-only lamp (disc membership follows the lit set)', async () => {
+  it('every on flush spot draws its disc, past the old 6 light slots; switching one off gives its shadow back and stops its disc drawing (it stays mounted)', async () => {
     const spot = lamp('spot', 'SPOT', { anchorType: 'CEILING', height: 0.05 });
-    // CV2-16a: 1.6 m apart, so the over-budget spots do not merge and the 6-slot cut decides.
-    const items = Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 1.6, 2, 2.9));
+    const items = sevenSpots();
     await mount([spot], items);
     const discs = () => items.filter((item) => proxyMeshes(item.position.x, item.position.z).length > 0).map((item) => item.id).sort();
-    const lit = expectedLitSpots(items);
-    expect(discs()).toEqual(lit);
+    expect(discs()).toEqual(items.map((item) => item.id).sort());
     const refreshed = vi.fn();
     const stop = onLampShadowRefresh(refreshed);
-    await setLight(lit[0]!, { on: false });
-    const rest = items.filter((item) => item.id !== lit[0]);
-    expect(discs()).toEqual(expectedLitSpots(rest));
-    expect(discs()).not.toContain(lit[0]);
-    // The off lamp casts again, nothing else changed, and the static lamp shadow maps were asked to refresh.
-    expect(castersOf(items)).toEqual([lit[0]]);
+    await setLight('s0', { on: false });
+    expect(discs()).toEqual(items.slice(1).map((item) => item.id).sort());
+    expect(mountedProxies(1, 2)).toHaveLength(1);
+    // The off lamp casts again, nothing else changed, and the static shadow maps (the key's) were asked to refresh.
+    expect(castersOf(items)).toEqual(['s0']);
     expect(refreshed).toHaveBeenCalled();
     // A brightness change alone flips no shadow flag.
     refreshed.mockClear();
-    await setLight(lit[1]!, { intensity: 0.5 });
+    await setLight('s1', { intensity: 0.5 });
     expect(refreshed).not.toHaveBeenCalled();
     stop();
   });
@@ -343,7 +336,7 @@ describe('lit set: shadows and proxies (CV2-14b)', () => {
     expect(chair.emissive.getHexString()).toBe('000000');
   });
 
-  it('only a lit FLUSH ceiling fixture gets a light disc: hung fixtures and lamps get none, and it is not pickable', async () => {
+  it('only an on FLUSH ceiling fixture draws a light disc: hung fixtures and lamps get none, and it is not pickable', async () => {
     const chandelier = lamp('chandelier', 'CHANDELIER', { anchorType: 'CEILING', height: 0.6 });
     const flush = lamp('flush', 'PENDANT', { anchorType: 'CEILING', height: 0.12 });
     const table = lamp('table', 'TABLE_LAMP');
@@ -351,45 +344,31 @@ describe('lit set: shadows and proxies (CV2-14b)', () => {
       [chandelier, flush, table],
       [ceilingItem('c1', 'chandelier', 2, 2, 2.2), ceilingItem('f1', 'flush', 4, 4, 2.88), placed('t1', 'table', 1, 1)],
     );
-    expect(proxyMeshes(2, 2)).toHaveLength(0); // hung: relies on the emissive glow
+    expect(mountedProxies(2, 2)).toHaveLength(0); // hung: relies on the emissive glow (and its halo)
     const disc = proxyMeshes(4, 4);
     expect(disc).toHaveLength(1);
     expect(disc[0]!.geometry.type).toBe('CircleGeometry');
     expect(disc[0]!.position.y).toBeLessThan(0);
     expect(disc[0]!.raycast).not.toBe(Mesh.prototype.raycast);
-    expect(proxyMeshes(1, 1)).toHaveLength(0);
+    expect(mountedProxies(1, 1)).toHaveLength(0);
 
-    // The disc follows the brightness override and disappears when the flush mount is off.
-    const colour = (disc[0]!.material as MeshBasicMaterial).color.clone();
+    // The disc follows the brightness override and stops drawing when the flush mount is off; the same mesh and material stay mounted
+    // (no program is added or dropped by a switch).
+    const material = disc[0]!.material as MeshBasicMaterial;
+    const colour = material.color.clone();
     await setLight('f1', { intensity: 0.5 });
     expect(((proxyMeshes(4, 4)[0]!.material) as MeshBasicMaterial).color.r).toBeCloseTo(colour.r * 0.5);
     await setLight('f1', { intensity: 0 });
     expect(proxyMeshes(4, 4)).toHaveLength(0);
+    expect(mountedProxies(4, 4)).toHaveLength(1);
     await setLight('f1', { intensity: 1 });
     expect(proxyMeshes(4, 4)).toHaveLength(1);
     await setLight('f1', { on: false });
     expect(proxyMeshes(4, 4)).toHaveLength(0);
+    expect(mountedProxies(4, 4)[0]!.material).toBe(material);
   });
 
-  it('a ceiling fixture outside the 6 slots gets no proxy (it only glows)', async () => {
-    const spot = lamp('spot', 'SPOT', { anchorType: 'CEILING', height: 0.05 });
-    // CV2-16a: 1.6 m apart, so the over-budget spots do not merge and the 6-slot cut decides.
-    const items = Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 1.6, 2, 2.9));
-    await mount([spot], items);
-    const withProxy = items.filter((item) => proxyMeshes(item.position.x, item.position.z).length > 0).map((item) => item.id);
-    // The 6 spots nearest the room centre light and have a disc; the farthest one only glows.
-    expect(withProxy.sort()).toEqual(expectedLitSpots(items));
-  });
-
-  it('CV2-16a: seven spots close together merge into one light, so all seven are lit and get their disc', async () => {
-    const spot = lamp('spot', 'SPOT', { anchorType: 'CEILING', height: 0.05 });
-    const items = Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 0.5, 2, 2.9));
-    await mount([spot], items);
-    const withProxy = items.filter((item) => proxyMeshes(item.position.x, item.position.z).length > 0);
-    expect(withProxy).toHaveLength(7);
-  });
-
-  it('CV2-16a: a lit flush PANEL or LINEAR light shows its footprint rectangle, not a disc', async () => {
+  it('a flush PANEL or LINEAR light shows its footprint rectangle, not a disc', async () => {
     const panel = lamp('panel', 'PANEL', { anchorType: 'CEILING', width: 0.6, depth: 0.6, height: 0.04 });
     const batten = lamp('batten', 'LINEAR', { anchorType: 'CEILING', width: 1.5, depth: 0.08, height: 0.05 });
     await mount([panel, batten], [ceilingItem('p1', 'panel', 2, 2, 2.9), ceilingItem('b1', 'batten', 4, 4, 2.9)]);

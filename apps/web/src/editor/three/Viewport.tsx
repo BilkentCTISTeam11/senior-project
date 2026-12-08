@@ -29,7 +29,8 @@ import { RunPartsLayer } from './RunPartsLayer';
 import { KitchenGhost } from './KitchenGhost';
 import { KitchenTargetChips } from './KitchenTargetChips';
 import { WalkthroughRig } from './WalkthroughRig';
-import { fixtureProps, useLitFixtureIds } from './fixtureLights';
+import { fixtureProps } from './fixtureLights';
+import { FixtureHalos } from './FixtureHalos';
 import { Lights } from './Lights';
 import { captureSize, registerCapture } from '../share/image';
 import { SunHandle } from './SunHandle';
@@ -156,8 +157,6 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       invalidate,
     ],
   );
-  // CV2-14b: which fixtures really cast light; the other `on` fixtures only glow.
-  const litIds = useLitFixtureIds(room, scene, products);
   // Task 40: while the structures panel has unsaved edits, draw those instead of the saved ones.
   // LV-8b step 4: with the 3D flag on, the room lists of the draft the plan shows (published on commit / release only).
   const areaEdit3d = areaEdit3dEnabled();
@@ -192,7 +191,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       <ClickGestureTracker />
       <SurfacePicker />
       <CaptureView />
-      <Lights room={room} scene={scene} products={products} />
+      <Lights room={room} scene={scene} />
       {mode === 'WALKTHROUGH' ? (
         <WalkthroughRig room={walkRoom!} />
       ) : (
@@ -237,13 +236,14 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
             interactive={canvasInteractive}
             {...fixtureProps(
               product,
-              // CV2-16c2: "on" also follows the default-spots switch, so a switched-off default spot neither lights nor glows.
+              // CV2-16c2: "on" also follows the default-spots switch, so a switched-off default spot does not glow.
               { ...fixtureOverrides.get(item.id), on: fixtureOn(scene, item) },
-              litIds.has(item.id),
             )}
           />
         );
       })}
+      {/* S1-03b: every switched-on fixture's glow halo, one draw for all (no fixture is a light object). */}
+      <FixtureHalos room={room} scene={scene} products={products} />
     </>
   );
 }

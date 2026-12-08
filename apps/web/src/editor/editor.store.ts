@@ -965,7 +965,6 @@ export interface EditorState extends KitchenSlice, StorageSlice {
     options?: { transient?: boolean },
   ) => void;
   resetExteriorLight: () => void;
-  setFixture: (itemId: string | null) => void;
   setFixtureLight: (
     itemId: string,
     patch: Omit<
@@ -6984,11 +6983,6 @@ const state: EditorState = {
       const { exterior: _exterior, ...lighting } = scene.lighting;
       return { ...scene, lighting };
     }),
-  setFixture: (itemId) =>
-    get().commit((s) => ({
-      ...s,
-      lighting: { ...s.lighting, fixtureItemId: itemId },
-    })),
   setFixtureLight: (itemId, patch, options) => {
     const isFixture = () => {
       const state = get();

@@ -28,6 +28,9 @@ export const RENDER_EXCLUDE_REASONS = [
   'selection',
   'leaving',
   'helper',
+  // S1-03b: the fixtures' glow halos (`FixtureHalos`) and a switched-off lamp's light disc (mounted, drawing nothing): the render lights
+  // its lamps itself.
+  'glow-halo',
 ] as const;
 export type RenderExcludeReason = (typeof RENDER_EXCLUDE_REASONS)[number];
 
