@@ -100,7 +100,31 @@ for the control too); they use the same `PUBLIC_*` predicate.
   vendor panel hides them. S6's plan screens must keep honouring `planHidden`.
 - Live: the account can sign in only once `PARTNER_HOST` is set (partner cut-over, z8tj1j60fj). Running the seed on
   staging/live needs the owner's go, a backup and a follow-up spec (the script refuses non-local targets today).
-- Kenney models face −Z while the editor treats +Z as the front (renders use a 180° turn); pre-existing for the seed
-  products as well, not changed here (owner decision pending).
 - `infra/Caddyfile` (unused, baked into the web image) got `header_up X-Renoda-Surface all`; not validated with
   `caddy validate` (no caddy binary on this host).
+
+## S5 rebase validation
+
+The local S4 branch is based on `b47b96c47` (PR #220). Independent architecture and code reviews accepted the S5
+resolution and the demo-only +Z GLBs. The final code review prompted a pre-write check for existing display-only
+provenance. The seed also rechecks every seeded product before it is used for the sample designs.
+
+- Confirmed migration `20261208120000_s5_test_listing_flags` in `keyif_s4` and `keyif_s4_e2e`. Two consecutive
+  seeds on `keyif_s4` and `keyif-s4` had identical demo row digests, zero S3 uploads and zero display-only
+  products out of 18. `renoda-ornek-magaza` has `is_test = true`.
+- Reseeding the corrected GLBs uploaded nine objects with new keys. The renderer's nine JPEGs match the existing
+  product images at the pixel level. A final seed checked the existing products' provenance, reported zero of 18
+  display-only and uploaded no objects. Before and after digest `7e5169b06ef7224a487c6a4325de1d7ba3187d982b144c0e5b6390386c02d2dd`.
+- Final checks ran under `flock /tmp/renoda-heavy.lock`. Root lint and typecheck passed using the host's pnpm 12.8.1
+  with the installed workspace dependencies. Vitest used `--maxWorkers=2`.
+- Targeted API unit tests (`src/common src/auth src/messaging src/rooms src/catalog prisma/dev`) passed (84 files, 1,278 tests).
+  Web vendor and route unit tests passed (15 files, 132 tests). Scene-engine `itemDims.guard.test.ts` passed (2 tests).
+- API e2e passed (4 files, 26 tests, `demo-vendors`, `display-only`, `vendor-access`, `vendor-application-plan`). The
+  targets were the local `keyif_s4_e2e` database, `keyif-s4-e2e` and `keyif-s4-e2e-private` buckets and Valkey
+  DB 10. Used the CI settings from the API e2e section above.
+- Playwright with one worker checked the local partner panel on 3204/5304 with the actual `isTest` account.
+  `/vendor/me` returned `APPROVED` and `planHidden: true`. All 18 product images loaded and the corrected sofa
+  GLB rendered. The inbox showed three sample threads, the inquiry detail displayed the design, and
+  `/vendor/plan` redirected to `/vendor`. For each of the three demo designs, a temporary customer replied to an
+  existing-thread fixture with the design attached. All three POSTs returned 201 with respectively 5, 4 and 5 quoted
+  products. The fixture was removed. Screenshots are in `/tmp/renoda-s4-panel-Ei5CvN/`.

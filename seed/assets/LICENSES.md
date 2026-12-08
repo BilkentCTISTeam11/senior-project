@@ -90,8 +90,12 @@ The Furniture Kit has no dishwasher model; that kind keeps the box fallback unti
 The development-only panel demo store `renoda-ornek-magaza` (`apps/api/prisma/dev/seed-panel-demo-vendor.ts`, data in
 `apps/api/prisma/dev/panel-demo-data.ts`, table `PANEL_DEMO_PRODUCTS`) reuses the registered model files above: Kenney
 Furniture Kit models (CC0 1.0) and models generated in code by `apps/api/prisma/seed/generateBuildingElementModels.ts`
-(CC0 1.0, no upstream). No new model and no ABO / Açık Katalog item. Names, descriptions and prices are the demo store's
-own.
+(CC0 1.0, no upstream). The store uses no ABO / Açık Katalog items. Names, descriptions and prices are the demo store's own.
+
+The nine Kenney furniture files in `seed/assets/panel-demo-models` derive from the matching file in
+`seed/assets/models` with the `-forward` suffix removed. Each keeps the original mesh data and adds a glTF root
+rotated 180° around Y so its front faces +Z in the editor, panel preview and studio renders. The derivatives retain
+Kenney's CC0 1.0 licence. The original source files are listed in the register above.
 
 `seed/assets/images` holds flat placeholder fills (gradients and plain colours from the repository's start, e.g. the
 placeholders `generateBuildingElementModels.ts` writes), not product photos; the demo store does not use them.
@@ -106,15 +110,15 @@ carries the model's licence (CC0 1.0); its source model is listed below.
 
 | Demo product | Model file | Upstream | Author | Licence | Image (`seed/assets/panel-demo-images`) |
 | --- | --- | --- | --- | --- | --- |
-| `ornek-lina-uclu-kanepe` | `sofa.glb` | `loungeSofaLong.obj` | Kenney | CC0 1.0 | `ornek-lina-uclu-kanepe.jpg` |
-| `ornek-pera-berjer` | `armchair.glb` | `loungeChair.obj` | Kenney | CC0 1.0 | `ornek-pera-berjer.jpg` |
-| `ornek-mira-orta-sehpa` | `coffee-table.glb` | `tableCoffee.obj` | Kenney | CC0 1.0 | `ornek-mira-orta-sehpa.jpg` |
-| `ornek-nova-salon-halisi` | `rug.glb` | `rugRectangle.obj` | Kenney | CC0 1.0 | `ornek-nova-salon-halisi.jpg` |
-| `ornek-sevda-lambader` | `floor-lamp.glb` | `lampRoundFloor.obj` | Kenney | CC0 1.0 | `ornek-sevda-lambader.jpg` |
-| `ornek-asude-yemek-masasi` | `dining-table.glb` | `table.obj` | Kenney | CC0 1.0 | `ornek-asude-yemek-masasi.jpg` |
-| `ornek-ela-sandalye` | `dining-chair.glb` | `chairCushion.obj` | Kenney | CC0 1.0 | `ornek-ela-sandalye.jpg` |
-| `ornek-ruya-cift-kisilik-karyola` | `bed.glb` | `bedDouble.obj` | Kenney | CC0 1.0 | `ornek-ruya-cift-kisilik-karyola.jpg` |
-| `ornek-zeren-komodin` | `nightstand.glb` | `cabinetBedDrawerTable.obj` | Kenney | CC0 1.0 | `ornek-zeren-komodin.jpg` |
+| `ornek-lina-uclu-kanepe` | `panel-demo-models/sofa-forward.glb` | `loungeSofaLong.obj` | Kenney | CC0 1.0 | `ornek-lina-uclu-kanepe.jpg` |
+| `ornek-pera-berjer` | `panel-demo-models/armchair-forward.glb` | `loungeChair.obj` | Kenney | CC0 1.0 | `ornek-pera-berjer.jpg` |
+| `ornek-mira-orta-sehpa` | `panel-demo-models/coffee-table-forward.glb` | `tableCoffee.obj` | Kenney | CC0 1.0 | `ornek-mira-orta-sehpa.jpg` |
+| `ornek-nova-salon-halisi` | `panel-demo-models/rug-forward.glb` | `rugRectangle.obj` | Kenney | CC0 1.0 | `ornek-nova-salon-halisi.jpg` |
+| `ornek-sevda-lambader` | `panel-demo-models/floor-lamp-forward.glb` | `lampRoundFloor.obj` | Kenney | CC0 1.0 | `ornek-sevda-lambader.jpg` |
+| `ornek-asude-yemek-masasi` | `panel-demo-models/dining-table-forward.glb` | `table.obj` | Kenney | CC0 1.0 | `ornek-asude-yemek-masasi.jpg` |
+| `ornek-ela-sandalye` | `panel-demo-models/dining-chair-forward.glb` | `chairCushion.obj` | Kenney | CC0 1.0 | `ornek-ela-sandalye.jpg` |
+| `ornek-ruya-cift-kisilik-karyola` | `panel-demo-models/bed-forward.glb` | `bedDouble.obj` | Kenney | CC0 1.0 | `ornek-ruya-cift-kisilik-karyola.jpg` |
+| `ornek-zeren-komodin` | `panel-demo-models/nightstand-forward.glb` | `cabinetBedDrawerTable.obj` | Kenney | CC0 1.0 | `ornek-zeren-komodin.jpg` |
 | `ornek-yesil-salon-bitkisi` | `proxy-meshes/plant.glb` | `pottedPlant.glb` | Kenney | CC0 1.0 | `ornek-yesil-salon-bitkisi.jpg` |
 | `ornek-gece-karartma-perde` | `curtain-blackout.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-gece-karartma-perde.jpg` |
 | `ornek-sabah-tul-perde` | `curtain-sheer.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-sabah-tul-perde.jpg` |

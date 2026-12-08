@@ -142,12 +142,11 @@ function frame(camera, box, view) {
   camera.updateProjectionMatrix();
 }
 
-window.renderProduct = async (url, viewName, turnDeg) => {
+window.renderProduct = async (url, viewName) => {
   const view = VIEWS[viewName];
   if (!view) throw new Error('unknown view ' + viewName);
   const gltf = await loader.loadAsync(url);
   const model = gltf.scene;
-  model.rotation.y = THREE.MathUtils.degToRad(turnDeg);
   model.updateMatrixWorld(true);
   // Opaque meshes cast and receive the key light's shadow; see-through ones (glass, sheer fabric) do neither, or they
   // darken themselves (a shadow map has no partial transparency).
@@ -316,7 +315,7 @@ async function main(): Promise<void> {
     await page.waitForFunction('window.rendererReady === true');
     for (const p of products) {
       const dataUrl = await page.evaluate<string>(
-        `window.renderProduct(${JSON.stringify(`/model/${p.slug}.glb`)}, ${JSON.stringify(p.view satisfies PanelDemoView)}, ${p.renderTurn})`,
+        `window.renderProduct(${JSON.stringify(`/model/${p.slug}.glb`)}, ${JSON.stringify(p.view satisfies PanelDemoView)})`,
       );
       const jpeg = Buffer.from(dataUrl.replace(/^data:image\/jpeg;base64,/, ''), 'base64');
       const file = path.join(outDir, `${p.slug}.jpg`);

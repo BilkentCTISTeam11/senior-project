@@ -232,3 +232,17 @@ These override the sections above where they differ.
 14. **Mail:** `MailService` drops (logs, does not send) any recipient whose domain ends in `.invalid` (reuse
     `isReservedEmail` if it fits), so a panel reply to a sample thread never mails `@ornek.renoda.invalid`.
 15. Pre-existing, recorded only: the seed slugs `lal-ev`, `mera-form`, `odak-nesne` are not reserved either.
+16. **S5 test catalogue flags:** `renoda-ornek-magaza` is seeded with `isTest: true` so the public predicates hide it,
+    including outside production. Demo products use `isTestListing: false` and have no non-commercial source links.
+    The seed refuses a display-only vendor slug or an existing display-only product before writing and rechecks all
+    seeded products before creating design snapshots. The messaging service checks the snapshot's item and surface
+    rows with S5's `displayOnlyIds`. The panel continues to serve the store's existing products, conversations and
+    attachments. Existing sample threads accept customer replies with a matching design.
+17. **Kenney model orientation:** nine demo furniture GLBs have a demo-specific copy in `seed/assets/panel-demo-models/`.
+    A parent node rotates the existing geometry 180° about Y so its front faces +Z. The `-forward.glb` basenames give
+    the seed new object keys while it keeps the product and asset IDs. The renderer uses the same oriented models.
+    The nine new renders match the checked-in JPEGs at the pixel level. The licence register records each CC0 derivative.
+18. **S4 post-S5 validation on this host:** use local dev ports 3204/5304, e2e DB `keyif_s4_e2e` with
+    `keyif-s4-e2e` and `keyif-s4-e2e-private` buckets, local Valkey DB 10, and the CI quota, mail and rate-limit
+    settings listed in the validation notes. The earlier opt-in M9 runner requires Redis DB 12. Verify the exact S4
+    destinations before invoking the four S4 suites directly.

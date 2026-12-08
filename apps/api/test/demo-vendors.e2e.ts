@@ -20,7 +20,7 @@ describe('demo vendors are hidden by the production predicates (real database)',
   const products: string[] = [];
   const ids = { normal: '', byEmail: '', bySlug: '', byPanelSlug: '' };
   let categoryId = '';
-  const restore: { id: string; status: VendorStatus }[] = [];
+  const restore: { id: string; status: VendorStatus; isTest: boolean }[] = [];
 
   const vendorOf = async (email: string) =>
     (await t.prisma.vendorProfile.findFirstOrThrow({ where: { user: { email } }, select: { id: true } })).id;
@@ -65,12 +65,12 @@ describe('demo vendors are hidden by the production predicates (real database)',
       ids.bySlug = await vendorOf(bySlug.email);
       await t.prisma.vendorProfile.update({ where: { id: ids.bySlug }, data: { slug: free } });
     } else {
-      const seeded = await t.prisma.vendorProfile.findUniqueOrThrow({ where: { slug: DEMO_VENDOR_SLUGS[0]! }, select: { id: true, status: true } });
+      const seeded = await t.prisma.vendorProfile.findUniqueOrThrow({ where: { slug: DEMO_VENDOR_SLUGS[0]! }, select: { id: true, status: true, isTest: true } });
       ids.bySlug = seeded.id;
       restore.push(seeded);
     }
     const panelSlug = PANEL_DEMO_VENDOR_SLUGS[0]!;
-    const panelTaken = await t.prisma.vendorProfile.findUnique({ where: { slug: panelSlug }, select: { id: true, status: true } });
+    const panelTaken = await t.prisma.vendorProfile.findUnique({ where: { slug: panelSlug }, select: { id: true, status: true, isTest: true } });
     if (panelTaken) {
       ids.byPanelSlug = panelTaken.id;
       restore.push(panelTaken);
@@ -80,7 +80,7 @@ describe('demo vendors are hidden by the production predicates (real database)',
       ids.byPanelSlug = await vendorOf(byPanelSlug.email);
       await t.prisma.vendorProfile.update({ where: { id: ids.byPanelSlug }, data: { slug: panelSlug } });
     }
-    await t.prisma.vendorProfile.updateMany({ where: { id: { in: Object.values(ids) } }, data: { status: 'APPROVED' } });
+    await t.prisma.vendorProfile.updateMany({ where: { id: { in: Object.values(ids) } }, data: { status: 'APPROVED', isTest: false } });
     await product(ids.normal, 'normal');
     await product(ids.byEmail, 'email');
     await product(ids.bySlug, 'slug');
@@ -90,7 +90,7 @@ describe('demo vendors are hidden by the production predicates (real database)',
   afterAll(async () => {
     try {
       await t.prisma.product.deleteMany({ where: { id: { in: products } } });
-      for (const r of restore) await t.prisma.vendorProfile.update({ where: { id: r.id }, data: { status: r.status } });
+      for (const r of restore) await t.prisma.vendorProfile.update({ where: { id: r.id }, data: { status: r.status, isTest: r.isTest } });
       await t.prisma.user.deleteMany({ where: { email: { in: emails } } });
       await t.prisma.category.deleteMany({ where: { id: categoryId } });
     } finally {
@@ -123,5 +123,26 @@ describe('demo vendors are hidden by the production predicates (real database)',
         .then((r) => r.map((v) => v.id).sort());
     expect(await stores(true)).toEqual([ids.normal]);
     expect(await stores(false)).toEqual(all());
+  });
+
+  it('hides the panel store and its products when isTest is set even without production filtering', async () => {
+    const id = ids.byPanelSlug;
+    await t.prisma.vendorProfile.update({ where: { id }, data: { isTest: true } });
+    try {
+      const visibleIds = all().filter((vendorId) => vendorId !== id);
+      expect(await rawVendors(false)).toEqual(visibleIds);
+      const visibleProducts = await t.prisma.product.findMany({
+        where: { categoryId, ...publicProductInput(false) },
+        select: { vendorId: true },
+      });
+      expect(visibleProducts.map((p) => p.vendorId).sort()).toEqual(visibleIds);
+      const stores = await t.prisma.vendorProfile.findMany({
+        where: { id: { in: all() }, ...publicVendorInput(false) },
+        select: { id: true },
+      });
+      expect(stores.map((v) => v.id).sort()).toEqual(visibleIds);
+    } finally {
+      await t.prisma.vendorProfile.update({ where: { id }, data: { isTest: false } });
+    }
   });
 });

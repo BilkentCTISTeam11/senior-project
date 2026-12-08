@@ -26,6 +26,7 @@ import { SCHEMA_VERSION } from '@keyif/scene-schema';
 import { NOT_CLOSED_REMOTELY } from '../../src/auth/events/auth-events.service';
 import { hashPassword } from '../../src/auth/password';
 import { isPanelDemoCustomerEmail } from '../../src/common/demo-vendors';
+import { displayOnlyIds, isDisplayOnlyVendorSlug } from '../../src/catalog/display-only';
 import { placeable } from '../../src/config-lines/template-visibility';
 import {
   AssetSourceFormat,
@@ -106,6 +107,9 @@ async function readPlan(prisma: PrismaClient, ownerEmail: string): Promise<Plan>
     throw new PanelDemoRefusal('PANEL_DEMO_VENDOR_EMAIL must not be a sample-customer address.');
   const plan = await prisma.planDefinition.findUnique({ where: { code: PANEL_DEMO_PLAN_CODE }, select: { id: true } });
   if (!plan) throw new PanelDemoRefusal(`Plan ${PANEL_DEMO_PLAN_CODE} is missing (run the base seed first).`);
+  // S5: the demo store sells nothing display-only; a store slug on the display-only list would make every product display-only.
+  if (isDisplayOnlyVendorSlug(PANEL_DEMO_SLUG))
+    throw new PanelDemoRefusal(`Store slug ${PANEL_DEMO_SLUG} is on the display-only vendor list (S5); refusing.`);
 
   const slugs = [...new Set(PANEL_DEMO_PRODUCTS.map((p) => p.categorySlug))];
   const categoryRows = await prisma.category.findMany({
@@ -144,6 +148,7 @@ async function readPlan(prisma: PrismaClient, ownerEmail: string): Promise<Plan>
   });
   const foreign = products.filter((p) => p.vendorId !== vendor?.id).map((p) => p.slug);
   if (foreign.length) throw new PanelDemoRefusal(`Product slugs owned by another vendor: ${foreign.join(', ')}`);
+  await assertPurchasableDemoProducts(prisma, products.map((p) => p.id));
 
   const customers = await prisma.user.findMany({
     where: { email: { in: PANEL_DEMO_CUSTOMERS.map((c) => c.email) } },
@@ -251,6 +256,8 @@ async function upsertProducts(prisma: PrismaClient, plan: Plan, vendorId: string
       takenDownAt: null,
       takedownReason: null,
       takenDownById: null,
+      // S5: the store is hidden by its vendor flag (`isTest`), never by per-product test-listing flags.
+      isTestListing: false,
     };
     // Never moves another vendor's product: the slug is re-checked here (readPlan refused it already) before the update.
     const found = await prisma.product.findUnique({ where: { slug: item.slug }, select: { id: true, vendorId: true } });
@@ -415,6 +422,11 @@ async function upsertCustomer(prisma: PrismaClient, c: PanelDemoCustomer, vendor
   log(`customer ${c.email}: room, design (${scene.items.length} items, snapshot total ${snapshot.total} ${snapshot.currency}), thread with ${c.messages.length} messages`);
 }
 
+async function assertPurchasableDemoProducts(prisma: PrismaClient, productIds: readonly string[]): Promise<void> {
+  const displayOnly = await displayOnlyIds(prisma, productIds);
+  if (displayOnly.size) throw new PanelDemoRefusal(`${displayOnly.size} demo product(s) are display-only under S5; the demo must sell its products.`);
+}
+
 async function apply(
   prisma: PrismaClient,
   plan: Plan,
@@ -435,6 +447,9 @@ async function apply(
     websiteUrl: null,
     status: VendorStatus.APPROVED,
     planId: plan.planId,
+    // S5 (docs/tasks/catalog/S5-display-only-abo.md §6): a demo store is a test vendor, hidden from every public surface by
+    // the data flag in every environment, on top of the production-only code list in common/demo-vendors.ts.
+    isTest: true,
   };
   // One transaction: a new owner never exists without its store (the owner is create-only, so a half-done first run
   // would otherwise refuse every rerun).
@@ -475,8 +490,10 @@ async function apply(
   log(`vendor ${PANEL_DEMO_SLUG}: upserted (owner ${plan.ownerEmail}, plan ${PANEL_DEMO_PLAN_CODE}, 1 store location)`);
 
   const productIds = await upsertProducts(prisma, plan, vendor.id, storage);
+  // Recheck all seeded products with S5's catalogue rule before building the example design snapshots.
+  await assertPurchasableDemoProducts(prisma, [...productIds.values()]);
+  log(`display-only (S5): 0 of ${productIds.size} demo products`);
   for (const c of PANEL_DEMO_CUSTOMERS) await upsertCustomer(prisma, c, vendor.id, owner.id, productIds);
-
 }
 
 /**

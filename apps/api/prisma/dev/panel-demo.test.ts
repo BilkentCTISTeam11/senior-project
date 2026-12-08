@@ -8,6 +8,7 @@ vi.mock('../../src/bootstrap/admin', () => ({
   isKnownDevPassword: (password: string) => password === 'stand-in-former-default-pw',
 }));
 
+import { isDisplayOnly, isDisplayOnlyVendorSlug } from '../../src/catalog/display-only';
 import { Prisma } from '../../src/generated/prisma/client';
 import { PANEL_DEMO_CUSTOMER_EMAIL_SUFFIX, PANEL_DEMO_VENDOR_SLUGS } from '../../src/common/demo-vendors';
 import {
@@ -222,10 +223,10 @@ describe('panel demo data (S4-01 §3)', () => {
   it('uses only registered CC0 models that exist: Kenney with its upstream file, generated with its generator', () => {
     for (const p of PANEL_DEMO_PRODUCTS) {
       expect(existsSync(path.join(repoRoot, p.sourceFile)), p.sourceFile).toBe(true);
-      // The register names the file (`proxy-meshes/x.glb` or `x.glb`).
-      const registered = p.sourceFile.replace(/^seed\/(assets\/models\/)?/, '');
-      const row = register.split('\n').find((line) => line.startsWith(`| \`${registered}\``));
-      expect(row, `${registered} in LICENSES.md`).toBeDefined();
+      const demoModel = p.sourceFile.replace(/^seed\/(assets\/(models\/)?)?/, '');
+      const originalModel = demoModel.replace(/^panel-demo-models\/(.+)-forward\.glb$/, '$1.glb');
+      const row = register.split('\n').find((line) => line.startsWith(`| \`${originalModel}\``));
+      expect(row, `${originalModel} in LICENSES.md`).toBeDefined();
       if (p.licence === 'CC0 1.0') {
         expect(row).toContain(`\`${p.upstream}\``);
         expect(row).toContain('| Kenney |');
@@ -238,9 +239,39 @@ describe('panel demo data (S4-01 §3)', () => {
       // The demo section of the register lists every demo product with its model and image.
       const demoRow = register.split('\n').find((line) => line.startsWith(`| \`${p.slug}\``));
       expect(demoRow, `${p.slug} in the demo section`).toBeDefined();
-      expect(demoRow).toContain(`\`${registered}\``);
+      expect(demoRow).toContain(`\`${demoModel}\``);
       expect(demoRow).toContain(`\`${path.basename(p.image)}\``);
     }
+  });
+
+  it('keeps the demo store and its products outside the S5 display-only rules', () => {
+    expect(isDisplayOnlyVendorSlug(PANEL_DEMO_SLUG)).toBe(false);
+    for (const product of PANEL_DEMO_PRODUCTS) {
+      expect(isDisplayOnly({
+        vendor: { slug: PANEL_DEMO_SLUG },
+        catalogSourceProduct: null,
+        catalogSourceModel: null,
+      }), product.slug).toBe(false);
+    }
+  });
+
+  it('rotates the Kenney furniture GLB roots by 180 degrees without changing their mesh data', () => {
+    for (const product of PANEL_DEMO_PRODUCTS.filter((p) => p.sourceFile.startsWith('seed/assets/panel-demo-models/'))) {
+      const filename = path.basename(product.sourceFile).replace('-forward.glb', '.glb');
+      const original = readFileSync(path.join(repoRoot, 'seed/assets/models', filename));
+      const rotated = readFileSync(path.join(repoRoot, product.sourceFile));
+      const originalBinary = 20 + original.readUInt32LE(12);
+      const rotatedBinary = 20 + rotated.readUInt32LE(12);
+      const originalDocument = JSON.parse(original.toString('utf8', 20, originalBinary));
+      const rotatedDocument = JSON.parse(rotated.toString('utf8', 20, rotatedBinary));
+      const originalRoots = originalDocument.scenes[0].nodes;
+      const [root] = rotatedDocument.scenes[0].nodes;
+      expect(rotatedDocument.scenes[0].nodes, filename).toEqual([originalDocument.nodes.length]);
+      expect(rotatedDocument.nodes[root], filename).toMatchObject({ rotation: [0, 1, 0, 0], children: originalRoots });
+      expect(rotated.subarray(rotatedBinary).equals(original.subarray(originalBinary)), filename).toBe(true);
+    }
+    expect(PANEL_DEMO_PRODUCTS.filter((p) => p.licence === 'CC0 1.0' && !p.sourceFile.startsWith('seed/proxy-meshes/'))
+      .every((p) => p.sourceFile.startsWith('seed/assets/panel-demo-models/'))).toBe(true);
   });
 
   it('every product has its own rendered 1200 x 900 JPEG and none uses seed/assets/images', async () => {
