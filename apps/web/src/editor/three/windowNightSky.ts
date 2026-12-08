@@ -36,7 +36,8 @@ export function opensOnNightSky(input: {
   /** The fitted model's glass report: bounds present (true), no glass (false) or no report yet (undefined). */
   glass: boolean | undefined;
 }): boolean {
-  if (input.type !== 'DOOR') return true;
+  if (input.type === 'WINDOW') return true;
+  if (input.type !== 'DOOR') return false;
   if (input.fitted) return input.glass === true;
   return input.style === 'GLAZED';
 }

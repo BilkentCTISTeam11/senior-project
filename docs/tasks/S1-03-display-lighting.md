@@ -344,3 +344,23 @@ line of sight, and the desktop rerun passed.
 - A SPOT halo grows with the spot's size (keeps CV2-16c2 owner O5 "Ø200 brighter than Ø100").
 - Captured lights get a halo for the first time; before, they were only real lights.
 - The scene-engine guard allowlist update above (test data only, approved).
+
+## 8. Validation (03c)
+
+Branch `feature/s1-shoot-ready` (commit `bf258af8c` + review fix). `packages/scene-engine` unchanged.
+
+**Code.**
+- `displayRig.ts` / `Lights.tsx`: warm night tint (`NIGHT_TINT_KELVIN = 3000`, `NIGHT_TINT_WHITE_SHARE = 0.5`), normalised to the day colours' luminance via `gain` so the 03a luminance budget (half day) holds unchanged at night while walls read warm off-white rather than orange. `displayBase('MOON')` stays `0.5`.
+- `windowNightSky.ts` / `WindowNightSky.tsx` / `RoomShell.tsx`: per-window navy sky card (`skyGradient(true, '').mid` `#0d1a38` at top to `#22427a` at horizon), mounted only in `MOON` mode for glazed openings (`WINDOW`, fitted `DOOR` with reported glass bounds, or procedural `DOOR` with style `GLAZED`; never unglazed `OPENING` pass-throughs). Tagged `sky-card` (`renderExclude('sky-card')`, policy `content` so presentation mode keeps it and the Render view drops it), front-side only, unlit, `toneMapped: false`, fades with its wall (`userData.base = 1`), and hides when the camera is above the ceiling (dollhouse / top view).
+
+**Checks (2026-12-08):**
+- `pnpm --filter @keyif/web typecheck`: pass.
+- `pnpm exec eslint apps/web --max-warnings 0`: pass.
+- Vitest (17 files, 101 tests covering `displayRig`, `Lights`, `windowNightSky`, `WindowNightSky.mount`, `presentation.canvas`, `liveScene.lint`, `buildRenderScene.live`, `tagging.sources`, `RoomShell`): 17/17 files, 101/101 tests passed.
+- Playwright `playwright.display-lighting.config.ts` (`--workers=1`): **6 passed** (desktop + mobile across 03a, 03b, 03c).
+  - 03c window glass probe (halos hidden):
+    - Desktop: day `mean [211.4, 216, 219.6]` (cards `0/0`), night `minLuma 59.9` (≥ 10), `mean [62.4, 73.7, 99.6]` (blue-dominant, cards `1/1`), dayAgain `mean [211.4, 216, 219.6]` (cards `0/0`).
+    - Mobile: day `mean [211, 215.5, 218.9]` (cards `0/0`), night `minLuma 59.9` (≥ 10), `mean [62.8, 73.9, 99.5]` (blue-dominant, cards `1/1`), dayAgain `mean [211, 215.5, 218.9]` (cards `0/0`).
+
+**Independent review fix:**
+- Blocking: `opensOnNightSky` previously used `if (input.type !== 'DOOR') return true;`, which mounted a solid night-sky card across unglazed `'OPENING'` pass-throughs. Fixed to `if (input.type === 'WINDOW') return true; if (input.type !== 'DOOR') return false;` with unit test coverage in `windowNightSky.test.ts`.

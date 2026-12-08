@@ -10,9 +10,11 @@ const luma = (hex: string) => {
 };
 
 describe('window night sky card', () => {
-  it('windows always; a fitted door only with reported glass; any other door only when GLAZED', () => {
+  it('windows always; pass-through OPENING never; a fitted door only with reported glass; any other door only when GLAZED', () => {
     expect(opensOnNightSky({ type: 'WINDOW', style: 'SINGLE', fitted: false, glass: undefined })).toBe(true);
     expect(opensOnNightSky({ type: 'WINDOW', style: 'GRID', fitted: true, glass: undefined })).toBe(true);
+    expect(opensOnNightSky({ type: 'OPENING', style: 'SINGLE', fitted: false, glass: undefined })).toBe(false);
+    expect(opensOnNightSky({ type: 'OPENING', style: 'GLAZED', fitted: false, glass: true })).toBe(false);
     expect(opensOnNightSky({ type: 'DOOR', style: 'GLAZED', fitted: false, glass: undefined })).toBe(true);
     expect(opensOnNightSky({ type: 'DOOR', style: 'PANEL', fitted: false, glass: undefined })).toBe(false);
     expect(opensOnNightSky({ type: 'DOOR', style: 'FLAT', fitted: false, glass: undefined })).toBe(false);
