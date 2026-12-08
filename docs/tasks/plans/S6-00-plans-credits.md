@@ -1,4 +1,4 @@
-Status: approved for implementation — architect reviewed (approve with changes, applied); owner answered Q1–Q3 on 2026-12-08
+Status: approved for implementation — architect reviewed (approve with changes, applied); owner answered Q1–Q4 on 2026-12-08
 
 # S6 — Plans and credits from the revenue model
 
@@ -293,8 +293,8 @@ SELECT code, audience, is_public FROM plan_definitions ORDER BY audience, sort_o
 - Q1 answered: Premium → Plus in place (§6).
 - Q2 answered: only our infrastructure's generation is charged; ready-made 3D upload is free (§4.7).
 - Q3 answered: paid plans are admin-assigned only while payments are off (§4.9).
-- Q4 yearly TL price (the table has monthly TL only): 10 × monthly (4,990 / 9,990 / 24,990 TL, matching the USD
-  ratio) or USD-only yearly until decided. Vendor TL prices likewise.
+- Q4 answered (2026-12-08): yearly TL = 10 × monthly (4,990 / 9,990 / 24,990 TL). Vendor TL prices: same rule once
+  a monthly vendor TL price is decided; until then vendor rows keep TL 0 and show USD.
 - Noted in the model: Studio 1,500 credits may exceed the 30 % AI-cost cap → `monthly_credits` is admin-editable.
 - Annual plan cancelled mid-year: are the not-yet-granted months refunded (price ÷ 12 × remaining months) in addition
   to this month's unused credits? The model gives only the per-credit rule; S6-4 implements the per-credit part.
