@@ -68,11 +68,14 @@ function legacyMoveToAction<T extends RearrangeFields>(fields: T): T | undefined
 export function legacyGroupToPlan(a: {
   designId: string; designVersion: number; userRequest: string; source?: { conversationId: string; messageId: string } | undefined;
   targetIds: readonly string[]; destination: readonly SpatialDestination[]; keepItemIds?: readonly string[] | undefined;
+  /** FIX-01 Part 8: residual free-text phrases the server cannot verify; the plan carries them as `unsupported` (honest partial, never a silent pass). */
+  unsupported?: readonly string[] | undefined;
 }): PlanProposal | undefined {
   const checked = PlanProposalSchema.safeParse({
     designId: a.designId, designVersion: a.designVersion, userRequest: a.userRequest, ...(a.source ? { source: { ...a.source } } : {}),
     actions: a.targetIds.map((targetId, index) => ({ id: `a${index + 1}`, targetId, mode: 'move', destination: a.destination.map((clause) => ({ ...clause })) })),
     ...(a.keepItemIds?.length ? { keepItemIds: [...a.keepItemIds] } : {}),
+    ...(a.unsupported?.length ? { unsupported: [...a.unsupported] } : {}),
   });
   return checked.success ? checked.data : undefined;
 }

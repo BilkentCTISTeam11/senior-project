@@ -763,6 +763,41 @@ export class ChatDesignTools {
               : 'This item cannot be turned or placed that way right now (it is attached to something or part of a group). Tell the user in ONE short sentence; do not make a card.' });
           }
         }
+        // FIX-01 Part 8: a residual free-text phrase (extraConstraints) is NEVER verified by the server: every one ends the legacy card as
+        // UNVERIFIED_REQUIREMENTS with the scene reverted. So it never becomes a card of its own. Without a structured part the server can execute the
+        // request is refused; with one, and only with the plan executor on, the card is a PLAN whose `unsupported` names the phrases (partial, approve /
+        // reject, the structured part executes). Anything else is refused. (Evidence A2, A4, A6, A10, B9, C8, D1.)
+        let residualPlan: PlanProposal | undefined;
+        if (moveItemIds && extraConstraints?.length) {
+          const phrases = extraConstraints;
+          const supported = targetedExecutorMode() === 'on'
+            ? 'near / closer / farther / distance / displacement / between {ref}, facing {ref}, beside {ref or window/door}, against_wall, rotate, and a window or door as the reference (moveOpening)'
+            : 'near / closer / farther / distance / displacement / between {ref} (an item as the reference)';
+          const refuseResidual = (why: string) => fail('DESTINATION_UNSUPPORTED', { reason: 'EXTRA_CONSTRAINTS_UNVERIFIED', unsupportedPhrases: phrases, hint: `${why} Do not make a card that silently moves nothing. Either re-express the request with a supported destination kind (${supported}) and drop extraConstraints, or tell the user in ONE short sentence what you cannot do (${phrases.join('; ')}) and offer the closest supported move.` });
+          const planKinds = !!canonicalDestination?.length && canonicalDestination.every((clause) => !(EXECUTOR_ONLY_SLOT_KINDS as readonly string[]).includes(clause.kind) && !('openingId' in clause && clause.openingId !== undefined));
+          if (!canonicalDestination?.length) return refuseResidual('These phrases cannot be verified and there is no structured destination to execute.');
+          if (!(actionPlanMode() === 'on' && targetedMoveEnabled() && planKinds && !addProductIds?.length && !arrangeVariant && !seatingIntent && turn?.userRequest?.trim())) {
+            return refuseResidual('These phrases cannot be verified, and this request cannot carry them as an honest partial right now.');
+          }
+          const carried = targetedMoveIds(design.scene.items, moveItemIds) ?? new Set<string>();
+          const byId = new Map(design.scene.items.map((item) => [item.id, item]));
+          const carriedBy = (id: string) => { for (let parent = byId.get(id)?.slot?.hostItemId ?? byId.get(id)?.parentItemId, hops = 0; parent && hops < 32; parent = byId.get(parent)?.slot?.hostItemId ?? byId.get(parent)?.parentItemId, hops++) if (moveItemIds.includes(parent)) return true; return false; };
+          const planTargets = moveItemIds.filter((id) => !carriedBy(id));
+          const grouped = design.scene.items.some((item) => carried.has(item.id) && item.compositionId !== undefined) || !planTargets.length ? undefined
+            : legacyGroupToPlan({ designId, designVersion: design.version, userRequest: turn.userRequest.trim(), ...(turn.source ? { source: { conversationId: turn.source.conversationId, messageId: turn.source.messageId } } : {}),
+              targetIds: planTargets, destination: canonicalDestination as SpatialDestination[], keepItemIds, unsupported: phrases });
+          if (!grouped) return refuseResidual('These phrases cannot be verified and the movement cannot be carried as one plan (a grouped or attached item).');
+          const veto = vetoOfProposal(grouped);
+          if (veto) return fail(veto.reason, { ...(veto.detail ? { detail: veto.detail } : {}), hint: 'Part of the request could not be applied (the user\'s own words contradict it). Ask the user ONE short question; do not guess.' });
+          residualPlan = grouped;
+        }
+        if (residualPlan) {
+          if (turn?.recovery) turn.recovery.normalized = [...new Set([...(turn.recovery.normalized ?? []), 'RESIDUAL_TO_PLAN_UNSUPPORTED'])];
+          const residualPlacement: Placement = { designId, kind: 'rearrange', designVersion: design.version, products: [], note: note ?? residualPlan.userRequest.slice(0, 200), planProposal: residualPlan };
+          return { content: untrustedData({ kind: 'placement', pending: true, placement: residualPlacement, normalized: ['RESIDUAL_TO_PLAN_UNSUPPORTED'],
+            appliedPart: 'the structured movement', notVerified: residualPlan.unsupported,
+            instruction: 'Tell the user in ONE short sentence which part the card applies (the movement) and which part is NOT verified (the notVerified phrases): they approve knowing that.' }), placement: residualPlacement };
+        }
         // FIX-01 R9: a numeric displacement further than the item can reach inside the room in ANY direction never becomes a card (it could only end as
         // LAYOUT_INTENT_INFEASIBLE after the user clicked). No heading is needed: the bound is the farthest floor corner minus the item's smaller half-extent.
         if (moveItemIds && canonicalDestination?.length && !followUp) {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BASE_VERSION, DESIGN_ID, RA, productDimsOf, roomDocumentOf, sceneOf, type ItemSpec } from '../../../test/placement-bench/renoda-bench/plan-cases';
+import { legacyGroupToPlan } from '../chat/tool-normalize';
 import { actionPlanMode, buildServerPlan, executeServerPlan, forgedPlanField, intentStatusOfPlan, planReportOf, reverifyLedger, type PlanProposal } from './plan-proposal';
 
 const items: ItemSpec[] = [
@@ -130,6 +131,19 @@ describe('executeServerPlan', () => {
     // S3.1 review fix: "30 cm" stated once, carried by both actions -> also model-attributed (the plan is partial anyway because of the residual).
     expect(report.failures).toEqual([{ category: 'unsupported', code: 'RESIDUAL_UNSUPPORTED', detail: 'in the corner' },
       { category: 'quantity_mismatch', code: 'QUANTITY_MODEL_ATTRIBUTED', actionId: 'a1' }, { category: 'quantity_mismatch', code: 'QUANTITY_MODEL_ATTRIBUTED', actionId: 'a2' }]);
+  });
+
+  it('FIX-01 Part 8: a structured move plus residual phrases (legacyGroupToPlan with unsupported) executes the move and is partial, needing approval, naming the residual', () => {
+    const plan = legacyGroupToPlan({ designId: DESIGN_ID, designVersion: BASE_VERSION, userRequest: 'Move the armchair 30 cm west, in the corner.', targetIds: ['chair-1'], destination: [west(0.3)], unsupported: ['in the corner'] });
+    expect(plan?.unsupported).toEqual(['in the corner']);
+    const { built, run: result } = run(plan!);
+    expect(result.stage).toBe('executed');
+    if (result.stage !== 'executed') return;
+    expect(result.execution).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true });
+    expect(built.residual).toEqual([{ text: 'in the corner', status: 'unsupported' }]);
+    const moved = result.execution.scene.items.find((i) => i.id === 'chair-1')!, before = scene.items.find((i) => i.id === 'chair-1')!;
+    expect(before.position.x - moved.position.x).toBeCloseTo(0.3, 1);
+    expect(legacyGroupToPlan({ designId: DESIGN_ID, designVersion: BASE_VERSION, userRequest: 'x', targetIds: ['chair-1'], destination: [west(0.3)] })?.unsupported).toBeUndefined();
   });
 
   it('a plan with ONLY residual requirements (nothing executable) is refused as unsupported, as before', () => {

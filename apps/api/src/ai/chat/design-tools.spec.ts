@@ -555,7 +555,7 @@ describe('owner-scoped chat design tools', () => {
         } finally { afterEach_(); }
       });
 
-      it('between uses ref1 / ref2 = moveReferences in order, also compounded with a closer clause; extraConstraints also travel without a destination', async () => {
+      it('between uses ref1 / ref2 = moveReferences in order, also compounded with a closer clause; extraConstraints no longer make a silent legacy card (FIX-01 Part 8)', async () => {
         try {
           const on = world();
           const between = { kind: 'between', ref: 'ref1', otherRef: 'ref2' };
@@ -566,9 +566,9 @@ describe('owner-scoped chat design tools', () => {
           const compound = (await go(on, { note: 'between, closer to the chair', moveReferences: refs, destination: [between, { kind: 'closer', ref: 'ref2', amount: 'slight' }] }, 'put the lamp between the sofa and the armchair, a little closer to the armchair', ctx)).placement;
           expect(compound).toMatchObject({ canonicalDestination: [{ kind: 'between', referenceId: ids.sofa, otherReferenceId: ids.chairB }, { kind: 'closer', referenceId: ids.chairB, amount: 'slight' }] });
           expect(err(await go(on, { moveReference: sofa, destination: [between] }, undefined, ctx))).toMatchObject({ error: 'DESTINATION_SLOT_UNRESOLVED' });
-          const extra = (await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1' }], extraConstraints: ['in the corner'] })).placement;
-          expect(extra).toMatchObject({ extraConstraints: ['in the corner'] });
-          expect((await go(on, { moveReference: sofa, note: 'closer', extraConstraints: ['in the corner'] })).placement).toMatchObject({ extraConstraints: ['in the corner'] });
+          // FIX-01 Part 8: with the plan executor off a residual phrase is refused (it could only end as UNVERIFIED_REQUIREMENTS with the scene reverted)
+          expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'closer', ref: 'ref1' }], extraConstraints: ['in the corner'] }, 'x'))).toMatchObject({ error: 'DESTINATION_UNSUPPORTED', reason: 'EXTRA_CONSTRAINTS_UNVERIFIED', unsupportedPhrases: ['in the corner'] });
+          expect(err(await go(on, { moveReference: sofa, note: 'closer', extraConstraints: ['in the corner'] }, 'x'))).toMatchObject({ error: 'DESTINATION_UNSUPPORTED', reason: 'EXTRA_CONSTRAINTS_UNVERIFIED' });
         } finally { afterEach_(); }
       });
 
@@ -577,11 +577,13 @@ describe('owner-scoped chat design tools', () => {
           const on = world();
           const between = { kind: 'between', referenceId: ids.sofa, otherReferenceId: ids.chairB } as const;
           const closer = { kind: 'closer', referenceId: ids.chairB, amount: 'slight' } as const;
-          const last = applied({ canonicalDestination: [between, closer], extraConstraints: ['facing the sofa'] });
+          const last = applied({ canonicalDestination: [between, closer] });
           const history = context([last, applied({ id: 'r', status: 'rejected' }), applied({ id: 'u', status: 'undone' })]);
           expect((await run(on, { followUp: { mode: 'repeat' } }, history)).placement).toMatchObject({
-            designVersion: 4, canonicalDestination: [between, closer], moveReferenceItemIds: [ids.sofa, ids.chairB], extraConstraints: ['facing the sofa'],
+            designVersion: 4, canonicalDestination: [between, closer], moveReferenceItemIds: [ids.sofa, ids.chairB],
           });
+          // a residual carried from the last card is refused too while the plan executor is off
+          expect(err(await run(on, { followUp: { mode: 'repeat' } }, context([applied({ canonicalDestination: [between, closer], extraConstraints: ['facing the sofa'] })])))).toMatchObject({ error: 'DESTINATION_UNSUPPORTED', reason: 'EXTRA_CONSTRAINTS_UNVERIFIED' });
           expect((await run(on, { followUp: { mode: 'more' } }, history)).placement).toMatchObject({
             canonicalDestination: [between, { ...closer, amount: 'little' }],
           });
@@ -753,8 +755,8 @@ describe('owner-scoped chat design tools', () => {
             const withExtra = await go(on, { ...rotate, extraConstraints: ['in the corner'] }, 'lambayı köşede 90 derece döndür');
             expect(withExtra.placement).toBeUndefined();
             expect(err(withExtra)).toMatchObject({ error: 'DESTINATION_UNSUPPORTED', reason: 'EXTRA_CONSTRAINTS' });
-            // a plan kind with the same extras is unchanged (A5 handles it)
-            expect((await go(on, { moveReference: sofa, destination: [{ kind: 'near', ref: 'ref1' }], extraConstraints: ['in the corner'] }, 'lambayı köşede kanepeye yaklaştır')).placement).toBeDefined();
+            // a plan kind with the same extras and the plan executor off is refused as unverifiable (FIX-01 Part 8)
+            expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'near', ref: 'ref1' }], extraConstraints: ['in the corner'] }, 'lambayı köşede kanepeye yaklaştır'))).toMatchObject({ error: 'DESTINATION_UNSUPPORTED', reason: 'EXTRA_CONSTRAINTS_UNVERIFIED' });
           });
         });
 
@@ -832,6 +834,51 @@ describe('owner-scoped chat design tools', () => {
             expect(both.placement).toMatchObject({ moveItemIds: expect.arrayContaining([ids.chairA, ids.chairB]), canonicalDestination: [{ kind: 'rotate', deg: 90 }] });
             // several items cannot share one resolved side / wall: that needs the model to say it
             expect(err(await on.tools.execute('propose_rearrange', { designId, moveTargets: [{ category: 'berjer', selector: 'all' }], moveReference: sofa, destination: [{ kind: 'beside', ref: 'ref1' }] }, 'owner', undefined, { userRequest: 'iki berjeri de kanepenin yanına koy' }))).toMatchObject({ error: 'DESTINATION_INVALID', reason: expect.stringContaining('several items move') });
+          });
+        });
+
+        describe('FIX-01 Part 8: residual free-text phrases never make a silent card', () => {
+          const planOn = async (fn: () => Promise<void>) => {
+            process.env.AI_ACTION_PLAN_EXECUTOR = 'on';
+            try { await fn(); } finally { delete process.env.AI_ACTION_PLAN_EXECUTOR; }
+          };
+          it('extraConstraints only (no destination), executor off or on: DESTINATION_UNSUPPORTED naming the phrases and the supported kinds, no card (A2)', async () => {
+            for (const mode of ['off', 'on']) await withExecutor(mode, async () => {
+              const refused = await go(world(), { note: 'facing the TV', extraConstraints: ['facing the TV', 'opposite the TV'] }, 'koltuğu televizyona dönük, televizyonun karşısında olsun');
+              expect(refused.placement).toBeUndefined();
+              const body = err(refused) as { hint: string };
+              expect(body).toMatchObject({ error: 'DESTINATION_UNSUPPORTED', reason: 'EXTRA_CONSTRAINTS_UNVERIFIED', unsupportedPhrases: ['facing the TV', 'opposite the TV'] });
+              expect(body.hint).toContain('facing the TV; opposite the TV');
+              expect(mode === 'on' ? body.hint.includes('against_wall') : !body.hint.includes('against_wall')).toBe(true);
+            });
+          });
+          it('executor on: a request the model expresses as a canonical clause (farther from the opening, B9) is NOT refused', async () => {
+            await withExecutor('on', async () => {
+              const on = world();
+              on.document.openings.push({ id: 'win-1', type: 'WINDOW', wallIndex: 0, width: 1.4, height: 1.2, sillHeight: 0.9, offset: 1.2, swing: 'NONE' } as never);
+              const card = await go(on, { moveOpening: { opening: 'window', which: '', wallNumber: 0 }, destination: [{ kind: 'farther', ref: 'ref1', amount: 'little' }] }, 'lambayı pencereden daha uzağa al');
+              expect(err(card)).toBeUndefined();
+              expect(card.placement).toBeDefined();
+            });
+          });
+          it('structured + residual with the plan executor ON: a plan card whose `unsupported` names the phrases; the structured part is the plan action', async () => {
+            await planOn(async () => {
+              const card = await go(world(), { moveReference: sofa, destination: [{ kind: 'near', ref: 'ref1' }], extraConstraints: ['in the corner'] }, 'lambayı köşede kanepeye yaklaştır');
+              expect(err(card)).toBeUndefined();
+              const plan = (card.placement as { planProposal?: { actions: { targetId: string; destination: unknown[] }[]; unsupported?: string[] } }).planProposal;
+              expect(plan?.unsupported).toEqual(['in the corner']);
+              expect(plan?.actions).toMatchObject([{ targetId: ids.lamp, destination: [{ kind: 'near', referenceId: ids.sofa }] }]);
+              expect(card.placement).not.toHaveProperty('extraConstraints');
+              expect(decode(card.content)).toMatchObject({ normalized: ['RESIDUAL_TO_PLAN_UNSUPPORTED'], notVerified: ['in the corner'] });
+            });
+          });
+          it('structured + residual with the plan executor OFF or shadow is refused (today\'s legacy card could only revert)', async () => {
+            for (const mode of [undefined, 'off', 'shadow']) {
+              if (mode === undefined) delete process.env.AI_ACTION_PLAN_EXECUTOR; else process.env.AI_ACTION_PLAN_EXECUTOR = mode;
+              try {
+                expect(err(await go(world(), { moveReference: sofa, destination: [{ kind: 'near', ref: 'ref1' }], extraConstraints: ['in the corner'] }, 'x'))).toMatchObject({ error: 'DESTINATION_UNSUPPORTED', reason: 'EXTRA_CONSTRAINTS_UNVERIFIED' });
+              } finally { delete process.env.AI_ACTION_PLAN_EXECUTOR; }
+            }
           });
         });
 
