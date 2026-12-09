@@ -590,7 +590,7 @@ function AssistantSession({
               inquiries: undefined,
               modular: undefined,
             }));
-          else if (['tier_capped', 'refusal', 'max_tokens'].includes(data.code))
+          else if (['tier_capped', 'budget_capped', 'refusal', 'max_tokens'].includes(data.code))
             setNotice(data.code);
           if (data.code === 'max_tokens') update((row) => ({ ...row, truncated: true }));
         }

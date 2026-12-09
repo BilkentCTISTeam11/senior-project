@@ -6,13 +6,12 @@ import { decodeComposeDraft } from '@keyif/scene-schema';
 import { AppConfigService } from '../../config/app-config.service';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { AiClient } from '../ai.client';
+import { AiClient, CHAT_RESPONSE_TOKENS, MAX_PROMPT_TOKENS, worstCaseCost } from '../ai.client';
 import { AiHttpException } from '../ai-http';
 import { AiError, AiChatCreditsError } from '../ai.errors';
 import { AiLeaseService, type AiLease } from '../ai-lease.service';
 import { AiUsageService } from '../ai-usage.service';
 import { AiUserLimitsService } from '../ai-user-limits.service';
-import { aiCostMicroUsd } from '../ai-pricing';
 import type { AiChatResult } from '../ai.types';
 import { ChatAccessService } from './chat-access.service';
 import { ChatError, type ChatEvent, type ChatMode, type ChatTier, type ProductCard, type StoreMap, type Placement, type Fit, type BudgetSplit, type InquiryDraft, type ModularConfiguration } from './chat.events';
@@ -48,7 +47,7 @@ const cutoff = () => new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 const blocks = (content: unknown): ContentBlock[] => Array.isArray(content) ? content as ContentBlock[] : [];
 const textOf = (content: unknown) => blocks(content).filter((block) => block.type === 'text').map((block) => block.text).join('');
 const json = (content: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(content)) as Prisma.InputJsonValue;
-const reservation = (model: string) => aiCostMicroUsd(model, { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 80_000, outputTokens: 4000 });
+const reservation = (model: string) => worstCaseCost(model, MAX_PROMPT_TOKENS, CHAT_RESPONSE_TOKENS);
 
 /**
  * Only a disconnect, a budget/credit/cost-cap refusal or a ChatError ends the turn. Any other tool failure (a worker
@@ -292,7 +291,11 @@ export class ChatService {
       });
       // The monthly cost cap was checked just above (before the charge) with a full-call reserve, which covers the classifier.
       const routeBudget = await this.access.turnBudgetMicroUsd(mode, operationId);
-      const route = await this.router.choose({ text, conversationLength: history.length, mode, status, userId, operationId, lease, signal, designId: dto.designId, hasImage: Boolean(image), maxCostMicroUsd: routeBudget });
+      const route = await this.router.choose({
+        text, conversationLength: history.length, mode, status, userId, operationId, lease, signal, designId: dto.designId,
+        hasImage: Boolean(image), maxCostMicroUsd: routeBudget,
+        refreshBudget: () => this.access.turnBudgetMicroUsd(mode, operationId),
+      });
       emit({ event: 'tier', data: { tier: route.tier, model: route.model, reason: route.reason } });
       if (route.notice) emit({ event: 'notice', data: route.notice });
       // A real new user turn may change tier, tools or design context. Prior-turn signed thinking is optional and
@@ -302,7 +305,10 @@ export class ChatService {
         return row.role === 'assistant' && !content.length ? [] : [{ role: row.role as 'user' | 'assistant', content }];
       });
       messages.push({ role: 'user', content: [{ type: 'text', text: image ? `${text}\n[A consented photo is available for visual_search in this turn only. Use visual_search for style-based catalogue matches.]` : text }] });
-      await this.loop({ userId, conversationId: id, operationId, tier: route.tier, model: route.model, messages, lease, emit, signal, designId: dto.designId, image, mode, monthlyCostCapMicroUsd: status.monthlyCostCapMicroUsd });
+      await this.loop({
+        userId, conversationId: id, operationId, tier: route.tier, toolTier: route.toolTier, model: route.model,
+        messages, lease, emit, signal, designId: dto.designId, image, mode, monthlyCostCapMicroUsd: status.monthlyCostCapMicroUsd,
+      });
     } catch (error) {
       // S6 §4.4: refund only a server-side failure before any billed provider call; a client abort is never refunded.
       if (charged && !signal.aborted) await this.access.refundUnbilled(userId, charged);
@@ -329,7 +335,7 @@ export class ChatService {
   }
 
   private async loop(ctx: {
-    userId?: string; conversationId?: string; operationId: string; tier: ChatTier; model: string;
+    userId?: string; conversationId?: string; operationId: string; tier: ChatTier; toolTier?: ChatTier; model: string;
     messages: MessageParam[]; designId?: string; image?: ImageBlockParam; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
     /** Signed-in turns: the chosen mode and the plan's monthly AI cost cap, for the per-call cost budget. */
     mode?: ChatMode; monthlyCostCapMicroUsd?: bigint;
@@ -342,7 +348,7 @@ export class ChatService {
     let outputTokens = 0;
     let turnMap: StoreMap | undefined;
     const turnCards: DesignCards = {};
-    const canUseOwnerTools = Boolean(ctx.userId && ctx.tier !== 'fast');
+    const canUseOwnerTools = Boolean(ctx.userId && (ctx.toolTier ?? ctx.tier) !== 'fast');
     const canDelegate = canUseOwnerTools;
     const publicTools = new Set(['search_products', 'get_product', 'compare_products', 'vendor_locations']);
     const catalogueTools = this.tools.definitionsFor(canUseOwnerTools ? ctx.userId : undefined).filter((tool) => canUseOwnerTools || publicTools.has(tool.name));
@@ -352,7 +358,7 @@ export class ChatService {
     for (;;) {
       if (ctx.signal.aborted) throw new AiError('AI_ABORTED');
       // The cap is checked before the call: with the budget used up the model answers once more, without tools, from what it has.
-      const wrapUp = rounds >= TOOL_ROUNDS || (rounds > 0 && 4000 - outputTokens < WRAP_UP_FLOOR);
+      const wrapUp = rounds >= TOOL_ROUNDS || (rounds > 0 && CHAT_RESPONSE_TOKENS - outputTokens < WRAP_UP_FLOOR);
       let partial = '';
       /** True once this round started a tool call: the prose it streamed is scratch text. */
       let toolRound = false;
@@ -378,7 +384,7 @@ export class ChatService {
             ...(wrapUp ? [{ type: 'text' as const, text: WRAP_UP_HINT }] : []),
           ], messages: window.messages, tools: definitions, effort: ctx.tier === 'fast' || wrapUp ? 'low' : 'medium',
           ...(wrapUp ? { toolChoice: 'none' as const } : {}),
-          maxTokens: wrapUp ? WRAP_UP_TOKENS : Math.max(1, 4000 - outputTokens), lease: ctx.lease, signal: ctx.signal, maxCostMicroUsd,
+          maxTokens: wrapUp ? WRAP_UP_TOKENS : Math.max(1, CHAT_RESPONSE_TOKENS - outputTokens), lease: ctx.lease, signal: ctx.signal, maxCostMicroUsd,
           onToolUse: () => { toolRound = true; },
           onText: (text) => { partial += text; if (!ctx.signal.aborted) ctx.emit({ event: 'delta', data: { text } }); },
         });
@@ -416,7 +422,7 @@ export class ChatService {
         const lastMessageId = await this.save(ctx, [{ type: 'text', text: REFUSAL }], result, false);
         await this.finish(ctx, lastMessageId); return;
       }
-      if (reason === 'max_tokens' || (!wrapUp && outputTokens >= 4000)) {
+      if (reason === 'max_tokens' || (!wrapUp && outputTokens >= CHAT_RESPONSE_TOKENS)) {
         ctx.emit({ event: 'notice', data: { code: 'max_tokens' } });
         const text = textOf(result.message.content) || (wrapUp ? INCOMPLETE : 'Yanıt sınırına ulaştım. Daha kısa bir soruyla devam edebilirsiniz.');
         if (!partial && text) ctx.emit({ event: 'delta', data: { text } });

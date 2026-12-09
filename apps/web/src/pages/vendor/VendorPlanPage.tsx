@@ -21,11 +21,11 @@ const WARN_AT = 0.8;
 
 const fmt = (value: number, locale: string) => value.toLocaleString(locale);
 
-const usd = (cents: number, locale: string) =>
-  (cents / 100).toLocaleString(locale, {
+const money = (amount: number, currency: string, locale: string) =>
+  amount.toLocaleString(locale, {
     style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
+    currency,
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
     maximumFractionDigits: 2,
   });
 
@@ -301,10 +301,15 @@ function PlanTile({ tier, currentPlanId, locale }: { tier: TierCard; currentPlan
   const current = tier.rows.find((p) => p.id === currentPlanId);
   const head = tier.monthly ?? tier.annual ?? tier.other ?? tier.rows[0]!;
   const name = t(`vendorPlan.tierNames.${tier.key}`, { defaultValue: '' }) || planName(t, head);
-  const prices = [
-    tier.monthly?.priceUsdCents ? t('vendorPlan.perMonth', { price: usd(tier.monthly.priceUsdCents, locale) }) : null,
-    tier.annual?.priceUsdCents ? t('vendorPlan.perYear', { price: usd(tier.annual.priceUsdCents, locale) }) : null,
-  ].filter((x): x is string => x !== null);
+  const prices = [tier.monthly, tier.annual, tier.other].flatMap((row) => {
+    if (!row) return [];
+    const price = [
+      row.price > 0 ? money(row.price, row.currency, locale) : null,
+      row.priceUsdCents ? money(row.priceUsdCents / 100, 'USD', locale) : null,
+    ].filter(Boolean).join(' · ');
+    if (!price) return [];
+    return [row.period === 'NONE' ? price : t(row.period === 'MONTHLY' ? 'vendorPlan.perMonth' : 'vendorPlan.perYear', { price })];
+  });
   return (
     <article
       className={cn(

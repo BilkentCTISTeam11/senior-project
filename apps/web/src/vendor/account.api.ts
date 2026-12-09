@@ -12,7 +12,7 @@ export interface PlanCard {
   period: 'NONE' | 'MONTHLY' | 'ANNUAL';
   price: number;
   currency: string;
-  /** S6-5: the price in US cents for this row's period (vendor TL prices are not decided; vendor screens show USD). */
+  /** The USD price in cents for this row's period. */
   priceUsdCents: number | null;
   scanCreditsMonthly: number;
   listingQuota: number | null;

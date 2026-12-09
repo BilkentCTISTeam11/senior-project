@@ -18,12 +18,15 @@ const plan = (code = 'user_free') => ({
   captureEnabled: false, aiEnabled: true, variantsEnabled: true, isDefault: !paid(code),
   // S6: the catalogue's free (20 credits, fast+auto) and Pro (400, every mode) plans; the legacy allowance column is not read.
   monthlyCredits: paid(code) ? 400 : freeCredits, modes: paid(code) ? ['fast', 'auto', 'balanced', 'strong'] : ['fast', 'auto'],
-  price: paid(code) ? 999 : 0, priceUsdCents: paid(code) ? 1999 : null, aiAllowance: 999,
+  price: paid(code) ? 999 : 0, priceUsdCents: code.endsWith('annual') ? 19900 : paid(code) ? 1999 : null, aiAllowance: 999,
   aiDailyAttempts: paid(code) ? 30 : 10, aiMonthlyCostCapCents: paid(code) ? 200 : 50,
   chatEnabled: true, chatTiers: paid(code) ? ['fast', 'balanced', 'strong'] : ['fast', 'balanced'], chatDailyMessages: paid(code) ? 200 : 30,
 });
 type Receipt = { userId: string; requestKey: string; inputHash: string; createdAt: Date; proposalJson: unknown };
-type Subscription = { id: string; userId: string; planId: string; status: string; plan: ReturnType<typeof plan> };
+type Subscription = {
+  id: string; userId: string; planId: string; status: string; plan: ReturnType<typeof plan>;
+  startedAt: Date; expiresAt: Date | null;
+};
 type Operation = { id: string; userId: string; operationKey: string; job: string; mode: string; cost: number; status: string; createdAt: Date };
 type Entry = { userId: string; operationId: string | null; bucket: string; delta: number; kind: string; periodStart: Date | null };
 
@@ -31,7 +34,9 @@ export function fixture(options: { legacy?: boolean; role?: string; code?: strin
   freeCredits = options.credits ?? 20;
   designQuota = options.designQuota ?? 1;
   const currentPlan = plan(options.code);
-  let subs: Subscription[] = options.legacy ? [] : [{ id: 's1', userId: 'u1', planId: currentPlan.id, status: 'ACTIVE', plan: currentPlan }];
+  let subs: Subscription[] = options.legacy ? [] : [{
+    id: 's1', userId: 'u1', planId: currentPlan.id, status: 'ACTIVE', plan: currentPlan, startedAt: new Date(), expiresAt: null,
+  }];
   let receipts: Receipt[] = [];
   let operations: Operation[] = [];
   let ledger: Entry[] = [];
@@ -58,7 +63,7 @@ export function fixture(options: { legacy?: boolean; role?: string; code?: strin
     userSubscription: {
       findFirst: vi.fn(async () => subs.find((s) => s.status === 'ACTIVE') ?? null),
       create: vi.fn(async ({ data }: { data: { userId: string; planId: string } }) => {
-        const row = { ...data, id: `s${subs.length + 1}`, status: 'ACTIVE', plan: plan(data.planId) };
+        const row = { ...data, id: `s${subs.length + 1}`, status: 'ACTIVE', plan: plan(data.planId), startedAt: new Date(), expiresAt: null };
         subs.unshift(row); return row;
       }),
       updateMany: vi.fn(async ({ where, data }: { where: { userId: string; status: string }; data: { status: string } }) => {

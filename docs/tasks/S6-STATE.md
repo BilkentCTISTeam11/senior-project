@@ -51,31 +51,28 @@ Handoff: `~/projects/handoffs/06-planlar-krediler/HANDOFF.md`. No push, PR or de
    mobile use the catalogue for prices, limits, modes and credit costs. The editor and Assistant display
    shared credits, and the admin detail screens expose the existing step-up-protected assignment routes.
    Desktop and mobile Playwright cover the fourth-room limit in creation and sharing.
-6. Apply the owner-approved vendor TRY prices and annual refund formula in the billing API. Determine
-   the chat provider-cost ceiling against the cost model. A literal USD 0.01 per credit is below the
-   current worst-case reservation of a typical chat call, so verify routing and request sizes before
-   tightening the ceiling.
+6. **Billing release rules implemented** ([spec](plans/S6-06-billing.md)). Vendor TRY prices were
+   applied in both S6 databases. Annual cancellation quotes include full future UTC months and unused
+   current PLAN credits. Chat ceilings use the approved amounts. Automatic picks a model that fits its
+   budget and retains its plan-authorized tools.
 7. Final: full lint, typecheck, unit (web/api/mobile), API e2e; spec status; ClickUp status note (authorised for
    catalog-v2 only — ask before posting to z8tj1j71zu). S6-7 contract migration (drop old columns) only after a
    verified deploy, separate go.
 
 ## Open decisions / notes for the owner
 
-Owner decisions confirmed on 2026-12-08 (application changes pending):
+Owner decisions confirmed on 2026-12-08 and 2026-12-09:
 
 - Room design and product suggestion start with **Otomatik** only. Enable other modes after measuring them.
-- Keep a per-turn chat cost cap. Set it with reference to the revenue model's approximately USD 0.01 per credit.
-  The exact cap by mode is still to be determined.
+- Per-turn provider ceilings in USD: Fast 0.01, Automatic 0.03, Balanced 0.13 and Strong 0.26.
 - Vendor catalogue prices in TL are Satıcı Pro 2,499 and Satıcı Business 7,599. Keep prices off all public surfaces.
 - Annual mid-term cancellation refunds the price of the remaining full months plus the current month's unused
   plan credits at the annual plan's per-credit price.
 
 - Room design & product suggestion offer only **Otomatik** until the propose pipeline routes by mode (fast would give
   the same result at half price). Costs unchanged.
-- Chat `auto` may route to the strong model at 1 credit; bounded by the per-turn ceiling and monthly cost cap
-  (`CHAT_TURN_COST_CAP_MICRO_USD` in catalogue: fast $0.15, auto $1.00, balanced $0.50, strong $1.00).
 - Spend order promo → add-on is the spec's choice.
-- Current vendor rows have TL 0 and show USD. Image-to-3D scan cost provisional 10.
+- Image-to-3D scan cost provisional 10.
 - Chat retries are not idempotent per message (follow-up: client `messageKey`).
 - Branch deploys only as a whole; rollback must not run the old bootstrap (spec §5).
 

@@ -41,7 +41,7 @@ describe('S6-5 vendor scan credits', () => {
   it('a PENDING vendor on Satıcı Pro gets no grants: null scan credits, VENDOR_NOT_APPROVED on spend', async () => {
     await assign('vendor_pro_monthly');
     const plan = await t.http().get('/api/v1/vendor/plan').set(bearer(token)).expect(200);
-    expect(plan.body.scanCredits).toBeNull();
+    expect(plan.body).toMatchObject({ application: true, scanCredits: null, plans: [] });
     expect((await t.http().get('/api/v1/vendor/me').set(bearer(token)).expect(200)).body.entitlements.scanCredits).toBeNull();
     await expect(scan.spend(vendorId, { kind: 'product_scan', operationKey: 'e2e:pending' })).rejects.toMatchObject({ response: { code: 'VENDOR_NOT_APPROVED' } });
     expect(await t.prisma.vendorScanGrant.count({ where: { vendorId } })).toBe(0);
@@ -65,8 +65,8 @@ describe('S6-5 vendor scan credits', () => {
     expect(plan.body).toMatchObject({ application: false, currentPlanCode: 'vendor_pro_monthly', scanCredits: { balance: 200, monthly: 200 } });
     expect(plan.body.scanCredits.nextExpiry.amount).toBe(200);
     const pro = plan.body.plans.find((p: { code: string }) => p.code === 'vendor_pro_monthly');
-    expect(pro).toMatchObject({ priceUsdCents: 4900, listingQuota: 200, scanCreditsMonthly: 200 });
-    expect(plan.body.plans.find((p: { code: string }) => p.code === 'vendor_business_annual')).toMatchObject({ priceUsdCents: 149000, listingQuota: 1000, scanCreditsMonthly: 700 });
+    expect(pro).toMatchObject({ price: 2499, priceUsdCents: 4900, listingQuota: 200, scanCreditsMonthly: 200 });
+    expect(plan.body.plans.find((p: { code: string }) => p.code === 'vendor_business_annual')).toMatchObject({ price: 75990, priceUsdCents: 149000, listingQuota: 1000, scanCreditsMonthly: 700 });
     // Reading again grants nothing more (one grant for the month).
     await t.http().get('/api/v1/vendor/plan').set(bearer(token)).expect(200);
     expect(await t.prisma.vendorScanGrant.count({ where: { vendorId } })).toBe(1);

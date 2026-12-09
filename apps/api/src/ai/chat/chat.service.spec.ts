@@ -334,6 +334,21 @@ describe('P3 delegate and strong orchestration', () => {
     expect(h.ai.streamChat).toHaveBeenCalledWith(expect.objectContaining({ model: 'claude-opus-5-5', effort: 'medium', tools: expect.arrayContaining([h.delegate.definition]) }));
     expect(h.saved.at(-1)).toMatchObject({ tier: 'strong', model: 'claude-opus-5-5' });
   });
+  it('preserves authorized tools when Automatic uses a cheaper model', async () => {
+    const h = balanced();
+    h.router.choose.mockResolvedValue({
+      tier: 'fast', toolTier: 'balanced', model: 'claude-haiku-5-5', reason: 'score_standard', notice: { code: 'budget_capped' },
+    });
+    h.credits.turnBudgetMicroUsd.mockResolvedValue(30_000n);
+    await h.send();
+    expect(h.ai.streamChat).toHaveBeenCalledWith(expect.objectContaining({
+      model: 'claude-haiku-5-5', effort: 'low', maxCostMicroUsd: 30_000n,
+      tools: expect.arrayContaining([h.delegate.definition, { name: 'propose_placement' }]),
+    }));
+    expect(h.events[0]).toMatchObject({ event: 'tier', data: { tier: 'fast', model: 'claude-haiku-5-5' } });
+    expect(h.events[1]).toEqual({ event: 'notice', data: { code: 'budget_capped' } });
+    expect(h.saved.at(-1)).toMatchObject({ tier: 'fast', model: 'claude-haiku-5-5' });
+  });
   it('keeps one operation, user lease and abort signal when delegating without streaming worker prose', async () => {
     const h = balanced(); h.ai.streamChat.mockResolvedValueOnce(result([call('w', 'delegate', { task: 'Shortlist', productIds: [card.id] })], 'tool_use'));
     await h.send();

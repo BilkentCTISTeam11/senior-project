@@ -186,8 +186,9 @@ price; the router's internal cap stays `chat_tiers`. Anonymous chat is unchanged
   `round_half_up(priceMinor × 100 / (12 × credits))` for an annual row, where `priceMinor` is cents (kuruş).
   Plus 999¢/200 → 500 ($0.0500), Pro 1999¢/400 → 500 ($0.0500), Studio 4900¢/1500 → 327 ($0.0327) — the model's
   figures. Integer maths avoids the 0.04995 tie.
-- **Refund on cancel** = `round_half_up(unusedPlanCredits × perCredit / 100)` minor units; add-on and promo buckets
-  never refunded. Test: Pro, 150 of 400 used → 250 × 500 / 100 = 1,250¢ = $12.50.
+- **Refund on cancel** includes `round_half_up(unusedPlanCredits × perCredit / 100)` minor units. For annual plans,
+  add the share of the prepaid annual price for full future UTC months. Exclude unused promo and add-on credits.
+  Test: monthly Pro, 150 of 400 used → 250 × 500 / 100 = 1,250¢ = $12.50.
 - **Upgrade mid-period**: credits = new plan's monthly credits − PLAN-bucket credits used this period (already the
   switch behaviour); the price pro-ration is the payment side and is out of scope.
 - **Web usage billing**: overage blocks of 100 at $6 until the user's cap (default $20 → at most 3 blocks / 300
@@ -201,8 +202,8 @@ price; the router's internal cap stays `chat_tiers`. Anonymous chat is unchanged
 
 - `vendor_pro_monthly/annual` updated in place to "Satıcı Pro" $49 / $490, 200 listings, 200 scan credits; new
   `vendor_business_monthly/annual` $149 / $1,490, 1,000 listings, 700 scan credits. `vendor_application` and
-  `vendor_free` unchanged and hidden. Vendor TL price: not in the model (open, §7); rows keep `price` 0 until decided
-  and the vendor UI shows USD.
+  `vendor_free` unchanged and hidden. TRY prices are 2,499 / 24,990 for Pro and 7,599 / 75,990 for Business.
+  Authenticated eligible vendors and admins can see the prices. The public and applicant views omit them.
 - Scan credits (owner, Q2): **only work done by our own infrastructure API is charged** (photo/image-based 3D
   generation in the app, image-to-3D). Uploading a ready 3D model the vendor had made elsewhere (Tier 3
   `POST /vendor/assets`) is free. Apple Object Capture scanning is being removed (owner's separate work in
@@ -316,11 +317,9 @@ SELECT code, audience, is_public FROM plan_definitions ORDER BY audience, sort_o
 - Q1 answered: Premium → Plus in place (§6).
 - Q2 answered: only our infrastructure's generation is charged; ready-made 3D upload is free (§4.7).
 - Q3 answered: paid plans are admin-assigned only while payments are off (§4.9).
-- Q4 answered (2026-12-08): yearly TL = 10 × monthly (4,990 / 9,990 / 24,990 TL). Vendor TL prices: same rule once
-  a monthly vendor TL price is decided; until then vendor rows keep TL 0 and show USD.
+- Q4 answered (2026-12-08): yearly TL = 10 × monthly. The same multiplier applies to the owner-approved vendor prices (§4.7).
 - Noted in the model: Studio 1,500 credits may exceed the 30 % AI-cost cap → `monthly_credits` is admin-editable.
-- Annual plan cancelled mid-year: are the not-yet-granted months refunded (price ÷ 12 × remaining months) in addition
-  to this month's unused credits? The model gives only the per-credit rule; S6-4 implements the per-credit part.
+- Annual mid-term cancellation refunds the remaining full months and the current month's unused plan credits (§4.6).
 - Spend order promo → add-on (spec's choice).
 
 ## 8. Done when

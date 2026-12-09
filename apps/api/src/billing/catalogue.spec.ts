@@ -82,7 +82,7 @@ function sqlFields(tuple: string): string[] {
 
 function valuesBlock(sql: string, name: string): string[][] {
   const block = new RegExp(`-- ${name}:begin\\n([\\s\\S]*?)-- ${name}:end`).exec(sql)![1]!;
-  return [...block.matchAll(/^\((.*)\)[,;]$/gm)].map((m) => sqlFields(m[1]!));
+  return [...block.matchAll(/^\((.*)\)[,;]?$/gm)].map((m) => sqlFields(m[1]!));
 }
 
 const str = (v: unknown) => (v === undefined || v === null ? 'NULL' : Array.isArray(v) ? `{${v.join(',')}}` : String(v));
@@ -112,6 +112,15 @@ describe('S6 data migration equals the plan catalogue', () => {
 
   it('paid VENDOR rows', () => {
     const rows = valuesBlock(sql, 's6_vendor_plans');
+    const update = readFileSync(
+      join(__dirname, '../../prisma/migrations/20261209120000_s6_vendor_try_prices/migration.sql'),
+      'utf8',
+    );
+    const prices = valuesBlock(update, 'vendor_try');
+    expect(prices).toEqual([
+      ['vendor_pro_monthly', '2499'], ['vendor_pro_annual', '24990'],
+      ['vendor_business_monthly', '7599'], ['vendor_business_annual', '75990'],
+    ]);
     const keys: (keyof PlanDefinitionSeed)[] = [
       'code', 'name', 'period', 'price', 'priceUsdCents', 'listingQuota', 'scanCreditsMonthly', 'modelQuota',
       'aiAllowance', 'visualSearchQuota', 'sortOrder',
@@ -121,7 +130,11 @@ describe('S6 data migration equals the plan catalogue', () => {
     ]);
     for (const r of rows) {
       const p = byCode.get(r[0]!)!;
-      expect(r).toEqual(keys.map((k) => str(p[k])));
+      const [code, , , originalPrice] = r;
+      expect(originalPrice).toBe('0');
+      expect(prices.find(([key]) => key === code)?.[1]).toBe(str(p.price));
+      expect(r.filter((_, i) => i !== keys.indexOf('price')))
+        .toEqual(keys.filter((k) => k !== 'price').map((k) => str(p[k])));
       expect([p.aiEnabled, p.isDefault, p.isPublic ?? true]).toEqual([true, false, true]);
     }
   });

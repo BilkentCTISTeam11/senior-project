@@ -10334,6 +10334,7 @@
       "error": "Sonuç alınamadı"
     },
     "notices": {
+      "budget_capped": "Otomatik, bu mesajın maliyet sınırına uygun bir model kullandı.",
       "tier_capped": "Bu soru için daha güçlü bir mod önerilir; planındaki en uygun mod kullanıldı.",
       "refusal": "Bu isteğe yardımcı olamıyorum. Ev ve mobilyayla ilgili başka bir soru sorabilirsin.",
       "max_tokens": "Yanıtı kısalttım. İstersen devamını sorabilirsin."

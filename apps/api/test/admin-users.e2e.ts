@@ -228,6 +228,30 @@ describe('admin users and reports', () => {
       expect(detail.history).toContainEqual(expect.objectContaining({ action: 'user.plan', note: 'S6 admin plan test' }));
     });
 
+    it('returns and records the annual cancellation quote for full future months and unused plan credits', async () => {
+      const user = await customer();
+      const endpoint = `/api/v1/admin/users/${user.id}`;
+      const auth = bearer(admin);
+      await t.http().post(`${endpoint}/plan`).set(auth).send({ planCode: 'user_pro_annual' }).expect(201);
+      const now = new Date();
+      const year = now.getUTCFullYear();
+      const month = now.getUTCMonth();
+      await t.prisma.userSubscription.updateMany({
+        where: { userId: user.id, status: 'ACTIVE' },
+        data: { startedAt: new Date(Date.UTC(year, month - 8, 1)), expiresAt: new Date(Date.UTC(year, month + 4, 1)) },
+      });
+      const switched = await t.http().post(`${endpoint}/plan`).set(auth).send({ planCode: 'user_free' }).expect(201);
+      const refundQuote = { currency: 'USD', perCreditE4: 415, unusedPlanCredits: 400, refundMinor: 6635, moneyMoves: false };
+      expect(switched.body.refundQuote).toEqual(refundQuote);
+      const latest = await t.prisma.adminAuditLog.findFirstOrThrow({
+        where: { targetId: user.id, action: 'user.plan' },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(latest.metadata).toMatchObject({ from: 'user_pro_annual', to: 'user_free', refundQuote });
+      const repeated = await t.http().post(`${endpoint}/plan`).set(auth).send({ planCode: 'user_free' }).expect(201);
+      expect(repeated.body.refundQuote).toBeNull();
+    });
+
     it('shows risk signals with a masked e-mail; warns, suspends at once, lifts', async () => {
       const u = await customer();
       const vendors = await Promise.all(['r1', 'r2', 'r3'].map((l) => approvedVendor(l)));

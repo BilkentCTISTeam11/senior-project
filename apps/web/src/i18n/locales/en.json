@@ -10342,6 +10342,7 @@
       "error": "No result"
     },
     "notices": {
+      "budget_capped": "Automatic used a model within this message’s cost limit.",
       "tier_capped": "A stronger mode is recommended for this question; the best mode in your plan was used.",
       "refusal": "I cannot help with this request. Try another question about your home or furniture.",
       "max_tokens": "I shortened the answer. Ask me to continue if you need more."

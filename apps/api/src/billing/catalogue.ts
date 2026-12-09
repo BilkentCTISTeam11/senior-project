@@ -39,17 +39,15 @@ export const JOB_MODES: Readonly<Record<CreditJob, readonly AiMode[]>> = {
  * micro-USD, per chosen mode. A turn costs a fixed number of credits, so this bounds what one paid message may burn; the
  * user's monthly `aiMonthlyCostCapCents` stays the margin guard on top (the turn budget is the smaller of the two).
  *
- * Sizing (2026-12 price table, `ai-pricing.ts`): before every call the client compares its worst case (the counted prompt as
- * a cache write + the output allowance) with what is left of the turn. A typical chat prompt is ~20–30K tokens with 4,000
- * output tokens: one Haiku round ≈ 0.04 $, one Sonnet round ≈ 0.12 $, one Opus round ≈ 0.23 $ worst case, and later
- * rounds actually cost far less (cache reads). The caps let one worst-case call of the tier's model plus a few cached tool
- * rounds through and stop runaway loops; `auto` may route to the strong tier, so it gets the strong ceiling.
+ * Owner-approved ceilings. At 25K input and 4K output tokens the current price table reserves $0.005125 for Haiku,
+ * $0.1025 for Sonnet and $0.205 for Opus. Automatic chooses an affordable model before the first reply. Every call
+ * still compares the counted prompt and maximum output with the remaining turn budget.
  */
 export const CHAT_TURN_COST_CAP_MICRO_USD: Readonly<Record<AiMode, bigint>> = {
-  fast: 150_000n,
-  auto: 1_000_000n,
-  balanced: 500_000n,
-  strong: 1_000_000n,
+  fast: 10_000n,
+  auto: 30_000n,
+  balanced: 130_000n,
+  strong: 260_000n,
 };
 
 /** Add-on credits: blocks of 100 at $6 / 309 TL; web usage billing stops at the user's cap (default $20). */
@@ -182,10 +180,7 @@ export const USER_PLANS: Readonly<Record<UserTier, UserPlanSpec>> = {
 
 export interface VendorPlanSpec {
   name: string;
-  /**
-   * Vendor TL prices are not decided (§7): 0 until the owner sets the monthly vendor TL price; the annual TL price will
-   * then follow the same rule as end users (10 × monthly). Vendor screens show USD.
-   */
+  /** Fixed TRY prices. Annual is ten times the monthly price. */
   monthlyTry: number;
   annualTry: number;
   monthlyUsdCents: number;
@@ -202,8 +197,8 @@ export interface VendorPlanSpec {
 export const VENDOR_PLANS: Readonly<Record<VendorTier, VendorPlanSpec>> = {
   pro: {
     name: 'Satıcı Pro',
-    monthlyTry: 0,
-    annualTry: 0,
+    monthlyTry: 2499,
+    annualTry: 24990,
     monthlyUsdCents: 4900,
     annualUsdCents: 49000,
     listings: 200,
@@ -214,8 +209,8 @@ export const VENDOR_PLANS: Readonly<Record<VendorTier, VendorPlanSpec>> = {
   },
   business: {
     name: 'Satıcı Business',
-    monthlyTry: 0,
-    annualTry: 0,
+    monthlyTry: 7599,
+    annualTry: 75990,
     monthlyUsdCents: 14900,
     annualUsdCents: 149000,
     listings: 1000,

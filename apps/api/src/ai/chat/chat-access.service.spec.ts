@@ -82,9 +82,11 @@ describe('S6 §4.4 ChatAccessService', () => {
 
   it('turnBudgetMicroUsd: the mode\'s turn ceiling minus this operation\'s spend; spent → CHAT_TURN_LIMIT', async () => {
     const h = setup();
-    h.usage.operationUsage.mockResolvedValue({ rows: [], costMicroUsd: 100_000n });
-    expect(await h.service.turnBudgetMicroUsd('fast', 'op')).toBe(CHAT_TURN_COST_CAP_MICRO_USD.fast - 100_000n);
-    expect(await h.service.turnBudgetMicroUsd('strong', 'op')).toBe(CHAT_TURN_COST_CAP_MICRO_USD.strong - 100_000n);
+    h.usage.operationUsage.mockResolvedValue({ rows: [], costMicroUsd: 5_000n });
+    expect(await h.service.turnBudgetMicroUsd('fast', 'op')).toBe(5_000n);
+    expect(await h.service.turnBudgetMicroUsd('auto', 'op')).toBe(25_000n);
+    expect(await h.service.turnBudgetMicroUsd('balanced', 'op')).toBe(125_000n);
+    expect(await h.service.turnBudgetMicroUsd('strong', 'op')).toBe(255_000n);
     h.usage.operationUsage.mockResolvedValue({ rows: [], costMicroUsd: CHAT_TURN_COST_CAP_MICRO_USD.balanced });
     await expect(h.service.turnBudgetMicroUsd('balanced', 'op')).rejects.toMatchObject({ code: 'CHAT_TURN_LIMIT' });
   });
@@ -129,8 +131,8 @@ describe('S6 §4.4 chat charge and refund, integrated', () => {
   it('a billed round before the failure: the charge stays (no refund)', async () => {
     const h = harness();
     h.ai.streamChat.mockImplementationOnce(async (request: { operationId: string }) => {
-      h.book(request.operationId, 50_000n);
-      return { message: { content: [{ type: 'tool_use', id: 't', name: 'search_products', input: {} }], stop_reason: 'tool_use' }, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }, costMicroUsd: 50_000n };
+      h.book(request.operationId, 5_000n);
+      return { message: { content: [{ type: 'tool_use', id: 't', name: 'search_products', input: {} }], stop_reason: 'tool_use' }, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }, costMicroUsd: 5_000n };
     });
     h.ai.streamChat.mockRejectedValueOnce(new AiError('AI_UNAVAILABLE'));
     await h.send();

@@ -164,6 +164,39 @@ describe('S6 credits: entitlements, proposals and plan switches', () => {
     expect(hook).not.toHaveBeenCalled();
   });
 
+  it('quotes the annual renewal term and only the unused current PLAN credits', async () => {
+    time();
+    const f = fixture({ code: 'user_pro_annual' });
+    const sub = f.subs()[0]!;
+    sub.startedAt = new Date('2026-03-15T12:00:00Z');
+    f.grant('PROMO', 12);
+    f.grant('ADDON', 100);
+    const hook = vi.fn();
+    const { refundQuote } = await f.service.switchUserPlan('u1', 'user_free', hook);
+    expect(refundQuote).toEqual({
+      currency: 'USD', perCreditE4: 415, unusedPlanCredits: 400, refundMinor: 8293, moneyMoves: false,
+    });
+    expect(hook).toHaveBeenCalledWith(f.tx, expect.objectContaining({ refundQuote }));
+    expect((await f.service.switchUserPlan('u1', 'user_free')).refundQuote).toBeNull();
+  });
+
+  it('quotes prepaid annual months even when the plan has no monthly credits', () => {
+    const { credits } = fixture();
+    const term = { startedAt: new Date('2026-01-01T00:00:00Z'), expiresAt: new Date('2027-01-01T00:00:00Z') };
+    const plan = { period: 'ANNUAL', priceUsdCents: 19900, monthlyCredits: 0 } as const;
+    const quote = credits.refundQuote(plan, 0, term, new Date('2026-09-15T00:00:00Z'));
+    expect(quote).toEqual({ currency: 'USD', perCreditE4: 0, unusedPlanCredits: 0, refundMinor: 4975, moneyMoves: false });
+  });
+
+  it('omits unused current credits when an annual term ended before their UTC period', () => {
+    const { credits } = fixture();
+    const term = { startedAt: new Date('2026-01-01T00:00:00Z'), expiresAt: new Date('2027-01-01T00:00:00Z') };
+    const plan = { period: 'ANNUAL', priceUsdCents: 19900, monthlyCredits: 400 } as const;
+    expect(credits.refundQuote(plan, 400, term, new Date('2027-01-01T00:00:00Z'))).toMatchObject({
+      unusedPlanCredits: 0, refundMinor: 0,
+    });
+  });
+
   it('runs the admin hook inside the switch transaction with from, to and the quote', async () => {
     time(); const f = fixture({ code: 'user_pro_monthly' });
     const hook = vi.fn(async (tx: unknown) => { expect(tx).toBe(f.tx); });

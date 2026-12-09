@@ -343,7 +343,7 @@ export class EntitlementsService {
    * gate (`POST /users/me/plan` takes the default free plan only, the admin route any END_USER plan); this method only switches.
    * A switch never refills the month's plan credits: the balance is the new plan's monthly credits minus the PLAN-bucket spend
    * of this UTC month across every subscription. `refundQuote` is the display-only figure for leaving the previous plan
-   * (its unused plan credits at its per-credit USD price; null for a free plan). `inTx` runs in the same transaction, under
+   * (unused plan credits plus any full future annual months; null for a free plan). `inTx` runs in the same transaction, under
    * the user lock (the admin route writes its audit row there).
    */
   async switchUserPlan(
@@ -360,11 +360,12 @@ export class EntitlementsService {
       // Unreachable through the customer-only route; a role error, not a misleading plan-gating one (N-8).
       if (user.role !== Role.END_USER) throw new ForbiddenException({ code: 'PLAN_UNKNOWN', message: 'Unknown plan.' });
       // The quote is taken under the lock, before the switch: the plan being left and its unused credits this month.
-      const { plan: fromPlan, subscriptionId } = await this.credits.planOf(userId, db);
+      const { plan: fromPlan, subscriptionId, subscriptionPeriod } = await this.credits.planOf(userId, db);
       // Already on it: nothing is rewritten (no new subscription row, no audit, no quote).
       if (subscriptionId && fromPlan.id === plan.id) return { ...(await this.forUserLocked(userId, db)), refundQuote: null };
-      const before = await this.credits.balanceFor(userId, fromPlan.monthlyCredits, db);
-      const refundQuote = this.credits.refundQuote(fromPlan, before.plan.remaining);
+      const now = new Date();
+      const before = await this.credits.balanceFor(userId, fromPlan.monthlyCredits, db, now);
+      const refundQuote = this.credits.refundQuote(fromPlan, before.plan.remaining, subscriptionPeriod, now);
       await db.userSubscription.updateMany({
         where: { userId, status: SubscriptionStatus.ACTIVE },
         data: { status: SubscriptionStatus.CANCELLED },
@@ -570,7 +571,11 @@ export class EntitlementsService {
     const resolved = await this.credits.planOf(userId, db);
     if (!resolved.customer || resolved.subscriptionId) return resolved;
     const created = await db.userSubscription.create({ data: { userId, planId: resolved.plan.id } });
-    return { ...resolved, subscriptionId: created.id };
+    return {
+      ...resolved,
+      subscriptionId: created.id,
+      subscriptionPeriod: { startedAt: created.startedAt, expiresAt: created.expiresAt },
+    };
   }
 
   /** Lock-free read for the common path; null means "initialise under the lock" (a legacy END_USER without a subscription). */

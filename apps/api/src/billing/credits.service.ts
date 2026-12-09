@@ -6,7 +6,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { nextUtcMonth, utcMonth, withUserLock } from '../entitlements/user-lock';
 import { AI_MODES, CREDIT_COSTS, JOB_MODES, type AiMode, type CreditJob } from './catalogue';
-import { perCreditPriceE4, refundQuoteOnly, spendSplit } from './rules';
+import { annualRefundMinor, annualTermEnd, perCreditPriceE4, refundQuoteOnly, remainingAnnualMonths, spendSplit } from './rules';
 
 /** S6 §4.3: the user's credit pool, computed from the ledger (no cached balance). */
 export interface CreditBalance {
@@ -53,6 +53,7 @@ export interface ResolvedPlan {
   plan: PlanRow;
   customer: boolean;
   subscriptionId: string | null;
+  subscriptionPeriod: { startedAt: Date; expiresAt: Date | null } | null;
 }
 
 /**
@@ -184,13 +185,31 @@ export class CreditsService {
   }
 
   /**
-   * S6 §4.6 / §4.9: what cancelling `plan` now would refund (unused PLAN credits × the plan's per-credit USD price), for
-   * display only. Null for a plan without a USD price or credits (the free plan).
+   * S6 §4.6 / §4.9: a display-only quote for unused PLAN credits and prepaid full months of an annual term.
    */
-  refundQuote(plan: Pick<PlanRow, 'priceUsdCents' | 'monthlyCredits' | 'period'>, unusedPlanCredits: number): RefundQuote | null {
-    if (!plan.priceUsdCents || plan.priceUsdCents <= 0 || plan.monthlyCredits <= 0 || plan.period === PlanPeriod.NONE) return null;
-    const perCreditE4 = perCreditPriceE4({ priceMinor: plan.priceUsdCents, monthlyCredits: plan.monthlyCredits, period: plan.period });
-    return { currency: 'USD', ...refundQuoteOnly({ perCreditE4, unusedPlanCredits: Math.max(0, unusedPlanCredits) }) };
+  refundQuote(
+    plan: Pick<PlanRow, 'priceUsdCents' | 'monthlyCredits' | 'period'>,
+    unusedPlanCredits: number,
+    term: ResolvedPlan['subscriptionPeriod'],
+    now: Date,
+  ): RefundQuote | null {
+    const price = plan.priceUsdCents;
+    if (!price || price <= 0 || plan.period === PlanPeriod.NONE) return null;
+    if (plan.period === PlanPeriod.MONTHLY && plan.monthlyCredits <= 0) return null;
+    const perCreditE4 = plan.monthlyCredits > 0 ? perCreditPriceE4({
+      priceMinor: price, monthlyCredits: plan.monthlyCredits, period: plan.period,
+    }) : 0;
+    const expiry = plan.period === PlanPeriod.ANNUAL && term ? term.expiresAt ?? annualTermEnd(term.startedAt) : null;
+    const creditMonthCovered = !expiry || (term && term.startedAt <= now && expiry > utcMonth(now));
+    const credits = creditMonthCovered ? Math.max(0, unusedPlanCredits) : 0;
+    const quote = refundQuoteOnly({ perCreditE4, unusedPlanCredits: credits });
+    if (!expiry || !term) return { currency: 'USD', ...quote };
+    const remainingMonths = term.startedAt <= now ? remainingAnnualMonths(now, expiry) : 0;
+    return {
+      currency: 'USD',
+      ...quote,
+      refundMinor: annualRefundMinor({ priceMinor: price, remainingMonths, currentMonthMinor: quote.refundMinor }),
+    };
   }
 
   /**
@@ -207,12 +226,17 @@ export class CreditsService {
       }),
     ]);
     const customer = user.role === Role.END_USER;
-    if (customer && sub && sub.plan.audience === PlanAudience.END_USER) return { plan: sub.plan, customer, subscriptionId: sub.id };
+    if (customer && sub && sub.plan.audience === PlanAudience.END_USER) {
+      return {
+        plan: sub.plan, customer, subscriptionId: sub.id,
+        subscriptionPeriod: { startedAt: sub.startedAt, expiresAt: sub.expiresAt },
+      };
+    }
     const plan = await db.planDefinition.findFirstOrThrow({
       where: { audience: PlanAudience.END_USER, isDefault: true },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     });
-    return { plan, customer, subscriptionId: null };
+    return { plan, customer, subscriptionId: null, subscriptionPeriod: null };
   }
 
   private assertMode(planModes: readonly string[], job: CreditJob, mode: AiMode): void {

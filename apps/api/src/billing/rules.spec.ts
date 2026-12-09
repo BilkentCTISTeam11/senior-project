@@ -1,8 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BillingRuleError, assertPaymentsDisabled, cancellationRefundMinor, overageChargeMinor, paymentsEnabled,
+  annualRefundMinor, annualTermEnd, BillingRuleError, assertPaymentsDisabled, cancellationRefundMinor,
+  overageChargeMinor, paymentsEnabled, remainingAnnualMonths,
   perCreditPriceE4, planCreditsAfterSwitch, refundQuoteOnly, spendSplit, webUsageOverage,
 } from './rules';
+
+describe('annual cancellation quote', () => {
+  it('counts only full UTC months and includes a month ending exactly at expiry', () => {
+    const cancelled = new Date('2026-06-15T12:30:00Z');
+    expect(remainingAnnualMonths(cancelled, new Date('2026-10-15T12:30:00Z'))).toBe(3);
+    expect(remainingAnnualMonths(cancelled, new Date('2026-10-01T00:00:00Z'))).toBe(3);
+    expect(remainingAnnualMonths(cancelled, new Date('2026-09-30T23:59:59.999Z'))).toBe(2);
+    expect(remainingAnnualMonths(cancelled, new Date('2026-07-01T00:00:00Z'))).toBe(0);
+    expect(remainingAnnualMonths(cancelled, new Date('2028-01-01T00:00:00Z'))).toBe(11);
+  });
+
+  it('clamps a missing leap-day expiry to the last day of February at the UTC start time', () => {
+    expect(annualTermEnd(new Date('2028-02-29T16:15:00Z')).toISOString()).toBe('2029-02-28T16:15:00.000Z');
+  });
+
+  it('adds the once-rounded prepaid months and caps the result at the annual price', () => {
+    expect(annualRefundMinor({ priceMinor: 19900, remainingMonths: 4, currentMonthMinor: 1660 })).toBe(8293);
+    expect(annualRefundMinor({ priceMinor: 19900, remainingMonths: 11, currentMonthMinor: 1660 })).toBe(19900);
+    expect(annualRefundMinor({ priceMinor: 19900, remainingMonths: 3, currentMonthMinor: 0 })).toBe(4975);
+  });
+});
 
 describe('perCreditPriceE4 (S6 §4.6)', () => {
   it.each([

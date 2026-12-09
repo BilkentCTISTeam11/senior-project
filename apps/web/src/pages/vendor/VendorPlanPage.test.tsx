@@ -55,10 +55,10 @@ const card = (code: string, priceUsdCents: number | null, extra: Partial<PlanCar
   priceUsdCents, scanCreditsMonthly: 0, listingQuota: 10, modelQuota: 1, aiAllowance: 10, visualSearchQuota: 100, ...extra,
 });
 const vendorPlans = [
-  card('vendor_pro_monthly', 4900, { listingQuota: 200, scanCreditsMonthly: 200 }),
-  card('vendor_pro_annual', 49000, { listingQuota: 200, scanCreditsMonthly: 200 }),
-  card('vendor_business_monthly', 14900, { listingQuota: 1000, scanCreditsMonthly: 700 }),
-  card('vendor_business_annual', 149000, { listingQuota: 1000, scanCreditsMonthly: 700 }),
+  card('vendor_pro_monthly', 4900, { price: 2499, listingQuota: 200, scanCreditsMonthly: 200 }),
+  card('vendor_pro_annual', 49000, { price: 24990, listingQuota: 200, scanCreditsMonthly: 200 }),
+  card('vendor_business_monthly', 14900, { price: 7599, listingQuota: 1000, scanCreditsMonthly: 700 }),
+  card('vendor_business_annual', 149000, { price: 75990, listingQuota: 1000, scanCreditsMonthly: 700 }),
 ];
 const overview = (over: Partial<PlanOverview>): PlanOverview => ({
   currentPlanId: 'vendor_application', currentPlanCode: 'vendor_application', application: true, vendorStatus: 'PENDING',
@@ -128,7 +128,7 @@ describe('P7 (D3): the vendor plan page for an applicant', () => {
 });
 
 describe('S6-5: the vendor plan page with the paid vendor plans', () => {
-  it('shows the two plans in USD with listings and monthly scan credits, "3 ay birikir", and no switch button', async () => {
+  it('shows both currencies with listings and monthly scan credits, "3 ay birikir", and no paid switch button', async () => {
     mocks.plan = overview({
       application: false, currentPlanId: 'vendor_pro_monthly', currentPlanCode: 'vendor_pro_monthly', vendorStatus: 'APPROVED',
       scanCredits: { balance: 190, monthly: 200, nextExpiry: { at: '2027-03-01T00:00:00.000Z', amount: 190 } }, plans: vendorPlans,
@@ -141,17 +141,16 @@ describe('S6-5: the vendor plan page with the paid vendor plans', () => {
     expect(pro.textContent).toContain('Satıcı Pro');
     expect(pro.textContent).toContain('Mevcut plan');
     expect(pro.textContent).toContain('Satıcı Pro (Aylık)');
-    expect(pro.querySelector('[data-testid="plan-price"]')?.textContent).toMatch(/\$49 \/ ay · \$490 \/ yıl/);
+    expect(pro.querySelector('[data-testid="plan-price"]')?.textContent).toBe('₺2.499 · $49 / ay · ₺24.990 · $490 / yıl');
     expect(pro.textContent).toContain('200 ürün listeleme');
     expect(pro.textContent).toContain('Ayda 200 tarama kredisi');
     expect(pro.textContent).toContain('3 ay birikir');
     expect(business.textContent).toContain('Satıcı Business');
     expect(business.textContent).not.toContain('Mevcut plan');
-    expect(business.querySelector('[data-testid="plan-price"]')?.textContent).toMatch(/\$149 \/ ay · \$1\.490 \/ yıl/);
+    expect(business.querySelector('[data-testid="plan-price"]')?.textContent).toBe('₺7.599 · $149 / ay · ₺75.990 · $1.490 / yıl');
     expect(business.textContent).toContain('1.000 ürün listeleme');
     expect(business.textContent).toContain('Ayda 700 tarama kredisi');
-    // No TL price, no "free", and no self-switch: the team assigns paid plans.
-    expect(host.textContent).not.toMatch(/₺|Ücretsiz|Bu planı seç|Planı değiştir|Üst planları incele/);
+    expect(host.textContent).not.toMatch(/Ücretsiz|Bu planı seç|Planı değiştir|Üst planları incele/);
     expect(host.querySelectorAll('[data-testid="plan-cards"] button')).toHaveLength(0);
     expect(host.textContent).toContain('Plan değişikliği için bizimle iletişime geç.');
     expect(mocks.mutate).not.toHaveBeenCalled();

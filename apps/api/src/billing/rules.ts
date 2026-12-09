@@ -94,6 +94,30 @@ export function refundQuoteOnly(input: { perCreditE4: number; unusedPlanCredits:
   };
 }
 
+/** Annual terms without an explicit expiry end on the UTC anniversary. Clamp February 29 to February 28. */
+export function annualTermEnd(startedAt: Date): Date {
+  const end = new Date(startedAt);
+  end.setUTCFullYear(end.getUTCFullYear() + 1);
+  if (end.getUTCMonth() !== startedAt.getUTCMonth()) end.setUTCDate(0);
+  return end;
+}
+
+/** Full future UTC credit months, excluding the current month and any final partial month. */
+export function remainingAnnualMonths(now: Date, expiresAt: Date): number {
+  const distance = (expiresAt.getUTCFullYear() - now.getUTCFullYear()) * 12 + expiresAt.getUTCMonth() - now.getUTCMonth();
+  return Math.max(0, Math.min(11, distance - 1));
+}
+
+/** Add the prepaid full-month amount, rounded to cents once, and cap the quote at the annual price. */
+export function annualRefundMinor(input: { priceMinor: number; remainingMonths: number; currentMonthMinor: number }): number {
+  const price = nonNegativeInt('priceMinor', input.priceMinor);
+  const months = nonNegativeInt('remainingMonths', input.remainingMonths);
+  if (months > 11) throw new BillingRuleError('INVALID_INPUT', 'remainingMonths must be at most 11');
+  const current = nonNegativeInt('currentMonthMinor', input.currentMonthMinor);
+  const future = divRoundHalfUp(safeProduct('priceMinor × remainingMonths', price, months), 12);
+  return future + Math.min(price - future, current);
+}
+
 /**
  * PLAN-bucket credits after an upgrade or downgrade mid-period: max(0, newMonthlyCredits − planCreditsUsedThisPeriod).
  * A switch never refills the period and unused credits never roll over.
