@@ -8,7 +8,7 @@ Part B = 3.3-3.8, section 4, zoning and lighting (75 rows: DONE 1, PARTIAL 39, M
 
 # Part A
 
-Worktree: /Users/utkukaya/renoda/senior-project-ai-design-rules. Read-only research; nothing edited, no tests run.
+Worktree: feat/ai-design-rules. Read-only research; nothing edited, no tests run.
 Rulebook: docs/tasks/ai/AI-27-interior-design-rulebook.md. Rule ids = section 4 check ids where one exists, otherwise `R<section>-<name>`.
 
 Counts (114 rows): DONE 11, PARTIAL 51, MISSING 52. ("DONE (wall TVs)" and "PARTIAL (owned by 3.3 agent)" counted under their first word.)
@@ -167,7 +167,7 @@ Other: the seating generator, bedroom gate, fit argument and floor-lamp rule exi
 
 # Part B
 
-Worktree: /Users/utkukaya/renoda/senior-project-ai-design-rules (read-only research, nothing edited).
+Worktree: feat/ai-design-rules (read-only research, nothing edited).
 Scope: 3.3 Dining, 3.4 Home office, 3.5 Kitchen, 3.6 Kids, 3.7 Entry/hallway, 3.8 Studio, section 4 (4.1, 4.2, 4.3 for those rooms and cross-cutting checks), section 1 steps 3 and 10.
 
 ## Counts (rows below)

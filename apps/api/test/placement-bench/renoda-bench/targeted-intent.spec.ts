@@ -1,7 +1,7 @@
 import { footprintCorners, footprintOf, itemDims, polygonDistance, type PricedProduct } from '@keyif/scene-engine';
 import { emptyScene, RoomDocumentSchema, SceneDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import * as fs from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeAi, FakeUsage, World, uuid, type Responder, type WorldProduct } from '../../../src/ai/propose/__fixtures__/world';
@@ -18,7 +18,8 @@ import { displacementAlong, footprintGap, poseOfItem, r3, samePoseExactly, type 
  * measures the final scene against the baseline. The reported outcome comes from the response warnings. Scripted FakeAi only.
  */
 const OUT_DIR = process.env.RENODA_BENCH_OUT ?? join(tmpdir(), 'renoda-bench');
-const CAPTURE_DIR = '/Users/utkukaya/renoda-captures/phase4-calibration/proposal-193068e6de467e60';
+// Optional local capture (outside the repo); RENODA_CAPTURES_DIR defaults to ~/renoda-captures.
+const CAPTURE_DIR = join(process.env.RENODA_CAPTURES_DIR ?? join(homedir(), 'renoda-captures'), 'phase4-calibration/proposal-193068e6de467e60');
 const FIXTURE = join(__dirname, '../../../src/ai/propose/__fixtures__/targeted-closer-capture.json');
 
 export interface CaseResult {

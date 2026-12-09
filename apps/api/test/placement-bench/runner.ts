@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { captureSafe } from '../../src/ai/propose/proposal-trace';
 import { catalogue, captureInput, heldoutRequested, loadScenes, REPO, type BenchScene } from './scenes';
 import { benchDiff, type BenchDiff } from './diff';
@@ -147,7 +148,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
     if (!args.includes('--dry-run')) throw new Error('F0 live execution is deferred; only --live --dry-run is available');
     process.stdout.write(`${JSON.stringify(plan)}\n`); return;
   }
-  const captures = importCaptures('/Users/utkukaya/renoda-captures/layout');
+  const captures = importCaptures(join(process.env.RENODA_CAPTURES_DIR ?? join(homedir(), 'renoda-captures'), 'layout'));
   const scenes = [...loadScenes({ heldout: args.includes('--heldout') || heldoutRequested() }), ...captures.scenes];
   if (args.includes('--dry-run')) { process.stdout.write(`${scenes.length} offline scenes; A=${scenes.filter((s) => s.flow === 'A').length}, B=${scenes.filter((s) => s.flow === 'B').length}; captures=${captures.found}, skipped=${captures.skipped}\n`); return; }
   const runId = args.includes('--run-id') ? args[args.indexOf('--run-id') + 1] : `f0-${new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)}`;

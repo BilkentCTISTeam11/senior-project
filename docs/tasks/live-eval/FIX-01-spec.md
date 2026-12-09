@@ -2,7 +2,7 @@
 
 Status: DRAFT for architect review.
 - Branch: `feat/ai-design-rules`.
-- Evidence: `/Users/utkukaya/renoda-captures/live-eval/run1/results.jsonl` (live model, 2026-12-07), and the prompt set in `prompt-set-v1.md`.
+- Evidence: `<captures>/live-eval/run1/results.jsonl` (local, outside the repo) (live model, 2026-12-07), and the prompt set in `prompt-set-v1.md`.
 
 ## Problem (measured)
 

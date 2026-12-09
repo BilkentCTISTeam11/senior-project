@@ -1,7 +1,7 @@
 # Furniture appearance metadata enrichment plan (S4.4, plan only)
 
 Status: proposal. No migration, no data change, no paid call, no fabricated values. Every "ASSUMPTION" is unverified.
-Evidence was gathered read-only in `/Users/utkukaya/renoda/senior-project-ai-design-rules`.
+Evidence was gathered read-only in the `feat/ai-design-rules` worktree.
 
 ## 1. Current state, with evidence
 

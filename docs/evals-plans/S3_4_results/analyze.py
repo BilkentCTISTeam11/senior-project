@@ -1,8 +1,9 @@
+import os
 import json, math, re
 L='/tmp/renoda-s3-4/live/'
 rs=[json.loads(l) for l in open(L+'runs-s34.jsonl')]
 det={r['key']:r['deterministicB'] for r in json.load(open(L+'offline-analysis-s34.json'))}
-src=open('/Users/utkukaya/renoda/senior-project-ai-design-rules/apps/api/test/live/renoda-s34-cases.ts').read()
+src=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../../apps/api/test/live/renoda-s34-cases.ts')).read()
 prim={}
 for m in re.finditer(r"id: '(S\d+)'.*?primary: '([\w-]+)'", src, re.S): prim.setdefault(m.group(1), m.group(2))
 def pct(p,xs):

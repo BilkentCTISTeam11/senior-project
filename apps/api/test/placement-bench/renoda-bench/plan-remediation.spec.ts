@@ -12,7 +12,7 @@ import {
 import { footprintGap } from './geometry';
 
 /*
- * S2.2 remediation regressions (W2). Every probe of RENODA_S2_2_REVIEW.md becomes a permanent test. All verdicts here are judged with the
+ * S2.2 remediation regressions (W2). Every probe of the S2.2 review (archived outside the repo) becomes a permanent test. All verdicts here are judged with the
  * test-side geometry of plan-cases.ts / geometry.ts, never with executor coordinates or the executor's own verdict rows (the executor's
  * `effect` / `effects` fields are only cross-checked against the independent numbers).
  */
