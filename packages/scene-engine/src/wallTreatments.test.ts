@@ -3,8 +3,8 @@
  * `resolveDesign` / `designLayerIssues`, the price lines and the shared LED rate, and the flag change test.
  */
 import { describe, expect, it } from 'vitest';
-import { RENODA_REFERENCE_CARD_V1, SceneDocumentSchema, emptyScene, type RoomDocument, type WallPanel } from '@keyif/scene-schema';
-import { changedWallTreatments, designLayerIssues } from './designZones';
+import { RENODA_REFERENCE_CARD_V1, SceneDocumentSchema, emptyScene, type DesignZone, type RoomDocument, type WallPanel } from '@keyif/scene-schema';
+import { changedLightLines, changedWallTreatments, designLayerIssues } from './designZones';
 import { designOf, effectiveRoom } from './effectiveRoom';
 import { summarizeCost } from './cost';
 import { LED_STRIP_PER_M_KURUS, STORAGE_LED_PER_M_KURUS } from './runs/storagePrice';
@@ -214,6 +214,26 @@ describe('changedWallTreatments (flag change test)', () => {
     expect(changedWallTreatments(empty, sceneWith([], { builtInLedOn: false }))).toBe(true);
     expect(changedWallTreatments(sceneWith([], { builtInLedOn: false }), sceneWith([], { builtInLedOn: false }))).toBe(false);
     expect(changedWallTreatments(sceneWith([], { builtInLedOn: false }), empty)).toBe(false);
+  });
+});
+
+describe('changedLightLines (CV3-11 flag change test)', () => {
+  const line = { id: 'll', kind: 'LIGHT_LINE', type: 'COVE', host: { kind: 'FRAME' } } as unknown as DesignZone;
+  const stair = { id: 'sl', kind: 'STAIR_LIGHT', connectionId: 'c1', mode: 'NOSING', every: 1 } as unknown as DesignZone;
+  const recess = { id: 'r1', from: 1, to: 1.6, bottom: 0.9, top: 1.8, depth: 0.12 };
+  const glowing = sceneWith([lining({ panel: { style: 'FLAT' }, recesses: [{ ...recess, backGlow: true }] })]);
+  it('a new or changed line, stair light or recess extra counts; unchanged, removal, reorder and a plain recess do not', () => {
+    const empty = sceneWith([]);
+    expect(changedLightLines(empty, sceneWith([line]))).toBe(true);
+    expect(changedLightLines(empty, sceneWith([stair]))).toBe(true);
+    expect(changedLightLines(sceneWith([line]), sceneWith([{ ...line, name: 'Salon' } as DesignZone]))).toBe(true);
+    expect(changedLightLines(sceneWith([line]), sceneWith([line]))).toBe(false);
+    expect(changedLightLines(sceneWith([line, stair]), sceneWith([stair, line]))).toBe(false);
+    expect(changedLightLines(sceneWith([line]), empty)).toBe(false);
+    expect(changedLightLines(empty, glowing)).toBe(true);
+    expect(changedLightLines(glowing, glowing)).toBe(false);
+    expect(changedLightLines(glowing, sceneWith([lining({ panel: { style: 'FLAT' }, recesses: [recess] })]))).toBe(false);
+    expect(changedLightLines(empty, sceneWith([lining({ recesses: [recess] })]))).toBe(false);
   });
 });
 

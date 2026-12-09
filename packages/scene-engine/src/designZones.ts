@@ -17,6 +17,7 @@ import {
   designZoneFinish,
   designZoneVertexTotal,
   designZonesBytes,
+  hasRecessLightExtra,
   hasWallTreatment,
   isDesignZoneOfKind,
   type CeilingArea,
@@ -1151,6 +1152,18 @@ export function changedWallTreatments(
   const zones = (after.designZones ?? []).some((z) => hasWallTreatment(z) && was.get(z.id) !== JSON.stringify(z));
   const led = after.lighting?.builtInLedOn;
   return zones || (led !== undefined && led !== before.lighting?.builtInLedOn);
+}
+
+/**
+ * CV3-11 (spec §5): the feature-flag change test of `light-lines-v1`, same shape as `changedWallTreatments`: true when `after` holds a LIGHT_LINE or
+ * STAIR_LIGHT, or a wall zone with a recess lighting extra (`ledSides` / `ledShelves` / `backGlow`), that is new or whose content differs from the
+ * zone of the same id in `before`. Removing one never counts; a reorder is not a change.
+ */
+export function changedLightLines(before: Partial<Pick<SceneDocument, 'designZones'>>, after: Partial<Pick<SceneDocument, 'designZones'>>): boolean {
+  const was = new Map((before.designZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
+  return (after.designZones ?? []).some(
+    (z) => (isDesignZoneOfKind(z, 'LIGHT_LINE') || isDesignZoneOfKind(z, 'STAIR_LIGHT') || hasRecessLightExtra(z)) && was.get(z.id) !== JSON.stringify(z),
+  );
 }
 
 // ───────────────────────────── re-anchoring (§6.1) ─────────────────────────────
