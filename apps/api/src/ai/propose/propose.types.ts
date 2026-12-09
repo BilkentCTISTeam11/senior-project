@@ -165,6 +165,7 @@ export const ProposalResponseSchema = z.object({
       costMicroUsd: z.string().nullable(),
     }).strict()),
   }).strict(),
+  /** S6: `remaining` is the user's credit pool after this proposal (CreditBalance.total), no longer a count of proposals. */
   allowance: z.object({ remaining: z.number() }).strict(),
 }).strict();
 

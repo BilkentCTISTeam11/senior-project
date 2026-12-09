@@ -13,6 +13,7 @@ import { VendorPlanPage } from './VendorPlanPage';
 const mocks = vi.hoisted(() => ({
   plan: null as unknown,
   mutate: vi.fn(),
+  leave: vi.fn(),
   status: 'PENDING' as 'PENDING' | 'APPROVED',
   planCode: 'vendor_application',
 }));
@@ -37,8 +38,8 @@ vi.mock('../../vendor/access', () => ({
 vi.mock('../../vendor/account.api', async (importOriginal) => ({
   ...(await importOriginal<typeof AccountApi>()),
   useVendorPlan: () => ({ data: mocks.plan, isPending: false, isError: false, refetch: vi.fn() }),
-  useSwitchPlan: () => ({ mutate: mocks.mutate, isPending: false, isError: false, variables: undefined }),
 }));
+vi.mock('../../surface/crossSurface', () => ({ leave: mocks.leave }));
 vi.mock('../../messaging/messaging.api', () => ({ useUnreadCount: () => ({ data: { unread: 0 } }) }));
 vi.mock('../../vendor/components/VendorDocumentsCard', () => ({ VendorDocumentsCard: () => null }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -49,13 +50,19 @@ const usage: PlanOverview['usage'] = [
   { key: 'models', used: 0, limit: 0 },
   { key: 'visualSearch', used: 0, limit: 0 },
 ];
-const card = (code: string, price: number): PlanCard => ({
-  id: code, code, name: code, period: price ? 'MONTHLY' : 'NONE', price, currency: 'TRY',
-  listingQuota: 10, modelQuota: 1, aiAllowance: 10, visualSearchQuota: 100,
+const card = (code: string, priceUsdCents: number | null, extra: Partial<PlanCard> = {}): PlanCard => ({
+  id: code, code, name: code, period: code.endsWith('annual') ? 'ANNUAL' : priceUsdCents ? 'MONTHLY' : 'NONE', price: 0, currency: 'TRY',
+  priceUsdCents, scanCreditsMonthly: 0, listingQuota: 10, modelQuota: 1, aiAllowance: 10, visualSearchQuota: 100, ...extra,
 });
+const vendorPlans = [
+  card('vendor_pro_monthly', 4900, { price: 2499, listingQuota: 200, scanCreditsMonthly: 200 }),
+  card('vendor_pro_annual', 49000, { price: 24990, listingQuota: 200, scanCreditsMonthly: 200 }),
+  card('vendor_business_monthly', 14900, { price: 7599, listingQuota: 1000, scanCreditsMonthly: 700 }),
+  card('vendor_business_annual', 149000, { price: 75990, listingQuota: 1000, scanCreditsMonthly: 700 }),
+];
 const overview = (over: Partial<PlanOverview>): PlanOverview => ({
   currentPlanId: 'vendor_application', currentPlanCode: 'vendor_application', application: true, vendorStatus: 'PENDING',
-  period: { start: '2026-12-01T00:00:00.000Z', end: '2027-01-01T00:00:00.000Z' }, usage, plans: [], ...over,
+  period: { start: '2026-12-01T00:00:00.000Z', end: '2027-01-01T00:00:00.000Z' }, usage, scanCredits: null, plans: [], ...over,
 });
 
 let root: Root;
@@ -110,12 +117,78 @@ describe('P7 (D3): the vendor plan page for an applicant', () => {
   it('a vendor with a plan (imported / platform) still sees its current plan and the cards', async () => {
     mocks.plan = overview({
       application: false, currentPlanId: 'vendor_free', currentPlanCode: 'vendor_free', vendorStatus: 'APPROVED',
-      plans: [card('vendor_free', 0), card('vendor_pro_monthly', 999)],
+      scanCredits: { balance: 0, monthly: 0, nextExpiry: null }, plans: [card('vendor_free', null), ...vendorPlans],
     });
     await render('plan');
     expect(host.querySelector('[data-testid="plan-application"]')).toBeNull();
     expect(host.querySelector('[data-testid="plan-vendor_free"]')?.textContent).toContain('Mevcut plan');
-    expect(host.querySelector('[data-testid="plan-vendor_pro_monthly"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="plan-vendor_free"] [data-testid="plan-price"]')).toBeNull();
+    expect(host.querySelector('[data-testid="plan-vendor_pro"]')).not.toBeNull();
+  });
+});
+
+describe('S6-5: the vendor plan page with the paid vendor plans', () => {
+  it('shows both currencies with listings and monthly scan credits, "3 ay birikir", and no paid switch button', async () => {
+    mocks.plan = overview({
+      application: false, currentPlanId: 'vendor_pro_monthly', currentPlanCode: 'vendor_pro_monthly', vendorStatus: 'APPROVED',
+      scanCredits: { balance: 190, monthly: 200, nextExpiry: { at: '2027-03-01T00:00:00.000Z', amount: 190 } }, plans: vendorPlans,
+    });
+    await render('plan');
+    const cards = host.querySelectorAll('[data-testid="plan-cards"] > article');
+    expect(cards).toHaveLength(2);
+    const pro = host.querySelector('[data-testid="plan-vendor_pro"]')!;
+    const business = host.querySelector('[data-testid="plan-vendor_business"]')!;
+    expect(pro.textContent).toContain('Satıcı Pro');
+    expect(pro.textContent).toContain('Mevcut plan');
+    expect(pro.textContent).toContain('Satıcı Pro (Aylık)');
+    expect(pro.querySelector('[data-testid="plan-price"]')?.textContent).toBe('₺2.499 · $49 / ay · ₺24.990 · $490 / yıl');
+    expect(pro.textContent).toContain('200 ürün listeleme');
+    expect(pro.textContent).toContain('Ayda 200 tarama kredisi');
+    expect(pro.textContent).toContain('3 ay birikir');
+    expect(business.textContent).toContain('Satıcı Business');
+    expect(business.textContent).not.toContain('Mevcut plan');
+    expect(business.querySelector('[data-testid="plan-price"]')?.textContent).toBe('₺7.599 · $149 / ay · ₺75.990 · $1.490 / yıl');
+    expect(business.textContent).toContain('1.000 ürün listeleme');
+    expect(business.textContent).toContain('Ayda 700 tarama kredisi');
+    expect(host.textContent).not.toMatch(/Ücretsiz|Bu planı seç|Planı değiştir|Üst planları incele/);
+    expect(host.querySelectorAll('[data-testid="plan-cards"] button')).toHaveLength(0);
+    expect(host.textContent).toContain('Plan değişikliği için bizimle iletişime geç.');
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it('shows the scan-credit balance, the monthly grant and the next expiry', async () => {
+    mocks.plan = overview({
+      application: false, currentPlanId: 'vendor_pro_monthly', currentPlanCode: 'vendor_pro_monthly', vendorStatus: 'APPROVED',
+      scanCredits: { balance: 190, monthly: 200, nextExpiry: { at: '2027-03-01T00:00:00.000Z', amount: 190 } }, plans: vendorPlans,
+    });
+    await render('plan');
+    const scan = host.querySelector('[data-testid="scan-credits"]')!;
+    expect(scan.querySelector('[data-testid="scan-balance"]')?.textContent).toBe('190 kredi');
+    expect(scan.textContent).toContain('Ayda 200 tarama kredisi');
+    expect(scan.textContent).toContain('Kullanılmayan krediler 3 ay birikir');
+    expect(scan.textContent).toContain('1 ürün taraması 10 kredi');
+    // The grant expires at 1 March 00:00 UTC (exclusive): the last usable day is 28 February.
+    expect(scan.querySelector('[data-testid="scan-next-expiry"]')?.textContent).toBe('190 kredi 28 Şubat 2027 tarihine kadar kullanılabilir.');
+  });
+
+  it('the contact note opens the support page (no self-switch)', async () => {
+    mocks.plan = overview({
+      application: false, currentPlanId: 'vendor_pro_monthly', currentPlanCode: 'vendor_pro_monthly', vendorStatus: 'APPROVED',
+      scanCredits: null, plans: vendorPlans,
+    });
+    await render('plan');
+    const button = host.querySelector<HTMLButtonElement>('[data-testid="plan-contact"]')!;
+    expect(button.textContent).toBe('Bizimle iletişime geç');
+    act(() => button.click());
+    expect(mocks.leave).toHaveBeenCalledWith(expect.stringMatching(/\/support$/), expect.any(Function));
+    // A vendor that is not approved has no scan-credit panel.
+    expect(host.querySelector('[data-testid="scan-credits"]')).toBeNull();
+  });
+
+  it('an applicant sees no scan-credit panel', async () => {
+    mocks.plan = overview({});
+    await render('plan');
+    expect(host.querySelector('[data-testid="scan-credits"]')).toBeNull();
   });
 });
 

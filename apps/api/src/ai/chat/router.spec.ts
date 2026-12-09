@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ChatRouter, scoreChat } from './router';
-import type { AiClient } from '../ai.client';
+import { type AiClient, CHAT_RESPONSE_TOKENS, worstCaseCost } from '../ai.client';
 import type { AppConfigService } from '../../config/app-config.service';
 import type { ChatStatus } from './chat.events';
-const status: ChatStatus = { currentPlan: { id: 'p', code: 'free', name: 'Free' }, enabled: true, tiers: ['fast', 'balanced'], creditsUsed: 0, creditsLeft: 300, dailyLeft: 30, remainingMicroUsd: 300000n, monthlyCostCapMicroUsd: 1000000n };
+import { CHAT_TURN_COST_CAP_MICRO_USD } from '../../billing/catalogue';
+const status: ChatStatus = { currentPlan: { id: 'p', code: 'free', name: 'Free' }, customer: true, enabled: true, tiers: ['fast', 'balanced'], modes: ['fast', 'auto', 'balanced'], creditsUsed: 0, creditsLeft: 20, dailyLeft: 30, monthlyCostCapMicroUsd: 1000000n };
 function setup() {
   const streamChat = vi.fn().mockResolvedValue({ message: { content: [{ type: 'text', text: '{"level":"complex","confidence":0.9}' }] } });
-  return { streamChat, router: new ChatRouter({ streamChat } as unknown as AiClient, { chat: { fast: 'fast-id', balanced: 'balanced-id', strong: 'strong-id' } } as AppConfigService) };
+  return { streamChat, router: new ChatRouter({ streamChat } as unknown as AiClient, {
+    chat: { fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5' },
+  } as AppConfigService) };
 }
 describe('chat routing', () => {
   it('scores greetings, comparisons and multi constraint messages deterministically', () => {
@@ -22,19 +25,59 @@ describe('chat routing', () => {
   });
   it('does not pay for deterministic routes and honours explicit balanced', async () => {
     const { router, streamChat } = setup();
-    expect(await router.choose({ text: 'Merhaba', conversationLength: 0, mode: 'auto', status, operationId: 'op' })).toMatchObject({ tier: 'fast', model: 'fast-id' });
+    expect(await router.choose({ text: 'Merhaba', conversationLength: 0, mode: 'auto', status, operationId: 'op' })).toMatchObject({ tier: 'fast', model: 'claude-haiku-5-5' });
     expect(await router.choose({ text: 'Merhaba', conversationLength: 0, mode: 'balanced', status, operationId: 'op' })).toMatchObject({ tier: 'balanced' });
     expect(streamChat).not.toHaveBeenCalled();
   });
   it('uses the bounded, accounted classifier only for the middle band', async () => {
     const { router, streamChat } = setup();
-    expect(await router.choose({ text: 'a'.repeat(150), conversationLength: 0, mode: 'auto', status, operationId: 'op', userId: 'u' })).toMatchObject({ tier: 'balanced', reason: 'classifier_complex' });
+    expect(await router.choose({ text: 'a'.repeat(150), conversationLength: 0, mode: 'auto', status, operationId: 'op', userId: 'u', maxCostMicroUsd: 300000n })).toMatchObject({ tier: 'balanced', reason: 'classifier_complex' });
     expect(streamChat).toHaveBeenCalledWith(expect.objectContaining({ feature: 'chat-router', userId: 'u', maxTokens: 128, maxCostMicroUsd: 300000n }));
   });
-  it('caps automatic requests and rejects explicit unsupported tiers', async () => {
+  it('caps automatic requests and rejects explicit modes outside the plan', async () => {
     const { router } = setup();
     expect(await router.choose({ text: 'compare tables', conversationLength: 0, mode: 'auto', status: { ...status, tiers: ['fast'] }, operationId: 'op' })).toMatchObject({ tier: 'fast', notice: { code: 'tier_capped' } });
-    await expect(router.choose({ text: 'hi', conversationLength: 0, mode: 'strong', status, operationId: 'op' })).rejects.toMatchObject({ code: 'CHAT_UPGRADE_REQUIRED' });
+    await expect(router.choose({ text: 'hi', conversationLength: 0, mode: 'strong', status, operationId: 'op' })).rejects.toMatchObject({ code: 'MODE_NOT_IN_PLAN' });
+  });
+
+  it('uses Haiku within the Automatic ceiling even for a strong tool tier', async () => {
+    const { router, streamChat } = setup();
+    const request = {
+      text: 'Plan the entire room', conversationLength: 0, mode: 'auto' as const,
+      status: { ...status, tiers: ['fast', 'balanced', 'strong'] as ChatStatus['tiers'] },
+      operationId: 'op', maxCostMicroUsd: CHAT_TURN_COST_CAP_MICRO_USD.auto,
+    };
+    expect(await router.choose(request)).toMatchObject({
+      tier: 'fast', model: 'claude-haiku-5-5', toolTier: 'strong', notice: { code: 'budget_capped' },
+    });
+    await expect(router.choose({ ...request, status: { ...request.status, tiers: ['balanced', 'strong'] } }))
+      .rejects.toMatchObject({ code: 'CHAT_TURN_LIMIT' });
+    expect(streamChat).not.toHaveBeenCalled();
+  });
+
+  it('admits a 25K-input first call for each explicit default model within its approved ceiling', () => {
+    const cost = (model: string) => worstCaseCost(model, 25_000, CHAT_RESPONSE_TOKENS);
+    expect(cost('claude-haiku-5-5')).toBeLessThanOrEqual(CHAT_TURN_COST_CAP_MICRO_USD.fast);
+    expect(cost('claude-sonnet-5-5')).toBeLessThanOrEqual(CHAT_TURN_COST_CAP_MICRO_USD.balanced);
+    expect(cost('claude-opus-5-5')).toBeLessThanOrEqual(CHAT_TURN_COST_CAP_MICRO_USD.strong);
+  });
+
+  it('rechecks the remaining Automatic budget after its paid classifier', async () => {
+    const { router, streamChat } = setup();
+    const refreshBudget = vi.fn().mockResolvedValue(11_999n);
+    await expect(router.choose({
+      text: 'a'.repeat(150), conversationLength: 0, mode: 'auto', status, operationId: 'op',
+      maxCostMicroUsd: CHAT_TURN_COST_CAP_MICRO_USD.auto, refreshBudget,
+    })).rejects.toMatchObject({ code: 'CHAT_TURN_LIMIT' });
+    expect(refreshBudget).toHaveBeenCalledOnce();
+    expect(streamChat).toHaveBeenCalledBefore(refreshBudget);
+  });
+  it('S6: gates an explicit mode by plan.modes only, never by chat_tiers', async () => {
+    const { router } = setup();
+    // chat_tiers lacks strong (the internal auto cap), plan.modes has it: the explicit choice runs.
+    expect(await router.choose({ text: 'Hi', conversationLength: 0, mode: 'strong', status: { ...status, tiers: ['fast'], modes: ['fast', 'auto', 'strong'] }, operationId: 'op' })).toMatchObject({ tier: 'strong', reason: 'explicit' });
+    // chat_tiers has balanced, plan.modes does not: refused.
+    await expect(router.choose({ text: 'Hi', conversationLength: 0, mode: 'balanced', status: { ...status, modes: ['fast', 'auto'] }, operationId: 'op' })).rejects.toMatchObject({ code: 'MODE_NOT_IN_PLAN', details: { requiredTier: 'balanced' } });
   });
 });
 
@@ -44,13 +87,13 @@ it('routes an open design to standard even for a greeting', () => { expect(score
 it.each(['Tüm odayı tasarla', 'Bütün salonu döşe', 'Plan the entire room', 'Adım adım bir salon planı yap'])('routes complete planning to strong without a classifier: %s', async (text) => {
   const { router, streamChat } = setup();
   expect(scoreChat(text, 0, 'design')).toBe('complex');
-  expect(await router.choose({ text, conversationLength: 0, mode: 'auto', status: { ...status, tiers: ['fast', 'balanced', 'strong'] }, operationId: 'op' })).toMatchObject({ tier: 'strong', model: 'strong-id', reason: 'score_complex' });
+  expect(await router.choose({ text, conversationLength: 0, mode: 'auto', status: { ...status, tiers: ['fast', 'balanced', 'strong'] }, operationId: 'op' })).toMatchObject({ tier: 'strong', model: 'claude-opus-5-5', reason: 'score_complex' });
   expect(streamChat).not.toHaveBeenCalled();
 });
 it('admits explicit strong only for entitled plans before any classifier spend', async () => {
   const { router, streamChat } = setup();
-  expect(await router.choose({ text: 'Hi', conversationLength: 0, mode: 'strong', status: { ...status, tiers: ['strong'] }, operationId: 'op' })).toMatchObject({ tier: 'strong', model: 'strong-id' });
-  await expect(router.choose({ text: 'Hi', conversationLength: 0, mode: 'strong', status, operationId: 'op' })).rejects.toMatchObject({ code: 'CHAT_UPGRADE_REQUIRED', details: { requiredTier: 'strong' } });
+  expect(await router.choose({ text: 'Hi', conversationLength: 0, mode: 'strong', status: { ...status, tiers: ['strong'], modes: ['auto', 'strong'] }, operationId: 'op' })).toMatchObject({ tier: 'strong', model: 'claude-opus-5-5' });
+  await expect(router.choose({ text: 'Hi', conversationLength: 0, mode: 'strong', status, operationId: 'op' })).rejects.toMatchObject({ code: 'MODE_NOT_IN_PLAN', details: { requiredTier: 'strong' } });
   expect(streamChat).not.toHaveBeenCalled();
 });
 it('uses strong for a premium classifier complex result and caps free to balanced with notice', async () => {

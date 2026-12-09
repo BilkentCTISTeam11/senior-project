@@ -13,8 +13,31 @@ import { AdminRole, Prisma, Role, UserFeature, UserStatus } from '../generated/p
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { purgeSurfaceData } from '../capture/room-match/surface-purge';
-import { AdminAreas } from './admin-access';
+import { AdminAreas, NotOnPhone } from './admin-access';
 import { isPlatformAccount } from '../config-lines/platform-owner';
+import { EntitlementsService, publicEntitlements } from '../entitlements/entitlements.service';
+import { StepUp } from '../auth/step-up/step-up.guard';
+
+/** S6 §4.9: an admin assigns a customer's plan (paid plans are admin-only while payments are off). */
+/** The `settings` area is also held by other writing roles; plan grants and feature flags are SUPER_ADMIN only. */
+export function assertSuperAdmin(admin: AuthUser): void {
+  if (admin.adminRole !== AdminRole.SUPER_ADMIN) {
+    throw new ForbiddenException({ code: 'ADMIN_AREA_FORBIDDEN', message: 'Your admin role does not cover this.' });
+  }
+}
+
+export class AssignPlanDto {
+  @ApiProperty({ example: 'user_plus_monthly' })
+  @IsString()
+  @Length(3, 60)
+  planCode!: string;
+
+  @ApiPropertyOptional({ maxLength: 500, description: 'Why; kept on the audit record.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
 
 /**
  * A24 risk signals, all from existing tables: the most times one identical message was sent (30 days), how many
@@ -133,6 +156,7 @@ export class AdminUsersController {
     private readonly audit: AuditService,
     private readonly mail: MailService,
     private readonly objectCrops: ObjectCropsService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   private scored(now: Date, filter: UserFilterQuery & { id?: string }) {
@@ -227,7 +251,7 @@ export class AdminUsersController {
   async detail(@Param('id', ParseUUIDPipe) id: string) {
     const [row] = await this.prisma.$queryRaw<UserRow[]>`SELECT * FROM (${this.scored(new Date(), { id })}) s`;
     if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Customer not found.' });
-    const [threads, messages, reviews, rooms, history] = await Promise.all([
+    const [threads, messages, reviews, rooms, history, plan] = await Promise.all([
       this.prisma.inquiryThread.count({ where: { userId: id } }),
       this.prisma.message.count({ where: { senderId: id } }),
       this.prisma.productReview.count({ where: { userId: id } }),
@@ -237,12 +261,14 @@ export class AdminUsersController {
         orderBy: { createdAt: 'desc' },
         take: 20,
       }),
+      this.entitlements.currentUserPlan(id),
     ]);
     const actors = new Map(
       (await this.prisma.user.findMany({ where: { id: { in: [...new Set(history.map((h) => h.actorId))] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]),
     );
     return {
       ...this.present(row),
+      plan,
       activity: { threads, messages, reviews, rooms },
       history: history.map((h) => ({ id: h.id, action: h.action, reasonCode: h.reasonCode, note: h.note, createdAt: h.createdAt, actor: actors.get(h.actorId) ?? null })),
     };
@@ -338,6 +364,31 @@ export class AdminUsersController {
     // M9-1b3: removing ROOM_DETECTOR purges the account's object crops (best effort; the retention sweep is the backstop).
     if (!features.includes(UserFeature.ROOM_DETECTOR)) await this.objectCrops.purgeUserBestEffort(id);
     return result;
+  }
+
+  /**
+   * S6 §4.9 (owner Q3): assign any END_USER plan to a customer, paid ones included (a customer can only go back to the free
+   * plan on their own while payments are off). Reuses the plan switch: it never refills this month's plan credits. The audit
+   * row (from, to and the display-only refund quote of the plan left) is written in the switch's transaction.
+   */
+  @Post(':id/plan')
+  @StepUp('admin.user.plan')
+  @AdminAreas('settings')
+  @NotOnPhone()
+  @ApiOperation({ summary: "Assign a customer's plan (any END_USER plan, SUPER_ADMIN); audited with the previous plan and the refund quote" })
+  async assignPlan(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignPlanDto, @CurrentUser() admin: AuthUser) {
+    // A plan grant gives paid features for free while payments are off: SUPER_ADMIN only, like setFeatures.
+    assertSuperAdmin(admin);
+    const user = await this.customer(id);
+    return publicEntitlements(await this.entitlements.switchUserPlan(id, dto.planCode, async (tx, change) => {
+      await this.audit.record(
+        {
+          actorId: admin.id, action: 'user.plan', targetType: 'user', targetId: id, targetLabel: user.name, note: dto.note?.trim(),
+          metadata: { from: change.from.code, to: change.to.code, refundQuote: change.refundQuote ? { ...change.refundQuote } : null },
+        },
+        tx,
+      );
+    }));
   }
 
   /** Customers only: vendor accounts have their own decisions (A03/A04), admins are managed on A14. */

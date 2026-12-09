@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildBuildingEnvelope, type BuildingFacadeBody } from '@keyif/scene-engine';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 
 /** P3-8e S3: `buildings.exterior` (PATCH / GET /buildings/:id) and `GET /buildings/:id/facade` (docs/tasks/mobile/P3-8e-building-exterior.md section 4). */
 describe('building exterior and facade', () => {
@@ -11,7 +11,7 @@ describe('building exterior and facade', () => {
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
   async function premium(): Promise<User> {
     const u = await registerUser(t);
-    await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    await assignPlan(t, u.accessToken, 'user_plus_monthly');
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
     users.push(row.id);
     return { ...u, id: row.id };

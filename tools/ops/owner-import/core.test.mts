@@ -113,7 +113,7 @@ const product = (id: string, slug: string, extra: Row = {}) => ({
 });
 const plan = {
   id: uuid(900),
-  code: 'user_premium_annual',
+  code: 'user_plus_annual',
   room_quota: 10,
   design_quota: 30,
   capture_enabled: true,
@@ -122,12 +122,12 @@ const plan = {
 const snap = (products = [product(uuid(1), 'chair')]): CatalogSnapshot => ({
   database: 'keyif_owner_rehearsal',
   migrations: ['m1', 'm2'],
-  plans: [{ ...plan }, { ...plan, id: uuid(901), code: 'user_premium_monthly', ai_allowance: 50 }],
+  plans: [{ ...plan }, { ...plan, id: uuid(901), code: 'user_plus_monthly', ai_allowance: 50 }],
   products,
 });
 const sqlOptions = {
   expectDb: 'keyif_owner_rehearsal',
-  planCode: 'user_premium_annual',
+  planCode: 'user_plus_annual',
   migrations: ['m1', 'm2'],
 };
 const build = (b: Bundle, s = snap(), opts = sqlOptions) => {
@@ -509,9 +509,9 @@ test('SQL: premium plan is granted like switchUserPlan: cancel active, insert on
     sql,
     /INSERT INTO user_subscriptions .* VALUES \(gen_random_uuid\(\), v_user, v_plan_id, 'ACTIVE', \(now\(\) AT TIME ZONE 'UTC'\), NULL, v_allowance\)/,
   );
-  assert.match(sql, /AND code = E'user_premium_annual' AND audience = 'END_USER'/);
-  const monthly = build(fixture(), snap(), { ...sqlOptions, planCode: 'user_premium_monthly' });
-  assert.match(monthly, /code = E'user_premium_monthly'/);
+  assert.match(sql, /AND code = E'user_plus_annual' AND audience = 'END_USER'/);
+  const monthly = build(fixture(), snap(), { ...sqlOptions, planCode: 'user_plus_monthly' });
+  assert.match(monthly, /code = E'user_plus_monthly'/);
 });
 
 test('SQL: refuses unknown databases, plans, over-quota content and empty migration lists', () => {
@@ -566,13 +566,13 @@ test('SQL: the used products are re-verified with slug, kind and asset version i
 });
 
 test('plan and quota helpers', () => {
-  assert.equal(parsePlanCode(undefined), 'user_premium_annual');
-  assert.equal(parsePlanCode('user_premium_monthly'), 'user_premium_monthly');
+  assert.equal(parsePlanCode(undefined), 'user_plus_annual');
+  assert.equal(parsePlanCode('user_plus_monthly'), 'user_plus_monthly');
   for (const bad of ['', "a'b", 'a;b', 'UPPER', 'x'.repeat(65), 'ü'])
     assert.throws(() => parsePlanCode(bad), /ImportPlanCodeInvalid/);
   assert.deepEqual(computeQuota({ rooms: [{}, {}] as any, designs: [{}] as any }, plan), {
     stage: 'quota',
-    plan_code: 'user_premium_annual',
+    plan_code: 'user_plus_annual',
     rooms: 2,
     room_quota: 10,
     designs: 1,

@@ -12,6 +12,8 @@ name: keyif-ci
 
 services:
   postgres:
+    build:
+      dockerfile: postgres-ci.Dockerfile
     ports: !override
       - '127.0.0.1:55432:5432'
   valkey:

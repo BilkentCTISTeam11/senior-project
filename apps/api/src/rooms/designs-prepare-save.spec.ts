@@ -111,7 +111,7 @@ function setup(saved = proposed, enabled = true) {
   };
   const service = new DesignsService(
     prisma as unknown as PrismaService,
-    { assertUser: vi.fn() } as unknown as EntitlementsService,
+    { assertUser: vi.fn(), assertPlacements: vi.fn() } as unknown as EntitlementsService,
     { get: () => false } as unknown as AppConfigService, // recess gate off
     new EmptyModularCatalogProvider(),
     {} as HomesService,
@@ -175,5 +175,45 @@ describe('prepareSave / commitPrepared', () => {
       response: { code: 'VERSION_CONFLICT' },
     });
     expect(prisma.interactionEvent.createMany.mock.calls.length).toBe(events);
+  });
+});
+
+describe('S6 §4.5 placements on the save path', () => {
+  const entitlementsOf = (service: DesignsService, headroom = { perRoom: 1, total: null, others: 0 }) => {
+    const e = { assertUser: vi.fn(), assertPlacements: vi.fn(async () => null), placementHeadroom: vi.fn(async () => headroom) };
+    (service as unknown as { entitlements: unknown }).entitlements = e;
+    return e;
+  };
+
+  it('a home-design member not created yet (`new:<roomId>`) leaves no row out of the total (exceptId null); a real design leaves itself out', async () => {
+    const { service } = setup(emptyScene('r'));
+    const e = entitlementsOf(service);
+    const design = await service.owned('u', 'd');
+    await service.prepareSave('u', { ...design, id: 'new:r' }, { scene: proposed, baseVersion: 1 });
+    expect(e.assertPlacements).toHaveBeenLastCalledWith('u', null, { before: 0, after: 2 });
+    await service.prepareSave('u', design, { scene: proposed, baseVersion: 1 });
+    expect(e.assertPlacements).toHaveBeenLastCalledWith('u', 'd', { before: 0, after: 2 });
+  });
+
+  it('a save re-normalised under a room changed meanwhile is re-checked: a higher count above the limit is QUOTA_EXCEEDED and nothing is written', async () => {
+    const { service, prisma } = setup(emptyScene('r'));
+    const e = entitlementsOf(service);
+    const design = await service.owned('u', 'd');
+    const prepared = await service.prepareSave('u', design, { scene: proposed, baseVersion: 1 });
+    // The room row changed after the check (another updated_at under the lock): the commit counts the scene again.
+    prisma.$queryRaw.mockImplementation(async () => [{ updated_at: new Date(0), document: room }] as never);
+    // As if the checked count had been lower (a moved default-spot cap): 2 under the locked room, over a per-room limit of 1.
+    const lowered = { ...prepared, roomUpdatedAt: new Date(1), placementCount: 0, placedBefore: 0, placementHeadroom: null };
+    await expect(prisma.$transaction((tx: unknown) => service.commitPrepared(tx as never, 'u', lowered, { baseVersion: 1 }))).rejects.toMatchObject({
+      response: { code: 'QUOTA_EXCEEDED', scope: 'perRoom', used: 2, limit: 1 },
+    });
+    expect(e.placementHeadroom).toHaveBeenCalledWith('u', 'd', prisma);
+    expect(prisma.design.updateMany).not.toHaveBeenCalled();
+    // With the headroom carried from prepareSave no second read is made; within the limit the write goes through.
+    e.placementHeadroom.mockClear();
+    const carried = { ...prepared, roomUpdatedAt: new Date(1), placementCount: 0, placedBefore: 0, placementHeadroom: { perRoom: 5, total: null, others: 0 } };
+    await prisma.$transaction((tx: unknown) => service.commitPrepared(tx as never, 'u', carried, { baseVersion: 1 }));
+    expect(e.placementHeadroom).not.toHaveBeenCalled();
+    expect(prisma.design.updateMany.mock.calls[0]![0].data).toMatchObject({ placementCount: 2 });
   });
 });

@@ -36,7 +36,7 @@ function rig(script: Out[] | ((request: AiRequest<unknown>, index: number) => Ou
   const leases = { acquire: vi.fn(async (subject: string) => { order.push('lease'); if (opts.busy) throw new AiError('AI_BUSY'); return { ...lease, subject }; }) };
   const entitlements = {
     assertUser: vi.fn(async (_u: string, action: string) => { order.push(`assert:${action}`); opts.entitlements?.[action]?.(); }),
-    consumeAiProposal: vi.fn(), forUser: vi.fn(async () => ({ aiAllowanceRemaining: 3, aiDailyAttempts: 10, aiMonthlyCostCapCents: opts.capCents ?? 50 })),
+    consumeAiProposal: vi.fn(), forUser: vi.fn(async () => ({ credits: { total: 3 }, aiDailyAttempts: 10, aiMonthlyCostCapCents: opts.capCents ?? 50 })),
   };
   const usage = {
     countOperationsSince: vi.fn(async (userId: string, features: readonly string[], _since?: Date) => { order.push('count'); return new Set(ledger.filter((r) => r.userId === userId && features.includes(r.feature)).map((r) => r.operationId)).size; }),

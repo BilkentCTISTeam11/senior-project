@@ -27,7 +27,11 @@ export class AiInvalidOutputError extends AiError {
   constructor(readonly issues: readonly string[] = []) { super('AI_INVALID_OUTPUT'); }
 }
 
-/** A chat turn's remaining credits cannot cover the next call; distinct from the global budget guard. */
+/**
+ * S6: a chat call's worst-case cost exceeds what is left of the turn's provider-cost budget (the turn ceiling per mode, capped
+ * by the user's monthly AI cost cap; ChatAccessService.turnBudgetMicroUsd); distinct from the global budget guard. The turn's
+ * credits were charged up front; the chat SSE reports this as CHAT_TURN_LIMIT (the answer got too long), never as a credits upsell.
+ */
 export class AiChatCreditsError extends AiError {
   constructor() { super('AI_BUDGET_EXCEEDED'); }
 }

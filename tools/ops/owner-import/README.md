@@ -31,7 +31,7 @@ ops() { node --import ./apps/api/node_modules/tsx/dist/loader.mjs tools/ops/owne
 
 ops export                                  # keyif_mobile, read only -> export.json, not-moved.json
 ops snapshot keyif_owner_rehearsal          # local rehearsal DB via docker, OR a snapshot file (see below)
-ops build --expect-db keyif_owner_rehearsal [--plan user_premium_annual|user_premium_monthly]
+ops build --expect-db keyif_owner_rehearsal [--plan user_plus_annual|user_plus_monthly]
           [--rooms all|capture] [--capture-status keep|pending] [--slug-map map.json]
 ops apply | rollback | verify-db            # local rehearsal database only (refused for any other)
 ```

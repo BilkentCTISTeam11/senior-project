@@ -8,7 +8,7 @@
  *
  * Called from the development seed (`prisma/seed.ts`) after the line seed; the scene builder is shared with the e2e test
  * that proves the design passes the server check. Designs belong to customer accounts (`@CustomerOnly`), so the design is
- * owned by a dedicated local END_USER (PERF_EMAIL) on the premium plan (25 placements exceed the free plan's 15), not by
+ * owned by a dedicated local END_USER (PERF_EMAIL) on the Plus plan (25 placements exceed the free plan's 10), not by
  * the dev admin. Idempotent: the user, room and design are found by e-mail and name and reused.
  *
  * Opt-in (review finding 6): the step creates a known-credential account, so it runs only with CV3_PERF_SEED=1 and a
@@ -22,6 +22,7 @@ import { validateEnv, type Env } from '../../src/config/env.schema';
 import { ConfigLinesService } from '../../src/config-lines/config-lines.service';
 import { stableJson } from '../../src/config-lines/seed/line-seed';
 import { EntitlementsService } from '../../src/entitlements/entitlements.service';
+import { CreditsService } from '../../src/billing/credits.service';
 import { type Prisma } from '../../src/generated/prisma/client';
 import { HomesService } from '../../src/homes/homes.service';
 import { PrismaService } from '../../src/prisma/prisma.service';
@@ -34,7 +35,7 @@ export const PERF_LINE_SLUG = 'renoda-standart';
 export const PERF_DESIGN_NAME = 'CV3 perf — U mutfak';
 export const PERF_ROOM_NAME = 'CV3 perf — mutfak';
 export const PERF_EMAIL = 'perf@keyif.local';
-const PERF_PLAN = 'user_premium_monthly';
+const PERF_PLAN = 'user_plus_monthly';
 // CV3-04: the perf runs carry `worktop`, so the seed saves with both keys.
 const CAPABILITIES: ReadonlySet<string> = new Set(['custom-furniture-v1', 'custom-furniture-v2']);
 
@@ -362,7 +363,7 @@ export function devKitchenServices(env: NodeJS.ProcessEnv = process.env) {
   const values: Env = validateEnv({ ...env, CUSTOM_FURNITURE_ENABLED: 'true' });
   const config = new AppConfigService({ get: (key: keyof Env) => values[key] } as unknown as ConstructorParameters<typeof AppConfigService>[0]);
   const prisma = new PrismaService(config);
-  const entitlements = new EntitlementsService(prisma);
+  const entitlements = new EntitlementsService(prisma, new CreditsService(prisma));
   // Task 61-H (merge): the room service checks the room's designs through the designs service.
   const homes = new HomesService(prisma);
   const designs = new DesignsService(prisma, entitlements, config, new EmptyModularCatalogProvider(), homes);

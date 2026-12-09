@@ -38,16 +38,22 @@ function fakePlanClient(initial: Row[] = []) {
 }
 
 describe('plan definitions', () => {
-  it('has the seven plans, exactly one default per audience, and vendor_free', () => {
-    const plans = planDefinitions({});
+  it('has the thirteen plans, exactly one default per audience, and vendor_free', () => {
+    const plans = planDefinitions();
     expect(plans.map((p) => p.code)).toEqual([
       'user_free',
-      'user_premium_monthly',
-      'user_premium_annual',
+      'user_plus_monthly',
+      'user_plus_annual',
+      'user_pro_monthly',
+      'user_pro_annual',
+      'user_studio_monthly',
+      'user_studio_annual',
       'vendor_application',
       'vendor_free',
       'vendor_pro_monthly',
       'vendor_pro_annual',
+      'vendor_business_monthly',
+      'vendor_business_annual',
     ]);
     expect(planDefinitionProblems(plans)).toEqual([]);
     expect(
@@ -56,19 +62,36 @@ describe('plan definitions', () => {
         .map((p) => p.audience)
         .sort(),
     ).toEqual([PlanAudience.END_USER, PlanAudience.VENDOR]);
+    // S6 (owner's revenue model): credits, modes, rooms, placements per room and in total; hidden safety limits.
     expect(plans.find((p) => p.code === 'user_free')).toMatchObject({
+      price: 0,
+      monthlyCredits: 20,
+      modes: ['fast', 'auto'],
       roomQuota: 3,
       designQuota: 3,
-      placementQuota: 100,
+      buildingQuota: 0,
+      placementQuota: 10,
+      placementTotalQuota: 30,
       captureEnabled: true,
       aiEnabled: true,
-      // AI-12 F5 (owner 2026-11-02): per UTC month, per-plan daily attempts and US-cent cost cap.
-      aiAllowance: 10,
+      aiAllowance: 20,
       aiDailyAttempts: 10,
       aiMonthlyCostCapCents: 50,
     });
-    expect(plans.find((p) => p.code === 'user_premium_monthly')).toMatchObject({ aiEnabled: true, aiAllowance: 300, aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 });
-    expect(plans.find((p) => p.code === 'user_premium_annual')).toMatchObject({ aiEnabled: true, aiAllowance: 300, aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 });
+    const paid = (code: string) => plans.find((p) => p.code === code);
+    for (const [tier, tl, usd, credits, rooms, perRoom, total, cap] of [
+      ['plus', 499, 999, 200, 20, 50, 1000, 300],
+      ['pro', 999, 1999, 400, 60, 100, 6000, 600],
+      ['studio', 2499, 4900, 1500, 200, 200, 40000, 1470],
+    ] as const) {
+      const common = { monthlyCredits: credits, modes: ['fast', 'auto', 'balanced', 'strong'], roomQuota: rooms, designQuota: rooms, buildingQuota: rooms, placementQuota: perRoom, placementTotalQuota: total, aiAllowance: credits, aiMonthlyCostCapCents: cap, chatMonthlyCredits: credits * 10 };
+      expect(paid(`user_${tier}_monthly`)).toMatchObject({ ...common, price: tl, priceUsdCents: usd });
+      // Owner Q4: annual TL = 10 × monthly; annual USD per the owner table.
+      expect(paid(`user_${tier}_annual`)).toMatchObject({ ...common, price: tl * 10 });
+    }
+    expect(paid('user_plus_annual')!.priceUsdCents).toBe(9900);
+    expect(paid('vendor_pro_monthly')).toMatchObject({ price: 2499, priceUsdCents: 4900, listingQuota: 200, scanCreditsMonthly: 200, modelQuota: 5, visualSearchQuota: 500, aiAllowance: 30 });
+    expect(paid('vendor_business_annual')).toMatchObject({ price: 75990, priceUsdCents: 149000, listingQuota: 1000, scanCreditsMonthly: 700 });
     expect(plans.find((p) => p.code === 'vendor_free')).toMatchObject({
       listingQuota: 10,
       modelQuota: 1,
@@ -76,10 +99,10 @@ describe('plan definitions', () => {
   });
 
   it('P7 (D3): a vendor sign-up gets the hidden zero-listing application plan; vendor_free is hidden and not default', () => {
-    const plans = planDefinitions({ PLAN_FREE_VENDOR_LISTINGS: '50' });
+    const plans = planDefinitions();
     const vendorDefaults = plans.filter((p) => p.audience === PlanAudience.VENDOR && p.isDefault);
     expect(vendorDefaults.map((p) => p.code)).toEqual(['vendor_application']);
-    // Explicit zeros: null would mean unlimited. The listing override applies to vendor_free only.
+    // Explicit zeros: null would mean unlimited.
     expect(vendorDefaults[0]).toMatchObject({
       listingQuota: 0,
       modelQuota: 0,
@@ -89,7 +112,7 @@ describe('plan definitions', () => {
       price: 0,
       isPublic: false,
     });
-    expect(plans.find((p) => p.code === 'vendor_free')).toMatchObject({ isDefault: false, isPublic: false, listingQuota: 50 });
+    expect(plans.find((p) => p.code === 'vendor_free')).toMatchObject({ isDefault: false, isPublic: false, listingQuota: 10 });
     // Every END_USER plan and the paid vendor plans stay public (the column default).
     for (const p of plans.filter((x) => !['vendor_application', 'vendor_free'].includes(x.code)))
       expect(p.isPublic ?? true).toBe(true);
@@ -102,7 +125,7 @@ describe('plan definitions', () => {
     );
     const insert = /SELECT gen_random_uuid\(\)::text, (.+?)\n\s+WHERE EXISTS/s.exec(sql)![1]!;
     const values = insert.split(',').map((v) => v.trim().replace(/^'|'$/g, ''));
-    const p = planDefinitions({}).find((x) => x.code === 'vendor_application')!;
+    const p = planDefinitions().find((x) => x.code === 'vendor_application')!;
     expect(values).toEqual([
       p.audience, p.code, p.name, p.period, String(p.price), 'TRY',
       String(p.listingQuota), String(p.modelQuota), String(p.aiEnabled), String(p.aiAllowance), String(p.visualSearchQuota),
@@ -111,7 +134,7 @@ describe('plan definitions', () => {
   });
 
   it('P7: a list whose VENDOR default is vendor_free (the old catalogue) is refused', () => {
-    const plans = planDefinitions({}).map((p) =>
+    const plans = planDefinitions().map((p) =>
       p.code === 'vendor_free' ? { ...p, isDefault: true } : p.code === 'vendor_application' ? { ...p, isDefault: false } : p,
     );
     expect(planDefinitionProblems(plans)).toEqual(
@@ -119,21 +142,8 @@ describe('plan definitions', () => {
     );
   });
 
-  it('reads the PLAN_FREE_* overrides and ignores blank or non-numeric values', () => {
-    const plans = planDefinitions({
-      PLAN_FREE_USER_ROOMS: '3',
-      PLAN_FREE_VENDOR_LISTINGS: '',
-      PLAN_FREE_USER_DESIGNS: 'x',
-    });
-    expect(plans.find((p) => p.code === 'user_free')).toMatchObject({
-      roomQuota: 3,
-      designQuota: 3,
-    });
-    expect(plans.find((p) => p.code === 'vendor_free')).toMatchObject({ listingQuota: 10 });
-  });
-
   it('reports a broken plan list', () => {
-    const plans = planDefinitions({});
+    const plans = planDefinitions();
     expect(planDefinitionProblems(plans.filter((p) => p.code !== 'vendor_free'))).toEqual([
       expect.stringContaining('vendor_free is missing'),
     ]);
@@ -147,25 +157,25 @@ describe('plan definitions', () => {
 
   it('create-only inserts the missing codes and keeps existing rows; a second run changes nothing', async () => {
     const { client, rows } = fakePlanClient([{ code: 'user_free', roomQuota: 99 }]);
-    const first = await seedPlans(client, 'create-only', {});
+    const first = await seedPlans(client, 'create-only');
     expect(first.kept).toEqual(['user_free']);
-    expect(first.created).toHaveLength(6);
+    expect(first.created).toHaveLength(12);
     expect(rows.get('user_free')).toMatchObject({ roomQuota: 99 });
-    const second = await seedPlans(client, 'create-only', {});
+    const second = await seedPlans(client, 'create-only');
     expect(second).toEqual({
       created: [],
       updated: [],
-      kept: planDefinitions({}).map((p) => p.code),
+      kept: planDefinitions().map((p) => p.code),
     });
-    expect(rows.size).toBe(7);
+    expect(rows.size).toBe(13);
   });
 
   it('AI-25: fresh bootstrap creates the approved chat grants and keeps them on a create-only rerun', async () => {
     const { client, rows } = fakePlanClient();
-    await seedPlans(client, 'create-only', {});
-    expect(rows.get('user_free')).toMatchObject({ chatEnabled: true, chatTiers: ['fast', 'balanced'], chatMonthlyCredits: 300, chatDailyMessages: 30 });
-    for (const code of ['user_premium_monthly', 'user_premium_annual']) {
-      expect(rows.get(code)).toMatchObject({ chatEnabled: true, chatTiers: ['fast', 'balanced', 'strong'], chatMonthlyCredits: 3000, chatDailyMessages: 200 });
+    await seedPlans(client, 'create-only');
+    expect(rows.get('user_free')).toMatchObject({ chatEnabled: true, chatTiers: ['fast', 'balanced'], chatMonthlyCredits: 200, chatDailyMessages: 30 });
+    for (const code of ['user_plus_monthly', 'user_plus_annual']) {
+      expect(rows.get(code)).toMatchObject({ chatEnabled: true, chatTiers: ['fast', 'balanced', 'strong'], chatMonthlyCredits: 2000, chatDailyMessages: 200 });
     }
     // No vendor chat fields are overwritten by either seed mode; fresh inserts use database defaults.
     for (const row of rows.values()) if (row.audience === PlanAudience.VENDOR) {
@@ -177,13 +187,13 @@ describe('plan definitions', () => {
     const free = rows.get('user_free')!;
     free.chatMonthlyCredits = 123;
     free.chatTiers = ['fast'];
-    await seedPlans(client, 'create-only', {});
+    await seedPlans(client, 'create-only');
     expect(rows.get('user_free')).toMatchObject({ chatMonthlyCredits: 123, chatTiers: ['fast'] });
   });
 
   it('sync overwrites an existing row', async () => {
     const { client, rows } = fakePlanClient([{ code: 'user_free', roomQuota: 99 }]);
-    await seedPlans(client, 'sync', {});
+    await seedPlans(client, 'sync');
     expect(rows.get('user_free')).toMatchObject({ roomQuota: 3 });
   });
 });
@@ -275,7 +285,7 @@ describe('default plans in the database', () => {
         updateMany: async (args: unknown) => void demoted.push(args),
       },
     } as never;
-    await seedPlans(client, 'sync', {});
+    await seedPlans(client, 'sync');
     expect(demoted).toHaveLength(2);
     expect(demoted[0]).toMatchObject({
       where: { audience: 'END_USER', isDefault: true, code: { not: 'user_free' } },

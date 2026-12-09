@@ -74,6 +74,8 @@ export function AiForm() {
   const hasDrafts = useEditorStore((s) => s.structureDrafts !== null);
   const cost = useCostSummary();
   const allowance = useAiAllowance();
+  const credits = form.mode === 'PICK_ONLY' ? allowance.productSuggestionCost : allowance.roomDesignCost;
+  const insufficient = credits !== null && allowance.remaining < credits;
   const [tried, setTried] = useState(false);
   const [photos, setPhotos] = useState<BriefImage[]>([]);
   const [photoConsent, setPhotoConsent] = useState(false);
@@ -83,7 +85,7 @@ export function AiForm() {
 
   const blockers = submitBlockers(form, { itemCount, hasDrafts });
   const problems = formProblems(form);
-  const hardBlocked = preparingPhotos || blockers.some((b) => !(problems as string[]).includes(b));
+  const hardBlocked = insufficient || preparingPhotos || blockers.some((b) => !(problems as string[]).includes(b));
   const showResume = resume !== null && (allowance.userId === undefined || allowance.userId === resume.userId);
   const language = i18n.resolvedLanguage === 'en' ? 'en' : 'tr';
 
@@ -123,7 +125,7 @@ export function AiForm() {
       onSubmit={(event) => {
         event.preventDefault();
         setTried(true);
-        if (problems.length === 0 && !preparingPhotos && submit(photoConsent && form.mode !== 'PLACE_ONLY' ? photos : undefined)) {
+        if (problems.length === 0 && !hardBlocked && submit(photoConsent && form.mode !== 'PLACE_ONLY' ? photos : undefined)) {
           setPhotos([]);
           setPhotoConsent(false);
         }
@@ -132,11 +134,7 @@ export function AiForm() {
     >
       <div className="flex items-start gap-2 text-sm text-ink-700">
         <Sparkles className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden />
-        <p data-testid="ai-allowance">
-          {allowance.total !== null
-            ? t('editor.ai.allowanceOf', { n: allowance.remaining, total: allowance.total })
-            : t('editor.ai.allowance', { n: allowance.remaining })}
-        </p>
+        <p data-testid="ai-allowance">{t('editor.ai.allowance', { n: allowance.remaining })}</p>
       </div>
 
       {resumeAlert}
@@ -305,7 +303,8 @@ export function AiForm() {
         <Button type="submit" block className="min-h-12" disabled={hardBlocked} data-testid="ai-submit">
           {t('editor.ai.submit')}
         </Button>
-        <p className="text-center text-xs text-ink-500">{t('editor.ai.costLine')}</p>
+        {credits !== null && <p className="text-center text-xs text-ink-500">{t('editor.ai.costLine', { n: credits, mode: t('plans.mode.auto') })}</p>}
+        {insufficient && <p role="status" className="text-center text-xs text-warning-800">{t('editor.ai.insufficientCredits')}</p>}
       </div>
     </form>
   );

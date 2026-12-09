@@ -226,7 +226,7 @@ describe('CV3-03b kitchen runs on the server', () => {
     expect(blocks(res.body.details.issues)).toEqual(['RUN_LINE_MIXED']);
   });
 
-  it('three runs are three placements (free plan pinned to 15, whatever PLAN_FREE_USER_PLACEMENTS is)', async () => {
+  it('three runs are three placements (free plan pinned to 15, whatever the catalogue says)', async () => {
     // The free plan's quota is DB state other suites or runs may have changed: pin it to 15 here and restore it after.
     const free = await t.prisma.planDefinition.findFirstOrThrow({ where: { code: 'user_free' } });
     await t.prisma.planDefinition.update({ where: { id: free.id }, data: { placementQuota: 15 } });

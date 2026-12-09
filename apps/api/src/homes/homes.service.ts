@@ -894,7 +894,7 @@ export class HomesService {
       const targetLive = await tx.homeSpace.count({ where: { homeId: id, ...LIVE_SPACE } });
       // Re-checked under the lock: sweepUser soft-deletes empty homes without the per-home lock.
       if (targetLive === 0) throw notFound();
-      // P3-quota §2: the cap on the target is 30 rooms (a move frees a unit of the quota and uses none).
+      // P3-quota §2: the cap on the target is 30 rooms (S6 §4.5: a move neither uses nor frees a room of the quota).
       if (targetLive >= HOME_LIMITS.rooms) throw limit('rooms', HOME_LIMITS.rooms);
       if (targetLive >= HOME_LIMITS.spaces) throw limit('spaces', HOME_LIMITS.spaces);
       const now = new Date();

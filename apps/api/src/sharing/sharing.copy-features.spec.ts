@@ -169,7 +169,11 @@ describe('S1-01: a design copy drops saved cameras (spec §3)', () => {
       { get: (key: string) => (key === 'SAVED_CAMERAS_ENABLED' ? savedCameras : true) } as never,
       {} as never, {} as never,
       { copyDocument: vi.fn(async () => ({ id: 'room2', homeId: null })) } as never,
-      { assertUser: vi.fn(async () => undefined) } as never,
+      {
+        assertUser: vi.fn(async () => undefined),
+        assertRoomCreate: vi.fn(async () => undefined),
+        assertPlacements: vi.fn(async () => undefined),
+      } as never,
       {} as never,
     );
     expect(await sharing.accept('recipient', 'a'.repeat(43))).toEqual({ roomId: 'room2', designId: 'd2' });

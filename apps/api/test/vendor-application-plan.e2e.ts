@@ -58,15 +58,12 @@ describe('P7 vendor application plan (D3)', () => {
     expect(await t.prisma.planDefinition.findUniqueOrThrow({ where: { code: 'vendor_free' } })).toMatchObject({ isDefault: false, isPublic: false });
   });
 
-  it('the public plan list shows neither the free plan nor the application plan', async () => {
+  it('the public plan list shows no vendor plan at all (S6 §4.7: vendor prices are never public)', async () => {
     const vendor = await t.http().get('/api/v1/plans?audience=VENDOR').expect(200);
-    const codes = vendor.body.map((p: { code: string }) => p.code);
-    expect(codes).not.toContain('vendor_free');
-    expect(codes).not.toContain('vendor_application');
-    const all = (await t.http().get('/api/v1/plans').expect(200)).body.map((p: { code: string }) => p.code);
-    expect(all).not.toContain('vendor_free');
-    expect(all).not.toContain('vendor_application');
-    // The customer plans are unchanged.
+    expect(vendor.body.plans).toEqual([]);
+    const all = (await t.http().get('/api/v1/plans').expect(200)).body.plans.map((p: { code: string }) => p.code);
+    expect(all.filter((code: string) => code.startsWith('vendor_'))).toEqual([]);
+    // The customer plans are listed.
     expect(all).toContain('user_free');
   });
 
@@ -130,7 +127,7 @@ describe('P7 vendor application plan (D3)', () => {
         const first = await draftWithImage(v.token, `${v.name} ürün 1 ${stamp}`);
         await t.http().post(`/api/v1/vendor/products/${first}/activate`).set(bearer(v.token)).expect(201);
         const me = await vendorOf(v.token);
-        expect(me.entitlements).toEqual({ plan: expect.objectContaining({ code: 'vendor_free' }), activeListings: { used: 1, limit: 10 }, planHidden: false });
+        expect(me.entitlements).toEqual({ plan: expect.objectContaining({ code: 'vendor_free' }), activeListings: { used: 1, limit: 10 }, planHidden: false, scanCredits: { balance: 0, monthly: 0 } });
       }
     });
 
@@ -154,6 +151,23 @@ describe('P7 vendor application plan (D3)', () => {
       expect((await vendorOf(v.token)).entitlements.plan.code).toBe('vendor_free');
       const plans = await t.prisma.vendorProfile.findMany({ where: { id: { in: vendors.map((x) => x.id) } }, select: { plan: { select: { code: true } } } });
       expect(plans.map((p) => p.plan.code)).toEqual(['vendor_free', 'vendor_free', 'vendor_free']);
+    });
+
+    it('S6 §4.9: a paid plan is PLAN_ADMIN_ONLY for the store itself; an admin assigns it, audited', async () => {
+      const v = vendors[1]!;
+      for (const planCode of ['vendor_pro_monthly', 'vendor_business_annual']) {
+        const res = await t.http().post('/api/v1/vendor/me/plan').set(bearer(v.token)).send({ planCode }).expect(403);
+        expect(res.body.code).toBe('PLAN_ADMIN_ONLY');
+      }
+      expect((await vendorOf(v.token)).entitlements.plan.code).toBe('vendor_free');
+      await t.http().post(`/api/v1/admin/vendors/${v.id}/plan`).set(bearer(admin)).send({ planCode: 'vendor_pro_monthly', note: 'S6 e2e' }).expect(201);
+      expect((await vendorOf(v.token)).entitlements).toMatchObject({ plan: { code: 'vendor_pro_monthly' }, activeListings: { limit: 200 } });
+      const audit = await t.prisma.adminAuditLog.findFirst({ where: { action: 'vendor.plan', targetId: v.id }, orderBy: { createdAt: 'desc' } });
+      expect(audit).toMatchObject({ targetType: 'vendor', note: 'S6 e2e', metadata: { from: 'vendor_free', to: 'vendor_pro_monthly' } });
+      await t.http().post(`/api/v1/admin/vendors/${v.id}/plan`).set(bearer(admin)).send({ planCode: 'user_pro_monthly' }).expect(403);
+      // Back to the platform plan (admin), so later suites see the seeded state.
+      await t.http().post(`/api/v1/admin/vendors/${v.id}/plan`).set(bearer(admin)).send({ planCode: 'vendor_free' }).expect(201);
+      expect((await vendorOf(v.token)).entitlements.plan.code).toBe('vendor_free');
     });
   });
 });

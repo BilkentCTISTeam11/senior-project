@@ -1,7 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ROOM_CAPTURE_QUEUE } from '@keyif/jobs';
-import { type RoomDocument, RoomDocumentSchema, type RoomZone, type Vec2 } from '@keyif/scene-schema';
+import { emptyScene, type RoomDocument, RoomDocumentSchema, type RoomZone, type Vec2 } from '@keyif/scene-schema';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectCropsService } from '../capture/object-crops.service';
 import { RoomsService } from './rooms.service';
@@ -21,7 +21,7 @@ const zone: RoomZone = { id: 'zm_b', name: 'Stairs', roomType: null, polygon: [[
 const updatedAt = new Date('2026-11-15T10:00:00.000Z');
 const row = (document: RoomDocument, extra: Record<string, unknown> = {}) =>
   ({ id: 'room-a', userId: 'owner', name: 'A', source: document.source as RoomSource, originClass: CapabilityClass.A, document, ceilingHeight: document.ceilingHeight, updatedAt, captureStatus: null, ...extra }) as never;
-const tx = { room: { updateMany: vi.fn() }, roomOpening: { deleteMany: vi.fn(), createMany: vi.fn() } };
+const tx = { room: { updateMany: vi.fn() }, roomOpening: { deleteMany: vi.fn(), createMany: vi.fn() }, design: { findMany: vi.fn(async (_args?: unknown) => [] as unknown[]) }, $executeRaw: vi.fn(async () => 1) };
 let service: RoomsService;
 const body = async (run: () => unknown) => {
   try {
@@ -51,6 +51,7 @@ beforeEach(async () => {
   }).compile();
   service = module.get(RoomsService);
   tx.room.updateMany.mockResolvedValue({ count: 1 });
+  tx.design.findMany.mockResolvedValue([]);
 });
 
 describe('prepareMergeDocument', () => {
@@ -118,6 +119,18 @@ describe('writeMergeInTx', () => {
       where: { id: 'room-a', userId: 'owner', deletedAt: null, updatedAt },
       data: expect.objectContaining({ captureStatus: 'PENDING', floorPolygon: square, ceilingHeight: 2.6, document: expect.objectContaining({ zones: [zone] }) }),
     });
+    // S6 §4.5 review: the merged floor recounts A's live designs in the same transaction (column-only compare-and-set).
+    expect(tx.design.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { roomId: 'room-a', deletedAt: null } }));
+  });
+
+  it('S6 §4.5: a stale placement_count of A’s design is rewritten under the merged room, version untouched', async () => {
+    const stored = room();
+    tx.design.findMany.mockResolvedValue([{ id: 'd', version: 4, placementCount: 9, scene: { ...emptyScene('room-a'), items: [] } }]);
+    await service.writeMergeInTx(tx as never, 'owner', row(stored), merged(stored, {}));
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    const [strings, ...values] = tx.$executeRaw.mock.calls[0] as unknown as [string[], ...unknown[]];
+    expect(strings.join('?')).toContain('SET placement_count = ?');
+    expect(values.slice(0, 3)).toEqual([0, 'd', 4]);
   });
 
   it('a lost compare-and-set is 409 ROOM_CHANGED and A’s openings are not touched', async () => {

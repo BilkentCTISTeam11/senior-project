@@ -200,7 +200,9 @@ const setup = (
   } as unknown as AppConfigService;
   const empty = new EmptyModularCatalogProvider();
   const modular = { forScene: vi.fn(async (...args: Parameters<EmptyModularCatalogProvider['forScene']>) => flags.catalog ?? empty.forScene(...args)) };
-  const service = new DesignsService(prisma as unknown as PrismaService, { assertUser } as unknown as EntitlementsService, config, modular, { get: vi.fn(async () => ({ levels: [], spaces: [], connections: [] })) } as never);
+  // S6 §4.5: the placement check records the count after the save as the old `design.place` call did.
+  const assertPlacements = vi.fn(async (userId: string, _designId: string | null, counts: { after: number }) => assertUser(userId, 'design.place', counts.after));
+  const service = new DesignsService(prisma as unknown as PrismaService, { assertUser, assertPlacements } as unknown as EntitlementsService, config, modular, { get: vi.fn(async () => ({ levels: [], spaces: [], connections: [] })) } as never);
   return { service, update, assertUser, modular, prisma };
 };
 const save = (service: DesignsService, scene: unknown, capabilities?: ReadonlySet<string>) =>

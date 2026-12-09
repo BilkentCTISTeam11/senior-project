@@ -71,7 +71,8 @@ const overview = (): PlanOverview => ({
   currentPlanId: 'p', currentPlanCode: 'vendor_pro_monthly', application: false, planHidden: mocks.planHidden, vendorStatus: 'APPROVED',
   period: { start: '2026-12-01T00:00:00.000Z', end: '2027-01-01T00:00:00.000Z' },
   usage: [{ key: 'products', used: 0, limit: 200 }, { key: 'ai', used: 0, limit: 30 }, { key: 'models', used: 0, limit: 5 }, { key: 'visualSearch', used: 0, limit: null }],
-  plans: mocks.planHidden ? [] : [{ id: 'p', code: 'vendor_pro_monthly', name: 'Satıcı Pro', period: 'MONTHLY', price: 999, currency: 'TRY', listingQuota: 200, modelQuota: 5, aiAllowance: 30, visualSearchQuota: null }],
+  scanCredits: null,
+  plans: mocks.planHidden ? [] : [{ id: 'p', code: 'vendor_pro_monthly', name: 'Satıcı Pro', period: 'MONTHLY', price: 999, currency: 'TRY', priceUsdCents: null, scanCreditsMonthly: 0, listingQuota: 200, modelQuota: 5, aiAllowance: 30, visualSearchQuota: null }],
 });
 /** An empty catalogue: the quota notice ("first product … plan …") shows for every vendor but the panel demo store. */
 const emptyProducts = (): ProductsPageData => ({

@@ -2,13 +2,20 @@ export type ChatTier = 'fast' | 'balanced' | 'strong';
 export type ChatMode = 'auto' | ChatTier;
 export interface ChatStatus {
   currentPlan: { id: string; code: string; name: string };
+  /** S6: an END_USER account (vendor/admin accounts read the default plan but can never spend). Server-side only. */
+  customer: boolean;
   enabled: boolean;
+  /** The router's internal cap for `auto` and delegate (plan `chat_tiers`). */
   tiers: ChatTier[];
+  /** S6: the modes the user may choose explicitly (plan `modes`). */
+  modes: ChatMode[];
+  /** S6: plan credits used this UTC month. */
   creditsUsed: number;
+  /** S6: the whole credit pool left (plan + promo + add-on). */
   creditsLeft: number;
   dailyLeft: number;
+  /** The plan's `aiMonthlyCostCapCents` as micro-USD; server-side only (stripped from GET /ai/chat/status). */
   monthlyCostCapMicroUsd: bigint;
-  remainingMicroUsd: bigint;
 }
 export interface ProductCard {
   id: string; slug: string; name: string; price: number; currency: string;
@@ -61,7 +68,7 @@ export type ChatEvent =
   | { event: 'notice'; data: { code: string; message?: string } }
   | { event: 'usage'; data: { creditsUsed: number; creditsLeft: number; dailyLeft: number } }
   | { event: 'done'; data: { messageId: string } }
-  | { event: 'error'; data: { code: string; currentPlan?: ChatStatus['currentPlan']; requiredTier?: ChatTier } };
+  | { event: 'error'; data: { code: string; currentPlan?: ChatStatus['currentPlan']; requiredTier?: ChatMode; needed?: number; total?: number } };
 export class ChatError extends Error {
   constructor(readonly code: string, readonly details: Record<string, unknown> = {}) {
     super(code);
