@@ -67,6 +67,8 @@ export const envSchema = z.object({
    * exists yet, so production refuses 'true' (billing/rules.ts `assertPaymentsDisabled` refuses it on every money path too).
    */
   PAYMENTS_ENABLED: z.enum(['true', 'false']).default('false'),
+  /** Before live activation, complete company incorporation, the iyzico marketplace contract and review withdrawal, held funds and return shipping with legal counsel. */
+  COMMERCE_ENABLED: z.enum(['on', 'off']).default('off'),
   /** SEO-01: false until launch → robots.txt disallows everything and the sitemap is empty. */
   SEO_INDEXING: bool.default(false),
   /**
@@ -396,6 +398,9 @@ export const envSchema = z.object({
   }
   if (env.NODE_ENV === 'production' && env.PAYMENTS_ENABLED === 'true') {
     ctx.addIssue({ code: 'custom', path: ['PAYMENTS_ENABLED'], message: 'must stay false in production until a checkout exists' });
+  }
+  if (env.NODE_ENV === 'production' && env.COMMERCE_ENABLED === 'on') {
+    ctx.addIssue({ code: 'custom', path: ['COMMERCE_ENABLED'], message: 'must stay off in production during S8 sandbox development' });
   }
   if (env.NODE_ENV === 'production' && !env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY'], message: 'is required in production (>= 32 characters, kept for as long as consent evidence is kept)' });

@@ -1,0 +1,10 @@
+# Physical-goods commerce activation
+
+Keep `COMMERCE_ENABLED=off`. S8 develops with the iyzico marketplace sandbox. Production rejects an enabled flag at startup while this work is under development.
+
+Before requesting live activation:
+
+- Complete company incorporation and the live iyzico marketplace agreement.
+- Complete legal review of withdrawal periods, settlement after delivery, return shipping and retention of order records after account erasure. Configure the approved time limits before activation.
+- Verify sandbox payment, hold, fulfillment, release, refund and dispute flows. Confirm the S5 display-only boundary on the cart and checkout paths.
+- Review a release change that lifts the production gate and explicitly approve enabling the flag. Use the normal `main` deployment process with a backup before any data migration.

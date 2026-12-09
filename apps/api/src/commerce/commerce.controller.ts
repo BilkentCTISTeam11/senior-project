@@ -1,0 +1,155 @@
+import { Body, Controller, Delete, Get, Headers, Param, ParseUUIDPipe, Post, Put, Query, BadRequestException } from '@nestjs/common';
+import { ApiBearerAuth, ApiCreatedResponse, ApiHeader, ApiOkResponse, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
+import { IsInt, IsUUID, Matches, Max, Min } from 'class-validator';
+import { type AuthUser } from '../auth/auth.types';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { CustomerOnly } from '../common/decorators/roles.decorator';
+import { CommerceOrderState } from '../generated/prisma/client';
+import { OptionalNotNull, Raw } from '../homes/dto/optional-fields';
+import { CommerceService } from './commerce.service';
+
+const MaxRevision = 2147483647;
+
+const QueryInteger = () => Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => {
+  const raw = obj[key];
+  return typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
+});
+
+class CartRevisionDto {
+  @ApiProperty({ type: Number, minimum: 0, maximum: MaxRevision })
+  @Raw()
+  @IsInt()
+  @Min(0)
+  @Max(MaxRevision)
+  revision!: number;
+}
+
+class CartLineDto extends CartRevisionDto {
+  @ApiProperty({ type: String, format: 'uuid' }) @Raw() @IsUUID() productId!: string;
+  @ApiPropertyOptional({ type: String, format: 'uuid' }) @OptionalNotNull() @IsUUID() variantId?: string;
+  @ApiProperty({ type: Number, minimum: 1, maximum: 99 }) @Raw() @IsInt() @Min(1) @Max(99) quantity!: number;
+}
+
+class DeleteCartLineQuery {
+  @ApiProperty({ type: Number, minimum: 0, maximum: MaxRevision })
+  @QueryInteger()
+  @IsInt()
+  @Min(0)
+  @Max(MaxRevision)
+  revision!: number;
+}
+
+class CheckoutDto extends CartRevisionDto {
+  @ApiProperty({ type: String, pattern: '^[a-f0-9]{64}$' }) @Raw() @Matches(/^[a-f0-9]{64}$/) quoteToken!: string;
+}
+
+class OrdersQuery {
+  @ApiPropertyOptional({ type: Number, default: 1, minimum: 1, maximum: 1000 })
+  @QueryInteger()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  page = 1;
+}
+
+class LinePriceResponse {
+  @ApiProperty({ type: String, format: 'uuid' }) productId!: string;
+  @ApiProperty({ type: String }) productName!: string;
+  @ApiProperty({ type: String, nullable: true }) variantId!: string | null;
+  @ApiProperty({ type: String, nullable: true }) variantName!: string | null;
+  @ApiProperty({ type: String, format: 'uuid' }) categoryId!: string;
+  @ApiProperty({ type: String, nullable: true }) sku!: string | null;
+  @ApiProperty({ type: Number }) quantity!: number;
+  @ApiProperty({ type: String, description: 'Unit price in kuruş.' }) unitMinor!: string;
+  @ApiProperty({ type: String, description: 'Line subtotal in kuruş.' }) subtotalMinor!: string;
+}
+
+class LineQuoteResponse extends LinePriceResponse {
+  @ApiProperty({ type: String, format: 'uuid' }) vendorId!: string;
+}
+
+class CartLineResponse {
+  @ApiProperty({ type: String, format: 'uuid' }) id!: string;
+  @ApiProperty({ type: String, format: 'uuid' }) productId!: string;
+  @ApiProperty({ type: String, nullable: true }) variantId!: string | null;
+  @ApiProperty({ type: Number }) quantity!: number;
+  @ApiProperty({ type: LineQuoteResponse, nullable: true }) quote!: LineQuoteResponse | null;
+}
+
+class CartResponse {
+  @ApiProperty({ type: Number }) revision!: number;
+  @ApiProperty({ type: String, enum: ['TRY'] }) currency!: string;
+  @ApiProperty({ type: [CartLineResponse] }) lines!: CartLineResponse[];
+  @ApiProperty({ type: String, nullable: true }) quoteToken!: string | null;
+}
+
+class OrderSummaryResponse {
+  @ApiProperty({ type: String, format: 'uuid' }) id!: string;
+  @ApiProperty({ type: String, nullable: true }) vendorId!: string | null;
+  @ApiProperty({ enum: CommerceOrderState, enumName: 'CommerceOrderState' }) state!: CommerceOrderState;
+  @ApiProperty({ type: String, enum: ['TRY'] }) currency!: string;
+  @ApiProperty({ type: String, description: 'Order subtotal in kuruş.' }) subtotalMinor!: string;
+  @ApiProperty({ type: String, format: 'date-time' }) createdAt!: Date;
+}
+
+class OrderLineResponse extends LinePriceResponse {
+  @ApiProperty({ type: String, format: 'uuid' }) id!: string;
+}
+
+class OrderResponse extends OrderSummaryResponse {
+  @ApiProperty({ type: [OrderLineResponse] }) lines!: OrderLineResponse[];
+}
+
+class CheckoutResponse {
+  @ApiProperty({ type: String, format: 'uuid' }) id!: string;
+  @ApiProperty({ type: [OrderResponse] }) orders!: OrderResponse[];
+}
+
+@ApiTags('commerce')
+@ApiBearerAuth()
+@CustomerOnly()
+@Controller('commerce')
+export class CommerceController {
+  constructor(private readonly commerce: CommerceService) {}
+
+  @Get('cart')
+  @ApiOkResponse({ type: CartResponse })
+  cart(@CurrentUser() user: AuthUser) {
+    return this.commerce.getCart(user.id);
+  }
+
+  @Put('cart/lines')
+  @ApiOkResponse({ type: CartResponse })
+  putLine(@CurrentUser() user: AuthUser, @Body() body: CartLineDto) {
+    return this.commerce.putLine(user.id, body);
+  }
+
+  @Delete('cart/lines/:id')
+  @ApiOkResponse({ type: CartResponse })
+  deleteLine(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Query() query: DeleteCartLineQuery) {
+    return this.commerce.deleteLine(user.id, id, query.revision);
+  }
+
+  @Post('checkouts')
+  @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'A unique opaque key of 16–128 ASCII letters, digits, dots, underscores, colons or hyphens.' })
+  @ApiCreatedResponse({ type: CheckoutResponse })
+  checkout(@CurrentUser() user: AuthUser, @Headers('idempotency-key') key: string | undefined, @Body() body: CheckoutDto) {
+    if (!key || !/^[A-Za-z0-9._:-]{16,128}$/.test(key)) {
+      throw new BadRequestException({ code: 'COMMERCE_IDEMPOTENCY_KEY_INVALID', message: 'Supply a valid Idempotency-Key.' });
+    }
+    return this.commerce.createCheckout(user.id, key, body.revision, body.quoteToken);
+  }
+
+  @Get('orders')
+  @ApiOkResponse({ type: [OrderSummaryResponse] })
+  orders(@CurrentUser() user: AuthUser, @Query() query: OrdersQuery) {
+    return this.commerce.orders(user.id, query.page);
+  }
+
+  @Get('orders/:id')
+  @ApiOkResponse({ type: OrderResponse })
+  order(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.commerce.order(user.id, id);
+  }
+}

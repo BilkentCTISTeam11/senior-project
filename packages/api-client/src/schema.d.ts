@@ -3312,6 +3312,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/commerce/cart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_cart_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/cart/lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["CommerceController_putLine_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/cart/lines/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["CommerceController_deleteLine_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CommerceController_checkout_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_orders_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_order_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-lines/{id}/options": {
         parameters: {
             query?: never;
@@ -7523,6 +7619,30 @@ export interface components {
             id: string;
             visible: boolean;
         };
+        CartLineDto: {
+            /** Format: uuid */
+            productId: string;
+            quantity: number;
+            revision: number;
+            /** Format: uuid */
+            variantId?: string;
+        };
+        CartLineResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            productId: string;
+            quantity: number;
+            quote: components["schemas"]["LineQuoteResponse"] | null;
+            variantId: string | null;
+        };
+        CartResponse: {
+            /** @enum {string} */
+            currency: "TRY";
+            lines: components["schemas"]["CartLineResponse"][];
+            quoteToken: string | null;
+            revision: number;
+        };
         CatalogCreditsResponse: {
             /** @description Licence summary over the whole public catalogue. */
             groups: components["schemas"]["CreditGroupResponse"][];
@@ -7582,6 +7702,17 @@ export interface components {
             /** @enum {string} */
             item: "contact" | "tax" | "location" | "catalog";
         };
+        CheckoutDto: {
+            quoteToken: string;
+            revision: number;
+        };
+        CheckoutResponse: {
+            /** Format: uuid */
+            id: string;
+            orders: components["schemas"]["OrderResponse"][];
+        };
+        /** @enum {string} */
+        CommerceOrderState: "CREATED" | "PAID_HELD" | "SHIPPED" | "DELIVERED" | "CONFIRMED" | "DISPUTED" | "REFUNDED" | "CANCELLED";
         ConfigLineCarcassResponse: {
             /** @description Back panel thickness, metres. */
             backT: number;
@@ -9674,6 +9805,23 @@ export interface components {
             };
             version: number;
         };
+        LineQuoteResponse: {
+            /** Format: uuid */
+            categoryId: string;
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            quantity: number;
+            sku: string | null;
+            /** @description Line subtotal in kuruş. */
+            subtotalMinor: string;
+            /** @description Unit price in kuruş. */
+            unitMinor: string;
+            variantId: string | null;
+            variantName: string | null;
+            /** Format: uuid */
+            vendorId: string;
+        };
         ListingDraftDto: Record<string, never>;
         ListingDraftResponseDto: {
             categoryNote?: string;
@@ -10544,6 +10692,48 @@ export interface components {
              */
             stackHint?: "LEFT" | "RIGHT" | null;
         };
+        OrderLineResponse: {
+            /** Format: uuid */
+            categoryId: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            quantity: number;
+            sku: string | null;
+            /** @description Line subtotal in kuruş. */
+            subtotalMinor: string;
+            /** @description Unit price in kuruş. */
+            unitMinor: string;
+            variantId: string | null;
+            variantName: string | null;
+        };
+        OrderResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            /** Format: uuid */
+            id: string;
+            lines: components["schemas"]["OrderLineResponse"][];
+            state: components["schemas"]["CommerceOrderState"];
+            /** @description Order subtotal in kuruş. */
+            subtotalMinor: string;
+            vendorId: string | null;
+        };
+        OrderSummaryResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            /** Format: uuid */
+            id: string;
+            state: components["schemas"]["CommerceOrderState"];
+            /** @description Order subtotal in kuruş. */
+            subtotalMinor: string;
+            vendorId: string | null;
+        };
         OutlinePlacementDto: {
             /** @description Radians about +Y */
             rotationY: number;
@@ -10936,6 +11126,10 @@ export interface components {
             /** @description CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one. */
             categorySlug: string;
             colours: string[];
+            /** @description Can be added to a cart when commerce is enabled. */
+            commerceAvailable?: boolean;
+            /** @description Eligible variant IDs. Empty for an eligible product without variants. */
+            commerceVariantIds?: string[];
             currency: string;
             /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
             currentValidatedAsset: components["schemas"]["BatchAssetResponse"] | null;
@@ -18374,6 +18568,139 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    CommerceController_cart_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_putLine_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CartLineDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_deleteLine_v1: {
+        parameters: {
+            query: {
+                revision: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_checkout_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A unique opaque key of 16–128 ASCII letters, digits, dots, underscores, colons or hyphens. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_orders_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderSummaryResponse"][];
+                };
+            };
+        };
+    };
+    CommerceController_order_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderResponse"];
+                };
             };
         };
     };

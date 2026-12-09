@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { config as loadEnv } from 'dotenv';
-import { AppModule } from './app.module';
 import { buildOpenApiDocument, configureRouting } from './openapi';
 
 if (process.env.NODE_ENV === 'production') {
@@ -37,6 +36,9 @@ function stable(value: unknown): unknown {
 }
 
 async function exportOpenApi(): Promise<void> {
+  // Include the development contract in the committed client schema. The running API uses its own flag.
+  process.env.COMMERCE_ENABLED = 'on';
+  const { AppModule } = await import('./app.module');
   const app = await NestFactory.create(AppModule, { preview: true, logger: false });
   try {
     configureRouting(app);

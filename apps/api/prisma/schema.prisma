@@ -57,6 +57,9 @@ model User {
   creditLedger       CreditLedgerEntry[]
   consents           UserConsent[]
   accountDeletion    AccountDeletion?
+  commerceCart       CommerceCart?
+  commerceCheckouts  CommerceCheckout[]
+  commerceOrders     CommerceOrder[]
   tokens             UserToken[]
   refreshTokens      RefreshToken[]
   /// M3: sign-in records (kept 90 days, MD6).
@@ -706,6 +709,8 @@ model VendorProfile {
   /// S6-5: scan-credit grants and charges (billing/vendor-scan-credits.service.ts).
   scanGrants          VendorScanGrant[]
   scanSpends          VendorScanSpend[]
+  commerceApprovals   CommerceApproval[]
+  commerceOrders      CommerceOrder[]
 
   @@index([status])
   @@map("vendor_profiles")
@@ -1187,6 +1192,7 @@ model ProductParamSpec {
 }
 model Product {
   id           String        @id @default(uuid(7))
+  commerceApproval CommerceApproval?
   vendorId     String        @map("vendor_id")
   categoryId   String        @map("category_id")
   name         String
@@ -3381,4 +3387,127 @@ model MailWebhookEvent {
 
   @@index([receivedAt])
   @@map("mail_webhook_events")
+}
+
+/// Explicit enrollment after verification of the seller's commercial rights.
+model CommerceApproval {
+  productId    String   @id @map("product_id")
+  vendorId     String   @map("vendor_id")
+  authorizedAt DateTime @default(now()) @map("authorized_at")
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  vendor       VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
+  @@map("commerce_approvals")
+}
+
+model CommerceCart {
+  id       String @id @default(uuid(7))
+  buyerId  String @unique @map("buyer_id")
+  revision Int    @default(0)
+  buyer    User   @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  lines    CommerceCartLine[]
+
+  @@map("commerce_carts")
+}
+
+model CommerceCartLine {
+  id        String @id @default(uuid(7))
+  cartId    String @map("cart_id")
+  // Keep stale selections addressable if a listing or variant is removed.
+  productId String @map("product_id")
+  /// Variant ID, or the empty string for a product without variants.
+  selection String
+  quantity  Int
+  cart      CommerceCart @relation(fields: [cartId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, productId, selection])
+  @@map("commerce_cart_lines")
+}
+
+model CommerceCheckout {
+  id          String   @id @default(uuid(7))
+  buyerId     String?  @map("buyer_id")
+  requestKey  String   @map("request_key")
+  fingerprint String
+  cartRevision Int     @map("cart_revision")
+  createdAt   DateTime @default(now()) @map("created_at")
+  buyer       User?    @relation(fields: [buyerId], references: [id], onDelete: SetNull)
+  orders      CommerceOrder[]
+
+  @@unique([buyerId, requestKey])
+  @@map("commerce_checkouts")
+}
+
+enum CommerceOrderState {
+  CREATED
+  PAID_HELD
+  SHIPPED
+  DELIVERED
+  CONFIRMED
+  DISPUTED
+  REFUNDED
+  CANCELLED
+}
+
+enum CommerceOrderEventSource {
+  BUYER
+  VENDOR
+  PROVIDER
+  SYSTEM
+  ADMIN
+}
+
+model CommerceOrder {
+  id               String             @id @default(uuid(7))
+  checkoutId       String             @map("checkout_id")
+  buyerId          String?            @map("buyer_id")
+  vendorId         String?            @map("vendor_id")
+  state            CommerceOrderState @default(CREATED)
+  stateRevision    Int                @default(0) @map("state_revision")
+  preDisputeState  CommerceOrderState? @map("pre_dispute_state")
+  currency         String
+  subtotalMinor    BigInt             @map("subtotal_minor")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  checkout         CommerceCheckout   @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
+  buyer            User?              @relation(fields: [buyerId], references: [id], onDelete: SetNull)
+  vendor           VendorProfile?     @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  lines            CommerceOrderLine[]
+  events           CommerceOrderEvent[]
+
+  @@unique([checkoutId, vendorId])
+  @@index([buyerId, createdAt, id])
+  @@index([vendorId])
+  @@map("commerce_orders")
+}
+
+model CommerceOrderLine {
+  id                String  @id @default(uuid(7))
+  orderId           String  @map("order_id")
+  productId         String  @map("product_id")
+  productName       String  @map("product_name")
+  variantId         String? @map("variant_id")
+  variantName       String? @map("variant_name")
+  categoryId        String  @map("category_id")
+  sku               String?
+  quantity          Int
+  unitMinor         BigInt  @map("unit_minor")
+  subtotalMinor     BigInt  @map("subtotal_minor")
+  order             CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@map("commerce_order_lines")
+}
+
+model CommerceOrderEvent {
+  orderId   String                   @map("order_id")
+  sequence  Int
+  state     CommerceOrderState
+  source    CommerceOrderEventSource
+  reason    String
+  createdAt DateTime                 @default(now()) @map("created_at")
+  order     CommerceOrder            @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@id([orderId, sequence])
+  @@map("commerce_order_events")
 }

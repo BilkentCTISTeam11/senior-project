@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { ConditionalModule } from '@nestjs/config';
+import { CommerceModule } from './commerce/commerce.module';
 import { ChatModule } from './ai/chat/chat.module';
 import { AiModule } from './ai/ai.module';
 import { APP_GUARD } from '@nestjs/core';
@@ -78,6 +80,7 @@ import { VendorModule } from './vendor/vendor.module';
     VendorModule,
     AdminModule,
     CatalogModule,
+    ConditionalModule.registerWhen(CommerceModule, (env) => env.COMMERCE_ENABLED === 'on', { debug: false }),
     ConfigLinesModule,
     ModularSystemsModule,
     AssetsModule,

@@ -336,6 +336,8 @@ export class ProductDetailCategoryResponse extends ProductCategoryResponse {
 }
 
 export class ProductDetailResponse {
+  @ApiPropertyOptional({ type: Boolean, description: 'Can be added to a cart when commerce is enabled.' }) commerceAvailable?: boolean;
+  @ApiPropertyOptional({ type: [String], description: 'Eligible variant IDs. Empty for an eligible product without variants.' }) commerceVariantIds?: string[];
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
   @ApiProperty({ type: String, description: 'CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one.' }) categorySlug!: string;
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;

@@ -16,6 +16,19 @@ const BASE = {
   ASSET_PUBLIC_URL: 'http://localhost:9000/b',
 };
 
+describe('S8 commerce flag', () => {
+  it('defaults off and accepts only the documented values', () => {
+    expect(validateEnv(BASE).COMMERCE_ENABLED).toBe('off');
+    expect(validateEnv({ ...BASE, COMMERCE_ENABLED: 'on' }).COMMERCE_ENABLED).toBe('on');
+    expect(envSchema.safeParse({ ...BASE, COMMERCE_ENABLED: 'true' }).success).toBe(false);
+  });
+
+  it('rejects enabling commerce in production while S8 is in development', () => {
+    const result = envSchema.safeParse({ ...BASE, NODE_ENV: 'production', COMMERCE_ENABLED: 'on' });
+    expect(result.error?.issues).toEqual(expect.arrayContaining([expect.objectContaining({ path: ['COMMERCE_ENABLED'] })]));
+  });
+});
+
 describe('AI-29 flags survive env validation', () => {
   it('keeps AI_SEATING_GROUPS / AI_SEATING_GENERATOR so @nestjs/config copies them into process.env (a .env value reaches the readers)', () => {
     const env = validateEnv({ ...BASE, AI_SEATING_GROUPS: '1', AI_SEATING_GENERATOR: '0' });

@@ -113,6 +113,8 @@ export interface StoreLocation {
 }
 
 export interface ProductDetail {
+  commerceAvailable?: boolean;
+  commerceVariantIds?: string[];
   kind?: 'OBJECT' | 'SURFACE';
   /** CV2-18: leaf category slug; absent on an older API. */
   categorySlug?: string;
