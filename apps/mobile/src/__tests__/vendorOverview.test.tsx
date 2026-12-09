@@ -71,6 +71,14 @@ it('S6-5: shows the plan name and scan-credit balance on a plan with scan credit
   expect(screen.getByTestId('vendor-scan-credits').props.children).toBe('190 kredi (ayda 200)');
   expect(screen.getByText('Tarama kredisi')).toBeTruthy();
 });
+it('hides the demo plan and its scan credits while preserving listing usage', async () => {
+  mockVendor!.entitlements.planHidden = true;
+  mockVendor!.entitlements.scanCredits = { balance: 190, monthly: 200 };
+  const screen = await render(wrap());
+  expect(screen.queryByTestId('vendor-plan')).toBeNull();
+  expect(screen.queryByTestId('vendor-scan-credits')).toBeNull();
+  expect(screen.getByText('4 / 10')).toBeTruthy();
+});
 it('shows unlimited quota and preserves web tools', async () => {
   mockVendor!.entitlements.activeListings.limit = null;
   const screen = await render(wrap());

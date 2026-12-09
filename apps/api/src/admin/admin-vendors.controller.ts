@@ -18,6 +18,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ApiErrorDto } from '../common/dto/api-error.response';
 import { AdminVendorBindOwnerService, BindOwnerDto } from './admin-vendor-bind-owner.service';
 import { ACTIVE_WINDOW_DAYS, AdminVendorInsightsService } from './admin-vendor-insights.service';
+import { isPanelDemoVendorSlug } from '../common/demo-vendors';
 import { isPlatformVendor, PLATFORM_VENDOR_LOCKED } from '../config-lines/platform-owner';
 import { StepUp } from '../auth/step-up/step-up.guard';
 import { EntitlementsService } from '../entitlements/entitlements.service';
@@ -250,6 +251,7 @@ export class AdminVendorsController {
     return {
       ...rest,
       isPlatform: platform !== null,
+      planAssignmentAllowed: platform === null && !isPanelDemoVendorSlug(vendor.slug),
       averageRating: Number(vendor.averageRating),
       plan: { ...vendor.plan, price: Number(vendor.plan.price) },
       latestAppeal: appeals[0] ?? null,

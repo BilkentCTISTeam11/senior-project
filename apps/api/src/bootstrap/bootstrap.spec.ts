@@ -90,8 +90,8 @@ describe('plan definitions', () => {
       expect(paid(`user_${tier}_annual`)).toMatchObject({ ...common, price: tl * 10 });
     }
     expect(paid('user_plus_annual')!.priceUsdCents).toBe(9900);
-    expect(paid('vendor_pro_monthly')).toMatchObject({ price: 0, priceUsdCents: 4900, listingQuota: 200, scanCreditsMonthly: 200, modelQuota: 5, visualSearchQuota: 500, aiAllowance: 30 });
-    expect(paid('vendor_business_annual')).toMatchObject({ price: 0, priceUsdCents: 149000, listingQuota: 1000, scanCreditsMonthly: 700 });
+    expect(paid('vendor_pro_monthly')).toMatchObject({ price: 2499, priceUsdCents: 4900, listingQuota: 200, scanCreditsMonthly: 200, modelQuota: 5, visualSearchQuota: 500, aiAllowance: 30 });
+    expect(paid('vendor_business_annual')).toMatchObject({ price: 75990, priceUsdCents: 149000, listingQuota: 1000, scanCreditsMonthly: 700 });
     expect(plans.find((p) => p.code === 'vendor_free')).toMatchObject({
       listingQuota: 10,
       modelQuota: 1,

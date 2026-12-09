@@ -128,7 +128,7 @@ function ApplicationView({ vendor }: { vendor: AdminVendorDetail }) {
           </div>
         </AdminCard>
 
-        {!vendor.isPlatform && <PlanAssignment key={vendor.id} id={vendor.id} audience="VENDOR" current={vendor.plan} />}
+        {vendor.planAssignmentAllowed && <PlanAssignment key={vendor.id} id={vendor.id} audience="VENDOR" current={vendor.plan} />}
         <AdminCard title={t('admin.vendorReview.checklist.title')} subtitle={t('admin.vendorReview.checklist.subtitle')}>
           <VendorChecklist vendorId={vendor.id} checklist={vendor.reviewChecklist} />
           <div className="mt-5">
@@ -219,7 +219,7 @@ function AccountView({
         </div>
       </AdminCard>
 
-      {!vendor.isPlatform && <PlanAssignment key={vendor.id} id={vendor.id} audience="VENDOR" current={vendor.plan} />}
+      {vendor.planAssignmentAllowed && <PlanAssignment key={vendor.id} id={vendor.id} audience="VENDOR" current={vendor.plan} />}
 
       {overview.isPending ? (
         <p className="text-ink-500" role="status">

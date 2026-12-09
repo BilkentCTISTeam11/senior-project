@@ -1,23 +1,23 @@
-# S6 plans and credits — session state (2026-12-08)
+# S6 plans and credits — session state (2026-12-09)
 
 Branch `feature/s6-plans-credits`, worktree `.claude/worktrees/s6`. Spec: `docs/tasks/plans/S6-00-plans-credits.md`.
-Handoff: `~/projects/handoffs/06-planlar-krediler/HANDOFF.md`. No push, PR or deploy (owner).
+Handoff: `~/projects/handoffs/06-planlar-krediler/HANDOFF.md`. Current checkpoint: local pre-push validation.
 
 ## Done (local commits)
 
 | Commit    | Slice                                                                                                                                                                                                                              |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 9d759e751 | Spec, architect-reviewed, owner decisions Q1–Q3                                                                                                                                                                                    |
-| fd5e9d7ee | S6-4 pure rules (per-credit price E4, refund $12.50 example, spend split, overage, PAYMENTS_ENABLED); reviewed                                                                                                                     |
-| 01349049e | S6-1 catalogue (`apps/api/src/billing/catalogue.ts`), additive schema, data migration (Premium → Plus in place), Q4 annual TL = monthly × 10; reviewed                                                                             |
-| def387208 | S6-2 ledger CreditsService, propose/chat charging, plan gate (paid plans admin-only, SUPER_ADMIN settings endpoints), public GET /plans whitelist, migration 20261208150000 ledger CHECKs; code + security reviewed, fixes applied |
+| 361b0ff93 | Spec, architect-reviewed, owner decisions Q1–Q3                                                                                                                                                                                    |
+| 0f0907805 | S6-4 pure rules (per-credit price E4, refund $12.50 example, spend split, overage, PAYMENTS_ENABLED); reviewed                                                                                                                     |
+| 9eece5446 | S6-1 catalogue (`apps/api/src/billing/catalogue.ts`), additive schema, data migration (Premium → Plus in place), Q4 annual TL = monthly × 10; reviewed                                                                             |
+| d1e69c5bc | S6-2 ledger CreditsService, propose/chat charging, plan gate (paid plans admin-only, SUPER_ADMIN settings endpoints), public GET /plans whitelist, migration 20261208150000 ledger CHECKs; code + security reviewed, fixes applied |
 
-## Half-done (committed as `wip:` on top)
+## S6-3 and S6-5 review
 
 - **S6-3 limits** (rooms per room, placements per room / total, grandfather rule, `designs.placement_count`,
   migration `20261208160000_s6_placement_count`, backfill script `apps/api/src/scripts/placement-count-backfill.ts`):
   implemented, reviewed (approve with fixes), **all review fixes applied**, lint/typecheck clean, targeted e2e 364/364.
-  Ready to commit as a proper slice.
+  The reviewed work is in the combined S6-3 and S6-5 commit.
 - **S6-5 vendor scan credits** (migration `20261208170000_s6_vendor_scan_credits`, `billing/vendor-scan-credits.service.ts`,
   GET /vendor/plan + /vendor/me scanCredits, web VendorPlanPage, mobile VendorOverview): implemented, reviewed (approve
   with fixes). **All seven review fixes are present in WIP commit `7166ca952`**, verified against its diff:
@@ -30,7 +30,7 @@ Handoff: `~/projects/handoffs/06-planlar-krediler/HANDOFF.md`. No push, PR or de
   7. e2e: planStartedAt 2 months back → 600; Business mid-month → +500 this month only.
 - S6-3 and S6-5 share edits in `entitlements.service.ts`, `schema.prisma`, `catalogue.ts`, spec doc, api-client.
 
-## Next steps
+## Delivery checkpoints
 
 1. Verify the S6-5 fixes above and run lint, typecheck, API unit, vendor/admin e2e (see results below).
 2. S6-3 and S6-5 share a combined local commit so the entitlement, Prisma schema and API contract
@@ -55,9 +55,10 @@ Handoff: `~/projects/handoffs/06-planlar-krediler/HANDOFF.md`. No push, PR or de
    applied in both S6 databases. Annual cancellation quotes include full future UTC months and unused
    current PLAN credits. Chat ceilings use the approved amounts. Automatic picks a model that fits its
    budget and retains its plan-authorized tools.
-7. Final: full lint, typecheck, unit (web/api/mobile), API e2e; spec status; ClickUp status note (authorised for
-   catalog-v2 only — ask before posting to z8tj1j71zu). S6-7 contract migration (drop old columns) only after a
-   verified deploy, separate go.
+7. Rebased onto `origin/main` `35f2efab7` (includes S4 panel demo vendor). The panel demo vendor keeps its
+   fixed plan, its vendor plan page stays hidden, and it does not see scan-credit balances. Confirmed all
+   118 migrations are applied to both S6 databases and the S6 migration SQL checksums match.
+8. S6-7 contract migration (drop old columns) follows a verified deploy and separate owner approval.
 
 ## Open decisions / notes for the owner
 
@@ -96,6 +97,16 @@ Owner decisions confirmed on 2026-12-08 and 2026-12-09:
   differential suite was added. All six current failures reproduced on this host using the `origin/main`
   sources (`b47b96c47`). Closing the test server's HTTP connection after each response made the SSE suite
   pass 6/6 in the scratch checkout. The solver's worker failed to load its TypeScript entry point on this host.
+- The six failures on the clean main checkout were:
+  - `ai.client.stream.spec.ts`: “a socket dropped mid-stream is AI_UNAVAILABLE, booked at the worst case, with no unhandled rejection”;
+    “a caller abort mid-stream reaches the SDK: the HTTP connection closes and the call is AI_ABORTED, booked at the worst case”;
+    “a stream that stalls after its headers is cut off by the deadline (the SDK timeout ends at the headers)”.
+  - `solver-differential.spec.ts`: “returns strictly equal results for every solve of every benchmark scene (inline recorded, then replayed on the pool)”;
+    “keeps the contract fixture byte for byte: the whole pipeline over the pool equals the inline run”;
+    “whole pipeline runs of every benchmark scene give the same proposal inline and over the pool”.
+  - The older successful main run covers the three SSE cases. The solver tests did not exist at that revision, and
+    the newer cancelled runs do not establish a CI result for them. The local fix covers Undici socket reuse
+    between test cases and TypeScript worker initialization on this host.
 - For S6 tests, use the owner-only temporary directory `TMPDIR=/var/tmp/s6`. The complete layout-capture
   suite passed 9/9 with that setting.
 - The isolated GLB delivery test passed 1/1 with an S6 worker using a disposable local Valkey DB 12, the
@@ -113,6 +124,23 @@ Owner decisions confirmed on 2026-12-08 and 2026-12-09:
 - S6-6: targeted web unit 210/210, mobile plan model 7/7, and API E2E 26/26. The quota Playwright
   scenarios passed 4/4 with one worker on desktop and mobile in the isolated S6 E2E stack.
   Regenerated OpenAPI and TypeScript schema matched the committed artifacts byte for byte.
+
+## Pre-push verification on main 35f2efab7
+
+- Full lint and typecheck passed. OpenAPI and the generated schema matched the committed artifacts.
+- API unit passed 5,166/5,166, including the six host regression cases. Web unit passed 7,635 with
+  three skipped. Mobile unit passed 3,522 across all 190 suites with one todo. Jest reported one
+  worker that needed forced teardown after the mobile tests completed. The two changed mobile
+  suites passed a separate run with open-handle detection and no handle reported.
+- Shared packages reported 9,969 passed and four skipped. The quota Playwright scenarios passed
+  4/4 on desktop and mobile with one worker. Worker unit passed 1,787 with 35 skipped, and
+  landing unit passed 54/54.
+- API E2E passed 1,247 with 15 skipped in 113 files using `keyif_s6_e2e`, the S6 E2E buckets, and
+  the S6 worker on a disposable Valkey DB 12 with `BLENDER_MODE=off`. GLB processing reached
+  `ADMIN_REVIEW`. The three CV3-specific suites require their dedicated database or CI's
+  ephemeral database and are left for mirror CI. The follow-up run of the category migration and
+  admin vendor suites passed 15 with one skipped. It includes the admin assignment flag check;
+  the category suite skipped its TRUNCATE case under its own database guard.
 
 ## Environment
 

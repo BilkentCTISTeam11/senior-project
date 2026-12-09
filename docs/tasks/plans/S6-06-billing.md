@@ -28,3 +28,11 @@ Automatic first chooses its plan-authorized tool tier using the existing router.
 ## Pre-push API test compatibility
 
 Six failures reproduced on unmodified main on the release host. Keep the real SSE test server, but close each response connection so teardown cannot leave an Undici connection eligible for reuse in the next test. Keep the solver differential tests on real worker threads. In source mode, start a CommonJS worker entry that registers tsx and then loads the TypeScript worker. The compiled JavaScript worker entry still takes precedence in the deployed API. Verify both affected suites and the worker launcher contract.
+
+## S4 demo vendor compatibility
+
+The panel demo store keeps its fixed plan. Both self-service and admin assignment reject changes
+after locking the vendor row and before resolving the requested plan. Vendor plan details return
+no cards or scan-credit balance for this store. Its overview skips the scan-credit lookup, and
+the web plan route redirects to the vendor home. The mobile overview hides the plan and its
+scan credits, and the admin detail offers assignment only when the vendor can change plans.

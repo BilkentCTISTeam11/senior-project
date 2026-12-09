@@ -125,4 +125,3 @@ export function fixture(options: { legacy?: boolean; role?: string; code?: strin
 }
 export const context = (key = 'request-1', hash = 'a'.repeat(64)) => ({ requestKey: key, inputHash: hash });
 export const room = { job: 'room_design', mode: 'auto' } as const;
-

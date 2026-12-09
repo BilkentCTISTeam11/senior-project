@@ -121,10 +121,10 @@ it.each(['A', 'B', 'C'] as const)('entry visibility respects class %s and plan',
     capability === 'A' ? 'premium' : capability === 'B' ? 'depth' : 'hidden',
   );
 });
-it('shows a premium card and opens plans without scanning; premium enters with place intact', async () => {
+it('opens plans when scanning is locked and preserves the place when scanning is allowed', async () => {
   (useMe as jest.Mock).mockReturnValue(me(false));
   const screen = await renderScreen(NewRoom);
-  expect(screen.getByText('Available on Premium')).toBeTruthy();
+  expect(screen.getByText('Requires a plan with room scanning')).toBeTruthy();
   await fireEvent.press(screen.getByTestId('rooms-new-capture'));
   expect(router.push).toHaveBeenCalledWith('/plans?reason=capture');
   (useMe as jest.Mock).mockReturnValue(me());
@@ -697,7 +697,7 @@ it.each(['loading', 'failed'])(
     });
     const screen = await renderScreen(NewRoom);
     expect(screen.queryByTestId('rooms-new-capture')).toBeNull();
-    expect(screen.queryByText('Available on Premium')).toBeNull();
+    expect(screen.queryByText('Requires a plan with room scanning')).toBeNull();
     expect(router.push).not.toHaveBeenCalled();
   },
 );

@@ -107,4 +107,3 @@ describe('S6 CreditsService', () => {
     expect(f.lock).toHaveBeenCalledTimes(2);
   });
 });
-

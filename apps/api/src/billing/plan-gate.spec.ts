@@ -57,10 +57,16 @@ describe('S6 §4.9 vendor plan switch', () => {
     const update = vi.fn(async () => ({}));
     const tx = {
       $queryRaw: vi.fn(async () => []),
-      vendorProfile: { findUniqueOrThrow: vi.fn(async () => ({ planId: current, plan: { id: current, code: current } })), update },
+      planDefinition: { findUnique: vi.fn(async () => target) },
+      vendorProfile: {
+        findUniqueOrThrow: vi.fn(async () => ({
+          planId: current, slug: 'shop', status: 'PENDING',
+          plan: { id: current, code: current, scanCreditsMonthly: 0 },
+        })),
+        update,
+      },
     };
     const prisma = {
-      planDefinition: { findUnique: vi.fn(async () => target) },
       vendorProfile: { findUniqueOrThrow: vi.fn(async () => ({ plan: { id: target.id, code: target.code, name: target.name, period: target.period, listingQuota: 200 } })) },
       product: { count: vi.fn(async () => 0) },
       $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),

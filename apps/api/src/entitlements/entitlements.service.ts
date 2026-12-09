@@ -491,10 +491,6 @@ export class EntitlementsService {
     options: { by?: 'self' | 'admin'; inTx?: (tx: Prisma.TransactionClient, change: VendorPlanChange) => Promise<void> } = {},
   ): Promise<VendorEntitlements> {
     const by = options.by ?? 'self';
-    const plan = await this.prisma.planDefinition.findUnique({ where: { code: planCode } });
-    if (!plan || plan.audience !== PlanAudience.VENDOR) {
-      throw new ForbiddenException({ code: 'PLAN_UNKNOWN', message: 'Unknown plan.' });
-    }
     await this.prisma.$transaction(async (tx) => {
       // The row lock makes the audited `from` the plan this write replaces.
       await tx.$queryRaw`SELECT id FROM vendor_profiles WHERE id = ${vendorId} FOR NO KEY UPDATE`;
@@ -503,6 +499,10 @@ export class EntitlementsService {
         select: { planId: true, slug: true, plan: { select: { id: true, code: true } } },
       });
       if (isPanelDemoVendorSlug(current.slug)) throw new PlanChangeNotAllowedException();
+      const plan = await tx.planDefinition.findUnique({ where: { code: planCode } });
+      if (!plan || plan.audience !== PlanAudience.VENDOR) {
+        throw new ForbiddenException({ code: 'PLAN_UNKNOWN', message: 'Unknown plan.' });
+      }
       if (current.planId === plan.id) return;
       if (by === 'self') {
         // P7 (D3): an applicant cannot pick a plan itself (no plan is promised before the listing terms exist), and a plan
