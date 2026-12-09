@@ -64,7 +64,7 @@ export function LightProfileFields({
     explicitLightType: value.lightType || null,
   });
   const allowedIds = allowedLightProfileIds(effectiveType);
-  const isEn = i18n.language.toLowerCase().startsWith('en');
+  const isEn = (i18n?.language ?? 'tr').toLowerCase().startsWith('en');
 
   const handleUploadIes = async () => {
     if (!productId) return;
