@@ -1218,6 +1218,8 @@ model Product {
   sku          String?
   /// Stock for products without variants (V14); products with variants track stock per variant.
   stock        Int?
+  /// Internal counter read and updated only through parameterized commerce queries.
+  commerceReservedStock Int @default(0) @map("commerce_reserved_stock") @ignore
   minStock     Int?          @map("min_stock")
   leadTimeDays Int?          @map("lead_time_days")
   status       ProductStatus @default(DRAFT)
@@ -1531,6 +1533,8 @@ model ProductVariant {
   sku          String?
   /// Units on hand; null = not tracked. Reaching 0 switches `available` off (V14 auto-pause).
   stock        Int?
+  /// Internal counter read and updated only through parameterized commerce queries.
+  commerceReservedStock Int @default(0) @map("commerce_reserved_stock") @ignore
   minStock     Int?    @map("min_stock")
   /// Made-to-order preparation time in days (V14 "Siparişe üretim").
   leadTimeDays Int?    @map("lead_time_days")
@@ -3434,6 +3438,7 @@ model CommerceCheckout {
   createdAt   DateTime @default(now()) @map("created_at")
   buyer       User?    @relation(fields: [buyerId], references: [id], onDelete: SetNull)
   orders      CommerceOrder[]
+  paymentAttempts CommercePaymentAttempt[]
 
   @@unique([buyerId, requestKey])
   @@map("commerce_checkouts")
@@ -3500,6 +3505,7 @@ model CommerceOrderLine {
   commissionRuleId  String? @map("commission_rule_id")
   commissionRuleRevision Int? @map("commission_rule_revision")
   order             CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  reservations      CommerceStockReservation[]
 
   @@index([orderId])
   @@map("commerce_order_lines")
@@ -3531,4 +3537,53 @@ model CommerceCommissionRule {
   @@index([vendorId])
   @@index([categoryId])
   @@map("commerce_commission_rules")
+}
+
+enum CommercePaymentAttemptState {
+  INITIALIZING
+  DISPATCHING
+  AWAITING_BUYER
+  RECONCILING
+  HELD
+  NO_CHARGE
+  COMPENSATED
+}
+
+enum CommerceReservationState {
+  ACTIVE
+  RELEASED
+  CONSUMED
+}
+
+model CommercePaymentAttempt {
+  id             String                      @id @default(uuid(7))
+  checkoutId     String                      @map("checkout_id")
+  accountId      String                      @map("account_id")
+  conversationId String                      @map("conversation_id")
+  idempotencyKey String                       @map("idempotency_key")
+  fingerprint    String
+  state          CommercePaymentAttemptState @default(INITIALIZING)
+  createdAt      DateTime                    @default(now()) @map("created_at")
+  updatedAt      DateTime                    @updatedAt @map("updated_at")
+  checkout       CommerceCheckout            @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
+  reservations   CommerceStockReservation[]
+
+  @@unique([accountId, conversationId])
+  @@unique([checkoutId, idempotencyKey])
+  @@map("commerce_payment_attempts")
+}
+
+model CommerceStockReservation {
+  attemptId   String                   @map("attempt_id")
+  orderLineId String                   @map("order_line_id")
+  productId   String                   @map("product_id")
+  variantId   String?                  @map("variant_id")
+  quantity    Int
+  state       CommerceReservationState @default(ACTIVE)
+  attempt     CommercePaymentAttempt   @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  orderLine   CommerceOrderLine        @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+
+  @@id([attemptId, orderLineId])
+  @@index([orderLineId])
+  @@map("commerce_stock_reservations")
 }

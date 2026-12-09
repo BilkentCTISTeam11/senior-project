@@ -14,6 +14,7 @@ import {
   familyConstraintViolation,
 } from '../catalog/product-families';
 import { modularMappingViolation } from '../modular-systems/mapping-errors';
+import { isCommerceReservationConflict } from '../commerce/payments/reservation-errors';
 
 /**
  * One error shape for every client (NFR-USE-04: what went wrong + what to do next):
@@ -66,6 +67,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
     // P3-2a: the JSON body parser's size limit (100 kB) is a client error, not a 500.
     if (isBodyTooLarge(exception)) {
       return { statusCode: HttpStatus.PAYLOAD_TOO_LARGE, code: 'PAYLOAD_TOO_LARGE', message: 'The request body is too large.' };
+    }
+    if (isCommerceReservationConflict(exception)) {
+      return { statusCode: HttpStatus.CONFLICT, code: 'COMMERCE_STOCK_RESERVED', message: 'This stock is reserved for a pending checkout.' };
     }
     // CV2-05v-2c: a refusal of the product-family triggers (also from a failed COMMIT of the deferred ones) is a 409.
     // Only the five named family constraints are mapped; any other database error keeps the 500 below, and no SQL text,
