@@ -407,13 +407,14 @@ export class ChatService {
       const id = await this.save(ctx, [{ type: 'text', text }], undefined, false);
       await this.finish(ctx, id);
     };
-    const canDelegate = canUseOwnerTools && !semantic;
+    // delegate / visual_search are dropped only while the semantic VERIFIER runs (it cannot verify their cards); tool recovery alone (on by default) keeps them.
+    const canDelegate = canUseOwnerTools && !semantic?.verify;
 
     const publicTools = new Set(['search_products', 'get_product', 'compare_products', 'vendor_locations']);
     const catalogueTools = this.tools.definitionsFor(canUseOwnerTools ? ctx.userId : undefined).filter((tool) => canUseOwnerTools || publicTools.has(tool.name));
     // Same condition as the design tools above: without them the prompt says design changes need Balanced mode (O7).
     const system = chatSystem(canUseOwnerTools);
-    const definitions = [...catalogueTools, ...(canUseOwnerTools ? this.commerce.definitions : []), ...(ctx.userId && ctx.image && !semantic ? [this.visual.definition] : []), ...(canDelegate ? [this.delegate.definition] : []),
+    const definitions = [...catalogueTools, ...(canUseOwnerTools ? this.commerce.definitions : []), ...(ctx.userId && ctx.image && !semantic?.verify ? [this.visual.definition] : []), ...(canDelegate ? [this.delegate.definition] : []),
       ...(canRequestLayout ? [LAYOUT_REQUEST_TOOL_DEFINITION] : [])];
     try { for (;;) {
       if (ctx.signal.aborted) throw new AiError('AI_ABORTED');

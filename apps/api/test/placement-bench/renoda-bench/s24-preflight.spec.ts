@@ -25,9 +25,9 @@ const P01 = caseOf('P01-independent-two');
 const d = (product: string) => ({ category: PRODUCTS[product]!.category, selector: 'only' });
 const disp = (direction: string, distanceM: number) => ({ kind: 'displacement', direction, distanceM });
 const ON = { AI_TARGETED_MOVE: '1', AI_ACTION_PLAN_EXECUTOR: 'on' } as const;
-const ENV_KEYS = ['AI_TARGETED_MOVE', 'AI_ACTION_PLAN_EXECUTOR'] as const;
+const ENV_KEYS = ['AI_TARGETED_MOVE', 'AI_ACTION_PLAN_EXECUTOR', 'AI_TARGETED_EXECUTOR'] as const;
 const savedEnv = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]));
-const setEnv = (values: Partial<Record<(typeof ENV_KEYS)[number], string>>) => { for (const k of ENV_KEYS) { if (values[k] !== undefined) process.env[k] = values[k]; else delete process.env[k]; } };
+const setEnv = (values: Partial<Record<(typeof ENV_KEYS)[number], string>>) => { for (const k of ENV_KEYS) { process.env[k] = values[k] !== undefined ? values[k] : 'off'; /* unset now means ON (owner decision 2026-12-09): off is the kill switch */ } };
 afterEach(() => { for (const k of ENV_KEYS) { if (savedEnv[k] === undefined) delete process.env[k]; else process.env[k] = savedEnv[k]; } });
 
 // -- chat side -------------------------------------------------------------------------------------------------------------------------------

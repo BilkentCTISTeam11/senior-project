@@ -6,12 +6,15 @@ import { analyseBrief, canonicalProhibitionVeto, fallbackFromBrief, type MoveFal
 import { canonicalQuantityCheck, type IntentRecovery } from './semantic-contract';
 
 /**
- * AI-30 Y2: env `AI_TARGETED_MOVE` (default off) enables the whole targeted move: the chat tool fields (`moveTargets`, `moveItemIds`,
+ * AI-30 Y2: env `AI_TARGETED_MOVE` (default ON when unset; 0 / false / off disables) enables the whole targeted move: the chat tool fields (`moveTargets`, `moveItemIds`,
  * `moveReference`, `moveReferenceItemId`), the server referent resolver (target-resolver.ts) and the lock (`enforceTargetedLock`), which the
  * propose service only lets run for a request that carries `moveItemIds`. It is independent of `AI_SEATING_GROUPS`, which gates only the
  * seating generator. Same reader style as `seatingGroupsEnabled`: 1/true/on.
  */
-export const targetedMoveEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => ['1', 'true', 'on'].includes((env.AI_TARGETED_MOVE ?? '').trim().toLowerCase());
+export const targetedMoveEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => {
+  const value = (env.AI_TARGETED_MOVE ?? '').trim().toLowerCase();
+  return value === '' || ['1', 'true', 'on'].includes(value); // owner decision 2026-12-09: on unless set; 0 / false / off (anything else) is the kill switch
+};
 
 /** A targeted move names a handful of items; more than this is a rearrange of the room. */
 export const MOVE_ITEM_IDS_MAX = 8;

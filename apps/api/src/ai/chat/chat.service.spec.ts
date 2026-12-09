@@ -1,6 +1,6 @@
 import { userRequestOfStored } from '../propose/user-turn';
 import type { PlanProposal } from '../propose/plan-proposal';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Logger, NotFoundException } from '@nestjs/common';
 import sharp from 'sharp';
 import { plainToInstance } from 'class-transformer';
@@ -50,6 +50,9 @@ function setup(history: { role: string; content: unknown }[] = [], layoutDev = f
   const emit = (event: ChatEvent) => events.push(event);
   return { commerce, visual, delegate, limits, service, db, credits, router, tools, ai, leases, lease, config, saved, events, abort, emit, layout, send: () => service.send('u', 'c', { text: 'Koltuk' }, emit, abort.signal) };
 }
+// Owner decision 2026-12-09: AI_TOOL_RECOVERY is ON unless set. These suites predate it and assert the plain (kill switch) behaviour; the recovery suite below stubs 'on' itself.
+beforeEach(() => { vi.stubEnv('AI_TOOL_RECOVERY', 'off'); });
+afterEach(() => { vi.unstubAllEnvs(); });
 describe('chat agent loop', () => {
   it('streams ordered tier, provisional delta, tools, final delta, grounded products, usage and done', async () => {
     const h = setup();
@@ -988,6 +991,27 @@ describe('S3.3 bounded tool recovery (scripted provider, scripted tool; AI_TOOL_
   const clarified = (events: ChatEvent[]) => JSON.stringify(events).includes('doğrulayamadım');
   const systemText = (call: AiChatRequest) => JSON.stringify(call.system);
 
+  it('with AI_TOOL_RECOVERY UNSET (the default, ON) delegate and visual_search are still offered on an owner design turn with a photo, and a recovery correction still works', async () => {
+    vi.unstubAllEnvs(); // nothing set: the production default
+    const image = { mediaType: 'image/png' as const, data: (await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } }).png().toBuffer()).toString('base64') };
+    const h = turn([failure('EXCHANGE_INVALID'), ok()], [propose('first'), propose('second'), result([text('Kart hazır.')])]);
+    await h.service.send('u', conversationId, { text: request, designId: card.id, image, imageConsent: true }, h.emit, h.abort.signal);
+    const offered = (h.ai.streamChat.mock.calls[0]![0].tools ?? []).map((tool: { name: string }) => tool.name);
+    expect(offered).toEqual(expect.arrayContaining(['delegate', 'visual_search', 'propose_rearrange']));
+    // the correction round still ran (recovery is on without any env)
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(3);
+    expect(systemText(h.ai.streamChat.mock.calls[1]![0])).toContain('Repair the propose_rearrange call once');
+    expect(placementOf(h.events)).toBeDefined();
+  });
+  it('while the semantic VERIFIER runs (AI_SEMANTIC_CORRECTION=on) delegate and visual_search are still withdrawn', async () => {
+    const image = { mediaType: 'image/png' as const, data: (await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } }).png().toBuffer()).toString('base64') };
+    const h = turn([ok()], [propose('first'), result([text('x')])]);
+    vi.stubEnv('AI_SEMANTIC_CORRECTION', 'on');
+    try { await h.service.send('u', conversationId, { text: request, designId: card.id, image, imageConsent: true }, h.emit, h.abort.signal); } finally { vi.unstubAllEnvs(); }
+    const offered = (h.ai.streamChat.mock.calls[0]![0].tools ?? []).map((tool: { name: string }) => tool.name);
+    expect(offered).not.toContain('delegate');
+    expect(offered).not.toContain('visual_search');
+  });
   it('a tool-contract error takes ONE shared retry: the typed error reaches the planner, the repaired card carries the parent attempt, no verifier call is made', async () => {
     const h = turn([failure('EXCHANGE_INVALID'), ok()], [propose('first'), propose('second'), result([text('Kart hazır.')])]);
     await h.send(RECOVERY);
@@ -1199,7 +1223,7 @@ describe('S3.3 bounded tool recovery (scripted provider, scripted tool; AI_TOOL_
 
   it('flag OFF: no ledger for the router, no recovery sink for the tool, a tool error is just a tool result (the model may retry freely, as before)', async () => {
     const h = turn([failure('EXCHANGE_INVALID'), ok()], [propose('first'), propose('second'), result([text('Kart hazır.')])]);
-    await h.send({});
+    await h.send({ AI_TOOL_RECOVERY: 'off' }); // the kill switch
     expect(h.router.choose.mock.calls[0]![0]).not.toHaveProperty('ledger');
     for (const [, , , , t] of h.proposeCalls()) expect(t).toEqual({ userRequest: request, source: { conversationId, messageId: idOf(1) } });
     expect(systemText(h.ai.streamChat.mock.calls[1]![0])).not.toContain('Repair the propose_rearrange call once');

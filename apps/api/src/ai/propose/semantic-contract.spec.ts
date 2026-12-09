@@ -161,16 +161,22 @@ describe('S3.3 fraction number words (AI_TOOL_RECOVERY): a closed lexicon throug
   it('a fraction word without a unit is NOT a quantity (nothing is guessed)', () => {
     for (const brief of ['biraz yarım kal', 'Move it half way', 'Put it in the half of the room', 'yarım', 'bir buçuk']) expect(metres(brief), brief).toEqual([]);
   });
-  it('is gated: with fractions off (the default without AI_TOOL_RECOVERY) the S1 parser is unchanged', () => {
+  it('is gated: with fractions off (AI_TOOL_RECOVERY=off, the kill switch) the S1 parser is unchanged', () => {
     expect(metres('yarım metre güneye', false)).toEqual([]);
     expect(metres('half a metre', false)).toEqual([]);
     expect(metres('0,5 m ve 30 cm', false)).toEqual([0.5, 0.3]);
-    expect(quantitiesOfBrief('yarım metre')).toEqual([]);
+    const saved = process.env.AI_TOOL_RECOVERY;
+    process.env.AI_TOOL_RECOVERY = 'off';
+    try { expect(quantitiesOfBrief('yarım metre')).toEqual([]); } finally { if (saved === undefined) delete process.env.AI_TOOL_RECOVERY; else process.env.AI_TOOL_RECOVERY = saved; }
   });
   it('the env switch is the default of every quantity check (veto and server re-check read the same one)', () => {
-    expect(toolRecoveryEnabled({})).toBe(false);
+    // owner decision 2026-12-09: on unless 'off', also in production
+    expect(toolRecoveryEnabled({})).toBe(true);
     expect(toolRecoveryEnabled({ AI_TOOL_RECOVERY: 'on' })).toBe(true);
-    expect(toolRecoveryEnabled({ NODE_ENV: 'production', AI_TOOL_RECOVERY: 'on' })).toBe(false);
+    expect(toolRecoveryEnabled({ NODE_ENV: 'production', AI_TOOL_RECOVERY: 'on' })).toBe(true);
+    expect(toolRecoveryEnabled({ NODE_ENV: 'production' })).toBe(true);
+    expect(toolRecoveryEnabled({ AI_TOOL_RECOVERY: 'off' })).toBe(false);
+    expect(toolRecoveryEnabled({ NODE_ENV: 'production', AI_TOOL_RECOVERY: 'off' })).toBe(false);
     const saved = process.env.AI_TOOL_RECOVERY;
     process.env.AI_TOOL_RECOVERY = 'on';
     try {

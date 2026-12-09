@@ -25,7 +25,8 @@ const run = (p: PlanProposal) => {
 
 describe('actionPlanMode', () => {
   it('reads off / shadow / on and treats everything else as off', () => {
-    expect(actionPlanMode({})).toBe('off');
+    expect(actionPlanMode({})).toBe('on'); // owner decision 2026-12-09: on unless set
+    expect(actionPlanMode({ AI_ACTION_PLAN_EXECUTOR: 'off' })).toBe('off');
     expect(actionPlanMode({ AI_ACTION_PLAN_EXECUTOR: ' Shadow ' })).toBe('shadow');
     expect(actionPlanMode({ AI_ACTION_PLAN_EXECUTOR: 'ON' })).toBe('on');
     expect(actionPlanMode({ AI_ACTION_PLAN_EXECUTOR: 'yes' })).toBe('off');

@@ -91,8 +91,14 @@ export function withFractionWords(folded: string): string {
     .replace(PURE_FRACTION, (_all, fraction: string) => numberString(FRACTION_WORDS[fraction]!));
 }
 
-/** AI_TOOL_RECOVERY=on (dev/test only, never in production). The ONE switch of the fraction lexicon: the tool veto and the server re-check read it alike. */
-export const toolRecoveryEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => env.NODE_ENV !== 'production' && env.AI_TOOL_RECOVERY === 'on';
+/**
+ * AI_TOOL_RECOVERY: ON unless set to `off` (owner decision 2026-12-09: production runs the measured configuration; `off` is the kill switch). The ONE switch of the
+ * fraction lexicon: the tool veto and the server re-check read it alike.
+ */
+export const toolRecoveryEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => {
+  const value = (env.AI_TOOL_RECOVERY ?? '').trim().toLowerCase();
+  return value === '' || value === 'on';
+};
 
 /**
  * Every number+unit of the brief in metres (decimal comma or point). Used only to VALIDATE an answer, never to build a clause.

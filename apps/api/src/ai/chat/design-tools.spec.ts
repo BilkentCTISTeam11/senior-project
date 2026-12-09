@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
 import { wallsOf } from '@keyif/scene-engine';
 import type { ProductsService } from '../../catalog/products.service';
@@ -182,7 +182,7 @@ describe('owner-scoped chat design tools', () => {
     const schemaOf = (t: ReturnType<typeof setup>) => JSON.stringify(t.tools.definitions.find((d) => d.name === 'propose_rearrange')!.input_schema);
     try {
       for (const [seating, targeted] of [[undefined, '1'], ['1', undefined], ['1', '1'], [undefined, undefined]] as const) {
-        for (const [k, v] of [['AI_SEATING_GROUPS', seating], ['AI_TARGETED_MOVE', targeted]] as const) { if (v) process.env[k] = v; else delete process.env[k]; }
+        for (const [k, v] of [['AI_SEATING_GROUPS', seating], ['AI_TARGETED_MOVE', targeted]] as const) { if (v) process.env[k] = v; else if (k === 'AI_TARGETED_MOVE') process.env[k] = '0'; /* the kill switch: unset now means ON */ else delete process.env[k]; }
         const t = setup();
         const schema = schemaOf(t);
         for (const field of ['moveItemIds', 'moveTargets', 'moveReference', 'moveReferenceItemId']) expect(schema.includes(field), `${field} seating=${seating} targeted=${targeted}`).toBe(Boolean(targeted));
@@ -197,7 +197,7 @@ describe('owner-scoped chat design tools', () => {
     const before = process.env.AI_TARGETED_MOVE;
     const chair = (id: string, x: number, z: number) => ({ id, productId, variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY: Math.PI / 2, anchor: 'FLOOR' as const, origin: 'MANUAL' as const });
     try {
-      delete process.env.AI_TARGETED_MOVE;
+      process.env.AI_TARGETED_MOVE = '0'; // the kill switch (unset now means ON, owner decision 2026-12-09)
       const off = setup();
       off.detail.scene.items.push(chair('chair-a', 1, 1));
       expect(JSON.stringify(off.tools.definitions.find((d) => d.name === 'propose_rearrange')!.input_schema)).not.toContain('moveItemIds');
@@ -252,7 +252,7 @@ describe('owner-scoped chat design tools', () => {
   it('AI-29 targeted move: moveTargets descriptors are resolved by the server (not by the model), disagreement is logged, ambiguity asks', async () => {
     const before = process.env.AI_TARGETED_MOVE;
     try {
-      delete process.env.AI_TARGETED_MOVE;
+      process.env.AI_TARGETED_MOVE = '0'; // the kill switch (unset now means ON, owner decision 2026-12-09)
       const off = setup();
       off.detail.scene.items.push({ id: 'near', productId, variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' });
       expect(JSON.stringify(off.tools.definitions.find((d) => d.name === 'propose_rearrange')!.input_schema)).not.toContain('moveTargets');
@@ -374,7 +374,7 @@ describe('owner-scoped chat design tools', () => {
 
     it('the tool takes followUp and keepTargets only with AI_TARGETED_MOVE, and the larger optional set still builds a provider schema', () => {
       try {
-        delete process.env.AI_TARGETED_MOVE;
+        process.env.AI_TARGETED_MOVE = '0'; // the kill switch (unset now means ON, owner decision 2026-12-09)
         expect(JSON.stringify(setup().tools.definitions.find((d) => d.name === 'propose_rearrange')!.input_schema)).not.toContain('followUp');
         process.env.AI_TARGETED_MOVE = '1'; process.env.AI_SEATING_GROUPS = '1';
         const definition = setup().tools.definitions.find((d) => d.name === 'propose_rearrange')!;
@@ -516,6 +516,9 @@ describe('owner-scoped chat design tools', () => {
     });
 
     describe('S1.4 canonical destination (the model states WHERE, the server resolves the slots and vetoes)', () => {
+      // These tests assert the executor-off / plan-off (kill switch) behaviour; the executor and plan tests below set their own flags explicitly.
+      beforeEach(() => { vi.stubEnv('AI_TARGETED_EXECUTOR', 'off'); vi.stubEnv('AI_ACTION_PLAN_EXECUTOR', 'off'); });
+      afterEach(() => { vi.unstubAllEnvs(); });
       const lamp = [{ category: 'lambader', selector: 'only' }];
       const sofa = { category: 'kanepe', selector: 'only' };
       const chair = { category: 'berjer', selector: 'selected' };
@@ -525,7 +528,7 @@ describe('owner-scoped chat design tools', () => {
 
       it('the tool exposes destination and extraConstraints with AI_TARGETED_MOVE only, within the provider ceiling, and the description teaches the contract', () => {
         try {
-          delete process.env.AI_TARGETED_MOVE;
+          process.env.AI_TARGETED_MOVE = '0'; // the kill switch (unset now means ON, owner decision 2026-12-09)
           const off = setup().tools.definitions.find((d) => d.name === 'propose_rearrange')!;
           expect(JSON.stringify(off.input_schema)).not.toContain('extraConstraints');
           const on = world();
@@ -669,7 +672,7 @@ describe('owner-scoped chat design tools', () => {
         const kinds = [{ kind: 'rotate', arg: '90' }, { kind: 'facing', ref: 'ref1' }, { kind: 'beside', ref: 'ref1', arg: 'left' }, { kind: 'against_wall', arg: '1' }];
 
         it('executor off (default) or shadow: every one is DESTINATION_UNSUPPORTED, no card; the plan kinds still work', async () => {
-          for (const mode of [undefined, 'off', 'shadow']) await withExecutor(mode, async () => {
+          for (const mode of ['off', 'shadow']) await withExecutor(mode, async () => {
             const on = world();
             for (const clause of kinds) {
               const refused = await go(on, { moveReference: sofa, destination: [clause] }, 'Lambayı çevir');
@@ -687,6 +690,23 @@ describe('owner-scoped chat design tools', () => {
             expect(description).toContain('otherRef: ref2');
             for (const text of ['NOT extraConstraints', 'against_wall {arg}', 'rotate {arg}', 'facing {ref}', 'beside {ref, arg}']) expect(description, text).not.toContain(text);
           });
+        });
+
+        it('AI_TARGETED_EXECUTOR UNSET (the default, ON): the executor-on schema and description are advertised, like an explicit on', async () => {
+          vi.unstubAllEnvs();
+          const was = process.env.AI_TARGETED_EXECUTOR;
+          delete process.env.AI_TARGETED_EXECUTOR;
+          try {
+            const definitionOf = (on: ReturnType<typeof world>) => on.tools.definitions.find((d) => d.name === 'propose_rearrange')!;
+            const unset = definitionOf(world());
+            process.env.AI_TARGETED_EXECUTOR = 'on';
+            const explicit = definitionOf(world());
+            expect(JSON.stringify(unset)).toBe(JSON.stringify(explicit));
+            for (const word of ['facing {ref}', 'rotate {arg}', 'in_front_of {ref', 'opposite {ref}']) expect(unset.description, word).toContain(word);
+            expect(JSON.stringify(unset.input_schema)).toContain('in_front_of');
+            const kicked = (await go(world(), { moveReference: sofa, destination: [{ kind: 'opposite', ref: 'ref1' }] }, 'x'));
+            expect(err(kicked)?.error).not.toBe('DESTINATION_UNSUPPORTED');
+          } finally { if (was === undefined) delete process.env.AI_TARGETED_EXECUTOR; else process.env.AI_TARGETED_EXECUTOR = was; afterEach_(); }
         });
 
         it('executor on: the card carries concrete clauses (the server resolved side and wall), the description teaches the kinds, executor off hides the teaching', async () => {
@@ -713,7 +733,7 @@ describe('owner-scoped chat design tools', () => {
             expect(err(await go(on, { destination: [{ kind: 'rotate', arg: '400' }] }, 'lambayı 400 derece döndür'))).toMatchObject({ error: 'DESTINATION_INVALID' });
             expect(on.tools.definitions.find((d) => d.name === 'propose_rearrange')!.input_schema).toBeDefined();
           });
-          await withExecutor(undefined, async () => expect(world().tools.definitions.find((d) => d.name === 'propose_rearrange')!.description).not.toContain('rotate {arg}'));
+          await withExecutor('off', async () => expect(world().tools.definitions.find((d) => d.name === 'propose_rearrange')!.description).not.toContain('rotate {arg}'));
         });
 
         it('a turn cannot be combined with facing / against_wall / a second turn (CANONICAL_INVALID, no card)', async () => {
@@ -807,7 +827,7 @@ describe('owner-scoped chat design tools', () => {
           });
 
           it('executor OFF (default) or shadow: the input schema and the description are byte-identical to before, and a call with moveOpening is refused', async () => {
-            for (const mode of [undefined, 'off', 'shadow']) await withExecutor(mode, async () => {
+            for (const mode of ['off', 'shadow']) await withExecutor(mode, async () => {
               expect(schemaOf()).not.toContain('moveOpening');
               expect(world().tools.definitions.find((d) => d.name === 'propose_rearrange')!.description).not.toContain('moveOpening');
               const on = opening(world(), window('win-1', 1.2));
@@ -845,7 +865,7 @@ describe('owner-scoped chat design tools', () => {
         describe('FIX-01 Part 9: in_front_of / corner / opposite / beside both (executor on only)', () => {
           const clauses: [string, Record<string, unknown>][] = [['opposite', { kind: 'opposite', ref: 'ref1' }], ['in_front_of', { kind: 'in_front_of', ref: 'ref1' }], ['corner', { kind: 'corner' }]];
           it('executor off or shadow: each is DESTINATION_UNSUPPORTED with no card', async () => {
-            for (const mode of [undefined, 'off', 'shadow']) await withExecutor(mode, async () => {
+            for (const mode of ['off', 'shadow']) await withExecutor(mode, async () => {
               for (const [name, clause] of clauses) {
                 const refused = await go(world(), { moveReference: sofa, destination: [clause] }, 'Lambayı taşı');
                 expect(refused.placement, `${name}/${mode}`).toBeUndefined();
@@ -881,7 +901,7 @@ describe('owner-scoped chat design tools', () => {
               const schema = JSON.parse(JSON.stringify(on.tools.definitions.find((d) => d.name === 'propose_rearrange')!.input_schema)) as { properties: { destination: { items: { properties: { kind: { enum: string[] } } } } } };
               return schema.properties.destination.items.properties.kind.enum;
             };
-            for (const mode of [undefined, 'off', 'shadow']) await withExecutor(mode, async () => {
+            for (const mode of ['off', 'shadow']) await withExecutor(mode, async () => {
               expect(kindsOf(world()), String(mode)).toEqual(['closer', 'farther', 'near', 'distance', 'displacement', 'between']);
             });
             await withExecutor('on', async () => {
@@ -919,7 +939,7 @@ describe('owner-scoped chat design tools', () => {
             });
           });
           it('away_from_wall is executor-on only; a plan action with forward and no reference still builds (view frame)', async () => {
-            for (const mode of [undefined, 'off', 'shadow']) await withExecutor(mode, async () => {
+            for (const mode of ['off', 'shadow']) await withExecutor(mode, async () => {
               expect(err(await go(world(), { destination: [{ kind: 'away_from_wall', distanceM: 0.2 }] }, 'duvardan ayır'))).toMatchObject({ error: 'DESTINATION_UNSUPPORTED' });
             });
             await withExecutor('on', async () => {
@@ -994,7 +1014,7 @@ describe('owner-scoped chat design tools', () => {
             });
           });
           it('structured + residual with the plan executor OFF or shadow is refused (today\'s legacy card could only revert)', async () => {
-            for (const mode of [undefined, 'off', 'shadow']) {
+            for (const mode of ['off', 'shadow']) {
               if (mode === undefined) delete process.env.AI_ACTION_PLAN_EXECUTOR; else process.env.AI_ACTION_PLAN_EXECUTOR = mode;
               try {
                 expect(err(await go(world(), { moveReference: sofa, destination: [{ kind: 'near', ref: 'ref1' }], extraConstraints: ['in the corner'] }, 'x'))).toMatchObject({ error: 'DESTINATION_UNSUPPORTED', reason: 'EXTRA_CONSTRAINTS_UNVERIFIED' });
@@ -1051,7 +1071,7 @@ describe('owner-scoped chat design tools', () => {
         expect(await digest(context([applied({ status: 'undone' }), applied({ id: 'x', status: 'rejected' })]))).toMatchObject({ lastApplied: null, pending: [] });
         // another design: ignored. Flag off: the get_my_design output is exactly as before.
         expect(await digest({ ...c, designId: '019a1122-1234-7123-8123-000000000000' })).toBeUndefined();
-        delete process.env.AI_TARGETED_MOVE;
+        process.env.AI_TARGETED_MOVE = '0'; // the kill switch (unset now means ON, owner decision 2026-12-09)
         expect(await digest(c)).toBeUndefined();
       } finally { afterEach_(); }
     });
@@ -1457,12 +1477,13 @@ describe('S1.3 staleness does not depend on the version', () => {
 });
 
 describe('S2.3 coordinated plan card (propose_rearrange actions)', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
   const tableProduct = '019a1122-1234-7123-8123-123456789ac1';
   const lampProduct = '019a1122-1234-7123-8123-123456789ac2';
   const keys = ['AI_TARGETED_MOVE', 'AI_ACTION_PLAN_EXECUTOR'] as const;
   const withEnv = async (values: Partial<Record<(typeof keys)[number], string>>, fn: () => Promise<void>) => {
     const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
-    for (const k of keys) { if (values[k]) process.env[k] = values[k]; else delete process.env[k]; }
+    for (const k of keys) { if (values[k]) process.env[k] = values[k]; else process.env[k] = 'off'; /* unset now means ON (owner decision 2026-12-09): 'off' is the kill switch */ }
     try { await fn(); } finally { for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } }
   };
   const at = (id: string, product: string, x: number, z: number) => ({ id, productId: product, variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const });
@@ -1483,12 +1504,16 @@ describe('S2.3 coordinated plan card (propose_rearrange actions)', () => {
   const turn = { userRequest: 'Move the coffee table a bit closer to the lamp and put the lamp next to the table.' };
 
   it('flag off: the tool schema and description are byte-identical, and `actions` is an invalid call', async () => {
+    vi.stubEnv('AI_TARGETED_EXECUTOR', 'off'); // the executor hint text itself mentions `actions`: measure the plan flag alone
     await withEnv({ AI_TARGETED_MOVE: '1' }, async () => {
-      const unset = world(), off = (process.env.AI_ACTION_PLAN_EXECUTOR = 'off', world());
+      // the kill switch (owner decision 2026-12-09: unset now means ON): two explicit-off worlds are byte-identical and carry no plan fields
+      const unset = (process.env.AI_ACTION_PLAN_EXECUTOR = 'off', world()), off = world();
       expect(schemaOf(off)).toBe(schemaOf(unset));
+      delete process.env.AI_ACTION_PLAN_EXECUTOR;
+      expect(schemaOf(world())).toContain('"actions"'); // unset = on
+      process.env.AI_ACTION_PLAN_EXECUTOR = 'off';
       expect(schemaOf(unset)).not.toContain('actions');
       expect(schemaOf(unset)).not.toContain('COORDINATED PLAN');
-      delete process.env.AI_ACTION_PLAN_EXECUTOR;
       const result = await unset.tools.execute('propose_rearrange', two(), 'owner', undefined, turn);
       expect(result.is_error).toBe(true);
       expect(decode(result.content)).toMatchObject({ error: 'INVALID_TOOL_INPUT' });

@@ -19,13 +19,15 @@ import { AiProposalFailedException } from './propose.errors';
  * and the same targeted `PreservationPolicy` (locks, prohibitions, requireChange) the pool uses. Candidates are the baseline plus the
  * target(s) (and everything resting on them) translated; every other item keeps its exact pose by construction.
  *
- * Env `AI_TARGETED_EXECUTOR` = off (default) | shadow | on. off: nothing runs. shadow: the legacy path decides, the executor runs on the side
+ * Env `AI_TARGETED_EXECUTOR` = on (default when unset) | shadow | off (the kill switch). off: nothing runs. shadow: the legacy path decides, the executor runs on the side
  * and only a trace comparison is recorded. on: for an ELIGIBLE request the executor's winner is the applied result (A5 is skipped).
- * Production-allowed on purpose (it is the production answer to the experimental-only destinations); nothing enables it by default.
+ * Production-allowed and ON by default (owner decision 2026-12-09: production runs the measured configuration); `off` is the kill switch.
  */
 export type TargetedExecutorMode = 'off' | 'shadow' | 'on';
 export function targetedExecutorMode(env: NodeJS.ProcessEnv = process.env): TargetedExecutorMode {
   const v = (env.AI_TARGETED_EXECUTOR ?? '').trim().toLowerCase();
+  // Owner decision 2026-12-09: ON unless set. `off` (and `shadow`) stay honoured everywhere as the kill switch; any other value reads as off (the env schema fails startup first).
+  if (v === '') return 'on';
   return v === 'shadow' || v === 'on' ? v : 'off';
 }
 

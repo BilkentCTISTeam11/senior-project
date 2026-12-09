@@ -186,11 +186,12 @@ describe('enforceTargetedLock (final invariant)', () => {
 });
 
 describe('targetedMoveEnabled (AI-30 Y2)', () => {
-  it('is off unless AI_TARGETED_MOVE is 1/true/on, and ignores AI_SEATING_GROUPS', () => {
-    expect(targetedMoveEnabled({})).toBe(false);
-    expect(targetedMoveEnabled({ AI_SEATING_GROUPS: '1' })).toBe(false);
+  it('is ON unless AI_TARGETED_MOVE is 0/false/off (owner decision 2026-12-09), and ignores AI_SEATING_GROUPS', () => {
+    expect(targetedMoveEnabled({})).toBe(true);
+    expect(targetedMoveEnabled({ AI_SEATING_GROUPS: '1' })).toBe(true);
     for (const on of ['1', 'true', 'on', ' ON ']) expect(targetedMoveEnabled({ AI_TARGETED_MOVE: on })).toBe(true);
-    for (const off of ['0', 'false', 'off', '']) expect(targetedMoveEnabled({ AI_TARGETED_MOVE: off })).toBe(false);
+    for (const off of ['0', 'false', 'off', ' OFF ']) expect(targetedMoveEnabled({ AI_TARGETED_MOVE: off })).toBe(false);
+    expect(targetedMoveEnabled({ AI_TARGETED_MOVE: '' })).toBe(true); // empty = unset
   });
 });
 

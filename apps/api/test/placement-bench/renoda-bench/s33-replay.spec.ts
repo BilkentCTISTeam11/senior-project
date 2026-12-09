@@ -27,7 +27,7 @@ const run = (key: string, over: Partial<Recorded['rawInput']> = {}, sink?: Recov
 };
 const withRecovery = async <T>(on: boolean, fn: () => Promise<T>): Promise<T> => {
   const saved = process.env.AI_TOOL_RECOVERY;
-  if (on) process.env.AI_TOOL_RECOVERY = 'on'; else delete process.env.AI_TOOL_RECOVERY;
+  process.env.AI_TOOL_RECOVERY = on ? 'on' : 'off'; // unset now means ON (owner decision 2026-12-09): off is the kill switch
   try { return await fn(); } finally { if (saved === undefined) delete process.env.AI_TOOL_RECOVERY; else process.env.AI_TOOL_RECOVERY = saved; }
 };
 afterEach(restoreEnv);

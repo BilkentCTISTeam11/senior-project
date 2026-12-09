@@ -216,10 +216,11 @@ describe('[constructed] controls: the object-specific rules are exactly as befor
   });
   it('a genuine partial (movement + a residual) still requires approval and is never applicable (control for the S09 / S10 family)', async () => {
     const input = { designId: DESIGN_ID, note: 'lamp south', moveTargets: [d('lamp')], destination: [disp('south', 0.3)], deferred: ['repaint the wall green'] };
+    process.env.AI_TOOL_RECOVERY = 'off'; // the kill switch (unset now means ON)
     const result = await call('Move the floor lamp 30 cm south and repaint the wall green; leave the rest of the room alone.', input);
     process.env.AI_TOOL_RECOVERY = 'on';
     const again = await call('Move the floor lamp 30 cm south and repaint the wall green; leave the rest of the room alone.', input);
-    delete process.env.AI_TOOL_RECOVERY;
+    process.env.AI_TOOL_RECOVERY = 'off';
     expect(decode(result.content).error, 'flag off keeps the old UNSUPPORTED_NEEDS_ACTIONS shape').toBe('UNSUPPORTED_NEEDS_ACTIONS');
     expect(again.is_error, again.content).toBeUndefined();
     const out = await proposeCard(ROOM, planOf(again));

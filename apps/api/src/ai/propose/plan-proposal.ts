@@ -25,18 +25,19 @@ import type { PlanReport } from './propose.types';
  *  - `executeServerPlan` runs validateActionPlan -> executeActionPlan with the saved scene as `current` and a server-owned budget.
  */
 
-/** Env flag `AI_ACTION_PLAN_EXECUTOR`: off (default) | shadow | on. Any other value reads as off (the env schema fails startup first). */
+/** Env flag `AI_ACTION_PLAN_EXECUTOR`: on (default when unset) | shadow | off (the kill switch). Any other value reads as off (the env schema fails startup first). */
 export type ActionPlanMode = 'off' | 'shadow' | 'on';
 export const actionPlanMode = (env: NodeJS.ProcessEnv = process.env): ActionPlanMode => {
   const value = (env.AI_ACTION_PLAN_EXECUTOR ?? '').trim().toLowerCase();
+  if (value === '') return 'on'; // owner decision 2026-12-09: on unless set
   return value === 'shadow' || value === 'on' ? value : 'off';
 };
 
 /** S3.3 env flag `AI_PLAN_REPLAN` (off default): bounded geometric replanning inside the executor budget; a replanned result is approval-gated. */
 export const planReplanEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => (env.AI_PLAN_REPLAN ?? '').trim().toLowerCase() === 'on';
-/** S3.3 `AI_TOOL_RECOVERY=on` or `AI_SEMANTIC_CORRECTION=on`: a card with a parent attempt (a corrected / repaired card) is approval-gated. */
+/** S3.3 `AI_TOOL_RECOVERY` (on unless set to off) or `AI_SEMANTIC_CORRECTION=on`: a card with a parent attempt (a corrected / repaired card) is approval-gated. */
 export const correctedCardGateEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
-  ['AI_TOOL_RECOVERY', 'AI_SEMANTIC_CORRECTION'].some(name => (env[name] ?? '').trim().toLowerCase() === 'on');
+  ['', 'on'].includes((env.AI_TOOL_RECOVERY ?? '').trim().toLowerCase()) || (env.AI_SEMANTIC_CORRECTION ?? '').trim().toLowerCase() === 'on';
 
 export const PLAN_MODES = ['move', 'achieve', 'maintain'] as const;
 export type PlanActionMode = (typeof PLAN_MODES)[number];

@@ -7,8 +7,9 @@ const item = (id: string, extra: Partial<PlacedItem> = {}): PlacedItem =>
 const scene = { ...emptyScene('00000000-0000-4000-8000-000000000001'), items: [item('tv'), item('table'), item('lamp', { anchor: 'SURFACE', parentItemId: 'table' }), item('wall', { anchor: 'WALL' })] };
 
 describe('targeted executor (S1.4)', () => {
-  it('reads AI_TARGETED_EXECUTOR: off by default, shadow / on case-insensitively, anything else off', () => {
-    expect(targetedExecutorMode({})).toBe('off');
+  it('reads AI_TARGETED_EXECUTOR: ON by default (owner decision 2026-12-09), off / shadow / on case-insensitively, anything else off', () => {
+    expect(targetedExecutorMode({})).toBe('on');
+    expect(targetedExecutorMode({ AI_TARGETED_EXECUTOR: ' OFF ' })).toBe('off');
     expect(targetedExecutorMode({ AI_TARGETED_EXECUTOR: ' Shadow ' })).toBe('shadow');
     expect(targetedExecutorMode({ AI_TARGETED_EXECUTOR: 'ON' })).toBe('on');
     expect(targetedExecutorMode({ AI_TARGETED_EXECUTOR: 'yes' })).toBe('off');

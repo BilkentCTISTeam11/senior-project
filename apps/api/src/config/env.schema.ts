@@ -231,7 +231,7 @@ export const envSchema = z.object({
   AI_SEATING_GENERATOR: z.string().optional(),
   /**
    * AI-30 Y2: the chat's targeted move (moveTargets/moveItemIds/moveReference* in propose_rearrange, the server referent resolver and the
-   * lock), read straight from process.env by `targetedMoveEnabled` like the flags above (hence a plain string, 1/true/on, default off).
+   * lock), read straight from process.env by `targetedMoveEnabled` like the flags above (hence a plain string: unset = ON (owner decision 2026-12-09), 1/true/on = on, 0/false/off = the kill switch).
    * Independent of AI_SEATING_GROUPS, which gates only the seating generator/archetypes.
    */
   AI_TARGETED_MOVE: z.string().optional(),
@@ -267,22 +267,22 @@ export const envSchema = z.object({
   /** Hierarchical search defaults to off. Production allows shadow evaluation only. */
   AI_HIERARCHICAL_LAYOUT: strictModeFlag('AI_HIERARCHICAL_LAYOUT', ['off', 'shadow', 'experimental'], 'off'),
   /**
-   * S1.4 targeted executor (apps/api/src/ai/propose/targeted-executor.ts): `off` (default; byte-identical behaviour), `shadow` (the legacy
+   * S1.4 targeted executor (apps/api/src/ai/propose/targeted-executor.ts): `on` (DEFAULT when unset, owner decision 2026-12-09), `off` (the kill switch; byte-identical to the pre-executor behaviour), `shadow` (the legacy
    * path decides, the executor runs on the side and only a trace comparison is recorded) or `on` (a fully specified canonical targeted move
    * is executed directly: no A5 call, independent of AI_HIERARCHICAL_LAYOUT). Strict: any other value fails startup. Unlike the experimental
-   * flags above, `on` is allowed in production (it is the production execution path for structured destinations); nothing enables it by default.
+   * flags above, `on` is allowed in production (it is the production execution path for structured destinations) and is the default; set `off` to switch it off.
    */
-  AI_TARGETED_EXECUTOR: strictModeFlag('AI_TARGETED_EXECUTOR', ['off', 'shadow', 'on'], 'off'),
+  AI_TARGETED_EXECUTOR: strictModeFlag('AI_TARGETED_EXECUTOR', ['off', 'shadow', 'on'], 'on'),
   /**
-   * S2.3 coordinated multi-action plan executor (apps/api/src/ai/propose/plan-proposal.ts): `off` (default; the chat tool does not
+   * S2.3 coordinated multi-action plan executor (apps/api/src/ai/propose/plan-proposal.ts): `on` (DEFAULT when unset; the plan result is returned), `off` (the kill switch; the chat tool does not
    * advertise `actions` and `POST .../ai/propose` refuses a `plan` with 400 PLAN_EXECUTOR_DISABLED, no fallback), `shadow` (the plan
    * is validated and executed on the server and the trace observed, but the response carries no scene) or `on` (the plan result is
-   * returned). Strict: any other value fails startup. `on` is NOT allowed when NODE_ENV=production in S2.3 (dev / test only).
+   * returned). Strict: any other value fails startup. Allowed in production (owner decision 2026-12-09; `off` is the kill switch).
    */
   AI_SEMANTIC_CORRECTION: strictModeFlag('AI_SEMANTIC_CORRECTION', ['off', 'on'], 'off'),
-  AI_ACTION_PLAN_EXECUTOR: strictModeFlag('AI_ACTION_PLAN_EXECUTOR', ['off', 'shadow', 'on'], 'off'),
-  /** S3.3: deterministic tool-input normalisation + bounded recovery of recoverable tool-contract errors (shares the semantic correction budget). Dev/test only. */
-  AI_TOOL_RECOVERY: strictModeFlag('AI_TOOL_RECOVERY', ['off', 'on'], 'off'),
+  AI_ACTION_PLAN_EXECUTOR: strictModeFlag('AI_ACTION_PLAN_EXECUTOR', ['off', 'shadow', 'on'], 'on'),
+  /** S3.3: deterministic tool-input normalisation + bounded recovery of recoverable tool-contract errors (shares the semantic correction budget). ON by default, also in production (owner decision 2026-12-09); `off` is the kill switch. */
+  AI_TOOL_RECOVERY: strictModeFlag('AI_TOOL_RECOVERY', ['off', 'on'], 'on'),
   /** S3.3: bounded geometric replanning inside the plan executor's single budget; replanned results are approval-gated. Dev/test only. */
   AI_PLAN_REPLAN: strictModeFlag('AI_PLAN_REPLAN', ['off', 'on'], 'off'),
   /**
@@ -327,11 +327,8 @@ export const envSchema = z.object({
   if (env.NODE_ENV === 'production' && env.AI_SEMANTIC_CORRECTION === 'on') {
     ctx.addIssue({ code: 'custom', path: ['AI_SEMANTIC_CORRECTION'], message: 'AI_SEMANTIC_CORRECTION=on is dev/test only' });
   }
-  for (const flag of ['AI_TOOL_RECOVERY', 'AI_PLAN_REPLAN', 'AI_DESIGN_ALTERNATIVES_DEV'] as const) {
+  for (const flag of ['AI_PLAN_REPLAN', 'AI_DESIGN_ALTERNATIVES_DEV'] as const) {
     if (env.NODE_ENV === 'production' && env[flag] === 'on') ctx.addIssue({ code: 'custom', path: [flag], message: `${flag}=on is dev/test only` });
-  }
-  if (env.NODE_ENV === 'production' && env.AI_ACTION_PLAN_EXECUTOR === 'on') {
-    ctx.addIssue({ code: 'custom', path: ['AI_ACTION_PLAN_EXECUTOR'], message: "AI_ACTION_PLAN_EXECUTOR=on is dev/test only and is not allowed when NODE_ENV=production (use off or shadow)" });
   }
   if (env.NODE_ENV === 'production' && env.AI_GLOBAL_LAYOUT_SCORE === 'experimental') {
     ctx.addIssue({ code: 'custom', path: ['AI_GLOBAL_LAYOUT_SCORE'], message: "AI_GLOBAL_LAYOUT_SCORE=experimental is dev/bench only and is not allowed when NODE_ENV=production (use off or shadow)" });

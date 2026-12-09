@@ -16,10 +16,11 @@ import { chatBinder } from './s31-chat-fixture';
  */
 export const OWNER = 'owner';
 export const ON = { AI_TARGETED_MOVE: '1', AI_ACTION_PLAN_EXECUTOR: 'on' } as const;
-const ENV_KEYS = ['AI_TARGETED_MOVE', 'AI_ACTION_PLAN_EXECUTOR'] as const;
+// Owner decision 2026-12-09: these flags are ON when unset. The bench's "off" states are the KILL SWITCH ('off'), so an unlisted key is set to 'off', never deleted.
+const ENV_KEYS = ['AI_TARGETED_MOVE', 'AI_ACTION_PLAN_EXECUTOR', 'AI_TARGETED_EXECUTOR'] as const;
 export const savedEnv = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]));
 export const setEnv = (values: Partial<Record<(typeof ENV_KEYS)[number], string>>) => {
-  for (const k of ENV_KEYS) { if (values[k] !== undefined) process.env[k] = values[k]; else delete process.env[k]; }
+  for (const k of ENV_KEYS) process.env[k] = values[k] !== undefined ? values[k] : 'off';
 };
 export const restoreEnv = () => { for (const k of ENV_KEYS) { if (savedEnv[k] === undefined) delete process.env[k]; else process.env[k] = savedEnv[k]; } };
 

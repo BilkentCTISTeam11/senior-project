@@ -2,6 +2,9 @@ import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { seatingGeneratorEnabled, seatingGroupsEnabled } from '../ai/propose/seating-group';
 import { targetedMoveEnabled } from '../ai/propose/targeted-move';
+import { actionPlanMode } from '../ai/propose/plan-proposal';
+import { toolRecoveryEnabled } from '../ai/propose/semantic-contract';
+import { targetedExecutorMode } from '../ai/propose/targeted-executor';
 import { AppConfigService, defaultSolverWorkers } from './app-config.service';
 import { AI_BUDGET_MAX_USD, envSchema, strictModeFlag, unpricedCaptureModelSettings, validateEnv } from './env.schema';
 
@@ -49,9 +52,11 @@ describe('AI-31 flags', () => {
 });
 
 describe('AI-30 flags', () => {
-  it('AI_TARGETED_MOVE survives env validation (same plain-string style as AI_SEATING_GROUPS), default off, independent of the seating flag', () => {
+  it('AI_TARGETED_MOVE survives env validation (same plain-string style as AI_SEATING_GROUPS), default ON (kill switch 0/false/off), independent of the seating flag', () => {
     expect('AI_TARGETED_MOVE' in validateEnv({ ...BASE })).toBe(false);
-    expect(targetedMoveEnabled({ AI_TARGETED_MOVE: validateEnv({ ...BASE }).AI_TARGETED_MOVE })).toBe(false);
+    // owner decision 2026-12-09: unset = ON; 0 / false / off is the kill switch
+    expect(targetedMoveEnabled({ AI_TARGETED_MOVE: validateEnv({ ...BASE }).AI_TARGETED_MOVE })).toBe(true);
+    for (const off of ['0', 'false', 'off', ' OFF ']) expect(targetedMoveEnabled({ AI_TARGETED_MOVE: off }), off).toBe(false);
     const env = validateEnv({ ...BASE, AI_TARGETED_MOVE: '1' });
     expect(env.AI_TARGETED_MOVE).toBe('1');
     expect(targetedMoveEnabled({ AI_TARGETED_MOVE: env.AI_TARGETED_MOVE })).toBe(true);
@@ -267,7 +272,7 @@ describe('AI_HIERARCHICAL_LAYOUT', () => {
 
 describe('AI_TARGETED_EXECUTOR', () => {
   it.each([
-    [undefined, 'off'], ['', 'off'], ['   ', 'off'], [' Off ', 'off'], [' Shadow ', 'shadow'], [' ON ', 'on'],
+    [undefined, 'on'], ['', 'on'], ['   ', 'on'], [' Off ', 'off'], [' Shadow ', 'shadow'], [' ON ', 'on'],
   ])('normalizes %j to %s independently of the layout flags', (raw, mode) => {
     const env = validateEnv({ ...BASE, AI_TARGETED_EXECUTOR: raw });
     expect(env.AI_TARGETED_EXECUTOR).toBe(mode);
@@ -280,15 +285,15 @@ describe('AI_TARGETED_EXECUTOR', () => {
       .toThrow("AI_TARGETED_EXECUTOR must be one of off|shadow|on (got 'experimental')");
   });
 
-  it('allows every mode in production (on is the production execution path), default off', () => {
+  it('allows every mode in production (on is the production execution path and the DEFAULT; off is the kill switch)', () => {
     const production = { ...BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'k'.repeat(32) };
     for (const mode of ['off', 'shadow', 'on']) expect(validateEnv({ ...production, AI_TARGETED_EXECUTOR: mode }).AI_TARGETED_EXECUTOR).toBe(mode);
-    expect(validateEnv(production).AI_TARGETED_EXECUTOR).toBe('off');
+    expect(validateEnv(production).AI_TARGETED_EXECUTOR).toBe('on');
   });
 });
 
 describe('AI_ACTION_PLAN_EXECUTOR (S2.3)', () => {
-  it.each([[undefined, 'off'], ['', 'off'], [' Shadow ', 'shadow'], [' ON ', 'on']])('normalizes %j to %s', (raw, mode) => {
+  it.each([[undefined, 'on'], ['', 'on'], [' Off ', 'off'], [' Shadow ', 'shadow'], [' ON ', 'on']])('normalizes %j to %s', (raw, mode) => {
     expect(validateEnv({ ...BASE, AI_ACTION_PLAN_EXECUTOR: raw }).AI_ACTION_PLAN_EXECUTOR).toBe(mode);
   });
 
@@ -296,10 +301,11 @@ describe('AI_ACTION_PLAN_EXECUTOR (S2.3)', () => {
     expect(() => validateEnv({ ...BASE, AI_ACTION_PLAN_EXECUTOR: 'active' })).toThrow("AI_ACTION_PLAN_EXECUTOR must be one of off|shadow|on (got 'active')");
   });
 
-  it('allows off and shadow in production and forbids on', () => {
+  it('allows every mode in production (owner decision 2026-12-09: on is the default there too; off is the kill switch)', () => {
     const production = { ...BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'k'.repeat(32) };
-    for (const mode of ['off', 'shadow']) expect(validateEnv({ ...production, AI_ACTION_PLAN_EXECUTOR: mode }).AI_ACTION_PLAN_EXECUTOR).toBe(mode);
-    expect(() => validateEnv({ ...production, AI_ACTION_PLAN_EXECUTOR: ' On ' })).toThrow('AI_ACTION_PLAN_EXECUTOR=on is dev/test only');
+    for (const mode of ['off', 'shadow', 'on']) expect(validateEnv({ ...production, AI_ACTION_PLAN_EXECUTOR: mode }).AI_ACTION_PLAN_EXECUTOR).toBe(mode);
+    expect(validateEnv({ ...production, AI_ACTION_PLAN_EXECUTOR: ' On ' }).AI_ACTION_PLAN_EXECUTOR).toBe('on');
+    expect(validateEnv(production).AI_ACTION_PLAN_EXECUTOR).toBe('on');
     for (const env of ['development', 'test']) expect(validateEnv({ ...BASE, NODE_ENV: env, AI_ACTION_PLAN_EXECUTOR: 'on' }).AI_ACTION_PLAN_EXECUTOR).toBe('on');
   });
 });
@@ -317,5 +323,38 @@ describe('AI_DESIGN_ALTERNATIVES_DEV (S4.5 Phase B, dev only)', () => {
     expect(validateEnv({ ...production, AI_DESIGN_ALTERNATIVES_DEV: 'off' }).AI_DESIGN_ALTERNATIVES_DEV).toBe('off');
     expect(() => validateEnv({ ...production, AI_DESIGN_ALTERNATIVES_DEV: 'on' })).toThrow('AI_DESIGN_ALTERNATIVES_DEV=on is dev/test only');
     for (const env of ['development', 'test']) expect(validateEnv({ ...BASE, NODE_ENV: env, AI_DESIGN_ALTERNATIVES_DEV: 'on' }).AI_DESIGN_ALTERNATIVES_DEV).toBe('on');
+  });
+});
+
+describe('owner decision 2026-12-09: the measured live-eval configuration is the production default', () => {
+  const production = { ...BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'k'.repeat(32) };
+  it('unset = on for AI_TARGETED_EXECUTOR, AI_ACTION_PLAN_EXECUTOR and AI_TOOL_RECOVERY (and AI_TARGETED_MOVE reads as on); the dev-only flags stay off', () => {
+    const env = validateEnv({ ...BASE });
+    expect([env.AI_TARGETED_EXECUTOR, env.AI_ACTION_PLAN_EXECUTOR, env.AI_TOOL_RECOVERY]).toEqual(['on', 'on', 'on']);
+    expect([env.AI_SEMANTIC_CORRECTION, env.AI_PLAN_REPLAN, env.AI_DESIGN_ALTERNATIVES_DEV, env.AI_HIERARCHICAL_LAYOUT, env.AI_GLOBAL_LAYOUT_SCORE]).toEqual(['off', 'off', 'off', 'off', 'off']);
+    expect(targetedMoveEnabled({})).toBe(true);
+  });
+  it('NODE_ENV=production with all four on passes validation (and so does the unset default)', () => {
+    const on = validateEnv({ ...production, AI_TARGETED_MOVE: 'true', AI_TARGETED_EXECUTOR: 'on', AI_ACTION_PLAN_EXECUTOR: 'on', AI_TOOL_RECOVERY: 'on' });
+    expect([on.AI_TARGETED_EXECUTOR, on.AI_ACTION_PLAN_EXECUTOR, on.AI_TOOL_RECOVERY]).toEqual(['on', 'on', 'on']);
+    expect(() => validateEnv(production)).not.toThrow();
+  });
+  it('production still refuses the dev-only flags', () => {
+    expect(() => validateEnv({ ...production, AI_SEMANTIC_CORRECTION: 'on' })).toThrow('AI_SEMANTIC_CORRECTION=on is dev/test only');
+    expect(() => validateEnv({ ...production, AI_PLAN_REPLAN: 'on' })).toThrow('AI_PLAN_REPLAN=on is dev/test only');
+    expect(() => validateEnv({ ...production, AI_DESIGN_ALTERNATIVES_DEV: 'on' })).toThrow('AI_DESIGN_ALTERNATIVES_DEV=on is dev/test only');
+    expect(() => validateEnv({ ...production, AI_HIERARCHICAL_LAYOUT: 'experimental' })).toThrow('AI_HIERARCHICAL_LAYOUT=experimental is dev/bench only');
+    expect(() => validateEnv({ ...production, AI_GLOBAL_LAYOUT_SCORE: 'experimental' })).toThrow('AI_GLOBAL_LAYOUT_SCORE=experimental is dev/bench only');
+  });
+  it('the readers: toolRecoveryEnabled is true in production when unset and false when off; the executor / plan modes honour off and shadow', () => {
+    expect(toolRecoveryEnabled({ NODE_ENV: 'production' })).toBe(true);
+    expect(toolRecoveryEnabled({ NODE_ENV: 'production', AI_TOOL_RECOVERY: 'on' })).toBe(true);
+    expect(toolRecoveryEnabled({ NODE_ENV: 'production', AI_TOOL_RECOVERY: 'off' })).toBe(false);
+    expect(targetedExecutorMode({})).toBe('on');
+    expect(targetedExecutorMode({ AI_TARGETED_EXECUTOR: ' Off ' })).toBe('off');
+    expect(targetedExecutorMode({ AI_TARGETED_EXECUTOR: 'shadow' })).toBe('shadow');
+    expect(actionPlanMode({})).toBe('on');
+    expect(actionPlanMode({ AI_ACTION_PLAN_EXECUTOR: 'off' })).toBe('off');
+    expect(actionPlanMode({ AI_ACTION_PLAN_EXECUTOR: 'shadow' })).toBe('shadow');
   });
 });

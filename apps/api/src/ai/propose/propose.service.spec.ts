@@ -231,7 +231,7 @@ describe('AiProposeService.propose', () => {
     it('AI-30 Y2: with AI_TARGETED_MOVE off (AI_SEATING_GROUPS on or off) a request that names items is refused before any spend; on, it runs with seating off', async () => {
       const seatingBefore = process.env.AI_SEATING_GROUPS;
       try {
-        delete process.env.AI_TARGETED_MOVE;
+        process.env.AI_TARGETED_MOVE = '0'; // the kill switch (unset now means ON, owner decision 2026-12-09)
         for (const seating of ['1', undefined]) {
           if (seating) process.env.AI_SEATING_GROUPS = seating; else delete process.env.AI_SEATING_GROUPS;
           const off = make();
@@ -694,7 +694,7 @@ describe('AiProposeService.propose with a coordinated plan (S2.3)', () => {
   };
 
   it('flag off: 400 PLAN_EXECUTOR_DISABLED, no legacy fallback, nothing consumed', async () => {
-    await withFlag(undefined, async () => {
+    await withFlag('off', async () => { // the kill switch (unset now means ON)
       const h = makePlan();
       await expect(h.service.propose('u1', designId, planDto())).rejects.toMatchObject({ response: { code: 'PLAN_EXECUTOR_DISABLED' } });
       expect(h.pipeline.run).not.toHaveBeenCalled();
@@ -778,7 +778,13 @@ describe('AiProposeService.propose with a coordinated plan (S2.3)', () => {
     await withFlag('on', async () => {
       const { plan, rows } = issued({}, true);
       expect(plan.source.parentAttemptId).toBe(parentAttemptId);
-      await expect(makePlan({ chat: rows }).service.propose('u1', designId, planDto({ plan }))).resolves.toMatchObject({ plan: { applicable: true } });
+      // AI_TOOL_RECOVERY is ON by default now: a corrected card is approval-gated; with the kill switch (off) it is not
+      const gated = await makePlan({ chat: rows }).service.propose('u1', designId, planDto({ plan }));
+      expect(gated.plan).toMatchObject({ applicable: false, requiresApproval: true });
+      const was = process.env.AI_TOOL_RECOVERY;
+      process.env.AI_TOOL_RECOVERY = 'off';
+      try { await expect(makePlan({ chat: rows }).service.propose('u1', designId, planDto({ plan }))).resolves.toMatchObject({ plan: { applicable: true } }); }
+      finally { if (was === undefined) delete process.env.AI_TOOL_RECOVERY; else process.env.AI_TOOL_RECOVERY = was; }
       await expect(makePlan({ chat: rows.slice(0, 2) }).service.propose('u1', designId, planDto({ plan }))).rejects.toMatchObject({ response: { code: 'PLAN_CARD_UNBOUND' } });
     });
   });

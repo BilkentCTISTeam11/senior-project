@@ -25,7 +25,8 @@ const SOURCE = { conversationId: CONV_ID, messageId: MSG };
 const KEYS = ['AI_TARGETED_MOVE', 'AI_ACTION_PLAN_EXECUTOR', 'AI_PLAN_REPLAN', 'AI_TOOL_RECOVERY', 'AI_SEMANTIC_CORRECTION'] as const;
 const savedEnv = Object.fromEntries(KEYS.map(k => [k, process.env[k]]));
 const savedBudget = { ...SERVER_PLAN_BUDGET };
-const setEnv = (values: Partial<Record<(typeof KEYS)[number], string>>) => { for (const k of KEYS) { if (values[k] !== undefined) process.env[k] = values[k]; else delete process.env[k]; } };
+// Owner decision 2026-12-09: AI_TARGETED_MOVE / AI_ACTION_PLAN_EXECUTOR / AI_TOOL_RECOVERY are ON when unset: an unlisted one is set to 'off' (the kill switch). The two dev-only flags are deleted (off).
+const setEnv = (values: Partial<Record<(typeof KEYS)[number], string>>) => { for (const k of KEYS) { if (values[k] !== undefined) process.env[k] = values[k]; else if (k === 'AI_PLAN_REPLAN' || k === 'AI_SEMANTIC_CORRECTION') delete process.env[k]; else process.env[k] = 'off'; } };
 afterEach(() => { for (const k of KEYS) { if (savedEnv[k] === undefined) delete process.env[k]; else process.env[k] = savedEnv[k]; } Object.assign(SERVER_PLAN_BUDGET, savedBudget); });
 const NARROW = { beamWidth: 1, maxBacktracks: 0, maxCandidatesPerAction: 2 };
 const ON = { AI_TARGETED_MOVE: '1', AI_ACTION_PLAN_EXECUTOR: 'on' } as const;
