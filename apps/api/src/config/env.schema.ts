@@ -157,6 +157,11 @@ export const envSchema = z.object({
    * the cameras (they are the author's views), so it is never refused for them. Off until the owner turns it on.
    */
   SAVED_CAMERAS_ENABLED: bool.default(false),
+  /**
+   * S7-02 light profiles (`light-profiles-v1`: `FixtureLight.profileId`). Enabled by default; if turned off, new or changed
+   * `profileId` values are refused (422 FEATURE_DISABLED) while existing ones remain saveable and removal is always allowed.
+   */
+  LIGHT_PROFILES_ENABLED: bool.default(true),
 
   /**
    * M9-4 scan-to-editor matcher (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md §6). While false (the default) nothing is

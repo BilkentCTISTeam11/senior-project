@@ -588,6 +588,39 @@
       "DRAPE": "Fon",
       "BLACKOUT": "Karartma (blackout)"
     },
+    "lightProfile": {
+      "heading": "Işık profili (IES)",
+      "help": "Render ve ışık pişirmede kullanılacak fotometrik dağılımı seçin. Kullanıcılar yalnızca bu türe izin verilen profiller arasında geçiş yapabilir.",
+      "subtypeLabel": "Armatür alt türü",
+      "subtypeAuto": "Otomatik (kategori / gömme bilgisine göre)",
+      "subtypes": {
+        "spot": "Spot",
+        "track-spot": "Ray spot",
+        "downlight": "Gömme downlight",
+        "wall-washer": "Duvar yıkayıcı",
+        "pendant": "Sarkıt",
+        "ceiling-flush": "Plafonyer (tavan)"
+      },
+      "profileLabel": "Varsayılan ışık profili",
+      "profileDefault": "Tür varsayılanı",
+      "lumensLabel": "Işık akısı (lümen)",
+      "cctLabel": "Renk sıcaklığı (Kelvin)",
+      "optionalPlaceholder": "Profil varsayılanı",
+      "customIesTitle": "Üretici IES dosyası (isteğe bağlı)",
+      "customIesHelp": "Ürüne ait gerçek LM-63 .ies fotometrik dosyasını yükleyebilirsiniz. Kaynak URL ve lisans/kullanım koşulları zorunludur.",
+      "saveFirstHint": "IES dosyası yüklemek için önce ürünü taslak olarak kaydedin.",
+      "iesFileLabel": "IES dosyası (.ies, en fazla 512 KB)",
+      "sourceUrlLabel": "Kaynak URL (https://...)",
+      "licenceTermsLabel": "Lisans / kullanım koşulları",
+      "licenceTermsPlaceholder": "Örn. Üretici görselleştirme izni, CC0 vb.",
+      "uploadIes": "IES dosyasını yükle",
+      "removeIes": "IES dosyasını kaldır",
+      "iesUploaded": "Üretici IES dosyası yüklendi.",
+      "iesRemoved": "Üretici IES dosyası kaldırıldı.",
+      "iesFileRequired": "Lütfen bir .ies dosyası seçin.",
+      "sourceUrlRequired": "Kaynak URL zorunludur.",
+      "licenceTermsRequired": "Lisans / kullanım koşulları zorunludur."
+    },
     "validation": {
       "name": "Ürün adı 2–140 karakter olmalı.",
       "description": "Açıklama en fazla 4000 karakter olabilir.",
@@ -3732,6 +3765,8 @@
     "lowLightAnnounce": "Aydınlatma yetersiz",
     "defaultSpotsHeldOff": "Varsayılan spotlar kapalı; önce onları açın.",
     "renderOnlyNote": "Render ve ışık pişirmede kullanılır",
+    "lightProfileCaption": "Işık profili",
+    "manufacturerProfile": "Üretici profili (IES)",
     "lightState": {
       "on": "açık",
       "off": "kapalı"
@@ -3748,6 +3783,31 @@
     "cct3000": "3000 K",
     "cct6500": "Soğuk 6500 K",
     "lightingNote": "Işık dış ışıkla değişir; lambalar burada yalnızca parlar, gerçek ışıkları render ve ışık pişirmede hesaplanır. Fotometrik simülasyon değildir.",
+    "bake": {
+      "title": "Işık pişirme",
+      "description": "Gündüz ve gece için gerçekçi ışık haritası oluşturur. Bir kez pişirildiğinde gezinti ve telefonda anında görünür.",
+      "button": "Işığı pişir",
+      "runningButton": "Işık pişiriliyor…",
+      "runningTitle": "Işık pişiriliyor",
+      "cancel": "İptal",
+      "cancelled": "Işık pişirme iptal edildi.",
+      "phoneNote": "Işık pişirme bilgisayarda yapılır — bilgisayarda pişirdiğiniz ışıklar telefonda otomatik görünür.",
+      "noWebGpuNote": "Işık pişirme için WebGPU destekleyen bir masaüstü tarayıcı gerekir.",
+      "sceneNotReady": "3B sahne henüz hazır değil. Lütfen birkaç saniye sonra tekrar deneyin.",
+      "nightDarkNotice": "Gece ışığı karanlık pişirildi — oda içinde açık lamba yoktu.",
+      "lastBaked": "Son ışık pişirme hazır ({{resolution}} px).",
+      "staleLabel": "Işık güncel değil",
+      "rebakeAction": "Yeniden pişir",
+      "freshBadge": "Güncel",
+      "renderFromBake": "Pişirilmiş ışıktan hızlı çekim",
+      "renderFromBakeHint": "Anında çekim (pişirilmiş ışık haritası aktif)",
+      "phase": {
+        "preparing": "Hazırlanıyor",
+        "baking-day": "Gündüz pişiriliyor",
+        "baking-night": "Gece pişiriliyor",
+        "uploading": "Kaydediliyor"
+      }
+    },
     "variant": "Seçenek",
     "noVariants": "Bu ürünün satıcı tanımlı seçeneği yok.",
     "sheet": {
@@ -3895,6 +3955,7 @@
     "walkthrough": {
       "enter": "Odada gez",
       "exit": "Turdan çık",
+      "dayNightLabel": "Gündüz ve gece ışık geçişi",
       "hintTitle": "Odada gezinti",
       "hint": "Bakmak için tıkla · WASD/ok tuşları yürü · Shift koş · Z/C dön · R başa dön · Esc duraklat · Q çık · Ekran kontrolleri de çalışır",
       "touchHint": "Yürümek için joystick'i kullan, bakmak için odayı sürükle · Dönüş düğmelerini kullan · Çıkmak için Turdan çık",

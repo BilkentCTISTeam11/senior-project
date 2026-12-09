@@ -76,6 +76,7 @@ const product: ProductDetail = {
   opening: null,
   curtain: null,
   paramSpec: null,
+  lightSpec: null,
   id: 'chair',
   slug: 'chair',
   name: 'Chair',

@@ -1,4 +1,5 @@
 import { CurtainSpecDto, SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
+import { ProductLightSpecResponse } from './light-profile.dto';
 import { ParamSpecResponse } from './param-spec.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ConfigModuleTypeSchema } from '@keyif/scene-schema';
@@ -236,6 +237,7 @@ export class ProductBatchResponse {
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
   @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
   @ApiProperty({ type: CurtainSpecDto, nullable: true, description: 'CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name).' }) curtain!: CurtainSpecDto | null;
+  @ApiProperty({ type: ProductLightSpecResponse, nullable: true, description: 'S7-02 (Işık-2): light profile and optional manufacturer IES; non-null only when fixtureType != NONE and a spec is set.' }) lightSpec!: ProductLightSpecResponse | null;
   @ApiProperty({ type: ParamSpecResponse, nullable: true, description: 'CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product).' }) paramSpec!: ParamSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;
@@ -339,6 +341,7 @@ export class ProductDetailResponse {
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
   @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
   @ApiProperty({ type: CurtainSpecDto, nullable: true, description: 'CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name).' }) curtain!: CurtainSpecDto | null;
+  @ApiProperty({ type: ProductLightSpecResponse, nullable: true, description: 'S7-02 (Işık-2): light profile and optional manufacturer IES; non-null only when fixtureType != NONE and a spec is set.' }) lightSpec!: ProductLightSpecResponse | null;
   @ApiProperty({ type: ParamSpecResponse, nullable: true, description: 'CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product).' }) paramSpec!: ParamSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;

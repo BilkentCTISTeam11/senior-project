@@ -1532,6 +1532,24 @@ export interface paths {
         patch: operations["AdminProductsController_updateFamilyMember_v1"];
         trace?: never;
     };
+    "/api/v1/admin/products/{id}/light-ies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** S7-02 (Işık-2): Upload a manufacturer IES file on a lighting product (audited, admin only). */
+        post: operations["AdminProductsController_uploadLightIes_v1"];
+        /** S7-02 (Işık-2): Remove the custom manufacturer IES file from a lighting product (audited, admin only). */
+        delete: operations["AdminProductsController_deleteLightIes_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/products/{id}/request-changes": {
         parameters: {
             query?: never;
@@ -3522,6 +3540,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/designs/{id}/bakes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S7-03 (Işık-3): List stored client-baked lightmaps for a design and plan limits */
+        get: operations["DesignBakesController_list_v1"];
+        put?: never;
+        /** S7-03 (Işık-3): Upload client-baked day/night WebP lightmaps (zero credits, plan-bounded) */
+        post: operations["DesignBakesController_upload_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/bakes/{bakeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** S7-03 (Işık-3): Delete a stored lightmap bake and its S3/R2 assets */
+        delete: operations["DesignBakesController_remove_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/designs/{id}/check": {
         parameters: {
             query?: never;
@@ -4245,6 +4298,23 @@ export interface paths {
         put?: never;
         /** "Raporla": report the conversation or one message to the Renoda team (FR-MSG-06, both parties) */
         post: operations["InquiriesController_report_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/light-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S7-02 (Işık-2): Built-in IES light profiles and allowed profiles per LightProfileType */
+        get: operations["LightProfilesController_list_v1"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5699,6 +5769,24 @@ export interface paths {
         post?: never;
         /** Remove a photograph */
         delete: operations["VendorProductsController_deleteImage_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{id}/light-ies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** S7-02 (Işık-2): Upload a manufacturer IES photometric file with source URL and licence terms */
+        post: operations["VendorLightIesController_uploadIes_v1"];
+        /** S7-02 (Işık-2): Remove the custom manufacturer IES file from a lighting product */
+        delete: operations["VendorLightIesController_deleteIes_v1"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8199,6 +8287,8 @@ export interface components {
             isBundle: boolean;
             /** @enum {string} */
             kind?: "OBJECT" | "SURFACE";
+            /** @description S7-02 (Işık-2): photometric profile settings of a lighting OBJECT product; null clears non-IES fields. */
+            lightSpec?: components["schemas"]["ProductLightSpecDto"] | null;
             /**
              * @example [
              *       "kadife",
@@ -8578,6 +8668,8 @@ export interface components {
             designZones: boolean;
             /** @description CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED). */
             itemParams: boolean;
+            /** @description S7-02 (Işık-2): per-fixture light profile selection (light-profiles-v1) is enabled in this environment (LIGHT_PROFILES_ENABLED). */
+            lightProfiles: boolean;
             /** @description LV-8 free colours (material-color-v1) are enabled in this environment (MATERIAL_COLOR_ENABLED). */
             materialColor: boolean;
             /** @description MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED). */
@@ -9558,6 +9650,29 @@ export interface components {
         };
         LiftDto: {
             note: string;
+        };
+        LightProfileNameResponse: {
+            en: string;
+            tr: string;
+        };
+        LightProfileResponse: {
+            cct: number;
+            id: string;
+            iesUrl: string;
+            licence: string;
+            lumens: number;
+            name: components["schemas"]["LightProfileNameResponse"];
+            sha256: string;
+            sourceUrl: string | null;
+            symmetric: boolean;
+        };
+        LightProfilesCatalogueResponse: {
+            licence: string;
+            profiles: components["schemas"]["LightProfileResponse"][];
+            types: {
+                [key: string]: string[];
+            };
+            version: number;
         };
         ListingDraftDto: Record<string, never>;
         ListingDraftResponseDto: {
@@ -10646,6 +10761,8 @@ export interface components {
             id: string;
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
+            /** @description S7-02 (Işık-2): light profile and optional manufacturer IES; non-null only when fixtureType != NONE and a spec is set. */
+            lightSpec: components["schemas"]["ProductLightSpecResponse"] | null;
             /** @description ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off. */
             modular: components["schemas"]["ProductModularResponse"] | null;
             mountable: boolean;
@@ -10759,6 +10876,14 @@ export interface components {
             /** @description CV2-16b1a: credited texture sources of a surface product (empty otherwise). */
             textures: components["schemas"]["TextureCreditResponse"][];
         };
+        ProductCustomIesResponse: {
+            filename: string;
+            licenceTerms: string;
+            sha256: string;
+            sourceUrl: string;
+            uploadedAt: string;
+            url: string;
+        };
         ProductDecisionDto: {
             /** @description Shown to the vendor. */
             note: string;
@@ -10830,6 +10955,8 @@ export interface components {
             images: components["schemas"]["ProductDetailImageResponse"][];
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
+            /** @description S7-02 (Işık-2): light profile and optional manufacturer IES; non-null only when fixtureType != NONE and a spec is set. */
+            lightSpec: components["schemas"]["ProductLightSpecResponse"] | null;
             materials: string[];
             /** @description ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off. */
             modular: components["schemas"]["ProductModularResponse"] | null;
@@ -10901,6 +11028,19 @@ export interface components {
             height: number | null;
             url: string;
             width: number | null;
+        };
+        ProductLightSpecDto: {
+            cct?: number | null;
+            lightType?: string | null;
+            lumens?: number | null;
+            profileId?: string | null;
+        };
+        ProductLightSpecResponse: {
+            cct: number | null;
+            customIes: components["schemas"]["ProductCustomIesResponse"] | null;
+            lightType: string | null;
+            lumens: number | null;
+            profileId: string | null;
         };
         ProductModularResponse: {
             /** @description The system single name, shown as is in both locales. */
@@ -11630,6 +11770,10 @@ export interface components {
         };
         SwitchPlanResponse: {
             aiEnabled: boolean;
+            /** @description S7-03: max stored bakes per design */
+            bakeMaxPerDesign: number;
+            /** @description S7-03: max baked lightmap atlas resolution (px) */
+            bakeMaxResolution: number;
             captureEnabled: boolean;
             credits: components["schemas"]["CreditBalanceResponse"];
             designs: components["schemas"]["QuotaLineResponse"];
@@ -12164,6 +12308,8 @@ export interface components {
             isBundle: boolean;
             /** @enum {string} */
             kind?: "OBJECT" | "SURFACE";
+            /** @description S7-02 (Işık-2): photometric profile settings of a lighting OBJECT product; null clears non-IES fields. */
+            lightSpec?: components["schemas"]["ProductLightSpecDto"] | null;
             /**
              * @example [
              *       "kadife",
@@ -12461,6 +12607,10 @@ export interface components {
         };
         UserEntitlementsResponse: {
             aiEnabled: boolean;
+            /** @description S7-03: max stored bakes per design */
+            bakeMaxPerDesign: number;
+            /** @description S7-03: max baked lightmap atlas resolution (px) */
+            bakeMaxResolution: number;
             captureEnabled: boolean;
             credits: components["schemas"]["CreditBalanceResponse"];
             designs: components["schemas"]["QuotaLineResponse"];
@@ -15180,6 +15330,57 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminProductsController_uploadLightIes_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    licenceTerms: string;
+                    sourceUrl: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductLightSpecResponse"];
+                };
+            };
+        };
+    };
+    AdminProductsController_deleteLightIes_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductLightSpecResponse"] | null;
+                };
             };
         };
     };
@@ -18658,6 +18859,64 @@ export interface operations {
             };
         };
     };
+    DesignBakesController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DesignBakesController_upload_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DesignBakesController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                bakeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     DesignsController_check_v1: {
         parameters: {
             query?: never;
@@ -20474,6 +20733,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InquiryReportResponse"];
+                };
+            };
+        };
+    };
+    LightProfilesController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LightProfilesCatalogueResponse"];
                 };
             };
         };
@@ -22970,6 +23248,57 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VendorLightIesController_uploadIes_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    licenceTerms: string;
+                    sourceUrl: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductLightSpecResponse"];
+                };
+            };
+        };
+    };
+    VendorLightIesController_deleteIes_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductLightSpecResponse"] | null;
+                };
             };
         };
     };

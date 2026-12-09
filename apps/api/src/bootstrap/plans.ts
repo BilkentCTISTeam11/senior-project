@@ -51,6 +51,8 @@ function userPlanRows(tier: UserTier, sortOrder: number): PlanDefinitionSeed[] {
     aiAllowance: spec.monthlyCredits,
     chatEnabled: true,
     chatMonthlyCredits: spec.monthlyCredits * 10,
+    bakeMaxResolution: paid ? 2048 : 1024,
+    bakeMaxPerDesign: paid ? 5 : 2,
     isDefault: !paid,
   } satisfies Partial<PlanDefinitionSeed>;
   if (!paid)

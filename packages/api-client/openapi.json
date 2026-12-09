@@ -7066,6 +7066,17 @@
             ],
             "type": "string"
           },
+          "lightSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductLightSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S7-02 (Işık-2): photometric profile settings of a lighting OBJECT product; null clears non-IES fields."
+          },
           "materials": {
             "example": [
               "kadife",
@@ -8411,6 +8422,10 @@
             "description": "CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED).",
             "type": "boolean"
           },
+          "lightProfiles": {
+            "description": "S7-02 (Işık-2): per-fixture light profile selection (light-profiles-v1) is enabled in this environment (LIGHT_PROFILES_ENABLED).",
+            "type": "boolean"
+          },
           "materialColor": {
             "description": "LV-8 free colours (material-color-v1) are enabled in this environment (MATERIAL_COLOR_ENABLED).",
             "type": "boolean"
@@ -8450,7 +8465,8 @@
           "designWallOpenings",
           "wallThickness",
           "wallTreatments",
-          "savedCameras"
+          "savedCameras",
+          "lightProfiles"
         ],
         "type": "object"
       },
@@ -11811,6 +11827,99 @@
         },
         "required": [
           "note"
+        ],
+        "type": "object"
+      },
+      "LightProfileNameResponse": {
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "tr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tr",
+          "en"
+        ],
+        "type": "object"
+      },
+      "LightProfileResponse": {
+        "properties": {
+          "cct": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "iesUrl": {
+            "type": "string"
+          },
+          "licence": {
+            "type": "string"
+          },
+          "lumens": {
+            "type": "number"
+          },
+          "name": {
+            "$ref": "#/components/schemas/LightProfileNameResponse"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "symmetric": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "iesUrl",
+          "sha256",
+          "symmetric",
+          "lumens",
+          "cct",
+          "licence",
+          "sourceUrl"
+        ],
+        "type": "object"
+      },
+      "LightProfilesCatalogueResponse": {
+        "properties": {
+          "licence": {
+            "type": "string"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/LightProfileResponse"
+            },
+            "type": "array"
+          },
+          "types": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "licence",
+          "profiles",
+          "types"
         ],
         "type": "object"
       },
@@ -15568,6 +15677,17 @@
             ],
             "type": "string"
           },
+          "lightSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductLightSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S7-02 (Işık-2): light profile and optional manufacturer IES; non-null only when fixtureType != NONE and a spec is set."
+          },
           "modular": {
             "anyOf": [
               {
@@ -15684,6 +15804,7 @@
           "surface",
           "opening",
           "curtain",
+          "lightSpec",
           "paramSpec",
           "id",
           "slug",
@@ -16060,6 +16181,37 @@
         ],
         "type": "object"
       },
+      "ProductCustomIesResponse": {
+        "properties": {
+          "filename": {
+            "type": "string"
+          },
+          "licenceTerms": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sourceUrl": {
+            "type": "string"
+          },
+          "uploadedAt": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "filename",
+          "sha256",
+          "sourceUrl",
+          "licenceTerms",
+          "uploadedAt"
+        ],
+        "type": "object"
+      },
       "ProductDecisionDto": {
         "properties": {
           "note": {
@@ -16413,6 +16565,17 @@
             ],
             "type": "string"
           },
+          "lightSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductLightSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S7-02 (Işık-2): light profile and optional manufacturer IES; non-null only when fixtureType != NONE and a spec is set."
+          },
           "materials": {
             "items": {
               "type": "string"
@@ -16531,6 +16694,7 @@
           "surface",
           "opening",
           "curtain",
+          "lightSpec",
           "paramSpec",
           "id",
           "slug",
@@ -16757,6 +16921,85 @@
           "url",
           "width",
           "height"
+        ],
+        "type": "object"
+      },
+      "ProductLightSpecDto": {
+        "properties": {
+          "cct": {
+            "maximum": 6500,
+            "minimum": 2000,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "lightType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lumens": {
+            "maximum": 100000,
+            "minimum": 10,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "profileId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ProductLightSpecResponse": {
+        "properties": {
+          "cct": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "customIes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductCustomIesResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lightType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lumens": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "profileId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "lightType",
+          "profileId",
+          "lumens",
+          "cct",
+          "customIes"
         ],
         "type": "object"
       },
@@ -19447,6 +19690,14 @@
           "aiEnabled": {
             "type": "boolean"
           },
+          "bakeMaxPerDesign": {
+            "description": "S7-03: max stored bakes per design",
+            "type": "number"
+          },
+          "bakeMaxResolution": {
+            "description": "S7-03: max baked lightmap atlas resolution (px)",
+            "type": "number"
+          },
           "captureEnabled": {
             "type": "boolean"
           },
@@ -19512,6 +19763,8 @@
           "credits",
           "modes",
           "variantsEnabled",
+          "bakeMaxResolution",
+          "bakeMaxPerDesign",
           "refundQuote"
         ],
         "type": "object"
@@ -21207,6 +21460,17 @@
             ],
             "type": "string"
           },
+          "lightSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductLightSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S7-02 (Işık-2): photometric profile settings of a lighting OBJECT product; null clears non-IES fields."
+          },
           "materials": {
             "example": [
               "kadife",
@@ -22339,6 +22603,14 @@
           "aiEnabled": {
             "type": "boolean"
           },
+          "bakeMaxPerDesign": {
+            "description": "S7-03: max stored bakes per design",
+            "type": "number"
+          },
+          "bakeMaxResolution": {
+            "description": "S7-03: max baked lightmap atlas resolution (px)",
+            "type": "number"
+          },
           "captureEnabled": {
             "type": "boolean"
           },
@@ -22392,7 +22664,9 @@
           "aiEnabled",
           "credits",
           "modes",
-          "variantsEnabled"
+          "variantsEnabled",
+          "bakeMaxResolution",
+          "bakeMaxPerDesign"
         ],
         "type": "object"
       },
@@ -27122,6 +27396,110 @@
           }
         ],
         "summary": "CV2-05v-3c: edit the label, swatch colour, axis, order or default of a product family member (audited, admin only). The product name is not changed.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/{id}/light-ies": {
+      "delete": {
+        "operationId": "AdminProductsController_deleteLightIes_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProductLightSpecResponse"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-02 (Işık-2): Remove the custom manufacturer IES file from a lighting product (audited, admin only).",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminProductsController_uploadLightIes_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "licenceTerms": {
+                    "type": "string"
+                  },
+                  "sourceUrl": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file",
+                  "sourceUrl",
+                  "licenceTerms"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductLightSpecResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-02 (Işık-2): Upload a manufacturer IES file on a lighting product (audited, admin only).",
         "tags": [
           "admin"
         ]
@@ -32794,6 +33172,99 @@
         ]
       }
     },
+    "/api/v1/designs/{id}/bakes": {
+      "get": {
+        "operationId": "DesignBakesController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-03 (Işık-3): List stored client-baked lightmaps for a design and plan limits",
+        "tags": [
+          "designs"
+        ]
+      },
+      "post": {
+        "operationId": "DesignBakesController_upload_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-03 (Işık-3): Upload client-baked day/night WebP lightmaps (zero credits, plan-bounded)",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/bakes/{bakeId}": {
+      "delete": {
+        "operationId": "DesignBakesController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "bakeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-03 (Işık-3): Delete a stored lightmap bake and its S3/R2 assets",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
     "/api/v1/designs/{id}/check": {
       "post": {
         "operationId": "DesignsController_check_v1",
@@ -35572,6 +36043,28 @@
         "summary": "\"Raporla\": report the conversation or one message to the Renoda team (FR-MSG-06, both parties)",
         "tags": [
           "messaging"
+        ]
+      }
+    },
+    "/api/v1/light-profiles": {
+      "get": {
+        "operationId": "LightProfilesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LightProfilesCatalogueResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "S7-02 (Işık-2): Built-in IES light profiles and allowed profiles per LightProfileType",
+        "tags": [
+          "catalog"
         ]
       }
     },
@@ -39620,6 +40113,110 @@
           }
         ],
         "summary": "Remove a photograph",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{id}/light-ies": {
+      "delete": {
+        "operationId": "VendorLightIesController_deleteIes_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProductLightSpecResponse"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-02 (Işık-2): Remove the custom manufacturer IES file from a lighting product",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorLightIesController_uploadIes_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "licenceTerms": {
+                    "type": "string"
+                  },
+                  "sourceUrl": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file",
+                  "sourceUrl",
+                  "licenceTerms"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductLightSpecResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-02 (Işık-2): Upload a manufacturer IES photometric file with source URL and licence terms",
         "tags": [
           "vendor"
         ]

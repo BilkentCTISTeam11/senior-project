@@ -13,7 +13,7 @@ import {
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
-import { renderCapabilities } from '../lightOptics';
+import { productLightSpecData, renderCapabilities } from '../lightOptics';
 
 /**
  * The fixture-relevant facts of every product, the input `resolveFixtureLights` / `litFixtureIds` read. CV2-16e0b: derived
@@ -33,6 +33,9 @@ export function fixtureDimsOf(products: Record<string, EditorProduct>): Map<stri
           depth: dims.depth,
           height: dims.height,
           anchorType: product.anchorType,
+          ...(product.categorySlug ? { categorySlug: product.categorySlug } : {}),
+          ...(product.asset?.recessShape ? { recessShape: product.asset.recessShape } : {}),
+          ...(product.lightSpec ? { lightSpec: productLightSpecData(product.lightSpec) } : {}),
           ...(dims.paramAxes ? { paramAxes: dims.paramAxes, kit: dims.kit ?? null, paramMeta: dims.paramMeta } : {}),
         },
       ];

@@ -83,6 +83,8 @@ export function surfaceUpdateData(
     opening,
     // CV2-21 21a0: the curtain type is validated and written by the controller (it needs the category slug); only kept out of `fields`.
     curtain: _curtain,
+    // S7-02 (Işık-2): lightSpec is validated and written by the controller; only kept out of `fields`.
+    lightSpec: _lightSpec,
     paramSpec,
     variants: _variants,
     bundleMembers: _members,
@@ -91,6 +93,7 @@ export function surfaceUpdateData(
     ...fields
   } = dto;
   void _curtain;
+  void _lightSpec;
   void _variants;
   void _members;
   void _bundle;

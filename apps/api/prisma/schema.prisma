@@ -432,6 +432,9 @@ model PlanDefinition {
   chatMonthlyCredits Int @default(0) @map("chat_monthly_credits")
   chatDailyMessages Int @default(0) @map("chat_daily_messages")
   variantsEnabled Boolean      @default(true) @map("variants_enabled")
+  /// S7-03 (Işık-3): max client-baked lightmap atlas resolution (px) and stored bakes per design.
+  bakeMaxResolution Int        @default(1024) @map("bake_max_resolution")
+  bakeMaxPerDesign  Int        @default(2) @map("bake_max_per_design")
   /// Tier 1 model requests a vendor may open per plan (V31); null = unlimited.
   modelQuota      Int?         @map("model_quota")
   /// Visual searches that may hit a vendor's products per month (V27); null = unlimited.
@@ -1094,6 +1097,63 @@ model ProductCurtainSpec {
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@map("product_curtain_specs")
 }
+
+/// S7-02 (Işık-2): Built-in photometric light profile (IES LM-63-2002 file stored in S3/R2, CC0-1.0).
+model LightProfile {
+  id        String   @id
+  nameTr    String   @map("name_tr")
+  nameEn    String   @map("name_en")
+  iesKey    String   @map("ies_key")
+  iesUrl    String   @map("ies_url")
+  sha256    String
+  symmetric Boolean  @default(true)
+  lumens    Int
+  cct       Int
+  licence   String
+  sourceUrl String?  @map("source_url")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  typeMappings LightTypeProfile[]
+  productSpecs ProductLightSpec[]
+
+  @@map("light_profiles")
+}
+
+/// S7-02 (Işık-2): Allowed light profiles per LightProfileType (sortOrder = 0 is the type's default).
+model LightTypeProfile {
+  lightType String       @map("light_type")
+  profileId String       @map("profile_id")
+  sortOrder Int          @default(0) @map("sort_order")
+  profile   LightProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@id([lightType, profileId])
+  @@index([lightType, sortOrder])
+  @@map("light_type_profiles")
+}
+
+/// S7-02 (Işık-2): 1:1 photometric spec of a lighting OBJECT product (fixtureType != NONE).
+/// Holds an optional LightProfileType subtype, a default built-in LightProfile, optional lumens/CCT overrides,
+/// and/or a vendor/admin-uploaded manufacturer IES file with mandatory source URL and licence terms.
+model ProductLightSpec {
+  productId             String        @id @map("product_id")
+  lightType             String?       @map("light_type")
+  profileId             String?       @map("profile_id")
+  lumens                Int?
+  cct                   Int?
+  customIesKey          String?       @map("custom_ies_key")
+  customIesUrl          String?       @map("custom_ies_url")
+  customIesFilename     String?       @map("custom_ies_filename")
+  customIesSha256       String?       @map("custom_ies_sha256")
+  customIesSourceUrl    String?       @map("custom_ies_source_url")
+  customIesLicenceTerms String?       @map("custom_ies_licence_terms")
+  customIesUploadedAt   DateTime?     @map("custom_ies_uploaded_at")
+  product               Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  profile               LightProfile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
+
+  @@map("product_light_specs")
+}
 /// CV2-16e0b: how a stretchable OBJECT is billed (spec 4.1). M2 needs two axes and is rejected by the API until then.
 enum ParamPriceUnit {
   PIECE
@@ -1194,6 +1254,8 @@ model Product {
   paramSpec ProductParamSpec?
   /// CV2-21: the curtain type of a `perde` OBJECT (absent row = unknown; exposed only while the leaf is `perde`).
   curtain ProductCurtainSpec?
+  /// S7-02 (Işık-2): photometric profile & optional manufacturer IES of a lighting OBJECT (exposed only when fixtureType != NONE).
+  lightSpec ProductLightSpec?
 
   vendor          VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   category        Category           @relation(fields: [categoryId], references: [id])
@@ -2200,11 +2262,39 @@ model Design {
   shares DesignShare[]
   copyInvites DesignCopyInvite[]
   matchState RoomMatchDesignState?
+  bakes    DesignBake[]
 
   @@index([userId])
   @@index([roomId])
   @@index([homeId])
   @@map("designs")
+}
+
+/// S7-03 (Işık-3): Client WebGPU baked day/night lightmaps for a Design, bounded per design by plan.
+model DesignBake {
+  id             String   @id @default(uuid(7))
+  designId       String   @map("design_id")
+  designVersion  Int      @map("design_version")
+  sceneSignature String   @map("scene_signature")
+  resolution     Int
+  itemResolution Int      @map("item_resolution")
+  manifest       Json
+  dayShellKey    String   @map("day_shell_key")
+  dayShellUrl    String   @map("day_shell_url")
+  dayItemsKey    String?  @map("day_items_key")
+  dayItemsUrl    String?  @map("day_items_url")
+  nightShellKey  String   @map("night_shell_key")
+  nightShellUrl  String   @map("night_shell_url")
+  nightItemsKey  String?  @map("night_items_key")
+  nightItemsUrl  String?  @map("night_items_url")
+  totalBytes     Int      @map("total_bytes")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  design Design @relation(fields: [designId], references: [id], onDelete: Cascade)
+
+  @@unique([designId, sceneSignature])
+  @@index([designId, createdAt])
+  @@map("design_bakes")
 }
 
 // ───────────────────────────── Homes (P3-0) ─────────────────────────────

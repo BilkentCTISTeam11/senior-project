@@ -11,6 +11,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
@@ -86,6 +87,7 @@ import {
 import { placeable, toTemplateRef } from '../config-lines/template-visibility';
 import { EntitlementsService, type PlacementHeadroom, placementRefusal } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
+import { DesignBakesService } from './design-bakes.service';
 import { type Design, InteractionType, Prisma, UserFeature } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ModularCatalogProvider } from './modular-catalog.provider';
@@ -176,6 +178,8 @@ export const SCENE_FEATURE_CHECKS = {
   'wall-treatments-v1': 'assertWallTreatments',
   // S1-01: saved camera poses (a new id or a changed entry needs SAVED_CAMERAS_ENABLED; deletion and reordering never do).
   'saved-cameras-v1': 'assertSavedCameras',
+  // S7-02: light profile selection (a new or changed profileId needs LIGHT_PROFILES_ENABLED; removal never does).
+  'light-profiles-v1': 'assertLightProfiles',
 } as const satisfies Record<SceneCapability, string>;
 
 export interface CatalogSnapshot {
@@ -287,7 +291,7 @@ export interface DesignModularCatalogue {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; customStorage: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; designWallOpenings: boolean; wallThickness: boolean; wallTreatments: boolean; savedCameras: boolean };
+  features: { customFurniture: boolean; customStorage: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; designWallOpenings: boolean; wallThickness: boolean; wallTreatments: boolean; savedCameras: boolean; lightProfiles: boolean };
   /**
    * LV-8g spec §4.1: whether the room's ceiling is open to the sky, recomputed on EVERY read (a level added later changes it). Only a hint so the
    * editor can grey the skylight tool out early; the server stays the authority. Present only while `DESIGN_OPENINGS_ENABLED` is on or the
@@ -314,6 +318,7 @@ export class DesignsService {
     private readonly config: AppConfigService,
     private readonly modularCatalogs: ModularCatalogProvider,
     private readonly homes: HomesService,
+    @Optional() private readonly bakes?: DesignBakesService,
   ) {}
 
   async listMine(userId: string, roomId?: string): Promise<DesignView[]> {
@@ -364,6 +369,7 @@ export class DesignsService {
       wallThickness: this.config.get('WALL_THICKNESS_ENABLED'),
       wallTreatments: this.config.get('WALL_TREATMENTS_ENABLED'),
       savedCameras: this.config.get('SAVED_CAMERAS_ENABLED'),
+      lightProfiles: this.config.get('LIGHT_PROFILES_ENABLED'),
     };
   }
 
@@ -816,6 +822,7 @@ export class DesignsService {
   async remove(userId: string, id: string): Promise<void> {
     await this.owned(userId, id);
     await this.prisma.design.update({ where: { id }, data: { deletedAt: new Date() } });
+    await this.bakes?.purgeForDesignIds([id]);
   }
 
   /**
@@ -1350,6 +1357,26 @@ export class DesignsService {
         message: 'Saved cameras are not available yet.',
         details: { feature: 'saved-cameras-v1', flag: 'SAVED_CAMERAS_ENABLED' },
       });
+  }
+
+  /**
+   * S7-02 (Işık-2): a new or changed `FixtureLight.profileId` needs `LIGHT_PROFILES_ENABLED` (422 `FEATURE_DISABLED`).
+   * Unchanged stored profiles and removals are always accepted.
+   */
+  private assertLightProfiles(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('LIGHT_PROFILES_ENABLED')) return;
+    const was = new Map((stored.lighting.fixtures ?? []).map((f) => [f.itemId, f.profileId] as const));
+    if (
+      (scene.lighting.fixtures ?? []).some(
+        (f) => f.profileId !== undefined && was.get(f.itemId) !== f.profileId,
+      )
+    ) {
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Light profiles are not available yet.',
+        details: { feature: 'light-profiles-v1', flag: 'LIGHT_PROFILES_ENABLED' },
+      });
+    }
   }
 
   /** CV3-09: the scene's products whose template has a storage module type (one indexed lookup over the distinct product ids). */

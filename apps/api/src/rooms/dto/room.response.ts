@@ -136,6 +136,8 @@ export class DesignFeaturesResponse {
   wallTreatments!: boolean;
   @ApiProperty({ description: 'S1-01: saving new or changed camera poses (saved-cameras-v1) is enabled in this environment (SAVED_CAMERAS_ENABLED); off, stored cameras can still be restored, kept and deleted.' })
   savedCameras!: boolean;
+  @ApiProperty({ description: 'S7-02 (Işık-2): per-fixture light profile selection (light-profiles-v1) is enabled in this environment (LIGHT_PROFILES_ENABLED).' })
+  lightProfiles!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {

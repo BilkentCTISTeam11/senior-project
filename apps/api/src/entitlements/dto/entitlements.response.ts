@@ -53,6 +53,8 @@ export class UserEntitlementsResponse implements PublicUserEntitlements {
   @ApiProperty({ type: CreditBalanceResponse }) credits!: CreditBalanceResponse;
   @ApiProperty({ type: [String], enum: AI_MODES, isArray: true, description: 'AI modes the user may choose explicitly' }) modes!: string[];
   @ApiProperty({ type: Boolean }) variantsEnabled!: boolean;
+  @ApiProperty({ type: Number, description: 'S7-03: max baked lightmap atlas resolution (px)' }) bakeMaxResolution!: number;
+  @ApiProperty({ type: Number, description: 'S7-03: max stored bakes per design' }) bakeMaxPerDesign!: number;
 }
 
 export class SwitchPlanResponse extends UserEntitlementsResponse {

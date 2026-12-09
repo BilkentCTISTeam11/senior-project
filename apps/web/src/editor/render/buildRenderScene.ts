@@ -1,5 +1,6 @@
 import {
   type Camera,
+  Color,
   Matrix3,
   type MeshPhysicalMaterial,
   type MeshStandardMaterial,
@@ -8,18 +9,86 @@ import {
   type Object3D,
   PerspectiveCamera,
   Scene,
+  type Texture,
   Vector3,
 } from 'three';
 import { kelvinToLinearRgb, type RenderLight, type RenderLighting } from '@keyif/scene-engine';
 import { BUILT_IN_LED_KELVIN } from '@keyif/scene-schema';
 import { boxOfPoints, insidePolygon, worldCornerPoints } from './renderBounds';
 import { applyEnvironment, type CurtainBody, daylightLights, fixtureLights, newRigReport, type RigReport } from './renderLightRig';
+import { type ParsedIesProfile } from './iesTexture';
 import { type MaterialContext, type RenderUnsupported, toRenderMaterial, toTranslucentShade, withGlow } from './renderMaterials';
 import { sceneIlluminant } from './renderIlluminant';
 import { renderSceneLint, type RenderLintViolation } from './renderSceneLint';
 import { isGlassName } from '../three/glassMaterial';
 import { capturedIdOf, placedItemIdOf, renderReasonOf, renderTagOf } from './renderTags';
 import type { RenderWebFacts } from '@keyif/scene-engine';
+
+/**
+ * S7-03 (B1): Estimates the mean linear RGB colour of an opaque albedo `Texture` so flattening
+ * `material.map = null` during lightmap baking preserves realistic diffuse bounce reflectance.
+ */
+function meanLinearColorOfMap(map: Texture): Color | null {
+  const img = map.image as
+    | { data?: ArrayLike<number>; width?: number; height?: number }
+    | HTMLImageElement
+    | HTMLCanvasElement
+    | ImageBitmap
+    | undefined;
+  if (!img) return null;
+
+  if ('data' in img && img.data && img.data.length >= 4) {
+    const data = img.data;
+    const isFloat = data instanceof Float32Array;
+    const pixelCount = Math.floor(data.length / 4);
+    const step = Math.max(1, Math.floor(pixelCount / 256));
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let n = 0;
+    const tmp = new Color();
+    for (let i = 0; i < pixelCount; i += step) {
+      const idx = i * 4;
+      const sr = isFloat ? data[idx]! : data[idx]! / 255;
+      const sg = isFloat ? data[idx + 1]! : data[idx + 1]! / 255;
+      const sb = isFloat ? data[idx + 2]! : data[idx + 2]! / 255;
+      tmp.setRGB(sr, sg, sb);
+      if (map.colorSpace === 'srgb') tmp.convertSRGBToLinear();
+      r += tmp.r;
+      g += tmp.g;
+      b += tmp.b;
+      n++;
+    }
+    return n > 0 ? new Color(r / n, g / n, b / n) : null;
+  }
+
+  if (typeof document !== 'undefined') {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 16;
+      canvas.height = 16;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(img as CanvasImageSource, 0, 0, 16, 16);
+      const px = ctx.getImageData(0, 0, 16, 16).data;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      const tmp = new Color();
+      const count = 16 * 16;
+      for (let i = 0; i < count; i++) {
+        tmp.setRGB(px[i * 4]! / 255, px[i * 4 + 1]! / 255, px[i * 4 + 2]! / 255).convertSRGBToLinear();
+        r += tmp.r;
+        g += tmp.g;
+        b += tmp.b;
+      }
+      return new Color(r / count, g / count, b / count);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 
 /**
  * LV-8i-1b: the render hand-over. A pure three.js function (no React, no renderer, no tracer): clone-and-normalise the live scene into a
@@ -58,6 +127,10 @@ export interface BuildRenderSceneOptions {
   lighting: RenderLighting;
   /** The facts passed to `renderLighting`; only the curtain item ids are read here. */
   webFacts?: RenderWebFacts;
+  /** S7-03 (B-4): view-independent lightmap bake mode skips camera-mode/perspective refusals and flattens opaque receivers to matte diffuse. */
+  bakeMode?: boolean;
+  /** S7-03 (B-2): resolved 2D IES photometric textures keyed by `RenderLight.id`. */
+  iesByLightId?: ReadonlyMap<string, ParsedIesProfile>;
 }
 
 export interface RenderSceneReport {
@@ -122,16 +195,18 @@ function cloneNode(source: Object3D): Object3D {
 type Flags = Record<string, unknown>;
 
 export function buildRenderScene(live: Object3D, options: BuildRenderSceneOptions): BuildRenderSceneResult {
-  const { camera: liveCamera, cameraMode, lighting } = options;
-  if (cameraMode !== undefined && REFUSED_MODES.has(cameraMode))
-    return { ok: false, reason: 'CAMERA_MODE', message: `Render is offered from the room camera only, not ${cameraMode}` };
-  if (!(liveCamera as PerspectiveCamera).isPerspectiveCamera)
-    return { ok: false, reason: 'NOT_PERSPECTIVE', message: 'Render needs a perspective camera' };
-  // LV-8i: world pose (a camera inside a moved rig keeps its parents' transforms).
-  liveCamera.updateWorldMatrix(true, false);
-  const eye = new Vector3().setFromMatrixPosition(liveCamera.matrixWorld);
-  if (!insidePolygon(eye.x, eye.z, options.room.floorPolygon) || eye.y <= 0 || eye.y >= options.room.ceilingHeight)
-    return { ok: false, reason: 'CAMERA_OUTSIDE', message: 'The camera is outside the room (footprint, floor or ceiling)' };
+  const { camera: liveCamera, cameraMode, lighting, bakeMode = false } = options;
+  if (!bakeMode) {
+    if (cameraMode !== undefined && REFUSED_MODES.has(cameraMode))
+      return { ok: false, reason: 'CAMERA_MODE', message: `Render is offered from the room camera only, not ${cameraMode}` };
+    if (!(liveCamera as PerspectiveCamera).isPerspectiveCamera)
+      return { ok: false, reason: 'NOT_PERSPECTIVE', message: 'Render needs a perspective camera' };
+    // LV-8i: world pose (a camera inside a moved rig keeps its parents' transforms).
+    liveCamera.updateWorldMatrix(true, false);
+    const eye = new Vector3().setFromMatrixPosition(liveCamera.matrixWorld);
+    if (!insidePolygon(eye.x, eye.z, options.room.floorPolygon) || eye.y <= 0 || eye.y >= options.room.ceilingHeight)
+      return { ok: false, reason: 'CAMERA_OUTSIDE', message: 'The camera is outside the room (footprint, floor or ceiling)' };
+  }
 
   const excluded: Record<string, number> = {};
   const skip = (reason: string): null => {
@@ -156,6 +231,31 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
     const hit = perMaterial.get(key);
     if (hit) return hit;
     const made = toRenderMaterial(source, { ...ctx, unsupported, stats });
+    if (bakeMode) {
+      // S7-03 (B1/B-2): opaque matte diffuse receivers for lightmap baking:
+      // flatten material.map into its mean linear albedo and drop specular/detail maps unconditionally.
+      const std = made as MeshStandardMaterial & MeshPhysicalMaterial;
+      const isTransmissive = typeof std.transmission === 'number' && std.transmission > 0.05;
+      const hasNonBlackEmissive = Boolean(
+        std.emissive && (std.emissive.r + std.emissive.g + std.emissive.b > 0.01 || std.emissiveMap),
+      );
+      const isEmissive = hasNonBlackEmissive && std.emissiveIntensity !== undefined && std.emissiveIntensity > 0.01;
+      if (!isTransmissive && !isEmissive) {
+        std.roughness = 1;
+        std.metalness = 0;
+        if (std.map) {
+          const mean = meanLinearColorOfMap(std.map);
+          if (mean && std.color) std.color.multiply(mean);
+          std.map = null;
+        }
+        std.roughnessMap = null;
+        std.metalnessMap = null;
+        std.bumpMap = null;
+        std.normalMap = null;
+        std.aoMap = null;
+        std.needsUpdate = true;
+      }
+    }
     perMaterial.set(key, made);
     created.add(made);
     return made;
@@ -267,16 +367,20 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
     .map(([, group]) => boxOfPoints(worldCornerPoints(group)))
     .filter((box) => !box.isEmpty());
   const rig = newRigReport();
-  const lights = [...fixtureLights(lighting, rig), ...daylightLights(lighting.daylight, curtainBodies, blockers, rig)];
+  const lights = [...fixtureLights(lighting, rig, options.iesByLightId), ...daylightLights(lighting.daylight, curtainBodies, blockers, rig)];
   const env = applyEnvironment(scene, lighting.daylight);
   for (const light of lights) scene.add(light);
   scene.updateMatrixWorld(true);
 
   const camera = new PerspectiveCamera();
-  camera.copy(liveCamera as PerspectiveCamera, false);
-  // LV-8i: the render camera is a root object: its pose is the live camera's WORLD pose.
-  liveCamera.matrixWorld.decompose(camera.position, camera.quaternion, camera.scale);
-  camera.aspect = options.aspect ?? (liveCamera as PerspectiveCamera).aspect;
+  if ((liveCamera as PerspectiveCamera | undefined)?.isPerspectiveCamera) {
+    camera.copy(liveCamera as PerspectiveCamera, false);
+    // LV-8i: the render camera is a root object: its pose is the live camera's WORLD pose.
+    liveCamera.matrixWorld.decompose(camera.position, camera.quaternion, camera.scale);
+    camera.aspect = options.aspect ?? (liveCamera as PerspectiveCamera).aspect;
+  } else if (options.aspect) {
+    camera.aspect = options.aspect;
+  }
   camera.layers.set(0);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld(true);

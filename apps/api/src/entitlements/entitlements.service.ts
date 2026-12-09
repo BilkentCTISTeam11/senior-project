@@ -69,6 +69,9 @@ export interface UserEntitlements {
   /** AI-12 F5: the user's UTC-month AI spend ceiling in US cents (plan column, admin-editable). */
   aiMonthlyCostCapCents: number;
   variantsEnabled: boolean;
+  /** S7-03 (Işık-3): max lightmap atlas resolution (px) and stored bakes per design. */
+  bakeMaxResolution: number;
+  bakeMaxPerDesign: number;
 }
 
 /**
@@ -204,6 +207,8 @@ export class EntitlementsService {
       aiDailyAttempts: plan.aiDailyAttempts,
       aiMonthlyCostCapCents: plan.aiMonthlyCostCapCents,
       variantsEnabled: plan.variantsEnabled,
+      bakeMaxResolution: plan.bakeMaxResolution ?? 1024,
+      bakeMaxPerDesign: plan.bakeMaxPerDesign ?? 2,
     };
   }
 

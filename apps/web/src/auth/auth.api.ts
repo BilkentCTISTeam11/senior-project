@@ -26,6 +26,8 @@ export interface UserEntitlements {
   /** S6: AI modes the user may choose explicitly. */
   modes: string[];
   variantsEnabled: boolean;
+  bakeMaxResolution?: number;
+  bakeMaxPerDesign?: number;
 }
 
 export interface CreditBalance {
@@ -64,6 +66,8 @@ export interface PlanDefinition {
   placementTotalQuota: number | null;
   captureEnabled: boolean;
   modes: string[];
+  bakeMaxResolution?: number;
+  bakeMaxPerDesign?: number;
   isDefault: boolean;
   sortOrder: number;
 }

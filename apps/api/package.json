@@ -20,6 +20,7 @@
     "prisma:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
     "seed": "tsx prisma/seed.ts",
+    "seed:light-profiles": "tsx prisma/scripts/seedLightProfiles.ts",
     "count-wall-overlap": "tsx prisma/scripts/countWallOverlapDesigns.ts",
     "seed:bootstrap": "tsx prisma/seed-bootstrap.ts",
     "seed:panel-demo": "tsx prisma/dev/seed-panel-demo-vendor.ts",

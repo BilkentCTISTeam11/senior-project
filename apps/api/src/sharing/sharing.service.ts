@@ -328,6 +328,12 @@ export class SharingService {
         uses: async () => false,
         message: 'This design uses saved cameras, which are not available yet.',
       },
+      // S7-02 (Işık-2): light profile selection.
+      'light-profiles-v1': {
+        flag: this.config.get('LIGHT_PROFILES_ENABLED'),
+        uses: async () => needs.has('light-profiles-v1'),
+        message: 'This design uses light profiles, which are not available yet.',
+      },
     };
     for (const feature of SCENE_CAPABILITIES) {
       const { flag, uses, message } = refusals[feature];

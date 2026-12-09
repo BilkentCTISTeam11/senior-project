@@ -45,7 +45,8 @@ import { CurtainLayerControls } from './CurtainLayerControls';
 import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
 import { cctLabelKey } from '../lightOptics';
-import { RowCaption, SpotLightControls } from './SpotLightControls';
+import { FixtureProfileControls, RowCaption } from './SpotLightControls';
+import { BakeSection } from '../bake/BakeSection';
 import { BuiltInLedControls, CapturedLightsControls, DefaultSpotsControls, LowLightBanner } from '../defaultSpotsUi';
 import { SHOW_BUILTIN_FINISHES } from '../builtinFinishes';
 import { hasFittableCandidate, OpeningProductPicker, useOpeningCandidates } from './OpeningProductPicker';
@@ -1600,21 +1601,18 @@ function LightingTab() {
                     className="mt-2 min-h-11 w-full accent-amber-500"
                   />
                 </label>
-                {product.fixtureType === 'SPOT' && lightSpecOf(fixture.productId) && (
-                  // S1-03b (L3): beam and optics change the render and the light bake, not the live view (a lamp only glows there).
-                  <p data-testid="render-only-note" className="mt-3 text-xs text-ink-500">
-                    {t('editor.renderOnlyNote')}
-                  </p>
-                )}
-                {product.fixtureType === 'SPOT' && (
-                  <SpotLightControls
-                    item={fixture}
-                    light={light}
-                    name={product.name}
-                    room={room}
-                    onChange={(patch) => setFixtureLight(fixture.id, patch)}
-                  />
-                )}
+                {/* S1-03b (L3) + S7-02 (Işık-2): light profiles change the render and light bake, not the live view. */}
+                <p data-testid="render-only-note" className="mt-3 text-xs text-ink-500">
+                  {t('editor.renderOnlyNote')}
+                </p>
+                <FixtureProfileControls
+                  item={fixture}
+                  product={product}
+                  light={light}
+                  name={product.name}
+                  room={room}
+                  onChange={(patch) => setFixtureLight(fixture.id, patch)}
+                />
                 <RowCaption id={`cct-${fixture.id}`} name={product.name} text={t('editor.colorTemperature')} />
                 <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-labelledby={`cct-${fixture.id}`}>
                   {[
@@ -1627,6 +1625,7 @@ function LightingTab() {
                         }))
                       : [
                           { label: t('editor.warm'), value: 2700 },
+                          { label: t('editor.cct3000'), value: 3000 },
                           { label: t('editor.neutral'), value: 4000 },
                           { label: t('editor.cool'), value: 5500 },
                         ]),
@@ -1652,6 +1651,8 @@ function LightingTab() {
           })}
         </div>
       )}
+      {/* S7-03 (Işık-3): client WebGPU lightmap bake (desktop) or phone sync notice. */}
+      <BakeSection />
       {/* S1-03b (owner): no "priority shadow source" picker: no lamp is a light in the live view; the stored `lighting.fixtureItemId`
           is kept as is (schema unchanged) and no longer edited here. */}
       <p className="mt-5 text-xs text-ink-500">{t('editor.lightingNote')}</p>

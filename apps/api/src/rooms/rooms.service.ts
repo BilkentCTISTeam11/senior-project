@@ -71,6 +71,7 @@ import { ObjectCropsService } from '../capture/object-crops.service';
 import { RoomMatchEnqueuer } from '../capture/room-match/room-match-enqueuer';
 import { StorageService } from '../storage/storage.service';
 import { DesignsService } from './designs.service';
+import { DesignBakesService } from './design-bakes.service';
 import { recountRoomPlacements } from './placement-count';
 import { resolveDetectionSummary } from './detection-summary';
 import { ConsentStateService } from '../users/consent-state.service';
@@ -193,6 +194,8 @@ export class RoomsService {
     @Optional() private readonly matcher?: RoomMatchEnqueuer,
     /** LV-8k: the `WALL_THICKNESS_ENABLED` flag; absent in positional test constructions, which reads as off. */
     @Optional() private readonly config?: AppConfigService,
+    /** S7-03: purges design bake blobs when a room is deleted. Optional for positional test constructions. */
+    @Optional() private readonly bakes?: DesignBakesService,
   ) {}
 
   async listMine(userId: string): Promise<RoomView[]> {
@@ -1147,6 +1150,10 @@ export class RoomsService {
       if (space) await this.homes.afterRoomDeleted(tx, space, now);
     });
     await this.afterRoomRemoved(userId, id, { purgeObjectData: true });
+    if (this.bakes) {
+      const roomDesigns = await this.prisma.design.findMany({ where: { roomId: id }, select: { id: true } });
+      await this.bakes.purgeForDesignIds(roomDesigns.map((d) => d.id));
+    }
   }
 
   /**

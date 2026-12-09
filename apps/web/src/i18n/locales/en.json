@@ -589,6 +589,39 @@
       "DRAPE": "Drape (fon)",
       "BLACKOUT": "Blackout (karartma)"
     },
+    "lightProfile": {
+      "heading": "Light profile (IES)",
+      "help": "Choose the photometric distribution used in render and light baking. Users can switch only within the allowed profiles for this type.",
+      "subtypeLabel": "Luminaire subtype",
+      "subtypeAuto": "Automatic (from category / recess)",
+      "subtypes": {
+        "spot": "Spot",
+        "track-spot": "Track spot",
+        "downlight": "Recessed downlight",
+        "wall-washer": "Wall washer",
+        "pendant": "Pendant",
+        "ceiling-flush": "Flush ceiling"
+      },
+      "profileLabel": "Default light profile",
+      "profileDefault": "Type default",
+      "lumensLabel": "Luminous flux (lumens)",
+      "cctLabel": "Colour temperature (Kelvin)",
+      "optionalPlaceholder": "Profile default",
+      "customIesTitle": "Manufacturer IES file (optional)",
+      "customIesHelp": "Upload a luminaire's own LM-63 .ies photometric file. Source URL and licence/terms are required.",
+      "saveFirstHint": "Save the product as a draft first to upload an IES file.",
+      "iesFileLabel": "IES file (.ies, max 512 KB)",
+      "sourceUrlLabel": "Source URL (https://...)",
+      "licenceTermsLabel": "Licence / terms",
+      "licenceTermsPlaceholder": "e.g. Manufacturer visualisation permission, CC0",
+      "uploadIes": "Upload IES file",
+      "removeIes": "Remove IES file",
+      "iesUploaded": "Manufacturer IES file uploaded.",
+      "iesRemoved": "Manufacturer IES file removed.",
+      "iesFileRequired": "Please select an .ies file.",
+      "sourceUrlRequired": "Source URL is required.",
+      "licenceTermsRequired": "Licence / terms are required."
+    },
     "validation": {
       "name": "Product name must be 2–140 characters.",
       "description": "Description can be up to 4000 characters.",
@@ -3733,6 +3766,8 @@
     "lowLightAnnounce": "Lighting is too low",
     "defaultSpotsHeldOff": "Default spots are off; switch them on first.",
     "renderOnlyNote": "Used by the render and light baking",
+    "lightProfileCaption": "Light profile",
+    "manufacturerProfile": "Manufacturer profile (IES)",
     "lightState": {
       "on": "on",
       "off": "off"
@@ -3749,6 +3784,31 @@
     "cct3000": "3000 K",
     "cct6500": "Cool 6500 K",
     "lightingNote": "Light changes with the exterior light; lamps only glow here, their real light is computed by the render and light baking. This is not a photometric simulation.",
+    "bake": {
+      "title": "Light baking",
+      "description": "Computes realistic day and night lightmaps. Once baked, they load instantly in walkthroughs and on mobile.",
+      "button": "Bake lighting",
+      "runningButton": "Baking lighting…",
+      "runningTitle": "Baking lighting",
+      "cancel": "Cancel",
+      "cancelled": "Light baking cancelled.",
+      "phoneNote": "Light baking runs on desktop — lighting you bake on desktop appears automatically on your phone.",
+      "noWebGpuNote": "Light baking requires a desktop browser with WebGPU support.",
+      "sceneNotReady": "3D scene is not ready yet. Please try again in a moment.",
+      "nightDarkNotice": "Night lighting was baked dark — no interior lamps were turned on.",
+      "lastBaked": "Latest lightmap ready ({{resolution}} px).",
+      "staleLabel": "Lighting is out of date",
+      "rebakeAction": "Re-bake",
+      "freshBadge": "Up to date",
+      "renderFromBake": "Instant shot from baked light",
+      "renderFromBakeHint": "Instant capture (baked lightmap active)",
+      "phase": {
+        "preparing": "Preparing",
+        "baking-day": "Baking day",
+        "baking-night": "Baking night",
+        "uploading": "Uploading"
+      }
+    },
     "variant": "Option",
     "noVariants": "This product has no vendor-defined options.",
     "sheet": {
@@ -3896,6 +3956,7 @@
     "walkthrough": {
       "enter": "Walk through",
       "exit": "Exit tour",
+      "dayNightLabel": "Day and night lighting switch",
       "hintTitle": "Room walkthrough",
       "hint": "Click to look around · WASD/arrow keys walk · Shift run · Z/C turn · R restart · Esc pause · Q exit · On-screen controls also work",
       "touchHint": "Use the joystick to walk and drag the room to look around · Turn buttons rotate · Use Exit tour to leave",
