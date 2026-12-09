@@ -231,6 +231,21 @@ export function itemParamIssues(scene: Pick<SceneDocument, 'items'>): PlacementI
   return issues;
 }
 
+/** Leg model: the products carry no leg data, so a four-cornered table is assumed to stand on a square leg at each corner. */
+const TABLE_LEG_SIZE = 0.08;
+function tableLegZones(corners: readonly (readonly [number, number])[]): [number, number][][] {
+  if (corners.length !== 4) return [];
+  return corners.map((c, i) => {
+    const next = corners[(i + 1) % 4]!, prev = corners[(i + 3) % 4]!;
+    const unit = (to: readonly [number, number]): [number, number] => {
+      const dx = to[0] - c[0], dz = to[1] - c[1], len = Math.hypot(dx, dz) || 1;
+      return [(dx / len) * TABLE_LEG_SIZE, (dz / len) * TABLE_LEG_SIZE];
+    };
+    const u = unit(next), v = unit(prev);
+    return [[c[0], c[1]], [c[0] + u[0], c[1] + u[1]], [c[0] + u[0] + v[0], c[1] + u[1] + v[1]], [c[0] + v[0], c[1] + v[1]]];
+  });
+}
+
 export function productKind(dims: ProductDims, anchor: AnchorType = dims.anchorType): ProductKind {
   const slug = dims.categorySlug ?? '';
   if (anchor === 'FLOOR' && (RUG_CATEGORIES.has(slug) || dims.height <= RUG_MAX_HEIGHT))
@@ -1455,13 +1470,16 @@ export function validateScene(
       if ((ka === 'table' && kb === 'chair') || (ka === 'chair' && kb === 'table')) {
         const chair = ka === 'chair' ? a : b;
         const table = ka === 'table' ? a : b;
-        if (!pointInPolygon([chair.fp.cx, chair.fp.cz], table.corners)) continue;
+        const seatUnder = pointInPolygon([chair.fp.cx, chair.fp.cz], table.corners);
+        // A tucked chair that still hits a corner leg is just as wrong (z8tj1hyzyf): the seat clears the top, the leg does not.
+        const hitsLeg = !seatUnder && tableLegZones(table.corners).some((leg) => convexPolygonsOverlap(chair.corners, leg));
+        if (!seatUnder && !hitsLeg) continue;
         issues.push({
           code: 'ITEM_OVERLAP',
           severity: 'WARNING',
           itemIds: [chair.id, table.id],
-          message: 'The chair is pushed too far under the table.',
-          details: { kind: 'chair-under-table' },
+          message: seatUnder ? 'The chair is pushed too far under the table.' : 'The chair hits a leg of the table.',
+          details: { kind: seatUnder ? 'chair-under-table' : 'chair-table-leg' },
         });
         continue;
       }

@@ -474,6 +474,19 @@ describe('placement validation (FR-DSN-26)', () => {
     expect(under.ok).toBe(true);
   });
 
+  it('warns when a tucked chair hits a corner leg of the table (z8tj1hyzyf)', () => {
+    // Table x 1.2..2.8, z 1.35..2.25. A chair centred just outside the left edge, level with the corner leg, clears the top but hits the leg.
+    const r = validateScene(
+      room,
+      scene([item('t', 'dtable', 2, 1.8), item('c', 'chair', 1.15, 1.4)]),
+      products,
+      { skipWalkway: true },
+    );
+    const issue = r.issues.find((i) => i.code === 'ITEM_OVERLAP');
+    expect(issue).toMatchObject({ severity: 'WARNING', details: { kind: 'chair-table-leg' } });
+    expect(r.ok).toBe(true);
+  });
+
   it('warns when furniture stands right in front of a door, even when it swings outward', () => {
     const out: RoomDocument = {
       ...room,
