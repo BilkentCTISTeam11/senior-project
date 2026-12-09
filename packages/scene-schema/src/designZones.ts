@@ -5,7 +5,7 @@
 import type { SceneDocument } from './index';
 
 /** The kinds this build knows. Anything else parses as `UnknownDesignZone` and round-trips (ADR §5.5). */
-export const DESIGN_ZONE_KINDS = ['FLOOR_ZONE', 'CEILING_PRESET', 'CEILING_ZONE', 'WALL_ZONE', 'NEW_WALL', 'JOINERY', 'CEILING_OPENING', 'WALL_OPENING'] as const;
+export const DESIGN_ZONE_KINDS = ['FLOOR_ZONE', 'CEILING_PRESET', 'CEILING_ZONE', 'WALL_ZONE', 'NEW_WALL', 'JOINERY', 'CEILING_OPENING', 'WALL_OPENING', 'LIGHT_LINE', 'STAIR_LIGHT'] as const;
 export type DesignZoneKind = (typeof DESIGN_ZONE_KINDS)[number];
 
 /** The container cap, also the only count the schema itself enforces (the others are validator / API checks, below). */
@@ -32,6 +32,10 @@ export const DESIGN_LIMITS = Object.freeze({
   ceilingOpenings: 8,
   /** LV-8f-4: designed frame-only wall openings per design (M9 asks one per wall). */
   wallOpenings: 8,
+  /** CV3-11: built-in light lines of any type per design (counted in the 160 container cap). */
+  lightLines: 24,
+  /** CV3-11: stair lights per design (one per stair connection). */
+  stairLights: 4,
   /** Total vertices over every kind of one design (ADR §2.1). */
   vertices: 1300,
   /**
@@ -109,6 +113,28 @@ export const WALL_TREATMENT_LIMITS = Object.freeze({
   recessShelves: 6,
 });
 
+/** CV3-11 (spec §5): the light line kinds, hosts and the stair light's modes. */
+export const LIGHT_LINE_TYPES = ['COVE', 'SHADOW_GAP', 'SLOT', 'WASHER'] as const;
+export type LightLineType = (typeof LIGHT_LINE_TYPES)[number];
+export const LIGHT_LINE_EDGES = ['CEILING', 'FLOOR'] as const;
+export type LightLineEdge = (typeof LIGHT_LINE_EDGES)[number];
+export const STAIR_LIGHT_MODES = ['NOSING', 'WALL_SPOT'] as const;
+export type StairLightMode = (typeof STAIR_LIGHT_MODES)[number];
+
+/** CV3-11 (spec §4, all **E**stimates until the owner approves): the light lines' numbers in one place. `[min, max, default]` triples in metres like `WALL_TREATMENT_LIMITS`. */
+export const LIGHT_LINE_LIMITS = Object.freeze({
+  /** SLOT width (zod). */
+  slotWidth: Object.freeze([0.03, 0.1, 0.05] as const),
+  /** WASHER distance from the wall face (zod). */
+  washerOffset: Object.freeze([0.2, 0.6, 0.3] as const),
+  /** SLOT / WASHER length, metres (`LIGHT_LINE_LENGTH`, an engine check). */
+  length: Object.freeze([0.3, 6] as const),
+  /** A SLOT / WASHER end keeps this far from the walls (`LIGHT_LINE_AT_WALL`, an engine check). */
+  wallClearance: 0.1,
+  /** Slot segments per design (an engine check; the design-wide cap is `DESIGN_LIMITS.lightLines`). */
+  slotsPerDesign: 12,
+});
+
 /** The colour temperature of every built-in LED strip in v1 (spec §4.2; owner Q4 may add 4000 K or RGB as a field later). */
 export const BUILT_IN_LED_KELVIN = 3000;
 
@@ -128,7 +154,8 @@ export function designZoneVertexCount(zone: Zone): number {
   if (isDesignZoneOfKind(zone, 'FLOOR_ZONE') || isDesignZoneOfKind(zone, 'CEILING_ZONE')) return zone.polygon.length + (zone.holes ?? []).reduce((n, h) => n + h.length, 0);
   if (isDesignZoneOfKind(zone, 'CEILING_PRESET'))
     return zone.areas.reduce((n, a) => n + (a.polygon?.length ?? 4) + (a.holes ?? []).reduce((m, h) => m + h.length, 0), 0);
-  if (isDesignZoneOfKind(zone, 'WALL_ZONE') || isDesignZoneOfKind(zone, 'WALL_OPENING')) return 2;
+  if (isDesignZoneOfKind(zone, 'WALL_ZONE') || isDesignZoneOfKind(zone, 'WALL_OPENING') || isDesignZoneOfKind(zone, 'LIGHT_LINE')) return 2;
+  if (isDesignZoneOfKind(zone, 'STAIR_LIGHT')) return 0; // keyed by a stair connection, no room-frame vertex
   if (isKnownDesignKind(zone.kind)) return 4; // NEW_WALL, JOINERY, CEILING_OPENING: one rectangle
   return 0;
 }
@@ -191,4 +218,13 @@ export const hasWallTreatment = (zone: Zone): boolean => isDesignZoneOfKind(zone
 /** CV3-10 (spec §5): the scene holds `wall-treatments-v1` content: a wall zone with `panel` or `recesses`, or the "Gizli LED" switch set. */
 export function sceneUsesWallTreatments(scene: Partial<Pick<SceneDocument, 'designZones' | 'lighting'>>): boolean {
   return (scene.designZones ?? []).some(hasWallTreatment) || scene.lighting?.builtInLedOn !== undefined;
+}
+
+/** CV3-11: a recess carries a lighting extra (`ledSides`, `ledShelves`, `backGlow`), the content of `light-lines-v1` that lives on a WALL_ZONE. */
+export const hasRecessLightExtra = (zone: Zone): boolean =>
+  isDesignZoneOfKind(zone, 'WALL_ZONE') && (zone.recesses ?? []).some((r) => r.ledSides !== undefined || r.ledShelves !== undefined || r.backGlow !== undefined);
+
+/** CV3-11 (spec §5): the scene holds `light-lines-v1` content: a LIGHT_LINE or STAIR_LIGHT zone, or a recess with an extra (an older client strips them). */
+export function sceneUsesLightLines(scene: Partial<Pick<SceneDocument, 'designZones'>>): boolean {
+  return (scene.designZones ?? []).some((z) => isDesignZoneOfKind(z, 'LIGHT_LINE') || isDesignZoneOfKind(z, 'STAIR_LIGHT') || hasRecessLightExtra(z));
 }

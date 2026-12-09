@@ -23,7 +23,7 @@ import {
 import { CompositionSchema, MODULAR_LIMITS } from './modular';
 import { StorageInteriorSchema } from './storageInterior';
 import { PARAM_MAX_M } from './paramSpec';
-import { DESIGN_ZONES_MAX, DESIGN_ZONE_ID, WALL_LED_EDGES, WALL_PANEL_STYLES, WALL_TREATMENT_LIMITS, isKnownDesignKind } from './designZones';
+import { DESIGN_ZONES_MAX, DESIGN_ZONE_ID, LIGHT_LINE_EDGES, LIGHT_LINE_LIMITS, LIGHT_LINE_TYPES, STAIR_LIGHT_MODES, WALL_LED_EDGES, WALL_PANEL_STYLES, WALL_TREATMENT_LIMITS, isKnownDesignKind } from './designZones';
 
 export * from './configPrimitives';
 export * from './modular';
@@ -1126,6 +1126,12 @@ export const WallRecessSchema = z
     depth: zoneM.min(WALL_TREATMENT_LIMITS.recessDepth[0]).max(WALL_TREATMENT_LIMITS.recessDepth[1]),
     shelves: z.number().int().min(0).max(WALL_TREATMENT_LIMITS.recessShelves).optional(),
     led: z.boolean().optional(),
+    /** CV3-11 (`light-lines-v1`): two vertical strips at the recess sides. */
+    ledSides: z.boolean().optional(),
+    /** CV3-11: a strip under the front edge of every shelf (needs `shelves` > 0: `RECESS_SHELF_LED_NO_SHELVES`, an engine check). */
+    ledShelves: z.boolean().optional(),
+    /** CV3-11: the back face becomes a diffuser panel (exclusive with `backFinish`: `RECESS_BACKGLOW_WITH_FINISH`, an engine check). */
+    backGlow: z.boolean().optional(),
     backFinish: MaterialRefSchema.optional(),
   })
   .loose()
@@ -1259,6 +1265,50 @@ export const WallOpeningSchema = z
   .loose();
 
 /**
+ * CV3-11 (spec §5, `light-lines-v1`): a built-in hidden light line. `type` decides the host: COVE sits on a ceiling frame, SHADOW_GAP and WASHER
+ * on a wall edge, SLOT on a ceiling segment. Geometry, lip, openings and plane rules are engine checks (`LIGHT_*` codes), not schema ones.
+ */
+const LightLineHostSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('FRAME'), zoneId: zoneId.optional() }).loose(),
+  z.object({ kind: z.literal('WALL'), wallId: z.string().min(1).max(64), ...zoneAlong, edge: z.enum(LIGHT_LINE_EDGES), offset: range(LIGHT_LINE_LIMITS.washerOffset).optional() }).loose(),
+  z.object({ kind: z.literal('CEILING'), a: Vec2Schema, b: Vec2Schema, plane: z.string().min(1).max(64).optional() }).loose(),
+]);
+export const LightLineSchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('LIGHT_LINE'),
+    type: z.enum(LIGHT_LINE_TYPES),
+    host: LightLineHostSchema,
+    /** SLOT only: the visible slot width, metres. */
+    width: range(LIGHT_LINE_LIMITS.slotWidth).optional(),
+  })
+  .loose()
+  .superRefine((line, ctx) => {
+    const wanted = { COVE: ['FRAME'], SHADOW_GAP: ['WALL'], SLOT: ['CEILING'], WASHER: ['WALL'] }[line.type];
+    if (!wanted.includes(line.host.kind)) ctx.addIssue({ code: 'custom', path: ['host', 'kind'], message: 'LIGHT_LINE_HOST_MISMATCH' });
+    if (line.host.kind === 'WALL') {
+      if (!(line.host.from < line.host.to)) ctx.addIssue({ code: 'custom', path: ['host', 'to'], message: 'DESIGN_ZONE_SPAN' });
+      if (line.host.offset !== undefined && line.type !== 'WASHER') ctx.addIssue({ code: 'custom', path: ['host', 'offset'], message: 'LIGHT_LINE_HOST_MISMATCH' });
+      if (line.type === 'WASHER' && line.host.edge !== 'CEILING') ctx.addIssue({ code: 'custom', path: ['host', 'edge'], message: 'LIGHT_LINE_HOST_MISMATCH' });
+    }
+    if (line.width !== undefined && line.type !== 'SLOT') ctx.addIssue({ code: 'custom', path: ['width'], message: 'LIGHT_LINE_HOST_MISMATCH' });
+  });
+export type LightLine = z.infer<typeof LightLineSchema>;
+
+/** CV3-11 (spec §4.7, Q1 default): a stair's step light, keyed by the home connection id of the stair. One per `connectionId` is an engine check. */
+export const StairLightSchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('STAIR_LIGHT'),
+    connectionId: z.string().min(1).max(64),
+    mode: z.enum(STAIR_LIGHT_MODES),
+    every: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    side: z.enum(['LEFT', 'RIGHT']).optional(),
+  })
+  .loose();
+export type StairLight = z.infer<typeof StairLightSchema>;
+
+/**
  * Known kinds are `.loose()`: a field a newer client adds to a known kind is kept verbatim and never makes the stored scene unparseable.
  * A kind this build does not know (ADR §5.5): kept verbatim so a newer client's zone round-trips. A KNOWN kind with a
  * malformed payload is rejected here, never accepted as unknown.
@@ -1272,7 +1322,7 @@ export const UnknownDesignZoneSchema = z
   .loose();
 
 export const DesignZoneSchema = z.union([
-  z.discriminatedUnion('kind', [FloorZoneSchema, CeilingPresetSchema, CeilingZoneSchema, WallZoneSchema, NewWallSchema, JoinerySchema, CeilingOpeningSchema, WallOpeningSchema]),
+  z.discriminatedUnion('kind', [FloorZoneSchema, CeilingPresetSchema, CeilingZoneSchema, WallZoneSchema, NewWallSchema, JoinerySchema, CeilingOpeningSchema, WallOpeningSchema, LightLineSchema, StairLightSchema]),
   UnknownDesignZoneSchema,
 ]);
 export type DesignZone = z.infer<typeof DesignZoneSchema>;
