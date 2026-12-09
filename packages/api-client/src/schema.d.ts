@@ -8508,7 +8508,7 @@ export interface components {
             designZones: boolean;
             /** @description CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED). */
             itemParams: boolean;
-            /** @description CV3-11: built-in light lines, stair lights and niche lighting extras (light-lines-v1) are enabled in this environment (LIGHT_LINES_ENABLED); wall-hosted ones also need designWalls and wallTreatments. */
+            /** @description CV3-11: built-in light lines, stair lights and niche lighting extras (light-lines-v1) are enabled in this environment (LIGHT_LINES_ENABLED); niche lighting extras are also wall zone writes and need designWalls and wallTreatments; the server gates the other lines by this flag alone (the web adds the wall flags for wall-hosted ones). */
             lightLines: boolean;
             /** @description LV-8 free colours (material-color-v1) are enabled in this environment (MATERIAL_COLOR_ENABLED). */
             materialColor: boolean;

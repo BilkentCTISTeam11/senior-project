@@ -154,8 +154,8 @@ export const envSchema = z.object({
   SAVED_CAMERAS_ENABLED: bool.default(false),
   /**
    * CV3-11 built-in lighting extras (`light-lines-v1`: LIGHT_LINE and STAIR_LIGHT design zones, a recess's `ledSides` / `ledShelves` / `backGlow`).
-   * While false a new or changed one is refused (422 FEATURE_DISABLED); stored ones stay saveable and removal is always allowed. A wall-hosted
-   * line or a recess extra is also a WALL_ZONE write, so it needs DESIGN_WALLS_ENABLED and WALL_TREATMENTS_ENABLED too. Off until the owner round.
+   * While false a new or changed one is refused (422 FEATURE_DISABLED); stored ones stay saveable and removal is always allowed. A recess
+   * extra is also a WALL_ZONE write, so it needs DESIGN_WALLS_ENABLED and WALL_TREATMENTS_ENABLED too; the lines need this flag alone on the server. Off until the owner round.
    */
   LIGHT_LINES_ENABLED: bool.default(false),
 
