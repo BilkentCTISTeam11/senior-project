@@ -22,7 +22,7 @@ const run = KitchenRunSchema.parse({ id: 'r1', kind: 'BASE', wall: { wallId: 'w-
 
 describe('MOD-1a scene capabilities', () => {
   it('modular-v1 is appended after the CV3 keys', () => {
-    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1']);
+    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1', 'light-lines-v1']);
   });
 
   it('every capability has a flag', () => {
@@ -38,6 +38,7 @@ describe('MOD-1a scene capabilities', () => {
     expect(SCENE_CAPABILITY_FLAGS['curtain-layers-v1']).toBe('CURTAIN_LAYERS_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['match-origin-v1']).toBe('ROOM_MATCH_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['saved-cameras-v1']).toBe('SAVED_CAMERAS_ENABLED');
+    expect(SCENE_CAPABILITY_FLAGS['light-lines-v1']).toBe('LIGHT_LINES_ENABLED');
   });
 
   it('M9-4 P1c: an item with origin MATCH needs match-origin-v1 (after the design-layer keys); MANUAL and AI need nothing', () => {
@@ -124,7 +125,7 @@ describe('CV2-25a1 skirting presets', () => {
   const wall = { wallIndex: 0, at: [0, 0] as [number, number], enabled: false };
 
   it('is gated by SKIRTING_ENABLED and precedes material-color-v1', () => {
-    expect(SCENE_CAPABILITIES.at(-10)).toBe('skirting-v1');
+    expect(SCENE_CAPABILITIES.at(-11)).toBe('skirting-v1');
     expect(SCENE_CAPABILITY_FLAGS['skirting-v1']).toBe('SKIRTING_ENABLED');
   });
 
@@ -157,7 +158,7 @@ describe('LV-8 ADR-1 1a material-color-v1', () => {
   const colour = { key: 'wall/paint-white', colorHex: '#aabbcc' };
 
   it('is gated by MATERIAL_COLOR_ENABLED and precedes the design-layer keys', () => {
-    expect(SCENE_CAPABILITIES.at(-9)).toBe('material-color-v1');
+    expect(SCENE_CAPABILITIES.at(-10)).toBe('material-color-v1');
     expect(SCENE_CAPABILITY_FLAGS['material-color-v1']).toBe('MATERIAL_COLOR_ENABLED');
   });
 
@@ -237,8 +238,8 @@ describe('CV3-10 wall-treatments-v1', () => {
   const lining = { id: 'w', kind: 'WALL_ZONE', wallId: 'w0', from: 0.5, to: 2.5, protrusion: 0.15 };
   const withZones = (zones: unknown[]) => SceneDocumentSchema.parse({ ...scene, designZones: zones });
 
-  it('precedes saved-cameras-v1 and is gated by WALL_TREATMENTS_ENABLED', () => {
-    expect(SCENE_CAPABILITIES.at(-2)).toBe('wall-treatments-v1');
+  it('precedes saved-cameras-v1 and light-lines-v1 and is gated by WALL_TREATMENTS_ENABLED', () => {
+    expect(SCENE_CAPABILITIES.at(-3)).toBe('wall-treatments-v1');
     expect(SCENE_CAPABILITY_FLAGS['wall-treatments-v1']).toBe('WALL_TREATMENTS_ENABLED');
   });
 
@@ -248,5 +249,24 @@ describe('CV3-10 wall-treatments-v1', () => {
     expect(requiredSceneCapabilities(withZones([{ ...lining, recesses: [] }]))).toEqual(['design-walls-v1', 'wall-treatments-v1']);
     const led = SceneDocumentSchema.parse({ ...scene, lighting: { preset: 'DAYLIGHT', fixtureItemId: null, builtInLedOn: false } });
     expect(requiredSceneCapabilities(led)).toEqual(['wall-treatments-v1']);
+  });
+});
+
+describe('CV3-11 light-lines-v1', () => {
+  const scene = emptyScene('room');
+  const withZones = (zones: unknown[]) => SceneDocumentSchema.parse({ ...scene, designZones: zones });
+  const lining = { id: 'w', kind: 'WALL_ZONE', wallId: 'w0', from: 0.5, to: 2.5, protrusion: 0.15 };
+  const recess = { id: 'r1', from: 1, to: 1.6, bottom: 0.9, top: 1.8, depth: 0.12 };
+
+  it('is appended last and gated by LIGHT_LINES_ENABLED', () => {
+    expect(SCENE_CAPABILITIES.at(-1)).toBe('light-lines-v1');
+    expect(SCENE_CAPABILITY_FLAGS['light-lines-v1']).toBe('LIGHT_LINES_ENABLED');
+  });
+
+  it('a light line or stair light needs only light-lines-v1; a recess extra adds the wall keys; a plain recess does not need it', () => {
+    expect(requiredSceneCapabilities(withZones([{ id: 'c', kind: 'LIGHT_LINE', type: 'COVE', host: { kind: 'FRAME' } }]))).toEqual(['light-lines-v1']);
+    expect(requiredSceneCapabilities(withZones([{ id: 's', kind: 'STAIR_LIGHT', connectionId: 'c1', mode: 'NOSING', every: 1 }]))).toEqual(['light-lines-v1']);
+    expect(requiredSceneCapabilities(withZones([{ ...lining, recesses: [{ ...recess, ledSides: true }] }]))).toEqual(['design-walls-v1', 'wall-treatments-v1', 'light-lines-v1']);
+    expect(requiredSceneCapabilities(withZones([{ ...lining, recesses: [recess] }]))).toEqual(['design-walls-v1', 'wall-treatments-v1']);
   });
 });

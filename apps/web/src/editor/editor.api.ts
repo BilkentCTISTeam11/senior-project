@@ -135,7 +135,7 @@ export interface DesignWithEvaluation extends DesignView {
   /** LV-8g-2: whether the room's ceiling is open to the sky (recomputed per GET; absent from an older API). */
   ceilingExposure?: 'TOP' | 'COVERED' | 'UNKNOWN';
   /** CV3-01a: the gated features this environment offers (read and save; absent from an older API). */
-  features?: { customFurniture: boolean; customStorage?: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallThickness?: boolean; wallTreatments?: boolean; savedCameras?: boolean };
+  features?: { customFurniture: boolean; customStorage?: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallThickness?: boolean; wallTreatments?: boolean; savedCameras?: boolean; lightLines?: boolean };
 }
 
 export interface RoomView {
@@ -351,6 +351,9 @@ export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [
   // S1-01: saved cameras (`scene.cameras`) round-trip and are restored from the Kamera menu, so a design holding one opens editable;
   // the server still gates a new or changed camera by SAVED_CAMERAS_ENABLED (`features.savedCameras` hides the save item while off).
   'saved-cameras-v1',
+  // CV3-11: built-in light lines, stair lights and recess lighting extras round-trip through the schema (no editor yet), so a design holding one
+  // opens editable; the server still gates a new or changed one by LIGHT_LINES_ENABLED.
+  'light-lines-v1',
 ];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
