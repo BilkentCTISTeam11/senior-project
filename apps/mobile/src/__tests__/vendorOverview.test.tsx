@@ -23,7 +23,7 @@ beforeEach(async () => {
   jest.mocked(getObjectCaptureSupport).mockReturnValue('unsupported');
   await i18n.changeLanguage('en');
   mockPending = false; mockError = false; mockUnread = { unread: 2 };
-  mockVendor = { id: 'vendor', companyName: 'Test Store', slug: 'test-store', status: 'APPROVED', memberRole: 'OWNER', decisionReason: null, decidedAt: null, locations: [], _count: { products: 4, inquiries: 9 }, entitlements: { plan: { name: 'Vendor Free', code: 'vendor_free' }, activeListings: { used: 4, limit: 10 } } };
+  mockVendor = { id: 'vendor', companyName: 'Test Store', slug: 'test-store', status: 'APPROVED', memberRole: 'OWNER', decisionReason: null, decidedAt: null, locations: [], _count: { products: 4, inquiries: 9 }, entitlements: { plan: { name: 'Vendor Free', code: 'vendor_free' }, planHidden: false, activeListings: { used: 4, limit: 10 } } };
 });
 it.each(['APPROVED', 'PENDING', 'REJECTED', 'SUSPENDED'] as const)('renders the %s banner for both membership roles', async (status) => {
   for (const memberRole of ['OWNER', 'MEMBER'] as const) {

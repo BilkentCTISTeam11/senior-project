@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -84,6 +85,11 @@ const INVALID_LINK = { code: 'TOKEN_INVALID', message: 'This link is invalid or 
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+/** The "no such row" answer of `findUniqueOrThrow` (Prisma P2025), or a Nest 404. */
+function isNotFound(err: unknown): boolean {
+  return (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') || err instanceof NotFoundException;
 }
 
 /** M3: 429 while the per-account wait runs; the body says how long (`details.retryAfterSeconds`). */
@@ -468,12 +474,24 @@ export class AuthService {
       const owner = await this.prisma.user.findUnique({ where: { id: row.userId }, select: { role: true } });
       if (owner) this.assertRoleSurface(owner.role, ctx, expired, 'refresh', row.userId);
     }
+    // S4-01 (amendment 1): a demo account refused here (in production; the panel demo store off `partner`) is refused before
+    // rotation, whatever SURFACE_ENFORCEMENT says, so the refusal neither burns the token nor looks like reuse on a retry.
+    // `issueTokens` checks again.
+    let principal: AuthUser | undefined;
+    if (demoVendorsBlocked()) {
+      // Only a vanished account is a refusal here; any other failure (database down) propagates, the token untouched.
+      principal = await this.principal(row.userId).catch((err: unknown) => {
+        if (isNotFound(err)) return undefined;
+        throw err;
+      });
+      if (!principal || (await this.isBlockedDemoAccount(principal, true, ctx.strictSurface ?? null))) throw expired();
+    }
     await this.prisma.refreshToken.update({ where: { id: row.id }, data: { revokedAt: new Date() } });
     const account = await this.prisma.user.findUnique({ where: { id: row.userId }, include: { adminMember: { select: { status: true } } } });
     if (!account || account.deletedAt) throw expired();
     assertMaySignIn(account);
     // M1: the sign-in time travels through rotation, so a session cap counts from the sign-in, not from the last refresh.
-    return this.issueTokens(await this.principal(row.userId), userAgent, expired, {
+    return this.issueTokens(principal ?? (await this.principal(row.userId)), userAgent, expired, {
       surface: ctx.surface,
       strictSurface: ctx.strictSurface,
       signedInAt: payload.sat,
@@ -742,9 +760,10 @@ export class AuthService {
 
   /**
    * Owner decision 2026-11-30: in production the development seed's demo vendors (common/demo-vendors.ts) never get a
-   * token, by their e-mail domain or by their store's seed slug (a team member of such a store included).
+   * token, by their e-mail domain or by their store's seed slug (a team member of such a store included). S4-01: the panel
+   * demo store's team gets one only on the `partner` surface (`strictSurface`), its sample customers never.
    */
-  private async isBlockedDemoAccount(user: AuthUser, blocked = demoVendorsBlocked()): Promise<boolean> {
+  private async isBlockedDemoAccount(user: AuthUser, blocked = demoVendorsBlocked(), strictSurface: Surface | null = null): Promise<boolean> {
     if (!blocked) return false;
     if (!mayUseDemoGatedAccount({ email: user.email }, blocked)) return true;
     if (!user.vendorId) return false;
@@ -754,7 +773,7 @@ export class AuthService {
     });
     // Fail closed: a vendor id that no longer resolves gets no token here either.
     if (!vendor) return true;
-    return !mayUseDemoGatedAccount({ email: user.email, vendorSlug: vendor.slug, vendorOwnerEmail: vendor.user.email }, blocked);
+    return !mayUseDemoGatedAccount({ email: user.email, vendorSlug: vendor.slug, vendorOwnerEmail: vendor.user.email }, blocked, strictSurface);
   }
 
   /**
@@ -778,7 +797,7 @@ export class AuthService {
     ctx: IssueContext = {},
   ): Promise<TokenPair> {
     if (await isPlatformAccount(this.prisma, user.id)) throw refused();
-    if (await this.isBlockedDemoAccount(user)) throw refused();
+    if (await this.isBlockedDemoAccount(user, demoVendorsBlocked(), ctx.strictSurface ?? null)) throw refused();
     // P3a: before the second-factor gate, so a session that may not exist on this surface never gets a code ticket either.
     this.assertRoleSurface(user.role, ctx, refused, ctx.flow ?? 'signin', user.id);
     const { accessSecret, refreshSecret } = this.config.jwt;

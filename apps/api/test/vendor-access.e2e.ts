@@ -98,7 +98,7 @@ describe('vendor account status and membership role', () => {
   it('registration makes the applicant the OWNER and exposes it on vendor/me', async () => {
     const v = await newVendor();
     const me = await t.http().get('/api/v1/vendor/me').set(bearer(v.token)).expect(200);
-    expect(me.body).toEqual({ id: expect.any(String), companyName: expect.any(String), slug: expect.any(String), status: 'PENDING', decisionReason: null, decidedAt: null, memberRole: 'OWNER', locations: [{ id: expect.any(String), name: 'Merkez', address: 'Moda Cad. 1', city: 'İstanbul', district: 'Kadıköy', latitude: 40.98 }], _count: { products: 0, inquiries: 0 }, entitlements: { plan: { name: expect.any(String), code: expect.any(String) }, activeListings: { used: 0, limit: expect.any(Number) } } });
+    expect(me.body).toEqual({ id: expect.any(String), companyName: expect.any(String), slug: expect.any(String), status: 'PENDING', decisionReason: null, decidedAt: null, memberRole: 'OWNER', locations: [{ id: expect.any(String), name: 'Merkez', address: 'Moda Cad. 1', city: 'İstanbul', district: 'Kadıköy', latitude: 40.98 }], _count: { products: 0, inquiries: 0 }, entitlements: { plan: { name: expect.any(String), code: expect.any(String) }, activeListings: { used: 0, limit: expect.any(Number) }, planHidden: false } });
     expectVendorOverviewOnly(me.body);
     expect(me.body.status).toBe('PENDING');
     expect(me.body.memberRole).toBe('OWNER');

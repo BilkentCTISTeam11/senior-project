@@ -199,7 +199,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/sheets/MatchSurfaceSection.tsx", "const p = products[c.productId]!;", "P3: candidate name, thumbnail and size shown on the row (display)"],
   ["apps/web/src/editor/usePendingPlacements.ts", "const product = byId.get(item.productId);", "P3/B1: the hand-off reads the product's placeability and, for an unkeyed chip, its quota decision (not dims)"],
   ["apps/api/src/config-lines/config-lines.service.ts", "const key = `${templates.get(productId)!.lineId}:${kind}`;", "template line of a shared config (CV3-01b-2 review S4)"],
-  ["apps/api/src/messaging/messaging.service.ts", "currency: (lines[0] ? priced.get(lines[0].productId)?.currency : undefined) ?? cost.currency,", "currency"],
+  ["apps/api/src/messaging/design-snapshot.ts", "currency: (lines[0] ? priced.get(lines[0].productId)?.currency : undefined) ?? cost.currency,", "currency"],
   ["apps/api/src/messaging/vendor-inbox.service.ts", "(ownLines[0] ? byProduct.get(ownLines[0].productId)?.currency : undefined) ?? snapshot?.currency;", "currency and product name"],
   ["apps/api/src/messaging/vendor-inbox.service.ts", "const product = byProduct.get(l.productId);", "currency and product name"],
   ["apps/api/src/modular-systems/modular-systems.service.ts", "const p = byId.get(e.productId);", "MOD-1b mapping pre-validation: the catalogue row's own width/depth against the module's nominal footprint (admin authoring, not item size)"],

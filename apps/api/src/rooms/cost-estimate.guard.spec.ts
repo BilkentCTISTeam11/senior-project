@@ -153,7 +153,8 @@ describe('API cost summaries stay estimate-free', () => {
       // AI-30 chat design tools: replace/remove cards price lines with `{ runLines: false }`, never an estimate.
       'ai/chat/design-tools.ts',
       'ai/propose/budget.ts',
-      'messaging/messaging.service.ts',
+      // S4-01 amendment 8: the inquiry snapshot body moved out of MessagingService (pure, shared with the demo script).
+      'messaging/design-snapshot.ts',
       'rooms/designs.service.ts',
     ]);
   });

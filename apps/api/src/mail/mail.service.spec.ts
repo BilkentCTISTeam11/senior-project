@@ -757,3 +757,19 @@ describe('MailService link bases (subdomains P2, docs/architecture/subdomains-pa
     expect(audienceForRole(Role.ADMIN)).toBe('admin');
   });
 });
+
+describe('MailService: reserved .invalid recipients (S4-01 amendment 14)', () => {
+  it('drops every mail to a `.invalid` address (the panel demo store’s sample customers), logs only the kind, sends the rest', async () => {
+    const { mail, sent } = mailService();
+    const log = vi.spyOn((mail as unknown as { log: { log: (...a: unknown[]) => void } }).log, 'log').mockImplementation(() => undefined);
+    await mail.sendInquiryNotification('ornek-musteri-1@ornek.renoda.invalid', 'Renoda Örnek Mağaza', 'Örnek: merhaba', 'th1', 'user');
+    await mail.sendPasswordReset('ornek-magaza@renoda.invalid', 'Örnek', 'tok', Role.VENDOR_USER);
+    await mail.sendAccountWarning('X@SOMETHING.INVALID ', 'Ada', 'Spam');
+    expect(sent).toEqual([]);
+    expect(log).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/ornek|something/i);
+    await mail.sendInquiryNotification('ada@example.com', 'Acme', 'Merhaba', 'th1', 'user');
+    await mail.sendInquiryNotification('ada@renoda.invalid.example.com', 'Acme', 'Merhaba', 'th1', 'user');
+    expect(sent.map((m) => m.to)).toEqual(['ada@example.com', 'ada@renoda.invalid.example.com']);
+  });
+});

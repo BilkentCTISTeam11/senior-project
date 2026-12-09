@@ -28,10 +28,15 @@ export class VendorListingQuotaResponse implements VendorListingQuotaResponseSha
   @ApiProperty({ type: Number, nullable: true }) limit!: number | null;
 }
 
-type OverviewEntitlements = { plan: Pick<VendorMe['entitlements']['plan'], 'name' | 'code'>; activeListings: VendorMe['entitlements']['activeListings'] };
+type OverviewEntitlements = {
+  plan: Pick<VendorMe['entitlements']['plan'], 'name' | 'code'>;
+  planHidden: VendorMe['entitlements']['planHidden'];
+  activeListings: VendorMe['entitlements']['activeListings'];
+};
 
 export class VendorMeEntitlementsResponse implements OverviewEntitlements {
   @ApiProperty({ type: VendorMePlanResponse }) plan!: VendorMePlanResponse;
+  @ApiProperty({ description: 'S4-01: the panel shows no plan name or price (the panel demo store)' }) planHidden!: boolean;
   @ApiProperty({ type: VendorListingQuotaResponse }) activeListings!: VendorListingQuotaResponse;
 }
 

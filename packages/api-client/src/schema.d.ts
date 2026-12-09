@@ -5471,7 +5471,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Switch vendor plan — entitlements change directly, no payment (FR-SUB-02, CON-02) */
+        /** Switch vendor plan — entitlements change directly, no payment (FR-SUB-02, CON-02); 403 PLAN_CHANGE_NOT_ALLOWED for the panel demo store */
         post: operations["VendorMeController_switchPlan_v1"];
         delete?: never;
         options?: never;
@@ -12422,6 +12422,8 @@ export interface components {
         VendorMeEntitlementsResponse: {
             activeListings: components["schemas"]["VendorListingQuotaResponse"];
             plan: components["schemas"]["VendorMePlanResponse"];
+            /** @description S4-01: the panel shows no plan name or price (the panel demo store) */
+            planHidden: boolean;
         };
         VendorMeLocationResponse: {
             address: string;

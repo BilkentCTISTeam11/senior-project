@@ -237,6 +237,8 @@ export interface VendorAssetsResponse {
 export interface VendorEntitlements {
   activeListings: { used: number; limit: number | null };
   plan: { id: string; code: string; name: string };
+  /** S4-01: the panel shows no plan name or price (the panel demo store). */
+  planHidden?: boolean;
 }
 
 export interface VendorProductsPage {
