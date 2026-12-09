@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CanonicalDestinationSchema, destinationInconsistency, type CanonicalDestination, type LayoutRelation } from '../relations';
 import { destinationCandidates, evaluateDestination } from './intent';
 import { blocksDoor, cornersOf, openingGeo } from './openingTarget';
-import { convexCorners } from './placementKinds';
+import { convexCorners, wallBehindGapM } from './placementKinds';
 import { dims, item, scene } from './testKit';
 import type { ObjectiveContext } from './types';
 import type { ProductDims } from '../../validation';
@@ -162,5 +162,68 @@ describe('beside both ("iki yanına")', () => {
     expect(['partial', 'unmet']).toContain(verdict(ctx, same, 'a'));
     const three = ctxOf([...lamps, item('c', 'lamp', 6, 2, 0)], both, ['a', 'b', 'c']);
     expect(verdict(three, three.baseline, 'a')).toBe('unsupported');
+  });
+});
+
+describe('live run 2 fixes', () => {
+  it('C8: away_from_wall moves the item along its own front by the distance (view-relative forward / backward are unchanged)', () => {
+    const tv = item('moved', 'tv', 3.5, 0.3, 0); // faces +z
+    const away = ctxOf([tv], [{ kind: 'away_from_wall', distanceM: 0.2 }]);
+    expect(verdict(away, place(away.baseline, 'moved', 3.5, 0.5, 0))).toBe('satisfied');
+    expect(verdict(away, place(away.baseline, 'moved', 3.5, 0.1, 0))).not.toBe('satisfied'); // toward the wall
+    expect(verdict(away, place(away.baseline, 'moved', 3.8, 0.5, 0))).not.toBe('satisfied'); // sideways
+    expect(verdict(away, applyFirst(away, 'moved'))).toBe('satisfied');
+    expect(CanonicalDestinationSchema.safeParse({ kind: 'away_from_wall', distanceM: 0.2 }).success).toBe(true);
+    expect(CanonicalDestinationSchema.safeParse({ kind: 'away_from_wall' }).success).toBe(false);
+    expect(CanonicalDestinationSchema.safeParse({ kind: 'displacement', direction: 'forward', frame: 'item', distanceM: 0.2 }).success).toBe(false);
+  });
+  it('a window far from the corner does not loosen it (hasWindow is local to the corner)', () => {
+    // window on wall 0 spans x 2.9-4.3; the north-west corner (0, 0) is far from it: flush stays within 2 cm
+    const ctx = ctxOf([item('moved', 'lamp', 1, 1, 0)], [{ kind: 'corner', cornerIndex: 0 }]);
+    expect(verdict(ctx, place(ctx.baseline, 'moved', 0.19 + 0.15, 0.19 + 0.0005, 0))).toBe('unmet'); // 15 cm off the wall: only allowed beside a window
+    expect(verdict(ctx, applyFirst(ctx, 'moved'))).toBe('satisfied');
+  });
+  it('D6: two targets with an unnamed corner take two DIFFERENT convex corners', () => {
+    const ctx = ctxOf([item('a', 'lamp', 6.0, 1.0, 0), item('b', 'lamp', 5.0, 1.2, 0)], [{ kind: 'corner' }], ['a', 'b']);
+    let s = ctx.baseline;
+    for (const id of ['a', 'b']) {
+      const base = ctx.baseline.items.find(i => i.id === id)!, c = destinationCandidates(ctx, base)[0]!;
+      s = place(s, id, base.position.x + c.offset[0], base.position.z + c.offset[1], base.rotationY + (c.rotation ?? 0));
+    }
+    expect(verdict(ctx, s, 'a')).toBe('satisfied');
+    expect(verdict(ctx, s, 'b')).toBe('satisfied');
+    const same = place(place(ctx.baseline, 'a', 6.8, 0.2, 0), 'b', 6.8, 0.2, 0);
+    expect(verdict(ctx, same, 'a')).not.toBe('satisfied');
+  });
+  it('B13: with another clause beside corner, the corner that satisfies it comes first', () => {
+    const ctx = ctxOf([item('moved', 'stool', 3.5, 1.5, 0)], [{ kind: 'corner' }, { kind: 'near', openingId: 'door' }]);
+    const first = destinationCandidates(ctx, ctx.baseline.items[0]!).find(c => c.rotation !== undefined)!;
+    const s = place(ctx.baseline, 'moved', 3.5 + first.offset[0], 1.5 + first.offset[1], first.rotation!);
+    expect(verdict(ctx, s)).toBe('satisfied'); // the corner by the door (vertex 5), not the nearest one
+  });
+});
+
+describe('FIX-02 facing an opening (B3: "dışarıyı izleyeyim")', () => {
+  it('a chair in front of the window turns to face it; facing needs exactly one of referenceId / openingId', () => {
+    const ctx = ctxOf([item('moved', 'chair', 3.6, 1.6, 0)], [{ kind: 'facing', openingId: 'win' }]); // the window is on the north wall (z = 0): facing it means -z (rotation PI)
+    expect(verdict(ctx, place(ctx.baseline, 'moved', 3.6, 1.6, 0))).toBe('unmet');
+    expect(verdict(ctx, place(ctx.baseline, 'moved', 3.6, 1.6, Math.PI))).toBe('satisfied');
+    expect(verdict(ctx, applyFirst(ctx, 'moved'))).toBe('satisfied');
+    expect(CanonicalDestinationSchema.safeParse({ kind: 'facing', openingId: 'win' }).success).toBe(true);
+    expect(destinationInconsistency({ kind: 'facing' } as CanonicalDestination)).toBe('REFERENCE_XOR_OPENING');
+    expect(destinationInconsistency({ kind: 'facing', referenceId: 'a', openingId: 'win' } as CanonicalDestination)).toBe('REFERENCE_XOR_OPENING');
+    // together with in_front_of the same window: the pose stays in front and the turn follows
+    const both = ctxOf([item('moved', 'stool', 5.5, 1.5, 0)], [{ kind: 'in_front_of', openingId: 'win' }, { kind: 'facing', openingId: 'win' }]);
+    const s = applyFirst(both, 'moved', (c) => c.rotation !== undefined);
+    expect(['satisfied', 'partial']).toContain(verdict(both, s));
+  });
+});
+
+describe('FIX-02 review: wallBehindGapM (away_from_wall needs a wall right behind the item)', () => {
+  it('measures the free gap from the item back edge to the wall behind it; far from every wall behind it is large', () => {
+    const near = item('moved', 'tv', 3.5, 0.3, 0); // faces +z, the north wall (z = 0) is behind: back edge at 0.1
+    expect(wallBehindGapM(room.floorPolygon as never, near, PRODUCTS.get('tv')!, 0)).toBeCloseTo(0.1, 3);
+    const far = item('moved', 'tv', 1.0, 2.0, 0);
+    expect(wallBehindGapM(room.floorPolygon as never, far, PRODUCTS.get('tv')!, 0)).toBeGreaterThan(0.5);
   });
 });

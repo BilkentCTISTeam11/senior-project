@@ -87,10 +87,10 @@ export function destinationClauseOf(hint: DestinationHint, aliasOf: (itemId: str
  */
 export const CANONICAL_DESTINATION_MAX = 2;
 export const PLAN_SLOT_KINDS = ['closer', 'farther', 'near', 'distance', 'displacement', 'between'] as const;
-export const DESTINATION_SLOT_KINDS = [...PLAN_SLOT_KINDS, 'facing', 'beside', 'against_wall', 'rotate', 'in_front_of', 'corner', 'opposite'] as const;
+export const DESTINATION_SLOT_KINDS = [...PLAN_SLOT_KINDS, 'facing', 'beside', 'against_wall', 'rotate', 'in_front_of', 'corner', 'opposite', 'away_from_wall'] as const;
 /** FIX-01 Part 6: the slot kinds only the targeted executor can realise (chat refuses them with DESTINATION_UNSUPPORTED while it is not `on`). */
-export const EXECUTOR_ONLY_SLOT_KINDS = ['facing', 'beside', 'against_wall', 'rotate', 'in_front_of', 'corner', 'opposite'] as const;
-export const SLOT_WALL_SELECTORS = ['nearest', 'behind'] as const;
+export const EXECUTOR_ONLY_SLOT_KINDS = ['facing', 'beside', 'against_wall', 'rotate', 'in_front_of', 'corner', 'opposite', 'away_from_wall'] as const;
+export const SLOT_WALL_SELECTORS = ['nearest', 'behind', 'opposite-window', 'opposite-door'] as const;
 export const DESTINATION_SLOT_REFS = ['ref1', 'ref2'] as const;
 export type DestinationSlotRef = (typeof DESTINATION_SLOT_REFS)[number];
 export interface DestinationSlotClause {
@@ -123,7 +123,7 @@ export const makeDestinationSlotClauseSchema = (kinds: readonly [string, ...stri
   ref: z.enum(DESTINATION_SLOT_REFS).optional(), otherRef: z.literal('ref2').optional(),
   distanceM: z.number().finite().positive().max(100).optional(),
   direction: z.enum(DISPLACEMENT_DIRECTIONS).optional(), amount: z.enum(COMPARATIVE_AMOUNTS).optional(),
-  arg: z.string().trim().min(1).max(12).optional(),
+  arg: z.string().trim().min(1).max(16).optional(),
 }).strict());
 export const DestinationSlotClauseSchema = makeDestinationSlotClauseSchema(DESTINATION_SLOT_KINDS);
 /** Short phrases of spatial constraints the model could not express as a clause (carried with a destination; the pipeline then needs A5). */
@@ -144,13 +144,17 @@ export const isOpeningRef = (ref: string): boolean => ref.startsWith(OPENING_REF
 /** Chat-time resolution of what the user did not state (see the engine's `resolveBesideSide` / `resolveAgainstWall`); `undefined` = nothing fits. */
 export interface SlotResolver {
   side(referenceId: string, named: 'left' | 'right' | undefined): 'left' | 'right' | undefined;
+  /** The free sides of an item reference for the FIRST moved item (several items: used to pick `both` or the one free side). */
+  freeSides?(referenceId: string): ('left' | 'right')[];
   /** The side of a wall opening (seen from inside facing it); same rules as `side`. */
   openingSide?(openingId: string, named: 'left' | 'right' | undefined): 'left' | 'right' | undefined;
-  wall(which: 'nearest' | 'behind'): number | undefined;
+  wall(which: 'nearest' | 'behind' | 'opposite-window' | 'opposite-door'): number | undefined;
   /** Number of walls of the room (a wall number past it is invalid). */
   wallCount: number;
   /** More than one item moves: an unstated side / wall cannot be resolved (one answer per item would be needed). */
   several?: boolean;
+  /** Number of items that move; exactly two with `beside` and no stated side means `both` (one per side). */
+  count?: number;
 }
 const bad = (error: CanonicalFailure['error'], reason: string): CanonicalFailure => ({ ok: false, error, reason });
 
@@ -158,7 +162,7 @@ const bad = (error: CanonicalFailure['error'], reason: string): CanonicalFailure
 const SLOT_MEMBERS: Readonly<Record<DestinationSlotClause['kind'], readonly (keyof Omit<DestinationSlotClause, 'kind'>)[]>> = {
   closer: ['ref', 'amount', 'distanceM'], farther: ['ref', 'amount', 'distanceM'], near: ['ref'], distance: ['ref', 'distanceM'],
   displacement: ['ref', 'direction', 'frame', 'amount', 'distanceM'], between: ['ref', 'otherRef'],
-  facing: ['ref'], beside: ['ref', 'arg'], against_wall: ['arg'], rotate: ['arg'], in_front_of: ['ref', 'distanceM'], corner: [], opposite: ['ref'],
+  facing: ['ref'], beside: ['ref', 'arg'], against_wall: ['arg'], rotate: ['arg'], in_front_of: ['ref', 'distanceM'], corner: [], opposite: ['ref'], away_from_wall: ['distanceM'],
 };
 
 /**
@@ -188,7 +192,7 @@ export function canonicalFromSlots(clauses: readonly DestinationSlotClause[], re
     } else if (clause.kind === 'against_wall') {
       const wall: number | (typeof SLOT_WALL_SELECTORS)[number] | undefined = clause.arg === undefined ? 'nearest' : /^\d{1,2}$/.test(clause.arg) ? Number(clause.arg)
         : (SLOT_WALL_SELECTORS as readonly string[]).includes(clause.arg) ? (clause.arg as (typeof SLOT_WALL_SELECTORS)[number]) : undefined;
-      if (wall === undefined) return bad('DESTINATION_INVALID', 'against_wall needs arg = a wall number, nearest or behind');
+      if (wall === undefined) return bad('DESTINATION_INVALID', 'against_wall needs arg = a wall number, nearest, behind, opposite-window or opposite-door');
       let wallIndex: number | undefined;
       if (typeof wall === 'number') {
         if (wall < 1 || (resolver && wall > resolver.wallCount)) return bad('DESTINATION_INVALID', resolver ? `the room has ${resolver.wallCount} walls, not ${wall}` : 'wall numbers start at 1');
@@ -204,9 +208,15 @@ export function canonicalFromSlots(clauses: readonly DestinationSlotClause[], re
       if (typeof reference !== 'string') return reference;
       if (clause.arg !== undefined && clause.arg !== 'left' && clause.arg !== 'right' && clause.arg !== 'both') return bad('DESTINATION_INVALID', 'beside needs arg = left, right or both (or omit it)');
       const named = clause.arg as 'left' | 'right' | 'both' | undefined;
-      const side = named ?? (resolver ? (isOpeningRef(reference) ? resolver.openingSide?.(reference.slice(OPENING_REF_PREFIX.length), undefined) : resolver.side(reference, undefined)) : undefined);
-      if (!side) return bad(resolver ? 'DESTINATION_INVALID' : 'DESTINATION_SLOT_UNRESOLVED', resolver ? (resolver.several ? 'several items move: give arg left or right (a side cannot be picked for each)' : 'neither side of the reference is free inside the room') : 'beside needs a side');
+      // Exactly two moved items and no stated side: one per side when both sides are free; the ONE free side for both (they stand beside each other); none: refused.
+      const pair = !named && resolver?.several && resolver.count === 2 && !isOpeningRef(reference) ? (resolver.freeSides?.(reference) ?? ['left', 'right']) : undefined;
+      if (pair && !pair.length) return bad('DESTINATION_INVALID', 'neither side of the reference is free inside the room: use near instead of beside');
+      const side = named ?? (pair ? (pair.length === 2 ? 'both' as const : pair[0]) : undefined) ?? (resolver ? (isOpeningRef(reference) ? resolver.openingSide?.(reference.slice(OPENING_REF_PREFIX.length), undefined) : resolver.side(reference, undefined)) : undefined);
+      if (!side) return bad(resolver ? 'DESTINATION_INVALID' : 'DESTINATION_SLOT_UNRESOLVED', resolver ? (resolver.several ? 'several items move: give arg left or right (a side cannot be picked for each)' : 'neither side of the reference is free inside the room: use near {ref} instead of beside') : 'beside needs a side');
       next = isOpeningRef(reference) ? { kind: 'beside', openingId: reference.slice(OPENING_REF_PREFIX.length), side } : { kind: 'beside', referenceId: reference, side };
+    } else if (clause.kind === 'away_from_wall') {
+      if (clause.distanceM === undefined) return bad('DESTINATION_INVALID', 'away_from_wall needs distanceM');
+      next = { kind: 'away_from_wall', distanceM: clause.distanceM };
     } else if (clause.kind === 'corner') {
       next = { kind: 'corner' }; // the nearest convex corner the item fits in; users never see corner numbers
     } else if (clause.kind === 'opposite') {
@@ -222,8 +232,7 @@ export function canonicalFromSlots(clauses: readonly DestinationSlotClause[], re
     } else if (clause.kind === 'facing') {
       const reference = slot(clause.ref);
       if (typeof reference !== 'string') return reference;
-      if (isOpeningRef(reference)) return bad('DESTINATION_INVALID', 'facing takes an item, not a door or window');
-      next = { kind: 'facing', referenceId: reference };
+      next = isOpeningRef(reference) ? { kind: 'facing', openingId: reference.slice(OPENING_REF_PREFIX.length) } : { kind: 'facing', referenceId: reference };
     } else if (clause.kind === 'displacement') {
       if (!clause.direction) return bad('DESTINATION_INVALID', 'displacement needs a direction');
       const frame = clause.frame ?? frameOfDirection(clause.direction);

@@ -99,8 +99,10 @@ function anchorsFor(ctx: ResolveContext, selector: TargetSelector | 'other', exc
  * Nearest/farthest compares the best against the runner-up: closer than AMBIGUITY_M means the room does not tell them apart.
  */
 export function resolveDescriptor(ctx: ResolveContext, descriptor: { category: string; selector: TargetSelector | 'other' | ContextSelector }, exclude: ReadonlySet<string> = new Set(), within?: (item: PlacedItem) => boolean): Resolved {
-  const category = descriptor.category.trim().toLowerCase();
+  let category = descriptor.category.trim().toLowerCase();
   const { selector } = descriptor;
+  // FIX-01 live run 2 (A7): "televizyon / tv" with no separate TV item in the room is the TV unit (the item people mean). A category alias, never a name lookup.
+  if (category === 'tv' || category === 'televizyon') category = ctx.items.some((i) => ctx.categoryOf(i) === 'televizyon') ? 'televizyon' : 'tv-unitesi';
   if (isContextSelector(selector)) return resolveFromContext(ctx, category, selector);
   // `within` narrows the candidates (an item removal on one wall); the anchors (doors, windows, TV) are still measured over the whole room.
   const pool = ctx.items.filter((i) => ctx.categoryOf(i) === category && !exclude.has(i.id) && (!within || within(i)));
@@ -270,6 +272,11 @@ const PARTITIVE = /^(?:ikisi|hepsi|tumu)(?:nden|nin|ndan|nun)$/;
 const answersAll = (text: string | undefined) => Boolean(text) && clausesOf(text!).some((tokens) => tokens.some((t, i) =>
   (t.startsWith('ikisi') || t.startsWith('hepsi') || t.startsWith('tumu') || t === 'both' || t === 'all' || t === 'them')
   && !PARTITIVE.test(t) && !(i > 0 && tokens[i - 1] === 'of') && !tokens.slice(i + 1, i + 4).some(ONE_WORD)));
+/** "the other one too" ("diğerini de", "öbürünü de", "the other one as well"): the user adds the remaining item to the one the previous message was about (FIX-02, G5). */
+const answersOtherToo = (text: string | undefined) => Boolean(text) && clausesOf(text!).some((tokens) => tokens.some((t, i) =>
+  (/^(?:digeri|oburu)/.test(t) && tokens.slice(i + 1, i + 3).includes('de'))
+  // English needs "other one(s)" (never "the other side too"); "too / also / as well" follows within three tokens.
+  || (t === 'other' && (tokens[i + 1] === 'one' || tokens[i + 1] === 'ones') && tokens.slice(i + 2, i + 5).some((w, k, rest) => w === 'too' || w === 'also' || (w === 'as' && rest[k + 1] === 'well')))));
 /** True when a group quantifier of the closed set is attached to the mention of `category`, in the same clause. */
 export function groupCueFor(userRequest: string | undefined, category: string): boolean {
   if (!userRequest) return false;
@@ -286,7 +293,10 @@ export function groupCueFor(userRequest: string | undefined, category: string): 
 }
 
 /** What the turn before this one left behind (FIX-01 R3): the user's previous message and the candidate ids of an ITEM_AMBIGUOUS it ended with. */
-export interface PriorTurn { userRequest?: string; ambiguousIds?: string[]; /** The category of those candidates. */ ambiguousCategory?: string }
+export interface PriorTurn { userRequest?: string; ambiguousIds?: string[]; /** The category of those candidates. */ ambiguousCategory?: string; /** The items the previous turn's propose_rearrange card moved (FIX-02: "the other one too" means the ones NOT in this list). */ movedIds?: string[] }
+/** "The other one too": the previous message named this category and the current one adds the remaining item(s); never a group of all of them. */
+export const otherTooIn = (userRequest: string | undefined, prior: PriorTurn | undefined, category: string): boolean =>
+  Boolean(prior?.userRequest) && answersOtherToo(userRequest) && !mentionsCategory(userRequest, category) && mentionsCategory(prior!.userRequest, category);
 /** A group cue in the current message, or (when the current one does not name the category itself, e.g. "ikisini de taşı") in the immediately previous one. */
 export function groupCueIn(userRequest: string | undefined, prior: PriorTurn | undefined, category: string): boolean {
   if (groupCueFor(userRequest, category)) return true;
@@ -329,6 +339,12 @@ export function resolveTargets(ctx: ResolveContext, targets: readonly TargetDesc
     const one = target.selector === 'other' ? resolveOtherTarget(ctx, target) : resolveDescriptor(ctx, target);
     if (!one.ok) return one;
     if (options.groupCue && target.selector === 'all' && one.itemIds.length > 1 && !groupCueIn(options.groupCue.userRequest, options.groupCue.prior, target.category)) {
+      // FIX-02 (G5): "diğerini de / the other one too" = the item(s) the previous card did NOT move; exactly one must remain, else the ambiguity stands.
+      if (otherTooIn(options.groupCue.userRequest, options.groupCue.prior, target.category)) {
+        const moved = new Set(options.groupCue.prior?.movedIds ?? []);
+        const remaining = moved.size ? one.itemIds.filter((id) => !moved.has(id)) : [];
+        if (remaining.length === 1) { if (!ids.includes(remaining[0]!)) ids.push(remaining[0]!); continue; }
+      }
       return { ok: false, error: 'ITEM_AMBIGUOUS', reason: 'SEVERAL', category: target.category.trim().toLowerCase(), selector: 'all', candidates: one.itemIds.map((id) => view(ctx, ctx.items.find((i) => i.id === id)!)) };
     }
     for (const id of one.itemIds) if (!ids.includes(id)) ids.push(id);

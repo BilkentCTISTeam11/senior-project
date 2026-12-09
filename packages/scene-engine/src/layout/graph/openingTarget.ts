@@ -105,7 +105,7 @@ export function nearOpening(ctx: ObjectiveContext, item: PlacedItem, geo: Openin
  * Wall-flush poses beside the opening span, on each requested side: the item's back against the wall, `gapM` clear of the span edge, plus
  * the turn that makes it face into the room. The generators offer these; the executor still validates the whole scene.
  */
-export function openingSidePoses(ctx: ObjectiveContext, item: PlacedItem, geo: OpeningGeo, sides: readonly ('left' | 'right')[], gaps: readonly number[] = [BESIDE_DEFAULT_GAP_M, 0.3, 0.05, 0.45]): { offset: Vec2; rotation: number }[] {
+export function openingSidePoses(ctx: ObjectiveContext, item: PlacedItem, geo: OpeningGeo, sides: readonly ('left' | 'right')[], gaps: readonly number[] = [BESIDE_DEFAULT_GAP_M, 0.3, 0.05, 0.45, 0.1, 0.2, 0.4, 0.5]): { offset: Vec2; rotation: number }[] {
   const dims = itemDims(item, ctx.products);
   if (!dims) return [];
   const out: { offset: Vec2; rotation: number }[] = [];

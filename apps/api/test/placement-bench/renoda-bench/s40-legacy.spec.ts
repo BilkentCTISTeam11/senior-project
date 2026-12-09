@@ -228,15 +228,19 @@ describe('[scripted / constructed] controls: what must not change', () => {
     expect(plan.keepItemIds).toEqual(['cabinet-1']);
     expect(plan.actions.map((a) => a.targetId)).toEqual(['sofa-1', 'table-1']);
   });
-  it('a group request with followUp, addProductIds-free free text (extraConstraints) is NOT converted: the legacy card keeps the free text for the server to refuse as unverified', async () => {
-    const result = await call(SA, 'Kanepeyi ve sehpayı birlikte 40 cm kuzeye al, köşeye yakın.', { moveTargets: [d('sofa'), d('table')], destination: [disp('north', 0.4)], extraConstraints: ['köşeye yakın'] });
-    expect(result.is_error, result.content).toBeUndefined();
-    const placement = result.placement as { moveItemIds?: string[]; extraConstraints?: string[]; planProposal?: unknown };
-    expect(placement.planProposal).toBeUndefined();
-    expect(placement.extraConstraints).toEqual(['köşeye yakın']);
-    // Why that is safe: the card cannot be applied automatically. Eligibility for the deterministic executor is refused and the authoritative verifier
-    // marks the phrase `unverified` (-> recovery_needed UNVERIFIED_REQUIREMENTS, proven end to end by authoritative-intent.spec / executor.spec).
-    expect(executorEligibility({ canonicalDestination: [{ kind: 'displacement', direction: 'north', distanceM: 0.4 } as never], extraConstraints: ['köşeye yakın'], moveItemIds: placement.moveItemIds!, working: sceneOf(SA) }).reason).toBe('EXTRA_CONSTRAINTS');
+  it('a group request with free text (extraConstraints) is refused without the plan executor, and with it becomes a PLAN whose `unsupported` names the phrase (FIX-01 Part 8)', async () => {
+    // FIX-01 Part 8 (intended behaviour, replaces the old "legacy card keeps the free text"): a residual phrase is never verified, so it never rides a legacy card.
+    // Plan executor off (this bench's default): refused with the phrase named. Plan executor on: one plan card, structured part executes, the phrase is `unsupported` (partial).
+    const input = { moveTargets: [d('sofa'), d('table')], destination: [disp('north', 0.4)], extraConstraints: ['köşeye yakın'] };
+    const off = await call(SA, 'Kanepeyi ve sehpayı birlikte 40 cm kuzeye al, köşeye yakın.', input, { AI_TARGETED_MOVE: '1', AI_ACTION_PLAN_EXECUTOR: 'off' });
+    expect(off.is_error).toBe(true);
+    expect(decode(off.content)).toMatchObject({ error: 'DESTINATION_UNSUPPORTED', reason: 'EXTRA_CONSTRAINTS_UNVERIFIED', unsupportedPhrases: ['köşeye yakın'] });
+    const on = await call(SA, 'Kanepeyi ve sehpayı birlikte 40 cm kuzeye al, köşeye yakın.', input);
+    expect(on.is_error, on.content).toBeUndefined();
+    const plan = planOf(on);
+    expect(plan.unsupported).toEqual(['köşeye yakın']);
+    expect(plan.actions.map((a) => a.targetId)).toEqual(['sofa-1', 'table-1']);
+    expect(executorEligibility({ canonicalDestination: [{ kind: 'displacement', direction: 'north', distanceM: 0.4 } as never], extraConstraints: ['köşeye yakın'], moveItemIds: ['sofa-1', 'table-1'], working: sceneOf(SA) }).reason).toBe('EXTRA_CONSTRAINTS');
   });
   it('a unit check of the cue words used by the group rule never reads the quantity in the request as a group', async () => {
     const result = await call(S18, 'Move the armchair two metres east.', { moveTargets: [{ category: 'berjer', selector: 'all' }], destination: [{ kind: 'displacement', direction: 'east', distanceM: 2, frame: 'world' }] });

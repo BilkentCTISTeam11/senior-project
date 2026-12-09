@@ -8,7 +8,7 @@ import { SNAP_INSET } from '../../snap';
 import { footprintOf } from '../../validation';
 import { DESIGN_STANDARDS } from '../designStandards';
 import { VIEWING_ANGLE_RAD } from '../effective';
-import { BESIDE_DEFAULT_GAP_M, displacementFrame, type DisplacementFrame, type LayoutRelation, type LayoutRelations, type Prohibition, type CanonicalDestination } from '../relations';
+import { BESIDE_DEFAULT_GAP_M, BESIDE_GAPS_M, displacementFrame, type DisplacementFrame, type LayoutRelation, type LayoutRelations, type Prohibition, type CanonicalDestination } from '../relations';
 import { angleError, besidePoint, facingAngle, pointRelationDistance, polygonCentre, wallFit, WALL_ANGLE_RAD, WALL_FLUSH_M, OPENING_ALIGNMENT_M } from '../scoring';
 import type { LayoutInput } from '../types';
 import type { ProductDims } from '../../validation';
@@ -115,10 +115,37 @@ const besideOf = (d: { referenceId?: string; side: 'left' | 'right'; gapM?: numb
   ({ itemId: d.referenceId!, side: d.side, gapM: d.gapM ?? BESIDE_DEFAULT_GAP_M });
 type BesideClause = Extract<CanonicalDestination, { kind: 'beside' }>;
 
+/**
+ * FIX-01 live run 2 (D6: "iki ayrı köşeye"): several targets with a `corner` clause and no named corner take DISTINCT convex corners. The assignment with the
+ * least total travel (each target's first flush pose), computed from the baseline; this item's corners come back assigned-first. Undefined for one target.
+ */
+function cornerOrder(ctx: ObjectiveContext, item: PlacedItem): number[] | undefined {
+  const ids = [...ctx.completeness.required].filter(id => itemOf(ctx.baseline, id)).sort();
+  if (ids.length < 2 || ids.length > 4 || !ids.includes(item.id)) return undefined;
+  const corners = convexCorners(ctx.room.floorPolygon);
+  const cost = (id: string, c: number) => { const who = itemOf(ctx.baseline, id)!, first = cornerPoses(ctx, who, c)[0]; return first ? Math.hypot(first.offset[0], first.offset[1]) : Infinity; };
+  let best: { total: number; picked: number[] } | undefined;
+  const walk = (k: number, used: Set<number>, picked: number[], total: number) => {
+    if (best && total >= best.total) return;
+    if (k === ids.length) { best = { total, picked: [...picked] }; return; }
+    for (const c of corners) if (!used.has(c)) { used.add(c); picked.push(c); walk(k + 1, used, picked, total + cost(ids[k]!, c)); picked.pop(); used.delete(c); }
+  };
+  walk(0, new Set(), [], 0);
+  const mine = best?.picked[ids.indexOf(item.id)];
+  return mine === undefined ? undefined : [mine, ...cornersByDistance(ctx, item).filter(c => c !== mine)];
+}
+/** Whether every target stands in its own convex corner (joint verdict of an unnamed `corner` clause with several targets). */
+function distinctCorners(ctx: ObjectiveContext, scene: SceneDocument): boolean {
+  const found = [...ctx.completeness.required].map(id => { const who = itemOf(scene, id), dims = who && itemDims(who, ctx.products); return who && dims ? cornerOfItem(ctx, who, dims) : undefined; });
+  return found.every(c => c !== undefined) && new Set(found).size === found.length;
+}
+
 /** Whether `item` stands on the concrete `side` of a beside clause's reference (an item or a wall opening); undefined = not measurable. */
 function besideOnSide(ctx: ObjectiveContext, scene: SceneDocument, item: PlacedItem, d: BesideClause, side: 'left' | 'right'): boolean | undefined {
   if (d.openingId !== undefined) { const geo = openingGeo(ctx.room, d.openingId); return geo ? nearOpening(ctx, item, geo, side) : undefined; }
-  return besideSatisfied(ctx, scene, item, besideOf({ ...d, side }));
+  // Without a stated gap any of the executor's gaps counts (the same range the generator tries).
+  return d.gapM !== undefined ? besideSatisfied(ctx, scene, item, besideOf({ ...d, side }))
+    : BESIDE_GAPS_M.some(gapM => besideSatisfied(ctx, scene, item, besideOf({ ...d, side, gapM })) === true) ? true : besideSatisfied(ctx, scene, item, besideOf({ ...d, side }));
 }
 
 /**
@@ -135,7 +162,7 @@ function besideBoth(ctx: ObjectiveContext, scene: SceneDocument, item: PlacedIte
 }
 
 /** Candidate poses beside the clause's reference on one concrete side. */
-function besidePoses(ctx: ObjectiveContext, item: PlacedItem, d: BesideClause, side: 'left' | 'right'): DestinationCandidate[] {
+function besidePoses(ctx: ObjectiveContext, item: PlacedItem, d: BesideClause, side: 'left' | 'right', gaps: readonly number[] = [BESIDE_DEFAULT_GAP_M]): DestinationCandidate[] {
   const own = itemDims(item, ctx.products), at = centre(item);
   if (!own) return [];
   if (d.openingId !== undefined) {
@@ -144,13 +171,17 @@ function besidePoses(ctx: ObjectiveContext, item: PlacedItem, d: BesideClause, s
   }
   const target = d.referenceId ? itemOf(ctx.baseline, d.referenceId) : undefined;
   if (!target) return [];
-  const point = besidePoint(layoutInputOf(ctx, ctx.baseline, { items: [], zones: [] }), ctx.baseline, own, { item: item.id, beside: besideOf({ ...d, side }) });
-  if (!point) return [];
-  // `Relation.beside` measures only the point, assuming the item stands aligned with the target (the gap is then width-to-width).
-  // Offer the current rotation first, then the target's own rotation.
-  const offset: Vec2 = [point[0] - at[0], point[1] - at[1]];
   const aligned = wrapAngle(placedItemRotationY(target, ctx.room.floorPolygon) - placedItemRotationY(item, ctx.room.floorPolygon));
-  return [{ offset }, ...(Math.abs(aligned) > 1e-6 ? [{ offset, rotation: aligned }] : [])];
+  const out: DestinationCandidate[] = [];
+  for (const gapM of d.gapM !== undefined ? [d.gapM] : gaps) {
+    const point = besidePoint(layoutInputOf(ctx, ctx.baseline, { items: [], zones: [] }), ctx.baseline, own, { item: item.id, beside: besideOf({ ...d, side, gapM }) });
+    if (!point) continue;
+    // `Relation.beside` measures only the point, assuming the item stands aligned with the target (the gap is then width-to-width).
+    // Offer the current rotation first, then the target's own rotation.
+    const offset: Vec2 = [point[0] - at[0], point[1] - at[1]];
+    out.push({ offset }, ...(Math.abs(aligned) > 1e-6 ? [{ offset, rotation: aligned }] : []));
+  }
+  return out;
 }
 
 /** The sides a beside clause tries, best first. `both`: the assignment of the two targets (one per side) with the least total travel; the other side follows. */
@@ -208,7 +239,7 @@ function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: P
   }
 
   /** The measured fact of a turning kind: metres the centre moved and degrees turned from the starting pose. */
-  const fact = (operation: 'facing' | 'beside' | 'against_wall' | 'rotate' | 'in_front_of' | 'corner' | 'opposite') => {
+  const fact = (operation: 'facing' | 'beside' | 'against_wall' | 'rotate' | 'in_front_of' | 'corner' | 'opposite' | 'away_from_wall') => {
     if (!start) return;
     const turn = wrapAngle(placedItemRotationY(item, ctx.room.floorPolygon) - placedItemRotationY(start, ctx.room.floorPolygon)) * 180 / Math.PI;
     sink?.push({ itemId: item.id, operation, achievedM: Math.hypot(at[0] - start.position.x, at[1] - start.position.z), ...(Math.abs(turn) >= 0.05 ? { turnedDeg: turn } : {}) });
@@ -221,6 +252,14 @@ function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: P
     fact('against_wall');
     return ok === undefined ? 'unsupported' : result(ok);
   }
+  if (d.kind === 'away_from_wall') {
+    if (!start) return 'unsupported';
+    const poly = ctx.room.floorPolygon, r = placedItemRotationY(start, poly), dx = at[0] - start.position.x, dz = at[1] - start.position.z;
+    const along = dx * Math.sin(r) + dz * Math.cos(r), lateral = Math.abs(dx * Math.cos(r) - dz * Math.sin(r));
+    sink?.push({ itemId: item.id, operation: 'away_from_wall', requestedM: d.distanceM, achievedM: along });
+    const turned = angleError(placedItemRotationY(item, poly), r) > ROTATE_TOLERANCE_RAD;
+    return result(!turned && Math.abs(along - d.distanceM) <= Math.min(DISTANCE_TOLERANCE_M, d.distanceM / 4) && lateral <= DISTANCE_TOLERANCE_M, along > EPS);
+  }
   if (d.kind === 'rotate') {
     if (!start) return 'unsupported';
     const poly = ctx.room.floorPolygon, wanted = d.deg * Math.PI / 180;
@@ -229,6 +268,13 @@ function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: P
     return result(error <= ROTATE_TOLERANCE_RAD, error < Math.abs(wrapAngle(wanted)) - ROTATE_TOLERANCE_RAD);
   }
 
+  // FIX-02: facing a wall opening = turned toward its centre (no reference item).
+  if (d.kind === 'facing' && d.openingId !== undefined) {
+    const point = facingTarget(ctx, d, item);
+    if (!point) return 'unsupported';
+    fact('facing');
+    return result(facingSatisfied(ctx, item, point));
+  }
   // FIX-01 Part 9: corner / in_front_of an opening need no reference item.
   if (d.kind === 'corner') {
     const dims = itemDims(item, ctx.products);
@@ -237,7 +283,8 @@ function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: P
     if (d.cornerIndex !== undefined && !convexCorners(poly).includes(d.cornerIndex)) return 'unsupported';
     if (!convexCorners(poly).length) return 'infeasible';
     fact('corner');
-    return result(d.cornerIndex !== undefined ? inCorner(ctx, item, dims, d.cornerIndex) : cornerOfItem(ctx, item, dims) !== undefined);
+    const one = d.cornerIndex !== undefined ? inCorner(ctx, item, dims, d.cornerIndex) : cornerOfItem(ctx, item, dims) !== undefined;
+    return result(one && (d.cornerIndex !== undefined || ctx.completeness.required.size < 2 || distinctCorners(ctx, scene)), one);
   }
   if (d.kind === 'in_front_of' && d.openingId !== undefined) {
     const geo = openingGeo(ctx.room, d.openingId), dims = itemDims(item, ctx.products);
@@ -257,7 +304,7 @@ function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: P
   if (d.kind === 'beside') {
     fact('beside');
     if (d.side === 'both') return besideBoth(ctx, scene, item, d);
-    const ok = besideSatisfied(ctx, scene, item, besideOf({ ...d, side: d.side }));
+    const ok = besideOnSide(ctx, scene, item, d, d.side);
     return ok === undefined ? 'unsupported' : result(ok);
   }
   if (d.kind === 'between') {
@@ -528,6 +575,13 @@ function lengthForProgress(ctx: ObjectiveContext, item: PlacedItem, target: Plac
  */
 export interface DestinationCandidate { offset: Vec2; rotation?: number }
 
+/** What a facing clause turns toward: the reference item (baseline pose) or, for an opening, a point item standing at the opening's centre on its wall. */
+function facingTarget(ctx: ObjectiveContext, d: Extract<CanonicalDestination, { kind: 'facing' }>, like: PlacedItem): PlacedItem | undefined {
+  if (d.referenceId !== undefined) return itemOf(ctx.baseline, d.referenceId);
+  const geo = d.openingId !== undefined ? openingGeo(ctx.room, d.openingId) : undefined;
+  return geo ? { ...like, id: `opening:${geo.id}`, position: { x: geo.centre[0], y: 0, z: geo.centre[1] } } : undefined;
+}
+
 /** The turn (radians, relative to the item's current rotation) that makes `item` face `ref` from a centre displaced by `offset`. */
 function turnToFace(ctx: ObjectiveContext, item: PlacedItem, ref: PlacedItem, offset: Vec2): number {
   const from = { ...item, position: { ...item.position, x: item.position.x + offset[0], z: item.position.z + offset[1] } };
@@ -578,6 +632,11 @@ export function destinationCandidates(ctx: ObjectiveContext, item: PlacedItem): 
       along(u, d.distanceM !== undefined ? [d.distanceM] : aroundPreferred(preferredStepM(d.amount)));
       continue;
     }
+    if (d.kind === 'away_from_wall') {
+      const r = placedItemRotationY(item, ctx.room.floorPolygon);
+      along([Math.sin(r), Math.cos(r)], [d.distanceM]);
+      continue;
+    }
     if (d.kind === 'facing' || d.kind === 'rotate') continue; // turns are applied to the candidates below
     if (d.kind === 'against_wall') {
       const wall = wallsOf(ctx.room.floorPolygon)[d.wallIndex];
@@ -589,8 +648,18 @@ export function destinationCandidates(ctx: ObjectiveContext, item: PlacedItem): 
     }
     // FIX-01 Part 9: corner / in_front_of / opposite place the item at an exact pose (the executor validates and ranks).
     if (d.kind === 'corner') {
-      const wanted = d.cornerIndex !== undefined ? (convexCorners(ctx.room.floorPolygon).includes(d.cornerIndex) ? [d.cornerIndex] : []) : cornersByDistance(ctx, item);
-      for (const index of wanted) placed.push(...cornerPoses(ctx, item, index));
+      const wanted = d.cornerIndex !== undefined ? (convexCorners(ctx.room.floorPolygon).includes(d.cornerIndex) ? [d.cornerIndex] : []) : cornerOrder(ctx, item) ?? cornersByDistance(ctx, item);
+      // FIX-01 live run 2 (B13: "corner by the window"): with another clause beside `corner`, the corners whose pose already satisfies it come first.
+      const others = (r.destination ?? []).filter(o => o.kind !== 'corner');
+      const satisfiesOthers = (index: number) => {
+        const pose = cornerPoses(ctx, item, index)[0];
+        if (!pose) return false;
+        const moved = { ...item, position: { ...item.position, x: item.position.x + pose.offset[0], z: item.position.z + pose.offset[1] }, rotationY: item.rotationY + pose.rotation };
+        const trial: SceneDocument = { ...ctx.baseline, items: ctx.baseline.items.map(i => i.id === item.id ? moved : i) };
+        return others.every(o => measureDestination(ctx, trial, moved, o) === 'satisfied');
+      };
+      const ranked = others.length ? [...wanted.filter(satisfiesOthers), ...wanted.filter(i => !satisfiesOthers(i))] : wanted;
+      for (const index of ranked) placed.push(...cornerPoses(ctx, item, index));
       continue;
     }
     if (d.kind === 'in_front_of') {
@@ -672,7 +741,7 @@ export function destinationCandidates(ctx: ObjectiveContext, item: PlacedItem): 
   }
   // A facing / rotate clause turns the item at whatever position the other clauses choose (a facing turn is recomputed per position).
   const facing = (r.destination ?? []).find((d): d is Extract<CanonicalDestination, { kind: 'facing' }> => d.kind === 'facing');
-  const facingRef = facing && itemOf(ctx.baseline, facing.referenceId);
+  const facingRef = facing && facingTarget(ctx, facing, item);
   const rotate = (r.destination ?? []).find((d): d is Extract<CanonicalDestination, { kind: 'rotate' }> => d.kind === 'rotate');
   const turnAt = (offset: Vec2): number | undefined => facingRef ? turnToFace(ctx, item, facingRef, offset) : rotate ? rotate.deg * Math.PI / 180 : undefined;
   const out: DestinationCandidate[] = [];
@@ -716,13 +785,22 @@ export function* adaptiveDestinationCandidates(
 ): Generator<DestinationCandidate> {
   const clauses = ctx.targetRelations?.find(r => r.item === item.id)?.destination ?? [];
   const facing = clauses.find((d): d is Extract<CanonicalDestination, { kind: 'facing' }> => d.kind === 'facing');
-  const facingRef = facing && itemOf(ctx.baseline, facing.referenceId);
+  const facingRef = facing && facingTarget(ctx, facing, item);
   const rotate = clauses.find((d): d is Extract<CanonicalDestination, { kind: 'rotate' }> => d.kind === 'rotate');
   const turned = (offset: Vec2): DestinationCandidate => {
     const rotation = facingRef ? turnToFace(ctx, item, facingRef, offset) : rotate ? rotate.deg * Math.PI / 180 : undefined;
     return { offset, ...(rotation !== undefined ? { rotation } : {}) };
   };
   for (const c of adaptiveTranslations(ctx, item, probe)) yield turned(c);
+  // Live run 2 (C9: "berjeri televizyona baktır"): turning in place may hit a neighbour; a facing-only request may also step up to 30 cm to clear it
+  // (a `noMove` prohibition still vetoes any step: the objective rejects it).
+  if (facingRef && !clauses.some(d => d.kind !== 'facing')) {
+    for (const length of [0.1, 0.2, 0.3]) for (let k = 0; k < 8; k++) {
+      if (!probe()) return;
+      const angle = k * Math.PI / 4;
+      yield turned([Math.cos(angle) * length, Math.sin(angle) * length]);
+    }
+  }
   // FIX-01 Part 7: wall-flush poses beside a wall opening, at more gaps than the first-pass candidates.
   for (const clause of clauses) {
     if (!('openingId' in clause) || clause.openingId === undefined || (clause.kind !== 'near' && clause.kind !== 'beside')) continue;
@@ -731,12 +809,19 @@ export function* adaptiveDestinationCandidates(
     for (const pose of openingSidePoses(ctx, item, geo, clause.kind === 'beside' ? besideSides(ctx, item, clause) : ['right', 'left'], [0.1, 0.2, 0.35, 0.5, 0.02]))
       yield { offset: pose.offset, rotation: pose.rotation };
   }
+  // Live run 2 (A3): a beside clause without a stated gap also tries the wider gaps, when the default one found nothing.
+  for (const clause of clauses) {
+    if (clause.kind !== 'beside' || clause.openingId !== undefined || clause.gapM !== undefined || !probe()) continue;
+    for (const side of besideSides(ctx, item, clause)) for (const pose of besidePoses(ctx, item, clause, side, BESIDE_GAPS_M.slice(1))) yield pose;
+  }
   // FIX-01 Part 9: more viewing distances of an `opposite` clause, and the other corners' poses are already in the first pass.
   for (const clause of clauses) {
     if (clause.kind !== 'opposite') continue;
     const reference = itemOf(ctx.baseline, clause.referenceId);
     if (!reference || !probe()) continue;
+    // other viewing distances, then slid sideways (within the lateral tolerance) to clear whatever stands on the exact axis (live run 2, A2)
     for (const pose of oppositePoses(ctx, item, reference, [1.75, 2.25, 2.75, 3.25])) yield pose;
+    for (const pose of oppositePoses(ctx, item, reference, [2.5, 2.0, 3.0, 1.5, 3.5], [0.15, -0.15, 0.25, -0.25])) { if (!probe()) return; yield pose; }
   }
   const wall = clauses.find((d): d is Extract<CanonicalDestination, { kind: 'against_wall' }> => d.kind === 'against_wall');
   const w = wall && wallsOf(ctx.room.floorPolygon)[wall.wallIndex];
@@ -774,7 +859,7 @@ function* adaptiveTranslations(
       }
       continue;
     }
-    if (clause.kind === 'facing' || clause.kind === 'beside' || clause.kind === 'against_wall' || clause.kind === 'rotate' || clause.kind === 'corner' || clause.kind === 'in_front_of' || clause.kind === 'opposite') continue;
+    if (clause.kind === 'facing' || clause.kind === 'beside' || clause.kind === 'against_wall' || clause.kind === 'rotate' || clause.kind === 'corner' || clause.kind === 'in_front_of' || clause.kind === 'opposite' || clause.kind === 'away_from_wall') continue;
     // FIX-01 Part 7: an opening reference rays out from the opening centre on its wall (the frame is the reference shape).
     const geo = 'openingId' in clause && clause.openingId ? openingGeo(ctx.room, clause.openingId) : undefined;
     if ('openingId' in clause && clause.openingId && !geo) continue;

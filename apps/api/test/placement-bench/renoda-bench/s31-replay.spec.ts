@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { authoritativeIntentOf, verifyAuthoritativeIntentComplete } from '../../../src/ai/propose/authoritative-intent';
 import { CASES, type Lang } from '../../live/renoda-plan-cases';
 import { sceneOf, roomDocumentOf, productDimsOf } from './plan-cases';
-import { d, disp, planOf, proposeCard, restoreEnv, toolCall } from './s31-wiring';
+import { d, decode, disp, planOf, proposeCard, restoreEnv, toolCall } from './s31-wiring';
 
 /*
  * S3.1 REPLAY of the S2.4 live runs (docs/evals/live-plan-2026-12-05/runs-full.jsonl), no provider call, no LLM stage.
@@ -32,11 +32,13 @@ describe('S3.1 replay A: ARCHIVED live model output (old shape), real tool, dete
     const c = caseOf('C04'), record = archived('C04', 'tr');
     expect(record.rawInput).toHaveProperty('extraConstraints');
     const result = await toolCall({ room: c.room, items: c.items }, c.brief.tr!, record.rawInput);
-    expect(result.is_error, result.content).toBeUndefined();
-    const placement = result.placement as { planProposal?: unknown; moveItemIds?: string[]; extraConstraints?: string[]; canonicalDestination?: unknown; userRequest?: string; keepItemIds?: string[] };
-    expect(placement.planProposal, 'archived input has no plan').toBeUndefined();
-    expect(placement.moveItemIds).toEqual(['table-1', 'chair-1']);
-    expect(placement.canonicalDestination, 'no structured destination in the archived call').toBeUndefined();
+    // FIX-01 Part 8 (intended behaviour): a card that carries free-text extraConstraints and NO structured destination can only ever end as UNVERIFIED_REQUIREMENTS with
+    // the scene reverted, so the tool now REFUSES it at chat time (DESTINATION_UNSUPPORTED / EXTRA_CONSTRAINTS_UNVERIFIED) instead of issuing the legacy card.
+    expect(result.is_error, result.content).toBe(true);
+    expect(decode(result.content)).toMatchObject({ error: 'DESTINATION_UNSUPPORTED', reason: 'EXTRA_CONSTRAINTS_UNVERIFIED' });
+    expect(result.placement).toBeUndefined();
+    // The archived card the tool used to issue (kept to prove the authority contract still classifies such a card as unverified):
+    const placement = { moveItemIds: ['table-1', 'chair-1'], extraConstraints: (record.rawInput as { extraConstraints: string[] }).extraConstraints, userRequest: c.brief.tr! } as { moveItemIds?: string[]; extraConstraints?: string[]; userRequest?: string };
     expect(placement.extraConstraints).toHaveLength(2);
 
     // The deterministic S1 boundary: how the authority contract classifies this card.

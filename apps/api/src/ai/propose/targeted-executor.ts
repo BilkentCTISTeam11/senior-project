@@ -1,5 +1,5 @@
 import {
-  adaptiveDestinationCandidates, buildRelationGraph, candidateIdOf, convexCorners, DEFAULT_GRAPH_OPTIONS, DESIGN_STANDARDS, destinationCandidates, evaluateDestination, intentOutcomeOf, layoutUnreachableOpenings,
+  adaptiveDestinationCandidates, buildRelationGraph, candidateIdOf, convexCorners, footprintCorners, footprintOf, itemDims, polygonDistance, DEFAULT_GRAPH_OPTIONS, DESIGN_STANDARDS, destinationCandidates, evaluateDestination, intentOutcomeOf, layoutUnreachableOpenings,
   previousAnchorsOf, previousSurfaceBindingsOf, selectLayout, templateById, validateScene, wrapAngle,
   type CandidateInput, type DestinationCandidate, type CompletenessSpec, type GraphEntity, type IntentOutcome, type LayoutRelation, type LayoutResult, type ObjectiveContext,
   type PreservationPolicy, type ProductDims, type RelationGraph, type CanonicalDestination,
@@ -34,7 +34,7 @@ export function targetedExecutorMode(env: NodeJS.ProcessEnv = process.env): Targ
  * FIX-01 Part 5: facing / beside / against_wall / rotate turn the target, so a candidate is a RIGID motion (turn about the target's
  * centre, then translate) of the target and everything resting on it.
  */
-export const EXECUTOR_KINDS: ReadonlySet<string> = new Set(['closer', 'farther', 'near', 'distance', 'displacement', 'between', 'facing', 'beside', 'against_wall', 'rotate', 'in_front_of', 'corner', 'opposite']);
+export const EXECUTOR_KINDS: ReadonlySet<string> = new Set(['closer', 'farther', 'near', 'distance', 'displacement', 'between', 'facing', 'beside', 'against_wall', 'rotate', 'in_front_of', 'corner', 'opposite', 'away_from_wall']);
 /** Hard bound on the candidates one execution may evaluate (baseline included). */
 export const EXECUTOR_MAX_CANDIDATES = 96;
 /** Candidates reserved for the +-1 / 2.5 cm refinement around the first winner (per target). */
@@ -290,6 +290,38 @@ export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
       if (first) combined = rigidMove(combined, movingOf.get(id)!, id, first.offset[0], first.offset[1], first.rotation);
     }
     if (combined !== baseline) offer(combined, 'executor:combined');
+  }
+  // FIX-01 live run 2 (D1: two lamps near one door): the best single poses of several targets can coincide. Bounded depth-first joint search: each target takes
+  // a candidate that was valid and satisfied on its own (offered in step 1) and keeps 2 cm clear of the targets already placed; backtracks over earlier choices.
+  if (sorted.length > 1 && sorted.length <= 4) {
+    const cornersIn = (scene: SceneDocument, id: string) => { const it = scene.items.find((i) => i.id === id), dims = it && itemDims(it, products); return it && dims ? footprintCorners(footprintOf(it, dims, room.floorPolygon)) : undefined; };
+    // An unnamed `corner` is judged jointly (distinct corners); a single target is judged on its own here and the joint scene is verified when offered.
+    const perTarget = args.clauses.some((c) => c.kind === 'corner' && c.cornerIndex === undefined);
+    const soloCtx = (id: string): ObjectiveContext => perTarget ? { ...ctx, completeness: { ...ctx.completeness, required: new Set([id]) } } : ctx;
+    const usable = new Map<string, DestinationCandidate[]>();
+    for (const id of sorted) {
+      usable.set(id, (offsetsOf.get(id) ?? []).filter((c) => {
+        const single = pool.get(candidateIdOf(rigidMove(baseline, movingOf.get(id)!, id, c.offset[0], c.offset[1], c.rotation)));
+        return !!single && !single.geometric.unreachableOpeningIds.length && !single.geometric.validation.issues.some((issue) => issue.severity === 'BLOCK')
+          && evaluateDestination(soloCtx(id), single.scene, id).status === 'satisfied';
+      }));
+    }
+    let tries = 0;
+    const search = (k: number, scene: SceneDocument, placedIds: string[]): SceneDocument | undefined => {
+      if (k === sorted.length) return scene;
+      const id = sorted[k]!;
+      for (const c of usable.get(id) ?? []) {
+        if (++tries > 400) return undefined;
+        const next = rigidMove(scene, movingOf.get(id)!, id, c.offset[0], c.offset[1], c.rotation);
+        const mine = cornersIn(next, id);
+        if (!mine || !placedIds.every((other) => { const theirs = cornersIn(next, other); return !theirs || polygonDistance(mine as never, theirs as never) >= 0.02; })) continue;
+        const done = search(k + 1, next, [...placedIds, id]);
+        if (done) return done;
+      }
+      return undefined;
+    };
+    const joint = search(0, baseline, []);
+    if (joint && joint !== baseline) offer(joint, 'executor:joint-search');
   }
   // FIX-01 Part 9: `beside both` is a JOINT request (one lamp per side): when the first combination is blocked, offer the cross product of each target's
   // top two poses (the two assigned-side poses of every target) as joint candidates.

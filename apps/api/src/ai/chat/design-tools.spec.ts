@@ -787,7 +787,7 @@ describe('owner-scoped chat design tools', () => {
               expect(err(ambiguous)).toMatchObject({ error: 'OPENING_AMBIGUOUS', candidates: expect.any(Array) });
               expect(err(await go(two, { moveOpening: { opening: 'window', which: '', wallNumber: 3 }, destination: [{ kind: 'near', ref: 'ref1' }] }, 'x'))).toMatchObject({ error: 'OPENING_NOT_FOUND' });
               const one = opening(world(), window('win-1', 1.2));
-              for (const clause of [{ kind: 'distance', ref: 'ref1', distanceM: 1 }, { kind: 'facing', ref: 'ref1' }]) {
+              for (const clause of [{ kind: 'distance', ref: 'ref1', distanceM: 1 }]) {
                 expect(err(await go(one, { moveOpening: { opening: 'window', which: '', wallNumber: 0 }, destination: [clause] }, 'x')), clause.kind).toMatchObject({ error: 'DESTINATION_INVALID' });
               }
               // one reference per request
@@ -833,8 +833,12 @@ describe('owner-scoped chat design tools', () => {
             const on = world();
             const both = await on.tools.execute('propose_rearrange', { designId, moveTargets: [{ category: 'berjer', selector: 'all' }], destination: [{ kind: 'rotate', arg: '90' }] }, 'owner', undefined, { userRequest: 'iki berjeri de 90 derece döndür' });
             expect(both.placement).toMatchObject({ moveItemIds: expect.arrayContaining([ids.chairA, ids.chairB]), canonicalDestination: [{ kind: 'rotate', deg: 90 }] });
-            // several items cannot share one resolved side / wall: that needs the model to say it
-            expect(err(await on.tools.execute('propose_rearrange', { designId, moveTargets: [{ category: 'berjer', selector: 'all' }], moveReference: sofa, destination: [{ kind: 'beside', ref: 'ref1' }] }, 'owner', undefined, { userRequest: 'iki berjeri de kanepenin yanına koy' }))).toMatchObject({ error: 'DESTINATION_INVALID', reason: expect.stringContaining('several items move') });
+            // several items cannot share one resolved wall; with exactly TWO items and no side, "yanına" means one on each side (live run 2, D9)
+            const bothChairs = await on.tools.execute('propose_rearrange', { designId, moveTargets: [{ category: 'berjer', selector: 'all' }], moveReference: sofa, destination: [{ kind: 'beside', ref: 'ref1' }] }, 'owner', undefined, { userRequest: 'iki berjeri de kanepenin yanına koy' });
+            // one per side when both sides are free, the one free side for both, or the honest refusal when neither is
+            if (bothChairs.placement) expect(bothChairs.placement).toMatchObject({ canonicalDestination: [{ kind: 'beside', referenceId: ids.sofa, side: expect.stringMatching(/^(both|left|right)$/) }] });
+            else expect(err(bothChairs)).toMatchObject({ error: 'DESTINATION_INVALID', reason: expect.stringContaining('use near') });
+            expect(err(await on.tools.execute('propose_rearrange', { designId, moveTargets: [{ category: 'berjer', selector: 'all' }], destination: [{ kind: 'against_wall' }] }, 'owner', undefined, { userRequest: 'iki berjeri de duvara yasla' }))).toMatchObject({ error: 'DESTINATION_INVALID', reason: expect.stringContaining('several items move') });
           });
         });
 
@@ -891,6 +895,40 @@ describe('owner-scoped chat design tools', () => {
               expect(refused.placement).toBeUndefined();
               expect(positionConflict([{ kind: 'corner' }, { kind: 'near', referenceId: 'a' }])).toBe(false);
               expect(positionConflict([{ kind: 'beside', referenceId: 'a', side: 'left' }, { kind: 'against_wall', wallIndex: 0 }])).toBe(true);
+            });
+          });
+          it('live run 2: away_from_wall (C8, executor on only, never a plan); in front of a door or of a window with a tall item is refused (H2)', async () => {
+            await withExecutor('on', async () => {
+              const on = world();
+              const lampAway = await go(on, { destination: [{ kind: 'away_from_wall', distanceM: 0.2 }] }, 'lambayı duvardan 20 cm ayır');
+              const sofaAway = await go(on, { moveTargets: [{ category: 'kanepe', selector: 'only' }], destination: [{ kind: 'away_from_wall', distanceM: 0.2 }] }, 'kanepeyi duvardan 20 cm ayır');
+              // an item with no wall right behind it: DESTINATION_INVALID "no wall behind it"; one standing against a wall gets the card
+              for (const result of [lampAway, sofaAway]) {
+                if (result.placement) expect(result.placement).toMatchObject({ canonicalDestination: [{ kind: 'away_from_wall', distanceM: 0.2 }] });
+                else expect(err(result)).toMatchObject({ error: 'DESTINATION_INVALID', reason: 'no wall behind it' });
+              }
+              expect(Boolean(lampAway.placement) !== Boolean(sofaAway.placement)).toBe(true);
+              // a view-relative forward with no reference is unchanged (S1.2)
+              expect((await go(on, { destination: [{ kind: 'displacement', direction: 'forward', distanceM: 0.2 }] }, 'lambayı biraz ileri al')).placement).toMatchObject({ canonicalDestination: [{ kind: 'displacement', direction: 'forward', frame: 'view', distanceM: 0.2 }] });
+              on.document.openings.push({ id: 'win-1', type: 'WINDOW', wallIndex: 0, width: 1.4, height: 1.2, sillHeight: 0.9, offset: 1.2, swing: 'NONE' } as never, { id: 'door-1', type: 'DOOR', wallIndex: 1, width: 0.9, height: 2.1, sillHeight: 0, offset: 0.5, swing: 'INWARD_LEFT' } as never);
+              const win = await go(on, { moveOpening: { opening: 'window', which: '', wallNumber: 0 }, destination: [{ kind: 'in_front_of', ref: 'ref1' }] }, 'lambaderi pencerenin önüne koy');
+              expect(win.placement).toBeUndefined();
+              expect(err(win)).toMatchObject({ error: 'DESTINATION_INFEASIBLE' });
+              const door = await go(on, { moveOpening: { opening: 'door', which: '', wallNumber: 0 }, destination: [{ kind: 'in_front_of', ref: 'ref1' }] }, 'lambaderi kapının önüne koy');
+              expect(err(door)).toMatchObject({ error: 'DESTINATION_INFEASIBLE' });
+            });
+          });
+          it('away_from_wall is executor-on only; a plan action with forward and no reference still builds (view frame)', async () => {
+            for (const mode of [undefined, 'off', 'shadow']) await withExecutor(mode, async () => {
+              expect(err(await go(world(), { destination: [{ kind: 'away_from_wall', distanceM: 0.2 }] }, 'duvardan ayır'))).toMatchObject({ error: 'DESTINATION_UNSUPPORTED' });
+            });
+            await withExecutor('on', async () => {
+              process.env.AI_ACTION_PLAN_EXECUTOR = 'on';
+              try {
+                const card = await go(world(), { destination: [{ kind: 'displacement', direction: 'forward', distanceM: 0.2 }], extraConstraints: ['biraz'] }, 'lambayı ileri al');
+                expect(err(card)).toBeUndefined();
+                expect((card.placement as { planProposal?: { actions: { destination: { frame?: string }[] }[] } }).planProposal?.actions[0]?.destination[0]).toMatchObject({ kind: 'displacement', direction: 'forward', frame: 'view' });
+              } finally { delete process.env.AI_ACTION_PLAN_EXECUTOR; }
             });
           });
           it('beside both: exactly two moved items, otherwise CANONICAL_INVALID', async () => {

@@ -43,5 +43,12 @@ export function priorTurnOf(messages: readonly MessageParam[]): PriorTurn | unde
       break outer;
     }
   }
-  return text || ambiguous ? { ...(text ? { userRequest: text } : {}), ...(ambiguous ? { ambiguousIds: ambiguous.ids, ...(ambiguous.category ? { ambiguousCategory: ambiguous.category } : {}) } : {}) } : undefined;
+  // the items a propose_rearrange CARD of that turn moved (FIX-02)
+  const movedIds = new Set<string>();
+  for (let i = previous + 1; i < current; i++) for (const block of blocksOf(messages[i]!)) {
+    const raw = block.type === 'tool_result' && typeof block.content === 'string' && !block.is_error ? block.content : undefined;
+    if (!raw?.startsWith(PREFIX) || !raw.endsWith(SUFFIX) || !(block.tool_use_id && toolNames.get(block.tool_use_id) === 'propose_rearrange')) continue;
+    try { const data = JSON.parse(raw.slice(PREFIX.length, -SUFFIX.length)) as { placement?: { moveItemIds?: unknown; planProposal?: { actions?: { targetId?: unknown }[] } } }; if (Array.isArray(data.placement?.moveItemIds)) for (const id of data.placement!.moveItemIds) if (typeof id === 'string') movedIds.add(id); for (const a of data.placement?.planProposal?.actions ?? []) if (typeof a.targetId === 'string') movedIds.add(a.targetId); } catch { /* not a card */ }
+  }
+  return text || ambiguous ? { ...(text ? { userRequest: text } : {}), ...(movedIds.size ? { movedIds: [...movedIds] } : {}), ...(ambiguous ? { ambiguousIds: ambiguous.ids, ...(ambiguous.category ? { ambiguousCategory: ambiguous.category } : {}) } : {}) } : undefined;
 }

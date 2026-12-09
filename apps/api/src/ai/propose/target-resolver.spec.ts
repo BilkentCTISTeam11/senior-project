@@ -1,7 +1,7 @@
 import { RoomDocumentSchema, type PlacedItem } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import type { InteractionView } from './interaction-context';
-import { AMBIGUITY_M, doorCentres, groupCueFor, idsGroupFailure, nearestDoorM, openingCentres, resolveReference, resolveTargets, type ResolveContext } from './target-resolver';
+import { AMBIGUITY_M, doorCentres, groupCueFor, otherTooIn, idsGroupFailure, nearestDoorM, openingCentres, resolveReference, resolveTargets, type ResolveContext } from './target-resolver';
 
 /** The owner's live-test room (capture eb3d3170): 4.8 x 5.6, door on wall 0 (z = 0) offset 0.3 width 0.95, window on wall 1. */
 const room = RoomDocumentSchema.parse({
@@ -126,6 +126,42 @@ describe('resolveReference ("next to the other armchair")', () => {
     expect(resolveReference(ctx(), { category: 'berjer', selector: 'farthest_door' }, ['s2-2'])).toEqual({ ok: true, itemIds: ['s2-1'] });
     const three = [...items, item('s2-3', 'arm', 3.5, 4.5)];
     expect(resolveReference(ctx({ items: three }), { category: 'berjer', selector: 'other' }, ['s2-1'])).toMatchObject({ ok: false, error: 'ITEM_AMBIGUOUS' });
+  });
+});
+
+describe('FIX-01 live run 2 (A7): "televizyon" with no separate TV item is the TV unit', () => {
+  const noTv = items.filter((i) => i.id !== 's5');
+  it('televizyon / tv resolve to the tv-unitesi when the room has no TV item; a real TV item still wins', () => {
+    expect(resolveReference(ctx({ items: noTv }), { category: 'televizyon', selector: 'only' }, ['s6'])).toEqual({ ok: true, itemIds: ['s4'] });
+    expect(resolveReference(ctx({ items: noTv }), { category: 'tv', selector: 'only' }, ['s6'])).toEqual({ ok: true, itemIds: ['s4'] });
+    expect(resolveReference(ctx(), { category: 'televizyon', selector: 'only' }, ['s6'])).toEqual({ ok: true, itemIds: ['s5'] });
+    // both a TV and a TV unit present: the model's literal "tv" means the TV (the real category), never the unit
+    expect(resolveReference(ctx(), { category: 'tv', selector: 'only' }, ['s6'])).toEqual({ ok: true, itemIds: ['s5'] });
+    expect(resolveReference(ctx({ items: noTv }), { category: 'sehpa2', selector: 'only' }, ['s6'])).toMatchObject({ ok: false, error: 'TARGET_NOT_FOUND' });
+  });
+});
+
+describe('FIX-02 live run 3 (G5): "the other one too" means the item(s) the previous card did NOT move', () => {
+  const lamp = (id: string, x: number) => item(id, 'lampp', x, 1);
+  const lamps = (n: number) => Array.from({ length: n }, (_, i) => lamp(`l${i + 1}`, 1 + i));
+  const withLamps = (n: number) => ctx({ items: lamps(n), categoryOf: () => 'lambader' });
+  const prior = { userRequest: 'Lambaderi kapının önünden çek', movedIds: ['l1'] };
+  const all = [{ category: 'lambader', selector: 'all' as const }];
+  it('2 lamps, one moved last turn: only the other one', () => {
+    for (const text of ['Diğerini de', 'Öbürünü de', 'the other one too', 'The other one as well'])
+      expect(resolveTargets(withLamps(2), all, { groupCue: { userRequest: text, prior } }), text).toEqual({ ok: true, itemIds: ['l2'] });
+  });
+  it('3 lamps: two remain, so the question stands (ITEM_AMBIGUOUS); without a known moved item too', () => {
+    expect(resolveTargets(withLamps(3), all, { groupCue: { userRequest: 'Diğerini de', prior } })).toMatchObject({ ok: false, error: 'ITEM_AMBIGUOUS' });
+    expect(resolveTargets(withLamps(2), all, { groupCue: { userRequest: 'Diğerini de', prior: { userRequest: prior.userRequest } } })).toMatchObject({ ok: false, error: 'ITEM_AMBIGUOUS' });
+  });
+  it('is no cue for "the other side too", other categories, a missing previous message or a missing "too"', () => {
+    expect(otherTooIn('Move it to the other side too', prior, 'lambader')).toBe(false);
+    expect(otherTooIn('Diğerini de', undefined, 'lambader')).toBe(false);
+    expect(otherTooIn('Diğerini de', { userRequest: 'Berjeri çek' }, 'lambader')).toBe(false);
+    expect(otherTooIn('Diğerini kapat', prior, 'lambader')).toBe(false);
+    expect(otherTooIn('Diğer lambaderi de', prior, 'lambader')).toBe(false);
+    expect(otherTooIn('the other one too', prior, 'lambader')).toBe(true);
   });
 });
 

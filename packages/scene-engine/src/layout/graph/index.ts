@@ -10,7 +10,7 @@ export {
 export { RELATION_TEMPLATES, TEMPLATE_INDEX, templateById, resolveDSPath, validateTemplates } from './templates';
 export { buildRelationGraph, edgeIdOf } from './graph';
 export { intentOutcomeOf, preferredStepM, TARGET_PROGRESS_M, DISTANCE_TOLERANCE_M, destinationOffsets, adaptiveDestinationOffsets, destinationCandidates, adaptiveDestinationCandidates, ROTATE_TOLERANCE_RAD, wrapAngle, type DestinationCandidate, evaluateDestination } from './intent';
-export { resolveOpeningSide, resolveBesideSide, resolveAgainstWall, type SlotRoom } from './resolveSlots';
+export { blockedPoses, oppositeBlockedBy, wallBlockedBy, freeBesideSides, resolveOpeningSide, resolveBesideSide, resolveAgainstWall, type SlotRoom } from './resolveSlots';
 export { toLayoutGroups } from './adapter';
 export { evaluateRelationGraph, isGraphExtra } from './evaluate';
 export { diffQualityReports, type LegacyDiffContext } from './diff';
@@ -21,4 +21,4 @@ export { selectLayout, poseHashOf, candidateIdOf, compareObjectiveKeys, type Sel
 export { comfortTiebreakEpsilonOf, type ObjectiveEpsilonExt } from './objective.config';
 
 export { itemOpeningGap, openingGeo, nearOpening, reachesSill, blocksDoor, openingGap, type OpeningGeo } from './openingTarget';
-export { convexCorners, oppositeFeasible } from './placementKinds';
+export { convexCorners, oppositeFeasible, wallBehindGapM } from './placementKinds';

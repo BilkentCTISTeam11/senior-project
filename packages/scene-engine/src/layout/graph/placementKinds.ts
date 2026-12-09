@@ -26,6 +26,15 @@ export const OPPOSITE_GAP_M = { min: 1.5, max: 3.5, target: 2.5 } as const;
 export const OPPOSITE_LATERAL_M = 0.3;
 /** `corner`: the footprint's nearest point to each adjacent wall within this (m); the diagonal turn within this of the corner bisector. */
 export const CORNER_FLUSH_M = 0.02;
+/** A corner against a wall with a window: the largest gap (m) to that wall (clear of the window sill / frame volume). */
+export const WINDOW_WALL_CORNER_GAP_M = 0.2;
+/** A window on `wall` within `reach` of the corner point (along the wall): only then does the corner keep off the sill. */
+const hasWindow = (ctx: ObjectiveContext, wall: WallSegment, corner: Vec2, reach: number) => ctx.room.openings.some((o) => {
+  if (o.type !== 'WINDOW' || o.wallIndex !== wall.index) return false;
+  const lo = o.offset, hi = o.offset + o.width;
+  const at = (corner[0] - wall.start[0]) * wall.dir[0] + (corner[1] - wall.start[1]) * wall.dir[1];
+  return at >= lo - reach && at <= hi + reach;
+});
 export const CORNER_DIAGONAL_TOLERANCE_RAD = 10 * Math.PI / 180;
 
 const frontOf = (rotation: number): Vec2 => [Math.sin(rotation), Math.cos(rotation)];
@@ -115,15 +124,16 @@ export function oppositeOf(ctx: ObjectiveContext, item: PlacedItem, dims: Produc
 }
 
 /** Poses on the reference's front axis at viewing distance, turned to face it. */
-export function oppositePoses(ctx: ObjectiveContext, item: PlacedItem, reference: PlacedItem, gaps: readonly number[] = [OPPOSITE_GAP_M.target, 2.0, 3.0, 1.5, 3.5]): PlacementPose[] {
+export function oppositePoses(ctx: ObjectiveContext, item: PlacedItem, reference: PlacedItem, gaps: readonly number[] = [OPPOSITE_GAP_M.target, 2.0, 3.0, 1.5, 3.5], laterals: readonly number[] = [0]): PlacementPose[] {
   const own = itemDims(item, ctx.products), refDims = itemDims(reference, ctx.products);
   if (!own || !refDims) return [];
   const poly = ctx.room.floorPolygon, front = frontOf(placedItemRotationY(reference, poly)), current = placedItemRotationY(item, poly);
-  return gaps.map((gap) => {
+  const right = rightOf(placedItemRotationY(reference, poly));
+  return laterals.flatMap((lateral) => gaps.map((gap) => {
     const distance = refDims.depth / 2 + gap + own.depth / 2;
-    const x = reference.position.x + front[0] * distance, z = reference.position.z + front[1] * distance;
+    const x = reference.position.x + front[0] * distance + right[0] * lateral, z = reference.position.z + front[1] * distance + right[1] * lateral;
     return { offset: [x - item.position.x, z - item.position.z] as Vec2, rotation: wrapRad(Math.atan2(reference.position.x - x, reference.position.z - z) - current) };
-  });
+  }));
 }
 
 // -- corner --------------------------------------------------------------------------------------------------------------------------------
@@ -156,7 +166,8 @@ export function inCorner(ctx: ObjectiveContext, item: PlacedItem, dims: ProductD
   const poly = ctx.room.floorPolygon, walls = cornerWalls(poly, index);
   if (!walls || !convexCorners(poly).includes(index)) return false;
   const corners = cornersOf(ctx, item, dims);
-  const flush = walls.every((w) => { const d = Math.min(...corners.map((c) => dot([c[0] - w.start[0], c[1] - w.start[1]], w.inwardNormal))); return d >= -0.005 && d <= CORNER_FLUSH_M; });
+  // A wall that carries a window keeps the item off the sill / frame volume (about 12 cm), so a corner beside a window is flush within WINDOW_WALL_CORNER_GAP_M.
+  const flush = walls.every((w) => { const d = Math.min(...corners.map((c) => dot([c[0] - w.start[0], c[1] - w.start[1]], w.inwardNormal))); return d >= -0.005 && d <= (hasWindow(ctx, w, poly[index]!, dims.width + 0.5) ? WINDOW_WALL_CORNER_GAP_M : CORNER_FLUSH_M); });
   if (!flush) return false;
   const turn = placedItemRotationY(item, poly), [a, b, diagonal] = cornerHeadings(walls) as [number, number, number];
   if (!(angleError(turn, a) <= WALL_ANGLE_RAD || angleError(turn, b) <= WALL_ANGLE_RAD || angleError(turn, diagonal) <= CORNER_DIAGONAL_TOLERANCE_RAD)) return false;
@@ -185,9 +196,11 @@ export function cornerPoses(ctx: ObjectiveContext, item: PlacedItem, index: numb
   const [a, b] = walls, current = placedItemRotationY(item, poly), out: PlacementPose[] = [];
   const det = a.inwardNormal[0] * b.inwardNormal[1] - a.inwardNormal[1] * b.inwardNormal[0];
   if (Math.abs(det) < 1e-6) return [];
-  for (const rotation of cornerHeadings(walls)) {
-    const ra = supportToward(own, rotation, a.inwardNormal) + SNAP_INSET + dot(a.start, a.inwardNormal);
-    const rb = supportToward(own, rotation, b.inwardNormal) + SNAP_INSET + dot(b.start, b.inwardNormal);
+  // Per heading: flush to both walls, and (a wall with a window) clear of the window sill by 15 cm.
+  const insetsOf = (w: WallSegment) => hasWindow(ctx, w, poly[index]!, own.width + 0.5) ? [0.15, SNAP_INSET] : [SNAP_INSET];
+  for (const rotation of cornerHeadings(walls)) for (const ia of insetsOf(a)) for (const ib of insetsOf(b)) {
+    const ra = supportToward(own, rotation, a.inwardNormal) + ia + dot(a.start, a.inwardNormal);
+    const rb = supportToward(own, rotation, b.inwardNormal) + ib + dot(b.start, b.inwardNormal);
     const x = (ra * b.inwardNormal[1] - rb * a.inwardNormal[1]) / det, z = (a.inwardNormal[0] * rb - b.inwardNormal[0] * ra) / det;
     out.push({ offset: [x - item.position.x, z - item.position.z], rotation: wrapRad(rotation - current) });
   }
@@ -198,6 +211,20 @@ export function cornerPoses(ctx: ObjectiveContext, item: PlacedItem, index: numb
 export function cornersByDistance(ctx: ObjectiveContext, item: PlacedItem): number[] {
   const poly = ctx.room.floorPolygon, at = centreOf(item);
   return convexCorners(poly).sort((x, y) => Math.hypot(poly[x]![0] - at[0], poly[x]![1] - at[1]) - Math.hypot(poly[y]![0] - at[0], poly[y]![1] - at[1]) || x - y);
+}
+
+/** FIX-02: the free gap (m) between the item's BACK edge and the first wall straight behind it; Infinity when no wall is hit. */
+export function wallBehindGapM(polygon: readonly Vec2[], item: PlacedItem, dims: ProductDims, rotation: number): number {
+  const back: Vec2 = [-Math.sin(rotation), -Math.cos(rotation)], origin = centreOf(item);
+  let nearest = Infinity;
+  for (const w of wallsOf(polygon)) {
+    const denom = back[0] * w.dir[1] - back[1] * w.dir[0];
+    if (Math.abs(denom) < 1e-9) continue;
+    const dx = w.start[0] - origin[0], dz = w.start[1] - origin[1];
+    const t = (dx * w.dir[1] - dz * w.dir[0]) / denom, along = (dx * back[1] - dz * back[0]) / denom;
+    if (t > 1e-9 && along >= -1e-9 && along <= w.length + 1e-9) nearest = Math.min(nearest, t);
+  }
+  return nearest - dims.depth / 2;
 }
 
 /**

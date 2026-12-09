@@ -56,7 +56,7 @@ export function destinationInconsistency(d: CanonicalDestination): string | unde
   if (d.kind === 'near' || d.kind === 'closer' || d.kind === 'farther' || d.kind === 'beside') {
     return (d.referenceId === undefined) === (d.openingId === undefined) ? 'REFERENCE_XOR_OPENING' : undefined;
   }
-  if (d.kind === 'in_front_of') return (d.referenceId === undefined) === (d.openingId === undefined) ? 'REFERENCE_XOR_OPENING' : undefined;
+  if (d.kind === 'facing' || d.kind === 'in_front_of') return (d.referenceId === undefined) === (d.openingId === undefined) ? 'REFERENCE_XOR_OPENING' : undefined;
   if (d.kind === 'displacement' && d.referenceId !== undefined && d.openingId !== undefined) return 'REFERENCE_XOR_OPENING';
   if (d.kind !== 'displacement') return undefined;
   const hasAmount = d.amount !== undefined, hasDistance = d.distanceM !== undefined;
@@ -118,7 +118,8 @@ function openingCapableMembers(ref: z.ZodType<string>) {
  */
 function extraDestinationMembers(ref: z.ZodType<string>) {
   return [
-    z.object({ kind: z.literal('facing'), referenceId: ref }).strict(),
+    /** `openingId` (FIX-02): turn toward a wall opening's centre ("dışarıyı izleyeyim"); exactly one of referenceId / openingId. */
+    z.object({ kind: z.literal('facing'), referenceId: ref.optional(), openingId: ref.optional() }).strict(),
     z.object({ kind: z.literal('beside'), referenceId: ref.optional(), openingId: ref.optional(), side: z.enum(['left', 'right', 'both']), gapM: z.number().finite().min(0).max(2).optional() }).strict(),
     z.object({ kind: z.literal('against_wall'), wallIndex: WallIndex }).strict(),
     /** FIX-01 Part 9: in the reference's front zone ("önüne"): an item (+Z local front) or a wall opening (inside the room, window: only items below the sill; a door: never). */
@@ -127,6 +128,8 @@ function extraDestinationMembers(ref: z.ZodType<string>) {
     z.object({ kind: z.literal('corner'), cornerIndex: z.number().int().min(0).max(199).optional() }).strict(),
     /** FIX-01 Part 9: opposite the reference ("karşısına"): on the far side of its front axis at viewing distance, facing it. */
     z.object({ kind: z.literal('opposite'), referenceId: ref }).strict(),
+    /** FIX-02: "duvardan X cm ayır": the item moves X metres along its OWN front (+Z local), i.e. away from the wall behind it. Single-card path only (never a plan). */
+    z.object({ kind: z.literal('away_from_wall'), distanceM: z.number().finite().positive().max(10) }).strict(),
     z.object({ kind: z.literal('rotate'), deg: z.number().finite().refine(v => Math.abs(v) >= 1 && Math.abs(v) < 360, 'ROTATE_RANGE') }).strict(),
   ] as const;
 }
@@ -153,10 +156,12 @@ export const CanonicalDestinationSchema = makeDestinationSchema(ItemId, { extend
 export type CanonicalDestination = z.infer<typeof CanonicalDestinationSchema>;
 
 /** The kinds only the canonical vocabulary carries. */
-export const EXTENDED_DESTINATION_KINDS = ['facing', 'beside', 'against_wall', 'rotate', 'in_front_of', 'corner', 'opposite'] as const;
+export const EXTENDED_DESTINATION_KINDS = ['facing', 'beside', 'against_wall', 'rotate', 'in_front_of', 'corner', 'opposite', 'away_from_wall'] as const;
 export type ExtendedDestination = Extract<CanonicalDestination, { kind: (typeof EXTENDED_DESTINATION_KINDS)[number] }>;
 /** Default gap of a `beside` clause without `gapM`: the same default `Relation.beside` applies. */
 export const BESIDE_DEFAULT_GAP_M = 0.15;
+/** The gaps (m) a `beside` clause without `gapM` accepts and the generator tries, default first. */
+export const BESIDE_GAPS_M: readonly number[] = [BESIDE_DEFAULT_GAP_M, 0.05, 0.3, 0.45];
 
 const Target = z.discriminatedUnion('type', [
   z.object({ type: z.literal('wall'), wallIndex: WallIndex }).strict(),

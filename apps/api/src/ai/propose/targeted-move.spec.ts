@@ -1,4 +1,5 @@
 import { footprintCorners, footprintOf, itemDims, polygonDistance, type PricedProduct } from '@keyif/scene-engine';
+import { canonicalFromSlots, openingRef, type SlotResolver } from './targeted-move';
 import { emptyScene, RoomDocumentSchema, SceneDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -575,5 +576,29 @@ describe('FIX-01: notes stage skipped for a targeted move; intentOutcome.unchang
     const { pipeline, input } = setup();
     const out = await pipeline.run(input({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'near', referenceId: 'sofa-1' }] }));
     expect(out.intentOutcome?.unchanged).toBeUndefined();
+  });
+});
+
+describe('FIX-01 live run 2: slot resolution', () => {
+  const resolver = (over: Partial<SlotResolver> = {}): SlotResolver => ({ side: () => 'right', wall: (which) => (which === 'opposite-window' ? 2 : 0), wallCount: 4, ...over });
+  it('against_wall opposite-window is resolved to the wall facing the window; without a resolvable wall it is refused', () => {
+    expect(canonicalFromSlots([{ kind: 'against_wall', arg: 'opposite-window' }], [], resolver())).toEqual({ ok: true, destination: [{ kind: 'against_wall', wallIndex: 2 }] });
+    expect(canonicalFromSlots([{ kind: 'against_wall', arg: 'opposite-door' }], [], resolver({ wall: () => undefined }))).toMatchObject({ ok: false, error: 'DESTINATION_INVALID' });
+  });
+  it('beside with no side: exactly two moved items mean both; one item gets the resolved side; three are asked', () => {
+    expect(canonicalFromSlots([{ kind: 'beside', ref: 'ref1' }], ['sofa'], resolver({ several: true, count: 2 }))).toEqual({ ok: true, destination: [{ kind: 'beside', referenceId: 'sofa', side: 'both' }] });
+    expect(canonicalFromSlots([{ kind: 'beside', ref: 'ref1' }], ['sofa'], resolver({ several: false, count: 1 }))).toEqual({ ok: true, destination: [{ kind: 'beside', referenceId: 'sofa', side: 'right' }] });
+    expect(canonicalFromSlots([{ kind: 'beside', ref: 'ref1' }], ['sofa'], resolver({ several: true, count: 3, side: () => undefined }))).toMatchObject({ ok: false });
+  });
+  it('forward / backward with no reference keep the VIEW frame (unchanged); away_from_wall needs a distance and carries nothing else', () => {
+    expect(canonicalFromSlots([{ kind: 'displacement', direction: 'forward', distanceM: 0.2 }], [])).toEqual({ ok: true, destination: [{ kind: 'displacement', direction: 'forward', frame: 'view', distanceM: 0.2 }] });
+    expect(canonicalFromSlots([{ kind: 'away_from_wall', distanceM: 0.2 }], [])).toEqual({ ok: true, destination: [{ kind: 'away_from_wall', distanceM: 0.2 }] });
+    expect(canonicalFromSlots([{ kind: 'away_from_wall' }], [])).toMatchObject({ ok: false, error: 'DESTINATION_INVALID' });
+    expect(canonicalFromSlots([{ kind: 'away_from_wall', distanceM: 0.2, amount: 'little' }], [])).toMatchObject({ ok: false });
+  });
+
+  it('facing a door / window reference carries openingId (FIX-02, B3)', () => {
+    expect(canonicalFromSlots([{ kind: 'facing', ref: 'ref1' }], [openingRef('win-1')])).toEqual({ ok: true, destination: [{ kind: 'facing', openingId: 'win-1' }] });
+    expect(canonicalFromSlots([{ kind: 'facing', ref: 'ref1' }], ['tv'])).toEqual({ ok: true, destination: [{ kind: 'facing', referenceId: 'tv' }] });
   });
 });

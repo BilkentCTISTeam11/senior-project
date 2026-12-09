@@ -30,6 +30,7 @@ export const PRODUCTS: Record<string, ProductSpec> = {
   chair: { category: 'berjer', dims: [0.8, 0.8, 0.9] },
   lamp: { category: 'lambader', dims: [0.4, 0.4, 1.6], fixtureType: 'FLOOR_LAMP' },
   shelf: { category: 'kitaplik', dims: [0.7, 0.35, 1.6] },
+  rug: { category: 'hali', dims: [2.4, 1.7, 0.01] },
 };
 const tv = (): ItemSpec => ({ id: 'tv-1', product: 'tv', x: 6.8, z: 2.5, rotationY: -H });
 const sofa = (): ItemSpec => ({ id: 'sofa-1', product: 'sofa', x: 1.3, z: 2.5, rotationY: H });

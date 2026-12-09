@@ -117,7 +117,7 @@ export function quantitiesOfBrief(brief: string, options: { fractions?: boolean 
  * gap ("10 cm yanina") as the same quantity. Every other clause (and a beside clause on the default gap) states no number.
  */
 const numericView = (c: ClauseView): (ClauseView & { distanceM: number })[] =>
-  (c.kind === 'displacement' || c.kind === 'distance') && typeof c.distanceM === 'number' ? [c as ClauseView & { distanceM: number }]
+  (c.kind === 'displacement' || c.kind === 'distance' || c.kind === 'away_from_wall') && typeof c.distanceM === 'number' ? [c as ClauseView & { distanceM: number }]
     : c.kind === 'beside' && typeof c.gapM === 'number' ? [{ ...c, distanceM: c.gapM }] : [];
 
 /**

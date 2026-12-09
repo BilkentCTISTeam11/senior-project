@@ -9937,6 +9937,8 @@
         "besideBoth": "Belirttiğin eşyanın iki yanına, birer tane yerleştirilecek",
         "openingInFrontOf": "Söylediğiniz pencerenin önüne konacak (yalnızca pencere kasasının altında kalan eşyalar; kapının önüne konmaz)",
         "openingBesideBoth": "Söylediğiniz kapı ya da pencerenin iki yanına, birer tane konacak",
+        "awayFromWall": "Duvardan ayrılacak (kendi önüne doğru)",
+        "openingFacing": "Söylediğiniz kapıya ya da pencereye doğru bakacak şekilde çevrilecek",
         "againstWallAny": "Arkası en yakın duvara yaslanacak"
       },
       "intentRecovery": {

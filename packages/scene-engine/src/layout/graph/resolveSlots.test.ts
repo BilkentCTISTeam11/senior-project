@@ -70,3 +70,23 @@ describe('resolveAgainstWall', () => {
     expect(resolveAgainstWall(at([item('moved', 'sofa', 3, 2.5, 0)]), 'ghost', 'nearest')).toBeUndefined();
   });
 });
+
+describe('resolveBesideSide with floor coverings and the gap range (live run 2: A3, A9, A11, G4, D9)', () => {
+  it('a rug under the sofa (and a lamp nearby) never blocks a side', () => {
+    const sofa = item('ref', 'sofa', 3, 2.5, 0);
+    const rug = item('rug', 'rug', 3, 2.9, 0);
+    expect(resolveBesideSide(at([item('moved', 'ns', 5.4, 4, 0), sofa, rug]), 'moved', 'ref')).toBe('right');
+  });
+});
+
+describe('resolveAgainstWall opposite-window / opposite-door (live run 2, B8)', () => {
+  const withOpenings = (items: PlacedItem[], openings: unknown[]) => ({ room: { ...room(6, 5), openings } as never, items, products: PRODUCTS });
+  const window0 = { id: 'w', type: 'WINDOW', wallIndex: 0, offset: 1, width: 1.4, height: 1.2, sillHeight: 0.9, swing: 'NONE' };
+  it('the wall facing the opening wall; several openings of the type: undefined (ask)', () => {
+    const scene = withOpenings([item('moved', 'sofa', 3, 2.5, 0)], [window0]);
+    expect(resolveAgainstWall(scene, 'moved', 'opposite-window')).toBe(wallFacing(6, 5, 0, -1)); // window on the north wall -> the south wall
+    expect(resolveAgainstWall(withOpenings(scene.items, [window0, { ...window0, id: 'w2', offset: 3.5 }]), 'moved', 'opposite-window')).toBeUndefined();
+    expect(resolveAgainstWall(withOpenings(scene.items, []), 'moved', 'opposite-door')).toBeUndefined();
+    expect(resolveAgainstWall(withOpenings(scene.items, [{ ...window0, id: 'd', type: 'DOOR', wallIndex: 3, sillHeight: 0, swing: 'INWARD_LEFT' }]), 'moved', 'opposite-door')).toBe(wallFacing(6, 5, -1, 0)); // door on the west wall -> the east wall
+  });
+});

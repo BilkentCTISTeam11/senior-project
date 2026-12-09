@@ -30,7 +30,7 @@ import { isPlanCardBlock, issuedPlanCardOf, startPlanCardAttempt, storePlanCard,
 import { PlanProposalSchema } from '../propose/plan-proposal';
 import { storedUserText, userRequestOfStored } from '../propose/user-turn';
 import { semanticCorrectionEnabled, SemanticCorrectionTurn, SemanticTurnBudget, type TurnLedger } from './semantic-correction';
-import { clarificationOf, recoveryParentOf, type RecoverySink } from './recovery-turn';
+import { clarificationOf, recoveryParentOf, substitutedKinds, withSubstitution, type RecoverySink } from './recovery-turn';
 import { priorTurnOf } from './prior-turn';
 import type { PriorTurn } from '../propose/target-resolver';
 import { toolRecoveryEnabled } from '../propose/semantic-contract';
@@ -609,11 +609,13 @@ export class ChatService {
               let decision: Awaited<ReturnType<SemanticCorrectionTurn['inspect']>> = { kind: 'clarify', failures: [] };
               const retriedFromToolError = Boolean(semantic.turn.toolScope);
               if (!output.is_error && placement?.kind === 'rearrange' && ctx.userId && ctx.userRequest
-                  && ctx.designId === placement.designId && (!candidate || planAttempt) && (!correctionRound || planAttempt)) {
+                  && ctx.designId === placement.designId && (!candidate || planAttempt)) {
                 const originalRequest = ctx.userRequest;
                 const ownerId = ctx.userId;
                 decision = await semantic.turn.inspect(placement, toolRoundMessageId, async () => {
-                  if (!semantic.verify) return { verified: true, retryable: false, failures: [] }; // recovery only: no verifier call, the tool's own validation is the authority
+                  // recovery only: no verifier call, the tool's own validation is the authority. A corrected SINGLE (legacy) card also takes no verifier call: its scope
+                  // integrity (inspect -> scopeIntegrity) is the check, and inspect closes the correction phase either way.
+                  if (!semantic.verify || (correctionRound && !candidate)) return { verified: true, retryable: false, failures: [] };
                   const read = await this.tools.execute('get_my_design', { designId: placement.designId }, ownerId, ctx.interaction, { semanticRead: true });
                   const scene = read.is_error ? undefined : semanticSceneOf(read.content);
                   if (!scene) return unavailableSemanticCheck('SEMANTIC_CONTEXT_UNAVAILABLE');
@@ -633,8 +635,17 @@ export class ChatService {
                   }, semantic.remembered);
                 });
               }
-              if (decision.kind === 'accept') correctedCard = Boolean(decision.parentAttemptId && (rejectedPlanAttempt || retriedFromToolError));
-              else {
+              if (decision.kind === 'accept') {
+                correctedCard = Boolean(decision.parentAttemptId && (rejectedPlanAttempt || retriedFromToolError));
+                // A single card that swapped a destination kind for one the failed call's hint offered (beside -> near): the model must say so.
+                const swapped = placement?.kind === 'rearrange' && retriedFromToolError ? substitutedKinds(semantic.turn.toolScope, placement) : [];
+                if (swapped.length && semantic.turn.toolScope?.destKinds) output = { ...output, content: withSubstitution(output.content, semantic.turn.toolScope.destKinds, swapped) };
+              } else if (output.is_error && decision.kind !== 'retry' && decision.failures.length === 0) {
+                // A corrected call that came back as a tool ERROR with no inspection failures to name (it has no card to inspect) is never an EMPTY
+                // clarification: the tool's real error reaches the model, and the code that ended the turn is the LATEST one. A non-error output that was
+                // never inspected (no card checks ran) falls through to the fail-closed branch below and is never issued unverified.
+                semanticStop = true; if (sink?.errorCode) endedBy.push(sink.errorCode);
+              } else {
                 endedBy.push(...decision.failures.map((failure) => failure.code));
                 const retry = decision.kind === 'retry' && Boolean(planAttempt);
                 if (retry) rejectedPlanAttempt = planAttempt;

@@ -9944,6 +9944,8 @@
         "besideBoth": "One will be placed on each side of the item you named",
         "openingInFrontOf": "It will be placed in front of the window you named (only items below the sill; never in front of a door)",
         "openingBesideBoth": "One will be placed on each side of the door or window you named",
+        "awayFromWall": "It will move away from its wall (along its own front)",
+        "openingFacing": "It will be turned to face the door or window you named",
         "againstWallAny": "Back flat against the nearest wall"
       },
       "intentRecovery": {

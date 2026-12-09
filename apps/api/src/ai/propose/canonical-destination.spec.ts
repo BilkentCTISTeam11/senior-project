@@ -156,7 +156,8 @@ describe('FIX-01 Part 7: a wall opening as the slot reference', () => {
     expect(canonicalOpeningIds(ok([{ kind: 'near', ref: 'ref1' }], win))).toEqual(['win']);
   });
   it('kinds with no opening form refuse it; an unresolvable side is refused, not guessed', () => {
-    for (const clause of [{ kind: 'distance', ref: 'ref1', distanceM: 1 }, { kind: 'facing', ref: 'ref1' }] as DestinationSlotClause[]) expect(fails([clause], win), clause.kind).toBe('DESTINATION_INVALID');
+    for (const clause of [{ kind: 'distance', ref: 'ref1', distanceM: 1 }] as DestinationSlotClause[]) expect(fails([clause], win), clause.kind).toBe('DESTINATION_INVALID');
+    expect(canonicalFromSlots([{ kind: 'facing', ref: 'ref1' }], win)).toMatchObject({ ok: true, destination: [{ kind: 'facing', openingId: expect.any(String) }] }); // FIX-02: facing an opening is allowed
     expect(fails([{ kind: 'between', ref: 'ref1', otherRef: 'ref2' }], [openingRef('win'), 'tv'])).toBe('DESTINATION_INVALID');
     expect(fails([{ kind: 'between', ref: 'ref1', otherRef: 'ref2' }], ['tv', openingRef('win')])).toBe('DESTINATION_INVALID');
     expect(canonicalFromSlots([{ kind: 'beside', ref: 'ref1' }], win, { ...resolver, openingSide: () => undefined })).toMatchObject({ ok: false, error: 'DESTINATION_INVALID' });

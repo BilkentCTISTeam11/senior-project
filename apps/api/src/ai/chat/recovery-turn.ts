@@ -1,3 +1,4 @@
+import { untrustedData } from './tool-data';
 import { FAILURE_CATEGORY_OF_CODE, type PlanFailure } from '../propose/plan-failures';
 import type { PlanCardAttempt } from '../propose/plan-card-integrity';
 import type { Placement } from './chat.events';
@@ -66,6 +67,8 @@ export const residualKey = (kind: 'deferred' | 'unsupported' | 'legacy', text: s
  */
 export interface RecoveryScope {
   designId: string; designVersion: number; moveIds: string[]; keepIds: string[]; modes: Record<string, string>; residuals: string[];
+  /** FIX-02: the destination kinds the failed call asked for, and the kinds its error hint OFFERED instead (e.g. beside -> near): a single-card repair may swap a kind only for an offered one. */
+  destKinds?: string[]; offeredKinds?: string[];
 }
 /** Side channel of ONE propose_rearrange call (filled only with AI_TOOL_RECOVERY=on): the typed error code, the scope and the normalisations applied. */
 export interface RecoverySink { errorCode?: string; scope?: RecoveryScope; normalized?: string[] }
@@ -92,6 +95,9 @@ export function scopeIntegrity(scope: RecoveryScope, next: Rearrange): PlanFailu
   if ([...moved].some(id => !permitted.has(id)) || scope.keepIds.some(id => !keep.has(id)) || modeChanged
       || next.products.length > 0 || (!next.planProposal && !next.moveItemIds?.length))
     failures.push({ category: 'integration_conflict', code: 'CORRECTION_AUTHORIZATION_CHANGED' });
+  const nextKinds = (next.canonicalDestination ?? []).map(c => c.kind);
+  if (!next.planProposal && scope.destKinds?.length && nextKinds.some(kind => !scope.destKinds!.includes(kind) && !(scope.offeredKinds ?? []).includes(kind)))
+    failures.push({ category: 'integration_conflict', code: 'CORRECTION_DESTINATION_CHANGED' });
   if (scope.moveIds.some(id => !moved.has(id) && !next.planProposal?.actions.some(a => a.targetId === id)))
     failures.push({ category: 'missing_requirement', code: 'CORRECTION_TARGET_DROPPED' });
   const remaining = residualsOf(next);
@@ -101,6 +107,18 @@ export function scopeIntegrity(scope: RecoveryScope, next: Rearrange): PlanFailu
     else remaining.splice(index, 1);
   }
   return failures;
+}
+
+/** The kinds a repaired single card uses INSTEAD of the ones the failed call asked for (offered by the error hint): the model must tell the user. */
+export const substitutedKinds = (scope: RecoveryScope | undefined, next: Rearrange): string[] =>
+  next.planProposal || !scope?.destKinds?.length ? [] : [...new Set((next.canonicalDestination ?? []).map(c => c.kind).filter(kind => !scope.destKinds!.includes(kind)))];
+
+/** The tool result of an accepted substitution, with the instruction to say it. */
+export function withSubstitution(content: string, from: string[], to: string[]): string {
+  try {
+    const data = JSON.parse(content.slice(content.indexOf('\n') + 1, content.lastIndexOf('\n'))) as Record<string, unknown>;
+    return untrustedData({ ...data, substitution: { asked: from, placed: to, instruction: `Tell the user in ONE short sentence that you placed it with "${to.join(', ')}" instead of "${from.join(', ')}", because the requested placement was not possible.` } });
+  } catch { return content; }
 }
 
 /**

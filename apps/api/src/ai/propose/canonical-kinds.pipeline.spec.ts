@@ -165,3 +165,72 @@ describe('Part 9 placement kinds', () => {
     }
   });
 });
+
+/** FIX-01 live run 2 fixes on the living fixture. */
+describe('live run 2 regressions', () => {
+  const rugUnderSofa = (b: Built) => { const sofa = b.scene.items.find(i => i.id === 'sofa-1')!, rug = b.world.products.find(p => p.name === 'rug')!;
+    b.scene.items.push({ ...sofa, id: 'rug-1', productId: rug.id, position: { ...sofa.position, x: 1.8 } }); b.sizes['rug-1'] = { width: 2.4, depth: 1.7 }; };
+  it('A3 "Berjeri kanepenin yanına al": with a rug under the sofa the armchair still ends beside the sofa (satisfied)', async () => {
+    const { built, run } = await go({ move: ['chair-1'], canonical: [{ kind: 'beside', referenceId: 'sofa-1', side: 'right' }], executor: 'on', brief: 'Berjeri kanepenin yanına al.', prepare: rugUnderSofa });
+    expect(outcomeOf(run)).toBe('satisfied');
+    const chair = at(finalOf(built, run), 'chair-1');
+    expect(Math.abs(chair.position.x - 1.3)).toBeLessThan(0.6);
+    expect(chair.position.z).toBeLessThan(1.4);
+  });
+  const twoLamps = (b: Built) => { const lamp = b.scene.items.find(i => i.id === 'lamp-1')!; b.scene.items.push({ ...lamp, id: 'lamp-2', position: { ...lamp.position, x: 5.0, z: 4.0 } }); b.sizes['lamp-2'] = b.sizes['lamp-1']!; };
+  it('C2 "Berjeri 50 cm pencereye doğru taşı": the armchair moves 0.5 m toward the window', async () => {
+    const { built, run } = await go({ move: ['chair-1'], canonical: [{ kind: 'displacement', direction: 'toward', frame: 'reference', openingId: 'window', distanceM: 0.5 }], executor: 'on', brief: 'Berjeri 50 cm pencereye doğru taşı.' });
+    expect(outcomeOf(run)).toBe('satisfied');
+    expect(Math.hypot(at(finalOf(built, run), 'chair-1').position.x - 3.9, at(finalOf(built, run), 'chair-1').position.z - 0.9)).toBeCloseTo(0.5, 1);
+  });
+  it('C8 "TV ünitesini duvardan 20 cm ayır": away_from_wall 0.2 moves it 20 cm along its own front', async () => {
+    const { built, run } = await go({ move: ['tv-1'], canonical: [{ kind: 'away_from_wall', distanceM: 0.2 }], executor: 'on', brief: 'TV ünitesini duvardan 20 cm ayır.' });
+    expect(outcomeOf(run)).toBe('satisfied');
+    const tv = at(finalOf(built, run), 'tv-1');
+    expect(6.8 - tv.position.x).toBeCloseTo(0.2, 1); // the unit faces west (-x)
+    expect(tv.position.z).toBeCloseTo(2.5, 1);
+  });
+  it('C9 "Berjeri televizyona baktır": the armchair ends facing the TV unit', async () => {
+    const { built, run } = await go({ move: ['chair-1'], canonical: [{ kind: 'facing', referenceId: 'tv-1' }], executor: 'on', brief: 'Berjeri televizyona baktır.' });
+    expect(outcomeOf(run)).toBe('satisfied');
+  });
+  it('D1a one lamp near the door is satisfied (the baseline for D1)', async () => {
+    const { built, run } = await go({ move: ['lamp-1'], canonical: [{ kind: 'near', openingId: 'door' }], executor: 'on', brief: 'Lambaderi kapının yanına taşı.' });
+    expect(outcomeOf(run), JSON.stringify(run.out?.intentOutcome)).toBe('satisfied');
+    const lamp = at(finalOf(built, run), 'lamp-1'); expect(lamp.position.x).toBeLessThan(0.6);
+  });
+  it('D1 "İki lambaderi de kapının yanına": both lamps end near the door, outside its swing', async () => {
+    const { built, run } = await go({ move: ['lamp-1', 'lamp-2'], canonical: [{ kind: 'near', openingId: 'door' }], executor: 'on', brief: 'İki lambaderi de kapının yanına taşı.', prepare: twoLamps });
+    expect(outcomeOf(run), JSON.stringify(run.out?.intentOutcome) + JSON.stringify(run.out?.scene?.items.map(i => [i.id, i.position.x, i.position.z]))).toBe('satisfied');
+  });
+  it('D6 two lamps that start mid-room go into two DIFFERENT corners', async () => {
+    const { built, run } = await go({ move: ['lamp-1', 'lamp-2'], canonical: [{ kind: 'corner' }], executor: 'on', brief: 'Lambaderleri odanın iki ayrı köşesine koy.', prepare: (b) => { twoLamps(b); const l1 = b.scene.items.find(i => i.id === 'lamp-1')!, l2 = b.scene.items.find(i => i.id === 'lamp-2')!; l1.position.x = 3.0; l1.position.z = 3.6; l2.position.x = 2.6; l2.position.z = 1.4; } });
+    expect(outcomeOf(run)).toBe('satisfied');
+    const [a, b] = ['lamp-1', 'lamp-2'].map(id => at(finalOf(built, run), id).position) as unknown as [{ x: number; z: number }, { x: number; z: number }];
+    expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(2);
+  });
+  it('B13 "Berjeri pencerenin yanındaki köşeye koy": a corner that is also near the window', async () => {
+    const { built, run } = await go({ move: ['chair-1'], canonical: [{ kind: 'corner' }, { kind: 'near', openingId: 'window' }], executor: 'on', brief: 'Berjeri pencerenin yanındaki köşeye koy.',
+      // the living room's window sits by the south-east corner (x 5.4 to 6.8)
+      prepare: (b) => { (b.world.room.openings.find(o => o.id === 'window') as { offset: number }).offset = 0.2; b.scene.items.find(i => i.id === 'lamp-1')!.position.x = 3.0; } });
+    expect(outcomeOf(run), JSON.stringify(run.out?.intentOutcome)).toBe('satisfied');
+    const chair = at(finalOf(built, run), 'chair-1');
+    expect(chair.position.z).toBeGreaterThan(4);
+    expect(chair.position.x).toBeGreaterThan(6);
+  });
+  it('B13c corner alone with a window by the corner', async () => {
+    const { run } = await go({ move: ['chair-1'], canonical: [{ kind: 'corner' }], executor: 'on', brief: 'Berjeri köşeye koy.', prepare: (b) => { (b.world.room.openings.find(o => o.id === 'window') as { offset: number }).offset = 0.2; } });
+    expect(outcomeOf(run), JSON.stringify(run.out?.intentOutcome)).toBe('satisfied');
+  });
+  it('B13b the same request where no corner is near the window stays honestly unresolved (the scene is kept)', async () => {
+    const { built, run } = await go({ move: ['chair-1'], canonical: [{ kind: 'corner' }, { kind: 'near', openingId: 'window' }], executor: 'on', brief: 'Berjeri pencerenin yanındaki köşeye koy.' });
+    expect(outcomeOf(run)).not.toBe('satisfied');
+    expect(samePoseExactly(at(built.scene, 'chair-1'), at(finalOf(built, run), 'chair-1'))).toBe(true);
+  });
+  it('H8 "Kanepeyi kapının önüne koy" (near the door) and H2 (in front of the window, a sofa is tall): never blocking, honest outcome', async () => {
+    const door = await go({ move: ['sofa-1'], canonical: [{ kind: 'near', openingId: 'door' }], executor: 'on', brief: 'Kanepeyi kapının önüne koy.' });
+    console.warn('H8', outcomeOf(door.run));
+    const win = await go({ move: ['sofa-1'], canonical: [{ kind: 'in_front_of', openingId: 'window' }], executor: 'on', brief: 'Kanepeyi pencerenin önüne koy.' });
+    expect(outcomeOf(win.run)).not.toBe('satisfied');
+  });
+});

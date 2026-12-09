@@ -1057,6 +1057,63 @@ describe('S3.3 bounded tool recovery (scripted provider, scripted tool; AI_TOOL_
     expect(placementOf(h.events)).toBeUndefined();
   });
 
+  describe('FIX-02 live run 3: a corrected SINGLE (legacy) card after a tool error', () => {
+    const bare = { ...scope, residuals: [] as string[], destKinds: ['beside'] };
+    const legacy = (over: Record<string, unknown> = {}, kind: 'near' | 'beside' = 'near'): Step => () => {
+      const placement = { designId: card.id, kind: 'rearrange' as const, designVersion: 8, products: [], note: request, moveItemIds: ['chair'],
+        canonicalDestination: [kind === 'near' ? { kind: 'near' as const, referenceId: 'sofa' } : { kind: 'beside' as const, referenceId: 'sofa', side: 'left' as const }], ...over };
+      return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
+    };
+    const failing = (offered?: string[], scoped: typeof bare | null = bare): Step => (turn) => {
+      if (turn?.recovery) { turn.recovery.errorCode = 'DESTINATION_INVALID'; if (scoped) turn.recovery.scope = { ...scoped, ...(offered ? { offeredKinds: offered } : {}) }; }
+      return { content: untrustedData({ error: 'DESTINATION_INVALID', hint: 'use near', ...(offered ? { offeredKinds: offered } : {}) }), is_error: true };
+    };
+    it('goes through when it stays inside the scope; a kind swap (beside -> near) is accepted only when the error hint offered it, and the model is told to say so', async () => {
+      const offered = turn([failing(['near']), legacy()], [propose('first'), propose('second'), result([text('Yanına koydum.')])]);
+      await offered.send(RECOVERY);
+      expect(clarified(offered.events)).toBe(false);
+      expect(placementOf(offered.events)).toBeDefined();
+      expect(JSON.stringify(offered.rows)).toContain('substitution');
+      expect(JSON.stringify(offered.rows)).toContain('instead of');
+      const unoffered = turn([failing(undefined), legacy()], [propose('first'), propose('second'), result([text('x')])]);
+      await unoffered.send(RECOVERY);
+      expect(clarified(unoffered.events)).toBe(true);
+      expect(placementOf(unoffered.events)).toBeUndefined();
+      const same = turn([failing(undefined), legacy({}, 'beside')], [propose('first'), propose('second'), result([text('Kart hazır.')])]);
+      await same.send(RECOVERY);
+      expect(clarified(same.events)).toBe(false);
+      expect(JSON.stringify(same.rows)).not.toContain('substitution');
+    });
+    it('a card that targets another item or drops a residual is a clarification (scope integrity runs)', async () => {
+      const other = turn([failing(['near']), legacy({ moveItemIds: ['lamp'] })], [propose('first'), propose('second')]);
+      await other.send(RECOVERY);
+      expect(clarified(other.events)).toBe(true);
+      expect(placementOf(other.events)).toBeUndefined();
+      const dropped = turn([failing(['near'], scope as typeof bare), legacy()], [propose('first'), propose('second')]);
+      await dropped.send(RECOVERY);
+      expect(clarified(dropped.events)).toBe(true);
+    });
+    it('the correction closes after the accepted card: a LATER propose_rearrange of the turn does not issue another card', async () => {
+      const h = turn([failing(['near']), legacy(), legacy()], [propose('first'), propose('second'), propose('third'), result([text('ok')])]);
+      await h.send(RECOVERY);
+      expect(h.proposeCalls()).toHaveLength(2);
+      expect(JSON.stringify(h.rows)).toContain('ONE_CARD_PER_TURN');
+      expect(placementOf(h.events)).toBeDefined();
+    });
+    it('a card that was never inspected (another design) is not issued unverified: it fails closed as before', async () => {
+      const h = turn([legacy({ designId: 'another-design' })], [propose('first'), result([text('Kart hazır.')])]);
+      await h.send(RECOVERY);
+      expect(placementOf(h.events)).toBeUndefined();
+      expect(JSON.stringify(h.rows)).toContain('SEMANTIC_CLARIFICATION_REQUIRED');
+    });
+    it('a second tool error shows the real error (never an empty clarification) and names the latest code', async () => {
+      const twice = turn([failing(undefined), failure('EXCHANGE_INVALID', null)], [propose('first'), propose('second'), result([text('Açıklayayım.')])]);
+      await twice.send(RECOVERY);
+      expect(JSON.stringify(twice.rows)).toContain('EXCHANGE_INVALID');
+      expect(JSON.stringify(twice.rows)).not.toContain('SEMANTIC_CLARIFICATION_REQUIRED');
+    });
+  });
+
   it('a repair that adds a movement target the first attempt never named is refused (clarification)', async () => {
     const h = turn([failure('EXCHANGE_INVALID'), ok(plan({}, 'sofa'))], [propose('first'), propose('second')]);
     await h.send(RECOVERY);

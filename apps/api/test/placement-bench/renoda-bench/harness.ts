@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { RoomDocumentSchema, emptyScene, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { vi } from 'vitest';
 import { FakeAi, FakeUsage, World, uuid, type Responder, type WorldProduct } from '../../../src/ai/propose/__fixtures__/world';
@@ -90,6 +92,28 @@ export function helpersFor(request: Parameters<Responder>[0], scene: SceneDocume
 }
 
 export interface Built { world: World; scene: SceneDocument; sizes: Record<string, Size> }
+/** FIX-02: the REAL seeded living room (T-shaped plan, door wall 4, window wall 0) exported from the live evaluation; products keep their live ids and dims. */
+export function buildReal(): Built {
+  const fixture = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'living-real.json'), 'utf8')) as {
+    room: object; products: Record<string, { id: string; width: number; depth: number; height: number }>; scene: { items: PlacedItem[] };
+  };
+  const room = RoomDocumentSchema.parse(fixture.room);
+  const world = new World(room);
+  const byProduct = new Map<string, { width: number; depth: number }>();
+  for (const [category, p] of Object.entries(fixture.products)) {
+    const product: WorldProduct = {
+      id: p.id, name: category, category, kind: 'OBJECT', price: 1000, dims: [p.width, p.depth, p.height], anchor: 'FLOOR', allowed: ['FLOOR'], assetVersion: 2,
+      ...(category === 'lambader' ? { fixtureType: 'FLOOR_LAMP' as const } : {}),
+    };
+    world.products.push(product);
+    world.byId.set(product.id, product);
+    byProduct.set(p.id, p);
+  }
+  const scene: SceneDocument = { ...emptyScene(uuid(1)), items: fixture.scene.items.map((i) => ({ ...i })) };
+  const sizes: Record<string, Size> = {};
+  for (const i of scene.items) { const p = byProduct.get(i.productId)!; sizes[i.id] = { width: p.width, depth: p.depth }; }
+  return { world, scene, sizes };
+}
 export function build(sceneName: keyof typeof SCENES): Built {
   const spec = SCENES[sceneName];
   const room = RoomDocumentSchema.parse({

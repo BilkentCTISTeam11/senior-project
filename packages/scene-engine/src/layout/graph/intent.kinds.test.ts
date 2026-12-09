@@ -39,12 +39,12 @@ describe('schemas: the plan vocabulary is unchanged, the canonical one adds four
     expect(DestinationSchema.safeParse({ kind: 'rotate', deg: 90 }).success).toBe(false);
   });
   it('the canonical schema adds facing / beside / against_wall / rotate', () => {
-    expect([...kinds(CanonicalDestinationSchema)].sort()).toEqual(['closer', 'farther', 'near', 'distance', 'displacement', 'between', 'facing', 'beside', 'against_wall', 'rotate', 'in_front_of', 'corner', 'opposite'].sort());
+    expect([...kinds(CanonicalDestinationSchema)].sort()).toEqual(['closer', 'farther', 'near', 'distance', 'displacement', 'between', 'facing', 'beside', 'against_wall', 'rotate', 'in_front_of', 'corner', 'opposite', 'away_from_wall'].sort());
     for (const ok of [{ kind: 'facing', referenceId: 'tv' }, { kind: 'beside', referenceId: 'sofa', side: 'left' }, { kind: 'beside', referenceId: 'sofa', side: 'right', gapM: 0.2 },
       { kind: 'against_wall', wallIndex: 2 }, { kind: 'rotate', deg: 90 }, { kind: 'rotate', deg: -180 }, { kind: 'rotate', deg: 1 }, { kind: 'rotate', deg: -359.5 }])
       expect(CanonicalDestinationSchema.safeParse(ok).success, JSON.stringify(ok)).toBe(true);
     for (const bad of [{ kind: 'beside', referenceId: 'sofa' }, { kind: 'beside', referenceId: 'sofa', side: 'front' }, { kind: 'against_wall' }, { kind: 'against_wall', wallIndex: -1 },
-      { kind: 'rotate', deg: 0 }, { kind: 'rotate', deg: 0.5 }, { kind: 'rotate', deg: -0.99 }, { kind: 'rotate', deg: 360 }, { kind: 'rotate', deg: -360 }, { kind: 'rotate', deg: 361 }, { kind: 'rotate', deg: Number.NaN }, { kind: 'rotate', deg: Number.POSITIVE_INFINITY }, { kind: 'rotate' }, { kind: 'facing' }])
+      { kind: 'rotate', deg: 0 }, { kind: 'rotate', deg: 0.5 }, { kind: 'rotate', deg: -0.99 }, { kind: 'rotate', deg: 360 }, { kind: 'rotate', deg: -360 }, { kind: 'rotate', deg: 361 }, { kind: 'rotate', deg: Number.NaN }, { kind: 'rotate', deg: Number.POSITIVE_INFINITY }, { kind: 'rotate' }])
       expect(CanonicalDestinationSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
   });
   it('itemReferences reads the reference of facing / beside and none from against_wall / rotate', () => {

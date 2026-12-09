@@ -13,6 +13,7 @@ const [fixturePath, outDir, only] = process.argv.slice(2);
 if (!fixturePath || !outDir) throw Error('usage: run-live-eval.mjs <fixture> <outDir> [ids]');
 const STOP_USD = Number(process.env.LIVE_EVAL_STOP_USD ?? 8);
 const API = 'http://localhost:3053/api/v1';
+const VIEW_HEADING_RAD = Number(process.env.LIVE_EVAL_VIEW_HEADING_RAD ?? Math.PI); // PLAN_HEADING_RAD in apps/web/src/editor/viewHeading.ts
 const fx = JSON.parse(readFileSync(fixturePath, 'utf8'));
 const db = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1'].includes(db.hostname) || db.pathname !== '/keyif_ai_rules') throw Error('Unexpected DB');
@@ -66,6 +67,8 @@ function proposeBody(card, design) {
     ...(!planned && targets?.length && card.keepItemIds?.length ? { keepItemIds: card.keepItemIds } : {}),
     ...(!move && card.products?.length ? { pinnedProductIds: card.products.map((p) => p.id).slice(0, 12) } : {}),
     locale: 'tr',
+    // As the web does from the floor-plan view (viewHeading.ts PLAN_HEADING_RAD), so view-relative directions resolve.
+    viewHeadingRad: VIEW_HEADING_RAD,
     ...(planned ? { plan: planWire(card.planProposal) } : {}),
     scene: design.scene,
   };
@@ -94,10 +97,12 @@ function diff(before, after) {
 
 async function preview(card, designId) {
   const design = (await call(`/designs/${designId}`, undefined, 'GET')).json;
+  const tp = Date.now();
   const res = await call(`/designs/${designId}/ai/propose`, proposeBody(card, design));
+  const proposeMs = Date.now() - tp;
   const p = res.json ?? {};
   const scene = p.scene ?? p.proposal?.scene ?? p.result?.scene;
-  return { status: res.status, error: res.status >= 300 ? (p.code ?? p.error ?? p.message ?? p) : undefined,
+  return { proposeMs, status: res.status, error: res.status >= 300 ? (p.code ?? p.error ?? p.message ?? p) : undefined,
     warnings: (p.warnings ?? p.proposal?.warnings ?? []).map((w) => w.code ?? w), keys: Object.keys(p).slice(0, 30),
     outcome: p.intentOutcome, unmet: p.unmet, notes: p.notes, summary: p.summary, unplaced: p.unplaced, diff: scene ? diff(design.scene, scene) : null, scene, version: design.version };
 }
@@ -162,10 +167,10 @@ const out = `${outDir}/results.jsonl`;
 const done = new Set(existsSync(out) ? readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).id) : []);
 const list = PROMPTS.filter((p) => (!only || only.split(',').includes(p.id)) && !done.has(p.id));
 const startUsd = spentUsd();
-console.log(`prompts ${list.length}, spent so far $${startUsd.toFixed(3)}, stop at $${STOP_USD}`);
+console.log(`prompts ${list.length}, spent so far $${startUsd.toFixed(3)}, stop when this run reaches $${STOP_USD}`);
 for (const p of list) {
   const spent = spentUsd();
-  if (spent >= STOP_USD) { console.log(`STOP: spend $${spent.toFixed(3)} >= $${STOP_USD}`); break; }
+  if (spent - startUsd >= STOP_USD) { console.log(`STOP: this run spent $${(spent - startUsd).toFixed(3)} >= $${STOP_USD}`); break; }
   let r;
   try { r = await runPrompt(p); } catch (e) { r = { id: p.id, fatal: String(e?.message ?? e) }; }
   r.costUsd = +(spentUsd() - spent).toFixed(4);
