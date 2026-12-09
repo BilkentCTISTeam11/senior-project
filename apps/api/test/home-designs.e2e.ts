@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec2 } from '@keyif/scene-schema';
-import { adminToken, bearer, createTestApp, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
+import { adminToken, bearer, createTestApp, pinPlanLimits, registerUser, registerVendor, type TestApp, unique, assignPlan } from './helpers/app';
 import type { Prisma } from '../src/generated/prisma/client';
 
 /**
@@ -16,7 +16,7 @@ describe('home design sets', () => {
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
   async function user(plan: 'free' | 'premium' = 'premium'): Promise<User> {
     const u = await registerUser(t);
-    if (plan === 'premium') await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    if (plan === 'premium') await assignPlan(t, u.accessToken, 'user_plus_monthly');
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
     users.push(row.id);
     return { ...u, id: row.id };
@@ -67,7 +67,7 @@ describe('home design sets', () => {
     await t.http().get(`${api}/home-designs/not-a-uuid`).set(as(u)).expect(400);
   });
 
-  // The free plan's design quota is 3 by default and 1 in CI (PLAN_FREE_USER_DESIGNS): these tests read it instead of assuming it.
+  // The free plan's design quota comes from the plan row (billing/catalogue.ts, admin-editable): these tests read it instead of assuming it.
   it('an EMPTY set counts one unit, a member adds nothing, a standalone design adds one; the design view carries homeDesignId', async () => {
     const u = await user('free');
     const before = await used(u);
@@ -157,6 +157,17 @@ describe('home design sets', () => {
   });
 
   it('a set create racing a standalone create, two standalone creates, and a duplicate racing a create never pass the design quota (10 rounds)', async () => {
+    // S6 §4.5: every room counts, and the free plan's rooms equal its designs; the race needs one room more than the design quota,
+    // so the free plan's room quota is lifted here (its design quota stays the catalogue's) and restored after.
+    const restorePlan = await pinPlanLimits(t, 'user_free', { roomQuota: null });
+    try {
+      await designQuotaRounds();
+    } finally {
+      await restorePlan();
+    }
+  }, 240_000);
+
+  async function designQuotaRounds() {
     for (let round = 0; round < 10; round++) {
       const free = await user('free');
       const limit = (await used(free)).limit!;
@@ -177,7 +188,7 @@ describe('home design sets', () => {
       expect(results.map((r) => r.status).sort(), detail).toEqual([201, 403]);
       expect((await used(free)).used, detail).toBe(limit);
     }
-  }, 240_000);
+  }
 
   it('ensure-member is idempotent, creates an empty design under the set, and racing calls give ONE member', async () => {
     const u = await user();

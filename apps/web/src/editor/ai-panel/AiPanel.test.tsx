@@ -11,7 +11,7 @@ import { useAuthStore } from '../../auth/auth.store';
 import type { AssistantPanel } from '../../assistant/Assistant';
 
 const mocks = vi.hoisted(() => ({ left: undefined as number | undefined, wide: true, send: vi.fn(), mounts: 0, unmounts: 0 }));
-vi.mock('../../auth/auth.api', () => ({ useMe: () => ({ data: mocks.left === undefined ? undefined : { entitlements: { aiAllowanceRemaining: mocks.left } } }) }));
+vi.mock('../../auth/auth.api', () => ({ useMe: () => ({ data: mocks.left === undefined ? undefined : { entitlements: { credits: { total: mocks.left } } } }) }));
 vi.mock('../../lib/useMediaQuery', () => ({ useMediaQuery: () => mocks.wide }));
 vi.mock('react-i18next', async (original) => ({ ...(await original<typeof ReactI18next>()), useTranslation: () => ({ t: (key: string, options?: { n?: number }) => options?.n !== undefined ? `${key} ${options.n}` : key }) }));
 vi.mock('../../assistant/Assistant', async () => {

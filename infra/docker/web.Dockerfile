@@ -7,6 +7,7 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/web/package.json apps/web/
 COPY apps/landing/package.json apps/landing/
+COPY packages/api-client/package.json packages/api-client/
 COPY packages/legal/package.json packages/legal/
 COPY packages/scene-schema/package.json packages/scene-schema/
 COPY packages/scene-engine/package.json packages/scene-engine/

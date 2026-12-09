@@ -29,6 +29,7 @@
     "crops:purge": "tsx src/scripts/crops-purge.ts",
     "purge:user": "tsx src/scripts/purge-user.ts",
     "consent:audit": "tsx src/scripts/consent-audit.ts",
+    "placement-count:backfill": "tsx src/scripts/placement-count-backfill.ts",
     "config-line:seed": "nest build && node dist/config-lines/seed/cli.js",
     "generate:fixture-models": "tsx prisma/seed/generateFixtureModels.ts",
     "generate:building-elements": "tsx prisma/seed/generateBuildingElementModels.ts",

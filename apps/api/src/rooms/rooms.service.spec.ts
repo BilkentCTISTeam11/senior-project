@@ -144,7 +144,7 @@ it('enqueue failure never fails a saved capture; create enqueues after consent t
   expect(tx.userConsent.create).toHaveBeenCalledTimes(1);
   expect(tx.room.create.mock.calls[0]?.[0].data.captureStatus).toBe('PENDING');
 });
-it('P3-quota: create checks the room quota inside the write transaction (before the room insert); intoLiveHome skips it', async () => {
+it('P3-quota + S6 §4.5: create checks the room quota inside the write transaction (before the room insert); every room, a home room and an outline too', async () => {
   const assertRoomCreate = vi.fn();
   (service as unknown as { entitlements: unknown }).entitlements = { assertUser: vi.fn(), assertRoomCreate };
   tx.userConsent.findMany.mockResolvedValue([]);
@@ -160,12 +160,15 @@ it('P3-quota: create checks the room quota inside the write transaction (before 
   expect(insertsBefore).toEqual([0]); // the check runs before the room insert
   expect(assertRoomCreate).toHaveBeenCalledTimes(1);
   expect(assertRoomCreate).toHaveBeenCalledWith('owner', tx);
-  // A caller's transaction is reused (no nested one) and the option skips the check.
+  // A caller's transaction is reused (no nested one); a room joining a home (home capture, `withHome: false`) is checked too.
   prisma.$transaction.mockClear();
-  await service.createCaptureInTx(tx as never, 'owner', dto as never, { withHome: false, intoLiveHome: true });
-  expect(assertRoomCreate).toHaveBeenCalledTimes(1);
   await service.createCaptureInTx(tx as never, 'owner', dto as never, { withHome: false });
   expect(assertRoomCreate).toHaveBeenCalledTimes(2);
+  expect(assertRoomCreate).toHaveBeenLastCalledWith('owner', tx);
+  // S6 §4.5: an outdoor outline (garden, terrace) of a live home is a room of the quota too (the old intoLiveHome bypass is gone).
+  await service.createOutlineInTx(tx as never, 'owner', { name: 'Bahçe', floorPolygon: document.floorPolygon, ceilingHeight: 2.5 });
+  expect(assertRoomCreate).toHaveBeenCalledTimes(3);
+  expect(assertRoomCreate).toHaveBeenLastCalledWith('owner', tx);
   expect(prisma.$transaction).not.toHaveBeenCalled();
 });
 it('P3-quota: a refused quota check writes no room', async () => {

@@ -51,6 +51,8 @@ describe('AiClient OC-04 04b: real SDK streaming against a local SSE server', ()
 
   beforeAll(async () => {
     server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      // Each test owns its connection. Undici must not reuse a socket closed by the previous test's teardown.
+      res.setHeader('Connection', 'close');
       let raw = '';
       req.on('data', (chunk: Buffer) => { raw += chunk.toString(); });
       req.on('end', () => {

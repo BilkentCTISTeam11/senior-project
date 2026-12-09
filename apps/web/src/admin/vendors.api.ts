@@ -93,6 +93,7 @@ export interface AdminVendorDetail {
   _count: { products: number };
   /** CV3-01b: the platform line owner (always SUSPENDED; its status never changes from the console). */
   isPlatform?: boolean;
+  planAssignmentAllowed: boolean;
 }
 
 export type AccountHealth = 'GOOD' | 'ATTENTION' | 'RISK';

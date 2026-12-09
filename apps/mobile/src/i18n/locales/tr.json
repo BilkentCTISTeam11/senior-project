@@ -194,17 +194,28 @@
     "settingsMeta": "hesap, dil",
     "privacy": "Gizlilik ve izinler",
     "notifications": "Bildirimler",
-    "roomsUsed": "{{used}} / {{limit}} ev ya da tek oda kullanıldı",
+    "roomsUsed": "{{used}} / {{limit}} oda kullanıldı",
     "verifyPending": "E-posta adresin henüz doğrulanmadı. Gelen kutundaki bağlantıya tıkla.",
     "planShort": "Plan",
     "privacyShort": "Gizlilik",
     "credits": "Lisanslar ve katkılar"
   },
+  "planNames": {
+    "user_free": "Ücretsiz",
+    "user_plus_monthly": "Plus (Aylık)",
+    "user_plus_annual": "Plus (Yıllık)",
+    "user_pro_monthly": "Pro (Aylık)",
+    "user_pro_annual": "Pro (Yıllık)",
+    "user_studio_monthly": "Studio (Aylık)",
+    "user_studio_annual": "Studio (Yıllık)",
+    "user_premium_monthly": "Plus (Aylık)",
+    "user_premium_annual": "Plus (Yıllık)"
+  },
   "plans": {
     "title": "Planını seç",
     "limitTitle": "Ücretsiz planın sınırına ulaştın",
     "chooseTitle": "Sana uygun planı seç",
-    "noPayment": "Ödeme adımı yok — plan seçimi yetkilerini doğrudan değiştirir.",
+    "noPayment": "Ücretli planlar yakında. Ödeme henüz açık değil.",
     "free": "0 TL",
     "perMonth": " / ay",
     "perYear": " / yıl",
@@ -213,16 +224,46 @@
     "choose": "{{name}} seç",
     "stayFree": "Ücretsiz kal",
     "switched": "Planın güncellendi.",
-    "capabilityNote": "Oda tarama yalnızca LiDAR'lı iOS cihazlarda kullanılabilir; bu ekran bunu açıklar, akışı engellemez.",
+    "capabilityNote": "Oda tarama için LiDAR destekli bir iOS cihaz gerekir.",
     "f": {
-      "rooms": "{{n}} ev ya da tek oda (ev başına 30 odaya kadar)",
-      "designs": "{{n}} tasarım",
-      "configurator": "Oda düzenleyici ve şablonlar",
-      "capture": "LiDAR ile oda tarama (A sınıfı cihazlar)",
-      "ai": "Renoda AI",
-      "placements": "Tasarım başına {{n}} ürün"
+      "credits": "Ayda {{n}} kredi",
+      "rooms": "Oda limiti: {{n}}",
+      "placements": "Oda başına yerleşim: {{n}}",
+      "totalPlacements": "Toplam yerleşim: {{n}}",
+      "modes": "AI modları: {{modes}}",
+      "capture": "LiDAR ile oda tarama"
     },
-    "select": "Seç"
+    "select": "Seç",
+    "billingPeriod": "Hakların gösterildiği dönem",
+    "limitsForPeriod": "Gösterilen haklar: {{period}}",
+    "period": {
+      "MONTHLY": "Aylık",
+      "ANNUAL": "Yıllık"
+    },
+    "tiers": {
+      "user_free": "Ücretsiz",
+      "user_plus": "Plus",
+      "user_pro": "Pro",
+      "user_studio": "Studio"
+    },
+    "comingSoon": "Yakında",
+    "downgrade": "Ücretsiz plana geç",
+    "confirmDowngrade": "Ücretsiz plana geçmek istiyor musun?",
+    "creditCosts": "İşlem başına kredi",
+    "creditJob": "İşlem",
+    "unavailable": "Kullanılamaz",
+    "mode": {
+      "fast": "Hızlı",
+      "auto": "Otomatik",
+      "balanced": "Dengeli",
+      "strong": "Güçlü"
+    },
+    "job": {
+      "room_design": "Oda tasarımı",
+      "product_suggestion": "Ürün önerisi",
+      "chat_message": "Sohbet mesajı",
+      "realistic_image": "Gerçekçi görsel"
+    }
   },
   "common": {
     "loading": "Yükleniyor…",
@@ -457,7 +498,7 @@
         "AI_INPUT_TOO_LARGE": "Açıklama çok uzun. Kısaltıp tekrar dene.",
         "AI_INTERNAL": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene.",
         "FEATURE_NOT_IN_PLAN": "Yapay zekâ ile oda oluşturma planında yok.",
-        "QUOTA_EXCEEDED": "Ev ya da tek oda hakkın dolmuş. Yeni bir oda için planını yükselt veya eski bir evi ya da odayı sil.",
+        "QUOTA_EXCEEDED": "Oda limitin dolmuş. Yeni bir oda oluşturmak için bir odayı sil veya planları karşılaştır.",
         "VALIDATION_FAILED": "Açıklama {{min}}–{{max}} karakter arasında olmalı.",
         "NETWORK_ERROR": "Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene.",
         "generic": "Bir şeyler ters gitti. Biraz sonra tekrar dene."
@@ -496,7 +537,7 @@
     "list": {
       "title": "Odalarım",
       "create": "Oda oluştur",
-      "quota": "{{used}} / {{limit}} ev ya da tek oda kullanıldı",
+      "quota": "{{used}} / {{limit}} oda kullanıldı",
       "empty": "Henüz odan yok",
       "emptyBody": "İlk odanı çiz veya hazır bir şablondan başla.",
       "roomMeta": "{{area}} m² · {{ceiling}} m tavan · {{designs}} tasarım",
@@ -594,7 +635,7 @@
       "openings": "Kapı ve pencerelerin genişliği ile konumu seçilen duvara sığmalı."
     },
     "captureSoon": "LiDAR ile oda taraması telefonda yakında.",
-    "quota": "{{plan}} planında kullanılan ev ya da tek oda: {{used}} / {{limit}}",
+    "quota": "{{plan}} planında kullanılan oda: {{used}} / {{limit}}",
     "newRoom": "Yeni oda",
     "yourRooms": "Odaların",
     "homeSections": {
@@ -1742,7 +1783,7 @@
     "passwordUnchanged": "Farklı bir yeni şifre seç.",
     "passwordChanged": "Şifren değiştirildi. Diğer cihazlardaki oturumların kapatıldı.",
     "languageHint": "Uygulamada kullanılacak dili seç.",
-    "quotaNotification": "{{limit}} ev ya da tek odadan {{used}} tanesini kullandın",
+    "quotaNotification": "{{limit}} odadan {{used}} tanesini kullandın",
     "notificationsEmptyBody": "Hesap güncellemeleri burada görünecek."
   },
   "mobile": {
@@ -1840,7 +1881,7 @@
     "openingInvalid": "Açıklığı kontrol et: mevcut bir duvar, 0,3–6 m genişlik ve yükseklik, 0–3 m eşik ve duvara sığan başlangıç mesafesi seç.",
     "maxOpenings": "Bir odada en fazla 20 açıklık olabilir.",
     "save": "Odayı kaydet",
-    "quota": "Kullanılan ev ya da tek oda: {{used}} / {{limit}}",
+    "quota": "Kullanılan oda: {{used}} / {{limit}}",
     "shortWalls": "{{walls}} numaralı duvarlar 1 m’den kısa. Kaydetmeye devam edilsin mi?",
     "discard": "Odanı kaydetmeden çıkmak istiyor musun?",
     "continue": "Devam et",
@@ -1911,7 +1952,9 @@
     "planNames": {
       "vendor_free": "Satıcı Başlangıç",
       "vendor_pro_monthly": "Satıcı Pro (Aylık)",
-      "vendor_pro_annual": "Satıcı Pro (Yıllık)"
+      "vendor_pro_annual": "Satıcı Pro (Yıllık)",
+      "vendor_business_monthly": "Satıcı Business (Aylık)",
+      "vendor_business_annual": "Satıcı Business (Yıllık)"
     },
     "banner": {
       "APPROVED": "Hesabınız onaylandı — ürünlerinizi yayınlayabilirsiniz.",
@@ -1927,7 +1970,9 @@
       "plan": "Plan",
       "noLocations": "Henüz mağaza konumu eklenmemiş.",
       "locationActive": "Haritada aktif",
-      "locationMissing": "Konum eksik"
+      "locationMissing": "Konum eksik",
+      "scanCredits": "Tarama kredisi",
+      "scanCreditsValue": "{{balance}} kredi (ayda {{monthly}})"
     },
     "nextSteps": {
       "title": "Sonraki adımlar",
@@ -2219,7 +2264,7 @@
         "conflictApply": "Dışarıda bırak ve gönder",
         "conflictHint": "Bu tarama başka bir hesaba ait görünüyor; tekrar denenemez.",
         "paused": {
-          "quota": "Planının ev ya da tek oda sınırı doldu; kalan odalar telefonda bekliyor.",
+          "quota": "Planının oda limiti doldu; kalan odalar telefonda bekliyor.",
           "rooms": "Bir evde en çok {{limit}} oda olabilir. Kalan odalar telefonda bekliyor. Bu evden oda silip 'Tekrar dene'ye dokunabilirsin.",
           "limit": "Bu ev oda ya da kat sınırına ulaştı; kalan odalar telefonda bekliyor. Bu evden oda silip 'Tekrar dene'ye dokunabilirsin.",
           "consent": "Oda taraması izni gerekli; kalan odalar telefonda bekliyor.",
@@ -2573,7 +2618,7 @@
     },
     "title": "Odanı tara",
     "entryBody": "Odanın duvarlarını, açıklıklarını ve mevcut mobilyalarını tara.",
-    "premium": "Premium ile kullanılabilir",
+    "premium": "Oda taramayı içeren bir plan gerekir",
     "consentBody": "Oda taraması; odanın ölçülerini, eşyalarını ve renklerini telefonunda işler. Renoda’ya yalnızca şunlar gönderilir: normalleştirilmiş oda geometrisi (duvarlar, açıklıklar ve eşya kutuları), eşyaların türleri (kendi işaretlediğin eşyalar dahil) ve duvarların, zeminin, tavanın ve eşyaların ortalama renkleri (yalnızca renk kodu olarak). Renkler tarama sırasında kamera görüntüsünden telefonunda hesaplanır; görüntünün kendisi saklanmaz ve gönderilmez. Fotoğraflar, nokta bulutları, ağlar ve USDZ dosyaları telefonunda kalır. İncelemede bir taramanın renklerini kaydetmemeyi seçebilirsin. Ayarlar’dan bu izni geri çekebilirsin; mevcut odaların korunur. Son 10 ham taraman bu telefonda en fazla 14 gün saklanır; bu ham tarama dosyaları Renoda’ya gönderilmez. Ayarlar → Ham taramalar’dan paylaşabilir veya silebilirsin. Bir evi birden çok odayla taradığında, oda geometrisi Renoda'ya gönderilene kadar bu telefonda en fazla 14 gün bekleyebilir; bu izni geri çektiğinde veya taramayı sildiğinde bekleyen veriler silinir.",
     "accept": "Oda taramamın (geometri, eşya türleri ve renkler) işlenmesine ve kaydedilmesine izin veriyorum.",
     "start": "Taramayı başlat",

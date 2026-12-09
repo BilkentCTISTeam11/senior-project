@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 
 /** Run only via the task's guarded isolated wrapper; uses existing catalogue fixtures, no seed. */
 describe('per-design captured edits', () => {
@@ -14,12 +14,7 @@ describe('per-design captured edits', () => {
     t = await createTestApp();
     const user = await registerUser(t);
     token = user.accessToken;
-    await t
-      .http()
-      .post('/api/v1/users/me/plan')
-      .set(bearer(token))
-      .send({ planCode: 'user_premium_monthly' })
-      .expect(201);
+    await assignPlan(t, token, 'user_plus_monthly');
     const product = await t.prisma.product.findFirstOrThrow({
       where: {
         kind: 'OBJECT',

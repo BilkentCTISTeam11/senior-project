@@ -2028,6 +2028,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assign a customer's plan (any END_USER plan, SUPER_ADMIN); audited with the previous plan and the refund quote */
+        post: operations["AdminUsersController_assignPlan_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{id}/suspend": {
         parameters: {
             query?: never;
@@ -2345,6 +2362,23 @@ export interface paths {
         get: operations["AdminVendorReviewController_overview_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vendors/{id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assign a store's plan (any VENDOR plan, SUPER_ADMIN); audited with the previous plan */
+        post: operations["AdminVendorsController_assignPlan_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4382,7 +4416,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List plan definitions for an audience */
+        /** Public end-user plans and the credit price list (audience=VENDOR answers an empty list) */
         get: operations["PlansController_list_v1"];
         put?: never;
         post?: never;
@@ -4954,7 +4988,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Switch end-user plan — changes entitlements directly, no payment (FR-SUB-13, CON-02) */
+        /** Switch to the default free plan (paid plans are admin-assigned while payments are off); returns the refund quote */
         post: operations["UsersController_switchPlan_v1"];
         delete?: never;
         options?: never;
@@ -5541,7 +5575,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Switch vendor plan — entitlements change directly, no payment (FR-SUB-02, CON-02); 403 PLAN_CHANGE_NOT_ALLOWED for the panel demo store */
+        /** Switch vendor plan; paid plans answer PLAN_ADMIN_ONLY while payments are off; the panel demo store answers PLAN_CHANGE_NOT_ALLOWED */
         post: operations["VendorMeController_switchPlan_v1"];
         delete?: never;
         options?: never;
@@ -6287,6 +6321,12 @@ export interface components {
             password: string;
             token: string;
         };
+        AddonResponse: {
+            blockCredits: number;
+            blockPriceTry: number;
+            blockPriceUsdCents: number;
+            webUsageCapUsdCents: number;
+        };
         AdminFamilyMemberResponse: {
             /** @enum {string} */
             axis: "COLOUR" | "SIZE" | "COLOUR_SIZE" | "MATERIAL" | "COLOUR_MATERIAL" | "MATERIAL_SIZE" | "COLOUR_MATERIAL_SIZE" | "OTHER";
@@ -6541,6 +6581,12 @@ export interface components {
             glbUrl: string | null;
             mobileGlbUrl: string | null;
             version: number;
+        };
+        AssignPlanDto: {
+            /** @description Why; kept on the audit record. */
+            note?: string;
+            /** @example user_plus_monthly */
+            planCode: string;
         };
         AttachedDesignResponse: {
             id: string;
@@ -8458,6 +8504,13 @@ export interface components {
             /** @description Omitted means no expiry. */
             expiresInDays?: number;
         };
+        CreditBalanceResponse: {
+            addon: number;
+            plan: components["schemas"]["CreditPlanBucketResponse"];
+            promo: number;
+            /** @description Credits the user can spend now (plan remaining + promo + add-on) */
+            total: number;
+        };
         CreditGroupResponse: {
             /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
             attribution: string;
@@ -8485,6 +8538,23 @@ export interface components {
             productSlug: string;
             source: components["schemas"]["CreditSource"];
             sourceUrl: string | null;
+        };
+        CreditPlanBucketResponse: {
+            /** @description The plan's monthly credits */
+            limit: number;
+            /**
+             * Format: date-time
+             * @description Start of the next UTC month (exclusive end)
+             */
+            periodEnd: string;
+            /**
+             * Format: date-time
+             * @description Start of the current UTC month
+             */
+            periodStart: string;
+            remaining: number;
+            /** @description Plan credits spent this UTC month (refunds deducted) */
+            used: number;
         };
         /** @enum {string} */
         CreditSource: "abo" | "renoda-fixture" | "renoda-sam3d";
@@ -10579,7 +10649,7 @@ export interface components {
             z: number;
         };
         PlanLimitsDto: {
-            /** @description AI uses per period */
+            /** @description Vendor: listing-assistant uses per month */
             aiAllowance?: number;
             /** @description End user: AI proposals a user may start per UTC day (charged or not) */
             aiDailyAttempts?: number;
@@ -10589,45 +10659,65 @@ export interface components {
             captureEnabled?: boolean;
             chatDailyMessages?: number;
             chatEnabled?: boolean;
-            chatMonthlyCredits?: number;
             chatTiers?: ("fast" | "balanced" | "strong")[];
             designQuota?: Record<string, never> | null;
             /** @description Vendor: live listings; null = unlimited */
             listingQuota?: Record<string, never> | null;
             /** @description Vendor: Tier 1 model requests per month; null = unlimited */
             modelQuota?: Record<string, never> | null;
+            /** @description End user: AI modes the user may choose; must contain the default mode (auto) */
+            modes?: ("fast" | "auto" | "balanced" | "strong")[];
+            /** @description End user: the monthly credit pool */
+            monthlyCredits?: number;
+            /** @description End user: placements per room (design); null = unlimited */
             placementQuota?: Record<string, never> | null;
+            /** @description End user: placements across all designs; null = unlimited */
+            placementTotalQuota?: Record<string, never> | null;
             /** @description End user: rooms; null = unlimited */
             roomQuota?: Record<string, never> | null;
+            /** @description Vendor: scan credits granted per month */
+            scanCreditsMonthly?: number;
             /** @description Vendor: visual searches per month; null = unlimited */
             visualSearchQuota?: Record<string, never> | null;
         };
-        PlanResponse: {
-            aiAllowance: number;
-            aiEnabled: boolean;
+        PlanListResponse: {
+            addon: components["schemas"]["AddonResponse"];
+            /** @description Credits per job (room_design, product_suggestion, chat_message, realistic_image) and mode (fast, auto, balanced, strong) */
+            creditCosts: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
             /** @enum {string} */
-            audience: "VENDOR" | "END_USER";
+            defaultMode: "fast" | "auto" | "balanced" | "strong";
+            /** @description Modes each job can run with today */
+            jobModes: {
+                [key: string]: ("fast" | "auto" | "balanced" | "strong")[];
+            };
+            plans: components["schemas"]["PlanResponse"][];
+        };
+        PlanResponse: {
             captureEnabled: boolean;
-            chatDailyMessages: number;
-            chatEnabled: boolean;
-            chatMonthlyCredits: number;
-            chatTiers: ("fast" | "balanced" | "strong")[];
             code: string;
-            /** Format: date-time */
-            createdAt: string;
             currency: string;
-            designQuota: number | null;
-            id: string;
             isDefault: boolean;
-            listingQuota: number | null;
+            modes: ("fast" | "auto" | "balanced" | "strong")[];
+            /** @description Credits granted every month */
+            monthlyCredits: number;
             name: string;
             /** @enum {string} */
             period: "NONE" | "MONTHLY" | "ANNUAL";
+            /** @description Placements per room; null = unlimited */
             placementQuota: number | null;
+            /** @description Placements across all rooms; null = unlimited */
+            placementTotalQuota: number | null;
+            /** @description Fixed TL price of the period, VAT included */
             price: number;
+            /** @description USD price of the period in cents; null for the free plan */
+            priceUsdCents: number | null;
+            /** @description Rooms; null = unlimited */
             roomQuota: number | null;
             sortOrder: number;
-            variantsEnabled: boolean;
         };
         PreviewDto: {
             limits: components["schemas"]["PlanLimitsDto"];
@@ -11096,6 +11186,17 @@ export interface components {
             deviceSignature?: string;
             /** @description Refresh token; may also be sent as the httpOnly cookie. */
             refreshToken?: string;
+        };
+        RefundQuoteResponse: {
+            /** @enum {string} */
+            currency: "USD";
+            /** @enum {boolean} */
+            moneyMoves: false;
+            /** @description Price per credit in 1/10,000 USD */
+            perCreditE4: number;
+            /** @description US cents */
+            refundMinor: number;
+            unusedPlanCredits: number;
         };
         RegisterUserDto: {
             /** @example ayse@example.com */
@@ -11664,8 +11765,28 @@ export interface components {
             reasonCode: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
         SwitchPlanDto: {
-            /** @example user_premium_monthly */
+            /** @example user_plus_monthly */
             planCode: string;
+        };
+        SwitchPlanResponse: {
+            aiEnabled: boolean;
+            /** @description S7-03: max stored bakes per design */
+            bakeMaxPerDesign: number;
+            /** @description S7-03: max baked lightmap atlas resolution (px) */
+            bakeMaxResolution: number;
+            captureEnabled: boolean;
+            credits: components["schemas"]["CreditBalanceResponse"];
+            designs: components["schemas"]["QuotaLineResponse"];
+            /** @description AI modes the user may choose explicitly */
+            modes: ("fast" | "auto" | "balanced" | "strong")[];
+            placementsPerDesign: components["schemas"]["QuotaLineResponse"];
+            /** @description Placements across all designs (limit only for now; used is 0 until counted) */
+            placementsTotal: components["schemas"]["QuotaLineResponse"];
+            plan: components["schemas"]["EntitlementPlanResponse"];
+            /** @description Refund quote for the plan left (display only); null for a free plan */
+            refundQuote: components["schemas"]["RefundQuoteResponse"] | null;
+            rooms: components["schemas"]["QuotaLineResponse"];
+            variantsEnabled: boolean;
         };
         SwitchVendorPlanDto: {
             /** @example vendor_pro_monthly */
@@ -12485,19 +12606,19 @@ export interface components {
             units: components["schemas"]["UnitPlacementItemDto"][];
         };
         UserEntitlementsResponse: {
-            aiAllowanceRemaining: number;
-            /** @description AI proposals the user may start per UTC day */
-            aiDailyAttempts: number;
             aiEnabled: boolean;
-            /** @description Ceiling on the user's UTC-month AI spend, US cents */
-            aiMonthlyCostCapCents: number;
             /** @description S7-03: max stored bakes per design */
             bakeMaxPerDesign: number;
             /** @description S7-03: max baked lightmap atlas resolution (px) */
             bakeMaxResolution: number;
             captureEnabled: boolean;
+            credits: components["schemas"]["CreditBalanceResponse"];
             designs: components["schemas"]["QuotaLineResponse"];
+            /** @description AI modes the user may choose explicitly */
+            modes: ("fast" | "auto" | "balanced" | "strong")[];
             placementsPerDesign: components["schemas"]["QuotaLineResponse"];
+            /** @description Placements across all designs (limit only for now; used is 0 until counted) */
+            placementsTotal: components["schemas"]["QuotaLineResponse"];
             plan: components["schemas"]["EntitlementPlanResponse"];
             rooms: components["schemas"]["QuotaLineResponse"];
             variantsEnabled: boolean;
@@ -12570,6 +12691,7 @@ export interface components {
             plan: components["schemas"]["VendorMePlanResponse"];
             /** @description S4-01: the panel shows no plan name or price (the panel demo store) */
             planHidden: boolean;
+            scanCredits: components["schemas"]["VendorScanCreditsSummaryResponse"] | null;
         };
         VendorMeLocationResponse: {
             address: string;
@@ -12610,6 +12732,10 @@ export interface components {
             ratingCount: number;
             slug: string;
             websiteUrl: string | null;
+        };
+        VendorScanCreditsSummaryResponse: {
+            balance: number;
+            monthly: number;
         };
         VerifyEmailDto: {
             token: string;
@@ -15921,6 +16047,32 @@ export interface operations {
             };
         };
     };
+    AdminUsersController_assignPlan_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignPlanDto"];
+            };
+        };
+        responses: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     AdminUsersController_suspend_v1: {
         parameters: {
             query?: never;
@@ -16358,6 +16510,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminVendorsController_assignPlan_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignPlanDto"];
+            };
+        };
+        responses: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -20748,7 +20926,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PlanResponse"][];
+                    "application/json": components["schemas"]["PlanListResponse"];
                 };
             };
             default: {
@@ -21875,7 +22053,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserEntitlementsResponse"];
+                    "application/json": components["schemas"]["SwitchPlanResponse"];
                 };
             };
             default: {

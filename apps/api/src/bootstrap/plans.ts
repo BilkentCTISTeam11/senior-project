@@ -4,6 +4,7 @@ import {
   type Prisma,
   type PrismaClient,
 } from '../generated/prisma/client';
+import { USER_PLANS, VENDOR_PLANS, type UserTier, type VendorTier } from '../billing/catalogue';
 import { Refusal } from './refusal';
 
 /**
@@ -24,89 +25,102 @@ export type PlanDefinitionSeed = Omit<
   audience: PlanAudience;
 };
 
-const num = (env: NodeJS.ProcessEnv, key: string, fallback: number): number => {
-  const raw = env[key];
-  if (raw === undefined || raw.trim() === '') return fallback;
-  const v = Number(raw);
-  return Number.isFinite(v) ? v : fallback;
-};
-
-/** `env` supplies the PLAN_FREE_* quota overrides; pass an empty object for the pure defaults. */
-export function planDefinitions(env: NodeJS.ProcessEnv = process.env): PlanDefinitionSeed[] {
+/** Monthly and annual rows of one paid END_USER tier; the free tier is one row without a period. */
+function userPlanRows(tier: UserTier, sortOrder: number): PlanDefinitionSeed[] {
+  const spec = USER_PLANS[tier];
+  const paid = tier !== 'free';
+  const common = {
+    audience: PlanAudience.END_USER,
+    monthlyCredits: spec.monthlyCredits,
+    modes: [...spec.modes],
+    roomQuota: spec.rooms,
+    // Not in the revenue model: one design per room, buildings bounded by rooms (free: none, as before).
+    designQuota: spec.rooms,
+    buildingQuota: paid ? spec.rooms : 0,
+    placementQuota: spec.placementsPerRoom,
+    placementTotalQuota: spec.placementsTotal,
+    captureEnabled: true,
+    aiEnabled: true,
+    // Hidden safety limits (see UserPlanSpec): cost guard, daily caps, router tiers.
+    aiMonthlyCostCapCents: spec.aiMonthlyCostCapCents,
+    aiDailyAttempts: spec.aiDailyAttempts,
+    chatDailyMessages: spec.chatDailyMessages,
+    chatTiers: [...spec.chatTiers],
+    // S6-1 interim: the legacy columns unchanged code still reads until S6-2 switches to the credit pool (and S6-7
+    // drops them): the monthly proposal allowance and the cost-derived chat credit (1 credit = 1/1000 USD of spend).
+    aiAllowance: spec.monthlyCredits,
+    chatEnabled: true,
+    chatMonthlyCredits: spec.monthlyCredits * 10,
+    bakeMaxResolution: paid ? 2048 : 1024,
+    bakeMaxPerDesign: paid ? 5 : 2,
+    isDefault: !paid,
+  } satisfies Partial<PlanDefinitionSeed>;
+  if (!paid)
+    return [{ ...common, code: 'user_free', name: spec.name, period: PlanPeriod.NONE, price: 0, sortOrder }];
   return [
     {
-      code: 'user_free',
-      audience: PlanAudience.END_USER,
-      name: 'Ücretsiz',
-      period: PlanPeriod.NONE,
-      price: 0,
-      roomQuota: num(env, 'PLAN_FREE_USER_ROOMS', 3),
-      buildingQuota: 0,
-      designQuota: num(env, 'PLAN_FREE_USER_DESIGNS', 3),
-      placementQuota: num(env, 'PLAN_FREE_USER_PLACEMENTS', 100),
-      captureEnabled: true,
-      aiEnabled: true,
-      // AI-12 F5: aiAllowance is per UTC month for every END_USER plan.
-      aiAllowance: 10,
-      aiDailyAttempts: 10,
-      aiMonthlyCostCapCents: 50,
-      chatEnabled: true,
-      chatTiers: ['fast', 'balanced'],
-      chatMonthlyCredits: 300,
-      chatDailyMessages: 30,
-      bakeMaxResolution: 1024,
-      bakeMaxPerDesign: 2,
-      isDefault: true,
-      sortOrder: 0,
-    },
-    {
-      code: 'user_premium_monthly',
-      audience: PlanAudience.END_USER,
-      name: 'Premium (Aylık)',
+      ...common,
+      code: `user_${tier}_monthly`,
+      name: `${spec.name} (Aylık)`,
       period: PlanPeriod.MONTHLY,
-      price: 149,
-      roomQuota: 10,
-      buildingQuota: 3,
-      designQuota: 30,
-      placementQuota: 200,
-      captureEnabled: true,
-      aiEnabled: true,
-      aiAllowance: 300,
-      aiDailyAttempts: 30,
-      aiMonthlyCostCapCents: 200,
-      chatEnabled: true,
-      chatTiers: ['fast', 'balanced', 'strong'],
-      chatMonthlyCredits: 3000,
-      chatDailyMessages: 200,
-      bakeMaxResolution: 2048,
-      bakeMaxPerDesign: 5,
-      isDefault: false,
-      sortOrder: 1,
+      price: spec.monthlyTry!,
+      priceUsdCents: spec.monthlyUsdCents,
+      sortOrder,
     },
     {
-      code: 'user_premium_annual',
-      audience: PlanAudience.END_USER,
-      name: 'Premium (Yıllık)',
+      ...common,
+      code: `user_${tier}_annual`,
+      name: `${spec.name} (Yıllık)`,
       period: PlanPeriod.ANNUAL,
-      price: 1490,
-      roomQuota: 10,
-      buildingQuota: 3,
-      designQuota: 30,
-      placementQuota: 200,
-      captureEnabled: true,
-      aiEnabled: true,
-      aiAllowance: 300,
-      aiDailyAttempts: 30,
-      aiMonthlyCostCapCents: 200,
-      chatEnabled: true,
-      chatTiers: ['fast', 'balanced', 'strong'],
-      chatMonthlyCredits: 3000,
-      chatDailyMessages: 200,
-      bakeMaxResolution: 2048,
-      bakeMaxPerDesign: 5,
-      isDefault: false,
-      sortOrder: 2,
+      price: spec.annualTry!,
+      priceUsdCents: spec.annualUsdCents,
+      sortOrder: sortOrder + 1,
     },
+  ];
+}
+
+/** Monthly and annual rows of one paid VENDOR tier. Vendor chat fields stay at the database defaults. */
+function vendorPlanRows(tier: VendorTier, sortOrder: number): PlanDefinitionSeed[] {
+  const spec = VENDOR_PLANS[tier];
+  const common = {
+    audience: PlanAudience.VENDOR,
+    listingQuota: spec.listings,
+    scanCreditsMonthly: spec.scanCreditsMonthly,
+    modelQuota: spec.modelQuota,
+    aiEnabled: true,
+    aiAllowance: spec.aiAllowance,
+    visualSearchQuota: spec.visualSearchQuota,
+    isDefault: false,
+  } satisfies Partial<PlanDefinitionSeed>;
+  return [
+    {
+      ...common,
+      code: `vendor_${tier}_monthly`,
+      name: `${spec.name} (Aylık)`,
+      period: PlanPeriod.MONTHLY,
+      price: spec.monthlyTry,
+      priceUsdCents: spec.monthlyUsdCents,
+      sortOrder,
+    },
+    {
+      ...common,
+      code: `vendor_${tier}_annual`,
+      name: `${spec.name} (Yıllık)`,
+      period: PlanPeriod.ANNUAL,
+      price: spec.annualTry,
+      priceUsdCents: spec.annualUsdCents,
+      sortOrder: sortOrder + 1,
+    },
+  ];
+}
+
+/** The plan rows, built from the catalogue (`billing/catalogue.ts`), the single definition. No env overrides. */
+export function planDefinitions(): PlanDefinitionSeed[] {
+  return [
+    ...userPlanRows('free', 0),
+    ...userPlanRows('plus', 1),
+    ...userPlanRows('pro', 3),
+    ...userPlanRows('studio', 5),
     {
       // P7 (D3): what a self-registered vendor gets. Not a plan offer: nothing to list, no AI, no model requests,
       // hidden from every plan list. Explicit zeros, because null means unlimited.
@@ -131,7 +145,7 @@ export function planDefinitions(env: NodeJS.ProcessEnv = process.env): PlanDefin
       name: 'Satıcı Başlangıç',
       period: PlanPeriod.NONE,
       price: 0,
-      listingQuota: num(env, 'PLAN_FREE_VENDOR_LISTINGS', 10),
+      listingQuota: 10,
       modelQuota: 1,
       aiEnabled: true,
       aiAllowance: 10,
@@ -140,34 +154,8 @@ export function planDefinitions(env: NodeJS.ProcessEnv = process.env): PlanDefin
       isPublic: false,
       sortOrder: 0,
     },
-    {
-      code: 'vendor_pro_monthly',
-      audience: PlanAudience.VENDOR,
-      name: 'Satıcı Pro (Aylık)',
-      period: PlanPeriod.MONTHLY,
-      price: 999,
-      listingQuota: 200,
-      modelQuota: 5,
-      aiEnabled: true,
-      aiAllowance: 30,
-      visualSearchQuota: 500,
-      isDefault: false,
-      sortOrder: 1,
-    },
-    {
-      code: 'vendor_pro_annual',
-      audience: PlanAudience.VENDOR,
-      name: 'Satıcı Pro (Yıllık)',
-      period: PlanPeriod.ANNUAL,
-      price: 9990,
-      listingQuota: 200,
-      modelQuota: 5,
-      aiEnabled: true,
-      aiAllowance: 30,
-      visualSearchQuota: 500,
-      isDefault: false,
-      sortOrder: 2,
-    },
+    ...vendorPlanRows('pro', 1),
+    ...vendorPlanRows('business', 3),
   ];
 }
 
@@ -210,9 +198,8 @@ export interface SeedPlansResult {
 export async function seedPlans(
   prisma: Pick<PrismaClient, 'planDefinition'>,
   mode: 'create-only' | 'sync' = 'sync',
-  env: NodeJS.ProcessEnv = process.env,
 ): Promise<SeedPlansResult> {
-  const plans = planDefinitions(env);
+  const plans = planDefinitions();
   const problems = planDefinitionProblems(plans);
   if (problems.length) throw new Refusal(`Invalid plan definitions: ${problems.join('; ')}`);
   const result: SeedPlansResult = { created: [], updated: [], kept: [] };

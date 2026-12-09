@@ -1,3 +1,4 @@
+import { DEFAULT_AI_MODE } from '../../billing/catalogue';
 import { createHash } from 'node:crypto';
 
 /** JSON with object keys sorted at every depth; `undefined` members are dropped like `JSON.stringify` does. */
@@ -36,6 +37,11 @@ export interface ProposalHashInput {
   moveItemIds?: readonly string[];
   /** AI-29: the fixed item a targeted move goes next to; absent hashes exactly as before. */
   moveReferenceItemId?: string;
+  /**
+   * S6 §4.4: the AI mode sets the credit price, so a replay can never return a proposal charged at another price. The default
+   * (`auto`, also what an omitted field means) hashes exactly as before, so pre-S6 receipts still replay.
+   */
+  aiMode?: string;
 }
 
 /**
@@ -60,6 +66,7 @@ export function proposalInputHash(input: ProposalHashInput): string {
     ...(input.seatingIntent && input.seatingIntent !== 'auto' ? { seatingIntent: input.seatingIntent } : {}),
     ...(input.moveItemIds?.length ? { moveItemIds: [...input.moveItemIds].sort() } : {}),
     ...(input.moveItemIds?.length && input.moveReferenceItemId ? { moveReferenceItemId: input.moveReferenceItemId } : {}),
+    ...(input.aiMode && input.aiMode !== DEFAULT_AI_MODE ? { aiMode: input.aiMode } : {}),
   };
   return createHash('sha256').update(canonicalJson(body)).digest('hex');
 }

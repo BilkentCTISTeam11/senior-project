@@ -81,7 +81,7 @@ export async function runBootstrap(
 ): Promise<BootstrapSummary> {
   const { admin, roomsDir, database } = await preflight(prisma, env, options);
   onTarget(database);
-  const plans = await seedPlans(prisma, options.syncPlans ? 'sync' : 'create-only', env);
+  const plans = await seedPlans(prisma, options.syncPlans ? 'sync' : 'create-only');
   await assertOneDefaultPerAudience(prisma);
   const roomTemplates = roomsDir ? await seedRoomTemplates(prisma, roomsDir) : 'skipped';
   const adminResult = admin ? await ensureAdmin(prisma, admin) : 'not requested';

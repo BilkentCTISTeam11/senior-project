@@ -67,10 +67,10 @@ test.describe('room creation and My Rooms', () => {
     await expect(page).toHaveURL(/\/editor\/[0-9a-f-]+$/);
   });
 
-  test('freeform closes a four-corner room and a second room redirects to the quota plan prompt', async ({
+  test('freeform closes a four-corner room and the fourth room redirects to the quota plan prompt', async ({
     page,
   }) => {
-    await freshUser(page, 'e2e-room-freeform');
+    const { accessToken } = await freshUser(page, 'e2e-room-freeform');
     await completeOnboarding(page);
     await page.getByRole('link', { name: /Oda düzenleyici/ }).click();
     await page.getByRole('tab', { name: 'Serbest çizim' }).click();
@@ -85,6 +85,13 @@ test.describe('room creation and My Rooms', () => {
     await page.getByRole('button', { name: 'Kaydet ve düzenleyiciyi aç' }).click();
     await expect(page).toHaveURL(/\/editor\/[0-9a-f-]+$/);
 
+    for (const suffix of ['2', '3']) {
+      const extra = await page.request.post('/api/v1/rooms/rect', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        data: { name: `E2E Kota Odası ${suffix}`, width: 4, depth: 4, ceilingHeight: 2.7 },
+      });
+      expect(extra.status()).toBe(201);
+    }
     await page.goto('/rooms/new/configurator');
     await page.getByLabel('Oda adı').fill('Kota Aşan Oda');
     await page.getByRole('button', { name: 'Kaydet ve düzenleyiciyi aç' }).click();

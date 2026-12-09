@@ -53,6 +53,10 @@
     "FAMILY_CONSTRAINT": "Bu değişiklik, ürünün bağlı olduğu seçenek grubunun kurallarını bozar. Sayfayı yenileyip tekrar dene.",
     "QUOTA_EXCEEDED": "Planının kotası doldu. Devam etmek için planını yükselt.",
     "FEATURE_NOT_IN_PLAN": "Bu özellik ücretli planlarda var.",
+    "CREDITS_EXHAUSTED": "Bu ayki kredilerin tükendi. Planları karşılaştırarak devam edebilirsin.",
+    "MODE_NOT_IN_PLAN": "Bu mod ücretli planlarda var.",
+    "MODE_UNAVAILABLE": "Bu mod bu iş için henüz kullanılamıyor.",
+    "PLAN_ADMIN_ONLY": "Ücretli planlar şimdilik Renoda ekibi tarafından tanımlanıyor; ödeme henüz açık değil.",
     "ASSET_IN_REVIEW": "3D model admin incelemesinde; onaylanana kadar ürün taslak kalır.",
     "ASSET_NOT_VALIDATED": "3D model henüz doğrulanmadı.",
     "ASSET_NOT_EDITABLE": "Bu sürümün gömme derinliği artık düzenlenemez.",
@@ -122,12 +126,20 @@
   },
   "planNames": {
     "user_free": "Ücretsiz",
-    "user_premium_monthly": "Premium (Aylık)",
-    "user_premium_annual": "Premium (Yıllık)",
+    "user_plus_monthly": "Plus (Aylık)",
+    "user_plus_annual": "Plus (Yıllık)",
+    "user_pro_monthly": "Pro (Aylık)",
+    "user_pro_annual": "Pro (Yıllık)",
+    "user_studio_monthly": "Studio (Aylık)",
+    "user_studio_annual": "Studio (Yıllık)",
+    "user_premium_monthly": "Plus (Aylık)",
+    "user_premium_annual": "Plus (Yıllık)",
     "vendor_application": "Başvuru",
     "vendor_free": "Satıcı Başlangıç",
     "vendor_pro_monthly": "Satıcı Pro (Aylık)",
-    "vendor_pro_annual": "Satıcı Pro (Yıllık)"
+    "vendor_pro_annual": "Satıcı Pro (Yıllık)",
+    "vendor_business_monthly": "Satıcı Business (Aylık)",
+    "vendor_business_annual": "Satıcı Business (Yıllık)"
   },
   "roomTemplateNames": {
     "living-room": "Salon",
@@ -267,7 +279,7 @@
     "settingsMeta": "hesap, dil",
     "privacy": "Gizlilik ve izinler",
     "notifications": "Bildirimler",
-    "roomsUsed": "{{used}} / {{limit}} ev ya da tek oda kullanıldı",
+    "roomsUsed": "{{used}} / {{limit}} oda kullanıldı",
     "verifyPending": "E-posta adresin henüz doğrulanmadı. Gelen kutundaki bağlantıya tıkla.",
     "planShort": "Plan",
     "privacyShort": "Gizlilik",
@@ -277,7 +289,7 @@
     "title": "Planını seç",
     "limitTitle": "Ücretsiz planın sınırına ulaştın",
     "chooseTitle": "Sana uygun planı seç",
-    "noPayment": "Ödeme adımı yok — plan seçimi yetkilerini doğrudan değiştirir.",
+    "noPayment": "Ücretli planlar yakında. Ödeme henüz açık değil.",
     "free": "0 TL",
     "perMonth": " / ay",
     "perYear": " / yıl",
@@ -286,15 +298,46 @@
     "choose": "{{name}} seç",
     "stayFree": "Ücretsiz kal",
     "switched": "Planın güncellendi.",
-    "capabilityNote": "Oda tarama yalnızca LiDAR'lı iOS cihazlarda kullanılabilir; bu ekran bunu açıklar, akışı engellemez.",
+    "capabilityNote": "Oda tarama için LiDAR destekli bir iOS cihaz gerekir.",
     "f": {
-      "rooms": "{{rooms}} ev ya da tek oda (ev başına 30 odaya kadar) · {{designs}} tasarım",
-      "configurator": "Oda düzenleyici ve şablonlar",
-      "capture": "LiDAR ile oda tarama (A sınıfı cihazlar)",
-      "ai": "Renoda AI",
-      "placements": "Tasarım başına {{n}} ürün"
+      "credits": "Ayda {{n}} kredi",
+      "rooms": "Oda limiti: {{n}}",
+      "placements": "Oda başına yerleşim: {{n}}",
+      "totalPlacements": "Toplam yerleşim: {{n}}",
+      "modes": "AI modları: {{modes}}",
+      "capture": "LiDAR ile oda tarama"
     },
-    "select": "Seç"
+    "select": "Seç",
+    "billingPeriod": "Hakların gösterildiği dönem",
+    "limitsForPeriod": "Gösterilen haklar: {{period}}",
+    "period": {
+      "MONTHLY": "Aylık",
+      "ANNUAL": "Yıllık"
+    },
+    "tiers": {
+      "user_free": "Ücretsiz",
+      "user_plus": "Plus",
+      "user_pro": "Pro",
+      "user_studio": "Studio"
+    },
+    "comingSoon": "Yakında",
+    "downgrade": "Ücretsiz plana geç",
+    "confirmDowngrade": "Ücretsiz plana geçmek istiyor musun?",
+    "creditCosts": "İşlem başına kredi",
+    "creditJob": "İşlem",
+    "unavailable": "Kullanılamaz",
+    "mode": {
+      "fast": "Hızlı",
+      "auto": "Otomatik",
+      "balanced": "Dengeli",
+      "strong": "Güçlü"
+    },
+    "job": {
+      "room_design": "Oda tasarımı",
+      "product_suggestion": "Ürün önerisi",
+      "chat_message": "Sohbet mesajı",
+      "realistic_image": "Gerçekçi görsel"
+    }
   },
   "vendor": {
     "status": {
@@ -2370,6 +2413,15 @@
       "lift": "{{change}} görüntüleme",
       "groupLine": "{{products}} ürün · ort. {{views}}"
     },
+    "planAssignment": {
+      "title": "Plan ata",
+      "current": "Mevcut plan: {{plan}}",
+      "select": "Plan",
+      "placeholder": "Bir plan seç",
+      "note": "İşlem notu (isteğe bağlı)",
+      "apply": "Planı ata",
+      "saved": "Plan atandı."
+    },
     "plans": {
       "title": "Plan, Kota ve AI Limitleri",
       "subtitle": "Plan limitlerini ve bu ayki kullanımı tek yerden yönetin.",
@@ -2405,8 +2457,11 @@
         "aiMonthlyCostCapCents": "Aylık AI maliyet sınırı (ABD senti)",
         "chatEnabled": "Sohbet erişimi",
         "chatTiers": "Sohbet seviyeleri",
-        "chatMonthlyCredits": "Aylık sohbet kredisi",
-        "chatDailyMessages": "Günlük sohbet mesajı"
+        "chatDailyMessages": "Günlük sohbet mesajı",
+        "monthlyCredits": "Kredi / ay",
+        "modes": "AI modları",
+        "placementTotalQuota": "Toplam ürün yerleşimi",
+        "scanCreditsMonthly": "Tarama kredisi / ay"
       },
       "on": "Açık",
       "off": "Kapalı",
@@ -2424,9 +2479,9 @@
           "note": "Vendor panelinde %80'de uyarı gösterilir (e-posta gitmez). Visual search kotası şimdilik yalnızca gösterilir."
         },
         "END_USER": {
-          "stop": "Ev ya da tek oda, tasarım ve AI hakkı dolunca yenisi oluşturulamaz.",
+          "stop": "Oda, tasarım ve yerleşim limitleri yeni kayıtları sınırlar. AI işlemleri kredi kullanır.",
           "keep": "Limit düşürülürse mevcut oda ve tasarımlar silinmez.",
-          "note": "AI hakkı takvim ayı başına verilir ve değişiklik hemen uygulanır: kalan = yeni hak eksi bu ayın önerileri. Günlük AI denemesi ve aylık maliyet sınırı en az 1'dir."
+          "note": "Plan kredileri her takvim ayında yenilenir. Limit değişikliği hemen uygulanır ve bu ay harcanan plan kredileri bakiyeden düşülür."
         }
       },
       "impact": "Değişiklik etkisi",
@@ -2442,8 +2497,10 @@
         "models_other": "{{count}} vendor bu ay yeni 3D limitinin üzerinde",
         "visualSearch_one": "{{count}} vendor bu ay yeni visual search limitinin üzerinde",
         "visualSearch_other": "{{count}} vendor bu ay yeni visual search limitinin üzerinde",
-        "rooms_one": "{{count}} kullanıcı yeni ev ya da tek oda limitinin üzerinde",
-        "rooms_other": "{{count}} kullanıcı yeni ev ya da tek oda limitinin üzerinde"
+        "rooms_one": "{{count}} kullanıcı yeni oda limitinin üzerinde",
+        "rooms_other": "{{count}} kullanıcı yeni oda limitinin üzerinde",
+        "credits_one": "Bu ay yeni kredi sınırını zaten kullanmış {{count}} müşteri (kalan kredisi olmaz)",
+        "credits_other": "Bu ay yeni kredi sınırını zaten kullanmış {{count}} müşteri (kalan kredisi olmaz)"
       },
       "note": "Yayın notu",
       "notePlaceholder": "Neden değiştiğini yazın (işlem geçmişine eklenir)…",
@@ -2458,7 +2515,15 @@
         "fast": "Hızlı",
         "balanced": "Dengeli",
         "strong": "Güçlü"
-      }
+      },
+      "modes": {
+        "fast": "Hızlı",
+        "auto": "Otomatik",
+        "balanced": "Dengeli",
+        "strong": "Güçlü"
+      },
+      "usd": "USD {{price}}",
+      "modesNeedAuto": "Otomatik modu açık kalmalı (mod seçmeyen istekler onu kullanır)."
     },
     "costs": {
       "title": "Maliyet ve Altyapı",
@@ -3384,7 +3449,7 @@
     "list": {
       "title": "Odalarım",
       "create": "Oda oluştur",
-      "quota": "{{used}} / {{limit}} ev ya da tek oda kullanıldı",
+      "quota": "{{used}} / {{limit}} oda kullanıldı",
       "empty": "Henüz odan yok",
       "emptyBody": "İlk odanı çiz veya hazır bir şablondan başla.",
       "roomMeta": "{{area}} m² · {{ceiling}} m tavan · {{designs}} tasarım",
@@ -3612,7 +3677,7 @@
         "AI_INPUT_TOO_LARGE": "Açıklama çok uzun. Kısaltıp tekrar dene.",
         "AI_INTERNAL": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene.",
         "FEATURE_NOT_IN_PLAN": "Yapay zekâ ile oda oluşturma planında yok.",
-        "QUOTA_EXCEEDED": "Ev ya da tek oda hakkın dolmuş. Yeni bir oda için planını yükselt veya eski bir evi ya da odayı sil.",
+        "QUOTA_EXCEEDED": "Oda limitin dolmuş. Yeni bir oda oluşturmak için bir odayı sil veya planları karşılaştır.",
         "VALIDATION_FAILED": "Açıklama {{min}}–{{max}} karakter arasında olmalı."
       }
     }
@@ -4876,9 +4941,9 @@
       "open": "Renoda AI’ı aç",
       "title": "Yapay zekâ ile tasarla",
       "waiting": "AI önerisi bekleniyor",
-      "allowance": "Bu ay kalan öneri hakkı: {{n}}",
-      "allowanceOf": "Bu ay kalan öneri hakkı: {{n}} / {{total}}",
-      "costLine": "Başarılı her öneri 1 hak harcar; hata olursa harcanmaz.",
+      "allowance": "Kalan ortak kredi: {{n}}",
+      "costLine": "{{mode}} · Başarılı öneri başına {{n}} kredi",
+      "insufficientCredits": "Bu öneri için yeterli kredin yok.",
       "promise": "Uygulamadan önce hiçbir şey değişmez.",
       "submit": "Öner",
       "brief": {
@@ -5132,12 +5197,12 @@
       },
       "confirm": {
         "discard": "Öneri silinecek; hakkın geri gelmez.",
-        "again": "Yeni bir öneri 1 hak harcar (kalan {{n}}).",
-        "placeAll": "Yeni bir öneri 1 hak harcar (kalan {{n}}). Seçtiğin ürünler yerleştirilecek."
+        "again": "Bu incelemeden çıkıp öneri formuna dönmek istiyor musun?",
+        "placeAll": "Seçtiğin ürünleri yerleştirmek için yeni öneri başlatılsın mı?"
       },
       "upsell": {
-        "empty": "Bu ayki öneri hakkın bitti. Premium planda ayda {{n}} öneri var.",
-        "emptyPremium": "Hakkın yenilenince tekrar dene.",
+        "empty": "Kredin kalmadı.",
+        "renew": "Kredilerin yenilenince tekrar dene.",
         "noPlan": "Renoda AI planında yok.",
         "cta": "Planları gör"
       },
@@ -5206,6 +5271,9 @@
         "AI_PROPOSAL_INVALID": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene.",
         "PAYLOAD_TOO_LARGE": "İstek çok büyük. Bazı ürünleri çıkarıp tekrar dene.",
         "FEATURE_NOT_IN_PLAN": "Renoda AI planında yok.",
+        "CREDITS_EXHAUSTED": "Bu ayki Renoda AI kredilerin tükendi.",
+        "MODE_NOT_IN_PLAN": "Bu mod planında yok.",
+        "MODE_UNAVAILABLE": "Bu mod oda önerisi için henüz kullanılamıyor.",
         "NOT_FOUND": "Tasarım bulunamadı.",
         "VERSION_CONFLICT": "Bu tasarım başka bir yerde değiştirildi.",
         "VERSION_CONFLICT_REFRESH": "Tasarım değişti; öneriyi güncel tasarımla yeniden iste.",
@@ -7872,23 +7940,11 @@
   },
   "vendorPlan": {
     "title": "Plan ve Kota",
-    "subtitle": "Ödemesiz planları karşılaştırın ve kullanım limitlerini izleyin.",
-    "change": "Planı değiştir",
-    "ownerOnly": "Planı yalnızca hesap sahibi değiştirebilir.",
+    "subtitle": "Planın, kullanım limitlerin ve tarama kredilerin.",
     "plan": "Plan",
     "currentPlan": "Mevcut plan",
     "active": "Aktif plan",
-    "select": "Bu planı seç",
     "unlimited": "Sınırsız",
-    "free": "Ücretsiz",
-    "period_NONE": "süresiz",
-    "period_MONTHLY": "ay",
-    "period_ANNUAL": "yıl",
-    "summary": "{{products}} ürün · {{models}} model",
-    "ai_one": "{{value}} AI açıklaması",
-    "ai_other": "{{value}} AI açıklaması",
-    "visualSearch": "{{value}} visual search",
-    "noCard": "Kart bilgisi gerekmez",
     "usage": "Kota kullanımı",
     "usageNote": "AI açıklaması, 3D model ve visual search sayaçları her ay başında sıfırlanır; ürün sayısı yayındaki ürünlerinizi gösterir.",
     "quota": {
@@ -7904,7 +7960,6 @@
     "period": "Kota dönemi",
     "periodBody_one": "{{count}} gün sonra, {{date}} tarihinde yenilenir.",
     "periodBody_other": "{{count}} gün sonra, {{date}} tarihinde yenilenir.",
-    "explore": "Üst planları incele",
     "toSettings": "Ekip ve bildirim ayarlarına git",
     "errors": {
       "PLAN_UNKNOWN": "Bu plan bulunamadı.",
@@ -7924,6 +7979,27 @@
       "toHome": "Genel bakışa dön",
       "subtitle": "Başvurunun durumu ve listeleme koşulları.",
       "bannerApproved": "Hesabın onaylandı. Ürün yayınlama, listeleme koşulları netleştiğinde açılacak."
+    },
+    "contact": "Plan değişikliği için bizimle iletişime geç. Ücretli satıcı planlarını şimdilik Renoda ekibi tanımlıyor; ödeme henüz açık değil.",
+    "contactAction": "Bizimle iletişime geç",
+    "tierNames": {
+      "vendor_pro": "Satıcı Pro",
+      "vendor_business": "Satıcı Business"
+    },
+    "perMonth": "{{price}} / ay",
+    "perYear": "{{price}} / yıl",
+    "listings_one": "{{value}} ürün listeleme",
+    "listings_other": "{{value}} ürün listeleme",
+    "listingsUnlimited": "Sınırsız ürün listeleme",
+    "scan": {
+      "title": "Tarama kredileri",
+      "balance_one": "{{value}} kredi",
+      "balance_other": "{{value}} kredi",
+      "monthly": "Ayda {{value}} tarama kredisi",
+      "carry": "Kullanılmayan krediler 3 ay birikir; en eski kredi önce harcanır.",
+      "carryShort": "Kullanılmayan krediler 3 ay birikir",
+      "cost": "1 ürün taraması 10 kredi. Hazır 3D model yüklemek ücretsiz.",
+      "nextExpiry": "{{value}} kredi {{date}} tarihine kadar kullanılabilir."
     }
   },
   "vendorTeam": {
@@ -8591,7 +8667,7 @@
     "invalid": "Davet geçersiz, kullanılmış ya da süresi dolmuş",
     "ownDesign": "Bu tasarım zaten sizin",
     "quota": "Mevcut planda en fazla {{limit}} {{action}} kullanılabilir. Bu işlemle {{used}} olur.",
-    "rooms": "ev ya da tek oda",
+    "rooms": "oda",
     "designs": "tasarım",
     "placements": "yerleştirilmiş ürün",
     "plans": "Planları karşılaştır",
@@ -10319,13 +10395,15 @@
       "error": "Sonuç alınamadı"
     },
     "notices": {
+      "budget_capped": "Otomatik, bu mesajın maliyet sınırına uygun bir model kullandı.",
       "tier_capped": "Bu soru için daha güçlü bir mod önerilir; planındaki en uygun mod kullanıldı.",
       "refusal": "Bu isteğe yardımcı olamıyorum. Ev ve mobilyayla ilgili başka bir soru sorabilirsin.",
       "max_tokens": "Yanıtı kısalttım. İstersen devamını sorabilirsin."
     },
     "errors": {
       "CHAT_UPGRADE_REQUIRED": "Bu mod için planını yükseltmen gerekiyor.",
-      "CHAT_CREDITS_EXHAUSTED": "Bu ayki sohbet kredilerin tükendi.",
+      "CREDITS_EXHAUSTED": "Bu ayki kredilerin tükendi.",
+      "CHAT_TURN_LIMIT": "Yanıt çok uzadığı için kesildi. Sorunu daha kısa ya da parçalara bölerek tekrar sorabilirsin.",
       "CHAT_DAILY_LIMIT": "Günlük mesaj sınırına ulaştın. Yarın tekrar deneyebilirsin.",
       "CHAT_TOO_LONG": "Bu sohbet uzadı. Yeni bir sohbet başlatabilirsin.",
       "AI_NOT_CONFIGURED": "Renoda AI şu an kullanılamıyor.",
@@ -10359,6 +10437,7 @@
     },
     "upgradeMode": "Planını yükselt",
     "credits": "{{credits}} kredi · Bugün {{daily}} mesaj kaldı",
+    "creditCost": "Mesaj başına {{n}} kredi",
     "input": "Renoda AI'a bir mesaj yaz…",
     "keyboard": "Enter: gönder · Shift+Enter: yeni satır",
     "stop": "Durdur",

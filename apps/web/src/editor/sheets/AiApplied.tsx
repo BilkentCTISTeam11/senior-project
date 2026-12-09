@@ -75,7 +75,8 @@ export function AiApplied({ onClose }: { onClose: () => void }) {
           </ul>
           {confirming ? (
             <Alert tone="warning">
-              <p>{t('editor.ai.confirm.placeAll', { n: allowance.remaining })}</p>
+              <p>{t('editor.ai.confirm.placeAll')}</p>
+              {allowance.roomDesignCost !== null && <p>{t('editor.ai.costLine', { n: allowance.roomDesignCost, mode: t('plans.mode.auto') })}</p>}
               <div className="mt-2 flex gap-2">
                 <Button type="button" size="sm" className="min-h-11" onClick={placePicked} data-testid="ai-place-all-confirm">
                   {t('editor.ai.placeAll')}

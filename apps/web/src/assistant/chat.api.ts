@@ -102,7 +102,11 @@ export interface ChatStatus {
   currentPlan: { id: string; code: string; name: string };
   enabled: boolean;
   tiers: string[];
+  /** S6: the modes the user may choose explicitly. */
+  modes?: string[];
+  /** S6: plan credits used this month. */
   creditsUsed: number;
+  /** S6: the whole credit pool left. */
   creditsLeft: number;
   dailyLeft: number;
 }

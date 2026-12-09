@@ -196,7 +196,8 @@ function existingWireMessages(messages: ExistingInput['messages']): { role: 'use
 }
 
 /** Largest prompt the preflight admits; the budget guard prices a call at this size plus `maxTokens` of output. */
-const MAX_PROMPT_TOKENS = 80_000;
+export const MAX_PROMPT_TOKENS = 80_000;
+export const CHAT_RESPONSE_TOKENS = 4_000;
 /** Chat history window plus one turn of tool rounds (was 64, which a 20-turn conversation with tool rounds already exceeded). */
 const MAX_CHAT_MESSAGES = 128;
 /** Images are admitted only to one tool-free photo worker, after chat sanitation; URLs are never accepted. */
@@ -336,7 +337,7 @@ export class AiClient {
 
   /** Streams provisional text, while keeping signed thinking/tool blocks in the SDK message for the agent loop. */
   async streamChat(request: AiChatRequest): Promise<AiChatResult> {
-    const maxTokens = request.maxTokens ?? 4000;
+    const maxTokens = request.maxTokens ?? CHAT_RESPONSE_TOKENS;
     if (!['chat', 'chat-router', 'chat-worker'].includes(request.feature)
       || !/^[a-zA-Z0-9_-]{1,128}$/.test(request.operationId)
       || (request.userId !== undefined && (request.userId.length < 1 || request.userId.length > 128))
