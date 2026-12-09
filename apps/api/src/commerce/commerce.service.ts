@@ -4,6 +4,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { Prisma, type CommerceCartLine } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { commerceListings, lineQuote, requireLineQuote } from './listing';
+import { commissionRates } from './commission';
 
 type Transaction = Prisma.TransactionClient;
 type QuotedLine = ReturnType<typeof requireLineQuote>;
@@ -11,7 +12,13 @@ const MAX_LINES = 50;
 const currency = 'TRY';
 
 const orderInclude = {
-  lines: { orderBy: { id: 'asc' } },
+  lines: {
+    orderBy: { id: 'asc' },
+    select: {
+      id: true, productId: true, productName: true, variantId: true, variantName: true, categoryId: true,
+      sku: true, quantity: true, unitMinor: true, subtotalMinor: true,
+    },
+  },
 } as const satisfies Prisma.CommerceOrderInclude;
 const checkoutInclude = {
   orders: { orderBy: { id: 'asc' }, include: orderInclude },
@@ -26,7 +33,7 @@ function orderResponse(order: Prisma.CommerceOrderGetPayload<{ include: typeof o
   return {
     id, vendorId, state, currency, createdAt,
     subtotalMinor: subtotalMinor.toString(),
-    lines: lines.map(({ orderId: _orderId, unitMinor, subtotalMinor, ...line }) => ({
+    lines: lines.map(({ unitMinor, subtotalMinor, ...line }) => ({
       ...line, unitMinor: unitMinor.toString(), subtotalMinor: subtotalMinor.toString(),
     })),
   };
@@ -166,17 +173,20 @@ export class CommerceService {
         if (group) group.push(quote);
         else byVendor.set(quote.vendorId, [quote]);
       }
+      const commissionOf = await commissionRates(tx, quotes);
       const checkout = await tx.commerceCheckout.create({
         data: {
           buyerId, requestKey, fingerprint, cartRevision: revision,
           orders: {
             create: Array.from(byVendor, ([vendorId, group]) => {
-              const orderLines = group.map(({ vendorId: _vendorId, ...line }) => ({
-                ...line, subtotalMinor: line.unitMinor * BigInt(line.quantity),
-              }));
+              const orderLines = group.map(({ vendorId, ...line }) => {
+                const subtotalMinor = line.unitMinor * BigInt(line.quantity);
+                return { ...line, subtotalMinor, ...commissionOf({ vendorId, categoryId: line.categoryId }, subtotalMinor) };
+              });
+              const subtotalMinor = orderLines.reduce((total, line) => total + line.subtotalMinor, 0n);
+              const commissionMinor = orderLines.reduce((total, line) => total + line.commissionMinor, 0n);
               return {
-                buyerId, vendorId, currency,
-                subtotalMinor: orderLines.reduce((total, line) => total + line.subtotalMinor, 0n),
+                buyerId, vendorId, currency, subtotalMinor, commissionMinor, vendorNetMinor: subtotalMinor - commissionMinor,
                 lines: { create: orderLines },
                 events: { create: { sequence: 0, state: 'CREATED', source: 'BUYER', reason: 'checkout_created' } },
               };

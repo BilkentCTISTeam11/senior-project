@@ -6,6 +6,7 @@
 export { AdminLayout } from '../../layouts/AdminLayout';
 export { AdminAuditLogPage } from '../../pages/admin/AdminAuditLogPage';
 export { AdminCategoriesPage } from '../../pages/admin/AdminCategoriesPage';
+export { AdminCommissionPage } from '../../pages/admin/AdminCommissionPage';
 export { AdminCustomersPage } from '../../pages/admin/AdminCustomersPage';
 export { AdminAnalyticsPage } from '../../pages/admin/AdminAnalyticsPage';
 export { AdminCostsPage } from '../../pages/admin/AdminCostsPage';

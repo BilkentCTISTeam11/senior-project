@@ -535,6 +535,38 @@ export interface paths {
         patch: operations["AdminCategoriesController_updateField_v1"];
         trace?: never;
     };
+    "/api/v1/admin/commerce/commission-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommissionController_list_v1"];
+        put: operations["CommissionController_update_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/commerce/commission-rules/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommissionController_history_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/config-lines": {
         parameters: {
             query?: never;
@@ -5300,6 +5332,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/commerce/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorCommerceOrdersController_orders_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorCommerceOrdersController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/documents": {
         parameters: {
             query?: never;
@@ -7713,6 +7777,44 @@ export interface components {
         };
         /** @enum {string} */
         CommerceOrderState: "CREATED" | "PAID_HELD" | "SHIPPED" | "DELIVERED" | "CONFIRMED" | "DISPUTED" | "REFUNDED" | "CANCELLED";
+        CommissionHistoryEntry: {
+            actorId: string;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            note: string | null;
+            previousRateBps: number | null;
+            previousRevision: number;
+            rateBps: number | null;
+            revision: number;
+        };
+        CommissionHistoryResponse: {
+            hasNext: boolean;
+            items: components["schemas"]["CommissionHistoryEntry"][];
+        };
+        CommissionRuleResponse: {
+            categoryId: string | null;
+            categoryName: string | null;
+            id: string | null;
+            rateBps: number | null;
+            revision: number;
+            vendorId: string | null;
+            vendorName: string | null;
+        };
+        CommissionRulesResponse: {
+            defaultRateBps: number;
+            hasNext: boolean;
+            items: components["schemas"]["CommissionRuleResponse"][];
+        };
+        CommissionUpdateDto: {
+            /** Format: uuid */
+            categoryId?: string;
+            expectedRevision: number;
+            note: string;
+            rateBps: number | null;
+            /** Format: uuid */
+            vendorId?: string;
+        };
         ConfigLineCarcassResponse: {
             /** @description Back panel thickness, metres. */
             backT: number;
@@ -11679,6 +11781,13 @@ export interface components {
             /** @description Task 63: seat plane as a fraction of the model height. null clears; omitted preserves. */
             softHostSeatFraction?: number | null;
         };
+        RuleStateResponse: {
+            categoryId: string | null;
+            id: string | null;
+            rateBps: number | null;
+            revision: number;
+            vendorId: string | null;
+        };
         SaveAppealDto: {
             message: string;
         };
@@ -12901,6 +13010,7 @@ export interface components {
         };
         VendorMeResponse: {
             _count: components["schemas"]["VendorMeCountsResponse"];
+            commerceAvailable?: boolean;
             companyName: string;
             /** Format: date-time */
             decidedAt: string | null;
@@ -12913,6 +13023,42 @@ export interface components {
             slug: string;
             /** @enum {string} */
             status: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+        };
+        VendorOrderDetailResponse: {
+            commissionMinor: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            grossMinor: string;
+            id: string;
+            lines: components["schemas"]["VendorOrderLineResponse"][];
+            state: components["schemas"]["CommerceOrderState"];
+            vendorNetMinor: string | null;
+        };
+        VendorOrderLineResponse: {
+            commissionMinor: string | null;
+            commissionRateBps: number | null;
+            grossMinor: string;
+            id: string;
+            productName: string;
+            quantity: number;
+            variantName: string | null;
+        };
+        VendorOrderPageResponse: {
+            hasNext: boolean;
+            items: components["schemas"]["VendorOrderSummaryResponse"][];
+        };
+        VendorOrderSummaryResponse: {
+            commissionMinor: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            grossMinor: string;
+            id: string;
+            state: components["schemas"]["CommerceOrderState"];
+            vendorNetMinor: string | null;
         };
         VendorProfileResponse: {
             averageRating: number;
@@ -13745,6 +13891,84 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    CommissionController_list_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+                vendorId?: string;
+                categoryId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommissionRulesResponse"];
+                };
+            };
+        };
+    };
+    CommissionController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommissionUpdateDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleStateResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    CommissionController_history_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommissionHistoryResponse"];
+                };
             };
         };
     };
@@ -22710,6 +22934,48 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VendorCommerceOrdersController_orders_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorOrderPageResponse"];
+                };
+            };
+        };
+    };
+    VendorCommerceOrdersController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorOrderDetailResponse"];
+                };
             };
         };
     };

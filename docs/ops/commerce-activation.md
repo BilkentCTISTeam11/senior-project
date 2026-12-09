@@ -7,4 +7,5 @@ Before requesting live activation:
 - Complete company incorporation and the live iyzico marketplace agreement.
 - Complete legal review of withdrawal periods, settlement after delivery, return shipping and retention of order records after account erasure. Configure the approved time limits before activation.
 - Verify sandbox payment, hold, fulfillment, release, refund and dispute flows. Confirm the S5 display-only boundary on the cart and checkout paths.
+- Confirm the commission base, rule precedence and rounding against the approved revenue model and marketplace contract, including tax, shipping, discounts and refunds. Require a fresh checkout for orders without a complete commission snapshot before accepting payment.
 - Review a release change that lifts the production gate and explicitly approve enabling the flag. Use the normal `main` deployment process with a backup before any data migration.

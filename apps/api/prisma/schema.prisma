@@ -3468,6 +3468,8 @@ model CommerceOrder {
   preDisputeState  CommerceOrderState? @map("pre_dispute_state")
   currency         String
   subtotalMinor    BigInt             @map("subtotal_minor")
+  commissionMinor  BigInt?            @map("commission_minor")
+  vendorNetMinor   BigInt?            @map("vendor_net_minor")
   createdAt        DateTime           @default(now()) @map("created_at")
   checkout         CommerceCheckout   @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
   buyer            User?              @relation(fields: [buyerId], references: [id], onDelete: SetNull)
@@ -3477,7 +3479,7 @@ model CommerceOrder {
 
   @@unique([checkoutId, vendorId])
   @@index([buyerId, createdAt, id])
-  @@index([vendorId])
+  @@index([vendorId, createdAt, id])
   @@map("commerce_orders")
 }
 
@@ -3493,6 +3495,10 @@ model CommerceOrderLine {
   quantity          Int
   unitMinor         BigInt  @map("unit_minor")
   subtotalMinor     BigInt  @map("subtotal_minor")
+  commissionRateBps Int?    @map("commission_rate_bps")
+  commissionMinor   BigInt? @map("commission_minor")
+  commissionRuleId  String? @map("commission_rule_id")
+  commissionRuleRevision Int? @map("commission_rule_revision")
   order             CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
 
   @@index([orderId])
@@ -3510,4 +3516,19 @@ model CommerceOrderEvent {
 
   @@id([orderId, sequence])
   @@map("commerce_order_events")
+}
+
+/// An override for one vendor, category, or vendor/category pair. A reset retains its revision.
+model CommerceCommissionRule {
+  id         String   @id @default(uuid(7))
+  scopeKey   String   @unique @map("scope_key")
+  vendorId   String?  @map("vendor_id")
+  categoryId String?  @map("category_id")
+  rateBps    Int?     @map("rate_bps")
+  revision   Int
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([vendorId])
+  @@index([categoryId])
+  @@map("commerce_commission_rules")
 }

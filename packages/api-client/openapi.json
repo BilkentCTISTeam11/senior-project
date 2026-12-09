@@ -4872,6 +4872,184 @@
         ],
         "type": "string"
       },
+      "CommissionHistoryEntry": {
+        "properties": {
+          "actorId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "previousRateBps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "previousRevision": {
+            "type": "number"
+          },
+          "rateBps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "actorId",
+          "note",
+          "createdAt",
+          "previousRateBps",
+          "rateBps",
+          "previousRevision",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "CommissionHistoryResponse": {
+        "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CommissionHistoryEntry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "hasNext"
+        ],
+        "type": "object"
+      },
+      "CommissionRuleResponse": {
+        "properties": {
+          "categoryId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "categoryName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rateBps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": "number"
+          },
+          "vendorId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vendorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "vendorId",
+          "categoryId",
+          "rateBps",
+          "revision",
+          "vendorName",
+          "categoryName"
+        ],
+        "type": "object"
+      },
+      "CommissionRulesResponse": {
+        "properties": {
+          "defaultRateBps": {
+            "type": "number"
+          },
+          "hasNext": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CommissionRuleResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "defaultRateBps",
+          "items",
+          "hasNext"
+        ],
+        "type": "object"
+      },
+      "CommissionUpdateDto": {
+        "properties": {
+          "categoryId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "expectedRevision": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "number"
+          },
+          "note": {
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "rateBps": {
+            "maximum": 1200,
+            "minimum": 800,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "vendorId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rateBps",
+          "expectedRevision",
+          "note"
+        ],
+        "type": "object"
+      },
       "ConfigLineCarcassResponse": {
         "properties": {
           "backT": {
@@ -19064,6 +19242,45 @@
         ],
         "type": "object"
       },
+      "RuleStateResponse": {
+        "properties": {
+          "categoryId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rateBps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": "number"
+          },
+          "vendorId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "vendorId",
+          "categoryId",
+          "rateBps",
+          "revision"
+        ],
+        "type": "object"
+      },
       "SaveAppealDto": {
         "properties": {
           "message": {
@@ -23316,6 +23533,9 @@
           "_count": {
             "$ref": "#/components/schemas/VendorMeCountsResponse"
           },
+          "commerceAvailable": {
+            "type": "boolean"
+          },
           "companyName": {
             "type": "string"
           },
@@ -23375,6 +23595,173 @@
           "locations",
           "_count",
           "entitlements"
+        ],
+        "type": "object"
+      },
+      "VendorOrderDetailResponse": {
+        "properties": {
+          "commissionMinor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "enum": [
+              "TRY"
+            ],
+            "type": "string"
+          },
+          "grossMinor": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/VendorOrderLineResponse"
+            },
+            "type": "array"
+          },
+          "state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommerceOrderState"
+              }
+            ]
+          },
+          "vendorNetMinor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "currency",
+          "createdAt",
+          "grossMinor",
+          "commissionMinor",
+          "vendorNetMinor",
+          "lines"
+        ],
+        "type": "object"
+      },
+      "VendorOrderLineResponse": {
+        "properties": {
+          "commissionMinor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commissionRateBps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "grossMinor": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "variantName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "productName",
+          "variantName",
+          "quantity",
+          "grossMinor",
+          "commissionRateBps",
+          "commissionMinor"
+        ],
+        "type": "object"
+      },
+      "VendorOrderPageResponse": {
+        "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VendorOrderSummaryResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "hasNext"
+        ],
+        "type": "object"
+      },
+      "VendorOrderSummaryResponse": {
+        "properties": {
+          "commissionMinor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "enum": [
+              "TRY"
+            ],
+            "type": "string"
+          },
+          "grossMinor": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommerceOrderState"
+              }
+            ]
+          },
+          "vendorNetMinor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "currency",
+          "createdAt",
+          "grossMinor",
+          "commissionMinor",
+          "vendorNetMinor"
         ],
         "type": "object"
       },
@@ -25009,6 +25396,152 @@
         "summary": "Change a field (label, type, required, options, order)",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/commerce/commission-rules": {
+      "get": {
+        "operationId": "CommissionController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "categoryId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionRulesResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      },
+      "put": {
+        "operationId": "CommissionController_update_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommissionUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleStateResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/admin/commerce/commission-rules/{id}/history": {
+      "get": {
+        "operationId": "CommissionController_history_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionHistoryResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
         ]
       }
     },
@@ -39366,6 +39899,79 @@
         "summary": "Withdraw a photo set: it is deleted with the next sweep and unreadable at once. Repeating is 204; another vendor’s set is 404.",
         "tags": [
           "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/commerce/orders": {
+      "get": {
+        "operationId": "VendorCommerceOrdersController_orders_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorOrderPageResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/vendor/commerce/orders/{id}": {
+      "get": {
+        "operationId": "VendorCommerceOrdersController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorOrderDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
         ]
       }
     },

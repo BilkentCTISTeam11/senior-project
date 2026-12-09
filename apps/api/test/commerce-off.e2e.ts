@@ -33,6 +33,9 @@ it('does not register or document commerce routes, even before authentication an
     await t.http().post(`${api}/checkouts`).set(headers).send({ revision: -1 }).expect(404);
     await t.http().get(`${api}/orders`).set(headers).expect(404);
     await t.http().get(`${api}/orders/invalid`).set(headers).expect(404);
+    await t.http().get('/api/v1/admin/commerce/commission-rules').set(headers).expect(404);
+    await t.http().put('/api/v1/admin/commerce/commission-rules').set(headers).send({ rateBps: 900 }).expect(404);
+    await t.http().get('/api/v1/vendor/commerce/orders').set(headers).expect(404);
   }
   expect(Object.keys(buildOpenApiDocument(t.app).paths).some((path) => path.includes('/commerce/'))).toBe(false);
 });
