@@ -5,7 +5,7 @@ import { isTouchFirst } from '../lib/device';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { configureRefusal, useEditorStore } from './editor.store';
+import { configureRefusal, type SurfaceCandidate, useEditorStore } from './editor.store';
 import { selectRecessCutouts } from './recessSelectors';
 import { shellLabel } from './shellSelection';
 import { useRecessRenderRefused } from './three/recessRenderIssues';
@@ -55,6 +55,9 @@ export function SurfacePlacementUI() {
     );
     return host ? s.products[host.productId]?.name : '';
   });
+  // CV3-09s §3.7: which level of a storage host the current spot is: "Bölüm 2 · Raf 3", or "Üst yüzey" beside its shelves.
+  const spot = pick?.spots[pick.index];
+  const levelLabel = spot ? surfaceLevelLabel(t, spot, pick!.spots) : null;
   const target = useEditorStore((s) => s.deleteTarget);
   const openingTarget = useEditorStore((s) => s.openingDeleteTarget);
   // CV2-09b2: a saved scene with more than four openings on one host draws exactly the first four (decided in the
@@ -65,11 +68,13 @@ export function SurfacePlacementUI() {
   });
   // A host whose model cannot be cut is drawn as its placeholder: say so for as long as that lasts.
   const renderRefused = useRecessRenderRefused();
+  // S1-02 §3: stays mounted in presentation mode (it owns the delete dialogs, closed on entry); its visible notes hide.
+  const presenting = useEditorStore((s) => s.presenting);
   // 60-A (B2): above a small phone sheet the hints ride on it with the bottom row (`--editor-sheet-h`, 0 on md+).
   const sheetLifted = useEditorStore((s) => s.sheet !== null && s.sheetSnap === 'small');
   return (
     <>
-      {renderRefused && (
+      {renderRefused && !presenting && (
         <p
           role="status"
           data-testid="recess-render-refused"
@@ -81,7 +86,7 @@ export function SurfacePlacementUI() {
           {t('editor.recess.renderUnsupported')}
         </p>
       )}
-      {overflow && (
+      {overflow && !presenting && (
         <p
           role="status"
           data-testid="recess-overflow"
@@ -122,10 +127,18 @@ export function SurfacePlacementUI() {
                 aria-label={t('editor.surface.previous')}
                 onClick={() => useEditorStore.getState().cycleSurfaceHost(-1)}
               >
-                ←
+                <span aria-hidden="true">‹</span>
               </button>
-              <span className="min-w-0 flex-1 truncate text-center" title={hostName}>
-                {hostName} · {pick.index + 1} / {pick.spots.length}
+              <span className="flex min-w-0 flex-1 flex-col text-center leading-tight" data-testid="surface-pick-label">
+                <span className="truncate" title={hostName}>
+                  {hostName}
+                  {levelLabel ? '' : ` · ${pick.index + 1} / ${pick.spots.length}`}
+                </span>
+                {levelLabel && (
+                  <span className="text-xs text-white/80">
+                    {levelLabel} · {pick.index + 1} / {pick.spots.length}
+                  </span>
+                )}
               </span>
               <button
                 className="min-h-11 min-w-11 rounded-lg bg-white px-3 py-2 text-ink-950 focus-visible:outline focus-visible:outline-2"
@@ -133,7 +146,7 @@ export function SurfacePlacementUI() {
                 aria-label={t('editor.surface.next')}
                 onClick={() => useEditorStore.getState().cycleSurfaceHost(1)}
               >
-                →
+                <span aria-hidden="true">›</span>
               </button>
             </div>
             <div className="flex gap-2">
@@ -161,6 +174,16 @@ export function SurfacePlacementUI() {
       {openingTarget && <DeleteOpeningConfirm key={openingTarget} target={openingTarget} />}
     </>
   );
+}
+
+/** CV3-09s §3.7: the level of a spot on a storage host ("Bölüm 2 · Raf 3", or "Üst yüzey" when the host lists shelves too); null otherwise. */
+export function surfaceLevelLabel(
+  t: (key: string, values?: Record<string, unknown>) => string,
+  spot: SurfaceCandidate,
+  spots: readonly SurfaceCandidate[],
+): string | null {
+  if (spot.shelf && spot.cell) return t('editor.surface.shelfLevel', { bay: spot.cell.bay, shelf: spot.level ?? spot.shelf.cell + 1 });
+  return spots.some((other) => other.hostId === spot.hostId && other.shelf) ? t('editor.surface.topLevel') : null;
 }
 
 /**

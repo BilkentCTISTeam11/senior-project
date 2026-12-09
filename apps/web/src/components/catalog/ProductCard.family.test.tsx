@@ -13,6 +13,7 @@ import { ProductCardView } from './ProductCard';
 vi.mock('./FavoriteButton', () => ({ FavoriteIconButton: () => null }));
 
 const card = (over: Partial<ProductCard> = {}): ProductCard => ({
+  displayOnly: false,
   id: 'm-gri',
   slug: 'sofa-gri',
   name: 'Mercan kanepe',

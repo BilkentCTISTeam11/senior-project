@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { ListGroup, ListRow } from '../components/ui/ListRow';
 import { useUpdateMe } from '../auth/auth.api';
+import { SessionsList } from '../auth/SessionsList';
 
 /**
  * Screen 19 — Settings [FR-ACC-04/06/09 · NFR-LOC-01 · NFR-LEG-01]. Language switches the UI
@@ -45,6 +46,7 @@ export function SettingsPage() {
           onClick={() => navigate('/settings/delete-account')}
         />
       </ListGroup>
+      <SessionsList />
     </div>
   );
 }

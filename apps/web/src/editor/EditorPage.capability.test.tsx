@@ -236,8 +236,8 @@ describe('design writes declare the scene capabilities', () => {
   it('sends X-Scene-Capabilities: custom-furniture-v1 since 03c, and v2 (run worktops) since 04c', async () => {
     const { SUPPORTED_SCENE_CAPABILITIES, sceneCapabilityHeaders, missingSceneCapabilities } = await vi.importActual<typeof EditorApi>('./editor.api');
     // LV-8f-3: design-walls-v1 is declared (the build renders every kind of the family); the server flag stays off.
-    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-wall-openings-v1', 'match-origin-v1']);
-    expect(sceneCapabilityHeaders()).toEqual({ 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2,modular-v1,modular-v2,recess-ceiling-v1,curtain-layers-v1,skirting-v1,material-color-v1,design-zones-v1,design-walls-v1,design-wall-openings-v1,match-origin-v1' });
+    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1', 'light-profiles-v1']);
+    expect(sceneCapabilityHeaders()).toEqual({ 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2,custom-furniture-v3,modular-v1,modular-v2,recess-ceiling-v1,curtain-layers-v1,skirting-v1,material-color-v1,design-zones-v1,design-walls-v1,design-wall-openings-v1,match-origin-v1,storage-shelf-v1,wall-treatments-v1,saved-cameras-v1,light-profiles-v1' });
     // A scene with a run worktop opens editable now (nothing missing).
     expect(missingSceneCapabilities({ items: [], kitchenRuns: [{ id: 'r', kind: 'BASE', wall: { wallId: 'w' }, fixedEnd: 'START', inset: 0, worktop: { finish: 'oak' } }] })).toEqual([]);
   });
@@ -432,5 +432,50 @@ describe('M9-4 P1c: a refused matcher origin never bricks the save', () => {
     await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
     // The demoted item now uses the quota: the normal quota path follows (a manual save goes to the plans page, an autosave shows the message).
     expect(mocks.navigate).toHaveBeenCalledWith('/plans', { state: { reason: 'quota' } });
+  });
+});
+
+/**
+ * Flag readiness 2026-12-01 (docs/ops/flag-readiness-2026-12-01.md): the server's `features` switch the editor's three on-mode
+ * flags (the colour field, the curtain "Katmanlar" block, the modular configurator); off or absent they stay off, and a design
+ * that already holds the content still opens editable with its content as stored.
+ */
+describe('flag readiness: features.curtainLayers / materialColor / modular drive the editor', () => {
+  const stored = {
+    ...emptyScene('r'),
+    floor: { key: 'floor/oak-light', colorHex: '#aa3300' },
+    curtainRails: [{ id: 'r1', wallIndex: 0, offset: 1, length: 1.5, height: 2.25, layers: [{}, {}] }],
+  };
+  const open = async (features?: Record<string, boolean>) => {
+    mocks.mutateAsync.mockReset();
+    mocks.modularCatalogue.mockReset().mockResolvedValue(null);
+    useEditorStore.setState({ designId: null });
+    mocks.design = { data: { id: 'd', roomId: 'r', name: 'Bayrak', version: 3, scene: stored, ...(features ? { features } : {}) } };
+    mocks.room = { data: { id: 'r', document: roomDoc } };
+    const root = createRoot(document.createElement('div'));
+    await act(async () => root.render(<EditorPage />));
+    await act(async () => undefined);
+    return root;
+  };
+
+  it('on: all three editor flags follow the server', async () => {
+    const root = await open({ customFurniture: false, modular: true, curtainLayers: true, materialColor: true });
+    const s = useEditorStore.getState();
+    expect([s.curtainLayersEnabled, s.materialColorEnabled, s.modularEnabled]).toEqual([true, true, true]);
+    expect(s.readOnly).toBe(false);
+    act(() => root.unmount());
+  });
+
+  it.each([
+    ['off', { customFurniture: false, modular: false, curtainLayers: false, materialColor: false }],
+    ['absent (an older API)', undefined],
+  ])('%s: the flags stay off and the stored colour and layers still load, editable', async (_label, features) => {
+    const root = await open(features);
+    const s = useEditorStore.getState();
+    expect([s.curtainLayersEnabled, s.materialColorEnabled, s.modularEnabled]).toEqual([false, false, false]);
+    expect(s.readOnly).toBe(false);
+    expect(s.scene!.floor).toEqual({ key: 'floor/oak-light', colorHex: '#aa3300' });
+    expect(s.scene!.curtainRails![0]!.layers).toEqual([{}, {}]);
+    act(() => root.unmount());
   });
 });

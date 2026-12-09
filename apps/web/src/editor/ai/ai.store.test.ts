@@ -99,7 +99,7 @@ describe('success path', () => {
   });
   it('sends the editor scene and version, locks the editor, then reviews and updates the allowance', async () => {
     const qc = new QueryClient();
-    qc.setQueryData(meQueryKey, { id: 'u1', entitlements: { aiAllowanceRemaining: 3 } } as unknown as Me);
+    qc.setQueryData(meQueryKey, { id: 'u1', entitlements: { credits: { total: 3 } } } as unknown as Me);
     bindAiQueryClient(qc);
     apiMock.mockResolvedValue(proposalJson());
     fillForm();
@@ -115,7 +115,7 @@ describe('success path', () => {
     expect(ai().productsStatus).toBe('ready');
     expect(editor().aiPreview).not.toBeNull();
     expect(editor().scene).toEqual(fixture.request.scene);
-    expect(qc.getQueryData<Me>(meQueryKey)!.entitlements.aiAllowanceRemaining).toBe(2);
+    expect(qc.getQueryData<Me>(meQueryKey)!.entitlements.credits.total).toBe(2);
     expect(ai().replayedNote).toBe(false);
   });
 

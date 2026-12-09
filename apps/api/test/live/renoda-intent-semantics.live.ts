@@ -1,4 +1,6 @@
 import { describeLive, liveAi, liveConfig, printTable, recordLiveSpend } from './guard';
+import { MemoryBudgetStore } from '../../src/ai/ai-budget-memory-store';
+import { AiBudgetReservations } from '../../src/ai/ai-budget-reservations';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -130,7 +132,7 @@ async function runOne(item: PlanItem): Promise<RunRecord> {
   process.env.AI_TARGETED_MOVE = '1';
   const usage = new RecordingUsage(); // fresh ledger per request: the in-memory monthly-budget guard of liveConfig must not accumulate across requests
   const leases = new AiLeaseService(config, new MemoryLeaseStore());
-  const client = new AiClient(config, usage as unknown as AiUsageService, leases);
+  const client = new AiClient(config, usage as unknown as AiUsageService, leases, new AiBudgetReservations(new MemoryBudgetStore()));
   const base = { key: item.key, caseId: item.case.id, lang: item.lang, stage: item.case.stage, topic: item.case.topic, paid: true } as const;
   const t0 = performance.now();
   let model: string | null = null, error: string | undefined;

@@ -1,5 +1,5 @@
 import { type CostSummary, type PricedProduct, type RunCostLine, type TemplateCatalog, summarizeCost } from '@keyif/scene-engine';
-import { CONFIG_MODULE_CATEGORY_SLUG, type RateCardV1, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { isConfigModuleCategorySlug, type RateCardV1, type RoomDocument, type SceneDocument, type StorageRateCardV1 } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
 import { pricedEditorSurface } from './surfaceProducts';
 
@@ -15,15 +15,17 @@ export function costOf(
   runLines?: RunCostLine[],
   /** CV3-05a5d: only the editor passes the Renoda reference card (opt-in); the summary then carries an indicative `estimate`. */
   estimate?: RateCardV1,
+  /** CV3-09j: with `estimate`, the storage card, so the estimate also prices the storage modules and storage plinths. */
+  estimateStorage?: StorageRateCardV1,
 ): CostSummary {
   const priced = new Map<string, PricedProduct>();
   for (const p of Object.values(products)) {
     priced.set(p.id, {
       surface: pricedEditorSurface(p),
       opening: p.available && p.opening ? { openingType: p.opening.openingType } : undefined,
-      // CV3-01b: a template product is never priced by its list price or vendor (as on the server). The reserved leaf
-      // holds template products only, so it marks one whose line is DRAFT too (served with `configTemplate: null`).
-      ...(p.configTemplate || p.categorySlug === CONFIG_MODULE_CATEGORY_SLUG
+      // CV3-01b: a template product is never priced by its list price or vendor (as on the server). The reserved leaves
+      // (kitchen and storage) hold template products only, so it marks one whose line is DRAFT too (served with `configTemplate: null`).
+      ...(p.configTemplate || isConfigModuleCategorySlug(p.categorySlug)
         ? { configTemplate: { lineId: p.configTemplate?.lineId ?? '' } }
         : {}),
       // CV2-16e0b: plumbed from the catalogue like the server does; priced from 16e0c on.
@@ -44,5 +46,5 @@ export function costOf(
   }
   // CV3-04 §8.2: the run lines come from the one `runPartsFor` selector, never a second run of the engine.
   if (estimate) costStats.estimates++;
-  return summarizeCost(scene, priced, room ?? undefined, templates, undefined, { runLines, ...(estimate ? { estimate } : {}) });
+  return summarizeCost(scene, priced, room ?? undefined, templates, undefined, { runLines, ...(estimate ? { estimate, ...(estimateStorage ? { estimateStorage } : {}) } : {}) });
 }

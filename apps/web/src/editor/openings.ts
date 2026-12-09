@@ -88,7 +88,7 @@ export function isSlidingDoor(
 
 /**
  * Task 57: openings (outer and interior-wall) that draw a fitted door/window product's model, so the
- * sunlight (RoomShell's shadow stand-in) and the window fill (Lights) follow the product, not the
+ * render's daylight (`windowFillFacts`; S1-03a retired the live sun stand-in and window fill) follows the product, not the
  * procedural style. The opening being placed (`draftId`) draws its procedural preview, so it is left
  * out. Callers further keep only the ids whose model has loaded (`useOpeningGlass`): until then, or if
  * it fails, the procedural fallback is on screen and its finish style decides both.

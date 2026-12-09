@@ -27,6 +27,10 @@ export function isCropBodyRoute(method: string, path: string): boolean {
 }
 
 export const DEFAULT_BODY_LIMIT = 100 * 1024;
+
+/** Exactly `POST /api/v1/webhooks/resend`: read as raw bytes for the signature check (mail bounce tracking). */
+export const WEBHOOK_BODY_LIMIT = 256 * 1024;
+export const isWebhookBodyRoute = (method: string, path: string): boolean => method === 'POST' && path === '/api/v1/webhooks/resend';
 export const PROPOSE_BODY_LIMIT = 16 * 1024 * 1024;
 const PROPOSE_ROUTE = /^\/api\/v1\/designs\/[0-9a-fA-F-]{36}\/ai\/propose$/;
 
@@ -79,6 +83,12 @@ export function jsonDepthExceeds(value: unknown, max = MAX_BODY_DEPTH): boolean 
  * `PAYLOAD_TOO_DEEP`.
  */
 export function configureBodyParsers(app: INestApplication): void {
+  // Mail bounce tracking: the Resend webhook keeps its exact bytes (the Svix signature covers them), any content type, 256 kB.
+  const webhookRaw = express.raw({ type: '*/*', limit: WEBHOOK_BODY_LIMIT });
+  app.use(function webhookBodyParser(req: Request, res: Response, next: NextFunction) {
+    if (isWebhookBodyRoute(req.method, req.path)) webhookRaw(req, res, next);
+    else next();
+  });
   const proposeJson = express.json({ limit: PROPOSE_BODY_LIMIT });
   app.use(function proposeBodyParser(req: Request, res: Response, next: NextFunction) {
     if (isProposeBodyRoute(req.method, req.path)) proposeJson(req, res, next);

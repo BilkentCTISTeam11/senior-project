@@ -19,6 +19,7 @@ import {
   placementCount,
   planEndPanels,
   planKitchen,
+  planStorage,
   planRunFill,
   planWallRunsFor,
   resizeInRun,
@@ -39,7 +40,10 @@ import {
   type RunLayout,
   type RunObstacle,
   type RunsLayout,
+  type StoragePlan,
+  type StoragePlanRefusal,
   type ValidationResult,
+  reseatShelfGuests,
 } from '@keyif/scene-engine';
 import { CONFIG_MODULE_ANCHOR, type KitchenRun, type PlacedItem, type PlacedItemConfig, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { buildRunMember } from './buildPlacedItem';
@@ -47,8 +51,12 @@ import type { KitchenPickerTarget } from './kitchenPickerData';
 import { applyLook, applyRunParts, isRefusal, lookOfItems, membersOfRun, neighbourFor, neighbourHeight, reconfigure, round4, runIdsOf } from './kitchenLook';
 import type { EditorProduct } from './editor.api';
 import type { EditorState } from './editor.store';
+import { withCurrentCameras } from './savedCameraSource';
+import type { BayPreset, InteriorEdit, InteriorView } from './storageInterior';
+import { applyCreationPreset, applyPresetWithTopBox, applyRunInterior, applyStorageRun, availablePresets, engineSpan, fitInteriorOf, STORAGE_PRESETS, storageTemplateCandidates, type StorageDraft, type StorageRunPatch } from './storage';
 import {
   KITCHEN_LINE_SLUG,
+  STORAGE_LINE_SLUG,
   KITCHEN_MEMBER_LIMIT,
   KITCHEN_RUN_LIMIT,
   STEP_COALESCE_MS,
@@ -87,6 +95,8 @@ export interface RunDrag {
 export interface KitchenSlice {
   /** §6.1: the palette read for the Mutfak tool (C8). `unavailable`: the read failed or the line lacks a role (§4.1). */
   kitchenCatalog: { status: 'idle' | 'loading' | 'ready' | 'unavailable'; lineId: string | null };
+  /** CV3-09h: the same read for the storage line; `seedKeys` (product id -> seed key) is how the presets find their templates. */
+  storageCatalog: { status: 'idle' | 'loading' | 'ready' | 'unavailable'; lineId: string | null; seedKeys: Record<string, string> };
   runDrag: RunDrag | null;
   /** m6: the scene before a chain of coalesced stepper presses. */
   runSteps: { start: SceneDocument } | null;
@@ -127,6 +137,22 @@ export interface KitchenSlice {
   /** §5.1: `customFurnitureEnabled && !readOnly`. */
   runEditingEnabled: () => boolean;
   loadKitchenCatalog: () => Promise<boolean>;
+  /** One read per line, keyed by its slug (`renoda-standart` into `kitchenCatalog`, `renoda-dolap` into `storageCatalog`). */
+  loadLineCatalog: (slug: string) => Promise<boolean>;
+  /** CV3-09h: the storage tool's plan of a draft without writing it (`planStorage`; the main template is the one that fills the walls best). */
+  previewStorage: (draft: StorageDraft) => StoragePlan | StoragePlanRefusal;
+  /** Writes the previewed storage runs: one undo step, the kitchen's limits and quota. */
+  createStorage: (draft: StorageDraft, limit?: number | null) => RunActionResult;
+  /** One run-wide change of a storage run (height, "Tavana kadar", depth, declared options); `preview` checks only. */
+  setStorageRun: (runId: string, patch: StorageRunPatch, options?: { preview?: boolean }) => RunActionResult;
+  /** 09m3: a ready layout with the top cupboard it needs (`applyPresetWithTopBox`), in one undo step; `moduleId`: one bölüm, else every one of the run. */
+  setRunPresetWithTopBox: (runId: string, preset: BayPreset, moduleId?: string) => RunActionResult;
+  /**
+   * 09m2 "Tümü": one interior edit (`edit` gets each module's view and returns its next interior) applied to every storage module of the
+   * run that takes it, in one undo step. `reference` limits it to the modules of that module's shape; the others, and any module that
+   * refuses, are skipped and counted (`interiorApplied`, `interiorSkipped`). `coalesce` chains stepper presses; `preview` checks only.
+   */
+  setRunInterior: (runId: string, edit: (view: InteriorView) => InteriorEdit, options?: { reference?: string; coalesce?: boolean; preview?: boolean }) => RunActionResult;
   /** The setup summary: the plan of `request` without writing it. */
   previewKitchen: (request: KitchenCreateRequest) => KitchenPlan | KitchenPlanRefusal;
   commitRun: (mutate: (scene: SceneDocument) => SceneDocument | RunRefusal, options?: { transient?: boolean; limit?: number | null; runDrag?: RunDrag }) => RunActionResult;
@@ -202,6 +228,8 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
   };
 
   const enabled = () => get().customFurnitureEnabled && !get().readOnly;
+  /** CV3-09h: storage runs additionally need `features.customStorage`. */
+  const storageEnabled = () => enabled() && get().customStorageEnabled;
 
   const env = () => {
     const s = get();
@@ -261,12 +289,17 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     start: SceneDocument,
     mutated: SceneDocument,
     options: { transient?: boolean; limit?: number | null } = {},
-  ): { next: SceneDocument; validation: ValidationResult | null } | RunRefusal => {
+  ): { next: SceneDocument; validation: ValidationResult | null; reseat?: RunRefusal } | RunRefusal => {
     const s = get();
     const room = s.room!;
     // §8 fallback 1: the transient derive keeps its layout for `runPartsFor` (the layer's parts of this very scene).
     const derive = options.transient ? deriveRunPosesWithLayout : deriveRunPoses;
-    const next = derive(room, roundRuns(mutated), deps.dimsOf(s.products), s.templates, mutated, s.customFurnitureBaseline.runPoses);
+    const derived = derive(room, roundRuns(mutated), deps.dimsOf(s.products), s.templates, mutated, s.customFurnitureBaseline.runPoses);
+    // CV3-09s §3.5: after the run poses, every guest of a storage host that changed (moved, rotated, resized, interior, options,
+    // replaced) is put back on a level that still holds it, in this same step (one undo entry). A drag's transient frames are
+    // carried rigidly by the derive; the drop (checked in full) re-seats.
+    const reseated = options.transient ? null : reseatShelfGuests(start, derived, { room, products: deps.dimsOf(s.products), templates: s.templates });
+    let next = reseated?.scene ?? derived;
     if ((next.kitchenRuns?.length ?? 0) > KITCHEN_RUN_LIMIT) return { key: 'editor.kitchen.limit.runs', params: { limit: KITCHEN_RUN_LIMIT } };
     const members = (scene: SceneDocument) => scene.items.filter((i) => i.runId !== undefined && i.slot === undefined).length;
     if (members(next) > KITCHEN_MEMBER_LIMIT && members(next) > members(start)) return { key: 'editor.kitchen.limit.modules', params: { limit: KITCHEN_MEMBER_LIMIT } };
@@ -279,11 +312,33 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     }
     if (options.transient) return { next, validation: null };
     const before = validate(room, start);
-    const after = validate(room, next);
-    const added = newBlocks(before, after);
+    let after = validate(room, next);
+    let added = newBlocks(before, after);
+    // CV3-09s §3.5 (provisional, owner Q2): a guest never refuses the user's storage edit. A re-seated guest that would still add a
+    // BLOCK (its floor spot meets a door swing, a step or another module) is removed instead, with the notice; undo brings it back.
+    let dropped: string[] = [];
+    if (added.length && reseated) {
+      const reseatedIds = new Set([...reseated.moved, ...reseated.toFloor]);
+      dropped = [...new Set(added.flatMap((issue) => issue.itemIds.filter((id) => reseatedIds.has(id))))];
+      if (dropped.length) {
+        next = withoutItems(next, new Set(dropped));
+        after = validate(room, next);
+        added = newBlocks(before, after);
+      }
+    }
     if (added.length) return { key: 'editor.kitchen.refuse.block', issue: added[0]! };
-    return { next, validation: after };
+    const reseat = reseated
+      ? reseatNotice(
+          reseated.relevelled.filter((id) => !dropped.includes(id)).length,
+          reseated.toFloor.filter((id) => !dropped.includes(id)).length,
+          reseated.removed.length + dropped.length,
+        )
+      : null;
+    return { next, validation: after, ...(reseat ? { reseat } : {}) };
   };
+  /** The notice a write posts after a re-seat (CV3-09s §3.5); not replayed on undo. */
+  const reseatPatch = (result: { reseat?: RunRefusal }): Partial<EditorState> =>
+    result.reseat ? { runNotice: { refusal: result.reseat, seq: ++noticeSeq } } : {};
   const check = (start: SceneDocument, mutated: SceneDocument, options: { transient?: boolean; limit?: number | null } = {}) => {
     const transient = options.transient ?? false;
     if (lastCheck && lastCheck.start === start && lastCheck.mutated === mutated && lastCheck.limit === options.limit && lastCheck.transient === transient)
@@ -343,7 +398,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       set({ scene: result.next, dirty: true, lastChangeAt: Date.now(), ...(options.runDrag ? { runDrag: options.runDrag } : {}) });
       return { ok: true, changed: true };
     }
-    write(start, result.next, result.validation!);
+    write(start, result.next, result.validation!, reseatPatch(result));
     return { ok: true, changed: true };
   };
 
@@ -371,6 +426,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       future: [],
       placementNotice: null,
       runNotice: null,
+      ...reseatPatch(result),
     });
     if (stepTimer) clearTimeout(stepTimer);
     stepTimer = setTimeout(() => {
@@ -397,13 +453,18 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
   };
 
   /** Members a plan or an engine helper adds, built through `buildRunMember`. */
-  const addMembers = (e: Env, scene: SceneDocument, runs: readonly KitchenRun[], planned: readonly PlannedMember[]): SceneDocument | RunRefusal => {
+  const addMembers = (
+    e: Env,
+    scene: SceneDocument,
+    runs: readonly KitchenRun[],
+    planned: readonly (Pick<PlannedMember, 'id' | 'runId' | 'productId' | 'runOffset' | 'config'> & { role?: string })[],
+  ): SceneDocument | RunRefusal => {
     const byId = new Map(runs.map((r) => [r.id, r] as const));
     const items: PlacedItem[] = [];
     for (const m of planned) {
       const run = byId.get(m.runId);
       const entry = e.templates.get(m.productId);
-      if (!run || !entry) return { key: 'editor.kitchen.refuse.config', params: { role: m.role } };
+      if (!run || !entry) return { key: 'editor.kitchen.refuse.config', params: { role: m.role ?? '' } };
       items.push(buildRunMember(e.room, run, e.s.products[m.productId] ?? { id: m.productId }, entry, m.config, m.runOffset, m.id));
     }
     return { ...scene, items: [...scene.items, ...items] };
@@ -635,34 +696,88 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       }),
   });
 
-  let catalogRead: Promise<boolean> | null = null;
-  const readCatalog = async (current: () => boolean): Promise<boolean> => {
+  /** The line catalogues the tools read: one state field and one availability rule per line slug (CV3-09h generalises the kitchen's). */
+  const reads = new Map<string, Promise<boolean>>();
+  const readCatalog = async (slug: string, current: () => boolean): Promise<boolean> => {
+    const storage = slug === STORAGE_LINE_SLUG;
+    const field = storage ? 'storageCatalog' : 'kitchenCatalog';
     try {
       // Loaded on demand, so the store module never pulls the API client (and i18n) in statically.
       const { fetchKitchenCatalog } = await import('./editor.api');
-      const { lineId, products, templates: fresh } = await fetchKitchenCatalog(KITCHEN_LINE_SLUG);
+      const { lineId, products, templates: fresh, seedKeys } = await fetchKitchenCatalog(slug);
       if (!current()) return false;
       const s = get();
       const templates = mergeCatalogs(s.templates, fresh);
       const merged = { ...s.products, ...Object.fromEntries(products.map((p) => [p.id, p])) };
       const baseline = s.customFurnitureBaseline.saved ? editorFurnitureBaseline(s.customFurnitureBaseline.saved, templates) : { ...s.customFurnitureBaseline, templates };
+      const ready = storage ? availablePresets(seedKeys).length > 0 : kitchenAvailable(kitchenRoles(templates, lineId));
+      const status = ready ? 'ready' : 'unavailable';
       set({
         products: merged,
         templates,
         customFurnitureBaseline: baseline,
-        kitchenCatalog: { status: kitchenAvailable(kitchenRoles(templates, lineId)) ? 'ready' : 'unavailable', lineId },
+        ...(storage ? { storageCatalog: { status, lineId, seedKeys } } : { kitchenCatalog: { status, lineId } }),
       });
       const after = get();
       if (after.room && after.scene) set({ validation: deps.validate(after, after.room, after.scene) });
-      return get().kitchenCatalog.status === 'ready';
+      return get()[field].status === 'ready';
     } catch {
-      if (current()) set({ kitchenCatalog: { status: 'unavailable', lineId: get().kitchenCatalog.lineId } });
+      if (current()) set(storage ? { storageCatalog: { ...get().storageCatalog, status: 'unavailable' } } : { kitchenCatalog: { status: 'unavailable', lineId: get().kitchenCatalog.lineId } });
       return false;
     }
   };
 
+  const loadLineCatalog = (slug: string): Promise<boolean> => {
+    const storage = slug === STORAGE_LINE_SLUG;
+    if (!(storage ? storageEnabled() : enabled())) return Promise.resolve(false);
+    const field = storage ? 'storageCatalog' : 'kitchenCatalog';
+    // mn7: one read at a time; a design loaded meanwhile (`load` replaces the catalogue state) drops the answer.
+    const running = reads.get(slug);
+    if (get()[field].status === 'loading' && running) return running;
+    const loading = { ...get()[field], status: 'loading' as const };
+    set(storage ? { storageCatalog: loading as EditorState['storageCatalog'] } : { kitchenCatalog: loading });
+    const current = () => get()[field] === loading;
+    const read = readCatalog(slug, current).finally(() => {
+      if (reads.get(slug) === read) reads.delete(slug);
+    });
+    reads.set(slug, read);
+    return read;
+  };
+
+  /** CV3-09h: the plan of a storage draft. A wall too long for the main template tries the wide one; the plan that fills most wins. */
+  /** `skipped` (09m1): how many modules could not take `draft.interiorPreset` and kept their own interior. */
+  const planStorageDraft = (e: Env, draft: StorageDraft, newId?: (kind: 'run' | 'item') => string, skipped?: { count: number }): StoragePlan | StoragePlanRefusal => {
+    const spec = STORAGE_PRESETS[draft.preset];
+    const candidates = storageTemplateCandidates(draft.preset, get().storageCatalog.seedKeys);
+    let best: { plan: StoragePlan | StoragePlanRefusal; filled: number } | null = null;
+    const span = engineSpan(draft);
+    for (const templates of candidates) {
+      const plan = planStorage(
+        e.room,
+        e.scene,
+        e.templates,
+        { preset: spec.preset, templates, picks: draft.picks, ...(draft.height !== undefined ? { height: draft.height } : {}), ...(draft.look ? { look: draft.look } : {}), ...(span ? { span } : {}) },
+        { dims: e.dims, ...(newId ? { newId } : {}), maxRuns: KITCHEN_RUN_LIMIT, maxMembers: KITCHEN_MEMBER_LIMIT },
+      );
+      // A chosen width that no template of the preset builds: the refusal that names the nearest width to it wins (a candidate with none ranks last).
+      const filled =
+        'refused' in plan
+          ? plan.refused === 'span' && span
+            ? -1 - (plan.nearest === null ? 100 : Math.abs(plan.nearest - span.width))
+            : -1
+          : plan.members.filter((m) => m.role === 'main').reduce((sum, m) => sum + m.config.width, 0);
+      if (!best || filled > best.filled) best = { plan, filled };
+    }
+    if (!best) return { refused: 'unavailable' };
+    if ('refused' in best.plan) return best.plan;
+    const withPreset = applyCreationPreset(best.plan.members, e.templates, draft.interiorPreset);
+    if (skipped) skipped.count = withPreset.skipped;
+    return { ...best.plan, members: withPreset.members };
+  };
+
   return {
     kitchenCatalog: { status: 'idle', lineId: null },
+    storageCatalog: { status: 'idle', lineId: null, seedKeys: {} },
     runDrag: null,
     runSteps: null,
     runNotice: null,
@@ -700,18 +815,8 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     },
     runEditingEnabled: enabled,
 
-    loadKitchenCatalog: () => {
-      if (!enabled()) return Promise.resolve(false);
-      // mn7: one read at a time; a design loaded meanwhile (`load` replaces `kitchenCatalog`) drops the answer.
-      if (get().kitchenCatalog.status === 'loading' && catalogRead) return catalogRead;
-      const loading = { status: 'loading' as const, lineId: get().kitchenCatalog.lineId };
-      set({ kitchenCatalog: loading });
-      const current = () => get().kitchenCatalog === loading;
-      catalogRead = readCatalog(current).finally(() => {
-        catalogRead = null;
-      });
-      return catalogRead;
-    },
+    loadKitchenCatalog: () => loadLineCatalog(KITCHEN_LINE_SLUG),
+    loadLineCatalog,
     previewKitchen: (request) => {
       const e = env();
       const req = createRequest(request);
@@ -720,6 +825,66 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     },
 
     commitRun,
+
+    previewStorage: (draft) => {
+      const e = env();
+      return e ? planStorageDraft(e, draft) : { refused: 'unavailable' };
+    },
+
+    createStorage: (draft, limit) => {
+      const e = env();
+      if (!storageEnabled() || !e) return fail(RUN_LOCKED);
+      const skipped = { count: 0 };
+      const plan = planStorageDraft(e, draft, idGen(), skipped);
+      if ('refused' in plan) return failWith(planRefusal(plan));
+      // One commit for the run, its modules and the chosen interior: one undo step.
+      const r = commitRun(
+        (scene) => addMembers(e, { ...scene, kitchenRuns: [...(scene.kitchenRuns ?? []), ...plan.runs] }, plan.runs, plan.members),
+        { limit },
+      );
+      return r.ok ? { ...r, ids: plan.runs.map((x) => x.id), ...(skipped.count ? { presetSkipped: skipped.count } : {}) } : r;
+    },
+
+    setStorageRun: (runId, patch, options = {}) => {
+      const e = env();
+      if (!storageEnabled() || !e) return fail(RUN_LOCKED);
+      let skipped = 0;
+      const mutate = (scene: SceneDocument): SceneDocument | RunRefusal => {
+        const applied = applyStorageRun(scene, e.room, e.templates, runId, patch);
+        if (isRefusal(applied)) return applied;
+        skipped = applied.skipped;
+        return applied.scene;
+      };
+      const r = options.preview ? dryRun(mutate) : commitRun(mutate);
+      return r.ok ? { ...r, lookSkipped: skipped } : r;
+    },
+
+    setRunInterior: (runId, edit, options = {}) => {
+      const e = env();
+      if (!storageEnabled() || !e) return fail(RUN_LOCKED);
+      let counts = { applied: 0, skipped: 0 };
+      const mutate = (scene: SceneDocument): SceneDocument | RunRefusal => {
+        const done = applyRunInterior(scene, e.templates, runId, edit, options.reference);
+        if (isRefusal(done)) return done;
+        counts = done;
+        return done.scene;
+      };
+      const r = options.preview ? dryRun(mutate) : options.coalesce ? step(mutate) : commitRun(mutate);
+      return r.ok ? { ...r, interiorApplied: counts.applied, interiorSkipped: counts.skipped } : r;
+    },
+
+    setRunPresetWithTopBox: (runId, preset, moduleId) => {
+      const e = env();
+      if (!storageEnabled() || !e) return fail(RUN_LOCKED);
+      let counts = { applied: 0, skipped: 0 };
+      const r = commitRun((scene) => {
+        const done = applyPresetWithTopBox(scene, e.templates, runId, preset, moduleId);
+        if (isRefusal(done)) return done;
+        counts = done;
+        return done.scene;
+      });
+      return r.ok ? { ...r, interiorApplied: counts.applied, interiorSkipped: counts.skipped } : r;
+    },
 
     createKitchen: (request, limit) => {
       const e = env();
@@ -806,7 +971,11 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
         const hit = memberOf(e, e.layout(scene), id);
         if (!hit?.l.frame || !hit.m.item.config) return { key: 'editor.kitchen.refuse.detached' };
         const { l, m } = hit;
-        const config = reconfigured(e, m.item, { ...m.item.config!, ...(size.width !== undefined ? { width: round4(size.width) } : {}), ...(size.height !== undefined ? { height: round4(size.height) } : {}), ...(size.depth !== undefined ? { depth: round4(size.depth) } : {}) });
+        const before = m.item.config!;
+        const resized: PlacedItemConfig = { ...before, ...(size.width !== undefined ? { width: round4(size.width) } : {}), ...(size.height !== undefined ? { height: round4(size.height) } : {}), ...(size.depth !== undefined ? { depth: round4(size.depth) } : {}) };
+        // CV3-09 §7.2: a storage module's fixed zone heights and bay widths scale with its clear size (`fitInterior`).
+        const entry = e.templates.get(m.item.productId);
+        const config = reconfigured(e, m.item, entry ? fitInteriorOf(entry, before, resized) : resized);
         if (isRefusal(config)) return config;
         const offsets = widthOffsets(e, scene, l, id, config.width);
         if (isRefusal(offsets)) return offsets;
@@ -825,7 +994,12 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
         // blindSide follows the corner (`setCorner`); it is never set here.
         if (patch.options && 'blindSide' in patch.options && patch.options.blindSide !== item.config.options.blindSide) return { key: 'editor.kitchen.refuse.config' };
         const { options: opts, ...finishes } = patch;
-        const config = reconfigured(e, item, { ...item.config, ...finishes, options: { ...item.config.options, ...opts } });
+        const before = item.config;
+        let wanted: PlacedItemConfig = { ...before, ...finishes, options: { ...before.options, ...opts } };
+        // CV3-09 §7.2: a storage module's top box (or any size-changing option) moves its clear height, so the interior follows (an explicit one is as given).
+        const entry = e.templates.get(item.productId);
+        if (entry && patch.interior === undefined) wanted = fitInteriorOf(entry, before, wanted);
+        const config = reconfigured(e, item, wanted);
         if (isRefusal(config)) return config;
         return { ...scene, items: scene.items.map((i) => (i.id === id ? { ...i, config } : i)) };
       };
@@ -1137,7 +1311,8 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       // Back at the start offset: no undo step, no dirty flag (the scene is the start in everything but identity).
       if (!s.room || !s.scene || s.scene === d.start || (was !== undefined && now !== undefined && Math.abs(was - now) <= EPS)) {
         if (s.scene && s.scene !== d.start) {
-          set({ ...clear, scene: d.start, validation: validate(s.room!, d.start) });
+          const start = withCurrentCameras(d.start, s.scene); // S1-01 D2: cameras live outside the drag snapshot
+          set({ ...clear, scene: start, validation: validate(s.room!, start) });
           return { ok: true, changed: false };
         }
         set(clear);
@@ -1146,10 +1321,11 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       // The drop keeps the last valid position (the scene), checked in full against the scene before the drag.
       const result = check(d.start, s.scene);
       if (isRefusal(result)) {
-        set({ ...clear, scene: d.start, validation: validate(s.room, d.start) });
+        const start = withCurrentCameras(d.start, s.scene); // S1-01 D2
+        set({ ...clear, scene: start, validation: validate(s.room, start) });
         return failWith(result);
       }
-      write(d.start, result.next, result.validation!, clear);
+      write(d.start, result.next, result.validation!, { ...clear, ...reseatPatch(result) });
       return { ok: true, changed: true };
     },
 
@@ -1157,18 +1333,32 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       const d = get().runDrag;
       if (!d) return;
       const room = get().room;
+      // S1-01 D2 (a partial run-drag stub in tests carries no start: the swap is then as before).
+      const start = d.start ? withCurrentCameras(d.start, get().scene) : d.start;
       set({
         dragging: false,
         dragPointerId: null,
         dragStartScene: null,
         runDrag: null,
-        scene: d.start,
-        ...(room ? { validation: validate(room, d.start) } : {}),
+        scene: start,
+        ...(room ? { validation: validate(room, start) } : {}),
       });
     },
 
     flushRunSteps,
   };
+}
+
+/**
+ * CV3-09s §3.5: the one notice after a re-seat: the guests removed (no shelf, top or floor spot held them) win over the ones put on
+ * the floor, which win over the ones put on another level (shelf cell or top). A guest only re-levelled or clamped on its own level
+ * (the module grew, narrowed or moved) gets no notice: it visibly stays where it was. Null when nothing is worth telling.
+ */
+export function reseatNotice(relevelled: number, toFloor: number, removed = 0): RunRefusal | null {
+  if (removed > 0) return { key: 'editor.storage.shelf.removed', params: { count: removed } };
+  if (toFloor > 0) return { key: 'editor.storage.shelf.toFloor', params: { count: toFloor } };
+  if (relevelled > 0) return { key: 'editor.storage.shelf.reseated', params: { count: relevelled } };
+  return null;
 }
 
 /** Removes `ids` and every item built into or standing on them (transitively); the runs stay (`setCorner`). */

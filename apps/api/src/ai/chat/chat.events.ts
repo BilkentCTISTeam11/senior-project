@@ -6,18 +6,28 @@ export type ChatTier = 'fast' | 'balanced' | 'strong';
 export type ChatMode = 'auto' | ChatTier;
 export interface ChatStatus {
   currentPlan: { id: string; code: string; name: string };
+  /** S6: an END_USER account (vendor/admin accounts read the default plan but can never spend). Server-side only. */
+  customer: boolean;
   enabled: boolean;
+  /** The router's internal cap for `auto` and delegate (plan `chat_tiers`). */
   tiers: ChatTier[];
+  /** S6: the modes the user may choose explicitly (plan `modes`). */
+  modes: ChatMode[];
+  /** S6: plan credits used this UTC month. */
   creditsUsed: number;
+  /** S6: the whole credit pool left (plan + promo + add-on). */
   creditsLeft: number;
   dailyLeft: number;
+  /** The plan's `aiMonthlyCostCapCents` as micro-USD; server-side only (stripped from GET /ai/chat/status). */
   monthlyCostCapMicroUsd: bigint;
-  remainingMicroUsd: bigint;
 }
 export interface ProductCard {
   id: string; slug: string; name: string; price: number; currency: string;
   vendor: string; category: string; dimsCm: { width: number; depth: number; height: number };
   colours: string[]; styleTags: string[]; image: string | null;
+  /** S5: a display product (Açık Katalog / ABO): never for sale, quote or inquiry. A hint for the model and the chat card only (set
+   *  where a catalogue card is mapped); enforcement is server-side (catalog/display-only.ts). */
+  displayOnly?: boolean;
 }
 /** AI-25: a vendor's store locations for the small map under an answer (public data, coordinates required). */
 export interface StoreMap {
@@ -77,7 +87,7 @@ export type ChatEvent =
   | { event: 'notice'; data: { code: string; message?: string } }
   | { event: 'usage'; data: { creditsUsed: number; creditsLeft: number; dailyLeft: number } }
   | { event: 'done'; data: { messageId: string } }
-  | { event: 'error'; data: { code: string; currentPlan?: ChatStatus['currentPlan']; requiredTier?: ChatTier } };
+  | { event: 'error'; data: { code: string; currentPlan?: ChatStatus['currentPlan']; requiredTier?: ChatMode; needed?: number; total?: number } };
 export class ChatError extends Error {
   constructor(readonly code: string, readonly details: Record<string, unknown> = {}) {
     super(code);

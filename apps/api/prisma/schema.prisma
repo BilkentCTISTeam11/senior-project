@@ -54,10 +54,16 @@ model User {
   aiCalls            AiCall[]
   aiProposalReceipts AiProposalReceipt[]
   aiLayoutProposals  AiLayoutProposal[]
+  creditOperations   CreditOperation[]
+  creditLedger       CreditLedgerEntry[]
   consents           UserConsent[]
   accountDeletion    AccountDeletion?
   tokens             UserToken[]
   refreshTokens      RefreshToken[]
+  /// M3: sign-in records (kept 90 days, MD6).
+  authEvents         AuthEvent[]
+  /// M5: the phone keys that sessions of this account are bound to.
+  devices            Device[]
   rooms              Room[]
   homes              Home[]
   homeDesigns        HomeDesign[]
@@ -82,6 +88,9 @@ model User {
   vendorMembership   VendorMember?
   adminMember        AdminMember?
   messageReports     MessageReport[]     @relation("MessageReportReporter")
+  /// M2: the sign-in code (TOTP) and its recovery codes.
+  mfa                UserMfa?
+  mfaRecoveryCodes   MfaRecoveryCode[]
 
   catalogImportVendor CatalogImportVendor?
   /// OC-05: capture evidence sets this user uploaded (and consented to).
@@ -168,6 +177,37 @@ model UserToken {
   @@map("user_tokens")
 }
 
+/// M2 (docs/architecture/mobile-admin-vendor-access.md O2): the authenticator-app secret of one account, encrypted at rest
+/// (AES-256-GCM, key MFA_ENCRYPTION_KEY; `key_id` names the key). `enabled_at` null = set-up started but not confirmed.
+/// `last_used_step` is the 30-second step of the last accepted code: a code is never accepted twice.
+model UserMfa {
+  userId       String    @id @map("user_id")
+  secretEnc    String    @map("secret_enc")
+  keyId        String    @map("key_id")
+  enabledAt    DateTime? @map("enabled_at")
+  lastUsedStep Int?      @map("last_used_step")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_mfa")
+}
+
+/// M2: single-use recovery codes, stored as SHA-256 hashes only (the codes are shown once).
+model MfaRecoveryCode {
+  id        String    @id @default(uuid(7))
+  userId    String    @map("user_id")
+  codeHash  String    @unique @map("code_hash")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("mfa_recovery_codes")
+}
+
 model RefreshToken {
   id        String    @id @default(uuid(7))
   userId    String    @map("user_id")
@@ -176,11 +216,93 @@ model RefreshToken {
   revokedAt DateTime? @map("revoked_at")
   userAgent String?   @map("user_agent")
   createdAt DateTime  @default(now()) @map("created_at")
+  /// M3: one id per signed-in session, copied forward on every rotation (a row is one link of the chain). Null on rows from before M3.
+  sessionId    String?   @map("session_id")
+  /// M3: why the row was revoked when it was not a rotation: `remote` (closed from the session list or by an admin). Null otherwise.
+  revokeReason String?   @map("revoke_reason")
+  /// M3: when the session was signed in, the surface it came through, and a coarse address (written only while AUTH_EVENTS=on).
+  signedInAt   DateTime? @map("signed_in_at")
+  surface      String?
+  ipPrefix     String?   @map("ip_prefix")
+  country      String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([sessionId])
   @@map("refresh_tokens")
+}
+
+/// M5 (docs/architecture/mobile-admin-vendor-access.md O3): the public half of a key the phone created in its secure hardware at
+/// sign-in. One per signed-in session (M3 `sid`); while DEVICE_BINDING is not off, refreshes of that session are checked against
+/// it. The private half never leaves the phone. Deleted at sign-out of the session, after 90 days unused, or with the account.
+model Device {
+  id             String   @id @default(uuid(7))
+  userId         String   @map("user_id")
+  /// The M3 session id (`sid`) this key is bound to; a session has at most one key.
+  sessionId      String   @unique @map("session_id")
+  /// SubjectPublicKeyInfo (DER, base64) of an EC P-256 key.
+  publicKey      String   @map("public_key")
+  /// `ios` or `android`.
+  platform       String
+  /// What the phone reported: true for the Secure Enclave or the Android hardware keystore.
+  hardwareBacked Boolean  @map("hardware_backed")
+  createdAt      DateTime @default(now()) @map("created_at")
+  lastUsedAt     DateTime @default(now()) @map("last_used_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([lastUsedAt])
+  @@map("devices")
+}
+
+/// M3 (docs/architecture/mobile-admin-vendor-access.md O6): what happened at sign-in, kept 90 days (MD6) and then deleted by
+/// AuthEventsSweep. Minimal on purpose: no full IP address (IPv4 /24, IPv6 /48), no raw user agent (a coarse label), no e-mail
+/// of an address that has no account.
+model AuthEvent {
+  id         String        @id @default(uuid(7))
+  userId     String        @map("user_id")
+  type       AuthEventType
+  /// Short machine reason (`password`, `blocked`, `mfa_code`, `self`, `admin`, ...); never free text.
+  reason     String?
+  surface    String?
+  /// `pwd` or `pwd+otp` for a sign-in.
+  method     String?
+  deviceLabel String?      @map("device_label")
+  /// SHA-256 of the user id and the coarse device label: how "a new device" is recognised.
+  deviceKey  String?       @map("device_key")
+  ipPrefix   String?       @map("ip_prefix")
+  country    String?
+  sessionId  String?       @map("session_id")
+  /// Who did it when it was not the account itself (an admin closing the sessions).
+  actorId    String?       @map("actor_id")
+  createdAt  DateTime      @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@map("auth_events")
+}
+
+enum AuthEventType {
+  SIGN_IN
+  SIGN_IN_FAILED
+  SIGN_IN_DELAYED
+  MFA_FAILED
+  TOKEN_REUSE
+  SESSION_CLOSED
+  /// M4: a fresh check before a risky action passed (`method` otp or pwd).
+  STEP_UP
+  /// M4: a fresh check failed (`reason` code or password).
+  STEP_UP_FAILED
+  /// M4, STEP_UP=log: a risky action ran without a fresh check (`reason` names the route); enforce would have asked.
+  STEP_UP_WOULD_ASK
+  /// M5: a session was bound to a phone key (`method` ios or android, `reason` hardware or software).
+  DEVICE_BOUND
+  /// M5: a refresh failed the device check (`reason` missing, invalid or unbound); with DEVICE_BINDING=log it went ahead anyway.
+  DEVICE_CHECK_FAILED
 }
 
 enum ConsentType {
@@ -277,11 +399,22 @@ enum PlanPeriod {
 model PlanDefinition {
   id              String       @id @default(uuid(7))
   audience        PlanAudience
-  code            String       @unique // e.g. "user_free", "user_premium_monthly", "vendor_free"
+  code            String       @unique // e.g. "user_free", "user_plus_monthly", "vendor_free"
   name            String
   period          PlanPeriod   @default(NONE)
   price           Decimal      @default(0) @db.Decimal(12, 2)
   currency        String       @default("TRY")
+  /// S6: this row's price in US cents for its period (monthly or annual); `price`/`currency` stay the fixed TL price.
+  priceUsdCents   Int?         @map("price_usd_cents")
+  /// S6: the END_USER monthly credit pool (billing/catalogue.ts); replaces the END_USER meaning of ai_allowance and
+  /// chat_monthly_credits once S6-2 lands.
+  monthlyCredits  Int          @default(0) @map("monthly_credits")
+  /// S6: the AI modes a user may choose explicitly (fast, auto, balanced, strong).
+  modes           String[]     @default([])
+  /// S6: placements over all of a user's designs; null = unlimited. `placementQuota` is per room (design).
+  placementTotalQuota Int?     @map("placement_total_quota")
+  /// S6: VENDOR scan credits granted per month (1 product scan = 10 credits).
+  scanCreditsMonthly Int       @default(0) @map("scan_credits_monthly")
   listingQuota    Int?         @map("listing_quota") // vendor
   roomQuota       Int?         @map("room_quota") // end user
   /// P3-8a: buildings an end user may create (0 = none; existing buildings stay editable after a downgrade).
@@ -300,16 +433,23 @@ model PlanDefinition {
   chatMonthlyCredits Int @default(0) @map("chat_monthly_credits")
   chatDailyMessages Int @default(0) @map("chat_daily_messages")
   variantsEnabled Boolean      @default(true) @map("variants_enabled")
+  /// S7-03 (Işık-3): max client-baked lightmap atlas resolution (px) and stored bakes per design.
+  bakeMaxResolution Int        @default(1024) @map("bake_max_resolution")
+  bakeMaxPerDesign  Int        @default(2) @map("bake_max_per_design")
   /// Tier 1 model requests a vendor may open per plan (V31); null = unlimited.
   modelQuota      Int?         @map("model_quota")
   /// Visual searches that may hit a vendor's products per month (V27); null = unlimited.
   visualSearchQuota Int?       @map("visual_search_quota")
   isDefault       Boolean      @default(false) @map("is_default")
+  /// P7 (D3): false keeps the plan off the public plan list and the vendor plan cards (`vendor_free` for imported and
+  /// platform vendors, `vendor_application` for vendors waiting for approval). A vendor still sees its own current plan.
+  isPublic        Boolean      @default(true) @map("is_public")
   sortOrder       Int          @default(0) @map("sort_order")
   createdAt       DateTime     @default(now()) @map("created_at")
 
   userSubscriptions UserSubscription[]
   vendorProfiles    VendorProfile[]
+  vendorScanGrants  VendorScanGrant[]
 
   @@map("plan_definitions")
 }
@@ -415,10 +555,15 @@ model AiProposalReceipt {
   subscriptionId       String?  @map("subscription_id")
   allowancePeriodStart DateTime @map("allowance_period_start")
   proposalJson         Json     @map("proposal_json")
+  /// S6: what the proposal was charged (credits, AI mode, credit_operations id); null on pre-S6 receipts.
+  credits              Int?     @map("credits")
+  aiMode               String?  @map("ai_mode")
+  operationId          String?  @map("operation_id")
   createdAt            DateTime @default(now()) @map("created_at")
 
   user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   subscription UserSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  operation    CreditOperation?  @relation(fields: [operationId], references: [id], onDelete: SetNull)
 
   @@unique([userId, requestKey])
   @@index([userId, createdAt])
@@ -457,6 +602,65 @@ model AiLayoutProposal {
   @@map("ai_layout_proposals")
 }
 
+enum CreditOperationStatus {
+  SPENT
+  REFUNDED
+}
+
+enum CreditBucket {
+  PLAN
+  PROMO
+  ADDON
+}
+
+enum CreditLedgerKind {
+  GRANT
+  SPEND
+  REFUND
+  ADJUST
+}
+
+/// S6 §4.2: one header per credit charge, inserted first so a retry can never charge again (unique per user + key).
+/// `job` and `mode` are catalogue values (billing/catalogue.ts), held by CHECK constraints in the migrations, as is cost > 0.
+model CreditOperation {
+  id           String                @id @default(uuid(7))
+  userId       String                @map("user_id")
+  operationKey String                @map("operation_key")
+  job          String
+  mode         String
+  cost         Int
+  status       CreditOperationStatus @default(SPENT)
+  createdAt    DateTime              @default(now()) @map("created_at")
+
+  user     User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries  CreditLedgerEntry[]
+  receipts AiProposalReceipt[]
+
+  @@unique([userId, operationKey])
+  @@map("credit_operations")
+}
+
+/// S6 §4.2: credit movements per bucket; balances are sums of this table (no cached balance). CHECKs in the migration:
+/// delta <> 0, SPEND < 0, GRANT/REFUND > 0, ADJUST either sign; a PLAN SPEND/REFUND has a period_start (S6-2 review).
+model CreditLedgerEntry {
+  id          String           @id @default(uuid(7))
+  userId      String           @map("user_id")
+  operationId String?          @map("operation_id")
+  bucket      CreditBucket
+  delta       Int
+  kind        CreditLedgerKind
+  periodStart DateTime?        @map("period_start")
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  operation CreditOperation? @relation(fields: [operationId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([userId, bucket, periodStart])
+  @@index([operationId])
+  @@map("credit_ledger")
+}
+
 // ───────────────────────────── Vendors (tenant) ─────────────────────────────
 
 enum VendorStatus {
@@ -486,6 +690,8 @@ model VendorProfile {
   /// Which contact options customers see: { inquiry, directions, website } (V25).
   contactPrefs   Json?        @map("contact_prefs")
   status         VendorStatus @default(PENDING)
+  /// S5: a test vendor (set by an admin with the owner's list): its store and products are hidden from every public surface.
+  isTest         Boolean      @default(false) @map("is_test")
   decisionReason String?      @map("decision_reason")
   decidedAt      DateTime?    @map("decided_at")
   decidedById    String?      @map("decided_by_id")
@@ -495,6 +701,8 @@ model VendorProfile {
   documentsRequestedAt DateTime? @map("documents_requested_at")
   documentsRequestNote String?   @map("documents_request_note")
   planId         String       @map("plan_id")
+  /// S6-5: when the current plan was assigned (switchVendorPlan); scan-credit grants are never backfilled before its month.
+  planStartedAt  DateTime?    @map("plan_started_at")
   averageRating  Decimal      @default(0) @map("average_rating") @db.Decimal(3, 2)
   ratingCount    Int          @default(0) @map("rating_count")
   createdAt      DateTime     @default(now()) @map("created_at")
@@ -528,9 +736,74 @@ model VendorProfile {
   modularSystems      ModularSystem[]
   /// OC-05: capture evidence sets of this vendor.
   captureEvidence     CaptureEvidence[]
+  /// S6-5: scan-credit grants and charges (billing/vendor-scan-credits.service.ts).
+  scanGrants          VendorScanGrant[]
+  scanSpends          VendorScanSpend[]
 
   @@index([status])
   @@map("vendor_profiles")
+}
+
+/// S6-5 (§4.7): one monthly scan-credit grant (amount = plan.scanCreditsMonthly), spendable until `expiresAt` (period start
+/// + 3 months). No unique on (vendor, period): a mid-month upgrade adds a second grant for the difference. CHECKs in the
+/// migration: amount > 0, 0 <= remaining <= amount. Writers hold the vendor_profiles row lock.
+model VendorScanGrant {
+  id          String   @id @default(uuid(7))
+  vendorId    String   @map("vendor_id")
+  periodStart DateTime @map("period_start")
+  amount      Int
+  remaining   Int
+  expiresAt   DateTime @map("expires_at")
+  planId      String?  @map("plan_id")
+  /// 'plan' (the month's plan grant) or 'refund' (a refunded charge whose grant had expired; not part of the plan amount).
+  kind        String   @default("plan")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  vendor      VendorProfile               @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  plan        PlanDefinition?             @relation(fields: [planId], references: [id], onDelete: SetNull)
+  allocations VendorScanSpendAllocation[]
+  refundsIn   VendorScanSpendAllocation[] @relation("ScanRefundTarget")
+
+  @@index([vendorId, expiresAt])
+  @@index([vendorId, periodStart])
+  @@index([planId])
+  @@map("vendor_scan_grants")
+}
+
+/// S6-5: one header per scan-credit charge; unique (vendor, operation key) so a retry never charges twice. `kind` is a
+/// VENDOR_SCAN_KINDS value (CHECK in the migration), amount > 0.
+model VendorScanSpend {
+  id           String                @id @default(uuid(7))
+  vendorId     String                @map("vendor_id")
+  operationKey String                @map("operation_key")
+  kind         String
+  amount       Int
+  status       CreditOperationStatus @default(SPENT)
+  createdAt    DateTime              @default(now()) @map("created_at")
+
+  vendor      VendorProfile               @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  allocations VendorScanSpendAllocation[]
+
+  @@unique([vendorId, operationKey])
+  @@map("vendor_scan_spends")
+}
+
+/// S6-5: which grants paid a charge (a refund returns the credits to the same grants).
+model VendorScanSpendAllocation {
+  spendId           String  @map("spend_id")
+  grantId           String  @map("grant_id")
+  amount            Int
+  /// Set by the refund: the grant the credits went back to (this grant, or a new refund grant when it had expired).
+  refundedToGrantId String? @map("refunded_to_grant_id")
+
+  spend          VendorScanSpend  @relation(fields: [spendId], references: [id], onDelete: Cascade)
+  grant          VendorScanGrant  @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  refundedToGrant VendorScanGrant? @relation("ScanRefundTarget", fields: [refundedToGrantId], references: [id], onDelete: SetNull)
+
+  @@id([spendId, grantId])
+  @@index([grantId])
+  @@index([refundedToGrantId])
+  @@map("vendor_scan_spend_allocations")
 }
 
 /// FR-VND team access: one membership per user. The application owner is OWNER; invited staff are MEMBER.
@@ -857,6 +1130,63 @@ model ProductCurtainSpec {
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@map("product_curtain_specs")
 }
+
+/// S7-02 (Işık-2): Built-in photometric light profile (IES LM-63-2002 file stored in S3/R2, CC0-1.0).
+model LightProfile {
+  id        String   @id
+  nameTr    String   @map("name_tr")
+  nameEn    String   @map("name_en")
+  iesKey    String   @map("ies_key")
+  iesUrl    String   @map("ies_url")
+  sha256    String
+  symmetric Boolean  @default(true)
+  lumens    Int
+  cct       Int
+  licence   String
+  sourceUrl String?  @map("source_url")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  typeMappings LightTypeProfile[]
+  productSpecs ProductLightSpec[]
+
+  @@map("light_profiles")
+}
+
+/// S7-02 (Işık-2): Allowed light profiles per LightProfileType (sortOrder = 0 is the type's default).
+model LightTypeProfile {
+  lightType String       @map("light_type")
+  profileId String       @map("profile_id")
+  sortOrder Int          @default(0) @map("sort_order")
+  profile   LightProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@id([lightType, profileId])
+  @@index([lightType, sortOrder])
+  @@map("light_type_profiles")
+}
+
+/// S7-02 (Işık-2): 1:1 photometric spec of a lighting OBJECT product (fixtureType != NONE).
+/// Holds an optional LightProfileType subtype, a default built-in LightProfile, optional lumens/CCT overrides,
+/// and/or a vendor/admin-uploaded manufacturer IES file with mandatory source URL and licence terms.
+model ProductLightSpec {
+  productId             String        @id @map("product_id")
+  lightType             String?       @map("light_type")
+  profileId             String?       @map("profile_id")
+  lumens                Int?
+  cct                   Int?
+  customIesKey          String?       @map("custom_ies_key")
+  customIesUrl          String?       @map("custom_ies_url")
+  customIesFilename     String?       @map("custom_ies_filename")
+  customIesSha256       String?       @map("custom_ies_sha256")
+  customIesSourceUrl    String?       @map("custom_ies_source_url")
+  customIesLicenceTerms String?       @map("custom_ies_licence_terms")
+  customIesUploadedAt   DateTime?     @map("custom_ies_uploaded_at")
+  product               Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  profile               LightProfile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
+
+  @@map("product_light_specs")
+}
 /// CV2-16e0b: how a stretchable OBJECT is billed (spec 4.1). M2 needs two axes and is rejected by the API until then.
 enum ParamPriceUnit {
   PIECE
@@ -945,6 +1275,8 @@ model Product {
   takenDownAt      DateTime? @map("taken_down_at")
   takedownReason   String?   @map("takedown_reason")
   takenDownById    String?   @map("taken_down_by_id")
+  /// S5: a data-set test row ("(test listing)" in the title): hidden from every public surface, never deleted.
+  isTestListing    Boolean   @default(false) @map("is_test_listing")
 
   /// Identity, immutable after creation (products_kind_immutable, CV2-03r). OBJECT is the placeable catalogue item;
   /// SURFACE is a finish sold per area or litre and has exactly one `surface` spec (deferred consistency trigger).
@@ -955,6 +1287,8 @@ model Product {
   paramSpec ProductParamSpec?
   /// CV2-21: the curtain type of a `perde` OBJECT (absent row = unknown; exposed only while the leaf is `perde`).
   curtain ProductCurtainSpec?
+  /// S7-02 (Işık-2): photometric profile & optional manufacturer IES of a lighting OBJECT (exposed only when fixtureType != NONE).
+  lightSpec ProductLightSpec?
 
   vendor          VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   category        Category           @relation(fields: [categoryId], references: [id])
@@ -1037,6 +1371,12 @@ enum ConfigModuleType {
   TALL_APPLIANCE
   FILLER
   END_PANEL
+  /// CV3-09a: made-to-measure storage (wardrobe, bookcase, TV unit, vestiyer are template presets of these).
+  STORAGE
+  STORAGE_SLIDING
+  STORAGE_CORNER
+  STORAGE_FILLER
+  STORAGE_END_PANEL
 }
 
 /// CV3-01b §3.3: the platform's own vendor row for one purpose (one row per purpose). Created lazily by the admin API;
@@ -1935,6 +2275,9 @@ model Design {
   schemaVersion Int       @default(1) @map("schema_version")
   version       Int       @default(1) // server-assigned monotonic (FR-DSN-11)
   itemCount     Int       @default(0) @map("item_count")
+  /// S6 §4.5: the counted placements (`countedPlacements`) of the stored scene, written on every design write; the plan's
+  /// total-placements limit is the SUM over the user's live designs. Backfilled from `item_count` (an upper bound).
+  placementCount Int      @default(0) @map("placement_count")
   thumbnailUrl  String?   @map("thumbnail_url")
   /// P3-7: the home design set this design is a member of (at most one); null = a standalone design. Only a design of a room of the
   /// set's own home can be a member (composite foreign key with `homeId`). The migration adds the partial unique index
@@ -1952,11 +2295,39 @@ model Design {
   shares DesignShare[]
   copyInvites DesignCopyInvite[]
   matchState RoomMatchDesignState?
+  bakes    DesignBake[]
 
   @@index([userId])
   @@index([roomId])
   @@index([homeId])
   @@map("designs")
+}
+
+/// S7-03 (Işık-3): Client WebGPU baked day/night lightmaps for a Design, bounded per design by plan.
+model DesignBake {
+  id             String   @id @default(uuid(7))
+  designId       String   @map("design_id")
+  designVersion  Int      @map("design_version")
+  sceneSignature String   @map("scene_signature")
+  resolution     Int
+  itemResolution Int      @map("item_resolution")
+  manifest       Json
+  dayShellKey    String   @map("day_shell_key")
+  dayShellUrl    String   @map("day_shell_url")
+  dayItemsKey    String?  @map("day_items_key")
+  dayItemsUrl    String?  @map("day_items_url")
+  nightShellKey  String   @map("night_shell_key")
+  nightShellUrl  String   @map("night_shell_url")
+  nightItemsKey  String?  @map("night_items_key")
+  nightItemsUrl  String?  @map("night_items_url")
+  totalBytes     Int      @map("total_bytes")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  design Design @relation(fields: [designId], references: [id], onDelete: Cascade)
+
+  @@unique([designId, sceneSignature])
+  @@index([designId, createdAt])
+  @@map("design_bakes")
 }
 
 // ───────────────────────────── Homes (P3-0) ─────────────────────────────
@@ -3011,4 +3382,36 @@ model ModularSystemProduct {
   @@index([productId])
   @@index([variantId])
   @@map("modular_system_products")
+}
+
+// ───────────────────────────── Mail delivery (bounce tracking) ─────────────────────────────
+
+/// Addresses the mail provider reported as undeliverable: a hard bounce, a spam complaint or a provider-side suppression
+/// (Resend webhook, MAIL_BOUNCE_TRACKING=on). While a row exists, mails to that address are skipped and logged instead of
+/// sent. Minimal data: the SHA-256 of the normalised (trimmed, lower-case) address, never the address itself, and no bounce
+/// message text (it can quote the address). An admin clears a mark (audited) by deleting the row.
+model MailSuppression {
+  emailSha256 String   @id @map("email_sha256")
+  /// bounce | complaint | suppressed
+  reason      String
+  /// The provider's coarse classification, e.g. `Permanent/NoEmail` or `OnAccountSuppressionList`.
+  detail      String?
+  /// The webhook event id (svix-id) that created or last updated the mark.
+  lastEventId String   @map("last_event_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("mail_suppressions")
+}
+
+/// Webhook deliveries already handled, by the provider's event id (svix-id), so a retried delivery is answered without being
+/// applied twice. No personal data: id, type and time only.
+model MailWebhookEvent {
+  id         String   @id
+  provider   String
+  type       String
+  receivedAt DateTime @default(now()) @map("received_at")
+
+  @@index([receivedAt])
+  @@map("mail_webhook_events")
 }

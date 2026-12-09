@@ -38,6 +38,7 @@ const room: RoomDocument = {
   ceilingAreas: [],
 };
 const editorProduct = (id: string, over: Partial<EditorProduct> = {}): EditorProduct => ({
+  displayOnly: false,
   id,
   slug: id,
   name: id,

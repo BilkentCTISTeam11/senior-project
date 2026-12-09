@@ -3,6 +3,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateBy, ValidateNested,
 } from 'class-validator';
+import { AI_MODES, DEFAULT_AI_MODE, type AiMode } from '../../billing/catalogue';
 import { PROPOSE_MODES, type ProposeMode } from './propose.types';
 import { NOTE_LOCALES, type NoteLocale } from './stages/notes';
 import { SEATING_INTENTS, type SeatingIntent } from './seating-group';
@@ -55,6 +56,9 @@ export class ProposeDto {
   @IsOptional() @ValidateNested() @Type(() => PriceBandDto) priceBand?: PriceBandDto;
 
   @ApiProperty({ enum: PROPOSE_MODES }) @IsIn(PROPOSE_MODES) mode!: ProposeMode;
+
+  @ApiPropertyOptional({ enum: AI_MODES, default: DEFAULT_AI_MODE, description: 'S6: AI mode (Hızlı/Otomatik/Dengeli/Güçlü); sets the credit price. Default auto. A mode the propose pipeline cannot run yet answers MODE_UNAVAILABLE.' })
+  @IsOptional() @IsIn(AI_MODES) aiMode?: AiMode;
 
   @ApiPropertyOptional({ description: 'Consent to move the design\'s own items; only with mode PLACE_ONLY.' })
   @IsOptional() @IsBoolean() allowMoveManual?: boolean;

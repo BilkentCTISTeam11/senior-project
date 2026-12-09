@@ -3,6 +3,7 @@ import { type MouseEvent, type ReactNode, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { type MaterialRef } from '@keyif/scene-schema';
 import { formatPrice, useInfiniteProducts } from '../../catalog/catalog.api';
+import { DisplayOnlyBadge } from '../../components/catalog/DisplayOnlyBadge';
 import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
 import { cn } from '../../lib/cn';
 import { catalogQueryKey, readSurfaceNav, type SurfaceMemoryKey, writeSurfaceNav } from '../catalogMemory';
@@ -329,7 +330,7 @@ function SurfaceCatalog({
                   <p className="text-xs text-ink-500">{product.vendor.companyName}</p>
                   <p className="mt-1 text-[13px] font-semibold" data-testid="surface-card-price">
                     {formatPrice(product.price, product.currency)}/{unit}
-                    {product.priceIndicative && <IndicativeBadge />}
+                    {product.displayOnly ? <DisplayOnlyBadge /> : product.priceIndicative && <IndicativeBadge />}
                   </p>
                 </div>
               </button>

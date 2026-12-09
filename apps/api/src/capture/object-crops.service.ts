@@ -5,6 +5,7 @@ import { PrivateStorageService } from '../storage/private-storage.service';
 import { RoomMatchEnqueuer } from './room-match/room-match-enqueuer';
 import { sweepDeletedRoomMatchData, sweepSurfaceData } from './room-match/surface-purge';
 import { DetectorAccountGate } from './detector-account-gate';
+import { observeGenManifest, type StoredCrop } from './gen-meta-observe';
 import { addGeneratedPurge, GeneratedModelsPurge, type GeneratedPurgeResult, noGeneratedPurge, redact, withdrawnCapture, withdrawnConsent } from './generated-models-purge';
 import { type ObjectCropListResponse, type ObjectCropManifestDto, type ObjectCropStoredResponse } from './dto/object-crops.dto';
 import {
@@ -172,9 +173,25 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
         updated += result.count;
       }
     }
+    // RS-01: GEN metadata quality, observation only (counts in the log; never rejects, never changes a row).
+    if (dto.objects.some((o) => o.crops.some((c) => c.kind === 'GEN'))) await this.observeGenMeta(userId, roomId, dto);
     // M9-4 §3.2: the manifest is the completion signal of the crop upload. After the writes, never failing the request.
     await this.matcher?.onCropManifest(roomId);
     return { updated };
+  }
+
+  /** RS-01 observation mode: DQ rule counts of the manifest's GEN metadata. Logs counts only (no ids, no values); never throws. */
+  private async observeGenMeta(userId: string, roomId: string, dto: ObjectCropManifestDto): Promise<void> {
+    try {
+      const rows = await this.prisma.roomObjectCrop.findMany({
+        where: { roomId, userId, kind: 'GEN' },
+        select: { objectRef: true, index: true, width: true, height: true, bytes: true },
+      });
+      const stored = new Map<string, StoredCrop>(rows.map((r) => [`${r.objectRef.toLowerCase()}/${r.index}`, { width: r.width, height: r.height, bytes: r.bytes }]));
+      this.log.log({ event: 'object_crops.gen_meta_observed', mode: 'observe', ...observeGenManifest(dto.objects, stored) });
+    } catch (error) {
+      this.log.warn({ event: 'object_crops.gen_meta_observe_failed', err: redact(String((error as Error | undefined)?.message ?? error)) });
+    }
   }
 
   async list(userId: string, roomId: string): Promise<ObjectCropListResponse> {

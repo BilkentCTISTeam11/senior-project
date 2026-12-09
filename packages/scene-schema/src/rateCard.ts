@@ -8,7 +8,7 @@
  * 2026-11-07, stored excl. KDV, spread 1500 bp). New tier numbers are a card change plus a deploy.
  */
 import { z } from 'zod';
-import { ConfigModuleTypeSchema, type ConfigContentIssue, type ConfigLineOptions } from './configTemplates';
+import { KitchenModuleTypeSchema, type ConfigContentIssue, type ConfigLineOptions } from './configTemplates';
 
 const Kurus = z.number().int().min(0).max(1_000_000_000);
 /** A tier key of a table: "0".."9" (an option's `tier` is 0..9). */
@@ -53,7 +53,8 @@ export const RateCardV1Schema = z
     source: z.enum(['renoda', 'vendor-median', 'vendor']),
     /** Half-width of the displayed band in basis points (1500 = ±15 %). */
     spreadBp: z.number().int().min(0).max(10_000),
-    modules: z.record(ConfigModuleTypeSchema, RateModuleSchema),
+    /** CV3-09a R1: keyed by the kitchen subset; the storage types have their own card, `StorageRateCardV1` (CV3-09j, below). */
+    modules: z.record(KitchenModuleTypeSchema, RateModuleSchema),
     tiers: z
       .object({
         /** Per m² of front (door or drawer front). */
@@ -69,7 +70,7 @@ export const RateCardV1Schema = z
     cornicePerMKurus: Kurus,
   })
   .strict()
-  .refine((card) => ConfigModuleTypeSchema.options.every((type) => card.modules[type] !== undefined), {
+  .refine((card) => KitchenModuleTypeSchema.options.every((type) => card.modules[type] !== undefined), {
     message: 'every module type needs a rate',
     path: ['modules'],
   });
@@ -153,3 +154,93 @@ export function lineOptionsPriceIssues(options: ConfigLineOptions, card: Pick<Ra
   }
   return issues;
 }
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * CV3-09j (spec §5, §7.7) — the storage rate card. A separate shape next to the kitchen card (`RateCardV1` and its parsing
+ * are untouched): storage is priced from areas and metres of the Part list, not per module width. Integer kuruş excluding
+ * KDV, percentages in basis points, like V1.
+ * ------------------------------------------------------------------------------------------------------------------ */
+
+/** The module types that carry a base fee. Fillers and end panels are priced by `fillerPerMKurus` / `endPanelPerM2Kurus`. */
+export const StorageRateModuleTypeSchema = z.enum(['STORAGE', 'STORAGE_SLIDING', 'STORAGE_CORNER']);
+export type StorageRateModuleType = z.infer<typeof StorageRateModuleTypeSchema>;
+
+/** The `frontStyle` option values (CV3-09 §3.3), the keys of `frontStyleBp`. A Zod 4 record over this enum is exhaustive. */
+export const StorageFrontStyleSchema = z.enum(['flat', 'shaker', 'fluted', 'cane', 'arched']);
+export type StorageFrontStyle = z.infer<typeof StorageFrontStyleSchema>;
+
+const Bp = z.number().int().min(0).max(100_000);
+
+export const StorageRateCardV1Schema = z
+  .object({
+    /** Identity shown with every estimate. A version ending in `-draft` is pending the owner's approval (spec §13 Q1). */
+    cardVersion: z.string().min(1).max(64),
+    effectiveFrom: z.iso.date(),
+    source: z.enum(['renoda', 'vendor-median', 'vendor']),
+    /** Half-width of the displayed band in basis points (2000 = ±20 %). */
+    spreadBp: z.number().int().min(0).max(10_000),
+    modules: z.record(StorageRateModuleTypeSchema, z.object({ baseKurus: Kurus }).strict()),
+    /** Per m² of elevation (width × height), by the carcass tier of the module. */
+    carcassPerM2Kurus: tierTable(Kurus),
+    /** Multiplies the carcass rate when the depth is at most 0.45 m (a bookcase or TV unit is shallower, so cheaper). */
+    shallowFactorBp: Bp,
+    tiers: z
+      .object({
+        /** Per m² of door, drawer front or sliding panel (kitchen table shape, by the module's front finish tier). */
+        frontFinish: tierTable(z.object({ perM2Kurus: Kurus }).strict()),
+        handle: tierTable(RateHandleSchema),
+      })
+      .strict(),
+    /** Multiplies the front rate by `frontStyle`. */
+    frontStyleBp: z.record(StorageFrontStyleSchema, Bp),
+    /** Per m² of a glass front (glass door, glass sliding panel) and of a mirror panel; they replace the front finish rate. */
+    glassPerM2Kurus: Kurus,
+    mirrorPerM2Kurus: Kurus,
+    slidingPerPanelKurus: Kurus,
+    slidingTrackPerMKurus: Kurus,
+    /** Per metre of shelf (summed shelf lengths), per metre of hanging rail, per drawer. */
+    shelfPerMKurus: Kurus,
+    railPerMKurus: Kurus,
+    drawerKurus: Kurus,
+    plinthPerMKurus: Kurus,
+    /** Per metre of filler height. */
+    fillerPerMKurus: Kurus,
+    /** Per m² of end panel. */
+    endPanelPerM2Kurus: Kurus,
+  })
+  .strict();
+export type StorageRateCardV1 = z.infer<typeof StorageRateCardV1Schema>;
+
+/** True while the numbers are the architect's proposal and not the owner's approval (spec §13 Q1). */
+export const isDraftStorageCard = (card: Pick<StorageRateCardV1, 'cardVersion'>): boolean => card.cardVersion.endsWith('-draft');
+
+/**
+ * The proposed storage reference card (spec §7.7), PENDING owner question Q1: every number is a guess until the owner approves
+ * it, so `cardVersion` ends in `-draft`. TRY excluding KDV. The front finish and handle tiers are the kitchen's (a front is a
+ * front); handles and the carcass tier come from the module's own finishes. The decorative fill, the metal colour and the glass
+ * tint do not change the price (§5).
+ */
+export const RENODA_STORAGE_REFERENCE_CARD_V1: StorageRateCardV1 = StorageRateCardV1Schema.parse({
+  cardVersion: 'renoda-storage-ref-2026-11-23-draft',
+  effectiveFrom: '2026-11-23',
+  source: 'renoda',
+  spreadBp: 2000,
+  modules: { STORAGE: { baseKurus: tl(1000) }, STORAGE_SLIDING: { baseKurus: tl(1500) }, STORAGE_CORNER: { baseKurus: tl(2500) } },
+  carcassPerM2Kurus: { 0: tl(2800), 1: tl(3400), 2: tl(4200) },
+  shallowFactorBp: 8500,
+  tiers: {
+    frontFinish: RENODA_REFERENCE_CARD_V1.tiers.frontFinish,
+    handle: RENODA_REFERENCE_CARD_V1.tiers.handle,
+  },
+  frontStyleBp: { flat: 10_000, shaker: 11_500, fluted: 13_000, cane: 14_000, arched: 14_000 },
+  glassPerM2Kurus: tl(5500),
+  mirrorPerM2Kurus: tl(3800),
+  slidingPerPanelKurus: tl(3500),
+  slidingTrackPerMKurus: tl(900),
+  shelfPerMKurus: tl(300),
+  railPerMKurus: tl(350),
+  drawerKurus: tl(1200),
+  plinthPerMKurus: tl(350),
+  fillerPerMKurus: tl(500),
+  endPanelPerM2Kurus: tl(1800),
+});

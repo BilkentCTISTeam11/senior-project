@@ -81,12 +81,12 @@ function world(c: PlanCase, request: string, opts: { version?: number; designSce
     roomDocument: vi.fn(async () => roomDocumentOf(c.room)), evaluate: vi.fn(OK_EVAL), assertProductRules: vi.fn(async () => undefined),
   };
   const receipts = new Map<string, { id: string; userId: string; requestKey: string; inputHash: string; proposalJson: unknown }>();
-  const real = new EntitlementsService({ aiProposalReceipt: { findUnique: vi.fn(async () => null) } } as never);
+  const real = new EntitlementsService({ aiProposalReceipt: { findUnique: vi.fn(async () => null) } } as never, {} as never);
   let n = 0;
   const entitlements = {
     aiProposalReceipt: vi.fn((u: string, ctx: { requestKey: string; inputHash: string }) => real.aiProposalReceipt(u, ctx as never)),
-    assertUser: vi.fn(async () => undefined), assertAiPropose: vi.fn(),
-    forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, aiAllowanceRemaining: 2, aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 })),
+    assertUser: vi.fn(async () => undefined), assertPlacements: vi.fn(async () => undefined), placementHeadroom: vi.fn(async () => ({ perRoom: null, total: null, others: 0 })), assertAiPropose: vi.fn(),
+    forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, credits: { total: 2 }, aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 })),
     consumeAiProposal: vi.fn(async (u: string, ctx: { requestKey: string; inputHash: string }, snap: unknown) => { const row = { id: `receipt-${++n}`, userId: u, requestKey: ctx.requestKey, inputHash: ctx.inputHash, proposalJson: snap }; receipts.set(ctx.requestKey, row); return row; }),
   };
   const lease = { subject: 'user:u1', renew: vi.fn(), release: vi.fn(async () => undefined) };

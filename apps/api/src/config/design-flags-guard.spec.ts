@@ -20,4 +20,20 @@ describe.each(['.env.example', 'infra/.env.production.example'])('%s', (file) =>
   it('WALL_THICKNESS_ENABLED is present and false', () => {
     expect(text.split('\n').find((l) => l.startsWith('WALL_THICKNESS_ENABLED='))).toBe('WALL_THICKNESS_ENABLED=false');
   });
+  // CV3-10: the wall treatments flag is off in every example until the owner round.
+  it('WALL_TREATMENTS_ENABLED is present and false', () => {
+    expect(text.split('\n').find((l) => l.startsWith('WALL_TREATMENTS_ENABLED='))).toBe('WALL_TREATMENTS_ENABLED=false');
+  });
+  // S1-01: the saved cameras flag is off in every example until the owner turns it on.
+  it('SAVED_CAMERAS_ENABLED is present and false', () => {
+    expect(text.split('\n').find((l) => l.startsWith('SAVED_CAMERAS_ENABLED='))).toBe('SAVED_CAMERAS_ENABLED=false');
+  });
+});
+
+/** CV3-09a: the storage flag is documented and off in every example until the storage editor ships. */
+describe.each(['.env.example', 'infra/.env.production.example'])('%s (CV3-09a)', (file) => {
+  it('CUSTOM_STORAGE_ENABLED is present and false', () => {
+    const text = readFileSync(join(REPO, file), 'utf8');
+    expect(text.split('\n').find((l) => l.startsWith('CUSTOM_STORAGE_ENABLED='))).toBe('CUSTOM_STORAGE_ENABLED=false');
+  });
 });

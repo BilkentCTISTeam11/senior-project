@@ -16,7 +16,7 @@ import { CameraMenu, ResetViewButton } from './chrome/CameraMenu';
 import { EditorMenu } from './chrome/EditorMenu';
 import { Fab, FLOAT_SHADOW, FloatPill } from './chrome/Fab';
 import { ToolRail } from './chrome/ToolRail';
-import { WalkthroughExit, WalkthroughOverlay } from './chrome/Walkthrough';
+import { WalkthroughDayNightToggle, WalkthroughExit, WalkthroughOverlay } from './chrome/Walkthrough';
 import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { useEditorStore } from './editor.store';
 import { KitchenEstimateChip } from './KitchenEstimateChip';
@@ -32,8 +32,13 @@ import { AiPreviewBanner, AiRuntime, AiStatusPill } from './sheets/AiSheet';
 import { AiPanel } from './ai-panel/AiPanel';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import { KitchenSheet } from './KitchenSheet';
-import { KitchenModuleSheet } from './KitchenModuleSheet';
+import { CustomDesignHub } from './CustomDesignHub';
+import { WallToolSheet } from './wallTool/WallToolSheet';
+import { WallEstimateChip } from './wallTool/WallEstimate';
+import { StorageSheet } from './StorageSheet';
+import { ModuleSheet } from './StorageModuleSheet';
 import { KitchenAnnouncer } from './KitchenAnnouncer';
+import { StorageLifecycle } from './StorageLifecycle';
 import { PickerBoundary } from './PickerBoundary';
 import type { EquivalentReference } from './equivalents';
 import { useStructureMovePersister } from './useStructureMovePersister';
@@ -52,6 +57,9 @@ import { PlacementHintText } from './PlacementHintText';
 import { RenderHost, RenderWalkButton } from './render/RenderEntry';
 import { designOpeningsEditEnabled } from './designOpenings/designOpeningsGate';
 import { DesignOpeningsPanel } from './designOpenings/DesignOpeningsPanel';
+import { PresentationExit } from './chrome/PresentationExit';
+import { presentationEnterKey, presentationKeydown } from './presentationKeys';
+import { BakeStaleBanner } from './bake/BakeStaleBanner';
 
 /** Bottom offset of the phone bottom row while it rides on a small sheet (the sheet's height already holds the safe area). */
 const KitchenModulePicker = lazy(() => import('./KitchenModulePicker').then((m) => ({ default: m.KitchenModulePicker })));
@@ -93,6 +101,10 @@ export function EditorShell({
   useEffect(() => {
     if (!store.readOnly) return;
     const key = (event: KeyboardEvent) => {
+      // S1-02 §4: the viewer's presentation keys (Esc / P leave, P enters from a 3D view), as on the editor page.
+      if (presentationKeydown(event)) return;
+      const inMenu = event.target instanceof HTMLElement && event.target.closest('[role="menu"], [role="dialog"]');
+      if (!inMenu && presentationEnterKey(event)) return;
       if (event.key !== 'Escape' || document.pointerLockElement) return;
       const s = useEditorStore.getState();
       if (s.sheet === 'cost') s.openSheet(null);
@@ -101,6 +113,9 @@ export function EditorShell({
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [store.readOnly]);
+  // S1-02: presentation mode is view state of this editor; it never outlives it (the store is global).
+  useEffect(() => () => useEditorStore.getState().exitPresentation(), []);
+  const presenting = store.presenting;
   const cost = useShellCost();
   // Task 59: issue pills and markers show while an issue is fresh (8 s); the status button and panel list them all.
   useIssueNoticeClock();
@@ -164,7 +179,20 @@ export function EditorShell({
         {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : modularOpen ? null : <Viewport />}
         {mode !== 'FLOOR_PLAN' && !modularOpen && <CatalogueModelDiagnostics />}
       </div>
+      {/* Renderless runtime and live regions stay mounted in presentation mode (S1-02 §3): unmounting AiRuntime unbinds the AI
+          query client; the announcers keep speaking (their visible notices hide themselves). */}
+      {!readOnly && <AiRuntime />}
+      {!readOnly && <KitchenAnnouncer />}
+      <StorageLifecycle />
+      {/* S1-02 (P2): the one control of presentation mode. */}
+      {presenting && <PresentationExit />}
 
+      {/* S1-02 §3: every piece of visible editor chrome, removed from the DOM in presentation mode. */}
+      {!presenting && (
+      <>
+
+      {/* S7-04 (Işık-4): stale lightmap banner ("Işık güncel değil · Yeniden pişir"), hidden in presentation/walkthrough/modular/readOnly/AI lock. */}
+      {!readOnly && !walking && !modularOpen && !aiLocked && <BakeStaleBanner />}
       {shellActionError && !structureMoveError && (
         <div className="pointer-events-none absolute inset-x-3 top-20 z-20 flex justify-center md:top-24">
           <div role="alert" className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-medium text-white shadow-lg">
@@ -284,6 +312,10 @@ export function EditorShell({
           </button>
         </div>
         <KitchenEstimateChip />
+        {/* CV3-09j: the storage family's own chip, same rules, beside the kitchen one. */}
+        <KitchenEstimateChip family="storage" />
+        {/* CV3-10-3: the wall treatments' chip, same rules. */}
+        {store.customFurnitureEnabled && !readOnly && <WallEstimateChip />}
       </div>
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
@@ -343,7 +375,6 @@ export function EditorShell({
       {/* Walkthrough is view-only: the rail and every editing panel are hidden, state is kept. */}
       {!readOnly && !walking && <CapturedObjectToolbar />}
       {!readOnly && !walking && <ToolRail />}
-      {!readOnly && <AiRuntime />}
       {!readOnly && !walking && store.sheet === 'ai' && <AiPanel onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet !== 'ai' && <AiStatusPill />}
       {!readOnly && !walking && <AiPreviewBanner />}
@@ -387,8 +418,17 @@ export function EditorShell({
           store.sheet === 'structures' ||
           store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
-      {!readOnly && !walking && store.sheet === 'kitchen' && store.customFurnitureEnabled && <KitchenSheet onClose={closeSheet} onSave={onSave} />}
-      {!readOnly && !walking && store.kitchenModule && store.customFurnitureEnabled && <KitchenModuleSheet id={store.kitchenModule} />}
+      {/* CV3-09h: the storage tool runs on the kitchen sheet's shell (`sheet === 'kitchen'` with `storageTool`); the hub is its own sheet. */}
+      {!readOnly && !walking && store.sheet === 'customDesign' && store.customFurnitureEnabled && <CustomDesignHub onClose={closeSheet} />}
+      {/* CV3-10-3: the wall panel tool (Lambri, Duvar paneli), from the hub's wall cards. */}
+      {!readOnly && !walking && store.sheet === 'wallTool' && store.customFurnitureEnabled && store.wallTreatmentsEnabled && store.designWallsEnabled && <WallToolSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet === 'kitchen' && store.customFurnitureEnabled && store.storageTool && store.customStorageEnabled && (
+        <StorageSheet onClose={closeSheet} onSave={onSave} />
+      )}
+      {!readOnly && !walking && store.sheet === 'kitchen' && store.customFurnitureEnabled && !(store.storageTool && store.customStorageEnabled) && (
+        <KitchenSheet onClose={closeSheet} onSave={onSave} />
+      )}
+      {!readOnly && !walking && store.kitchenModule && store.customFurnitureEnabled && <ModuleSheet id={store.kitchenModule} />}
       {!readOnly && !walking && store.kitchenPicker && store.customFurnitureEnabled && (
         <PickerBoundary key={`${store.kitchenPicker.kind}:${store.kitchenPicker.scope}:${store.kitchenPicker.moduleId ?? store.kitchenPicker.runId ?? ''}`}>
           <Suspense fallback={null}>
@@ -403,7 +443,6 @@ export function EditorShell({
           </Suspense>
         </PickerBoundary>
       )}
-      {!readOnly && <KitchenAnnouncer />}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'guests' && <GuestListSheet onClose={closeSheet} />}
@@ -423,6 +462,7 @@ export function EditorShell({
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}
       {walking ? (
         <>
+          <WalkthroughDayNightToggle />
           <div
             className={cn(
               'pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex md:bottom-8',
@@ -484,6 +524,8 @@ export function EditorShell({
             )}
           </div>
         </>
+      )}
+      </>
       )}
       {/* LV-8i: the full-screen render view (flag VITE_RENDER; a build without it drops this and the lazy chunks behind it). */}
       {import.meta.env.VITE_RENDER === 'true' && <RenderHost />}

@@ -177,7 +177,7 @@ function FailedReply({ message, closed, recovered, onRetry, onDiscard }: { messa
   const retry = useRef<View>(null);
   const permanent = permanentReplyFailure(message);
   const canRetry = !closed && (!permanent || recovered);
-  const failureKey = message.failureCode === 'THREAD_CLOSED' ? 'messages.closed' : message.failureCode === 'THREAD_RESTRICTED' ? 'messages.failureRestricted' : message.failureCode === 'VENDOR_UNAVAILABLE' ? 'vendorMessaging.unavailable' : ['VENDOR_READ_ONLY', 'VENDOR_NOT_APPROVED'].includes(message.failureCode ?? '') ? 'vendorMessaging.readOnly' : 'messages.permanentFailure';
+  const failureKey = message.failureCode === 'THREAD_CLOSED' ? 'messages.closed' : message.failureCode === 'THREAD_RESTRICTED' ? 'messages.failureRestricted' : message.failureCode === 'VENDOR_UNAVAILABLE' ? 'vendorMessaging.unavailable' : ['VENDOR_READ_ONLY', 'VENDOR_NOT_APPROVED'].includes(message.failureCode ?? '') ? 'vendorMessaging.readOnly' : message.failureCode === 'PRODUCT_DISPLAY_ONLY' ? 'messages.displayOnly' : message.failureCode === 'VENDOR_DISPLAY_ONLY' ? 'messages.vendorDisplayOnly' : 'messages.permanentFailure';
   const failed = t(permanent && recovered && !closed ? 'messages.retryAvailable' : permanent ? failureKey : 'messages.failed');
   const latestRetry = useRef(onRetry);
   useEffect(() => { latestRetry.current = onRetry; });

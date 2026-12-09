@@ -52,7 +52,7 @@ describe('buildRenderScene on the mounted live editor scene', () => {
     result.scene.traverse((o) => names.push(o.name));
     for (const editorOnly of ['shell-shadow-caster', 'touch-hit-box', 'door-arc-door-1']) expect(names).not.toContain(editorOnly);
     expect(names.some((n) => n.startsWith('wall-outline-') || n.startsWith('opening-outline-') || n.startsWith('captured-object-'))).toBe(false);
-    expect(Object.keys(result.report.excluded)).toEqual(expect.arrayContaining(['shadow-caster', 'door-arc']));
+    expect(Object.keys(result.report.excluded)).toEqual(expect.arrayContaining(['door-arc']));
     expect(result.report.counts.meshes).toBeGreaterThan(10);
     expect(result.report.counts.spotLights + result.report.counts.pointLights + result.report.counts.rectLights).toBe(lighting.lights.length);
     expect(result.camera).toBeInstanceOf(PerspectiveCamera);

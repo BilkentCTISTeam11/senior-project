@@ -227,7 +227,7 @@ class GenerationTest(unittest.TestCase):
                "--no-render", *extra]
         if only:
             cmd += ["--only", ",".join(only)]
-        res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0"))
+        res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0", BLENDER_GPU="off"))  # determinism is pinned on the CPU
         if res.returncode != 0:
             raise RuntimeError(res.stdout[-2500:] + res.stderr[-2500:])
 
@@ -329,7 +329,7 @@ class GenerationTest(unittest.TestCase):
             os.makedirs(os.path.join(tmp, "yatak-metal-karyola-siyah-120x200"))
             cmd = [BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_bed.py"), "--", "--params", str(PARAMS), "--out", tmp, "--allow-other-blender",
                    "--no-render", "--only", "yatak-metal-karyola-siyah-100x200,yatak-metal-karyola-siyah-120x200"]
-            res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0"))
+            res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0", BLENDER_GPU="off"))  # determinism is pinned on the CPU
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("already exists", res.stdout + res.stderr)
             self.assertEqual(sorted(os.listdir(tmp)), ["yatak-metal-karyola-siyah-120x200"])  # the first target was not generated
@@ -341,7 +341,7 @@ class GuardTest(unittest.TestCase):
 
     def run_gen(self, out, *extra, env=None, only=None):
         cmd = [BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_bed.py"), "--", "--params", str(PARAMS), "--out", out, "--only", only or self.ID, *extra]
-        return subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, **(env or {})))
+        return subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, **{"BLENDER_GPU": "off", **(env or {})}))  # determinism is pinned on the CPU
 
     def test_strict_path_refuses_unpinned_blender(self):
         with tempfile.TemporaryDirectory() as tmp:

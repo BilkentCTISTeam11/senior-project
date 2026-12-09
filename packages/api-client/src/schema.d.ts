@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/api/v1/admin/accounts/{id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** M3: a member's open sessions */
+        get: operations["AdminAccountSessionsController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/accounts/{id}/sessions/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M3: close every session of a member (audited `account.sessions_close`); access tokens stop at once */
+        post: operations["AdminAccountSessionsController_closeAll_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/admins": {
         parameters: {
             query?: never;
@@ -55,6 +89,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/admins/invites/{id}/clear-undeliverable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear the "mail does not reach this address" mark of an invitation (audited) */
+        post: operations["AdminTeamController_clearInviteUndeliverable_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/admins/invites/{id}/resend": {
         parameters: {
             query?: never;
@@ -89,6 +140,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/admins/{userId}/clear-undeliverable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear the "mail does not reach this address" mark of a team member (audited) */
+        post: operations["AdminTeamController_clearMemberUndeliverable_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/admins/{userId}/disable": {
         parameters: {
             query?: never;
@@ -117,6 +185,23 @@ export interface paths {
         put?: never;
         /** Enable a disabled member again */
         post: operations["AdminTeamController_enable_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/admins/{userId}/mfa/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M2: remove a member's sign-in code and recovery codes (lost phone); sessions are closed; the next sign-in sets a new one up */
+        post: operations["AdminTeamController_resetMfa_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -495,7 +580,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a template product (price 0, mutfak-modulu, platform owner) with revision 1, moderated at write */
+        /** Create a template product (price 0, the reserved leaf of the line kind, platform owner) with revision 1, moderated at write */
         post: operations["AdminConfigLinesController_createTemplate_v1"];
         delete?: never;
         options?: never;
@@ -1447,6 +1532,24 @@ export interface paths {
         patch: operations["AdminProductsController_updateFamilyMember_v1"];
         trace?: never;
     };
+    "/api/v1/admin/products/{id}/light-ies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** S7-02 (Işık-2): Upload a manufacturer IES file on a lighting product (audited, admin only). */
+        post: operations["AdminProductsController_uploadLightIes_v1"];
+        /** S7-02 (Işık-2): Remove the custom manufacturer IES file from a lighting product (audited, admin only). */
+        delete: operations["AdminProductsController_deleteLightIes_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/products/{id}/request-changes": {
         parameters: {
             query?: never;
@@ -1925,6 +2028,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assign a customer's plan (any END_USER plan, SUPER_ADMIN); audited with the previous plan and the refund quote */
+        post: operations["AdminUsersController_assignPlan_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{id}/suspend": {
         parameters: {
             query?: never;
@@ -2248,6 +2368,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/vendors/{id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assign a store's plan (any VENDOR plan, SUPER_ADMIN); audited with the previous plan */
+        post: operations["AdminVendorsController_assignPlan_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/vendors/{id}/reinstate": {
         parameters: {
             query?: never;
@@ -2384,6 +2521,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M5: bind this session to a key in the phone (right after sign-in; once per session) */
+        post: operations["DeviceController_bind_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/forgot-password": {
         parameters: {
             query?: never;
@@ -2429,6 +2583,74 @@ export interface paths {
         put?: never;
         /** Revoke the current session */
         post: operations["AuthController_logout_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** M2: whether the signed-in account has a sign-in code, and whether it is required */
+        get: operations["AuthController_mfaStatus_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/enroll/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M2: confirm the set-up with a first code; returns tokens and ten recovery codes (shown once); closes other sessions */
+        post: operations["AuthController_mfaEnrollConfirm_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/enroll/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M2: start setting the sign-in code up (enrollment ticket, or a signed-in session with its password). Admins: admin surface only */
+        post: operations["AuthController_mfaEnrollStart_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M2: second sign-in step: the ticket from 401 MFA_REQUIRED plus a code (or a recovery code) */
+        post: operations["AuthController_mfaVerify_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2531,6 +2753,75 @@ export interface paths {
         get: operations["AuthController_session_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** M3: my open sessions (device, surface, country, sign-in and last activity) */
+        get: operations["SessionsController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sessions/others/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M3: close every session except this one */
+        post: operations["SessionsController_closeOthers_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sessions/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** M3: close one of my sessions (this one included); another account's session id answers 404 */
+        post: operations["SessionsController_close_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/step-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** M4: what the fresh check asks of this account, and until when this session is fresh */
+        get: operations["StepUpController_status_v1"];
+        put?: never;
+        /** M4: pass the fresh check (the sign-in code, or the password for an account without one); wrong input answers 403 STEP_UP_CODE_INVALID or STEP_UP_PASSWORD_INVALID */
+        post: operations["StepUpController_verify_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3045,7 +3336,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The palette of an ACTIVE line: non-hidden options and placeable templates with current revisions (flag on only) */
+        /** The palette of an ACTIVE line: non-hidden options and placeable templates with current revisions (flag on only; a STORAGE line also needs CUSTOM_STORAGE_ENABLED) */
         get: operations["ConfigLinesController_palette_v1"];
         put?: never;
         post?: never;
@@ -3244,6 +3535,41 @@ export interface paths {
         /** Propose a scene for this design (never saved). Allow clients at least 75 s. */
         post: operations["AiProposeController_propose_v1"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/bakes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S7-03 (Işık-3): List stored client-baked lightmaps for a design and plan limits */
+        get: operations["DesignBakesController_list_v1"];
+        put?: never;
+        /** S7-03 (Işık-3): Upload client-baked day/night WebP lightmaps (zero credits, plan-bounded) */
+        post: operations["DesignBakesController_upload_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/bakes/{bakeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** S7-03 (Işık-3): Delete a stored lightmap bake and its S3/R2 assets */
+        delete: operations["DesignBakesController_remove_v1"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3978,6 +4304,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/light-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S7-02 (Işık-2): Built-in IES light profiles and allowed profiles per LightProfileType */
+        get: operations["LightProfilesController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/map/locations": {
         parameters: {
             query?: never;
@@ -4073,7 +4416,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List plan definitions for an audience */
+        /** Public end-user plans and the credit price list (audience=VENDOR answers an empty list) */
         get: operations["PlansController_list_v1"];
         put?: never;
         post?: never;
@@ -4645,7 +4988,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Switch end-user plan — changes entitlements directly, no payment (FR-SUB-13, CON-02) */
+        /** Switch to the default free plan (paid plans are admin-assigned while payments are off); returns the refund quote */
         post: operations["UsersController_switchPlan_v1"];
         delete?: never;
         options?: never;
@@ -5232,7 +5575,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Switch vendor plan — entitlements change directly, no payment (FR-SUB-02, CON-02) */
+        /** Switch vendor plan; paid plans answer PLAN_ADMIN_ONLY while payments are off; the panel demo store answers PLAN_CHANGE_NOT_ALLOWED */
         post: operations["VendorMeController_switchPlan_v1"];
         delete?: never;
         options?: never;
@@ -5426,6 +5769,24 @@ export interface paths {
         post?: never;
         /** Remove a photograph */
         delete: operations["VendorProductsController_deleteImage_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{id}/light-ies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** S7-02 (Işık-2): Upload a manufacturer IES photometric file with source URL and licence terms */
+        post: operations["VendorLightIesController_uploadIes_v1"];
+        /** S7-02 (Işık-2): Remove the custom manufacturer IES file from a lighting product */
+        delete: operations["VendorLightIesController_deleteIes_v1"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5960,6 +6321,12 @@ export interface components {
             password: string;
             token: string;
         };
+        AddonResponse: {
+            blockCredits: number;
+            blockPriceTry: number;
+            blockPriceUsdCents: number;
+            webUsageCapUsdCents: number;
+        };
         AdminFamilyMemberResponse: {
             /** @enum {string} */
             axis: "COLOUR" | "SIZE" | "COLOUR_SIZE" | "MATERIAL" | "COLOUR_MATERIAL" | "MATERIAL_SIZE" | "COLOUR_MATERIAL_SIZE" | "OTHER";
@@ -6215,6 +6582,12 @@ export interface components {
             mobileGlbUrl: string | null;
             version: number;
         };
+        AssignPlanDto: {
+            /** @description Why; kept on the audit record. */
+            note?: string;
+            /** @example user_plus_monthly */
+            planCode: string;
+        };
         AttachedDesignResponse: {
             id: string;
             name: string;
@@ -6248,6 +6621,21 @@ export interface components {
             /** @enum {string} */
             type: "MATERIAL" | "COLOUR" | "FINISH";
             value: string;
+        };
+        BindDeviceDto: {
+            /** @description True when the key lives in the Secure Enclave or the Android hardware keystore */
+            hardwareBacked: boolean;
+            /** @enum {string} */
+            platform: "ios" | "android";
+            /** @description ECDSA-SHA256 signature (DER, base64) of "renoda-device-bind-v1\n<sid>\n<publicKey>" */
+            proof: string;
+            /** @description EC P-256 public key, SubjectPublicKeyInfo DER in base64 */
+            publicKey: string;
+        };
+        BindDeviceResponse: {
+            /** Format: date-time */
+            boundAt: string;
+            deviceId: string;
         };
         BindOwnerDto: {
             /**
@@ -7308,7 +7696,7 @@ export interface components {
             currentRev: number;
             currentRevision: components["schemas"]["ConfigRevisionResponse"];
             /** @enum {string} */
-            moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL";
+            moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL" | "STORAGE" | "STORAGE_SLIDING" | "STORAGE_CORNER" | "STORAGE_FILLER" | "STORAGE_END_PANEL";
             product: components["schemas"]["ConfigTemplateProductResponse"];
             productId: string;
         };
@@ -7319,7 +7707,7 @@ export interface components {
             depth: number;
             height: number;
             /** @enum {string} */
-            moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL";
+            moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL" | "STORAGE" | "STORAGE_SLIDING" | "STORAGE_CORNER" | "STORAGE_FILLER" | "STORAGE_END_PANEL";
             name: string;
             payload: {
                 [key: string]: unknown;
@@ -7368,7 +7756,7 @@ export interface components {
             currentRev: number;
             lineId: string;
             /** @enum {string} */
-            moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL";
+            moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL" | "STORAGE" | "STORAGE_SLIDING" | "STORAGE_CORNER" | "STORAGE_FILLER" | "STORAGE_END_PANEL";
             productId: string;
             slug: string;
         };
@@ -7526,7 +7914,7 @@ export interface components {
              * @description Sets the product anchorType (base/tall/filler: FLOOR, wall units: WALL).
              * @enum {string}
              */
-            moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL";
+            moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL" | "STORAGE" | "STORAGE_SLIDING" | "STORAGE_CORNER" | "STORAGE_FILLER" | "STORAGE_END_PANEL";
             name: string;
             /** @description Revision payload version 1: {params: {width|height|depth: {min, max, step?, standard?}}, options, finishKinds, slots?}; at most 32 kB (layout is refused until 02 defines it). */
             payload: {
@@ -7899,6 +8287,8 @@ export interface components {
             isBundle: boolean;
             /** @enum {string} */
             kind?: "OBJECT" | "SURFACE";
+            /** @description S7-02 (Işık-2): photometric profile settings of a lighting OBJECT product; null clears non-IES fields. */
+            lightSpec?: components["schemas"]["ProductLightSpecDto"] | null;
             /**
              * @example [
              *       "kadife",
@@ -8114,6 +8504,13 @@ export interface components {
             /** @description Omitted means no expiry. */
             expiresInDays?: number;
         };
+        CreditBalanceResponse: {
+            addon: number;
+            plan: components["schemas"]["CreditPlanBucketResponse"];
+            promo: number;
+            /** @description Credits the user can spend now (plan remaining + promo + add-on) */
+            total: number;
+        };
         CreditGroupResponse: {
             /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
             attribution: string;
@@ -8141,6 +8538,23 @@ export interface components {
             productSlug: string;
             source: components["schemas"]["CreditSource"];
             sourceUrl: string | null;
+        };
+        CreditPlanBucketResponse: {
+            /** @description The plan's monthly credits */
+            limit: number;
+            /**
+             * Format: date-time
+             * @description Start of the next UTC month (exclusive end)
+             */
+            periodEnd: string;
+            /**
+             * Format: date-time
+             * @description Start of the current UTC month
+             */
+            periodStart: string;
+            remaining: number;
+            /** @description Plan credits spent this UTC month (refunds deducted) */
+            used: number;
         };
         /** @enum {string} */
         CreditSource: "abo" | "renoda-fixture" | "renoda-sam3d";
@@ -8242,6 +8656,8 @@ export interface components {
             curtainLayers: boolean;
             /** @description CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED). */
             customFurniture: boolean;
+            /** @description CV3-09 storage systems (wardrobe, bookcase; capability custom-furniture-v3) are enabled in this environment (CUSTOM_STORAGE_ENABLED). */
+            customStorage: boolean;
             /** @description LV-8 design layer: ceiling openings and designed openings (design-openings-v1) are enabled in this environment (DESIGN_OPENINGS_ENABLED). */
             designOpenings: boolean;
             /** @description LV-8f-4: designed wall openings (a frame-only window or balcony door in one design, design-wall-openings-v1) are enabled in this environment (DESIGN_WALL_OPENINGS_ENABLED). */
@@ -8252,14 +8668,20 @@ export interface components {
             designZones: boolean;
             /** @description CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED). */
             itemParams: boolean;
+            /** @description S7-02 (Işık-2): per-fixture light profile selection (light-profiles-v1) is enabled in this environment (LIGHT_PROFILES_ENABLED). */
+            lightProfiles: boolean;
             /** @description LV-8 free colours (material-color-v1) are enabled in this environment (MATERIAL_COLOR_ENABLED). */
             materialColor: boolean;
             /** @description MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED). */
             modular: boolean;
+            /** @description S1-01: saving new or changed camera poses (saved-cameras-v1) is enabled in this environment (SAVED_CAMERAS_ENABLED); off, stored cameras can still be restored, kept and deleted. */
+            savedCameras: boolean;
             /** @description CV2-25 skirting presets are enabled in this environment (SKIRTING_ENABLED). */
             skirting: boolean;
             /** @description LV-8k: a wall's typed thickness can be set (WALL_THICKNESS_ENABLED); off, a new or changed thickness is refused (422 FEATURE_DISABLED). */
             wallThickness: boolean;
+            /** @description CV3-10: wall panels, niches and built-in LED (wall-treatments-v1) are enabled in this environment (WALL_TREATMENTS_ENABLED); writing them also needs designWalls. */
+            wallTreatments: boolean;
         };
         DesignModularCatalogueResponse: {
             systems: components["schemas"]["DesignModularSystemResponse"][];
@@ -9229,6 +9651,29 @@ export interface components {
         LiftDto: {
             note: string;
         };
+        LightProfileNameResponse: {
+            en: string;
+            tr: string;
+        };
+        LightProfileResponse: {
+            cct: number;
+            id: string;
+            iesUrl: string;
+            licence: string;
+            lumens: number;
+            name: components["schemas"]["LightProfileNameResponse"];
+            sha256: string;
+            sourceUrl: string | null;
+            symmetric: boolean;
+        };
+        LightProfilesCatalogueResponse: {
+            licence: string;
+            profiles: components["schemas"]["LightProfileResponse"][];
+            types: {
+                [key: string]: string[];
+            };
+            version: number;
+        };
         ListingDraftDto: Record<string, never>;
         ListingDraftResponseDto: {
             categoryNote?: string;
@@ -9486,6 +9931,52 @@ export interface components {
             senderName: string;
             /** Format: date-time */
             sentAt: string;
+        };
+        MfaEnrollConfirmDto: {
+            /** @example 123456 */
+            code: string;
+            /** @description The same ticket as for the start, if the set-up began from a sign-in. */
+            ticket?: string;
+        };
+        MfaEnrollConfirmResponse: {
+            accessToken: string;
+            expiresIn: number;
+            /** @description Ten single-use recovery codes; shown once, never again. */
+            recoveryCodes: string[];
+            refreshToken: string;
+        };
+        MfaEnrollStartDto: {
+            /** @description The current password; required when a signed-in session (no ticket) sets the code up. */
+            password?: string;
+            /** @description The ticket from the 401 MFA_ENROLL_REQUIRED answer; without it the signed-in session is used. */
+            ticket?: string;
+        };
+        MfaEnrollStartResponse: {
+            /** @description otpauth:// link (also shown as a QR code). */
+            otpauthUri: string;
+            /** @description Base32 secret for manual entry; shown once, never again. */
+            secret: string;
+        };
+        MfaStatusResponse: {
+            enabled: boolean;
+            /** @enum {string} */
+            mode: "off" | "optional" | "required";
+            recoveryCodesLeft: number;
+            required: boolean;
+        };
+        MfaVerifyDto: {
+            /**
+             * @description Six digits from the authenticator app.
+             * @example 123456
+             */
+            code?: string;
+            /**
+             * @description One of the recovery codes shown at set-up (each works once).
+             * @example ABCDE-FGHIJ
+             */
+            recoveryCode?: string;
+            /** @description The ticket from the 401 MFA_REQUIRED answer of the sign-in. */
+            ticket: string;
         };
         ModelCreditResponse: {
             /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
@@ -10158,7 +10649,7 @@ export interface components {
             z: number;
         };
         PlanLimitsDto: {
-            /** @description AI uses per period */
+            /** @description Vendor: listing-assistant uses per month */
             aiAllowance?: number;
             /** @description End user: AI proposals a user may start per UTC day (charged or not) */
             aiDailyAttempts?: number;
@@ -10168,45 +10659,65 @@ export interface components {
             captureEnabled?: boolean;
             chatDailyMessages?: number;
             chatEnabled?: boolean;
-            chatMonthlyCredits?: number;
             chatTiers?: ("fast" | "balanced" | "strong")[];
             designQuota?: Record<string, never> | null;
             /** @description Vendor: live listings; null = unlimited */
             listingQuota?: Record<string, never> | null;
             /** @description Vendor: Tier 1 model requests per month; null = unlimited */
             modelQuota?: Record<string, never> | null;
+            /** @description End user: AI modes the user may choose; must contain the default mode (auto) */
+            modes?: ("fast" | "auto" | "balanced" | "strong")[];
+            /** @description End user: the monthly credit pool */
+            monthlyCredits?: number;
+            /** @description End user: placements per room (design); null = unlimited */
             placementQuota?: Record<string, never> | null;
+            /** @description End user: placements across all designs; null = unlimited */
+            placementTotalQuota?: Record<string, never> | null;
             /** @description End user: rooms; null = unlimited */
             roomQuota?: Record<string, never> | null;
+            /** @description Vendor: scan credits granted per month */
+            scanCreditsMonthly?: number;
             /** @description Vendor: visual searches per month; null = unlimited */
             visualSearchQuota?: Record<string, never> | null;
         };
-        PlanResponse: {
-            aiAllowance: number;
-            aiEnabled: boolean;
+        PlanListResponse: {
+            addon: components["schemas"]["AddonResponse"];
+            /** @description Credits per job (room_design, product_suggestion, chat_message, realistic_image) and mode (fast, auto, balanced, strong) */
+            creditCosts: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
             /** @enum {string} */
-            audience: "VENDOR" | "END_USER";
+            defaultMode: "fast" | "auto" | "balanced" | "strong";
+            /** @description Modes each job can run with today */
+            jobModes: {
+                [key: string]: ("fast" | "auto" | "balanced" | "strong")[];
+            };
+            plans: components["schemas"]["PlanResponse"][];
+        };
+        PlanResponse: {
             captureEnabled: boolean;
-            chatDailyMessages: number;
-            chatEnabled: boolean;
-            chatMonthlyCredits: number;
-            chatTiers: ("fast" | "balanced" | "strong")[];
             code: string;
-            /** Format: date-time */
-            createdAt: string;
             currency: string;
-            designQuota: number | null;
-            id: string;
             isDefault: boolean;
-            listingQuota: number | null;
+            modes: ("fast" | "auto" | "balanced" | "strong")[];
+            /** @description Credits granted every month */
+            monthlyCredits: number;
             name: string;
             /** @enum {string} */
             period: "NONE" | "MONTHLY" | "ANNUAL";
+            /** @description Placements per room; null = unlimited */
             placementQuota: number | null;
+            /** @description Placements across all rooms; null = unlimited */
+            placementTotalQuota: number | null;
+            /** @description Fixed TL price of the period, VAT included */
             price: number;
+            /** @description USD price of the period in cents; null for the free plan */
+            priceUsdCents: number | null;
+            /** @description Rooms; null = unlimited */
             roomQuota: number | null;
             sortOrder: number;
-            variantsEnabled: boolean;
         };
         PreviewDto: {
             limits: components["schemas"]["PlanLimitsDto"];
@@ -10237,6 +10748,8 @@ export interface components {
             /** @description CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name). */
             curtain: components["schemas"]["CurtainSpecDto"] | null;
             depth: number;
+            /** @description S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about. */
+            displayOnly: boolean;
             familyAxis: components["schemas"]["FamilyAxis"] | null;
             /** @description Family of this product; also set for a withdrawn (inactive or taken down) placed sibling so a design can swap out of it. */
             familyId: string | null;
@@ -10248,6 +10761,8 @@ export interface components {
             id: string;
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
+            /** @description S7-02 (Işık-2): light profile and optional manufacturer IES; non-null only when fixtureType != NONE and a spec is set. */
+            lightSpec: components["schemas"]["ProductLightSpecResponse"] | null;
             /** @description ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off. */
             modular: components["schemas"]["ProductModularResponse"] | null;
             mountable: boolean;
@@ -10311,6 +10826,8 @@ export interface components {
             category: components["schemas"]["ProductCategoryResponse"];
             currency: string;
             depth: number;
+            /** @description S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about. */
+            displayOnly: boolean;
             /** @description Colour/material/size siblings; null without a family or with fewer than two visible members. */
             family: components["schemas"]["ProductCardFamilyResponse"] | null;
             has3d: boolean;
@@ -10349,7 +10866,7 @@ export interface components {
             /** @enum {string} */
             lineStatus: "ACTIVE" | "HIDDEN";
             /** @enum {string} */
-            moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL";
+            moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL" | "STORAGE" | "STORAGE_SLIDING" | "STORAGE_CORNER" | "STORAGE_FILLER" | "STORAGE_END_PANEL";
         };
         ProductCreditsResponse: {
             /** @description Empty for products without import provenance. */
@@ -10358,6 +10875,14 @@ export interface components {
             productSlug: string;
             /** @description CV2-16b1a: credited texture sources of a surface product (empty otherwise). */
             textures: components["schemas"]["TextureCreditResponse"][];
+        };
+        ProductCustomIesResponse: {
+            filename: string;
+            licenceTerms: string;
+            sha256: string;
+            sourceUrl: string;
+            uploadedAt: string;
+            url: string;
         };
         ProductDecisionDto: {
             /** @description Shown to the vendor. */
@@ -10418,6 +10943,8 @@ export interface components {
             curtain: components["schemas"]["CurtainSpecDto"] | null;
             depth: number;
             description: string;
+            /** @description S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about. */
+            displayOnly: boolean;
             externalUrl: string | null;
             /** @description Visible members of this product family (the requested one flagged selected), or null. */
             family: components["schemas"]["ProductFamilyDetailResponse"] | null;
@@ -10428,6 +10955,8 @@ export interface components {
             images: components["schemas"]["ProductDetailImageResponse"][];
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
+            /** @description S7-02 (Işık-2): light profile and optional manufacturer IES; non-null only when fixtureType != NONE and a spec is set. */
+            lightSpec: components["schemas"]["ProductLightSpecResponse"] | null;
             materials: string[];
             /** @description ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off. */
             modular: components["schemas"]["ProductModularResponse"] | null;
@@ -10499,6 +11028,19 @@ export interface components {
             height: number | null;
             url: string;
             width: number | null;
+        };
+        ProductLightSpecDto: {
+            cct?: number | null;
+            lightType?: string | null;
+            lumens?: number | null;
+            profileId?: string | null;
+        };
+        ProductLightSpecResponse: {
+            cct: number | null;
+            customIes: components["schemas"]["ProductCustomIesResponse"] | null;
+            lightType: string | null;
+            lumens: number | null;
+            profileId: string | null;
         };
         ProductModularResponse: {
             /** @description The system single name, shown as is in both locales. */
@@ -10640,8 +11182,21 @@ export interface components {
             used: number;
         };
         RefreshDto: {
+            /** @description M5: ECDSA-SHA256 signature (DER, base64) of "renoda-device-refresh-v1\n<refreshToken>" by the key this session is bound to (phone only). */
+            deviceSignature?: string;
             /** @description Refresh token; may also be sent as the httpOnly cookie. */
             refreshToken?: string;
+        };
+        RefundQuoteResponse: {
+            /** @enum {string} */
+            currency: "USD";
+            /** @enum {boolean} */
+            moneyMoves: false;
+            /** @description Price per credit in 1/10,000 USD */
+            perCreditE4: number;
+            /** @description US cents */
+            refundMinor: number;
+            unusedPlanCredits: number;
         };
         RegisterUserDto: {
             /** @example ayse@example.com */
@@ -11011,6 +11566,9 @@ export interface components {
             /** @description Rooms on a home level with no building level */
             unmapped: components["schemas"]["ScheduleAreaPairResponse"];
         };
+        SessionListResponse: {
+            sessions: components["schemas"]["SessionViewResponse"][];
+        };
         SessionPoseResponse: {
             /** @description The scan session that gave the pose (its UUID); the unplaced spaces of one home with the same key are one block */
             key: string;
@@ -11028,6 +11586,23 @@ export interface components {
             vendorId?: string;
             /** @enum {string} */
             vendorStatus?: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+        };
+        SessionViewResponse: {
+            /** @description Country code from Cloudflare, when known */
+            country?: string | null;
+            /** @description The session this request was made with */
+            current: boolean;
+            /** @description Coarse device label, e.g. "Chrome · macOS" */
+            device: string;
+            id: string;
+            /** Format: date-time */
+            lastActiveAt: string;
+            /** Format: date-time */
+            signedInAt?: string | null;
+            surface?: string | null;
+        };
+        SessionsClosedResponse: {
+            closed: number;
         };
         ShareCreatedResponse: {
             /** Format: date-time */
@@ -11051,6 +11626,35 @@ export interface components {
         };
         /** @enum {string} */
         SpaceKind: "ROOM" | "CORRIDOR" | "STAIR_HALL" | "OUTDOOR" | "OTHER";
+        StepUpDto: {
+            /**
+             * @description Six digits from the authenticator app (accounts with a sign-in code).
+             * @example 123456
+             */
+            code?: string;
+            /** @description The account password (accounts without a sign-in code). */
+            password?: string;
+        };
+        StepUpResponse: {
+            /**
+             * Format: date-time
+             * @description Until when risky actions of this session need no new check
+             */
+            freshUntil: string;
+            windowSeconds: number;
+        };
+        StepUpStatusResponse: {
+            /** Format: date-time */
+            freshUntil?: string | null;
+            /**
+             * @description What POST /auth/step-up asks of this account
+             * @enum {string}
+             */
+            method: "totp" | "password";
+            /** @enum {string} */
+            mode: "log" | "enforce";
+            windowSeconds: number;
+        };
         StockUpdateDto: {
             items: components["schemas"]["StockUpdateItemDto"][];
         };
@@ -11161,8 +11765,28 @@ export interface components {
             reasonCode: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
         SwitchPlanDto: {
-            /** @example user_premium_monthly */
+            /** @example user_plus_monthly */
             planCode: string;
+        };
+        SwitchPlanResponse: {
+            aiEnabled: boolean;
+            /** @description S7-03: max stored bakes per design */
+            bakeMaxPerDesign: number;
+            /** @description S7-03: max baked lightmap atlas resolution (px) */
+            bakeMaxResolution: number;
+            captureEnabled: boolean;
+            credits: components["schemas"]["CreditBalanceResponse"];
+            designs: components["schemas"]["QuotaLineResponse"];
+            /** @description AI modes the user may choose explicitly */
+            modes: ("fast" | "auto" | "balanced" | "strong")[];
+            placementsPerDesign: components["schemas"]["QuotaLineResponse"];
+            /** @description Placements across all designs (limit only for now; used is 0 until counted) */
+            placementsTotal: components["schemas"]["QuotaLineResponse"];
+            plan: components["schemas"]["EntitlementPlanResponse"];
+            /** @description Refund quote for the plan left (display only); null for a free plan */
+            refundQuote: components["schemas"]["RefundQuoteResponse"] | null;
+            rooms: components["schemas"]["QuotaLineResponse"];
+            variantsEnabled: boolean;
         };
         SwitchVendorPlanDto: {
             /** @example vendor_pro_monthly */
@@ -11684,6 +12308,8 @@ export interface components {
             isBundle: boolean;
             /** @enum {string} */
             kind?: "OBJECT" | "SURFACE";
+            /** @description S7-02 (Işık-2): photometric profile settings of a lighting OBJECT product; null clears non-IES fields. */
+            lightSpec?: components["schemas"]["ProductLightSpecDto"] | null;
             /**
              * @example [
              *       "kadife",
@@ -11980,15 +12606,19 @@ export interface components {
             units: components["schemas"]["UnitPlacementItemDto"][];
         };
         UserEntitlementsResponse: {
-            aiAllowanceRemaining: number;
-            /** @description AI proposals the user may start per UTC day */
-            aiDailyAttempts: number;
             aiEnabled: boolean;
-            /** @description Ceiling on the user's UTC-month AI spend, US cents */
-            aiMonthlyCostCapCents: number;
+            /** @description S7-03: max stored bakes per design */
+            bakeMaxPerDesign: number;
+            /** @description S7-03: max baked lightmap atlas resolution (px) */
+            bakeMaxResolution: number;
             captureEnabled: boolean;
+            credits: components["schemas"]["CreditBalanceResponse"];
             designs: components["schemas"]["QuotaLineResponse"];
+            /** @description AI modes the user may choose explicitly */
+            modes: ("fast" | "auto" | "balanced" | "strong")[];
             placementsPerDesign: components["schemas"]["QuotaLineResponse"];
+            /** @description Placements across all designs (limit only for now; used is 0 until counted) */
+            placementsTotal: components["schemas"]["QuotaLineResponse"];
             plan: components["schemas"]["EntitlementPlanResponse"];
             rooms: components["schemas"]["QuotaLineResponse"];
             variantsEnabled: boolean;
@@ -12059,6 +12689,9 @@ export interface components {
         VendorMeEntitlementsResponse: {
             activeListings: components["schemas"]["VendorListingQuotaResponse"];
             plan: components["schemas"]["VendorMePlanResponse"];
+            /** @description S4-01: the panel shows no plan name or price (the panel demo store) */
+            planHidden: boolean;
+            scanCredits: components["schemas"]["VendorScanCreditsSummaryResponse"] | null;
         };
         VendorMeLocationResponse: {
             address: string;
@@ -12100,6 +12733,10 @@ export interface components {
             slug: string;
             websiteUrl: string | null;
         };
+        VendorScanCreditsSummaryResponse: {
+            balance: number;
+            monthly: number;
+        };
         VerifyEmailDto: {
             token: string;
         };
@@ -12135,6 +12772,57 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    AdminAccountSessionsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionListResponse"];
+                };
+            };
+        };
+    };
+    AdminAccountSessionsController_closeAll_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionsClosedResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     AdminTeamController_list_v1: {
         parameters: {
             query?: never;
@@ -12182,7 +12870,29 @@ export interface operations {
             };
         };
         responses: {
-            201: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AdminTeamController_clearInviteUndeliverable_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12228,6 +12938,25 @@ export interface operations {
             };
         };
     };
+    AdminTeamController_clearMemberUndeliverable_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminTeamController_disable_v1: {
         parameters: {
             query?: never;
@@ -12243,11 +12972,14 @@ export interface operations {
             };
         };
         responses: {
-            201: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -12266,11 +12998,36 @@ export interface operations {
             };
         };
         responses: {
-            201: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AdminTeamController_resetMfa_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -12289,11 +13046,14 @@ export interface operations {
             };
         };
         responses: {
-            200: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -12308,11 +13068,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            200: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -14256,11 +15019,14 @@ export interface operations {
             };
         };
         responses: {
-            200: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -14564,6 +15330,57 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminProductsController_uploadLightIes_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    licenceTerms: string;
+                    sourceUrl: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductLightSpecResponse"];
+                };
+            };
+        };
+    };
+    AdminProductsController_deleteLightIes_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductLightSpecResponse"] | null;
+                };
             };
         };
     };
@@ -15118,11 +15935,14 @@ export interface operations {
             };
         };
         responses: {
-            200: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -15224,6 +16044,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminUsersController_assignPlan_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignPlanDto"];
+            };
+        };
+        responses: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -15562,6 +16408,15 @@ export interface operations {
                     "application/json": components["schemas"]["BindOwnerResponse"];
                 };
             };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description VENDOR_NOT_IMPORTED, VENDOR_ALREADY_BOUND or EMAIL_TAKEN */
             409: {
                 headers: {
@@ -15655,6 +16510,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminVendorsController_assignPlan_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignPlanDto"];
+            };
+        };
+        responses: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -15862,6 +16743,37 @@ export interface operations {
             };
         };
     };
+    DeviceController_bind_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindDeviceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BindDeviceResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     AuthController_forgotPassword_v1: {
         parameters: {
             query?: never;
@@ -15940,6 +16852,126 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AuthController_mfaStatus_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaStatusResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AuthController_mfaEnrollConfirm_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaEnrollConfirmDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaEnrollConfirmResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AuthController_mfaEnrollStart_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaEnrollStartDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaEnrollStartResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AuthController_mfaVerify_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaVerifyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPairResponse"];
+                };
             };
             default: {
                 headers: {
@@ -16119,6 +17151,147 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SessionsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionListResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SessionsController_closeOthers_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionsClosedResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SessionsController_close_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionsClosedResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    StepUpController_status_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepUpStatusResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    StepUpController_verify_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepUpResponse"];
                 };
             };
             default: {
@@ -17343,7 +18516,7 @@ export interface operations {
                     "application/json": components["schemas"]["InviteAcceptedResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1 | item-params-v1 | item-host-v1 | curtain-layers-v1 | skirting-v1 | material-color-v1 | design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 | design-zones-future): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED, CURTAIN_LAYERS_ENABLED, SKIRTING_ENABLED, MATERIAL_COLOR_ENABLED, DESIGN_ZONES_ENABLED, DESIGN_WALLS_ENABLED, DESIGN_OPENINGS_ENABLED, DESIGN_WALL_OPENINGS_ENABLED) is off in this environment */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 | custom-furniture-v3 | modular-v1 | item-params-v1 | item-host-v1 | curtain-layers-v1 | skirting-v1 | material-color-v1 | design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 | storage-shelf-v1 | wall-treatments-v1 | design-zones-future): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, CUSTOM_STORAGE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED, CURTAIN_LAYERS_ENABLED, SKIRTING_ENABLED, MATERIAL_COLOR_ENABLED, DESIGN_ZONES_ENABLED, DESIGN_WALLS_ENABLED, DESIGN_OPENINGS_ENABLED, DESIGN_WALL_OPENINGS_ENABLED, WALL_TREATMENTS_ENABLED) is off in this environment. Saved cameras (saved-cameras-v1) never refuse a copy: the copy is made without them. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -17539,7 +18712,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings | designed wall openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED | DESIGN_WALL_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL, and for a designed wall opening WALL_OPENING_OVERLAPS_OPENING (details.otherId), WALL_OPENING_OVER_SOLID (details.otherZoneId)) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; custom-furniture-v3 for a new or changed storage module (a storage template item or an interior) while CUSTOM_STORAGE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings | designed wall openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED | DESIGN_WALL_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; wall-treatments-v1 for a new or changed wall panel or niches (WALL_ZONE panel / recesses) or a new built-in LED switch value while WALL_TREATMENTS_ENABLED is off (removal-only edits are accepted), with details.flag; saved-cameras-v1 for a new saved camera id or a changed saved camera entry while SAVED_CAMERAS_ENABLED is off (unchanged stored cameras, deletion and reorder are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL, and for a designed wall opening WALL_OPENING_OVERLAPS_OPENING (details.otherId), WALL_OPENING_OVER_SOLID (details.otherZoneId), and for a wall treatment niche RECESS_OUTSIDE_ZONE, RECESS_OVERLAP, RECESS_TOO_DEEP, RECESS_OVER_OPENING, RECESS_NEEDS_LINING (details.recessId)) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -17686,6 +18859,64 @@ export interface operations {
             };
         };
     };
+    DesignBakesController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DesignBakesController_upload_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DesignBakesController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                bakeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     DesignsController_check_v1: {
         parameters: {
             query?: never;
@@ -17739,7 +18970,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings | designed wall openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED | DESIGN_WALL_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL, and for a designed wall opening WALL_OPENING_OVERLAPS_OPENING (details.otherId), WALL_OPENING_OVER_SOLID (details.otherZoneId)) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; custom-furniture-v3 for a new or changed storage module (a storage template item or an interior) while CUSTOM_STORAGE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings | designed wall openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED | DESIGN_WALL_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; wall-treatments-v1 for a new or changed wall panel or niches (WALL_ZONE panel / recesses) or a new built-in LED switch value while WALL_TREATMENTS_ENABLED is off (removal-only edits are accepted), with details.flag; saved-cameras-v1 for a new saved camera id or a changed saved camera entry while SAVED_CAMERAS_ENABLED is off (unchanged stored cameras, deletion and reorder are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL, and for a designed wall opening WALL_OPENING_OVERLAPS_OPENING (details.otherId), WALL_OPENING_OVER_SOLID (details.otherZoneId), and for a wall treatment niche RECESS_OUTSIDE_ZONE, RECESS_OVERLAP, RECESS_TOO_DEEP, RECESS_OVER_OPENING, RECESS_NEEDS_LINING (details.recessId)) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -19506,6 +20737,25 @@ export interface operations {
             };
         };
     };
+    LightProfilesController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LightProfilesCatalogueResponse"];
+                };
+            };
+        };
+    };
     VendorsPublicController_locations_v1: {
         parameters: {
             query?: {
@@ -19676,7 +20926,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PlanResponse"][];
+                    "application/json": components["schemas"]["PlanListResponse"];
                 };
             };
             default: {
@@ -20803,7 +22053,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserEntitlementsResponse"];
+                    "application/json": components["schemas"]["SwitchPlanResponse"];
                 };
             };
             default: {
@@ -21669,11 +22919,14 @@ export interface operations {
             };
         };
         responses: {
-            201: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -21995,6 +23248,57 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VendorLightIesController_uploadIes_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    licenceTerms: string;
+                    sourceUrl: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductLightSpecResponse"];
+                };
+            };
+        };
+    };
+    VendorLightIesController_deleteIes_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductLightSpecResponse"] | null;
+                };
             };
         };
     };
@@ -22560,11 +23864,14 @@ export interface operations {
             };
         };
         responses: {
-            201: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -22617,11 +23924,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            204: {
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };

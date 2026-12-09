@@ -33,10 +33,14 @@
  *     other seeding migrations would otherwise leave fresh and upgraded databases with different rules. It also proves that the
  *     alignment migration 20261029100000_capture_rules_align_v2 moves only rows that still hold the exact M8-20 values.
  *
+ *     CV3-09f: the second reserved leaf `dolap-modulu` and the line-kind aware template category rule (s3StorageLeaf).
+ *
  *     CV2-24 4c: the drape/fold columns and CHECKs of 20261114120000 (s3AssetDrape).
  *  S7 P3-0 homes backfill: migrations before 20261111090000_homes, then rooms/designs/a template/an orphan, then the homes
  *     migration; checks the one-room homes (ids reuse rooms.id), design home_id, skipped template/orphan and the user
  *     cascade. S7b: an unlinkable design (owned template room) must make the DO $$ assertion abort the whole migration.
+ *  S9 P7 vendor application plan: migrations before 20261201180000, a bootstrapped plan set and four vendors on vendor_free,
+ *     then head; the vendors keep their plan and active listings, the VENDOR default moves to the hidden zero-listing plan.
  *  S8 P3-2a home capture: migrations before 20261111090100_home_capture, then a home with two spaces and a USER-era
  *     connection, then the migration; old rows become source USER, capture_managed false, capture_key NULL, anchors 0;
  *     the plain unique index allows many NULL keys, refuses a duplicate key and a non-UUID key; `migrate status` clean.
@@ -269,7 +273,9 @@ async function s2(base) {
     // CV2-22 M2/M3 (W0b), base + delta: when the base does not carry them yet, +28 categories, +20 rules, +2 roots, +4 children under dekorasyon.
     const baseHasCv222 = existsSync(join(baseMigrations, '20261110120100_catalog_cv222_tree'));
     const headCounts = await catalogueCounts(after);
-    const delta = baseHasCv222 ? [0, 0, 0, 0] : [28, 20, 2, 4];
+    const baseHasStorageLeaf = existsSync(join(baseMigrations, '20261204120100_cv3_storage_module_leaf'));
+    // CV3-09f: the `dolap-modulu` leaf and its placement rule: +1 category and +1 rule when the base does not carry the migration.
+    const delta = (baseHasCv222 ? [0, 0, 0, 0] : [28, 20, 2, 4]).map((n, i) => n + (baseHasStorageLeaf || i > 1 ? 0 : 1));
     const gotDelta = [headCounts.categories - baseCounts.categories, headCounts.rules - baseCounts.rules, headCounts.roots - baseCounts.roots, headCounts.dekorasyonChildren - baseCounts.dekorasyonChildren];
     if (JSON.stringify(gotDelta) !== JSON.stringify(delta)) throw new Error(`categories / rules / roots / dekorasyon children changed by ${gotDelta.join('/')} across the base -> head deploy, expected ${delta.join('/')}`);
     await assertCv222Shape(after, 'S2');
@@ -518,10 +524,25 @@ async function s3(name) {
     }
     count += await s3CurtainSpecs(client, refused, accepted);
     count += await s3ConfigTemplates(client, refused, accepted);
+    count += await s3StorageLeaf(client, refused, accepted);
     count += await s3ModularSystems(client, refused, accepted);
     count += await s3AssetDrape(client);
+    count += await s3StorageModuleTypes(client);
   } finally { await client.end(); }
   record('S3 row-level contract', 'ok', `${count} cases`);
+}
+
+/**
+ * CV3-09a: the five storage values of "ConfigModuleType" (20261204120000_cv3_storage_module_types) exist after the head migration, in
+ * the order of the Prisma enum and the scene-schema list (kitchen types first), and the values are castable.
+ */
+async function s3StorageModuleTypes(client) {
+  const labels = (await client.query("SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'ConfigModuleType' ORDER BY e.enumsortorder")).rows.map((r) => r.enumlabel);
+  const storage = ['STORAGE', 'STORAGE_SLIDING', 'STORAGE_CORNER', 'STORAGE_FILLER', 'STORAGE_END_PANEL'];
+  if (JSON.stringify(labels.slice(-5)) !== JSON.stringify(storage) || labels.length !== 16)
+    throw new Error(`s3StorageModuleTypes: ConfigModuleType is ${labels.join(',')}`);
+  for (const value of storage) await client.query(`SELECT '${value}'::"ConfigModuleType"`);
+  return storage.length + 1;
 }
 
 /**
@@ -722,6 +743,56 @@ async function s3ConfigTemplates(client, refused, accepted) {
       "UPDATE product_config_templates SET seed_key = NULL WHERE product_id = 'chain-tpl'",
     ]);
   }
+  return count;
+}
+
+/**
+ * CV3-09f (20261204120100_cv3_storage_module_leaf, §16 R4): the second reserved leaf `dolap-modulu` under `depolama` (HIDDEN, childless, with
+ * its placement rule) and the two functions now keyed on both leaves. A template's category is the leaf of its line's kind (both
+ * directions refused), each leaf holds template products only, and the guard fixes the identity of both leaves.
+ */
+async function s3StorageLeaf(client, refused, accepted) {
+  if (!(await client.query("SELECT 1 FROM categories WHERE slug = 'dolap-modulu'")).rowCount) throw new Error('s3StorageLeaf: dolap-modulu is missing after the head migration');
+  const shape = (await client.query("SELECT c.status::text AS status, p.slug AS parent, (SELECT count(*) FROM categories k WHERE k.parent_id = c.id) AS kids, (SELECT count(*) FROM category_placement_rules r WHERE r.category_id = c.id AND r.default_anchor = 'FLOOR' AND r.carries_items AND r.accepts_recessed AND cardinality(r.allowed_anchors) = 0) AS rules FROM categories c JOIN categories p ON p.id = c.parent_id WHERE c.slug = 'dolap-modulu'")).rows[0];
+  if (!shape || shape.status !== 'HIDDEN' || shape.parent !== 'depolama' || Number(shape.kids) !== 0 || Number(shape.rules) !== 1)
+    throw new Error(`s3StorageLeaf: the dolap-modulu leaf has the wrong shape ${JSON.stringify(shape)}`);
+  let count = 1;
+  const kitchenLeaf = "(SELECT id FROM categories WHERE slug = 'mutfak-modulu')";
+  const storageLeaf = "(SELECT id FROM categories WHERE slug = 'dolap-modulu')";
+  const payload = '{"params": {"width": {"min": 0.4, "max": 1.2}, "height": {"min": 2, "max": 2.8}, "depth": {"min": 0.5, "max": 0.65}}, "options": {}, "finishKinds": []}';
+  const line = "INSERT INTO config_lines (id, slug, owner_vendor_id, owner_kind, name, kind, carcass_defaults, options, updated_at) VALUES ('chain-line-s', 'chain-line-s', 'chain-platform', 'PLATFORM', 'S', 'STORAGE', '{}', '{}', now())";
+  const product = (id, category, vendor = 'chain-platform', price = 0) =>
+    `INSERT INTO products (id, vendor_id, category_id, name, slug, price, width, depth, height, kind, updated_at) VALUES ('${id}', '${vendor}', ${category}, '${id}', '${id}', ${price}, 0.6, 0.58, 2.2, 'OBJECT', now())`;
+  const rev = (id) => `INSERT INTO product_config_template_revs (product_id, rev, payload_version, payload, created_by_id) VALUES ('${id}', 1, 1, '${payload}'::jsonb, 'chain-user-u')`;
+  const tpl = (id, lineId, type) => `INSERT INTO product_config_templates (product_id, line_id, module_type, current_rev, updated_at) VALUES ('${id}', '${lineId}', '${type}', 1, now())`;
+  const r = async (...args) => { await refused(...args); count++; };
+  const a = async (...args) => { await accepted(...args); count++; };
+  await a('a STORAGE line', [line]);
+  await a('a storage template in dolap-modulu', [product('chain-st-1', storageLeaf), rev('chain-st-1'), tpl('chain-st-1', 'chain-line-s', 'STORAGE')]);
+  await a('a storage filler template in dolap-modulu', [product('chain-st-2', storageLeaf), rev('chain-st-2'), tpl('chain-st-2', 'chain-line-s', 'STORAGE_FILLER')]);
+  await r('a storage template in mutfak-modulu', [product('chain-st-x', kitchenLeaf), rev('chain-st-x'), tpl('chain-st-x', 'chain-line-s', 'STORAGE')], 'config_template_category');
+  await r('a kitchen template in dolap-modulu', [product('chain-st-y', storageLeaf), rev('chain-st-y'), tpl('chain-st-y', 'chain-line', 'BASE')], 'config_template_category');
+  await r('a storage template in an ordinary category', [product('chain-st-z', "'chain-cat'"), rev('chain-st-z'), tpl('chain-st-z', 'chain-line-s', 'STORAGE')], 'config_template_category');
+  await r('a storage template product of another vendor', [product('chain-st-v', storageLeaf, 'chain-vendor'), rev('chain-st-v'), tpl('chain-st-v', 'chain-line-s', 'STORAGE')], 'config_template_vendor_match');
+  await r('a storage template product with a price', ["UPDATE products SET price = 5 WHERE id = 'chain-st-1'"], 'config_template_product_shape');
+  await r('a storage template product leaves its leaf', ["UPDATE products SET category_id = 'chain-cat' WHERE id = 'chain-st-1'"], 'config_template_category');
+  await r('a storage template product moved to the kitchen leaf', [`UPDATE products SET category_id = ${kitchenLeaf} WHERE id = 'chain-st-1'`], 'config_template_category');
+  await r('an ordinary product in dolap-modulu', [product('chain-st-o', storageLeaf, 'chain-vendor', 10)], 'config_module_category_exclusive');
+  await r('an ordinary product moved into dolap-modulu', [`UPDATE products SET category_id = ${storageLeaf} WHERE id = 'chain-obj'`], 'config_module_category_exclusive');
+  await r('an ordinary product still refused in mutfak-modulu', [product('chain-st-k', kitchenLeaf, 'chain-vendor', 10)], 'config_module_category_exclusive');
+  const guard = 'config_module_category_reserved';
+  await r('storage leaf slug rename', ["UPDATE categories SET slug = 'dolap-modulu-x' WHERE slug = 'dolap-modulu'"], guard);
+  await r('storage leaf moved', ["UPDATE categories SET parent_id = 'chain-cat' WHERE slug = 'dolap-modulu'"], guard);
+  await r('storage leaf shown', ["UPDATE categories SET status = 'ACTIVE' WHERE slug = 'dolap-modulu'"], guard);
+  await r('storage leaf deleted', ["DELETE FROM categories WHERE slug = 'dolap-modulu'"], guard);
+  await r('a child under the storage leaf', [`INSERT INTO categories (id, parent_id, name, slug, depth) VALUES ('chain-st-child', ${storageLeaf}, 'X', 'chain-st-child', 2)`], guard);
+  await r('a category moved under the storage leaf', [`UPDATE categories SET parent_id = ${storageLeaf} WHERE id = 'chain-cat'`], guard);
+  await r('another category takes the storage slug', ["UPDATE categories SET slug = 'dolap-modulu' WHERE id = 'chain-cat'"], guard);
+  await r('a new category inserted with the storage slug', ["INSERT INTO categories (id, name, slug, depth) VALUES ('chain-st-dup', 'X', 'dolap-modulu', 0)"], guard);
+  await r('storage leaf rule changed', [`UPDATE category_placement_rules SET allowed_anchors = ARRAY['FLOOR','WALL']::"AnchorType"[] WHERE category_id = ${storageLeaf}`], guard);
+  await r('storage leaf rule deleted', [`DELETE FROM category_placement_rules WHERE category_id = ${storageLeaf}`], guard);
+  await r('the kitchen leaf is still fixed', ["UPDATE categories SET status = 'ACTIVE' WHERE slug = 'mutfak-modulu'"], guard);
+  await a('storage templates go with their products', ["DELETE FROM products WHERE id IN ('chain-st-1', 'chain-st-2')", "DELETE FROM config_lines WHERE id = 'chain-line-s'"]);
   return count;
 }
 
@@ -1051,6 +1122,70 @@ async function s8() {
   } finally { await after.end(); }
 }
 
+// ───────────────────────────────────────── S9
+// P7 (founder decision D3, docs/architecture/subdomains-partner-admin.md): 20261201180000_vendor_application_plan on a
+// database the bootstrap has filled. The live vendors (the imported open catalogue, Renoda Studio, Erkanlar) and a vendor
+// that applied before P7 keep their plan and their listings; only the default flag moves, to the new hidden
+// zero-listing plan, so registration finds exactly one VENDOR default. A fresh database gets no plan row from it.
+const VENDOR_APPLICATION_MIGRATION = '20261201180000_vendor_application_plan';
+async function s9() {
+  if (!directoriesOf(headMigrations).includes(VENDOR_APPLICATION_MIGRATION)) { record('S9 vendor application plan', 'skip', 'no P7 migration'); return; }
+  const pre = migrationsBefore(VENDOR_APPLICATION_MIGRATION);
+  const name = await createScratch();
+  deploy(name, pre);
+  const client = await connect(name);
+  const vendors = [
+    ['chain-pv-open', 'Renoda Açık Katalog', 'APPROVED'],
+    ['chain-pv-studio', 'Renoda Studio', 'APPROVED'],
+    ['chain-pv-erkanlar', 'Erkanlar', 'APPROVED'],
+    ['chain-pv-early', 'Early applicant', 'PENDING'],
+  ];
+  let before;
+  try {
+    // The plan rows as the bootstrap wrote them before P7 (vendor_free is the VENDOR default).
+    for (const sql of [
+      `INSERT INTO plan_definitions (id, audience, code, name, is_default, room_quota) VALUES ('chain-p-uf', 'END_USER', 'user_free', 'Ücretsiz', true, 3)`,
+      `INSERT INTO plan_definitions (id, audience, code, name, is_default, listing_quota, model_quota, ai_enabled, ai_allowance, visual_search_quota) VALUES ('chain-p-vf', 'VENDOR', 'vendor_free', 'Satıcı Başlangıç', true, 10, 1, true, 10, 100)`,
+      `INSERT INTO plan_definitions (id, audience, code, name, period, price, is_default, listing_quota, sort_order) VALUES ('chain-p-vp', 'VENDOR', 'vendor_pro_monthly', 'Satıcı Pro (Aylık)', 'MONTHLY', 999, false, 200, 1)`,
+      `INSERT INTO categories (id, name, slug) VALUES ('chain-p-cat', 'Chain P7 leaf', 'chain-p7-leaf')`,
+    ]) await client.query(sql);
+    for (const [id, company, status] of vendors) {
+      await client.query(USER_SQL(`${id}-u`));
+      await client.query(`INSERT INTO vendor_profiles (id, user_id, company_name, slug, tax_id, plan_id, status, updated_at) VALUES ('${id}', '${id}-u', '${company}', '${id}', '0000000000', 'chain-p-vf', '${status}', now())`);
+      if (status === 'APPROVED')
+        await client.query(`INSERT INTO products (id, vendor_id, category_id, name, slug, price, width, depth, height, status, updated_at) VALUES ('${id}-p', '${id}', 'chain-p-cat', '${company} ürün', '${id}-p', 100, 1, 1, 1, 'ACTIVE', now())`);
+    }
+    before = (await client.query(`SELECT v.id, v.plan_id, v.status::text AS status, (SELECT count(*)::int FROM products p WHERE p.vendor_id = v.id AND p.status = 'ACTIVE') AS active FROM vendor_profiles v WHERE v.id LIKE 'chain-pv-%' ORDER BY v.id`)).rows;
+  } finally { await client.end(); }
+  deploy(name, headMigrations);
+  assertStatusClean(name, headMigrations);
+  const after = await connect(name);
+  try {
+    const q = async (sql) => (await after.query(sql)).rows;
+    const now = await q(`SELECT v.id, v.plan_id, v.status::text AS status, (SELECT count(*)::int FROM products p WHERE p.vendor_id = v.id AND p.status = 'ACTIVE') AS active FROM vendor_profiles v WHERE v.id LIKE 'chain-pv-%' ORDER BY v.id`);
+    if (JSON.stringify(now) !== JSON.stringify(before)) throw new Error(`existing vendors changed: ${JSON.stringify(before)} -> ${JSON.stringify(now)}`);
+    if (now.length !== 4 || now.some((v) => v.plan_id !== 'chain-p-vf')) throw new Error(`existing vendors left vendor_free: ${JSON.stringify(now)}`);
+    const plans = Object.fromEntries((await q(`SELECT code, audience::text AS audience, is_default, is_public, listing_quota, model_quota, visual_search_quota, ai_enabled, ai_allowance, price::text AS price FROM plan_definitions`)).map((p) => [p.code, p]));
+    const app = plans.vendor_application;
+    if (!app || app.audience !== 'VENDOR' || app.is_default !== true || app.is_public !== false || app.listing_quota !== 0 || app.model_quota !== 0 || app.visual_search_quota !== 0 || app.ai_enabled !== false || app.ai_allowance !== 0 || Number(app.price) !== 0)
+      throw new Error(`vendor_application ${JSON.stringify(app)}`);
+    if (plans.vendor_free.is_default !== false || plans.vendor_free.is_public !== false || plans.vendor_free.listing_quota !== 10) throw new Error(`vendor_free ${JSON.stringify(plans.vendor_free)}`);
+    if (plans.vendor_pro_monthly.is_public !== true || plans.vendor_pro_monthly.is_default !== false) throw new Error(`vendor_pro_monthly ${JSON.stringify(plans.vendor_pro_monthly)}`);
+    if (plans.user_free.is_default !== true || plans.user_free.is_public !== true) throw new Error(`user_free ${JSON.stringify(plans.user_free)}`);
+    const defaults = (await q(`SELECT audience::text AS audience, string_agg(code, ',') AS codes FROM plan_definitions WHERE is_default GROUP BY audience ORDER BY 1`)).map((r) => `${r.audience}:${r.codes}`).join(' ');
+    if (defaults !== 'END_USER:user_free VENDOR:vendor_application') throw new Error(`defaults ${defaults}`);
+  } finally { await after.end(); }
+  // A fresh database: the migration adds the column only; the bootstrap creates the plans.
+  const fresh = await createScratch();
+  deploy(fresh, headMigrations);
+  const f = await connect(fresh);
+  try {
+    const n = (await f.query('SELECT count(*)::int AS n FROM plan_definitions')).rows[0].n;
+    if (n !== 0) throw new Error(`a fresh database has ${n} plan rows after migrate deploy`);
+  } finally { await f.end(); }
+  record('S9 vendor application plan', 'ok', '4 existing vendors keep vendor_free and their active listings; one VENDOR default (vendor_application, hidden, 0 listings); vendor_free hidden; fresh DB has no plan rows');
+}
+
 (async () => {
   const base = resolveBase();
   let failed = false;
@@ -1071,6 +1206,7 @@ async function s8() {
   await run('S4 drift (migrations vs schema.prisma)', s4);
   await run('S7 homes backfill', s7);
   await run('S8 home capture columns', s8);
+  await run('S9 vendor application plan', s9);
   if (base) await run('S5 base migrations immutable', () => s5(base));
   else record('S5 base migrations immutable', 'skip', 'no base ref (set CHAIN_BASE_REF)');
   for (const name of created.reverse()) await dropScratch(name).catch((error) => console.error(`could not drop ${name}: ${error.message}`));

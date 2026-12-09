@@ -24,6 +24,8 @@
  *   all landed, so a client never sees a half-built feature. Flip `HOME_DESIGN_CAPABILITY_PUBLISHED` then (and update capabilities.spec.ts).
  * - `home-design-apply@1` (P3-7 S6): `POST /home-designs/:id/apply` (bulk finish on several rooms, all or nothing, with an inverse). Published with the web confirmation
  *   dialog and undo (`HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED`).
+ * - `auth-mfa@1` (M2a, docs/architecture/mobile-admin-vendor-access.md): this API understands the second sign-in step (401 MFA_REQUIRED with a ticket,
+ *   `POST /auth/mfa/verify`, enrollment under `/auth/mfa/enroll/*`). Whether a code is asked depends on MFA_ADMIN / MFA_VENDOR, not on this key.
  */
 export const HOME_DESIGN_CAPABILITY_PUBLISHED = true; // 2026-11-16: S1-S4 landed (API, web, phone), reviewed, Playwright green
 
@@ -37,10 +39,14 @@ export const AREA_OUTLINE_CAPABILITY_PUBLISHED = false;
 
 export const BUILDING_EXTERIOR_CAPABILITY_PUBLISHED = true; // 2026-11-16: the web slice S5 landed (skin, surroundings, "Dış görünüm" card behind ?exterior=1)
 
+/** M2a: the second sign-in step exists on this API (the phone gates its own step on it, M2c). */
+export const AUTH_MFA_CAPABILITY = 'auth-mfa@1';
+
 export const CATALOG_CAPABILITIES: readonly string[] = [
   'family-read@1', 'family-collapse@1', 'structure-drop@1', 'room-zones@1', 'home-merge@1', 'capture-blocks@1', 'home-contents@1', 'building-massing@1', 'home-exterior@1',
   ...(HOME_DESIGN_CAPABILITY_PUBLISHED ? ['home-design@1'] : []),
   ...(HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED ? [HOME_DESIGN_APPLY_CAPABILITY] : []),
   ...(BUILDING_EXTERIOR_CAPABILITY_PUBLISHED ? ['building-exterior@1'] : []),
   ...(AREA_OUTLINE_CAPABILITY_PUBLISHED ? [AREA_OUTLINE_CAPABILITY] : []),
+  AUTH_MFA_CAPABILITY,
 ];

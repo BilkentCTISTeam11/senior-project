@@ -4,11 +4,13 @@ import { InteractionType, Prisma, type AnchorType, type FamilyAxis, type Curtain
 import { AppConfigService } from '../config/app-config.service';
 import { paramSpecOf } from './param-spec';
 import { curtainSpecOf } from './curtain-spec';
+import { lightSpecOfProduct } from './light-spec';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
 import { publicContactPrefs } from './contact-prefs';
 import { allowsAnchorSql, mountableSql, PLACEMENT_CATEGORY_SELECT, publicPlacement } from './placement';
 import { cardPriceUnit, IMPORT_VENDOR_SELECT, isPriceIndicative } from './price-indicative';
+import { DISPLAY_ONLY_PRODUCT_SELECT, isDisplayOnly, type DisplayOnlyInput } from './display-only';
 import {
   type ProductCardFamily,
   collapsedCountSql,
@@ -21,6 +23,7 @@ import {
 } from './product-families.query';
 import { type ProductModularSeries, seriesForSystems } from './modular-series';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
+import { demoVendorsBlocked, isHiddenDemoVendorSlug } from '../common/demo-vendors';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { drapeFieldsOf, type AssetDrapeColumns } from './drape';
 import { assembleRecess, currentValidatedAssetOf, CEILING_RECESS_INPUT, CEILING_RECESS_SQL, hasCeilingRecess, NOT_CEILING_RECESS_INPUT } from './recess';
@@ -38,6 +41,8 @@ export interface ProductCard {
   currency: string;
   /** CV2-16b1a: the price is an importer's estimate ("Tahmini"): the vendor is importer-bound. */
   priceIndicative: boolean;
+  /** S5: shown, never sold, quoted or inquired about (catalog/display-only.ts). */
+  displayOnly: boolean;
   /** CV2-16b1a: a SURFACE's unit (per m² or per litre); null for an object. */
   priceUnit: SurfacePriceUnit | null;
   width: number;
@@ -244,6 +249,7 @@ export class ProductsService {
         where: { id: { in: ids }, ...PUBLIC_PRODUCT_INPUT, ...(this.config.get('RECESS_ENABLED') ? {} : NOT_CEILING_RECESS_INPUT) },
         include: {
           vendor: { select: { id: true, slug: true, companyName: true, ...IMPORT_VENDOR_SELECT } },
+          ...DISPLAY_ONLY_PRODUCT_SELECT,
           surface: { select: { priceUnit: true } },
           category: { select: { ...PLACEMENT_CATEGORY_SELECT, id: true, name: true } },
           images: { orderBy: { sortOrder: 'asc' }, select: { url: true, width: true, height: true } },
@@ -272,6 +278,7 @@ export class ProductsService {
         price: Number(p.price),
         currency: p.currency,
         priceIndicative: isPriceIndicative(p.vendor),
+        displayOnly: isDisplayOnly(p),
         priceUnit: cardPriceUnit(p.kind, p.surface),
         width: p.width,
         depth: p.depth,
@@ -328,7 +335,7 @@ export class ProductsService {
   ): Promise<{ id: string; materials: string[]; colours: string[]; styleTags: string[]; opening?: ProductOpeningSpec | null; curtain?: { curtainType: CurtainType } | null }[]> {
     if (ids.length === 0) return [];
     return this.prisma.product.findMany({
-      where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
+      where: { id: { in: ids }, ...PUBLIC_PRODUCT_INPUT },
       // AI-37: the chat also reads a door/window/curtain spec (one join each, only when asked for).
       select: { id: true, materials: true, colours: true, styleTags: true, ...(options.specs ? { opening: true, curtain: true } : {}) },
     });
@@ -341,6 +348,7 @@ export class ProductsService {
     surface: ProductSurfaceSpec | null;
     opening: ProductOpeningSpec | null;
     curtain: { curtainType: CurtainType } | null;
+    lightSpec?: import('../generated/prisma/client').ProductLightSpec | null;
     paramSpec: ProductParamSpec | null;
     id: string;
     slug: string;
@@ -355,6 +363,7 @@ export class ProductsService {
     status: string;
     deletedAt: Date | null;
     takenDownAt: Date | null;
+    isTestListing: boolean;
     isBundle: boolean;
     categoryId: string;
     category: {
@@ -369,7 +378,9 @@ export class ProductsService {
       } | null;
     };
     images: { url: string }[];
-    vendor: { id: string; slug: string; companyName: string; status: string; catalogImportVendor?: { id: string } | null };
+    vendor: { id: string; slug: string; companyName: string; status: string; isTest: boolean; catalogImportVendor?: { id: string } | null };
+    catalogSourceProduct: DisplayOnlyInput['catalogSourceProduct'];
+    catalogSourceModel: DisplayOnlyInput['catalogSourceModel'];
     variants: {
       id: string;
       name: string;
@@ -404,6 +415,7 @@ export class ProductsService {
       surface: p.surface,
       opening: p.opening,
       curtain: curtainSpecOf(p.curtain, p.category.slug),
+      lightSpec: lightSpecOfProduct(p.lightSpec, p.fixtureType, p.category.slug, currentValidated?.recessShape),
       paramSpec: paramSpecOf(p.paramSpec),
       id: p.id,
       slug: p.slug,
@@ -411,6 +423,7 @@ export class ProductsService {
       price: Number(p.price),
       currency: p.currency,
       priceIndicative: isPriceIndicative(p.vendor),
+      displayOnly: isDisplayOnly(p),
       width: p.width,
       depth: p.depth,
       height: p.height,
@@ -421,7 +434,16 @@ export class ProductsService {
       /** CV3-01b §6.4: a template slot accepts guests by category id. */
       categoryId: p.categoryId,
       thumbnailUrl: p.images[0]?.url ?? null,
-      available: p.status === 'ACTIVE' && !p.deletedAt && !p.takenDownAt && p.vendor.status === 'APPROVED',
+      available:
+        p.status === 'ACTIVE' &&
+        !p.deletedAt &&
+        !p.takenDownAt &&
+        // S5: a test listing or a test vendor's product is not offered either (catalog/public-where.ts).
+        !p.isTestListing &&
+        !p.vendor.isTest &&
+        p.vendor.status === 'APPROVED' &&
+        // In production a demo vendor (development seed or the panel demo store) is never available (common/demo-vendors.ts).
+        !(demoVendorsBlocked() && isHiddenDemoVendorSlug(p.vendor.slug)),
       isBundle: p.isBundle,
       vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
       variants: p.variants.map((v) => ({
@@ -474,8 +496,10 @@ export class ProductsService {
       surface: true,
       opening: true,
       curtain: true,
+      lightSpec: true,
       paramSpec: true,
-      vendor: { select: { id: true, slug: true, companyName: true, status: true, ...IMPORT_VENDOR_SELECT } },
+      vendor: { select: { id: true, slug: true, companyName: true, status: true, isTest: true, ...IMPORT_VENDOR_SELECT } },
+      ...DISPLAY_ONLY_PRODUCT_SELECT,
       category: { select: PLACEMENT_CATEGORY_SELECT },
       images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } },
       variants: { orderBy: { sortOrder: 'asc' as const } },
@@ -486,7 +510,7 @@ export class ProductsService {
       include: {
         ...memberInclude,
         // CV3-01b §3.3 platform binding plus CV2-16b1a import binding (priceIndicative), as the member include has it.
-        vendor: { select: { id: true, slug: true, companyName: true, status: true, ...IMPORT_VENDOR_SELECT, ...PLATFORM_BINDING_SELECT } },
+        vendor: { select: { id: true, slug: true, companyName: true, status: true, isTest: true, ...IMPORT_VENDOR_SELECT, ...PLATFORM_BINDING_SELECT } },
         configTemplate: { select: TEMPLATE_REF_SELECT },
         bundleMembers: {
           orderBy: { sortOrder: 'asc' },
@@ -537,7 +561,7 @@ export class ProductsService {
   async detailBySlug(slug: string, viewerUserId?: string) {
     // CV2-17 §5.1: one statement resolves the live slug, else a former slug, under the public visibility rule (200 with the
     // canonical `slug`; the clients replace the URL). Every miss costs that one query and is 404 like an unknown slug.
-    const visible = { status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } } as const;
+    const visible = PUBLIC_PRODUCT_INPUT;
     const resolved = await resolveVisibleProduct(this.prisma, slug);
     const p = resolved ? await this.loadDetail({ id: resolved.id, ...visible }) : null;
     // CV2-04g §9.1: with the flag off a recessed ceiling spot is not offered (a saved design resolves its ids via editorBatch).
@@ -561,7 +585,9 @@ export class ProductsService {
         surface: true,
         opening: true,
         curtain: true,
+        lightSpec: true,
         paramSpec: true,
+        ...DISPLAY_ONLY_PRODUCT_SELECT,
         vendor: {
           select: {
             id: true,
@@ -646,12 +672,16 @@ export class ProductsService {
     const asset = assets[0];
     const { currentValidated, ...recess } = assembleRecess({ enabled: this.config.get('RECESS_ENABLED') && object, isBundle: p.isBundle, rule: p.category.placementRule, assets });
     const { catalogImportVendor: _importVendor, ...vendor } = p.vendor;
+    // S5: a display product offers no contact route, even to an old client that does not read `displayOnly`.
+    const displayOnly = isDisplayOnly(p);
+    const contactPrefs = publicContactPrefs(vendor.contactPrefs);
     return {
       kind: p.kind,
       categorySlug: p.category.slug,
       surface: p.surface,
       opening: p.opening,
       curtain: curtainSpecOf(p.curtain, p.category.slug),
+      lightSpec: lightSpecOfProduct(p.lightSpec, p.fixtureType, p.category.slug, currentValidated?.recessShape),
       paramSpec: paramSpecOf(p.paramSpec),
       id: p.id,
       slug: p.slug,
@@ -660,6 +690,7 @@ export class ProductsService {
       price: Number(p.price),
       currency: p.currency,
       priceIndicative: isPriceIndicative(p.vendor),
+      displayOnly,
       width: p.width,
       depth: p.depth,
       height: p.height,
@@ -669,7 +700,7 @@ export class ProductsService {
       materials: p.materials,
       colours: p.colours,
       styleTags: p.styleTags,
-      externalUrl: p.externalUrl,
+      externalUrl: displayOnly ? null : p.externalUrl,
       averageScore: Number(p.averageScore),
       reviewCount: p.reviewCount,
       images: p.images.map((i) => ({ id: i.id, url: i.url, width: i.width, height: i.height })),
@@ -695,7 +726,7 @@ export class ProductsService {
         : null,
       currentValidatedAsset: currentValidatedAssetOf(currentValidated),
       ...recess,
-      vendor: { ...vendor, contactPrefs: publicContactPrefs(vendor.contactPrefs), averageRating: Number(vendor.averageRating) },
+      vendor: { ...vendor, contactPrefs: displayOnly ? { ...contactPrefs, inquiry: false, website: false } : contactPrefs, averageRating: Number(vendor.averageRating) },
       category: {
         id: p.category.id,
         slug: p.category.slug,

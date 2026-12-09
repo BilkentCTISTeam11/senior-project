@@ -72,7 +72,7 @@ async function planCard(c: PlanCase, userRequest: string, actions: object[]): Pr
 const OK_EVAL = async () => ({ validation: { ok: true, issues: [], clearances: [] }, cost: { currency: 'TRY', surfaceLines: [], lines: [], vendors: [], total: 0, itemCount: 0, unpriced: [] }, dims: productDimsOf() });
 function receiptStore() {
   const rows = new Map<string, { id: string; userId: string; requestKey: string; inputHash: string; proposalJson: unknown }>();
-  const real = new EntitlementsService({ aiProposalReceipt: { findUnique: vi.fn(async ({ where }: { where: { userId_requestKey: { userId: string; requestKey: string } } }) => rows.get(`${where.userId_requestKey.userId}|${where.userId_requestKey.requestKey}`) ?? null) } } as never);
+  const real = new EntitlementsService({ aiProposalReceipt: { findUnique: vi.fn(async ({ where }: { where: { userId_requestKey: { userId: string; requestKey: string } } }) => rows.get(`${where.userId_requestKey.userId}|${where.userId_requestKey.requestKey}`) ?? null) } } as never, {} as never);
   let n = 0;
   return {
     rows,
@@ -91,8 +91,8 @@ function apiWorld(c: Pick<PlanCase, 'items' | 'room'>, opts: { version?: number;
   const store = receiptStore();
   const entitlements = {
     aiProposalReceipt: vi.fn((u: string, ctx: { requestKey: string; inputHash: string }) => store.aiProposalReceipt(u, ctx)),
-    assertUser: vi.fn(async () => undefined), assertAiPropose: vi.fn(),
-    forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, aiAllowanceRemaining: 2, aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 })),
+    assertUser: vi.fn(async () => undefined), assertPlacements: vi.fn(async () => undefined), placementHeadroom: vi.fn(async () => ({ perRoom: null, total: null, others: 0 })), assertAiPropose: vi.fn(),
+    forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, credits: { total: 2 }, aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 })),
     consumeAiProposal: vi.fn((u: string, ctx: { requestKey: string; inputHash: string }, snap: unknown) => store.consume(u, ctx, snap)),
   };
   const lease = { subject: 'user:u1', renew: vi.fn(), release: vi.fn(async () => undefined) };

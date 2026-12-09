@@ -23,7 +23,7 @@ beforeEach(async () => {
   jest.mocked(getObjectCaptureSupport).mockReturnValue('unsupported');
   await i18n.changeLanguage('en');
   mockPending = false; mockError = false; mockUnread = { unread: 2 };
-  mockVendor = { id: 'vendor', companyName: 'Test Store', slug: 'test-store', status: 'APPROVED', memberRole: 'OWNER', decisionReason: null, decidedAt: null, locations: [], _count: { products: 4, inquiries: 9 }, entitlements: { plan: { name: 'Vendor Free', code: 'vendor_free' }, activeListings: { used: 4, limit: 10 } } };
+  mockVendor = { id: 'vendor', companyName: 'Test Store', slug: 'test-store', status: 'APPROVED', memberRole: 'OWNER', decisionReason: null, decidedAt: null, locations: [], _count: { products: 4, inquiries: 9 }, entitlements: { plan: { name: 'Vendor Free', code: 'vendor_free' }, activeListings: { used: 4, limit: 10 }, planHidden: false, scanCredits: { balance: 0, monthly: 0 } } };
 });
 it.each(['APPROVED', 'PENDING', 'REJECTED', 'SUSPENDED'] as const)('renders the %s banner for both membership roles', async (status) => {
   for (const memberRole of ['OWNER', 'MEMBER'] as const) {
@@ -55,6 +55,29 @@ it.each([0, 2, undefined])('uses unread count %s or falls back to inquiries and 
   expect(screen.getByText(`New inquiries: ${unread ?? 9}`)).toBeTruthy();
   await fireEvent.press(screen.getByTestId('vendor-new-inquiries'));
   expect(router.navigate).toHaveBeenCalledWith('/(vendor)/inbox');
+});
+it('S6-5: shows the plan name and scan-credit balance on a plan with scan credits; hides it without any', async () => {
+  let screen = await render(wrap());
+  expect(screen.queryByTestId('vendor-scan-credits')).toBeNull();
+  await screen.unmount();
+  mockVendor!.entitlements.plan = { code: 'vendor_pro_monthly', name: 'Satıcı Pro (Aylık)' };
+  mockVendor!.entitlements.scanCredits = { balance: 190, monthly: 200 };
+  screen = await render(wrap());
+  expect(screen.getByTestId('vendor-plan').props.children).toBe('Vendor Pro (Monthly)');
+  expect(screen.getByTestId('vendor-scan-credits').props.children).toBe('190 credits (200 a month)');
+  await screen.unmount();
+  await i18n.changeLanguage('tr');
+  screen = await render(wrap());
+  expect(screen.getByTestId('vendor-scan-credits').props.children).toBe('190 kredi (ayda 200)');
+  expect(screen.getByText('Tarama kredisi')).toBeTruthy();
+});
+it('hides the demo plan and its scan credits while preserving listing usage', async () => {
+  mockVendor!.entitlements.planHidden = true;
+  mockVendor!.entitlements.scanCredits = { balance: 190, monthly: 200 };
+  const screen = await render(wrap());
+  expect(screen.queryByTestId('vendor-plan')).toBeNull();
+  expect(screen.queryByTestId('vendor-scan-credits')).toBeNull();
+  expect(screen.getByText('4 / 10')).toBeTruthy();
 });
 it('shows unlimited quota and preserves web tools', async () => {
   mockVendor!.entitlements.activeListings.limit = null;

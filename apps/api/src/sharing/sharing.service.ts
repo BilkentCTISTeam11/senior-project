@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import {
+  STORAGE_MODULE_TYPES,
   hasUnknownDesignZone,
   requiredSceneCapabilities,
   RoomDocumentSchema,
@@ -20,6 +21,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
 import { RoomsService } from '../rooms/rooms.service';
 import { hashToken, newToken, toPublicDesign, toPublicRoom } from './sharing.views';
+import { PUBLIC_VENDOR_INPUT } from '../catalog/public-where';
 
 const DAY = 86_400_000;
 const missing = () =>
@@ -134,8 +136,9 @@ export class SharingService {
       // takenDownAt: an admin takedown also removes the product from an already shared link (same rule as PUBLIC_WHERE).
       // CV3-01b §3.3 (third allow-list place): a platform template product of a non-DRAFT line, keyed on the binding.
       where: {
-        id: { in: ids }, status: 'ACTIVE', deletedAt: null, takenDownAt: null,
-        OR: [{ vendor: { status: 'APPROVED' } }, PLATFORM_SHARE_PRODUCT],
+        // S5: a test listing is not priced on a share either (vendor `isTest` is in PUBLIC_VENDOR_INPUT).
+        id: { in: ids }, status: 'ACTIVE', deletedAt: null, takenDownAt: null, isTestListing: false,
+        OR: [{ vendor: PUBLIC_VENDOR_INPUT }, PLATFORM_SHARE_PRODUCT],
       },
       select: { id: true },
     });
@@ -147,7 +150,11 @@ export class SharingService {
     // Published products only; a removed module takes its slot guests along and an emptied run goes too (CV3-01a).
     // MOD-1b §6.1: and only the composition records of ACTIVE systems (the others' members stay as plain items), so an
     // anonymous viewer never learns a non-public system id.
-    const shown = await this.activeCompositionsOnly(filterSceneItems(scene, (i) => publishedIds.has(i.productId)));
+    // S1-01 (owner 2026-12-08): saved cameras are the author's own views; an anonymous viewer gets none (no `cameras` key).
+    const { cameras: _cameras, ...withoutCameras } = await this.activeCompositionsOnly(
+      filterSceneItems(scene, (i) => publishedIds.has(i.productId)),
+    );
+    const shown = withoutCameras;
     const products = await this.products.editorBatch(published.map((p) => p.id), { placement: 'saved' });
     // CV3-01b §5: the pinned revisions and line catalogues the shown configured items need (the viewer has no account).
     const config = await this.configLines.sceneReads(shown.items, products);
@@ -162,6 +169,7 @@ export class SharingService {
       // records of ACTIVE systems.
       features: {
         customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'),
+        customStorage: this.config.get('CUSTOM_STORAGE_ENABLED'),
         modular: this.config.get('MODULAR_ENABLED'),
         itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
         curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
@@ -220,6 +228,15 @@ export class SharingService {
         flag: this.config.get('CUSTOM_FURNITURE_ENABLED'),
         uses: async () => needs.has('custom-furniture-v2'),
         message: 'This design uses custom furniture, which is not available yet.',
+      },
+      // CV3-09: storage content (an interior, or a storage template item) does not spread into other accounts while storage is off.
+      'custom-furniture-v3': {
+        flag: this.config.get('CUSTOM_STORAGE_ENABLED'),
+        uses: async () =>
+          needs.has('custom-furniture-v3') ||
+          (scene.items.length > 0 &&
+            (await tx.productConfigTemplate.count({ where: { productId: { in: [...new Set(scene.items.map((i) => i.productId))] }, moduleType: { in: [...STORAGE_MODULE_TYPES] } } })) > 0),
+        message: 'This design uses storage systems, which are not available yet.',
       },
       'modular-v1': {
         flag: this.config.get('MODULAR_ENABLED'),
@@ -291,6 +308,31 @@ export class SharingService {
         flag: this.config.get('ROOM_MATCH_ENABLED'),
         uses: async () => needs.has('match-origin-v1'),
         message: 'This design uses scanned-object matches, which are not available yet.',
+      },
+      // CV3-09s: guests on the lower shelves of storage modules do not spread into other accounts while storage is off.
+      'storage-shelf-v1': {
+        flag: this.config.get('CUSTOM_STORAGE_ENABLED'),
+        uses: async () => needs.has('storage-shelf-v1'),
+        message: 'This design uses items on storage shelves, which are not available yet.',
+      },
+      // CV3-10: wall panels, niches and the built-in LED switch do not spread into other accounts while the flag is off.
+      'wall-treatments-v1': {
+        flag: this.config.get('WALL_TREATMENTS_ENABLED'),
+        uses: async () => needs.has('wall-treatments-v1'),
+        message: 'This design uses wall panels, niches or built-in LED, which are not available yet.',
+      },
+      // S1-01 (spec §3): saved cameras are the author's views; `claim` strips `cameras` from the copy before this check, so a copy is
+      // never refused for them (kept for the key).
+      'saved-cameras-v1': {
+        flag: this.config.get('SAVED_CAMERAS_ENABLED'),
+        uses: async () => false,
+        message: 'This design uses saved cameras, which are not available yet.',
+      },
+      // S7-02 (Işık-2): light profile selection.
+      'light-profiles-v1': {
+        flag: this.config.get('LIGHT_PROFILES_ENABLED'),
+        uses: async () => needs.has('light-profiles-v1'),
+        message: 'This design uses light profiles, which are not available yet.',
       },
     };
     for (const feature of SCENE_CAPABILITIES) {
@@ -409,14 +451,18 @@ export class SharingService {
       const copyRoom = RoomDocumentSchema.parse(invite.design.room.document); // raw-room: outline and wall ids, for the 1 cm snap
       // M9-4 P1c: a copy owes nothing to the original account's matcher runs: its matcher items become ordinary placements (and count toward the
       // recipient's plan quota like any other).
-      const scene = demoteMatchOrigin(withSnappedLayer(SceneDocumentSchema.parse(invite.design.scene), copyRoom.floorPolygon, copyRoom.walls));
+      // S1-01 (spec §3): a saved camera is the author's view, so the copy carries none (no `cameras` key at all).
+      const { cameras: _cameras, ...copied } = SceneDocumentSchema.parse(invite.design.scene);
+      const scene = demoteMatchOrigin(withSnappedLayer(copied, copyRoom.floorPolygon, copyRoom.walls));
       await this.assertCopyFeatures(tx, scene);
-      await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
-      await this.entitlements.assertUser(userId, 'design.create', undefined, tx);
+      // S6 §4.5: the copy is one new room (under the user lock already held), one design unit and new placements (per room and in total).
+      await this.entitlements.assertRoomCreate(userId, tx);
+      await this.entitlements.assertUser(userId, 'design.create', tx);
       // raw-room: a copy keeps the room's facts (`copyDocument`, wall ids included); the layer travels in the scene and is merged where the copy is read
       const document = RoomDocumentSchema.parse(invite.design.room.document);
       // CV2-16c2: the copied design's default spots are exempt under the same room-based cap as a save.
-      await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, document), tx);
+      const placementCount = countedPlacements(scene, document);
+      await this.entitlements.assertPlacements(userId, null, { before: 0, after: placementCount }, tx);
       const openingIds = new Map(document.openings.map((o) => [o.id, randomUUID()]));
       const room = await this.rooms.copyDocument(tx, userId, invite.design.room, openingIds);
       const design = await tx.design.create({
@@ -427,6 +473,7 @@ export class SharingService {
           name: invite.design.name,
           version: 1,
           itemCount: scene.items.length,
+          placementCount,
           scene: {
             ...scene,
             roomId: room.id,

@@ -19,6 +19,11 @@ export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) =>
   onCameraAzimuth?: (azimuth: number) => void;
   /** P3-6h: the draft stair is dragged in 3B; `point` is the pointer's ray on the stair's floor plane, home metres `[x, z]` (raw pointer). */
   onStairDrag?: (point: [number, number], phase: 'start' | 'move' | 'end' | 'cancel') => void;
+  /**
+   * M4: the page's `auth/stepUp` (a risky action answered 403 STEP_UP_REQUIRED). Shows the native prompt and resolves true once
+   * POST /auth/step-up passed. Without it the page is told `ok: false`.
+   */
+  stepUp?: (method: 'totp' | 'password') => Promise<boolean>;
 }) {
   const callbacks = useRef({ send, options });
   useEffect(() => { callbacks.current = { send, options }; }, [send, options]);
@@ -59,7 +64,8 @@ export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) =>
     else if (message.type === 'error') callbacks.current.options.fail('sayfa hata bildirdi');
   }, [cancelBack]);
   const onAuthError = useCallback(() => callbacks.current.options.fail('yetkilendirme reddedildi'), []);
-  const bridge = useHostBridge(send, { sendTokenOnReady: true, onMessage: onPageMessage, onAuthError });
+  const stepUp = useCallback((method: 'totp' | 'password') => callbacks.current.options.stepUp?.(method) ?? Promise.resolve(false), []);
+  const bridge = useHostBridge(send, { sendTokenOnReady: true, onMessage: onPageMessage, onAuthError, stepUp });
   const back = useCallback(() => {
     cancelBack();
     backTimer.current = setTimeout(() => { backTimer.current = null; callbacks.current.options.close(); }, 1_500);

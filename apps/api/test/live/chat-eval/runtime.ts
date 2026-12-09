@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { liveAi, liveConfig, recordLiveSpend } from '../guard';
 import { AiClient } from '../../../src/ai/ai.client';
+import { memoryBudgets } from '../live-support';
 import { AiLeaseService, type AiLeaseStore } from '../../../src/ai/ai-lease.service';
 import { AiUsageService } from '../../../src/ai/ai-usage.service';
 import { AiUserLimitsService } from '../../../src/ai/ai-user-limits.service';
@@ -21,7 +22,8 @@ import { ChatDesignTools } from '../../../src/ai/chat/design-tools';
 import { ChatCommerceTools } from '../../../src/ai/chat/commerce-tools';
 import { ChatVisualSearch } from '../../../src/ai/chat/visual-search';
 import { ChatDelegate } from '../../../src/ai/chat/delegate';
-import { ChatCreditsService } from '../../../src/ai/chat/credits.service';
+import { ChatAccessService } from '../../../src/ai/chat/chat-access.service';
+import { CreditsService } from '../../../src/billing/credits.service';
 import { ChatRouter } from '../../../src/ai/chat/router';
 import type { ChatEvent } from '../../../src/ai/chat/chat.events';
 import { finalAnswer } from '../../../src/ai/chat/eval/grounding';
@@ -84,16 +86,13 @@ export async function runLiveChatEval(): Promise<{ records: TurnRecord[]; stoppe
     const designs = new DesignsService(prisma, {} as never, config, new DbModularCatalogProvider(prisma), {} as never);
     const designTools = new ChatDesignTools(prisma, designs, products);
     await designTools.assertOwner(EVAL_USER_ID, designId);
-    const credits = new ChatCreditsService(prisma);
-    const entitlement = await credits.status(EVAL_USER_ID);
-    if (!entitlement.enabled || !['fast', 'balanced', 'strong'].every((tier) => entitlement.tiers.includes(tier as 'fast' | 'balanced' | 'strong'))) throw new Error('chat eval requires a preconfigured fixture customer chat plan');
     const locations = await prisma.storeLocation.count({ where: { latitude: { not: null }, longitude: { not: null } } });
     if (!locations) throw new Error('chat eval requires preconfigured fixture vendor locations');
     const tools = new ChatTools(products, prisma, designTools);
     const leaseStore = new EvalLeases();
     const leases = new AiLeaseService(config, leaseStore);
     const usage = new EvalUsage(prisma, spend);
-    const ai = new AiClient(config, usage, leases);
+    const ai = new AiClient(config, usage, leases, memoryBudgets());
     const original = ai.streamChat.bind(ai);
     let operations = new Set<string>();
     ai.streamChat = (request: AiChatRequest) => {
@@ -103,6 +102,9 @@ export async function runLiveChatEval(): Promise<{ records: TurnRecord[]; stoppe
       return original({ ...request, maxCostMicroUsd: min(spend.admit(), request.maxCostMicroUsd) });
     };
     const limits = new AiUserLimitsService(usage);
+    const credits = new ChatAccessService(prisma, new CreditsService(prisma), usage);
+    const entitlement = await credits.status(EVAL_USER_ID);
+    if (!entitlement.enabled || !['fast', 'balanced', 'strong'].every((tier) => entitlement.tiers.includes(tier as 'fast' | 'balanced' | 'strong'))) throw new Error('chat eval requires a preconfigured fixture customer chat plan');
     const commerce = new ChatCommerceTools(prisma, new ModularSystemsService(prisma, {} as never, config));
     const visual = new ChatVisualSearch(tools, ai, credits, limits, config);
     const service = new ChatService(prisma, credits, new ChatRouter(ai, config), tools, ai, leases, limits, usage, config, new ChatDelegate(tools, ai, credits, limits, config), commerce, visual);
@@ -150,7 +152,7 @@ export async function runLiveChatEval(): Promise<{ records: TurnRecord[]; stoppe
         // The judge uses chat-worker accounting but is kept out of production per-message cost in the report.
         record.rows = ledgerRows.map(({ operationId, ...row }) => ({ ...row, feature: judgeOperations.has(operationId) ? 'chat-eval-judge' : row.feature }));
         records.push(record);
-        if (events.some((event) => event.event === 'error' && ['AI_BUDGET_EXCEEDED', 'CHAT_CREDITS_EXHAUSTED'].includes(event.data.code)) || spend.remaining <= 0n) { stopped = true; break; }
+        if (events.some((event) => event.event === 'error' && ['AI_BUDGET_EXCEEDED', 'CREDITS_EXHAUSTED'].includes(event.data.code)) || spend.remaining <= 0n) { stopped = true; break; }
       }
       if (stopped) break;
     }

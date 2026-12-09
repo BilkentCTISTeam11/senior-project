@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useSession } from '../../auth/session';
 import { requireAuth } from '../../auth/requireAuth';
 import { formatPrice, priceUnitSuffix } from '../../catalog/catalog';
+import { DisplayOnlyLabel } from '../../catalog/DisplayOnlyLabel';
 import { IndicativeLabel } from '../../catalog/IndicativeLabel';
 import { ProductCreditsSection } from '../../catalog/CreditLines';
 import { canInquire, detailPriceUnit, dimensions, productShareUrl, rating, variantPrice } from '../../catalog/detail';
@@ -75,7 +76,7 @@ export default function ProductScreen() {
             {p.images.length > 1 && <View pointerEvents="none" style={{ position: 'absolute', bottom: spacing[3], alignSelf: 'center', flexDirection: 'row', gap: spacing[2] }}>{p.images.map((image, index) => <View key={image.id} testID={`product-photo-dot-${index}`} accessibilityState={{ selected: index === photoIndex }} style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: index === photoIndex ? colors.emerald[500] : colors.white }} />)}</View>}
           </View>
           <View style={{ padding: spacing.gutter, gap: spacing[5] }}>
-            <View style={{ gap: spacing[2] }}><Text accessibilityRole="header" style={{ fontSize: typography.sizes[24], fontWeight: typography.weights.bold, color: colors.ink[950] }}>{p.name}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing[2] }}><Text testID="product-price" style={{ fontSize: typography.sizes[20], fontWeight: typography.weights.semibold, color: colors.ink[950] }}>{price}</Text>{p.priceIndicative && <IndicativeLabel />}</View><Text style={{ color: colors.ink[500] }}>{dimensions(p, i18n.language)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}{needsDrop ? ` · ${t('catalog.family.needsDrop')}` : ''}</Text></View>
+            <View style={{ gap: spacing[2] }}><Text accessibilityRole="header" style={{ fontSize: typography.sizes[24], fontWeight: typography.weights.bold, color: colors.ink[950] }}>{p.name}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing[2] }}><Text testID="product-price" style={{ fontSize: typography.sizes[20], fontWeight: typography.weights.semibold, color: colors.ink[950] }}>{price}</Text>{p.displayOnly ? <DisplayOnlyLabel /> : p.priceIndicative && <IndicativeLabel />}</View><Text style={{ color: colors.ink[500] }}>{dimensions(p, i18n.language)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}{needsDrop ? ` · ${t('catalog.family.needsDrop')}` : ''}</Text></View>
             {sizeInEditor && <Text testID="family-size-in-editor" style={{ color: colors.ink[700] }}>{t('catalog.family.sizeInEditor')}</Text>}
             {family && !sizeInEditor && <FamilyPicker family={family} selectedId={p.id} busy={product.isFetching} onSelect={(member) => {
               // `swap` makes the layout fade this replace instead of sliding a new screen in; `name` keeps the app bar title while the sibling loads.
@@ -94,7 +95,8 @@ export default function ProductScreen() {
           {!!p.asset?.glbUrl && <Button testID="place-in-saved-room" block onPress={() => { if (requireAuth('rooms', `/product/${p.slug}`)) router.push({ pathname: '/product/[slug]/place', params: { slug: p.slug } }); }}>{t('placement.savedRoom')}</Button>}
           {productModular(p) && <Button testID="configure-product" block variant="secondary" style={{ minHeight: 44 }} accessibilityLabel={t('modular.configureA11y', { name: p.name })} onPress={() => router.push({ pathname: '/product/[slug]/configure', params: { slug: p.slug } })}>{t('modular.configure')}</Button>}
           {canInquire(p) && <Button testID="ask-vendor" variant="secondary" block onPress={() => router.push({ pathname: '/messages/new', params: { product: p.slug } })}>{t('messages.ask')}</Button>}
-          {!!p.externalUrl && <Button testID="visit-vendor-store" variant={p.asset?.glbUrl ? 'secondary' : 'primary'} block onPress={() => { void WebBrowser.openBrowserAsync(p.externalUrl!); }}>{t('mobile.visitVendorStore')}</Button>}
+          {/* S5: no vendor-store link for a display product (not for sale anywhere). */}
+          {!!p.externalUrl && !p.displayOnly && <Button testID="visit-vendor-store" variant={p.asset?.glbUrl ? 'secondary' : 'primary'} block onPress={() => { void WebBrowser.openBrowserAsync(p.externalUrl!); }}>{t('mobile.visitVendorStore')}</Button>}
         </View>
       </>}
   </Screen>;

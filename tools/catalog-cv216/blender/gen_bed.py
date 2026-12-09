@@ -3,7 +3,7 @@
 Blender is a build tool only: this script runs headless (pinned image `renoda/blender:4.2.3` for the frozen run) and writes, per asset,
 
     <out>/<assetId>/<assetId>.glb   glTF Y-up, metres, bed faces +Z (foot), headboard at -Z, origin bottom-centre of the bbox
-    <out>/<assetId>/studio.webp     studio render (Cycles CPU, fixed seed/threads, no denoise)
+    <out>/<assetId>/studio.webp     studio render (Cycles, GPU when BLENDER_GPU allows it (gen_common), fixed seed/threads, no denoise)
     <out>/<assetId>/room.webp       the bed in a bedroom corner
     <out>/<assetId>/receipt.json    {assetId, paramsSha256, scriptSha256, blender, imageDigest, outputs[{path, sha256, bytes}], measured}
 

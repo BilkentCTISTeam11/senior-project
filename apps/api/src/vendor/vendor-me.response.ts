@@ -28,11 +28,24 @@ export class VendorListingQuotaResponse implements VendorListingQuotaResponseSha
   @ApiProperty({ type: Number, nullable: true }) limit!: number | null;
 }
 
-type OverviewEntitlements = { plan: Pick<VendorMe['entitlements']['plan'], 'name' | 'code'>; activeListings: VendorMe['entitlements']['activeListings'] };
+/** S6-5: scan credits the vendor can spend now and the plan's monthly grant. */
+export class VendorScanCreditsSummaryResponse {
+  @ApiProperty() balance!: number;
+  @ApiProperty() monthly!: number;
+}
+
+type OverviewEntitlements = {
+  plan: Pick<VendorMe['entitlements']['plan'], 'name' | 'code'>;
+  planHidden: VendorMe['entitlements']['planHidden'];
+  activeListings: VendorMe['entitlements']['activeListings'];
+  scanCredits: VendorMe['entitlements']['scanCredits'];
+};
 
 export class VendorMeEntitlementsResponse implements OverviewEntitlements {
   @ApiProperty({ type: VendorMePlanResponse }) plan!: VendorMePlanResponse;
+  @ApiProperty({ description: 'S4-01: the panel shows no plan name or price (the panel demo store)' }) planHidden!: boolean;
   @ApiProperty({ type: VendorListingQuotaResponse }) activeListings!: VendorListingQuotaResponse;
+  @ApiProperty({ type: VendorScanCreditsSummaryResponse, nullable: true }) scanCredits!: VendorScanCreditsSummaryResponse | null;
 }
 
 type VendorOverview = Pick<VendorMe, 'id' | 'companyName' | 'slug' | 'status' | 'decisionReason' | 'decidedAt' | 'memberRole' | '_count'> & { locations: VendorMeLocationResponse[]; entitlements: OverviewEntitlements };

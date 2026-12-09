@@ -1,4 +1,27 @@
 {
+  "appLock": {
+    "title": "Renoda is locked",
+    "body": "Confirm it is you to open the admin or store account on this phone.",
+    "prompt": "Unlock Renoda",
+    "cancel": "Cancel",
+    "unlock": "Unlock",
+    "signOut": "Sign out"
+  },
+  "stepUp": {
+    "title": "Confirm it is you",
+    "totpIntro": "This is a sensitive action. Enter the 6-digit code from your authenticator app.",
+    "passwordIntro": "This is a sensitive action. Enter your password to continue.",
+    "codeLabel": "Code",
+    "passwordLabel": "Password",
+    "confirm": "Confirm",
+    "window": "You will not be asked again for the next five minutes.",
+    "errors": {
+      "STEP_UP_CODE_INVALID": "That code is not right.",
+      "STEP_UP_PASSWORD_INVALID": "That password is not right.",
+      "STEP_UP_TOO_MANY_ATTEMPTS": "Too many wrong attempts. Wait a few minutes and try again.",
+      "generic": "The check did not go through. Try again."
+    }
+  },
   "roomType": {
     "LIVING": "Living room",
     "DINING": "Dining room",
@@ -171,17 +194,28 @@
     "settingsMeta": "account info, language",
     "privacy": "Privacy & consents",
     "notifications": "Notifications",
-    "roomsUsed": "{{used}} / {{limit}} homes or single rooms used",
+    "roomsUsed": "{{used}} / {{limit}} rooms used",
     "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox.",
     "planShort": "Plan",
     "privacyShort": "Privacy",
     "credits": "Licences and credits"
   },
+  "planNames": {
+    "user_free": "Free",
+    "user_plus_monthly": "Plus (Monthly)",
+    "user_plus_annual": "Plus (Annual)",
+    "user_pro_monthly": "Pro (Monthly)",
+    "user_pro_annual": "Pro (Annual)",
+    "user_studio_monthly": "Studio (Monthly)",
+    "user_studio_annual": "Studio (Annual)",
+    "user_premium_monthly": "Plus (Monthly)",
+    "user_premium_annual": "Plus (Annual)"
+  },
   "plans": {
     "title": "Choose your plan",
     "limitTitle": "You've hit a limit on the free plan",
     "chooseTitle": "Pick the plan that fits you",
-    "noPayment": "No payment step — selecting a plan changes your entitlements directly.",
+    "noPayment": "Paid plans are coming soon. Payments are currently disabled.",
     "free": "0 TL",
     "perMonth": " / mo",
     "perYear": " / yr",
@@ -190,19 +224,46 @@
     "choose": "Choose {{name}}",
     "stayFree": "Stay on Free",
     "switched": "Plan updated.",
-    "capabilityNote": "Room capture is only available on LiDAR-equipped iOS devices; this screen explains, it never blocks the flow.",
+    "capabilityNote": "Room scanning requires a LiDAR-capable iOS device.",
     "f": {
-      "rooms_one": "{{n}} home or single room (up to 30 rooms per home)",
-      "rooms_other": "{{n}} homes or single rooms (up to 30 rooms per home)",
-      "designs_one": "{{n}} design",
-      "designs_other": "{{n}} designs",
-      "configurator": "Configurator & templates",
-      "capture": "Room capture with LiDAR (Class A devices)",
-      "ai": "Renoda AI",
-      "placements_one": "{{n}} placement per design",
-      "placements_other": "{{n}} placements per design"
+      "credits": "{{n}} credits per month",
+      "rooms": "Room limit: {{n}}",
+      "placements": "Placements per room: {{n}}",
+      "totalPlacements": "Total placements: {{n}}",
+      "modes": "AI modes: {{modes}}",
+      "capture": "LiDAR room scanning"
     },
-    "select": "Select"
+    "select": "Select",
+    "billingPeriod": "Period shown for plan limits",
+    "limitsForPeriod": "Limits shown: {{period}}",
+    "period": {
+      "MONTHLY": "Monthly",
+      "ANNUAL": "Annual"
+    },
+    "tiers": {
+      "user_free": "Free",
+      "user_plus": "Plus",
+      "user_pro": "Pro",
+      "user_studio": "Studio"
+    },
+    "comingSoon": "Coming soon",
+    "downgrade": "Switch to Free",
+    "confirmDowngrade": "Switch to the Free plan?",
+    "creditCosts": "Credits per action",
+    "creditJob": "Action",
+    "unavailable": "Unavailable",
+    "mode": {
+      "fast": "Fast",
+      "auto": "Automatic",
+      "balanced": "Balanced",
+      "strong": "Strong"
+    },
+    "job": {
+      "room_design": "Room design",
+      "product_suggestion": "Product suggestion",
+      "chat_message": "Chat message",
+      "realistic_image": "Realistic image"
+    }
   },
   "common": {
     "loading": "Loading…",
@@ -229,6 +290,8 @@
   "catalog": {
     "indicative": "Estimate",
     "indicativeHint": "Estimated price; ask the vendor for a quote.",
+    "displayOnly": "Display product · not for sale",
+    "displayOnlyHint": "This product is only for showing in designs; it cannot be bought, quoted or messaged about.",
     "searchPlaceholder": "Search products, vendors, materials",
     "all": "All",
     "empty": "No products for this selection.",
@@ -435,7 +498,7 @@
         "AI_INPUT_TOO_LARGE": "The description is too long. Shorten it and try again.",
         "AI_INTERNAL": "Something unexpected went wrong. Try again in a little while.",
         "FEATURE_NOT_IN_PLAN": "Creating rooms with AI is not part of your plan.",
-        "QUOTA_EXCEEDED": "You have used all your homes or single rooms. Upgrade your plan or delete an old home or room to create a new one.",
+        "QUOTA_EXCEEDED": "You have used all your rooms. Delete a room or compare plans to create a new one.",
         "VALIDATION_FAILED": "The description must be {{min}}–{{max}} characters.",
         "NETWORK_ERROR": "Could not reach the server. Check your connection and try again.",
         "generic": "Something went wrong. Try again in a little while."
@@ -474,7 +537,7 @@
     "list": {
       "title": "My Rooms",
       "create": "Create room",
-      "quota": "{{used}} / {{limit}} homes or single rooms used",
+      "quota": "{{used}} / {{limit}} rooms used",
       "empty": "You have no rooms yet",
       "emptyBody": "Draw your first room or start from a ready-made template.",
       "roomMeta": "{{area}} m² · {{ceiling}} m ceiling · {{designs}} designs",
@@ -1633,6 +1696,8 @@
     "discard": "Discard",
     "retryAvailable": "Message not sent. You can retry it now.",
     "inquiryDisabled": "This vendor is not taking product inquiries right now.",
+    "displayOnly": "This is a display product and not for sale, so no question or quote request can be sent.",
+    "vendorDisplayOnly": "This vendor only shows display products and does not take messages or quote requests.",
     "vendorsSkipped": "{{names}} do not accept messages right now, so they were skipped.",
     "vendorSkipped": "{{name}} does not accept messages right now and is skipped."
   },
@@ -1718,7 +1783,7 @@
     "passwordUnchanged": "Choose a different new password.",
     "passwordChanged": "Your password was changed. You were signed out on your other devices.",
     "languageHint": "Choose the language used throughout the app.",
-    "quotaNotification": "You have used {{used}} of {{limit}} homes or single rooms",
+    "quotaNotification": "You have used {{used}} of {{limit}} rooms",
     "notificationsEmptyBody": "Account updates will appear here."
   },
   "mobile": {
@@ -1887,7 +1952,9 @@
     "planNames": {
       "vendor_free": "Vendor Starter",
       "vendor_pro_monthly": "Vendor Pro (Monthly)",
-      "vendor_pro_annual": "Vendor Pro (Annual)"
+      "vendor_pro_annual": "Vendor Pro (Annual)",
+      "vendor_business_monthly": "Vendor Business (Monthly)",
+      "vendor_business_annual": "Vendor Business (Annual)"
     },
     "banner": {
       "APPROVED": "Your account is approved — you can publish your products.",
@@ -1903,7 +1970,9 @@
       "plan": "Plan",
       "noLocations": "No store location added yet.",
       "locationActive": "Active on map",
-      "locationMissing": "Location missing"
+      "locationMissing": "Location missing",
+      "scanCredits": "Scan credits",
+      "scanCreditsValue": "{{balance}} credits ({{monthly}} a month)"
     },
     "nextSteps": {
       "title": "Next steps",
@@ -2195,7 +2264,7 @@
         "conflictApply": "Leave out and send",
         "conflictHint": "This scan seems to belong to another account; it cannot be retried.",
         "paused": {
-          "quota": "Your plan's home or single room limit is reached; the remaining rooms wait on this phone.",
+          "quota": "Your plan's room limit is reached; the remaining rooms wait on this phone.",
           "rooms": "A home can have at most {{limit}} rooms. The remaining rooms wait on this phone. You can delete rooms from this home, then tap 'Try again'.",
           "limit": "This home reached its room or floor limit; the remaining rooms wait on this phone. You can delete rooms from this home, then tap 'Try again'.",
           "consent": "Room scan consent is needed; the remaining rooms wait on this phone.",
@@ -2550,7 +2619,7 @@
     },
     "title": "Scan your room",
     "entryBody": "Capture your room’s walls, openings and existing furniture.",
-    "premium": "Available on Premium",
+    "premium": "Requires a plan with room scanning",
     "consentBody": "Room scanning processes your room's measurements, items and colours on your phone. Only this is sent to Renoda: normalized room geometry (walls, openings and item boxes), the item types (including items you mark yourself) and the average colours of the walls, floor, ceiling and items (as colour codes only). Colours are worked out on your phone from the camera view during the scan; the images themselves are never stored or sent. Images, point clouds, meshes and USDZ files stay on your phone. You can choose not to save a scan's colours on the review screen. You can withdraw this consent in Settings; existing rooms remain. Your last 10 raw scans stay on this phone for up to 14 days; these raw scan files are never sent to Renoda. You can share or delete them in Settings → Raw scans. When you scan a home with several rooms, the room geometry may wait on this phone for up to 14 days until it is sent to Renoda; it is deleted when you withdraw this consent or delete the scan.",
     "accept": "I consent to processing and saving my room scan (geometry, item types and colours).",
     "start": "Start scan",

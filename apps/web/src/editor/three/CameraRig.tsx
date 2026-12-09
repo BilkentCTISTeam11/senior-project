@@ -2,7 +2,7 @@ import { registerSurfaceCameraTarget } from '../surfaceCamera';
 import { OrbitControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { registerKitchenCamera } from '../kitchenCamera';
+import { frameDistance, registerCameraFramer, registerKitchenCamera, visibleFramePose, type FrameRequest } from '../kitchenCamera';
 import { registerViewCamera } from '../viewHeading';
 import { MathUtils, type OrthographicCamera, type PerspectiveCamera, Vector3 } from 'three';
 import { type RoomDocument } from '@keyif/scene-schema';
@@ -41,8 +41,8 @@ import { areaEdit3dEnabled } from '../sheets/areaListGate';
 import { exitPose, type InspectLimits, polarLimits, type ViewOffset } from './inspectCamera';
 import { type InspectPlan, inspectSubject, inspectSubjectKey, planInspect } from './inspectRigPlan';
 import { registerCameraProbe, registerInspectRig } from './inspectEntry';
-
-const MIN_DISTANCE = 1.2;
+import { type OrbitLimits, orbitModeLimits, restoreLimitsFor } from './orbitLimits';
+import { registerSavedCameraSource, type SavedCameraSourcePose } from '../savedCameraSource';
 const DEFAULT_FOV = 50;
 const CAMERA_TRANSITION_MS = 600;
 
@@ -169,31 +169,53 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     const pose = sunHandleFrame(bounds, room.ceilingHeight, lightingMode, aspect, DEFAULT_FOV, lightingWindow);
     return new Vector3(...pose.position).distanceTo(new Vector3(...pose.target));
   }, [lightingMode, bounds, room.ceilingHeight, aspect, lightingWindow]);
-  const maxDistance = lightingMode
-    ? Math.max(bounds.span * 4.5, lightingDistance * 1.25)
-    : mode === 'TOP_3D' ? Math.max(bounds.span * 3, top3dDistance * 1.25) : bounds.span * 3;
   const elevation = useMemo(
     // A wall index left over from a bigger room must not take the whole viewport down.
     () =>
       elevationCamera(room, Math.min(elevationWall, room.floorPolygon.length - 1), aspect),
     [room, elevationWall, aspect],
   );
+  // FR-DSN-20/22/23/25 (see `orbitModeLimits`): this mode's distance and polar limits at this canvas size and sheet state.
+  const modeLimits = orbitModeLimits({
+    mode,
+    span: bounds.span,
+    lightingDistance: lightingMode ? lightingDistance : null,
+    top3dDistance,
+    elevationMinDistance: elevation.minDistance,
+  });
+  const maxDistance = modeLimits.maxDistance;
+  // S1-01 §5: while a restored saved camera rests, the mode limits widened so its pose fits (it may have been saved with the lighting
+  // sheet open or at another aspect). Cleared by the next user move, mode change, reset or inspect. The ref is read by handlers.
+  const [restoreLimits, setRestoreLimitsState] = useState<OrbitLimits | null>(null);
+  const restoreLimitsRef = useRef<OrbitLimits | null>(null);
+  const setRestoreLimits = (limits: OrbitLimits | null) => {
+    if (restoreLimitsRef.current === limits) return;
+    restoreLimitsRef.current = limits;
+    setRestoreLimitsState(limits);
+  };
+  // S1-01 §5: set by the restore effect so the mode effect, in the same commit, does not reset-frame over the restored pose.
+  const skipModeFrame = useRef(false);
+  // S1-01 (review 3): the restore limits an inspect session put aside; its fly-back lands on that pose again, so they return with it.
+  const limitsBeforeInspect = useRef<OrbitLimits | null>(null);
+  // S1-01 (review 5): a restore that landed in its next-frame retry; the mode effect's retry of the same commit then stands down.
+  const restoreLandedLate = useRef(false);
   // The wall view may come closer to its wall than the others (detail), and goes as far back as they do.
   // INS-00 INS-3: the inspect session (a ref, so every handler reads the live one) and the limits it hands OrbitControls.
   const session = useRef<InspectSession | null>(null);
   const [inspectLimits, setInspectLimits] = useState<InspectLimitProps | null>(null);
-  const modeDistanceLimits = { min: mode === 'ELEVATION' ? elevation.minDistance : MIN_DISTANCE, max: maxDistance };
+  const modeDistanceLimits = { min: modeLimits.minDistance, max: maxDistance };
   // INS-00: while inspecting, the one source of the zoom limits for `zoomBy`, `publishZoomLimits` and the controls is the
   // inspect frame's (read from the session ref, which is set the moment inspect starts, not a render later).
   const activeDistanceLimits = () => {
     const active = session.current;
+    const restored = restoreLimitsRef.current;
     return active
       ? { min: active.plan.frame.limits.minDistance, max: active.plan.frame.limits.maxDistance }
-      : modeDistanceLimits;
+      : restored ? { min: restored.minDistance, max: restored.maxDistance } : modeDistanceLimits;
   };
   const distanceLimits = inspectLimits
     ? { min: inspectLimits.minDistance, max: inspectLimits.maxDistance }
-    : modeDistanceLimits;
+    : restoreLimits ? { min: restoreLimits.minDistance, max: restoreLimits.maxDistance } : modeDistanceLimits;
   const transition = useRef<{
     from: OrbitPose;
     goal: OrbitPose;
@@ -237,10 +259,11 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     setTransitioning(true);
   }
   // Do not let OrbitControls clamp the outgoing pose while it is travelling to a mode with tighter limits.
+  // S1-01: a restore flight may land farther (or nearer) than any mode limit; the flight's limits include its pose.
   const controlDistanceLimits = transitioning
     ? {
-        min: FLIGHT_MIN_DISTANCE,
-        max: Math.max(maxDistance, top3dDistance * 1.25),
+        min: Math.min(FLIGHT_MIN_DISTANCE, restoreLimits?.minDistance ?? Infinity),
+        max: Math.max(maxDistance, top3dDistance * 1.25, restoreLimits?.maxDistance ?? 0),
       }
     : distanceLimits;
 
@@ -354,7 +377,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   };
 
   /** The camera goes to `pose`: a flight, or a cut when asked, on the first frame, on an orthographic camera and with reduced motion. */
-  const flyTo = (pose: CameraPose, cut = false) => {
+  const flyTo = (pose: CameraPose, cut = false, keepRestoreLimits = false) => {
+    // S1-01: any flight but a restore (or the way back to a restored pose) ends the widened limits of a restored camera.
+    if (!keepRestoreLimits) setRestoreLimits(null);
     const c = controls.current;
     if (!c) {
       setTransitioning(false);
@@ -397,6 +422,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     }
     const pose = poseForFrame(kind);
     if (lightingMode && kind === 'reset') userMovedSinceFrame.current = false;
+    setRestoreLimits(null); // S1-01: a frame is the mode's own pose again
     flyTo(pose);
   };
 
@@ -436,6 +462,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     if (transition.current) applyPose(transition.current.to);
     transition.current = null;
     userMovedSinceFrame.current = true;
+    setRestoreLimits(null); // S1-01: a zoom step is a user move
     setTransitioning(false);
     const cam = mutableCamera.current;
     if ((cam as OrthographicCamera).isOrthographicCamera) {
@@ -461,6 +488,27 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     cam.updateProjectionMatrix();
   };
 
+  // CV3-09 §7.4: the interior editor frames a zone's front (orbit only; a flight like any other, instant under reduced motion).
+  const framer = useRef<(r: FrameRequest) => boolean>(() => false);
+  useEffect(() => {
+    framer.current = (r) => {
+      if (mode !== 'ORBIT') return false;
+      const cam = mutableCamera.current as PerspectiveCamera;
+      const visible = visibleFramePose(r, DEFAULT_FOV, aspect, maxDistance * 0.95, cam.view?.enabled ? cam.view.offsetY : 0, size.height);
+      if (visible) {
+        flyTo({ position: visible.position, target: visible.target, fov: DEFAULT_FOV });
+        return true;
+      }
+      const dist = frameDistance(r.span, DEFAULT_FOV, aspect);
+      flyTo({
+        position: [r.target[0] + r.normal[0] * dist, r.target[1] + dist * 0.08, r.target[2] + r.normal[1] * dist],
+        target: r.target,
+        fov: DEFAULT_FOV,
+      });
+      return true;
+    };
+  });
+  useEffect(() => registerCameraFramer((r) => framer.current(r)), []);
   /** The inspect frame for `itemId` from the live camera, or null (it cannot be framed). Reads the store, not a render's copy. */
   const inspectPlanFor = (itemId: string, current: CameraPose, currentMode: CameraMode): InspectPlan | null => {
     const store = useEditorStore.getState();
@@ -553,6 +601,8 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     };
     if (fresh || !previous) store.setInspectReturnPose({ position: [...returnPose.position], target: [...returnPose.target], fov: returnPose.fov });
     userMovedSinceFrame.current = false;
+    if (fresh || !previous) limitsBeforeInspect.current = restoreLimitsRef.current;
+    setRestoreLimits(null); // S1-01: inspect has its own limits
     applyViewOffset(plan.frame.viewOffset);
     const { limits } = plan.frame;
     setInspectLimits({
@@ -574,14 +624,87 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     session.current = null;
     setInspectLimits(null);
     applyViewOffset(null);
+    const putAside = limitsBeforeInspect.current;
+    limitsBeforeInspect.current = null;
     if (!ended || !flyBack) return;
     const store = useEditorStore.getState();
     // The way back is the saved pose, in the mode it was taken in. A restored mode (pending pose) is flown by the mode
     // effect below, and a mode the user switched to has its own frame: only a same-mode exit flies here.
     if (store.cameraMode !== 'ORBIT' || store.pendingCameraPose || ended.plan.returnMode !== 'ORBIT') return;
     relaxControls();
-    flyTo(exitPose({ returnPose: ended.returnPose, returnMode: ended.plan.returnMode }).pose);
+    setRestoreLimits(putAside);
+    flyTo(exitPose({ returnPose: ended.returnPose, returnMode: ended.plan.returnMode }).pose, false, putAside !== null);
   };
+
+  // S1-01 §4/§5: the pose source `saveCamera` reads (the latest render's closure; null while the camera is not at rest).
+  const savedCameraSource = useRef<() => SavedCameraSourcePose | null>(() => null);
+  useEffect(() => {
+    savedCameraSource.current = () => {
+      const cam = mutableCamera.current as PerspectiveCamera;
+      if (!controls.current || !cam.isPerspectiveCamera) return null;
+      if (transition.current || transitioningRef.current || session.current) return null;
+      if (mode !== 'ORBIT' && mode !== 'TOP_3D' && mode !== 'DOLLHOUSE' && mode !== 'ELEVATION') return null;
+      const pose = currentPose();
+      return {
+        mode,
+        position: pose.position,
+        target: pose.target,
+        fov: pose.fov,
+        ...(mode === 'ELEVATION' ? { elevationWall: Math.min(elevationWall, room.floorPolygon.length - 1) } : {}),
+        aspect,
+      };
+    };
+  });
+  useEffect(() => registerSavedCameraSource(() => savedCameraSource.current()), []);
+
+  // S1-01 §5: a saved camera the store asked for. Declared before the inspect and mode effects: it ends a running inspect session
+  // without its fly-back, and the mode effect of the same commit skips its reset frame. A request for another mode (or wall) waits for
+  // the commit that brings it, also across a remount (the store field carries it, not a mount-seeded nonce).
+  const cameraRestore = useEditorStore((s) => s.cameraRestore);
+  useEffect(() => {
+    const request = cameraRestore;
+    if (!request || request.mode !== mode) return;
+    if (request.mode === 'ELEVATION' && request.elevationWall !== elevationWall) return;
+    const land = () => {
+      const c = controls.current;
+      if (!c) return false;
+      if (session.current) leaveInspect(false);
+      // §5 step 1. The phone kitchen sheet's own offset stays (its effect would not put it back); the pixel guarantee is without it.
+      else if (kitchenOffset === 0) applyViewOffset(null);
+      relaxControls();
+      stopInertia();
+      const limits = restoreLimitsFor(request.pose, modeLimits);
+      // `relaxControls` caps the distance at the room's; a pose saved with the lighting sheet open may be farther.
+      c.minDistance = Math.min(c.minDistance, limits.minDistance);
+      c.maxDistance = Math.max(c.maxDistance, limits.maxDistance);
+      setRestoreLimits(limits);
+      // Always a flight (zero-length under reduced motion, on the first frame, or for an `instant` request, S1-04): a mode change already
+      // set `transitioning`, and only a landing clears it. The landing is `applyPose(pose)`, exact.
+      flyTo({ position: [...request.pose.position], target: [...request.pose.target], fov: request.pose.fov }, request.instant === true, true);
+      if (!transition.current) {
+        // Landed at once: the limit props may not change value in this render, so the controls get them here.
+        c.minDistance = limits.minDistance;
+        c.maxDistance = limits.maxDistance;
+        c.minPolarAngle = limits.minPolar;
+        c.maxPolarAngle = limits.maxPolar;
+      }
+      useEditorStore.getState().clearCameraRestore(request.nonce);
+      userMovedSinceFrame.current = true;
+      return true;
+    };
+    if (land()) {
+      skipModeFrame.current = true;
+      return;
+    }
+    // The controls attach a frame late on some mounts: try once more on the next frame, else drop the request.
+    const id = requestAnimationFrame(() => {
+      // Review 5: the mode effect's own late retry (scheduled after this one) must not reset-frame over a pose landed here.
+      if (land()) restoreLandedLate.current = true;
+      else useEditorStore.getState().clearCameraRestore(request.nonce);
+    });
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameraRestore, mode, elevationWall]);
 
   // Inspect starts, re-targets (the guest list) or ends. Before the mode effect: an exit that restores the mode leaves the
   // pose in `pendingCameraPose`, which that effect flies; this one must see it first.
@@ -652,6 +775,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     [],
   );
   useEffect(() => {
+    // S1-01 §5: a saved camera landed (or is flying) in this commit; it is this mode's pose.
+    if (skipModeFrame.current) {
+      skipModeFrame.current = false;
+      return;
+    }
+    setRestoreLimits(null);
+    restoreLandedLate.current = false;
     const store = useEditorStore.getState();
     // INS-00: while inspect runs its flight owns the camera; the switch to ORBIT must not also reset-frame the room.
     if (store.inspect) return;
@@ -675,6 +805,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       }
       // The controls attach a frame late on some mounts: try again on the next frame, then frame the room as usual.
       const id = requestAnimationFrame(() => {
+        if (restoreLandedLate.current) return;
         if (controls.current && initialFrame.current) restore();
         else frame('reset');
       });
@@ -683,6 +814,10 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     frame('reset');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, elevationWall, bounds]);
+  // S1-01: the skip lives one commit. A same-mode restore never runs the mode effect; a later real mode change must still frame.
+  useEffect(() => {
+    skipModeFrame.current = false;
+  });
   // CV2-19 B (owner): opening or closing the lighting sheet keeps the camera where it is, so no lighting frame was made and nothing
   // moved: the phone snap effect below must not reframe either (it would fly the camera at the first snap change). The sun handle stays
   // reachable by orbiting; `maxDistance` still allows the zoom-out the lighting frame needed.
@@ -750,16 +885,11 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     // for in the same frame (phone round 2, review N1).
   }, -1);
 
-  // 3D top-down and the wall view are the ordinary 3D camera with a different starting position: the
-  // overhead one needs a minimum polar angle of 0 (not 10°) to be reachable, the eye-level one a maximum
-  // of 90° (not 88°), and every 3D control works from there.
-  const orbitLimits =
-    mode === 'DOLLHOUSE'
-      ? { minPolar: MathUtils.degToRad(25), maxPolar: MathUtils.degToRad(60) }
-      : {
-          minPolar: mode === 'TOP_3D' ? 0 : MathUtils.degToRad(10),
-          maxPolar: MathUtils.degToRad(mode === 'ELEVATION' ? 90 : 88),
-        };
+  // 3D top-down and the wall view are the ordinary 3D camera with a different starting position (see `orbitModeLimits`): every 3D
+  // control works from there. A restored saved camera widens them until the next user move (S1-01).
+  const orbitLimits = restoreLimits
+    ? { minPolar: restoreLimits.minPolar, maxPolar: restoreLimits.maxPolar }
+    : { minPolar: modeLimits.minPolar, maxPolar: modeLimits.maxPolar };
   // The flight interpolates through poses the target mode would not allow; OrbitControls clamps
   // the polar angle on every update, so the limits open up until it lands.
   const polarProps = transitioning
@@ -800,7 +930,10 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         const c = controls.current;
         if (!c) return;
         // A change outside the rig's own pose writes and flights is the user's (orbit, pan, pinch, wheel, damping).
-        if (!applyingPose.current && !transition.current) userMovedSinceFrame.current = true;
+        if (!applyingPose.current && !transition.current) {
+          userMovedSinceFrame.current = true;
+          setRestoreLimits(null); // S1-01: the user moved away from the restored pose; the mode's limits apply again
+        }
         // Two touch fingers: the dolly step the controls just made is redone about the point between the fingers.
         if (touchCount() === 2) {
           const centre = pinchCentreNdc(gl.domElement.getBoundingClientRect());

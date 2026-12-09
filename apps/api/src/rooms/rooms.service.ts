@@ -29,7 +29,9 @@ import {
   areasWithoutDisplayKeys,
   captureStatus,
   captureReportView,
+  countedPlacements,
   deriveBandRegion,
+  effectiveRoom,
   clipZonesToFloor,
   deriveSplitRegion,
   normalizeHoleWinding,
@@ -69,6 +71,8 @@ import { ObjectCropsService } from '../capture/object-crops.service';
 import { RoomMatchEnqueuer } from '../capture/room-match/room-match-enqueuer';
 import { StorageService } from '../storage/storage.service';
 import { DesignsService } from './designs.service';
+import { DesignBakesService } from './design-bakes.service';
+import { recountRoomPlacements } from './placement-count';
 import { resolveDetectionSummary } from './detection-summary';
 import { ConsentStateService } from '../users/consent-state.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -190,6 +194,8 @@ export class RoomsService {
     @Optional() private readonly matcher?: RoomMatchEnqueuer,
     /** LV-8k: the `WALL_THICKNESS_ENABLED` flag; absent in positional test constructions, which reads as off. */
     @Optional() private readonly config?: AppConfigService,
+    /** S7-03: purges design bake blobs when a room is deleted. Optional for positional test constructions. */
+    @Optional() private readonly bakes?: DesignBakesService,
   ) {}
 
   async listMine(userId: string): Promise<RoomView[]> {
@@ -318,7 +324,7 @@ export class RoomsService {
     tx: Prisma.TransactionClient,
     userId: string,
     dto: CaptureRoomDto,
-    options: { withHome?: boolean; intoLiveHome?: boolean; summaryGate?: string | null } = {},
+    options: { withHome?: boolean; summaryGate?: string | null } = {},
   ): Promise<{ room: RoomView; originShift: Vec2 }> {
     if (dto.consentVersion !== undefined && dto.consentVersion > CAPTURE_CONSENT_LATEST_VERSION) {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Unknown capture consent text version.' });
@@ -358,7 +364,7 @@ export class RoomsService {
     // the areas', is accepted here only: descriptive, never trusted.
     const created = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
       dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), dto.ceilingFrame, captured.structures, capturedObjects,
-      { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome, intoLiveHome: options.intoLiveHome, structureOpeningsInput: captured.structureOpenings, zonesInput: dto.zones });
+      { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome, structureOpeningsInput: captured.structureOpenings, zonesInput: dto.zones });
     if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
     // M9-4 P3: the lane summary rides on the room row (never in `document`); best effort, it never fails the scan.
     if (dto.detectionSummary !== undefined && dto.detectionSummary !== null) await this.storeDetectionSummary(tx, userId, dto, created.room, options.summaryGate);
@@ -367,7 +373,7 @@ export class RoomsService {
 
   /**
    * P3-2m: an ARKit corner-tap outline (garden, terrace) as a room in the caller's transaction: `source` ARKIT, no openings, areas, structures or
-   * capture data, so no consent and no capture check. It joins a live home (`intoLiveHome`: no unit of the room quota) and leaves its space to the caller
+   * capture data, so no consent and no capture check. It is a room of the room quota (S6 §4.5) and leaves its space to the caller
    * (`withHome: false`), which gets the origin shift of the re-anchored polygon. `ceilingHeight` is a nominal value (a yard has no ceiling).
    */
   async createOutlineInTx(
@@ -378,7 +384,6 @@ export class RoomsService {
     return this.create(userId, input.name, RoomSource.ARKIT, CapabilityClass.C, input.floorPolygon, input.ceilingHeight, [], [], [], undefined, [], [], {
       tx,
       withHome: false,
-      intoLiveHome: true,
     });
   }
 
@@ -715,6 +720,8 @@ export class RoomsService {
             scene: design.scene as unknown as Prisma.InputJsonValue,
             version: { increment: 1 },
             itemCount: design.scene.items.length,
+            // S6 §4.5: the reconcile can drop an item whose opening went away.
+            placementCount: countedPlacements(design.scene, effectiveRoom(document, design.scene)),
           },
         });
         if (written.count !== 1)
@@ -723,6 +730,9 @@ export class RoomsService {
             message: 'A design of this room was saved while the room was checked. Try again.',
           });
       }
+      // S6 §4.5 review: a floor edit can change the default-spot cap, so the counted placements of the room's designs follow it
+      // (column-only compare-and-set, after the reconciled designs above were written).
+      if (JSON.stringify(current.floorPolygon) !== JSON.stringify(document.floorPolygon)) await recountRoomPlacements(tx, id, document);
       await inTransaction?.(tx, reconciled, document);
       if (space) await this.homes.afterRoomDocument(tx, space, originShift, document);
       return tx.room.findUniqueOrThrow({ where: { id }, include: ROOM_INCLUDE });
@@ -1140,6 +1150,10 @@ export class RoomsService {
       if (space) await this.homes.afterRoomDeleted(tx, space, now);
     });
     await this.afterRoomRemoved(userId, id, { purgeObjectData: true });
+    if (this.bakes) {
+      const roomDesigns = await this.prisma.design.findMany({ where: { roomId: id }, select: { id: true } });
+      await this.bakes.purgeForDesignIds(roomDesigns.map((d) => d.id));
+    }
   }
 
   /**
@@ -1257,6 +1271,8 @@ export class RoomsService {
       await tx.roomOpening.deleteMany({ where: { roomId: existing.id } });
       await tx.roomOpening.createMany({ data: document.openings.map((o) => ({ id: o.id, roomId: existing.id, ...openingRow(o) })) });
     }
+    // S6 §4.5 review: the merged floor changes the default-spot cap of A's designs; their counted placements follow it.
+    await recountRoomPlacements(tx, existing.id, document);
   }
 
   // ───────────────────────── internals ─────────────────────────
@@ -1278,23 +1294,21 @@ export class RoomsService {
       tx?: Prisma.TransactionClient;
       surfaceColors?: RoomDocument['surfaceColors'];
       withHome?: boolean;
-      /** P3-quota §3: the room joins a home that already has a live room, so it uses no unit of the room quota. */
-      intoLiveHome?: boolean;
       /** P3-2g §5.2: interior-wall openings of a capture; their `structureId`s already name the new structure ids. */
       structureOpeningsInput?: StructureOpeningInputDto[];
       /** P3-4: the zones of the new room, in the frame of `polygon`; a failing set is a 400 `ZONES_INVALID`. */
       zonesInput?: unknown;
     } = {},
   ): Promise<{ room: RoomView; originShift: Vec2 }> {
-    const { tx, surfaceColors, withHome = true, intoLiveHome = false, structureOpeningsInput = [], zonesInput } = options;
+    const { tx, surfaceColors, withHome = true, structureOpeningsInput = [], zonesInput } = options;
     assertNoForgedMergeZoneIds(zonesInput);
     // P3-0 §5.2: the room and its one-room home are written together; a caller's transaction is reused.
     // P3-2 §5.2: `withHome: false` leaves the space to the caller (a multi-room capture places it in its home).
-    // P3-quota §3: the quota check (a new home is a unit) opens the transaction and takes the user lock, so it still
+    // P3-quota §3 + S6 §4.5: the quota check (every room counts) opens the transaction and takes the user lock, so it still
     // answers before any geometry error and two parallel first-room creates cannot both pass. The geometry below is
     // pure computation, so the lock is held for a few milliseconds.
     const write = async (db: Prisma.TransactionClient) => {
-      if (!intoLiveHome) await this.entitlements.assertRoomCreate(userId, db); // FR-SUB-10/14
+      await this.entitlements.assertRoomCreate(userId, db); // FR-SUB-10/14, S6 §4.5
       // P3-2f: RoomPlan's opening confidence is kept only on the capture paths (`/rooms/capture`, `/homes/capture/rooms`).
       const acceptConfidence = source === RoomSource.CAPTURE;
       const openings = this.buildOpenings(polygon, openingsInput, { acceptConfidence });

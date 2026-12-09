@@ -6,7 +6,7 @@ import { RoomDocumentSchema } from './index';
 
 const roomsDirectory = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../../seed/rooms',
+  '../../../apps/api/assets/rooms',
 );
 
 describe('seed room templates', () => {

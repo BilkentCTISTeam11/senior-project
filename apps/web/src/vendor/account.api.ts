@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, apiUpload } from '../api/client';
-import { vendorMeKey } from './vendor.api';
 
 // ───────────────────────── plan & quota (V27) ─────────────────────────
 
@@ -13,16 +12,32 @@ export interface PlanCard {
   period: 'NONE' | 'MONTHLY' | 'ANNUAL';
   price: number;
   currency: string;
+  /** The USD price in cents for this row's period. */
+  priceUsdCents: number | null;
+  scanCreditsMonthly: number;
   listingQuota: number | null;
   modelQuota: number | null;
   aiAllowance: number;
   visualSearchQuota: number | null;
 }
 
+/** P7 (D3): the plan a self-registered vendor holds while listing terms do not exist yet. */
+export const VENDOR_APPLICATION_PLAN = 'vendor_application';
+export const isApplicationPlan = (plan: { code: string } | null | undefined): boolean =>
+  plan?.code === VENDOR_APPLICATION_PLAN;
+
 export interface PlanOverview {
   currentPlanId: string;
+  currentPlanCode: string;
+  /** True for an applicant: `plans` is empty and the page shows the application state, no prices. */
+  application: boolean;
+  /** S4-01: the panel demo store; `plans` is empty and the plan page is not shown. */
+  planHidden?: boolean;
+  vendorStatus: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
   period: { start: string; end: string };
   usage: { key: QuotaKey; used: number; limit: number | null }[];
+  /** S6-5: scan credits (null for an applicant); unused credits accumulate for up to 3 months. */
+  scanCredits: { balance: number; monthly: number; nextExpiry: { at: string; amount: number } | null } | null;
   plans: PlanCard[];
 }
 
@@ -31,17 +46,6 @@ export const planKey = ['vendor', 'plan'] as const;
 export const useVendorPlan = () =>
   useQuery({ queryKey: planKey, queryFn: () => api<PlanOverview>('/vendor/plan') });
 
-export function useSwitchPlan() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (planCode: string) =>
-      api('/vendor/me/plan', { method: 'POST', body: { planCode } }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: planKey });
-      void qc.invalidateQueries({ queryKey: vendorMeKey });
-    },
-  });
-}
 
 // ───────────────────────── team & notifications (V19) ─────────────────────────
 

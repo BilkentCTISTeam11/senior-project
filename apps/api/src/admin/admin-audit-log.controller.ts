@@ -2,7 +2,7 @@ import { Controller, Get, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProduces, ApiPropertyOptional, ApiTags, IntersectionType } from '@nestjs/swagger';
 import { IsDateString, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { type Response } from 'express';
-import { AdminAreas } from './admin-access';
+import { AdminAreas, NotOnPhone } from './admin-access';
 import { CSV_BOM, csvLine } from '../common/csv-write';
 import { Roles } from '../common/decorators/roles.decorator';
 import { PageQueryDto, pageArgs, paged } from '../common/pagination';
@@ -81,6 +81,7 @@ export class AdminAuditLogController {
   }
 
   @Get('export.csv')
+  @NotOnPhone()
   @ApiOperation({ summary: 'Every record matching the filters as CSV (streamed in batches, never truncated)' })
   @ApiProduces('text/csv')
   async export(@Query() query: AuditFilterQuery, @Res() res: Response): Promise<void> {

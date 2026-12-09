@@ -1,4 +1,6 @@
 import { describeLive, liveAi, liveConfig, printTable } from './guard';
+import { MemoryBudgetStore } from '../../src/ai/ai-budget-memory-store';
+import { AiBudgetReservations } from '../../src/ai/ai-budget-reservations';
 import { scoreS32 } from './renoda-s32-score';
 import { assessCard, semanticSceneOf, SEMANTIC_RETRY, TOOL_RETRY, unavailableSemanticCheck } from '../../src/ai/chat/semantic-chat';
 import { SemanticCorrectionTurn } from '../../src/ai/chat/semantic-correction';
@@ -159,8 +161,8 @@ function apiWorld(c: PlanEvalCase, issued?: { userText: string; block: unknown; 
     roomDocument: vi.fn(async () => roomDocumentOf(c.room)), evaluate: vi.fn(OK_EVAL), assertProductRules: vi.fn(async () => undefined),
   };
   const entitlements = {
-    aiProposalReceipt: vi.fn(async () => null), assertUser: vi.fn(async () => undefined), assertAiPropose: vi.fn(),
-    forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, aiAllowanceRemaining: 2, aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 })),
+    aiProposalReceipt: vi.fn(async () => null), assertUser: vi.fn(async () => undefined), assertPlacements: vi.fn(async () => undefined), placementHeadroom: vi.fn(async () => ({ perRoom: null, total: null, others: 0 })), assertAiPropose: vi.fn(),
+    forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, credits: { total: 2 }, aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 })),
     consumeAiProposal: vi.fn(async (_u: string, _c: unknown, snapshot: unknown) => ({ id: 'receipt-1', proposalJson: snapshot })),
   };
   const lease = { subject: 'user:u1', renew: vi.fn(), release: vi.fn(async () => undefined) };
@@ -551,7 +553,7 @@ async function runOne(item: PlanItem): Promise<RunRecord> {
   const config = liveConfig();
   liveAi();
   const usage = new RecordingUsage();
-  const client = new AiClient(config, usage as unknown as AiUsageService, new AiLeaseService(config, new MemoryLeaseStore()));
+  const client = new AiClient(config, usage as unknown as AiUsageService, new AiLeaseService(config, new MemoryLeaseStore()), new AiBudgetReservations(new MemoryBudgetStore()));
   const built = await buildRequest(item.case, item.lang);
   const model = config.chat.balanced;
   const t0 = performance.now();
@@ -925,7 +927,7 @@ async function execS32(item: PlanItem, card: Rearrange | undefined, parent?: Rea
       const send = (phase: 'verifier' | 'correction' | 'reverification', request: Pick<AiChatRequest, 'system' | 'messages' | 'tools' | 'effort' | 'maxTokens' | 'outputSchema'>) => {
         const usage = new RecordingUsage();
         return withS32Ledger(join(OUT, 'provider-ledger.json'), key, phase, model, request.maxTokens ?? MAX_TOKENS,
-          () => new AiClient(config, usage as unknown as AiUsageService, new AiLeaseService(config, new MemoryLeaseStore())).streamChat({
+          () => new AiClient(config, usage as unknown as AiUsageService, new AiLeaseService(config, new MemoryLeaseStore()), new AiBudgetReservations(new MemoryBudgetStore())).streamChat({
             ...request, feature: 'chat', model, userId: EVAL_USER, operationId: `s32-${newOperationId().slice(5)}`,
           }), () => usage.rows.reduce((total, row) => total + Number(row.costMicroUsd ?? 0n), 0));
       };
@@ -1142,7 +1144,7 @@ function liveS34Provider(ledgerPath: string, caps: { http: number; usd: number }
       const before = existsSync(ledgerPath) ? (JSON.parse(readFileSync(ledgerPath, 'utf8')) as { http: number }).http : 0;
       try {
         return await withS32Ledger(ledgerPath, `${phase}:${key}`, phase, model, request.maxTokens ?? MAX_TOKENS,
-          () => new AiClient(config, usage as unknown as AiUsageService, new AiLeaseService(config, new MemoryLeaseStore())).streamChat({
+          () => new AiClient(config, usage as unknown as AiUsageService, new AiLeaseService(config, new MemoryLeaseStore()), new AiBudgetReservations(new MemoryBudgetStore())).streamChat({
             ...request, feature: 'chat', model, userId: EVAL_USER, operationId: `s34-${newOperationId().slice(5)}`,
           }), () => usage.rows.reduce((total, row) => total + Number(row.costMicroUsd ?? 0n), 0), { http: Math.min(caps.http, before + perCase.http - caseHttp), usd: caps.usd });
       } finally {

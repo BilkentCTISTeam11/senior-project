@@ -1,0 +1,107 @@
+/**
+ * CV3-10-2 (spec §4.2) — the one hidden-LED look of the scene: storage `interior.led` strips (09r-6), wall panel strips and recess strips all use
+ * `LED_LOOK` through `createLedMaterial`, and the "Gizli LED" switch (`lighting.builtInLedOn`, absent = on) darkens all of them the same way
+ * (`setLedOn`). Wall strips add a fake light wash (`createLedWashMaterial`): additive quads on the surfaces around the strip with a procedural
+ * gradient (storage carcasses get theirs in the shader, `ledGlow.ts`), no real-time light; its opacity follows the ambient level (`ledWashOpacity`). The Render view drops the wash (`userData.ledWash`) and lets a capped
+ * emitter on the strip's diffuser face light the room instead (`buildRenderScene`).
+ */
+import {
+  AdditiveBlending,
+  DataTexture,
+  DoubleSide,
+  LinearFilter,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  RGBAFormat,
+  SRGBColorSpace,
+  UnsignedByteType,
+} from 'three';
+import type { ExteriorMode } from '@keyif/scene-engine';
+import type { LightingPreset } from '@keyif/scene-schema';
+
+/** The LED strip look: a warm white diffuser that glows (09r-6, unchanged: storage strips look exactly as before). */
+export const LED_LOOK = { color: '#fff6e6', emissive: '#ffe0b0', intensity: 2.2, roughness: 0.35 } as const;
+
+/** The LED strip material (owned by its mesh owner; dispose with it). `name` keeps the storage material's name by default. */
+export function createLedMaterial(name = 'storage-led'): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ color: LED_LOOK.color, emissive: LED_LOOK.emissive, emissiveIntensity: LED_LOOK.intensity, roughness: LED_LOOK.roughness, metalness: 0 });
+  material.name = name;
+  return material;
+}
+
+/** The "Gizli LED" switch on one strip material: off = no glow (a plain diffuser), on = `LED_LOOK.intensity`. A uniform only, no recompile. */
+export function setLedOn(material: MeshStandardMaterial, on: boolean): void {
+  material.emissiveIntensity = on ? LED_LOOK.intensity : 0;
+}
+
+/** `lighting.builtInLedOn`: absent = on. */
+export const builtInLedOn = (lighting: { builtInLedOn?: boolean } | undefined): boolean => lighting?.builtInLedOn !== false;
+
+/** Wash opacity by ambient level (spec §4.2): bright day 0.25, evening / dim / night 0.6. */
+export const LED_WASH_OPACITY = { day: 0.25, night: 0.6 } as const;
+
+/** The wash opacity for the room's light preset and exterior mode (absent mode = SUN). Pure. */
+export function ledWashOpacity(preset: LightingPreset | undefined, mode: ExteriorMode | undefined): number {
+  if (mode === 'MOON' || preset === 'WARM_EVENING' || preset === 'DIM') return LED_WASH_OPACITY.night;
+  return LED_WASH_OPACITY.day;
+}
+
+/** How far the wash reaches from the strip, metres (owner feedback: a softer, wider spread than the first 25 cm). */
+export const LED_WASH_REACH = 0.4;
+/** Texels of the wash gradient across the strip (v) and along it (u). */
+export const LED_WASH_TEXELS = 64;
+export const LED_WASH_TEXELS_U = 32;
+/** The wash colour (3000 K warm, the LED emissive). */
+export const LED_WASH_COLOUR = LED_LOOK.emissive;
+
+let washGradient: DataTexture | null = null;
+
+/**
+ * The shared 32 × 64 wash gradient (procedural, cached for the session, never disposed by a material). v: bright at 0 (the strip), falling off
+ * smoothly to black at 1. u: full in the middle, fading to black at 0 and 1, so a wash has no hard side edge. Additive: black adds nothing.
+ * A DataTexture: no canvas needed, same on phone.
+ */
+export function ledWashGradient(): DataTexture {
+  if (washGradient) return washGradient;
+  const data = new Uint8Array(LED_WASH_TEXELS_U * LED_WASH_TEXELS * 4);
+  for (let j = 0; j < LED_WASH_TEXELS; j++) {
+    const t = j / (LED_WASH_TEXELS - 1);
+    const across = (1 - t) * (1 - t) * (1 - t * 0.3);
+    for (let i = 0; i < LED_WASH_TEXELS_U; i++) {
+      const u = i / (LED_WASH_TEXELS_U - 1);
+      const e = Math.min(1, 2.15 * Math.min(u, 1 - u));
+      const value = Math.round(255 * across * e * e * (3 - 2 * e));
+      data.set([value, value, value, 255], (j * LED_WASH_TEXELS_U + i) * 4);
+    }
+  }
+  const texture = new DataTexture(data, LED_WASH_TEXELS_U, LED_WASH_TEXELS, RGBAFormat, UnsignedByteType);
+  texture.colorSpace = SRGBColorSpace;
+  texture.magFilter = texture.minFilter = LinearFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  washGradient = texture;
+  return texture;
+}
+
+/**
+ * The wash material of one zone (owned by it): additive, no depth write, double-sided, the gradient as map. `userData.base` carries the opacity so
+ * the wall fade (`applyAlpha`) scales it instead of overwriting it; `userData.ledWash` tells the Render view to drop the quad.
+ */
+export function createLedWashMaterial(opacity: number): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({
+    color: LED_WASH_COLOUR,
+    map: ledWashGradient(),
+    transparent: true,
+    opacity,
+    blending: AdditiveBlending,
+    depthWrite: false,
+    side: DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+    toneMapped: false,
+  });
+  material.name = 'wall-led-wash';
+  material.userData = { base: opacity, ledWash: true };
+  return material;
+}

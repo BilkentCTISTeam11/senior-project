@@ -102,7 +102,7 @@ The dev seed refuses `NODE_ENV=production`, and `tsx` is not in the production i
 But the tunnel composition publishes the live Postgres on `127.0.0.1:5433` for host-side seeding
 (`infra/docker-compose.tunnel.yml:11,19`), and an operator's shell on the ai-server normally has no `NODE_ENV`.
 `docs/ops/deploy-ai-server.md` §4.2 forbids `pnpm seed` on live, but nothing enforces that. This was already true of
-`admin12345`. CV3-02c adds a second fixed-password account (`perf@keyif.local` / `perf12345`, premium, email-verified)
+the former dev admin default. CV3-02c adds a second fixed-password account (`perf@keyif.local` / a fixed dev default, premium, email-verified)
 and activates a catalogue line.
 **Fix:** make the perf step opt-in (`SEED_PERF_KITCHEN=1`) and require `PERF_PASSWORD` when it runs (no default), or
 refuse the step unless the URL host is `localhost`/`127.0.0.1` on port 5432. Never print the password.

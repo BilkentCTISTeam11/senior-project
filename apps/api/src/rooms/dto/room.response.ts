@@ -110,6 +110,8 @@ export class ErrorResponse {
 export class DesignFeaturesResponse {
   @ApiProperty({ description: 'CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED).' })
   customFurniture!: boolean;
+  @ApiProperty({ description: 'CV3-09 storage systems (wardrobe, bookcase; capability custom-furniture-v3) are enabled in this environment (CUSTOM_STORAGE_ENABLED).' })
+  customStorage!: boolean;
   @ApiProperty({ description: 'MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED).' })
   modular!: boolean;
   @ApiProperty({ description: 'CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED).' })
@@ -130,6 +132,12 @@ export class DesignFeaturesResponse {
   designWallOpenings!: boolean;
   @ApiProperty({ description: 'LV-8k: a wall\'s typed thickness can be set (WALL_THICKNESS_ENABLED); off, a new or changed thickness is refused (422 FEATURE_DISABLED).' })
   wallThickness!: boolean;
+  @ApiProperty({ description: 'CV3-10: wall panels, niches and built-in LED (wall-treatments-v1) are enabled in this environment (WALL_TREATMENTS_ENABLED); writing them also needs designWalls.' })
+  wallTreatments!: boolean;
+  @ApiProperty({ description: 'S1-01: saving new or changed camera poses (saved-cameras-v1) is enabled in this environment (SAVED_CAMERAS_ENABLED); off, stored cameras can still be restored, kept and deleted.' })
+  savedCameras!: boolean;
+  @ApiProperty({ description: 'S7-02 (Işık-2): per-fixture light profile selection (light-profiles-v1) is enabled in this environment (LIGHT_PROFILES_ENABLED).' })
+  lightProfiles!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {

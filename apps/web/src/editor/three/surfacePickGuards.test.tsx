@@ -73,6 +73,7 @@ const item: PlacedItem = {
   origin: 'MANUAL',
 };
 const product: EditorProduct = {
+  displayOnly: false,
   id: 'shelf-p',
   slug: 'shelf',
   name: 'Shelf',
@@ -143,7 +144,7 @@ describe('surface-pick pointer guards', () => {
           wall: wallsOf(room.floorPolygon)[0]!,
           finish: { style: 'PANEL', colorKey: 'white', hex: '#fff' },
         });
-      else if (kind === 'sun') tree = SunHandle({ room, scene });
+      else if (kind === 'sun') tree = SunHandle({ room, scene })!; // S1-02: null only in presentation mode
       else {
         const placed = (
           PlacedItemMesh as unknown as {

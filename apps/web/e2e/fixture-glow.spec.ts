@@ -5,8 +5,8 @@ import path from 'node:path';
 test.beforeEach(keepModuleEntries);
 
 /**
- * CV2-14b/d: `on` fixtures glow, lamps outside the 6 light slots are marked "glow only", one button turns every lamp
- * on/off. Uses ONE fixed throwaway account (registered on first run, reused afterwards) and a throwaway room and design
+ * CV2-14b/d: `on` fixtures glow, one button turns every lamp on/off. S1-03b: no lamp is a light object in the live view, so the
+ * "glow only" marking (lamps outside the 6 light slots) is gone: every on lamp is "on". Uses ONE fixed throwaway account (registered on first run, reused afterwards) and a throwaway room and design
  * that are deleted after each run. Set FIXTURE_GLOW_SHOTS to a directory to also write the evening-preset screenshots.
  *
  * Products are looked up by category (the first 3D product of each), not by id; the spec skips when one is missing.
@@ -251,7 +251,7 @@ async function openLamps(page: Page) {
 
 const MASTER = 'Tüm lambaları aç/kapat';
 
-test('evening preset: lamps glow when on and not when off; the panel marks lamps outside the light slots', async ({
+test('evening preset: lamps glow when on and not when off; the panel has no "glow only" state', async ({
   page,
   request,
 }) => {
@@ -262,37 +262,29 @@ test('evening preset: lamps glow when on and not when off; the panel marks lamps
     await shot(page, 'evening-on.png');
     const wholeOn = await luminance(page, await page.screenshot());
 
-    // The selection toolbar's bulb says whether the lamp lights the room, only glows, or is off (one glyph per state).
-    await onStore(page, 'select', 'chandelier');
-    await expect(page.locator('[data-light-state]')).toHaveAttribute('data-light-state', 'lit');
-    await shot(page, 'evening-toolbar-lit.png');
-    await onStore(page, 'select', 'sconce');
-    await expect(page.locator('[data-light-state]')).toHaveAttribute('data-light-state', 'glow');
-    await expect(page.getByRole('button', { name: /Işığı aç\/kapat: sadece parlıyor/ })).toBeVisible();
-    await shot(page, 'evening-toolbar-glow.png');
-    await onStore(page, 'select', 'tablelamp');
-    await expect(page.locator('[data-light-state]')).toHaveAttribute('data-light-state', 'glow');
+    // The selection toolbar's bulb says on or off (S1-03b: no lamp is a light object, so "casts light" and "glow only" are one state).
+    for (const id of ['chandelier', 'sconce', 'tablelamp']) {
+      await onStore(page, 'select', id);
+      await expect(page.locator('[data-light-state]')).toHaveAttribute('data-light-state', 'on');
+    }
+    await expect(page.getByRole('button', { name: /Işığı aç\/kapat: açık/ })).toBeVisible();
+    await shot(page, 'evening-toolbar-on.png');
     await onStore(page, 'select', null);
 
-    // 11 lamps, 6 light slots: the badges, the rule sentence and the master button.
+    // 11 lamps: no "glow only" badge and no light-slot rule any more (S1-03b), the master button.
     const panel = await openLamps(page);
     const master = panel.getByRole('button', { name: MASTER });
     await expect(master).toHaveAttribute('aria-pressed', 'true');
     const hint = panel.getByTestId('lamp-priority-hint');
-    await expect(hint).toContainText('Açık 11 lambadan en fazla 6 ışık gerçek ışık verir');
-    await expect(hint).toContainText('avize, sarkıt ve tavan lambası, spot, lambader, masa lambası, aplik ve LED şerit');
-    await expect(hint).toContainText('odanın merkezine en yakın');
     const badges = panel.getByTestId('glow-only-badge');
-    await expect(badges).toHaveCount(5);
-    await expect(badges.first()).toHaveText('sadece parlıyor');
-    await badges.first().scrollIntoViewIfNeeded();
-    await shot(page, 'evening-panel-badges.png');
+    await expect(hint).toHaveCount(0);
+    await expect(badges).toHaveCount(0);
+    await expect(panel.getByTestId('light-quality')).toHaveCount(0);
+    await shot(page, 'evening-panel.png');
 
-    // One press turns all lamps off (no badges, no hint: an off lamp is not "glow only"), and on again.
+    // One press turns all lamps off, and on again.
     await master.click();
     await expect(master).toHaveAttribute('aria-pressed', 'false');
-    await expect(badges).toHaveCount(0);
-    await expect(hint).toHaveCount(0);
     for (const toggle of await panel.getByRole('switch', { name: /ışığı aç\/kapat$/ }).all())
       await expect(toggle).toHaveAttribute('aria-checked', 'false');
     await shot(page, 'evening-panel-off.png');
@@ -302,7 +294,7 @@ test('evening preset: lamps glow when on and not when off; the panel marks lamps
     await expect(master).toHaveAttribute('aria-pressed', 'mixed');
     await master.click();
     await expect(master).toHaveAttribute('aria-pressed', 'true');
-    await expect(badges).toHaveCount(5);
+    await expect(badges).toHaveCount(0);
     await master.click();
     await expect(master).toHaveAttribute('aria-pressed', 'false');
     await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
@@ -339,10 +331,9 @@ test.describe('390 px phone', () => {
       const master = panel.getByRole('button', { name: MASTER });
       await master.scrollIntoViewIfNeeded();
       await expect(master).toBeVisible();
-      await expect(panel.getByTestId('glow-only-badge')).toHaveCount(5);
+      // S1-03b: no "glow only" badge (every on lamp glows the same way).
+      await expect(panel.getByTestId('glow-only-badge')).toHaveCount(0);
       await shot(page, 'evening-panel-390.png');
-      await panel.getByTestId('glow-only-badge').first().scrollIntoViewIfNeeded();
-      await shot(page, 'evening-panel-badge-390.png');
     } finally {
       await cleanup(request, fixtures);
     }

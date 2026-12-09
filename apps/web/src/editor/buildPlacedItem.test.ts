@@ -20,6 +20,7 @@ const room = RoomDocumentSchema.parse({
 });
 const scene = emptyScene('room');
 const product: EditorProduct = {
+  displayOnly: false,
   id: 'p',
   slug: 'p',
   name: 'P',

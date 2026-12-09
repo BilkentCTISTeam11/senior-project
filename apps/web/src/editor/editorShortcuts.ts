@@ -1,5 +1,6 @@
 import { layoutRuns } from '@keyif/scene-engine';
 import { handleCapturedKey } from './capturedKeyboard';
+import { presentationEnterKey, presentationKeydown } from './presentationKeys';
 import { dimsOf, useEditorStore } from './editor.store';
 import { focusEditorMenu } from './capturedAccessibility';
 import { GROUP_NUDGE } from './modularEditing';
@@ -60,6 +61,9 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     }
     return;
   }
+  // S1-02 §4: presentation mode owns the keyboard (Esc / P leave, undo, redo and save work, everything else is ignored).
+  // After the drag (an Escape during a drag cancels only the drag; the next one leaves), before every other rule.
+  if (presentationKeydown(e, doSave)) return;
   // Typing and menu navigation own their keys: no shortcut (Delete, R, Ctrl+Z…) fires from there.
   const target = e.target as HTMLElement | null;
   if (
@@ -101,6 +105,8 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     }
     return;
   }
+  // S1-02 (P1): `P` enters presentation mode from a 3D view.
+  if (presentationEnterKey(e)) return;
   if (handleCapturedKey(e)) return;
   // CV3-05a3 §6.4 (m7): the selected run member's keys, outside every sheet: ←/→ 1 cm (Shift 10 cm) in the screen
   // direction, Alt+←/→ swaps, Enter opens the module sheet (Delete below routes to the run action).
@@ -116,7 +122,9 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     }
     if (e.key === 'Enter') {
       e.preventDefault();
-      s.openKitchenModule(member.id);
+      // A storage module opens the wardrobe editor (09m2); everything else the module sheet.
+      if (s.templates.get(member.productId)?.moduleType?.startsWith('STORAGE')) s.openStorageEditor(member.id);
+      else s.openKitchenModule(member.id);
       return;
     }
   }

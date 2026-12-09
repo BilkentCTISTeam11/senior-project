@@ -52,13 +52,14 @@ async function chatTurn() {
   const tools = new ChatTools({} as never, {} as never, designTools);
   const execute = tools.execute.bind(tools);
   vi.spyOn(tools, 'execute').mockImplementation(async (...args) => { const result = await execute(...args); toolResults.push({ name: args[0], result }); return result; });
-  const status: ChatStatus = { currentPlan: { id: 'p', code: 'premium', name: 'Premium' }, enabled: true, tiers: ['fast', 'balanced', 'strong'], creditsUsed: 0, creditsLeft: 3000, dailyLeft: 200, monthlyCostCapMicroUsd: 10000000n, remainingMicroUsd: 3000000n };
+  const status: ChatStatus = { currentPlan: { id: 'p', code: 'premium', name: 'Premium' }, customer: true, enabled: true, tiers: ['fast', 'balanced', 'strong'], modes: ['fast', 'auto', 'balanced', 'strong'], creditsUsed: 0, creditsLeft: 3000, dailyLeft: 200, monthlyCostCapMicroUsd: 10000000n };
   const scripts = [answer([{ type: 'tool_use', id: 'tu-1', name: 'propose_rearrange', input: { designId: DESIGN_ID, note: brief.slice(0, 190), ...archivedInput() } }], 'tool_use'), answer([{ type: 'text', text: 'Plan hazır.' }])];
   const requests: AiChatRequest[] = [];
   const ai = { streamChat: vi.fn(async (request: AiChatRequest) => { requests.push({ messages: JSON.parse(JSON.stringify(request.messages)) } as AiChatRequest); const next = scripts.shift(); if (!next) throw new Error('scripted provider exhausted'); return next; }) };
   const lease = { renew: vi.fn(), release: vi.fn(), subject: 'user:owner' };
   const config = { chat: { enabled: true, anonEnabled: true, fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5' }, ai: { key: 'offline-fake-never-used' } };
-  const service = new ChatService(db as never, { assertTurn: vi.fn().mockResolvedValue(status), status: vi.fn().mockResolvedValue(status) } as never,
+  const service = new ChatService(db as never, { assertTurn: vi.fn().mockResolvedValue(status), status: vi.fn().mockResolvedValue(status), charge: vi.fn().mockResolvedValue(undefined),
+    turnBudgetMicroUsd: vi.fn().mockResolvedValue(3_000_000n), refundUnbilled: vi.fn().mockResolvedValue(true) } as never,
     { choose: vi.fn().mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'scripted' }) } as never, tools, ai as never,
     { acquire: vi.fn().mockResolvedValue(lease) } as never, { assertUserMonthlyBudget: vi.fn() } as never, { operationUsage: vi.fn().mockResolvedValue({ rows: [] }) } as never, config as never,
     { definition: { name: 'delegate' }, execute: vi.fn() } as never, { definitions: [{ name: 'draft_inquiry' }], execute: vi.fn() } as never, { definition: { name: 'visual_search' }, execute: vi.fn() } as never);
@@ -75,7 +76,7 @@ function world(rows: Row[]) {
   const consume = vi.fn(async (_u: string, _c: unknown, snapshot: unknown) => ({ id: 'receipt-1', proposalJson: snapshot }));
   const service = new AiProposeService(
     { owned: vi.fn(async () => design), roomDocument: vi.fn(async () => roomDocumentOf(S24.room)), evaluate: vi.fn(ok), assertProductRules: vi.fn(async () => undefined) } as never,
-    { aiProposalReceipt: vi.fn(async () => null), assertUser: vi.fn(async () => undefined), assertAiPropose: vi.fn(), forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, aiAllowanceRemaining: 2, aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 })), consumeAiProposal: consume } as never,
+    { aiProposalReceipt: vi.fn(async () => null), assertUser: vi.fn(async () => undefined), assertPlacements: vi.fn(async () => undefined), placementHeadroom: vi.fn(async () => ({ perRoom: null, total: null, others: 0 })), assertAiPropose: vi.fn(), forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, credits: { total: 2 }, aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 })), consumeAiProposal: consume } as never,
     { pinnedFor: vi.fn(async () => []) } as never, { acquire: vi.fn(async () => ({ subject: 'user:u1', renew: vi.fn(), release: vi.fn(async () => undefined) })) } as never,
     { operationUsage: vi.fn(async () => ({ rows: [], calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costMicroUsd: 0n, durationMs: 0 })) } as never,
     { assertDailyOperations: vi.fn(async () => undefined), assertUserMonthlyBudget: vi.fn(async () => undefined) } as never,

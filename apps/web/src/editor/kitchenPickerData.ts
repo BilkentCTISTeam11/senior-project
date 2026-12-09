@@ -21,6 +21,8 @@ export interface KitchenPickerTarget {
   moduleId?: string;
   /** The setup step: the choice goes to the draft (no scene yet), so no scope and no prices. */
   draft?: boolean;
+  /** CV3-09h: opened from the storage tool: its draft, its line catalogue, its run scope (no "whole kitchen") and its texts; no prices until 09j. */
+  tool?: 'storage';
 }
 
 export const PICKER_KINDS: readonly PickerKind[] = ['frontFinish', 'handle', 'carcass', 'worktop'];
@@ -28,6 +30,8 @@ export const PICKER_KINDS: readonly PickerKind[] = ['frontFinish', 'handle', 'ca
 /** The scopes a picker offers for `target` (module only from a module; worktop is per run, never per module). */
 export function scopesOf(target: KitchenPickerTarget): PickerScope[] {
   if (target.draft) return [];
+  // 09m2: the wardrobe editor's strip decides the scope (a bölüm or the whole run), so the picker has no scope switch of its own.
+  if (target.tool === 'storage') return target.moduleId ? ['module'] : ['run'];
   const out: PickerScope[] = ['kitchen'];
   if (target.runId) out.push('run');
   if (target.moduleId && target.kind !== 'worktop') out.push('module');

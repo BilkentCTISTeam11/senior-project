@@ -4,9 +4,12 @@ import {
   ConfigLineOptionsSchema,
   ConfigRevisionPayloadSchema,
   PlacedItemConfigSchema,
+  type ConfigModuleType,
   type PlacedItemConfig,
 } from '@keyif/scene-schema';
-import { allowedFinishIds, resolveConfig, type ResolvableRevision } from './config';
+import { allowedFinishIds, resolveConfig, resolveStorageInterior, type ResolvableRevision } from './config';
+import { CARCASS_DEFAULTS } from './carcass/constants';
+import { STORAGE_DECLARED, storagePayload as storagePayloadOf, storageRevision as storageRevisionOf } from './storage/storageLine.testkit';
 import { SLOT_GUESTS_PER_HOST } from './customFurniture';
 import fixtures from './fixtures/config-revisions.json';
 
@@ -90,5 +93,69 @@ describe('CV3-01b finishes from the line catalogue', () => {
 
   it('keeps the template slot cap in step with the engine slot limit', () => {
     expect(CONFIG_TEMPLATE_SLOTS_MAX).toBe(SLOT_GUESTS_PER_HOST);
+  });
+});
+
+describe('CV3-09b1 resolveConfig interior step (§4.2)', () => {
+  const storagePayload = storagePayloadOf({ ...STORAGE_DECLARED, fronts: ['OPEN', 'DOOR'] });
+  const storageRevision = (moduleType: ConfigModuleType = 'STORAGE'): ResolvableRevision => ({
+    ...storageRevisionOf(moduleType, storagePayload),
+  });
+  const wardrobe = (extra: Partial<PlacedItemConfig> = {}): PlacedItemConfig =>
+    PlacedItemConfigSchema.parse({ templateRev: 1, width: 1.2, height: 2.4, depth: 0.6, options: {}, ...extra });
+  const run = (c: PlacedItemConfig, moduleType: ConfigModuleType = 'STORAGE') => {
+    const result = resolveConfig(storageRevision(moduleType), c, 'wardrobe');
+    return result.ok ? [] : result.rejections.map((x) => `${x.field}:${x.reason}`);
+  };
+
+  it('rejects an interior outside the declared bounds as CONFIG_INVALID reasons `interior.<reason>`, never clamping', () => {
+    // One bay of 1164 mm is inside 300..1500; four 800 mm bays are not.
+    expect(run(wardrobe({ interior: { bays: [{ w: 800, zones: [{ kind: 'HANG', front: 'DOOR' }] }, { w: 800, zones: [{ kind: 'HANG', front: 'DOOR' }] }, { zones: [{ kind: 'HANG', front: 'DOOR' }] }] } }))).toEqual([
+      'interior.interior-shape:infeasible',
+    ]);
+    expect(run(wardrobe({ interior: { bays: [{ zones: [{ kind: 'HANG', front: 'GLASS' }] }] } }))).toEqual(['interior.zone-front:infeasible']);
+    expect(run(wardrobe({ interior: { bays: [{ zones: [{ kind: 'SHELVES', n: 2, h: 100, front: 'DOOR' }, { kind: 'HANG', front: 'DOOR' }] }] } }))).toEqual(['interior.zone-height:infeasible']);
+  });
+
+  it('a module without an interior takes the revision default, resolved with the clear size of its envelope', () => {
+    // No interior rejection and the generator builds it (09b2).
+    expect(run(wardrobe())).toEqual([]);
+  });
+
+  it('resolveStorageInterior fills the revision default into a config without one, and leaves a given interior and fillers alone', () => {
+    const filled = resolveStorageInterior(storagePayload, 'STORAGE', CARCASS_DEFAULTS, wardrobe());
+    expect(filled).toMatchObject({ ok: true, config: wardrobe({ interior: storagePayload.interior!.default }) });
+    const given = wardrobe({ interior: { bays: [{ zones: [{ kind: 'SHELVES', n: 3, front: 'OPEN' }] }] } });
+    expect(resolveStorageInterior(storagePayload, 'STORAGE', CARCASS_DEFAULTS, given)).toMatchObject({ ok: true, config: given });
+    expect(resolveStorageInterior(storagePayload, 'STORAGE_FILLER', CARCASS_DEFAULTS, wardrobe())).toMatchObject({ ok: true, config: wardrobe() });
+  });
+
+  it('the top box option shrinks the clear height the zones must fit in', () => {
+    const tall = wardrobe({ height: 2.0, interior: { bays: [{ zones: [{ kind: 'HANG', h: 1000, front: 'DOOR' }, { kind: 'SHELVES', n: 3, front: 'DOOR' }] }] } });
+    expect(run(tall)).toEqual([]);
+    // 2.0 m − 0.1 plinth − 2 × 18 mm − 0.4 top box − 18 mm divider leaves 1.446 m: 1.0 m + one divider + shelves 0.428 m, below 0.534.
+    expect(run({ ...tall, options: { topBox: 400 } })).toEqual(['interior.zone-height:infeasible']);
+  });
+
+  it('a corner needs exactly two bays; a filler or an end panel no interior at all', () => {
+    const cornerRun = (c: PlacedItemConfig, options: Record<string, unknown>) => {
+      const payload = { ...storagePayload, params: { ...storagePayload.params, depth: { min: 0.8, max: 1.2 } }, options: { ...storagePayload.options, ...options } } as typeof storagePayload;
+      const result = resolveConfig(storageRevisionOf('STORAGE_CORNER', payload), c, 'wardrobe');
+      return result.ok ? [] : result.rejections.map((x) => `${x.field}:${x.reason}`);
+    };
+    const leg = { legDepth: { values: [580], default: 580 } };
+    const one = { bays: [{ zones: [{ kind: 'HANG' as const, front: 'DOOR' as const }] }] };
+    const two = { bays: [one.bays[0]!, one.bays[0]!] };
+    const size = { width: 1.0, depth: 1.0 };
+    expect(cornerRun(wardrobe({ ...size, interior: one }), leg)).toContain('interior.interior-shape:infeasible');
+    expect(cornerRun(wardrobe({ ...size, interior: two }), leg)).toEqual([]);
+    // Without a declared `legDepth` the legs are unknown (09c): `envelope`.
+    expect(cornerRun(wardrobe({ ...size, interior: two }), {})).toContain('interior.envelope:infeasible');
+    for (const type of ['STORAGE_FILLER', 'STORAGE_END_PANEL'] as const)
+      expect(run(wardrobe({ interior: { bays: [{ zones: [{ kind: 'HANG', front: 'DOOR' }] }] } }), type)).toEqual(['interior.interior-shape:infeasible']);
+  });
+
+  it('kitchen configs are untouched: no interior step, same result with or without a carcass key', () => {
+    expect(resolveConfig(revision, config(), 'base-unit').ok).toBe(true);
   });
 });

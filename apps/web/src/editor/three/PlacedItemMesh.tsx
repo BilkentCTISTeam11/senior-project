@@ -9,7 +9,7 @@ import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
-import { Box3, Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
+import { Box3, Color, type Group, type Intersection, type Material, Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import {
   alongWall,
@@ -44,6 +44,7 @@ import {
 } from '@keyif/scene-engine';
 import { FloatingSelectionToolbar } from '../FloatingSelectionToolbar';
 import { KitchenMemberToolbar } from '../KitchenMemberToolbar';
+import { StorageOpenButton } from '../StorageOpenButton';
 import { DeselectButton } from '../DeselectButton';
 import { ToolbarButton } from '../ToolbarButton';
 import { availableVariants, hasFamily } from '../variants';
@@ -88,7 +89,6 @@ import { applyEditorMaterial, isEditorMetal, setEditorMetalEnvIntensity } from '
 import { editorEnvironment } from './editorEnvironment';
 import { applyCurtainLayer, cameraOnRoomSide, CURTAIN_GHOST_ALPHA, curtainLayerPlans, layerGhosted, yieldsTapToFront, type CurtainLayerPlan } from '../curtainLayerRender';
 import { type GlassCandidate, isGlassMaterial } from './glassMaterial';
-import { useLitFixtureIds } from './fixtureLights';
 import {
   applyFixtureEmission,
   type FixturePart,
@@ -112,7 +112,9 @@ import {
   type TouchArbEffect,
   type TouchArbState,
 } from './touchArbitration';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import { ConfiguredItemMesh } from './ConfiguredItemMesh';
+import { shelfGuestUnderRay } from './shelfGuestRay';
 import { wallHasRoomFor } from '../wallSpans';
 
 interface Props {
@@ -130,10 +132,8 @@ interface Props {
    * Absent means the same as `editable`.
    */
   interactive?: boolean;
-  /** The fixture is switched on: its body glows (CV2-14b). */
+  /** The fixture is switched on: its body glows (CV2-14b) and a flush ceiling fixture shows its light disc (S1-03b: every on fixture). */
   emitsLight?: boolean;
-  /** The fixture is in the lit set (a real light slot): it gets the flush light disc (CV2-14b). */
-  lit?: boolean;
   /** `emissiveIntensity` while on (type/category glow x brightness) and the glow colour (CV2-14b). Primitives keep the memo. */
   glowStrength?: number;
   glowColor?: string;
@@ -161,9 +161,13 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
   const showMeasurements = useEditorStore((s) => s.measurements.dimensions || s.measurements.spacing);
   // CV3-05a3 §5.3: a run drag over a refused position shows the red outline (the module stays at its last valid place).
   const dragInvalid = useEditorStore((s) => s.runDrag?.id === props.item.id && s.runDrag.invalid);
+  // S1-02 §3: presentation mode keeps the scene only: no hover outline, ring, marker or handle; the selection outline and the
+  // size label follow its two switches (P4).
+  const presenting = useEditorStore((s) => s.presenting);
+  const presentOutline = useEditorStore((s) => !s.presenting || s.presentationOptions.outline);
   // A per-item selector, not a prop from the scene loop: only this item re-renders when hover moves.
-  const hovered = useEditorStore((s) => s.hoveredItemId === props.item.id);
-  const outline = itemOutlineState({
+  const hovered = useEditorStore((s) => !s.presenting && s.hoveredItemId === props.item.id);
+  const outlineState = itemOutlineState({
     surfaceCandidate: !!surfaceCandidate,
     activeSurfaceHost,
     selected: props.selected,
@@ -171,6 +175,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
     groupSelected: !!props.groupSelected,
     editable: props.editable,
   });
+  const outline = presentOutline ? outlineState : null;
   const dragging = useEditorStore((s) => s.dragging);
   const [touch] = useState(isTouchFirst);
   // CV2-09b2: a recess participant (a positive-depth guest or a root with openings) renders the strict-current
@@ -179,7 +184,6 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
   const [refusedUrl, setRefusedUrl] = useState<string | null>(null);
   // CV2-14b: null until the GLB is in; a model with its own "Glow" mesh already shows its light and gets no proxy.
   const [modelHasGlow, setModelHasGlow] = useState<boolean | null>(null);
-  const lit = props.lit ?? false;
   const emission = useMemo(
     () => ({
       on: props.emitsLight ?? false,
@@ -190,11 +194,13 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
     [props.emitsLight, props.glowColor, props.glowStrength, props.glowBrightness],
   );
   const fixtureType = props.product.fixtureType;
+  // S1-03b: the disc's shape exists for every flush ceiling fixture without a Glow mesh, on or off: the disc stays mounted and an off one
+  // only stops drawing (`FixtureDisc`), so switching a lamp never adds or drops a shader program.
   const discShape = useMemo(
-    () => (lit && modelHasGlow === false && CEILING_PROXY_TYPES.has(fixtureType as FixtureType) ? fixtureProxyShape(geometricSize(props.product), fixtureType) : null),
-    [lit, modelHasGlow, fixtureType, props.product],
+    () => (modelHasGlow === false && CEILING_PROXY_TYPES.has(fixtureType as FixtureType) ? fixtureProxyShape(geometricSize(props.product), fixtureType) : null),
+    [modelHasGlow, fixtureType, props.product],
   );
-  const brightness = props.glowBrightness ?? 1;
+  const brightness = emission.on ? (props.glowBrightness ?? 1) : 0;
   // CV2-21b: a curtain on a layered rail draws in layer order with its folds compressed; any other item has no plan.
   const layerPlan = useEditorStore((s) => curtainLayerPlans(s.scene, s.room, s.products).get(props.item.id) ?? null);
   // CV3-01b: a configured module has no model url (it is built from its carcass parts).
@@ -253,12 +259,12 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
         <><Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />
           <CatalogueFallbackEvidence identity={catalogueIdentity} state={modelRefused ? 'error' : 'unavailable'} /></>
       )}
-      {discShape && brightness > 0 && <FixtureDisc shape={discShape} color={emission.color} brightness={brightness} />}
-      {(props.selected || props.blocked || props.warned || dragInvalid) && (
+      {discShape && <FixtureDisc shape={discShape} color={emission.color} brightness={brightness} />}
+      {!presenting && (props.selected || props.blocked || props.warned || dragInvalid) && (
         <SelectionRing product={props.product} blocked={props.blocked || dragInvalid} warned={props.warned} />
       )}
       {outline && <ItemOutline size={geometricSize(props.product)} selected={outline.selected} variant={outline.variant} />}
-      {showMeasurements && props.editable && (
+      {(showMeasurements || presenting) && props.editable && (
         <ItemMeasurement
           item={props.item}
           product={props.product}
@@ -274,10 +280,11 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
           ceilingHeight={rodCeiling(room, props.item)}
         />
       )}
-      {props.item.anchor === 'CEILING' && props.selected && dragging && (
+      {!presenting && props.item.anchor === 'CEILING' && props.selected && dragging && (
         <FloorTargetMarker itemY={props.item.position.y} />
       )}
-      {props.selected &&
+      {!presenting &&
+        props.selected &&
         (props.interactive ?? props.editable) &&
         room &&
         !locked &&
@@ -351,8 +358,13 @@ export function SelectedItemToolbar() {
   const member = !!item && item.runId !== undefined && item.slot === undefined && runEditing;
   const visible = useEditorStore(selectionToolbarVisible);
   const memberVisible = useEditorStore((s) => selectionToolbarVisible({ ...s, sheet: s.sheet === 'kitchen' ? null : s.sheet }));
+  const phone = useMediaQuery('(max-width: 767px)');
+  const wardrobeEditorOpen = useEditorStore((s) => s.sheet === 'kitchen' && !!s.storageTool?.runId);
+  const wardrobeEditorOnPhone = phone && wardrobeEditorOpen;
   if (!item || !product || kitchenModule) return null;
-  if (member) return memberVisible ? <KitchenMemberToolbar key={item.id} item={item} /> : null;
+  // 09m3 review: on a phone the wardrobe editor takes the screen up to a strip of about 70 px, which holds only the top buttons; the member's floating toolbar
+  // had no free place left and sat on them. The editor has the same things (bölüm strip, "Kapakları aç", Ölçüler) and "Bitti" brings the toolbar back.
+  if (member) return memberVisible && !wardrobeEditorOnPhone ? <KitchenMemberToolbar key={item.id} item={item} /> : null;
   // MOD-3 §3.2: a group member selects its whole group, which has its own toolbar.
   if (item.compositionId !== undefined && visible) return <GroupToolbar key={item.id} item={item} />;
   return visible ? <SelectionToolbar key={item.id} item={item} product={product} /> : null;
@@ -394,9 +406,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   // a replacement and the mount switch are "Grubu yapılandır" (the store refuses them too; the group toolbar is the UI's).
   const member = item.compositionId !== undefined;
   const lightOn = scene ? fixtureOn(scene, item) : true;
-  // CV2-14d: the bulb says whether this lamp really lights the room, only glows (outside the light slots) or is off.
-  const litIds = useLitFixtureIds(room, scene, products);
-  const lightState: 'lit' | 'glow' | 'off' = !lightOn ? 'off' : litIds.has(item.id) ? 'lit' : 'glow';
+  // S1-03b: on or off (no lamp is a light object in the live view, so "casts light" and "glow only" are one state).
+  const lightState: 'on' | 'off' = lightOn ? 'on' : 'off';
 
   return (
     <FloatingSelectionToolbar label={t('editor.itemToolbar')}>
@@ -432,16 +443,14 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       )}
       {isFixture && (
         <ToolbarButton
-          label={`${t('editor.toggleLight')}: ${lightState === 'glow' ? t('editor.glowOnly') : t(`editor.lightState.${lightState}`)}`}
+          label={`${t('editor.toggleLight')}: ${t(`editor.lightState.${lightState}`)}`}
           pressed={lightOn}
           onClick={() => setFixtureLight(item.id, { on: !lightOn })}
         >
-          {/* One glyph per state: filled amber bulb (casts light), dashed amber outline (glow only), crossed bulb (off). */}
+          {/* One glyph per state: filled amber bulb (on), crossed bulb (off). */}
           <span className="flex" data-light-state={lightState}>
-            {lightState === 'lit' ? (
+            {lightState === 'on' ? (
               <Lightbulb className="size-4 text-amber-500" fill="currentColor" />
-            ) : lightState === 'glow' ? (
-              <Lightbulb className="size-4 text-amber-600 [stroke-dasharray:2.5_2]" />
             ) : (
               <LightbulbOff className="size-4" />
             )}
@@ -495,6 +504,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       >
         <Repeat2 className="size-4" />
       </ToolbarButton>
+      {/* CV3-09 §7.4: the open/close toggle is available wherever a selection toolbar is (a locked storage member included; it renders only for items with motion groups). */}
+      <StorageOpenButton itemId={item.id} />
       <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
         <Trash2 className="size-4" />
       </ToolbarButton>
@@ -753,21 +764,33 @@ function displayDegrees(radians: number): string {
 }
 
 /**
- * CV2-14b: the visible diffuser of a LIT flush ceiling fixture (the disc under a flush mount). Unlit, faded by the brightness
+ * CV2-14b: the visible diffuser of a switched-on flush ceiling fixture (the disc under a flush mount). Unlit, faded by the brightness
  * override, not part of the model clone, never pickable and never in a shadow pass. Models with a "Glow" mesh get none.
+ * S1-03b: mounted on and off; off (brightness 0) it writes no colour, so its program exists either way and a lamp switch never compiles
+ * one; the off disc is also left out of the Render view (`glow-halo`, as before 03b when it was unmounted). It never writes depth, on or
+ * off (review M1): `applyItemFade` caches a material's depthWrite and writes it back on every faded frame, so a switch-dependent depth
+ * write would come back on an off disc after a ceiling fade and punch an invisible hole. Without a depth write it is drawn after the
+ * opaque objects (`renderOrder` 1), in front of its own fixture's base (4 mm below it). Unchanged strength: unlit and not tone mapped, a
+ * full-brightness disc is already near white over the display base.
  */
+const ON_DISC_TAG = Object.freeze({});
+const OFF_DISC_TAG = renderExclude('glow-halo').userData;
 function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; color: string; brightness: number }) {
   const tinted = useMemo(() => new Color(color).multiplyScalar(brightness), [color, brightness]);
+  const drawn = brightness > 0;
   return (
     <mesh
+      name="fixture-disc"
       position={[0, shape.offsetY, 0]}
       rotation={[Math.PI / 2, 0, 0]}
       raycast={() => null}
       castShadow={false}
       receiveShadow={false}
+      renderOrder={1}
+      userData={drawn ? ON_DISC_TAG : OFF_DISC_TAG}
     >
       {shape.kind === 'rect' ? <planeGeometry args={[shape.width, shape.depth]} /> : <circleGeometry args={[shape.radius, 32]} />}
-      <meshBasicMaterial color={tinted} toneMapped={false} />
+      <meshBasicMaterial color={tinted} toneMapped={false} colorWrite={drawn} depthWrite={false} />
     </mesh>
   );
 }
@@ -1501,11 +1524,25 @@ export function Draggable({
     cutoutsRef.current = cutouts;
   }, [cutouts]);
   const hasCutouts = cutouts.length > 0;
+  // CV3-09s-6 review: the hit box is the host's whole envelope, nearer than a vase on one of its shelves; like the desktop pick box
+  // (`useInRunPickBox`) it yields a ray that meets a shelf guest, so a finger on the vase selects and drags it. A closed door still
+  // takes the tap: the module's own triangles stay raycastable on touch.
+  const hitBoxRaycast = useMemo(
+    () =>
+      function (this: Mesh, raycaster: Raycaster, intersects: Intersection[]) {
+        const start = intersects.length;
+        Mesh.prototype.raycast.call(this, raycaster, intersects);
+        if (intersects.length > start && shelfGuestUnderRay(item.id, raycaster.ray)) intersects.length = start;
+      },
+    [item.id],
+  );
+  // Only a host that has a shelf guest gets the override (every other hit box keeps the stock raycast).
+  const hostsShelfGuest = useEditorStore((s) => !!s.scene?.items.some((i) => i.parentItemId === item.id && i.shelf));
   useLayoutEffect(() => {
     const box = hitBox.current;
     if (!touch || !hasCutouts || !box) return;
     return filterRecessRaycast(box, () => cutoutsRef.current, 'above');
-  }, [touch, hasCutouts]);
+  }, [touch, hasCutouts, hostsShelfGuest]);
   const { camera, gl, controls } = useThree();
   // 54-E: an item fixed to a wall or the ceiling fades with that surface (floor furniture never
   // does). Re-applied every frame while faded, since a re-render resets declarative opacities.
@@ -1919,7 +1956,7 @@ export function Draggable({
             </mesh>
           ))
         ) : (
-          <mesh ref={hitBox} name="touch-hit-box" position={[0, size.height / 2, 0]} {...pickTag}>
+          <mesh ref={hitBox} name="touch-hit-box" position={[0, size.height / 2, 0]} {...(hostsShelfGuest ? { raycast: hitBoxRaycast } : {})} {...pickTag}>
             <boxGeometry args={[size.width, size.height, size.depth]} />
             <meshBasicMaterial visible={false} />
           </mesh>

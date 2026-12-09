@@ -29,7 +29,8 @@ afterEach(() => {
 it('replaces response usage with a refreshed plan after an upgrade or a new month', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const overview = (used: number, limit: number): PlanOverview => ({
-    currentPlanId: 'plan', period: { start: '', end: '' }, plans: [], usage: [{ key: 'ai', used, limit }],
+    currentPlanId: 'plan', currentPlanCode: 'vendor_free', application: false, vendorStatus: 'APPROVED',
+    period: { start: '', end: '' }, scanCredits: null, plans: [], usage: [{ key: 'ai', used, limit }],
   });
   client.setQueryData(planKey, overview(0, 1));
   let plan = overview(1, 1);
@@ -60,7 +61,7 @@ it('replaces response usage with a refreshed plan after an upgrade or a new mont
 
 it('confirms each apply, passes the edited draft, and clears the confirmation when the draft changes', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData<PlanOverview>(planKey, { currentPlanId: 'plan', period: { start: '', end: '' }, plans: [], usage: [{ key: 'ai', used: 0, limit: 10 }] });
+  client.setQueryData<PlanOverview>(planKey, { currentPlanId: 'plan', currentPlanCode: 'vendor_free', application: false, vendorStatus: 'APPROVED', period: { start: '', end: '' }, scanCredits: null, plans: [], usage: [{ key: 'ai', used: 0, limit: 10 }] });
   const draft: ListingDraft = { description: 'Öneri', materials: ['deri'], colours: ['gri'], styleTags: ['modern'], usage: { used: 1, limit: 10 } };
   const onApplyDescription = vi.fn();
   const onApplyTags = vi.fn();

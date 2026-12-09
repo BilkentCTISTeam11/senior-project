@@ -6,10 +6,12 @@ RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/web/package.json apps/web/
+COPY apps/landing/package.json apps/landing/
+COPY packages/api-client/package.json packages/api-client/
 COPY packages/legal/package.json packages/legal/
 COPY packages/scene-schema/package.json packages/scene-schema/
 COPY packages/scene-engine/package.json packages/scene-engine/
-RUN pnpm install --frozen-lockfile --filter @keyif/web...
+RUN pnpm install --frozen-lockfile --filter @keyif/web... --filter @keyif/landing...
 COPY packages ./packages
 COPY apps/web ./apps/web
 ARG VITE_MAPTILER_KEY=
@@ -23,8 +25,31 @@ ARG VITE_ROOM_MATCH=
 ENV VITE_ROOM_MATCH=$VITE_ROOM_MATCH
 ARG VITE_ROOM_MATCH_CALIBRATION=
 ENV VITE_ROOM_MATCH_CALIBRATION=$VITE_ROOM_MATCH_CALIBRATION
+# Host-to-surface map (docs/architecture/subdomains-partner-admin.md 2.4), e.g. `partner=partner.renoda.app;admin=admin.renoda.app;default=all`.
+# Empty = every host `all`, today's router. Baked in: rebuild the web image to change it.
+ARG VITE_SURFACE_HOSTS=
+ENV VITE_SURFACE_HOSTS=$VITE_SURFACE_HOSTS
+# LV-8i render (S1-04); empty = off (no render code, no denoiser weights in the bundle); `true` only for a non-production image,
+# built under its own repository name (docs/ops/deploy-ai-server.md 3, "Render build"). Baked in: rebuild the web image to change it.
+ARG VITE_RENDER=
+ENV VITE_RENDER=$VITE_RENDER
 RUN pnpm --filter './packages/*' build && pnpm --filter @keyif/web exec vite build
+# LP-01 public landing pages (apps/landing/README.md), built after the web client so flag changes keep its layer cache.
+# Empty = the landing defaults. A landing build error (e.g. a mistyped LANDING_CTA_MODE) fails this image.
+COPY apps/landing ./apps/landing
+ARG LANDING_SHOW_PRICING=
+ARG LANDING_CTA_MODE=
+ARG LANDING_INDEXING=
+ARG LANDING_ORIGIN=
+ARG APP_URL=
+ARG PARTNER_URL=
+RUN LANDING_SHOW_PRICING=$LANDING_SHOW_PRICING LANDING_CTA_MODE=$LANDING_CTA_MODE LANDING_INDEXING=$LANDING_INDEXING \
+    LANDING_ORIGIN=$LANDING_ORIGIN APP_URL=$APP_URL PARTNER_URL=$PARTNER_URL \
+    pnpm --filter @keyif/landing exec vite build
 
 FROM caddy:2-alpine AS runtime
 COPY --from=build /app/apps/web/dist /srv/web
+# Served only on LANDING_HOST (infra/Caddyfile.tunnel); the VPS Caddyfile does not use it.
+COPY --from=build /app/apps/landing/dist /srv/landing
+# The VPS Caddyfile (single host, `all` surface). The tunnel setup mounts infra/Caddyfile.tunnel over it.
 COPY infra/Caddyfile /etc/caddy/Caddyfile

@@ -48,4 +48,15 @@ describe('design inquiry vendors (CV2-05g F15)', () => {
     await expect(sendDesignInquiries([vendor('a'), vendor('b'), vendor('c')], open)).rejects.toBe(boom);
     expect(open).toHaveBeenCalledTimes(2);
   });
+
+  it.each(['VENDOR_DISPLAY_ONLY', 'PRODUCT_DISPLAY_ONLY'])('S5: a mid-loop 409 %s skips that vendor like INQUIRY_DISABLED', async (code) => {
+    const open = vi.fn(async (v: { vendorId: string }) => {
+      if (v.vendorId === 'abo')
+        throw new ApiError({ statusCode: 409, code, message: 'Display only.' });
+      return { thread: { id: `t-${v.vendorId}` } };
+    });
+    const result = await sendDesignInquiries([vendor('abo'), vendor('b')], open);
+    expect(result.threadIds).toEqual(['t-b']);
+    expect(result.skipped.map((v) => v.vendorId)).toEqual(['abo']);
+  });
 });

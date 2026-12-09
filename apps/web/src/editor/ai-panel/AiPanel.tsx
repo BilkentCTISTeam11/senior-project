@@ -72,7 +72,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
   const phase = useAiStore((state) => state.phase);
   const resume = useAiStore((state) => state.resume);
   // The existing allowance only; nothing is shown until the entitlements have loaded.
-  const allowanceLeft = useMe().data?.entitlements?.aiAllowanceRemaining;
+  const allowanceLeft = useMe().data?.entitlements?.credits?.total;
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);

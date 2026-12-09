@@ -1,3 +1,5 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
 import { buildRelationGraph, candidateIdOf, type OptimizationRequest } from '@keyif/scene-engine';
@@ -104,7 +106,15 @@ describe('PooledLayoutRunner', () => {
   });
 
   it('the solver worker is found next to the compiled module in dist and as source (tsx) otherwise', () => {
-    expect(solverWorkerSpec(__dirname)).toMatchObject({ workerFile: join(__dirname, 'solver-worker.ts'), execArgv: ['--import', 'tsx'] });
+    expect(solverWorkerSpec(__dirname)).toEqual({ workerFile: join(__dirname, 'solver-worker-source.cjs'), execArgv: [] });
+    const dir = mkdtempSync(join(tmpdir(), 'solver-worker-'));
+    try {
+      const compiled = join(dir, 'solver-worker.js');
+      writeFileSync(compiled, '');
+      expect(solverWorkerSpec(dir)).toEqual({ workerFile: compiled, execArgv: [] });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

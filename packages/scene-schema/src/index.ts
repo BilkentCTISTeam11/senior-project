@@ -21,8 +21,9 @@ import {
   noReservedOptionKeys,
 } from './configPrimitives';
 import { CompositionSchema, MODULAR_LIMITS } from './modular';
+import { StorageInteriorSchema } from './storageInterior';
 import { PARAM_MAX_M } from './paramSpec';
-import { DESIGN_ZONES_MAX, DESIGN_ZONE_ID, isKnownDesignKind } from './designZones';
+import { DESIGN_ZONES_MAX, DESIGN_ZONE_ID, WALL_LED_EDGES, WALL_PANEL_STYLES, WALL_TREATMENT_LIMITS, isKnownDesignKind } from './designZones';
 
 export * from './configPrimitives';
 export * from './modular';
@@ -560,6 +561,8 @@ export const PlacedItemConfigSchema = z
     handle: ConfigOptionIdSchema.optional(),
     carcass: ConfigOptionIdSchema.optional(),
     worktop: ConfigOptionIdSchema.optional(),
+    /** CV3-09 §3.2: the storage interior grid (bays and zones); needs the `custom-furniture-v3` capability. */
+    interior: StorageInteriorSchema.optional(),
   })
   .strict();
 export type PlacedItemConfig = z.infer<typeof PlacedItemConfigSchema>;
@@ -610,6 +613,17 @@ export const PlacedItemHostSchema = z.discriminatedUnion('kind', [
 export type PlacedItemHost = z.infer<typeof PlacedItemHostSchema>;
 
 /**
+ * CV3-09s §4: the shelf cell of a storage module that hosts a SURFACE guest (with `parentItemId`). `zone` is the SHELVES zone key
+ * (`b{bay}z{zone}`, 1-based, as `ResolvedZone.key`), `cell` the cell index from the bottom (0 = on the zone floor, k = on shelf k), the
+ * same index the decorative fill uses. Absent = the host's top, as before. Cross-item rules (the host is a storage member, SURFACE,
+ * exclusivity with `host`/`slot`/`runId`) are `validateScene` BLOCKs, so a stored scene always parses. Capability `storage-shelf-v1`.
+ */
+export const PlacedItemShelfSchema = z
+  .object({ zone: z.string().regex(/^b[1-6]z[1-8]$/), cell: z.number().int().min(0).max(8) })
+  .strict();
+export type PlacedItemShelf = z.infer<typeof PlacedItemShelfSchema>;
+
+/**
  * A catalog product placed in the design. Scale is always 1 (FR-VND-07) and
  * therefore not stored. Dimensions come from the product record, never from here,
  * except for a configured module (CV3 `config`).
@@ -645,6 +659,8 @@ export const PlacedItemSchema = z.object({
   params: PlacedItemParamsSchema.optional(),
   /** CV2-16e0a: the host (rail, opening, wall span) this item is bound to; exclusive with run, slot, composition and surface parent. */
   host: PlacedItemHostSchema.optional(),
+  /** CV3-09s: the shelf cell of the SURFACE host (`parentItemId`) this guest stands in; absent = on the host's top. */
+  shelf: PlacedItemShelfSchema.optional(),
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
@@ -878,6 +894,11 @@ export const FixtureLightSchema = z.object({
    * its light-emitting face shows. Absent means flush below the ceiling, as before.
    */
   recess: z.number().min(0).max(0.3).optional(),
+  /**
+   * S7-02 (Işık-2): chosen light profile id (one of the seeded LightProfile ids; absent = product default).
+   * Tolerant on parse: an invalid or empty value is dropped, never rejecting the whole scene.
+   */
+  profileId: z.string().min(1).max(64).optional().catch(undefined),
 });
 export type FixtureLight = z.infer<typeof FixtureLightSchema>;
 
@@ -1073,6 +1094,52 @@ export const CeilingZoneSchema = z
   })
   .loose();
 
+/** CV3-10 (spec §4.1): a relief panel on a lining. Style fields outside the chosen style are ignored (kept, so switching style back restores them). */
+const range = (r: readonly [number, number, number]) => zoneM.min(r[0]).max(r[1]);
+export const WallPanelSchema = z
+  .object({
+    style: z.enum(WALL_PANEL_STYLES),
+    /** SLAT: çıta width, depth (relief) and the gap between çıtas; `backBoard` false puts the çıtas straight on the lining. */
+    slatWidth: range(WALL_TREATMENT_LIMITS.slat.width).optional(),
+    slatDepth: range(WALL_TREATMENT_LIMITS.slat.depth).optional(),
+    slatGap: range(WALL_TREATMENT_LIMITS.slat.gap).optional(),
+    backBoard: z.boolean().optional(),
+    /** BOARD: tongue-and-groove board width; `vGroove` false draws the boards butted. */
+    boardWidth: range(WALL_TREATMENT_LIMITS.board.width).optional(),
+    vGroove: z.boolean().optional(),
+    /** FRAMED: chair rail height above the zone bottom, frame inset and moulding width. */
+    railHeight: range(WALL_TREATMENT_LIMITS.framed.rail).optional(),
+    frameInset: range(WALL_TREATMENT_LIMITS.framed.inset).optional(),
+    moulding: range(WALL_TREATMENT_LIMITS.framed.moulding).optional(),
+    finish: MaterialRefSchema.optional(),
+    /** Hidden LED strip in a shadow gap at the lining's edge (spec §4.2). */
+    led: z.enum(WALL_LED_EDGES).optional(),
+  })
+  .loose();
+export type WallPanel = z.infer<typeof WallPanelSchema>;
+
+/**
+ * CV3-10 (spec §4.3): a recess cut into a lining (niş; with `shelves` > 0 a gömme raf). `from/to` are metres along the wall (the zone's frame),
+ * `bottom/top` metres above the floor; the fit inside the zone, overlap, depth and openings are validator checks (`RECESS_*`).
+ */
+export const WallRecessSchema = z
+  .object({
+    id: zoneId,
+    ...zoneAlong,
+    bottom: zoneM.min(0).max(10),
+    top: zoneM.positive().max(10),
+    depth: zoneM.min(WALL_TREATMENT_LIMITS.recessDepth[0]).max(WALL_TREATMENT_LIMITS.recessDepth[1]),
+    shelves: z.number().int().min(0).max(WALL_TREATMENT_LIMITS.recessShelves).optional(),
+    led: z.boolean().optional(),
+    backFinish: MaterialRefSchema.optional(),
+  })
+  .loose()
+  .superRefine((recess, ctx) => {
+    alongOrdered(recess, ctx);
+    if (!(recess.bottom < recess.top)) ctx.addIssue({ code: 'custom', path: ['top'], message: 'RECESS_BOTTOM_ABOVE_TOP' });
+  });
+export type WallRecess = z.infer<typeof WallRecessSchema>;
+
 export const WallZoneSchema = z
   .object({
     ...ZoneBase,
@@ -1086,6 +1153,10 @@ export const WallZoneSchema = z
     protrusion: zoneM.min(0.01).max(0.3).optional(),
     niche: zoneM.min(0.02).max(WALL_NICHE_MAX).optional(),
     opening: DesignOpeningSchema.optional(),
+    /** CV3-10 (`wall-treatments-v1`): a relief panel on this lining; needs `protrusion`. */
+    panel: WallPanelSchema.optional(),
+    /** CV3-10 (`wall-treatments-v1`): recesses cut into this lining; need `protrusion` (never with the body `niche`). */
+    recesses: z.array(WallRecessSchema).max(WALL_TREATMENT_LIMITS.recessesPerZone).optional(),
   })
   .loose()
   .superRefine((zone, ctx) => {
@@ -1094,6 +1165,15 @@ export const WallZoneSchema = z
       ctx.addIssue({ code: 'custom', path: ['bottom'], message: 'WALL_ZONE_BOTTOM_ABOVE_TOP' });
     if (zone.protrusion !== undefined && zone.niche !== undefined)
       ctx.addIssue({ code: 'custom', path: ['niche'], message: 'WALL_ZONE_PROTRUSION_AND_NICHE' });
+    if (zone.panel !== undefined && zone.protrusion === undefined)
+      ctx.addIssue({ code: 'custom', path: ['panel'], message: 'WALL_PANEL_NEEDS_LINING' });
+    if (zone.recesses !== undefined && zone.protrusion === undefined)
+      ctx.addIssue({ code: 'custom', path: ['recesses'], message: 'RECESS_NEEDS_LINING' });
+    const ids = new Set<string>();
+    for (const [i, recess] of (zone.recesses ?? []).entries()) {
+      if (ids.has(recess.id)) ctx.addIssue({ code: 'custom', path: ['recesses', i, 'id'], message: 'RECESS_ID_DUPLICATE' });
+      ids.add(recess.id);
+    }
   });
 
 export const NewWallSchema = z
@@ -1210,6 +1290,33 @@ export type Joinery = z.infer<typeof JoinerySchema>;
 export type CeilingOpening = z.infer<typeof CeilingOpeningSchema>;
 export type WallOpening = z.infer<typeof WallOpeningSchema>;
 
+/**
+ * S1-01 (capability `saved-cameras-v1`, flag SAVED_CAMERAS_ENABLED): a named camera pose of THIS design, restored exactly.
+ * Only the perspective orbit views; the plan, the orthographic top view and the walkthrough are not saved (spec D3).
+ */
+export const SAVED_CAMERAS_MAX = 20;
+export const SAVED_CAMERA_NAME_MAX = 60;
+export const SAVED_CAMERA_MODES = ['ORBIT', 'TOP_3D', 'DOLLHOUSE', 'ELEVATION'] as const;
+export type SavedCameraMode = (typeof SAVED_CAMERA_MODES)[number];
+/** A world-space point as the rig's `CameraPose` tuple, metres: [x, y, z] (the object-form `Vec3Schema` is for items). */
+export const CameraVec3Schema = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
+export const SavedCameraSchema = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().trim().min(1).max(SAVED_CAMERA_NAME_MAX),
+  mode: z.enum(SAVED_CAMERA_MODES),
+  /** Camera position, world space. */
+  position: CameraVec3Schema,
+  /** The orbit target the camera looks at. */
+  target: CameraVec3Schema,
+  /** Vertical field of view, degrees (three.js `PerspectiveCamera.fov`). */
+  fov: z.number().min(10).max(120),
+  /** ELEVATION only: the wall index the view faces. */
+  elevationWall: z.number().int().min(0).optional(),
+  /** Canvas width / height when saved; informational (render export, a size hint). */
+  aspect: z.number().positive().max(10).optional(),
+});
+export type SavedCamera = z.infer<typeof SavedCameraSchema>;
+
 export const SceneDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   roomId: z.string().min(1),
@@ -1240,6 +1347,8 @@ export const SceneDocumentSchema = z.object({
    * `DESIGN_LIMITS` validator / API checks, not zod limits (a stored scene must keep parsing).
    */
   designZones: z.array(DesignZoneSchema).max(DESIGN_ZONES_MAX).optional(),
+  /** S1-01 (`saved-cameras-v1`): the design's saved camera poses, in save order. Absent = none; older documents parse unchanged. */
+  cameras: z.array(SavedCameraSchema).max(SAVED_CAMERAS_MAX).optional(),
   lighting: z
     .object({
       preset: LightingPresetSchema.default('DAYLIGHT'),
@@ -1259,6 +1368,11 @@ export const SceneDocumentSchema = z.object({
       defaultSpotsOn: z.boolean().optional(),
       /** M9-1c2-c: the design-wide switch of lights emitted by captured `lighting.*` objects; `false` = all dark. Absent = on (old designs unchanged). */
       capturedLightsOn: z.boolean().optional(),
+      /**
+       * CV3-10 (spec §4.2, `wall-treatments-v1`): the "Gizli LED" switch of every built-in strip (wall panels, recesses, storage `interior.led`);
+       * `false` keeps them placed and priced but dark. Absent = on.
+       */
+      builtInLedOn: z.boolean().optional(),
     })
     .default({ preset: 'DAYLIGHT', fixtureItemId: null }),
 });
@@ -1306,6 +1420,7 @@ export * from './capabilities';
 export * from './designZones';
 export * from './paramSpec';
 export * from './configTemplates';
+export * from './storageInterior';
 export * from './rateCard';
 export * from './homeExterior';
 export * from './buildingExterior';

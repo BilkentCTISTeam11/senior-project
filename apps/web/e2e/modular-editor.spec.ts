@@ -67,13 +67,13 @@ async function openEditor(page: Page, designId: string, query = '') {
   await expect.poll(async () => (await snapshot(page)).loaded).toBe(true);
 }
 
-/** Catalogue -> search the Dove armless chair -> its card (a module product opens the "modular-choice" dialog). */
-async function openChoice(page: Page) {
+/** Catalogue -> search the Dove armless chair -> the series card (MOD-8 §3.3: it opens the configurator sheet directly). */
+async function tapSeriesCard(page: Page) {
   await page.getByRole('button', { name: 'Ürün ekle', exact: true }).click();
   const catalog = page.getByRole('dialog', { name: 'Katalog', exact: true });
   await catalog.getByRole('searchbox').fill('Cfg Armless Chair, Dove');
-  await catalog.getByRole('button', { name: /E2E Cfg Armless Chair, Dove/ }).first().click();
-  await expect(page.getByTestId('modular-choice')).toBeVisible();
+  await catalog.getByRole('button', { name: /E2E Bagley kanepe/ }).first().click();
+  await expect(page.getByTestId('modular-sheet')).toBeVisible();
 }
 
 test.beforeAll(async ({ request }) => {
@@ -115,10 +115,9 @@ test.describe('flag on', () => {
     await openEditor(page, designId);
     expect((await snapshot(page)).compositions).toHaveLength(0);
 
-    await test.step('catalogue: a module product asks single or configure', async () => {
-      await openChoice(page);
-      await expect(page.getByTestId('choice-single')).toBeVisible();
-      await page.getByTestId('configure-product').click();
+    await test.step('catalogue: the series card opens the configurator without a choice dialog', async () => {
+      await tapSeriesCard(page);
+      await expect(page.getByTestId('modular-choice')).toHaveCount(0);
     });
 
     await test.step('the sheet opens and the editor viewport is unmounted', async () => {
@@ -294,8 +293,7 @@ test.describe('flag on', () => {
     const designId = await makeDesign(request, info.project.name);
     await signIn(page, userToken);
     await openEditor(page, designId);
-    await openChoice(page);
-    await page.getByTestId('configure-product').click();
+    await tapSeriesCard(page);
     await page.getByTestId('place').click();
     await expect(page.getByTestId('modular-sheet')).toHaveCount(0);
     await expect.poll(async () => (await snapshot(page)).compositions.length).toBe(1);
@@ -314,8 +312,7 @@ test.describe('flag on', () => {
     await signIn(page, userToken);
     await openEditor(page, designId);
     const placeGroup = async () => {
-      await openChoice(page);
-      await page.getByTestId('configure-product').click();
+      await tapSeriesCard(page);
       await page.getByTestId('place').click();
       await expect(page.getByTestId('modular-sheet')).toHaveCount(0);
     };
@@ -347,19 +344,14 @@ test.describe('flag on', () => {
     await openEditor(page, designId);
 
     // Clean: Escape closes without a question.
-    await openChoice(page);
-    await page.getByTestId('configure-product').click();
+    await tapSeriesCard(page);
     await expect(page.getByTestId('modular-sheet')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('modular-sheet')).toHaveCount(0);
     await expect(page.getByTestId('modular-discard')).toHaveCount(0);
 
     // Dirty: a module added (an edit with undo history; picking a preset alone is not one), then Escape.
-    await page.getByRole('button', { name: 'Ürün ekle', exact: true }).click();
-    const catalog = page.getByRole('dialog', { name: 'Katalog', exact: true });
-    await catalog.getByRole('searchbox').fill('Cfg Armless Chair, Dove');
-    await catalog.getByRole('button', { name: /E2E Cfg Armless Chair, Dove/ }).first().click();
-    await page.getByTestId('configure-product').click();
+    await tapSeriesCard(page);
     await page.getByTestId('preset-l-right').click();
     await page.getByTestId('add-start').click();
     await page.getByRole('dialog', { name: 'Eklenecek modül' }).getByTestId('candidate-armless-chair').click();

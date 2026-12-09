@@ -25,9 +25,16 @@ import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags
 import { Throttle } from '@nestjs/throttler';
 import { type Request } from 'express';
 import sharp, { type Metadata, type Sharp } from 'sharp';
-import { CONFIG_MODULE_CATEGORY_SLUG } from '@keyif/scene-schema';
+import { isConfigModuleCategorySlug } from '@keyif/scene-schema';
 import { AppConfigService } from '../config/app-config.service';
 import { assertCurtainTypeForActivation, assertCurtainWritable, CURTAIN_INCLUDE, curtainSpecOf, writeCurtainType } from './curtain-spec';
+import {
+  assertLightSpecWritable,
+  clearIncompatibleLightSpecOnFixtureTypeChange,
+  currentRecessShapeOf,
+  lightSpecOfProduct,
+  writeLightSpec,
+} from './light-spec';
 import { assertParamSpec, assertParamsWritable, paramSpecData, paramSpecOf } from './param-spec';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -97,12 +104,13 @@ export class VendorProductsController {
           surface: true,
           opening: true,
           curtain: true,
+          lightSpec: true,
           category: { select: { id: true, slug: true, name: true } },
           images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
           // The version in use; without one, the newest UPLOAD, so a model in review or turned down shows as such.
           // AI-08 repair children are system-made versions: they never stand in for the scan the vendor uploaded
           // (their PENDING/REJECTED/FAILED states say nothing about it) unless an admin approved one as the current model.
-          assets: { where: { OR: [{ isCurrent: true }, { repairSourceAssetId: null }] }, orderBy: [{ isCurrent: 'desc' }, { version: 'desc' }], take: 1, select: { id: true, status: true, tier: true, rejectionReason: true } },
+          assets: { where: { OR: [{ isCurrent: true }, { repairSourceAssetId: null }] }, orderBy: [{ isCurrent: 'desc' }, { version: 'desc' }], take: 1, select: { id: true, status: true, tier: true, rejectionReason: true, isCurrent: true, recessShape: true } },
           _count: { select: { variants: true, inquiries: true, images: true } },
         },
       }),
@@ -119,6 +127,7 @@ export class VendorProductsController {
         surface: p.surface,
         opening: p.opening,
         curtain: curtainSpecOf(p.curtain, p.category?.slug),
+        lightSpec: lightSpecOfProduct(p.lightSpec, p.fixtureType, p.category?.slug, currentRecessShapeOf(p.assets)),
         id: p.id,
         slug: p.slug,
         name: p.name,
@@ -161,9 +170,15 @@ export class VendorProductsController {
   async create(@VendorId() vendorId: string, @Body() dto: CreateProductDto) {
     const categorySlug = await this.assertLeafCategory(dto.categoryId);
     await this.assertSkuFree(vendorId, dto.sku);
-    const { surface, opening, curtain, paramSpec, variants, bundleMembers, isBundle, ...fields } = dto;
+    const { surface, opening, curtain, lightSpec, paramSpec, variants, bundleMembers, isBundle, ...fields } = dto;
     assertProductSpecs(dto);
     assertCurtainWritable(dto.kind ?? 'OBJECT', categorySlug, curtain);
+    await assertLightSpecWritable(this.prisma, {
+      kind: dto.kind ?? 'OBJECT',
+      fixtureType: dto.fixtureType ?? 'NONE',
+      categorySlug,
+      lightSpec,
+    });
     this.assertParamsEnabled(paramSpec);
     if (isBundle) await this.assertBundleMembers(vendorId, null, bundleMembers ?? []);
     const product = await this.withFreshSlug(dto.name, (slug) =>
@@ -174,6 +189,16 @@ export class VendorProductsController {
         surface: surface ? { create: surface } : undefined,
         opening: opening ? { create: opening } : undefined,
         curtain: curtain ? { create: { curtainType: curtain.curtainType } } : undefined,
+        lightSpec: lightSpec
+          ? {
+              create: {
+                lightType: lightSpec.lightType ?? null,
+                profileId: lightSpec.profileId ?? null,
+                lumens: lightSpec.lumens ?? null,
+                cct: lightSpec.cct ?? null,
+              },
+            }
+          : undefined,
         paramSpec: paramSpec ? { create: paramSpecData(assertParamSpec('OBJECT', false, paramSpec)!) } : undefined,
         isBundle: isBundle ?? false,
         sku: fields.sku?.trim() || null,
@@ -189,7 +214,7 @@ export class VendorProductsController {
             ? { create: bundleMembers.map((m, i) => this.bundleMemberCreateData(m, i)) }
             : undefined,
       },
-      include: { surface: true, opening: true, ...CURTAIN_INCLUDE, paramSpec: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+      include: { surface: true, opening: true, ...CURTAIN_INCLUDE, lightSpec: true, paramSpec: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
     }),
     ).catch(this.skuRace);
     return this.serialize(this.shapeBundleMembers(product));
@@ -222,6 +247,16 @@ export class VendorProductsController {
     const nextCategorySlug = dto.categoryId ? await this.assertLeafCategory(dto.categoryId) : product.category.slug;
     // CV2-21: a type is set only on an OBJECT in the leaf the product will have after this edit; `curtain: null` removes the row.
     assertCurtainWritable(product.kind, nextCategorySlug, dto.curtain);
+    const nextFixtureType = dto.fixtureType ?? product.fixtureType;
+    const recessShape = currentRecessShapeOf(product.assets);
+    await assertLightSpecWritable(this.prisma, {
+      kind: product.kind,
+      fixtureType: nextFixtureType,
+      categorySlug: nextCategorySlug,
+      recessShape,
+      productId: product.id,
+      lightSpec: dto.lightSpec,
+    });
     if (dto.sku !== undefined) await this.assertSkuFree(vendorId, dto.sku, product.id);
     const { variants, bundleMembers, isBundle } = dto;
     this.assertParamsEnabled(dto.paramSpec);
@@ -279,6 +314,16 @@ export class VendorProductsController {
       };
       // CV2-21: the type row in the same transaction; a removal bumps the content version itself (no DELETE trigger).
       if (dto.curtain !== undefined) await writeCurtainType(tx, product.id, dto.curtain ? { curtainType: dto.curtain.curtainType } : null);
+      // S7-02 (Işık-2): lightSpec write or fixtureType-change cleanup in the same transaction.
+      if (dto.lightSpec !== undefined) {
+        await writeLightSpec(tx, product.id, dto.lightSpec, {
+          fixtureType: nextFixtureType,
+          categorySlug: nextCategorySlug,
+          recessShape,
+        });
+      } else if (dto.fixtureType !== undefined && dto.fixtureType !== product.fixtureType) {
+        await clearIncompatibleLightSpecOnFixtureTypeChange(tx, product.id, nextFixtureType, nextCategorySlug, recessShape);
+      }
       return tx.product.update({
         where: { id: product.id },
         data: { ...data, ...specs },
@@ -286,7 +331,9 @@ export class VendorProductsController {
           surface: true,
           opening: true,
           ...CURTAIN_INCLUDE,
+          lightSpec: true,
           paramSpec: true,
+          assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { isCurrent: true, status: true, recessShape: true }, take: 1 },
           variants: { orderBy: { sortOrder: 'asc' } },
           images: { orderBy: { sortOrder: 'asc' } },
           bundleMembers: this.bundleMembersInclude,
@@ -326,7 +373,7 @@ export class VendorProductsController {
     const updated = await this.prisma.product.update({
       where: { id: product.id },
       data: { status: ProductStatus.ACTIVE },
-      include: { surface: true, opening: true, ...CURTAIN_INCLUDE, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+      include: { surface: true, opening: true, ...CURTAIN_INCLUDE, lightSpec: true, assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { isCurrent: true, status: true, recessShape: true }, take: 1 }, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
     });
     return this.serialize(this.shapeBundleMembers(updated));
   }
@@ -338,7 +385,7 @@ export class VendorProductsController {
     const updated = await this.prisma.product.update({
       where: { id: product.id },
       data: { status: ProductStatus.INACTIVE },
-      include: { surface: true, opening: true, ...CURTAIN_INCLUDE, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+      include: { surface: true, opening: true, ...CURTAIN_INCLUDE, lightSpec: true, assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { isCurrent: true, status: true, recessShape: true }, take: 1 }, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
     });
     return this.serialize(this.shapeBundleMembers(updated));
   }
@@ -442,7 +489,9 @@ export class VendorProductsController {
         surface: true,
         opening: true,
         ...CURTAIN_INCLUDE,
+        lightSpec: true,
         paramSpec: true,
+        assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { isCurrent: true, status: true, recessShape: true }, take: 1 },
         variants: { orderBy: { sortOrder: 'asc' } },
         images: { orderBy: { sortOrder: 'asc' } },
         bundleMembers: this.bundleMembersInclude,
@@ -542,7 +591,7 @@ export class VendorProductsController {
     if (!cat) throw new BadRequestException({ code: 'CATEGORY_UNKNOWN', message: 'Unknown category.' });
     if (cat._count.children > 0) throw new BadRequestException({ code: 'CATEGORY_NOT_LEAF', message: 'Pick the most specific category.' });
     // CV3-01b §3.4: the configurable-module leaf holds platform template products only (a DB trigger enforces it too).
-    if (cat.slug === CONFIG_MODULE_CATEGORY_SLUG)
+    if (isConfigModuleCategorySlug(cat.slug))
       throw new BadRequestException({ code: 'CATEGORY_RESERVED', message: 'This category is reserved for configurable modules.' });
     return cat.slug;
   }
@@ -587,11 +636,12 @@ export class VendorProductsController {
 
   private serialize(p: SerializableProduct) {
     // Moderation bookkeeping stays with the team; the vendor sees only whether and why a product was taken down.
-    const { moderatedAt: _m, moderatedById: _mb, moderatedVersion: _mv, contentVersion: _cv, takenDownById: _tb, category: _category, ...rest } = p;
+    const { moderatedAt: _m, moderatedById: _mb, moderatedVersion: _mv, contentVersion: _cv, takenDownById: _tb, category: _category, assets: _assets, ...rest } = p as SerializableProduct & { assets?: readonly { isCurrent?: boolean; status?: string; recessShape?: string | null }[] };
     return {
       ...rest,
       // CV2-21 (R8): `{ curtainType }` only while the leaf is `perde`, else null; the leaf slug comes from the include and is not returned.
       ...('curtain' in p ? { curtain: curtainSpecOf(p.curtain as Parameters<typeof curtainSpecOf>[0], (_category as { slug?: string } | undefined)?.slug) } : {}),
+      ...('lightSpec' in p ? { lightSpec: lightSpecOfProduct(p.lightSpec as Parameters<typeof lightSpecOfProduct>[0], String(p.fixtureType ?? 'NONE'), (_category as { slug?: string } | undefined)?.slug, currentRecessShapeOf(_assets)) } : {}),
       price: Number(p.price),
       averageScore: Number(p.averageScore),
       variants: p.variants?.map((v) => ({ ...v, priceDelta: Number(v.priceDelta) })),

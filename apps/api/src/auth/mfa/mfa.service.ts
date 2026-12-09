@@ -1,0 +1,260 @@
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { AuditService } from '../../audit/audit.service';
+import { type Surface } from '../../common/surface';
+import { AppConfigService } from '../../config/app-config.service';
+import { Role } from '../../generated/prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { PerUserRateCounter } from '../../rate-limit/per-user-throttle';
+import { openSecret, sealSecret } from './mfa-crypto';
+import { base32Encode, matchTotp, newTotpSecret, otpauthUri } from './totp';
+
+/** Authentication methods recorded in the tokens (`amr`, RFC 8176 names): password, one-time code. */
+export type Amr = 'pwd' | 'otp';
+export type MfaMode = 'off' | 'optional' | 'required';
+export type TicketPurpose = 'login' | 'enroll';
+
+/** The short-lived proof that the password was right, exchanged for tokens once the code is given (or set up). */
+interface TicketPayload {
+  sub: string;
+  typ: 'mfa';
+  purpose: TicketPurpose;
+  /** Sign-in time (epoch seconds): the session that follows counts its cap (M1) from the password step. */
+  sat: number;
+  jti: string;
+}
+
+export const MFA_TICKET_TTL_SECONDS = 300;
+export const RECOVERY_CODE_COUNT = 10;
+/** Wrong codes allowed per ticket and per account before the attempts are refused for the rest of the window. */
+export const TICKET_ATTEMPTS = 5;
+export const ACCOUNT_ATTEMPTS = 10;
+const TICKET_WINDOW_MS = MFA_TICKET_TTL_SECONDS * 1000;
+const ACCOUNT_WINDOW_MS = 15 * 60_000;
+const ISSUER = 'Renoda';
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+/** Recovery codes are typed by hand: case, spaces and dashes do not matter. */
+export const normalizeRecoveryCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+const tooMany = () =>
+  new HttpException({ code: 'MFA_TOO_MANY_ATTEMPTS', message: 'Too many wrong codes. Wait a few minutes and sign in again.' }, HttpStatus.TOO_MANY_REQUESTS);
+const wrongCode = () => new UnauthorizedException({ code: 'MFA_CODE_INVALID', message: 'That code is not right.' });
+const ticketInvalid = () => new UnauthorizedException({ code: 'MFA_TICKET_INVALID', message: 'This sign-in step expired. Sign in again.' });
+
+/**
+ * M2 (docs/architecture/mobile-admin-vendor-access.md O2): the second factor. The rule lives where tokens are minted
+ * (AuthService.issueTokens calls {@link gate}), so sign-in, refresh, invite acceptance and password change are all covered.
+ * Mandatory for admins when MFA_ADMIN=required, on every surface; asked of a vendor who set one up when MFA_VENDOR=optional.
+ * Admins set it up only on the admin surface (behind Access).
+ */
+@Injectable()
+export class MfaService {
+  private readonly log = new Logger(MfaService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwt: JwtService,
+    private readonly config: AppConfigService,
+    private readonly counter: PerUserRateCounter,
+    private readonly audit: AuditService,
+  ) {}
+
+  modeFor(role: Role): MfaMode {
+    const { admin, vendor } = this.config.mfa;
+    if (role === Role.ADMIN) return admin;
+    if (role === Role.VENDOR_USER) return vendor;
+    return 'off';
+  }
+
+  async enrolled(userId: string): Promise<boolean> {
+    const row = await this.prisma.userMfa.findUnique({ where: { userId }, select: { enabledAt: true } });
+    return !!row?.enabledAt;
+  }
+
+  /** Whether a session of this account must carry `otp`. `off` never asks, even if a factor was set up earlier. */
+  async required(userId: string, role: Role): Promise<boolean> {
+    const mode = this.modeFor(role);
+    if (mode === 'off') return false;
+    return mode === 'required' || (await this.enrolled(userId));
+  }
+
+  /**
+   * Called before any token is minted. `signin`: a password was just verified; an account that needs the factor gets a
+   * ticket instead of tokens (401 MFA_REQUIRED), or, if it must set one up, an enrollment ticket on the admin surface (401
+   * MFA_ENROLL_REQUIRED) and a refusal anywhere else for admins (403 MFA_ENROLL_ON_CONSOLE). `refresh` and `continue` (password
+   * change): a session without `otp` that now needs it is refused with the caller's answer, so sessions from before the flag end.
+   */
+  async gate(
+    user: { id: string; role: Role },
+    ctx: { flow: 'signin' | 'refresh' | 'continue'; amr: readonly Amr[]; surface: Surface; signedInAt: number },
+    refused: () => Error,
+  ): Promise<void> {
+    if (ctx.amr.includes('otp')) return;
+    const mode = this.modeFor(user.role);
+    if (mode === 'off') return;
+    const enrolled = await this.enrolled(user.id);
+    if (!enrolled && mode !== 'required') return;
+    if (ctx.flow !== 'signin') throw refused();
+    if (enrolled) {
+      const ticket = await this.issueTicket(user.id, 'login', ctx.signedInAt);
+      throw new UnauthorizedException({ code: 'MFA_REQUIRED', message: 'Enter the code from your authenticator app.', details: { ticket, methods: ['totp', 'recovery'] } });
+    }
+    if (!this.mayEnrollOn(user.role, ctx.surface)) {
+      throw new ForbiddenException({ code: 'MFA_ENROLL_ON_CONSOLE', message: 'Set up your sign-in code on the admin console first.' });
+    }
+    const ticket = await this.issueTicket(user.id, 'enroll', ctx.signedInAt);
+    throw new UnauthorizedException({ code: 'MFA_ENROLL_REQUIRED', message: 'Set up a sign-in code to continue.', details: { ticket } });
+  }
+
+  /** Admins set the factor up only on the admin surface (Caddy's ADMIN_HOST, behind Access); `all` is never the admin surface. */
+  mayEnrollOn(role: Role, surface: Surface): boolean {
+    if (role === Role.ADMIN) return surface === 'admin';
+    return this.modeFor(role) !== 'off';
+  }
+
+  async issueTicket(userId: string, purpose: TicketPurpose, signedInAt: number): Promise<string> {
+    const payload: TicketPayload = { sub: userId, typ: 'mfa', purpose, sat: signedInAt, jti: randomBytes(12).toString('hex') };
+    return this.jwt.signAsync(payload, { secret: this.config.jwt.accessSecret, expiresIn: MFA_TICKET_TTL_SECONDS });
+  }
+
+  async readTicket(ticket: string, purpose: TicketPurpose): Promise<TicketPayload> {
+    try {
+      const payload = await this.jwt.verifyAsync<TicketPayload>(ticket, { secret: this.config.jwt.accessSecret });
+      if (payload.typ !== 'mfa' || payload.purpose !== purpose || !payload.jti) throw new Error('wrong ticket');
+      return payload;
+    } catch {
+      throw ticketInvalid();
+    }
+  }
+
+  /**
+   * Checks a code (or a recovery code) for an enrolled account. Attempts are counted per ticket and per account (wrong codes
+   * only); once either limit is used up every attempt is refused until its window ends. A code is never accepted twice: the
+   * accepted step must be newer than the stored one (atomic update). A recovery code is claimed atomically and only once.
+   */
+  async verify(userId: string, attemptKey: string, input: { code?: string; recoveryCode?: string }): Promise<'totp' | 'recovery'> {
+    const ticketKey = `mfa:t:${attemptKey}`;
+    const accountKey = `mfa:u:${userId}`;
+    if (this.counter.isBlocked(ticketKey, TICKET_ATTEMPTS) || this.counter.isBlocked(accountKey, ACCOUNT_ATTEMPTS)) throw tooMany();
+    const fail = (): never => {
+      const t = this.counter.hit(ticketKey, TICKET_ATTEMPTS, TICKET_WINDOW_MS);
+      const a = this.counter.hit(accountKey, ACCOUNT_ATTEMPTS, ACCOUNT_WINDOW_MS);
+      this.log.warn({ userId }, 'wrong sign-in code');
+      if (!t.allowed || !a.allowed) throw tooMany();
+      throw wrongCode();
+    };
+    const row = await this.prisma.userMfa.findUnique({ where: { userId } });
+    if (!row?.enabledAt) throw ticketInvalid();
+
+    let method: 'totp' | 'recovery';
+    if (input.recoveryCode) {
+      const hash = sha256(normalizeRecoveryCode(input.recoveryCode));
+      const claimed = await this.prisma.mfaRecoveryCode.updateMany({ where: { userId, codeHash: hash, usedAt: null }, data: { usedAt: new Date() } });
+      if (claimed.count !== 1) fail();
+      method = 'recovery';
+    } else {
+      const step = matchTotp(this.open(row), (input.code ?? '').trim(), Date.now());
+      if (step === null) fail();
+      const claimed = await this.prisma.userMfa.updateMany({
+        where: { userId, enabledAt: { not: null }, OR: [{ lastUsedStep: null }, { lastUsedStep: { lt: step! } }] },
+        data: { lastUsedStep: step! },
+      });
+      if (claimed.count !== 1) fail(); // replayed (or an older) code
+      method = 'totp';
+    }
+    this.counter.clear(ticketKey);
+    this.counter.clear(accountKey);
+    return method;
+  }
+
+  /** Starts (or restarts) setting the factor up: a new secret, stored sealed and not yet enabled. Shown to the caller once. */
+  async startEnrollment(user: { id: string; email: string; role: Role }, surface: Surface): Promise<{ secret: string; otpauthUri: string }> {
+    this.assertMayEnroll(user.role, surface);
+    const existing = await this.prisma.userMfa.findUnique({ where: { userId: user.id }, select: { enabledAt: true } });
+    if (existing?.enabledAt) throw new ConflictException({ code: 'MFA_ALREADY_ENABLED', message: 'A sign-in code is already set up for this account.' });
+    const secret = newTotpSecret();
+    const sealed = sealSecret(secret, user.id, this.currentKey());
+    await this.prisma.userMfa.upsert({
+      where: { userId: user.id },
+      create: { userId: user.id, ...sealed },
+      update: { ...sealed, enabledAt: null, lastUsedStep: null },
+    });
+    return { secret: base32Encode(secret), otpauthUri: otpauthUri(secret, ISSUER, user.email) };
+  }
+
+  /**
+   * Confirms the set-up with a first code: the factor is enabled, ten recovery codes replace any old ones, and every other
+   * session of the account is closed (it was not signed in with the factor). Returns the recovery codes, shown once.
+   */
+  async confirmEnrollment(user: { id: string; role: Role; name?: string }, surface: Surface, attemptKey: string, code: string): Promise<string[]> {
+    this.assertMayEnroll(user.role, surface);
+    const ticketKey = `mfa:t:${attemptKey}`;
+    const accountKey = `mfa:u:${user.id}`;
+    if (this.counter.isBlocked(ticketKey, TICKET_ATTEMPTS) || this.counter.isBlocked(accountKey, ACCOUNT_ATTEMPTS)) throw tooMany();
+    const row = await this.prisma.userMfa.findUnique({ where: { userId: user.id } });
+    if (!row) throw new ConflictException({ code: 'MFA_ENROLL_NOT_STARTED', message: 'Start the set-up again.' });
+    if (row.enabledAt) throw new ConflictException({ code: 'MFA_ALREADY_ENABLED', message: 'A sign-in code is already set up for this account.' });
+    const step = matchTotp(this.open(row), code.trim(), Date.now());
+    if (step === null) {
+      const t = this.counter.hit(ticketKey, TICKET_ATTEMPTS, TICKET_WINDOW_MS);
+      const a = this.counter.hit(accountKey, ACCOUNT_ATTEMPTS, ACCOUNT_WINDOW_MS);
+      if (!t.allowed || !a.allowed) throw tooMany();
+      throw wrongCode();
+    }
+    const codes = Array.from({ length: RECOVERY_CODE_COUNT }, () => {
+      const raw = base32Encode(randomBytes(7)).slice(0, 10);
+      return `${raw.slice(0, 5)}-${raw.slice(5)}`;
+    });
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.userMfa.updateMany({ where: { userId: user.id, enabledAt: null, secretEnc: row.secretEnc }, data: { enabledAt: new Date(), lastUsedStep: step } });
+      if (claimed.count !== 1) throw new ConflictException({ code: 'MFA_ENROLL_NOT_STARTED', message: 'Start the set-up again.' });
+      await tx.mfaRecoveryCode.deleteMany({ where: { userId: user.id } });
+      await tx.mfaRecoveryCode.createMany({ data: codes.map((c) => ({ userId: user.id, codeHash: sha256(normalizeRecoveryCode(c)) })) });
+      await tx.refreshToken.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } });
+      if (user.role === Role.ADMIN) {
+        await this.audit.record({ actorId: user.id, action: 'admin.mfa_enroll', targetType: 'admin', targetId: user.id, targetLabel: user.name ?? null }, tx);
+      }
+    });
+    this.counter.clear(ticketKey);
+    this.counter.clear(accountKey);
+    return codes;
+  }
+
+  async status(userId: string, role: Role): Promise<{ mode: MfaMode; enabled: boolean; required: boolean; recoveryCodesLeft: number }> {
+    const [row, left] = await Promise.all([
+      this.prisma.userMfa.findUnique({ where: { userId }, select: { enabledAt: true } }),
+      this.prisma.mfaRecoveryCode.count({ where: { userId, usedAt: null } }),
+    ]);
+    const mode = this.modeFor(role);
+    return { mode, enabled: !!row?.enabledAt, required: mode === 'required', recoveryCodesLeft: row?.enabledAt ? left : 0 };
+  }
+
+  private assertMayEnroll(role: Role, surface: Surface): void {
+    if (this.modeFor(role) === 'off') throw new ForbiddenException({ code: 'MFA_DISABLED', message: 'Sign-in codes are not turned on.' });
+    if (!this.mayEnrollOn(role, surface)) {
+      throw new ForbiddenException({ code: 'MFA_ENROLL_ON_CONSOLE', message: 'Set up your sign-in code on the admin console first.' });
+    }
+  }
+
+  private currentKey() {
+    const key = this.config.mfa.keys.current;
+    // The env schema requires the key while a flag is on; reaching here without one is a configuration error.
+    if (!key) throw new Error('MFA_ENCRYPTION_KEY is not set');
+    return key;
+  }
+
+  private open(row: { userId: string; secretEnc: string; keyId: string }): Buffer {
+    const { current, previous } = this.config.mfa.keys;
+    return openSecret(row.secretEnc, row.keyId, row.userId, [current, previous]);
+  }
+}

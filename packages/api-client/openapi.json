@@ -37,6 +37,29 @@
         ],
         "type": "object"
       },
+      "AddonResponse": {
+        "properties": {
+          "blockCredits": {
+            "type": "number"
+          },
+          "blockPriceTry": {
+            "type": "number"
+          },
+          "blockPriceUsdCents": {
+            "type": "number"
+          },
+          "webUsageCapUsdCents": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "blockCredits",
+          "blockPriceUsdCents",
+          "blockPriceTry",
+          "webUsageCapUsdCents"
+        ],
+        "type": "object"
+      },
       "AdminFamilyMemberResponse": {
         "properties": {
           "axis": {
@@ -899,6 +922,23 @@
         ],
         "type": "object"
       },
+      "AssignPlanDto": {
+        "properties": {
+          "note": {
+            "description": "Why; kept on the audit record.",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "planCode": {
+            "example": "user_plus_monthly",
+            "type": "string"
+          }
+        },
+        "required": [
+          "planCode"
+        ],
+        "type": "object"
+      },
       "AttachedDesignResponse": {
         "properties": {
           "id": {
@@ -1062,6 +1102,52 @@
           "value",
           "priceDelta",
           "available"
+        ],
+        "type": "object"
+      },
+      "BindDeviceDto": {
+        "properties": {
+          "hardwareBacked": {
+            "description": "True when the key lives in the Secure Enclave or the Android hardware keystore",
+            "type": "boolean"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "type": "string"
+          },
+          "proof": {
+            "description": "ECDSA-SHA256 signature (DER, base64) of \"renoda-device-bind-v1\\n<sid>\\n<publicKey>\"",
+            "type": "string"
+          },
+          "publicKey": {
+            "description": "EC P-256 public key, SubjectPublicKeyInfo DER in base64",
+            "type": "string"
+          }
+        },
+        "required": [
+          "publicKey",
+          "proof",
+          "platform",
+          "hardwareBacked"
+        ],
+        "type": "object"
+      },
+      "BindDeviceResponse": {
+        "properties": {
+          "boundAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deviceId",
+          "boundAt"
         ],
         "type": "object"
       },
@@ -5003,7 +5089,12 @@
               "TALL",
               "TALL_APPLIANCE",
               "FILLER",
-              "END_PANEL"
+              "END_PANEL",
+              "STORAGE",
+              "STORAGE_SLIDING",
+              "STORAGE_CORNER",
+              "STORAGE_FILLER",
+              "STORAGE_END_PANEL"
             ],
             "type": "string"
           },
@@ -5055,7 +5146,12 @@
               "TALL",
               "TALL_APPLIANCE",
               "FILLER",
-              "END_PANEL"
+              "END_PANEL",
+              "STORAGE",
+              "STORAGE_SLIDING",
+              "STORAGE_CORNER",
+              "STORAGE_FILLER",
+              "STORAGE_END_PANEL"
             ],
             "type": "string"
           },
@@ -5224,7 +5320,12 @@
               "TALL",
               "TALL_APPLIANCE",
               "FILLER",
-              "END_PANEL"
+              "END_PANEL",
+              "STORAGE",
+              "STORAGE_SLIDING",
+              "STORAGE_CORNER",
+              "STORAGE_FILLER",
+              "STORAGE_END_PANEL"
             ],
             "type": "string"
           },
@@ -5733,7 +5834,12 @@
               "TALL",
               "TALL_APPLIANCE",
               "FILLER",
-              "END_PANEL"
+              "END_PANEL",
+              "STORAGE",
+              "STORAGE_SLIDING",
+              "STORAGE_CORNER",
+              "STORAGE_FILLER",
+              "STORAGE_END_PANEL"
             ],
             "type": "string"
           },
@@ -6960,6 +7066,17 @@
             ],
             "type": "string"
           },
+          "lightSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductLightSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S7-02 (Işık-2): photometric profile settings of a lighting OBJECT product; null clears non-IES fields."
+          },
           "materials": {
             "example": [
               "kadife",
@@ -7788,6 +7905,30 @@
         },
         "type": "object"
       },
+      "CreditBalanceResponse": {
+        "properties": {
+          "addon": {
+            "type": "number"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/CreditPlanBucketResponse"
+          },
+          "promo": {
+            "type": "number"
+          },
+          "total": {
+            "description": "Credits the user can spend now (plan remaining + promo + add-on)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "plan",
+          "promo",
+          "addon",
+          "total"
+        ],
+        "type": "object"
+      },
       "CreditGroupResponse": {
         "properties": {
           "attribution": {
@@ -7911,6 +8052,39 @@
           "photo",
           "productSlug",
           "productName"
+        ],
+        "type": "object"
+      },
+      "CreditPlanBucketResponse": {
+        "properties": {
+          "limit": {
+            "description": "The plan's monthly credits",
+            "type": "number"
+          },
+          "periodEnd": {
+            "description": "Start of the next UTC month (exclusive end)",
+            "format": "date-time",
+            "type": "string"
+          },
+          "periodStart": {
+            "description": "Start of the current UTC month",
+            "format": "date-time",
+            "type": "string"
+          },
+          "remaining": {
+            "type": "number"
+          },
+          "used": {
+            "description": "Plan credits spent this UTC month (refunds deducted)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "limit",
+          "used",
+          "remaining",
+          "periodStart",
+          "periodEnd"
         ],
         "type": "object"
       },
@@ -8224,6 +8398,10 @@
             "description": "CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED).",
             "type": "boolean"
           },
+          "customStorage": {
+            "description": "CV3-09 storage systems (wardrobe, bookcase; capability custom-furniture-v3) are enabled in this environment (CUSTOM_STORAGE_ENABLED).",
+            "type": "boolean"
+          },
           "designOpenings": {
             "description": "LV-8 design layer: ceiling openings and designed openings (design-openings-v1) are enabled in this environment (DESIGN_OPENINGS_ENABLED).",
             "type": "boolean"
@@ -8244,12 +8422,20 @@
             "description": "CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED).",
             "type": "boolean"
           },
+          "lightProfiles": {
+            "description": "S7-02 (Işık-2): per-fixture light profile selection (light-profiles-v1) is enabled in this environment (LIGHT_PROFILES_ENABLED).",
+            "type": "boolean"
+          },
           "materialColor": {
             "description": "LV-8 free colours (material-color-v1) are enabled in this environment (MATERIAL_COLOR_ENABLED).",
             "type": "boolean"
           },
           "modular": {
             "description": "MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED).",
+            "type": "boolean"
+          },
+          "savedCameras": {
+            "description": "S1-01: saving new or changed camera poses (saved-cameras-v1) is enabled in this environment (SAVED_CAMERAS_ENABLED); off, stored cameras can still be restored, kept and deleted.",
             "type": "boolean"
           },
           "skirting": {
@@ -8259,10 +8445,15 @@
           "wallThickness": {
             "description": "LV-8k: a wall's typed thickness can be set (WALL_THICKNESS_ENABLED); off, a new or changed thickness is refused (422 FEATURE_DISABLED).",
             "type": "boolean"
+          },
+          "wallTreatments": {
+            "description": "CV3-10: wall panels, niches and built-in LED (wall-treatments-v1) are enabled in this environment (WALL_TREATMENTS_ENABLED); writing them also needs designWalls.",
+            "type": "boolean"
           }
         },
         "required": [
           "customFurniture",
+          "customStorage",
           "modular",
           "itemParams",
           "curtainLayers",
@@ -8272,7 +8463,10 @@
           "designWalls",
           "designOpenings",
           "designWallOpenings",
-          "wallThickness"
+          "wallThickness",
+          "wallTreatments",
+          "savedCameras",
+          "lightProfiles"
         ],
         "type": "object"
       },
@@ -11636,6 +11830,99 @@
         ],
         "type": "object"
       },
+      "LightProfileNameResponse": {
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "tr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tr",
+          "en"
+        ],
+        "type": "object"
+      },
+      "LightProfileResponse": {
+        "properties": {
+          "cct": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "iesUrl": {
+            "type": "string"
+          },
+          "licence": {
+            "type": "string"
+          },
+          "lumens": {
+            "type": "number"
+          },
+          "name": {
+            "$ref": "#/components/schemas/LightProfileNameResponse"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "symmetric": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "iesUrl",
+          "sha256",
+          "symmetric",
+          "lumens",
+          "cct",
+          "licence",
+          "sourceUrl"
+        ],
+        "type": "object"
+      },
+      "LightProfilesCatalogueResponse": {
+        "properties": {
+          "licence": {
+            "type": "string"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/LightProfileResponse"
+            },
+            "type": "array"
+          },
+          "types": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "licence",
+          "profiles",
+          "types"
+        ],
+        "type": "object"
+      },
       "ListingDraftDto": {
         "properties": {},
         "type": "object"
@@ -12493,6 +12780,129 @@
           "sentAt",
           "readAt",
           "attachedDesign"
+        ],
+        "type": "object"
+      },
+      "MfaEnrollConfirmDto": {
+        "properties": {
+          "code": {
+            "example": "123456",
+            "type": "string"
+          },
+          "ticket": {
+            "description": "The same ticket as for the start, if the set-up began from a sign-in.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "MfaEnrollConfirmResponse": {
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "number"
+          },
+          "recoveryCodes": {
+            "description": "Ten single-use recovery codes; shown once, never again.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "refreshToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accessToken",
+          "refreshToken",
+          "expiresIn",
+          "recoveryCodes"
+        ],
+        "type": "object"
+      },
+      "MfaEnrollStartDto": {
+        "properties": {
+          "password": {
+            "description": "The current password; required when a signed-in session (no ticket) sets the code up.",
+            "type": "string"
+          },
+          "ticket": {
+            "description": "The ticket from the 401 MFA_ENROLL_REQUIRED answer; without it the signed-in session is used.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "MfaEnrollStartResponse": {
+        "properties": {
+          "otpauthUri": {
+            "description": "otpauth:// link (also shown as a QR code).",
+            "type": "string"
+          },
+          "secret": {
+            "description": "Base32 secret for manual entry; shown once, never again.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "otpauthUri"
+        ],
+        "type": "object"
+      },
+      "MfaStatusResponse": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "off",
+              "optional",
+              "required"
+            ],
+            "type": "string"
+          },
+          "recoveryCodesLeft": {
+            "type": "number"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode",
+          "enabled",
+          "required",
+          "recoveryCodesLeft"
+        ],
+        "type": "object"
+      },
+      "MfaVerifyDto": {
+        "properties": {
+          "code": {
+            "description": "Six digits from the authenticator app.",
+            "example": "123456",
+            "type": "string"
+          },
+          "recoveryCode": {
+            "description": "One of the recovery codes shown at set-up (each works once).",
+            "example": "ABCDE-FGHIJ",
+            "type": "string"
+          },
+          "ticket": {
+            "description": "The ticket from the 401 MFA_REQUIRED answer of the sign-in.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket"
         ],
         "type": "object"
       },
@@ -14834,7 +15244,7 @@
       "PlanLimitsDto": {
         "properties": {
           "aiAllowance": {
-            "description": "AI uses per period",
+            "description": "Vendor: listing-assistant uses per month",
             "type": "number"
           },
           "aiDailyAttempts": {
@@ -14860,11 +15270,6 @@
           },
           "chatEnabled": {
             "type": "boolean"
-          },
-          "chatMonthlyCredits": {
-            "maximum": 1000000,
-            "minimum": 0,
-            "type": "number"
           },
           "chatTiers": {
             "items": {
@@ -14897,7 +15302,34 @@
               "null"
             ]
           },
+          "modes": {
+            "description": "End user: AI modes the user may choose; must contain the default mode (auto)",
+            "items": {
+              "enum": [
+                "fast",
+                "auto",
+                "balanced",
+                "strong"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "monthlyCredits": {
+            "description": "End user: the monthly credit pool",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
           "placementQuota": {
+            "description": "End user: placements per room (design); null = unlimited",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "placementTotalQuota": {
+            "description": "End user: placements across all designs; null = unlimited",
             "type": [
               "object",
               "null"
@@ -14910,6 +15342,12 @@
               "null"
             ]
           },
+          "scanCreditsMonthly": {
+            "description": "Vendor: scan credits granted per month",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
           "visualSearchQuota": {
             "description": "Vendor: visual searches per month; null = unlimited",
             "type": [
@@ -14920,39 +15358,81 @@
         },
         "type": "object"
       },
-      "PlanResponse": {
+      "PlanListResponse": {
         "properties": {
-          "aiAllowance": {
-            "type": "number"
+          "addon": {
+            "$ref": "#/components/schemas/AddonResponse"
           },
-          "aiEnabled": {
-            "type": "boolean"
+          "creditCosts": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            "description": "Credits per job (room_design, product_suggestion, chat_message, realistic_image) and mode (fast, auto, balanced, strong)",
+            "type": "object"
           },
-          "audience": {
+          "defaultMode": {
             "enum": [
-              "VENDOR",
-              "END_USER"
+              "fast",
+              "auto",
+              "balanced",
+              "strong"
             ],
             "type": "string"
           },
+          "jobModes": {
+            "additionalProperties": {
+              "items": {
+                "enum": [
+                  "fast",
+                  "auto",
+                  "balanced",
+                  "strong"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Modes each job can run with today",
+            "type": "object"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/PlanResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "plans",
+          "creditCosts",
+          "jobModes",
+          "defaultMode",
+          "addon"
+        ],
+        "type": "object"
+      },
+      "PlanResponse": {
+        "properties": {
           "captureEnabled": {
             "type": "boolean"
           },
-          "chatDailyMessages": {
-            "minimum": 0,
-            "type": "number"
+          "code": {
+            "type": "string"
           },
-          "chatEnabled": {
+          "currency": {
+            "type": "string"
+          },
+          "isDefault": {
             "type": "boolean"
           },
-          "chatMonthlyCredits": {
-            "minimum": 0,
-            "type": "number"
-          },
-          "chatTiers": {
+          "modes": {
             "items": {
               "enum": [
                 "fast",
+                "auto",
                 "balanced",
                 "strong"
               ],
@@ -14960,33 +15440,9 @@
             },
             "type": "array"
           },
-          "code": {
-            "type": "string"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "currency": {
-            "type": "string"
-          },
-          "designQuota": {
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "isDefault": {
-            "type": "boolean"
-          },
-          "listingQuota": {
-            "type": [
-              "number",
-              "null"
-            ]
+          "monthlyCredits": {
+            "description": "Credits granted every month",
+            "type": "number"
           },
           "name": {
             "type": "string"
@@ -15000,15 +15456,32 @@
             "type": "string"
           },
           "placementQuota": {
+            "description": "Placements per room; null = unlimited",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "placementTotalQuota": {
+            "description": "Placements across all rooms; null = unlimited",
             "type": [
               "number",
               "null"
             ]
           },
           "price": {
+            "description": "Fixed TL price of the period, VAT included",
             "type": "number"
           },
+          "priceUsdCents": {
+            "description": "USD price of the period in cents; null for the free plan",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "roomQuota": {
+            "description": "Rooms; null = unlimited",
             "type": [
               "number",
               "null"
@@ -15016,34 +15489,23 @@
           },
           "sortOrder": {
             "type": "number"
-          },
-          "variantsEnabled": {
-            "type": "boolean"
           }
         },
         "required": [
-          "id",
-          "audience",
           "code",
           "name",
           "period",
           "price",
           "currency",
-          "listingQuota",
+          "priceUsdCents",
+          "monthlyCredits",
           "roomQuota",
-          "designQuota",
           "placementQuota",
+          "placementTotalQuota",
           "captureEnabled",
-          "aiEnabled",
-          "aiAllowance",
-          "chatEnabled",
-          "chatTiers",
-          "chatMonthlyCredits",
-          "chatDailyMessages",
-          "variantsEnabled",
+          "modes",
           "isDefault",
-          "sortOrder",
-          "createdAt"
+          "sortOrder"
         ],
         "type": "object"
       },
@@ -15162,6 +15624,10 @@
           "depth": {
             "type": "number"
           },
+          "displayOnly": {
+            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.",
+            "type": "boolean"
+          },
           "familyAxis": {
             "anyOf": [
               {
@@ -15210,6 +15676,17 @@
               "SURFACE"
             ],
             "type": "string"
+          },
+          "lightSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductLightSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S7-02 (Işık-2): light profile and optional manufacturer IES; non-null only when fixtureType != NONE and a spec is set."
           },
           "modular": {
             "anyOf": [
@@ -15327,6 +15804,7 @@
           "surface",
           "opening",
           "curtain",
+          "lightSpec",
           "paramSpec",
           "id",
           "slug",
@@ -15334,6 +15812,7 @@
           "price",
           "currency",
           "priceIndicative",
+          "displayOnly",
           "width",
           "depth",
           "height",
@@ -15480,6 +15959,10 @@
           "depth": {
             "type": "number"
           },
+          "displayOnly": {
+            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.",
+            "type": "boolean"
+          },
           "family": {
             "anyOf": [
               {
@@ -15579,6 +16062,7 @@
           "price",
           "currency",
           "priceIndicative",
+          "displayOnly",
           "priceUnit",
           "width",
           "depth",
@@ -15648,7 +16132,12 @@
               "TALL",
               "TALL_APPLIANCE",
               "FILLER",
-              "END_PANEL"
+              "END_PANEL",
+              "STORAGE",
+              "STORAGE_SLIDING",
+              "STORAGE_CORNER",
+              "STORAGE_FILLER",
+              "STORAGE_END_PANEL"
             ],
             "type": "string"
           }
@@ -15689,6 +16178,37 @@
           "productName",
           "models",
           "textures"
+        ],
+        "type": "object"
+      },
+      "ProductCustomIesResponse": {
+        "properties": {
+          "filename": {
+            "type": "string"
+          },
+          "licenceTerms": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sourceUrl": {
+            "type": "string"
+          },
+          "uploadedAt": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "filename",
+          "sha256",
+          "sourceUrl",
+          "licenceTerms",
+          "uploadedAt"
         ],
         "type": "object"
       },
@@ -15990,6 +16510,10 @@
           "description": {
             "type": "string"
           },
+          "displayOnly": {
+            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.",
+            "type": "boolean"
+          },
           "externalUrl": {
             "type": [
               "string",
@@ -16040,6 +16564,17 @@
               "SURFACE"
             ],
             "type": "string"
+          },
+          "lightSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductLightSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S7-02 (Işık-2): light profile and optional manufacturer IES; non-null only when fixtureType != NONE and a spec is set."
           },
           "materials": {
             "items": {
@@ -16159,6 +16694,7 @@
           "surface",
           "opening",
           "curtain",
+          "lightSpec",
           "paramSpec",
           "id",
           "slug",
@@ -16167,6 +16703,7 @@
           "price",
           "currency",
           "priceIndicative",
+          "displayOnly",
           "width",
           "depth",
           "height",
@@ -16384,6 +16921,85 @@
           "url",
           "width",
           "height"
+        ],
+        "type": "object"
+      },
+      "ProductLightSpecDto": {
+        "properties": {
+          "cct": {
+            "maximum": 6500,
+            "minimum": 2000,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "lightType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lumens": {
+            "maximum": 100000,
+            "minimum": 10,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "profileId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ProductLightSpecResponse": {
+        "properties": {
+          "cct": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "customIes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductCustomIesResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lightType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lumens": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "profileId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "lightType",
+          "profileId",
+          "lumens",
+          "cct",
+          "customIes"
         ],
         "type": "object"
       },
@@ -16914,11 +17530,50 @@
       },
       "RefreshDto": {
         "properties": {
+          "deviceSignature": {
+            "description": "M5: ECDSA-SHA256 signature (DER, base64) of \"renoda-device-refresh-v1\\n<refreshToken>\" by the key this session is bound to (phone only).",
+            "type": "string"
+          },
           "refreshToken": {
             "description": "Refresh token; may also be sent as the httpOnly cookie.",
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "RefundQuoteResponse": {
+        "properties": {
+          "currency": {
+            "enum": [
+              "USD"
+            ],
+            "type": "string"
+          },
+          "moneyMoves": {
+            "enum": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "perCreditE4": {
+            "description": "Price per credit in 1/10,000 USD",
+            "type": "number"
+          },
+          "refundMinor": {
+            "description": "US cents",
+            "type": "number"
+          },
+          "unusedPlanCredits": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "currency",
+          "perCreditE4",
+          "unusedPlanCredits",
+          "refundMinor",
+          "moneyMoves"
+        ],
         "type": "object"
       },
       "RegisterUserDto": {
@@ -18333,6 +18988,20 @@
         ],
         "type": "object"
       },
+      "SessionListResponse": {
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionViewResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "type": "object"
+      },
       "SessionPoseResponse": {
         "properties": {
           "key": {
@@ -18392,6 +19061,63 @@
           "id",
           "email",
           "role"
+        ],
+        "type": "object"
+      },
+      "SessionViewResponse": {
+        "properties": {
+          "country": {
+            "description": "Country code from Cloudflare, when known",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current": {
+            "description": "The session this request was made with",
+            "type": "boolean"
+          },
+          "device": {
+            "description": "Coarse device label, e.g. \"Chrome · macOS\"",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastActiveAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "signedInAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "surface": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "current",
+          "device",
+          "lastActiveAt"
+        ],
+        "type": "object"
+      },
+      "SessionsClosedResponse": {
+        "properties": {
+          "closed": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "closed"
         ],
         "type": "object"
       },
@@ -18473,6 +19199,72 @@
           "OTHER"
         ],
         "type": "string"
+      },
+      "StepUpDto": {
+        "properties": {
+          "code": {
+            "description": "Six digits from the authenticator app (accounts with a sign-in code).",
+            "example": "123456",
+            "type": "string"
+          },
+          "password": {
+            "description": "The account password (accounts without a sign-in code).",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "StepUpResponse": {
+        "properties": {
+          "freshUntil": {
+            "description": "Until when risky actions of this session need no new check",
+            "format": "date-time",
+            "type": "string"
+          },
+          "windowSeconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "freshUntil",
+          "windowSeconds"
+        ],
+        "type": "object"
+      },
+      "StepUpStatusResponse": {
+        "properties": {
+          "freshUntil": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "method": {
+            "description": "What POST /auth/step-up asks of this account",
+            "enum": [
+              "totp",
+              "password"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "log",
+              "enforce"
+            ],
+            "type": "string"
+          },
+          "windowSeconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "mode",
+          "method",
+          "windowSeconds"
+        ],
+        "type": "object"
       },
       "StockUpdateDto": {
         "properties": {
@@ -18884,12 +19676,96 @@
       "SwitchPlanDto": {
         "properties": {
           "planCode": {
-            "example": "user_premium_monthly",
+            "example": "user_plus_monthly",
             "type": "string"
           }
         },
         "required": [
           "planCode"
+        ],
+        "type": "object"
+      },
+      "SwitchPlanResponse": {
+        "properties": {
+          "aiEnabled": {
+            "type": "boolean"
+          },
+          "bakeMaxPerDesign": {
+            "description": "S7-03: max stored bakes per design",
+            "type": "number"
+          },
+          "bakeMaxResolution": {
+            "description": "S7-03: max baked lightmap atlas resolution (px)",
+            "type": "number"
+          },
+          "captureEnabled": {
+            "type": "boolean"
+          },
+          "credits": {
+            "$ref": "#/components/schemas/CreditBalanceResponse"
+          },
+          "designs": {
+            "$ref": "#/components/schemas/QuotaLineResponse"
+          },
+          "modes": {
+            "description": "AI modes the user may choose explicitly",
+            "items": {
+              "enum": [
+                "fast",
+                "auto",
+                "balanced",
+                "strong"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "placementsPerDesign": {
+            "$ref": "#/components/schemas/QuotaLineResponse"
+          },
+          "placementsTotal": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QuotaLineResponse"
+              }
+            ],
+            "description": "Placements across all designs (limit only for now; used is 0 until counted)"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/EntitlementPlanResponse"
+          },
+          "refundQuote": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefundQuoteResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Refund quote for the plan left (display only); null for a free plan"
+          },
+          "rooms": {
+            "$ref": "#/components/schemas/QuotaLineResponse"
+          },
+          "variantsEnabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plan",
+          "rooms",
+          "designs",
+          "placementsPerDesign",
+          "placementsTotal",
+          "captureEnabled",
+          "aiEnabled",
+          "credits",
+          "modes",
+          "variantsEnabled",
+          "bakeMaxResolution",
+          "bakeMaxPerDesign",
+          "refundQuote"
         ],
         "type": "object"
       },
@@ -20584,6 +21460,17 @@
             ],
             "type": "string"
           },
+          "lightSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductLightSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S7-02 (Işık-2): photometric profile settings of a lighting OBJECT product; null clears non-IES fields."
+          },
           "materials": {
             "example": [
               "kadife",
@@ -21713,28 +22600,49 @@
       },
       "UserEntitlementsResponse": {
         "properties": {
-          "aiAllowanceRemaining": {
-            "type": "number"
-          },
-          "aiDailyAttempts": {
-            "description": "AI proposals the user may start per UTC day",
-            "type": "number"
-          },
           "aiEnabled": {
             "type": "boolean"
           },
-          "aiMonthlyCostCapCents": {
-            "description": "Ceiling on the user's UTC-month AI spend, US cents",
+          "bakeMaxPerDesign": {
+            "description": "S7-03: max stored bakes per design",
+            "type": "number"
+          },
+          "bakeMaxResolution": {
+            "description": "S7-03: max baked lightmap atlas resolution (px)",
             "type": "number"
           },
           "captureEnabled": {
             "type": "boolean"
           },
+          "credits": {
+            "$ref": "#/components/schemas/CreditBalanceResponse"
+          },
           "designs": {
             "$ref": "#/components/schemas/QuotaLineResponse"
           },
+          "modes": {
+            "description": "AI modes the user may choose explicitly",
+            "items": {
+              "enum": [
+                "fast",
+                "auto",
+                "balanced",
+                "strong"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
           "placementsPerDesign": {
             "$ref": "#/components/schemas/QuotaLineResponse"
+          },
+          "placementsTotal": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QuotaLineResponse"
+              }
+            ],
+            "description": "Placements across all designs (limit only for now; used is 0 until counted)"
           },
           "plan": {
             "$ref": "#/components/schemas/EntitlementPlanResponse"
@@ -21751,12 +22659,14 @@
           "rooms",
           "designs",
           "placementsPerDesign",
+          "placementsTotal",
           "captureEnabled",
           "aiEnabled",
-          "aiAllowanceRemaining",
-          "aiDailyAttempts",
-          "aiMonthlyCostCapCents",
-          "variantsEnabled"
+          "credits",
+          "modes",
+          "variantsEnabled",
+          "bakeMaxResolution",
+          "bakeMaxPerDesign"
         ],
         "type": "object"
       },
@@ -21948,11 +22858,27 @@
           },
           "plan": {
             "$ref": "#/components/schemas/VendorMePlanResponse"
+          },
+          "planHidden": {
+            "description": "S4-01: the panel shows no plan name or price (the panel demo store)",
+            "type": "boolean"
+          },
+          "scanCredits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VendorScanCreditsSummaryResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "plan",
-          "activeListings"
+          "planHidden",
+          "activeListings",
+          "scanCredits"
         ],
         "type": "object"
       },
@@ -22141,6 +23067,21 @@
         ],
         "type": "object"
       },
+      "VendorScanCreditsSummaryResponse": {
+        "properties": {
+          "balance": {
+            "type": "number"
+          },
+          "monthly": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "balance",
+          "monthly"
+        ],
+        "type": "object"
+      },
       "VerifyEmailDto": {
         "properties": {
           "token": {
@@ -22259,6 +23200,88 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/accounts/{id}/sessions": {
+      "get": {
+        "operationId": "AdminAccountSessionsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionListResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M3: a member's open sessions",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/accounts/{id}/sessions/close": {
+      "post": {
+        "operationId": "AdminAccountSessionsController_closeAll_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsClosedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M3: close every session of a member (audited `account.sessions_close`); access tokens stop at once",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/admins": {
       "get": {
         "operationId": "AdminTeamController_list_v1",
@@ -22314,8 +23337,15 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -22324,6 +23354,35 @@
           }
         ],
         "summary": "Invite someone to the admin team with a role (e-mail with a 7-day single-use link)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/invites/{id}/clear-undeliverable": {
+      "post": {
+        "operationId": "AdminTeamController_clearInviteUndeliverable_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Clear the \"mail does not reach this address\" mark of an invitation (audited)",
         "tags": [
           "admin"
         ]
@@ -22387,6 +23446,35 @@
         ]
       }
     },
+    "/api/v1/admin/admins/{userId}/clear-undeliverable": {
+      "post": {
+        "operationId": "AdminTeamController_clearMemberUndeliverable_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Clear the \"mail does not reach this address\" mark of a team member (audited)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/admins/{userId}/disable": {
       "post": {
         "operationId": "AdminTeamController_disable_v1",
@@ -22411,8 +23499,15 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -22450,8 +23545,15 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -22460,6 +23562,42 @@
           }
         ],
         "summary": "Enable a disabled member again",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/{userId}/mfa/reset": {
+      "post": {
+        "operationId": "AdminTeamController_resetMfa_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M2: remove a member's sign-in code and recovery codes (lost phone); sessions are closed; the next sign-in sets a new one up",
         "tags": [
           "admin"
         ]
@@ -22489,8 +23627,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -22518,8 +23663,15 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -23698,7 +24850,7 @@
             "bearer": []
           }
         ],
-        "summary": "Create a template product (price 0, mutfak-modulu, platform owner) with revision 1, moderated at write",
+        "summary": "Create a template product (price 0, the reserved leaf of the line kind, platform owner) with revision 1, moderated at write",
         "tags": [
           "admin"
         ]
@@ -25696,8 +26848,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -26237,6 +27396,110 @@
           }
         ],
         "summary": "CV2-05v-3c: edit the label, swatch colour, axis, order or default of a product family member (audited, admin only). The product name is not changed.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/{id}/light-ies": {
+      "delete": {
+        "operationId": "AdminProductsController_deleteLightIes_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProductLightSpecResponse"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-02 (Işık-2): Remove the custom manufacturer IES file from a lighting product (audited, admin only).",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminProductsController_uploadLightIes_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "licenceTerms": {
+                    "type": "string"
+                  },
+                  "sourceUrl": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file",
+                  "sourceUrl",
+                  "licenceTerms"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductLightSpecResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-02 (Işık-2): Upload a manufacturer IES file on a lighting product (audited, admin only).",
         "tags": [
           "admin"
         ]
@@ -27286,8 +28549,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -27481,6 +28751,52 @@
           }
         ],
         "summary": "Replace the feature flags of a customer (SUPER_ADMIN); audited with the previous set",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/plan": {
+      "post": {
+        "operationId": "AdminUsersController_assignPlan_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignPlanDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Assign a customer's plan (any END_USER plan, SUPER_ADMIN); audited with the previous plan and the refund quote",
         "tags": [
           "admin"
         ]
@@ -28143,6 +29459,16 @@
             },
             "description": ""
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -28304,6 +29630,52 @@
           }
         ],
         "summary": "A25: activity, quotas, response time, violations and account health",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/plan": {
+      "post": {
+        "operationId": "AdminVendorsController_assignPlan_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignPlanDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Assign a store's plan (any VENDOR plan, SUPER_ADMIN); audited with the previous plan",
         "tags": [
           "admin"
         ]
@@ -28627,6 +29999,53 @@
         ]
       }
     },
+    "/api/v1/auth/device": {
+      "post": {
+        "operationId": "DeviceController_bind_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BindDeviceDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindDeviceResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M5: bind this session to a key in the phone (right after sign-in; once per session)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/forgot-password": {
       "post": {
         "operationId": "AuthController_forgotPassword_v1",
@@ -28734,6 +30153,169 @@
           }
         },
         "summary": "Revoke the current session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa": {
+      "get": {
+        "operationId": "AuthController_mfaStatus_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaStatusResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M2: whether the signed-in account has a sign-in code, and whether it is required",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/enroll/confirm": {
+      "post": {
+        "operationId": "AuthController_mfaEnrollConfirm_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaEnrollConfirmDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaEnrollConfirmResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "M2: confirm the set-up with a first code; returns tokens and ten recovery codes (shown once); closes other sessions",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/enroll/start": {
+      "post": {
+        "operationId": "AuthController_mfaEnrollStart_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaEnrollStartDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaEnrollStartResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "M2: start setting the sign-in code up (enrollment ticket, or a signed-in session with its password). Admins: admin surface only",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/verify": {
+      "post": {
+        "operationId": "AuthController_mfaVerify_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaVerifyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "M2: second sign-in step: the ticket from 401 MFA_REQUIRED plus a code (or a recovery code)",
         "tags": [
           "auth"
         ]
@@ -28958,6 +30540,208 @@
           }
         ],
         "summary": "Principal embedded in the current access token",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/sessions": {
+      "get": {
+        "operationId": "SessionsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionListResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M3: my open sessions (device, surface, country, sign-in and last activity)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/sessions/others/close": {
+      "post": {
+        "operationId": "SessionsController_closeOthers_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsClosedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M3: close every session except this one",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/sessions/{id}/close": {
+      "post": {
+        "operationId": "SessionsController_close_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsClosedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M3: close one of my sessions (this one included); another account's session id answers 404",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/step-up": {
+      "get": {
+        "operationId": "StepUpController_status_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepUpStatusResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M4: what the fresh check asks of this account, and until when this session is fresh",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "operationId": "StepUpController_verify_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepUpDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepUpResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "M4: pass the fresh check (the sign-in code, or the password for an account without one); wrong input answers 403 STEP_UP_CODE_INVALID or STEP_UP_PASSWORD_INVALID",
         "tags": [
           "auth"
         ]
@@ -30700,7 +32484,7 @@
             "bearer": []
           }
         ],
-        "summary": "The palette of an ACTIVE line: non-hidden options and placeable templates with current revisions (flag on only)",
+        "summary": "The palette of an ACTIVE line: non-hidden options and placeable templates with current revisions (flag on only; a STORAGE line also needs CUSTOM_STORAGE_ENABLED)",
         "tags": [
           "config-lines"
         ]
@@ -30835,7 +32619,7 @@
                 }
               }
             },
-            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1 | item-params-v1 | item-host-v1 | curtain-layers-v1 | skirting-v1 | material-color-v1 | design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 | design-zones-future): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED, CURTAIN_LAYERS_ENABLED, SKIRTING_ENABLED, MATERIAL_COLOR_ENABLED, DESIGN_ZONES_ENABLED, DESIGN_WALLS_ENABLED, DESIGN_OPENINGS_ENABLED, DESIGN_WALL_OPENINGS_ENABLED) is off in this environment"
+            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 | custom-furniture-v3 | modular-v1 | item-params-v1 | item-host-v1 | curtain-layers-v1 | skirting-v1 | material-color-v1 | design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 | storage-shelf-v1 | wall-treatments-v1 | design-zones-future): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, CUSTOM_STORAGE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED, CURTAIN_LAYERS_ENABLED, SKIRTING_ENABLED, MATERIAL_COLOR_ENABLED, DESIGN_ZONES_ENABLED, DESIGN_WALLS_ENABLED, DESIGN_OPENINGS_ENABLED, DESIGN_WALL_OPENINGS_ENABLED, WALL_TREATMENTS_ENABLED) is off in this environment. Saved cameras (saved-cameras-v1) never refuse a copy: the copy is made without them."
           },
           "default": {
             "content": {
@@ -31220,7 +33004,7 @@
                 }
               }
             },
-            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings | designed wall openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED | DESIGN_WALL_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL, and for a designed wall opening WALL_OPENING_OVERLAPS_OPENING (details.otherId), WALL_OPENING_OVER_SOLID (details.otherZoneId)) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
+            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; custom-furniture-v3 for a new or changed storage module (a storage template item or an interior) while CUSTOM_STORAGE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings | designed wall openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED | DESIGN_WALL_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; wall-treatments-v1 for a new or changed wall panel or niches (WALL_ZONE panel / recesses) or a new built-in LED switch value while WALL_TREATMENTS_ENABLED is off (removal-only edits are accepted), with details.flag; saved-cameras-v1 for a new saved camera id or a changed saved camera entry while SAVED_CAMERAS_ENABLED is off (unchanged stored cameras, deletion and reorder are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL, and for a designed wall opening WALL_OPENING_OVERLAPS_OPENING (details.otherId), WALL_OPENING_OVER_SOLID (details.otherZoneId), and for a wall treatment niche RECESS_OUTSIDE_ZONE, RECESS_OVERLAP, RECESS_TOO_DEEP, RECESS_OVER_OPENING, RECESS_NEEDS_LINING (details.recessId)) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
           }
         },
         "security": [
@@ -31388,6 +33172,99 @@
         ]
       }
     },
+    "/api/v1/designs/{id}/bakes": {
+      "get": {
+        "operationId": "DesignBakesController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-03 (Işık-3): List stored client-baked lightmaps for a design and plan limits",
+        "tags": [
+          "designs"
+        ]
+      },
+      "post": {
+        "operationId": "DesignBakesController_upload_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-03 (Işık-3): Upload client-baked day/night WebP lightmaps (zero credits, plan-bounded)",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/bakes/{bakeId}": {
+      "delete": {
+        "operationId": "DesignBakesController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "bakeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-03 (Işık-3): Delete a stored lightmap bake and its S3/R2 assets",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
     "/api/v1/designs/{id}/check": {
       "post": {
         "operationId": "DesignsController_check_v1",
@@ -31469,7 +33346,7 @@
                 }
               }
             },
-            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings | designed wall openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED | DESIGN_WALL_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL, and for a designed wall opening WALL_OPENING_OVERLAPS_OPENING (details.otherId), WALL_OPENING_OVER_SOLID (details.otherZoneId)) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
+            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; custom-furniture-v3 for a new or changed storage module (a storage template item or an interior) while CUSTOM_STORAGE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings | designed wall openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED | DESIGN_WALL_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; wall-treatments-v1 for a new or changed wall panel or niches (WALL_ZONE panel / recesses) or a new built-in LED switch value while WALL_TREATMENTS_ENABLED is off (removal-only edits are accepted), with details.flag; saved-cameras-v1 for a new saved camera id or a changed saved camera entry while SAVED_CAMERAS_ENABLED is off (unchanged stored cameras, deletion and reorder are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL, and for a designed wall opening WALL_OPENING_OVERLAPS_OPENING (details.otherId), WALL_OPENING_OVER_SOLID (details.otherZoneId), and for a wall treatment niche RECESS_OUTSIDE_ZONE, RECESS_OVERLAP, RECESS_TOO_DEEP, RECESS_OVER_OPENING, RECESS_NEEDS_LINING (details.recessId)) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
           }
         },
         "security": [
@@ -34169,6 +36046,28 @@
         ]
       }
     },
+    "/api/v1/light-profiles": {
+      "get": {
+        "operationId": "LightProfilesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LightProfilesCatalogueResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "S7-02 (Işık-2): Built-in IES light profiles and allowed profiles per LightProfileType",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/api/v1/map/locations": {
       "get": {
         "operationId": "VendorsPublicController_locations_v1",
@@ -34427,10 +36326,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PlanResponse"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/PlanListResponse"
                 }
               }
             },
@@ -34447,7 +36343,7 @@
             "description": ""
           }
         },
-        "summary": "List plan definitions for an audience",
+        "summary": "Public end-user plans and the credit price list (audience=VENDOR answers an empty list)",
         "tags": [
           "plans"
         ]
@@ -36324,7 +38220,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserEntitlementsResponse"
+                  "$ref": "#/components/schemas/SwitchPlanResponse"
                 }
               }
             },
@@ -36346,7 +38242,7 @@
             "bearer": []
           }
         ],
-        "summary": "Switch end-user plan — changes entitlements directly, no payment (FR-SUB-13, CON-02)",
+        "summary": "Switch to the default free plan (paid plans are admin-assigned while payments are off); returns the refund quote",
         "tags": [
           "users"
         ]
@@ -37682,8 +39578,15 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -37691,7 +39594,7 @@
             "bearer": []
           }
         ],
-        "summary": "Switch vendor plan — entitlements change directly, no payment (FR-SUB-02, CON-02)",
+        "summary": "Switch vendor plan; paid plans answer PLAN_ADMIN_ONLY while payments are off; the panel demo store answers PLAN_CHANGE_NOT_ALLOWED",
         "tags": [
           "vendor"
         ]
@@ -38210,6 +40113,110 @@
           }
         ],
         "summary": "Remove a photograph",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{id}/light-ies": {
+      "delete": {
+        "operationId": "VendorLightIesController_deleteIes_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProductLightSpecResponse"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-02 (Işık-2): Remove the custom manufacturer IES file from a lighting product",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorLightIesController_uploadIes_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "licenceTerms": {
+                    "type": "string"
+                  },
+                  "sourceUrl": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file",
+                  "sourceUrl",
+                  "licenceTerms"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductLightSpecResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-02 (Işık-2): Upload a manufacturer IES photometric file with source URL and licence terms",
         "tags": [
           "vendor"
         ]
@@ -39221,8 +41228,15 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -39308,8 +41322,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": ""
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [

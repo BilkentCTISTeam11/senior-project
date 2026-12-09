@@ -47,12 +47,11 @@ function Counter() {
 function Contents({ entry, scene, catalogue }: { entry: EvalEntry; scene: SceneDocument; catalogue: boolean }) {
   const room = useEditorStore((s) => s.room)!;
   const sc = useEditorStore((s) => s.scene)!;
-  const products = useEditorStore((s) => s.products);
   const byId = useMemo(() => new Map(entry.products.map((p) => [p.productId, p])), [entry]);
   return (
     <>
       <color attach="background" args={['#cfd6dd']} />
-      <Lights room={room} scene={sc} products={products} />
+      <Lights room={room} scene={sc} />
       <RoomShell room={room} scene={sc} />
       {scene.items.map((it) => {
         const p = byId.get(it.productId)!;

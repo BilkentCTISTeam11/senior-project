@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ImageBlockParam } from '@anthropic-ai/sdk/resources/messages';
 import { ChatVisualSearch } from './visual-search';
 import { AiError } from '../ai.errors';
+import { ChatError } from './chat.events';
 const image: ImageBlockParam = {
   type: 'image',
   source: { type: 'base64', media_type: 'image/jpeg', data: 'anBlZw==' },
@@ -30,11 +31,10 @@ function setup() {
   const status = {
     enabled: true,
     tiers: ['fast'],
-    remainingMicroUsd: 300000n,
     monthlyCostCapMicroUsd: 1000000n,
     currentPlan: { id: 'p' },
   };
-  const credits = { status: vi.fn().mockResolvedValue(status) };
+  const credits = { status: vi.fn().mockResolvedValue(status), turnBudgetMicroUsd: vi.fn().mockResolvedValue(300000n) };
   const limits = { assertUserMonthlyBudget: vi.fn().mockResolvedValue(undefined) };
   type Args = ConstructorParameters<typeof ChatVisualSearch>;
   const service = new ChatVisualSearch(
@@ -143,7 +143,8 @@ describe('photo style fallback', () => {
     async (kind) => {
       const h = setup();
       if (kind === 'disabled') h.status.enabled = false;
-      if (kind === 'credits') h.status.remainingMicroUsd = 0n;
+      // S6: the turn is paid already; only its cost budget (turn ceiling / monthly cap) can stop the worker.
+      if (kind === 'credits') h.credits.turnBudgetMicroUsd.mockRejectedValue(new ChatError('CHAT_TURN_LIMIT'));
       if (kind === 'budget')
         h.limits.assertUserMonthlyBudget.mockRejectedValue(new AiError('AI_BUDGET_EXCEEDED'));
       await expect(h.run()).rejects.toHaveProperty('code');

@@ -32,6 +32,7 @@ vi.mock('./three/Viewport', () => ({ Viewport: () => null }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReturnType<typeof createRoot>;
 const product: EditorProduct = {
+  displayOnly: false,
   id: 'p',
   slug: 'p',
   name: 'P',

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { seedVendorPassword } from './seedAccounts';
 
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -94,7 +95,7 @@ test('§10.1 vertical slice: discover → register → room → design with two 
   await expect(page).toHaveURL(/\/messages\/[0-9a-f-]+$/);
   await expect(page.getByText(/^Toplam/)).toBeVisible();
 
-  // 10. The vendor answers from a phone (FR-VND-12). Seeded vendors: <slug>@vendor.keyif.local / vendor12345.
+  // 10. The vendor answers from a phone (FR-VND-12). Seeded vendors: <slug>@vendor.keyif.local, password SEED_VENDOR_PASSWORD.
   const token = await page.evaluate(() => JSON.parse(localStorage.getItem('keyif.auth') ?? '{}').state?.accessToken as string);
   const threads = (await (await page.request.get('/api/v1/inquiries', { headers: { Authorization: `Bearer ${token}` } })).json()) as { id: string; vendor: { slug: string; companyName: string } }[];
   expect(threads.length).toBe(2);
@@ -103,7 +104,7 @@ test('§10.1 vertical slice: discover → register → room → design with two 
   const vp = await phone.newPage();
   await vp.goto('/login');
   await vp.getByLabel('E-posta').fill(`${first.vendor.slug}@vendor.keyif.local`);
-  await vp.getByLabel('Şifre').fill('vendor12345');
+  await vp.getByLabel('Şifre').fill(seedVendorPassword());
   await vp.getByRole('button', { name: 'Giriş yap' }).click();
   await expect(vp).toHaveURL('/vendor');
   await vp.goto('/vendor/inbox');

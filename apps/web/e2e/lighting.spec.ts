@@ -316,10 +316,9 @@ test('switching to Gece visibly darkens the room, and Gündüz restores it (§12
 
   await night.click();
   await expect(night).toHaveAttribute('aria-checked', 'true');
-  // Tone mapping compresses the gap between a 10x-dimmer sun + a ~3.6x-dimmer ambient fill down to
-  // a modest average-pixel-brightness drop in practice — measured ~11% on desktop, ~3% on mobile
-  // (different camera framing/viewport). 2% keeps margin below both while still catching an actually
-  // broken mode switch, where the drop would be ~0%.
+  // Measured ~11% on desktop, ~3% on mobile under the task 57-A rig (different camera framing/viewport). S1-03a: the display
+  // rig halves its base at night (and the key follows the moon's 0.1), so the room itself now drops far more than that; the
+  // canvas average also holds the unchanged exterior background. 2% still catches a broken mode switch (a ~0% drop).
   await expect
     .poll(async () => averageBrightness(page, canvas), { timeout: 20_000 })
     .toBeLessThan(dayBrightness * 0.98);

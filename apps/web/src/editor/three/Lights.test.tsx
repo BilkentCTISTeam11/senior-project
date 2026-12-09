@@ -19,9 +19,8 @@ let canvas: HTMLCanvasElement;
 
 function Scene() {
   const scene = useEditorStore((s) => s.scene);
-  const products = useEditorStore((s) => s.products);
   const roomDoc = useEditorStore((s) => s.room);
-  return scene && roomDoc ? <Lights room={roomDoc} scene={scene} products={products} tier="desktop" /> : null;
+  return scene && roomDoc ? <Lights room={roomDoc} scene={scene} tier="desktop" /> : null;
 }
 
 async function mount() {

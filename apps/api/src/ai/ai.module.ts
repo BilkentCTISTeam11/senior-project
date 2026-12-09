@@ -7,6 +7,7 @@ import { RateLimitModule } from '../rate-limit/rate-limit.module';
 import { DesignsService } from '../rooms/designs.service';
 import { RoomsModule } from '../rooms/rooms.module';
 import { AiClient } from './ai.client';
+import { AI_BUDGET_STORE, AiBudgetReservations, RedisBudgetStore } from './ai-budget-reservations';
 import { AI_LEASE_STORE, AiLeaseService, RedisLeaseStore } from './ai-lease.service';
 import { AiUserThrottlerGuard } from './ai-throttle.guard';
 import { AiUsageService } from './ai-usage.service';
@@ -32,7 +33,7 @@ import { RoomDraftService } from './room-draft/room-draft.service';
   imports: [CatalogModule, RoomsModule, RateLimitModule, HomesModule],
   controllers: [AiProposeController, RoomDraftController, ListingDraftController, LayoutAlternativesController],
   providers: [
-    AiClient, AiUsageService, AiLeaseService, CandidateQueryService, AiUserLimitsService, AiUserThrottlerGuard,
+    AiClient, AiUsageService, AiLeaseService, AiBudgetReservations, CandidateQueryService, AiUserLimitsService, AiUserThrottlerGuard,
     StyleVocabularyService, AiProposeService, AiAlternativesService, RoomDraftService, ListingDraftService,
     // S4.5 Phase B (dev only, AI_DESIGN_ALTERNATIVES_DEV): the apply gate is one constant, see layout-alternatives.gate.ts.
     LayoutAlternativesService, LayoutAlternativesFlagGuard, { provide: LAYOUT_ALTERNATIVES_APPLY_GATE, useValue: ALTERNATIVES_APPLY_GATE },
@@ -41,6 +42,7 @@ import { RoomDraftService } from './room-draft/room-draft.service';
     { provide: LAYOUT_ALTERNATIVES_RUNNER, inject: [AppConfigService], useFactory: (config: AppConfigService) =>
       new PooledLayoutRunner({ workers: config.aiDesignAlternativesDev && config.aiSolver.workers > 0 ? 1 : 0, timeoutMs: config.aiSolver.timeoutMs, maxQueue: 2 }) },
     { provide: AI_LEASE_STORE, inject: [AppConfigService], useFactory: (config: AppConfigService) => new RedisLeaseStore(config.redisUrl) },
+    { provide: AI_BUDGET_STORE, inject: [AppConfigService], useFactory: (config: AppConfigService) => new RedisBudgetStore(config.redisUrl) },
     // The layout solver runs on a small worker-thread pool (env AI_SOLVER_WORKERS, 0 = inline); destroyed with the module.
     { provide: PooledLayoutRunner, inject: [AppConfigService], useFactory: (config: AppConfigService) => new PooledLayoutRunner(config.aiSolver) },
     {

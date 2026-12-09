@@ -31,7 +31,7 @@ export const ROOM_KEYWORDS: Readonly<Record<ExampleRoom, readonly string[]>> = {
 const WHOLE_WORD = new Set(['bed', 'bath']);
 
 /**
- * Tokens that a prefix would wrongly claim: "Stüdyo Daire" (a seed room template, `seed/rooms/index.json`) is a studio
+ * Tokens that a prefix would wrongly claim: "Stüdyo Daire" (a seed room template, `apps/api/assets/rooms/index.json`) is a studio
  * flat, not a study, but "studyo" starts with `study`.
  */
 const NOT_A_KEYWORD = new Set(['studyo']);

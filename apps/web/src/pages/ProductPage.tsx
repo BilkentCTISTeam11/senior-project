@@ -4,6 +4,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { formatDims, formatPrice, priceUnitSuffix, useProduct } from '../catalog/catalog.api';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
+import { DisplayOnlyBadge } from '../components/catalog/DisplayOnlyBadge';
 import { IndicativeBadge } from '../components/catalog/IndicativeBadge';
 import { MediaViewer } from '../components/catalog/MediaViewer';
 import { ProductCreditsSection, ProductTextureLine } from '../components/catalog/CreditLines';
@@ -86,7 +87,8 @@ export function ProductPage() {
     : undefined;
   const mapHref = `/map?vendor=${encodeURIComponent(p.vendor.slug)}${matchedMapLocation ? `&location=${encodeURIComponent(matchedMapLocation.id)}` : ''}`;
   // F15: a vendor nobody serves (inquiry switched off) gets no contact action.
-  const canInquire = p.vendor.contactPrefs?.inquiry !== false;
+  // S5: a display product is never inquired about (the API answers 409 PRODUCT_DISPLAY_ONLY), so both ask buttons go.
+  const canInquire = !p.displayOnly && p.vendor.contactPrefs?.inquiry !== false;
   // CV2-16b1a: a surface finish (paint) is applied to a wall in the editor, never placed in a room as an object.
   const canPlace = p.kind !== 'SURFACE';
   const configureHref = p.modular
@@ -190,7 +192,7 @@ export function ProductPage() {
             <p className="mt-2 text-lg font-semibold" data-testid="product-price">
               {formatPrice(price, p.currency)}
               {p.kind === 'SURFACE' && priceUnitSuffix(p.surface?.priceUnit)}
-              {p.priceIndicative && <IndicativeBadge />}
+              {p.displayOnly ? <DisplayOnlyBadge /> : p.priceIndicative && <IndicativeBadge />}
             </p>
             <p className="mt-1 text-xs text-ink-500">
               {formatDims(p)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}
@@ -366,6 +368,7 @@ export function ProductPage() {
                 variant="secondary"
                 className="h-10 rounded-lg"
                 disabled={switching}
+                data-testid="ask-vendor"
                 onClick={() => navigate(`/messages/new?product=${p.slug}`)}
               >
                 {t('catalog.askVendor')}
@@ -390,9 +393,11 @@ export function ProductPage() {
             </dl>
           )}
 
-          {p.externalUrl && (
+          {/* S5: no vendor-site link for a display product (it is not for sale anywhere). */}
+          {p.externalUrl && !p.displayOnly && (
             <a
               href={p.externalUrl}
+              data-testid="vendor-site"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 text-sm text-emerald-600 underline-offset-2 hover:underline"
@@ -449,6 +454,7 @@ export function ProductPage() {
                 block
                 variant="secondary"
                 disabled={switching}
+                data-testid="ask-vendor-bar"
                 onClick={() => navigate(`/messages/new?product=${p.slug}`)}
               >
                 {t('catalog.askVendor')}

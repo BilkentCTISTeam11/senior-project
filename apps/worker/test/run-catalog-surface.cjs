@@ -183,10 +183,6 @@ const apiEnv = (database) => ({
   MAIL_PROVIDER: 'noop',
   MAIL_FROM: 'Keyif <no-reply@keyif.local>',
   MAPTILER_API_KEY: '',
-  PLAN_FREE_USER_ROOMS: '5',
-  PLAN_FREE_USER_DESIGNS: '5',
-  PLAN_FREE_USER_PLACEMENTS: '50',
-  PLAN_FREE_VENDOR_LISTINGS: '10',
   ASSET_MAX_TRIANGLES: '50000',
   ASSET_MAX_FILE_BYTES: '5242880',
   ASSET_MAX_TEXTURE_PX: '2048',
@@ -506,10 +502,6 @@ async function phaseMain(admin) {
       ...baseEnv(),
       NODE_ENV: 'production',
       DATABASE_URL: `${scratchUrl}?schema=public`,
-      PLAN_FREE_USER_ROOMS: '5',
-      PLAN_FREE_USER_DESIGNS: '5',
-      PLAN_FREE_USER_PLACEMENTS: '50',
-      PLAN_FREE_VENDOR_LISTINGS: '10',
     },
   });
   writeFileSync(join(out, 'bootstrap.log'), boot.output, { mode: 0o600 });

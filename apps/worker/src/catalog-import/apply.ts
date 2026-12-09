@@ -20,6 +20,7 @@ import {
 import type { ImportTarget } from './profile.js';
 import { assertImportableCategory } from './reserved-categories.js';
 import { requireVendorFreePlan, scopeOfSource, snapshot } from './snapshot.js';
+import { flagTestListing } from './test-listing.js';
 /**
  * Review m9 (owner decision 2026-10-28): the importer vendors get a password hash of a secret that exists only inside
  * this function: 32 bytes from `crypto.randomBytes`, hashed with the API's own argon2id scheme (same parameters and
@@ -715,6 +716,7 @@ export async function insertRecord(
     is_bundle: false,
     updated_at: SQL_NOW,
   });
+  await flagTestListing(client, m.ids.productId, m.publicName);
   // CV2-16d1-lite: a door/window gets its spec row in the same transaction (the OBJECT-only trigger fires on it);
   // `openingSpecOf` refuses a non-WALL anchor, a wrong type or a leaf without spec (`cam-bolme`, any other) with an opening block.
   const spec = openingSpecOf({

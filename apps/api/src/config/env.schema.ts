@@ -4,6 +4,7 @@ import { isAiModelPriced } from '../ai/ai-pricing';
 import { evidenceStorageError } from './evidence-storage';
 import { layoutCaptureDirError } from './layout-capture-dir';
 import { privateStorageProblems } from './private-storage.config';
+import { parseAdminAreas } from '../admin/admin-areas';
 
 /** Empty or blank counts as unset (compose passes `${X:-}` as an empty string). */
 const optionalString = z
@@ -14,6 +15,21 @@ const optionalString = z
 const bool = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
   .transform((v) => v === true || v === 'true' || v === '1');
+
+/**
+ * An http(s) origin for mail links, e.g. `https://partner.renoda.app`: no path, query or fragment, so `${base}/vendor` is
+ * always a well-formed link (a trailing slash is dropped).
+ */
+const publicBaseUrl = z
+  .string()
+  .url()
+  .refine((v) => {
+    if (!URL.canParse(v)) return false; // the url() issue above already names it; refinements still run after it
+    const u = new URL(v);
+    return (u.protocol === 'https:' || u.protocol === 'http:') && u.pathname === '/' && !u.search && !u.hash && !u.username && !u.password;
+  }, 'must be an http(s) origin without a path, e.g. https://partner.renoda.app')
+  .transform((v) => v.replace(/\/+$/, ''))
+  .optional();
 
 /** Largest accepted value of a monthly AI budget setting, in USD: far above any real budget, far below an unlimited one. */
 export const AI_BUDGET_MAX_USD = 100_000;
@@ -40,13 +56,47 @@ export const envSchema = z.object({
   API_PORT: z.coerce.number().int().positive().default(3000),
   API_PUBLIC_URL: z.string().url().default('http://localhost:3000'),
   WEB_PUBLIC_URL: z.string().url().default('http://localhost:5173'),
+  /**
+   * Subdomains P2 (docs/architecture/subdomains-partner-admin.md 3.6): the base of the links in mails to vendors
+   * (https://partner.renoda.app) and to admins (https://admin.renoda.app). Unset or empty = WEB_PUBLIC_URL, i.e. every mail
+   * is exactly what it was before. Set both only at stage 2, together with LEGACY_PANEL_REDIRECTS=on.
+   */
+  PARTNER_PUBLIC_URL: optionalString.pipe(publicBaseUrl),
+  ADMIN_PUBLIC_URL: optionalString.pipe(publicBaseUrl),
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
+  /**
+   * Subdomains P3b (docs/architecture/subdomains-partner-admin.md 3.3): the allowed origins of the asset bucket's CORS rule (the
+   * panels and the editor load GLB files by XHR), comma-separated. Unset or empty = CORS_ORIGINS, i.e. the rule written today.
+   * With the partner and admin hosts it must list all four web origins. Where the asset token is object-scoped the API cannot
+   * write the rule and it is kept by hand in the R2 dashboard (docs/ops/deploy-ai-server.md).
+   */
+  ASSET_CORS_ORIGINS: optionalString,
   /** Set to false only on a developer machine to run browser E2E suites; ignored in production. */
   RATE_LIMIT_ENABLED: bool.default(true),
+  /**
+   * S6 §4.6: paid checkout switch. Only the exact strings 'true' / 'false' (a typo must not hide); default off. No checkout
+   * exists yet, so production refuses 'true' (billing/rules.ts `assertPaymentsDisabled` refuses it on every money path too).
+   */
+  PAYMENTS_ENABLED: z.enum(['true', 'false']).default('false'),
+  /** SEO-01: false until launch → robots.txt disallows everything and the sitemap is empty. */
+  SEO_INDEXING: bool.default(false),
+  /**
+   * SEO-02: with SEO_INDEXING on, robots.txt still disallows the model-training crawlers (GPTBot, ClaudeBot, Google-Extended, …)
+   * unless this is true. AI search/retrieval agents (OAI-SearchBot, Claude-SearchBot, PerplexityBot, …) are allowed either way.
+   */
+  SEO_AI_TRAINING: bool.default(false),
+  /** SEO-02: the SPA shell the server-rendered /p/:slug and /v/:slug pages are built from (the `web` Caddy container). */
+  SEO_SPA_INDEX_URL: z.string().url().default('http://web/index.html'),
   /** CV2-09 activation gate: while false every product/design read resolves recess depth 0 (inert); turn on per environment only after the editor and renderer shipped. */
   RECESS_ENABLED: bool.default(false),
   /** CV3 custom furniture: while false, new or changed CV3 scene content is refused (422 FEATURE_DISABLED); unchanged stored content stays saveable. */
   CUSTOM_FURNITURE_ENABLED: bool.default(false),
+  /**
+   * CV3-09 storage systems (wardrobe, bookcase, TV unit, vestiyer; scene capability `custom-furniture-v3`): while false, new or changed storage
+   * content (a storage template item or a `config.interior`) is refused (422 FEATURE_DISABLED); unchanged stored content stays saveable. Needs
+   * CUSTOM_FURNITURE_ENABLED (checked at boot).
+   */
+  CUSTOM_STORAGE_ENABLED: bool.default(false),
   /**
    * M9-3b rollout switch. While false (the default outside production; unset means true when NODE_ENV=production) the detector consent gates (model download, crop PUT, GEN photos, detector boxes
    * in a room POST) compute their decision, log a counter (no ids) and ALLOW; grant/withdraw, evidence and the purge on withdrawal
@@ -106,6 +156,23 @@ export const envSchema = z.object({
    * are kept on every PATCH whatever the flag. Roll back by flag, never by reverting the API (an older zod strips the field).
    */
   WALL_THICKNESS_ENABLED: bool.default(false),
+  /**
+   * CV3-10 built-in walls and lighting (`wall-treatments-v1`: a wall zone's `panel` / `recesses`, `lighting.builtInLedOn`). While false a new
+   * or changed treatment (or a new switch value) is refused (422 FEATURE_DISABLED); stored ones stay saveable and removal is always allowed.
+   * The zones are WALL_ZONEs, so writing them also needs DESIGN_WALLS_ENABLED. Off until the owner round (spec §11).
+   */
+  WALL_TREATMENTS_ENABLED: bool.default(false),
+  /**
+   * S1-01 saved cameras (`saved-cameras-v1`: `scene.cameras`). While false a new camera id or a changed camera entry is refused
+   * (422 FEATURE_DISABLED); stored cameras stay saveable, and deleting or reordering them is always allowed. A share copy drops
+   * the cameras (they are the author's views), so it is never refused for them. Off until the owner turns it on.
+   */
+  SAVED_CAMERAS_ENABLED: bool.default(false),
+  /**
+   * S7-02 light profiles (`light-profiles-v1`: `FixtureLight.profileId`). Enabled by default; if turned off, new or changed
+   * `profileId` values are refused (422 FEATURE_DISABLED) while existing ones remain saveable and removal is always allowed.
+   */
+  LIGHT_PROFILES_ENABLED: bool.default(true),
 
   /**
    * M9-4 scan-to-editor matcher (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md §6). While false (the default) nothing is
@@ -137,6 +204,72 @@ export const envSchema = z.object({
   CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS: optionalString.pipe(z.string().min(32).optional()),
   JWT_ACCESS_TTL: z.string().default('15m'),
   JWT_REFRESH_TTL: z.string().default('30d'),
+  /**
+   * M1 (docs/architecture/mobile-admin-vendor-access.md): only read on the phone surface (`X-Renoda-Surface: app`, which Caddy
+   * sends only once MOBILE_SURFACE=app). APP_ADMIN_AREAS: comma-separated console areas an admin may use there; unset = the
+   * founder's MD1 set (everything except `admins` and `settings`). An unknown name stops the boot. APP_ADMIN_SESSION_TTL: the
+   * longest an admin session started or refreshed on the phone lives after its sign-in (e.g. `12h`); unset = no cap (today).
+   */
+  APP_ADMIN_AREAS: optionalString,
+  APP_ADMIN_SESSION_TTL: optionalString.pipe(z.string().regex(/^\d+[smhd]$/, 'must look like 12h').optional()),
+  /**
+   * M2 (docs/architecture/mobile-admin-vendor-access.md O2): the sign-in code (TOTP) after the password.
+   * MFA_ADMIN: `off` (today), `optional` (asked only of admins who set one up), `required` (every admin, every surface; an admin
+   * without one can set it up only on the admin surface, X-Renoda-Surface: admin, i.e. ADMIN_HOST behind Access; elsewhere the
+   * sign-in is refused). MFA_VENDOR: `off` or `optional` (vendors who set one up are asked for it).
+   * MFA_ENCRYPTION_KEY encrypts the stored secrets (>= 32 characters, never derived from another secret); required as soon as
+   * either flag is not `off`, in every environment. Rotation: move the old value to MFA_ENCRYPTION_KEY_PREVIOUS and set a new one;
+   * rows name the key that sealed them. Losing both keys means every factor has to be set up again.
+   */
+  MFA_ADMIN: z.enum(['off', 'optional', 'required']).default('off'),
+  MFA_VENDOR: z.enum(['off', 'optional']).default('off'),
+  MFA_ENCRYPTION_KEY: optionalString.pipe(z.string().min(32).optional()),
+  MFA_ENCRYPTION_KEY_PREVIOUS: optionalString.pipe(z.string().min(32).optional()),
+  /**
+   * M3 (docs/architecture/mobile-admin-vendor-access.md O6), all `off` by default (today's behaviour).
+   * AUTH_EVENTS: `on` records sign-ins (success, failure, wrong code, token reuse, closed session) in `auth_events` with the
+   * surface, a coarse device label, a coarse address (IPv4 /24, IPv6 /48) and the Cloudflare country, and opens the session list
+   * with remote sign-out (`/auth/sessions`, and for admins `/admin/accounts/:id/sessions`). Records are deleted after 90 days (MD6).
+   * AUTH_NEW_DEVICE_MAIL: `on` mails the account owner after a sign-in from a device not seen in the last 90 days; needs
+   * AUTH_EVENTS=on. LOGIN_BACKOFF: `on` adds a growing wait per account and address after repeated wrong passwords (never a hard
+   * lock), on top of the per-address limit of the login route.
+   */
+  AUTH_EVENTS: z.enum(['off', 'on']).default('off'),
+  AUTH_NEW_DEVICE_MAIL: z.enum(['off', 'on']).default('off'),
+  LOGIN_BACKOFF: z.enum(['off', 'on']).default('off'),
+  /**
+   * M4 (docs/architecture/mobile-admin-vendor-access.md O5): a fresh check before risky actions (routes marked `@StepUp()`).
+   * `off` (default, today's behaviour): nothing is asked and `/auth/step-up` answers 404. `log`: nothing is asked; a risky request
+   * without a fresh check is let through and recorded (an auth_events row while AUTH_EVENTS=on, else a log line). `enforce`: such a
+   * request answers 403 STEP_UP_REQUIRED until the session passes `/auth/step-up` (the sign-in code, or the password for an
+   * account without one); the check holds for five minutes.
+   */
+  STEP_UP: z.enum(['off', 'log', 'enforce']).default('off'),
+  /**
+   * M5 (docs/architecture/mobile-admin-vendor-access.md O3): sessions bound to a key in the phone's secure hardware.
+   * `off` (default, today's behaviour): `/auth/device` answers 404 and refresh is unchanged (no extra query). `log`: the phone binds
+   * its key at sign-in and signs every refresh; a missing or wrong signature, or an unbound session on the phone (`app`) surface,
+   * is recorded (DEVICE_CHECK_FAILED in auth_events while AUTH_EVENTS=on, else a log line) and the refresh goes ahead, so old
+   * sessions keep working. `enforce`: such a refresh answers 401 (DEVICE_SIGNATURE_REQUIRED, DEVICE_SIGNATURE_INVALID or
+   * DEVICE_BINDING_REQUIRED); the web's cookie sessions are never bound and keep working.
+   */
+  DEVICE_BINDING: z.enum(['off', 'log', 'enforce']).default('off'),
+  /**
+   * Subdomains P3a (docs/architecture/subdomains-partner-admin.md 3.2): which roles may hold a session on which surface
+   * (`X-Renoda-Surface`, set by Caddy). `off` (default, today's behaviour): the rule is not evaluated. `log`: a violation is
+   * logged (route, role, surface) and let through. `enforce`: refused; a missing or unknown header then allows no session at all
+   * (public routes only), so a request that bypasses Caddy fails closed. Rule: END_USER on consumer/app, VENDOR_USER on
+   * partner/app, ADMIN on admin and (APP_SURFACE_ADMIN) app, every role on `all`; register, register-vendor, the vendor and admin
+   * invites, reset-password and verify-email are bound the same way.
+   * APP_SURFACE_ADMIN: `true` (default, empty = true; kept true by D1) lets admins hold a session on the phone (`app`); `false` is
+   * the API's kill switch next to Caddy's APP_ADMIN. Like the rest of the rule it refuses only under SURFACE_ENFORCEMENT=enforce (under
+   * `log` it is only logged); until then Caddy's APP_ADMIN is the switch that takes admin off the phone.
+   * P3b (3.3, 3.4) runs under the same switch: in `enforce` the API's CORS list is per surface (none on consumer, partner and
+   * admin, which are same-origin; CORS_ORIGINS on app and all; none without the header), and a refresh or logout that uses the
+   * cookie (no body token) must come from the surface's own origin (403 ORIGIN_REFUSED). `log` only logs both.
+   */
+  SURFACE_ENFORCEMENT: z.enum(['off', 'log', 'enforce']).default('off'),
+  APP_SURFACE_ADMIN: optionalString.pipe(z.enum(['true', 'false']).optional()),
 
   S3_ENDPOINT: z.string().url(),
   S3_REGION: z.string().default('auto'),
@@ -170,6 +303,14 @@ export const envSchema = z.object({
   SMTP_HOST: z.string().default('localhost'),
   SMTP_PORT: z.coerce.number().int().default(1025),
   RESEND_API_KEY: z.string().optional().default(''),
+  /**
+   * MAIL_BOUNCE_TRACKING: `on` opens POST /api/v1/webhooks/resend (signed with RESEND_WEBHOOK_SECRET; refused while the secret
+   * is unset), records hard bounces, complaints and provider suppressions, skips later mail to those addresses and shows the
+   * mark on the admin team screen. `off` (default): the endpoint answers 404, nothing is recorded or skipped.
+   */
+  MAIL_BOUNCE_TRACKING: z.enum(['off', 'on']).default('off'),
+  /** The Resend webhook signing secret (`whsec_…`, Svix format). Secret: only in the server's env, never in the repo. */
+  RESEND_WEBHOOK_SECRET: z.string().optional().default(''),
 
   MAPTILER_API_KEY: z.string().optional().default(''),
   AI_CHAT_ENABLED: bool.default(false),
@@ -186,6 +327,8 @@ export const envSchema = z.object({
    * hard total). 0 blocks all calls. At most AI_BUDGET_MAX_USD so a typo cannot make the ceiling effectively unlimited.
    */
   AI_MONTHLY_BUDGET_USD: budgetUsd(20),
+  /** SQ-02a enrichment model: trimmed, empty = default; unpriced models are refused at start-up. */
+  AI_ENRICH_MODEL: captureModel('claude-haiku-5-5').refine(isAiModelPriced, 'must name a priced AI model'),
   /**
    * OC-04 capture models: trimmed, empty = the default. Not refused at start (a bad value must not stop the API): an unpriced
    * model is logged once at start by name and fails each capture call on it with AI_MODEL_UNPRICED.
@@ -299,11 +442,6 @@ export const envSchema = z.object({
   /** Longest one solve may run on a worker before the worker is terminated and replaced (the solve then fails like a spent deadline). */
   AI_SOLVER_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(15_000),
 
-  PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(3),
-  PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(3),
-  PLAN_FREE_USER_PLACEMENTS: z.coerce.number().int().default(100),
-  PLAN_FREE_VENDOR_LISTINGS: z.coerce.number().int().default(10),
-
   ASSET_MAX_TRIANGLES: z.coerce.number().int().default(50_000),
   ASSET_MAX_FILE_BYTES: z.coerce
     .number()
@@ -312,11 +450,35 @@ export const envSchema = z.object({
   ASSET_MAX_TEXTURE_PX: z.coerce.number().int().default(2048),
 
   ADMIN_EMAIL: z.string().email().default('admin@keyif.local'),
-  ADMIN_PASSWORD: z.string().min(8).default('admin12345'),
+  // Read only by the dev seed (prisma/seed.ts) and `bootstrap/cli.js --create-admin`; no default, blank means unset.
+  ADMIN_PASSWORD: optionalString,
 }).superRefine((env, ctx) => {
+  if (env.CUSTOM_STORAGE_ENABLED && !env.CUSTOM_FURNITURE_ENABLED) {
+    ctx.addIssue({ code: 'custom', path: ['CUSTOM_STORAGE_ENABLED'], message: 'needs CUSTOM_FURNITURE_ENABLED=true (storage runs are CV3 custom furniture)' });
+  }
   for (const problem of privateStorageProblems(env)) ctx.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
+  for (const key of ['PARTNER_PUBLIC_URL', 'ADMIN_PUBLIC_URL'] as const) {
+    if (env.NODE_ENV === 'production' && env[key]?.startsWith('http:')) ctx.addIssue({ code: 'custom', path: [key], message: 'must use https in production' });
+  }
+  if (env.NODE_ENV === 'production' && env.PAYMENTS_ENABLED === 'true') {
+    ctx.addIssue({ code: 'custom', path: ['PAYMENTS_ENABLED'], message: 'must stay false in production until a checkout exists' });
+  }
   if (env.NODE_ENV === 'production' && !env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY'], message: 'is required in production (>= 32 characters, kept for as long as consent evidence is kept)' });
+  }
+  if (env.APP_ADMIN_AREAS) {
+    const { areas, unknown } = parseAdminAreas(env.APP_ADMIN_AREAS);
+    if (unknown.length > 0) ctx.addIssue({ code: 'custom', path: ['APP_ADMIN_AREAS'], message: `unknown area(s): ${unknown.join(', ')}` });
+    else if (areas.length === 0) ctx.addIssue({ code: 'custom', path: ['APP_ADMIN_AREAS'], message: 'names no area' });
+  }
+  if (env.AUTH_NEW_DEVICE_MAIL === 'on' && env.AUTH_EVENTS !== 'on') {
+    ctx.addIssue({ code: 'custom', path: ['AUTH_NEW_DEVICE_MAIL'], message: 'needs AUTH_EVENTS=on (the new-device check reads the sign-in records)' });
+  }
+  if ((env.MFA_ADMIN !== 'off' || env.MFA_VENDOR !== 'off') && !env.MFA_ENCRYPTION_KEY) {
+    ctx.addIssue({ code: 'custom', path: ['MFA_ENCRYPTION_KEY'], message: 'is required while MFA_ADMIN or MFA_VENDOR is not off (>= 32 characters)' });
+  }
+  if (env.MFA_ENCRYPTION_KEY_PREVIOUS && env.MFA_ENCRYPTION_KEY_PREVIOUS === env.MFA_ENCRYPTION_KEY) {
+    ctx.addIssue({ code: 'custom', path: ['MFA_ENCRYPTION_KEY_PREVIOUS'], message: 'must differ from MFA_ENCRYPTION_KEY' });
   }
   if (env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS && env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS === env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS'], message: 'must differ from CONSENT_EVIDENCE_HMAC_KEY' });

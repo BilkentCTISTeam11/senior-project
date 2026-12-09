@@ -39,8 +39,10 @@ export interface Analytics {
   };
 }
 
-export type LimitKey = 'listingQuota' | 'modelQuota' | 'visualSearchQuota' | 'roomQuota' | 'designQuota' | 'placementQuota' | 'aiEnabled' | 'aiAllowance' | 'captureEnabled' | 'aiDailyAttempts' | 'aiMonthlyCostCapCents' | 'chatEnabled' | 'chatTiers' | 'chatMonthlyCredits' | 'chatDailyMessages';
-export type Limits = Record<LimitKey, number | boolean | string[] | null>;
+/** S6: END_USER plans are edited through monthlyCredits / modes / placementTotalQuota; aiAllowance is a vendor limit only. */
+export type LimitKey = 'listingQuota' | 'modelQuota' | 'visualSearchQuota' | 'scanCreditsMonthly' | 'roomQuota' | 'designQuota' | 'placementQuota' | 'placementTotalQuota' | 'monthlyCredits' | 'modes' | 'aiEnabled' | 'aiAllowance' | 'captureEnabled' | 'aiDailyAttempts' | 'aiMonthlyCostCapCents' | 'chatEnabled' | 'chatTiers' | 'chatDailyMessages';
+/** Only the keys of the plan's own audience are present. */
+export type Limits = Partial<Record<LimitKey, number | boolean | string[] | null>>;
 
 export interface PlanRow {
   id: string;
@@ -50,6 +52,8 @@ export interface PlanRow {
   period: 'NONE' | 'MONTHLY' | 'ANNUAL';
   price: number;
   currency: string;
+  /** S6: the row's USD price for its period (read-only). */
+  priceUsdCents?: number | null;
   isDefault: boolean;
   limits: Limits;
   members: number;
@@ -130,7 +134,7 @@ export const analyticsQuery = (filter: { days: Period; categoryId?: string; vend
 export const useAnalytics = (filter: { days: Period; categoryId?: string; vendorId?: string }) =>
   useQuery({ queryKey: ['admin', 'analytics', filter], queryFn: () => api<Analytics>(`/admin/analytics?${analyticsQuery(filter)}`), placeholderData: keepPreviousData });
 
-export const usePlans = () => useQuery({ queryKey: ['admin', 'plans'], queryFn: () => api<PlansOverview>('/admin/plans') });
+export const usePlans = (enabled = true) => useQuery({ queryKey: ['admin', 'plans'], queryFn: () => api<PlansOverview>('/admin/plans'), enabled });
 export const usePlanPreview = (planId: string | undefined, limits: Partial<Limits>) =>
   useQuery({
     queryKey: ['admin', 'plans', 'preview', planId, limits],

@@ -28,6 +28,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { emailReserved, isReservedEmail } from '../common/reserved-identity';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
+import { StepUp } from '../auth/step-up/step-up.guard';
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -129,6 +130,7 @@ export class VendorTeamController {
   @VendorScoped({ access: 'draft', ownerOnly: true })
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post('invites')
+  @StepUp('vendor.team.invite')
   @ApiOperation({ summary: 'Invite a colleague by e-mail; the link lets them create their account' })
   async invite(@VendorId() vendorId: string, @Body() dto: InviteDto, @CurrentUser() user: AuthUser) {
     const email = dto.email.toLowerCase().trim();
@@ -233,6 +235,7 @@ export class VendorTeamController {
 
   @VendorScoped({ access: 'draft', ownerOnly: true })
   @Delete('members/:id')
+  @StepUp('vendor.team.remove')
   @HttpCode(204)
   @ApiOperation({ summary: 'Remove a member; their sessions end immediately' })
   async removeMember(

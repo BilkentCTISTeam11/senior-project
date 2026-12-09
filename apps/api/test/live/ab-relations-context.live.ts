@@ -1,4 +1,6 @@
 import { describeLive, LIVE_ENABLED, liveAi, liveConfig, printTable } from './guard';
+import { MemoryBudgetStore } from '../../src/ai/ai-budget-memory-store';
+import { AiBudgetReservations } from '../../src/ai/ai-budget-reservations';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -79,7 +81,7 @@ async function runOnce(sceneId: SceneId, arm: Arm, real: boolean) {
   const { world, working } = worldFor(scene);
   const usage = new RecordingUsage();
   const leases = new AiLeaseService(config, new MemoryLeaseStore());
-  const client = real ? new AiClient(config, usage as unknown as AiUsageService, leases) : null;
+  const client = real ? new AiClient(config, usage as unknown as AiUsageService, leases, new AiBudgetReservations(new MemoryBudgetStore())) : null;
   const fake = new FakeAi(new FakeUsage(), { brief: () => briefAnswer(scene), selection: selectionAnswer, 'layout-repair': () => ({ relations: [] }), relations: () => { throw new Error('offline: no relations script'); } });
   const calls: CallLog[] = [];
   const ai = {

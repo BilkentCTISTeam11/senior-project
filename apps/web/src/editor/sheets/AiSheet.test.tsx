@@ -62,7 +62,7 @@ let root: Root;
 let host: HTMLDivElement;
 let client: QueryClient;
 const me = (remaining: number, aiEnabled = true, limit: number | null = null): Me =>
-  ({ id: 'u1', entitlements: { aiEnabled, aiAllowanceRemaining: remaining, plan: { code: 'FREE' }, placementsPerDesign: { used: 0, limit } } }) as unknown as Me;
+  ({ id: 'u1', entitlements: { aiEnabled, credits: { total: remaining }, plan: { code: 'FREE' }, placementsPerDesign: { used: 0, limit } } }) as unknown as Me;
 
 function render(onClose = vi.fn()) {
   act(() => root.render(<QueryClientProvider client={client}><MemoryRouter><AiSheet onClose={onClose} /><AiPreviewBanner /></MemoryRouter></QueryClientProvider>));
@@ -110,10 +110,13 @@ beforeEach(() => {
   useAuthStore.setState({ principal: { id: 'u1', email: 'u@x.test', role: 'END_USER' }, accessToken: 't' });
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(meQueryKey, me(3));
-  client.setQueryData(['plans', 'END_USER'], [
-    { code: 'FREE', price: 0, aiEnabled: true, aiAllowance: 3 },
-    { code: 'PREMIUM', price: 99, aiEnabled: true, aiAllowance: 50 },
-  ]);
+  client.setQueryData(['plans', 'END_USER'], {
+    jobModes: { room_design: ['auto'], product_suggestion: ['auto'] },
+    creditCosts: { room_design: { auto: 2 }, product_suggestion: { auto: 1 } },
+    plans: [
+    { code: 'FREE', price: 0, monthlyCredits: 3 },
+    { code: 'PREMIUM', price: 99, monthlyCredits: 50 },
+  ] });
   // The editor page has already loaded the room (AiForm reads its name for the examples, AI-12 F2): no fetch here.
   client.setQueryData(['room', 'room-1'], { id: 'room-1', name: '' });
   resetAiStoreForTests();
@@ -204,7 +207,7 @@ describe('form', () => {
 
   it('shows the allowance and validates the brief and the budget', () => {
     render();
-    expect(q('[data-testid="ai-allowance"]')!.textContent).toContain('editor.ai.allowanceOf');
+    expect(q('[data-testid="ai-allowance"]')!.textContent).toContain('editor.ai.allowance');
     click(q('[data-testid="ai-submit"]'));
     expect(text()).toContain('editor.ai.form.briefRequired');
     // AI-14 F8 (D1): the budget is optional: no "required" message for an empty range.

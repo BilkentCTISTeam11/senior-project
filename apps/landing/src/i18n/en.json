@@ -1,0 +1,150 @@
+{
+  "common": {
+    "skipLink": "Skip to content",
+    "homeLabel": "Renoda home",
+    "langSwitch": "TR",
+    "langSwitchLabel": "Türkçe",
+    "headerNav": "Menu",
+    "footerNav": "Other pages",
+    "copyright": "© 2026 Renoda",
+    "audience": { "homeowner": "Homeowners", "studio": "Interior designers", "vendor": "Vendors" },
+    "cta": {
+      "early": "Request early access",
+      "join": "Join early access",
+      "app": "Open Renoda",
+      "call": "Book a call",
+      "partner": "Go to the vendor panel"
+    },
+    "mailSubject": {
+      "homeowner": "Early access",
+      "studio": "Studio early access",
+      "vendor": "Vendor call"
+    },
+    "pricing": { "perMonth": "/mo", "vat": "Prices include VAT." },
+    "shotPending": "Image coming",
+    "vsl": {
+      "label": "Product video",
+      "play": "Play video",
+      "pause": "Pause",
+      "replay": "Play again",
+      "mute": "Mute",
+      "unmute": "Unmute",
+      "fullscreen": "Full screen",
+      "exitFullscreen": "Exit full screen",
+      "seek": "Video position",
+      "draft": "Draft animatic",
+      "pending": "Image coming",
+      "transcript": "Transcript"
+    }
+  },
+  "homeowner": {
+    "title": "Renoda — See it in your home first",
+    "description": "Scan your room with your phone, place products at their real size, see it by day and by night.",
+    "h1": "See it in your home first.",
+    "lead": "Scan. Place. See it by day and by night.",
+    "watch": "Watch 90 s",
+    "light": "Lighting",
+    "day": "Day",
+    "night": "Night",
+    "fitChip": "212 × 92 cm · fits",
+    "videoHeading": "Renoda in 90 seconds.",
+    "stepsHeading": "Three steps.",
+    "steps": [
+      { "title": "1 · Scan", "text": "Scan with your phone, your floor plan is ready." },
+      { "title": "2 · Place", "text": "Real sizes. We tell you if it doesn't fit." },
+      { "title": "3 · Walk through", "text": "Walk around inside, see it by day and by night." }
+    ],
+    "beforeAfterHeading": "From an empty room to the home you imagine.",
+    "before": "Before",
+    "after": "After",
+    "featuresLabel": "Features",
+    "features": [
+      "The whole home and garden",
+      "Design with AI",
+      "Daylight and night light",
+      "Modular sofas and wardrobes"
+    ],
+    "catalogHeading": "Vendors' products, in one catalogue.",
+    "pricingHeading": "Plans",
+    "plans": [
+      { "name": "Plus", "price": "499 TL", "detail": "200 credits · 20 rooms" },
+      { "name": "Pro", "price": "999 TL", "detail": "400 credits · 60 rooms" }
+    ],
+    "finalHeading": "Design your first room today."
+  },
+  "studio": {
+    "title": "Renoda Studio — Walk your client through the design",
+    "description": "For interior designers: plan, 3D, catalogue, render and presentation in one place.",
+    "badge": "Studio",
+    "eyebrow": "For interior designers",
+    "h1": "Walk your client through your design.",
+    "lead": "Plan, 3D, catalogue, render and presentation in one place.",
+    "watch": "Watch 90 s",
+    "toolsLabel": "Tools",
+    "tools": ["Scan", "Floor plan", "3D", "Catalogue", "Render", "Presentation"],
+    "bentoHeading": "Not one room, the whole project.",
+    "tiles": {
+      "S2": "Floors, facade, garden",
+      "S3": "Day and night renders",
+      "S4": "Made to measure",
+      "S5": "Let your client walk through",
+      "S6": "Real products, real sizes"
+    },
+    "pricingHeading": "Studio",
+    "plan": {
+      "name": "Studio",
+      "price": "2.499 TL",
+      "detail": "1,500 credits · 200 rooms · all modes"
+    },
+    "finalHeading": "Make your next presentation in Renoda."
+  },
+  "vendor": {
+    "title": "Renoda for vendors — Your product, in your customer's room",
+    "description": "Your products appear in the customer's own room at their real size, and the customer writes to you with the design.",
+    "badge": "Vendors",
+    "h1": "Your product, in your customer's room.",
+    "lead": "No website or ad budget needed. Customers see your product in their own home and write to you.",
+    "watch": "Watch 60 s",
+    "storeTag": "Your store",
+    "homeTag": "Your customer's home",
+    "stepsHeading": "On display in three steps.",
+    "steps": ["1 · Add your product", "2 · Scan it in 3D", "3 · Customers write to you"],
+    "benefitsLabel": "Why Renoda",
+    "benefits": [
+      { "title": "New audience", "text": "Customers who would never walk into your store." },
+      { "title": "Confident customers", "text": "They see it fits before they decide." },
+      {
+        "title": "Interior designers",
+        "text": "Professionals who add your products to their projects."
+      }
+    ],
+    "finalHeading": "Let's talk about your catalogue.",
+    "finalLead": "We explain plans and terms one to one, in a call."
+  },
+  "shots": {
+    "H1": "Furnished living room in daylight",
+    "H2": "The same living room at night, lamps on",
+    "H3": "A person scanning the room with a phone; the floor plan forming on screen",
+    "H4": "A sofa being dragged in the editor; the size label is visible",
+    "H5": "The same room rendered at night; floor lamp on",
+    "H6": "Scanned empty room, 3D",
+    "H7": "The same room furnished with AI, rendered",
+    "H8-1": "Vendor product: sofa",
+    "H8-2": "Vendor product: armchair",
+    "H8-3": "Vendor product: coffee table",
+    "H8-4": "Vendor product: floor lamp",
+    "H8-5": "Vendor product: dining table",
+    "H8-6": "Vendor product: rug",
+    "S1": "An interior designer showing a client a villa render on a laptop",
+    "S2": "Villa: floors, facade and garden, 3D bird's-eye view",
+    "S3": "The same living room: day and night side by side",
+    "S4": "Modular sofa configurator",
+    "S5": "Walkthrough mode, first person",
+    "S6": "Multi-vendor catalogue grid",
+    "V1": "The vendor's product photo, studio shot",
+    "V2": "The same product rendered in the customer's scanned room",
+    "V3": "Vendor panel: adding a product",
+    "V4": "Scanning a product in 3D by walking around it with a phone",
+    "V5": "Inbox: a customer message with the design attached"
+  }
+}

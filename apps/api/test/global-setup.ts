@@ -5,6 +5,7 @@ import { config as loadEnv } from 'dotenv';
 import { Client } from 'pg';
 import { E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD } from './helpers/e2e-admin';
 import { assertE2eTarget } from './helpers/e2e-guard';
+import { planDefinitions } from '../src/bootstrap/plans';
 
 loadEnv({ path: [resolve(__dirname, '../.env'), resolve(__dirname, '../../../.env')], quiet: true });
 
@@ -25,6 +26,14 @@ export default async function setup(): Promise<() => Promise<void>> {
   await assertE2eTarget(); // M9: never run against the dev DB or dev buckets
   const db = await connect();
   try {
+    // S6: suites pin plan limits (helpers/app.ts pinPlanLimits); a killed run may leave a pin behind, so every run starts
+    // from the catalogue values of the END_USER limit columns.
+    for (const p of planDefinitions().filter((x) => x.audience === 'END_USER'))
+      await db.query(
+        `UPDATE plan_definitions SET room_quota = $2, design_quota = $3, placement_quota = $4, placement_total_quota = $5, building_quota = $6
+          WHERE code = $1 AND audience = 'END_USER'`,
+        [p.code, p.roomQuota ?? null, p.designQuota ?? null, p.placementQuota ?? null, p.placementTotalQuota ?? null, p.buildingQuota ?? 0],
+      );
     const hash = await hashPassword(E2E_ADMIN_PASSWORD);
     const { rows } = await db.query<{ id: string }>(
       `INSERT INTO users (id, email, password_hash, role, name, email_verified, updated_at)

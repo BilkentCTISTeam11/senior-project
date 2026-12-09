@@ -1,4 +1,13 @@
 {
+  "stepUp": {
+    "title": "Sen olduğunu doğrula",
+    "totpIntro": "Bu önemli bir işlem. Doğrulama uygulamandaki 6 haneli kodu gir.",
+    "passwordIntro": "Bu önemli bir işlem. Devam etmek için şifreni gir.",
+    "codeLabel": "Kod",
+    "passwordLabel": "Şifre",
+    "confirm": "Onayla",
+    "window": "Sonraki beş dakika yeniden sorulmayacak."
+  },
   "assetIssues": {
     "TRIANGLES_OVER_BUDGET": "Modelde {{count}} üçgen var; sınır {{limit}}. Daha düşük detayla dışa aktar.",
     "FILE_OVER_BUDGET": "Dönüştürülen model {{mb}} MB; sınır {{limit}} MB. Doku boyutunu veya model detayını azalt.",
@@ -20,11 +29,18 @@
     "USDZ_SOURCE_CONVERSION": "USDZ dosyası dönüştürülemedi."
   },
   "apiErrors": {
+    "STEP_UP_REQUIRED": "Bu işlem için yeniden doğrulama gerekiyor. Tekrar dene ve onayla.",
+    "STEP_UP_CODE_INVALID": "Kod doğru değil.",
+    "STEP_UP_PASSWORD_INVALID": "Şifre doğru değil.",
+    "STEP_UP_TOO_MANY_ATTEMPTS": "Çok fazla hatalı deneme. Birkaç dakika bekleyip tekrar dene.",
+    "STEP_UP_APP_UPDATE": "Bu işlemi onaylamak için uygulamayı güncelle ya da bilgisayardan yap.",
     "ROOM_TOO_MANY_DESIGNS": "Bu odanın 50'den fazla tasarımı var; kapı/pencere değişikliği hepsine uygulanamıyor. Bazı tasarımları silip tekrar dene.",
     "ROOM_DESIGNS_CHANGED": "Bu odanın bir tasarımı aynı anda kaydedildi; oda kaydedilmedi. Tekrar dene.",
     "POLYGON_INVALID": "Odanın şekli geçersiz: duvarlar kesişmemeli ve her köşe ayrı olmalı.",
     "POLYGON_TOO_LARGE": "Bir oda en fazla 1000 m genişliğinde olabilir.",
     "INQUIRY_DISABLED": "Bu satıcı şu anda ürün sorusu almıyor.",
+    "PRODUCT_DISPLAY_ONLY": "Bu bir gösterim ürünü; satışta değil, bu yüzden satıcıya soru veya teklif isteği gönderilemez.",
+    "VENDOR_DISPLAY_ONLY": "Bu satıcı yalnızca gösterim ürünleri sunuyor; mesaj veya teklif isteği almıyor.",
     "VENDOR_MEMBERSHIP_ENDED": "Artık bu satıcının ekibinde değilsin; oturumun kapatıldı.",
     "NOT_FOUND": "Bulunamadı. Silinmiş olabilir ya da görme yetkin yok.",
     "FORBIDDEN": "Bu işlem için yetkin yok.",
@@ -37,6 +53,10 @@
     "FAMILY_CONSTRAINT": "Bu değişiklik, ürünün bağlı olduğu seçenek grubunun kurallarını bozar. Sayfayı yenileyip tekrar dene.",
     "QUOTA_EXCEEDED": "Planının kotası doldu. Devam etmek için planını yükselt.",
     "FEATURE_NOT_IN_PLAN": "Bu özellik ücretli planlarda var.",
+    "CREDITS_EXHAUSTED": "Bu ayki kredilerin tükendi. Planları karşılaştırarak devam edebilirsin.",
+    "MODE_NOT_IN_PLAN": "Bu mod ücretli planlarda var.",
+    "MODE_UNAVAILABLE": "Bu mod bu iş için henüz kullanılamıyor.",
+    "PLAN_ADMIN_ONLY": "Ücretli planlar şimdilik Renoda ekibi tarafından tanımlanıyor; ödeme henüz açık değil.",
     "ASSET_IN_REVIEW": "3D model admin incelemesinde; onaylanana kadar ürün taslak kalır.",
     "ASSET_NOT_VALIDATED": "3D model henüz doğrulanmadı.",
     "ASSET_NOT_EDITABLE": "Bu sürümün gömme derinliği artık düzenlenemez.",
@@ -82,6 +102,7 @@
     "PREFS_INVALID": "Bildirim tercihleri geçersiz.",
     "PLAN_UNKNOWN": "Plan bulunamadı.",
     "INVALID_CREDENTIALS": "E-posta veya şifre yanlış.",
+    "ACCESS_EXPIRED": "Yönetim paneli oturumun sona erdi. Yeniden giriş yapmak için sayfayı yenile.",
     "TOKEN_INVALID": "Bağlantının süresi dolmuş ya da geçersiz.",
     "PASSWORD_INCORRECT": "Mevcut şifre yanlış.",
     "PASSWORD_UNCHANGED": "Yeni şifre eskisiyle aynı olamaz.",
@@ -95,15 +116,30 @@
     "ROOM_CHANGED": "Oda başka yerde değişti; güncel hali yüklendi, tekrar dene.",
     "RETYPE_KEY_INVALID": "Bu taranan eşya için geçerli bir tür seç.",
     "RETYPE_ANCHOR": "Bu tür, eklenen ya da algılanan eşyanın yerleşimini (duvar, zemin ya da tavan) desteklemiyor.",
-    "CAPTURED_NOT_FOUND": "Taranan eşya bulunamadı."
+    "CAPTURED_NOT_FOUND": "Taranan eşya bulunamadı.",
+    "SESSION_MFA_REQUIRED": "Oturumun doğrulama kodu olmadan açılmış. Çıkış yapıp yeniden giriş yap.",
+    "ADMIN_NOT_ON_PHONE": "Bu bölüm telefonda açık değil; bilgisayardan yönetim panelini kullan.",
+    "MFA_ENROLL_REQUIRED": "Hesabın hazır. Devam etmek için giriş yap; doğrulama kodunu kurman istenecek.",
+    "MFA_ENROLL_ON_CONSOLE": "Hesabın hazır. Doğrulama kodunu kurmak için yönetim panelinden (bilgisayarda) giriş yap.",
+    "MFA_REQUIRED": "Giriş yapıp doğrulama kodunu yaz.",
+    "WRONG_SURFACE": "Bu hesap bu adresten giriş yapamaz. Hesabının türüne uygun giriş sayfasını kullan."
   },
   "planNames": {
     "user_free": "Ücretsiz",
-    "user_premium_monthly": "Premium (Aylık)",
-    "user_premium_annual": "Premium (Yıllık)",
+    "user_plus_monthly": "Plus (Aylık)",
+    "user_plus_annual": "Plus (Yıllık)",
+    "user_pro_monthly": "Pro (Aylık)",
+    "user_pro_annual": "Pro (Yıllık)",
+    "user_studio_monthly": "Studio (Aylık)",
+    "user_studio_annual": "Studio (Yıllık)",
+    "user_premium_monthly": "Plus (Aylık)",
+    "user_premium_annual": "Plus (Yıllık)",
+    "vendor_application": "Başvuru",
     "vendor_free": "Satıcı Başlangıç",
     "vendor_pro_monthly": "Satıcı Pro (Aylık)",
-    "vendor_pro_annual": "Satıcı Pro (Yıllık)"
+    "vendor_pro_annual": "Satıcı Pro (Yıllık)",
+    "vendor_business_monthly": "Satıcı Business (Aylık)",
+    "vendor_business_annual": "Satıcı Business (Yıllık)"
   },
   "roomTemplateNames": {
     "living-room": "Salon",
@@ -243,7 +279,7 @@
     "settingsMeta": "hesap, dil",
     "privacy": "Gizlilik ve izinler",
     "notifications": "Bildirimler",
-    "roomsUsed": "{{used}} / {{limit}} ev ya da tek oda kullanıldı",
+    "roomsUsed": "{{used}} / {{limit}} oda kullanıldı",
     "verifyPending": "E-posta adresin henüz doğrulanmadı. Gelen kutundaki bağlantıya tıkla.",
     "planShort": "Plan",
     "privacyShort": "Gizlilik",
@@ -253,7 +289,7 @@
     "title": "Planını seç",
     "limitTitle": "Ücretsiz planın sınırına ulaştın",
     "chooseTitle": "Sana uygun planı seç",
-    "noPayment": "Ödeme adımı yok — plan seçimi yetkilerini doğrudan değiştirir.",
+    "noPayment": "Ücretli planlar yakında. Ödeme henüz açık değil.",
     "free": "0 TL",
     "perMonth": " / ay",
     "perYear": " / yıl",
@@ -262,15 +298,46 @@
     "choose": "{{name}} seç",
     "stayFree": "Ücretsiz kal",
     "switched": "Planın güncellendi.",
-    "capabilityNote": "Oda tarama yalnızca LiDAR'lı iOS cihazlarda kullanılabilir; bu ekran bunu açıklar, akışı engellemez.",
+    "capabilityNote": "Oda tarama için LiDAR destekli bir iOS cihaz gerekir.",
     "f": {
-      "rooms": "{{rooms}} ev ya da tek oda (ev başına 30 odaya kadar) · {{designs}} tasarım",
-      "configurator": "Oda düzenleyici ve şablonlar",
-      "capture": "LiDAR ile oda tarama (A sınıfı cihazlar)",
-      "ai": "Renoda AI",
-      "placements": "Tasarım başına {{n}} ürün"
+      "credits": "Ayda {{n}} kredi",
+      "rooms": "Oda limiti: {{n}}",
+      "placements": "Oda başına yerleşim: {{n}}",
+      "totalPlacements": "Toplam yerleşim: {{n}}",
+      "modes": "AI modları: {{modes}}",
+      "capture": "LiDAR ile oda tarama"
     },
-    "select": "Seç"
+    "select": "Seç",
+    "billingPeriod": "Hakların gösterildiği dönem",
+    "limitsForPeriod": "Gösterilen haklar: {{period}}",
+    "period": {
+      "MONTHLY": "Aylık",
+      "ANNUAL": "Yıllık"
+    },
+    "tiers": {
+      "user_free": "Ücretsiz",
+      "user_plus": "Plus",
+      "user_pro": "Pro",
+      "user_studio": "Studio"
+    },
+    "comingSoon": "Yakında",
+    "downgrade": "Ücretsiz plana geç",
+    "confirmDowngrade": "Ücretsiz plana geçmek istiyor musun?",
+    "creditCosts": "İşlem başına kredi",
+    "creditJob": "İşlem",
+    "unavailable": "Kullanılamaz",
+    "mode": {
+      "fast": "Hızlı",
+      "auto": "Otomatik",
+      "balanced": "Dengeli",
+      "strong": "Güçlü"
+    },
+    "job": {
+      "room_design": "Oda tasarımı",
+      "product_suggestion": "Ürün önerisi",
+      "chat_message": "Sohbet mesajı",
+      "realistic_image": "Gerçekçi görsel"
+    }
   },
   "vendor": {
     "status": {
@@ -520,6 +587,39 @@
       "SHEER": "Tül",
       "DRAPE": "Fon",
       "BLACKOUT": "Karartma (blackout)"
+    },
+    "lightProfile": {
+      "heading": "Işık profili (IES)",
+      "help": "Render ve ışık pişirmede kullanılacak fotometrik dağılımı seçin. Kullanıcılar yalnızca bu türe izin verilen profiller arasında geçiş yapabilir.",
+      "subtypeLabel": "Armatür alt türü",
+      "subtypeAuto": "Otomatik (kategori / gömme bilgisine göre)",
+      "subtypes": {
+        "spot": "Spot",
+        "track-spot": "Ray spot",
+        "downlight": "Gömme downlight",
+        "wall-washer": "Duvar yıkayıcı",
+        "pendant": "Sarkıt",
+        "ceiling-flush": "Plafonyer (tavan)"
+      },
+      "profileLabel": "Varsayılan ışık profili",
+      "profileDefault": "Tür varsayılanı",
+      "lumensLabel": "Işık akısı (lümen)",
+      "cctLabel": "Renk sıcaklığı (Kelvin)",
+      "optionalPlaceholder": "Profil varsayılanı",
+      "customIesTitle": "Üretici IES dosyası (isteğe bağlı)",
+      "customIesHelp": "Ürüne ait gerçek LM-63 .ies fotometrik dosyasını yükleyebilirsiniz. Kaynak URL ve lisans/kullanım koşulları zorunludur.",
+      "saveFirstHint": "IES dosyası yüklemek için önce ürünü taslak olarak kaydedin.",
+      "iesFileLabel": "IES dosyası (.ies, en fazla 512 KB)",
+      "sourceUrlLabel": "Kaynak URL (https://...)",
+      "licenceTermsLabel": "Lisans / kullanım koşulları",
+      "licenceTermsPlaceholder": "Örn. Üretici görselleştirme izni, CC0 vb.",
+      "uploadIes": "IES dosyasını yükle",
+      "removeIes": "IES dosyasını kaldır",
+      "iesUploaded": "Üretici IES dosyası yüklendi.",
+      "iesRemoved": "Üretici IES dosyası kaldırıldı.",
+      "iesFileRequired": "Lütfen bir .ies dosyası seçin.",
+      "sourceUrlRequired": "Kaynak URL zorunludur.",
+      "licenceTermsRequired": "Lisans / kullanım koşulları zorunludur."
     },
     "validation": {
       "name": "Ürün adı 2–140 karakter olmalı.",
@@ -2023,6 +2123,10 @@
       "manage": "Yönet",
       "openInvites": "Açık davetler",
       "inviteExpired": "Süresi doldu",
+      "undeliverable": "Bu adrese mail ulaşmıyor",
+      "undeliverableHint": "Gönderilen mail geri döndü veya alıcı şikâyet etti; bu adrese yeni mail gönderilmiyor.",
+      "undeliverableClear": "İşareti kaldır",
+      "undeliverableConfirm": "Adres artık mail alabiliyor mu? İşaret kaldırılınca mailler yeniden gönderilir. Resend panelindeki engel listesinden (Suppressions) de kaldırılmalı.",
       "inviteUntil": "{{date}} tarihine kadar",
       "resend": "Yeniden davet et",
       "revoke": "Geri al",
@@ -2055,7 +2159,10 @@
       "disableBody": "Panel erişimi hemen kesilir ve oturumları kapanır. Yeniden etkinleştirilebilir.",
       "enable": "Yeniden etkinleştir",
       "enableTitle": "{{name}} yeniden etkinleştirilsin mi?",
-      "enabledNote": "Yeniden etkinleştirildi"
+      "enabledNote": "Yeniden etkinleştirildi",
+      "resetMfa": "Doğrulama kodunu sıfırla",
+      "resetMfaTitle": "{{name}} için doğrulama kodu sıfırlansın mı?",
+      "resetMfaBody": "Telefonunu kaybettiyse kullan. Kodu ve kurtarma kodları silinir, oturumları kapanır; bir sonraki girişte yönetim panelinde yeni kod kurar."
     },
     "queue": {
       "title": "Raporlar & İtirazlar",
@@ -2306,6 +2413,15 @@
       "lift": "{{change}} görüntüleme",
       "groupLine": "{{products}} ürün · ort. {{views}}"
     },
+    "planAssignment": {
+      "title": "Plan ata",
+      "current": "Mevcut plan: {{plan}}",
+      "select": "Plan",
+      "placeholder": "Bir plan seç",
+      "note": "İşlem notu (isteğe bağlı)",
+      "apply": "Planı ata",
+      "saved": "Plan atandı."
+    },
     "plans": {
       "title": "Plan, Kota ve AI Limitleri",
       "subtitle": "Plan limitlerini ve bu ayki kullanımı tek yerden yönetin.",
@@ -2341,8 +2457,11 @@
         "aiMonthlyCostCapCents": "Aylık AI maliyet sınırı (ABD senti)",
         "chatEnabled": "Sohbet erişimi",
         "chatTiers": "Sohbet seviyeleri",
-        "chatMonthlyCredits": "Aylık sohbet kredisi",
-        "chatDailyMessages": "Günlük sohbet mesajı"
+        "chatDailyMessages": "Günlük sohbet mesajı",
+        "monthlyCredits": "Kredi / ay",
+        "modes": "AI modları",
+        "placementTotalQuota": "Toplam ürün yerleşimi",
+        "scanCreditsMonthly": "Tarama kredisi / ay"
       },
       "on": "Açık",
       "off": "Kapalı",
@@ -2360,9 +2479,9 @@
           "note": "Vendor panelinde %80'de uyarı gösterilir (e-posta gitmez). Visual search kotası şimdilik yalnızca gösterilir."
         },
         "END_USER": {
-          "stop": "Ev ya da tek oda, tasarım ve AI hakkı dolunca yenisi oluşturulamaz.",
+          "stop": "Oda, tasarım ve yerleşim limitleri yeni kayıtları sınırlar. AI işlemleri kredi kullanır.",
           "keep": "Limit düşürülürse mevcut oda ve tasarımlar silinmez.",
-          "note": "AI hakkı takvim ayı başına verilir ve değişiklik hemen uygulanır: kalan = yeni hak eksi bu ayın önerileri. Günlük AI denemesi ve aylık maliyet sınırı en az 1'dir."
+          "note": "Plan kredileri her takvim ayında yenilenir. Limit değişikliği hemen uygulanır ve bu ay harcanan plan kredileri bakiyeden düşülür."
         }
       },
       "impact": "Değişiklik etkisi",
@@ -2378,8 +2497,10 @@
         "models_other": "{{count}} vendor bu ay yeni 3D limitinin üzerinde",
         "visualSearch_one": "{{count}} vendor bu ay yeni visual search limitinin üzerinde",
         "visualSearch_other": "{{count}} vendor bu ay yeni visual search limitinin üzerinde",
-        "rooms_one": "{{count}} kullanıcı yeni ev ya da tek oda limitinin üzerinde",
-        "rooms_other": "{{count}} kullanıcı yeni ev ya da tek oda limitinin üzerinde"
+        "rooms_one": "{{count}} kullanıcı yeni oda limitinin üzerinde",
+        "rooms_other": "{{count}} kullanıcı yeni oda limitinin üzerinde",
+        "credits_one": "Bu ay yeni kredi sınırını zaten kullanmış {{count}} müşteri (kalan kredisi olmaz)",
+        "credits_other": "Bu ay yeni kredi sınırını zaten kullanmış {{count}} müşteri (kalan kredisi olmaz)"
       },
       "note": "Yayın notu",
       "notePlaceholder": "Neden değiştiğini yazın (işlem geçmişine eklenir)…",
@@ -2394,7 +2515,15 @@
         "fast": "Hızlı",
         "balanced": "Dengeli",
         "strong": "Güçlü"
-      }
+      },
+      "modes": {
+        "fast": "Hızlı",
+        "auto": "Otomatik",
+        "balanced": "Dengeli",
+        "strong": "Güçlü"
+      },
+      "usd": "USD {{price}}",
+      "modesNeedAuto": "Otomatik modu açık kalmalı (mod seçmeyen istekler onu kullanır)."
     },
     "costs": {
       "title": "Maliyet ve Altyapı",
@@ -3182,7 +3311,9 @@
       "moreOptions_other": "{{count}} seçenek daha"
     },
     "indicative": "Tahmini",
-    "indicativeHint": "Fiyat tahminidir; kesin fiyat için satıcıdan teklif isteyin."
+    "indicativeHint": "Fiyat tahminidir; kesin fiyat için satıcıdan teklif isteyin.",
+    "displayOnly": "Gösterim ürünü · satışta değil",
+    "displayOnlyHint": "Bu ürün yalnızca tasarımda göstermek içindir; satın alınamaz, teklif veya mesaj alınmaz."
   },
   "favorites": {
     "title": "Favorilerim",
@@ -3318,7 +3449,7 @@
     "list": {
       "title": "Odalarım",
       "create": "Oda oluştur",
-      "quota": "{{used}} / {{limit}} ev ya da tek oda kullanıldı",
+      "quota": "{{used}} / {{limit}} oda kullanıldı",
       "empty": "Henüz odan yok",
       "emptyBody": "İlk odanı çiz veya hazır bir şablondan başla.",
       "roomMeta": "{{area}} m² · {{ceiling}} m tavan · {{designs}} tasarım",
@@ -3546,7 +3677,7 @@
         "AI_INPUT_TOO_LARGE": "Açıklama çok uzun. Kısaltıp tekrar dene.",
         "AI_INTERNAL": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene.",
         "FEATURE_NOT_IN_PLAN": "Yapay zekâ ile oda oluşturma planında yok.",
-        "QUOTA_EXCEEDED": "Ev ya da tek oda hakkın dolmuş. Yeni bir oda için planını yükselt veya eski bir evi ya da odayı sil.",
+        "QUOTA_EXCEEDED": "Oda limitin dolmuş. Yeni bir oda oluşturmak için bir odayı sil veya planları karşılaştır.",
         "VALIDATION_FAILED": "Açıklama {{min}}–{{max}} karakter arasında olmalı."
       }
     }
@@ -3604,17 +3735,11 @@
       "northWest": "kuzeybatı"
     },
     "fixture": "Armatür",
-    "priorityShadowSource": "Öncelikli gölge kaynağı",
-    "lightQuality": "Gerçekçi panel ışığı",
-    "lightQualityHint": "Panel ve lineer armatürler yüzeyden ışık verir. Daha fazla ekran kartı gücü kullanır; yalnızca bilgisayarda.",
     "lamps": "Lambalar",
     "noFixture": "Odada henüz bir aydınlatma ürünü yok. Katalogdan bir avize ya da lambader ekle.",
-    "noFixtureLight": "Otomatik",
-    "castsShadow": "Gölge oluşturur",
     "addLamp": "Katalogdan bir lamba ekleyin.",
     "lightOnOff": "{{name}} ışığı aç/kapat",
     "toggleLight": "Işığı aç/kapat",
-    "glowOnly": "sadece parlıyor",
     "allLamps": "Tüm lambalar",
     "allLampsOnOff": "Tüm lambaları aç/kapat",
     "defaultSpots": "Varsayılan spotlar",
@@ -3625,6 +3750,11 @@
     "capturedLightsCount_one": "{{count}} taranan ışık",
     "capturedLightsCount_other": "{{count}} taranan ışık",
     "capturedLightsOnOff": "Taranan ışıkları aç/kapat",
+    "builtInLed": "Gizli LED",
+    "builtInLedCount_one": "{{count}} şerit · panel, niş ve dolap içi",
+    "builtInLedCount_other": "{{count}} şerit · panel, niş ve dolap içi",
+    "builtInLedOnOff": "Gizli LED'i aç/kapat",
+    "builtInLedNote": "Kapalıyken de fiyatta kalır.",
     "defaultSpotsRemove": "Varsayılan spotları kaldır",
     "defaultSpotsAdded_one": "{{count}} tavan spotu eklendi",
     "defaultSpotsAdded_other": "{{count}} tavan spotu eklendi",
@@ -3634,9 +3764,11 @@
     "lowLightAdvice": "Lamba ekleyin veya açın.",
     "lowLightAnnounce": "Aydınlatma yetersiz",
     "defaultSpotsHeldOff": "Varsayılan spotlar kapalı; önce onları açın.",
-    "lampPriorityHint": "Açık {{total}} lambadan en fazla {{slots}} ışık gerçek ışık verir; yakın spotlar tek ışıkta birleştirilir. Sıra: önce “Öncelikli gölge kaynağı” olarak seçtiğiniz lamba, sonra avize, sarkıt ve tavan lambası, spot ve panel armatür, lambader ve lineer armatür, masa lambası, aplik ve LED şerit; aynı türde odanın merkezine en yakın olan önce gelir. Işık almayanlar yalnızca parlar.",
+    "renderOnlyNote": "Render ve ışık pişirmede kullanılır",
+    "lightProfileCaption": "Işık profili",
+    "manufacturerProfile": "Üretici profili (IES)",
     "lightState": {
-      "lit": "ışık veriyor",
+      "on": "açık",
       "off": "kapalı"
     },
     "on": "Açık",
@@ -3650,7 +3782,32 @@
     "cool": "Soğuk 5500 K",
     "cct3000": "3000 K",
     "cct6500": "Soğuk 6500 K",
-    "lightingNote": "Işık, dış ışık ve seçilen armatürle değişir; fotometrik simülasyon değildir.",
+    "lightingNote": "Işık dış ışıkla değişir; lambalar burada yalnızca parlar, gerçek ışıkları render ve ışık pişirmede hesaplanır. Fotometrik simülasyon değildir.",
+    "bake": {
+      "title": "Işık pişirme",
+      "description": "Gündüz ve gece için gerçekçi ışık haritası oluşturur. Bir kez pişirildiğinde gezinti ve telefonda anında görünür.",
+      "button": "Işığı pişir",
+      "runningButton": "Işık pişiriliyor…",
+      "runningTitle": "Işık pişiriliyor",
+      "cancel": "İptal",
+      "cancelled": "Işık pişirme iptal edildi.",
+      "phoneNote": "Işık pişirme bilgisayarda yapılır — bilgisayarda pişirdiğiniz ışıklar telefonda otomatik görünür.",
+      "noWebGpuNote": "Işık pişirme için WebGPU destekleyen bir masaüstü tarayıcı gerekir.",
+      "sceneNotReady": "3B sahne henüz hazır değil. Lütfen birkaç saniye sonra tekrar deneyin.",
+      "nightDarkNotice": "Gece ışığı karanlık pişirildi — oda içinde açık lamba yoktu.",
+      "lastBaked": "Son ışık pişirme hazır ({{resolution}} px).",
+      "staleLabel": "Işık güncel değil",
+      "rebakeAction": "Yeniden pişir",
+      "freshBadge": "Güncel",
+      "renderFromBake": "Pişirilmiş ışıktan hızlı çekim",
+      "renderFromBakeHint": "Anında çekim (pişirilmiş ışık haritası aktif)",
+      "phase": {
+        "preparing": "Hazırlanıyor",
+        "baking-day": "Gündüz pişiriliyor",
+        "baking-night": "Gece pişiriliyor",
+        "uploading": "Kaydediliyor"
+      }
+    },
     "variant": "Seçenek",
     "noVariants": "Bu ürünün satıcı tanımlı seçeneği yok.",
     "sheet": {
@@ -3798,6 +3955,7 @@
     "walkthrough": {
       "enter": "Odada gez",
       "exit": "Turdan çık",
+      "dayNightLabel": "Gündüz ve gece ışık geçişi",
       "hintTitle": "Odada gezinti",
       "hint": "Bakmak için tıkla · WASD/ok tuşları yürü · Shift koş · Z/C dön · R başa dön · Esc duraklat · Q çık · Ekran kontrolleri de çalışır",
       "touchHint": "Yürümek için joystick'i kullan, bakmak için odayı sürükle · Dönüş düğmelerini kullan · Çıkmak için Turdan çık",
@@ -3965,6 +4123,44 @@
     "customizeRoom": "Odayı özelleştir",
     "customization": "Özelleştir",
     "camera": "Kamera",
+    "cameras": {
+      "save": "Bu görünümü kaydet",
+      "nameLabel": "Kamera adı",
+      "defaultName": "Kamera {{n}}",
+      "confirmSave": "Kaydet",
+      "confirmRename": "Kaydet",
+      "cancel": "Vazgeç",
+      "listLabel": "Kayıtlı kameralar",
+      "more": "{{name}} için seçenekler",
+      "rename": "Yeniden adlandır",
+      "delete": "Sil",
+      "deleteConfirm": "“{{name}}” silinsin mi?",
+      "readOnly": "Salt okunur tasarımda kamera kaydedilemez.",
+      "aiLocked": "AI önerisi sürerken kamera kaydedilemez.",
+      "locked": "Bu tasarımda şu an kamera değiştirilemez.",
+      "unavailableView": "Yalnızca 3D, 3D üstten, bebek evi ve duvar görünümü kaydedilir.",
+      "unavailableInspect": "Ürün incelemesinden çıkınca kaydedebilirsin.",
+      "busy": "Kamera hareket ederken kaydedilemez; durunca tekrar dene.",
+      "disabled": "Kamera kaydetme bu ortamda kapalı.",
+      "nameEmpty": "Bir ad yaz.",
+      "nameTooLong": "Ad en fazla 60 karakter olabilir.",
+      "nameTaken": "Bu adla bir kamera zaten var.",
+      "limit": "En fazla {{max}} kamera kaydedilebilir.",
+      "missing": "Bu kamera artık yok.",
+      "wallMissing": "Bu kameranın duvarı artık yok.",
+      "invalid": "Bu görünüm kaydedilemedi."
+    },
+    "presentation": {
+      "enter": "Sunum modu",
+      "exit": "Sunumdan çık",
+      "outline": "Seçim çerçevesi",
+      "sizeLabel": "Ölçü etiketi",
+      "unavailableView": "Sunum modu yalnızca 3D görünümlerde açılır (plan ve gezintide değil).",
+      "aiLocked": "AI önerisi sürerken sunum moduna geçilemez.",
+      "modularOpen": "Modüler düzenleyici açıkken sunum moduna geçilemez.",
+      "renderOpen": "Render görünümü açıkken sunum moduna geçilemez.",
+      "draftOpen": "Önce mutfak taslağını bitir veya iptal et; sonra sunum moduna geçebilirsin."
+    },
     "zoom": "Yakınlaştırma",
     "zoomIn": "Yakınlaştır",
     "zoomOut": "Uzaklaştır",
@@ -4319,6 +4515,11 @@
       "CEILING_OPENING_CLEARANCE": "Çatı penceresi için duvarlara ve diğer açıklıklara 50 cm düz tavan kalmalı.",
       "WALL_OPENING_OVERLAPS_OPENING": "Tasarıma eklenen pencere ya da kapı, aynı duvardaki başka bir pencere veya kapıyla çakışıyor; bu yüzden çizilmedi.",
       "WALL_OPENING_OVER_SOLID": "Tasarıma eklenen pencere ya da kapı, bir duvar kaplamasının, nişin, yerleşik dolabın veya yeni duvarın üstüne geliyor; bu yüzden çizilmedi.",
+      "RECESS_OUTSIDE_ZONE": "Niş, duvar panelinin içinde kalmalı ve çevresinde 5 cm panel bırakılmalı.",
+      "RECESS_OVERLAP": "İki niş çakışıyor ya da aralarında 5 cm'den az var.",
+      "RECESS_TOO_DEEP": "Bu niş, duvar önüne çıkmanın izin verdiğinden derin; arkasında 1,8 cm pano kalmalı.",
+      "RECESS_OVER_OPENING": "Niş bir kapı ya da pencereye denk geliyor.",
+      "RECESS_NEEDS_LINING": "Niş için duvar en az 10 cm öne çıkarılmalı.",
       "CEILING_OPENING_ITEM": "Bir tavan eşyası tavan açıklığına çok yakın.",
       "CEILING_OPENING_STAIRWELL": "Çatı penceresi aynı tavandaki merdiven boşluğuyla birleştirilemez.",
       "CEILING_OPENING_NOT_TOP_STOREY": "Çatı penceresi için en üst kattaki bir oda gerekir; bu odanın üstünde başka bir oda var.",
@@ -4409,6 +4610,7 @@
       "RUN_PART_INVALID": "Bu mutfak dizisi parçası (baza, tezgâh, korniş ya da rengi) burada kullanılamaz.",
       "WORKTOP_CUTOUT_UNCUT": "Tezgâh bu gömme eşya için burada kesilemiyor.",
       "WORKTOP_CORNER_OPEN": "Tezgâh bu mutfak köşesini kapatamıyor.",
+      "STORAGE_FRONT_BLOCKED": "Bu dolap modülünün bir kapağı veya çekmecesi burada açılamıyor: önünde bir engel var.",
       "COMPOSITION_UNKNOWN": "Bu modül, var olmayan bir modüler gruba bağlı.",
       "COMPOSITION_DUPLICATE_ID": "İki modüler grubun kimliği aynı.",
       "COMPOSITION_MEMBER_MISMATCH": "Grubun modülleri eşyalarla eşleşmiyor.",
@@ -4479,7 +4681,15 @@
       "previous": "Önceki yüzey",
       "next": "Sonraki yüzey",
       "tapHost": "Bir mobilyanın üstüne veya gövdesine dokunun",
-      "touchPrompt": "Üstüne koymak istediğiniz mobilyaya dokunun, ardından Yerleştir’e basın. Vazgeçmek için Vazgeç’e basın."
+      "touchPrompt": "Üstüne koymak istediğiniz mobilyaya dokunun, ardından Yerleştir’e basın. Vazgeçmek için Vazgeç’e basın.",
+      "topLevel": "Üst yüzey",
+      "shelfLevel": "Bölüm {{bay}} · Raf {{shelf}}",
+      "openDoors": "Raflara koymak için önce dolabın kapağını açın",
+      "shelf-missing": "Bu raf artık yok",
+      "shelf-zone": "Bu bölüme ürün konamaz",
+      "shelf-footprint": "Ürün bu rafa sığmıyor",
+      "shelf-height": "Ürün bu rafa göre fazla yüksek",
+      "shelf-recess": "Gömme ürün rafa konamaz"
     },
     "recess": {
       "noHost": "Bu gömme ürünü alabilecek bir tezgâh yok. Önce gömme ürün kabul eden bir tezgâh veya mutfak/lavabo dolabı ekleyin.",
@@ -4731,9 +4941,9 @@
       "open": "Renoda AI’ı aç",
       "title": "Yapay zekâ ile tasarla",
       "waiting": "AI önerisi bekleniyor",
-      "allowance": "Bu ay kalan öneri hakkı: {{n}}",
-      "allowanceOf": "Bu ay kalan öneri hakkı: {{n}} / {{total}}",
-      "costLine": "Başarılı her öneri 1 hak harcar; hata olursa harcanmaz.",
+      "allowance": "Kalan ortak kredi: {{n}}",
+      "costLine": "{{mode}} · Başarılı öneri başına {{n}} kredi",
+      "insufficientCredits": "Bu öneri için yeterli kredin yok.",
       "promise": "Uygulamadan önce hiçbir şey değişmez.",
       "submit": "Öner",
       "brief": {
@@ -4987,12 +5197,12 @@
       },
       "confirm": {
         "discard": "Öneri silinecek; hakkın geri gelmez.",
-        "again": "Yeni bir öneri 1 hak harcar (kalan {{n}}).",
-        "placeAll": "Yeni bir öneri 1 hak harcar (kalan {{n}}). Seçtiğin ürünler yerleştirilecek."
+        "again": "Bu incelemeden çıkıp öneri formuna dönmek istiyor musun?",
+        "placeAll": "Seçtiğin ürünleri yerleştirmek için yeni öneri başlatılsın mı?"
       },
       "upsell": {
-        "empty": "Bu ayki öneri hakkın bitti. Premium planda ayda {{n}} öneri var.",
-        "emptyPremium": "Hakkın yenilenince tekrar dene.",
+        "empty": "Kredin kalmadı.",
+        "renew": "Kredilerin yenilenince tekrar dene.",
         "noPlan": "Renoda AI planında yok.",
         "cta": "Planları gör"
       },
@@ -5062,6 +5272,9 @@
         "AI_PROPOSAL_INVALID": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene.",
         "PAYLOAD_TOO_LARGE": "İstek çok büyük. Bazı ürünleri çıkarıp tekrar dene.",
         "FEATURE_NOT_IN_PLAN": "Renoda AI planında yok.",
+        "CREDITS_EXHAUSTED": "Bu ayki Renoda AI kredilerin tükendi.",
+        "MODE_NOT_IN_PLAN": "Bu mod planında yok.",
+        "MODE_UNAVAILABLE": "Bu mod oda önerisi için henüz kullanılamıyor.",
         "NOT_FOUND": "Tasarım bulunamadı.",
         "VERSION_CONFLICT": "Bu tasarım başka bir yerde değiştirildi.",
         "VERSION_CONFLICT_REFRESH": "Tasarım değişti; öneriyi güncel tasarımla yeniden iste.",
@@ -5211,6 +5424,436 @@
       "deleteRun": "Bu, mutfak dizisinin son modülü: dizi de silinecek.",
       "useKitchen": "Mutfak modülleri Mutfak aracından düzenlenir: modülü seçip araç çubuğunu ya da Mutfak panelini kullan."
     },
+    "customDesign": {
+      "title": "Özel tasarım",
+      "intro": "Ölçüne göre tasarlanan işler. Bir tür seç, duvarı göster; gerisini birlikte ayarlarız.",
+      "group": {
+        "kitchen": "Mutfak",
+        "storage": "Dolap ve depolama",
+        "wall": "Duvar tasarımı"
+      },
+      "card": {
+        "kitchen": {
+          "title": "Mutfak",
+          "body": "Duvarları seç; dolaplar, evye ve tezgâh otomatik yerleşsin."
+        },
+        "wardrobe": {
+          "title": "Gardırop",
+          "body": "Kapaklı, sürgülü veya açık; tavana kadar, iç düzeniyle."
+        },
+        "bookcase": {
+          "title": "Kitaplık",
+          "body": "Duvara ölçülü kitaplık; açık raflı ya da camlı."
+        },
+        "tv": {
+          "title": "TV ünitesi",
+          "body": "Alçak, çekmeceli veya açık raflı TV ünitesi."
+        },
+        "vestiyer": {
+          "title": "Vestiyer",
+          "body": "Girişe ince, askılı ve çekmeceli vestiyer."
+        },
+        "wallPanel": {
+          "title": "Duvar paneli",
+          "body": "Çerçeveli (boiserie) veya düz panel; istersen gizli LED."
+        },
+        "wainscot": {
+          "title": "Lambri",
+          "body": "Çıtalı veya ahşap lambri; tavana kadar ya da yarım boy."
+        }
+      },
+      "start": "Başla",
+      "soon": "Yakında",
+      "estimateHint": "Tahmini aralık gösterilir",
+      "mine": "Tasarımımdaki özel işler",
+      "storageRun": "Dolap",
+      "runModules": "{{count}} modül"
+    },
+    "storage": {
+      "interior": {
+        "zoneLed": "Bu alanın tüm LED'leri",
+        "ledCells": "Her göz için LED, yukarıdan aşağı numaralı",
+        "ledCellTop": "{{n}} · en üst",
+        "ledCell": "{{n}}. göz",
+        "ledCellBottom": "{{n}} · en alt",
+        "ledOn": "Açık",
+        "ledOffState": "Kapalı",
+        "title": "İç düzen",
+        "elevation": "Ön görünüş",
+        "zoneTitle": "{{bay}}. sütun, {{zone}}. alan",
+        "selectHint": "Değiştirmek istediğin alana dokun",
+        "remainder": "kalan boşluk",
+        "zoneLabel": "{{bay}}, {{kind}}, {{front}}, {{cm}} cm",
+        "zoneLabelRest": "{{bay}}, {{kind}}, {{front}}, kalan alan ({{cm}} cm)",
+        "kind": {
+          "SHELVES": "Raf",
+          "HANG": "Askı",
+          "DRAWERS": "Çekmece",
+          "label": "Alan türü"
+        },
+        "front": {
+          "OPEN": "Kapaksız",
+          "DOOR": "Kapaklı",
+          "GLASS": "Camlı",
+          "label": "Kapak"
+        },
+        "count": {
+          "SHELVES": "Raf sayısı",
+          "DRAWERS": "Çekmece sayısı"
+        },
+        "height": "Yükseklik",
+        "width": "Sütun genişliği",
+        "cm": "{{cm}} cm",
+        "minus": "{{label}} azalt ({{cm}} cm)",
+        "plus": "{{label}} artır ({{cm}} cm)",
+        "countMinus": "{{label}} azalt",
+        "countPlus": "{{label}} artır",
+        "addZone": "Yatay böl",
+        "removeZone": "Alanı sil",
+        "bay": {
+          "title": "Sütun",
+          "menu": "Sütun işlemleri",
+          "add": "Sütun ekle",
+          "remove": "Sütunu sil",
+          "split": "Dikey böl",
+          "equalize": "Eşit dağıt",
+          "copy": "Bu sütunu tüm sütunlara kopyala",
+          "hinge": "Menteşe tarafı",
+          "hingeL": "Sol",
+          "hingeR": "Sağ"
+        },
+        "presets": {
+          "title": "Hazır düzenler",
+          "longHang": "Uzun askı",
+          "doubleHang": "Çift askı",
+          "shelves": "Raflı",
+          "drawersHang": "Çekmece + askı",
+          "bookcase": "Kitaplık",
+          "bookcaseDoors": "Alt kapaklı kitaplık",
+          "hintAll": "Seçtiğin düzen her bölümün her sütununa uygulanır.",
+          "needsBox": "Üst dolap gerekir",
+          "addBox": "Üst dolap ekle",
+          "addBoxBadge": "+ Üst dolap",
+          "addBoxLong": "Üst dolabı ekle ve düzeni uygula",
+          "hintOne": "Seçtiğin düzen bu bölümün her sütununa uygulanır."
+        },
+        "reset": "Varsayılana dön",
+        "stale": "Bu iç düzen bölümün şu anki ölçüsüne uymuyor. Varsayılana dönebilirsiniz.",
+        "dividerH": "{{bay}}. sütunda {{zone}}. ve {{next}}. alanın sınırı",
+        "dividerV": "{{bay}}. ve {{next}}. sütunun sınırı",
+        "dividerHint": "Sürükleyin veya Alt + ok tuşlarıyla 1 cm kaydırın",
+        "blocked": "{{bay}}. sütun, {{zone}}. alan: kapak veya çekmece burada açılamıyor, önünde bir engel var.",
+        "refuse": {
+          "zones-cap": "Bir bölümde en fazla 24 alan olabilir.",
+          "size-cap": "İç düzen çok ayrıntılı; biraz sadeleştirin.",
+          "bays-cap": "Bu bölüm daha fazla sütun almıyor.",
+          "bay-zones-cap": "Bir sütunda bu bölüm için en fazla {{max}} alan olabilir.",
+          "last-bay": "Bu bölümün en az sütun sayısına ulaşıldı.",
+          "last-zone": "Bir sütunda en az bir alan kalmalı.",
+          "fixed-bays": "Köşe bölümünde sütun genişlikleri köşenin ayaklarından gelir; değiştirilemez.",
+          "kind-unavailable": "Bu bölümde bu alan türü yok.",
+          "front-unavailable": "Bu bölümde bu ön yüz yok.",
+          "count-range": "Raf sayısı 0-8, çekmece sayısı 1-5 olabilir.",
+          "bounds": "Bu ölçü izin verilen aralığın dışında.",
+          "nothing": "Bu değişiklik yapılamıyor."
+        },
+        "reason": {
+          "interior-shape": "Sütun sayısı, sütun genişliği veya alan sayısı bu bölüm için uygun değil.",
+          "zone-kind": "Bu bölümde bu alan türü kullanılamaz.",
+          "zone-front": "Bu ön yüz bu alan veya bölüm için kullanılamaz (sürgülüde hepsi açık, köşede hepsi aynı).",
+          "zone-height": "Bir alanın yüksekliği uygun değil: raf aralığı en az 12 cm, askı en az 80 cm, çekmece başına 12-32 cm.",
+          "zone-count": "Raf ya da çekmece sayısı bu alan için uygun değil.",
+          "door-width": "Bir kapak çok geniş; sütunu daralt veya ikiye böl.",
+          "front-height": "Kapak seti çok yüksek; üst dolap ekle ya da alanı böl.",
+          "drawer-height": "Çekmece yüksekliği uygun değil (12-32 cm).",
+          "shelf-pitch": "Raflar arası en az 12 cm kalmalı.",
+          "top-box": "Üst dolabın altında en az 1,20 m boşluk kalmalı.",
+          "panel-width": "Sürgülü kapak genişliği 55-125 cm arasında olmalı.",
+          "envelope": "Bu ölçü bölüme uymuyor."
+        },
+        "splitH": "Yatay böl",
+        "splitV": "Dikey böl",
+        "delete": "Sil",
+        "more": "Daha fazla",
+        "zoneTitleWords": "{{kind}} · {{cm}} cm",
+        "bayPos": {
+          "left": "Sol sütun",
+          "middle": "Orta sütun",
+          "right": "Sağ sütun"
+        },
+        "bayNumber": "{{n}}. sütun",
+        "applyToBay": "Bu sütuna hazır düzen",
+        "cell": {
+          "count": "{{kind}} ×{{n}}"
+        },
+        "heightWrite": "Yüksekliği yaz"
+      },
+      "title": "Dolap",
+      "shape": {
+        "straight": "Tek duvar",
+        "L": "L köşe",
+        "U": "U köşe"
+      },
+      "unavailable": "Dolap aracı şu an kullanılamıyor.",
+      "card": {
+        "title": "Dolap tasarla",
+        "body": "Duvarı seç; gardırop, kitaplık, TV ünitesi ya da vestiyer ölçüne göre yerleşsin."
+      },
+      "step": {
+        "pick": "Duvarı seç",
+        "setup": {
+          "wardrobe": "Gardırobu ayarla",
+          "bookcase": "Kitaplığı ayarla",
+          "tv": "TV ünitesini ayarla",
+          "vestiyer": "Vestiyeri ayarla"
+        }
+      },
+      "run": {
+        "wardrobe": "Gardırop",
+        "bookcase": "Kitaplık",
+        "tv": "TV ünitesi",
+        "vestiyer": "Vestiyer"
+      },
+      "pick": {
+        "hint": {
+          "wardrobe": "Bir duvar seç; L veya U için bitişik iki ya da üç duvar seçebilirsin.",
+          "bookcase": "Bir duvar seç; L veya U için bitişik iki ya da üç duvar seçebilirsin.",
+          "tv": "TV ünitesi için bir duvar seç.",
+          "vestiyer": "Vestiyer için bir duvar seç."
+        }
+      },
+      "row": {
+        "type": "Tür",
+        "height": "Yükseklik",
+        "depth": "Derinlik",
+        "frontStyle": "Kapak stili",
+        "topBox": "Üst dolap",
+        "panels": "Sürgü paneli sayısı",
+        "metal": "Metal rengi",
+        "glassTint": "Cam rengi",
+        "decor": "İç dekoru göster",
+        "led": "LED aydınlatma"
+      },
+      "ceiling": "Tavana kadar",
+      "heightNow": "Şu an {{cm}} cm",
+      "skipped": "{{count}} bölüm bu değeri almadı; ölçü aralığının dışında.",
+      "type": {
+        "wardrobe-hinged": "Kapaklı",
+        "wardrobe-sliding": "Sürgülü",
+        "wardrobe-open": "Açık"
+      },
+      "option": {
+        "frontStyle": {
+          "flat": "Düz",
+          "shaker": "Çerçeveli",
+          "fluted": "Oluklu",
+          "cane": "Hasır"
+        },
+        "metal": {
+          "chrome": "Krom",
+          "black": "Siyah",
+          "bronze": "Bronz"
+        },
+        "glassTint": {
+          "clear": "Şeffaf",
+          "bronze": "Bronz",
+          "fume": "Füme"
+        },
+        "topBox": {
+          "none": "Üst dolap yok",
+          "cm": "{{cm}} cm"
+        },
+        "panels": {
+          "n": "{{count}} panel"
+        }
+      },
+      "warning": {
+        "ceilingLow": "Tavan alçak: bu duvarda yükseklik tavana göre kısaltıldı.",
+        "cornerPlain": "Köşe, köşe bölümü olmadan düz birleşecek.",
+        "nothingFits": "Bu duvarda bölüm sığacak yer kalmadı."
+      },
+      "closeAll": "Hepsini kapat",
+      "newRun": "Yeni dolap ekle",
+      "runLabel": "Dolap {{n}}",
+      "palette": {
+        "group": {
+          "storage": "Dolap",
+          "storageCorner": "Köşe",
+          "storageFiller": "Dolgu ve panel"
+        }
+      },
+      "picker": {
+        "title": {
+          "frontFinish": "Kapak",
+          "handle": "Kulp",
+          "carcass": "Gövde"
+        },
+        "scope": {
+          "run": "Bu dolap",
+          "module": "Bu bölüm"
+        },
+        "total": {
+          "run": "Dolap toplamı",
+          "module": "Bölüm toplamı"
+        }
+      },
+      "open": "Aç",
+      "close": "Kapat",
+      "openLabel": {
+        "doors": "Kapakları aç",
+        "drawers": "Çekmeceleri aç",
+        "panels": "Panelleri aç"
+      },
+      "closeLabel": {
+        "doors": "Kapakları kapat",
+        "drawers": "Çekmeceleri kapat",
+        "panels": "Panelleri kapat"
+      },
+      "announce": {
+        "doorsOpened": "Kapaklar açıldı",
+        "doorsClosed": "Kapaklar kapandı",
+        "drawerOpened": "Çekmece açıldı",
+        "drawerClosed": "Çekmece kapandı"
+      },
+      "estimate": {
+        "title": "Dolap (tahmini)",
+        "label": "Renoda tahmini, bağlayıcı değildir",
+        "chipShort": "~₺{{low}}–{{high}} bin",
+        "chip": "+ Dolap ~{{low}}–{{high}} tahmini",
+        "chipSr": "Dolap tahmini, KDV dahil, yaklaşık {{low}} ile {{high}} lira arası. Maliyet özetini aç.",
+        "excluded": "Genel toplam dolap tahminini içermez.",
+        "total": "Dolap toplamı",
+        "totalSr": "Dolap toplamı yaklaşık {{low}} ile {{high}} lira arası, KDV dahil, tahmini"
+      },
+      "flow": {
+        "stepsLabel": "Adımlar",
+        "stepBack": "{{name}} adımına dön",
+        "step": {
+          "wall": "Duvar",
+          "type": "Tür ve ölçü",
+          "interior": "İç düzen",
+          "look": "Görünüm"
+        },
+        "wallTitle": "Dolabın duracağı duvarı seç",
+        "legendShort": "Kapı ve pencereler işaretli",
+        "legendToggle": "İşaretlerin anlamı",
+        "interiorTitle": "İçini nasıl kullanacaksın?",
+        "interiorLater": "Sonra her sütunu tek tek değiştirebilirsin.",
+        "interiorFixed": "Bu ünite hazır düzenle gelir; sonra değiştirebilirsin.",
+        "presetsLabel": "İç düzen",
+        "fit": "{{m}} m duvara {{count}} bölüm",
+        "heightResolved": "Yükseklik: {{cm}} cm",
+        "lookTitle": "Kapak, kulp ve gövde",
+        "summary": "{{type}} · {{m}} m × {{cm}} cm · {{interior}}",
+        "presetSkipped": "{{count}} bölüm bu düzene uymadı; standart düzende bırakıldı.",
+        "presetSkippedAhead": "{{count}} bölüm bu düzene uymuyor (ölçüsü yetmiyor); o bölümler standart düzende kalır.",
+        "preset": {
+          "standard": {
+            "wardrobe": {
+              "name": "Askı + çekmece",
+              "use": "Günlük kullanım"
+            },
+            "other": {
+              "name": "Standart",
+              "use": "Hazır düzen"
+            }
+          },
+          "longHang": {
+            "name": "Uzun askı",
+            "use": "Mont, elbise"
+          },
+          "doubleHang": {
+            "name": "Çift askı",
+            "use": "Gömlek, pantolon"
+          },
+          "drawersHang": {
+            "name": "Çekmeceli",
+            "use": "Katlanan giysi ve iç çamaşırı"
+          },
+          "shelves": {
+            "name": "Raflı",
+            "use": "Katlanan giysi"
+          },
+          "bookcase": {
+            "name": "Kitaplık",
+            "use": "Kitap ve obje"
+          },
+          "bookcaseDoors": {
+            "name": "Alt kapaklı kitaplık",
+            "use": "Altta kapalı dolap"
+          }
+        },
+        "topBoxAdded": "Tavana kadar için {{cm}} cm üst dolap eklendi.",
+        "fitSpan": "{{m}} m genişliğe {{count}} bölüm",
+        "width": {
+          "title": "Genişlik",
+          "wall": "Tüm duvar",
+          "walls": "Tüm duvarlar",
+          "chosen": "{{cm}} cm",
+          "stepperLabel": "Dolabın genişliği",
+          "dec10": "Genişliği 10 cm azalt",
+          "dec1": "Genişliği 1 cm azalt",
+          "inc1": "Genişliği 1 cm artır",
+          "inc10": "Genişliği 10 cm artır",
+          "value": "{{cm}} cm",
+          "free": "Duvarda {{cm}} cm boş kalır",
+          "full": "Duvarın tamamını kaplar",
+          "countLabel": "Bölüm sayısı",
+          "countChip": "{{count}} bölüm · {{cm}} cm",
+          "alignLabel": "Duvardaki yeri",
+          "left": "Sol",
+          "center": "Orta",
+          "right": "Sağ",
+          "multi": "Köşeli yerleşimde seçtiğin duvarların tamamı kullanılır; genişliği sonra Ölçüler sekmesinden ayarlayabilirsin."
+        }
+      },
+      "editor": {
+        "all": "Tümü",
+        "stripLabel": "Bölümler",
+        "stripAll": "Tümü: tüm bölümler",
+        "stripOne": "{{n}}. bölüm, {{cm}} cm",
+        "allHint": "Tüm bölümlere uygulanır",
+        "oneHint": "Sadece {{n}}. bölüm",
+        "lookAllScope": "Tüm bölümler değişir",
+        "lookOneScope": "Sadece {{n}}. bölüm değişir",
+        "ledHint": "Her raf gözüne ve askı alanına ince LED şerit; ücretli seçenek, tahmini fiyata eklenir.",
+        "lookReset": "Dolabın görünümüne dön",
+        "lookResetDone": "{{n}}. bölüm dolabın görünümüne döndü",
+        "tabsLabel": "Düzenleme sekmeleri",
+        "tab": {
+          "interior": "İç düzen",
+          "look": "Görünüm",
+          "size": "Ölçüler"
+        },
+        "tapHint": "Değiştirmek istediğin alana dokun",
+        "done": "Bitti",
+        "more": "Daha fazla seçenek",
+        "skipped": "{{count}} bölümde uygulanamadı",
+        "appliedAll": "Tüm bölümlere uygulandı",
+        "appliedOne": "{{n}}. bölüme uygulandı",
+        "appliedSkipped": "{{applied}} bölüme uygulandı, {{skipped}} bölümde uygulanamadı",
+        "dragNeedsOne": "Sürüklemek için bir bölüm seç",
+        "widthsHidden": "Bazı genişlikler bu bölüme uymuyor",
+        "widthsWhy": "Nedenleri göster",
+        "summary": "{{m}} m · {{cm}} cm · {{count}} bölüm",
+        "estimateLine": "Tahmini\n{{low}}–{{high}}",
+        "noInterior": "Bu bölümün içi yok; boyutunu Ölçüler sekmesinden değiştirebilirsin.",
+        "addSection": "Bölüm ekle",
+        "removeSection": "Bu bölümü sil",
+        "heightNowBox": "Şu an {{cm}} cm, üstte {{box}} cm üst dolap",
+        "scopeLook": "Kapak, kulp ve gövde",
+        "sizeAllHint": "Yükseklik ve derinlik tüm bölümler için Tümü'nden değişir.",
+        "edit": "Düzenle"
+      },
+      "shelf": {
+        "reseated_one": "{{count}} ürün yeniden yerleştirildi",
+        "reseated_other": "{{count}} ürün yeniden yerleştirildi",
+        "toFloor_one": "{{count}} ürün rafa sığmadı, yere indirildi",
+        "toFloor_other": "{{count}} ürün raflara sığmadı, yere indirildi",
+        "removed_one": "{{count}} ürün rafa da önüne de sığmadı, kaldırıldı (geri al ile geri gelir)",
+        "removed_other": "{{count}} ürün raflara da önlerine de sığmadı, kaldırıldı (geri al ile geri gelir)"
+      }
+    },
     "kitchen": {
       "unavailable": "Mutfak aracı şu an kullanılamıyor.",
       "chain": {
@@ -5218,7 +5861,7 @@
         "tooMany": "En fazla üç duvar seçebilirsin.",
         "notAdjacent": "Seçilen duvarlar birbirine bitişik olmalı.",
         "faceMixed": "Bölme duvarı tek başına seçilmeli; oda duvarlarıyla birlikte seçilemez.",
-        "hasRun": "Bu duvarda zaten mutfak dizisi var.",
+        "hasRun": "Bu duvarda zaten bir özel tasarım dizisi var.",
         "unknownWall": "Bu duvar bulunamadı; odayı yeniden açmayı dene."
       },
       "aisle": {
@@ -5226,8 +5869,8 @@
         "narrow": "Dolapların önünde yalnızca {{cm}} cm geçiş kalıyor; en az 100 cm önerilir."
       },
       "limit": {
-        "runs": "Bir tasarımda en fazla {{limit}} mutfak dizisi olabilir.",
-        "modules": "Bir tasarımda en fazla {{limit}} mutfak modülü olabilir."
+        "runs": "Bir tasarımda en fazla {{limit}} özel tasarım dizisi olabilir.",
+        "modules": "Bir tasarımda en fazla {{limit}} özel tasarım modülü olabilir."
       },
       "refuse": {
         "config": "Bu modül bu ölçü ya da seçenekle yapılamıyor.",
@@ -5250,7 +5893,9 @@
         "dragging": "Önce süren sürüklemeyi bitir.",
         "wallTooLow": "Tavan çok alçak; bu duvara üst dolap konamıyor.",
         "notDragging": "Bu değişiklik yalnızca sürükleme sırasında yapılabilir.",
-        "cornerChoice": "Seçilen köşe türü bu köşeye uymuyor."
+        "cornerChoice": "Seçilen köşe türü bu köşeye uymuyor.",
+        "span": "Bu genişlikte kurulamıyor.",
+        "spanNearest": "Bu genişlikte kurulamıyor; en yakın {{cm}} cm."
       },
       "shortWorktop": "Tezgâh toplam {{cm}} cm; rahat bir çalışma için en az 180 cm önerilir.",
       "wallTooLow": "Tavan {{cm}} cm; bu duvara üst dolap konmadı.",
@@ -5845,7 +6490,22 @@
       "failedDeadline": "Öneriler hazırlanamadı",
       "summaryReview_one": "{{count}} eşya onayınızı bekliyor",
       "summaryReview_other": "{{count}} eşya onayınızı bekliyor",
-      "undoLast": "İşlemi geri al"
+      "undoLast": "İşlemi geri al",
+      "offer": {
+        "title": "Bu ürünlerden biri mi?",
+        "intro": "Benzerlik tek başına yetmiyor: doğru ürünü siz seçin. Hiçbiri değilse taranan nesnenin oluşturulan modeli kalır.",
+        "rank": "{{n}}.",
+        "score": "Benzerlik %{{n}}",
+        "image": "Görsel",
+        "dimensions": "Ölçü",
+        "categoryColour": "Kategori/renk",
+        "noValue": "yok",
+        "choose": "Bu",
+        "none": "Hiçbiri — oluşturulan model kalsın",
+        "empty": "Katalogda benzer ürün bulunamadı; oluşturulan model kalır.",
+        "part": "{{label}} {{value}}",
+        "percent": "%{{n}}"
+      }
     },
     "guests": {
       "title": "Üzerindekiler",
@@ -6511,6 +7171,124 @@
         "truncated": "{{total}} kaydın {{shown}} tanesi gösteriliyor"
       },
       "diagnosticOnly": "Yalnızca bilgi amaçlı"
+    },
+    "wallTool": {
+      "family": {
+        "lambri": "Lambri",
+        "panel": "Duvar paneli"
+      },
+      "style": {
+        "SLAT": "Çıtalı",
+        "BOARD": "Ahşap lambri",
+        "FRAMED": "Çerçeveli",
+        "FLAT": "Düz panel"
+      },
+      "pickTitle": "Panelin duracağı duvarı seç",
+      "pickHint": "Kapı ve pencerelerin arasındaki en uzun boşluğa yerleşir; sonra ölçüyü ayarlarsın.",
+      "keepWall": "Aynı duvarda kal",
+      "changeWall": "Duvarı değiştir",
+      "styleTitle": "Model",
+      "heightTitle": "Yükseklik",
+      "height": {
+        "full": "Tavana kadar",
+        "half": "Yarım boy",
+        "top": "Üst kenar"
+      },
+      "spanTitle": "Duvar boyunca",
+      "span": {
+        "from": "Başlangıç",
+        "to": "Bitiş",
+        "width": "Genişlik {{m}} m",
+        "fill": "Boşluğu doldur"
+      },
+      "finishTitle": "Renk ve doku",
+      "finish": {
+        "oak-light": "Açık meşe",
+        "oak-dark": "Koyu meşe",
+        "walnut": "Ceviz",
+        "oak-grey": "Gri meşe",
+        "white-matt": "Mat beyaz",
+        "anthracite-matt": "Mat antrasit",
+        "lake-white-silk": "İpek beyaz lake",
+        "cream-matt": "Mat krem",
+        "greige-matt": "Mat greige",
+        "sage-matt": "Mat adaçayı",
+        "navy-matt": "Mat lacivert"
+      },
+      "led": {
+        "title": "Gizli LED",
+        "NONE": "Yok",
+        "TOP": "Üstte",
+        "BOTTOM": "Altta",
+        "BOTH": "İkisi",
+        "note": "Sıcak beyaz (3000 K), panelin kenarındaki gölge boşluğunda."
+      },
+      "cm": "{{cm}} cm",
+      "minus": "{{label}}: {{cm}} cm azalt",
+      "plus": "{{label}}: {{cm}} cm artır",
+      "remove": "Kaldır",
+      "done": "Bitti",
+      "hubRow": "· {{style}} · Duvar {{n}}",
+      "errors": {
+        "wallFull": "Bu duvarda kapı ve pencereler arasında yeterli boş yer yok.",
+        "spanShort": "Panel en az {{min}} cm olmalı.",
+        "halfRange": "Yarım boy {{min}}–{{max}} cm arasında olabilir.",
+        "recessCap": "Bir panelde en fazla {{max}} niş olabilir.",
+        "recessNoRoom": "Bu panelde yeni niş için yer kalmadı.",
+        "recessSmall": "Niş en az {{min}} cm olmalı.",
+        "tvLoading": "Dolap kataloğu yükleniyor; birazdan tekrar dene.",
+        "tvUnavailable": "TV ünitesi şu anda eklenemiyor.",
+        "tvNoRoom": "Bu duvarda TV ünitesi ve paneller için yeterli boş yer yok.",
+        "tvLimit": "Planınız bu tasarımda en fazla {{limit}} ürüne izin veriyor; TV ünitesi eklenemedi."
+      },
+      "estimate": {
+        "title": "Duvar (tahmini)",
+        "chip": "+ Duvar ~{{low}}–{{high}} tahmini",
+        "chipSr": "Duvar tahmini, KDV dahil, yaklaşık {{low}} ile {{high}} lira arası. Maliyet özetini aç.",
+        "line": "Tahmini {{low}}–{{high}}",
+        "total": "Duvar toplamı",
+        "totalSr": "Duvar toplamı yaklaşık {{low}} ile {{high}} lira arası, KDV dahil, tahmini",
+        "excluded": "Genel toplam duvar tahminini içermez.",
+        "recess_one": "{{count}} niş",
+        "recess_other": "{{count}} niş"
+      },
+      "less": "{{label}}: azalt",
+      "more": "{{label}}: artır",
+      "preset": {
+        "title": "Düzen",
+        "single": {
+          "lambri": "Tek lambri",
+          "panel": "Tek panel"
+        },
+        "tv": "TV duvarı",
+        "tvHint": "Seçtiğin duvara TV ünitesi, üstünde çıtalı bant ve iki yanında raflı, ışıklı nişler gelir. Tek adımda geri alınır."
+      },
+      "group": {
+        "title": "TV duvarı parçaları",
+        "left": "Sol panel",
+        "centre": "Orta bant",
+        "right": "Sağ panel",
+        "part": "Parça {{n}}",
+        "removeAll": "Hepsini sil",
+        "unitNote": "TV ünitesi ayrı bir dolap; Dolap kartından düzenlenir, \"Hepsini sil\" onu silmez.",
+        "hubRow": "· Duvar {{n}}"
+      },
+      "recess": {
+        "title": "Niş ve raf",
+        "add": "Niş ekle",
+        "n": "Niş {{n}}",
+        "hint": "Nişler için panel duvardan en az 10 cm öne çıkar; raflar nişte eşit aralıkla durur.",
+        "lining": "Duvar önüne çıkma",
+        "from": "Panelin solundan",
+        "width": "Genişlik",
+        "bottom": "Yerden",
+        "height": "Yükseklik",
+        "depth": "Derinlik",
+        "shelves": "Raf",
+        "led": "Niş içi LED (3000 K)",
+        "remove": "Nişi kaldır",
+        "depthNote": "Bu çıkmada niş en fazla {{max}} cm derin olabilir."
+      }
     }
   },
   "messages": {
@@ -7344,25 +8122,18 @@
     "invalidHint": "Daveti gönderen süper adminden yeni bir bağlantı isteyebilirsin.",
     "emailTaken": "Bu e-posta adresinin zaten bir Renoda hesabı var; davet yalnızca yeni hesap açar."
   },
+  "adminLogin": {
+    "title": "Yönetim paneline giriş",
+    "subtitle": "Renoda yönetim paneli yalnızca admin hesaplarına açıktır.",
+    "inviteOnly": "Admin hesabı yalnızca davetle açılır. Hesabın yoksa seni davet edecek süper admine yaz."
+  },
   "vendorPlan": {
     "title": "Plan ve Kota",
-    "subtitle": "Ödemesiz planları karşılaştırın ve kullanım limitlerini izleyin.",
-    "change": "Planı değiştir",
-    "ownerOnly": "Planı yalnızca hesap sahibi değiştirebilir.",
+    "subtitle": "Planın, kullanım limitlerin ve tarama kredilerin.",
     "plan": "Plan",
     "currentPlan": "Mevcut plan",
     "active": "Aktif plan",
-    "select": "Bu planı seç",
     "unlimited": "Sınırsız",
-    "free": "Ücretsiz",
-    "period_NONE": "süresiz",
-    "period_MONTHLY": "ay",
-    "period_ANNUAL": "yıl",
-    "summary": "{{products}} ürün · {{models}} model",
-    "ai_one": "{{value}} AI açıklaması",
-    "ai_other": "{{value}} AI açıklaması",
-    "visualSearch": "{{value}} visual search",
-    "noCard": "Kart bilgisi gerekmez",
     "usage": "Kota kullanımı",
     "usageNote": "AI açıklaması, 3D model ve visual search sayaçları her ay başında sıfırlanır; ürün sayısı yayındaki ürünlerinizi gösterir.",
     "quota": {
@@ -7378,11 +8149,46 @@
     "period": "Kota dönemi",
     "periodBody_one": "{{count}} gün sonra, {{date}} tarihinde yenilenir.",
     "periodBody_other": "{{count}} gün sonra, {{date}} tarihinde yenilenir.",
-    "explore": "Üst planları incele",
     "toSettings": "Ekip ve bildirim ayarlarına git",
     "errors": {
       "PLAN_UNKNOWN": "Bu plan bulunamadı.",
-      "VENDOR_OWNER_ONLY": "Planı yalnızca hesap sahibi değiştirebilir."
+      "VENDOR_OWNER_ONLY": "Planı yalnızca hesap sahibi değiştirebilir.",
+      "PLAN_APPLICATION_PENDING": "Başvurun sürerken plan seçilemez. Listeleme koşulları ayrıca bildirilecek."
+    },
+    "application": {
+      "title_pending": "Başvurun inceleniyor",
+      "title_approved": "Başvurun onaylandı",
+      "title_closed": "Listeleme açık değil",
+      "terms": "Listeleme koşulları ayrıca bildirilecek. Şu an bir plan seçmen ya da ödeme yapman gerekmiyor.",
+      "body_pending": "Ekibimiz başvurunu inceliyor; sonucu e-postayla bildireceğiz. Bu sürede mağaza bilgilerini ve belgelerini hazırlayabilirsin.",
+      "body_approved": "Ürün yayınlama, listeleme koşulları netleştiğinde açılacak. Koşulları sana ayrıca yazacağız.",
+      "body_closed": "Hesabının durumu için genel bakış sayfasına bak.",
+      "card": "Başvuru aşamasında",
+      "listingsClosed": "Henüz açık değil",
+      "toHome": "Genel bakışa dön",
+      "subtitle": "Başvurunun durumu ve listeleme koşulları.",
+      "bannerApproved": "Hesabın onaylandı. Ürün yayınlama, listeleme koşulları netleştiğinde açılacak."
+    },
+    "contact": "Plan değişikliği için bizimle iletişime geç. Ücretli satıcı planlarını şimdilik Renoda ekibi tanımlıyor; ödeme henüz açık değil.",
+    "contactAction": "Bizimle iletişime geç",
+    "tierNames": {
+      "vendor_pro": "Satıcı Pro",
+      "vendor_business": "Satıcı Business"
+    },
+    "perMonth": "{{price}} / ay",
+    "perYear": "{{price}} / yıl",
+    "listings_one": "{{value}} ürün listeleme",
+    "listings_other": "{{value}} ürün listeleme",
+    "listingsUnlimited": "Sınırsız ürün listeleme",
+    "scan": {
+      "title": "Tarama kredileri",
+      "balance_one": "{{value}} kredi",
+      "balance_other": "{{value}} kredi",
+      "monthly": "Ayda {{value}} tarama kredisi",
+      "carry": "Kullanılmayan krediler 3 ay birikir; en eski kredi önce harcanır.",
+      "carryShort": "Kullanılmayan krediler 3 ay birikir",
+      "cost": "1 ürün taraması 10 kredi. Hazır 3D model yüklemek ücretsiz.",
+      "nextExpiry": "{{value}} kredi {{date}} tarihine kadar kullanılabilir."
     }
   },
   "vendorTeam": {
@@ -7818,6 +8624,48 @@
       "generic": "Belge yüklenemedi. Tekrar dene."
     }
   },
+  "partner": {
+    "handoff": {
+      "title": "Satıcı ol",
+      "body": "Mağazan için satıcı başvurusu yap. Başvuru, satıcılara ait ayrı sayfada açılır."
+    },
+    "landing": {
+      "eyebrow": "Renoda satıcı başvurusu",
+      "title": "Ürünlerin, alıcının odasında gerçek ölçüsüyle",
+      "body": "Renoda’da alıcılar odalarını tarar, mobilyayı gerçek ölçüsüyle odalarına yerleştirir ve beğendikleri ürün için doğrudan satıcısına yazar. Mobilya, aydınlatma ya da dekorasyon satıyorsan mağazanla başvurabilirsin.",
+      "howTitle": "Başvuru şu an nasıl işliyor",
+      "step1": "Başvuru formunu doldur: firma adı, vergi numarası, iletişim bilgilerin ve en az bir mağaza adresi.",
+      "step2": "Ekibimiz her başvuruyu tek tek inceler ve sonucu e-postayla bildirir.",
+      "step3": "Başvurun onaylanmadan ürün ekleyemezsin. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını başvuru sahiplerine ayrıca yazacağız.",
+      "emailNote": "Satıcı hesabı için iş e-postanı kullan. Alıcı hesabında kullandığın adresle satıcı hesabı açılamaz.",
+      "apply": "Başvur",
+      "signIn": "Giriş yap",
+      "toPanel": "Satıcı paneline git",
+      "toStorefront": "Alıcı olarak Renoda’ya göz at"
+    },
+    "login": {
+      "title": "Satıcı girişi",
+      "subtitle": "Mağazanı, ürünlerini, mesajlarını ve başvurunun durumunu görmek için giriş yap.",
+      "apply": "Satıcı başvurusu yap"
+    },
+    "apply": {
+      "heading": "Satıcı başvurusu",
+      "subtitle": "Firmanı ve mağazanı tanıt. Başvurunu inceleyip sonucu e-postayla bildireceğiz.",
+      "intro": "Başvurun onaylanmadan ürün ekleyemezsin. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını ayrıca yazacağız. Başvurunun durumunu satıcı panelinden görebilirsin.",
+      "emailHint": "İş e-postanı kullan. Alıcı hesabındaki adresin burada kullanılamaz.",
+      "submittedBody": "Firma bilgilerini inceleyip sonucu e-postayla bildireceğiz. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını da ayrıca yazacağız. Bu arada başvurunun durumunu satıcı panelinden görebilirsin.",
+      "errors": {
+        "EMAIL_TAKEN": "Bu e-posta adresiyle zaten bir hesap var. Satıcı hesabı için ayrı bir iş e-postası kullan. Bu senin satıcı hesabınsa giriş yap."
+      }
+    },
+    "wrongSurface": {
+      "vendorAccount": "Bu bir satıcı hesabı. Satıcılar ayrı bir adresten giriş yapar.",
+      "toVendorLogin": "Satıcı girişine git",
+      "buyerAccount": "Bu bir alıcı hesabı; satıcı paneline yalnızca satıcı hesabıyla girilir. Satıcı olmak istiyorsan iş e-postanla ayrı bir başvuru yap.",
+      "toBuyerLogin": "Alıcı girişine git"
+    },
+    "verifyBack": "Satıcı sayfasına dön"
+  },
   "productPreview": {
     "loading": "3D model yükleniyor…",
     "error": "3D önizleme yüklenemedi.",
@@ -8008,7 +8856,7 @@
     "invalid": "Davet geçersiz, kullanılmış ya da süresi dolmuş",
     "ownDesign": "Bu tasarım zaten sizin",
     "quota": "Mevcut planda en fazla {{limit}} {{action}} kullanılabilir. Bu işlemle {{used}} olur.",
-    "rooms": "ev ya da tek oda",
+    "rooms": "oda",
     "designs": "tasarım",
     "placements": "yerleştirilmiş ürün",
     "plans": "Planları karşılaştır",
@@ -9462,7 +10310,9 @@
       "CAMERA_MODE": "Render yalnızca oda içinden yapılır. Kamera menüsünden gezinti görünümünü seçin.",
       "NOT_PERSPECTIVE": "Render yalnızca oda içinden yapılır. Kamera menüsünden gezinti görünümünü seçin.",
       "NO_SOURCE": "Görünüm henüz hazır değil. Biraz sonra tekrar deneyin.",
-      "NO_ROOM": "Oda henüz yüklenmedi."
+      "NO_ROOM": "Oda henüz yüklenmedi.",
+      "TOO_LARGE": "Bu görüntü oranı Çekim boyutu için fazla uzun (en çok 7,5 MP). Daha küçük bir boyut ya da başka bir kamera seçin.",
+      "CAMERA_NOT_READY": "Kayıtlı kamera hazır olmadı. Tekrar seçin ya da şu anki görünümü kullanın."
     },
     "failureTitle": "Render durdu",
     "failures": {
@@ -9498,6 +10348,12 @@
     "size": "Boyut",
     "sizeStandard": "Standart (1280)",
     "sizeLarge": "Büyük (1920)",
+    "sizeShot": "Çekim · 2400 px",
+    "budget": "Süre",
+    "budgetFast": "Hızlı · 60 sn",
+    "budgetQuality": "Yüksek kalite · 240 sn",
+    "camera": "Kamera",
+    "cameraCurrent": "Şu anki görünüm",
     "saveFailed": "Görüntü kaydedilemedi.",
     "imageAlt": "Render görüntüsü",
     "notes": {
@@ -9728,13 +10584,15 @@
       "error": "Sonuç alınamadı"
     },
     "notices": {
+      "budget_capped": "Otomatik, bu mesajın maliyet sınırına uygun bir model kullandı.",
       "tier_capped": "Bu soru için daha güçlü bir mod önerilir; planındaki en uygun mod kullanıldı.",
       "refusal": "Bu isteğe yardımcı olamıyorum. Ev ve mobilyayla ilgili başka bir soru sorabilirsin.",
       "max_tokens": "Yanıtı kısalttım. İstersen devamını sorabilirsin."
     },
     "errors": {
       "CHAT_UPGRADE_REQUIRED": "Bu mod için planını yükseltmen gerekiyor.",
-      "CHAT_CREDITS_EXHAUSTED": "Bu ayki sohbet kredilerin tükendi.",
+      "CREDITS_EXHAUSTED": "Bu ayki kredilerin tükendi.",
+      "CHAT_TURN_LIMIT": "Yanıt çok uzadığı için kesildi. Sorunu daha kısa ya da parçalara bölerek tekrar sorabilirsin.",
       "CHAT_DAILY_LIMIT": "Günlük mesaj sınırına ulaştın. Yarın tekrar deneyebilirsin.",
       "CHAT_TOO_LONG": "Bu sohbet uzadı. Yeni bir sohbet başlatabilirsin.",
       "AI_NOT_CONFIGURED": "Renoda AI şu an kullanılamıyor.",
@@ -9768,6 +10626,7 @@
     },
     "upgradeMode": "Planını yükselt",
     "credits": "{{credits}} kredi · Bugün {{daily}} mesaj kaldı",
+    "creditCost": "Mesaj başına {{n}} kredi",
     "input": "Renoda AI'a bir mesaj yaz…",
     "keyboard": "Enter: gönder · Shift+Enter: yeni satır",
     "stop": "Durdur",
@@ -10046,5 +10905,60 @@
       "prompt": "Bu fotoğrafa benzer stilde ürünler bul",
       "placeholder": "[Fotoğraf eklendi · saklanmaz]"
     }
+  },
+  "mfa": {
+    "restart": "Baştan giriş yap",
+    "code": {
+      "title": "Doğrulama kodu",
+      "body": "Doğrulama uygulamandaki altı haneli kodu yaz.",
+      "recoveryBody": "Kurulumda kaydettiğin kurtarma kodlarından birini yaz. Her kod bir kez çalışır.",
+      "label": "Altı haneli kod",
+      "recoveryLabel": "Kurtarma kodu",
+      "submit": "Doğrula",
+      "useRecovery": "Telefonum yanımda değil: kurtarma kodu kullan",
+      "useApp": "Doğrulama uygulamasındaki kodu kullan"
+    },
+    "enroll": {
+      "title": "Doğrulama kodunu kur",
+      "body": "Yönetim paneline girişte şifreden sonra bir kod da sorulur. Telefonundaki doğrulama uygulamasıyla (Google Authenticator, Microsoft Authenticator, 1Password gibi) bu kare kodu okut.",
+      "qrLabel": "Doğrulama uygulaması için kare kod",
+      "manual": "Okutamıyorsan bu anahtarı uygulamaya elle yaz:",
+      "submit": "Kodu doğrula ve kurulumu bitir"
+    },
+    "recovery": {
+      "title": "Kurtarma kodların",
+      "body": "Telefonunu kaybedersen bu kodlarla girersin. Her biri bir kez çalışır ve bir daha gösterilmez: şimdi güvenli bir yere yaz ya da kaydet.",
+      "saved": "Kodları kaydettim, devam et"
+    },
+    "errors": {
+      "MFA_CODE_INVALID": "Kod doğru değil. Uygulamadaki güncel kodu yaz.",
+      "MFA_TOO_MANY_ATTEMPTS": "Çok fazla yanlış kod denendi. Birkaç dakika bekleyip yeniden giriş yap.",
+      "MFA_TICKET_INVALID": "Bu giriş adımının süresi doldu. Baştan giriş yap.",
+      "MFA_ENROLL_ON_CONSOLE": "Önce yönetim panelinde (bilgisayarda) doğrulama kodunu kurman gerekiyor.",
+      "MFA_ALREADY_ENABLED": "Bu hesapta doğrulama kodu zaten kurulu.",
+      "MFA_ENROLL_NOT_STARTED": "Kurulum yarıda kaldı. Baştan giriş yap.",
+      "MFA_DISABLED": "Doğrulama kodu bu hesap için açık değil."
+    }
+  },
+  "mySessions": {
+    "title": "Oturum açık cihazlar",
+    "hint": "Hesabının açık olduğu yerler. Tanımadığın bir oturum varsa kapat, sonra şifreni değiştir.",
+    "thisDevice": "Bu cihaz",
+    "signedIn": "Giriş: {{date}}",
+    "lastActive": "Son etkinlik: {{date}}",
+    "country": "Ülke: {{country}}",
+    "surface": {
+      "app": "Telefon uygulaması",
+      "consumer": "Web sitesi",
+      "partner": "Satıcı portalı",
+      "admin": "Yönetim paneli",
+      "all": "Web sitesi"
+    },
+    "close": "Oturumu kapat",
+    "closeOthers": "Diğer tüm oturumları kapat",
+    "closed": "Oturum kapatıldı.",
+    "closedOthers": "{{count}} oturum kapatıldı.",
+    "onlyThis": "Şu an yalnızca bu cihazda oturum açık.",
+    "error": "Oturum listesi yüklenemedi."
   }
 }

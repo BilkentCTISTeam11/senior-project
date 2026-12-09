@@ -1,0 +1,97 @@
+{
+  "id": "studio",
+  "durationSec": 60,
+  "voiceover": "vsl/studio.en.mp3",
+  "scenes": [
+    {
+      "id": "s1",
+      "start": 0,
+      "end": 6,
+      "visual": {
+        "kind": "placeholder",
+        "label": "Lifestyle: a designer and a client at a table, faces not shown",
+        "move": "push-in"
+      },
+      "caption": "Your client doesn't read plans. They're waiting for the render.",
+      "vo": "Your client doesn't read plans. They're waiting for the render."
+    },
+    {
+      "id": "s2",
+      "start": 6,
+      "end": 12,
+      "visual": {
+        "kind": "screen",
+        "ref": "studio-villa-scan",
+        "label": "Screen recording: scanning a villa"
+      },
+      "caption": "Scan the house: floors, facade, garden. Not one room, the whole project.",
+      "vo": "Scan the house: floors, facade, garden. Not one room, the whole project."
+    },
+    {
+      "id": "s3",
+      "start": 12,
+      "end": 18,
+      "visual": { "kind": "shot", "ref": "S2", "move": "push-in" },
+      "caption": "Scan the house: floors, facade, garden. Not one room, the whole project.",
+      "vo": ""
+    },
+    {
+      "id": "s4",
+      "start": 18,
+      "end": 24,
+      "visual": {
+        "kind": "screen",
+        "ref": "studio-catalog",
+        "label": "Screen recording: the catalogue"
+      },
+      "caption": "Place products from different vendors and made-to-measure modules at their real size.",
+      "vo": "Place products from different vendors and made-to-measure modules at their real size."
+    },
+    {
+      "id": "s5",
+      "start": 24,
+      "end": 30,
+      "visual": {
+        "kind": "screen",
+        "ref": "studio-configurator",
+        "shot": "S4",
+        "label": "Screen recording: modular sofa configurator",
+        "move": "pan-left"
+      },
+      "caption": "Place products from different vendors and made-to-measure modules at their real size.",
+      "vo": ""
+    },
+    {
+      "id": "s6",
+      "start": 30,
+      "end": 37,
+      "visual": { "kind": "shot", "ref": "S3", "move": "push-in" },
+      "caption": "Render by day and by night. Let your client walk through the home.",
+      "vo": "Render by day and by night. Let your client walk through the home."
+    },
+    {
+      "id": "s7",
+      "start": 37,
+      "end": 44,
+      "visual": { "kind": "shot", "ref": "S5", "move": "push-in" },
+      "caption": "Render by day and by night. Let your client walk through the home.",
+      "vo": ""
+    },
+    {
+      "id": "s8",
+      "start": 44,
+      "end": 52,
+      "visual": { "kind": "title", "ref": "tools" },
+      "caption": "Plan, 3D, catalogue, render and presentation in one place.",
+      "vo": "Plan, 3D, catalogue, render and presentation in one place."
+    },
+    {
+      "id": "s9",
+      "start": 52,
+      "end": 60,
+      "visual": { "kind": "title", "ref": "end" },
+      "caption": "Make your next presentation in Renoda.",
+      "vo": "Make your next presentation in Renoda."
+    }
+  ]
+}

@@ -318,7 +318,9 @@ test.describe('default ceiling spots (CV2-16c2)', () => {
     };
     const small = await withSpot(DEFAULT_SPOT_PRODUCT_ID, 0.035);
     const large = await withSpot(SLIM_200_ID, 0.045);
-    expect(large).toBeGreaterThan(small * 1.02);
+    // S1-03b: no lamp lights the live view any more; the larger downlight reads brighter through its wider glow halo (`haloDiameter`)
+    // and its bigger glowing body, not through a light pool (the 2 % margin of the light-object era is not asserted).
+    expect(large).toBeGreaterThan(small);
 
     // Dimming: the default spots of this room, at night, are enough; every lamp at 0 % is not.
     const other = (await (

@@ -2,7 +2,7 @@ import { isEmbedded } from '../embed/host';
 import { LogOut } from 'lucide-react';
 import { Link, NavLink, Outlet, useMatch, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { RenodaLogo } from '../components/brand/RenodaLogo';
+import { RenodaIcon, RenodaLogo } from '../components/brand/RenodaLogo';
 import { Button } from '../components/ui/Button';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
 import { UnreadDot } from '../components/ui/UnreadDot';
@@ -10,6 +10,8 @@ import { useUnreadCount } from '../messaging/messaging.api';
 import { usePrincipal } from '../auth/auth.store';
 import { useLogout, useMe } from '../auth/auth.api';
 import { cn } from '../lib/cn';
+import { leave } from '../surface/crossSurface';
+import { surfaceUrl } from '../surface/surface';
 import { VendorAccessProvider } from '../vendor/access';
 import { moduleNav, primaryNav, type PortalNavItem } from '../vendor/nav';
 import { useVendorMe } from '../vendor/vendor.api';
@@ -80,7 +82,8 @@ export function VendorLayout() {
     <div className="flex min-h-full flex-col bg-ink-50">
       {!embedded && <header className="sticky top-0 z-20 border-b border-ink-200 bg-white">
         <div className="mx-auto flex min-h-[72px] w-full max-w-[1920px] items-center gap-4 px-4 py-3 md:px-8">
-          <NavLink to="/vendor" aria-label={t('app.name')} className="text-ink-900">
+          <NavLink to="/vendor" aria-label={t('app.name')} className="flex items-center gap-2 text-ink-900">
+            <RenodaIcon size="lg" />
             <RenodaLogo size="lg" />
           </NavLink>
           <div className="flex-1" />
@@ -101,7 +104,7 @@ export function VendorLayout() {
               aria-label={t('auth.signOut')}
               title={t('auth.signOut')}
               disabled={logout.isPending}
-              onClick={() => void logout.mutateAsync().finally(() => navigate('/'))}
+              onClick={() => void logout.mutateAsync().finally(() => leave(surfaceUrl('partner', '/'), navigate))}
               className="flex size-9 items-center justify-center rounded-full border border-ink-200 bg-white text-ink-700 hover:bg-ink-100 disabled:opacity-50"
             >
               <LogOut className="size-4" aria-hidden />

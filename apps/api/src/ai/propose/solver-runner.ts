@@ -18,10 +18,10 @@ export interface SolverRunnerOptions {
   maxQueue?: number;
 }
 
-/** The worker script: the compiled `.js` next to this file in `dist`, else the `.ts` source through the tsx loader (vitest, tsx runs). */
+/** Use the compiled worker in dist or a CommonJS bootstrap that loads the TypeScript worker in source runs. */
 export function solverWorkerSpec(dir: string = __dirname): Pick<SolverPoolOptions, 'workerFile' | 'execArgv'> {
   const compiled = join(dir, 'solver-worker.js');
-  return existsSync(compiled) ? { workerFile: compiled, execArgv: [] } : { workerFile: join(dir, 'solver-worker.ts'), execArgv: ['--import', 'tsx'] };
+  return { workerFile: existsSync(compiled) ? compiled : join(dir, 'solver-worker-source.cjs'), execArgv: [] };
 }
 
 type LayoutPool = SolverPool<SolverTask, LayoutResult | OptimizationResult | LayoutAlternativesResult | VerifyTaskResult>;

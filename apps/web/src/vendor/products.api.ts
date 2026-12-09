@@ -89,6 +89,16 @@ export interface OpeningSpec {
    */
   slideMode?: 'SURFACE' | 'POCKET' | 'IN_FRAME' | null;
 }
+import { type ProductLightSpec } from '../editor/lightProfiles.api';
+export type { ProductLightSpec };
+
+export interface ProductLightSpecInput {
+  lightType?: string | null;
+  profileId?: string | null;
+  lumens?: number | null;
+  cct?: number | null;
+}
+
 /** CV2-21 21a0: the curtain type of a perde listing (Tül / Fon / Karartma). */
 export type CurtainType = 'SHEER' | 'DRAPE' | 'BLACKOUT';
 export const CURTAIN_TYPES: readonly CurtainType[] = ['SHEER', 'DRAPE', 'BLACKOUT'];
@@ -105,6 +115,8 @@ export interface ProductInput {
   opening?: OpeningSpec | null;
   /** CV2-21: only for OBJECT listings in the perde leaf; null removes the type. The response is null outside perde. */
   curtain?: { curtainType: CurtainType } | null;
+  /** S7-02 (Işık-2): photometric profile settings of a lighting OBJECT product. */
+  lightSpec?: ProductLightSpecInput | null;
   name: string;
   description?: string;
   categoryId: string;
@@ -140,11 +152,12 @@ export interface VendorFamilyContext {
   memberCount: number;
 }
 
-export interface VendorProduct extends Omit<ProductInput, 'bundleMembers'> {
+export interface VendorProduct extends Omit<ProductInput, 'bundleMembers' | 'lightSpec'> {
   id: string;
   slug: string;
   currency: string;
   status: ProductStatus;
+  lightSpec?: ProductLightSpec | null;
   images: ProductImage[];
   variants: ProductVariant[];
   isBundle: boolean;
@@ -224,6 +237,8 @@ export interface VendorAssetsResponse {
 export interface VendorEntitlements {
   activeListings: { used: number; limit: number | null };
   plan: { id: string; code: string; name: string };
+  /** S4-01: the panel shows no plan name or price (the panel demo store). */
+  planHidden?: boolean;
 }
 
 export interface VendorProductsPage {
@@ -380,5 +395,33 @@ export function useUploadSurfaceTexture() {
 export function useDeleteSurfaceTexture() {
   return useProductMutation(({ id, slot }: { id: string; slot: string }) =>
     api<SurfaceSpec>(`/vendor/products/${id}/surface-textures/${slot}`, { method: 'DELETE' }),
+  );
+}
+
+export function useUploadProductLightIes() {
+  return useProductMutation(
+    ({
+      id,
+      file,
+      sourceUrl,
+      licenceTerms,
+    }: {
+      id: string;
+      file: File;
+      sourceUrl: string;
+      licenceTerms: string;
+    }) => {
+      const body = new FormData();
+      body.append('file', file);
+      body.append('sourceUrl', sourceUrl);
+      body.append('licenceTerms', licenceTerms);
+      return apiUpload<ProductLightSpec>(`/vendor/products/${id}/light-ies`, body);
+    },
+  );
+}
+
+export function useDeleteProductLightIes() {
+  return useProductMutation(({ id }: { id: string }) =>
+    api<ProductLightSpec | null>(`/vendor/products/${id}/light-ies`, { method: 'DELETE' }),
   );
 }

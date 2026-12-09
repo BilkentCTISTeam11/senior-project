@@ -286,7 +286,8 @@ export const useAiStore = create<AiState>()((set, get) => {
   const applyAllowance = (remaining: number) => {
     if (!queryClient) return;
     queryClient.setQueryData<Me>(meQueryKey, (me) =>
-      me ? { ...me, entitlements: { ...me.entitlements, aiAllowanceRemaining: remaining } } : me,
+      // S6: `allowance.remaining` of a proposal is the credit pool left after it.
+      me ? { ...me, entitlements: { ...me.entitlements, credits: { ...me.entitlements.credits, total: remaining } } } : me,
     );
     void queryClient.invalidateQueries({ queryKey: meQueryKey });
   };

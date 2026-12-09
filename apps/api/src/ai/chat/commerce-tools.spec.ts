@@ -26,7 +26,9 @@ function setup() {
         id,
         slug: 'sofa',
         name: 'Sofa',
-        vendor: { companyName: 'Vendor', contactPrefs: {} },
+        vendor: { slug: 'vendor', companyName: 'Vendor', contactPrefs: {} },
+        catalogSourceProduct: null,
+        catalogSourceModel: null,
       }),
     },
   };
@@ -102,6 +104,20 @@ describe('authenticated commerce tools', () => {
     });
     expect(h.systems.publicByProduct).not.toHaveBeenCalled();
   });
+  it('S5: a display product gets PRODUCT_DISPLAY_ONLY, never an inquiry card (even with inquiry prefs on)', async () => {
+    const h = setup();
+    h.prisma.product.findFirst.mockResolvedValueOnce({
+      id,
+      slug: 'sofa',
+      name: 'Sofa',
+      vendor: { slug: 'renoda-acik-katalog', companyName: 'Renoda Açık Katalog', contactPrefs: { inquiry: true } },
+      catalogSourceProduct: { source: 'abo' },
+      catalogSourceModel: null,
+    });
+    const result = await h.service.execute('draft_inquiry', { productId: id, body: 'Hi' }, 'u');
+    expect(result).toMatchObject({ is_error: true, content: expect.stringContaining('PRODUCT_DISPLAY_ONLY') });
+    expect(result.inquiry).toBeUndefined();
+  });
   it('rejects unavailable products and explicitly disabled inquiries', async () => {
     const h = setup();
     h.prisma.product.findFirst.mockResolvedValueOnce(null);
@@ -112,7 +128,9 @@ describe('authenticated commerce tools', () => {
       id,
       slug: 'sofa',
       name: 'Sofa',
-      vendor: { companyName: 'Vendor', contactPrefs: { inquiry: false } },
+      vendor: { slug: 'vendor', companyName: 'Vendor', contactPrefs: { inquiry: false } },
+      catalogSourceProduct: null,
+      catalogSourceModel: null,
     });
     expect(
       await h.service.execute('draft_inquiry', { productId: id, body: 'Hi' }, 'u'),
@@ -135,7 +153,9 @@ describe('authenticated commerce tools', () => {
       id,
       slug: 'sofa',
       name: bad,
-      vendor: { companyName: bad, contactPrefs: {} },
+      vendor: { slug: 'vendor', companyName: bad, contactPrefs: {} },
+      catalogSourceProduct: null,
+      catalogSourceModel: null,
     });
     const result = await h.service.execute('draft_inquiry', { productId: id, body: bad }, 'u');
     expect(result.content.split('</UNTRUSTED_DATA>')).toHaveLength(2);

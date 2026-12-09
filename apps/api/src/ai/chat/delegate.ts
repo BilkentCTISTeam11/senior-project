@@ -8,8 +8,8 @@ import { AiError } from '../ai.errors';
 import { aiCostMicroUsd } from '../ai-pricing';
 import { AiUserLimitsService } from '../ai-user-limits.service';
 import { providerSchema } from '../provider-schema';
-import { ChatCreditsService } from './credits.service';
-import { ChatError, type ProductCard } from './chat.events';
+import { ChatAccessService } from './chat-access.service';
+import { ChatError, type ChatMode, type ProductCard } from './chat.events';
 import { ChatTools, type ChatToolResult } from './tools';
 import { untrustedData } from './tool-data';
 
@@ -55,14 +55,14 @@ export class ChatDelegate {
   constructor(
     private readonly tools: ChatTools,
     private readonly ai: AiClient,
-    private readonly credits: ChatCreditsService,
+    private readonly access: ChatAccessService,
     private readonly limits: AiUserLimitsService,
     private readonly config: AppConfigService,
   ) {}
 
   async execute(
     input: unknown,
-    ctx: { userId: string; operationId: string; lease?: AiLease; signal: AbortSignal },
+    ctx: { userId: string; operationId: string; lease?: AiLease; signal: AbortSignal; mode?: ChatMode },
   ): Promise<ChatToolResult> {
     const parsed = inputSchema.safeParse(input);
     if (!parsed.success) return failed('INVALID_TOOL_INPUT');
@@ -84,15 +84,13 @@ export class ChatDelegate {
         products.push(product);
       }
     }
-    const status = await this.credits.status(ctx.userId);
+    const status = await this.access.status(ctx.userId);
     if (!status.enabled || !status.tiers.some((tier) => tier === 'balanced' || tier === 'strong')) {
       throw new ChatError('CHAT_UPGRADE_REQUIRED', {
         currentPlan: status.currentPlan,
         requiredTier: 'balanced',
       });
     }
-    if (status.remainingMicroUsd <= 0n)
-      throw new ChatError('CHAT_CREDITS_EXHAUSTED', { currentPlan: status.currentPlan });
     const model = this.config.chat.fast;
     await this.limits.assertUserMonthlyBudget(
       ctx.userId,
@@ -104,6 +102,8 @@ export class ChatDelegate {
       }),
       status.monthlyCostCapMicroUsd,
     );
+    // S6: the turn is paid already (included in its chat_message charge); only its provider-cost budget is checked.
+    const maxCostMicroUsd = await this.access.turnBudgetMicroUsd(ctx.mode ?? 'auto', ctx.operationId);
     const result = await this.ai.streamChat({
       feature: 'chat-worker',
       model,
@@ -114,7 +114,7 @@ export class ChatDelegate {
       tools: [],
       effort: 'low',
       maxTokens: MAX_TOKENS,
-      maxCostMicroUsd: status.remainingMicroUsd,
+      maxCostMicroUsd,
       outputSchema: providerSchema(outputSchema).schema,
       system: [
         {

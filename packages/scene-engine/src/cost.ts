@@ -3,9 +3,10 @@
  * grand total. Captured objects are never priced (FR-SCAN-10). Pure function; the server
  * computes the authoritative figures from the catalog at save/inquiry time.
  */
-import { type ParamPriceUnit, type RateCardV1, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { type ParamPriceUnit, type RateCardV1, type StorageRateCardV1, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductRefs, roomOpenings } from './openingProducts';
-import { effectiveRoom } from './effectiveRoom';
+import { designOf, effectiveRoom } from './effectiveRoom';
+import { wallTreatmentPrice } from './wallTreatments';
 import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea, wallZoneCoverage, zoneCoverage } from './surfaces';
 import type { TemplateCatalog } from './templateCatalog';
 import type { ProductDims } from './validation';
@@ -162,6 +163,8 @@ export function summarizeCost(
      * has no worktop, plinth or cornice lines.
      */
     estimate?: RateCardV1;
+    /** CV3-09j: the storage card, with `estimate`; without it the estimate has no storage lines. The API passes neither. */
+    estimateStorage?: StorageRateCardV1;
   } = {},
 ): CostSummary {
   // LV-8 ADR-1 §3.4: the surface areas are those of the room as designed (a new wall or lining takes floor and ceiling area). With no
@@ -322,13 +325,22 @@ export function summarizeCost(
   // A run line never reaches the total, the vendors or an inquiry (§7, M4).
   const runLines =
     options.runLines === false || !room || !templates ? [] : (options.runLines ?? runCostLines(room, scene, templates, dims));
+  // CV3-10: the wall treatments' band rides the estimate (never the total, vendors or an inquiry); absent when the design has none.
+  const walls = options.estimate && room ? wallTreatmentPrice(designOf(room)) : undefined;
   return {
     currency,
     surfaceLines,
     lines,
     configuredLines,
     runLines,
-    ...(options.estimate ? { estimate: referencePrice(scene, templates ?? new Map(), runLines, options.estimate) } : {}),
+    ...(options.estimate
+      ? {
+          estimate: {
+            ...referencePrice(scene, templates ?? new Map(), runLines, options.estimate, options.estimateStorage),
+            ...(walls?.lines.length ? { walls } : {}),
+          },
+        }
+      : {}),
     vendors,
     total: round2(vendors.reduce((s, v) => s + v.subtotal, 0)),
     itemCount: lines.length,

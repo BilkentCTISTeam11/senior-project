@@ -4,6 +4,7 @@ import { asProduct, BEDDING_NO_SIZE, chosenProductOf, clearFamilyMembers, beddin
 import { surfaceCameraTarget } from './surfaceCamera';
 import { create } from 'zustand';
 import { useAiPanelStore } from './ai-panel/ai-panel.store';
+import { useRenderUi } from './render/renderUi.store';
 import {
   type AnchorType,
   type Composition,
@@ -21,13 +22,20 @@ import {
   type OpeningFinish,
   type OpeningType,
   type PlacedItem,
+  type PlacedItemShelf,
   type RoomDocument,
   type RoomOpening,
   type RoomStructure,
   type Vec2,
   type SceneDocument,
   type StructureOpening,
+  SAVED_CAMERA_NAME_MAX,
+  SAVED_CAMERAS_MAX,
+  type SavedCamera,
+  type SavedCameraMode,
+  SavedCameraSchema,
 } from '@keyif/scene-schema';
+import { isSavedCameraMode, readSavedCameraSource, sameCameraName, withCurrentCameras } from './savedCameraSource';
 import {
   capturedEditFor,
   effectiveCapturedObjects,
@@ -71,6 +79,17 @@ import {
   keepHangingDrops,
   liftUnderCeiling,
   resupportGuests,
+  reseatShelfGuests,
+  footprintOf,
+  isStorageHost,
+  seatShelfGuest,
+  shelfCellKey,
+  shelfCellOffered,
+  shelfSpot,
+  shelfSupport,
+  storageShelfHost,
+  surfaceSpotIndex,
+  type ShelfCellWorld,
   settleFloorItems,
   dropOf,
   dropRange,
@@ -156,6 +175,8 @@ import {
   countedPlacements,
   defaultSpotStamps,
   lightSpecOf,
+  allowedLightProfileIds,
+  resolveLightProfileType,
   defaultSpotItemId,
   capturedLightId,
   isDefaultSpot,
@@ -191,6 +212,7 @@ import type { MatchDesignDecisions, MatchProposal } from './match/matchTypes';
 import { joineryPlacementInput } from './designWalls/placementObstacles';
 import { buildPlacedItem } from './buildPlacedItem';
 import { createKitchenSlice, type KitchenSlice } from './kitchen.store';
+import { createStorageSlice, type StorageSlice } from './storage.store';
 import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
 import { placeDecision } from './placementLimit';
@@ -280,8 +302,12 @@ export type Sheet =
   | 'lighting'
   | 'variant'
   | 'cost'
-  /** CV3-05a §6.1: the Mutfak tool (non-modal). */
+  /** CV3-05a §6.1: the Mutfak tool (non-modal); with `storageTool` set (CV3-09h) the same shell runs the storage tool. */
   | 'kitchen'
+  /** CV3-09 §7.1 (09h): the "Özel tasarım" hub, a sheet of cards that opens the kitchen or a storage tool. */
+  | 'customDesign'
+  /** CV3-10-3: the wall panel tool (Lambri, Duvar paneli), opened from the hub's wall cards. */
+  | 'wallTool'
   /** Task 59: the issues panel (status button, a pill tap, a manual save refused with PLACEMENT_BLOCKED). */
   | 'issues'
   /** Task 66-A: "Üzerindekiler", the products on the selected product (the host is the selection). */
@@ -323,6 +349,22 @@ export interface PendingCameraPose {
 }
 
 /**
+ * S1-01 §4: a saved camera waiting for the 3D rig. The rig consumes it once it runs in `mode` (and, for ELEVATION, on
+ * `elevationWall`), so a request made from the plan or the walkthrough (no rig mounted) is picked up when the rig mounts.
+ */
+export interface CameraRestoreRequest {
+  pose: PendingCameraPose;
+  mode: SavedCameraMode;
+  /** The wall of an ELEVATION camera, else null. */
+  elevationWall: number | null;
+  /** S1-04: land without a flight (the render view restores a saved camera and renders from it at once). Absent = a flight. */
+  instant?: true;
+  nonce: number;
+}
+
+let cameraRestoreNonce = 0;
+
+/**
  * INS-00 inspect mode (view only; never persisted, never dirty, never in the undo stack). `itemId` is the selected item,
  * for a modular composition the tapped member (`compositionId` then names the group). `returnPose` is written by the rig
  * when it enters (INS-3), `null` until then. `switched` is set once the inspect-owned switch to ORBIT has landed.
@@ -360,9 +402,11 @@ export interface SurfacePick {
   preview: PlacedItem | null;
   reason: string | null;
   hint: string | null;
+  /** CV3-09s §3.7: hosts with fitting shelf cells that only a closed front hides now ("Kapağı açın"). */
+  closedHosts?: ReadonlySet<string>;
 }
 
-export interface EditorState extends KitchenSlice {
+export interface EditorState extends KitchenSlice, StorageSlice {
   readOnly: boolean;
   publicCost: CostSummary | null;
   surfacePick: SurfacePick | null;
@@ -406,6 +450,8 @@ export interface EditorState extends KitchenSlice {
     options?: { hover?: boolean },
   ) => void;
   placeSurface: () => boolean;
+  /** CV3-09s §3.7: the view opened or closed a storage front: the open pick lists the cells offered now (keeps its spot if it still is). */
+  refreshSurfacePick: () => void;
   moveSurfaceGuest: (
     id: string,
     origin: { x: number; y: number; z: number },
@@ -453,6 +499,14 @@ export interface EditorState extends KitchenSlice {
   designWallOpeningsEnabled: boolean;
   /** LV-8k `features.wallThickness` (WALL_THICKNESS_ENABLED): the "Duvar kalınlığı" field shows only while it is on (and `VITE_WALL_THICKNESS`); a stored thickness always renders. */
   wallThicknessEnabled: boolean;
+  /** CV3-09 `features.customStorage` (CUSTOM_STORAGE_ENABLED): the storage tools (09h) show only while it is on; the server stays the authority. */
+  customStorageEnabled: boolean;
+  /** CV3-10 `features.wallTreatments` (WALL_TREATMENTS_ENABLED): the hub's wall cards open the wall tool only while it is on (with `designWallsEnabled`); stored treatments always render. */
+  wallTreatmentsEnabled: boolean;
+  /** S1-01 `features.savedCameras` (SAVED_CAMERAS_ENABLED): "Bu görünümü kaydet" and rename show only while it is on; stored cameras still restore and delete. */
+  savedCamerasEnabled: boolean;
+  /** S1-01: a saved camera the 3D rig has yet to fly to (see `CameraRestoreRequest`). */
+  cameraRestore: CameraRestoreRequest | null;
   /** LV-8g-2: the API's hint whether the room's ceiling is open to the sky (recomputed per design GET); null = an older API. Greys the tool out and gates the sky card; the server stays the authority. */
   ceilingExposure: CeilingExposure | null;
   /**
@@ -604,6 +658,10 @@ export interface EditorState extends KitchenSlice {
   planZoom: number;
   /** Which cm overlays are on: room walls, product dimensions, spacing (per viewer, remembered in localStorage). */
   measurements: MeasurementPrefs;
+  /** S1-02: presentation (clean shot) mode: every piece of editor chrome is hidden. View state only (never dirty, never in undo). */
+  presenting: boolean;
+  /** S1-02 (P4): what the presentation keeps on screen; session memory, both on by default. */
+  presentationOptions: PresentationOptions;
   /**
    * AI-06: `pending` while a proposal request runs, `review` while its result is under review. Both lock editing
    * (see `AI_LOCK_EXEMPT`); only `ai.store` and the AI panel write these, through `setAiPhase`/`setAiPreview`.
@@ -620,11 +678,6 @@ export interface EditorState extends KitchenSlice {
     selection: AiSelection,
     context?: AiMergeContext,
   ) => PlacementResult<{ itemIds: string[]; finishCount: number }>;
-  /**
-   * CV2-16a: `high` draws panel and linear lights as real area lights (desktop only, remembered in localStorage like
-   * `measurements`); `standard` keeps the downward cone. Not offered on touch.
-   */
-  lightQuality: LightQuality;
 
   load: (args: {
     designId: string;
@@ -654,6 +707,12 @@ export interface EditorState extends KitchenSlice {
     designWallOpeningsEnabled?: boolean;
     /** LV-8k: `features.wallThickness`. */
     wallThicknessEnabled?: boolean;
+    /** CV3-09: `features.customStorage`. */
+    customStorageEnabled?: boolean;
+    /** CV3-10: `features.wallTreatments`. */
+    wallTreatmentsEnabled?: boolean;
+    /** S1-01: `features.savedCameras`. */
+    savedCamerasEnabled?: boolean;
     ceilingExposure?: CeilingExposure | null;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
@@ -737,7 +796,10 @@ export interface EditorState extends KitchenSlice {
   requestCamera: (kind: CameraRequestKind) => void;
   setZoomAtLimit: (limit: ZoomAtLimit) => void;
   toggleMeasurement: (kind: MeasurementKind) => void;
-  setLightQuality: (quality: LightQuality) => void;
+  /** S1-02: enters presentation mode; false (nothing changes) when `presentationBlockReason` refuses. */
+  enterPresentation: () => boolean;
+  exitPresentation: () => void;
+  setPresentationOption: (key: keyof PresentationOptions, value: boolean) => void;
   setDragging: (dragging: boolean, pointerId?: number) => void;
   cancelDrag: () => void;
 
@@ -901,7 +963,6 @@ export interface EditorState extends KitchenSlice {
     options?: { transient?: boolean },
   ) => void;
   resetExteriorLight: () => void;
-  setFixture: (itemId: string | null) => void;
   setFixtureLight: (
     itemId: string,
     patch: Omit<
@@ -915,6 +976,8 @@ export interface EditorState extends KitchenSlice {
       beam?: number | null;
       /** CV2-20, SPOT only: the accessory optic; `null` or `'CLEAR'` clears it (a stored CLEAR is never written). */
       optic?: FixtureLight['optic'] | 'CLEAR' | null;
+      /** S7-02 (Işık-2): light profile id (validated against the product's allowed profiles); `null` clears back to product default / custom IES. */
+      profileId?: string | null;
     },
     options?: { transient?: boolean },
   ) => void;
@@ -945,6 +1008,11 @@ export interface EditorState extends KitchenSlice {
   setDefaultSpotsOn: (on: boolean) => void;
   /** M9-1c2-c: the design-wide switch of lights from captured objects (`lighting.capturedLightsOn`; on removes the key). One commit. */
   setCapturedLightsOn: (on: boolean) => void;
+  /**
+   * CV3-10-4 (spec §4.2): the "Gizli LED" switch of every built-in strip (wall panels, recesses, storage `interior.led`): off writes
+   * `lighting.builtInLedOn: false`, on removes the key (absent = on). Prices do not change. One commit.
+   */
+  setBuiltInLedOn: (on: boolean) => void;
   /** M9-1c2-c: one captured light's own on/off, in the fixture override map under `cap:<objectId>`. One commit. */
   setCapturedLightOn: (objectId: string, on: boolean) => void;
   /** CV2-16c2: "Varsayılan spotları kaldır": removes every default spot in one commit. */
@@ -1034,6 +1102,21 @@ export interface EditorState extends KitchenSlice {
   openModularSheet: (request: ModularSheetRequest) => boolean;
   closeModularSheet: () => void;
   setPendingCameraPose: (pose: PendingCameraPose | null) => void;
+  /**
+   * S1-01 §4: saves the live 3D pose as a named camera of this design (outside undo, spec D2). Refused while the flag is off, in
+   * the plan / 2D top / walkthrough views, during inspect or a camera flight, read-only or during an AI phase, for an empty or taken
+   * name, and past `SAVED_CAMERAS_MAX`. The value is the new camera's id.
+   */
+  saveCamera: (name: string) => PlacementResult<string>;
+  /** S1-01: renames a saved camera (outside undo); same name rules as `saveCamera`. Refused while the flag is off (the server would refuse the changed entry). */
+  renameCamera: (id: string, name: string) => PlacementResult;
+  /** S1-01: removes a saved camera (outside undo); allowed with the flag off (the server passes a removal). */
+  deleteCamera: (id: string) => PlacementResult;
+  /** S1-01: flies to a saved camera, switching to its view (and wall) first. A viewer action: read-only and AI phases may restore.
+   * S1-04: `instant` lands on the pose without a flight (the render view). */
+  restoreCamera: (id: string, options?: { instant?: boolean }) => PlacementResult;
+  /** S1-01: the rig consumed the restore request `nonce` (a newer request is kept). */
+  clearCameraRestore: (nonce: number) => void;
   /**
    * INS-00 §3.1: starts inspecting the selected item (or its composition). Refused (false) for a viewer or during an AI
    * phase (the editing guard), while already inspecting (exit first), for TOP_DOWN, FLOOR_PLAN and WALKTHROUGH, for an
@@ -1452,25 +1535,8 @@ function writeMeasurementsPref(prefs: MeasurementPrefs): void {
   }
 }
 
-export type LightQuality = 'standard' | 'high';
-export const LIGHT_QUALITY_KEY = 'keyif.editor.lightQuality';
-
-// Same per-viewer convenience as the measurements: a missing or throwing storage reads as `standard`.
-function readLightQualityPref(): LightQuality {
-  try {
-    return localStorage.getItem(LIGHT_QUALITY_KEY) === 'high' ? 'high' : 'standard';
-  } catch {
-    return 'standard';
-  }
-}
-
-function writeLightQualityPref(quality: LightQuality): void {
-  try {
-    localStorage.setItem(LIGHT_QUALITY_KEY, quality);
-  } catch {
-    /* not remembered this time */
-  }
-}
+// S1-03b: the CV2-16a light-quality preference (`keyif.editor.lightQuality`) is gone with the live area lights; an old stored value
+// is simply never read.
 
 /** Plan zoom plus the matching zoom-button limits. */
 function planZoomState(planZoom: number) {
@@ -1529,6 +1595,13 @@ function adaptSavedScene(
   return scene;
 }
 
+/** CV3-09s: `reseated` with every item of `carried` it dropped put back where `carried` had it (order kept). */
+function keepRemoved(carried: SceneDocument, reseated: SceneDocument): SceneDocument {
+  if (reseated.items.length === carried.items.length) return reseated;
+  const byId = new Map(reseated.items.map((item) => [item.id, item]));
+  return { ...reseated, items: carried.items.map((item) => byId.get(item.id) ?? item) };
+}
+
 /**
  * Task 61 (B4): how a scene follows a room edit, shared by `setRoom` (scene and every undo/redo entry) and the room
  * form's impact preview (`roomChangeImpact`). Order: re-attach wall items (CV2-12b) -> keep hanging drops (D1/D4, only
@@ -1567,7 +1640,12 @@ export function relevelForRoom(
   // MOD-3b §3.2: a group the new room no longer holds is re-clamped once as a whole (its members' x/z come only from
   // `applyCompositionLayout`); the floor relevel above already settled each member's `y`.
   // MOD-7 7a-5: the previous floor tells a wall moved flush to a group (re-clamped 5 mm off) from an unrelated edit.
-  return reclampGroups(carryAndRelevel(newRoom, products, original, next, false).scene!, newRoom, modular, oldRoom?.floorPolygon);
+  const carried = carryAndRelevel(newRoom, products, original, next, false).scene!;
+  // CV3-09s §3.5: a storage run the room edit moved puts its guests back on a level that still holds them (a room edit cannot be
+  // refused, so no notice: validation reports what is left). A guest the re-seat would remove (no floor spot in the room) is kept as
+  // carried instead: a room edit never deletes silently, the BLOCK shows it (provisional, owner Q2).
+  const reseated = runs ? keepRemoved(carried, reseatShelfGuests(original, carried, { room: newRoom, products: dimsOf(products), templates: runs.templates }).scene) : carried;
+  return reclampGroups(reseated, newRoom, modular, oldRoom?.floorPolygon);
 }
 
 /**
@@ -2810,6 +2888,62 @@ export interface SurfaceCandidate extends SurfaceSpot {
   /** 66-D: the member of the guest's size family picked for this host (absent: the chosen product itself). */
   productId?: string;
   assetVersion?: number;
+  /** CV3-09s §3.7: a shelf spot's place among the hostable cells of its bay, bottom first ("Raf 3"; `cell.bay` is the bölüm). */
+  level?: number;
+}
+
+/**
+ * CV3-09s §3.7: does the view expose a cell that stands behind a closed front now (its door group open, its bay the one the sliding
+ * panels expose, clear glass)? The view state lives outside this store (`storageView.store`, view only): `storageShelfExposure.ts`
+ * sets the answer here and calls `refreshSurfacePick` when it changes. Unset: nothing behind a closed front is exposed.
+ */
+export type ShelfExposure = (hostId: string, cell: ShelfCellWorld) => boolean;
+let shelfExposure: ShelfExposure = () => false;
+export function setShelfExposure(exposure: ShelfExposure | null): void {
+  shelfExposure = exposure ?? (() => false);
+}
+
+/**
+ * CV3-09s §3.7: the shelf spots of a storage host for `guest`: one per hostable cell where it fits (`shelfSpot`, avoiding the
+ * siblings on that cell) and that the policy offers under the current view (`shelfCellOffered`). `closed` tells that a fitting
+ * cell was held back only by a closed front. A recessed guest never goes on a shelf.
+ */
+function shelfCandidates(
+  room: RoomDocument,
+  scene: Pick<SceneDocument, 'items'>,
+  products: Record<string, EditorProduct>,
+  host: PlacedItem,
+  guest: PlacedItem,
+  guestDims: ProductDims,
+  rotationY?: number,
+): { spots: SurfaceCandidate[]; closed: boolean } {
+  const templates = useEditorStore.getState().templates;
+  if (isRecessGuest(guestDims) || !isStorageHost(host, templates)) return { spots: [], closed: false };
+  const shelfHost = storageShelfHost(host, templates, room.floorPolygon);
+  if (!shelfHost?.cells.length) return { spots: [], closed: false };
+  const dims = dimsOf(products);
+  const siblings = scene.items.filter((i) => i.id !== guest.id && i.anchor === 'SURFACE' && i.parentItemId === host.id && i.shelf);
+  const levels = new Map<number, number>();
+  const spots: SurfaceCandidate[] = [];
+  let closed = false;
+  for (const cell of shelfHost.cells) {
+    const level = (levels.get(cell.bay) ?? 0) + 1;
+    levels.set(cell.bay, level);
+    const shelf: PlacedItemShelf = { zone: cell.zone, cell: cell.cell };
+    const key = shelfCellKey(shelf);
+    const avoid = siblings.flatMap((i) => {
+      const d = shelfCellKey(i.shelf!) === key ? itemDims(i, dims) : undefined;
+      return d ? [footprintCorners(footprintOf(i, d, room.floorPolygon))] : [];
+    });
+    const spot = shelfSpot(host.id, { interior: shelfHost.interior, cells: [cell] }, shelf, guest, guestDims, room.floorPolygon, { rotationY, avoid });
+    if (!spot) continue;
+    if (!shelfCellOffered(cell, cell.closedFront && shelfExposure(host.id, cell))) {
+      closed = true;
+      continue;
+    }
+    spots.push({ hostId: spot.hostId, shelf: spot.shelf, position: spot.position, rotationY: spot.rotationY, cell, level });
+  }
+  return { spots, closed };
 }
 
 const planesCache = new WeakMap<readonly SurfaceCandidate[], readonly SurfaceSpot[]>();
@@ -2871,6 +3005,7 @@ function supportGuestDetailed(
     hd = host && itemDims(host, dims),
     gd = itemDims(guest, dims);
   if (!host || !hd || !gd) return refused;
+  if (guest.shelf) return supportShelfGuest(room, host, guest, gd, clamp);
   if (isRecessGuest(gd)) {
     const rootGeometry = recessRootGeometryMapOf(products);
     const proposed = clamp
@@ -2895,6 +3030,27 @@ function supportGuestDetailed(
   return result.supported
     ? { ok: true, item: { ...proposed, position: { ...proposed.position, y: layeredGuestBase(result, proposed, gd, proposedItems, host.id, dims, room.floorPolygon) } } }
     : refused;
+}
+/**
+ * CV3-09s §3.3: a guest addressed to a shelf cell of a storage host, judged as validation judges it (`shelfSupport`, the derived
+ * pose of the host). With `clamp` a tapped or dragged point is first pulled inside the cell (`seatShelfGuest`). The reason is the
+ * `editor.surface.<shelf reason>` copy key.
+ */
+function supportShelfGuest(room: RoomDocument, host: PlacedItem, guest: PlacedItem, guestDims: ProductDims, clamp: boolean): Supported {
+  const shelfHost = storageShelfHost(host, useEditorStore.getState().templates, room.floorPolygon);
+  if (!shelfHost || !guest.shelf) return { ok: false, reason: 'editor.surface.shelf-zone' };
+  const cell = shelfHost.cells.find((c) => c.zone === guest.shelf!.zone && c.cell === guest.shelf!.cell);
+  let proposed = guest;
+  if (clamp && cell && !isRecessGuest(guestDims)) {
+    const seat = seatShelfGuest(cell, footprintOf(guest, guestDims, room.floorPolygon), guestDims.height);
+    if (seat) proposed = { ...guest, position: { ...guest.position, x: seat.x, z: seat.z } };
+  }
+  const support = shelfSupport(shelfHost, guest.shelf, footprintOf(proposed, guestDims, room.floorPolygon), guestDims.height, {
+    recessed: isRecessGuest(guestDims),
+  });
+  return support.supported
+    ? { ok: true, item: { ...proposed, position: { ...proposed.position, y: support.baseY } } }
+    : { ok: false, reason: `editor.surface.${support.reason}` };
 }
 function supportGuest(
   room: RoomDocument,
@@ -3059,6 +3215,8 @@ function candidates(
   preserveRotation = false,
   /** 66-D: pick the member of the guest's size family that fits each host (a new placement; a drag of a placed guest does not re-pick). */
   pickMember = false,
+  /** CV3-09s §3.7: collects the hosts whose fitting shelf cells are all behind closed fronts now. */
+  closedHosts?: Set<string>,
 ): SurfaceCandidate[] {
   const dims = dimsOf(products),
     gd = itemDims(guest, dims);
@@ -3097,7 +3255,12 @@ function candidates(
           room.floorPolygon,
           preserveRotation ? guest.rotationY : undefined,
         ));
-    return spot ? [member === guest ? spot : { ...spot, productId: member.productId, assetVersion: member.assetVersion }] : [];
+    const top = spot ? [member === guest ? spot : { ...spot, productId: member.productId, assetVersion: member.assetVersion }] : [];
+    // CV3-09s §3.7: a storage host offers its shelf cells after its top (a size-family guest keeps to tops).
+    if (chosen) return top;
+    const shelves = shelfCandidates(room, scene, products, host, guest, gd, preserveRotation ? guest.rotationY : undefined);
+    if (shelves.closed && !shelves.spots.length) closedHosts?.add(host.id);
+    return [...top, ...shelves.spots];
   });
 }
 
@@ -3316,14 +3479,16 @@ function sameSurfacePlacement(a: PlacedItem, b: PlacedItem) {
   return (
     a.productId === b.productId &&
     a.parentItemId === b.parentItemId &&
+    (a.shelf ? shelfCellKey(a.shelf) : '') === (b.shelf ? shelfCellKey(b.shelf) : '') &&
     a.rotationY === b.rotationY &&
     a.position.x === b.position.x &&
     a.position.y === b.position.y &&
     a.position.z === b.position.z
   );
 }
-function spotGuest(guest: PlacedItem, spot: SurfaceCandidate): PlacedItem {
-  const { wallIndex: _wall, ...rest } = guest;
+function spotGuest(guest: PlacedItem, spot: Pick<SurfaceCandidate, 'hostId' | 'position' | 'rotationY' | 'shelf' | 'productId' | 'assetVersion'>): PlacedItem {
+  // CV3-09s: the spot's shelf cell, or none (the top).
+  const { wallIndex: _wall, shelf: _shelf, ...rest } = guest;
   return {
     ...rest,
     // 66-D: the member of the size family picked for this host.
@@ -3334,6 +3499,7 @@ function spotGuest(guest: PlacedItem, spot: SurfaceCandidate): PlacedItem {
     parentItemId: spot.hostId,
     position: spot.position,
     rotationY: spot.rotationY,
+    ...(spot.shelf ? { shelf: spot.shelf } : {}),
   };
 }
 
@@ -3354,16 +3520,30 @@ function pickSurface(guest: PlacedItem): { ok: true } | { ok: false; notice: str
     const host = scene.items.find((i) => i.id === spot.hostId)!;
     return Math.hypot(host.position.x - cameraTarget.x, host.position.z - cameraTarget.z);
   };
-  const spots = candidates(room, scene, products, guest, false, true).sort(
+  const closedHosts = new Set<string>();
+  // A host's spots keep their order (top, then its cells bottom first): the sort is stable.
+  const spots = candidates(room, scene, products, guest, false, true, closedHosts).sort(
     (a, b) => distance(a) - distance(b) || a.hostId.localeCompare(b.hostId),
   );
   if (!spots.length)
     return {
       ok: false,
-      notice: isRecessGuest(guestDims) ? recessNoHostKey(scene, products, guest) : beddingNoSizeKey(scene, products, guest) ?? 'editor.surface.noHost',
+      // CV3-09s §3.7: it would fit a shelf that a closed door hides ("Kapağı açın").
+      notice: closedHosts.size
+        ? 'editor.surface.openDoors'
+        : isRecessGuest(guestDims) ? recessNoHostKey(scene, products, guest) : beddingNoSizeKey(scene, products, guest) ?? 'editor.surface.noHost',
     };
   useEditorStore.setState({
-    surfacePick: { guest, spots, hostIds: new Set(spots.map((spot) => spot.hostId)), index: 0, preview: spotGuest(guest, spots[0]!), reason: null, hint: null },
+    surfacePick: {
+      guest,
+      spots,
+      hostIds: new Set(spots.map((spot) => spot.hostId)),
+      index: 0,
+      preview: spotGuest(guest, spots[0]!),
+      reason: null,
+      hint: null,
+      ...(closedHosts.size ? { closedHosts } : {}),
+    },
     placementNotice: null,
     wallPick: false,
     hoveredWall: null,
@@ -3697,7 +3877,11 @@ export function computeReplacement(
 }
 
 /** All new actions default to editing-only; only this explicit viewer allowlist bypasses the guard. */
-export const VIEWER_ACTIONS = new Set(['compositionOf', 'groupAccessOf', 'closeModularSheet', 'load', 'openSheet', 'setSheetSnap', 'setCameraMode', 'setElevationWall', 'enterWalkthrough', 'exitWalkthrough', 'requestCamera', 'setZoomAtLimit', 'toggleMeasurement', 'setOrbiting']);
+export const VIEWER_ACTIONS = new Set(['compositionOf', 'groupAccessOf', 'closeModularSheet', 'load', 'openSheet', 'setSheetSnap', 'setCameraMode', 'setElevationWall', 'enterWalkthrough', 'exitWalkthrough', 'requestCamera', 'setZoomAtLimit', 'toggleMeasurement', 'setOrbiting',
+  // S1-01: restoring a saved camera is a view change (the writes saveCamera / renameCamera / deleteCamera stay guarded).
+  'restoreCamera', 'clearCameraRestore',
+  // S1-02: presentation mode is view state; a viewer may present (the AI check is inside `enterPresentation`).
+  'enterPresentation', 'exitPresentation', 'setPresentationOption']);
 
 /** MOD-3b: the group actions that resolve to a `ModularResult` (a read-only editor answers `READ_ONLY`, never `undefined`). */
 const MODULAR_RESULT_ACTIONS = new Set([
@@ -3778,9 +3962,10 @@ function readOnlyFallback(name: string): unknown {
   if (name === 'duplicateItem' || MODULAR_RESULT_ACTIONS.has(name)) return { ok: false, reason: 'READ_ONLY' };
   if (name === 'openModularSheet' || name === 'enterInspect') return false;
   if (name === 'applyAiProposal') return { ok: false, reason: 'editor.ai.blocked' };
-  if (name === 'loadKitchenCatalog') return Promise.resolve(false);
+  if (name === 'loadKitchenCatalog' || name === 'loadLineCatalog') return Promise.resolve(false);
   if (name === 'runEditingEnabled') return false;
-  if (name === 'previewKitchen') return { refused: 'unavailable' };
+  if (name === 'saveCamera' || name === 'renameCamera' || name === 'deleteCamera') return { ok: false, reason: 'editor.cameras.locked' };
+  if (name === 'previewKitchen' || name === 'previewStorage') return { refused: 'unavailable' };
   if (name === 'cancelRunDrag') return undefined;
   if (RUN_ACTION_NAMES.has(name)) return RUN_ACTIONS_READ_ONLY;
   return undefined;
@@ -3789,10 +3974,107 @@ const RUN_ACTION_NAMES = new Set([
   'commitRun', 'createKitchen', 'insertModule', 'moveModule', 'swapModule', 'resizeModule', 'setModuleConfig', 'changeModuleTemplate',
   'removeModule', 'setLook', 'setRunParts', 'setCorner', 'fillRun', 'addEndPanels', 'addWallRun', 'reattachRun', 'removeRun',
   'startRunDrag', 'endRunDrag', 'flushRunSteps',
+  // CV3-09h: the storage tool's writes on the same channel.
+  'createStorage', 'setStorageRun',
+  // CV3-09m (09m2): "Tümü" interior edits.
+  'setRunInterior',
 ]);
+
+/** S1-01: why `name` cannot name a camera among `cameras` (`selfId` is the one being renamed), or null. */
+function cameraNameError(cameras: readonly SavedCamera[], name: string, selfId: string | null): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return 'editor.cameras.nameEmpty';
+  if (trimmed.length > SAVED_CAMERA_NAME_MAX) return 'editor.cameras.nameTooLong';
+  if (cameras.some((c) => c.id !== selfId && sameCameraName(c.name, trimmed))) return 'editor.cameras.nameTaken';
+  return null;
+}
+
+/**
+ * S1-01 D2: the raw write of `scene.cameras`: dirty (so autosave stores it) but no undo snapshot. An emptied list drops the key, so a
+ * design without cameras keeps the document it had (and needs no `saved-cameras-v1`).
+ */
+function writeCameras(set: (patch: Partial<EditorState>) => void, scene: SceneDocument, cameras: SavedCamera[]): void {
+  let next: SceneDocument;
+  if (cameras.length) next = { ...scene, cameras };
+  else {
+    const { cameras: _dropped, ...rest } = scene;
+    next = rest;
+  }
+  set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+}
 
 function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {
   return (...args: never[]) => readOnly() ? fallback : action(...args);
+}
+
+/** S1-02 (P4): what presentation mode keeps on screen. */
+export interface PresentationOptions {
+  /** The selection outline ("Seçim çerçevesi"). */
+  outline: boolean;
+  /** The selected item's W/D/H label ("Ölçü etiketi"), whatever the measurements preference is. */
+  sizeLabel: boolean;
+}
+
+/** S1-02: the 3D views presentation mode is offered in (not the plan, not the walkthrough). */
+export const isPresentationView = (mode: CameraMode): boolean => mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH';
+
+/**
+ * S1-02 §4: why presentation mode cannot start now (an i18n key under `editor.presentation`), or null. One function for
+ * `enterPresentation` and the Kamera menu's disabled reason. `renderOpen` is the LV-8i render view (`useRenderUi`).
+ */
+export function presentationBlockReason(
+  s: Pick<EditorState, 'cameraMode' | 'aiPhase' | 'modularSheet' | 'modularEnabled' | 'readOnly' | 'kitchenDraft' | 'storageDraft'>,
+  renderOpen: boolean,
+): string | null {
+  if (!isPresentationView(s.cameraMode)) return 'editor.presentation.unavailableView';
+  // An AI preview must not be framed without its banner.
+  if (s.aiPhase !== 'idle') return 'editor.presentation.aiLocked';
+  // The configurator sheet unmounts the Viewport (EditorShell's `modularOpen`).
+  if (!s.readOnly && s.modularEnabled && s.modularSheet !== null) return 'editor.presentation.modularOpen';
+  if (renderOpen) return 'editor.presentation.renderOpen';
+  // Owner 2026-12-08 (option A): entering closes the kitchen sheet, which would drop an unfinished kitchen or storage draft.
+  if (s.kitchenDraft !== null || s.storageDraft !== null) return 'editor.presentation.draftOpen';
+  return null;
+}
+
+/**
+ * S1-02 (P3): what entering presentation mode closes, in one `set`: the patch `openSheet(null)` applies (kitchen / storage
+ * drafts and pickers, the wall pick, the replace / add targets) but never its return to the guest list, plus the surface pick,
+ * both delete confirmations, the placement notice and the hover. The selection is kept.
+ */
+function presentationClosePatch(s: EditorState): Partial<EditorState> {
+  return {
+    ...sheetPatch(s, null),
+    storageDraft: null,
+    storageSelection: null,
+    storageTool: null,
+    kitchenDraft: null,
+    kitchenModule: null,
+    kitchenPicker: null,
+    kitchenModulePicker: false,
+    kitchenModuleReplaceId: null,
+    kitchenModuleTab: null,
+    kitchenInsert: null,
+    catalogBranch: null,
+    wallPick: false,
+    hoveredWall: null,
+    replaceTarget: null,
+    guestListReturn: null,
+    addOnTopHostId: null,
+    guestMarkId: null,
+    activeOpeningId: null,
+    activeStructureId: null,
+    surfacePick: null,
+    pendingPick: null,
+    deleteTarget: null,
+    openingDeleteTarget: null,
+    placementNotice: null,
+    placementNoticeParams: null,
+    hoveredItemId: null,
+    hoveredShell: null,
+    hoveredCapturedId: null,
+    hoveredHandle: null,
+  };
 }
 
 /**
@@ -3938,6 +4220,8 @@ const state: EditorState = {
     newId,
     undoDepth: UNDO_DEPTH,
   }),
+  // CV3-09h: the storage tool's own state (preset, draft); its scene writes are the kitchen channel's.
+  ...createStorageSlice(set, get),
   readOnly: false,
   publicCost: null,
   surfacePick: null,
@@ -4062,6 +4346,25 @@ const state: EditorState = {
       if (pick.preview || pick.reason !== 'editor.surface.tapHost' || pick.hint !== null) set({ surfacePick: { ...pick, preview: null, reason: 'editor.surface.tapHost', hint: null } });
       return;
     }
+    // CV3-09s §3.7: a shelf cell under the pointer (its front, or the host's front near it): the tapped point pulled inside the cell.
+    if (hit.shelf) {
+      const index = surfaceSpotIndex(pick.spots, hit.host.id, hit.shelf);
+      const spot = pick.spots[index];
+      const guest = spotGuest(pick.guest, {
+        hostId: hit.host.id,
+        position: hit.position,
+        rotationY: spot?.rotationY ?? placedItemRotationY(hit.host, room.floorPolygon),
+        shelf: hit.shelf,
+        productId: spot?.productId,
+        assetVersion: spot?.assetVersion,
+      });
+      const result = supportGuestDetailed(room, scene.items, products, guest, true);
+      const preview = result.ok ? result.item : guest;
+      const reason = result.ok ? null : (result.reason ?? 'editor.surface.shelf-footprint');
+      if (pick.preview && sameSurfacePlacement(pick.preview, preview) && pick.reason === reason && pick.hint === null) return;
+      set({ surfacePick: { ...pick, index: index < 0 ? pick.index : index, preview, reason, hint: null } });
+      return;
+    }
     // 66-D: the member of the guest's size family that fits the host under the pointer (the tapped point is kept).
     let base = pick.guest;
     const hitDims = itemDims(hit.host, dims);
@@ -4094,7 +4397,7 @@ const state: EditorState = {
       const preview = { ...guest, position: { ...guest.position, y: placement.supported ? placement.baseY : guest.position.y } };
       const reason = placement.supported ? null : (recessNoticeKey(placement.reason) ?? 'editor.recess.reasons.support');
       if (pick.preview && sameSurfacePlacement(pick.preview, preview) && pick.reason === reason && pick.hint === null) return;
-      set({ surfacePick: { ...pick, index: pick.spots.findIndex((spot) => spot.hostId === hit.host.id), preview, reason, hint: null } });
+      set({ surfacePick: { ...pick, index: surfaceSpotIndex(pick.spots, hit.host.id), preview, reason, hint: null } });
       return;
     }
     // A tap near the edge of a top (or on the body, which previews at the spot) is pulled inside the support range, so
@@ -4104,8 +4407,36 @@ const state: EditorState = {
     const result = itemSurfaceSupport(hit.host, hostDims, inside, guestDims, room.floorPolygon);
     const preview = { ...inside, position: { ...inside.position, y: result.supported ? layeredGuestBase(result, inside, guestDims, scene.items, hit.host.id, dims, room.floorPolygon) : inside.position.y } };
     const reason = result.supported ? null : 'editor.surface.' + result.reason;
-    if (pick.preview && sameSurfacePlacement(pick.preview, preview) && pick.reason === reason && pick.hint === null) return;
-    set({ surfacePick: { ...pick, index: pick.spots.findIndex((spot) => spot.hostId === hit.host.id), preview, reason, hint: null } });
+    // CV3-09s §3.7: a tap on the front of a host whose fitting shelves are behind closed doors goes to its top and says so.
+    const hint = hit.body && pick.closedHosts?.has(hit.host.id) ? 'editor.surface.openDoors' : null;
+    if (pick.preview && sameSurfacePlacement(pick.preview, preview) && pick.reason === reason && pick.hint === hint) return;
+    set({ surfacePick: { ...pick, index: surfaceSpotIndex(pick.spots, hit.host.id), preview, reason, hint } });
+  },
+  refreshSurfacePick: () => {
+    const { surfacePick: pick, room, scene, products } = get();
+    if (!pick || !room || !scene) return;
+    const current = pick.spots[pick.index];
+    const closedHosts = new Set<string>();
+    const fresh = candidates(room, scene, products, pick.guest, false, true, closedHosts);
+    // Same spots in the pick's order first (its camera-distance sort), new ones after; a pick never loses its last spot.
+    const key = (spot: SurfaceCandidate) => `${spot.hostId}|${spot.shelf ? shelfCellKey(spot.shelf) : ''}`;
+    const order = new Map(pick.spots.map((spot, i) => [key(spot), i] as const));
+    const spots = fresh.map((spot, i) => ({ spot, rank: order.get(key(spot)) ?? pick.spots.length + i })).sort((a, b) => a.rank - b.rank).map((e) => e.spot);
+    if (!spots.length) return;
+    const kept = current ? spots.findIndex((spot) => key(spot) === key(current)) : -1;
+    const index = kept >= 0 ? kept : 0;
+    set({
+      surfacePick: {
+        ...pick,
+        spots,
+        hostIds: new Set(spots.map((spot) => spot.hostId)),
+        index,
+        preview: kept >= 0 ? pick.preview : spotGuest(pick.guest, spots[0]!),
+        reason: kept >= 0 ? pick.reason : null,
+        hint: kept >= 0 ? pick.hint : null,
+        closedHosts: closedHosts.size ? closedHosts : undefined,
+      },
+    });
   },
   placeSurface: () => {
     const pick = get().surfacePick;
@@ -4173,13 +4504,16 @@ const state: EditorState = {
         hit = { ...under, position: { ...under.position, x: under.position.x + grabOffset.x, z: under.position.z + grabOffset.z } };
     }
     if (!hit) return;
-    const proposed = { ...guest, parentItemId: hit.host.id, position: hit.position };
+    // CV3-09s §3.7: the level under the pointer (a shelf cell's front, else the top) is the guest's level; inside a cell the move is
+    // clamped to it, and the pointer over another cell's front moves it there.
+    const { shelf: _level, ...unshelved } = guest;
+    const proposed: PlacedItem = { ...unshelved, parentItemId: hit.host.id, position: hit.position, ...(hit.shelf ? { shelf: hit.shelf } : {}) };
     const supported = supportGuest(
       room,
       scene.items,
       products,
       proposed,
-      hit.host.id === guest.parentItemId,
+      hit.host.id === guest.parentItemId || !!hit.shelf,
     );
     if (!supported || sameSurfacePlacement(guest, supported)) return;
     // P3 review S4: a matcher guest dragged onto another host keeps MATCH only on a MATCH host whose carrier lists its product (as the server judges it).
@@ -4239,6 +4573,10 @@ const state: EditorState = {
   designOpeningsEnabled: false,
   designWallOpeningsEnabled: false,
   wallThicknessEnabled: false,
+  customStorageEnabled: false,
+  wallTreatmentsEnabled: false,
+  savedCamerasEnabled: false,
+  cameraRestore: null,
   ceilingExposure: null,
   layerTarget: null,
   modularCatalog: null,
@@ -4296,6 +4634,8 @@ const state: EditorState = {
   zoomAtLimit: { in: false, out: false },
   planZoom: 1,
   measurements: readMeasurementsPref(),
+  presenting: false,
+  presentationOptions: { outline: true, sizeLabel: true },
   aiPhase: 'idle',
   aiPreview: null,
   aiPreviewValidation: null,
@@ -4306,6 +4646,7 @@ const state: EditorState = {
             aiPhase,
             aiPreview: null,
             aiPreviewValidation: null,
+            presenting: false,
             // Nothing the proposal was computed from may change, and nothing may keep a toolbar or a draft on screen.
             selectedId: null,
             selectedCapturedId: null,
@@ -4318,7 +4659,7 @@ const state: EditorState = {
           }
         : aiPhase === 'idle'
           ? { aiPhase, aiPreview: null, aiPreviewValidation: null, selectedId: null }
-          : { aiPhase },
+          : { aiPhase, presenting: false },
     ),
   setAiPreview: (aiPreview, aiPreviewValidation) => set({ aiPreview, aiPreviewValidation }),
   applyAiProposal: (proposal, selection, context) => {
@@ -4364,7 +4705,6 @@ const state: EditorState = {
       .map((item) => item.id);
     return { ok: true, value: { itemIds, finishCount: countFinishChanges(scene, merged) } };
   },
-  lightQuality: readLightQualityPref(),
   draftOpeningId: null,
   structureDrafts: null,
   activeOpeningId: null,
@@ -4392,6 +4732,9 @@ const state: EditorState = {
     designOpeningsEnabled = false,
     designWallOpeningsEnabled = false,
     wallThicknessEnabled = false,
+    customStorageEnabled = false,
+    wallTreatmentsEnabled = false,
+    savedCamerasEnabled = false,
     ceilingExposure = null,
     modularCatalog = null,
     modularVisibleProductIds,
@@ -4418,6 +4761,8 @@ const state: EditorState = {
       deleteTarget: null,
       readOnly,
       publicCost: readOnly ? publicCost ?? null : null,
+      // S1-02: a load (and so a design switch) leaves presentation mode.
+      presenting: false,
       ...(readOnly ? { sheet: null, cameraMode: 'ORBIT' as const, ...planZoomState(1) } : {}),
       // Task 68 (G4): a sheet of the previous design does not stay open on another one (first load and a reload of the same design unchanged).
       ...(get().designId !== null && get().designId !== designId ? { sheet: null } : {}),
@@ -4438,6 +4783,10 @@ const state: EditorState = {
       designOpeningsEnabled,
       designWallOpeningsEnabled,
       wallThicknessEnabled,
+      customStorageEnabled,
+      wallTreatmentsEnabled,
+      savedCamerasEnabled,
+      cameraRestore: null,
       ceilingExposure,
       modularCatalog,
       modularVisibleProductIds,
@@ -4485,6 +4834,10 @@ const state: EditorState = {
       kitchenInsert: null,
       // The palette is merged into `templates`, which this load replaces: it is read again on the next Mutfak entry.
       kitchenCatalog: { status: 'idle', lineId: get().kitchenCatalog.lineId },
+      storageCatalog: { status: 'idle', lineId: get().storageCatalog.lineId, seedKeys: get().storageCatalog.seedKeys },
+      storageDraft: null,
+      storageSelection: null,
+      storageTool: null,
       dirty: false,
       past: [],
       future: [],
@@ -4709,11 +5062,12 @@ const state: EditorState = {
   setOrbiting: (orbiting) => set(orbiting ? { orbiting, hoveredShell: null } : { orbiting }),
   // FR-DSN-17: selection and scene untouched. Entering the plan starts at its default zoom.
   // S9: the shell selection belongs to the 3D views; the plan and the tour drop it (items stay selected).
+  // S1-01: a view the user picks wins over a saved camera the rig has not flown to yet.
   setCameraMode: (mode) =>
     set(
       mode === 'FLOOR_PLAN'
-        ? { cameraMode: mode, surfacePick: null, ...planZoomState(1), selectedShell: null, hoveredShell: null }
-        : { cameraMode: mode, surfacePick: null },
+        ? { cameraMode: mode, surfacePick: null, ...planZoomState(1), selectedShell: null, hoveredShell: null, cameraRestore: null, presenting: false }
+        : { cameraMode: mode, surfacePick: null, cameraRestore: null },
     ),
   setElevationWall: (wall) => set({ elevationWall: wall }),
   // FR-DSN-17: entering / leaving the tour never touches the scene or the selection.
@@ -4724,6 +5078,7 @@ const state: EditorState = {
         : {
             walkthroughReturn: s.cameraMode,
             cameraMode: 'WALKTHROUGH',
+            presenting: false,
             surfacePick: null,
             selectedShell: null,
             hoveredShell: null,
@@ -4758,7 +5113,7 @@ const state: EditorState = {
       return {
         placementNotice: null,
         // CV3-05a2 review m11: the Mutfak draft lives while its sheet is the open one (a walkthrough keeps it).
-        ...(sheet !== 'kitchen' ? { kitchenDraft: null, kitchenModule: null, kitchenPicker: null, kitchenModulePicker: false, kitchenModuleReplaceId: null, kitchenModuleTab: null, kitchenInsert: null } : {}),
+        ...(sheet !== 'kitchen' ? { storageDraft: null, storageSelection: null, storageTool: null, kitchenDraft: null, kitchenModule: null, kitchenPicker: null, kitchenModulePicker: false, kitchenModuleReplaceId: null, kitchenModuleTab: null, kitchenInsert: null } : {}),
         ...sheetPatch(s, s.readOnly && sheet !== 'cost' ? null : sheet, sheet === 'catalog'),
         ...(sheet !== null ? { surfacePick: null } : {}),
         catalogBranch: null,
@@ -5030,10 +5385,23 @@ const state: EditorState = {
     writeMeasurementsPref(next);
     set({ measurements: next });
   },
-  setLightQuality: (quality) => {
-    writeLightQualityPref(quality);
-    set({ lightQuality: quality });
+  enterPresentation: () => {
+    const s = get();
+    if (s.presenting) return true;
+    if (presentationBlockReason(s, useRenderUi.getState().open) !== null) return false;
+    // P3: every sheet, panel, picker and pending pick closes (the close patch of `openSheet(null)`, without its return to the
+    // guest list); the selection stays. Nothing here touches the scene, `dirty` or the undo history.
+    set((state) => ({
+      presenting: true,
+      ...presentationClosePatch(state),
+    }));
+    return true;
   },
+  exitPresentation: () =>
+    // A notice raised meanwhile never ran its timer (its component is not mounted): it does not come back on exit.
+    set((s) => (s.presenting ? { presenting: false, placementNotice: null, placementNoticeParams: null } : s)),
+  setPresentationOption: (key, value) =>
+    set((s) => (s.presentationOptions[key] === value ? s : { presentationOptions: { ...s.presentationOptions, [key]: value } })),
   setZoomAtLimit: (limit) =>
     set((s) =>
       s.zoomAtLimit.in === limit.in && s.zoomAtLimit.out === limit.out ? s : { zoomAtLimit: limit },
@@ -5110,8 +5478,10 @@ const state: EditorState = {
     const { dragging, dragPointerId, dragStartScene, scene, room, products } = get();
     if (!dragging || dragPointerId === null || !dragStartScene) return;
     const changed = scene !== dragStartScene;
+    // S1-01 D2: a camera saved while the drag ran stays.
+    const restored = withCurrentCameras(dragStartScene, scene);
     set({
-      scene: dragStartScene,
+      scene: restored,
       dragging: false,
       ceilingDragProbe: null,
       placementHint: null,
@@ -5119,7 +5489,7 @@ const state: EditorState = {
       dragStartScene: null,
       ...(changed ? { dirty: true, lastChangeAt: Date.now() } : {}),
       validation: room
-        ? validateEditorScene(room, dragStartScene, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline)
+        ? validateEditorScene(room, restored, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline)
         : get().validation,
     });
   },
@@ -6592,11 +6962,6 @@ const state: EditorState = {
       const { exterior: _exterior, ...lighting } = scene.lighting;
       return { ...scene, lighting };
     }),
-  setFixture: (itemId) =>
-    get().commit((s) => ({
-      ...s,
-      lighting: { ...s.lighting, fixtureItemId: itemId },
-    })),
   setFixtureLight: (itemId, patch, options) => {
     const isFixture = () => {
       const state = get();
@@ -6636,6 +7001,27 @@ const state: EditorState = {
       const state = get();
       const item = scene.items.find((candidate) => candidate.id === itemId);
       const product = item ? effectiveProduct(item, state.products[item.productId]) : undefined;
+      // S7-02 (Işık-2): profileId validated against the product's allowed profiles; writing clears stale beam/optic/angle.
+      if (patch.profileId === null) {
+        delete next.profileId;
+        delete next.beam;
+        delete next.optic;
+        delete next.angle;
+      } else if (patch.profileId !== undefined && product) {
+        const lightType = resolveLightProfileType({
+          fixtureType: product.fixtureType,
+          categorySlug: product.categorySlug,
+          recessShape: product.asset?.recessShape,
+          productId: product.id,
+          explicitLightType: product.lightSpec?.lightType,
+        });
+        if (allowedLightProfileIds(lightType).includes(patch.profileId)) {
+          next.profileId = patch.profileId;
+          delete next.beam;
+          delete next.optic;
+          delete next.angle;
+        }
+      }
       // CV2-04g: a recessed ceiling guest takes its depth from the product; the per-item value is ignored (and not stored).
       const productGuest = item && isCeilingRecessGuest(itemDims(item, dimsOf(state.products)));
       if (!productGuest && patch.recess !== undefined && item && product && Number.isFinite(patch.recess)) {
@@ -6651,14 +7037,16 @@ const state: EditorState = {
           current.angle === next.angle &&
           current.beam === next.beam &&
           current.optic === next.optic &&
-          current.recess === next.recess
+          current.recess === next.recess &&
+          current.profileId === next.profileId
         : next.on &&
           next.intensity === 1 &&
           next.colorTemp === undefined &&
           next.angle === undefined &&
           next.beam === undefined &&
           next.optic === undefined &&
-          next.recess === undefined;
+          next.recess === undefined &&
+          next.profileId === undefined;
       if (unchanged) return scene;
       const lighting = {
         ...scene.lighting,
@@ -6788,6 +7176,12 @@ const state: EditorState = {
         },
       };
     }),
+  setBuiltInLedOn: (on) =>
+    get().commit((s) => {
+      if ((s.lighting.builtInLedOn ?? true) === on) return s;
+      const { builtInLedOn: _flag, ...lighting } = s.lighting;
+      return { ...s, lighting: on ? lighting : { ...lighting, builtInLedOn: false } };
+    }),
   setCapturedLightsOn: (on) =>
     get().commit((s) => {
       if ((s.lighting.capturedLightsOn ?? true) === on) return s;
@@ -6829,8 +7223,10 @@ const state: EditorState = {
     // m6: a pending chain of stepper presses is one step of its own; it is committed first (mn2: a failure stops here).
     if (!get().flushRunSteps().ok) return;
     const { past, scene, room, products } = get();
-    const prev = past[past.length - 1];
-    if (!prev || !scene || !room) return;
+    const snapshot = past[past.length - 1];
+    if (!snapshot || !scene || !room) return;
+    // S1-01 D2: saved cameras are not part of the history; undoing a sofa move keeps the camera saved after it.
+    const prev = withCurrentCameras(snapshot, scene);
     set({
       scene: prev,
       capturedNotice: null,
@@ -6848,8 +7244,9 @@ const state: EditorState = {
     if (get().runDrag) return;
     if (!get().flushRunSteps().ok) return;
     const { future, scene, room, products } = get();
-    const next = future[0];
-    if (!next || !scene || !room) return;
+    const snapshot = future[0];
+    if (!snapshot || !scene || !room) return;
+    const next = withCurrentCameras(snapshot, scene); // S1-01 D2
     set({
       scene: next,
       capturedNotice: null,
@@ -7180,6 +7577,74 @@ const state: EditorState = {
   closeModularSheet: () =>
     set((s) => ({ modularSheet: null, ...(s.cameraMode === 'FLOOR_PLAN' || s.cameraMode === 'WALKTHROUGH' ? { pendingCameraPose: null } : {}) })),
   setPendingCameraPose: (pendingCameraPose) => set({ pendingCameraPose }),
+
+  // ───────────── S1-01: saved cameras (outside undo, spec D2) ─────────────
+  saveCamera: (name) => {
+    const s = get();
+    if (!s.scene) return { ok: false, reason: 'editor.cameras.missing' };
+    if (!s.savedCamerasEnabled) return { ok: false, reason: 'editor.cameras.disabled' };
+    if (!isSavedCameraMode(s.cameraMode)) return { ok: false, reason: 'editor.cameras.unavailableView' };
+    if (s.inspect) return { ok: false, reason: 'editor.cameras.unavailableInspect' };
+    const cameras = s.scene.cameras ?? [];
+    const nameError = cameraNameError(cameras, name, null);
+    if (nameError) return { ok: false, reason: nameError };
+    if (cameras.length >= SAVED_CAMERAS_MAX) return { ok: false, reason: 'editor.cameras.limit', params: { max: SAVED_CAMERAS_MAX } };
+    const live = readSavedCameraSource();
+    // No rig, or the camera is still moving (a flight, a mode transition): the pose would not be the one on screen.
+    if (!live || live.mode !== s.cameraMode) return { ok: false, reason: 'editor.cameras.busy' };
+    const parsed = SavedCameraSchema.safeParse({
+      id: newId(),
+      name: name.trim(),
+      mode: live.mode,
+      position: live.position,
+      target: live.target,
+      fov: live.fov,
+      ...(live.mode === 'ELEVATION' && live.elevationWall !== undefined ? { elevationWall: live.elevationWall } : {}),
+      ...(live.aspect !== undefined && live.aspect > 0 && live.aspect <= 10 ? { aspect: live.aspect } : {}),
+    });
+    if (!parsed.success) return { ok: false, reason: 'editor.cameras.invalid' };
+    writeCameras(set, s.scene, [...cameras, parsed.data]);
+    return { ok: true, value: parsed.data.id };
+  },
+  renameCamera: (id, name) => {
+    const s = get();
+    const cameras = s.scene?.cameras ?? [];
+    const camera = cameras.find((c) => c.id === id);
+    if (!s.scene || !camera) return { ok: false, reason: 'editor.cameras.missing' };
+    if (!s.savedCamerasEnabled) return { ok: false, reason: 'editor.cameras.disabled' };
+    const nameError = cameraNameError(cameras, name, id);
+    if (nameError) return { ok: false, reason: nameError };
+    const trimmed = name.trim();
+    if (trimmed !== camera.name) writeCameras(set, s.scene, cameras.map((c) => (c.id === id ? { ...c, name: trimmed } : c)));
+    return { ok: true, value: undefined };
+  },
+  deleteCamera: (id) => {
+    const s = get();
+    const cameras = s.scene?.cameras ?? [];
+    if (!s.scene || !cameras.some((c) => c.id === id)) return { ok: false, reason: 'editor.cameras.missing' };
+    writeCameras(set, s.scene, cameras.filter((c) => c.id !== id));
+    return { ok: true, value: undefined };
+  },
+  restoreCamera: (id, options) => {
+    const s = get();
+    const camera = s.scene?.cameras?.find((c) => c.id === id);
+    if (!camera || !s.room) return { ok: false, reason: 'editor.cameras.missing' };
+    const wall = camera.mode === 'ELEVATION' ? (camera.elevationWall ?? 0) : null;
+    if (wall !== null && wall >= s.room.floorPolygon.length) return { ok: false, reason: 'editor.cameras.wallMissing' };
+    const pose: PendingCameraPose = { position: [...camera.position], target: [...camera.target], fov: camera.fov };
+    // One write: inspect ends (its return pose is dropped, a later mode switch must not fly there), the view (and wall) switch, and
+    // the request the rig flies. Not `exitInspect`: that one is guarded and does nothing during an AI phase.
+    set({
+      ...(s.inspect ? { inspect: null } : {}),
+      cameraMode: camera.mode,
+      surfacePick: null,
+      ...(wall !== null ? { elevationWall: wall } : {}),
+      pendingCameraPose: null,
+      cameraRestore: { pose, mode: camera.mode, elevationWall: wall, ...(options?.instant ? { instant: true as const } : {}), nonce: ++cameraRestoreNonce },
+    });
+    return { ok: true, value: undefined };
+  },
+  clearCameraRestore: (nonce) => set((s) => (s.cameraRestore?.nonce === nonce ? { cameraRestore: null } : s)),
 
   // ───────────── INS-00: product inspect mode ─────────────
   enterInspect: (itemId) => {

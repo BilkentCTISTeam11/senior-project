@@ -32,7 +32,9 @@ export async function sendDesignInquiries(vendors: string[], body: string, desig
     try { const detail = await open({ vendorId, body, designId }); result = { vendorId, threadId: detail.thread.id }; }
     catch (error) {
       // F15: the vendor switched inquiries off after the screen loaded; skip it and carry on with the others.
-      if (error instanceof ApiError && error.code === 'INQUIRY_DISABLED') { results = [...results.filter((r) => r.vendorId !== vendorId), { vendorId, skipped: true, permanent: true }]; progress(results); continue; }
+      // S5: a display-only catalogue vendor (VENDOR_DISPLAY_ONLY), or a design whose lines for this vendor hold a display product
+      // (PRODUCT_DISPLAY_ONLY), is skipped the same way.
+      if (error instanceof ApiError && ['INQUIRY_DISABLED', 'VENDOR_DISPLAY_ONLY', 'PRODUCT_DISPLAY_ONLY'].includes(error.code ?? '')) { results = [...results.filter((r) => r.vendorId !== vendorId), { vendorId, skipped: true, permanent: true }]; progress(results); continue; }
       const permanent = error instanceof ApiError && (error.code === 'NOT_FOUND' || [400, 403, 404].includes(error.statusCode));
       result = { vendorId, failed: true, ...(permanent ? { permanent: true } : {}) };
     }

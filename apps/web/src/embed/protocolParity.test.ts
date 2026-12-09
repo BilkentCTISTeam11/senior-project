@@ -25,6 +25,19 @@ const buildingOpen = { type: 'buildingUnit/open', homeId: '3f6c1c52-8a41-4d38-9b
 const camera = { type: 'homeStair/camera', azimuth: -2.356 };
 const drag = { type: 'homeStair/drag', phase: 'move', point: [1.25, -3] };
 
+// M4: step-up request (page -> host) and its answer (host -> page): valid, malformed and the wrong direction.
+const stepUp = { type: 'auth/stepUp', requestId: 's1', method: 'totp' };
+const stepUpResult = { type: 'auth/stepUpResult', requestId: 's1', ok: true };
+const stepUpSamples: unknown[] = [
+  stepUp, JSON.stringify(stepUp), { ...stepUp, method: 'password' }, { ...stepUp, method: 'recovery' }, { ...stepUp, method: undefined }, { ...stepUp, requestId: '' },
+  { ...stepUp, requestId: 'r'.repeat(128) }, { ...stepUp, requestId: 'r'.repeat(129) }, { ...stepUp, code: '123456' }, { ...stepUp, pad: 'x'.repeat(33 * 1024) },
+  stepUpResult, { type: 'auth/stepup', requestId: 's1', method: 'totp' },
+];
+const stepUpResultSamples: unknown[] = [
+  stepUpResult, JSON.stringify(stepUpResult), { ...stepUpResult, ok: false }, { ...stepUpResult, ok: 'true' }, { ...stepUpResult, ok: undefined },
+  { ...stepUpResult, requestId: '' }, { ...stepUpResult, requestId: 'r'.repeat(129) }, { ...stepUpResult, extra: 1 }, { ...stepUpResult, pad: 'x'.repeat(33 * 1024) },
+  stepUp,
+];
 const hostSamples: unknown[] = [
   view, JSON.stringify(view), { ...view, levelId: null, mode: 'upTo', focus: 'pair' }, { ...view, focus: 'upper' }, { ...view, levelId: 'x'.repeat(64) },
   { ...view, levelId: '' }, { ...view, levelId: 'x'.repeat(65) }, { ...view, levelId: 3 }, { ...view, levelId: undefined }, { ...view, mode: 'all' }, { ...view, focus: 'both' },
@@ -34,6 +47,7 @@ const hostSamples: unknown[] = [
   deselect, JSON.stringify(deselect), cleared, { ...deselect, extra: 1 }, { type: 'homeRoom/deselected' }, { type: 'home/deselect' }, { ...deselect, pad: 'x'.repeat(33 * 1024) },
   // R3-8: buildingUnit/open is page -> host only, so both copies reject it from the host
   buildingOpen, JSON.stringify(buildingOpen),
+  ...stepUpResultSamples,
 ];
 const buildingOpenSamples: unknown[] = [
   buildingOpen, JSON.stringify(buildingOpen), { ...buildingOpen, homeId: 'h_1-A' }, { ...buildingOpen, homeId: 'x'.repeat(64) }, { ...buildingOpen, homeId: 'x'.repeat(65) },
@@ -50,7 +64,9 @@ const webSamples: unknown[] = [...buildingOpenSamples, deselect, cleared, JSON.s
   // P3-prep B: size and free-string limits of the page → host messages
   { type: 'nav', path: '/rooms' }, { type: 'nav', path: `/${'a'.repeat(2047)}` }, { type: 'nav', path: `/${'a'.repeat(2048)}` }, { type: 'nav', path: '/x', state: { pad: 'x'.repeat(33 * 1024) } }, JSON.stringify({ type: 'nav', path: '/x', state: { pad: 'x'.repeat(33 * 1024) } }), 'x'.repeat(33 * 1024),
   { type: 'error', message: 'e'.repeat(2000) }, { type: 'error', message: 'e'.repeat(2001) }, { type: 'auth/refresh', requestId: 'r'.repeat(128) }, { type: 'auth/refresh', requestId: 'r'.repeat(129) },
-  { type: 'ready', pad: 'x'.repeat(33 * 1024) }, { type: 'ready' }];
+  { type: 'ready', pad: 'x'.repeat(33 * 1024) }, { type: 'ready' },
+  // M4: auth/stepUp is page -> host only
+  ...stepUpSamples];
 
 /** The `homeStair/<name>`, `homeRoom/<name>` and `buildingUnit/<name>` z.object blocks of a protocol source, comments and whitespace removed. */
 function stairBlocks(source: string): string[] {
@@ -88,6 +104,18 @@ describe('embed protocol: web and mobile copies', () => {
     expect(mobileBlocks).toEqual(webBlocks);
   });
 
+  it('declare identical auth/stepUp and auth/stepUpResult schema blocks (M4)', () => {
+    const blocks = (source: string) =>
+      [...source.matchAll(/z\.object\(\{ type: z\.literal\('auth\/stepUp(?:Result)?'\)[^\n]*\}\)/g)].map((m) => m[0]);
+    expect(blocks(webSource)).toHaveLength(2);
+    expect(blocks(mobileSource)).toEqual(blocks(webSource));
+    expect(web.parseWebToHost(stepUp)).toEqual(stepUp);
+    expect(web.parseHostToWeb(stepUpResult)).toEqual(stepUpResult);
+    expect(web.parseHostToWeb(stepUp)).toBeNull();
+    expect(web.parseWebToHost(stepUpResult)).toBeNull();
+    expect(web.parseWebToHost({ ...stepUp, method: 'recovery' })).toBeNull();
+  });
+
   it('use the same host message size limit', () => {
     const limit = (s: string) => /MAX_HOST_MESSAGE_CHARS = ([^;]+);/.exec(s)?.[1];
     expect(limit(mobileSource)).toBe(limit(webSource));
@@ -104,6 +132,7 @@ describe('embed protocol: web and mobile copies', () => {
   it('declare identical limits on the free string fields', () => {
     const limits = (s: string) => [/requestId: z\.string\(\)[^,}]*/, /path: z\.string\(\)[^,]*startsWith/, /message: z\.string\(\)\.max\(\d+\)/g].map((re) => [...s.matchAll(re.global ? re : new RegExp(re.source, 'g'))].map((m) => m[0]));
     expect(limits(mobileSource)).toEqual(limits(webSource));
-    expect(limits(webSource)[0]).toEqual(['requestId: z.string().min(1).max(128) ']);
+    // auth/refresh and auth/stepUp (page -> host), auth/stepUpResult (host -> page)
+    expect(limits(webSource)[0]!.map((field) => field.trim())).toEqual(Array(3).fill('requestId: z.string().min(1).max(128)'));
   });
 });

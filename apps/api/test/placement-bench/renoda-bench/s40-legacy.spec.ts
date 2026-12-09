@@ -274,7 +274,7 @@ describe('[scripted / constructed] card sealing covers the converted plan card (
     const consume = vi.fn(async (_u: string, _c: unknown, snapshot: unknown) => ({ id: 'receipt-1', proposalJson: snapshot }));
     const service = new AiProposeService(
       { owned: vi.fn(async () => design), roomDocument: vi.fn(async () => roomDocumentOf(S24.room)), evaluate: vi.fn(ok), assertProductRules: vi.fn(async () => undefined) } as never,
-      { aiProposalReceipt: vi.fn(async () => null), assertUser: vi.fn(async () => undefined), assertAiPropose: vi.fn(), forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, aiAllowanceRemaining: 2, aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 })), consumeAiProposal: consume } as never,
+      { aiProposalReceipt: vi.fn(async () => null), assertUser: vi.fn(async () => undefined), assertPlacements: vi.fn(async () => undefined), placementHeadroom: vi.fn(async () => ({ perRoom: null, total: null, others: 0 })), assertAiPropose: vi.fn(), forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, credits: { total: 2 }, aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 })), consumeAiProposal: consume } as never,
       { pinnedFor: vi.fn(async () => []) } as never, { acquire: vi.fn(async () => ({ subject: 'user:u1', renew: vi.fn(), release: vi.fn(async () => undefined) })) } as never,
       { operationUsage: vi.fn(async () => ({ rows: [], calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costMicroUsd: 0n, durationMs: 0 })) } as never,
       { assertDailyOperations: vi.fn(async () => undefined), assertUserMonthlyBudget: vi.fn(async () => undefined) } as never,

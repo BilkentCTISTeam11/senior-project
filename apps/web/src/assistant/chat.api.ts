@@ -17,6 +17,8 @@ export interface ProductCard {
   colours: string[];
   styleTags: string[];
   image: string | null;
+  /** S5: a display product (not for sale); absent on older payloads. */
+  displayOnly?: boolean;
 }
 export interface ChatMessage {
   id: string;
@@ -104,7 +106,11 @@ export interface ChatStatus {
   currentPlan: { id: string; code: string; name: string };
   enabled: boolean;
   tiers: string[];
+  /** S6: the modes the user may choose explicitly. */
+  modes?: string[];
+  /** S6: plan credits used this month. */
   creditsUsed: number;
+  /** S6: the whole credit pool left. */
   creditsLeft: number;
   dailyLeft: number;
 }
