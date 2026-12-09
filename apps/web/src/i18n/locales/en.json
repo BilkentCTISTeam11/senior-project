@@ -1,5 +1,7 @@
 {
   "commerce": {
+    "paymentReturnTitle": "Payment result",
+    "paymentReturnMessage": "The payment status updates after the provider’s result is verified.",
     "commissionRules": "Commission rules",
     "precedence": "The vendor and category rule takes priority, followed by the vendor rule, the category rule and the default ({{rate}}).",
     "newRule": "New rule",

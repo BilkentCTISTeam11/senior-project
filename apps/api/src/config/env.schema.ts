@@ -69,6 +69,13 @@ export const envSchema = z.object({
   PAYMENTS_ENABLED: z.enum(['true', 'false']).default('false'),
   /** Before live activation, complete company incorporation, the iyzico marketplace contract and review withdrawal, held funds and return shipping with legal counsel. */
   COMMERCE_ENABLED: z.enum(['on', 'off']).default('off'),
+  IYZICO_SANDBOX_ENABLED: z.enum(['on', 'off']).default('off'),
+  IYZICO_SANDBOX_CHECKOUT_READY: z.enum(['on', 'off']).default('off'),
+  IYZICO_SANDBOX_ACCOUNT_ID: optionalString,
+  IYZICO_SANDBOX_API_KEY: optionalString,
+  IYZICO_SANDBOX_SECRET_KEY: optionalString,
+  IYZICO_SANDBOX_CALLBACK_ORIGIN: optionalString,
+  IYZICO_SANDBOX_PAYLOAD_KEY: optionalString,
   /** SEO-01: false until launch → robots.txt disallows everything and the sitemap is empty. */
   SEO_INDEXING: bool.default(false),
   /**
@@ -401,6 +408,31 @@ export const envSchema = z.object({
   }
   if (env.NODE_ENV === 'production' && env.COMMERCE_ENABLED === 'on') {
     ctx.addIssue({ code: 'custom', path: ['COMMERCE_ENABLED'], message: 'must stay off in production during S8 sandbox development' });
+  }
+  if (env.NODE_ENV === 'production' && env.IYZICO_SANDBOX_ENABLED === 'on') {
+    ctx.addIssue({ code: 'custom', path: ['IYZICO_SANDBOX_ENABLED'], message: 'sandbox is unavailable in production' });
+  }
+  if (env.IYZICO_SANDBOX_CHECKOUT_READY === 'on') {
+    ctx.addIssue({ code: 'custom', path: ['IYZICO_SANDBOX_CHECKOUT_READY'], message: 'checkout is unavailable until settlement reconciliation is wired' });
+  }
+  if (env.IYZICO_SANDBOX_ENABLED === 'on') {
+    const required = [
+      'IYZICO_SANDBOX_ACCOUNT_ID', 'IYZICO_SANDBOX_API_KEY', 'IYZICO_SANDBOX_SECRET_KEY',
+      'IYZICO_SANDBOX_CALLBACK_ORIGIN', 'IYZICO_SANDBOX_PAYLOAD_KEY',
+    ] as const;
+    for (const name of required) {
+      if (!env[name]) ctx.addIssue({ code: 'custom', path: [name], message: 'required for enabled sandbox' });
+    }
+    if (env.STEP_UP !== 'enforce') {
+      ctx.addIssue({ code: 'custom', path: ['STEP_UP'], message: 'enforce is required for sandbox vendor enrollment' });
+    }
+    const web = URL.canParse(env.WEB_PUBLIC_URL) ? new URL(env.WEB_PUBLIC_URL) : null;
+    const host = web?.hostname.replace(/\.$/, '') ?? '';
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(host);
+    if (!web || (web.protocol !== 'https:' && !(web.protocol === 'http:' && local)) ||
+      web.username || web.password || host === 'renoda.app' || host.endsWith('.renoda.app')) {
+      ctx.addIssue({ code: 'custom', path: ['WEB_PUBLIC_URL'], message: 'sandbox requires a non-live web origin' });
+    }
   }
   if (env.NODE_ENV === 'production' && !env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY'], message: 'is required in production (>= 32 characters, kept for as long as consent evidence is kept)' });

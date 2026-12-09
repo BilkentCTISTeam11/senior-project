@@ -9120,6 +9120,30 @@
         ],
         "type": "object"
       },
+      "EnrollmentStatusResponse": {
+        "properties": {
+          "legalType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "enum": [
+              "NOT_STARTED",
+              "SUBMITTING",
+              "RECONCILING",
+              "ACTIVE"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "legalType"
+        ],
+        "type": "object"
+      },
       "EntitlementPlanResponse": {
         "properties": {
           "code": {
@@ -15713,6 +15737,34 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "PaymentStatusResponse": {
+        "properties": {
+          "hostedUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "enum": [
+              "NOT_STARTED",
+              "INITIALIZING",
+              "DISPATCHING",
+              "AWAITING_BUYER",
+              "RECONCILING",
+              "HELD",
+              "NO_CHARGE",
+              "COMPENSATED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "hostedUrl"
+        ],
         "type": "object"
       },
       "PhotoCreditResponse": {
@@ -33460,6 +33512,262 @@
         ]
       }
     },
+    "/api/v1/commerce/checkouts/{id}/payment": {
+      "get": {
+        "operationId": "CheckoutPaymentController_status_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentStatusResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      },
+      "post": {
+        "operationId": "CheckoutPaymentController_initialize_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "billingAddress": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "city": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "contactName": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "country": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "zipCode": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "address",
+                      "contactName",
+                      "city",
+                      "country"
+                    ],
+                    "type": "object"
+                  },
+                  "buyer": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "city": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "country": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "gsmNumber": {
+                        "pattern": "^\\+[1-9]\\d{7,14}$",
+                        "type": "string"
+                      },
+                      "identityNumber": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "registrationAddress": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "surname": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "zipCode": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "surname",
+                      "identityNumber",
+                      "gsmNumber",
+                      "registrationAddress",
+                      "city",
+                      "country"
+                    ],
+                    "type": "object"
+                  },
+                  "shippingAddress": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "city": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "contactName": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "country": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "zipCode": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "address",
+                      "contactName",
+                      "city",
+                      "country"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "buyer",
+                  "shippingAddress",
+                  "billingAddress"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentStatusResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/iyzico/callback": {
+      "post": {
+        "operationId": "HostedCheckoutReturnController_returned_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "token": {
+                    "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "token"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "Redirect to the fixed checkout return page."
+          }
+        },
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
     "/api/v1/commerce/orders": {
       "get": {
         "operationId": "CommerceController_orders_v1",
@@ -39963,6 +40271,267 @@
               }
             },
             "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/vendor/commerce/submerchant": {
+      "get": {
+        "operationId": "SubmerchantController_status_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollmentStatusResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      },
+      "put": {
+        "operationId": "SubmerchantController_enroll_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "contactName": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "contactSurname": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "email": {
+                        "format": "email",
+                        "maxLength": 254,
+                        "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+                        "type": "string"
+                      },
+                      "gsmNumber": {
+                        "pattern": "^\\+[1-9]\\d{7,14}$",
+                        "type": "string"
+                      },
+                      "iban": {
+                        "pattern": "^[A-Z]{2}\\d{2}[A-Z0-9]{10,30}$",
+                        "type": "string"
+                      },
+                      "identityNumber": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "PERSONAL"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "email",
+                      "gsmNumber",
+                      "address",
+                      "iban",
+                      "type",
+                      "contactName",
+                      "contactSurname",
+                      "identityNumber"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "email": {
+                        "format": "email",
+                        "maxLength": 254,
+                        "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+                        "type": "string"
+                      },
+                      "gsmNumber": {
+                        "pattern": "^\\+[1-9]\\d{7,14}$",
+                        "type": "string"
+                      },
+                      "iban": {
+                        "pattern": "^[A-Z]{2}\\d{2}[A-Z0-9]{10,30}$",
+                        "type": "string"
+                      },
+                      "identityNumber": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "legalCompanyTitle": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "taxNumber": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "taxOffice": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "PRIVATE_COMPANY"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "email",
+                      "gsmNumber",
+                      "address",
+                      "iban",
+                      "type",
+                      "taxOffice",
+                      "legalCompanyTitle"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "email": {
+                        "format": "email",
+                        "maxLength": 254,
+                        "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+                        "type": "string"
+                      },
+                      "gsmNumber": {
+                        "pattern": "^\\+[1-9]\\d{7,14}$",
+                        "type": "string"
+                      },
+                      "iban": {
+                        "pattern": "^[A-Z]{2}\\d{2}[A-Z0-9]{10,30}$",
+                        "type": "string"
+                      },
+                      "legalCompanyTitle": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "taxNumber": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "taxOffice": {
+                        "maxLength": 250,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "LIMITED_OR_JOINT_STOCK_COMPANY"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "email",
+                      "gsmNumber",
+                      "address",
+                      "iban",
+                      "type",
+                      "taxOffice",
+                      "legalCompanyTitle",
+                      "taxNumber"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollmentStatusResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [

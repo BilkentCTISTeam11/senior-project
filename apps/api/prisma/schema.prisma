@@ -3562,6 +3562,8 @@ model CommercePaymentAttempt {
   conversationId String                      @map("conversation_id")
   idempotencyKey String                       @map("idempotency_key")
   fingerprint    String
+  hostedPayload  String?                     @map("hosted_payload")
+  tokenDigest    String?                     @map("token_digest")
   state          CommercePaymentAttemptState @default(INITIALIZING)
   createdAt      DateTime                    @default(now()) @map("created_at")
   updatedAt      DateTime                    @updatedAt @map("updated_at")
@@ -3569,8 +3571,32 @@ model CommercePaymentAttempt {
   reservations   CommerceStockReservation[]
 
   @@unique([accountId, conversationId])
+  @@unique([accountId, tokenDigest])
   @@unique([checkoutId, idempotencyKey])
   @@map("commerce_payment_attempts")
+}
+
+enum CommerceSubmerchantState {
+  SUBMITTING
+  RECONCILING
+  ACTIVE
+}
+
+/// Sandbox provider reference. Legal and banking inputs are only sent to the provider.
+model CommerceSubmerchant {
+  vendorId       String                   @map("vendor_id")
+  accountId      String                   @map("account_id")
+  externalId     String                   @map("external_id")
+  conversationId String                   @map("conversation_id")
+  legalType      String                   @map("legal_type")
+  state          CommerceSubmerchantState @default(SUBMITTING)
+  providerKey    String?                  @map("provider_key")
+  createdAt      DateTime                 @default(now()) @map("created_at")
+  updatedAt      DateTime                 @updatedAt @map("updated_at")
+
+  @@id([vendorId, accountId])
+  @@unique([accountId, externalId])
+  @@map("commerce_submerchants")
 }
 
 model CommerceStockReservation {

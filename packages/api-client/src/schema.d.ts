@@ -3408,6 +3408,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/commerce/checkouts/{id}/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CheckoutPaymentController_status_v1"];
+        put?: never;
+        post: operations["CheckoutPaymentController_initialize_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/iyzico/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["HostedCheckoutReturnController_returned_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/commerce/orders": {
         parameters: {
             query?: never;
@@ -5357,6 +5389,22 @@ export interface paths {
         };
         get: operations["VendorCommerceOrdersController_detail_v1"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/submerchant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SubmerchantController_status_v1"];
+        put: operations["SubmerchantController_enroll_v1"];
         post?: never;
         delete?: never;
         options?: never;
@@ -9019,6 +9067,11 @@ export interface components {
         EnableDto: {
             note: string;
         };
+        EnrollmentStatusResponse: {
+            legalType: string | null;
+            /** @enum {string} */
+            state: "NOT_STARTED" | "SUBMITTING" | "RECONCILING" | "ACTIVE";
+        };
         EntitlementPlanResponse: {
             code: string;
             id: string;
@@ -10919,6 +10972,11 @@ export interface components {
              * @default true
              */
             usePhoto: boolean;
+        };
+        PaymentStatusResponse: {
+            hostedUrl: string | null;
+            /** @enum {string} */
+            state: "NOT_STARTED" | "INITIALIZING" | "DISPATCHING" | "AWAITING_BUYER" | "RECONCILING" | "HELD" | "NO_CHARGE" | "COMPENSATED";
         };
         PhotoCreditResponse: {
             author: string;
@@ -18886,6 +18944,103 @@ export interface operations {
             };
         };
     };
+    CheckoutPaymentController_status_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentStatusResponse"];
+                };
+            };
+        };
+    };
+    CheckoutPaymentController_initialize_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    billingAddress: {
+                        address: string;
+                        city: string;
+                        contactName: string;
+                        country: string;
+                        zipCode?: string;
+                    };
+                    buyer: {
+                        city: string;
+                        country: string;
+                        gsmNumber: string;
+                        identityNumber: string;
+                        name: string;
+                        registrationAddress: string;
+                        surname: string;
+                        zipCode?: string;
+                    };
+                    shippingAddress: {
+                        address: string;
+                        city: string;
+                        contactName: string;
+                        country: string;
+                        zipCode?: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentStatusResponse"];
+                };
+            };
+        };
+    };
+    HostedCheckoutReturnController_returned_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Redirect to the fixed checkout return page. */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     CommerceController_orders_v1: {
         parameters: {
             query?: {
@@ -22975,6 +23130,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VendorOrderDetailResponse"];
+                };
+            };
+        };
+    };
+    SubmerchantController_status_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentStatusResponse"];
+                };
+            };
+        };
+    };
+    SubmerchantController_enroll_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    address: string;
+                    contactName: string;
+                    contactSurname: string;
+                    /** Format: email */
+                    email: string;
+                    gsmNumber: string;
+                    iban: string;
+                    identityNumber: string;
+                    name: string;
+                    /** @enum {string} */
+                    type: "PERSONAL";
+                } | {
+                    address: string;
+                    /** Format: email */
+                    email: string;
+                    gsmNumber: string;
+                    iban: string;
+                    identityNumber?: string;
+                    legalCompanyTitle: string;
+                    name: string;
+                    taxNumber?: string;
+                    taxOffice: string;
+                    /** @enum {string} */
+                    type: "PRIVATE_COMPANY";
+                } | {
+                    address: string;
+                    /** Format: email */
+                    email: string;
+                    gsmNumber: string;
+                    iban: string;
+                    legalCompanyTitle: string;
+                    name: string;
+                    taxNumber: string;
+                    taxOffice: string;
+                    /** @enum {string} */
+                    type: "LIMITED_OR_JOINT_STOCK_COMPANY";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentStatusResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
         };

@@ -1,5 +1,7 @@
 {
   "commerce": {
+    "paymentReturnTitle": "Ödeme sonucu",
+    "paymentReturnMessage": "Ödeme durumu, sağlayıcının sonucu doğrulandıktan sonra güncellenir.",
     "commissionRules": "Komisyon kuralları",
     "precedence": "Önce satıcı ve kategoriye özel kural uygulanır. Ardından satıcı kuralı, kategori kuralı ve varsayılan oran ({{rate}}) gelir.",
     "newRule": "Yeni kural",

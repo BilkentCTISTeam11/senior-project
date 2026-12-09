@@ -7,6 +7,7 @@ import { ChangePasswordPage } from '../pages/auth/ChangePasswordPage';
 import { AccountDeletedPage, DeleteAccountPage } from '../pages/auth/DeleteAccountPage';
 import { BuildingPage } from '../pages/BuildingPage';
 import { BuildingsPage } from '../pages/BuildingsPage';
+import { CheckoutPaymentReturnPage } from '../pages/CheckoutPaymentReturnPage';
 import { CreditsPage } from '../pages/CreditsPage';
 import { DiscoverPage } from '../pages/DiscoverPage';
 import { FavoritesPage } from '../pages/FavoritesPage';
@@ -51,6 +52,7 @@ export function consumerRoutes(): RouteObject[] {
         { path: 'p/:slug', Component: ProductPage },
         { path: 'v/:slug', Component: VendorPage },
         { path: 'credits', Component: CreditsPage },
+        { path: 'checkout/payment', Component: CheckoutPaymentReturnPage },
         { path: 'map', Component: MapPage },
         {
           path: 'rooms',

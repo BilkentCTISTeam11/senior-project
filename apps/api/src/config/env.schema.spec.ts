@@ -29,6 +29,28 @@ describe('S8 commerce flag', () => {
   });
 });
 
+describe('S8 iyzico sandbox', () => {
+  const sandbox = {
+    ...BASE, IYZICO_SANDBOX_ENABLED: 'on', IYZICO_SANDBOX_ACCOUNT_ID: 'fixture-account',
+    IYZICO_SANDBOX_API_KEY: 'fixture-key', IYZICO_SANDBOX_SECRET_KEY: 'fixture-secret',
+    IYZICO_SANDBOX_CALLBACK_ORIGIN: 'https://s8.example.test', IYZICO_SANDBOX_PAYLOAD_KEY: Buffer.alloc(32).toString('base64url'),
+  };
+
+  it('requires fresh authentication and a separate web host for sandbox enrollment', () => {
+    expect(envSchema.safeParse(sandbox).error?.issues).toContainEqual(expect.objectContaining({ path: ['STEP_UP'] }));
+    expect(envSchema.safeParse({ ...sandbox, STEP_UP: 'enforce' }).success).toBe(true);
+    for (const web of ['https://renoda.app', 'https://partner.renoda.app.', 'http://s8.example.test']) {
+      expect(envSchema.safeParse({ ...sandbox, STEP_UP: 'enforce', WEB_PUBLIC_URL: web }).error?.issues)
+        .toContainEqual(expect.objectContaining({ path: ['WEB_PUBLIC_URL'] }));
+    }
+  });
+
+  it('refuses checkout readiness while settlement reconciliation is pending', () => {
+    expect(envSchema.safeParse({ ...sandbox, STEP_UP: 'enforce', IYZICO_SANDBOX_CHECKOUT_READY: 'on' }).error?.issues)
+      .toContainEqual(expect.objectContaining({ path: ['IYZICO_SANDBOX_CHECKOUT_READY'] }));
+  });
+});
+
 describe('AI-29 flags survive env validation', () => {
   it('keeps AI_SEATING_GROUPS / AI_SEATING_GENERATOR so @nestjs/config copies them into process.env (a .env value reaches the readers)', () => {
     const env = validateEnv({ ...BASE, AI_SEATING_GROUPS: '1', AI_SEATING_GENERATOR: '0' });
