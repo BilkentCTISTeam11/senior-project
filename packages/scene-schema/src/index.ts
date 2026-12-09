@@ -1270,7 +1270,7 @@ export const WallOpeningSchema = z
  */
 const LightLineHostSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('FRAME'), zoneId: zoneId.optional() }).loose(),
-  z.object({ kind: z.literal('WALL'), wallId: z.string().min(1).max(64), ...zoneAlong, edge: z.enum(LIGHT_LINE_EDGES), offset: range(LIGHT_LINE_LIMITS.washerOffset).optional() }).loose(),
+  z.object({ kind: z.literal('WALL'), wallId: z.string().regex(WALL_ID_PATTERN), ...zoneAlong, edge: z.enum(LIGHT_LINE_EDGES), offset: range(LIGHT_LINE_LIMITS.washerOffset).optional() }).loose(),
   z.object({ kind: z.literal('CEILING'), a: Vec2Schema, b: Vec2Schema, plane: z.string().min(1).max(64).optional() }).loose(),
 ]);
 export const LightLineSchema = z

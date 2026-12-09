@@ -222,7 +222,7 @@ export function sceneUsesWallTreatments(scene: Partial<Pick<SceneDocument, 'desi
 
 /** CV3-11: a recess carries a lighting extra (`ledSides`, `ledShelves`, `backGlow`), the content of `light-lines-v1` that lives on a WALL_ZONE. */
 export const hasRecessLightExtra = (zone: Zone): boolean =>
-  isDesignZoneOfKind(zone, 'WALL_ZONE') && (zone.recesses ?? []).some((r) => r.ledSides !== undefined || r.ledShelves !== undefined || r.backGlow !== undefined);
+  isDesignZoneOfKind(zone, 'WALL_ZONE') && (zone.recesses ?? []).some((r) => r.ledSides === true || r.ledShelves === true || r.backGlow === true);
 
 /** CV3-11 (spec §5): the scene holds `light-lines-v1` content: a LIGHT_LINE or STAIR_LIGHT zone, or a recess with an extra (an older client strips them). */
 export function sceneUsesLightLines(scene: Partial<Pick<SceneDocument, 'designZones'>>): boolean {

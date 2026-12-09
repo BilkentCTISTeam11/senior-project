@@ -1102,6 +1102,8 @@ export function designLayerIssues(
     ['JOINERY', 'joinery', DESIGN_LIMITS.joinery],
     ['CEILING_OPENING', 'ceilingOpenings', DESIGN_LIMITS.ceilingOpenings],
     ['WALL_OPENING', 'wallOpenings', DESIGN_LIMITS.wallOpenings],
+    ['LIGHT_LINE', 'lightLines', DESIGN_LIMITS.lightLines],
+    ['STAIR_LIGHT', 'stairLights', DESIGN_LIMITS.stairLights],
   ] as const)
     limit('DESIGN_ZONES_OVER_CAP', count(zones, kind), cap, count(previous, kind), { list: key });
   limit('DESIGN_VERTEX_LIMIT', designZoneVertexTotal(zones), DESIGN_LIMITS.vertices, designZoneVertexTotal(previous), {});
@@ -1190,8 +1192,15 @@ export function changedWallTreatments(
  */
 export function changedLightLines(before: Partial<Pick<SceneDocument, 'designZones'>>, after: Partial<Pick<SceneDocument, 'designZones'>>): boolean {
   const was = new Map((before.designZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
-  return (after.designZones ?? []).some(
-    (z) => (isDesignZoneOfKind(z, 'LIGHT_LINE') || isDesignZoneOfKind(z, 'STAIR_LIGHT') || hasRecessLightExtra(z)) && was.get(z.id) !== JSON.stringify(z),
+  // A wall zone counts only through an extra that is switched on now and was not before (per recess id): removing one extra, or editing the
+  // rest of the zone, never needs the flag.
+  const extras = (z: DesignZone): Set<string> =>
+    new Set(isDesignZoneOfKind(z, 'WALL_ZONE') ? (z.recesses ?? []).flatMap((r) => (['ledSides', 'ledShelves', 'backGlow'] as const).filter((k) => r[k] === true).map((k) => `${r.id}:${k}`)) : []);
+  const wasExtras = new Map((before.designZones ?? []).map((z) => [z.id, extras(z)] as const));
+  return (after.designZones ?? []).some((z) =>
+    isDesignZoneOfKind(z, 'LIGHT_LINE') || isDesignZoneOfKind(z, 'STAIR_LIGHT')
+      ? was.get(z.id) !== JSON.stringify(z)
+      : [...extras(z)].some((k) => !wasExtras.get(z.id)?.has(k)),
   );
 }
 

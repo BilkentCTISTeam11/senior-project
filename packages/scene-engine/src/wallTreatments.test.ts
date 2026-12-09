@@ -218,6 +218,7 @@ describe('changedWallTreatments (flag change test)', () => {
 });
 
 describe('changedLightLines (CV3-11 flag change test)', () => {
+  const empty0 = sceneWith([]);
   const line = { id: 'll', kind: 'LIGHT_LINE', type: 'COVE', host: { kind: 'FRAME' } } as unknown as DesignZone;
   const stair = { id: 'sl', kind: 'STAIR_LIGHT', connectionId: 'c1', mode: 'NOSING', every: 1 } as unknown as DesignZone;
   const recess = { id: 'r1', from: 1, to: 1.6, bottom: 0.9, top: 1.8, depth: 0.12 };
@@ -234,6 +235,15 @@ describe('changedLightLines (CV3-11 flag change test)', () => {
     expect(changedLightLines(glowing, glowing)).toBe(false);
     expect(changedLightLines(glowing, sceneWith([lining({ panel: { style: 'FLAT' }, recesses: [recess] })]))).toBe(false);
     expect(changedLightLines(empty, sceneWith([lining({ recesses: [recess] })]))).toBe(false);
+  });
+  it('with extras on two flags, dropping one or editing the rest of the zone is not a change; a new extra is', () => {
+    const two = sceneWith([lining({ panel: { style: 'FLAT' }, recesses: [{ ...recess, ledSides: true, ledShelves: true }] })]);
+    const one = sceneWith([lining({ panel: { style: 'FLAT' }, recesses: [{ ...recess, ledSides: true }] })]);
+    const edited = sceneWith([lining({ panel: { style: 'FLAT' }, recesses: [{ ...recess, to: 1.8, ledSides: true, ledShelves: true }] })]);
+    expect(changedLightLines(two, one)).toBe(false);
+    expect(changedLightLines(two, edited)).toBe(false);
+    expect(changedLightLines(one, two)).toBe(true);
+    expect(changedLightLines(empty0, sceneWith([lining({ recesses: [{ ...recess, ledSides: false }] })]))).toBe(false);
   });
 });
 
