@@ -152,3 +152,4 @@ export * from './preferences';
 export * from './alternatives';
 
 export { itemOpeningGap, openingGeo, nearOpening, reachesSill, blocksDoor, openingGap, type OpeningGeo } from './graph/openingTarget';
+export { convexCorners, oppositeFeasible } from './graph/placementKinds';

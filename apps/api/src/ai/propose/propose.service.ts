@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { CanonicalDestinationSchema, designRulesMode, destinationInconsistency, effectiveRoom, itemDims, layoutUnreachableOpenings, wallsOf, withSnappedLayer, type CanonicalDestination, type LayoutContext, type SpatialDestination } from '@keyif/scene-engine';
+import { CanonicalDestinationSchema, convexCorners, designRulesMode, destinationInconsistency, effectiveRoom, itemDims, layoutUnreachableOpenings, wallsOf, withSnappedLayer, type CanonicalDestination, type LayoutContext, type SpatialDestination } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { EntitlementsService } from '../../entitlements/entitlements.service';
@@ -31,7 +31,7 @@ import type { PlanOutcome } from './plan-executor';
 import { newOperationId, PROPOSE_COST_CAP_MICRO_USD } from './stage-runner';
 import { AI_MAX_NEW_ITEMS } from './slots';
 import { seatingGroupsEnabled } from './seating-group';
-import { canonicalOfHint, canonicalOpeningIds, canonicalReferenceIds, targetedMoveEnabled, targetedMoveIds, turningConflict, type DestinationHint } from './targeted-move';
+import { canonicalOfHint, canonicalOpeningIds, canonicalReferenceIds, targetedMoveEnabled, targetedMoveIds, turningConflict, positionConflict, type DestinationHint } from './targeted-move';
 import { unfitFloorItemIds } from './fit-argument';
 import { StyleVocabularyService } from './style-vocabulary.service';
 import { textOfStoredContent, userRequestOfStored } from './user-turn';
@@ -129,7 +129,7 @@ export class AiProposeService {
       const parsed = dto.canonicalDestination.map((clause) => CanonicalDestinationSchema.safeParse(clause));
       if (parsed.some((p) => !p.success)) reject('CANONICAL_INVALID');
       canonicalDestination = parsed.flatMap((p) => (p.success ? [p.data] : []));
-      if (canonicalDestination.some((clause) => destinationInconsistency(clause) || (clause.kind === 'between' && clause.referenceId === clause.otherReferenceId)) || turningConflict(canonicalDestination)) reject('CANONICAL_INVALID');
+      if (canonicalDestination.some((clause) => destinationInconsistency(clause) || (clause.kind === 'between' && clause.referenceId === clause.otherReferenceId)) || turningConflict(canonicalDestination) || positionConflict(canonicalDestination)) reject('CANONICAL_INVALID');
     } else if (destinationHint) canonicalDestination = canonicalOfHint(destinationHint);
     const canonicalRefs = canonicalDestination?.length ? canonicalReferenceIds(canonicalDestination) : undefined;
     const legacyRefs = moveReferenceItemIds ?? (moveReferenceItemId ? [moveReferenceItemId] : []);
@@ -204,6 +204,11 @@ export class AiProposeService {
     }
     if (canonicalDestination?.some((clause) => clause.kind === 'against_wall' && clause.wallIndex >= wallsOf(room.floorPolygon).length)) {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'canonicalDestination names a wall the room does not have.', details: { rule: 'CANONICAL_INVALID' } });
+    }
+    // FIX-01 Part 9: a corner index must be a convex vertex of THIS room; `beside both` is for exactly two targets.
+    if (canonicalDestination?.some((clause) => clause.kind === 'corner' && clause.cornerIndex !== undefined && !convexCorners(room.floorPolygon).includes(clause.cornerIndex))
+      || (canonicalDestination?.some((clause) => clause.kind === 'beside' && clause.side === 'both') && new Set(moveItemIds ?? []).size !== 2)) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'canonicalDestination names a corner the room does not have, or beside both without exactly two items.', details: { rule: 'CANONICAL_INVALID' } });
     }
     // AI-29 targeted move: an id that is not an item of the scene being rearranged is a client error, never silently dropped.
     if (moveItemIds) {

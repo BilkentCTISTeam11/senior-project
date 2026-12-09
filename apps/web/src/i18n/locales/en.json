@@ -9938,6 +9938,12 @@
         "openingFarther": "It will be moved farther from the door or window you named",
         "openingMove": "It will be moved toward / away from the door or window you named",
         "againstWall": "Back flat against wall {{wall}}",
+        "inFrontOf": "It will be placed in front of the item you named",
+        "corner": "It will be placed in a corner of the room",
+        "opposite": "It will be placed opposite the item you named, facing it",
+        "besideBoth": "One will be placed on each side of the item you named",
+        "openingInFrontOf": "It will be placed in front of the window you named (only items below the sill; never in front of a door)",
+        "openingBesideBoth": "One will be placed on each side of the door or window you named",
         "againstWallAny": "Back flat against the nearest wall"
       },
       "intentRecovery": {

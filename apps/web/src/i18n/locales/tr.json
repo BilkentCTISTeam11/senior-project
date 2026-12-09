@@ -9931,6 +9931,12 @@
         "openingFarther": "Söylediğiniz kapıdan ya da pencereden uzaklaştırılacak",
         "openingMove": "Söylediğiniz kapıya ya da pencereye doğru / uzağa taşınacak",
         "againstWall": "Arkası {{wall}}. duvara yaslanacak",
+        "inFrontOf": "Belirttiğin eşyanın önüne yerleştirilecek",
+        "corner": "Odanın köşesine yerleştirilecek",
+        "opposite": "Belirttiğin eşyanın karşısına, ona bakacak şekilde yerleştirilecek",
+        "besideBoth": "Belirttiğin eşyanın iki yanına, birer tane yerleştirilecek",
+        "openingInFrontOf": "Söylediğiniz pencerenin önüne konacak (yalnızca pencere kasasının altında kalan eşyalar; kapının önüne konmaz)",
+        "openingBesideBoth": "Söylediğiniz kapı ya da pencerenin iki yanına, birer tane konacak",
         "againstWallAny": "Arkası en yakın duvara yaslanacak"
       },
       "intentRecovery": {

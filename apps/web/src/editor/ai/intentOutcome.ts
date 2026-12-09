@@ -77,8 +77,9 @@ export function clauseLabel(t: Translate, clause: { kind: string; side?: string;
   // FIX-01 Part 7: a door or window of the room is the reference (the card names no type: "the door or window you named").
   if (clause.openingId !== undefined) {
     switch (clause.kind) {
-      case 'beside': return t(clause.side === 'left' ? 'assistant.design.clause.openingBesideLeft' : clause.side === 'right' ? 'assistant.design.clause.openingBesideRight' : 'assistant.design.clause.openingNear');
+      case 'beside': return t(clause.side === 'both' ? 'assistant.design.clause.openingBesideBoth' : clause.side === 'left' ? 'assistant.design.clause.openingBesideLeft' : clause.side === 'right' ? 'assistant.design.clause.openingBesideRight' : 'assistant.design.clause.openingNear');
       case 'near': return t('assistant.design.clause.openingNear');
+      case 'in_front_of': return t('assistant.design.clause.openingInFrontOf');
       case 'closer': return t('assistant.design.clause.openingCloser');
       case 'farther': return t('assistant.design.clause.openingFarther');
       case 'displacement': return t('assistant.design.clause.openingMove');
@@ -86,9 +87,12 @@ export function clauseLabel(t: Translate, clause: { kind: string; side?: string;
     }
   }
   switch (clause.kind) {
+    case 'in_front_of': return t('assistant.design.clause.inFrontOf');
+    case 'corner': return t('assistant.design.clause.corner');
+    case 'opposite': return t('assistant.design.clause.opposite');
     case 'rotate': return clause.deg === undefined ? undefined : t('assistant.design.clause.rotate', { deg: Math.round(Math.abs(clause.deg)) });
     case 'facing': return t('assistant.design.clause.facing');
-    case 'beside': return t(clause.side === 'left' ? 'assistant.design.clause.besideLeft' : clause.side === 'right' ? 'assistant.design.clause.besideRight' : 'assistant.design.clause.beside');
+    case 'beside': return t(clause.side === 'both' ? 'assistant.design.clause.besideBoth' : clause.side === 'left' ? 'assistant.design.clause.besideLeft' : clause.side === 'right' ? 'assistant.design.clause.besideRight' : 'assistant.design.clause.beside');
     case 'against_wall': return clause.wallIndex === undefined ? t('assistant.design.clause.againstWallAny') : t('assistant.design.clause.againstWall', { wall: clause.wallIndex + 1 });
     default: return undefined;
   }

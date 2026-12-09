@@ -87,9 +87,9 @@ export function destinationClauseOf(hint: DestinationHint, aliasOf: (itemId: str
  */
 export const CANONICAL_DESTINATION_MAX = 2;
 export const PLAN_SLOT_KINDS = ['closer', 'farther', 'near', 'distance', 'displacement', 'between'] as const;
-export const DESTINATION_SLOT_KINDS = [...PLAN_SLOT_KINDS, 'facing', 'beside', 'against_wall', 'rotate'] as const;
+export const DESTINATION_SLOT_KINDS = [...PLAN_SLOT_KINDS, 'facing', 'beside', 'against_wall', 'rotate', 'in_front_of', 'corner', 'opposite'] as const;
 /** FIX-01 Part 6: the slot kinds only the targeted executor can realise (chat refuses them with DESTINATION_UNSUPPORTED while it is not `on`). */
-export const EXECUTOR_ONLY_SLOT_KINDS = ['facing', 'beside', 'against_wall', 'rotate'] as const;
+export const EXECUTOR_ONLY_SLOT_KINDS = ['facing', 'beside', 'against_wall', 'rotate', 'in_front_of', 'corner', 'opposite'] as const;
 export const SLOT_WALL_SELECTORS = ['nearest', 'behind'] as const;
 export const DESTINATION_SLOT_REFS = ['ref1', 'ref2'] as const;
 export type DestinationSlotRef = (typeof DESTINATION_SLOT_REFS)[number];
@@ -99,7 +99,7 @@ export interface DestinationSlotClause {
   distanceM?: number; direction?: DisplacementDirection; frame?: DisplacementFrame; amount?: ComparativeAmount;
   /**
    * ONE free member for the kinds that need a value (the provider caps optional parameters, so side / wall / deg share it; the server parses it
-   * strictly and refuses anything else): beside = `left` | `right` (only when the user said sol / sağ, else omit); against_wall = the editor's
+   * strictly and refuses anything else): beside = `left` | `right` (only when the user said sol / sağ, else omit) | `both` ("iki yanına": exactly two moved items, one per side); against_wall = the editor's
    * 1-based wall number, `nearest` or `behind` (omit = nearest); rotate = the signed degrees as a number text ("90", "-45"), 1 <= |deg| < 360.
    */
   arg?: string;
@@ -117,13 +117,15 @@ const dropDerivedMembers = (value: unknown): unknown => {
     && clause.frame === frameOfDirection(clause.direction as DisplacementDirection)) delete clause.frame;
   return clause;
 };
-export const DestinationSlotClauseSchema = z.preprocess(dropDerivedMembers, z.object({
-  kind: z.enum(DESTINATION_SLOT_KINDS),
+/** The slot clause schema for a kind list: the full list (parsing) or, with the targeted executor not `on`, the plan kinds only (what the tool advertises). */
+export const makeDestinationSlotClauseSchema = (kinds: readonly [string, ...string[]]) => z.preprocess(dropDerivedMembers, z.object({
+  kind: z.enum(kinds as [(typeof DESTINATION_SLOT_KINDS)[number], ...(typeof DESTINATION_SLOT_KINDS)[number][]]),
   ref: z.enum(DESTINATION_SLOT_REFS).optional(), otherRef: z.literal('ref2').optional(),
   distanceM: z.number().finite().positive().max(100).optional(),
   direction: z.enum(DISPLACEMENT_DIRECTIONS).optional(), amount: z.enum(COMPARATIVE_AMOUNTS).optional(),
   arg: z.string().trim().min(1).max(12).optional(),
 }).strict());
+export const DestinationSlotClauseSchema = makeDestinationSlotClauseSchema(DESTINATION_SLOT_KINDS);
 /** Short phrases of spatial constraints the model could not express as a clause (carried with a destination; the pipeline then needs A5). */
 export const EXTRA_CONSTRAINTS_MAX = 4;
 export const ExtraConstraintsSchema = z.array(z.string().trim().min(1).max(60)).min(1).max(EXTRA_CONSTRAINTS_MAX);
@@ -156,7 +158,7 @@ const bad = (error: CanonicalFailure['error'], reason: string): CanonicalFailure
 const SLOT_MEMBERS: Readonly<Record<DestinationSlotClause['kind'], readonly (keyof Omit<DestinationSlotClause, 'kind'>)[]>> = {
   closer: ['ref', 'amount', 'distanceM'], farther: ['ref', 'amount', 'distanceM'], near: ['ref'], distance: ['ref', 'distanceM'],
   displacement: ['ref', 'direction', 'frame', 'amount', 'distanceM'], between: ['ref', 'otherRef'],
-  facing: ['ref'], beside: ['ref', 'arg'], against_wall: ['arg'], rotate: ['arg'],
+  facing: ['ref'], beside: ['ref', 'arg'], against_wall: ['arg'], rotate: ['arg'], in_front_of: ['ref', 'distanceM'], corner: [], opposite: ['ref'],
 };
 
 /**
@@ -200,11 +202,23 @@ export function canonicalFromSlots(clauses: readonly DestinationSlotClause[], re
     } else if (clause.kind === 'beside') {
       const reference = slot(clause.ref);
       if (typeof reference !== 'string') return reference;
-      if (clause.arg !== undefined && clause.arg !== 'left' && clause.arg !== 'right') return bad('DESTINATION_INVALID', 'beside needs arg = left or right (or omit it)');
-      const named = clause.arg as 'left' | 'right' | undefined;
+      if (clause.arg !== undefined && clause.arg !== 'left' && clause.arg !== 'right' && clause.arg !== 'both') return bad('DESTINATION_INVALID', 'beside needs arg = left, right or both (or omit it)');
+      const named = clause.arg as 'left' | 'right' | 'both' | undefined;
       const side = named ?? (resolver ? (isOpeningRef(reference) ? resolver.openingSide?.(reference.slice(OPENING_REF_PREFIX.length), undefined) : resolver.side(reference, undefined)) : undefined);
       if (!side) return bad(resolver ? 'DESTINATION_INVALID' : 'DESTINATION_SLOT_UNRESOLVED', resolver ? (resolver.several ? 'several items move: give arg left or right (a side cannot be picked for each)' : 'neither side of the reference is free inside the room') : 'beside needs a side');
       next = isOpeningRef(reference) ? { kind: 'beside', openingId: reference.slice(OPENING_REF_PREFIX.length), side } : { kind: 'beside', referenceId: reference, side };
+    } else if (clause.kind === 'corner') {
+      next = { kind: 'corner' }; // the nearest convex corner the item fits in; users never see corner numbers
+    } else if (clause.kind === 'opposite') {
+      const reference = slot(clause.ref);
+      if (typeof reference !== 'string') return reference;
+      if (isOpeningRef(reference)) return bad('DESTINATION_INVALID', 'opposite takes an item, not a door or window');
+      next = { kind: 'opposite', referenceId: reference };
+    } else if (clause.kind === 'in_front_of') {
+      const reference = slot(clause.ref);
+      if (typeof reference !== 'string') return reference;
+      if (clause.distanceM !== undefined && clause.distanceM > 3) return bad('DESTINATION_INVALID', 'in_front_of takes a gap of at most 3 m');
+      next = { kind: 'in_front_of', ...(isOpeningRef(reference) ? { openingId: reference.slice(OPENING_REF_PREFIX.length) } : { referenceId: reference }), ...(clause.distanceM !== undefined ? { gapM: clause.distanceM } : {}) };
     } else if (clause.kind === 'facing') {
       const reference = slot(clause.ref);
       if (typeof reference !== 'string') return reference;
@@ -261,9 +275,16 @@ export const canonicalOfHint = (hint: DestinationHint): SpatialDestination[] => 
  * FIX-01 Part 6: a turn the user asked for (`rotate`) cannot be combined with a clause that decides the final facing itself (`facing`,
  * `against_wall`) or with a second `rotate`: the two would fight over the same rotation. Refused, never reconciled.
  */
+/**
+ * FIX-01 Part 9: the kinds that fix the item's EXACT final position (in_front_of, corner, opposite, beside, against_wall) cannot be combined: each
+ * generates its own poses, so two of them would leave no pose that satisfies both (and the search budget would go on nothing). At most one.
+ */
+export const positionConflict = (destination: readonly CanonicalDestination[]): boolean =>
+  destination.filter((c) => c.kind === 'in_front_of' || c.kind === 'corner' || c.kind === 'opposite' || c.kind === 'beside' || c.kind === 'against_wall').length > 1;
+
 export const turningConflict = (destination: readonly CanonicalDestination[]): boolean => {
   // every clause that fixes the final rotation (the executor treats `beside` as an exact pose too): more than one fights over it
-  return destination.filter((c) => c.kind === 'rotate' || c.kind === 'facing' || c.kind === 'against_wall' || c.kind === 'beside').length > 1;
+  return destination.filter((c) => c.kind === 'rotate' || c.kind === 'facing' || c.kind === 'against_wall' || c.kind === 'beside' || c.kind === 'opposite' || c.kind === 'corner').length > 1;
 };
 
 /** Every item id a canonical destination names. */

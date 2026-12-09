@@ -39,7 +39,7 @@ describe('schemas: the plan vocabulary is unchanged, the canonical one adds four
     expect(DestinationSchema.safeParse({ kind: 'rotate', deg: 90 }).success).toBe(false);
   });
   it('the canonical schema adds facing / beside / against_wall / rotate', () => {
-    expect([...kinds(CanonicalDestinationSchema)].sort()).toEqual(['closer', 'farther', 'near', 'distance', 'displacement', 'between', 'facing', 'beside', 'against_wall', 'rotate'].sort());
+    expect([...kinds(CanonicalDestinationSchema)].sort()).toEqual(['closer', 'farther', 'near', 'distance', 'displacement', 'between', 'facing', 'beside', 'against_wall', 'rotate', 'in_front_of', 'corner', 'opposite'].sort());
     for (const ok of [{ kind: 'facing', referenceId: 'tv' }, { kind: 'beside', referenceId: 'sofa', side: 'left' }, { kind: 'beside', referenceId: 'sofa', side: 'right', gapM: 0.2 },
       { kind: 'against_wall', wallIndex: 2 }, { kind: 'rotate', deg: 90 }, { kind: 'rotate', deg: -180 }, { kind: 'rotate', deg: 1 }, { kind: 'rotate', deg: -359.5 }])
       expect(CanonicalDestinationSchema.safeParse(ok).success, JSON.stringify(ok)).toBe(true);

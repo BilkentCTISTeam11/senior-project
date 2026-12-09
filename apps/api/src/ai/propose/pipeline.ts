@@ -1492,7 +1492,7 @@ export class ProposalPipeline {
     trace: ExecutorTrace, timeLeftMs: () => number): TargetedExecution | undefined {
     const eligibility = executorEligibility({
       canonicalDestination: input.canonicalDestination, extraConstraints: input.extraConstraints, moveItemIds: input.moveItemIds, working: input.working,
-      requestedAdditions: input.pinned.length > 0, openings: input.room.openings,
+      requestedAdditions: input.pinned.length > 0, openings: input.room.openings, floorPolygon: input.room.floorPolygon,
     });
     trace.eligible = eligibility.eligible;
     if (!eligibility.eligible) {

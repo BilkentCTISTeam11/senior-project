@@ -131,4 +131,16 @@ describe('FIX-01 Part 6: a turn is told in plain words', () => {
     expect(clauseLabel(E, { kind: 'displacement', openingId: 'w' })).toContain('door or window');
     expect(clauseLabel(T, { kind: 'closer' })).toBeUndefined();
   });
+  it('FIX-01 Part 9 clauseLabel: in front of, corner, opposite, beside both (item and opening), in both locales', () => {
+    expect(clauseLabel(T, { kind: 'in_front_of' })).toContain('önüne');
+    expect(clauseLabel(T, { kind: 'corner' })).toContain('köşesine');
+    expect(clauseLabel(T, { kind: 'opposite' })).toContain('karşısına');
+    expect(clauseLabel(T, { kind: 'beside', side: 'both' })).toContain('iki yanına');
+    expect(clauseLabel(T, { kind: 'beside', side: 'both', openingId: 'w' })).toContain('iki yanına');
+    expect(clauseLabel(T, { kind: 'in_front_of', openingId: 'w' })).toContain('pencerenin önüne');
+    expect(clauseLabel(E, { kind: 'in_front_of' })).toContain('in front of');
+    expect(clauseLabel(E, { kind: 'corner' })).toContain('corner');
+    expect(clauseLabel(E, { kind: 'opposite' })).toContain('opposite');
+    expect(clauseLabel(E, { kind: 'beside', side: 'both' })).toContain('each side');
+  });
 });

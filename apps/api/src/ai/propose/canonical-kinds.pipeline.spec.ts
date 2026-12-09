@@ -9,8 +9,9 @@ import type { Responder } from './__fixtures__/world';
  * FIX-01 Part 6: the whole pipeline (scripted, no paid call) for the kinds only the targeted executor realises. `AI_TARGETED_EXECUTOR` off: the
  * legacy path must not pay for A5 and must keep the scene (MOVE_UNAVAILABLE); on: a turn works, "don't move it, just turn it" is a turn.
  */
-async function go(o: { move: string[]; canonical: readonly CanonicalDestination[]; executor: 'off' | 'on'; brief: string }): Promise<{ built: Built; run: Run }> {
+async function go(o: { move: string[]; canonical: readonly CanonicalDestination[]; executor: 'off' | 'on'; brief: string; prepare?: (built: Built) => void }): Promise<{ built: Built; run: Run }> {
   const built = build('living');
+  o.prepare?.(built);
   const relations: Responder = request => ({ relations: [{ item: helpersFor(request, built.scene).moved }] });
   const run = await execute({ world: built.world, scene: built.scene, brief: o.brief, moveItemIds: o.move, relations, canonical: o.canonical, userRequest: o.brief, executor: o.executor, hierarchical: 'off' });
   return { built, run };
@@ -104,5 +105,63 @@ describe('opening references (B1: "Kapıya yakın lambaderi camın oraya taşı"
     expect(a5Calls(run)).toBe(0);
     expect(run.out!.intentOutcome).toMatchObject({ status: 'recovery_needed', recovery: { reason: 'MOVE_UNAVAILABLE' } });
     for (const item of built.scene.items) expect(samePoseExactly(item, at(finalOf(built, run), item.id)), item.id).toBe(true);
+  });
+});
+
+/** FIX-01 Part 9: in_front_of / corner / opposite / beside both through the whole pipeline on the bench `living` scene (TV unit east facing west, sofa west, table between, window south x 2.4 to 3.8, door west). */
+describe('Part 9 placement kinds', () => {
+  const lampSpan = (scene: SceneDocument, id: string) => { const l = at(scene, id); return [l.position.x - 0.19, l.position.x + 0.19] as const; };
+  it('A2 "Berjeri televizyonun karşısına koy": the armchair stands on the TV front axis, facing it', async () => {
+    const { built, run } = await go({ move: ['chair-1'], canonical: [{ kind: 'opposite', referenceId: 'tv-1' }], executor: 'on', brief: 'Berjeri televizyonun karşısına koy.' });
+    expect(outcomeOf(run)).toBe('satisfied');
+    const chair = at(finalOf(built, run), 'chair-1');
+    expect(Math.abs(chair.position.z - 2.5)).toBeLessThanOrEqual(0.3);
+    expect(chair.position.x).toBeLessThan(6.6 - 1.5);
+    expect(Math.sin(chair.rotationY)).toBeGreaterThan(0.9); // faces east, toward the TV unit
+  });
+  it('A10 "sehpayı kanepenin önüne al": the coffee table is in the sofa front zone', async () => {
+    const { built, run } = await go({ move: ['table-1'], canonical: [{ kind: 'in_front_of', referenceId: 'sofa-1' }], executor: 'on', brief: 'Sehpayı kanepenin önüne al.' });
+    expect(outcomeOf(run)).toBe('satisfied');
+    const table = at(finalOf(built, run), 'table-1');
+    expect(Math.abs(table.position.z - 2.5)).toBeLessThanOrEqual(0.2);
+    expect(table.position.x).toBeGreaterThan(1.75); // past the sofa front edge
+    expect(table.position.x).toBeLessThan(1.75 + 0.7 + 0.6);
+  });
+  it('B5/B6 "lambaderi boş bir köşeye koy": a convex corner, flush, not in the door swing', async () => {
+    const { built, run } = await go({ move: ['lamp-1'], canonical: [{ kind: 'corner' }], executor: 'on', brief: 'Lambaderi boş bir köşeye koy.' });
+    expect(outcomeOf(run)).toBe('satisfied');
+    const lamp = at(finalOf(built, run), 'lamp-1');
+    expect(Math.min(lamp.position.x, 7 - lamp.position.x) < 0.4 && Math.min(lamp.position.z, 5 - lamp.position.z) < 0.4, `lamp ${lamp.position.x},${lamp.position.z}`).toBe(true);
+    const geo = openingGeo(built.world.room, 'door')!;
+    expect(blocksDoor(lamp as never, rectOf(poseOfItem(lamp), built.sizes['lamp-1']!) as unknown as [number, number][], geo)).toBe(false);
+  });
+  it('B11 two lamps either side of the window, both outside the span (beside both)', async () => {
+    const { built, run } = await go({ move: ['lamp-1', 'lamp-2'], canonical: [{ kind: 'beside', openingId: 'window', side: 'both' }], executor: 'on', brief: 'Lambaderleri pencerenin iki yanına koy.',
+      prepare: (b) => { const lamp = b.scene.items.find(i => i.id === 'lamp-1')!; b.scene.items.push({ ...lamp, id: 'lamp-2', position: { ...lamp.position, x: 5.0, z: 4.0 } }); b.sizes['lamp-2'] = b.sizes['lamp-1']!; } });
+    expect(outcomeOf(run)).toBe('satisfied');
+    const [a, b] = ['lamp-1', 'lamp-2'].map(id => lampSpan(finalOf(built, run), id)) as [readonly [number, number], readonly [number, number]];
+    const outside = (r: readonly [number, number]) => r[1] <= 2.4 + 0.03 || r[0] >= 3.8 - 0.03;
+    expect(outside(a) && outside(b)).toBe(true);
+    expect((a[1] <= 2.43) !== (b[1] <= 2.43)).toBe(true); // one on each side
+  });
+  it('a tall item "in front of" the window is never placed there; a low one is; a door never', async () => {
+    const tall = await go({ move: ['lamp-1'], canonical: [{ kind: 'in_front_of', openingId: 'window' }], executor: 'on', brief: 'Lambaderi pencerenin önüne koy.' });
+    expect(outcomeOf(tall.run)).not.toBe('satisfied');
+    expect(samePoseExactly(at(tall.built.scene, 'lamp-1'), at(finalOf(tall.built, tall.run), 'lamp-1'))).toBe(true);
+    const door = await go({ move: ['table-1'], canonical: [{ kind: 'in_front_of', openingId: 'door' }], executor: 'on', brief: 'Sehpayı kapının önüne koy.' });
+    expect(outcomeOf(door.run)).not.toBe('satisfied');
+    // a 0.9 m armchair is under the 0.9 m sill (+ the 5 cm tolerance), so it may stand in front of the glass
+    const low = await go({ move: ['chair-1'], canonical: [{ kind: 'in_front_of', openingId: 'window' }], executor: 'on', brief: 'Berjeri pencerenin önüne koy.' });
+    expect(outcomeOf(low.run)).toBe('satisfied');
+    const table = at(finalOf(low.built, low.run), 'chair-1');
+    expect(table.position.z).toBeGreaterThan(4);
+  });
+  it('executor OFF: the new kinds make no A5 call and keep the scene (MOVE_UNAVAILABLE)', async () => {
+    for (const canonical of [[{ kind: 'opposite', referenceId: 'tv-1' }], [{ kind: 'in_front_of', referenceId: 'sofa-1' }], [{ kind: 'corner' }]] as CanonicalDestination[][]) {
+      const { built, run } = await go({ move: ['chair-1'], canonical, executor: 'off', brief: 'Taşı.' });
+      expect(a5Calls(run)).toBe(0);
+      expect(run.out!.intentOutcome).toMatchObject({ status: 'recovery_needed', recovery: { reason: 'MOVE_UNAVAILABLE' } });
+      expect(samePoseExactly(at(built.scene, 'chair-1'), at(finalOf(built, run), 'chair-1'))).toBe(true);
+    }
   });
 });

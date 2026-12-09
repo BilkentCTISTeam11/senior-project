@@ -21,3 +21,4 @@ export { selectLayout, poseHashOf, candidateIdOf, compareObjectiveKeys, type Sel
 export { comfortTiebreakEpsilonOf, type ObjectiveEpsilonExt } from './objective.config';
 
 export { itemOpeningGap, openingGeo, nearOpening, reachesSill, blocksDoor, openingGap, type OpeningGeo } from './openingTarget';
+export { convexCorners, oppositeFeasible } from './placementKinds';

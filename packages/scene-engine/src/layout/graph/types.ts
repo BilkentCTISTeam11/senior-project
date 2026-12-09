@@ -811,7 +811,7 @@ export interface ObjectiveCell {
  */
 export interface IntentMeasure {
   itemId: string;
-  operation: 'closer' | 'farther' | 'distance' | 'displacement' | 'facing' | 'beside' | 'against_wall' | 'rotate';
+  operation: 'closer' | 'farther' | 'distance' | 'displacement' | 'facing' | 'beside' | 'against_wall' | 'rotate' | 'in_front_of' | 'corner' | 'opposite';
   frame?: 'view' | 'world' | 'reference';
   direction?: string;
   requestedM?: number;

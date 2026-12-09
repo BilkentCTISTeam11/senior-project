@@ -220,7 +220,7 @@ export interface DestinationHint { kind: string; referenceId?: string; direction
  * S1.4: one clause of the CANONICAL destination of a targeted move (the engine's destination clause: closer, farther, near, distance,
  * displacement, between; item ids of FIXED items). Resolved by the chat tool; passed through to the body unchanged, never computed here.
  */
-export interface CanonicalClause { kind: string; referenceId?: string; /** FIX-01 Part 7: a door / window of the room as the reference (exclusive with referenceId). */ openingId?: string; otherReferenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number; /** FIX-01 Part 6: beside / against_wall / rotate members (resolved by the chat tool). */ side?: 'left' | 'right'; gapM?: number; wallIndex?: number; deg?: number }
+export interface CanonicalClause { kind: string; referenceId?: string; /** FIX-01 Part 7: a door / window of the room as the reference (exclusive with referenceId). */ openingId?: string; otherReferenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number; /** FIX-01 Part 6: beside / against_wall / rotate members (resolved by the chat tool). */ side?: 'left' | 'right' | 'both'; /** FIX-01 Part 9: a convex room corner (polygon vertex) for a `corner` clause; omitted = the nearest free one. */ cornerIndex?: number; gapM?: number; wallIndex?: number; deg?: number }
 
 /**
  * S2.3: the coordinated multi-action plan a chat card carries (UNTRUSTED: the server rebuilds every authority, scope and digest from it

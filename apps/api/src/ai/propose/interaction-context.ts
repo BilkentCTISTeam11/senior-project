@@ -209,7 +209,7 @@ export function followUpDestinationOf(op: InteractionOperation, mode: FollowUpMo
   }
   // FIX-01 Part 5: facing / beside / against_wall are states, not movements: there is no "a bit more" and no opposite. Refused explicitly
   // (never mapped through the displacement rules below). `rotate` is the one new kind with a follow-up: repeat the same turn, or reverse it.
-  if (clauses.some((clause) => clause.kind === 'facing' || clause.kind === 'beside' || clause.kind === 'against_wall')) {
+  if (clauses.some((clause) => clause.kind === 'facing' || clause.kind === 'beside' || clause.kind === 'against_wall' || clause.kind === 'in_front_of' || clause.kind === 'corner' || clause.kind === 'opposite')) {
     return { ok: false, error: 'FOLLOW_UP_UNSUPPORTED', reason: 'The previous request placed the item relative to a reference or a wall; a follow-up cannot adjust it.' };
   }
   const rotates = clauses.filter((clause) => clause.kind === 'rotate');

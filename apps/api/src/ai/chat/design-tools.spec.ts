@@ -6,6 +6,7 @@ import type { ProductsService } from '../../catalog/products.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { DesignsService } from '../../rooms/designs.service';
 import { CATEGORY_SLUGS, ROOM_TYPES } from '../propose/vocabulary';
+import { positionConflict } from '../propose/targeted-move';
 import { ChatDesignTools, LOOSE_TOOLS } from './design-tools';
 
 const designId = '019a1122-1234-7123-8123-123456789abc';
@@ -837,6 +838,71 @@ describe('owner-scoped chat design tools', () => {
           });
         });
 
+        describe('FIX-01 Part 9: in_front_of / corner / opposite / beside both (executor on only)', () => {
+          const clauses: [string, Record<string, unknown>][] = [['opposite', { kind: 'opposite', ref: 'ref1' }], ['in_front_of', { kind: 'in_front_of', ref: 'ref1' }], ['corner', { kind: 'corner' }]];
+          it('executor off or shadow: each is DESTINATION_UNSUPPORTED with no card', async () => {
+            for (const mode of [undefined, 'off', 'shadow']) await withExecutor(mode, async () => {
+              for (const [name, clause] of clauses) {
+                const refused = await go(world(), { moveReference: sofa, destination: [clause] }, 'Lambayı taşı');
+                expect(refused.placement, `${name}/${mode}`).toBeUndefined();
+                expect(err(refused), `${name}/${mode}`).toMatchObject({ error: 'DESTINATION_UNSUPPORTED' });
+              }
+            });
+          });
+          it('executor on: the card carries the concrete clauses and the description teaches the Turkish phrases', async () => {
+            await withExecutor('on', async () => {
+              const on = world();
+              // a roomy plan: the viewing gap fits in front of the sofa
+              const roomy = world();
+              (roomy.document as { floorPolygon: number[][] }).floorPolygon = [[0, 0], [12, 0], [12, 9], [0, 9]];
+              expect((await go(roomy, { moveReference: sofa, destination: [{ kind: 'opposite', ref: 'ref1' }] }, 'lambayı kanepenin karşısına koy')).placement).toMatchObject({ canonicalDestination: [{ kind: 'opposite', referenceId: ids.sofa }] });
+              // the 4 x 3 m room cannot hold 1.5 m of viewing gap in front of the sofa: no card
+              const tight = await go(on, { moveReference: sofa, destination: [{ kind: 'opposite', ref: 'ref1' }] }, 'lambayı kanepenin karşısına koy');
+              expect(tight.placement).toBeUndefined();
+              expect(err(tight)).toMatchObject({ error: 'DESTINATION_INFEASIBLE' });
+              expect((await go(on, { moveReference: sofa, destination: [{ kind: 'in_front_of', ref: 'ref1', distanceM: 0.4 }] }, 'lambayı kanepenin önüne koy')).placement).toMatchObject({ canonicalDestination: [{ kind: 'in_front_of', referenceId: ids.sofa, gapM: 0.4 }] });
+              expect((await go(on, { destination: [{ kind: 'corner' }] }, 'lambayı boş köşeye koy')).placement).toMatchObject({ canonicalDestination: [{ kind: 'corner' }] });
+              expect(err(await go(on, { destination: [{ kind: 'corner', arg: '3' }] }, 'lambayı 3. köşeye koy'))).toMatchObject({ error: 'DESTINATION_INVALID' }); // users never see corner numbers
+              expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'opposite', ref: 'ref1' }, { kind: 'facing', ref: 'ref1' }] }, 'karşısına'))).toMatchObject({ error: 'CANONICAL_INVALID' });
+              const description = on.tools.definitions.find((d) => d.name === 'propose_rearrange')!.description;
+              for (const word of ['in_front_of {ref', 'opposite {ref}', 'corner = flush', 'önüne', 'köşeye', 'karşısına', 'iki yanına', 'arg = both']) expect(description, word).toContain(word);
+            });
+            await withExecutor('off', async () => {
+              const description = world().tools.definitions.find((d) => d.name === 'propose_rearrange')!.description;
+              for (const word of ['in_front_of {ref', 'opposite {ref}', 'corner = flush', 'arg = both']) expect(description, word).not.toContain(word);
+            });
+          });
+          it('executor off / shadow: the ADVERTISED destination kind enum is exactly the pre-Part-6 six (and a call that still sends a new kind is DESTINATION_UNSUPPORTED, not a schema error)', async () => {
+            const kindsOf = (on: ReturnType<typeof world>) => {
+              const schema = JSON.parse(JSON.stringify(on.tools.definitions.find((d) => d.name === 'propose_rearrange')!.input_schema)) as { properties: { destination: { items: { properties: { kind: { enum: string[] } } } } } };
+              return schema.properties.destination.items.properties.kind.enum;
+            };
+            for (const mode of [undefined, 'off', 'shadow']) await withExecutor(mode, async () => {
+              expect(kindsOf(world()), String(mode)).toEqual(['closer', 'farther', 'near', 'distance', 'displacement', 'between']);
+            });
+            await withExecutor('on', async () => {
+              expect(kindsOf(world())).toEqual(expect.arrayContaining(['facing', 'beside', 'against_wall', 'rotate', 'in_front_of', 'corner', 'opposite']));
+            });
+          });
+          it('at most ONE exact-position kind (in_front_of, corner, opposite, beside, against_wall): two are CANONICAL_INVALID', async () => {
+            await withExecutor('on', async () => {
+              const refused = await go(world(), { moveReference: sofa, destination: [{ kind: 'in_front_of', ref: 'ref1' }, { kind: 'corner' }] }, 'lambayı kanepenin önüne, köşeye koy');
+              expect(err(refused)).toMatchObject({ error: 'CANONICAL_INVALID' });
+              expect(refused.placement).toBeUndefined();
+              expect(positionConflict([{ kind: 'corner' }, { kind: 'near', referenceId: 'a' }])).toBe(false);
+              expect(positionConflict([{ kind: 'beside', referenceId: 'a', side: 'left' }, { kind: 'against_wall', wallIndex: 0 }])).toBe(true);
+            });
+          });
+          it('beside both: exactly two moved items, otherwise CANONICAL_INVALID', async () => {
+            await withExecutor('on', async () => {
+              const on = world();
+              const two = await on.tools.execute('propose_rearrange', { designId, moveTargets: [{ category: 'berjer', selector: 'all' }], moveReference: sofa, destination: [{ kind: 'beside', ref: 'ref1', arg: 'both' }] }, 'owner', undefined, { userRequest: 'iki berjeri de kanepenin iki yanına koy' });
+              expect(two.placement).toMatchObject({ canonicalDestination: [{ kind: 'beside', referenceId: ids.sofa, side: 'both' }], moveItemIds: expect.arrayContaining([ids.chairA, ids.chairB]) });
+              expect(err(await go(on, { moveReference: sofa, destination: [{ kind: 'beside', ref: 'ref1', arg: 'both' }] }, 'lambayı iki yanına koy'))).toMatchObject({ error: 'CANONICAL_INVALID' });
+            });
+          });
+        });
+
         describe('FIX-01 Part 8: residual free-text phrases never make a silent card', () => {
           const planOn = async (fn: () => Promise<void>) => {
             process.env.AI_ACTION_PLAN_EXECUTOR = 'on';
@@ -870,6 +936,23 @@ describe('owner-scoped chat design tools', () => {
               expect(plan?.actions).toMatchObject([{ targetId: ids.lamp, destination: [{ kind: 'near', referenceId: ids.sofa }] }]);
               expect(card.placement).not.toHaveProperty('extraConstraints');
               expect(decode(card.content)).toMatchObject({ normalized: ['RESIDUAL_TO_PLAN_UNSUPPORTED'], notVerified: ['in the corner'] });
+            });
+          });
+          it('the R9 reach check runs BEFORE the residual path: an infeasible distance with residual phrases is DESTINATION_INFEASIBLE', async () => {
+            await planOn(async () => {
+              const refused = await go(world(), { destination: [{ kind: 'displacement', direction: 'right', distanceM: 10 }], extraConstraints: ['in the corner'] }, 'lambayı 10 metre sağa kaydır, köşede');
+              expect(refused.placement).toBeUndefined();
+              expect(err(refused)).toMatchObject({ error: 'DESTINATION_INFEASIBLE' });
+            });
+          });
+          it('a follow-up carrying residual phrases is refused like the no-plan case (no plan card), and the hint says never to approximate', async () => {
+            await planOn(async () => {
+              const history = context([applied({ canonicalDestination: [{ kind: 'closer', referenceId: ids.sofa, amount: 'little' }] })]);
+              const refused = await run(world(), { followUp: { mode: 'repeat' }, extraConstraints: ['in the corner'] }, history);
+              expect(refused.placement).toBeUndefined();
+              const body = err(refused) as { error: string; reason: string; hint: string };
+              expect(body).toMatchObject({ error: 'DESTINATION_UNSUPPORTED', reason: 'EXTRA_CONSTRAINTS_UNVERIFIED' });
+              expect(body.hint).toContain('never approximate or substitute a different request');
             });
           });
           it('structured + residual with the plan executor OFF or shadow is refused (today\'s legacy card could only revert)', async () => {

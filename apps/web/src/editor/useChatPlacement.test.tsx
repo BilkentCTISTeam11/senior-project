@@ -859,6 +859,9 @@ it.each([
   [{ kind: 'beside', referenceId: 'r1', side: 'right', gapM: 0.3 }], [{ kind: 'against_wall', wallIndex: 3 }],
   [{ kind: 'near', openingId: 'win-1' }], [{ kind: 'beside', openingId: 'win-1', side: 'left' }], [{ kind: 'closer', openingId: 'win-1', amount: 'little' }],
   [{ kind: 'displacement', direction: 'toward', frame: 'reference', openingId: 'win-1', distanceM: 0.5 }],
+  // FIX-01 Part 9
+  [{ kind: 'in_front_of', referenceId: 'r1' }], [{ kind: 'in_front_of', referenceId: 'r1', gapM: 0.4 }], [{ kind: 'in_front_of', openingId: 'win-1' }], [{ kind: 'corner' }],
+  [{ kind: 'corner', cornerIndex: 2 }], [{ kind: 'opposite', referenceId: 'r1' }], [{ kind: 'beside', referenceId: 'r1', side: 'both' }], [{ kind: 'beside', openingId: 'win-1', side: 'both' }],
 ])('FIX-01 Part 6 round trip: the chat card clause %j survives card parse -> chat intent -> proposal form -> propose body and is a valid engine CanonicalDestination', async (clause) => {
   beforeMove(); applyStub(); startPending();
   const card = parsePlacement({ kind: 'rearrange', designId, designVersion: 4, products: [], moveItemIds: ['n0'], ...('referenceId' in clause ? { moveReferenceItemId: 'r1' } : {}), canonicalDestination: [clause], userRequest: 'çevir' })!;

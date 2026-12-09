@@ -13,6 +13,7 @@ import { angleError, besidePoint, facingAngle, pointRelationDistance, polygonCen
 import type { LayoutInput } from '../types';
 import type { ProductDims } from '../../validation';
 import { blocksDoor, cornersOf, inFrontOfWindow, nearOpening, openingGap, openingGeo, openingSidePoses } from './openingTarget';
+import { cornerOfItem, cornerPoses, cornersByDistance, convexCorners, inCorner, inFrontOfItem, inFrontOfItemPoses, inFrontOfOpening, inFrontOfOpeningPoses, oppositeOf, oppositePoses, type PlacementPose } from './placementKinds';
 import type { IntentMeasure, IntentOutcome, IntentSafety, IntentStatus, ObjectiveContext } from './types';
 
 export const TARGET_PROGRESS_M = 0.005;
@@ -112,6 +113,57 @@ function besideSatisfied(ctx: ObjectiveContext, scene: SceneDocument, item: Plac
 }
 const besideOf = (d: { referenceId?: string; side: 'left' | 'right'; gapM?: number }): NonNullable<LayoutRelation['beside']> =>
   ({ itemId: d.referenceId!, side: d.side, gapM: d.gapM ?? BESIDE_DEFAULT_GAP_M });
+type BesideClause = Extract<CanonicalDestination, { kind: 'beside' }>;
+
+/** Whether `item` stands on the concrete `side` of a beside clause's reference (an item or a wall opening); undefined = not measurable. */
+function besideOnSide(ctx: ObjectiveContext, scene: SceneDocument, item: PlacedItem, d: BesideClause, side: 'left' | 'right'): boolean | undefined {
+  if (d.openingId !== undefined) { const geo = openingGeo(ctx.room, d.openingId); return geo ? nearOpening(ctx, item, geo, side) : undefined; }
+  return besideSatisfied(ctx, scene, item, besideOf({ ...d, side }));
+}
+
+/**
+ * FIX-01 Part 9 (B11 / D2: "iki yanına"): `side: 'both'` is met by exactly two targets standing on OPPOSITE sides of the reference, one left and one
+ * right. Judged jointly from the scene (the other target is read from `scene`), so it holds whichever route produced the pose.
+ */
+function besideBoth(ctx: ObjectiveContext, scene: SceneDocument, item: PlacedItem, d: BesideClause): Check {
+  const targets = [...ctx.completeness.required].filter(id => itemOf(scene, id)).sort();
+  const other = targets.length === 2 && targets.includes(item.id) ? itemOf(scene, targets.find(id => id !== item.id)!) : undefined;
+  if (!other) return 'unsupported';
+  const sides = (who: PlacedItem) => (['left', 'right'] as const).filter(side => besideOnSide(ctx, scene, who, d, side) === true);
+  const mine = sides(item), theirs = sides(other);
+  return result(mine.some(side => theirs.some(o => o !== side)), mine.length > 0);
+}
+
+/** Candidate poses beside the clause's reference on one concrete side. */
+function besidePoses(ctx: ObjectiveContext, item: PlacedItem, d: BesideClause, side: 'left' | 'right'): DestinationCandidate[] {
+  const own = itemDims(item, ctx.products), at = centre(item);
+  if (!own) return [];
+  if (d.openingId !== undefined) {
+    const geo = openingGeo(ctx.room, d.openingId);
+    return geo ? openingSidePoses(ctx, item, geo, [side], d.gapM !== undefined ? [d.gapM] : undefined) : [];
+  }
+  const target = d.referenceId ? itemOf(ctx.baseline, d.referenceId) : undefined;
+  if (!target) return [];
+  const point = besidePoint(layoutInputOf(ctx, ctx.baseline, { items: [], zones: [] }), ctx.baseline, own, { item: item.id, beside: besideOf({ ...d, side }) });
+  if (!point) return [];
+  // `Relation.beside` measures only the point, assuming the item stands aligned with the target (the gap is then width-to-width).
+  // Offer the current rotation first, then the target's own rotation.
+  const offset: Vec2 = [point[0] - at[0], point[1] - at[1]];
+  const aligned = wrapAngle(placedItemRotationY(target, ctx.room.floorPolygon) - placedItemRotationY(item, ctx.room.floorPolygon));
+  return [{ offset }, ...(Math.abs(aligned) > 1e-6 ? [{ offset, rotation: aligned }] : [])];
+}
+
+/** The sides a beside clause tries, best first. `both`: the assignment of the two targets (one per side) with the least total travel; the other side follows. */
+function besideSides(ctx: ObjectiveContext, item: PlacedItem, d: BesideClause): ('left' | 'right')[] {
+  if (d.side !== 'both') return [d.side];
+  const ids = [...ctx.completeness.required].filter(id => itemOf(ctx.baseline, id)).sort();
+  const travel = (who: PlacedItem, side: 'left' | 'right') => { const first = besidePoses(ctx, who, d, side)[0]; return first ? Math.hypot(first.offset[0], first.offset[1]) : Infinity; };
+  if (ids.length !== 2 || !ids.includes(item.id)) return ['left', 'right'];
+  const [a, b] = ids.map(id => itemOf(ctx.baseline, id)!) as [PlacedItem, PlacedItem];
+  const aLeft = travel(a, 'left') + travel(b, 'right') <= travel(a, 'right') + travel(b, 'left');
+  const mineLeft = (item.id === a.id) === aLeft;
+  return mineLeft ? ['left', 'right'] : ['right', 'left'];
+}
 
 function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: PlacedItem, d: CanonicalDestination, sink?: IntentMeasure[]): Check {
   const start = itemOf(ctx.baseline, item.id);
@@ -156,7 +208,7 @@ function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: P
   }
 
   /** The measured fact of a turning kind: metres the centre moved and degrees turned from the starting pose. */
-  const fact = (operation: 'facing' | 'beside' | 'against_wall' | 'rotate') => {
+  const fact = (operation: 'facing' | 'beside' | 'against_wall' | 'rotate' | 'in_front_of' | 'corner' | 'opposite') => {
     if (!start) return;
     const turn = wrapAngle(placedItemRotationY(item, ctx.room.floorPolygon) - placedItemRotationY(start, ctx.room.floorPolygon)) * 180 / Math.PI;
     sink?.push({ itemId: item.id, operation, achievedM: Math.hypot(at[0] - start.position.x, at[1] - start.position.z), ...(Math.abs(turn) >= 0.05 ? { turnedDeg: turn } : {}) });
@@ -177,12 +229,35 @@ function measureDestination(ctx: ObjectiveContext, scene: SceneDocument, item: P
     return result(error <= ROTATE_TOLERANCE_RAD, error < Math.abs(wrapAngle(wanted)) - ROTATE_TOLERANCE_RAD);
   }
 
+  // FIX-01 Part 9: corner / in_front_of an opening need no reference item.
+  if (d.kind === 'corner') {
+    const dims = itemDims(item, ctx.products);
+    if (!dims) return 'unsupported';
+    const poly = ctx.room.floorPolygon;
+    if (d.cornerIndex !== undefined && !convexCorners(poly).includes(d.cornerIndex)) return 'unsupported';
+    if (!convexCorners(poly).length) return 'infeasible';
+    fact('corner');
+    return result(d.cornerIndex !== undefined ? inCorner(ctx, item, dims, d.cornerIndex) : cornerOfItem(ctx, item, dims) !== undefined);
+  }
+  if (d.kind === 'in_front_of' && d.openingId !== undefined) {
+    const geo = openingGeo(ctx.room, d.openingId), dims = itemDims(item, ctx.products);
+    if (!geo || !dims) return 'unsupported';
+    fact('in_front_of');
+    return result(inFrontOfOpening(ctx, item, dims, geo));
+  }
   if ('openingId' in d && d.openingId !== undefined && (d.kind === 'near' || d.kind === 'closer' || d.kind === 'farther' || d.kind === 'beside')) return measureOpeningClause(ctx, scene, item, d, sink);
   if (!target) { if (d.kind === 'closer' || d.kind === 'farther') sink?.push({ itemId: item.id, operation: d.kind, preferredM: preferredStepM(d.amount), achievedM: 0 }); return 'unsupported'; }
   if (d.kind === 'facing') { fact('facing'); return result(facingSatisfied(ctx, item, target)); }
+  if (d.kind === 'in_front_of' || d.kind === 'opposite') {
+    const dims = itemDims(item, ctx.products), targetDims = itemDims(target, ctx.products);
+    if (!dims || !targetDims) return 'unsupported';
+    fact(d.kind);
+    return result(d.kind === 'in_front_of' ? inFrontOfItem(ctx, item, dims, target, targetDims, d.gapM) : oppositeOf(ctx, item, dims, target, targetDims, VIEWING_ANGLE_RAD));
+  }
   if (d.kind === 'beside') {
-    const ok = besideSatisfied(ctx, scene, item, besideOf(d));
     fact('beside');
+    if (d.side === 'both') return besideBoth(ctx, scene, item, d);
+    const ok = besideSatisfied(ctx, scene, item, besideOf({ ...d, side: d.side }));
     return ok === undefined ? 'unsupported' : result(ok);
   }
   if (d.kind === 'between') {
@@ -222,7 +297,8 @@ function measureOpeningClause(
   const geo = openingGeo(ctx.room, d.openingId!), dims = itemDims(item, ctx.products), start = itemOf(ctx.baseline, item.id);
   if (!geo || !dims) return 'unsupported';
   if (d.kind === 'near' || d.kind === 'beside') {
-    const ok = nearOpening(ctx, item, geo, d.kind === 'beside' ? d.side : undefined);
+    if (d.kind === 'beside' && d.side === 'both') { if (start) sink?.push({ itemId: item.id, operation: 'beside', achievedM: Math.hypot(item.position.x - start.position.x, item.position.z - start.position.z) }); return besideBoth(ctx, scene, item, d); }
+    const ok = nearOpening(ctx, item, geo, d.kind === 'beside' ? d.side as 'left' | 'right' : undefined);
     if (d.kind === 'beside' && start) sink?.push({ itemId: item.id, operation: 'beside', achievedM: Math.hypot(item.position.x - start.position.x, item.position.z - start.position.z) });
     return ok === undefined ? 'unsupported' : result(ok);
   }
@@ -511,12 +587,29 @@ export function destinationCandidates(ctx: ObjectiveContext, item: PlacedItem): 
       placed.push(...againstWallPoses(ctx, item, d.wallIndex, [current, wall.length / 2]));
       continue;
     }
+    // FIX-01 Part 9: corner / in_front_of / opposite place the item at an exact pose (the executor validates and ranks).
+    if (d.kind === 'corner') {
+      const wanted = d.cornerIndex !== undefined ? (convexCorners(ctx.room.floorPolygon).includes(d.cornerIndex) ? [d.cornerIndex] : []) : cornersByDistance(ctx, item);
+      for (const index of wanted) placed.push(...cornerPoses(ctx, item, index));
+      continue;
+    }
+    if (d.kind === 'in_front_of') {
+      if (d.openingId !== undefined) { const geo = openingGeo(ctx.room, d.openingId); if (geo) placed.push(...inFrontOfOpeningPoses(ctx, item, geo)); }
+      else { const reference = d.referenceId ? itemOf(ctx.baseline, d.referenceId) : undefined; if (reference) placed.push(...inFrontOfItemPoses(ctx, item, reference, d.gapM)); }
+      continue;
+    }
+    if (d.kind === 'opposite') {
+      const reference = itemOf(ctx.baseline, d.referenceId);
+      if (reference) placed.push(...oppositePoses(ctx, item, reference));
+      continue;
+    }
     // FIX-01 Part 7: a wall opening is the reference: wall-flush poses beside its span (each side, or the named one) and translations toward it.
     if ('openingId' in d && d.openingId !== undefined && (d.kind === 'near' || d.kind === 'closer' || d.kind === 'farther' || d.kind === 'beside')) {
       const geo = openingGeo(ctx.room, d.openingId), own = itemDims(item, ctx.products);
       if (!geo || !own) continue;
-      placed.push(...openingSidePoses(ctx, item, geo, d.kind === 'beside' ? [d.side] : ['right', 'left'], d.kind === 'beside' && d.gapM !== undefined ? [d.gapM] : undefined));
-      if (d.kind !== 'beside') {
+      if (d.kind === 'beside') { for (const side of besideSides(ctx, item, d)) placed.push(...besidePoses(ctx, item, d, side)); continue; }
+      placed.push(...openingSidePoses(ctx, item, geo, ['right', 'left']));
+      {
         const gap = openingGap(cornersOf(ctx, item, own), geo), step = d.kind === 'farther' ? -1 : 1;
         const lengths: number[] = [];
         for (const n of [...(d.kind === 'near' && gap - DESIGN_STANDARDS.targeted.nextToMaxGapM > 0 ? [gap - DESIGN_STANDARDS.targeted.nextToMaxGapM + 0.01] : []),
@@ -527,15 +620,7 @@ export function destinationCandidates(ctx: ObjectiveContext, item: PlacedItem): 
     }
     const target = 'referenceId' in d && d.referenceId ? itemOf(ctx.baseline, d.referenceId) : undefined;
     if (d.kind === 'beside') {
-      const own = itemDims(item, ctx.products);
-      if (!target || !own) continue;
-      const point = besidePoint(layoutInputOf(ctx, ctx.baseline, { items: [], zones: [] }), ctx.baseline, own, { item: item.id, beside: besideOf(d) });
-      if (!point) continue;
-      // `Relation.beside` measures only the point, assuming the item stands aligned with the target (the gap is then width-to-width).
-      // Offer the current rotation first, then the target's own rotation.
-      const offset: Vec2 = [point[0] - at[0], point[1] - at[1]];
-      const aligned = wrapAngle(placedItemRotationY(target, ctx.room.floorPolygon) - placedItemRotationY(item, ctx.room.floorPolygon));
-      placed.push({ offset }, ...(Math.abs(aligned) > 1e-6 ? [{ offset, rotation: aligned }] : []));
+      for (const side of besideSides(ctx, item, d)) placed.push(...besidePoses(ctx, item, d, side));
       continue;
     }
     if (d.kind === 'displacement' && !target) {
@@ -643,8 +728,15 @@ export function* adaptiveDestinationCandidates(
     if (!('openingId' in clause) || clause.openingId === undefined || (clause.kind !== 'near' && clause.kind !== 'beside')) continue;
     const geo = openingGeo(ctx.room, clause.openingId);
     if (!geo || !probe()) continue;
-    for (const pose of openingSidePoses(ctx, item, geo, clause.kind === 'beside' ? [clause.side] : ['right', 'left'], [0.1, 0.2, 0.35, 0.5, 0.02]))
+    for (const pose of openingSidePoses(ctx, item, geo, clause.kind === 'beside' ? besideSides(ctx, item, clause) : ['right', 'left'], [0.1, 0.2, 0.35, 0.5, 0.02]))
       yield { offset: pose.offset, rotation: pose.rotation };
+  }
+  // FIX-01 Part 9: more viewing distances of an `opposite` clause, and the other corners' poses are already in the first pass.
+  for (const clause of clauses) {
+    if (clause.kind !== 'opposite') continue;
+    const reference = itemOf(ctx.baseline, clause.referenceId);
+    if (!reference || !probe()) continue;
+    for (const pose of oppositePoses(ctx, item, reference, [1.75, 2.25, 2.75, 3.25])) yield pose;
   }
   const wall = clauses.find((d): d is Extract<CanonicalDestination, { kind: 'against_wall' }> => d.kind === 'against_wall');
   const w = wall && wallsOf(ctx.room.floorPolygon)[wall.wallIndex];
@@ -682,7 +774,7 @@ function* adaptiveTranslations(
       }
       continue;
     }
-    if (clause.kind === 'facing' || clause.kind === 'beside' || clause.kind === 'against_wall' || clause.kind === 'rotate') continue;
+    if (clause.kind === 'facing' || clause.kind === 'beside' || clause.kind === 'against_wall' || clause.kind === 'rotate' || clause.kind === 'corner' || clause.kind === 'in_front_of' || clause.kind === 'opposite') continue;
     // FIX-01 Part 7: an opening reference rays out from the opening centre on its wall (the frame is the reference shape).
     const geo = 'openingId' in clause && clause.openingId ? openingGeo(ctx.room, clause.openingId) : undefined;
     if ('openingId' in clause && clause.openingId && !geo) continue;

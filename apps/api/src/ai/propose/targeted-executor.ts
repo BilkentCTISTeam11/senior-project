@@ -1,5 +1,5 @@
 import {
-  adaptiveDestinationCandidates, buildRelationGraph, candidateIdOf, DEFAULT_GRAPH_OPTIONS, DESIGN_STANDARDS, destinationCandidates, evaluateDestination, intentOutcomeOf, layoutUnreachableOpenings,
+  adaptiveDestinationCandidates, buildRelationGraph, candidateIdOf, convexCorners, DEFAULT_GRAPH_OPTIONS, DESIGN_STANDARDS, destinationCandidates, evaluateDestination, intentOutcomeOf, layoutUnreachableOpenings,
   previousAnchorsOf, previousSurfaceBindingsOf, selectLayout, templateById, validateScene, wrapAngle,
   type CandidateInput, type DestinationCandidate, type CompletenessSpec, type GraphEntity, type IntentOutcome, type LayoutRelation, type LayoutResult, type ObjectiveContext,
   type PreservationPolicy, type ProductDims, type RelationGraph, type CanonicalDestination,
@@ -34,7 +34,7 @@ export function targetedExecutorMode(env: NodeJS.ProcessEnv = process.env): Targ
  * FIX-01 Part 5: facing / beside / against_wall / rotate turn the target, so a candidate is a RIGID motion (turn about the target's
  * centre, then translate) of the target and everything resting on it.
  */
-export const EXECUTOR_KINDS: ReadonlySet<string> = new Set(['closer', 'farther', 'near', 'distance', 'displacement', 'between', 'facing', 'beside', 'against_wall', 'rotate']);
+export const EXECUTOR_KINDS: ReadonlySet<string> = new Set(['closer', 'farther', 'near', 'distance', 'displacement', 'between', 'facing', 'beside', 'against_wall', 'rotate', 'in_front_of', 'corner', 'opposite']);
 /** Hard bound on the candidates one execution may evaluate (baseline included). */
 export const EXECUTOR_MAX_CANDIDATES = 96;
 /** Candidates reserved for the +-1 / 2.5 cm refinement around the first winner (per target). */
@@ -48,7 +48,7 @@ const now = () => globalThis.performance?.now?.() ?? Date.now();
 const r2 = (ms: number) => Math.round(ms * 100) / 100;
 type Vec2 = [number, number];
 
-export type ExecutorIneligible = 'NO_CANONICAL' | 'EXTRA_CONSTRAINTS' | 'REQUESTED_ADDITIONS' | 'UNSUPPORTED_KIND' | 'NO_TARGET' | 'TARGET_NOT_MOVABLE' | 'REFERENCE_MISSING' | 'REFERENCE_IS_TARGET' | 'BETWEEN_SAME_REFERENCE';
+export type ExecutorIneligible = 'NO_CANONICAL' | 'EXTRA_CONSTRAINTS' | 'REQUESTED_ADDITIONS' | 'UNSUPPORTED_KIND' | 'NO_TARGET' | 'TARGET_NOT_MOVABLE' | 'REFERENCE_MISSING' | 'REFERENCE_IS_TARGET' | 'BETWEEN_SAME_REFERENCE' | 'BESIDE_BOTH_COUNT' | 'CORNER_INVALID';
 export interface ExecutorEligibility { eligible: boolean; reason?: ExecutorIneligible; clauses: CanonicalDestination[]; targets: string[] }
 
 const referenceIdsOf = (clauses: readonly CanonicalDestination[]): string[] =>
@@ -74,6 +74,8 @@ export function executorEligibility(args: {
   requestedAdditions?: boolean;
   /** FIX-01 Part 7: the room's wall openings; an `openingId` the room lacks is `REFERENCE_MISSING`. Absent: not checked. */
   openings?: readonly { id: string }[];
+  /** FIX-01 Part 9: the room polygon; a `corner` clause must name a convex vertex of it. Absent: not checked. */
+  floorPolygon?: readonly (readonly [number, number])[];
 }): ExecutorEligibility {
   const clauses = [...(args.canonicalDestination ?? [])];
   const out = (reason: ExecutorIneligible, targets: string[] = []): ExecutorEligibility => ({ eligible: false, reason, clauses, targets });
@@ -98,6 +100,9 @@ export function executorEligibility(args: {
   }
   if (args.openings && clauses.some((c) => 'openingId' in c && c.openingId !== undefined && !args.openings!.some((o) => o.id === c.openingId))) return out('REFERENCE_MISSING', targets);
   if (clauses.some((c) => c.kind === 'between' && c.referenceId === c.otherReferenceId)) return out('BETWEEN_SAME_REFERENCE', targets);
+  // FIX-01 Part 9: `beside both` is for exactly two targets (one per side); a corner index must be a convex vertex of the room.
+  if (clauses.some((c) => c.kind === 'beside' && c.side === 'both') && targets.length !== 2) return out('BESIDE_BOTH_COUNT', targets);
+  if (args.floorPolygon && clauses.some((c) => c.kind === 'corner' && c.cornerIndex !== undefined && !convexCorners(args.floorPolygon as never).includes(c.cornerIndex))) return out('CORNER_INVALID', targets);
   return { eligible: true, clauses, targets };
 }
 
@@ -286,6 +291,17 @@ export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
     }
     if (combined !== baseline) offer(combined, 'executor:combined');
   }
+  // FIX-01 Part 9: `beside both` is a JOINT request (one lamp per side): when the first combination is blocked, offer the cross product of each target's
+  // top two poses (the two assigned-side poses of every target) as joint candidates.
+  if (sorted.length === 2 && args.clauses.some((c) => c.kind === 'beside' && c.side === 'both')) {
+    const [a, b] = sorted as [string, string];
+    const top = (id: string) => (offsetsOf.get(id) ?? []).slice(0, 2);
+    for (const oa of top(a)) for (const ob of top(b)) {
+      let joint = rigidMove(baseline, movingOf.get(a)!, a, oa.offset[0], oa.offset[1], oa.rotation);
+      joint = rigidMove(joint, movingOf.get(b)!, b, ob.offset[0], ob.offset[1], ob.rotation);
+      offer(joint, 'executor:joint');
+    }
+  }
   const clearGeometry = ({ geometric }: CandidateInput<null>) => !geometric.unreachableOpeningIds.length
     && !geometric.validation.issues.some(issue => issue.severity === 'BLOCK');
   const select = () => {
@@ -302,7 +318,7 @@ export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
   let refined = 0;
   // An exact-pose clause (flush to a wall, beside a reference) has nothing to refine: scaling its translation would only push the pose off the
   // alignment it was built to hit. facing / rotate refine fine: the turn is kept and only the length varies.
-  const exactPose = args.clauses.some((c) => c.kind === 'against_wall' || c.kind === 'beside');
+  const exactPose = args.clauses.some((c) => c.kind === 'against_wall' || c.kind === 'beside' || c.kind === 'in_front_of' || c.kind === 'corner' || c.kind === 'opposite');
   if (!sel.winner.isBaseline && !exactPose) {
     const winnerScene = sel.winner.scene;
     for (const id of sorted) {
