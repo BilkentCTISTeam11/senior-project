@@ -96,7 +96,22 @@ export type DesignIssueCode =
   | 'RECESS_OVERLAP'
   | 'RECESS_TOO_DEEP'
   | 'RECESS_OVER_OPENING'
-  | 'RECESS_NEEDS_LINING';
+  | 'RECESS_NEEDS_LINING'
+  // CV3-11 (spec §6): light lines, recess lighting extras and stair lights. STUBS in S1: the engine rules that raise them arrive in S2 / S7.
+  | 'LIGHT_LINE_HOST_MISMATCH'
+  | 'LIGHT_LINE_HOST_MISSING'
+  | 'LIGHT_COVE_NEEDS_LIP'
+  | 'LIGHT_COVE_DUPLICATE'
+  | 'LIGHT_LINE_OVER_OPENING'
+  | 'LIGHT_LINE_UNDER_FRAME'
+  | 'LIGHT_LINE_AT_WALL'
+  | 'LIGHT_LINE_LENGTH'
+  | 'LIGHT_SLOT_CROSSES_PLANE'
+  | 'RECESS_SHELF_LED_NO_SHELVES'
+  | 'RECESS_BACKGLOW_WITH_FINISH'
+  | 'STAIR_LIGHT_STAIR_MISSING'
+  | 'STAIR_LIGHT_NO_WALL'
+  | 'STAIR_LIGHT_DUPLICATE';
 
 export interface DesignZoneIssue {
   code: DesignIssueCode;
@@ -1034,6 +1049,20 @@ const MESSAGES: Record<DesignIssueCode, string> = {
   RECESS_TOO_DEEP: 'A niche is deeper than the build-out allows (1.8 cm of board stays behind it).',
   RECESS_OVER_OPENING: 'A niche would cut into a door or window.',
   RECESS_NEEDS_LINING: 'A niche needs a build-out of at least 10 cm.',
+  LIGHT_LINE_HOST_MISMATCH: 'A light line does not fit its place (wrong kind of host).',
+  LIGHT_LINE_HOST_MISSING: 'A light line belongs to a wall, frame or ceiling preset that no longer exists.',
+  LIGHT_COVE_NEEDS_LIP: 'A cove light needs a ceiling frame with a lip.',
+  LIGHT_COVE_DUPLICATE: 'A ceiling frame can hold only one cove light.',
+  LIGHT_LINE_OVER_OPENING: 'A light line would run over a door or window.',
+  LIGHT_LINE_UNDER_FRAME: 'A shadow gap cannot run where a ceiling frame covers the wall; use a cove light.',
+  LIGHT_LINE_AT_WALL: 'A slot or washer line must keep at least 10 cm from the walls.',
+  LIGHT_LINE_LENGTH: 'A slot or washer line must be between 30 cm and 6 m long.',
+  LIGHT_SLOT_CROSSES_PLANE: 'A slot light must lie in one ceiling plane; split it at the step.',
+  RECESS_SHELF_LED_NO_SHELVES: 'Shelf LED needs a niche with at least one shelf.',
+  RECESS_BACKGLOW_WITH_FINISH: 'A back-lit niche cannot also have a back finish.',
+  STAIR_LIGHT_STAIR_MISSING: 'The stair of this step light no longer exists or is not in this room, so it is not drawn or priced.',
+  STAIR_LIGHT_NO_WALL: 'A wall step light needs a wall on the chosen side of the stair.',
+  STAIR_LIGHT_DUPLICATE: 'A stair can have only one step light.',
 };
 
 /**
