@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { planCreditCost } from '@keyif/api-client';
 import {
   AlertCircle,
   ArrowDown,
@@ -18,6 +19,7 @@ import {
 import { Link } from 'react-router';
 import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
+import { usePlanCatalogue } from '../auth/auth.api';
 import { useAuthStore } from '../auth/auth.store';
 import { DisplayOnlyBadge } from '../components/catalog/DisplayOnlyBadge';
 import { FavoriteIconButton } from '../components/catalog/FavoriteButton';
@@ -63,6 +65,11 @@ function upgradeDetails(data: unknown): UpgradeDetails {
   return parsed.success ? parsed.data : {};
 }
 const modes: ChatMode[] = ['auto', 'fast', 'balanced', 'strong'];
+const chatModesFor = (status: ChatStatus | null): ChatMode[] => {
+  if (!status) return [];
+  const allowed = status.modes ?? ['auto' as const, ...status.tiers];
+  return modes.filter((mode) => allowed.includes(mode) && (mode !== 'auto' || status.tiers.length > 0));
+};
 const toolNames: readonly string[] = CHAT_TOOL_NAMES;
 const retryableErrors = new Set(['CHAT_FAILED', 'CHAT_TIMEOUT', 'CHAT_RATE_LIMITED', 'CHAT_BUSY']);
 interface ConversationPage {
@@ -133,6 +140,19 @@ function AssistantSession({
     null,
   );
   const [status, setStatus] = useState<ChatStatus | null>(null);
+  const catalogue = usePlanCatalogue().data;
+  const accountModes = chatModesFor(status);
+  const jobModes = catalogue ? catalogue.jobModes.chat_message ?? [] : modes;
+  const selectionScope = status ? `${status.currentPlan.id}:${accountModes.join(',')}` : '';
+  const lockedMode = (value: ChatMode) => !authenticated
+    ? value !== 'fast'
+    : !accountModes.includes(value) || !jobModes.includes(value);
+  const [selection, setSelection] = useState<{ mode: ChatMode; scope: string } | null>(null);
+  const defaultMode = catalogue?.defaultMode ?? 'auto';
+  const mode = !authenticated ? 'fast' : selection?.scope === selectionScope && jobModes.includes(selection.mode)
+    ? selection.mode
+    : [defaultMode, ...modes].find((value) => !lockedMode(value)) ?? defaultMode;
+  const setMode = (value: ChatMode) => setSelection({ mode: value, scope: selectionScope });
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -196,7 +216,6 @@ function AssistantSession({
     },
     [],
   );
-  const [mode, setMode] = useState<ChatMode>(authenticated ? 'auto' : 'fast');
   const [busy, setBusy] = useState(false);
   const [stopped, setStopped] = useState(false);
   const [stoppedMessageId, setStoppedMessageId] = useState<string | null>(null);
@@ -428,7 +447,7 @@ function AssistantSession({
     setStopped(false);
     setResend(null);
     panel?.onChat();
-    if (authenticated && mode !== 'auto' && !status?.tiers.includes(mode)) {
+    if (authenticated && lockedMode(mode)) {
       setError('CHAT_UPGRADE_REQUIRED');
       setUpgradeInfo(upgradeDetails({ currentPlan: status?.currentPlan, requiredTier: mode }));
       return;
@@ -457,10 +476,6 @@ function AssistantSession({
     setUpgradeInfo({});
     setNotice(null);
     setTools({});
-    if (!retry) {
-      setInput('');
-      clearPhoto();
-    }
     let terminal = false;
     const update = (fn: (row: ChatMessage) => ChatMessage) => {
       if (!run.signal.aborted)
@@ -472,6 +487,11 @@ function AssistantSession({
         const refreshed = await chatJson<ChatStatus>('/status', run.signal);
         if (run.signal.aborted) return;
         setStatus(refreshed);
+        if (!refreshed.enabled || !chatModesFor(refreshed).includes(mode)) {
+          reportError('CHAT_UPGRADE_REQUIRED');
+          setUpgradeInfo(upgradeDetails({ currentPlan: refreshed.currentPlan, requiredTier: mode }));
+          return;
+        }
       }
       let id = conversation;
       if (authenticated && !id) {
@@ -481,6 +501,10 @@ function AssistantSession({
         rememberConversation(id);
       }
       if (run.signal.aborted) return;
+      if (!retry) {
+        setInput('');
+        clearPhoto();
+      }
       scrollToQuestion.current = true;
       setMessages((old) => [
         ...old,
@@ -671,13 +695,10 @@ function AssistantSession({
     errorKey === 'AI_RATE_LIMITED' ||
     errorKey === 'CHAT_TOO_LONG' ||
     String(errorKey).startsWith('IMAGE');
-  const lockedMode = (value: ChatMode) =>
-    // S6: an explicit mode is gated by the plan's modes (chat tiers stay the router's internal cap for auto).
-    !authenticated ? value !== 'fast' : value !== 'auto' && !(status?.modes ?? status?.tiers ?? []).includes(value);
   const canContinueFast =
     authenticated &&
     status?.enabled &&
-    status.tiers.includes('fast') &&
+    !lockedMode('fast') &&
     status.creditsLeft > 0 &&
     status.dailyLeft > 0 &&
     (!upgradeInfo.currentPlan || upgradeInfo.currentPlan.id === status.currentPlan.id) &&
@@ -694,6 +715,7 @@ function AssistantSession({
     } else setPhotoOpen(true);
   };
   const modeLocked = lockedMode(mode);
+  const creditCost = authenticated && catalogue && !modeLocked ? planCreditCost(catalogue, 'chat_message', mode) : null;
   const column = panel?.fullPage ? 'max-w-3xl' : 'max-w-2xl';
   const labelHidden = panel ? 'sr-only' : 'max-sm:sr-only';
   const focusRing =
@@ -1273,10 +1295,10 @@ function AssistantSession({
                       {modes.map((value) => {
                         const locked = lockedMode(value);
                         return (
-                          <option key={value} value={value} disabled={!authenticated && locked}>
+                          <option key={value} value={value} disabled={authenticated ? !jobModes.includes(value) : locked}>
                             {t(`assistant.modes.${value}`)}
                             {locked
-                              ? ` · ${authenticated ? t('assistant.upgradeMode') : t('assistant.signIn')}`
+                              ? ` · ${authenticated ? t(jobModes.includes(value) ? 'assistant.upgradeMode' : 'plans.unavailable') : t('assistant.signIn')}`
                               : value !== 'auto' && status
                                 ? ` · ${status.currentPlan.name}`
                                 : ''}
@@ -1338,6 +1360,7 @@ function AssistantSession({
               </div>
             </div>
             <p className={`mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-caption ${panel ? 'text-ink-700' : 'text-ink-500'}`}>
+              {creditCost !== null && <span>{t('assistant.creditCost', { n: creditCost })}</span>}
               {status && (
                 <span className={status.dailyLeft <= 3 ? 'font-medium text-warning-800' : undefined}>
                   {t('assistant.credits', {

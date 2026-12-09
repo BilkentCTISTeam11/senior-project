@@ -134,7 +134,7 @@ export const analyticsQuery = (filter: { days: Period; categoryId?: string; vend
 export const useAnalytics = (filter: { days: Period; categoryId?: string; vendorId?: string }) =>
   useQuery({ queryKey: ['admin', 'analytics', filter], queryFn: () => api<Analytics>(`/admin/analytics?${analyticsQuery(filter)}`), placeholderData: keepPreviousData });
 
-export const usePlans = () => useQuery({ queryKey: ['admin', 'plans'], queryFn: () => api<PlansOverview>('/admin/plans') });
+export const usePlans = (enabled = true) => useQuery({ queryKey: ['admin', 'plans'], queryFn: () => api<PlansOverview>('/admin/plans'), enabled });
 export const usePlanPreview = (planId: string | undefined, limits: Partial<Limits>) =>
   useQuery({
     queryKey: ['admin', 'plans', 'preview', planId, limits],

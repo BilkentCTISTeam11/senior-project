@@ -251,7 +251,7 @@ export class AdminUsersController {
   async detail(@Param('id', ParseUUIDPipe) id: string) {
     const [row] = await this.prisma.$queryRaw<UserRow[]>`SELECT * FROM (${this.scored(new Date(), { id })}) s`;
     if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Customer not found.' });
-    const [threads, messages, reviews, rooms, history] = await Promise.all([
+    const [threads, messages, reviews, rooms, history, plan] = await Promise.all([
       this.prisma.inquiryThread.count({ where: { userId: id } }),
       this.prisma.message.count({ where: { senderId: id } }),
       this.prisma.productReview.count({ where: { userId: id } }),
@@ -261,12 +261,14 @@ export class AdminUsersController {
         orderBy: { createdAt: 'desc' },
         take: 20,
       }),
+      this.entitlements.currentUserPlan(id),
     ]);
     const actors = new Map(
       (await this.prisma.user.findMany({ where: { id: { in: [...new Set(history.map((h) => h.actorId))] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]),
     );
     return {
       ...this.present(row),
+      plan,
       activity: { threads, messages, reviews, rooms },
       history: history.map((h) => ({ id: h.id, action: h.action, reasonCode: h.reasonCode, note: h.note, createdAt: h.createdAt, actor: actors.get(h.actorId) ?? null })),
     };

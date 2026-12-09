@@ -7,30 +7,36 @@ it('requires a valid name, e-mail, long password and privacy consent', () => {
   expect(Object.values(validateRegistration('Ada', 'ada@test.local', 'password123', true)).every(Boolean)).toBe(true);
 });
 
-it('shows exactly the plan capabilities and disabled features', () => {
-  const plan = { roomQuota: null, placementQuota: 3, captureEnabled: false, monthlyCredits: 20 } as Plan;
-  const lines = planFeatureLines(plan, (key, values) => `${key}:${JSON.stringify(values ?? {})}`);
-  expect(lines).toHaveLength(5);
-  expect(lines.map((line) => line.ok)).toEqual([true, true, false, true, true]);
-  expect(lines[0]?.text).toContain('plans.unlimited');
-  expect(planFeatureLines({ ...plan, monthlyCredits: 0 }, (key) => key)[3]?.ok).toBe(false);
+it('shows credits, room and placement limits, permitted modes and capture eligibility', () => {
+  const plan = {
+    roomQuota: 3, placementQuota: 10, placementTotalQuota: 30, captureEnabled: false,
+    monthlyCredits: 20, modes: ['fast', 'auto'],
+  } as Plan;
+  expect(planFeatureLines(plan, i18n.getFixedT('en'), 'en')).toEqual([
+    { ok: true, text: '20 credits per month' },
+    { ok: true, text: 'Room limit: 3' },
+    { ok: true, text: 'Placements per room: 10' },
+    { ok: true, text: 'Total placements: 30' },
+    { ok: true, text: 'AI modes: Fast, Automatic' },
+    { ok: false, text: 'LiDAR room scanning' },
+  ]);
 });
 
 it.each([
-  [1, '1 home or single room (up to 30 rooms per home) · 1 design', '1 placement per design', '1 ev ya da tek oda (ev başına 30 odaya kadar) · 1 tasarım', 'Tasarım başına 1 ürün'],
-  [2, '2 homes or single rooms (up to 30 rooms per home) · 2 designs', '2 placements per design', '2 ev ya da tek oda (ev başına 30 odaya kadar) · 2 tasarım', 'Tasarım başına 2 ürün'],
-  [0, '0 homes or single rooms (up to 30 rooms per home) · 0 designs', '0 placements per design', '0 ev ya da tek oda (ev başına 30 odaya kadar) · 0 tasarım', 'Tasarım başına 0 ürün'],
-  // CV2-16c2: the free plan's new default (default ceiling spots do not count toward it).
-  [50, '50 homes or single rooms (up to 30 rooms per home) · 50 designs', '50 placements per design', '50 ev ya da tek oda (ev başına 30 odaya kadar) · 50 tasarım', 'Tasarım başına 50 ürün'],
-  [null, 'Unlimited homes or single rooms (up to 30 rooms per home) · Unlimited designs', 'Unlimited placements per design', 'Sınırsız ev ya da tek oda (ev başına 30 odaya kadar) · Sınırsız tasarım', 'Tasarım başına Sınırsız ürün'],
-] as const)('formats plan quotas of %s in English and Turkish', (quota, english, placements, turkish, products) => {
-  const plan = { roomQuota: quota, placementQuota: quota, captureEnabled: false, monthlyCredits: 20 } as Plan;
-  const en = planFeatureLines(plan, i18n.getFixedT('en'));
-  const tr = planFeatureLines(plan, i18n.getFixedT('tr'));
-  expect(en[0]?.text).toBe(english);
-  expect(en[4]?.text).toBe(placements);
-  expect(tr[0]?.text).toBe(turkish);
-  expect(tr[4]?.text).toBe(products);
+  [1, '1', '1'],
+  [0, '0', '0'],
+  [null, 'Unlimited', 'Sınırsız'],
+] as const)('formats plan limits of %s in English and Turkish', (quota, enLimit, trLimit) => {
+  const plan = {
+    roomQuota: quota, placementQuota: quota, placementTotalQuota: quota,
+    captureEnabled: false, monthlyCredits: 20, modes: ['auto'],
+  } as Plan;
+  const en = planFeatureLines(plan, i18n.getFixedT('en'), 'en');
+  const tr = planFeatureLines(plan, i18n.getFixedT('tr'), 'tr');
+  expect(en[1]?.text).toBe(`Room limit: ${enLimit}`);
+  expect(en[2]?.text).toBe(`Placements per room: ${enLimit}`);
+  expect(tr[1]?.text).toBe(`Oda limiti: ${trLimit}`);
+  expect(tr[3]?.text).toBe(`Toplam yerleşim: ${trLimit}`);
 });
 
 it('derives only actionable notifications from account state', () => {

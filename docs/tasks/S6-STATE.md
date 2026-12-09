@@ -47,11 +47,15 @@ Handoff: `~/projects/handoffs/06-planlar-krediler/HANDOFF.md`. No push, PR or de
    statements are identical, and the spec describes the `item_count` approximation and exact backfill.
    Ran `pnpm --filter @keyif/api placement-count:backfill --expect-database keyif_s6 --apply` between two
    dry runs. The local dev database held zero live designs, so the backfill wrote zero rows.
-5. S6-6 clients: web PlansPage (4 plans, TL + USD, credits, limits, modes, cost table, paid plans "yakında"/admin),
-   Assistant/AI panel wording, mobile plans screen, planNames, Playwright `rooms.spec.ts:70-95` and
-   `share.spec.ts:154` (assumed 1-room free plan), admin user/vendor plan picker UI. Then review.
-   The original handoff identifies the WIP as S6-3/S6-5. No S6-6 implementation commit was found in the local history.
-6. Final: full lint, typecheck, unit (web/api/mobile), API e2e; spec status; ClickUp status note (authorised for
+5. **S6-6 clients implemented and independently reviewed** ([spec](plans/S6-06-clients.md)). Web and
+   mobile use the catalogue for prices, limits, modes and credit costs. The editor and Assistant display
+   shared credits, and the admin detail screens expose the existing step-up-protected assignment routes.
+   Desktop and mobile Playwright cover the fourth-room limit in creation and sharing.
+6. Apply the owner-approved vendor TRY prices and annual refund formula in the billing API. Determine
+   the chat provider-cost ceiling against the cost model. A literal USD 0.01 per credit is below the
+   current worst-case reservation of a typical chat call, so verify routing and request sizes before
+   tightening the ceiling.
+7. Final: full lint, typecheck, unit (web/api/mobile), API e2e; spec status; ClickUp status note (authorised for
    catalog-v2 only — ask before posting to z8tj1j71zu). S6-7 contract migration (drop old columns) only after a
    verified deploy, separate go.
 
@@ -109,6 +113,9 @@ Owner decisions confirmed on 2026-12-08 (application changes pending):
   vendor scan plans, and the five checked S5/S6 columns. API E2E passed 262/262 across 28 selected files
   (S5 flags, plan/credit limits, sharing, vendor/admin, room capture and edit guards). The GLB delivery
   job reached `ADMIN_REVIEW` with the disposable Valkey DB 12 and worker, both shut down after the run.
+- S6-6: targeted web unit 210/210, mobile plan model 7/7, and API E2E 26/26. The quota Playwright
+  scenarios passed 4/4 with one worker on desktop and mobile in the isolated S6 E2E stack.
+  Regenerated OpenAPI and TypeScript schema matched the committed artifacts byte for byte.
 
 ## Environment
 

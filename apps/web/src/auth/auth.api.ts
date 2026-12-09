@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { PlanCatalogue } from '@keyif/api-client';
 import { api, type TokenPair } from '../api/client';
 import { isEmbedded } from '../embed/host';
 import { purgeAllResume } from '../editor/ai/aiResume';
@@ -67,14 +68,7 @@ export interface PlanDefinition {
   sortOrder: number;
 }
 
-/** `GET /plans`: the plans and the credit price list (clients never hard-code a cost). */
-export interface PlanList {
-  plans: PlanDefinition[];
-  creditCosts: Record<string, Record<string, number>>;
-  jobModes: Record<string, string[]>;
-  defaultMode: string;
-  addon: { blockCredits: number; blockPriceUsdCents: number; blockPriceTry: number; webUsageCapUsdCents: number };
-}
+export type PlanList = PlanCatalogue;
 
 export const meQueryKey = ['me'] as const;
 
@@ -89,10 +83,10 @@ export function useMe(enabled = true) {
 }
 
 /** The public END_USER plans (S6: vendor plans are never public; their screens read `GET /vendor/plan`). */
-export function usePlans(audience: 'END_USER' = 'END_USER') {
+export function usePlanCatalogue() {
   return useQuery({
-    queryKey: ['plans', audience],
-    queryFn: async () => (await api<PlanList>(`/plans?audience=${audience}`, { anonymous: true })).plans,
+    queryKey: ['plans', 'END_USER'],
+    queryFn: () => api<PlanList>('/plans?audience=END_USER', { anonymous: true }),
     staleTime: 5 * 60_000,
   });
 }

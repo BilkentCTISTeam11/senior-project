@@ -23,6 +23,8 @@ export type DesignSave = components['schemas']['DesignDetailResponse'];
 export type TokenPair = components['schemas']['TokenPairResponse'];
 export type Session = components['schemas']['SessionResponse'];
 export type Plan = components['schemas']['PlanResponse'];
+export type PlanCatalogue = components['schemas']['PlanListResponse'];
+export { groupPlans, planCreditCost, planJobs, planModes } from './plans';
 export type UserEntitlements = components['schemas']['UserEntitlementsResponse'];
 export type ReverseGeocode = components['schemas']['ReverseGeocodeResponse'];
 export type FavoriteAdded = components['schemas']['FavoriteAddedResponse'];

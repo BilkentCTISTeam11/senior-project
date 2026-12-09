@@ -207,6 +207,11 @@ export class EntitlementsService {
     };
   }
 
+  async currentUserPlan(userId: string): Promise<{ code: string; name: string }> {
+    const { plan } = await this.credits.planOf(userId, this.prisma);
+    return { code: plan.code, name: plan.name };
+  }
+
   /** Throws 403 with a machine-readable code when the action is not allowed (placements: `assertPlacements`). */
   async assertUser(
     userId: string,

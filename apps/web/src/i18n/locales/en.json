@@ -280,7 +280,7 @@
     "settingsMeta": "account info, language",
     "privacy": "Privacy & consents",
     "notifications": "Notifications",
-    "roomsUsed": "{{used}} / {{limit}} homes or single rooms used",
+    "roomsUsed": "{{used}} / {{limit}} rooms used",
     "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox.",
     "planShort": "Plan",
     "privacyShort": "Privacy",
@@ -290,7 +290,7 @@
     "title": "Choose your plan",
     "limitTitle": "You've hit a limit on the free plan",
     "chooseTitle": "Pick the plan that fits you",
-    "noPayment": "No payment step — selecting a plan changes your entitlements directly.",
+    "noPayment": "Paid plans are coming soon. Payments are currently disabled.",
     "free": "0 TL",
     "perMonth": " / mo",
     "perYear": " / yr",
@@ -299,15 +299,46 @@
     "choose": "Choose {{name}}",
     "stayFree": "Stay on Free",
     "switched": "Plan updated.",
-    "capabilityNote": "Room capture is only available on LiDAR-equipped iOS devices; this screen explains, it never blocks the flow.",
+    "capabilityNote": "Room scanning requires a LiDAR-capable iOS device.",
     "f": {
-      "rooms": "{{rooms}} homes or single rooms (up to 30 rooms per home) · {{designs}} designs",
-      "configurator": "Configurator & templates",
-      "capture": "Room capture with LiDAR (Class A devices)",
-      "ai": "Renoda AI",
-      "placements": "{{n}} placements per design"
+      "credits": "{{n}} credits per month",
+      "rooms": "Room limit: {{n}}",
+      "placements": "Placements per room: {{n}}",
+      "totalPlacements": "Total placements: {{n}}",
+      "modes": "AI modes: {{modes}}",
+      "capture": "LiDAR room scanning"
     },
-    "select": "Select"
+    "select": "Select",
+    "billingPeriod": "Period shown for plan limits",
+    "limitsForPeriod": "Limits shown: {{period}}",
+    "period": {
+      "MONTHLY": "Monthly",
+      "ANNUAL": "Annual"
+    },
+    "tiers": {
+      "user_free": "Free",
+      "user_plus": "Plus",
+      "user_pro": "Pro",
+      "user_studio": "Studio"
+    },
+    "comingSoon": "Coming soon",
+    "downgrade": "Switch to Free",
+    "confirmDowngrade": "Switch to the Free plan?",
+    "creditCosts": "Credits per action",
+    "creditJob": "Action",
+    "unavailable": "Unavailable",
+    "mode": {
+      "fast": "Fast",
+      "auto": "Automatic",
+      "balanced": "Balanced",
+      "strong": "Strong"
+    },
+    "job": {
+      "room_design": "Room design",
+      "product_suggestion": "Product suggestion",
+      "chat_message": "Chat message",
+      "realistic_image": "Realistic image"
+    }
   },
   "vendor": {
     "status": {
@@ -2350,6 +2381,15 @@
       "lift": "{{change}} views",
       "groupLine": "{{products}} products · avg {{views}}"
     },
+    "planAssignment": {
+      "title": "Assign a plan",
+      "current": "Current plan: {{plan}}",
+      "select": "Plan",
+      "placeholder": "Choose a plan",
+      "note": "Audit note (optional)",
+      "apply": "Assign plan",
+      "saved": "Plan assigned."
+    },
     "plans": {
       "title": "Plans, Quotas & AI Limits",
       "subtitle": "Manage plan limits and this month's use in one place.",
@@ -2407,9 +2447,9 @@
           "note": "The vendor portal warns at 80% (no e-mail). The visual search quota is display-only for now."
         },
         "END_USER": {
-          "stop": "When homes or single rooms, designs or the AI allowance run out, no new one can be created.",
+          "stop": "Room, design and placement limits apply to new work. AI actions use credits.",
           "keep": "Lowering a limit does not delete existing rooms or designs.",
-          "note": "The AI allowance is per calendar month and a change applies at once: remaining = new allowance minus this month's proposals. AI attempts per day and the monthly cost cap are at least 1."
+          "note": "Plan credits renew every calendar month. Changes apply immediately and credits spent this month are deducted from the plan balance."
         }
       },
       "impact": "Effect of the change",
@@ -2425,8 +2465,8 @@
         "models_other": "{{count}} vendors over the new 3D limit this month",
         "visualSearch_one": "{{count}} vendor over the new visual search limit this month",
         "visualSearch_other": "{{count}} vendors over the new visual search limit this month",
-        "rooms_one": "{{count}} customer over the new home or single room limit",
-        "rooms_other": "{{count}} customers over the new home or single room limit",
+        "rooms_one": "{{count}} customer over the new room limit",
+        "rooms_other": "{{count}} customers over the new room limit",
         "credits_one": "{{count}} customer has already used the new monthly credits this month (no credits left)",
         "credits_other": "{{count}} customers have already used the new monthly credits this month (no credits left)"
       },
@@ -3377,7 +3417,7 @@
     "list": {
       "title": "My Rooms",
       "create": "Create room",
-      "quota": "{{used}} / {{limit}} homes or single rooms used",
+      "quota": "{{used}} / {{limit}} rooms used",
       "empty": "You have no rooms yet",
       "emptyBody": "Draw your first room or start from a ready-made template.",
       "roomMeta": "{{area}} m² · {{ceiling}} m ceiling · {{designs}} designs",
@@ -3605,7 +3645,7 @@
         "AI_INPUT_TOO_LARGE": "The description is too long. Shorten it and try again.",
         "AI_INTERNAL": "Something unexpected went wrong. Try again in a little while.",
         "FEATURE_NOT_IN_PLAN": "Creating rooms with AI is not part of your plan.",
-        "QUOTA_EXCEEDED": "You have used all your homes or single rooms. Upgrade your plan or delete an old home or room to create a new one.",
+        "QUOTA_EXCEEDED": "You have used all your rooms. Delete a room or compare plans to create a new one.",
         "VALIDATION_FAILED": "The description must be {{min}}–{{max}} characters."
       }
     }
@@ -4844,9 +4884,9 @@
       "open": "Open Renoda AI",
       "title": "Design with AI",
       "waiting": "Waiting for the AI proposal",
-      "allowance": "Proposals left this month: {{n}}",
-      "allowanceOf": "Proposals left this month: {{n}} / {{total}}",
-      "costLine": "Each successful proposal uses 1 credit; nothing is charged on an error.",
+      "allowance": "Shared credits left: {{n}}",
+      "costLine": "{{mode}} · {{n}} credits per successful proposal",
+      "insufficientCredits": "You do not have enough credits for this proposal.",
       "promise": "Nothing changes before you apply.",
       "submit": "Propose",
       "brief": {
@@ -5100,12 +5140,12 @@
       },
       "confirm": {
         "discard": "The proposal will be deleted; the allowance is not refunded.",
-        "again": "A new proposal uses 1 credit ({{n}} left).",
-        "placeAll": "A new proposal uses 1 credit ({{n}} left). The products you chose will be placed."
+        "again": "Discard this review and return to the proposal form?",
+        "placeAll": "Start a new proposal to place the selected products?"
       },
       "upsell": {
-        "empty": "You have used this month's proposals. Premium has {{n}} per month.",
-        "emptyPremium": "Try again when your credits renew.",
+        "empty": "You have no credits left.",
+        "renew": "Try again when your credits renew.",
         "noPlan": "Renoda AI is not in your plan.",
         "cta": "See plans"
       },
@@ -8574,7 +8614,7 @@
     "invalid": "This invite is invalid, used or expired",
     "ownDesign": "You already own this design",
     "quota": "Your current plan allows up to {{limit}} {{action}}. This action would use {{used}}.",
-    "rooms": "homes or single rooms",
+    "rooms": "rooms",
     "designs": "designs",
     "placements": "placed products",
     "plans": "Compare plans",
@@ -10343,6 +10383,7 @@
     },
     "upgradeMode": "Upgrade plan",
     "credits": "{{credits}} credits · {{daily}} messages left today",
+    "creditCost": "{{n}} credits per message",
     "input": "Write a message to Renoda AI…",
     "keyboard": "Enter: send · Shift+Enter: new line",
     "stop": "Stop",

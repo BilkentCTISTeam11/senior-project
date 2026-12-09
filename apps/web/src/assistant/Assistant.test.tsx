@@ -6,6 +6,7 @@ import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testI18n } from '../test-i18n';
 import { useAuthStore } from '../auth/auth.store';
+import type { PlanList } from '../auth/auth.api';
 import { Assistant } from './Assistant';
 import { readChatResume, writeChatResume } from './chatResume';
 import { AssistantDialog, FloatingAssistant } from './FloatingAssistant';
@@ -14,6 +15,10 @@ import type { Recognition } from './useDictation';
 import type { ProductCard } from './chat.api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let planCatalogue: Pick<PlanList, 'defaultMode' | 'creditCosts' | 'jobModes'> | undefined;
+vi.mock('../auth/auth.api', () => ({
+  usePlanCatalogue: () => ({ data: planCatalogue }),
+}));
 vi.mock('maplibre-gl', () => {
   class FakeMap {
     addControl() {
@@ -65,7 +70,7 @@ const status = {
   enabled: true,
   tiers: ['fast', 'balanced'],
   creditsUsed: 0,
-  creditsLeft: 300,
+  creditsLeft: 20,
   dailyLeft: 30,
 };
 const product: ProductCard = {
@@ -123,6 +128,7 @@ async function emit(event: string, data: unknown, close = false) {
   });
 }
 beforeEach(() => {
+  planCatalogue = undefined;
   sessionStorage.clear();
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -463,12 +469,12 @@ describe('Assistant', () => {
     await emit('tool', { name: 'search_products', status: 'done' });
     expect(container.textContent).not.toContain('Searching the catalogue');
     await emit('notice', { code: 'max_tokens' });
-    await emit('usage', { creditsLeft: 299, creditsUsed: 1, dailyLeft: 29 });
+    await emit('usage', { creditsLeft: 19, creditsUsed: 1, dailyLeft: 29 });
     await emit('done', { messageId: 'a1' }, true);
     expect(container.querySelectorAll('[role="status"]').length).toBe(1); // Only the max_tokens notice remains.
     expect(container.querySelectorAll('[role="status"] .skeleton-shimmer')).toHaveLength(0);
     expect(container.textContent).not.toContain('Searching the catalogue');
-    expect(document.body.textContent).toContain('299 credits');
+    expect(document.body.textContent).toContain('19 credits');
     expect(document.body.textContent).toContain('I shortened');
     expect(bubble.textContent).not.toContain('I shortened');
     const calls = fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'));
@@ -527,13 +533,13 @@ describe('Assistant', () => {
     expect(JSON.parse(String(spending[1]?.body))).toMatchObject({ mode: 'fast' });
     await emit('done', { messageId: 'a1' }, true);
   });
-  it('allows premium Strong and sends the explicit mode, with delegate progress', async () => {
+  it('allows Strong on Plus and sends the explicit mode, with delegate progress', async () => {
     const implementation = fetcher.getMockImplementation()!;
     fetcher.mockImplementation(async (url, init) =>
       String(url).endsWith('/status')
         ? json({
             ...status,
-            currentPlan: { id: 'premium', code: 'premium', name: 'Premium' },
+            currentPlan: { id: 'plus', code: 'user_plus_monthly', name: 'Plus' },
             tiers: ['fast', 'balanced', 'strong'],
           })
         : implementation(url, init),
@@ -541,7 +547,7 @@ describe('Assistant', () => {
     await mount();
     expect(
       container.querySelector<HTMLOptionElement>('option[value="strong"]')?.textContent,
-    ).toContain('Premium');
+    ).toContain('Plus');
     await chooseMode('strong');
     expect(container.querySelector('a[href="/plans"]')).toBeNull();
     await click('Find comfortable sofas');
@@ -550,6 +556,37 @@ describe('Assistant', () => {
     await emit('tool', { name: 'delegate', status: 'started' });
     expect(document.body.textContent).toContain('Shortlisting products');
     await emit('done', { messageId: 'a1' }, true);
+  });
+  it('keeps the draft and skips charging if a refreshed plan has lost the selected mode', async () => {
+    const implementation = fetcher.getMockImplementation()!;
+    let changed = false;
+    fetcher.mockImplementation(async (url, init) =>
+      String(url).endsWith('/status') && changed
+        ? json({ ...status, modes: ['auto', 'fast'] })
+        : implementation(url, init),
+    );
+    await mount();
+    await chooseMode('balanced');
+    await typeDraft('Keep this request');
+    changed = true;
+    await clickLabel('Send');
+    expect(messagePosts()).toHaveLength(0);
+    expect(container.querySelector('textarea')?.value).toBe('Keep this request');
+    expect(container.querySelector('select')?.value).toBe('auto');
+    expect(container.textContent).toContain('Requested mode: Balanced');
+  });
+
+  it('shows the API cost and makes modes excluded from chat unavailable', async () => {
+    planCatalogue = {
+      defaultMode: 'auto',
+      creditCosts: { chat_message: { auto: 2, fast: 1, balanced: 3 } },
+      jobModes: { chat_message: ['auto', 'fast'] },
+    };
+    await mount();
+    expect(container.textContent).toContain('2 credits per message');
+    const unavailable = container.querySelector<HTMLOptionElement>('option[value="balanced"]');
+    expect(unavailable?.disabled).toBe(true);
+    expect(unavailable?.textContent).toContain('Unavailable');
   });
   it('shows validated SSE plan and required-mode details rather than stale plan status', async () => {
     await mount();

@@ -216,6 +216,18 @@ describe('admin users and reports', () => {
   });
 
   describe('customers (A24)', () => {
+    it('shows the customer plan before and after an audited admin assignment', async () => {
+      const user = await customer();
+      const endpoint = `/api/v1/admin/users/${user.id}`;
+      const auth = bearer(admin);
+      expect((await t.http().get(endpoint).set(auth).expect(200)).body.plan.code).toBe('user_free');
+      await t.http().post(`${endpoint}/plan`).set(auth)
+        .send({ planCode: 'user_plus_monthly', note: 'S6 admin plan test' }).expect(201);
+      const detail = (await t.http().get(endpoint).set(auth).expect(200)).body;
+      expect(detail.plan.code).toBe('user_plus_monthly');
+      expect(detail.history).toContainEqual(expect.objectContaining({ action: 'user.plan', note: 'S6 admin plan test' }));
+    });
+
     it('shows risk signals with a masked e-mail; warns, suspends at once, lifts', async () => {
       const u = await customer();
       const vendors = await Promise.all(['r1', 'r2', 'r3'].map((l) => approvedVendor(l)));
