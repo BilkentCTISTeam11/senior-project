@@ -63,6 +63,7 @@ import {
   changedRailLayers,
   changedMaterialColor,
   changedDesignZoneFamilies,
+  changedLightLines,
   changedWallTreatments,
   designLayerIssues,
   designOf,
@@ -176,6 +177,8 @@ export const SCENE_FEATURE_CHECKS = {
   'wall-treatments-v1': 'assertWallTreatments',
   // S1-01: saved camera poses (a new id or a changed entry needs SAVED_CAMERAS_ENABLED; deletion and reordering never do).
   'saved-cameras-v1': 'assertSavedCameras',
+  // CV3-11: built-in light lines, stair lights and recess lighting extras (a new or changed one needs LIGHT_LINES_ENABLED; removal-only edits never do).
+  'light-lines-v1': 'assertLightLines',
 } as const satisfies Record<SceneCapability, string>;
 
 export interface CatalogSnapshot {
@@ -279,7 +282,7 @@ export interface DesignModularCatalogue {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; customStorage: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; designWallOpenings: boolean; wallThickness: boolean; wallTreatments: boolean; savedCameras: boolean };
+  features: { customFurniture: boolean; customStorage: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; designWallOpenings: boolean; wallThickness: boolean; wallTreatments: boolean; savedCameras: boolean; lightLines: boolean };
   /**
    * LV-8g spec §4.1: whether the room's ceiling is open to the sky, recomputed on EVERY read (a level added later changes it). Only a hint so the
    * editor can grey the skylight tool out early; the server stays the authority. Present only while `DESIGN_OPENINGS_ENABLED` is on or the
@@ -356,6 +359,7 @@ export class DesignsService {
       wallThickness: this.config.get('WALL_THICKNESS_ENABLED'),
       wallTreatments: this.config.get('WALL_TREATMENTS_ENABLED'),
       savedCameras: this.config.get('SAVED_CAMERAS_ENABLED'),
+      lightLines: this.config.get('LIGHT_LINES_ENABLED'),
     };
   }
 
@@ -1320,6 +1324,21 @@ export class DesignsService {
         code: 'FEATURE_DISABLED',
         message: 'Saved cameras are not available yet.',
         details: { feature: 'saved-cameras-v1', flag: 'SAVED_CAMERAS_ENABLED' },
+      });
+  }
+
+  /**
+   * CV3-11 (spec §5): a LIGHT_LINE or STAIR_LIGHT zone, or a wall zone with a recess lighting extra, that is new or changed needs
+   * `LIGHT_LINES_ENABLED` (422 `FEATURE_DISABLED {feature: 'light-lines-v1', flag}`). A wall-hosted line or recess extra is also covered by the
+   * walls and wall-treatments checks. Stored ones stay saveable with the flag off; removal is always accepted.
+   */
+  private assertLightLines(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('LIGHT_LINES_ENABLED')) return;
+    if (changedLightLines(stored, scene))
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Built-in light lines, stair lights and niche lighting are not available yet.',
+        details: { feature: 'light-lines-v1', flag: 'LIGHT_LINES_ENABLED' },
       });
   }
 

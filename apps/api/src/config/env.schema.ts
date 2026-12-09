@@ -152,6 +152,12 @@ export const envSchema = z.object({
    * the cameras (they are the author's views), so it is never refused for them. Off until the owner turns it on.
    */
   SAVED_CAMERAS_ENABLED: bool.default(false),
+  /**
+   * CV3-11 built-in lighting extras (`light-lines-v1`: LIGHT_LINE and STAIR_LIGHT design zones, a recess's `ledSides` / `ledShelves` / `backGlow`).
+   * While false a new or changed one is refused (422 FEATURE_DISABLED); stored ones stay saveable and removal is always allowed. A wall-hosted
+   * line or a recess extra is also a WALL_ZONE write, so it needs DESIGN_WALLS_ENABLED and WALL_TREATMENTS_ENABLED too. Off until the owner round.
+   */
+  LIGHT_LINES_ENABLED: bool.default(false),
 
   /**
    * M9-4 scan-to-editor matcher (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md §6). While false (the default) nothing is

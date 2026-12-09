@@ -136,6 +136,8 @@ export class DesignFeaturesResponse {
   wallTreatments!: boolean;
   @ApiProperty({ description: 'S1-01: saving new or changed camera poses (saved-cameras-v1) is enabled in this environment (SAVED_CAMERAS_ENABLED); off, stored cameras can still be restored, kept and deleted.' })
   savedCameras!: boolean;
+  @ApiProperty({ description: 'CV3-11: built-in light lines, stair lights and niche lighting extras (light-lines-v1) are enabled in this environment (LIGHT_LINES_ENABLED); wall-hosted ones also need designWalls and wallTreatments.' })
+  lightLines!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {

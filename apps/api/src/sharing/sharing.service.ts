@@ -328,6 +328,12 @@ export class SharingService {
         uses: async () => false,
         message: 'This design uses saved cameras, which are not available yet.',
       },
+      // CV3-11: built-in light lines, stair lights and niche lighting extras do not spread into other accounts while the flag is off.
+      'light-lines-v1': {
+        flag: this.config.get('LIGHT_LINES_ENABLED'),
+        uses: async () => needs.has('light-lines-v1'),
+        message: 'This design uses built-in light lines, which are not available yet.',
+      },
     };
     for (const feature of SCENE_CAPABILITIES) {
       const { flag, uses, message } = refusals[feature];
