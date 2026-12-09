@@ -14,6 +14,8 @@ it('allows only public asset prefixes, including proxies', async () => {
   expect(JSON.parse(command.input.Policy!).Statement[0].Resource).toEqual([
     'arn:aws:s3:::test/products/*',
     'arn:aws:s3:::test/proxy-meshes/*',
+    'arn:aws:s3:::test/light-profiles/*',
+    'arn:aws:s3:::test/bakes/*',
     'arn:aws:s3:::test/gen/*',
   ]);
 });
