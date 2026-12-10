@@ -3599,6 +3599,22 @@ model CommerceSubmerchant {
   @@map("commerce_submerchants")
 }
 
+/// Verified HPP notifications for later reconciliation, including events delivered before the hosted response is saved.
+model CommercePaymentNotification {
+  accountId      String   @map("account_id")
+  eventKey       String   @map("event_key")
+  conversationId String   @map("conversation_id")
+  paymentId      String   @map("payment_id")
+  status         String
+  tokenDigest    String   @map("token_digest")
+  sealedToken    String   @map("sealed_token")
+  receivedAt     DateTime @default(now()) @map("received_at")
+
+  @@id([accountId, eventKey])
+  @@index([accountId, conversationId, receivedAt], map: "commerce_payment_notifications_correlation_idx")
+  @@map("commerce_payment_notifications")
+}
+
 model CommerceStockReservation {
   attemptId   String                   @map("attempt_id")
   orderLineId String                   @map("order_line_id")

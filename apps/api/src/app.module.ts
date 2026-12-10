@@ -50,7 +50,7 @@ import { VendorModule } from './vendor/vendor.module';
           transport: config.isProduction
             ? undefined
             : { target: 'pino-pretty', options: { singleLine: true, colorize: true } },
-          redact: ['req.headers.authorization', 'req.headers.cookie', 'req.body', 'req.raw.body'],
+          redact: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-iyz-signature-v3"]', 'req.body', 'req.raw.body'],
           serializers: {
             req: (req) => {
               const url = redactUrl(req.url);

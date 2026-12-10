@@ -34,6 +34,7 @@ it('does not register or document commerce routes, even before authentication an
     await t.http().get(`${api}/checkouts/invalid/payment`).set(headers).expect(404);
     await t.http().post(`${api}/checkouts/invalid/payment`).set(headers).send({}).expect(404);
     await t.http().post(`${api}/iyzico/callback`).set(headers).send({}).expect(404);
+    await t.http().post(`${api}/iyzico/webhook`).set(headers).type('text').send('invalid').expect(404);
     await t.http().get(`${api}/orders`).set(headers).expect(404);
     await t.http().get(`${api}/orders/invalid`).set(headers).expect(404);
     await t.http().get('/api/v1/admin/commerce/commission-rules').set(headers).expect(404);

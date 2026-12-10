@@ -9,7 +9,7 @@ import { DESIGN_BODY_LIMIT } from '@keyif/scene-schema';
  */
 const express = createRequire(createRequire(__filename).resolve('@nestjs/platform-express'))('express') as {
   json: (options: { limit: number | string }) => RequestHandler;
-  raw: (options: { type: string; limit: number | string }) => RequestHandler;
+  raw: (options: { type: string; limit: number | string; inflate?: boolean }) => RequestHandler;
   urlencoded: (options: { extended: boolean; limit: number | string }) => RequestHandler;
 };
 
@@ -34,6 +34,7 @@ export const isWebhookBodyRoute = (method: string, path: string): boolean => met
 export const PROPOSE_BODY_LIMIT = 16 * 1024 * 1024;
 const PROPOSE_ROUTE = /^\/api\/v1\/designs\/[0-9a-fA-F-]{36}\/ai\/propose$/;
 const IYZICO_RETURN_ROUTE = /^\/api\/v1\/commerce\/iyzico\/callback\/?$/i;
+const IYZICO_WEBHOOK_ROUTE = /^\/api\/v1\/commerce\/iyzico\/webhook\/?$/i;
 
 /** Only the photo-bearing proposal request gets the 16 MB JSON allowance. */
 export function isProposeBodyRoute(method: string, path: string): boolean {
@@ -130,6 +131,25 @@ export function configureBodyParsers(app: INestApplication, commerceEnabled = fa
   app.use(function chatImageBodyParser(req: Request, res: Response, next: NextFunction) {
     if (isChatImageBodyRequest(req.method, req.path, req.headers.authorization)) chatImageJson(req, res, next);
     else next();
+  });
+  const iyzicoWebhookRaw = express.raw({ type: 'application/json', limit: 16 * 1024, inflate: false });
+  if (commerceEnabled) app.use(function iyzicoWebhookBodyParser(req: Request, res: Response, next: NextFunction) {
+    if (req.method !== 'POST' || !IYZICO_WEBHOOK_ROUTE.test(req.path)) return next();
+    const unsupported = () => res.status(415).json({ statusCode: 415, code: 'UNSUPPORTED_MEDIA_TYPE', message: 'Expected uncompressed JSON.' });
+    if (!req.is('application/json')) {
+      unsupported();
+      return;
+    }
+    iyzicoWebhookRaw(req, res, (err?: unknown) => {
+      const type = (err as { type?: string } | undefined)?.type;
+      if (!err || type === 'entity.too.large') return next(err);
+      if (type === 'encoding.unsupported') {
+        unsupported();
+        return;
+      }
+      // Body parser errors can carry raw payment notification bytes.
+      res.status(400).json({ statusCode: 400, code: 'COMMERCE_WEBHOOK_BODY_INVALID', message: 'Invalid payment notification.' });
+    });
   });
   const iyzicoReturnForm = express.urlencoded({ extended: false, limit: 16 * 1024 });
   if (commerceEnabled) app.use(function iyzicoReturnBodyParser(req: Request, res: Response, next: NextFunction) {

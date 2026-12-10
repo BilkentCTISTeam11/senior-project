@@ -9,6 +9,7 @@ it.each([
   ['/api/v1/designs/id/copy-invites', '/api/v1/designs/id/copy-invites'],
   ['/api/v1/products/id', '/api/v1/products/id'],
   ['/API/v1/commerce/iyzico/callback/?token=secret', '/API/v1/commerce/iyzico/callback/'],
+  ['/api/v1/commerce/iyzico/webhook?token=secret', '/api/v1/commerce/iyzico/webhook'],
 ])('redacts URL secrets in %s', (url, expected) => {
   expect(redactUrl(url)).toBe(expected);
 });

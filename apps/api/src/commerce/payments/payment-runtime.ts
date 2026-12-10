@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from 'node:crypto';
 import { AppConfigService } from '../../config/app-config.service';
+import { verifyCheckoutWebhook } from './iyzico-wire';
 import { IyzicoSandboxProvider } from './iyzico-sandbox';
 import { type MarketplacePaymentProvider } from './marketplace-provider';
 
@@ -10,6 +11,7 @@ export interface MarketplaceRuntime {
   checkoutReady: boolean;
   provider: MarketplacePaymentProvider;
   vault: PaymentVault;
+  verifyWebhook(body: string, signature: unknown): ReturnType<typeof verifyCheckoutWebhook>;
 }
 
 /** Separate keys for at-rest encryption and equality checks, derived from a dedicated sandbox secret. */
@@ -50,15 +52,17 @@ export function marketplaceRuntime(config: AppConfigService): MarketplaceRuntime
   const accountId = config.get('IYZICO_SANDBOX_ACCOUNT_ID')!;
   const callbackOrigin = config.get('IYZICO_SANDBOX_CALLBACK_ORIGIN')!;
   const payloadKey = config.get('IYZICO_SANDBOX_PAYLOAD_KEY')!;
+  const secretKey = config.get('IYZICO_SANDBOX_SECRET_KEY')!;
   if (!/^[A-Za-z0-9_-]{43}$/.test(payloadKey)) throw new Error('Invalid iyzico sandbox payload key');
   return {
     accountId,
     checkoutReady: false,
     vault: new PaymentVault(Buffer.from(payloadKey, 'base64url')),
+    verifyWebhook: (body, signature) => verifyCheckoutWebhook(body, signature, secretKey, accountId),
     provider: new IyzicoSandboxProvider({
       accountId,
       apiKey: config.get('IYZICO_SANDBOX_API_KEY')!,
-      secretKey: config.get('IYZICO_SANDBOX_SECRET_KEY')!,
+      secretKey,
       callbackOrigin,
     }),
   };

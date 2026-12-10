@@ -32,12 +32,15 @@ export const decimal = z.string().transform((value, context) => {
   return amount;
 });
 
-const webhook = z.object({
+const webhook = z.strictObject({
   iyziEventType: z.literal('CHECKOUT_FORM_AUTH'),
   iyziPaymentId: numericId,
   token,
   paymentConversationId: conversation,
   status: z.enum(['SUCCESS', 'FAILURE', 'INIT_THREEDS', 'CALLBACK_THREEDS']),
+  merchantId: z.string().min(1).max(128).optional(),
+  iyziReferenceCode: z.string().min(1).max(128).optional(),
+  iyziEventTime: z.string().regex(/^\d{1,20}$/).optional(),
 });
 
 export function iyzicoAuthorization(apiKey: string, secret: string, pathname: string, body = '', nonce = randomBytes(16).toString('hex')) {
