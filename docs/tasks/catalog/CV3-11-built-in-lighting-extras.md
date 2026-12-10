@@ -262,6 +262,7 @@ code; `builtInLedCount_*` copy becomes "{{count}} şerit · panel, niş, tavan, 
 - **Ceiling plane detection** for slots on sloped / transition ceilings: refuse anything not on a flat plane in v1.
 - **Wash on top of other washes** (washer over a panel with TOP LED): additive overlap can clip to white; cap combined opacity at
   0.8 in the shader (`min`), one unit test.
+  Not done (S3): the washes are separate additive draws, so a `min` in one shader cannot cap their sum.
 - **Price trust**: all rates are placeholders; the estimate must keep its "tahmini" label.
 
 ## 14. Owner questions (recommended default in bold)
