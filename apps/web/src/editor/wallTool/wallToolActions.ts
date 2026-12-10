@@ -279,7 +279,7 @@ export function setRecess(zoneId: string, recessId: string, patch: RecessPatch):
       } else next.shelves = shelves;
     }
     for (const k of ['led', 'ledSides', 'ledShelves', 'backGlow'] as const) if (patch[k] === false) delete next[k];
-    // CV3-11 §4.6: a back-lit back is a diffuser panel, it takes no finish (`RECESS_BACKGLOW_WITH_FINISH`).
+    // CV3-11 §4.6: a back-lit back is a diffuser panel, it takes no finish (`RECESS_BACKGLOW_WITH_FINISH`). A future back-finish picker must clear `backGlow` the same way.
     if (patch.backGlow) delete next.backFinish;
     if (JSON.stringify(next) === JSON.stringify(recess)) return null;
     return { ...z, recesses: z.recesses!.map((r) => (r.id === recessId ? next : r)) };
