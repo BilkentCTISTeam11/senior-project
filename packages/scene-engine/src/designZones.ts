@@ -100,7 +100,7 @@ export type DesignIssueCode =
   | 'RECESS_OVER_OPENING'
   | 'RECESS_NEEDS_LINING'
   // CV3-11 (spec §6): light lines (`lightLines.ts`), recess lighting extras (the recess applies; the extra is not drawn or priced) and
-  // stair lights (STUBS: the rules that raise `STAIR_LIGHT_*` arrive in S7).
+  // stair lights (`STAIR_LIGHT_DUPLICATE` here, the stair rules in `lightLines.ts`).
   | 'LIGHT_LINE_HOST_MISMATCH'
   | 'LIGHT_LINE_HOST_MISSING'
   | 'LIGHT_COVE_NEEDS_LIP'
@@ -895,6 +895,14 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
   // ───── CV3-11: light lines, against the merged room (designed walls, openings, ceiling areas and a designed frame count) ─────
   const light = resolveLightLines(zones, merged, { ceilingOpenings, ...(frame && frameZoneId !== undefined ? { presetFrame: { zoneId: frameZoneId, frame } } : {}) });
   for (const refusal of light.refused) drop(refusal.code, refusal.zoneId, refusal.details);
+  // One step light per stair; whether the stair is there and has its wall needs the home (`resolveStairLights`).
+  const litStairs = new Map<string, string>();
+  for (const zone of zones) {
+    if (!isDesignZoneOfKind(zone, 'STAIR_LIGHT')) continue;
+    const first = litStairs.get(zone.connectionId);
+    if (first !== undefined && first !== zone.id) drop('STAIR_LIGHT_DUPLICATE', zone.id, { otherZoneId: first });
+    else litStairs.set(zone.connectionId, zone.id);
+  }
 
   // ───── LV-8e second pass: finish zones (A1 partition, A5 level, A2 plane, exact net areas) ─────
   const structures = merged.structures ?? [];

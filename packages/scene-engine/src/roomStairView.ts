@@ -3,6 +3,7 @@ import { homeToSpace, type Vec2 } from '@keyif/scene-schema';
 import type { MeshData } from './extrude';
 import { isDollhouseDrawable, stairMeshes, type DollhouseInput } from './homeDollhouse';
 import { homeStairs, planStairsFor, type HomeStair, type PlanStair } from './homeStairs';
+import type { LightStair } from './lightLines';
 import { stairwellRingsFor } from './roomStairwell';
 
 /**
@@ -21,6 +22,8 @@ export interface RoomStairEntry {
   mesh: MeshData;
   /** Home frame. The stairwell guard; only on `upper` entries that have one. */
   meshUpper?: MeshData;
+  /** CV3-11: what a step light needs of the stair (home frame). */
+  light?: LightStair;
 }
 
 export interface RoomStairFrame {
@@ -162,6 +165,12 @@ export function roomStairView(home: DollhouseInput, spaceId: string): RoomStairV
       connectionId: s.connectionId,
       role,
       mesh: meshes.mesh,
+      light: {
+        connectionId: s.connectionId,
+        layout: s.layout!,
+        params: s.params!,
+        ...(s.railings ? { autoWall: { left: s.railings.autoWall.left, right: s.railings.autoWall.right } } : {}),
+      },
       ...(role === 'upper' && meshes.meshUpper ? { meshUpper: meshes.meshUpper } : {}),
     });
     planSource.push(s);

@@ -1,7 +1,8 @@
 /**
  * CV3-11 (spec §4.1-§4.5, §6) — the pure engine of the built-in light lines (`LIGHT_LINE`): strip runs, profile bodies and wash descriptors
  * (`lightLineRuns`), the layer pass with its `LIGHT_*` rules (`resolveLightLines`, called by `resolveDesign`) and the price lines
- * (`lightLinePrice`). Nothing here knows three.js. `STAIR_LIGHT` is not handled here yet.
+ * (`lightLinePrice`). Nothing here knows three.js. The stair step lights (`STAIR_LIGHT`, spec §4.7) need the home's stairs, which the design layer does
+ * not have: `resolveStairLights` / `stairLightPrice` run beside it, in the HOME frame of the stair layout.
  *
  * Frame: a run's box is `[s0, s1] × [y0, y1] × [d0, d1]` in its HOST frame (`LineFrame`): plan point = `origin + dir·s + normal·d`, `y` metres
  * above the base floor. A wall-hosted line (and every side of a cove ring) uses its wall's frame (`d` = distance from the wall face into the
@@ -17,6 +18,9 @@ import {
   type LightLine,
   type LightLineType,
   type RoomDocument,
+  type StairLight,
+  type StairLightMode,
+  type StairParams,
   type Vec2,
 } from '@keyif/scene-schema';
 import { cachedTriangles, normalizeHoleWinding, overlapPieces, regionTriangles } from './areaRegion';
@@ -29,6 +33,7 @@ import { offsetPolygonPerEdge } from './offset';
 import { ensureCounterClockwise, pointInPolygon, polygonArea, segmentsIntersect, wallsOf } from './polygon';
 import { LED_STRIP_PER_M_KURUS } from './runs/storagePrice';
 import { LED_STRIP } from './storage/constants';
+import { TREAD_THICKNESS, type StairLayout } from './stairs';
 import { structureCorners } from './structures';
 import { wallPriceOf, type LedRun, type WallBox, type WallTreatmentPrice, type WallTreatmentPriceLine } from './wallTreatments';
 
@@ -48,7 +53,7 @@ export const LIGHT_WASH = Object.freeze({
 /** Per metre of profile, on top of `LED_STRIP_PER_M_KURUS` (integer kuruş, excluding KDV). A cove has none: the lip is ceiling work. */
 // TODO(owner Q2): price — placeholders SHADOW_GAP 350, SLOT 600, WASHER 400 TL per metre.
 export const LIGHT_LINE_PROFILE_PER_M_KURUS: Readonly<Record<LightLineType, number>> = Object.freeze({ COVE: 0, SHADOW_GAP: 35_000, SLOT: 60_000, WASHER: 40_000 });
-// TODO(owner Q2): price — placeholder 750 TL per stair wall step light (priced from S7).
+// TODO(owner Q2): price — placeholder 750 TL per stair wall step light.
 export const STAIR_LIGHT_SPOT_PIECE_KURUS = 75_000;
 
 const EPS = 1e-6;
@@ -443,6 +448,209 @@ export function lightLinePrice(design: { lightLines: readonly LightLineGeometry[
     if (mm <= 0) continue;
     const parts = { strip: Math.round((LED_STRIP_PER_M_KURUS * mm) / 1000), profile: Math.round((LIGHT_LINE_PROFILE_PER_M_KURUS[line.type] * mm) / 1000) };
     lines.push({ kind: 'lightLine', lightType: line.type, zoneId: line.zoneId, kurus: parts.strip + parts.profile, quantity: mm / 1000, unit: 'METRE', parts });
+  }
+  return wallPriceOf(lines);
+}
+
+// ───────────────────────────── stair step light (§4.7) ─────────────────────────────
+
+/** Sizes (metres) of the step lights: the strip stops short of the stair's sides; the wall spot is a square above its tread. */
+export const STAIR_LIGHT = Object.freeze({ endInset: 0.05, washReach: 0.15, washOpacity: 1, spot: 0.08, spotDepth: 0.008, spotHeight: 0.3 });
+
+/** A stair a light can hang on (one the room shows), in the HOME frame. `autoWall`: the sides the railing code found against a wall. */
+export interface LightStair {
+  connectionId: string;
+  layout: StairLayout;
+  params: StairParams;
+  autoWall?: { left: boolean; right: boolean } | undefined;
+}
+
+type Point3 = [number, number, number];
+export interface StairLightGeometry {
+  zoneId: string;
+  connectionId: string;
+  mode: StairLightMode;
+  /** NOSING: one strip per lit step. WALL_SPOT: one box per spot (length 0: priced by the piece). */
+  runs: LightRun[];
+  /** The glow below each strip: a quad, its first two corners at the strip. */
+  washes: [Point3, Point3, Point3, Point3][];
+}
+export type StairLightResult = ({ ok: true } & StairLightGeometry) | ({ ok: false } & LightLineRefusal);
+
+/** One step in walking order: the front edge `a`-`b` of the tread at `y`, over the tread (or floor) at `y0`; `forward` is the walking direction. */
+interface Step {
+  a: Vec2;
+  b: Vec2;
+  forward: Vec2;
+  y: number;
+  y0: number;
+  /** Pie treads: the point of the outer side wall and the unit normal from it to the stair, null on the other side. */
+  spot: (side: 'LEFT' | 'RIGHT') => { at: Vec2; normal: Vec2 } | null;
+}
+
+const leftOf = (d: Vec2): Vec2 => [d[1], -d[0]];
+const midOf = (a: Vec2, b: Vec2): Vec2 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+
+function stairSteps(layout: StairLayout, width: number): Step[] {
+  const steps: Step[] = [];
+  const push = (step: Step): void => {
+    const last = steps[steps.length - 1];
+    const [m0, m1] = [midOf(step.a, step.b), last ? midOf(last.a, last.b) : null];
+    // A winder's first riser is also the flight's last one.
+    if (m1 && Math.abs(last!.y - step.y) < 0.001 && Math.hypot(m0[0] - m1[0], m0[1] - m1[1]) < 0.05) return;
+    steps.push(step);
+  };
+  const flight = (f: StairLayout['flights'][number]): void => {
+    f.risers.forEach((riser, i) => {
+      const at = riser.at;
+      const half: Vec2 = [(f.perp[0] * width) / 2, (f.perp[1] * width) / 2];
+      const tread = f.treads[i];
+      const middle = tread ? (tread.u1 - tread.u0) / 2 : 0.12;
+      push({
+        a: [at[0] - half[0], at[1] - half[1]],
+        b: [at[0] + half[0], at[1] + half[1]],
+        forward: f.dir,
+        y: riser.y1,
+        y0: riser.y0,
+        spot: (side) => {
+          const l = leftOf(f.dir);
+          const out: Vec2 = side === 'LEFT' ? l : [-l[0], -l[1]];
+          return { at: [at[0] + f.dir[0] * middle + (out[0] * width) / 2, at[1] + f.dir[1] * middle + (out[1] * width) / 2], normal: [-out[0], -out[1]] };
+        },
+      });
+    });
+  };
+  const winder = (w: StairLayout['winders'][number]): void => {
+    const [inner, outer] = w.riser;
+    const length = Math.hypot(outer[0] - inner[0], outer[1] - inner[1]);
+    if (length < EPS) return;
+    const centre = w.polygon.reduce<Vec2>((sum, p) => [sum[0] + p[0] / w.polygon.length, sum[1] + p[1] / w.polygon.length], [0, 0]);
+    let forward: Vec2 = [-(outer[1] - inner[1]) / length, (outer[0] - inner[0]) / length];
+    if ((centre[0] - inner[0]) * forward[0] + (centre[1] - inner[1]) * forward[1] < 0) forward = [-forward[0], -forward[1]];
+    const l = leftOf(forward);
+    const outerSide = (outer[0] - inner[0]) * l[0] + (outer[1] - inner[1]) * l[1] > 0 ? 'LEFT' : 'RIGHT';
+    const previous = steps[steps.length - 1];
+    push({
+      a: inner,
+      b: outer,
+      forward,
+      y: w.y,
+      y0: previous ? previous.y : w.y - (layout.rises[0] ?? 0.18),
+      spot: (side) => {
+        if (side !== outerSide || w.outer.length < 2) return null;
+        // The middle of the longest piece of the outer boundary.
+        let best: { a: Vec2; b: Vec2; length: number } | null = null;
+        for (let i = 0; i + 1 < w.outer.length; i++) {
+          const [p, q] = [w.outer[i]!, w.outer[i + 1]!];
+          const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+          if (!best || len > best.length) best = { a: p, b: q, length: len };
+        }
+        if (!best || best.length < EPS) return null;
+        const at = midOf(best.a, best.b);
+        let normal: Vec2 = [-(best.b[1] - best.a[1]) / best.length, (best.b[0] - best.a[0]) / best.length];
+        if ((centre[0] - at[0]) * normal[0] + (centre[1] - at[1]) * normal[1] < 0) normal = [-normal[0], -normal[1]];
+        return { at, normal };
+      },
+    });
+  };
+  if (layout.flights[0]) flight(layout.flights[0]);
+  layout.winders.forEach(winder);
+  layout.flights.slice(1).forEach(flight);
+  return steps;
+}
+
+/** Whether the stair stands against a wall on `side` (of the walking direction): `wallSide`, else the detected wall contact. */
+export function stairHasWall(stair: LightStair, side: 'LEFT' | 'RIGHT'): boolean {
+  const set = stair.params.wallSide;
+  if (set !== undefined) return set === 'BOTH' || set === side;
+  return (side === 'LEFT' ? stair.autoWall?.left : stair.autoWall?.right) === true;
+}
+
+/** One stair light on its stair (spec §4.7), or why it is not drawn or priced. */
+export function stairLightRuns(zone: StairLight, stairs: readonly LightStair[]): StairLightResult {
+  const refuse = (code: DesignIssueCode): StairLightResult => ({ ok: false, zoneId: zone.id, code });
+  const stair = stairs.find((s) => s.connectionId === zone.connectionId);
+  if (!stair) return refuse('STAIR_LIGHT_STAIR_MISSING');
+  const { layout, params } = stair;
+  const side = zone.side;
+  if (zone.mode === 'WALL_SPOT' && (params.type === 'SPIRAL' || !side || !stairHasWall(stair, side))) return refuse('STAIR_LIGHT_NO_WALL');
+  const runs: LightRun[] = [];
+  const washes: StairLightGeometry['washes'] = [];
+  const drop = params.openRisers ? TREAD_THICKNESS : 0.005;
+  stairSteps(layout, params.width).forEach((step, i) => {
+    if (i % zone.every !== 0) return;
+    if (zone.mode === 'WALL_SPOT') {
+      const spot = step.spot(side!);
+      if (!spot) return;
+      const frame: LineFrame = { origin: spot.at, dir: [spot.normal[1], -spot.normal[0]], normal: spot.normal };
+      const y = step.y + STAIR_LIGHT.spotHeight;
+      const face = lightBox(`spot:${i}`, 'LED_STRIP', [-STAIR_LIGHT.spot / 2, STAIR_LIGHT.spot / 2], [y, y + STAIR_LIGHT.spot], [0, STAIR_LIGHT.spotDepth]);
+      runs.push({ ...runOf(zone.id, 'STAIR', frame, face), length: 0 });
+      return;
+    }
+    const length = Math.hypot(step.b[0] - step.a[0], step.b[1] - step.a[1]);
+    if (length - 2 * STAIR_LIGHT.endInset < 0.05) return;
+    // The strip stands out of the riser face, toward who climbs: `normal` = [-dir.z, dir.x] = -forward.
+    const normal: Vec2 = [-step.forward[0], -step.forward[1]];
+    const dir: Vec2 = [normal[1], -normal[0]];
+    const along = (p: Vec2): number => p[0] * dir[0] + p[1] * dir[1];
+    const origin = along(step.a) <= along(step.b) ? step.a : step.b;
+    const frame: LineFrame = { origin, dir, normal };
+    const top = step.y - drop;
+    const s: [number, number] = [STAIR_LIGHT.endInset, length - STAIR_LIGHT.endInset];
+    const strip = lightBox(`step:${i}`, 'LED_STRIP', s, [top - LED_STRIP.height, top], [0, LED_STRIP.depth]);
+    runs.push(runOf(zone.id, 'STAIR', frame, strip));
+    const point = (at: number, out: number, y: number): Point3 => [r6(origin[0] + dir[0] * at + normal[0] * out), r6(y), r6(origin[1] + dir[1] * at + normal[1] * out)];
+    const bottom = top - LED_STRIP.height;
+    if (params.openRisers) {
+      // On the tread below, from under the nosing back toward who climbs.
+      const y = step.y0 + 0.002;
+      washes.push([point(s[0], 0, y), point(s[1], 0, y), point(s[1], STAIR_LIGHT.washReach, y), point(s[0], STAIR_LIGHT.washReach, y)]);
+    } else {
+      const low = Math.max(step.y0, bottom - STAIR_LIGHT.washReach);
+      washes.push([point(s[0], 0.001, bottom), point(s[1], 0.001, bottom), point(s[1], 0.001, low), point(s[0], 0.001, low)]);
+    }
+  });
+  return { ok: true, zoneId: zone.id, connectionId: zone.connectionId, mode: zone.mode, runs, washes };
+}
+
+/** The stair lights of a layer on the given stairs: the ones that apply and why each other one does not. One per stair: the first wins. */
+export function resolveStairLights(zones: readonly DesignZone[], stairs: readonly LightStair[]): { lights: StairLightGeometry[]; refused: LightLineRefusal[] } {
+  const lights: StairLightGeometry[] = [];
+  const refused: LightLineRefusal[] = [];
+  const taken = new Set<string>();
+  for (const zone of zones) {
+    if (!isDesignZoneOfKind(zone, 'STAIR_LIGHT')) continue;
+    if (taken.has(zone.connectionId)) {
+      refused.push({ zoneId: zone.id, code: 'STAIR_LIGHT_DUPLICATE' });
+      continue;
+    }
+    taken.add(zone.connectionId);
+    const result = stairLightRuns(zone, stairs);
+    if (result.ok) {
+      const { ok: _ok, ...light } = result;
+      lights.push(light);
+    } else {
+      const { ok: _ok, ...refusal } = result;
+      refused.push(refusal);
+    }
+  }
+  return { lights, refused };
+}
+
+/** The reference price of the applied stair lights: metres of strip (integer mm) × `LED_STRIP_PER_M_KURUS`, or spots × the piece price. */
+export function stairLightPrice(lights: readonly StairLightGeometry[]): WallTreatmentPrice {
+  const lines: WallTreatmentPriceLine[] = [];
+  for (const light of lights) {
+    if (light.mode === 'WALL_SPOT') {
+      const pieces = light.runs.length;
+      if (pieces) lines.push({ kind: 'stairLight', zoneId: light.zoneId, kurus: pieces * STAIR_LIGHT_SPOT_PIECE_KURUS, quantity: pieces, unit: 'PIECE', parts: { spot: pieces * STAIR_LIGHT_SPOT_PIECE_KURUS } });
+      continue;
+    }
+    const mm = light.runs.reduce((sum, run) => sum + Math.round(run.length * 1000), 0);
+    if (mm <= 0) continue;
+    const kurus = Math.round((LED_STRIP_PER_M_KURUS * mm) / 1000);
+    lines.push({ kind: 'stairLight', zoneId: light.zoneId, kurus, quantity: mm / 1000, unit: 'METRE', parts: { strip: kurus } });
   }
   return wallPriceOf(lines);
 }

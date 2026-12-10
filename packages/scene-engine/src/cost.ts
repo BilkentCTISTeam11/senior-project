@@ -6,7 +6,7 @@
 import { type ParamPriceUnit, type RateCardV1, type StorageRateCardV1, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductRefs, roomOpenings } from './openingProducts';
 import { designOf, effectiveRoom } from './effectiveRoom';
-import { lightLinePrice } from './lightLines';
+import { lightLinePrice, resolveStairLights, stairLightPrice, type LightStair } from './lightLines';
 import { wallPriceOf, wallTreatmentPrice } from './wallTreatments';
 import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea, wallZoneCoverage, zoneCoverage } from './surfaces';
 import type { TemplateCatalog } from './templateCatalog';
@@ -166,6 +166,8 @@ export function summarizeCost(
     estimate?: RateCardV1;
     /** CV3-09j: the storage card, with `estimate`; without it the estimate has no storage lines. The API passes neither. */
     estimateStorage?: StorageRateCardV1;
+    /** CV3-11: with `estimate`, the stairs the room shows, so their step lights are priced (the room document holds no stairs). */
+    stairs?: readonly LightStair[];
   } = {},
 ): CostSummary {
   // LV-8 ADR-1 §3.4: the surface areas are those of the room as designed (a new wall or lining takes floor and ceiling area). With no
@@ -329,7 +331,7 @@ export function summarizeCost(
   // CV3-10: the wall treatments' band rides the estimate (never the total, vendors or an inquiry); absent when the design has none.
   // CV3-11: the light lines are lines of the same group (`lightLine`, told apart by `lightType`).
   const design = options.estimate && room ? designOf(room) : undefined;
-  const walls = design ? wallPriceOf([...wallTreatmentPrice(design).lines, ...lightLinePrice(design).lines]) : undefined;
+  const walls = design ? wallPriceOf([...wallTreatmentPrice(design).lines, ...lightLinePrice(design).lines, ...stairLightPrice(resolveStairLights(scene.designZones ?? [], options.stairs ?? []).lights).lines]) : undefined;
   return {
     currency,
     surfaceLines,

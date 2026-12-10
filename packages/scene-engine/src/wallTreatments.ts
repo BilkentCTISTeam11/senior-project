@@ -77,7 +77,7 @@ export interface WallPanelParts {
   panelDepth: number;
 }
 
-export type LedRunKind = 'PANEL_TOP' | 'PANEL_BOTTOM' | 'RECESS' | 'RECESS_SIDE' | 'RECESS_SHELF' | 'COVE' | 'SHADOW_GAP' | 'SLOT' | 'WASHER';
+export type LedRunKind = 'PANEL_TOP' | 'PANEL_BOTTOM' | 'RECESS' | 'RECESS_SIDE' | 'RECESS_SHELF' | 'COVE' | 'SHADOW_GAP' | 'SLOT' | 'WASHER' | 'STAIR';
 export interface LedRun {
   zoneId: string;
   kind: LedRunKind;
@@ -346,7 +346,7 @@ export function ledRuns(zone: TreatmentZone): LedRun[] {
 
 // ───────────────────────────── price ─────────────────────────────
 
-export type WallTreatmentLineKind = 'wallPanel' | 'recess' | 'led' | 'recessBackGlow' | 'lightLine';
+export type WallTreatmentLineKind = 'wallPanel' | 'recess' | 'led' | 'recessBackGlow' | 'lightLine' | 'stairLight';
 export interface WallTreatmentPriceLine {
   kind: WallTreatmentLineKind;
   zoneId: string;
