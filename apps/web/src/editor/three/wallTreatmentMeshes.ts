@@ -13,7 +13,7 @@ import type { WallFrameLike } from './designWallGeometry';
  * - `lining`: the lining body (front face at the panel's back with the recess holes, ends, top / bottom where visible), each recess cavity
  *   (sides, top, floor), its back (unless it has its own `backFinish`) and its shelves;
  * - `recessBacks`: backs with a `backFinish`, one geometry per finish (only when set);
- * - `strips`: every LED strip of the zone (8 × 16 mm boxes); `diffuser`: one quad per strip on its 16 mm face (hidden live, the Render
+ * - `strips`: every LED strip of the zone (8 × 16 mm boxes; with `backGlow` also the lit back); `diffuser`: one quad per strip on its 16 mm face (hidden live, the Render
  *   view's emitter); `wash`: one merged geometry of additive gradient quads (`LED_WASH_REACH`) on the surfaces next to each strip: the wall /
  *   ceiling / floor behind it and a fainter spill on the panel face; in a recess the back, both sides, the top and the shelf under it.
  * Every geometry carries metre UVs with U along a face's longer side (the wood grain runs along U, like the storage fronts) and the
@@ -29,7 +29,7 @@ type Axis = 's' | 'y' | 'd';
 type V3 = [number, number, number];
 
 /** Accumulates axis-aligned quads in the wall frame as one indexed geometry. */
-class QuadBuilder {
+export class QuadBuilder {
   readonly positions: number[] = [];
   readonly normals: number[] = [];
   readonly uvs: number[] = [];
@@ -83,6 +83,22 @@ class QuadBuilder {
     this.indices.push(...(forward ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map((i) => base + i));
   }
 
+  /** A free quad: four world points in order round it, its facing `normal` and one (u, v) per corner. */
+  quad(pts: readonly V3[], normal: V3, uvs: readonly [number, number][]): void {
+    const base = this.positions.length / 3;
+    pts.forEach((p, i) => {
+      this.positions.push(...p);
+      this.normals.push(...normal);
+      this.uvs.push(...uvs[i]!);
+      this.edges.push(0, 0, 0, 0);
+    });
+    const e1 = pts[1]!.map((v, k) => v - pts[0]![k]!) as V3;
+    const e2 = pts[2]!.map((v, k) => v - pts[0]![k]!) as V3;
+    const cross: V3 = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    const forward = cross[0] * normal[0] + cross[1] * normal[1] + cross[2] * normal[2] >= 0;
+    this.indices.push(...(forward ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map((i) => base + i));
+  }
+
   /** A box's faces; `skip` names faces that are never seen (e.g. 'd-' against the lining). */
   box(b: Pick<WallBox, 's' | 'y' | 'd'>, skip: ReadonlySet<string> = NO_SKIP): void {
     const { s, y, d } = b;
@@ -120,8 +136,14 @@ export interface WallTreatmentGeometry {
   panel: BufferGeometry | null;
   lining: BufferGeometry | null;
   recessBacks: { finish: MaterialRef; geometry: BufferGeometry }[];
+  /**
+   * Every strip; with a back-lit recess also its back panel (CV3-11 §4.6: one draw), and then a `color` attribute dims the panel's glow to
+   * `BACK_GLOW_SHARE` (`tintLedByVertex`).
+   */
   strips: BufferGeometry | null;
   diffuser: BufferGeometry | null;
+  /** The back-lit backs alone, hidden live: the Render view's (dimmer) emitter. */
+  backDiffuser: BufferGeometry | null;
   wash: BufferGeometry | null;
   runs: LedRun[];
 }
@@ -150,36 +172,42 @@ interface Glow {
   from: 'lo' | 'hi';
   /** The gradient position at the strip side (0 = brightest). */
   v?: number;
-  /** Fade towards the ends of `a` (not on the short side walls of a recess). */
+  /** Fade towards the ends of the strip (not on the short side walls of a recess). */
   fade?: boolean;
+  /** The axis the strip runs along: `a` (default), or `b` for a standing strip (the gradient then runs across `a`). */
+  along?: 'a' | 'b';
 }
 
 /** One gradient patch spanning `a` × `b` (see `QuadBuilder.face`), cut around `holes` (s/y rectangles; d faces only). */
-function glow(q: QuadBuilder, axis: Axis, sign: 1 | -1, at: number, a: Span, b: Span, { from, v = 0, fade = true }: Glow, holes: readonly Rect[] = []): void {
-  const length = a[1] - a[0];
-  const width = b[1] - b[0];
+function glow(q: QuadBuilder, axis: Axis, sign: 1 | -1, at: number, a: Span, b: Span, { from, v = 0, fade = true, along = 'a' }: Glow, holes: readonly Rect[] = []): void {
+  // `run` is the strip's direction, `across` the gradient's.
+  const run = along === 'a' ? a : b;
+  const across = along === 'a' ? b : a;
+  const length = run[1] - run[0];
+  const width = across[1] - across[0];
   if (length <= EPS || width <= EPS) return;
   const e = Math.min(WASH_END_FADE, length / 2);
-  const uAt = (x: number) => (!fade ? 0.5 : x < a[0] + e ? (0.5 * (x - a[0])) / e : x > a[1] - e ? 1 - (0.5 * (a[1] - x)) / e : 0.5);
+  const uAt = (x: number) => (!fade ? 0.5 : x < run[0] + e ? (0.5 * (x - run[0])) / e : x > run[1] - e ? 1 - (0.5 * (run[1] - x)) / e : 0.5);
   const vAt = (y: number) => {
-    const t = (y - b[0]) / width;
+    const t = (y - across[0]) / width;
     return v + (1 - v) * (from === 'lo' ? t : 1 - t);
   };
-  const cuts = fade ? [a[0], a[0] + e, a[1] - e, a[1]] : [a[0], a[1]];
+  const uv = (p: number, r: number): [number, number] => (along === 'a' ? [uAt(p), vAt(r)] : [uAt(r), vAt(p)]);
+  const cuts = fade ? [run[0], run[0] + e, run[1] - e, run[1]] : [run[0], run[1]];
   const rect: Rect = { u0: a[0], u1: a[1], y0: b[0], y1: b[1] };
   for (const piece of holes.length ? wallZonePieces(rect, [...holes]) : [rect])
     for (let i = 0; i + 1 < cuts.length; i++) {
-      const p: Span = [Math.max(piece.u0, cuts[i]!), Math.min(piece.u1, cuts[i + 1]!)];
-      const r: Span = [piece.y0, piece.y1];
-      if (p[1] - p[0] <= EPS) continue;
-      q.face(axis, sign, at, p, r, [
-        [uAt(p[0]), vAt(r[0])],
-        [uAt(p[1]), vAt(r[0])],
-        [uAt(p[1]), vAt(r[1])],
-        [uAt(p[0]), vAt(r[1])],
-      ]);
+      const [lo, hi] = along === 'a' ? [piece.u0, piece.u1] : [piece.y0, piece.y1];
+      const cut: Span = [Math.max(lo, cuts[i]!), Math.min(hi, cuts[i + 1]!)];
+      if (cut[1] - cut[0] <= EPS) continue;
+      const p: Span = along === 'a' ? cut : [piece.u0, piece.u1];
+      const r: Span = along === 'a' ? [piece.y0, piece.y1] : cut;
+      q.face(axis, sign, at, p, r, [uv(p[0], r[0]), uv(p[1], r[0]), uv(p[1], r[1]), uv(p[0], r[1])]);
     }
 }
+
+/** A back-lit niche back glows at this share of a strip (spec §4.6). */
+export const BACK_GLOW_SHARE = 0.5;
 
 /** The LED wash of one run (spec §4.2), into `q`. Openings and recesses are holes in the wall and panel faces it lies on. */
 function washOf(q: QuadBuilder, run: LedRun, zone: TreatmentZone, ceilingHeight: number, openings: readonly Rect[], recessRects: readonly Rect[]): void {
@@ -204,6 +232,21 @@ function washOf(q: QuadBuilder, run: LedRun, zone: TreatmentZone, ceilingHeight:
     const recess = zone.recesses?.[index];
     if (!recess) return;
     const back = front - recess.depth;
+    if (run.kind === 'RECESS_SIDE') {
+      // Over the back from the side the strip stands on, at most half way, so the two sides never add up.
+      const left = run.box.s[0] <= recess.from + EPS;
+      const reach = Math.min(LED_WASH_REACH, (recess.to - recess.from) / 2);
+      glow(q, 'd', 1, back + lift, left ? [recess.from, recess.from + reach] : [recess.to - reach, recess.to], run.box.y, { from: left ? 'lo' : 'hi', along: 'b' });
+      return;
+    }
+    if (run.kind === 'RECESS_SHELF') {
+      // On the back below the shelf, down to the next shelf or the recess floor.
+      const under = run.box.y[1];
+      const tops = (recessParts(zone)[index]?.boxes ?? []).filter((b) => b.role === 'SHELF').map((b) => b.y[1]);
+      const next = Math.max(recess.bottom, ...tops.filter((y) => y < under - 0.001));
+      glow(q, 'd', 1, back + lift, [recess.from, recess.to], [Math.max(next, under - LED_WASH_REACH), under], { from: 'hi' });
+      return;
+    }
     // The first shelf under the strip stops the light; without one the recess floor does.
     const shelves = recessParts(zone)[index]?.boxes.filter((b) => b.role !== 'RECESS_BACK') ?? [];
     const floor = Math.max(recess.bottom, ...shelves.map((b) => b.y[1]).filter((y) => y < recess.top - 0.02));
@@ -218,11 +261,16 @@ function washOf(q: QuadBuilder, run: LedRun, zone: TreatmentZone, ceilingHeight:
   }
 }
 
-/** The emitter face of one strip (its 16 mm face), into `q`: up for a top strip, down for a recess or a raised bottom strip. */
-function diffuserOf(q: QuadBuilder, run: LedRun): void {
+/** The emitter face of one strip (its 16 mm face), into `q`: up for a top strip, down for a recess or a raised bottom strip, inward for a side strip. */
+function diffuserOf(q: QuadBuilder, run: LedRun, recessFrom?: number): void {
   const { s, y, d } = run.box;
   if (run.kind === 'PANEL_TOP') q.face('y', 1, y[1] + WALL_LED_DIFFUSER_LIFT, s, d);
   else if (run.kind === 'PANEL_BOTTOM' && y[0] <= 0.001) q.face('d', 1, d[1] + WALL_LED_DIFFUSER_LIFT, s, y);
+  else if (run.kind === 'RECESS_SIDE') {
+    // A standing strip shines into the recess: its face away from the side wall.
+    const left = recessFrom !== undefined && s[0] <= recessFrom + EPS;
+    q.face('s', left ? 1 : -1, left ? s[1] + WALL_LED_DIFFUSER_LIFT : s[0] - WALL_LED_DIFFUSER_LIFT, d, y);
+  }
   else q.face('y', -1, y[0] - WALL_LED_DIFFUSER_LIFT, s, d);
 }
 
@@ -255,6 +303,7 @@ export function wallTreatmentGeometry(zone: TreatmentZone, wall: WallFrameLike, 
   // Recess cavities: the sides, top and floor from the back to the lining face; then the back and the shelves (engine boxes).
   const backs = new Map<string, { finish: MaterialRef; q: QuadBuilder }>();
   const recessBoxes = recessParts(zone);
+  const litBacks: Pick<WallBox, 's' | 'y' | 'd'>[] = [];
   recesses.forEach((r, i) => {
     const back = front - r.depth;
     const to = Math.max(back, face);
@@ -269,7 +318,8 @@ export function wallTreatmentGeometry(zone: TreatmentZone, wall: WallFrameLike, 
           let entry = backs.get(key);
           if (!entry) backs.set(key, (entry = { finish: r.backFinish, q: new QuadBuilder(wall) }));
           entry.q.face('d', 1, b.d[1], b.s, b.y);
-        } else liningQ.face('d', 1, b.d[1], b.s, b.y);
+        } else if (r.backGlow) litBacks.push(b);
+        else liningQ.face('d', 1, b.d[1], b.s, b.y);
       } else liningQ.box(b, PANEL_SKIP);
     }
   });
@@ -281,8 +331,21 @@ export function wallTreatmentGeometry(zone: TreatmentZone, wall: WallFrameLike, 
   const washQ = new QuadBuilder(wall);
   for (const run of runs) {
     stripQ.box(run.box);
-    diffuserOf(diffuserQ, run);
+    diffuserOf(diffuserQ, run, recesses.find((r) => r.id === run.recessId)?.from);
     washOf(washQ, run, zone, options.ceilingHeight, options.openings ?? [], recessRects);
+  }
+  // CV3-11: the back-lit backs share the strips' draw, dimmed by a vertex colour.
+  const stripVertices = stripQ.positions.length / 3;
+  const backDiffuserQ = new QuadBuilder(wall);
+  for (const b of litBacks) {
+    stripQ.face('d', 1, b.d[1], b.s, b.y);
+    backDiffuserQ.face('d', 1, b.d[1] + WALL_LED_DIFFUSER_LIFT, b.s, b.y);
+  }
+  const strips = stripQ.build();
+  if (strips && litBacks.length) {
+    const colors = new Float32Array(stripQ.positions.length).fill(BACK_GLOW_SHARE);
+    colors.fill(1, 0, stripVertices * 3);
+    strips.setAttribute('color', new BufferAttribute(colors, 3));
   }
   return {
     panel: panelQ.build(),
@@ -291,8 +354,9 @@ export function wallTreatmentGeometry(zone: TreatmentZone, wall: WallFrameLike, 
       const geometry = q.build();
       return geometry ? [{ finish, geometry }] : [];
     }),
-    strips: stripQ.build(),
+    strips,
     diffuser: diffuserQ.build(),
+    backDiffuser: backDiffuserQ.build(),
     wash: washQ.build(),
     runs,
   };
@@ -301,7 +365,7 @@ export function wallTreatmentGeometry(zone: TreatmentZone, wall: WallFrameLike, 
 /** Releases every geometry of a zone. */
 export function disposeWallTreatment(g: WallTreatmentGeometry | null): void {
   if (!g) return;
-  for (const x of [g.panel, g.lining, g.strips, g.diffuser, g.wash, ...g.recessBacks.map((b) => b.geometry)]) x?.dispose();
+  for (const x of [g.panel, g.lining, g.strips, g.diffuser, g.backDiffuser, g.wash, ...g.recessBacks.map((b) => b.geometry)]) x?.dispose();
 }
 
 const trisOf = (g: BufferGeometry | null): number => (g?.index ? g.index.count / 3 : 0);

@@ -34,6 +34,20 @@ export function setLedOn(material: MeshStandardMaterial, on: boolean): void {
   material.emissiveIntensity = on ? LED_LOOK.intensity : 0;
 }
 
+/**
+ * CV3-11 §4.6: the glow of a strip material follows the geometry's vertex colour, so a back-lit niche back (dimmed) shares the strips' draw call.
+ * The geometry must carry a `color` attribute.
+ */
+export function tintLedByVertex(material: MeshStandardMaterial): void {
+  material.vertexColors = true;
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n\ttotalEmissiveRadiance *= vColor.rgb;\n#endif',
+    );
+  };
+}
+
 /** `lighting.builtInLedOn`: absent = on. */
 export const builtInLedOn = (lighting: { builtInLedOn?: boolean } | undefined): boolean => lighting?.builtInLedOn !== false;
 
