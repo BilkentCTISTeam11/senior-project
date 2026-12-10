@@ -6,6 +6,7 @@ import { api } from '../../api/client';
 import { usePrincipal } from '../../auth/auth.store';
 import { Button } from '../../components/ui/Button';
 import { useVendorAccess } from '../../vendor/access';
+import { useSandboxEnrollment } from '../../vendor/sandbox-enrollment';
 
 type Order = {
   id: string;
@@ -111,9 +112,11 @@ export function VendorCommerceOrdersPage() {
   const { vendor } = useVendorAccess();
   const principal = usePrincipal();
   const { id } = useParams();
+  const enrollment = useSandboxEnrollment(vendor, principal);
   if (!vendor.commerceAvailable || vendor.memberRole !== 'OWNER' || principal?.role !== 'VENDOR_USER') return <Navigate replace to="/vendor" />;
   return <section className="space-y-4">
     <h1 className="text-2xl font-semibold">{t(id ? 'commerce.orderDetails' : 'commerce.orders')}</h1>
+    {!id && enrollment.isSuccess && <Link className="inline-block text-sm font-semibold underline" to="/vendor/orders/payment-enrollment">{t('commerce.enrollment.title')}</Link>}
     {id ? <VendorOrder id={id} principalId={principal.id} /> : <VendorOrders principalId={principal.id} />}
   </section>;
 }

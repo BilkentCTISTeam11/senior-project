@@ -88,6 +88,7 @@ export function vendorPanelRoute(options: PanelOptions = {}): RouteObject {
       { path: 'campaigns', lazy: gated(APPROVED_OR_SUSPENDED, (p) => p.VendorCampaignsPage) },
       { path: 'plan', lazy: page((p) => p.VendorPlanPage) },
       { path: 'orders', lazy: page((p) => p.VendorCommerceOrdersPage) },
+      { path: 'orders/payment-enrollment', lazy: gated(APPROVED, (p) => p.VendorSandboxEnrollmentPage) },
       { path: 'orders/:id', lazy: page((p) => p.VendorCommerceOrdersPage) },
       { path: 'analytics', lazy: page((p) => p.VendorAnalyticsPage) },
       { path: 'analytics/performance', lazy: page((p) => p.VendorPerformancePage) },

@@ -1,5 +1,19 @@
 {
   "commerce": {
+    "enrollment": {
+      "title": "Payment account enrollment",
+      "unavailable": "Sandbox payment enrollment is currently unavailable.",
+      "sandboxNotice": "This enrollment is for the iyzico sandbox. Enter your test account’s sample details.",
+      "legalType": "Legal type",
+      "optional": "optional",
+      "submit": "Submit enrollment",
+      "recheck": "Recheck enrollment",
+      "invalid": "Check the details you entered.",
+      "saveError": "The request could not be completed. Check the enrollment status and try again.",
+      "states": { "NOT_STARTED": "Payment account enrollment is pending.", "SUBMITTING": "Enrollment is being submitted.", "RECONCILING": "Enrollment is awaiting verification.", "ACTIVE": "The sandbox payment account is active." },
+      "types": { "PERSONAL": "Individual", "PRIVATE_COMPANY": "Sole proprietorship", "LIMITED_OR_JOINT_STOCK_COMPANY": "Limited or joint-stock company" },
+      "fields": { "name": "Store name", "email": "Email", "gsmNumber": "Phone (+ country code)", "iban": "IBAN (without spaces)", "contactName": "First name", "contactSurname": "Last name", "identityNumber": "Identity number", "taxNumber": "Tax number", "legalCompanyTitle": "Registered company name", "taxOffice": "Tax office", "address": "Address" }
+    },
     "paymentReturnTitle": "Payment result",
     "paymentReturnMessage": "The payment status updates after the provider’s result is verified.",
     "commissionRules": "Commission rules",

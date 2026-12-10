@@ -23,6 +23,7 @@ export { VendorAppealPage } from '../../pages/vendor/VendorAppealPage';
 export { VendorPerformancePage } from '../../pages/vendor/VendorPerformancePage';
 export { VendorCampaignsPage } from '../../pages/vendor/VendorCampaignsPage';
 export { VendorCommerceOrdersPage } from '../../pages/vendor/VendorCommerceOrdersPage';
+export { VendorSandboxEnrollmentPage } from '../../pages/vendor/VendorSandboxEnrollmentPage';
 export { VendorPlanPage } from '../../pages/vendor/VendorPlanPage';
 export { VendorLocationsPage } from '../../pages/vendor/VendorLocationsPage';
 export { VendorStorePage } from '../../pages/vendor/VendorStorePage';

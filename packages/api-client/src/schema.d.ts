@@ -5412,6 +5412,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/commerce/submerchant/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SubmerchantController_recheck_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/documents": {
         parameters: {
             query?: never;
@@ -23156,7 +23172,9 @@ export interface operations {
     SubmerchantController_enroll_v1: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Commerce-Vendor-Id"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -23202,6 +23220,36 @@ export interface operations {
                 };
             };
         };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentStatusResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SubmerchantController_recheck_v1: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Commerce-Vendor-Id"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {

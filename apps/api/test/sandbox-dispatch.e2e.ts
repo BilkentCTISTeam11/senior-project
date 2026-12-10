@@ -163,10 +163,16 @@ it('recovers ambiguous submerchant creation without ever repeating the mutation'
   try {
     const submit = (body: object = enrollment) => t.http().put(sellerPath).set(bearer(vendorToken)).send(body);
     expect((await submit().expect(403)).body.code).toBe('STEP_UP_REQUIRED');
+    expect((await t.http().post(`${sellerPath}/recheck`).set(bearer(vendorToken)).expect(403)).body.code).toBe('STEP_UP_REQUIRED');
+    await t.http().post(`${sellerPath}/recheck`).set(bearer(customer)).expect(403);
     await t.http().post('/api/v1/auth/step-up').set(bearer(vendorToken)).send({ password: vendorPassword }).expect(200);
     await submit({ ...enrollment, cardNumber: 'rejected' }).expect(400);
+    await t.http().post(`${sellerPath}/recheck`).set(bearer(vendorToken)).expect(200, { state: 'NOT_STARTED', legalType: null });
+    await t.http().put(sellerPath).set(bearer(vendorToken)).set('X-Commerce-Vendor-Id', vendorId).send(enrollment).expect(403);
     await submit().expect(200, { state: 'RECONCILING', legalType: 'PERSONAL' });
-    await submit().expect(200, { state: 'ACTIVE', legalType: 'PERSONAL' });
+    await t.http().post(`${sellerPath}/recheck`).set(bearer(vendorToken)).set('X-Commerce-Vendor-Id', enrollmentVendorId)
+      .expect(200, { state: 'ACTIVE', legalType: 'PERSONAL' });
+    await t.http().post(`${sellerPath}/recheck`).set(bearer(vendorToken)).expect(200, { state: 'ACTIVE', legalType: 'PERSONAL' });
   } finally {
     stepUp.now = () => Date.now();
   }

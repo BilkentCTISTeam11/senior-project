@@ -6,7 +6,7 @@
  * - Normalises errors into ApiError { statusCode, code, message, details }.
  * - P6: on the admin host (behind Cloudflare Access), an Access "sign in again" answer reloads the page once (accessExpiry.ts).
  */
-import { useAuthStore } from '../auth/auth.store';
+import { type Principal, useAuthStore } from '../auth/auth.store';
 import { hostSupportsStepUp, requestHostRefresh } from '../embed/bootstrap';
 import { purgeAllResume } from '../editor/ai/aiResume';
 import { clearAllPendingTrays } from '../editor/pendingPlacements';
@@ -105,15 +105,31 @@ async function tryRefresh(): Promise<boolean> {
  * M4: a risky action answered 403 STEP_UP_REQUIRED: ask for the fresh check (one prompt for all waiting requests) and run the
  * request once more if it passed. Otherwise, or if the retry is refused again, the original answer stands.
  */
-async function passStepUp(res: Response, run: () => Promise<Response>): Promise<Response> {
+async function waitWithSignal<T>(task: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return task;
+  let cancel: (() => void) | undefined;
+  try {
+    const aborted = new Promise<never>((_resolve, reject) => {
+      cancel = () => reject(signal.reason);
+      if (signal.aborted) cancel();
+      else signal.addEventListener('abort', cancel, { once: true });
+    });
+    return await Promise.race([task, aborted]);
+  } finally {
+    if (cancel) signal.removeEventListener('abort', cancel);
+  }
+}
+
+async function passStepUp(res: Response, run: () => Promise<Response>, signal?: AbortSignal): Promise<Response> {
   if (res.status !== 403) return res;
   const body = (await res.clone().json().catch(() => null)) as Partial<ApiErrorBody> | null;
+  signal?.throwIfAborted();
   if (body?.code !== 'STEP_UP_REQUIRED') return res;
   if (isEmbedded() && !hostSupportsStepUp()) {
     // An app build without the native prompt: say what to do instead of a bare refusal.
     return new Response(JSON.stringify({ ...body, code: 'STEP_UP_APP_UPDATE' }), { status: 403, headers: { 'content-type': 'application/json' } });
   }
-  return (await requestStepUp(methodOf(body.details))) ? run() : res;
+  return (await waitWithSignal(requestStepUp(methodOf(body.details)), signal)) ? run() : res;
 }
 
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
@@ -126,14 +142,25 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
    * vendor pages.
    */
   auth?: boolean;
+  /** Keep a sensitive request and its retries bound to the account and tenant that submitted it. */
+  principalScope?: Pick<Principal, 'id' | 'vendorId'>;
 }
 
 export async function api<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { body, anonymous, auth = true, headers, ...rest } = options;
+  const { body, anonymous, auth = true, headers, principalScope, signal, ...rest } = options;
+  const scope = principalScope ? new AbortController() : undefined;
+  const cancel = () => scope?.abort();
+  const matches = (principal: Principal | null) => principal?.id === principalScope?.id && principal?.vendorId === principalScope?.vendorId;
+  const unsubscribe = principalScope && useAuthStore.subscribe(({ principal }) => { if (!matches(principal)) cancel(); });
+  if (principalScope && (signal?.aborted || !matches(useAuthStore.getState().principal))) cancel();
+  if (scope) signal?.addEventListener('abort', cancel, { once: true });
+  const checkScope = () => scope?.signal.throwIfAborted();
   const run = async (): Promise<Response> => {
+    checkScope();
     const token = anonymous || !auth ? null : useAuthStore.getState().accessToken;
     return send(`${API_BASE}${path}`, {
       ...rest,
+      signal: scope?.signal ?? signal,
       credentials: auth ? 'include' : 'omit',
       headers: {
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
@@ -144,29 +171,33 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
     }, auth);
   };
 
-  let res = await run();
-  if (res.status === 401 && !anonymous && auth) {
-    const refreshed = await tryRefresh();
-    if (refreshed) res = await run();
-  }
-  if (!anonymous && auth) res = await passStepUp(res, run);
+  try {
+    let res = await run();
+    checkScope();
+    if (res.status === 401 && !anonymous && auth) {
+      const refreshed = await waitWithSignal(tryRefresh(), scope?.signal);
+      if (refreshed) res = await run();
+      checkScope();
+    }
+    if (!anonymous && auth) res = await passStepUp(res, run, scope?.signal);
+    checkScope();
 
-  if (res.status === 204) return undefined as T;
-  const text = await res.text();
-  const data: unknown = text ? JSON.parse(text) : undefined;
-  if (!res.ok) {
-    const b = (data ?? {}) as Partial<ApiErrorBody>;
-    // A24/A14/V19: the account was suspended, the admin disabled or the team member removed mid-session; the session is over.
-    if (!anonymous) endSessionIfRevoked(b.code);
-    throw new ApiError({
-      statusCode: b.statusCode ?? res.status,
-      code: b.code ?? 'ERROR',
-      message: b.message ?? res.statusText,
-      details: b.details,
-      field: b.field,
-    });
+    if (res.status === 204) return undefined as T;
+    const text = await res.text();
+    checkScope();
+    const data: unknown = text ? JSON.parse(text) : undefined;
+    if (!res.ok) {
+      const b = (data ?? {}) as Partial<ApiErrorBody>;
+      // A24/A14/V19: terminate a revoked session.
+      if (!anonymous) endSessionIfRevoked(b.code);
+      throw new ApiError({ statusCode: b.statusCode ?? res.status, code: b.code ?? 'ERROR',
+        message: b.message ?? res.statusText, details: b.details, field: b.field });
+    }
+    return data as T;
+  } finally {
+    unsubscribe?.();
+    if (scope) signal?.removeEventListener('abort', cancel);
   }
-  return data as T;
 }
 
 /** Multipart counterpart to api(); the browser owns the content-type boundary. */

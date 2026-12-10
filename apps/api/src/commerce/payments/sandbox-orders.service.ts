@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { type CommercePaymentAttempt, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { newPayment } from './marketplace-provider';
+import { newPayment, type ProviderResult } from './marketplace-provider';
 import { type CheckoutBilling, type VendorEnrollment } from './payment-input';
 import { CommercePaymentReservations } from './payment-reservations';
 import { MARKETPLACE_PAYMENT, type MarketplaceRuntime } from './payment-runtime';
@@ -40,7 +40,8 @@ export class SandboxOrdersService {
   }
 
   async enroll(vendorId: string, details: VendorEnrollment) {
-    const { accountId, provider, vault } = this.runtime();
+    const runtime = this.runtime();
+    const { accountId, provider } = runtime;
     await this.approvedStore(vendorId);
     const identity = { vendorId_accountId: { vendorId, accountId } };
     const inserted = await this.prisma.commerceSubmerchant.createMany({
@@ -49,25 +50,41 @@ export class SandboxOrdersService {
     });
     const row = await this.prisma.commerceSubmerchant.findUniqueOrThrow({ where: identity });
     if (row.legalType !== details.type) throw new ConflictException({ code: 'COMMERCE_SUBMERCHANT_TYPE_LOCKED' });
-    if (!inserted.count && row.state === 'ACTIVE') return { state: row.state, legalType: row.legalType };
+    if (!inserted.count) return this.lookupEnrollment(runtime, row);
     const reference = { conversationId: row.conversationId, externalId: row.externalId };
+    const result = await provider.createSubmerchant({ ...details, ...reference }).catch(() => null);
+    await this.saveEnrollmentResult(runtime, vendorId, result);
+    if (result?.kind !== 'ok') {
+      await this.prisma.commerceSubmerchant.updateMany({
+        where: { vendorId, accountId, state: 'SUBMITTING' }, data: { state: 'RECONCILING' },
+      });
+    }
+    return this.enrollment(vendorId);
+  }
 
-    // A submitted create is never resent. Repeated requests in reconciliation only perform lookup.
-    const result = await (inserted.count
-      ? provider.createSubmerchant({ ...details, ...reference })
-      : provider.retrieveSubmerchant(reference)).catch(() => null);
+  async recheckEnrollment(vendorId: string) {
+    const runtime = this.runtime();
+    await this.approvedStore(vendorId);
+    const row = await this.prisma.commerceSubmerchant.findUnique({ where: { vendorId_accountId: { vendorId, accountId: runtime.accountId } } });
+    return row ? this.lookupEnrollment(runtime, row) : { state: 'NOT_STARTED' as const, legalType: null };
+  }
+
+  private async lookupEnrollment(runtime: MarketplaceRuntime, row: { vendorId: string; state: 'SUBMITTING' | 'RECONCILING' | 'ACTIVE'; legalType: string; conversationId: string; externalId: string }) {
+    const { vendorId, state, legalType, conversationId, externalId } = row;
+    if (state === 'ACTIVE') return { state, legalType };
+    // Once creation may have been sent, only lookup is safe.
+    const result = await runtime.provider.retrieveSubmerchant({ conversationId, externalId }).catch(() => null);
+    await this.saveEnrollmentResult(runtime, vendorId, result);
+    return this.enrollment(vendorId);
+  }
+
+  private async saveEnrollmentResult({ accountId, vault }: MarketplaceRuntime, vendorId: string, result: ProviderResult<{ submerchantKey: string }> | null) {
     if (result?.kind === 'ok') {
       await this.prisma.commerceSubmerchant.updateMany({
         where: { vendorId, accountId, state: { not: 'ACTIVE' } },
         data: { state: 'ACTIVE', providerKey: vault.seal(['submerchant', accountId, vendorId], result.value.submerchantKey) },
       });
-    } else if (inserted.count) {
-      await this.prisma.commerceSubmerchant.updateMany({
-        where: { vendorId, accountId, state: 'SUBMITTING' },
-        data: { state: 'RECONCILING' },
-      });
     }
-    return this.enrollment(vendorId);
   }
 
   private async ownedCheckout(checkoutId: string, buyerId: string) {

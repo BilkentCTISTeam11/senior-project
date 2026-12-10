@@ -40310,7 +40310,16 @@
       },
       "put": {
         "operationId": "SubmerchantController_enroll_v1",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Commerce-Vendor-Id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -40512,6 +40521,51 @@
           },
           "required": true
         },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollmentStatusResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/vendor/commerce/submerchant/recheck": {
+      "post": {
+        "operationId": "SubmerchantController_recheck_v1",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Commerce-Vendor-Id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

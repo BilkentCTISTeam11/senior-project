@@ -1,5 +1,19 @@
 {
   "commerce": {
+    "enrollment": {
+      "title": "Ödeme hesabı kaydı",
+      "unavailable": "Test ortamında ödeme hesabı kaydı şu anda kullanılamıyor.",
+      "sandboxNotice": "Bu kayıt iyzico test ortamı içindir. Test hesabına ait örnek bilgileri girin.",
+      "legalType": "Hukuki statü",
+      "optional": "isteğe bağlı",
+      "submit": "Kaydı gönder",
+      "recheck": "Kaydı yeniden sorgula",
+      "invalid": "Girilen bilgileri kontrol edin.",
+      "saveError": "İşlem tamamlanamadı. Kaydın durumunu kontrol edip tekrar deneyin.",
+      "states": { "NOT_STARTED": "Ödeme hesabı kaydı bekleniyor.", "SUBMITTING": "Kayıt gönderiliyor.", "RECONCILING": "Kayıt doğrulaması bekleniyor.", "ACTIVE": "Test ödeme hesabı etkin." },
+      "types": { "PERSONAL": "Bireysel", "PRIVATE_COMPANY": "Şahıs şirketi", "LIMITED_OR_JOINT_STOCK_COMPANY": "Limited veya anonim şirket" },
+      "fields": { "name": "Mağaza adı", "email": "E-posta", "gsmNumber": "Telefon (+90…)", "iban": "IBAN (boşluksuz)", "contactName": "Ad", "contactSurname": "Soyad", "identityNumber": "Kimlik numarası", "taxNumber": "Vergi numarası", "legalCompanyTitle": "Ticari unvan", "taxOffice": "Vergi dairesi", "address": "Adres" }
+    },
     "paymentReturnTitle": "Ödeme sonucu",
     "paymentReturnMessage": "Ödeme durumu, sağlayıcının sonucu doğrulandıktan sonra güncellenir.",
     "commissionRules": "Komisyon kuralları",

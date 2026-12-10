@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Header, Headers, HttpCode, Ip, Param, ParseUUIDPipe, Post, Put, Redirect } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, Headers, HttpCode, Ip, Param, ParseUUIDPipe, Post, Put, Redirect } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiHeader, ApiOkResponse, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { type SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import { z } from 'zod';
@@ -82,12 +82,25 @@ export class SubmerchantController {
   @Put()
   @StepUp('vendor.commerce.submerchant')
   @Header('Cache-Control', 'private, no-store')
+  @ApiHeader({ name: 'X-Commerce-Vendor-Id', required: false })
   @ApiBody({ schema: openApiInput(vendorEnrollment) })
   @ApiOkResponse({ type: EnrollmentStatusResponse })
-  enroll(@VendorId() vendorId: string, @Body() body: unknown) {
+  enroll(@VendorId() vendorId: string, @Headers('x-commerce-vendor-id') intendedVendor: string | undefined, @Body() body: unknown) {
+    if (intendedVendor !== undefined && intendedVendor !== vendorId) throw new ForbiddenException({ code: 'COMMERCE_VENDOR_UNAVAILABLE' });
     const parsed = vendorEnrollment.safeParse(body);
     if (!parsed.success) throw new BadRequestException({ code: 'COMMERCE_ENROLLMENT_INVALID', message: 'Check the submerchant enrollment fields.' });
     return this.orders.enroll(vendorId, parsed.data);
+  }
+
+  @Post('recheck')
+  @HttpCode(200)
+  @StepUp('vendor.commerce.submerchant')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiHeader({ name: 'X-Commerce-Vendor-Id', required: false })
+  @ApiOkResponse({ type: EnrollmentStatusResponse })
+  recheck(@VendorId() vendorId: string, @Headers('x-commerce-vendor-id') intendedVendor: string | undefined) {
+    if (intendedVendor !== undefined && intendedVendor !== vendorId) throw new ForbiddenException({ code: 'COMMERCE_VENDOR_UNAVAILABLE' });
+    return this.orders.recheckEnrollment(vendorId);
   }
 }
 
