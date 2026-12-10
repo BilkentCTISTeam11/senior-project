@@ -69,10 +69,10 @@ export function WallLineCard({ type, all, issueOf }: { type: WallLineType; all: 
   };
   /** `picked`: a washer from the wall pick may move out to a free offset; "Hat ekle" keeps the offset the user set. */
   const add = (next: WallSpec, picked = false) => {
-    const made = picked && !gap ? createWasher(next) : createWallLine(type, next);
+    const made: ReturnType<typeof createWasher> = picked && !gap ? createWasher(next) : createWallLine(type, next);
     if ('id' in made) {
       reset(made.id);
-      return setMoved('moved' in made ? (made.moved ?? null) : null);
+      return setMoved(made.moved ?? null);
     }
     setPicking(false);
     setOpenId(null);
