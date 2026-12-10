@@ -6920,6 +6920,7 @@
         "pickA": "Başlangıç noktası",
         "pickB": "Bitiş noktası",
         "fromWall": "Duvara {{cm}} cm (en az 10)",
+        "length": "Uzunluk {{length}} m",
         "redraw": "Yeniden çiz"
       },
       "washer": {

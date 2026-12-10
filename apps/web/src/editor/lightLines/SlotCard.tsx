@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LIGHT_LINE_LIMITS, type LightLine, type Vec2 } from '@keyif/scene-schema';
 import { cn } from '../../lib/cn';
@@ -31,6 +31,12 @@ export function SlotCard({ all, issueOf }: { all: LightLine[]; issueOf: (id: str
   const picking = drawing && !(openId && !open);
   const cap = lineCap(all, 'SLOT');
   const metres = (a: Vec2, b: Vec2) => Math.hypot(b[0] - a[0], b[1] - a[1]).toLocaleString(i18n.language.startsWith('tr') ? 'tr-TR' : 'en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  // The phone sheet shows little at once: the whole plan comes into view when drawing starts.
+  const pickRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (picking) pickRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [picking]);
 
   const reset = (next: string | null) => {
     setOpenId(next);
@@ -91,7 +97,7 @@ export function SlotCard({ all, issueOf }: { all: LightLine[]; issueOf: (id: str
         </div>
       )}
       {picking ? (
-        <div className="mt-2" data-testid="light-lines-slot-pick">
+        <div ref={pickRef} className="mt-2" data-testid="light-lines-slot-pick">
           {!open && widthChips(width, setWidth)}
           <p className="my-2 text-xs text-ink-700">{t('editor.lightLines.slotHint')}</p>
           <KitchenPlanPicker
@@ -109,7 +115,7 @@ export function SlotCard({ all, issueOf }: { all: LightLine[]; issueOf: (id: str
           <p className={cn('mt-1 text-xs tabular-nums', away !== null && away < LIGHT_LINE_LIMITS.wallClearance ? 'text-danger-600' : 'text-ink-700')} data-testid="light-lines-slot-readout" aria-live="polite">
             {t(`editor.lightLines.slot.${start ? 'pickB' : 'pickA'}`)}
             {away !== null && ` · ${t('editor.lightLines.slot.fromWall', { cm: Math.max(0, cmOf(away)) })}`}
-            {start && hover && ` · ${metres(start, hover)} m`}
+            {start && hover && (hover[0] !== start[0] || hover[1] !== start[1]) && ` · ${metres(start, hover)} m`}
           </p>
           <button type="button" onClick={() => reset(openId)} className={cn('mt-2', secondaryClass, PRESS)}>
             {t('editor.lightLines.gap.cancel')}
@@ -135,9 +141,7 @@ export function SlotCard({ all, issueOf }: { all: LightLine[]; issueOf: (id: str
       <Refusal notice={shown} />
       {spec && open && !picking && (
         <div className="mt-2 space-y-1.5 rounded-xl bg-ink-50 p-2" data-testid="light-lines-slot-open">
-          <p className="text-[13px] text-ink-950">
-            {t('editor.lightLines.width')} · {metres(spec.a, spec.b)} m
-          </p>
+          <p className="text-[13px] text-ink-950">{t('editor.lightLines.slot.length', { length: metres(spec.a, spec.b) })}</p>
           {widthChips(spec.width, (w) => {
             const next = { ...spec, width: w };
             if (!draft) return save(next);

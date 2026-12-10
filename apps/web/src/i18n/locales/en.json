@@ -6928,6 +6928,7 @@
         "pickA": "Start point",
         "pickB": "End point",
         "fromWall": "{{cm}} cm from the wall (min 10)",
+        "length": "Length {{length}} m",
         "redraw": "Draw again"
       },
       "washer": {
