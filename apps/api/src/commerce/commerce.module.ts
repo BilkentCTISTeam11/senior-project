@@ -14,10 +14,12 @@ import { SandboxPaymentEvidenceService } from './payments/sandbox-payment-eviden
 import { SandboxPaymentReconciler } from './payments/payment-reconciler';
 import { PaymentRefundPreparationService } from './payments/payment-refund-preparation.service';
 import { SandboxPaymentRefundWorker } from './payments/payment-refund-worker';
+import { BuyerShipmentController, VendorShipmentController } from './shipment.controller';
+import { CommerceShipmentService } from './shipment.service';
 
 @Module({
-  controllers: [CommerceController, CommissionController, VendorCommerceOrdersController, CheckoutPaymentController, HostedCheckoutReturnController, IyzicoWebhookController, SubmerchantController],
-  providers: [CommerceService, CommercePaymentReservations, SandboxOrdersService, SandboxPaymentEvidenceService, CommercePaymentHoldService, SandboxPaymentReconciler, PaymentRefundPreparationService, SandboxPaymentRefundWorker, {
+  controllers: [CommerceController, CommissionController, VendorCommerceOrdersController, CheckoutPaymentController, HostedCheckoutReturnController, IyzicoWebhookController, SubmerchantController, BuyerShipmentController, VendorShipmentController],
+  providers: [CommerceService, CommercePaymentReservations, SandboxOrdersService, SandboxPaymentEvidenceService, CommercePaymentHoldService, SandboxPaymentReconciler, PaymentRefundPreparationService, SandboxPaymentRefundWorker, CommerceShipmentService, {
     provide: MARKETPLACE_PAYMENT, inject: [AppConfigService], useFactory: marketplaceRuntime,
   }],
 })

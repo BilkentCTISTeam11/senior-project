@@ -3481,11 +3481,35 @@ model CommerceOrder {
   vendor           VendorProfile?     @relation(fields: [vendorId], references: [id], onDelete: SetNull)
   lines            CommerceOrderLine[]
   events           CommerceOrderEvent[]
+  shipment         CommerceShipment?
 
   @@unique([checkoutId, vendorId])
   @@index([buyerId, createdAt, id])
   @@index([vendorId, createdAt, id])
   @@map("commerce_orders")
+}
+
+model CommerceShipment {
+  orderId        String   @id @map("order_id")
+  trackingNumber String   @map("tracking_number")
+  requestKey     String   @map("request_key")
+  fingerprint    String
+  shippedAt      DateTime @default(now()) @map("shipped_at")
+  order          CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  photos         CommerceShipmentPhoto[]
+
+  @@map("commerce_shipments")
+}
+
+model CommerceShipmentPhoto {
+  id       String @id @default(uuid(7))
+  orderId  String @map("order_id")
+  position Int
+  bytes    Bytes
+  shipment CommerceShipment @relation(fields: [orderId], references: [orderId], onDelete: Restrict)
+
+  @@unique([orderId, position])
+  @@map("commerce_shipment_photos")
 }
 
 model CommerceOrderLine {

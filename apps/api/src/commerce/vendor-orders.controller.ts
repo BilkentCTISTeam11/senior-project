@@ -46,6 +46,7 @@ class VendorOrderLineResponse {
 }
 
 class VendorOrderDetailResponse extends VendorOrderSummaryResponse {
+  @ApiProperty({ type: Number }) stateRevision!: number;
   @ApiProperty({ type: [VendorOrderLineResponse] }) lines!: VendorOrderLineResponse[];
 }
 
@@ -86,7 +87,7 @@ export class VendorCommerceOrdersController {
     const order = await this.prisma.commerceOrder.findFirst({
       where: { id, vendorId },
       select: {
-        ...summarySelect,
+        ...summarySelect, stateRevision: true,
         lines: { orderBy: { id: 'asc' }, select: {
           id: true, productName: true, variantName: true, quantity: true, subtotalMinor: true,
           commissionRateBps: true, commissionMinor: true,
@@ -94,9 +95,9 @@ export class VendorCommerceOrdersController {
       },
     });
     if (!order) throw new NotFoundException('Order not found.');
-    const { lines, ...orderSummary } = order;
+    const { lines, stateRevision, ...orderSummary } = order;
     return {
-      ...summary(orderSummary),
+      ...summary(orderSummary), stateRevision,
       lines: lines.map(({ subtotalMinor, commissionMinor, ...line }) => ({
         ...line, grossMinor: subtotalMinor.toString(), commissionMinor: commissionMinor?.toString() ?? null,
       })),

@@ -3536,6 +3536,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/commerce/orders/{id}/shipment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerShipmentController_read_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{id}/shipment/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerShipmentController_photo_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-lines/{id}/options": {
         parameters: {
             query?: never;
@@ -5452,6 +5484,38 @@ export interface paths {
             cookie?: never;
         };
         get: operations["VendorCommerceOrdersController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{id}/shipment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorShipmentController_read_v1"];
+        put?: never;
+        post: operations["VendorShipmentController_ship_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{id}/shipment/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorShipmentController_photo_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -12085,6 +12149,18 @@ export interface components {
             /** Format: date-time */
             revokedAt: string | null;
         };
+        ShipmentPhotoResponse: {
+            /** Format: uuid */
+            id: string;
+        };
+        ShipmentResponse: {
+            /** Format: uuid */
+            orderId: string;
+            photos: components["schemas"]["ShipmentPhotoResponse"][];
+            /** Format: date-time */
+            shippedAt: string;
+            trackingNumber: string;
+        };
         /** @enum {string} */
         SpaceKind: "ROOM" | "CORRIDOR" | "STAIR_HALL" | "OUTDOOR" | "OTHER";
         StepUpDto: {
@@ -13192,6 +13268,7 @@ export interface components {
             id: string;
             lines: components["schemas"]["VendorOrderLineResponse"][];
             state: components["schemas"]["CommerceOrderState"];
+            stateRevision: number;
             vendorNetMinor: string | null;
         };
         VendorOrderLineResponse: {
@@ -19286,6 +19363,49 @@ export interface operations {
             };
         };
     };
+    BuyerShipmentController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShipmentResponse"];
+                };
+            };
+        };
+    };
+    BuyerShipmentController_photo_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+        };
+    };
     ConfigLinesController_options_v1: {
         parameters: {
             query?: never;
@@ -23333,6 +23453,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VendorOrderDetailResponse"];
+                };
+            };
+        };
+    };
+    VendorShipmentController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShipmentResponse"];
+                };
+            };
+        };
+    };
+    VendorShipmentController_ship_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    photos: string[];
+                    revision: string;
+                    trackingNumber: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShipmentResponse"];
+                };
+            };
+        };
+    };
+    VendorShipmentController_photo_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
                 };
             };
         };

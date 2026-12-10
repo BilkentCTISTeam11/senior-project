@@ -1,0 +1,125 @@
+import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { transitionOrder } from '../src/commerce/order-state';
+import { bearer, createTestApp, registerUser, registerVendor, type TestApp } from './helpers/app';
+
+vi.hoisted(() => {
+  process.env.COMMERCE_ENABLED = 'on';
+  process.env.RATE_LIMIT_ENABLED = 'false';
+});
+
+const users: string[] = [];
+const checkouts: string[] = [];
+let t: TestApp;
+let owner: string;
+let secondOwner: string;
+let member: string;
+let buyer: string;
+let otherBuyer: string;
+let buyerId: string;
+let vendors: string[];
+let image: Buffer;
+
+const vendorRoute = (id: string) => `/api/v1/vendor/commerce/orders/${id}/shipment`;
+const buyerRoute = (id: string) => `/api/v1/commerce/orders/${id}/shipment`;
+
+beforeAll(async () => {
+  t = await createTestApp();
+  const first = await registerVendor(t);
+  const second = await registerVendor(t);
+  const customer = await registerUser(t);
+  const other = await registerUser(t);
+  const invited = await registerUser(t);
+  users.push(first.email, second.email, customer.email, other.email, invited.email);
+  [owner, secondOwner, buyer, otherBuyer] = [first.accessToken, second.accessToken, customer.accessToken, other.accessToken];
+  const lookup = (email: string) => t.prisma.vendorProfile.findFirstOrThrow({ where: { user: { email } }, select: { id: true } });
+  vendors = [(await lookup(first.email)).id, (await lookup(second.email)).id];
+  await t.prisma.vendorProfile.updateMany({ where: { id: { in: vendors } }, data: { status: 'APPROVED' } });
+  buyerId = (await t.prisma.user.findUniqueOrThrow({ where: { email: customer.email } })).id;
+  const memberId = (await t.prisma.user.update({ where: { email: invited.email }, data: { role: 'VENDOR_USER' } })).id;
+  await t.prisma.vendorMember.create({ data: { userId: memberId, vendorId: vendors[0]!, role: 'MEMBER' } });
+  const response = await t.http().post('/api/v1/auth/login').send({ email: invited.email, password: invited.password }).expect(200);
+  member = response.body.accessToken;
+  image = await sharp({ create: { width: 24, height: 12, channels: 3, background: '#113344' } }).withMetadata({ orientation: 6 }).jpeg().toBuffer();
+});
+
+afterAll(async () => {
+  if (!t) return;
+  try {
+    const order = { checkoutId: { in: checkouts } };
+    await t.prisma.commerceShipmentPhoto.deleteMany({ where: { shipment: { order } } });
+    await t.prisma.commerceShipment.deleteMany({ where: { order } });
+    await t.prisma.commerceOrderEvent.deleteMany({ where: { order } });
+    await t.prisma.commerceOrder.deleteMany({ where: order });
+    await t.prisma.commerceCheckout.deleteMany({ where: { id: { in: checkouts } } });
+    await t.prisma.user.deleteMany({ where: { email: { in: users } } });
+  } finally { await t.close(); }
+});
+
+async function orders(paid: boolean) {
+  const checkout = await t.prisma.commerceCheckout.create({ data: { buyerId, requestKey: randomUUID(), fingerprint: 'fixture', cartRevision: 0,
+    orders: { create: vendors.map((vendorId) => ({ buyerId, vendorId, currency: 'TRY', subtotalMinor: 1000n })) },
+  }, include: { orders: true } });
+  checkouts.push(checkout.id);
+  if (paid) {
+    await t.prisma.$transaction(async (tx) => {
+      for (const order of checkout.orders) await transitionOrder(tx, order.id, 0, { state: 'PAID_HELD', source: 'PROVIDER', reason: 'fixture-payment' });
+    });
+  }
+  return vendors.map((vendorId) => checkout.orders.find((order) => order.vendorId === vendorId)!.id);
+}
+
+function submit(id: string, authToken = owner, key = randomUUID(), tracking = 'FIX-12345', revision = '1') {
+  return t.http().post(vendorRoute(id)).set(bearer(authToken)).set('Idempotency-Key', key).field('trackingNumber', tracking).field('revision', revision);
+}
+
+it('rejects unauthorized, unpaid and stale writes without persisting shipment evidence', async () => {
+  const [id] = await orders(false);
+  await t.http().post(vendorRoute(id!)).expect(401);
+  await submit(id!, secondOwner).attach('photos', image, 'fixture.jpg').expect(404);
+  await submit(id!, member).attach('photos', image, 'fixture.jpg').expect(403);
+  await submit(id!, buyer).attach('photos', image, 'fixture.jpg').expect(403);
+  await submit(id!, owner, randomUUID(), 'FIX-12345', '0').attach('photos', image, 'fixture.jpg').expect(409);
+  const [paid] = await orders(true);
+  await submit(paid!, owner, randomUUID(), 'FIX-12345', '0').attach('photos', image, 'fixture.jpg').expect(409);
+  expect(await t.prisma.commerceShipment.count({ where: { orderId: { in: [id!, paid!] } } })).toBe(0);
+});
+
+it('requires valid bounded photo evidence and a tracking number', async () => {
+  const [id] = await orders(true);
+  await submit(id!).expect(400);
+  await submit(id!, owner, randomUUID(), 'https://example.test').attach('photos', image, 'fixture.jpg').expect(400);
+  await submit(id!).attach('photos', Buffer.from('<svg/>'), 'fixture.jpg').expect(400);
+  await submit(id!).attach('photos', Buffer.alloc(3 * 1024 * 1024 + 1), 'oversize.jpg').expect(413);
+  expect(await t.prisma.commerceShipment.count({ where: { orderId: id } })).toBe(0);
+  expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id } })).toMatchObject({ state: 'PAID_HELD', stateRevision: 1 });
+});
+
+it('atomically records shipment once and scopes metadata and cleaned photos to the order participants', async () => {
+  const [id, sibling] = await orders(true);
+  const key = randomUUID();
+  const send = () => submit(id!, owner, key).attach('photos', image, 'do-not-persist.jpg');
+  const results = await Promise.all([send().expect(201), send().expect(201)]);
+  expect(results[0]!.body).toEqual(results[1]!.body);
+  const receipt = results[0]!.body;
+  expect(receipt).toEqual({ orderId: id, trackingNumber: 'FIX-12345', shippedAt: expect.any(String), photos: [{ id: expect.any(String) }] });
+  const photoId = receipt.photos[0].id;
+  expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id } })).toMatchObject({ state: 'SHIPPED', stateRevision: 2 });
+  expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: sibling } })).toMatchObject({ state: 'PAID_HELD', stateRevision: 1 });
+  expect(await t.prisma.commerceOrderEvent.count({ where: { orderId: id, source: 'VENDOR', state: 'SHIPPED' } })).toBe(1);
+
+  await t.http().get(buyerRoute(id!)).set(bearer(otherBuyer)).expect(404);
+  await t.http().get(vendorRoute(id!)).set(bearer(secondOwner)).expect(404);
+  await t.http().get(buyerRoute(id!)).set(bearer(buyer)).expect('Cache-Control', 'private, no-store').expect(200, receipt);
+  await t.http().get(vendorRoute(id!)).set(bearer(owner)).expect(200, receipt);
+  await t.http().get(`${buyerRoute(sibling!)}/photos/${photoId}`).set(bearer(buyer)).expect(404);
+  await t.http().get(`${buyerRoute(id!)}/photos/${photoId}`).set(bearer(otherBuyer)).expect(404);
+  const photo = await t.http().get(`${buyerRoute(id!)}/photos/${photoId}`).set(bearer(buyer))
+    .expect('Content-Type', 'image/jpeg').expect('Cache-Control', 'private, no-store').expect('X-Content-Type-Options', 'nosniff').expect(200);
+  expect(await sharp(photo.body).metadata()).toMatchObject({ format: 'jpeg', width: 12, height: 24 });
+  expect((await sharp(photo.body).metadata()).exif).toBeUndefined();
+  await submit(id!, owner, key, 'OTHER-456').attach('photos', image, 'fixture.jpg').expect(409);
+  await t.prisma.$transaction((tx) => transitionOrder(tx, id!, 2, { state: 'DELIVERED', source: 'PROVIDER', reason: 'fixture-delivery' }));
+  await send().expect(201, receipt);
+});
