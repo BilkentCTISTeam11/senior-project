@@ -1,0 +1,221 @@
+/**
+ * CV3-11 (S2) engine tests: runs per light type (goldens on a rect room and an L-shaped framed room), every `LIGHT_*` / recess-extra code
+ * with its severity, the recess extras of `ledRuns`, the prices in `estimate.walls`, and the snap.
+ */
+import { describe, expect, it } from 'vitest';
+import { RENODA_REFERENCE_CARD_V1, SceneDocumentSchema, emptyScene, type CeilingFrame, type DesignZone, type LightLine, type RoomDocument } from '@keyif/scene-schema';
+import { summarizeCost } from './cost';
+import { designLayerIssues, snapDesignZones } from './designZones';
+import { designOf, effectiveRoom } from './effectiveRoom';
+import { LIGHT_LINE_PROFILE_PER_M_KURUS, lightLinePrice, lightLineRuns, type LightLineGeometry } from './lightLines';
+import { LED_STRIP_PER_M_KURUS } from './runs/storagePrice';
+import { RECESS_BACKLIGHT_PER_M2_KURUS, ledRuns, wallTreatmentPrice, type TreatmentZone } from './wallTreatments';
+
+/** A lip: a riser at the wall, a 20 cm ledge, then the 10 cm slab lip (3 cm thick), all at 12 cm drop. */
+const LIP: CeilingFrame = { width: 0.3, elevation: 0.12, profile: [{ run: 0, drop: 0.12 }, { run: 0.2, drop: 0.12 }, { run: 0.1, drop: 0.12, thickness: 0.03 }] };
+const room = (over: Partial<RoomDocument> = {}): RoomDocument => ({
+  schemaVersion: 1,
+  source: 'CONFIGURATOR_POLYGON',
+  originClass: 'C',
+  floorPolygon: [[0, 0], [5, 0], [5, 4], [0, 4]],
+  ceilingHeight: 2.7,
+  openings: [
+    { id: 'door', type: 'DOOR', wallIndex: 0, offset: 3.5, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE' },
+    // On the x = 5 wall; its head (2.7) reaches into the frame.
+    { id: 'win', type: 'WINDOW', wallIndex: 1, offset: 1, width: 1.5, height: 1.8, sillHeight: 0.9, swing: 'NONE' },
+  ] as RoomDocument['openings'],
+  capturedObjects: [],
+  raisedAreas: [],
+  ceilingAreas: [],
+  walls: [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }],
+  ...over,
+});
+const lRoom = (): RoomDocument =>
+  room({
+    floorPolygon: [[0, 0], [6, 0], [6, 3], [3, 3], [3, 5], [0, 5]],
+    openings: [],
+    walls: [0, 1, 2, 3, 4, 5].map((i) => ({ id: `w${i}` })),
+    ceilingFrame: LIP,
+  });
+
+const line = (id: string, type: LightLine['type'], host: object, over: object = {}) => ({ id, kind: 'LIGHT_LINE', type, host, ...over });
+const cove = (id = 'cove', host: object = { kind: 'FRAME' }) => line(id, 'COVE', host);
+const wallHost = (over: object = {}) => ({ kind: 'WALL', wallId: 'w2', from: 0.5, to: 2.5, edge: 'CEILING', ...over });
+const gap = (over: object = {}, id = 'gap') => line(id, 'SHADOW_GAP', wallHost(over));
+const slot = (a: [number, number], b: [number, number], over: object = {}, id = 'slot') => line(id, 'SLOT', { kind: 'CEILING', a, b }, over);
+const washer = (over: object = {}, id = 'washer') => line(id, 'WASHER', wallHost(over));
+
+/** Unparsed data on purpose: the engine is also called with plain objects (a host the schema refuses reaches it that way). */
+const zonesOf = (zones: unknown[]) => zones as DesignZone[];
+const resolved = (zones: unknown[], r: RoomDocument = room()) => designOf(effectiveRoom(r, { designZones: zonesOf(zones) }));
+const issues = (zones: unknown[], r: RoomDocument = room(), stored = false) =>
+  designLayerIssues(zonesOf(zones), resolved(zones, r), stored ? zonesOf(zones) : undefined).map((i) => [i.code, i.severity, i.zoneIds[0]]);
+const only = (zone: unknown, r: RoomDocument = room()): LightLineGeometry => {
+  const design = resolved([zone], r);
+  expect(design.conflicts).toEqual([]);
+  return design.lightLines[0]!;
+};
+const metres = (l: LightLineGeometry) => Math.round(l.runs.reduce((s, run) => s + run.length, 0) * 1000) / 1000;
+
+describe('goldens: every light type on a rect room and an L-shaped framed room', () => {
+  const rect = {
+    COVE: [cove(), room({ ceilingFrame: LIP })],
+    SHADOW_GAP: [gap(), room()],
+    SLOT: [slot([1, 1], [3, 1]), room()],
+    WASHER: [washer(), room()],
+  } as const;
+  const ell = {
+    COVE: [cove(), lRoom()],
+    SHADOW_GAP: [gap({ wallId: 'w3', from: 0.2, to: 1.8, edge: 'FLOOR' }), lRoom()],
+    SLOT: [slot([1, 1], [4, 1]), lRoom()],
+    WASHER: [washer({ wallId: 'w0', from: 1, to: 4, offset: 0.5 }), lRoom()],
+  } as const;
+  for (const [name, cases] of [['rect', rect], ['L', ell]] as const)
+    for (const [type, [zone, r]] of Object.entries(cases))
+      it(`${type} in the ${name} room`, () => expect(only(zone, r)).toMatchSnapshot());
+});
+
+describe('cove ring', () => {
+  it('metres = ring perimeter less the opening that reaches into the frame; the strip sits on the lip behind its inner face', () => {
+    const c = only(cove(), room({ ceilingFrame: LIP }));
+    // Ring of the ledge: 20 cm in, 4.6 × 3.6 = 16.4 m, less the 1.5 m window (the 2.1 m door stays under the 2.58 m frame).
+    expect(metres(c)).toBe(14.9);
+    expect(c.runs.map((r) => r.wallIndex)).toEqual([0, 1, 1, 2, 3]);
+    expect(c.runs[0]!.box.y).toEqual([2.61, 2.618]);
+    expect(c.runs[0]!.box.d).toEqual([0.254, 0.27]);
+    expect(c.wash).toMatchObject({ plane: 'CEILING', dir: 'INWARD', height: 0.35 });
+    expect(metres(only(cove(), room({ ceilingFrame: LIP, openings: [] })))).toBe(16.4);
+  });
+
+  it('an L room: six sides, the reflex corner included', () => {
+    const c = only(cove(), lRoom());
+    expect(c.runs).toHaveLength(6);
+    expect(metres(c)).toBe(20.4);
+  });
+
+  it('a preset frame is the host by its zone id; then the room has no frame of its own', () => {
+    const merged = room({ ceilingFrame: LIP });
+    const design = { presetFrame: { zoneId: 'cp', frame: LIP } };
+    const run = (host: object, ctx = design) => lightLineRuns(cove('c', host) as unknown as LightLine, merged, ctx);
+    expect(run({ kind: 'FRAME', zoneId: 'cp' }).ok).toBe(true);
+    expect(run({ kind: 'FRAME', zoneId: 'gone' })).toMatchObject({ code: 'LIGHT_LINE_HOST_MISSING' });
+    expect(run({ kind: 'FRAME' })).toMatchObject({ code: 'LIGHT_LINE_HOST_MISSING' });
+  });
+});
+
+describe('LIGHT_* rules: BLOCK when new, WARNING when stored, the line left out', () => {
+  const framed = room({ ceilingFrame: LIP });
+  const dropped = room({ ceilingAreas: [{ id: 'a', x: 2, z: 0.5, width: 2, depth: 2, elevation: 0.2 }] as RoomDocument['ceilingAreas'] });
+  const cases: [string, string, unknown[], RoomDocument][] = [
+    ['a host of the wrong kind', 'LIGHT_LINE_HOST_MISMATCH', [line('x', 'COVE', wallHost())], room()],
+    ['a wall that is gone', 'LIGHT_LINE_HOST_MISSING', [gap({ wallId: 'w9' })], room()],
+    ['no frame at all', 'LIGHT_LINE_HOST_MISSING', [cove()], room()],
+    ['a preset that is gone', 'LIGHT_LINE_HOST_MISSING', [cove('x', { kind: 'FRAME', zoneId: 'nope' })], framed],
+    ['a frame without a lip', 'LIGHT_COVE_NEEDS_LIP', [cove()], room({ ceilingFrame: { width: 0.3, elevation: 0.12 } })],
+    ['a floor gap under a door', 'LIGHT_LINE_OVER_OPENING', [gap({ wallId: 'w0', from: 3, to: 4, edge: 'FLOOR' })], room()],
+    ['a ceiling gap over a tall window', 'LIGHT_LINE_OVER_OPENING', [gap({ wallId: 'w1' })], room()],
+    ['a ceiling gap under a frame', 'LIGHT_LINE_UNDER_FRAME', [gap()], framed],
+    ['a slot too near a wall', 'LIGHT_LINE_AT_WALL', [slot([0.05, 1], [2, 1])], room()],
+    ['a slot across the L notch', 'LIGHT_LINE_AT_WALL', [slot([5, 2], [2, 4])], lRoom()],
+    ['a washer running into the corners', 'LIGHT_LINE_AT_WALL', [washer({ from: 0, to: 2 })], room()],
+    ['a short slot', 'LIGHT_LINE_LENGTH', [slot([1, 1], [1.2, 1])], room()],
+    ['a long slot', 'LIGHT_LINE_LENGTH', [slot([0.5, 0.5], [4.5, 5.5])], room({ floorPolygon: [[0, 0], [8, 0], [8, 8], [0, 8]], openings: [] })],
+    ['a short washer', 'LIGHT_LINE_LENGTH', [washer({ from: 1, to: 1.2 })], room()],
+    ['a slot into a dropped area', 'LIGHT_SLOT_CROSSES_PLANE', [slot([1, 1], [3, 1])], dropped],
+    ['a washer under a dropped area edge', 'LIGHT_SLOT_CROSSES_PLANE', [washer({ wallId: 'w0', from: 1, to: 3, offset: 0.6 })], dropped],
+    ['a slot from the frame band into the open centre', 'LIGHT_SLOT_CROSSES_PLANE', [slot([0.15, 1], [2, 1])], framed],
+  ];
+  it.each(cases)('%s: %s', (_name, code, zones, r) => {
+    const id = (zones[0] as { id: string }).id;
+    expect(issues(zones, r)).toEqual([[code, 'BLOCK', id]]);
+    expect(issues(zones, r, true)).toEqual([[code, 'WARNING', id]]);
+    expect(resolved(zones, r).lightLines).toEqual([]);
+  });
+
+  it('a slot wholly inside a dropped area or the flat frame band is drawn at that height', () => {
+    expect(only(slot([2.5, 1], [3.5, 1]), dropped).runs[0]!.box.y).toEqual([2.492, 2.5]);
+    const flat = room({ ceilingFrame: { width: 0.5, elevation: 0.1 } });
+    expect(only(slot([1, 0.25], [3, 0.25]), flat).runs[0]!.box.y).toEqual([2.592, 2.6]);
+  });
+
+  it('a washer over a window is normal', () => {
+    expect(only(washer({ wallId: 'w1' })).runs[0]!.length).toBe(2);
+  });
+
+  it('one cove per frame: the first wins', () => {
+    expect(issues([cove('a'), cove('b')], framed)).toEqual([['LIGHT_COVE_DUPLICATE', 'BLOCK', 'b']]);
+    expect(resolved([cove('a'), cove('b')], framed).lightLines.map((l) => l.zoneId)).toEqual(['a']);
+  });
+
+  it('at most 12 slots', () => {
+    const slots = Array.from({ length: 13 }, (_, i) => slot([1, 0.5 + i * 0.2], [3, 0.5 + i * 0.2], {}, `s${i}`));
+    expect(issues(slots)).toEqual([['DESIGN_ZONES_OVER_CAP', 'BLOCK', undefined]]);
+    expect(issues(slots.slice(1))).toEqual([]);
+  });
+});
+
+describe('recess lighting extras', () => {
+  const recess = (over: object = {}) => ({ id: 'r1', from: 0.5, to: 1.1, bottom: 0.9, top: 1.8, depth: 0.12, ...over });
+  const treated = (r: object): TreatmentZone => ({ zoneId: 'z', from: 0, to: 2, top: 2.7, protrusion: 0.15, recesses: [recess(r)] });
+  const lining = (r: object) => ({ id: 'w', kind: 'WALL_ZONE', wallId: 'w2', from: 0.2, to: 3, protrusion: 0.15, recesses: [recess(r)] });
+
+  it('side strips run height − 4 cm; shelf strips sit under each shelf, 3 cm behind the front', () => {
+    const runs = ledRuns(treated({ shelves: 2, led: true, ledSides: true, ledShelves: true }));
+    expect(runs.map((r) => [r.kind, r.box.key, r.length])).toEqual([
+      ['RECESS', 'led:r1', 0.56], ['RECESS_SIDE', 'led:r1:left', 0.86], ['RECESS_SIDE', 'led:r1:right', 0.86], ['RECESS_SHELF', 'led:r1:shelf0', 0.56], ['RECESS_SHELF', 'led:r1:shelf1', 0.56],
+    ]);
+    expect(runs[3]!.box.y).toEqual([1.1795, 1.1875]);
+    expect(runs[3]!.box.d).toEqual([0.104, 0.12]);
+  });
+
+  it('the metres add to the led line; back glow is its own m² line', () => {
+    const price = wallTreatmentPrice(resolved([lining({ shelves: 1, ledSides: true, ledShelves: true, backGlow: true })]));
+    expect(price.lines.map((l) => [l.kind, l.quantity, l.unit])).toEqual([['recess', 1, 'PIECE'], ['led', 2.28, 'METRE'], ['recessBackGlow', 0.54, 'M2']]);
+    expect(price.lines[2]!.kurus).toBe(Math.round(RECESS_BACKLIGHT_PER_M2_KURUS * 0.54));
+  });
+
+  it('shelf LED without shelves and back glow with a back finish: reported, the recess stays, the extra is not priced', () => {
+    const shelfless = [lining({ ledShelves: true })];
+    expect(issues(shelfless)).toEqual([['RECESS_SHELF_LED_NO_SHELVES', 'BLOCK', 'w']]);
+    expect(issues(shelfless, room(), true)).toEqual([['RECESS_SHELF_LED_NO_SHELVES', 'WARNING', 'w']]);
+    const finished = [lining({ backGlow: true, backFinish: { key: 'k' } })];
+    expect(issues(finished)).toEqual([['RECESS_BACKGLOW_WITH_FINISH', 'BLOCK', 'w']]);
+    expect(issues(finished, room(), true)).toEqual([['RECESS_BACKGLOW_WITH_FINISH', 'WARNING', 'w']]);
+    expect(resolved(finished).wallZones[0]!.recesses).toHaveLength(1);
+    expect(wallTreatmentPrice(resolved(finished)).lines.map((l) => l.kind)).toEqual(['recess']);
+  });
+});
+
+describe('prices', () => {
+  const metre = (type: keyof typeof LIGHT_LINE_PROFILE_PER_M_KURUS) => LED_STRIP_PER_M_KURUS + LIGHT_LINE_PROFILE_PER_M_KURUS[type];
+
+  it('metres × the LED rate plus the profile rate per type; a cove is the LED only; a refused line costs nothing', () => {
+    const price = lightLinePrice(resolved([cove(), slot([1, 1], [3, 1]), washer({ wallId: 'w3', from: 1, to: 2.5, offset: 0.5 }), gap()], room({ ceilingFrame: LIP })));
+    expect(price.lines.map((l) => [l.kind, l.lightType, l.zoneId, l.quantity, l.kurus])).toEqual([
+      ['lightLine', 'COVE', 'cove', 14.9, 14.9 * LED_STRIP_PER_M_KURUS],
+      ['lightLine', 'SLOT', 'slot', 2, 2 * metre('SLOT')],
+      ['lightLine', 'WASHER', 'washer', 1.5, 1.5 * metre('WASHER')],
+    ]);
+    expect(lightLinePrice(resolved([gap()])).lines[0]!.kurus).toBe(2 * metre('SHADOW_GAP'));
+  });
+
+  it('summarizeCost: lines in estimate.walls only, never the vendor total or low/mid/high; a dark switch keeps the price', () => {
+    const scene = SceneDocumentSchema.parse({ ...emptyScene('room'), designZones: [gap()], lighting: { preset: 'DAYLIGHT', fixtureItemId: null, builtInLedOn: false } });
+    const cost = summarizeCost(scene, new Map(), room(), new Map(), undefined, { estimate: RENODA_REFERENCE_CARD_V1 });
+    expect(cost.estimate!.walls!.lines.map((l) => l.kind)).toEqual(['lightLine']);
+    expect(cost.estimate!.walls!.mid).toBe(2 * metre('SHADOW_GAP'));
+    expect([cost.estimate!.low, cost.estimate!.mid, cost.estimate!.high, cost.total]).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe('snap', () => {
+  const walls = [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }];
+  it('spans, offset and slot ends to 1 cm, the slot width to 1 mm; on the grid the same array comes back', () => {
+    const zones = zonesOf([washer({ from: 0.5049, to: 2.4951, offset: 0.3049 }), slot([1.004, 1.006], [3.0049, 1], { width: 0.0504 })]);
+    const out = snapDesignZones(zones, room().floorPolygon, walls)! as unknown as LightLine[];
+    expect(out[0]!.host).toMatchObject({ from: 0.5, to: 2.5, offset: 0.3 });
+    expect(out[1]).toMatchObject({ width: 0.05, host: { a: [1, 1.01], b: [3, 1] } });
+    const again = zonesOf(out);
+    expect(snapDesignZones(again, room().floorPolygon, walls)).toBe(again);
+  });
+});

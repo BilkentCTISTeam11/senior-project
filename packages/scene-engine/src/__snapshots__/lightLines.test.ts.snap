@@ -1,0 +1,996 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`goldens: every light type on a rect room and an L-shaped framed room > COVE in the L room 1`] = `
+{
+  "profile": [],
+  "runs": [
+    {
+      "box": {
+        "d": [
+          0.254,
+          0.27,
+        ],
+        "key": "led:0:0",
+        "role": "LED_STRIP",
+        "s": [
+          0.2,
+          5.8,
+        ],
+        "y": [
+          2.61,
+          2.618,
+        ],
+      },
+      "frame": {
+        "dir": [
+          1,
+          0,
+        ],
+        "normal": [
+          -0,
+          1,
+        ],
+        "origin": [
+          0,
+          0,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "COVE",
+      "length": 5.6,
+      "wallIndex": 0,
+      "zoneId": "cove",
+    },
+    {
+      "box": {
+        "d": [
+          0.254,
+          0.27,
+        ],
+        "key": "led:1:0",
+        "role": "LED_STRIP",
+        "s": [
+          0.2,
+          2.8,
+        ],
+        "y": [
+          2.61,
+          2.618,
+        ],
+      },
+      "frame": {
+        "dir": [
+          0,
+          1,
+        ],
+        "normal": [
+          -1,
+          0,
+        ],
+        "origin": [
+          6,
+          0,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "COVE",
+      "length": 2.6,
+      "wallIndex": 1,
+      "zoneId": "cove",
+    },
+    {
+      "box": {
+        "d": [
+          0.254,
+          0.27,
+        ],
+        "key": "led:2:0",
+        "role": "LED_STRIP",
+        "s": [
+          0.2,
+          3.2,
+        ],
+        "y": [
+          2.61,
+          2.618,
+        ],
+      },
+      "frame": {
+        "dir": [
+          -1,
+          0,
+        ],
+        "normal": [
+          -0,
+          -1,
+        ],
+        "origin": [
+          6,
+          3,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "COVE",
+      "length": 3,
+      "wallIndex": 2,
+      "zoneId": "cove",
+    },
+    {
+      "box": {
+        "d": [
+          0.254,
+          0.27,
+        ],
+        "key": "led:3:0",
+        "role": "LED_STRIP",
+        "s": [
+          -0.2,
+          1.8,
+        ],
+        "y": [
+          2.61,
+          2.618,
+        ],
+      },
+      "frame": {
+        "dir": [
+          0,
+          1,
+        ],
+        "normal": [
+          -1,
+          0,
+        ],
+        "origin": [
+          3,
+          3,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "COVE",
+      "length": 2,
+      "wallIndex": 3,
+      "zoneId": "cove",
+    },
+    {
+      "box": {
+        "d": [
+          0.254,
+          0.27,
+        ],
+        "key": "led:4:0",
+        "role": "LED_STRIP",
+        "s": [
+          0.2,
+          2.8,
+        ],
+        "y": [
+          2.61,
+          2.618,
+        ],
+      },
+      "frame": {
+        "dir": [
+          -1,
+          0,
+        ],
+        "normal": [
+          -0,
+          -1,
+        ],
+        "origin": [
+          3,
+          5,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "COVE",
+      "length": 2.6,
+      "wallIndex": 4,
+      "zoneId": "cove",
+    },
+    {
+      "box": {
+        "d": [
+          0.254,
+          0.27,
+        ],
+        "key": "led:5:0",
+        "role": "LED_STRIP",
+        "s": [
+          0.2,
+          4.8,
+        ],
+        "y": [
+          2.61,
+          2.618,
+        ],
+      },
+      "frame": {
+        "dir": [
+          0,
+          -1,
+        ],
+        "normal": [
+          1,
+          0,
+        ],
+        "origin": [
+          0,
+          5,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "COVE",
+      "length": 4.6,
+      "wallIndex": 5,
+      "zoneId": "cove",
+    },
+  ],
+  "type": "COVE",
+  "wash": {
+    "dir": "INWARD",
+    "height": 0.35,
+    "opacity": 1,
+    "plane": "CEILING",
+    "ring": [
+      [
+        0.30000000000000004,
+        0.30000000000000004,
+      ],
+      [
+        5.7,
+        0.30000000000000004,
+      ],
+      [
+        5.7,
+        2.7,
+      ],
+      [
+        2.7,
+        2.7,
+      ],
+      [
+        2.7,
+        4.7,
+      ],
+      [
+        0.30000000000000004,
+        4.7,
+      ],
+    ],
+  },
+  "zoneId": "cove",
+}
+`;
+
+exports[`goldens: every light type on a rect room and an L-shaped framed room > COVE in the rect room 1`] = `
+{
+  "profile": [],
+  "runs": [
+    {
+      "box": {
+        "d": [
+          0.254,
+          0.27,
+        ],
+        "key": "led:0:0",
+        "role": "LED_STRIP",
+        "s": [
+          0.2,
+          4.8,
+        ],
+        "y": [
+          2.61,
+          2.618,
+        ],
+      },
+      "frame": {
+        "dir": [
+          1,
+          0,
+        ],
+        "normal": [
+          -0,
+          1,
+        ],
+        "origin": [
+          0,
+          0,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "COVE",
+      "length": 4.6,
+      "wallIndex": 0,
+      "zoneId": "cove",
+    },
+    {
+      "box": {
+        "d": [
+          0.254,
+          0.27,
+        ],
+        "key": "led:1:0",
+        "role": "LED_STRIP",
+        "s": [
+          0.2,
+          1,
+        ],
+        "y": [
+          2.61,
+          2.618,
+        ],
+      },
+      "frame": {
+        "dir": [
+          0,
+          1,
+        ],
+        "normal": [
+          -1,
+          0,
+        ],
+        "origin": [
+          5,
+          0,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "COVE",
+      "length": 0.8,
+      "wallIndex": 1,
+      "zoneId": "cove",
+    },
+    {
+      "box": {
+        "d": [
+          0.254,
+          0.27,
+        ],
+        "key": "led:1:1",
+        "role": "LED_STRIP",
+        "s": [
+          2.5,
+          3.8,
+        ],
+        "y": [
+          2.61,
+          2.618,
+        ],
+      },
+      "frame": {
+        "dir": [
+          0,
+          1,
+        ],
+        "normal": [
+          -1,
+          0,
+        ],
+        "origin": [
+          5,
+          0,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "COVE",
+      "length": 1.3,
+      "wallIndex": 1,
+      "zoneId": "cove",
+    },
+    {
+      "box": {
+        "d": [
+          0.254,
+          0.27,
+        ],
+        "key": "led:2:0",
+        "role": "LED_STRIP",
+        "s": [
+          0.2,
+          4.8,
+        ],
+        "y": [
+          2.61,
+          2.618,
+        ],
+      },
+      "frame": {
+        "dir": [
+          -1,
+          0,
+        ],
+        "normal": [
+          -0,
+          -1,
+        ],
+        "origin": [
+          5,
+          4,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "COVE",
+      "length": 4.6,
+      "wallIndex": 2,
+      "zoneId": "cove",
+    },
+    {
+      "box": {
+        "d": [
+          0.254,
+          0.27,
+        ],
+        "key": "led:3:0",
+        "role": "LED_STRIP",
+        "s": [
+          0.2,
+          3.8,
+        ],
+        "y": [
+          2.61,
+          2.618,
+        ],
+      },
+      "frame": {
+        "dir": [
+          0,
+          -1,
+        ],
+        "normal": [
+          1,
+          0,
+        ],
+        "origin": [
+          0,
+          4,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "COVE",
+      "length": 3.6,
+      "wallIndex": 3,
+      "zoneId": "cove",
+    },
+  ],
+  "type": "COVE",
+  "wash": {
+    "dir": "INWARD",
+    "height": 0.35,
+    "opacity": 1,
+    "plane": "CEILING",
+    "ring": [
+      [
+        0.30000000000000004,
+        0.30000000000000004,
+      ],
+      [
+        4.7,
+        0.30000000000000004,
+      ],
+      [
+        4.7,
+        3.7,
+      ],
+      [
+        0.30000000000000004,
+        3.7,
+      ],
+    ],
+  },
+  "zoneId": "cove",
+}
+`;
+
+exports[`goldens: every light type on a rect room and an L-shaped framed room > SHADOW_GAP in the L room 1`] = `
+{
+  "profile": [
+    {
+      "box": {
+        "d": [
+          0,
+          0.02,
+        ],
+        "key": "profile",
+        "role": "LED_PROFILE",
+        "s": [
+          0.2,
+          1.8,
+        ],
+        "y": [
+          0,
+          0.02,
+        ],
+      },
+      "frame": {
+        "dir": [
+          0,
+          1,
+        ],
+        "normal": [
+          -1,
+          0,
+        ],
+        "origin": [
+          3,
+          3,
+        ],
+      },
+      "wallIndex": 3,
+    },
+  ],
+  "runs": [
+    {
+      "box": {
+        "d": [
+          0,
+          0.016,
+        ],
+        "key": "led",
+        "role": "LED_STRIP",
+        "s": [
+          0.2,
+          1.8,
+        ],
+        "y": [
+          0,
+          0.008,
+        ],
+      },
+      "frame": {
+        "dir": [
+          0,
+          1,
+        ],
+        "normal": [
+          -1,
+          0,
+        ],
+        "origin": [
+          3,
+          3,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "SHADOW_GAP",
+      "length": 1.6,
+      "wallIndex": 3,
+      "zoneId": "gap",
+    },
+  ],
+  "type": "SHADOW_GAP",
+  "wash": {
+    "dir": "UP",
+    "height": 0.15,
+    "opacity": 0.7,
+    "plane": "WALL",
+  },
+  "zoneId": "gap",
+}
+`;
+
+exports[`goldens: every light type on a rect room and an L-shaped framed room > SHADOW_GAP in the rect room 1`] = `
+{
+  "profile": [
+    {
+      "box": {
+        "d": [
+          0,
+          0.02,
+        ],
+        "key": "profile",
+        "role": "LED_PROFILE",
+        "s": [
+          0.5,
+          2.5,
+        ],
+        "y": [
+          2.68,
+          2.7,
+        ],
+      },
+      "frame": {
+        "dir": [
+          -1,
+          0,
+        ],
+        "normal": [
+          -0,
+          -1,
+        ],
+        "origin": [
+          5,
+          4,
+        ],
+      },
+      "wallIndex": 2,
+    },
+  ],
+  "runs": [
+    {
+      "box": {
+        "d": [
+          0,
+          0.016,
+        ],
+        "key": "led",
+        "role": "LED_STRIP",
+        "s": [
+          0.5,
+          2.5,
+        ],
+        "y": [
+          2.692,
+          2.7,
+        ],
+      },
+      "frame": {
+        "dir": [
+          -1,
+          0,
+        ],
+        "normal": [
+          -0,
+          -1,
+        ],
+        "origin": [
+          5,
+          4,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "SHADOW_GAP",
+      "length": 2,
+      "wallIndex": 2,
+      "zoneId": "gap",
+    },
+  ],
+  "type": "SHADOW_GAP",
+  "wash": {
+    "dir": "DOWN",
+    "height": 0.15,
+    "opacity": 0.7,
+    "plane": "WALL",
+  },
+  "zoneId": "gap",
+}
+`;
+
+exports[`goldens: every light type on a rect room and an L-shaped framed room > SLOT in the L room 1`] = `
+{
+  "profile": [
+    {
+      "box": {
+        "d": [
+          -0.025,
+          0.025,
+        ],
+        "key": "profile",
+        "role": "LED_PROFILE",
+        "s": [
+          0,
+          3,
+        ],
+        "y": [
+          2.7,
+          2.76,
+        ],
+      },
+      "frame": {
+        "dir": [
+          1,
+          0,
+        ],
+        "normal": [
+          -0,
+          1,
+        ],
+        "origin": [
+          1,
+          1,
+        ],
+      },
+    },
+  ],
+  "runs": [
+    {
+      "box": {
+        "d": [
+          -0.008,
+          0.008,
+        ],
+        "key": "led",
+        "role": "LED_STRIP",
+        "s": [
+          0,
+          3,
+        ],
+        "y": [
+          2.692,
+          2.7,
+        ],
+      },
+      "frame": {
+        "dir": [
+          1,
+          0,
+        ],
+        "normal": [
+          -0,
+          1,
+        ],
+        "origin": [
+          1,
+          1,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "SLOT",
+      "length": 3,
+      "zoneId": "slot",
+    },
+  ],
+  "type": "SLOT",
+  "wash": null,
+  "width": 0.05,
+  "zoneId": "slot",
+}
+`;
+
+exports[`goldens: every light type on a rect room and an L-shaped framed room > SLOT in the rect room 1`] = `
+{
+  "profile": [
+    {
+      "box": {
+        "d": [
+          -0.025,
+          0.025,
+        ],
+        "key": "profile",
+        "role": "LED_PROFILE",
+        "s": [
+          0,
+          2,
+        ],
+        "y": [
+          2.7,
+          2.76,
+        ],
+      },
+      "frame": {
+        "dir": [
+          1,
+          0,
+        ],
+        "normal": [
+          -0,
+          1,
+        ],
+        "origin": [
+          1,
+          1,
+        ],
+      },
+    },
+  ],
+  "runs": [
+    {
+      "box": {
+        "d": [
+          -0.008,
+          0.008,
+        ],
+        "key": "led",
+        "role": "LED_STRIP",
+        "s": [
+          0,
+          2,
+        ],
+        "y": [
+          2.692,
+          2.7,
+        ],
+      },
+      "frame": {
+        "dir": [
+          1,
+          0,
+        ],
+        "normal": [
+          -0,
+          1,
+        ],
+        "origin": [
+          1,
+          1,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "SLOT",
+      "length": 2,
+      "zoneId": "slot",
+    },
+  ],
+  "type": "SLOT",
+  "wash": null,
+  "width": 0.05,
+  "zoneId": "slot",
+}
+`;
+
+exports[`goldens: every light type on a rect room and an L-shaped framed room > WASHER in the L room 1`] = `
+{
+  "profile": [
+    {
+      "box": {
+        "d": [
+          0.475,
+          0.525,
+        ],
+        "key": "profile",
+        "role": "LED_PROFILE",
+        "s": [
+          1,
+          4,
+        ],
+        "y": [
+          2.7,
+          2.76,
+        ],
+      },
+      "frame": {
+        "dir": [
+          1,
+          0,
+        ],
+        "normal": [
+          -0,
+          1,
+        ],
+        "origin": [
+          0,
+          0,
+        ],
+      },
+      "wallIndex": 0,
+    },
+  ],
+  "runs": [
+    {
+      "box": {
+        "d": [
+          0.492,
+          0.508,
+        ],
+        "key": "led",
+        "role": "LED_STRIP",
+        "s": [
+          1,
+          4,
+        ],
+        "y": [
+          2.692,
+          2.7,
+        ],
+      },
+      "frame": {
+        "dir": [
+          1,
+          0,
+        ],
+        "normal": [
+          -0,
+          1,
+        ],
+        "origin": [
+          0,
+          0,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "WASHER",
+      "length": 3,
+      "wallIndex": 0,
+      "zoneId": "washer",
+    },
+  ],
+  "type": "WASHER",
+  "wash": {
+    "dir": "DOWN",
+    "height": 1.2,
+    "opacity": 0.8,
+    "plane": "WALL",
+  },
+  "width": 0.05,
+  "zoneId": "washer",
+}
+`;
+
+exports[`goldens: every light type on a rect room and an L-shaped framed room > WASHER in the rect room 1`] = `
+{
+  "profile": [
+    {
+      "box": {
+        "d": [
+          0.275,
+          0.325,
+        ],
+        "key": "profile",
+        "role": "LED_PROFILE",
+        "s": [
+          0.5,
+          2.5,
+        ],
+        "y": [
+          2.7,
+          2.76,
+        ],
+      },
+      "frame": {
+        "dir": [
+          -1,
+          0,
+        ],
+        "normal": [
+          -0,
+          -1,
+        ],
+        "origin": [
+          5,
+          4,
+        ],
+      },
+      "wallIndex": 2,
+    },
+  ],
+  "runs": [
+    {
+      "box": {
+        "d": [
+          0.292,
+          0.308,
+        ],
+        "key": "led",
+        "role": "LED_STRIP",
+        "s": [
+          0.5,
+          2.5,
+        ],
+        "y": [
+          2.692,
+          2.7,
+        ],
+      },
+      "frame": {
+        "dir": [
+          -1,
+          0,
+        ],
+        "normal": [
+          -0,
+          -1,
+        ],
+        "origin": [
+          5,
+          4,
+        ],
+      },
+      "kelvin": 3000,
+      "kind": "WASHER",
+      "length": 2,
+      "wallIndex": 2,
+      "zoneId": "washer",
+    },
+  ],
+  "type": "WASHER",
+  "wash": {
+    "dir": "DOWN",
+    "height": 1.2,
+    "opacity": 0.8,
+    "plane": "WALL",
+  },
+  "width": 0.05,
+  "zoneId": "washer",
+}
+`;
