@@ -837,6 +837,7 @@ describe('CV3-10-2: built-in LED in the Render view', () => {
     const g = lightLineGeometry(design.lightLines, { room: lineRoom });
     const led = createLedMaterial('light-line-led');
     const live = ledScene(false);
+    (named(live, 'wall-led-strip:z').material as MeshStandardMaterial).vertexColors = true;
     const add = (name: string, geometry: BufferGeometry, userData: Record<string, unknown>, visible = true) => {
       const m = new Mesh(geometry, led);
       Object.assign(m, { name, userData, visible });
@@ -850,6 +851,7 @@ describe('CV3-10-2: built-in LED in the Render view', () => {
     expect(named(out.scene, 'light-line-emitters').visible).toBe(true);
     expect(material(named(out.scene, 'light-line-emitters')).emissiveIntensity).toBe(1);
     expect(material(named(out.scene, 'wall-led-back:z')).emissiveIntensity).toBe(0.15);
+    expect(material(named(out.scene, 'wall-led-strip:z')).vertexColors).toBe(false);
     expect(out.report.lint).toEqual([]);
   });
 

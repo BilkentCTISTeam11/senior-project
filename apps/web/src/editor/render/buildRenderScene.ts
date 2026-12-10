@@ -396,6 +396,8 @@ function builtInLedLook(scene: Scene, created: Set<Material>): number {
       const plain = m.clone();
       plain.userData = { ...m.userData };
       plain.emissiveIntensity = 0;
+      // CV3-11: the glow tint of a back-lit niche's strips must not tint the plain diffuser (the clone drops the shader patch).
+      plain.vertexColors = false;
       created.add(plain);
       mesh.material = plain;
     }
