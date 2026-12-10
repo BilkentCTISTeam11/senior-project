@@ -33,9 +33,9 @@ export function appliedFrame(room: RoomDocument, scene: SceneDocument): { zoneId
 }
 
 /** The live issues of the stored layer (the same computation the save runs). */
-export function lineIssues(room: RoomDocument, scene: SceneDocument) {
+export function lineIssues(room: RoomDocument, scene: SceneDocument, baseline: readonly DesignZone[] | undefined | null) {
   if (!scene.designZones?.length) return [];
-  return designLayerIssues(scene.designZones, designOf(effectiveRoom(room, scene)), ed().designZonesBaseline ?? []);
+  return designLayerIssues(scene.designZones, designOf(effectiveRoom(room, scene)), [...(baseline ?? [])]);
 }
 
 function commitLines(next: readonly DesignZone[], touchedId: string | null): LineNotice | null {

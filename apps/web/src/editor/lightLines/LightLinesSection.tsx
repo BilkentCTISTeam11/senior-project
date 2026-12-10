@@ -38,8 +38,7 @@ export function LightLinesSection({ className }: { className?: string }) {
   const baseline = useEditorStore((s) => s.designZonesBaseline);
   const cove = useEditorStore((s) => s.lightLinesEnabled && s.designZonesEnabled);
   const gaps = useEditorStore((s) => s.lightLinesEnabled && s.wallTreatmentsEnabled && s.designWallsEnabled);
-  // `baseline` only decides BLOCK against WARNING in the stored lines' issues.
-  const issues = useMemo(() => (room && scene ? lineIssues(room, scene) : []), [room, scene, baseline]);
+  const issues = useMemo(() => (room && scene ? lineIssues(room, scene, baseline) : []), [room, scene, baseline]);
   const frame = useMemo(() => (room && scene ? appliedFrame(room, scene) : null), [room, scene]);
   if (!room || !scene || (!cove && !gaps)) return null;
   const lines = lightLinesOf(scene.designZones ?? []);
