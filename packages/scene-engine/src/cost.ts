@@ -6,7 +6,8 @@
 import { type ParamPriceUnit, type RateCardV1, type StorageRateCardV1, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductRefs, roomOpenings } from './openingProducts';
 import { designOf, effectiveRoom } from './effectiveRoom';
-import { wallTreatmentPrice } from './wallTreatments';
+import { lightLinePrice } from './lightLines';
+import { wallPriceOf, wallTreatmentPrice } from './wallTreatments';
 import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea, wallZoneCoverage, zoneCoverage } from './surfaces';
 import type { TemplateCatalog } from './templateCatalog';
 import type { ProductDims } from './validation';
@@ -326,7 +327,9 @@ export function summarizeCost(
   const runLines =
     options.runLines === false || !room || !templates ? [] : (options.runLines ?? runCostLines(room, scene, templates, dims));
   // CV3-10: the wall treatments' band rides the estimate (never the total, vendors or an inquiry); absent when the design has none.
-  const walls = options.estimate && room ? wallTreatmentPrice(designOf(room)) : undefined;
+  // CV3-11: the light lines are lines of the same group (`lightLine`, told apart by `lightType`).
+  const design = options.estimate && room ? designOf(room) : undefined;
+  const walls = design ? wallPriceOf([...wallTreatmentPrice(design).lines, ...lightLinePrice(design).lines]) : undefined;
   return {
     currency,
     surfaceLines,
