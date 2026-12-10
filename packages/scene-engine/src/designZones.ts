@@ -893,7 +893,7 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
   }
 
   // ───── CV3-11: light lines, against the merged room (designed walls, openings, ceiling areas and a designed frame count) ─────
-  const light = resolveLightLines(zones, merged, frame && frameZoneId !== undefined ? { presetFrame: { zoneId: frameZoneId, frame } } : {});
+  const light = resolveLightLines(zones, merged, { ceilingOpenings, ...(frame && frameZoneId !== undefined ? { presetFrame: { zoneId: frameZoneId, frame } } : {}) });
   for (const refusal of light.refused) drop(refusal.code, refusal.zoneId, refusal.details);
 
   // ───── LV-8e second pass: finish zones (A1 partition, A5 level, A2 plane, exact net areas) ─────
@@ -1133,7 +1133,12 @@ export function designLayerIssues(
   for (const conflict of resolved.conflicts) {
     // A frame conflict, an over-cap drop or an orphan caused by a later room edit is stale when the zone itself is unchanged.
     // N2: a NEW or changed solid (lining, niche, joinery, new wall) that would cover a stored designed opening is a BLOCK too (the user sees why, instead of the window vanishing).
-    const other = conflict.code === 'WALL_OPENING_OVER_SOLID' && typeof conflict.details?.otherZoneId === 'string' ? conflict.details.otherZoneId : undefined;
+    // CV3-11: the same for a stored light line that another zone's change puts out (`otherZoneId`, or the preset of its frame in `frameZoneId`).
+    const cause =
+      conflict.code === 'WALL_OPENING_OVER_SOLID' ? conflict.details?.otherZoneId
+      : conflict.code.startsWith('LIGHT_') ? (conflict.details?.otherZoneId ?? conflict.details?.frameZoneId)
+      : undefined;
+    const other = typeof cause === 'string' ? cause : undefined;
     const severity = previous === undefined || changed(conflict.zoneId) || (other !== undefined && changed(other)) ? 'BLOCK' : 'WARNING';
     push(conflict.code, severity, other !== undefined ? [conflict.zoneId, other] : [conflict.zoneId], conflict.details);
   }

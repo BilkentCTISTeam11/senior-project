@@ -9,6 +9,7 @@
  */
 import {
   BUILT_IN_LED_KELVIN,
+  DESIGN_ID_PREFIX,
   LIGHT_LINE_LIMITS,
   isDesignZoneOfKind,
   type CeilingFrame,
@@ -22,11 +23,13 @@ import { cachedTriangles, normalizeHoleWinding, overlapPieces, regionTriangles }
 import { ceilingAreaRegion } from './ceilingRings';
 import { ceilingFaces } from './ceilingSurface';
 import type { DesignIssueCode } from './designZones';
-import { frameBands, frameProfileGeometry, frameSlabOf, hasFrameEffect, hasFrameProfile } from './frameProfile';
+import { frameBands, frameOpenOf, frameProfileGeometry, frameSlabOf, hasFrameEffect, hasFrameProfile } from './frameProfile';
 import { distancePointToSegment } from './geometry';
+import { offsetPolygonPerEdge } from './offset';
 import { ensureCounterClockwise, pointInPolygon, polygonArea, segmentsIntersect, wallsOf } from './polygon';
 import { LED_STRIP_PER_M_KURUS } from './runs/storagePrice';
 import { LED_STRIP } from './storage/constants';
+import { structureCorners } from './structures';
 import { wallPriceOf, type LedRun, type WallBox, type WallTreatmentPrice, type WallTreatmentPriceLine } from './wallTreatments';
 
 // ───────────────────────────── constants ─────────────────────────────
@@ -105,6 +108,8 @@ export type LightLineResult = ({ ok: true } & LightLineGeometry) | ({ ok: false 
 export interface LightLineContext {
   /** The ceiling preset whose frame the merged room carries (absent: `room.ceilingFrame` is the room's own). */
   presetFrame?: { zoneId: string; frame: CeilingFrame };
+  /** The skylights that applied, with their plan outlines (`id` = the zone's id). Structures come with the room. */
+  ceilingOpenings?: readonly { id: string; polygon: readonly Vec2[] }[];
 }
 
 // ───────────────────────────── helpers ─────────────────────────────
@@ -129,86 +134,109 @@ const runOf = (zoneId: string, kind: LedRun['kind'], frame: LineFrame, box: Wall
   ...(wallIndex !== undefined ? { wallIndex } : {}),
 });
 
-/** The shortest distance between the segment `a`-`b` and the room outline; -1 when it leaves the room. */
-function distanceToWalls(a: Vec2, b: Vec2, polygon: readonly Vec2[]): number {
-  if (!pointInPolygon(a, polygon) || !pointInPolygon(b, polygon)) return -1;
+/** The design zone behind a synthetic id (`dz:<zoneId>[:<n>]`); undefined for a fact. */
+const designZoneOf = (id: string): string | undefined => (id.startsWith(DESIGN_ID_PREFIX) ? id.slice(DESIGN_ID_PREFIX.length).split(':')[0] : undefined);
+const named = (zoneId: string | undefined): Record<string, string> | undefined => (zoneId === undefined ? undefined : { otherZoneId: zoneId });
+
+/** The shortest distance between the segment `a`-`b` and a ring's boundary; 0 when they meet. */
+function distanceToRing(a: Vec2, b: Vec2, ring: readonly Vec2[]): number {
   let best = Infinity;
-  for (let i = 0; i < polygon.length; i++) {
-    const p = polygon[i]!;
-    const q = polygon[(i + 1) % polygon.length]!;
-    if (segmentsIntersect(a, b, p, q)) return -1;
+  for (let i = 0; i < ring.length; i++) {
+    const p = ring[i]!;
+    const q = ring[(i + 1) % ring.length]!;
+    if (segmentsIntersect(a, b, p, q)) return 0;
     best = Math.min(best, distancePointToSegment(a, p, q), distancePointToSegment(b, p, q), distancePointToSegment(p, a, b), distancePointToSegment(q, a, b));
   }
   return best;
+}
+
+/** The shortest distance between the segment `a`-`b` and the room outline; -1 when it leaves the room. */
+const distanceToWalls = (a: Vec2, b: Vec2, polygon: readonly Vec2[]): number => (pointInPolygon(a, polygon) && pointInPolygon(b, polygon) ? distanceToRing(a, b, polygon) : -1);
+
+/** The plan rectangle of a line of `width` from `a` to `b`. */
+function footprintOf(a: Vec2, b: Vec2, width: number): Vec2[] {
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const n: Vec2 = [(-(b[1] - a[1]) / length) * (width / 2), ((b[0] - a[0]) / length) * (width / 2)];
+  return ensureCounterClockwise([
+    [a[0] + n[0], a[1] + n[1]],
+    [b[0] + n[0], b[1] + n[1]],
+    [b[0] - n[0], b[1] - n[1]],
+    [a[0] - n[0], a[1] - n[1]],
+  ]);
+}
+
+const overlapWith = (footprint: Vec2[], tris: readonly Vec2[][]): number => overlapPieces([footprint], tris).reduce((sum, piece) => sum + polygonArea(piece), 0);
+
+/**
+ * A ceiling slot against what interrupts the ceiling besides its planes (the room's structures, the skylights): under one it crosses the plane,
+ * closer than the wall clearance it is "at a wall".
+ */
+function obstacleRefusal(room: RoomDocument, design: LightLineContext, a: Vec2, b: Vec2, width: number): { code: DesignIssueCode; details: Record<string, string> | undefined } | null {
+  const footprint = footprintOf(a, b, width);
+  const obstacles = [
+    ...(room.structures ?? []).map((st) => ({ ring: structureCorners(st), zoneId: designZoneOf(st.id) })),
+    ...(design.ceilingOpenings ?? []).map((o) => ({ ring: [...o.polygon], zoneId: o.id as string | undefined })),
+  ];
+  const under = obstacles.find((o) => overlapWith(footprint, regionTriangles({ outline: ensureCounterClockwise(o.ring), holes: [] })) > PLANE_OVERLAP_MIN);
+  if (under) return { code: 'LIGHT_SLOT_CROSSES_PLANE', details: named(under.zoneId) };
+  const near = obstacles.find((o) => distanceToRing(a, b, o.ring) < LIGHT_LINE_LIMITS.wallClearance - EPS);
+  return near ? { code: 'LIGHT_LINE_AT_WALL', details: named(near.zoneId) } : null;
 }
 
 interface Plane {
   y: number;
   sloped: boolean;
   tris: Vec2[][];
+  /** The design zone that made the plane (a preset's area or frame). */
+  zoneId: string | undefined;
 }
 
 /** The ceiling planes below the main ceiling: dropped areas, and the room's frame (a profile: each of its bands). */
-function loweredPlanes(room: RoomDocument): Plane[] {
+function loweredPlanes(room: RoomDocument, design: LightLineContext): Plane[] {
   const planes: Plane[] = room.ceilingAreas.map((a) => ({
     y: room.ceilingHeight - a.elevation,
     sloped: a.transition !== undefined,
     tris: cachedTriangles(a, () => ceilingAreaRegion(a)),
+    zoneId: designZoneOf(a.id),
   }));
   const frame = room.ceilingFrame;
   if (!frame || !hasFrameEffect(frame)) return planes;
-  const outline = ensureCounterClockwise(room.floorPolygon);
+  const zoneId = design.presetFrame?.zoneId;
   const band = (outer: Vec2[], inner: Vec2[] | null, y: number, sloped: boolean): Plane => ({
     y,
     sloped,
     tris: regionTriangles({ outline: outer, holes: inner ? normalizeHoleWinding([inner]) : [] }),
+    zoneId,
   });
   if (hasFrameProfile(frame)) {
     const geo = frameProfileGeometry(room.floorPolygon, frame);
     if (geo.ok) return [...planes, ...frameBands(geo).map((b) => band(b.outer, b.inner, room.ceilingHeight - b.dropInner, !b.flat))];
   }
   // A plain frame is one flat band; a sloped or unusable one is refused as a whole.
-  const inner = outline.map((p, i) => insetVertex(outline, i, frame.width) ?? p);
-  return [...planes, band(outline, inner, room.ceilingHeight - frame.elevation, hasFrameProfile(frame) || frame.transition !== undefined)];
-}
-
-/** Vertex `i` of the outline moved `distance` inward on the mitre of its two edges (null on a degenerate corner). */
-function insetVertex(outline: readonly Vec2[], i: number, distance: number): Vec2 | null {
-  const walls = wallsOf(outline);
-  const a = walls[(i + walls.length - 1) % walls.length]!.inwardNormal;
-  const b = walls[i]!.inwardNormal;
-  const k = 1 + a[0] * b[0] + a[1] * b[1];
-  if (k < EPS) return null;
-  return [outline[i]![0] + ((a[0] + b[0]) * distance) / k, outline[i]![1] + ((a[1] + b[1]) * distance) / k];
+  const open = frameOpenOf(room.floorPolygon, frame);
+  return [...planes, band(ensureCounterClockwise(room.floorPolygon), open, room.ceilingHeight - frame.elevation, hasFrameProfile(frame) || frame.transition !== undefined)];
 }
 
 /**
- * The height of the ONE flat ceiling plane a straight slot of `width` from `a` to `b` lies in, or null when it crosses a step, a slope or a
- * beam (spec §4.4: refuse anything not on a flat plane).
+ * The height of the ONE flat ceiling plane a straight line of `width` from `a` to `b` lies in; `y: null` when it crosses a step, a slope or a
+ * beam (spec §4.4: refuse anything not on a flat plane), with the design zone that made the step when there is one.
  */
-function ceilingPlaneY(room: RoomDocument, a: Vec2, b: Vec2, width: number): number | null {
-  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  const n: Vec2 = [(-(b[1] - a[1]) / length) * (width / 2), ((b[0] - a[0]) / length) * (width / 2)];
-  const footprint = ensureCounterClockwise([
-    [a[0] + n[0], a[1] + n[1]],
-    [b[0] + n[0], b[1] + n[1]],
-    [b[0] - n[0], b[1] - n[1]],
-    [a[0] - n[0], a[1] - n[1]],
-  ]);
+function ceilingPlane(room: RoomDocument, design: LightLineContext, a: Vec2, b: Vec2, width: number): { y: number } | { y: null; zoneId?: string | undefined } {
+  const footprint = footprintOf(a, b, width);
   const size = polygonArea(footprint);
-  const overlap = (tris: readonly Vec2[][]): number => overlapPieces([footprint], tris).reduce((sum, piece) => sum + polygonArea(piece), 0);
   const faced = room as Parameters<typeof ceilingFaces>[0];
   if (faced.ceilingMembers?.length)
     for (const face of ceilingFaces(faced))
-      if (face.source === 'MEMBER' && overlap(regionTriangles({ outline: ensureCounterClockwise(face.outline), holes: [] })) > PLANE_OVERLAP_MIN) return null;
-  const touched = loweredPlanes(room).flatMap((plane) => {
-    const area = overlap(plane.tris);
+      if (face.source === 'MEMBER' && overlapWith(footprint, regionTriangles({ outline: ensureCounterClockwise(face.outline), holes: [] })) > PLANE_OVERLAP_MIN) return { y: null };
+  const touched = loweredPlanes(room, design).flatMap((plane) => {
+    const area = overlapWith(footprint, plane.tris);
     return area > PLANE_OVERLAP_MIN ? [{ plane, area }] : [];
   });
-  if (!touched.length) return room.ceilingHeight;
+  if (!touched.length) return { y: room.ceilingHeight };
   const y = touched[0]!.plane.y;
   const same = touched.every((t) => !t.plane.sloped && Math.abs(t.plane.y - y) < EPS);
-  return same && size - touched.reduce((sum, t) => sum + t.area, 0) < PLANE_OVERLAP_MIN ? y : null;
+  if (same && size - touched.reduce((sum, t) => sum + t.area, 0) < PLANE_OVERLAP_MIN) return { y };
+  return { y: null, zoneId: touched.find((t) => t.plane.zoneId !== undefined)?.plane.zoneId };
 }
 
 // ───────────────────────────── runs and rules ─────────────────────────────
@@ -227,11 +255,12 @@ export function lightLineRuns(zone: LightLine, room: RoomDocument, design: Light
     if (host.kind !== 'FRAME') return refuse('LIGHT_LINE_HOST_MISMATCH');
     const preset = design.presetFrame;
     const frame = host.zoneId === undefined ? (preset ? undefined : room.ceilingFrame) : preset?.zoneId === host.zoneId ? preset.frame : undefined;
-    if (!frame) return refuse('LIGHT_LINE_HOST_MISSING', host.zoneId !== undefined ? { frameZoneId: host.zoneId } : undefined);
+    const frameZone = host.zoneId !== undefined ? { frameZoneId: host.zoneId } : undefined;
+    if (!frame) return refuse('LIGHT_LINE_HOST_MISSING', frameZone);
     const slab = frameSlabOf(frame);
-    if (!slab || !hasFrameProfile(frame)) return refuse('LIGHT_COVE_NEEDS_LIP');
+    if (!slab || !hasFrameProfile(frame)) return refuse('LIGHT_COVE_NEEDS_LIP', frameZone);
     const geo = frameProfileGeometry(room.floorPolygon, frame);
-    if (!geo.ok) return refuse('LIGHT_COVE_NEEDS_LIP');
+    if (!geo.ok) return refuse('LIGHT_COVE_NEEDS_LIP', frameZone);
     // The ledge is entry k-1 (its inner ring), the lip entry k: the strip sits on the lip's top, `setback` behind its inner face.
     const ring = geo.rings[slab.k - 1]!;
     const toLedge = geo.steps.slice(0, slab.k).reduce((sum, s) => sum + s.run, 0);
@@ -240,10 +269,19 @@ export function lightLineRuns(zone: LightLine, room: RoomDocument, design: Light
     const underside = ceiling - drop;
     const y: [number, number] = [underside + slab.thickness, underside + slab.thickness + LED_STRIP.height];
     const walls = wallsOf(geo.poly);
+    // The boxes end where the strips' own band (d1 - depth .. d1) ends, so neighbours never overlap in a corner; the metres stay on the ledge ring.
+    const edges = [d1 - LED_STRIP.depth, d1].map((d) => {
+      const inset = offsetPolygonPerEdge(geo.poly, geo.poly.map(() => d));
+      return inset.ok ? inset.polygon : ring;
+    });
     const runs = walls.flatMap((wall) => {
       const along = (p: Vec2): number => (p[0] - wall.start[0]) * wall.dir[0] + (p[1] - wall.start[1]) * wall.dir[1];
       // An opening that reaches up into the frame interrupts the strip on that wall.
-      let spans: [number, number][] = [[along(ring[wall.index]!), along(ring[(wall.index + 1) % ring.length]!)]];
+      const next = (wall.index + 1) % ring.length;
+      const whole: [number, number] = [along(ring[wall.index]!), along(ring[next]!)];
+      const boxStart = Math.max(...edges.map((e) => along(e[wall.index]!)));
+      const boxEnd = Math.min(...edges.map((e) => along(e[next]!)));
+      let spans: [number, number][] = [whole];
       for (const o of room.openings) {
         if (o.wallIndex !== wall.index || o.sillHeight + o.height <= underside + TOLERANCE) continue;
         spans = spans.flatMap(([a, b]): [number, number][] => [
@@ -251,8 +289,13 @@ export function lightLineRuns(zone: LightLine, room: RoomDocument, design: Light
           [Math.max(a, o.offset + o.width), b],
         ]).filter(([a, b]) => b - a > TOLERANCE);
       }
-      return spans.map((s, n) => runOf(zone.id, 'COVE', wallFrame(wall), lightBox(`led:${wall.index}:${n}`, 'LED_STRIP', s, y, [d1 - LED_STRIP.depth, d1]), wall.index));
+      return spans.map(([a, b], n) => {
+        const s: [number, number] = [a === whole[0] ? boxStart : Math.max(a, boxStart), b === whole[1] ? boxEnd : Math.min(b, boxEnd)];
+        const run = runOf(zone.id, 'COVE', wallFrame(wall), lightBox(`led:${wall.index}:${n}`, 'LED_STRIP', s, y, [d1 - LED_STRIP.depth, d1]), wall.index);
+        return { ...run, length: r6(b - a) };
+      });
     });
+    // Approximate: the narrower side of the open centre's bounding box (an L-shaped centre has narrower arms); it only sizes the wash.
     const xs = geo.open.map((p) => p[0]);
     const zs = geo.open.map((p) => p[1]);
     const openWidth = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
@@ -268,11 +311,16 @@ export function lightLineRuns(zone: LightLine, room: RoomDocument, design: Light
     if (bad) return refuse('LIGHT_LINE_LENGTH', bad);
     if (distanceToWalls(a, b, room.floorPolygon) < LIGHT_LINE_LIMITS.wallClearance - EPS) return refuse('LIGHT_LINE_AT_WALL');
     const width = zone.width ?? SLOT_PROFILE.width[2];
-    const planeY = ceilingPlaneY(room, a, b, width);
-    if (planeY === null) return refuse('LIGHT_SLOT_CROSSES_PLANE');
+    const blocked = obstacleRefusal(room, design, a, b, width);
+    if (blocked) return refuse(blocked.code, blocked.details);
+    const plane = ceilingPlane(room, design, a, b, width);
+    if (plane.y === null) return refuse('LIGHT_SLOT_CROSSES_PLANE', named(plane.zoneId));
+    const planeY = plane.y;
     const dir: Vec2 = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
     const frame: LineFrame = { origin: a, dir, normal: [-dir[1], dir[0]] };
-    const strip = lightBox('led', 'LED_STRIP', [0, length], [planeY - LED_STRIP.height, planeY], [-LED_STRIP.depth / 2, LED_STRIP.depth / 2]);
+    // The strip sits at the top of the body, inside it.
+    const top = planeY + SLOT_PROFILE.depth;
+    const strip = lightBox('led', 'LED_STRIP', [0, length], [top - LED_STRIP.height, top], [-LED_STRIP.depth / 2, LED_STRIP.depth / 2]);
     const body = lightBox('profile', 'LED_PROFILE', [0, length], [planeY, planeY + SLOT_PROFILE.depth], [-width / 2, width / 2]);
     return geometry({ runs: [runOf(zone.id, 'SLOT', frame, strip)], profile: [{ frame, box: body }], wash: null, width });
   }
@@ -287,8 +335,17 @@ export function lightLineRuns(zone: LightLine, room: RoomDocument, design: Light
 
   if (zone.type === 'SHADOW_GAP') {
     const atCeiling = host.edge === 'CEILING';
-    if (atCeiling && room.ceilingFrame && hasFrameEffect(room.ceilingFrame)) return refuse('LIGHT_LINE_UNDER_FRAME');
-    const bandOf = (height: number): [number, number] => (atCeiling ? [ceiling - height, ceiling] : [0, height]);
+    if (atCeiling && room.ceilingFrame && hasFrameEffect(room.ceilingFrame)) return refuse('LIGHT_LINE_UNDER_FRAME', named(design.presetFrame?.zoneId));
+    // The ceiling edge follows the ceiling over the channel (a dropped area along the wall lowers it); one height per line.
+    let top = ceiling;
+    if (atCeiling) {
+      const inward = SHADOW_GAP_PROFILE.depth / 2;
+      const point = (at: number): Vec2 => [wall.start[0] + wall.dir[0] * at + wall.inwardNormal[0] * inward, wall.start[1] + wall.dir[1] * at + wall.inwardNormal[1] * inward];
+      const plane = ceilingPlane(room, design, point(host.from), point(host.to), SHADOW_GAP_PROFILE.depth);
+      if (plane.y === null) return refuse('LIGHT_SLOT_CROSSES_PLANE', named(plane.zoneId));
+      top = plane.y;
+    }
+    const bandOf = (height: number): [number, number] => (atCeiling ? [top - height, top] : [0, height]);
     const channel = bandOf(SHADOW_GAP_PROFILE.width);
     const hit = room.openings.find(
       (o) =>
@@ -296,7 +353,10 @@ export function lightLineRuns(zone: LightLine, room: RoomDocument, design: Light
         Math.min(host.to, o.offset + o.width) - Math.max(host.from, o.offset) > TOLERANCE &&
         Math.min(channel[1], o.sillHeight + o.height) - Math.max(channel[0], o.sillHeight) > TOLERANCE,
     );
-    if (hit) return refuse('LIGHT_LINE_OVER_OPENING', { openingId: hit.id });
+    if (hit) {
+      const other = designZoneOf(hit.id);
+      return refuse('LIGHT_LINE_OVER_OPENING', { openingId: hit.id, ...named(other) });
+    }
     const strip = lightBox('led', 'LED_STRIP', s, bandOf(LED_STRIP.height), [0, LED_STRIP.depth]);
     const body = lightBox('profile', 'LED_PROFILE', s, channel, [0, SHADOW_GAP_PROFILE.depth]);
     return geometry({
@@ -315,15 +375,19 @@ export function lightLineRuns(zone: LightLine, room: RoomDocument, design: Light
   const b = point(host.to);
   if (distanceToWalls(a, b, room.floorPolygon) < LIGHT_LINE_LIMITS.wallClearance - EPS) return refuse('LIGHT_LINE_AT_WALL');
   const width = SLOT_PROFILE.width[2];
-  const planeY = ceilingPlaneY(room, a, b, width);
-  if (planeY === null) return refuse('LIGHT_SLOT_CROSSES_PLANE');
-  const strip = lightBox('led', 'LED_STRIP', s, [planeY - LED_STRIP.height, planeY], [offset - LED_STRIP.depth / 2, offset + LED_STRIP.depth / 2]);
+  const blocked = obstacleRefusal(room, design, a, b, width);
+  if (blocked) return refuse(blocked.code, blocked.details);
+  const plane = ceilingPlane(room, design, a, b, width);
+  if (plane.y === null) return refuse('LIGHT_SLOT_CROSSES_PLANE', named(plane.zoneId));
+  const planeY = plane.y;
+  const top = planeY + SLOT_PROFILE.depth;
+  const strip = lightBox('led', 'LED_STRIP', s, [top - LED_STRIP.height, top], [offset - LED_STRIP.depth / 2, offset + LED_STRIP.depth / 2]);
   const body = lightBox('profile', 'LED_PROFILE', s, [planeY, planeY + SLOT_PROFILE.depth], [offset - width / 2, offset + width / 2]);
   const { maxHeight, wallShare, opacity } = LIGHT_WASH.washer;
   return geometry({
     runs: [runOf(zone.id, 'WASHER', frame, strip, wallIndex)],
     profile: [{ frame, box: body, wallIndex }],
-    wash: { plane: 'WALL', dir: 'DOWN', height: r6(Math.min(maxHeight, ceiling * wallShare)), opacity },
+    wash: { plane: 'WALL', dir: 'DOWN', height: r6(Math.min(maxHeight, planeY * wallShare)), opacity },
     width,
   });
 }
