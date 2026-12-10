@@ -9,8 +9,9 @@ test.beforeEach(keepModuleEntries);
 if (process.env.S8_GPU) test.use({ launchOptions: { args: ['--use-angle=metal'] } });
 
 /**
- * CV3-11-8 (spec §9 S8, §7): the built-in lighting extras end to end on the real API (LIGHT_LINES + DESIGN_ZONES + DESIGN_WALLS +
- * WALL_TREATMENTS on; no catalogue seed needed). The room is the stair hall of a two-level home (8 x 4 m, a straight stair), so the step
+ * CV3-11-8 (spec §9 S8, §7): the built-in lighting extras end to end on a real API with LIGHT_LINES_ENABLED, DESIGN_ZONES_ENABLED,
+ * DESIGN_WALLS_ENABLED and WALL_TREATMENTS_ENABLED on (no catalogue seed needed). It writes users, homes and designs into that API's
+ * database, so it runs only with E2E_BASE_URL naming a server you picked for it. The room is the stair hall of a two-level home (8 x 4 m, a straight stair), so the step
  * light is covered too; its ceiling frame with a lip is written through the room API (the cove needs it). Desktop and `iphone`.
  * `S8_SHOTS=<dir>` also writes screenshots for the validation doc; `S8_GPU=1` renders on the GPU.
  */
@@ -42,11 +43,16 @@ const lightMeshes = (page: Page) =>
     const resources = performance.getEntriesByType('resource').map((e) => e.name);
     const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
     const { scene } = _roots.get(document.querySelector('canvas')).store.getState();
-    const out: Record<string, { tris: number; glow: number | null; visible: boolean }> = {};
-    scene.traverse((o: { name: string; isMesh?: boolean; visible: boolean; geometry: { index: { count: number } | null; attributes: { position: { count: number } } }; material: { emissiveIntensity?: number } }) => {
+    const out: Record<string, { tris: number; shown: number; glow: number | null; visible: boolean }> = {};
+    scene.traverse((o: { name: string; isMesh?: boolean; visible: boolean; geometry: { index: { count: number; array: ArrayLike<number> } | null; attributes: { position: { count: number } } }; material: { emissiveIntensity?: number } }) => {
       if (!o.isMesh || !/^(light-line|stair-light)-/.test(o.name)) return;
       const g = o.geometry;
-      out[o.name] = { tris: (g.index ? g.index.count : g.attributes.position.count) / 3, glow: o.material.emissiveIntensity ?? null, visible: o.visible };
+      // `shown` leaves out the triangles blanked to zero area (a part on a faded wall).
+      const index = g.index?.array;
+      let shown = 0;
+      if (index) for (let i = 0; i < index.length; i += 3) if (index[i] !== index[i + 1] || index[i + 1] !== index[i + 2]) shown++;
+      const tris = (g.index ? g.index.count : g.attributes.position.count) / 3;
+      out[o.name] = { tris, shown: index ? shown : tris, glow: o.material.emissiveIntensity ?? null, visible: o.visible };
     });
     return out;
   });
@@ -170,6 +176,7 @@ async function openLights(page: Page) {
 
 // eslint-disable-next-line no-empty-pattern -- Playwright needs the destructured fixtures argument
 test.beforeAll(({}, info) => {
+  test.skip(!process.env.E2E_BASE_URL, 'writes into the API database behind the web server: set E2E_BASE_URL to a server meant for e2e');
   test.skip(info.project.name === 'mobile', 'the phone path runs on the iphone project');
 });
 
@@ -196,6 +203,7 @@ test('cove, shadow gap, 2 slots, washer over a lambri, a niche with all extras, 
   await expect.poll(async () => (await niche())?.led).toBe(true);
   const lambriId = (await zones(page)).find((z) => z.panel)!.id;
   await expect.poll(async () => (await wallPerf(page))?.byZone[lambriId]?.led ?? 0).toBeGreaterThan(0);
+  const wallTextureBytes = (await wallPerf(page)).textureBytes;
   const plainNiche = (await wallPerf(page)).byZone[lambriId]!;
   for (const id of ['wall-recess-led-sides', 'wall-recess-led-shelves', 'wall-recess-back-glow']) await tool.getByTestId(id).click();
   await expect.poll(async () => niche()).toMatchObject({ shelves: 2, led: true, ledSides: true, ledShelves: true, backGlow: true });
@@ -218,6 +226,8 @@ test('cove, shadow gap, 2 slots, washer over a lambri, a niche with all extras, 
   await expect.poll(async () => (await ofType(page, 'COVE')).length).toBe(1);
   await pickWall(page, 'gap', 1, 'Zemin');
   await expect.poll(async () => (await ofType(page, 'SHADOW_GAP')).length).toBe(1);
+  // The seed door sits 0.5-1.4 m along wall 1: the gap takes the longer stretch, from the jamb to the corner.
+  expect((await ofType(page, 'SHADOW_GAP'))[0]!.host).toMatchObject({ from: 1.4, to: 8 });
   await shot(page, 'lines-cove-gap', project);
   await drawSlot(page, [5, 0.8], [7, 0.8], 1);
   await drawSlot(page, [5, 3.2], [7, 3.2], 2);
@@ -238,7 +248,7 @@ test('cove, shadow gap, 2 slots, washer over a lambri, a niche with all extras, 
   await noSideScroll(page, 'light-lines');
   await shot(page, 'lines-stair', project);
   // 5 light lines + 1 step light + the niche's top, 2 sides, 2 shelves and back glow.
-  await expect(page.getByTestId('built-in-led')).toContainText('12');
+  await expect(page.getByTestId('built-in-led')).toContainText(/(?<!\d)12 şerit\b/);
 
   // §7 budget with everything on.
   await expect.poll(async () => Object.keys(await lightMeshes(page)).includes('stair-light-strips')).toBe(true);
@@ -250,14 +260,16 @@ test('cove, shadow gap, 2 slots, washer over a lambri, a niche with all extras, 
   console.log(`[s8 ${project}] meshes on ${JSON.stringify(meshesOn)}`);
   console.log(`[s8 ${project}] lines ${JSON.stringify(on.lightLines)} stair calls ${stair.length} tris ${stairTris}`);
   expect(on.lightLines.calls, 'light line calls (strips + profiles 2, wash 1, faces 1)').toBeLessThanOrEqual(4);
-  expect(on.lightLines.tris).toBeLessThanOrEqual(2600);
+  expect(meshesOn['light-line-strips']!.tris + meshesOn['light-line-profile']!.tris, 'strips + profiles').toBeLessThanOrEqual(2000);
+  for (const name of ['light-line-strips', 'light-line-faces', 'stair-light-strips']) expect(meshesOn[name]!.glow, `${name} lit`).toBeCloseTo(2.2);
   expect(meshesOn['light-line-wash']!.tris).toBeLessThanOrEqual(400);
   expect(meshesOn['light-line-faces']!.tris).toBeLessThanOrEqual(200);
   expect(stair.length).toBeLessThanOrEqual(2);
   expect(stairTris).toBeLessThanOrEqual(1000);
   expect(on.lightLines.calls + stair.length, 'room cap, calls').toBeLessThanOrEqual(6);
   expect(on.lightLines.tris + stairTris + (fullNiche.triangles - plainNiche.triangles), 'room cap, tris').toBeLessThanOrEqual(4000);
-  expect(on.textureBytes, 'only the shared gradient').toBeLessThanOrEqual(0.1 * 1024 * 1024);
+  // `textureBytes` counts the wall zones' textures only (not the light lines' 1 x 64 gradient): the lines must not change it.
+  expect(on.textureBytes, 'wall-zone textures unchanged by the lines').toBe(wallTextureBytes);
 
   // 3D views, night, LED on.
   await sheetOf(page, null);
@@ -324,8 +336,11 @@ test('cove, shadow gap, 2 slots, washer over a lambri, a niche with all extras, 
   await noSideScroll(page, 'cost-estimate-lighting');
   await shot(page, 'cost', project);
 
-  // Saved with the LED off, so the reload proves the flag too.
+  // Saved with the LED off, so the reload proves the flag too. The prices stay as they were with it on.
+  const lit = await cost.innerText();
   await store(page, 's.getState().setBuiltInLedOn(false);');
+  await expect.poll(() => ledFlag(page)).toBe(false);
+  await expect.poll(() => cost.innerText()).toBe(lit);
   await sheetOf(page, null);
   const saved = await zones(page);
   await save(page, designId);
@@ -337,7 +352,9 @@ test('cove, shadow gap, 2 slots, washer over a lambri, a niche with all extras, 
   expect(await ledFlag(page)).toBe(false);
   expect(await blocks(page)).toEqual([]);
   await expect.poll(async () => Object.keys(await lightMeshes(page)).includes('stair-light-strips'), { timeout: 30_000 }).toBe(true);
-  expect((await lightMeshes(page))['stair-light-strips']!.glow, 'still dark after the reload').toBe(0);
+  const meshesBack = await lightMeshes(page);
+  for (const name of ['light-line-strips', 'light-line-faces', 'stair-light-strips']) expect(meshesBack[name]!.glow, `${name} still dark after the reload`).toBe(0);
+  await expect.poll(async () => (await wallPerf(page)).lightLines).toEqual(off.lightLines);
   const back = await wallPerf(page);
   console.log(`[s8 ${project}] wall-perf reload (LED off) ${JSON.stringify({ calls: back.calls, lightLines: back.lightLines })}`);
 });
@@ -404,6 +421,12 @@ test('remove lines, the stair editor note, an orphaned step light and cove', asy
   await expect.poll(() => viewOffset(page)).toBe(0);
   await look(page, [3, 1.5, 0.6], [2.6, 1.2, 4], 75);
   await shot(page, '3d-stair-wall-spot', project);
+  const spots = async () => (await lightMeshes(page))['stair-light-strips']!;
+  await expect.poll(async () => (await spots()).shown).toBe((await spots()).tris);
+  // From outside, through the spots' wall: it fades in the dollhouse view and its spots go with it.
+  await look(page, [3, 3.4, 9], [3, 0.8, 2], 60);
+  await expect.poll(async () => (await spots()).shown).toBe(0);
+  await shot(page, '3d-stair-wall-spot-faded', project);
 
   // The stair and the frame go away underneath the stored lights.
   const removed = await page.request.delete(`/api/v1/homes/${home.homeId}/connections/${home.stairId}`, { headers: customer.headers });
