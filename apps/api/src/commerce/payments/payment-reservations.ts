@@ -116,7 +116,7 @@ export class CommercePaymentReservations {
     return paymentTransaction(this.prisma, async (tx) => {
       const changed = await tx.commercePaymentAttempt.updateMany({
         where: { id: attemptId, accountId, state: { in: states } },
-        data: { state: 'NO_CHARGE' },
+        data: { state: 'NO_CHARGE', reconcileAfter: null, reconcileLeaseId: null, reconcileLeaseUntil: null, reconcileIssue: null },
       });
       if (!changed.count) return false;
 

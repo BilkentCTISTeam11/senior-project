@@ -1,9 +1,11 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { AppConfigService } from '../src/config/app-config.service';
 import { verifyCheckoutWebhook } from '../src/commerce/payments/iyzico-wire';
 import { type CheckoutResult, type MarketplacePaymentProvider, type PaymentReport } from '../src/commerce/payments/marketplace-provider';
 import { readInventoryReservations } from '../src/commerce/payments/inventory-counters';
 import { CommercePaymentHoldService } from '../src/commerce/payments/payment-hold.service';
+import { SandboxPaymentReconciler } from '../src/commerce/payments/payment-reconciler';
 import { CommercePaymentReservations } from '../src/commerce/payments/payment-reservations';
 import { MARKETPLACE_PAYMENT, PaymentVault, type MarketplaceRuntime } from '../src/commerce/payments/payment-runtime';
 import { bearer, createTestApp, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
@@ -29,14 +31,17 @@ let categoryId: string;
 let t: TestApp;
 let hold: CommercePaymentHoldService;
 let reservations: CommercePaymentReservations;
+let runtime: MarketplaceRuntime;
+let reconciler: SandboxPaymentReconciler;
 let nextReference = 9000;
 
 beforeAll(async () => {
-  const runtime: MarketplaceRuntime = { accountId, checkoutReady: true, vault, provider,
+  runtime = { accountId, checkoutReady: true, vault, provider,
     verifyWebhook: (body, signature) => verifyCheckoutWebhook(body, signature, secret, accountId) };
   t = await createTestApp([{ token: MARKETPLACE_PAYMENT, useValue: runtime }]);
   hold = t.app.get(CommercePaymentHoldService);
   reservations = t.app.get(CommercePaymentReservations);
+  reconciler = t.app.get(SandboxPaymentReconciler);
   const slug = unique('held-category');
   categoryId = (await t.prisma.category.create({ data: { name: slug, slug, depth: 0 } })).id;
   for (const name of ['first', 'second']) {
@@ -53,15 +58,21 @@ beforeAll(async () => {
   }
 });
 
+afterEach(async () => {
+  if (t) await t.prisma.commercePaymentAttempt.updateMany({ where: { checkoutId: { in: checkoutIds } }, data: {
+    reconcileAfter: null, reconcileLeaseId: null, reconcileLeaseUntil: null,
+  } });
+});
+
 afterAll(async () => {
   if (!t) return;
   try {
     await t.prisma.commercePaymentNotification.deleteMany({ where: { accountId } });
-    const attempts = await t.prisma.commercePaymentAttempt.findMany({ where: { accountId, checkoutId: { in: checkoutIds } } });
+    const attempts = await t.prisma.commercePaymentAttempt.findMany({ where: { checkoutId: { in: checkoutIds } } });
     const ids = attempts.map((attempt) => attempt.id);
     for (const attempt of attempts) {
-      if (attempt.state !== 'HELD' && !await reservations.cancelBeforeDispatch(attempt.id, accountId)) {
-        await reservations.releaseVerifiedNoCharge(attempt.id, accountId);
+      if (attempt.state !== 'HELD' && !await reservations.cancelBeforeDispatch(attempt.id, attempt.accountId)) {
+        await reservations.releaseVerifiedNoCharge(attempt.id, attempt.accountId);
       }
     }
     await t.prisma.commercePaymentSplit.deleteMany({ where: { attemptId: { in: ids } } });
@@ -82,6 +93,14 @@ afterAll(async () => {
     await t.close();
   }
 });
+
+function notify({ token, conversationId, paymentId }: { token: string; conversationId: string; paymentId: string }, status = 'SUCCESS') {
+  const iyziEventType = 'CHECKOUT_FORM_AUTH';
+  const signature = createHmac('sha256', secret).update(secret + iyziEventType + paymentId + token + conversationId + status).digest('hex');
+  return t.http().post(`${prefix}/iyzico/webhook`).set('X-IYZ-SIGNATURE-V3', signature).send({
+    iyziEventType, iyziPaymentId: paymentId, token, paymentConversationId: conversationId, status,
+  });
+}
 
 async function fixture(source: 'notification' | 'hosted' = 'hosted') {
   const buyer = await registerUser(t);
@@ -118,11 +137,7 @@ async function fixture(source: 'notification' | 'hosted' = 'hosted') {
   expect(await reservations.claimDispatch(attempt.id, accountId)).toBe(true);
   const paymentId = String(nextReference++);
   if (source === 'notification') {
-    const iyziEventType = 'CHECKOUT_FORM_AUTH';
-    const signature = createHmac('sha256', secret).update(secret + iyziEventType + paymentId + token + attempt.conversationId + 'SUCCESS').digest('hex');
-    await t.http().post(`${prefix}/iyzico/webhook`).set('X-IYZ-SIGNATURE-V3', signature).send({
-      iyziEventType, iyziPaymentId: paymentId, token, paymentConversationId: attempt.conversationId, status: 'SUCCESS',
-    }).expect(204);
+    await notify({ token, conversationId: attempt.conversationId, paymentId }).expect(204);
   } else {
     await t.prisma.commercePaymentAttempt.update({ where: { id: attempt.id }, data: { tokenDigest, state: 'AWAITING_BUYER',
       hostedPayload: vault.seal(['checkout', accountId, attempt.id], JSON.stringify({ token })),
@@ -147,7 +162,7 @@ async function fixture(source: 'notification' | 'hosted' = 'hosted') {
   }] };
   provider.retrieve.mockResolvedValue({ kind: 'ok', value: retrieved });
   provider.report.mockResolvedValue({ kind: 'ok', value: report });
-  return { id, buyerId, auth, attemptId: attempt.id, paymentId, token, tokenDigest, productIds, variantId, retrieved, report };
+  return { id, buyerId, auth, attemptId: attempt.id, conversationId: attempt.conversationId, paymentId, token, tokenDigest, productIds, variantId, retrieved, report };
 }
 
 async function expectUnchanged({ id, attemptId, productIds, variantId }: Awaited<ReturnType<typeof fixture>>) {
@@ -232,4 +247,132 @@ it('prevents another checkout from publishing a token already accepted through n
   const rejected = await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { checkoutId_idempotencyKey: { checkoutId: other.id, idempotencyKey } } });
   expect(rejected).toMatchObject({ state: 'RECONCILING', hostedPayload: null, tokenDigest: null });
   expect(await t.prisma.commerceStockReservation.count({ where: { attemptId: rejected.id, state: 'ACTIVE' } })).toBe(2);
+});
+
+function secondWorker() {
+  return new SandboxPaymentReconciler(t.prisma, hold, t.app.get(AppConfigService), runtime);
+}
+
+function gate() {
+  let open!: () => void;
+  const promise = new Promise<void>((resolve) => { open = resolve; });
+  return { promise, open };
+}
+
+it('waits for a checkout signal, then only one worker takes a browser return to a hold', async () => {
+  const payment = await fixture();
+  provider.retrieve.mockClear();
+  await reconciler.tick();
+  expect(provider.retrieve).not.toHaveBeenCalled();
+  await t.http().post(`${prefix}/iyzico/callback`).type('form').send({ token: payment.token }).expect(303);
+  await Promise.all([reconciler.tick(), secondWorker().tick(), reconciler.tick()]);
+  expect(provider.retrieve).toHaveBeenCalledOnce();
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: payment.attemptId } })).toMatchObject({
+    state: 'HELD', reconcileChecks: 1, reconcileLeaseId: null, reconcileLeaseUntil: null, reconcileAfter: null,
+  });
+  await reconciler.tick();
+  expect(provider.retrieve).toHaveBeenCalledOnce();
+});
+
+it('restricts signed work to the configured account and skips unknown events', async () => {
+  const foreign = await fixture();
+  await t.prisma.commercePaymentAttempt.update({ where: { id: foreign.attemptId }, data: { accountId: 'other-sandbox-merchant',
+    state: 'RECONCILING', tokenDigest: null, hostedPayload: null,
+  } });
+  await notify(foreign).expect(204);
+  await notify({ ...foreign, conversationId: randomUUID() }).expect(204);
+  const known = await fixture('notification');
+  provider.retrieve.mockClear();
+  await reconciler.tick();
+  expect(provider.retrieve).toHaveBeenCalledExactlyOnceWith({ conversationId: known.conversationId, basketId: known.id, token: known.token });
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: foreign.attemptId } })).toMatchObject({
+    accountId: 'other-sandbox-merchant', state: 'RECONCILING', reconcileChecks: 0, reconcileWakeVersion: 0,
+  });
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: known.attemptId } })).toMatchObject({ state: 'HELD' });
+});
+
+it('reclaims an expired lease and ignores the old worker’s later verified result', async () => {
+  const payment = await fixture('notification');
+  const inReport = gate();
+  const reported = gate();
+  provider.report.mockImplementationOnce(async () => {
+    inReport.open();
+    await reported.promise;
+    return { kind: 'ok', value: payment.report };
+  }).mockResolvedValueOnce({ kind: 'unresolved', reason: 'transport' });
+  const first = reconciler.tick();
+  try {
+    await Promise.race([inReport.promise, first.then(() => { throw new Error('The first worker did not reach Reporting'); })]);
+    await t.prisma.commercePaymentAttempt.update({ where: { id: payment.attemptId }, data: { reconcileLeaseUntil: new Date(0) } });
+    await secondWorker().tick();
+  } finally {
+    reported.open();
+    await first;
+  }
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: payment.attemptId } })).toMatchObject({
+    state: 'DISPATCHING', reconcileChecks: 2, reconcileIssue: 'provider-pending', reconcileLeaseId: null,
+  });
+  expect(await t.prisma.commerceStockReservation.count({ where: { attemptId: payment.attemptId, state: 'ACTIVE' } })).toBe(2);
+  await t.prisma.commercePaymentAttempt.update({ where: { id: payment.attemptId }, data: { reconcileAfter: new Date(0) } });
+  await secondWorker().tick();
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: payment.attemptId } })).toMatchObject({
+    state: 'HELD', reconcileChecks: 3, reconcileIssue: null,
+  });
+});
+
+it('backs off a transient failure, ignores replay and preserves a new notification while checking evidence', async () => {
+  const payment = await fixture('notification');
+  provider.retrieve.mockClear().mockResolvedValueOnce({ kind: 'unresolved', reason: 'transport' });
+  await reconciler.tick();
+  await notify(payment).expect(204);
+  await reconciler.tick();
+  expect(provider.retrieve).toHaveBeenCalledOnce();
+  await notify(payment, 'CALLBACK_THREEDS').expect(204);
+  provider.report.mockImplementationOnce(async () => {
+    await notify(payment, 'INIT_THREEDS').expect(204);
+    return { kind: 'ok', value: { payments: [{ ...payment.report.payments[0]!, threeDS: false }] } };
+  });
+  await reconciler.tick();
+  expect(provider.retrieve).toHaveBeenCalledTimes(3);
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: payment.attemptId } })).toMatchObject({
+    state: 'HELD', reconcileChecks: 3, reconcileWakeVersion: 3, reconcileIssue: null,
+  });
+});
+
+it('parks an exhausted checkout without releasing stock or waking again for new events', async () => {
+  const payment = await fixture('notification');
+  await t.prisma.commercePaymentAttempt.update({ where: { id: payment.attemptId }, data: { reconcileChecks: 47 } });
+  provider.retrieve.mockClear().mockResolvedValueOnce({ kind: 'unresolved', reason: 'transport' });
+  await reconciler.tick();
+  await notify(payment, 'CALLBACK_THREEDS').expect(204);
+  await reconciler.tick();
+  expect(provider.retrieve).toHaveBeenCalledOnce();
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: payment.attemptId } })).toMatchObject({
+    state: 'RECONCILING', reconcileChecks: 48, reconcileAfter: null, reconcileLeaseId: null, reconcileIssue: 'retry-exhausted',
+  });
+  expect(await t.prisma.commerceStockReservation.count({ where: { attemptId: payment.attemptId, state: 'ACTIVE' } })).toBe(2);
+  expect(await t.prisma.commerceOrder.count({ where: { checkoutId: payment.id, state: 'CREATED' } })).toBe(2);
+});
+
+it('checks older hosted payments without a signal and parks old dispatches with no token without calling iyzico', async () => {
+  const unknown = await fixture();
+  await t.prisma.commercePaymentAttempt.update({ where: { id: unknown.attemptId }, data: {
+    createdAt: new Date(Date.now() - 25 * 60 * 60_000), state: 'DISPATCHING', hostedPayload: null, tokenDigest: null,
+  } });
+  provider.retrieve.mockClear();
+  await reconciler.tick();
+  expect(provider.retrieve).not.toHaveBeenCalled();
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: unknown.attemptId } })).toMatchObject({
+    state: 'RECONCILING', reconcileChecks: 1, reconcileAfter: null, reconcileIssue: 'retry-exhausted',
+  });
+  const hosted = await fixture();
+  await t.prisma.commercePaymentAttempt.update({ where: { id: hosted.attemptId }, data: { createdAt: new Date(Date.now() - 16 * 60_000) } });
+  const restarted = await createTestApp([{ token: MARKETPLACE_PAYMENT, useValue: runtime }]);
+  try {
+    await restarted.app.get(SandboxPaymentReconciler).tick();
+  } finally {
+    await restarted.close();
+  }
+  expect(provider.retrieve).toHaveBeenCalledExactlyOnceWith({ conversationId: hosted.conversationId, basketId: hosted.id, token: hosted.token });
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: hosted.attemptId } })).toMatchObject({ state: 'HELD' });
 });

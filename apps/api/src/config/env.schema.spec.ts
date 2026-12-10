@@ -45,7 +45,7 @@ describe('S8 iyzico sandbox', () => {
     }
   });
 
-  it('refuses checkout readiness while settlement reconciliation is pending', () => {
+  it('refuses checkout readiness while compensation and sandbox verification are pending', () => {
     expect(envSchema.safeParse({ ...sandbox, STEP_UP: 'enforce', IYZICO_SANDBOX_CHECKOUT_READY: 'on' }).error?.issues)
       .toContainEqual(expect.objectContaining({ path: ['IYZICO_SANDBOX_CHECKOUT_READY'] }));
   });

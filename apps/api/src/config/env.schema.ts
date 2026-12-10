@@ -413,7 +413,7 @@ export const envSchema = z.object({
     ctx.addIssue({ code: 'custom', path: ['IYZICO_SANDBOX_ENABLED'], message: 'sandbox is unavailable in production' });
   }
   if (env.IYZICO_SANDBOX_CHECKOUT_READY === 'on') {
-    ctx.addIssue({ code: 'custom', path: ['IYZICO_SANDBOX_CHECKOUT_READY'], message: 'checkout is unavailable until settlement reconciliation is wired' });
+    ctx.addIssue({ code: 'custom', path: ['IYZICO_SANDBOX_CHECKOUT_READY'], message: 'checkout requires compensation handling and sandbox verification' });
   }
   if (env.IYZICO_SANDBOX_ENABLED === 'on') {
     const required = [

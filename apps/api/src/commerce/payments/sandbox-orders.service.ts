@@ -193,9 +193,11 @@ export class SandboxOrdersService {
   async recordHostedReturn(token: string) {
     if (!this.payment) return;
     const { accountId, vault } = this.payment;
-    await this.prisma.commercePaymentAttempt.updateMany({
-      where: { accountId, tokenDigest: vault.digest('token', accountId, token), state: 'AWAITING_BUYER' },
-      data: { state: 'RECONCILING' },
-    });
+    await this.prisma.$executeRaw`
+      UPDATE commerce_payment_attempts SET state = 'RECONCILING', reconcile_wake_version = reconcile_wake_version + 1,
+        updated_at = statement_timestamp() AT TIME ZONE 'UTC', reconcile_after = statement_timestamp() AT TIME ZONE 'UTC'
+      WHERE account_id = ${accountId} AND token_digest = ${vault.digest('token', accountId, token)}
+        AND state = 'AWAITING_BUYER' AND reconcile_after IS NOT NULL
+    `;
   }
 }

@@ -29,14 +29,20 @@ export class IyzicoWebhookController {
     const { accountId, vault } = this.payment;
     const { conversationId, eventKey, paymentId, status, token } = event;
     try {
-      // The event key is the only unique input. Concurrent replays use the same primary key.
-      await this.prisma.commercePaymentNotification.createMany({
-        data: [{
-          accountId, eventKey, conversationId, paymentId, status,
-          tokenDigest: vault.digest('token', accountId, token),
-          sealedToken: vault.seal(['notification', accountId, eventKey], token),
-        }],
-        skipDuplicates: true,
+      const tokenDigest = vault.digest('token', accountId, token);
+      const sealedToken = vault.seal(['notification', accountId, eventKey], token);
+      await this.prisma.$transaction(async (tx) => {
+        // Concurrent replays use the same inbox primary key and do not wake the attempt again.
+        const inserted = await tx.commercePaymentNotification.createMany({
+          data: [{ accountId, eventKey, conversationId, paymentId, status, tokenDigest, sealedToken }], skipDuplicates: true,
+        });
+        if (inserted.count) await tx.$executeRaw`
+          UPDATE commerce_payment_attempts SET reconcile_wake_version = reconcile_wake_version + 1,
+            reconcile_after = statement_timestamp() AT TIME ZONE 'UTC'
+          WHERE account_id = ${accountId} AND conversation_id = ${conversationId}
+            AND state IN ('DISPATCHING', 'AWAITING_BUYER', 'RECONCILING') AND reconcile_after IS NOT NULL
+            AND (token_digest IS NULL OR token_digest = ${tokenDigest})
+        `;
       });
     } catch {
       // The database error can include submitted parameters. Let iyzico retry without logging the payload.

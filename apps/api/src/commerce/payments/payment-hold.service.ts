@@ -11,7 +11,13 @@ import { reconcilableStates, type SandboxPaymentEvidence, SandboxPaymentEvidence
 type HoldEvidence = Extract<SandboxPaymentEvidence, { kind: 'verified-hold' }>;
 type HoldResult = Exclude<SandboxPaymentEvidence, HoldEvidence>
   | { kind: 'held'; paymentId: string }
+  | { kind: 'pending'; reason: 'lease-lost' }
   | { kind: 'review'; reason: 'checkout-ineligible' | 'reservation-changed' | 'payment-reference-conflict' };
+
+export interface PaymentReconciliationLease {
+  id: string;
+  wakeVersion: number;
+}
 
 @Injectable()
 export class CommercePaymentHoldService {
@@ -21,11 +27,12 @@ export class CommercePaymentHoldService {
     @Inject(MARKETPLACE_PAYMENT) private readonly payment: MarketplaceRuntime | null,
   ) {}
 
-  async accept(attemptId: string): Promise<HoldResult> {
+  async accept(attemptId: string, lease?: PaymentReconciliationLease): Promise<HoldResult> {
     if (!this.payment) return { kind: 'pending', reason: 'attempt-unavailable' };
     const { accountId } = this.payment;
     const previous = await this.acceptedPaymentId(attemptId, accountId);
     if (previous) return { kind: 'held', paymentId: previous };
+    if (lease && !await this.ownsLease(this.prisma, attemptId, accountId, lease)) return { kind: 'pending', reason: 'lease-lost' };
     const evidence = await this.evidence.verify(attemptId);
     if (evidence.kind !== 'verified-hold') {
       const accepted = await this.acceptedPaymentId(attemptId, accountId);
@@ -33,13 +40,22 @@ export class CommercePaymentHoldService {
     }
     if (evidence.accountId !== accountId || evidence.attemptId !== attemptId) return { kind: 'review', reason: 'correlation' };
     try {
-      return await paymentTransaction(this.prisma, (tx) => this.commitHold(tx, evidence));
+      return await paymentTransaction(this.prisma, (tx) => this.commitHold(tx, evidence, lease));
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         return { kind: 'review', reason: 'payment-reference-conflict' };
       }
       throw error;
     }
+  }
+
+  private async ownsLease(db: Pick<Prisma.TransactionClient, '$queryRaw'>, id: string, accountId: string, lease: PaymentReconciliationLease) {
+    const [owned] = await db.$queryRaw<{ id: string }[]>`
+      SELECT id FROM commerce_payment_attempts WHERE id = ${id} AND account_id = ${accountId}
+        AND reconcile_lease_id = ${lease.id} AND reconcile_wake_version = ${lease.wakeVersion}::integer
+        AND reconcile_after IS NOT NULL AND reconcile_lease_until > clock_timestamp() AT TIME ZONE 'UTC'
+    `;
+    return Boolean(owned);
   }
 
   private async acceptedPaymentId(id: string, accountId: string) {
@@ -49,7 +65,7 @@ export class CommercePaymentHoldService {
     return held?.providerPaymentId;
   }
 
-  private async commitHold(tx: Prisma.TransactionClient, proof: HoldEvidence): Promise<HoldResult> {
+  private async commitHold(tx: Prisma.TransactionClient, proof: HoldEvidence, lease?: PaymentReconciliationLease): Promise<HoldResult> {
     const { accountId, attemptId, checkoutId, conversationId, tokenDigest, tokenSource, value } = proof;
     // An account deletion updates the buyer before detaching checkout and order references.
     const [buyer] = await tx.$queryRaw<{ id: string }[]>`
@@ -70,6 +86,7 @@ export class CommercePaymentHoldService {
     `;
     if (attempt?.state === 'HELD' && attempt.providerPaymentId) return { kind: 'held', paymentId: attempt.providerPaymentId };
     if (!attempt || !reconcilableStates.includes(attempt.state)) return { kind: 'pending', reason: 'attempt-unavailable' };
+    if (lease && !await this.ownsLease(tx, attemptId, accountId, lease)) return { kind: 'pending', reason: 'lease-lost' };
     if (!buyer || checkout?.buyerId !== buyer.id) return { kind: 'review', reason: 'checkout-ineligible' };
     if (tokenSource === 'hosted' ? attempt.tokenDigest !== tokenDigest : attempt.tokenDigest && attempt.tokenDigest !== tokenDigest) {
       return { kind: 'review', reason: 'correlation' };
@@ -132,9 +149,11 @@ export class CommercePaymentHoldService {
       if (quote?.vendorId !== line.vendorId || quote?.unitMinor !== line.unitMinor) return { kind: 'review', reason: 'checkout-ineligible' };
     }
 
+    if (lease && !await this.ownsLease(tx, attemptId, accountId, lease)) return { kind: 'pending', reason: 'lease-lost' };
     const changed = await tx.commercePaymentAttempt.updateMany({
       where: { id: attemptId, accountId, state: attempt.state },
-      data: { state: 'HELD', providerPaymentId: value.paymentId, acceptedTokenDigest: tokenDigest },
+      data: { state: 'HELD', providerPaymentId: value.paymentId, acceptedTokenDigest: tokenDigest,
+        reconcileAfter: null, reconcileLeaseId: null, reconcileLeaseUntil: null, reconcileIssue: null },
     });
     if (changed.count !== 1) throw new ConflictException({ code: 'COMMERCE_PAYMENT_STATE_CONFLICT' });
     for (const reservation of reservations) await consumeReservedInventory(tx, reservation);

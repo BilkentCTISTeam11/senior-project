@@ -101,7 +101,7 @@ it('deduplicates authenticated deliveries atomically, preserves exact IDs, and k
 
 it('prompts a retry on storage failure and accepts an unmatched event once across an application restart', async () => {
   const event = sign('SUCCESS', unknown);
-  const insert = vi.spyOn(app.prisma.commercePaymentNotification, 'createMany').mockRejectedValueOnce(new Error('private persistence failure'));
+  const insert = vi.spyOn(app.prisma, '$transaction').mockRejectedValueOnce(new Error('private persistence failure'));
   try {
     const reply = await send(event).expect(503);
     expect(reply.body.code).toBe('COMMERCE_WEBHOOK_STORE_UNAVAILABLE');
