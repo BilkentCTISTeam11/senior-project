@@ -63,6 +63,15 @@ describe('CV3-11 light line meshes', () => {
     expect(g.wash!.geometry.getAttribute('color').getW(0)).toBeCloseTo(0.7, 5);
   });
 
+  it('a shadow gap running into the corners keeps full strength there and has no end faces', () => {
+    const whole = build([{ ...ZONES.gap, host: { ...ZONES.gap.host, from: 0, to: 5 } }]);
+    const inner = build([ZONES.gap]);
+    // The channel loses its two end faces (4 triangles).
+    expect(inner.profile!.index.length - whole.profile!.index.length).toBe(12);
+    const uv = whole.wash!.geometry.getAttribute('uv');
+    expect(Array.from({ length: uv.count }, (_, i) => uv.getX(i)).every((u) => u === 0.5)).toBe(true);
+  });
+
   it('a washer reaches 1.2 m down the wall, over a lining lies on its face, and never covers an opening', () => {
     const bare = build([ZONES.washer]);
     expect(range(bare.wash!, 1)[0]).toBeCloseTo(1.5, 5);

@@ -64,11 +64,13 @@ export function LightLines({ room }: { room: RoomDocument }) {
   }, [geo, ledOn]);
 
   const meshes = useRef<Record<string, Mesh | null>>({});
-  const shown = useRef({ geo: null as typeof geo, key: '' });
+  const shown = useRef({ geo: null as typeof geo, key: -1 });
   useFrame(() => {
     if (!geo) return;
     const visible = (on: ShellSurface) => (on === 'ceiling' ? shellFade.ceiling : (shellFade.walls[on] ?? 1)) >= SHOWN_FROM;
-    const key = `${visible('ceiling')}|${shellFade.walls.map((a) => (a >= SHOWN_FROM ? 1 : 0)).join('')}`;
+    // One bit per surface, as a number: nothing is built per frame.
+    let key = visible('ceiling') ? 1 : 0;
+    for (let i = 0; i < shellFade.walls.length; i++) key = key * 2 + (visible(i) ? 1 : 0);
     const fresh = shown.current.geo !== geo || shown.current.key !== key;
     shown.current = { geo, key };
     for (const [name, mesh] of Object.entries(meshes.current)) {

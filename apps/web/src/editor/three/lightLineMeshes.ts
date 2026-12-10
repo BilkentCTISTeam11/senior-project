@@ -25,6 +25,8 @@ export const LINE_REVEAL_DROP = 0.002;
 /** The dark reveal round a slot / washer face, metres. */
 export const LINE_REVEAL = 0.006;
 const WASH_END_FADE = 0.12;
+/** A span end this close to a wall's end is in the corner (the engine's own span tolerance). */
+const CORNER_TOLERANCE = 0.001;
 const EPS = 1e-6;
 
 /** What a part stands on: a room wall (its index) or the ceiling. */
@@ -107,9 +109,11 @@ function onWallFaces(rect: Rect, wallIndex: number, zones: LightLineMeshOptions[
  * A gradient patch of the wash on a wall: the `piece` of the `whole` rectangle, at depth `d`, brightest at `from` (the strip side) and fading
  * out towards the strip's two ends.
  */
-function wallWash(q: QuadBuilder, d: number, piece: Rect, whole: Rect, from: 'top' | 'bottom'): void {
+function wallWash(q: QuadBuilder, d: number, piece: Rect, whole: Rect, from: 'top' | 'bottom', corner: { start: boolean; end: boolean }): void {
   const e = Math.min(WASH_END_FADE, (whole.u1 - whole.u0) / 2);
-  const uAt = (x: number) => (x < whole.u0 + e ? (0.5 * (x - whole.u0)) / e : x > whole.u1 - e ? 1 - (0.5 * (whole.u1 - x)) / e : 0.5);
+  // An end in a room corner runs full into it (no fade, no notch).
+  const uAt = (x: number) =>
+    !corner.start && x < whole.u0 + e ? (0.5 * (x - whole.u0)) / e : !corner.end && x > whole.u1 - e ? 1 - (0.5 * (whole.u1 - x)) / e : 0.5;
   const vAt = (y: number) => (from === 'top' ? whole.y1 - y : y - whole.y0) / (whole.y1 - whole.y0);
   const cuts = [whole.u0, whole.u0 + e, whole.u1 - e, whole.u1];
   for (let i = 0; i + 1 < cuts.length; i++) {
@@ -128,7 +132,8 @@ function wallWash(q: QuadBuilder, d: number, piece: Rect, whole: Rect, from: 'to
 function coveWash(out: Merge, line: LightLineGeometry, room: LightLineMeshOptions['room']): void {
   const wash = line.wash;
   const ring = wash?.ring;
-  if (!wash || !ring || wash.height <= EPS) return;
+  // The edges are paired with the room's walls by index, so a ring of another vertex count draws no wash.
+  if (!wash || !ring || ring.length !== room.floorPolygon.length || wash.height <= EPS) return;
   const inset = offsetPolygonPerEdge(ring, ring.map(() => wash.height));
   if (!inset.ok || inset.polygon.length !== ring.length) return;
   const y = room.ceilingHeight - COVE_WASH_DROP;
@@ -216,6 +221,10 @@ export function lightLineGeometry(lines: readonly LightLineGeometry[], { room, w
     const body = line.profile[0];
     if (!run || !body) continue;
     const on = surfaceOf(line, run);
+    // A shadow gap's end at the wall's start or end is in a corner.
+    const length = line.type === 'SHADOW_GAP' ? wallsOf(room.floorPolygon)[run.wallIndex!]!.length : Number.POSITIVE_INFINITY;
+    const atStart = (u: number) => line.type === 'SHADOW_GAP' && u <= CORNER_TOLERANCE;
+    const atEnd = (u: number) => u >= length - CORNER_TOLERANCE;
     if (line.type === 'SHADOW_GAP') {
       const atCeiling = line.wash!.dir === 'DOWN';
       const index = run.wallIndex!;
@@ -223,7 +232,9 @@ export function lightLineGeometry(lines: readonly LightLineGeometry[], { room, w
       const channel: Rect = { u0: body.box.s[0], u1: body.box.s[1], y0: body.box.y[0], y1: body.box.y[1] };
       for (const { rect, d } of onWallFaces(channel, index, wallZones)) {
         const groove = new QuadBuilder(wall);
-        groove.box({ s: [rect.u0, rect.u1], y: [rect.y0, rect.y1], d: [d + body.box.d[0], d + body.box.d[1]] }, new Set(['d-']));
+        // No end face in a corner: it would z-fight the neighbouring wall's face.
+        const skip = new Set(['d-', ...(atStart(rect.u0) ? ['s-'] : []), ...(atEnd(rect.u1) ? ['s+'] : [])]);
+        groove.box({ s: [rect.u0, rect.u1], y: [rect.y0, rect.y1], d: [d + body.box.d[0], d + body.box.d[1]] }, skip);
         profile.add(groove, on);
         const strip = new QuadBuilder(wall);
         strip.box({ s: [rect.u0, rect.u1], y: run.box.y, d: [d + run.box.d[0], d + run.box.d[1]] });
@@ -246,7 +257,7 @@ export function lightLineGeometry(lines: readonly LightLineGeometry[], { room, w
     const whole: Rect = { u0: run.box.s[0], u1: run.box.s[1], y0: up ? edge : Math.max(0, edge - line.wash.height), y1: up ? edge + line.wash.height : edge };
     const q = new QuadBuilder(asWall(run.frame));
     for (const open of wallZonePieces(whole, openingRects(room, index)))
-      for (const { rect, d } of onWallFaces(open, index, wallZones)) wallWash(q, d + WALL_LED_SURFACE_LIFT, rect, whole, up ? 'bottom' : 'top');
+      for (const { rect, d } of onWallFaces(open, index, wallZones)) wallWash(q, d + WALL_LED_SURFACE_LIFT, rect, whole, up ? 'bottom' : 'top', { start: atStart(whole.u0), end: atEnd(whole.u1) });
     wash.add(q, index, line.wash.opacity);
   }
   return { strips: strips.build(), profile: profile.build(), faces: faces.build(), emitters: emitters.build(), wash: wash.build() };
