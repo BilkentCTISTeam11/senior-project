@@ -1799,7 +1799,9 @@ describe('light lines (CV3-11: light-lines-v1, LIGHT_LINES_ENABLED)', () => {
   });
 
   it('flag on: a line saves and is written back whole; features report lightLines', async () => {
-    const { service, update } = setup(plain, { lightLines: true });
+    // A cove sits on a lipped ceiling frame; without one the engine refuses it (LIGHT_LINE_HOST_MISSING).
+    const lip = { width: 0.3, elevation: 0.12, profile: [{ run: 0, drop: 0.12 }, { run: 0.2, drop: 0.12 }, { run: 0.1, drop: 0.12, thickness: 0.03 }] };
+    const { service, update } = setup(plain, { lightLines: true, room: { ...room, ceilingFrame: lip } });
     expect(await codeOf(save(service, withLayer(cove, stair), KEYS))).toBe('OK');
     expect((update.mock.calls[0]![0].data.scene as SceneDocument).designZones).toEqual([cove, stair]);
     expect((await setup(plain, { lightLines: true }).service.get('u', 'd')).features).toMatchObject({ lightLines: true });
