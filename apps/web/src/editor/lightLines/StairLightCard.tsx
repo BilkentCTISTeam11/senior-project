@@ -27,10 +27,12 @@ export function StairLightCard() {
       ))}
       {orphans.map((light) => {
         const result = stairLightRuns(light, stairs);
+        // A second light on a stair that is there is a duplicate, not a missing stair.
+        const duplicate = stairs.some((s) => s.connectionId === light.connectionId);
         return (
           <div key={light.id} className="mt-2" data-testid="light-lines-stair-orphan">
-            <p className="text-xs text-ink-700">{t('editor.stairLight.missing')}</p>
-            <Refusal notice={{ code: result.ok ? 'STAIR_LIGHT_DUPLICATE' : result.code }} />
+            {!duplicate && <p className="text-xs text-ink-700">{t('editor.stairLight.missing')}</p>}
+            <Refusal notice={{ code: duplicate || result.ok ? 'STAIR_LIGHT_DUPLICATE' : result.code }} />
             <button type="button" onClick={() => removeLine(light.id)} className={cn(dangerClass, 'mt-1.5', PRESS)}>
               {t('editor.lightLines.remove')}
             </button>

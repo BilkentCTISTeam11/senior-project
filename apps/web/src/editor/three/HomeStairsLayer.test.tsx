@@ -12,6 +12,9 @@ const cleanups = vi.hoisted(() => [] as (() => void)[]);
 vi.mock('react', async (original) => ({
   ...(await original<typeof ReactModule>()),
   useMemo: (compute: () => unknown) => compute(),
+  useLayoutEffect: (effect: () => void) => {
+    effect();
+  },
   useEffect: (effect: () => void | (() => void)) => {
     const cleanup = effect();
     if (cleanup) cleanups.push(cleanup);

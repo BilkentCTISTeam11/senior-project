@@ -132,6 +132,8 @@ export function useEditorHomeStairs(): RoomStairView {
   const view = remembered && !home.isError ? remembered : EMPTY_ROOM_STAIR_VIEW;
   const shown = view !== EMPTY_ROOM_STAIR_VIEW && liveKey !== null && view.homePolygonKey === liveKey ? view : EMPTY_ROOM_STAIR_VIEW;
   // CV3-11 §4.7: the step lights (their card, price and count) read the same stairs from the store.
-  useEffect(() => publishLightStairs(shown), [shown]);
+  // `load()` clears `lightStairs`, so a reload of the same room (same cached view) publishes again.
+  const loadSeq = useEditorStore((s) => s.loadSeq);
+  useEffect(() => publishLightStairs(shown), [shown, loadSeq]);
   return shown;
 }
