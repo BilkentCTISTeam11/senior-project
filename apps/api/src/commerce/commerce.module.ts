@@ -9,10 +9,11 @@ import { IyzicoWebhookController } from './payments/iyzico-webhook.controller';
 import { CheckoutPaymentController, HostedCheckoutReturnController, SubmerchantController } from './payments/payment.controller';
 import { MARKETPLACE_PAYMENT, marketplaceRuntime } from './payments/payment-runtime';
 import { SandboxOrdersService } from './payments/sandbox-orders.service';
+import { SandboxPaymentEvidenceService } from './payments/sandbox-payment-evidence.service';
 
 @Module({
   controllers: [CommerceController, CommissionController, VendorCommerceOrdersController, CheckoutPaymentController, HostedCheckoutReturnController, IyzicoWebhookController, SubmerchantController],
-  providers: [CommerceService, CommercePaymentReservations, SandboxOrdersService, {
+  providers: [CommerceService, CommercePaymentReservations, SandboxOrdersService, SandboxPaymentEvidenceService, {
     provide: MARKETPLACE_PAYMENT, inject: [AppConfigService], useFactory: marketplaceRuntime,
   }],
 })
