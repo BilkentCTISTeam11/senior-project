@@ -10,7 +10,7 @@
  * Every number here is an **E**stimate until the owner answers (Q1 prices, Q4 LED colour, Q7 look references); the constants are named so
  * one edit changes them.
  */
-import { BUILT_IN_LED_KELVIN, WALL_TREATMENT_LIMITS, type WallLedEdge, type WallPanel, type WallPanelStyle, type WallRecess } from '@keyif/scene-schema';
+import { BUILT_IN_LED_KELVIN, WALL_TREATMENT_LIMITS, type LightLineType, type WallLedEdge, type WallPanel, type WallPanelStyle, type WallRecess } from '@keyif/scene-schema';
 import type { ResolvedDesign, ResolvedWallZone } from './designZones';
 import { LED_STRIP_PER_M_KURUS } from './runs/storagePrice';
 import { LED_STRIP } from './storage/constants';
@@ -42,12 +42,14 @@ export const WALL_RECESS_PIECE_KURUS = 350_000;
 export const WALL_SHELF_PIECE_KURUS = 60_000;
 // TODO(owner Q1): price — placeholder 900 TL per m² of a build-out that exists only for recesses (no panel on it).
 export const WALL_BUILDOUT_PER_M2_KURUS = 90_000;
+// TODO(owner Q2): price — placeholder 1 500 TL per m² of a back-lit niche back (CV3-11).
+export const RECESS_BACKLIGHT_PER_M2_KURUS = 150_000;
 // TODO(owner Q1): spread of the wall treatment band — placeholder ±20 % (like the storage card).
 export const WALL_TREATMENT_SPREAD_BP = 2_000;
 
 // ───────────────────────────── types ─────────────────────────────
 
-export type WallTreatmentRole = 'BACK' | 'SLAT' | 'BOARD' | 'RAIL' | 'MOULDING' | 'SHEET' | 'RECESS_BACK' | 'SHELF' | 'LED_STRIP';
+export type WallTreatmentRole = 'BACK' | 'SLAT' | 'BOARD' | 'RAIL' | 'MOULDING' | 'SHEET' | 'RECESS_BACK' | 'SHELF' | 'LED_STRIP' | 'LED_PROFILE';
 
 export interface WallBox {
   key: string;
@@ -75,11 +77,11 @@ export interface WallPanelParts {
   panelDepth: number;
 }
 
-export type LedRunKind = 'PANEL_TOP' | 'PANEL_BOTTOM' | 'RECESS';
+export type LedRunKind = 'PANEL_TOP' | 'PANEL_BOTTOM' | 'RECESS' | 'RECESS_SIDE' | 'RECESS_SHELF' | 'COVE' | 'SHADOW_GAP' | 'SLOT' | 'WASHER';
 export interface LedRun {
   zoneId: string;
   kind: LedRunKind;
-  /** The recess, for kind RECESS. */
+  /** The recess, for kinds RECESS, RECESS_SIDE and RECESS_SHELF. */
   recessId?: string;
   /** The strip's box (8 × 16 mm section, `LED_STRIP`). */
   box: WallBox;
@@ -265,6 +267,13 @@ export function wallPanelParts(zone: TreatmentZone, holes: readonly WallHole[] =
   return { style: panel.style, boxes: holes.length ? out.flatMap((b) => cutAround(b, holes)) : out, panelDepth: r6(depth) };
 }
 
+/** The heights of a recess's shelf centres: evenly spaced. */
+function shelfCentres(recess: WallRecess): number[] {
+  const n = recess.shelves ?? 0;
+  const pitch = (recess.top - recess.bottom) / (n + 1);
+  return Array.from({ length: n }, (_, i) => recess.bottom + (i + 1) * pitch);
+}
+
 /**
  * The boxes inside each applied recess (spec §4.3): its back face (`RECESS_BACK`, at `d = protrusion − depth`, 1 mm thick, carries
  * `backFinish`) and `shelves` evenly spaced 25 mm shelves spanning the recess. The hole in the lining is the render's job (the recess
@@ -276,12 +285,9 @@ export function recessParts(zone: TreatmentZone): { recessId: string; boxes: Wal
   return (zone.recesses ?? []).map((recess) => {
     const back = front - recess.depth;
     const boxes = [box(`${recess.id}:back`, 'RECESS_BACK', recess.from, recess.to, recess.bottom, recess.top, back - 0.001, back)];
-    const n = recess.shelves ?? 0;
-    const pitch = (recess.top - recess.bottom) / (n + 1);
-    for (let i = 1; i <= n; i++) {
-      const cy = recess.bottom + i * pitch;
-      boxes.push(box(`${recess.id}:shelf${i - 1}`, 'SHELF', recess.from, recess.to, cy - WALL_RECESS_SHELF_T / 2, cy + WALL_RECESS_SHELF_T / 2, back, front));
-    }
+    shelfCentres(recess).forEach((cy, i) =>
+      boxes.push(box(`${recess.id}:shelf${i}`, 'SHELF', recess.from, recess.to, cy - WALL_RECESS_SHELF_T / 2, cy + WALL_RECESS_SHELF_T / 2, back, front)),
+    );
     return { recessId: recess.id, boxes };
   });
 }
@@ -313,37 +319,47 @@ export function ledRuns(zone: TreatmentZone): LedRun[] {
     });
   }
   for (const recess of zone.recesses ?? []) {
-    if (!recess.led) continue;
+    // Every recess strip sits `LED_STRIP.setback` behind the recess front, never behind its back.
+    const d1 = front - LED_STRIP.setback;
+    const d0 = Math.max(front - recess.depth, d1 - LED_STRIP.depth);
+    const push = (kind: LedRunKind, key: string, s0: number, s1: number, y0r: number, y1r: number, length: number): void => {
+      if (length > EPS) out.push({ zoneId: zone.zoneId, kind, recessId: recess.id, box: box(key, 'LED_STRIP', s0, s1, y0r, y1r, d0, d1), length: r6(length), kelvin: BUILT_IN_LED_KELVIN });
+    };
     const s0 = recess.from + WALL_RECESS_LED_INSET;
     const s1 = recess.to - WALL_RECESS_LED_INSET;
-    if (s1 - s0 <= EPS) continue;
-    const d1 = front - LED_STRIP.setback;
-    out.push({
-      zoneId: zone.zoneId,
-      kind: 'RECESS',
-      recessId: recess.id,
-      box: box(`led:${recess.id}`, 'LED_STRIP', s0, s1, recess.top - LED_STRIP.height, recess.top, Math.max(front - recess.depth, d1 - LED_STRIP.depth), d1),
-      length: r6(s1 - s0),
-      kelvin: BUILT_IN_LED_KELVIN,
-    });
+    if (recess.led) push('RECESS', `led:${recess.id}`, s0, s1, recess.top - LED_STRIP.height, recess.top, s1 - s0);
+    // CV3-11 §4.6: two vertical strips at the sides, and one under the front edge of every shelf.
+    if (recess.ledSides) {
+      const lo = recess.bottom + WALL_RECESS_LED_INSET;
+      const hi = recess.top - WALL_RECESS_LED_INSET;
+      push('RECESS_SIDE', `led:${recess.id}:left`, recess.from, recess.from + LED_STRIP.height, lo, hi, hi - lo);
+      push('RECESS_SIDE', `led:${recess.id}:right`, recess.to - LED_STRIP.height, recess.to, lo, hi, hi - lo);
+    }
+    if (recess.ledShelves)
+      shelfCentres(recess).forEach((cy, i) => {
+        const under = cy - WALL_RECESS_SHELF_T / 2;
+        push('RECESS_SHELF', `led:${recess.id}:shelf${i}`, s0, s1, under - LED_STRIP.height, under, s1 - s0);
+      });
   }
   return out;
 }
 
 // ───────────────────────────── price ─────────────────────────────
 
-export type WallTreatmentLineKind = 'wallPanel' | 'recess' | 'led';
+export type WallTreatmentLineKind = 'wallPanel' | 'recess' | 'led' | 'recessBackGlow' | 'lightLine';
 export interface WallTreatmentPriceLine {
   kind: WallTreatmentLineKind;
   zoneId: string;
   /** Integer kuruş, excluding KDV. */
   kurus: number;
-  /** The billed quantity: m² of panel face (`wallPanel`), recesses (`recess`), metres of strip (`led`). */
+  /** The billed quantity: m² of panel face (`wallPanel`) or of back-lit back (`recessBackGlow`), recesses (`recess`), metres of strip (`led`, `lightLine`). */
   quantity: number;
   unit: 'M2' | 'PIECE' | 'METRE';
   /** `wallPanel`: the style. */
   style?: WallPanelStyle;
-  /** Components, each an integer: `panel`; `recesses`, `shelves`, `buildout`; `strip`. */
+  /** `lightLine`: the CV3-11 line type. */
+  lightType?: LightLineType;
+  /** Components, each an integer: `panel`; `recesses`, `shelves`, `buildout`; `strip`; `backGlow`; `strip`, `profile`. */
   parts: Record<string, number>;
 }
 export interface WallTreatmentPrice {
@@ -363,7 +379,8 @@ const toMm = (metres: number): number => Math.round(metres * 1000);
  * - `wallPanel`: m² of the zone's net face (`ResolvedWallZone.area`, openings out) less its applied recesses × `WALL_PANEL_PER_M2_KURUS[style]`;
  * - `recess`: `WALL_RECESS_PIECE_KURUS` per applied recess + `WALL_SHELF_PIECE_KURUS` per shelf, plus the build-out m² × `WALL_BUILDOUT_PER_M2_KURUS`
  *   when the lining carries no panel (it exists only for the recesses);
- * - `led`: metres of strip (`ledRuns`, integer mm) × `LED_STRIP_PER_M_KURUS` (the storage rate).
+ * - `led`: metres of strip (`ledRuns`, recess extras included, integer mm) × `LED_STRIP_PER_M_KURUS` (the storage rate);
+ * - `recessBackGlow`: m² of the back-lit backs × `RECESS_BACKLIGHT_PER_M2_KURUS` (a back with a `backFinish` is not back-lit).
  * Lines are integer kuruş; the band is `mid ± mid · WALL_TREATMENT_SPREAD_BP`. `builtInLedOn: false` does not change it (dark, still priced).
  */
 export function wallTreatmentPrice(design: Pick<ResolvedDesign, 'wallZones'>): WallTreatmentPrice {
@@ -389,7 +406,17 @@ export function wallTreatmentPrice(design: Pick<ResolvedDesign, 'wallZones'>): W
       const strip = Math.round((LED_STRIP_PER_M_KURUS * mm) / 1000);
       lines.push({ kind: 'led', zoneId: zone.zoneId, kurus: strip, quantity: mm / 1000, unit: 'METRE', parts: { strip } });
     }
+    const lit = r6(recessArea(recesses.filter((r) => r.backGlow === true && r.backFinish === undefined)));
+    if (lit > 0) {
+      const backGlow = kurusOf(RECESS_BACKLIGHT_PER_M2_KURUS, lit);
+      lines.push({ kind: 'recessBackGlow', zoneId: zone.zoneId, kurus: backGlow, quantity: lit, unit: 'M2', parts: { backGlow } });
+    }
   }
+  return wallPriceOf(lines);
+}
+
+/** The total and the `WALL_TREATMENT_SPREAD_BP` band of a set of `estimate.walls` lines. */
+export function wallPriceOf(lines: WallTreatmentPriceLine[]): WallTreatmentPrice {
   const mid = lines.reduce((sum, line) => sum + line.kurus, 0);
   if (!Number.isFinite(mid)) throw new RangeError('wallTreatmentPrice: non-finite input');
   const spread = Math.round((mid * WALL_TREATMENT_SPREAD_BP) / 10_000);
