@@ -38,6 +38,8 @@ describe('area outline (P3-2m)', () => {
   });
   afterAll(async () => {
     if (t) {
+      // Units (and their level mappings) first: the level mapping FK is NO ACTION, so the user cascade can fail on its trigger order.
+      await t.prisma.buildingUnit.deleteMany({ where: { building: { userId: { in: users } } } });
       await t.prisma.user.deleteMany({ where: { id: { in: users } } });
       await t.close();
     }
