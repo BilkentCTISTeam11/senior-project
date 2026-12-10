@@ -51,6 +51,8 @@ import { renderSceneLint } from './renderSceneLint';
 import { renderExclude, renderKeep } from './renderTags';
 import { LED_LOOK, createLedMaterial, createLedWashMaterial, setLedOn } from '../three/ledLook';
 import { wallTreatmentGeometry } from '../three/wallTreatmentMeshes';
+import { lightLineGeometry } from '../three/lightLineMeshes';
+import { ZONES, lit as litLines } from '../three/lightLineTestKit';
 
 /** A 4 x 3 room with one window on wall 0 (z = 0, facing +z), daytime. */
 const room: RoomDocument = {
@@ -828,6 +830,27 @@ describe('CV3-10-2: built-in LED in the Render view', () => {
     expect(out.report.lint).toEqual([]);
     // The live strip keeps its glow.
     expect(material(named(live, 'wall-led-strip:z')).emissiveIntensity).toBe(LED_LOOK.intensity);
+  });
+
+  it('CV3-11: light line faces and hidden emitters become emitters, a lit niche back at its own lower share', () => {
+    const { room: lineRoom, design } = litLines([ZONES.gap, ZONES.slot]);
+    const g = lightLineGeometry(design.lightLines, { room: lineRoom });
+    const led = createLedMaterial('light-line-led');
+    const live = ledScene(false);
+    const add = (name: string, geometry: BufferGeometry, userData: Record<string, unknown>, visible = true) => {
+      const m = new Mesh(geometry, led);
+      Object.assign(m, { name, userData, visible });
+      live.add(m);
+    };
+    add('light-line-faces', g.faces!.geometry, { render: 'keep', ledDiffuser: true });
+    add('light-line-emitters', g.emitters!.geometry, { render: 'keep', ledDiffuser: true }, false);
+    add('wall-led-back:z', g.faces!.geometry, { render: 'keep', ledDiffuser: true, ledGlowScale: 0.15 }, false);
+    const out = build(live);
+    expect(out.report.ledEmitters).toBe(3);
+    expect(named(out.scene, 'light-line-emitters').visible).toBe(true);
+    expect(material(named(out.scene, 'light-line-emitters')).emissiveIntensity).toBe(1);
+    expect(material(named(out.scene, 'wall-led-back:z')).emissiveIntensity).toBe(0.15);
+    expect(out.report.lint).toEqual([]);
   });
 
   it('with "Gizli LED" off the strips are plain in the tracer and nothing emits', () => {

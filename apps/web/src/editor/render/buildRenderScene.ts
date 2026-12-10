@@ -387,6 +387,8 @@ function builtInLedLook(scene: Scene, created: Set<Material>): number {
     if (!m.isMeshStandardMaterial) return;
     if (mesh.userData.ledDiffuser === true) {
       const glow = withGlow(m, colour);
+      // CV3-11: a large emitter (a back-lit niche back) is a share of the strip cap.
+      if (typeof mesh.userData.ledGlowScale === 'number') glow.emissiveIntensity = mesh.userData.ledGlowScale;
       created.add(glow);
       mesh.material = glow;
       emitters++;
