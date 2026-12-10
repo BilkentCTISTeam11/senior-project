@@ -2,6 +2,7 @@ import { type CheckoutResult, type PaymentReport } from './marketplace-provider'
 
 export interface ExpectedPaymentLine {
   orderLineId: string;
+  vendorId: string;
   grossMinor: bigint;
   sellerMinor: bigint;
   submerchantKey: string;
@@ -18,6 +19,7 @@ export interface HeldPaymentEvidence {
   grossMinor: bigint;
   lines: {
     orderLineId: string;
+    vendorId: string;
     transactionId: string;
     grossMinor: bigint;
     sellerMinor: bigint;
@@ -82,7 +84,7 @@ export function verifyPaymentEvidence(expected: ExpectedPayment, checkout: Check
       return { kind: 'review', reason: 'seller' };
     }
     lines.push({
-      orderLineId: frozen.orderLineId, transactionId: retrieved.transactionId, grossMinor: frozen.grossMinor, sellerMinor: frozen.sellerMinor,
+      orderLineId: frozen.orderLineId, vendorId: frozen.vendorId, transactionId: retrieved.transactionId, grossMinor: frozen.grossMinor, sellerMinor: frozen.sellerMinor,
       sellerPayout: reported.sellerPayout, processingFee: reported.processingFee, processingCommission: reported.processingCommission,
     });
   }

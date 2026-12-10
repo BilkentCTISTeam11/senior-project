@@ -1,0 +1,149 @@
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { commerceListings, lineQuote } from '../listing';
+import { transitionOrder } from '../order-state';
+import { consumeReservedInventory, inventoryOrder } from './inventory-counters';
+import { MARKETPLACE_PAYMENT, type MarketplaceRuntime } from './payment-runtime';
+import { paymentTransaction } from './payment-transactions';
+import { reconcilableStates, type SandboxPaymentEvidence, SandboxPaymentEvidenceService } from './sandbox-payment-evidence.service';
+
+type HoldEvidence = Extract<SandboxPaymentEvidence, { kind: 'verified-hold' }>;
+type HoldResult = Exclude<SandboxPaymentEvidence, HoldEvidence>
+  | { kind: 'held'; paymentId: string }
+  | { kind: 'review'; reason: 'checkout-ineligible' | 'reservation-changed' | 'payment-reference-conflict' };
+
+@Injectable()
+export class CommercePaymentHoldService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly evidence: SandboxPaymentEvidenceService,
+    @Inject(MARKETPLACE_PAYMENT) private readonly payment: MarketplaceRuntime | null,
+  ) {}
+
+  async accept(attemptId: string): Promise<HoldResult> {
+    if (!this.payment) return { kind: 'pending', reason: 'attempt-unavailable' };
+    const { accountId } = this.payment;
+    const previous = await this.acceptedPaymentId(attemptId, accountId);
+    if (previous) return { kind: 'held', paymentId: previous };
+    const evidence = await this.evidence.verify(attemptId);
+    if (evidence.kind !== 'verified-hold') {
+      const accepted = await this.acceptedPaymentId(attemptId, accountId);
+      return accepted ? { kind: 'held', paymentId: accepted } : evidence;
+    }
+    if (evidence.accountId !== accountId || evidence.attemptId !== attemptId) return { kind: 'review', reason: 'correlation' };
+    try {
+      return await paymentTransaction(this.prisma, (tx) => this.commitHold(tx, evidence));
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return { kind: 'review', reason: 'payment-reference-conflict' };
+      }
+      throw error;
+    }
+  }
+
+  private async acceptedPaymentId(id: string, accountId: string) {
+    const held = await this.prisma.commercePaymentAttempt.findFirst({
+      where: { id, accountId, state: 'HELD' }, select: { providerPaymentId: true },
+    });
+    return held?.providerPaymentId;
+  }
+
+  private async commitHold(tx: Prisma.TransactionClient, proof: HoldEvidence): Promise<HoldResult> {
+    const { accountId, attemptId, checkoutId, conversationId, tokenDigest, tokenSource, value } = proof;
+    // An account deletion updates the buyer before detaching checkout and order references.
+    const [buyer] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT u.id FROM users u JOIN commerce_checkouts c ON c.buyer_id = u.id
+      WHERE c.id = ${checkoutId} AND u.deleted_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM account_deletions d WHERE d.user_id = u.id)
+      FOR SHARE OF u
+    `;
+    const [checkout] = await tx.$queryRaw<{ buyerId: string | null }[]>`
+      SELECT buyer_id AS "buyerId" FROM commerce_checkouts WHERE id = ${checkoutId} FOR UPDATE
+    `;
+    const [attempt] = await tx.$queryRaw<{
+      state: (typeof reconcilableStates)[number]; tokenDigest: string | null; providerPaymentId: string | null;
+    }[]>`
+      SELECT state, token_digest AS "tokenDigest", provider_payment_id AS "providerPaymentId"
+      FROM commerce_payment_attempts WHERE id = ${attemptId} AND account_id = ${accountId}
+        AND checkout_id = ${checkoutId} AND conversation_id = ${conversationId} FOR UPDATE
+    `;
+    if (attempt?.state === 'HELD' && attempt.providerPaymentId) return { kind: 'held', paymentId: attempt.providerPaymentId };
+    if (!attempt || !reconcilableStates.includes(attempt.state)) return { kind: 'pending', reason: 'attempt-unavailable' };
+    if (!buyer || checkout?.buyerId !== buyer.id) return { kind: 'review', reason: 'checkout-ineligible' };
+    if (tokenSource === 'hosted' ? attempt.tokenDigest !== tokenDigest : attempt.tokenDigest && attempt.tokenDigest !== tokenDigest) {
+      return { kind: 'review', reason: 'correlation' };
+    }
+    if (tokenSource === 'notification') {
+      const scope = { accountId, conversationId };
+      const matches = await tx.commercePaymentNotification.findFirst({
+        where: { ...scope, tokenDigest, paymentId: value.paymentId }, select: { eventKey: true },
+      });
+      const conflicting = await tx.commercePaymentNotification.findFirst({
+        where: { ...scope, tokenDigest: { not: tokenDigest } }, select: { eventKey: true },
+      });
+      if (conflicting) return { kind: 'review', reason: 'ambiguous-token' };
+      if (!matches) return { kind: 'review', reason: 'correlation' };
+    }
+    const tokenUsed = await tx.commercePaymentAttempt.findFirst({
+      where: { id: { not: attemptId }, accountId, OR: [{ tokenDigest }, { acceptedTokenDigest: tokenDigest }] }, select: { id: true },
+    });
+    if (tokenUsed) return { kind: 'review', reason: 'payment-reference-conflict' };
+
+    const orders = await tx.commerceOrder.findMany({ where: { checkoutId }, include: { lines: true }, orderBy: { id: 'asc' } });
+    const activeMerchants = await tx.commerceSubmerchant.findMany({
+      where: { accountId, state: 'ACTIVE', vendorId: { in: orders.flatMap((order) => order.vendorId ? [order.vendorId] : []) } },
+      select: { vendorId: true },
+    });
+    const vendors = new Set(activeMerchants.map(({ vendorId }) => vendorId));
+    const { lines: splits, grossMinor } = value;
+    if (!orders.length || orders.some((order) => order.state !== 'CREATED' || order.buyerId !== buyer.id || order.currency !== 'TRY' ||
+      !order.vendorId || !vendors.has(order.vendorId) || !order.lines.length || order.commissionMinor === null || order.vendorNetMinor === null ||
+      order.lines.reduce((total, line) => total + line.subtotalMinor, 0n) !== order.subtotalMinor ||
+      order.lines.reduce((total, line) => total + (line.commissionMinor ?? 0n), 0n) !== order.commissionMinor) ||
+      orders.reduce((total, order) => total + order.subtotalMinor, 0n) !== grossMinor) {
+      return { kind: 'review', reason: 'checkout-ineligible' };
+    }
+
+    const lines = orders.flatMap((order) => order.lines.map((line) => ({ ...line, vendorId: order.vendorId })));
+    const byLine = new Map(lines.map((line) => [line.id, line]));
+    const splitIds = new Set(splits.map((split) => split.orderLineId));
+    if (splits.length !== lines.length || splitIds.size !== lines.length || splits.some((split) => {
+      const line = byLine.get(split.orderLineId);
+      return !line || line.commissionMinor === null || line.vendorId !== split.vendorId || split.grossMinor !== line.subtotalMinor ||
+        split.sellerMinor !== line.subtotalMinor - line.commissionMinor;
+    })) return { kind: 'review', reason: 'correlation' };
+
+    const reservations = (await tx.commerceStockReservation.findMany({ where: { attemptId } })).sort(inventoryOrder);
+    if (reservations.length !== lines.length || reservations.some((reservation) => {
+      const line = byLine.get(reservation.orderLineId);
+      return !line || reservation.state !== 'ACTIVE' || reservation.productId !== line.productId ||
+        reservation.variantId !== line.variantId || reservation.quantity !== line.quantity;
+    })) return { kind: 'review', reason: 'reservation-changed' };
+    const productIds = [...new Set(lines.map((line) => line.productId))];
+    const vendorIds = [...vendors];
+    // Synchronize with takedowns, seller suspension and rights removal, including variant-only orders.
+    await tx.$queryRaw`SELECT id FROM vendor_profiles WHERE id = ANY(${vendorIds}::text[]) ORDER BY id FOR SHARE`;
+    await tx.$queryRaw`SELECT id FROM products WHERE id = ANY(${productIds}::text[]) ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`SELECT product_id FROM commerce_approvals WHERE product_id = ANY(${productIds}::text[]) ORDER BY product_id FOR SHARE`;
+    const products = await commerceListings(tx, productIds);
+    for (const line of lines) {
+      const quote = lineQuote(products.get(line.productId), line.variantId ?? '', line.quantity, line.quantity);
+      if (quote?.vendorId !== line.vendorId || quote?.unitMinor !== line.unitMinor) return { kind: 'review', reason: 'checkout-ineligible' };
+    }
+
+    const changed = await tx.commercePaymentAttempt.updateMany({
+      where: { id: attemptId, accountId, state: attempt.state },
+      data: { state: 'HELD', providerPaymentId: value.paymentId, acceptedTokenDigest: tokenDigest },
+    });
+    if (changed.count !== 1) throw new ConflictException({ code: 'COMMERCE_PAYMENT_STATE_CONFLICT' });
+    for (const reservation of reservations) await consumeReservedInventory(tx, reservation);
+    const consumed = await tx.commerceStockReservation.updateMany({ where: { attemptId, state: 'ACTIVE' }, data: { state: 'CONSUMED' } });
+    if (consumed.count !== lines.length) throw new ConflictException({ code: 'COMMERCE_INVENTORY_CHANGED' });
+    await tx.commercePaymentSplit.createMany({
+      data: splits.map(({ vendorId: _vendorId, ...split }) => ({ ...split, attemptId, accountId })),
+    });
+    for (const { id, stateRevision } of orders) await transitionOrder(tx, id, stateRevision, { state: 'PAID_HELD', source: 'PROVIDER', reason: 'payment-hold-verified' });
+    return { kind: 'held', paymentId: value.paymentId };
+  }
+}

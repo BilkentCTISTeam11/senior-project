@@ -8,7 +8,7 @@ import { type ExpectedPaymentLine, type HeldPaymentEvidence, type PaymentEvidenc
 import { MARKETPLACE_PAYMENT, type MarketplaceRuntime } from './payment-runtime';
 
 const hostedToken = z.object({ token });
-const reconcilableStates: CommercePaymentAttemptState[] = ['DISPATCHING', 'AWAITING_BUYER', 'RECONCILING'];
+export const reconcilableStates: CommercePaymentAttemptState[] = ['DISPATCHING', 'AWAITING_BUYER', 'RECONCILING'];
 type EvidenceUnavailable = Exclude<PaymentEvidence, { kind: 'verified-hold' }>
   | { kind: 'pending'; reason: 'attempt-unavailable' | 'missing-token' }
   | { kind: 'review'; reason: 'invalid-token-record' | 'ambiguous-token' | 'missing-seller-record' | 'invalid-checkout-record' | 'provider-signature' };
@@ -82,7 +82,8 @@ export class SandboxPaymentEvidenceService {
         if (commissionMinor === null || commissionMinor < 0n || commissionMinor >= subtotalMinor) {
           return { kind: 'review', reason: 'invalid-checkout-record' };
         }
-        lines.push({ orderLineId: line.id, grossMinor: subtotalMinor, sellerMinor: subtotalMinor - commissionMinor, submerchantKey: keys.get(order.vendorId!)! });
+        lines.push({ orderLineId: line.id, vendorId: order.vendorId!, grossMinor: subtotalMinor,
+          sellerMinor: subtotalMinor - commissionMinor, submerchantKey: keys.get(order.vendorId!)! });
       }
     }
     const correlatedToken = await this.readToken(this.payment, attempt);

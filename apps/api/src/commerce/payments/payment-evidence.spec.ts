@@ -5,8 +5,8 @@ import { type ExpectedPayment, verifyPaymentEvidence } from './payment-evidence'
 function fixture() {
   const expected: ExpectedPayment = {
     checkoutId: 'checkout', grossMinor: 3000n, lines: [
-      { orderLineId: 'chair', grossMinor: 1000n, sellerMinor: 880n, submerchantKey: 'seller-a' },
-      { orderLineId: 'lamp', grossMinor: 2000n, sellerMinor: 1800n, submerchantKey: 'seller-b' },
+      { orderLineId: 'chair', vendorId: 'a', grossMinor: 1000n, sellerMinor: 880n, submerchantKey: 'seller-a' },
+      { orderLineId: 'lamp', vendorId: 'b', grossMinor: 2000n, sellerMinor: 1800n, submerchantKey: 'seller-b' },
     ],
   };
   const checkout: CheckoutResult = {
@@ -31,8 +31,8 @@ it('verifies a mixed-vendor hold by identity and amount regardless of reporting 
   const { expected, checkout, report } = fixture();
   const proof = verifyPaymentEvidence(expected, checkout, report);
   expect(proof).toEqual({ kind: 'verified-hold', value: { paymentId: checkout.paymentId, grossMinor: 3000n, lines: [
-    { orderLineId: 'chair', transactionId: '100', grossMinor: 1000n, sellerMinor: 880n, sellerPayout: '8.79999999', processingFee: '0.09999999', processingCommission: null },
-    { orderLineId: 'lamp', transactionId: '101', grossMinor: 2000n, sellerMinor: 1800n, sellerPayout: '8.79999999', processingFee: '0.09999999', processingCommission: null },
+    { orderLineId: 'chair', vendorId: 'a', transactionId: '100', grossMinor: 1000n, sellerMinor: 880n, sellerPayout: '8.79999999', processingFee: '0.09999999', processingCommission: null },
+    { orderLineId: 'lamp', vendorId: 'b', transactionId: '101', grossMinor: 2000n, sellerMinor: 1800n, sellerPayout: '8.79999999', processingFee: '0.09999999', processingCommission: null },
   ] } });
 });
 

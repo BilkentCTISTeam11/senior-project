@@ -1,18 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { commerceListings, lineQuote, requireLineQuote } from '../listing';
-import { changeReservedInventory } from './inventory-counters';
-
-type Tx = Prisma.TransactionClient;
-type InventoryLine = { productId: string; variantId: string | null; quantity: number };
-
-function inventoryOrder(a: InventoryLine, b: InventoryLine) {
-  const left = a.productId + ':' + (a.variantId ?? '');
-  const right = b.productId + ':' + (b.variantId ?? '');
-  return left < right ? -1 : left > right ? 1 : 0;
-}
+import { changeReservedInventory, inventoryOrder } from './inventory-counters';
+import { paymentTransaction } from './payment-transactions';
 
 export interface PreparePaymentInput {
   checkoutId: string;
@@ -26,29 +17,13 @@ export interface PreparePaymentInput {
 export class CommercePaymentReservations {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async transaction<T>(run: (tx: Tx) => Promise<T>, retryUnique = false): Promise<T> {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await this.prisma.$transaction(run, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-      } catch (error) {
-        if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
-        // The pg adapter can put a raw statement's SQLSTATE in the formatted P2010 error instead of meta.code.
-        const rawSerializationFailure = error.code === 'P2010'
-          && (error.meta?.code === '40001' || /Raw query failed\. Code: `40001`\./.test(error.message));
-        const retryable = error.code === 'P2034' || (retryUnique && error.code === 'P2002') || rawSerializationFailure;
-        if (!retryable) throw error;
-        if (attempt === 3) throw new ConflictException({ code: 'COMMERCE_RETRY', message: 'Retry the request.' });
-      }
-    }
-  }
-
   /**
    * Internal boundary. The caller authenticates the buyer, resolves an approved sandbox provider account,
    * checks submerchant readiness and validates billing inputs before preparing an attempt.
    */
   prepare(input: PreparePaymentInput) {
     const { checkoutId, buyerId, accountId, idempotencyKey, fingerprint } = input;
-    return this.transaction(async (tx) => {
+    return paymentTransaction(this.prisma, async (tx) => {
       const [locked] = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM commerce_checkouts WHERE id = ${checkoutId} AND buyer_id = ${buyerId} FOR UPDATE
       `;
@@ -100,7 +75,7 @@ export class CommercePaymentReservations {
 
   /** Compare-and-set before dispatch. A false result never authorizes a network call. */
   claimDispatch(attemptId: string, accountId: string) {
-    return this.transaction(async (tx) => {
+    return paymentTransaction(this.prisma, async (tx) => {
       const where = { id: attemptId, accountId, state: 'INITIALIZING' } as const;
       const attempt = await tx.commercePaymentAttempt.findFirst({
         where,
@@ -138,7 +113,7 @@ export class CommercePaymentReservations {
   }
 
   private release(attemptId: string, accountId: string, states: ('INITIALIZING' | 'DISPATCHING' | 'RECONCILING' | 'AWAITING_BUYER')[]) {
-    return this.transaction(async (tx) => {
+    return paymentTransaction(this.prisma, async (tx) => {
       const changed = await tx.commercePaymentAttempt.updateMany({
         where: { id: attemptId, accountId, state: { in: states } },
         data: { state: 'NO_CHARGE' },

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import { type CommercePaymentAttempt } from '../../generated/prisma/client';
+import { type CommercePaymentAttempt, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { newPayment } from './marketplace-provider';
 import { type CheckoutBilling, type VendorEnrollment } from './payment-input';
@@ -167,13 +167,19 @@ export class SandboxOrdersService {
     const result = await provider.initialize({ ...input, conversationId: attempt.conversationId }).catch(() => null);
     const where = { id: attempt.id, accountId, state: 'DISPATCHING' } as const;
     if (result?.kind === 'ok') {
-      await this.prisma.commercePaymentAttempt.updateMany({
-        where, data: {
-          state: 'AWAITING_BUYER',
-          hostedPayload: vault.seal(['checkout', accountId, attempt.id], JSON.stringify(result.value)),
-          tokenDigest: vault.digest('token', accountId, result.value.token),
-        },
-      });
+      try {
+        await this.prisma.commercePaymentAttempt.updateMany({
+          where, data: {
+            state: 'AWAITING_BUYER',
+            hostedPayload: vault.seal(['checkout', accountId, attempt.id], JSON.stringify(result.value)),
+            tokenDigest: vault.digest('token', accountId, result.value.token),
+          },
+        });
+      } catch (error) {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
+        // A returned token already in use must never be exposed on a second checkout.
+        await this.prisma.commercePaymentAttempt.updateMany({ where, data: { state: 'RECONCILING' } });
+      }
     } else if (result?.kind === 'rejected') {
       // This result can only come from a local adapter validation, before any request was sent.
       await this.reservations.releaseVerifiedNoCharge(attempt.id, accountId);

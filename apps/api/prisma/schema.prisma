@@ -3506,6 +3506,7 @@ model CommerceOrderLine {
   commissionRuleRevision Int? @map("commission_rule_revision")
   order             CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
   reservations      CommerceStockReservation[]
+  paymentSplit      CommercePaymentSplit?
 
   @@index([orderId])
   @@map("commerce_order_lines")
@@ -3564,16 +3565,41 @@ model CommercePaymentAttempt {
   fingerprint    String
   hostedPayload  String?                     @map("hosted_payload")
   tokenDigest    String?                     @map("token_digest")
+  acceptedTokenDigest String?                @map("accepted_token_digest")
+  providerPaymentId String?                  @map("provider_payment_id")
   state          CommercePaymentAttemptState @default(INITIALIZING)
   createdAt      DateTime                    @default(now()) @map("created_at")
   updatedAt      DateTime                    @updatedAt @map("updated_at")
   checkout       CommerceCheckout            @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
   reservations   CommerceStockReservation[]
+  splits         CommercePaymentSplit[]
 
   @@unique([accountId, conversationId])
   @@unique([accountId, tokenDigest])
+  @@unique([id, accountId])
+  @@unique([accountId, acceptedTokenDigest])
+  @@unique([accountId, providerPaymentId])
   @@unique([checkoutId, idempotencyKey])
   @@map("commerce_payment_attempts")
+}
+
+/// A confirmed, held allocation. Provider fees are independent of the frozen marketplace commission.
+model CommercePaymentSplit {
+  attemptId            String @map("attempt_id")
+  accountId            String @map("account_id")
+  orderLineId          String @id @map("order_line_id")
+  transactionId        String @map("transaction_id")
+  grossMinor           BigInt @map("gross_minor")
+  sellerMinor          BigInt @map("seller_minor")
+  sellerPayout         String? @map("seller_payout")
+  processingFee        String? @map("processing_fee")
+  processingCommission String? @map("processing_commission")
+  attempt   CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict)
+  orderLine CommerceOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+
+  @@unique([accountId, transactionId])
+  @@index([attemptId])
+  @@map("commerce_payment_splits")
 }
 
 enum CommerceSubmerchantState {
