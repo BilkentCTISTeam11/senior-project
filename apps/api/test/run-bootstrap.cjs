@@ -399,7 +399,7 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
         `re-run (${compiled ? 'compiled' : 'tsx'}) exits 0, fingerprint equal, all plans kept`,
         r.exit === 0 &&
           JSON.stringify(await fingerprint(db)) === JSON.stringify(fp1) &&
-          /created \[\] updated \[\] kept \[user_free, user_premium_monthly/.test(r.stdout),
+          /created \[\] updated \[\] kept \[user_free, user_plus_monthly/.test(r.stdout),
         r,
       );
     }

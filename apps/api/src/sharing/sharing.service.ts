@@ -328,6 +328,12 @@ export class SharingService {
         uses: async () => false,
         message: 'This design uses saved cameras, which are not available yet.',
       },
+      // S7-02 (Işık-2): light profile selection.
+      'light-profiles-v1': {
+        flag: this.config.get('LIGHT_PROFILES_ENABLED'),
+        uses: async () => needs.has('light-profiles-v1'),
+        message: 'This design uses light profiles, which are not available yet.',
+      },
       // CV3-11: built-in light lines, stair lights and niche lighting extras do not spread into other accounts while the flag is off.
       'light-lines-v1': {
         flag: this.config.get('LIGHT_LINES_ENABLED'),
@@ -455,12 +461,14 @@ export class SharingService {
       const { cameras: _cameras, ...copied } = SceneDocumentSchema.parse(invite.design.scene);
       const scene = demoteMatchOrigin(withSnappedLayer(copied, copyRoom.floorPolygon, copyRoom.walls));
       await this.assertCopyFeatures(tx, scene);
-      await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
-      await this.entitlements.assertUser(userId, 'design.create', undefined, tx);
+      // S6 §4.5: the copy is one new room (under the user lock already held), one design unit and new placements (per room and in total).
+      await this.entitlements.assertRoomCreate(userId, tx);
+      await this.entitlements.assertUser(userId, 'design.create', tx);
       // raw-room: a copy keeps the room's facts (`copyDocument`, wall ids included); the layer travels in the scene and is merged where the copy is read
       const document = RoomDocumentSchema.parse(invite.design.room.document);
       // CV2-16c2: the copied design's default spots are exempt under the same room-based cap as a save.
-      await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, document), tx);
+      const placementCount = countedPlacements(scene, document);
+      await this.entitlements.assertPlacements(userId, null, { before: 0, after: placementCount }, tx);
       const openingIds = new Map(document.openings.map((o) => [o.id, randomUUID()]));
       const room = await this.rooms.copyDocument(tx, userId, invite.design.room, openingIds);
       const design = await tx.design.create({
@@ -471,6 +479,7 @@ export class SharingService {
           name: invite.design.name,
           version: 1,
           itemCount: scene.items.length,
+          placementCount,
           scene: {
             ...scene,
             roomId: room.id,

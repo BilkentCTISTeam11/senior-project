@@ -53,6 +53,8 @@ model User {
   aiConversations    AiConversation[]
   aiCalls            AiCall[]
   aiProposalReceipts AiProposalReceipt[]
+  creditOperations   CreditOperation[]
+  creditLedger       CreditLedgerEntry[]
   consents           UserConsent[]
   accountDeletion    AccountDeletion?
   tokens             UserToken[]
@@ -396,11 +398,22 @@ enum PlanPeriod {
 model PlanDefinition {
   id              String       @id @default(uuid(7))
   audience        PlanAudience
-  code            String       @unique // e.g. "user_free", "user_premium_monthly", "vendor_free"
+  code            String       @unique // e.g. "user_free", "user_plus_monthly", "vendor_free"
   name            String
   period          PlanPeriod   @default(NONE)
   price           Decimal      @default(0) @db.Decimal(12, 2)
   currency        String       @default("TRY")
+  /// S6: this row's price in US cents for its period (monthly or annual); `price`/`currency` stay the fixed TL price.
+  priceUsdCents   Int?         @map("price_usd_cents")
+  /// S6: the END_USER monthly credit pool (billing/catalogue.ts); replaces the END_USER meaning of ai_allowance and
+  /// chat_monthly_credits once S6-2 lands.
+  monthlyCredits  Int          @default(0) @map("monthly_credits")
+  /// S6: the AI modes a user may choose explicitly (fast, auto, balanced, strong).
+  modes           String[]     @default([])
+  /// S6: placements over all of a user's designs; null = unlimited. `placementQuota` is per room (design).
+  placementTotalQuota Int?     @map("placement_total_quota")
+  /// S6: VENDOR scan credits granted per month (1 product scan = 10 credits).
+  scanCreditsMonthly Int       @default(0) @map("scan_credits_monthly")
   listingQuota    Int?         @map("listing_quota") // vendor
   roomQuota       Int?         @map("room_quota") // end user
   /// P3-8a: buildings an end user may create (0 = none; existing buildings stay editable after a downgrade).
@@ -419,6 +432,9 @@ model PlanDefinition {
   chatMonthlyCredits Int @default(0) @map("chat_monthly_credits")
   chatDailyMessages Int @default(0) @map("chat_daily_messages")
   variantsEnabled Boolean      @default(true) @map("variants_enabled")
+  /// S7-03 (Işık-3): max client-baked lightmap atlas resolution (px) and stored bakes per design.
+  bakeMaxResolution Int        @default(1024) @map("bake_max_resolution")
+  bakeMaxPerDesign  Int        @default(2) @map("bake_max_per_design")
   /// Tier 1 model requests a vendor may open per plan (V31); null = unlimited.
   modelQuota      Int?         @map("model_quota")
   /// Visual searches that may hit a vendor's products per month (V27); null = unlimited.
@@ -432,6 +448,7 @@ model PlanDefinition {
 
   userSubscriptions UserSubscription[]
   vendorProfiles    VendorProfile[]
+  vendorScanGrants  VendorScanGrant[]
 
   @@map("plan_definitions")
 }
@@ -537,14 +554,78 @@ model AiProposalReceipt {
   subscriptionId       String?  @map("subscription_id")
   allowancePeriodStart DateTime @map("allowance_period_start")
   proposalJson         Json     @map("proposal_json")
+  /// S6: what the proposal was charged (credits, AI mode, credit_operations id); null on pre-S6 receipts.
+  credits              Int?     @map("credits")
+  aiMode               String?  @map("ai_mode")
+  operationId          String?  @map("operation_id")
   createdAt            DateTime @default(now()) @map("created_at")
 
   user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   subscription UserSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  operation    CreditOperation?  @relation(fields: [operationId], references: [id], onDelete: SetNull)
 
   @@unique([userId, requestKey])
   @@index([userId, createdAt])
   @@map("ai_proposal_receipts")
+}
+
+enum CreditOperationStatus {
+  SPENT
+  REFUNDED
+}
+
+enum CreditBucket {
+  PLAN
+  PROMO
+  ADDON
+}
+
+enum CreditLedgerKind {
+  GRANT
+  SPEND
+  REFUND
+  ADJUST
+}
+
+/// S6 §4.2: one header per credit charge, inserted first so a retry can never charge again (unique per user + key).
+/// `job` and `mode` are catalogue values (billing/catalogue.ts), held by CHECK constraints in the migrations, as is cost > 0.
+model CreditOperation {
+  id           String                @id @default(uuid(7))
+  userId       String                @map("user_id")
+  operationKey String                @map("operation_key")
+  job          String
+  mode         String
+  cost         Int
+  status       CreditOperationStatus @default(SPENT)
+  createdAt    DateTime              @default(now()) @map("created_at")
+
+  user     User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries  CreditLedgerEntry[]
+  receipts AiProposalReceipt[]
+
+  @@unique([userId, operationKey])
+  @@map("credit_operations")
+}
+
+/// S6 §4.2: credit movements per bucket; balances are sums of this table (no cached balance). CHECKs in the migration:
+/// delta <> 0, SPEND < 0, GRANT/REFUND > 0, ADJUST either sign; a PLAN SPEND/REFUND has a period_start (S6-2 review).
+model CreditLedgerEntry {
+  id          String           @id @default(uuid(7))
+  userId      String           @map("user_id")
+  operationId String?          @map("operation_id")
+  bucket      CreditBucket
+  delta       Int
+  kind        CreditLedgerKind
+  periodStart DateTime?        @map("period_start")
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  operation CreditOperation? @relation(fields: [operationId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([userId, bucket, periodStart])
+  @@index([operationId])
+  @@map("credit_ledger")
 }
 
 // ───────────────────────────── Vendors (tenant) ─────────────────────────────
@@ -587,6 +668,8 @@ model VendorProfile {
   documentsRequestedAt DateTime? @map("documents_requested_at")
   documentsRequestNote String?   @map("documents_request_note")
   planId         String       @map("plan_id")
+  /// S6-5: when the current plan was assigned (switchVendorPlan); scan-credit grants are never backfilled before its month.
+  planStartedAt  DateTime?    @map("plan_started_at")
   averageRating  Decimal      @default(0) @map("average_rating") @db.Decimal(3, 2)
   ratingCount    Int          @default(0) @map("rating_count")
   createdAt      DateTime     @default(now()) @map("created_at")
@@ -620,9 +703,74 @@ model VendorProfile {
   modularSystems      ModularSystem[]
   /// OC-05: capture evidence sets of this vendor.
   captureEvidence     CaptureEvidence[]
+  /// S6-5: scan-credit grants and charges (billing/vendor-scan-credits.service.ts).
+  scanGrants          VendorScanGrant[]
+  scanSpends          VendorScanSpend[]
 
   @@index([status])
   @@map("vendor_profiles")
+}
+
+/// S6-5 (§4.7): one monthly scan-credit grant (amount = plan.scanCreditsMonthly), spendable until `expiresAt` (period start
+/// + 3 months). No unique on (vendor, period): a mid-month upgrade adds a second grant for the difference. CHECKs in the
+/// migration: amount > 0, 0 <= remaining <= amount. Writers hold the vendor_profiles row lock.
+model VendorScanGrant {
+  id          String   @id @default(uuid(7))
+  vendorId    String   @map("vendor_id")
+  periodStart DateTime @map("period_start")
+  amount      Int
+  remaining   Int
+  expiresAt   DateTime @map("expires_at")
+  planId      String?  @map("plan_id")
+  /// 'plan' (the month's plan grant) or 'refund' (a refunded charge whose grant had expired; not part of the plan amount).
+  kind        String   @default("plan")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  vendor      VendorProfile               @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  plan        PlanDefinition?             @relation(fields: [planId], references: [id], onDelete: SetNull)
+  allocations VendorScanSpendAllocation[]
+  refundsIn   VendorScanSpendAllocation[] @relation("ScanRefundTarget")
+
+  @@index([vendorId, expiresAt])
+  @@index([vendorId, periodStart])
+  @@index([planId])
+  @@map("vendor_scan_grants")
+}
+
+/// S6-5: one header per scan-credit charge; unique (vendor, operation key) so a retry never charges twice. `kind` is a
+/// VENDOR_SCAN_KINDS value (CHECK in the migration), amount > 0.
+model VendorScanSpend {
+  id           String                @id @default(uuid(7))
+  vendorId     String                @map("vendor_id")
+  operationKey String                @map("operation_key")
+  kind         String
+  amount       Int
+  status       CreditOperationStatus @default(SPENT)
+  createdAt    DateTime              @default(now()) @map("created_at")
+
+  vendor      VendorProfile               @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  allocations VendorScanSpendAllocation[]
+
+  @@unique([vendorId, operationKey])
+  @@map("vendor_scan_spends")
+}
+
+/// S6-5: which grants paid a charge (a refund returns the credits to the same grants).
+model VendorScanSpendAllocation {
+  spendId           String  @map("spend_id")
+  grantId           String  @map("grant_id")
+  amount            Int
+  /// Set by the refund: the grant the credits went back to (this grant, or a new refund grant when it had expired).
+  refundedToGrantId String? @map("refunded_to_grant_id")
+
+  spend          VendorScanSpend  @relation(fields: [spendId], references: [id], onDelete: Cascade)
+  grant          VendorScanGrant  @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  refundedToGrant VendorScanGrant? @relation("ScanRefundTarget", fields: [refundedToGrantId], references: [id], onDelete: SetNull)
+
+  @@id([spendId, grantId])
+  @@index([grantId])
+  @@index([refundedToGrantId])
+  @@map("vendor_scan_spend_allocations")
 }
 
 /// FR-VND team access: one membership per user. The application owner is OWNER; invited staff are MEMBER.
@@ -949,6 +1097,63 @@ model ProductCurtainSpec {
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@map("product_curtain_specs")
 }
+
+/// S7-02 (Işık-2): Built-in photometric light profile (IES LM-63-2002 file stored in S3/R2, CC0-1.0).
+model LightProfile {
+  id        String   @id
+  nameTr    String   @map("name_tr")
+  nameEn    String   @map("name_en")
+  iesKey    String   @map("ies_key")
+  iesUrl    String   @map("ies_url")
+  sha256    String
+  symmetric Boolean  @default(true)
+  lumens    Int
+  cct       Int
+  licence   String
+  sourceUrl String?  @map("source_url")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  typeMappings LightTypeProfile[]
+  productSpecs ProductLightSpec[]
+
+  @@map("light_profiles")
+}
+
+/// S7-02 (Işık-2): Allowed light profiles per LightProfileType (sortOrder = 0 is the type's default).
+model LightTypeProfile {
+  lightType String       @map("light_type")
+  profileId String       @map("profile_id")
+  sortOrder Int          @default(0) @map("sort_order")
+  profile   LightProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@id([lightType, profileId])
+  @@index([lightType, sortOrder])
+  @@map("light_type_profiles")
+}
+
+/// S7-02 (Işık-2): 1:1 photometric spec of a lighting OBJECT product (fixtureType != NONE).
+/// Holds an optional LightProfileType subtype, a default built-in LightProfile, optional lumens/CCT overrides,
+/// and/or a vendor/admin-uploaded manufacturer IES file with mandatory source URL and licence terms.
+model ProductLightSpec {
+  productId             String        @id @map("product_id")
+  lightType             String?       @map("light_type")
+  profileId             String?       @map("profile_id")
+  lumens                Int?
+  cct                   Int?
+  customIesKey          String?       @map("custom_ies_key")
+  customIesUrl          String?       @map("custom_ies_url")
+  customIesFilename     String?       @map("custom_ies_filename")
+  customIesSha256       String?       @map("custom_ies_sha256")
+  customIesSourceUrl    String?       @map("custom_ies_source_url")
+  customIesLicenceTerms String?       @map("custom_ies_licence_terms")
+  customIesUploadedAt   DateTime?     @map("custom_ies_uploaded_at")
+  product               Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  profile               LightProfile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
+
+  @@map("product_light_specs")
+}
 /// CV2-16e0b: how a stretchable OBJECT is billed (spec 4.1). M2 needs two axes and is rejected by the API until then.
 enum ParamPriceUnit {
   PIECE
@@ -1049,6 +1254,8 @@ model Product {
   paramSpec ProductParamSpec?
   /// CV2-21: the curtain type of a `perde` OBJECT (absent row = unknown; exposed only while the leaf is `perde`).
   curtain ProductCurtainSpec?
+  /// S7-02 (Işık-2): photometric profile & optional manufacturer IES of a lighting OBJECT (exposed only when fixtureType != NONE).
+  lightSpec ProductLightSpec?
 
   vendor          VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   category        Category           @relation(fields: [categoryId], references: [id])
@@ -2035,6 +2242,9 @@ model Design {
   schemaVersion Int       @default(1) @map("schema_version")
   version       Int       @default(1) // server-assigned monotonic (FR-DSN-11)
   itemCount     Int       @default(0) @map("item_count")
+  /// S6 §4.5: the counted placements (`countedPlacements`) of the stored scene, written on every design write; the plan's
+  /// total-placements limit is the SUM over the user's live designs. Backfilled from `item_count` (an upper bound).
+  placementCount Int      @default(0) @map("placement_count")
   thumbnailUrl  String?   @map("thumbnail_url")
   /// P3-7: the home design set this design is a member of (at most one); null = a standalone design. Only a design of a room of the
   /// set's own home can be a member (composite foreign key with `homeId`). The migration adds the partial unique index
@@ -2052,11 +2262,39 @@ model Design {
   shares DesignShare[]
   copyInvites DesignCopyInvite[]
   matchState RoomMatchDesignState?
+  bakes    DesignBake[]
 
   @@index([userId])
   @@index([roomId])
   @@index([homeId])
   @@map("designs")
+}
+
+/// S7-03 (Işık-3): Client WebGPU baked day/night lightmaps for a Design, bounded per design by plan.
+model DesignBake {
+  id             String   @id @default(uuid(7))
+  designId       String   @map("design_id")
+  designVersion  Int      @map("design_version")
+  sceneSignature String   @map("scene_signature")
+  resolution     Int
+  itemResolution Int      @map("item_resolution")
+  manifest       Json
+  dayShellKey    String   @map("day_shell_key")
+  dayShellUrl    String   @map("day_shell_url")
+  dayItemsKey    String?  @map("day_items_key")
+  dayItemsUrl    String?  @map("day_items_url")
+  nightShellKey  String   @map("night_shell_key")
+  nightShellUrl  String   @map("night_shell_url")
+  nightItemsKey  String?  @map("night_items_key")
+  nightItemsUrl  String?  @map("night_items_url")
+  totalBytes     Int      @map("total_bytes")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  design Design @relation(fields: [designId], references: [id], onDelete: Cascade)
+
+  @@unique([designId, sceneSignature])
+  @@index([designId, createdAt])
+  @@map("design_bakes")
 }
 
 // ───────────────────────────── Homes (P3-0) ─────────────────────────────

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { homeAreaTable, type HomePlanInput } from '@keyif/scene-engine';
 import { BuildingsService } from '../src/buildings/buildings.service';
 import { Prisma } from '../src/generated/prisma/client';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, pinPlanLimits, registerUser, type TestApp, assignPlan } from './helpers/app';
 
 /** P3-8a building model (docs/tasks/mobile/P3-8a-building-model.md §4-§8, §10). */
 describe('buildings', () => {
@@ -14,12 +14,12 @@ describe('buildings', () => {
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
   async function user(planCode?: string): Promise<User> {
     const u = await registerUser(t);
-    if (planCode) await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode }).expect(201);
+    if (planCode) await assignPlan(t, u.accessToken, planCode);
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
     users.push(row.id);
     return { ...u, id: row.id };
   }
-  const premium = () => user('user_premium_monthly');
+  const premium = () => user('user_plus_monthly');
   const as = (u: User) => bearer(u.accessToken);
   async function rect(u: User, name = 'Oda', width = 4, depth = 3) {
     const res = await t.http().post(`${api}/rooms/rect`).set(as(u)).send({ name, width, depth, ceilingHeight: 2.6 }).expect(201);
@@ -46,20 +46,26 @@ describe('buildings', () => {
     }
   });
 
-  it('quota: the free plan is refused, premium may create 3 (the 4th is refused), a downgrade keeps existing buildings editable', async () => {
+  it('quota: the free plan is refused, a paid plan may create its quota (pinned to 3 here; the 4th is refused), a downgrade keeps existing buildings editable', async () => {
     const free = await user();
     const refused = await t.http().post(`${api}/buildings`).set(as(free)).send({ name: 'X' }).expect(403);
     expect(refused.body).toMatchObject({ code: 'QUOTA_EXCEEDED', details: { action: 'building.create', limit: 0 } });
-    const u = await premium();
-    const first = await building(u);
-    await building(u, { name: 'B' });
-    await building(u, { name: 'C' });
-    const fourth = await t.http().post(`${api}/buildings`).set(as(u)).send({ name: 'D' }).expect(403);
-    expect(fourth.body).toMatchObject({ code: 'QUOTA_EXCEEDED', details: { action: 'building.create', used: 4, limit: 3 } });
-    expect((await t.http().get(`${api}/buildings`).set(as(u)).expect(200)).body).toHaveLength(3);
-    await t.http().post(`${api}/users/me/plan`).set(as(u)).send({ planCode: 'user_free' }).expect(201);
-    await t.http().patch(`${api}/buildings/${first.building.id}`).set(as(u)).send({ baseUpdatedAt: first.building.updatedAt, name: 'Yeni ad' }).expect(200);
-    await t.http().post(`${api}/buildings`).set(as(u)).send({ name: 'E' }).expect(403);
+    // The Plus row's building quota is DB state (catalogue value, admin-editable): pin it to 3 here and restore it after.
+    const restorePlan = await pinPlanLimits(t, 'user_plus_monthly', { buildingQuota: 3 });
+    try {
+      const u = await premium();
+      const first = await building(u);
+      await building(u, { name: 'B' });
+      await building(u, { name: 'C' });
+      const fourth = await t.http().post(`${api}/buildings`).set(as(u)).send({ name: 'D' }).expect(403);
+      expect(fourth.body).toMatchObject({ code: 'QUOTA_EXCEEDED', details: { action: 'building.create', used: 4, limit: 3 } });
+      expect((await t.http().get(`${api}/buildings`).set(as(u)).expect(200)).body).toHaveLength(3);
+      await t.http().post(`${api}/users/me/plan`).set(as(u)).send({ planCode: 'user_free' }).expect(201);
+      await t.http().patch(`${api}/buildings/${first.building.id}`).set(as(u)).send({ baseUpdatedAt: first.building.updatedAt, name: 'Yeni ad' }).expect(200);
+      await t.http().post(`${api}/buildings`).set(as(u)).send({ name: 'E' }).expect(403);
+    } finally {
+      await restorePlan();
+    }
   });
 
   it('creates a building with levels sorted by elevation; answers the detail shape without any room document; foreign users get 404', async () => {
@@ -293,24 +299,25 @@ describe('buildings', () => {
     expect((await t.http().post(`${api}/buildings/${b.building.id}/levels`).set(as(u)).send({ name: 'Fazla', elevation: 200 }).expect(422)).body.code).toBe('BUILDING_LIMIT');
   });
 
-  it('quota counting (§8): a building is one unit, a home outside it one, a legacy home-less room one; removal makes the homes count again', async () => {
+  it('quota counting (S6 §4.5): every live room counts, in a building or not; adding or removing units changes nothing', async () => {
     const u = await premium();
     const used = async () => (await t.http().get(`${api}/users/me`).set(as(u)).expect(200)).body.entitlements.rooms.used as number;
     const b = await building(u);
+    expect(await used()).toBe(0); // a building holds no room of its own
     const a = await rect(u, 'A');
     const c = await rect(u, 'C');
     const loose = await rect(u, 'Dışarıda');
     expect(await used()).toBe(3);
     await addUnit(u, b.building.id, { homeId: a.homeId }).expect(201);
     await addUnit(u, b.building.id, { homeId: c.homeId }).expect(201);
-    expect(await used()).toBe(2); // the building (A and C) + the loose home
+    expect(await used()).toBe(3); // no building collapsing: A, C and the loose room
     const doc = (await t.prisma.room.findUniqueOrThrow({ where: { id: loose.id } }));
     await t.prisma.room.create({ data: { userId: u.id, name: 'Legacy', source: 'CONFIGURATOR_RECT', floorPolygon: doc.floorPolygon as Prisma.InputJsonValue, ceilingHeight: 2.5, document: doc.document as Prisma.InputJsonValue } });
-    expect(await used()).toBe(3); // + a legacy room without a home
+    expect(await used()).toBe(4); // + a legacy room without a home
     await t.http().delete(`${api}/buildings/${b.building.id}/units/${c.homeId}`).set(as(u)).expect(204);
-    expect(await used()).toBe(4); // C counts again, A still shares the building
+    expect(await used()).toBe(4);
     await t.http().delete(`${api}/buildings/${b.building.id}`).set(as(u)).expect(204);
-    expect(await used()).toBe(4); // A counts again: A, C, loose, legacy
+    expect(await used()).toBe(4); // A, C, loose, legacy
   });
 
   it('account deletion hard-deletes the user’s buildings at once (names and numbers do not survive the anonymisation)', async () => {

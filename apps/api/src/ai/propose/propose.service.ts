@@ -1,7 +1,8 @@
-import { effectiveRoom, itemDims, layoutUnreachableOpenings, withSnappedLayer } from '@keyif/scene-engine';
+import { countedPlacements, effectiveRoom, itemDims, layoutUnreachableOpenings, withSnappedLayer } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { EntitlementsService } from '../../entitlements/entitlements.service';
+import { DEFAULT_AI_MODE } from '../../billing/catalogue';
+import { type AiProposalCharge, EntitlementsService, placementRefusal, placementsLeft } from '../../entitlements/entitlements.service';
 import { InteractionType, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AppConfigService } from '../../config/app-config.service';
@@ -96,6 +97,8 @@ export class AiProposeService {
     const pinnedIds = [...(dto.pinnedProductIds ?? [])];
     const locale = dto.locale ?? 'tr';
     const photos = await prepareBriefImages(dto.images, dto.imageConsent, dto.mode);
+    // S6 §4.4: PICK_ONLY is a product suggestion, FULL_ROOM and PLACE_ONLY a room design; the AI mode sets the price.
+    const charge: AiProposalCharge = { job: dto.mode === 'PICK_ONLY' ? 'product_suggestion' : 'room_design', mode: dto.aiMode ?? DEFAULT_AI_MODE };
     const inputHash = proposalInputHash({
       imageDigests: photos.digests,
       designId, baseVersion: dto.baseVersion, scene: dto.scene ?? null, brief, priceBand, mode: dto.mode, allowMoveManual, pinned: pinnedIds, locale,
@@ -105,6 +108,7 @@ export class AiProposeService {
       seatingIntent: seatingGroupsEnabled() && dto.mode === 'PLACE_ONLY' ? dto.seatingIntent : undefined,
       moveItemIds,
       moveReferenceItemId,
+      aiMode: charge.mode,
     });
     const identity = { requestKey: dto.requestKey, inputHash };
 
@@ -127,14 +131,22 @@ export class AiProposeService {
       if (unknown.length) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'moveItemIds names an item that is not in the design.', details: { rule: 'MOVE_ITEM_UNKNOWN' } });
     }
 
-    await this.entitlements.assertUser(userId, 'ai.propose');
+    const ent = await this.entitlements.forUser(userId);
+    this.entitlements.assertAiPropose(ent, charge);
     // Rearranging existing items adds no placements; a full design can still be rearranged.
     const rearrangeOnly = dto.mode === 'PLACE_ONLY' && allowMoveManual && pinnedIds.length === 0;
-    await this.entitlements.assertUser(userId, 'design.place', working.items.length + (rearrangeOnly ? 0 : 1));
-    const ent = await this.entitlements.forUser(userId);
-    const limit = ent.placementsPerDesign.limit;
+    // S6 §4.5: placements counted as a save counts them (`countedPlacements`), per room and in total, grandfathered against the
+    // stored design (a design above a lowered limit can be rearranged, not grown).
+    const placedBefore = countedPlacements(stored, effectiveRoom(storedRoom, stored));
+    const placedNow = countedPlacements(working, room);
+    const headroom = await this.entitlements.placementHeadroom(userId, designId);
+    const assertPlacements = (after: number) => {
+      const refusal = placementRefusal(headroom, placedBefore, after);
+      if (refusal) throw refusal;
+    };
+    assertPlacements(placedNow + (rearrangeOnly ? 0 : 1));
     // AI-17: the AI ceiling combined with what the plan still allows; the model is told this number, never the raw plan quota.
-    const planLeft = limit === null ? null : Math.max(0, limit - working.items.length);
+    const planLeft = placementsLeft(headroom, placedBefore, placedNow);
     const maxNewItems = planLeft === null ? AI_MAX_NEW_ITEMS : Math.min(planLeft, AI_MAX_NEW_ITEMS);
 
     if (dto.mode === 'PLACE_ONLY' && pinnedIds.length === 0 && !(allowMoveManual && working.items.length > 0)) {
@@ -165,7 +177,7 @@ export class AiProposeService {
       throw new AiProposalFailedException('BASELINE_BLOCKED', { issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachableOpenings: unreachable.length });
     }
     const pinned = resolvePinned(await this.candidates.pinnedFor(pinnedIds, room), design.roomId, room, priceBand);
-    if (pinned.length > 0) await this.entitlements.assertUser(userId, 'design.place', working.items.length + pinned.length);
+    if (pinned.length > 0) assertPlacements(placedNow + pinned.length);
 
     if (closeSignal?.aborted) throw new AiError('AI_ABORTED');
     const lease = await this.leases.acquire(`user:${userId}`);
@@ -177,7 +189,7 @@ export class AiProposeService {
       // be charged must not start. AI-12 F5 (m16): the per-plan limits come from this in-lease read, never from the
       // pre-lease `ent`, so a plan switch made meanwhile is honoured.
       const fresh = await this.entitlements.forUser(userId);
-      this.entitlements.assertAiPropose(fresh);
+      this.entitlements.assertAiPropose(fresh, charge);
       await this.limits.assertDailyOperations(userId, PROPOSAL_FEATURES, fresh.aiDailyAttempts, 'AI_DAILY_LIMIT');
       await this.limits.assertUserMonthlyBudget(userId, PROPOSE_COST_CAP_MICRO_USD, centsToMicroUsd(fresh.aiMonthlyCostCapCents));
       if (closeSignal?.aborted) throw new AiError('AI_ABORTED');
@@ -196,11 +208,12 @@ export class AiProposeService {
         curtainLayersEnabled: this.config.get('CURTAIN_LAYERS_ENABLED'),
         finalChecks: async (scene) => {
           await this.designs.assertProductRules(room, scene, stored);
-          await this.entitlements.assertUser(userId, 'design.place', scene.items.length);
+          // Read again: the user's other designs may have grown while the pipeline ran.
+          await this.entitlements.assertPlacements(userId, designId, { before: placedBefore, after: countedPlacements(scene, room) });
         },
       };
       const core = await this.pipeline.run(input);
-      return await this.finalize(userId, identity, operationId, core);
+      return await this.finalize(userId, identity, charge, operationId, core);
     } finally {
       await lease.release();
     }
@@ -220,11 +233,11 @@ export class AiProposeService {
     if (stored.designId !== designId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Proposal not found.' });
     const ent = await this.entitlements.forUser(userId);
     return ProposalResponseSchema.parse({
-      ...stored, proposalId: receipt.id, replayed: true, usage: { ...stored.usage, replayed: true }, allowance: { remaining: ent.aiAllowanceRemaining },
+      ...stored, proposalId: receipt.id, replayed: true, usage: { ...stored.usage, replayed: true }, allowance: { remaining: ent.credits.total },
     });
   }
 
-  private async finalize(userId: string, identity: { requestKey: string; inputHash: string }, operationId: string, core: ProposalCore): Promise<ProposalResponse> {
+  private async finalize(userId: string, identity: { requestKey: string; inputHash: string }, charge: AiProposalCharge, operationId: string, core: ProposalCore): Promise<ProposalResponse> {
     const ledger = await this.usage.operationUsage(operationId);
     const stored: StoredProposal = {
       ...core,
@@ -250,9 +263,9 @@ export class AiProposeService {
       json = JSON.stringify(checked.data);
     }
     if (Buffer.byteLength(json, 'utf8') > MAX_SNAPSHOT_BYTES) throw new AiProposalFailedException('TOO_LARGE');
-    const receipt = await this.entitlements.consumeAiProposal(userId, identity, JSON.parse(json) as Prisma.InputJsonObject);
+    const receipt = await this.entitlements.consumeAiProposal(userId, identity, JSON.parse(json) as Prisma.InputJsonObject, charge);
     const ent = await this.entitlements.forUser(userId);
-    return { ...checked.data, proposalId: receipt.id, replayed: false, allowance: { remaining: ent.aiAllowanceRemaining } };
+    return { ...checked.data, proposalId: receipt.id, replayed: false, allowance: { remaining: ent.credits.total } };
   }
 
   private async replayOf(userId: string, identity: { requestKey: string; inputHash: string }): Promise<ProposalResponse | null> {
@@ -261,7 +274,7 @@ export class AiProposeService {
     const stored = StoredProposalSchema.parse(receipt.proposalJson);
     const ent = await this.entitlements.forUser(userId);
     return ProposalResponseSchema.parse({
-      ...stored, proposalId: receipt.id, replayed: true, usage: { ...stored.usage, replayed: true }, allowance: { remaining: ent.aiAllowanceRemaining },
+      ...stored, proposalId: receipt.id, replayed: true, usage: { ...stored.usage, replayed: true }, allowance: { remaining: ent.credits.total },
     });
   }
 

@@ -11,6 +11,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
@@ -85,8 +86,9 @@ import {
   type ValidationResult,
 } from '@keyif/scene-engine';
 import { placeable, toTemplateRef } from '../config-lines/template-visibility';
-import { EntitlementsService } from '../entitlements/entitlements.service';
+import { EntitlementsService, type PlacementHeadroom, placementRefusal } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
+import { DesignBakesService } from './design-bakes.service';
 import { type Design, InteractionType, Prisma, UserFeature } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ModularCatalogProvider } from './modular-catalog.provider';
@@ -177,6 +179,8 @@ export const SCENE_FEATURE_CHECKS = {
   'wall-treatments-v1': 'assertWallTreatments',
   // S1-01: saved camera poses (a new id or a changed entry needs SAVED_CAMERAS_ENABLED; deletion and reordering never do).
   'saved-cameras-v1': 'assertSavedCameras',
+  // S7-02: light profile selection (a new or changed profileId needs LIGHT_PROFILES_ENABLED; removal never does).
+  'light-profiles-v1': 'assertLightProfiles',
   // CV3-11: built-in light lines, stair lights and recess lighting extras (a new or changed one needs LIGHT_LINES_ENABLED; removal-only edits never do).
   'light-lines-v1': 'assertLightLines',
 } as const satisfies Record<SceneCapability, string>;
@@ -220,10 +224,18 @@ export interface PreparedSave {
   dims: Map<string, ProductDims>;
   newlyPlaced: ReturnType<typeof placeEventItems<{ id: string; productId: string }>>;
   roomUpdatedAt: Date;
+  /** S6 §4.5: `countedPlacements` of `scene` (what `designs.placement_count` gets unless the write re-normalises). */
+  placementCount: number;
+  /** S6 §4.5: the stored design's counted placements (the grandfather baseline) and the headroom read when the save grew (else null). */
+  placedBefore: number;
+  placementHeadroom: PlacementHeadroom | null;
 }
 
 /** Issues echoed in a `PLACEMENT_BLOCKED` body before it is truncated (as `SCENE_INVALID` truncates its list). */
 export const PLACEMENT_BLOCKED_MAX_ISSUES = 10;
+
+/** The id the placements total leaves out for a design write: null for a home-design member that has no row yet (`new:<roomId>`). */
+export const placementDesignId = (id: string): string | null => (id.startsWith('new:') ? null : id);
 
 /**
  * Response body only, never `validateScene` output: the full validation while it is small (the body is
@@ -282,7 +294,7 @@ export interface DesignModularCatalogue {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; customStorage: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; designWallOpenings: boolean; wallThickness: boolean; wallTreatments: boolean; savedCameras: boolean; lightLines: boolean };
+  features: { customFurniture: boolean; customStorage: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; designWallOpenings: boolean; wallThickness: boolean; wallTreatments: boolean; savedCameras: boolean; lightProfiles: boolean, lightLines: boolean };
   /**
    * LV-8g spec §4.1: whether the room's ceiling is open to the sky, recomputed on EVERY read (a level added later changes it). Only a hint so the
    * editor can grey the skylight tool out early; the server stays the authority. Present only while `DESIGN_OPENINGS_ENABLED` is on or the
@@ -309,6 +321,7 @@ export class DesignsService {
     private readonly config: AppConfigService,
     private readonly modularCatalogs: ModularCatalogProvider,
     private readonly homes: HomesService,
+    @Optional() private readonly bakes?: DesignBakesService,
   ) {}
 
   async listMine(userId: string, roomId?: string): Promise<DesignView[]> {
@@ -359,6 +372,7 @@ export class DesignsService {
       wallThickness: this.config.get('WALL_THICKNESS_ENABLED'),
       wallTreatments: this.config.get('WALL_TREATMENTS_ENABLED'),
       savedCameras: this.config.get('SAVED_CAMERAS_ENABLED'),
+      lightProfiles: this.config.get('LIGHT_PROFILES_ENABLED'),
       lightLines: this.config.get('LIGHT_LINES_ENABLED'),
     };
   }
@@ -409,6 +423,7 @@ export class DesignsService {
           name,
           scene: scene as unknown as Prisma.InputJsonValue,
           itemCount: 0,
+          placementCount: 0,
         },
       });
     });
@@ -500,8 +515,12 @@ export class DesignsService {
     const scene = this.normalise(roomDoc, submitted, catalogue, storedScene);
     await this.assertProductRules(roomDoc, scene, storedScene);
     // FR-SUB-10 placement quota. CV2-16c2: up to the room's default-spot cap, listed default spots do not count; CV3 §9: a
-    // kitchen run is one placement, its modules and slotted appliances are free.
-    await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, roomDoc));
+    // kitchen run is one placement, its modules and slotted appliances are free. S6 §4.5: per room and in total, grandfathered
+    // (only growth above a limit is refused; `before` is counted from the stored scene, never read from the column).
+    const placementCount = countedPlacements(scene, roomDoc);
+    const placedBefore = countedPlacements(storedScene, effectiveRoom(snapRoom, storedScene));
+    // A home-design member not created yet (`new:<roomId>`, HomeDesignsService.apply) has no row to leave out of the total.
+    const placementHeadroom = await this.entitlements.assertPlacements(userId, placementDesignId(design.id), { before: placedBefore, after: placementCount });
     // C1: an item kept with its stored product and anchor stays saveable after a rule narrowed.
     const { validation, cost, dims } = await this.evaluate(design.roomId, scene, storedScene, undefined, catalogue, roomDoc, openingEnv);
     const roomUpdatedAt = room.updatedAt;
@@ -517,7 +536,7 @@ export class DesignsService {
     // family sibling under the same item id is a placement of the new product; CV2-05v-2c).
     // CV2-16c2: the automatically placed default spots are not a user's placement choice, so they log no PLACE event.
     const newlyPlaced = placeEventItems(storedScene.items, scene, roomDoc, dims);
-    return { design, scene, submitted, storedScene, catalogue, openingEnv, validation, cost, dims, newlyPlaced, roomUpdatedAt };
+    return { design, scene, submitted, storedScene, catalogue, openingEnv, validation, cost, dims, newlyPlaced, roomUpdatedAt, placementCount, placedBefore, placementHeadroom };
   }
 
   /**
@@ -540,12 +559,21 @@ export class DesignsService {
     const [locked] = await tx.$queryRaw<{ updated_at: Date; document: unknown }[]>`
       SELECT updated_at, document FROM rooms WHERE id = ${design.roomId} FOR SHARE`;
     let toWrite = scene;
+    let placementCount = prepared.placementCount;
     if (locked && locked.updated_at.getTime() !== roomUpdatedAt.getTime()) {
       // Merge with CV3: the scene is normalised again under the locked room (its run poses, CV3-03 §7) and validated
       // with the same options as `evaluate` (templates and the run geometry baseline under the locked room); that
       // scene is the one written, so no run pose of the older room is stored.
       const lockedRoom = effectiveRoom(RoomDocumentSchema.parse(locked.document), submitted);
       toWrite = this.normalise(lockedRoom, submitted, catalogue, storedScene);
+      placementCount = countedPlacements(toWrite, lockedRoom);
+      // S6 §4.5 review: the count under the locked room may differ from the checked one (a moved default-spot cap): re-checked with
+      // the same grandfather rule, against the headroom read in `prepareSave` (read now, in this transaction, if that save did not grow).
+      if (placementCount > prepared.placementCount && placementCount > prepared.placedBefore) {
+        const headroom = prepared.placementHeadroom ?? (await this.entitlements.placementHeadroom(userId, placementDesignId(design.id), tx));
+        const refusal = placementRefusal(headroom, prepared.placedBefore, placementCount);
+        if (refusal) throw refusal;
+      }
       const recheck = validateScene(lockedRoom, toWrite, dims, this.validationOptions(lockedRoom, storedScene, dims, catalogue.templates, {
         catalog: catalogue.modular,
         visible: catalogue.visible,
@@ -565,6 +593,7 @@ export class DesignsService {
         scene: toWrite as unknown as Prisma.InputJsonValue,
         version: { increment: 1 },
         itemCount: toWrite.items.length,
+        placementCount,
         ...(input.name ? { name: input.name } : {}),
       },
     });
@@ -769,11 +798,16 @@ export class DesignsService {
 
   async duplicate(userId: string, id: string): Promise<DesignView> {
     const design = await this.owned(userId, id);
+    // S6 §4.5: a copy adds its placements to the total (and, as a new design, is held to the per-room limit); counted afresh, not
+    // copied from the column, which may still hold the migration's backfill.
+    const scene = SceneDocumentSchema.parse(design.scene);
+    const placementCount = countedPlacements(scene, effectiveRoom(await this.roomDocument(design.roomId), scene));
     const copy = await this.prisma.$transaction(async (tx) => {
       const home = await this.homes.ensureHome(tx, userId, design.roomId);
       // Review 2 A3: the room (soft-deleted with its designs) went away while this transaction waited for the space lock.
       if (!home) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
       await this.entitlements.assertDesignCreate(userId, tx);
+      await this.entitlements.assertPlacements(userId, null, { before: 0, after: placementCount }, tx);
       return tx.design.create({
         data: {
           userId,
@@ -782,6 +816,7 @@ export class DesignsService {
           name: `${design.name} (kopya)`,
           scene: design.scene as Prisma.InputJsonValue,
           itemCount: design.itemCount,
+          placementCount,
         },
       });
     });
@@ -791,6 +826,7 @@ export class DesignsService {
   async remove(userId: string, id: string): Promise<void> {
     await this.owned(userId, id);
     await this.prisma.design.update({ where: { id }, data: { deletedAt: new Date() } });
+    await this.bakes?.purgeForDesignIds([id]);
   }
 
   /**
@@ -1325,6 +1361,26 @@ export class DesignsService {
         message: 'Saved cameras are not available yet.',
         details: { feature: 'saved-cameras-v1', flag: 'SAVED_CAMERAS_ENABLED' },
       });
+  }
+
+  /**
+   * S7-02 (Işık-2): a new or changed `FixtureLight.profileId` needs `LIGHT_PROFILES_ENABLED` (422 `FEATURE_DISABLED`).
+   * Unchanged stored profiles and removals are always accepted.
+   */
+  private assertLightProfiles(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('LIGHT_PROFILES_ENABLED')) return;
+    const was = new Map((stored.lighting.fixtures ?? []).map((f) => [f.itemId, f.profileId] as const));
+    if (
+      (scene.lighting.fixtures ?? []).some(
+        (f) => f.profileId !== undefined && was.get(f.itemId) !== f.profileId,
+      )
+    ) {
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Light profiles are not available yet.',
+        details: { feature: 'light-profiles-v1', flag: 'LIGHT_PROFILES_ENABLED' },
+      });
+    }
   }
 
   /**

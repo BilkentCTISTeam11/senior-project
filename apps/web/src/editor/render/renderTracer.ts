@@ -13,18 +13,37 @@
 import {
   type BufferGeometry,
   type Camera,
+  DataTexture,
+  FloatType,
   type Mesh,
-  type Object3D,
-  type PerspectiveCamera,
+  NearestFilter,
+  NoColorSpace,
   NoToneMapping,
+  type Object3D,
+  PerspectiveCamera,
+  RGBAFormat,
   type Scene,
   WebGPURenderer,
 } from 'three/webgpu';
+import { texture as tslTexture } from 'three/tsl';
+import * as bvhWebGpu from 'three-mesh-bvh/webgpu';
+const { rayStruct, wgslTagFn } = bvhWebGpu as unknown as {
+  rayStruct: unknown;
+  wgslTagFn: (strings: TemplateStringsArray, ...values: unknown[]) => unknown;
+};
 import { OIDNDenoiser, WebGPUPathTracer } from 'three-gpu-pathtracer/webgpu';
 import { initUNetFromURL } from 'oidn-webgpu';
 import weightsUrl from './weights/rt_hdr_alb_nrm.tza?url';
 import { limitRows, requestRenderDevice, type GpuDeviceLike } from './gpuCapability';
-import type { OpenTracerResult, SampleCounts, TracerApi, TracerFault } from './renderTracerTypes';
+import type {
+  BakeAtlasTextures,
+  BakeTracerApi,
+  OpenBakeTracerResult,
+  OpenTracerResult,
+  SampleCounts,
+  TracerApi,
+  TracerFault,
+} from './renderTracerTypes';
 
 /** Pixels the tracer processes per `renderSample` call (the spike's value: ~0.5 sample per pixel per call at 1280 x 720, no GPU watchdog trouble). */
 export const FRAME_BUDGET_PIXELS = 500_000;
@@ -252,8 +271,12 @@ export async function openTracer(options: { width: number; height: number }): Pr
       const target = pathTracer.target;
       if (!target) throw new Error('no tracer target to denoise');
       if (signal.aborted) throw abortError();
-      const instance = new OIDNDenoiser({ initUNetFromURL, auxWeightsUrl: weightsUrl, useAuxiliaryBuffers: true });
-      denoiser = instance;
+      if (!denoiser) {
+        denoiser = new OIDNDenoiser({ initUNetFromURL, auxWeightsUrl: weightsUrl, useAuxiliaryBuffers: true });
+      } else {
+        denoiser.reset();
+      }
+      const instance = denoiser;
       pathTracer.setDenoiser(instance);
       // `update()` does not await `denoise()`, so a weights or init failure would be an unhandled rejection: take the promise from the call.
       const original = instance.denoise.bind(instance);
@@ -329,6 +352,265 @@ export async function openTracer(options: { width: number; height: number }): Pr
       builtScene = null;
       canvas.remove();
       safely(() => device.destroy()); // the device is ours (handed to the renderer), so three does not own it
+    },
+  };
+  return { ok: true, tracer };
+}
+
+function makeNearestFloatTex(data: Float32Array, width: number, height: number): DataTexture {
+  const tex = new DataTexture(data, width, height, RGBAFormat, FloatType);
+  tex.colorSpace = NoColorSpace;
+  tex.minFilter = NearestFilter;
+  tex.magFilter = NearestFilter;
+  tex.generateMipmaps = false;
+  tex.flipY = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * S7-03 (Işık-3, B-1): Custom camera implementing `getCameraRayFn()` (same extension point as `ArrayCameraShim.js`)
+ * to trace primary rays directly from UV2 atlas texels (`posTex`, `normTex`) into the path tracer BVH.
+ */
+class BakeAtlasCamera extends PerspectiveCamera {
+  posTex: DataTexture;
+  normTex: DataTexture;
+
+  constructor(posTex: DataTexture, normTex: DataTexture) {
+    super(60, 1, 0.01, 100);
+    this.posTex = posTex;
+    this.normTex = normTex;
+  }
+
+  getCameraRayFn() {
+    const posNode = tslTexture(this.posTex);
+    const normNode = tslTexture(this.normTex);
+    const fn = wgslTagFn/* wgsl */ `
+      fn getCameraRay( uv: vec2f, resolution: vec2f, ray: ptr<function, ${rayStruct}> ) -> bool {
+        // LogicKernel writes indexUV.y bottom-up into outputTarget row (height - 1 - indexUV.y).
+        // Flip Y here so outputTarget row y matches atlasRasterizer's flipY=false row y (and OIDN guides).
+        let raw = vec2i( floor( clamp( uv, vec2f( 0.0 ), vec2f( 0.999999 ) ) * resolution ) );
+        let coord = vec2i( raw.x, i32( resolution.y ) - 1 - raw.y );
+        let pos = textureLoad( ${posNode}, coord, 0 );
+        if ( pos.w < 0.5 ) {
+          return false;
+        }
+        let nrm = textureLoad( ${normNode}, coord, 0 );
+        let n = normalize( nrm.xyz );
+        (*ray).origin = pos.xyz + n * 0.003;
+        (*ray).direction = -n;
+        return true;
+      }
+    `;
+    return {
+      fn,
+      update: () => {
+        posNode.value = this.posTex;
+        normNode.value = this.normTex;
+        return false;
+      },
+    };
+  }
+}
+
+/**
+ * S7-03 (Işık-3): Opens the WebGPU lightmap baker inside the single lazy `renderTracer.ts` chunk.
+ * Reuses one BVH across Day/Night passes and calls `OIDNDenoiser.denoise(target, oidnAlbedoTex, oidnNormalTex)` directly (B-1).
+ */
+export async function openBakeTracer(options: { width: number; height: number }): Promise<OpenBakeTracerResult> {
+  const requested = await requestRenderDevice();
+  if (!requested.ok) return { ok: false, reason: requested.reason, ...(requested.detail ? { detail: requested.detail } : {}) };
+  const { adapter, device, requested: requestedLimits } = requested.value;
+  let curWidth = options.width;
+  let curHeight = options.height;
+
+  const faultListeners: ((fault: TracerFault) => void)[] = [];
+  const faults: TracerFault[] = [];
+  const raise = (fault: TracerFault) => {
+    faults.push(fault);
+    for (const listener of faultListeners) listener(fault);
+  };
+  let disposed = false;
+  device.addEventListener('uncapturederror', (event) => raise({ kind: 'GPU_ERROR', message: event.error?.message ?? 'unknown GPU error' }));
+  void device.lost.then((info) => {
+    if (!disposed && info.reason !== 'destroyed') raise({ kind: 'DEVICE_LOST', message: `${info.reason ?? 'lost'}: ${info.message ?? ''}`.trim() });
+  });
+
+  const canvas = document.createElement('canvas');
+  let renderer: WebGPURenderer | null = null;
+  let pathTracer: WebGPUPathTracer;
+  let raw: RendererWithBackend;
+  const releaseDevice = () => {
+    disposed = true;
+    try { renderer?.dispose(); } catch { /* ignore */ }
+    try { device.destroy(); } catch { /* ignore */ }
+  };
+
+  try {
+    renderer = new WebGPURenderer({ canvas, device, antialias: false, alpha: false } as ConstructorParameters<typeof WebGPURenderer>[0]);
+    renderer.setPixelRatio(1);
+    renderer.setSize(curWidth, curHeight, false);
+    renderer.setClearColor(0x000000, 1);
+    renderer.toneMapping = NoToneMapping;
+    renderer.onError = ((info: unknown) => {
+      raise({ kind: 'GPU_ERROR', message: `renderer: ${typeof info === 'string' ? info : ((info as { message?: string } | null)?.message ?? 'error')}` });
+    }) as (errorMessage: string) => void;
+    raw = renderer as unknown as RendererWithBackend;
+    await renderer.init();
+    if (!raw.backend.isWebGPUBackend) {
+      releaseDevice();
+      return { ok: false, reason: 'BACKEND_FALLBACK', detail: 'WebGPURenderer fell back to WebGL2' };
+    }
+    pathTracer = new WebGPUPathTracer(renderer);
+  } catch (error) {
+    releaseDevice();
+    return { ok: false, reason: 'DEVICE_FAILED', detail: error instanceof Error ? error.message : String(error) };
+  }
+
+  const gpuRenderer = renderer;
+  pathTracer.dynamicLowRes = false;
+  pathTracer.renderDelay = 0;
+  pathTracer.fadeDuration = 0;
+  pathTracer.minSamples = 0;
+  pathTracer.clampIndirect = INDIRECT_CLAMP_NITS;
+  pathTracer.clampDirect = 0;
+  pathTracer.frameBudget = FRAME_BUDGET_PIXELS;
+
+  let geometries: BufferGeometry[] = [];
+  let denoiser: OIDNDenoiser | null = null;
+  let atlasCamera: BakeAtlasCamera | null = null;
+  let posTex: DataTexture | null = null;
+  let normTex: DataTexture | null = null;
+  let oidnAlbedoTex: DataTexture | null = null;
+  let oidnNormalTex: DataTexture | null = null;
+
+  const disposeAtlasTextures = () => {
+    posTex?.dispose();
+    normTex?.dispose();
+    oidnAlbedoTex?.dispose();
+    oidnNormalTex?.dispose();
+    posTex = null;
+    normTex = null;
+    oidnAlbedoTex = null;
+    oidnNormalTex = null;
+  };
+
+  const loadAtlasTextures = (atlas: BakeAtlasTextures) => {
+    disposeAtlasTextures();
+    curWidth = atlas.width;
+    curHeight = atlas.height;
+    gpuRenderer.setSize(curWidth, curHeight, false);
+    posTex = makeNearestFloatTex(atlas.posData, atlas.width, atlas.height);
+    normTex = makeNearestFloatTex(atlas.normData, atlas.width, atlas.height);
+    oidnAlbedoTex = makeNearestFloatTex(atlas.albedoData, atlas.width, atlas.height);
+    oidnNormalTex = makeNearestFloatTex(atlas.oidnNormalData, atlas.width, atlas.height);
+    if (!atlasCamera) {
+      atlasCamera = new BakeAtlasCamera(posTex, normTex);
+    } else {
+      atlasCamera.posTex = posTex;
+      atlasCamera.normTex = normTex;
+    }
+  };
+
+  const tracer: BakeTracerApi = {
+    limits: limitRows(adapter, requestedLimits, device),
+    build(scene: Scene, atlas: BakeAtlasTextures) {
+      loadAtlasTextures(atlas);
+      geometries = isolateGeometries(scene);
+      scene.updateMatrixWorld(true);
+      pathTracer.setScene(scene, atlasCamera as unknown as Camera);
+    },
+    setAtlas(atlas: BakeAtlasTextures) {
+      loadAtlasTextures(atlas);
+      pathTracer.setCamera(atlasCamera as unknown as Camera);
+      pathTracer.reset();
+    },
+    updateLights() {
+      pathTracer.updateLights();
+      pathTracer.updateEnvironment();
+      pathTracer.reset();
+    },
+    async sample() {
+      for (let i = 0; i < PASSES_PER_BATCH; i++) pathTracer.renderSample();
+      await device.queue.onSubmittedWorkDone();
+      await sleep(0);
+    },
+    async counts(): Promise<SampleCounts> {
+      const counts = await pathTracer.getSampleCountsAsync();
+      return { min: counts.min, avg: counts.avg };
+    },
+    async readHdr() {
+      const target = pathTracer.target;
+      if (!target) throw new Error('bake tracer has no output target yet');
+      return readTracerTarget(raw, device, target, curWidth, curHeight);
+    },
+    async denoise({ signal, timeoutMs }) {
+      const target = pathTracer.target;
+      if (!target || !oidnAlbedoTex || !oidnNormalTex) throw new Error('no bake target or UV2 guides to denoise');
+      if (signal.aborted) throw abortError();
+      if (!denoiser) {
+        denoiser = new OIDNDenoiser({ initUNetFromURL, auxWeightsUrl: weightsUrl, useAuxiliaryBuffers: true });
+      } else {
+        denoiser.reset();
+      }
+      const instance = denoiser;
+      pathTracer.setDenoiser(instance);
+      const onAbort = () => instance.reset();
+      signal.addEventListener('abort', onAbort, { once: true });
+      try {
+        // B-1: call denoise() directly with UV2 guides instead of update() (which would re-render the 3D scene).
+        await (instance.denoise as (t: unknown, a?: unknown, n?: unknown) => Promise<void>)(
+          target,
+          oidnAlbedoTex,
+          oidnNormalTex,
+        );
+        const t0 = performance.now();
+        while (!instance.complete) {
+          if (signal.aborted) throw abortError();
+          if (faults.length > 0) throw new Error(faults[0]!.message);
+          if (performance.now() - t0 > timeoutMs) throw new Error(`bake denoise timed out after ${Math.round(timeoutMs / 1000)} s`);
+          await sleep(POLL_MS);
+        }
+        await device.queue.onSubmittedWorkDone();
+        const texture = (instance.texture as { sourceTexture?: unknown } | null)?.sourceTexture;
+        if (!texture) throw new Error('bake denoiser produced no texture');
+        return await readTextureToFloats(raw.backend.device, texture, curWidth, curHeight);
+      } finally {
+        signal.removeEventListener('abort', onAbort);
+        pathTracer.setDenoiser(null);
+      }
+    },
+    onFault(listener) {
+      faultListeners.push(listener);
+      for (const fault of faults) listener(fault);
+    },
+    async dispose() {
+      if (disposed) return;
+      disposed = true;
+      const safely = (work: () => void) => {
+        try { work(); } catch { /* ignore */ }
+      };
+      safely(() => {
+        const unets = (denoiser as unknown as { _unets?: Record<string, Promise<{ dispose(): void }> | null> } | null)?._unets;
+        if (!unets) return;
+        for (const key of Object.keys(unets)) {
+          const pending = unets[key];
+          if (pending) unets[key] = pending.catch(() => ({ dispose() {} }));
+        }
+      });
+      safely(() => denoiser?.dispose());
+      safely(() => pathTracer.dispose());
+      safely(() => disposeAtlasTextures());
+      safely(() => gpuRenderer.dispose());
+      for (const geometry of geometries) {
+        safely(() => {
+          (geometry as BufferGeometry & { boundsTree?: unknown }).boundsTree = undefined;
+          geometry.dispose();
+        });
+      }
+      geometries = [];
+      canvas.remove();
+      safely(() => device.destroy());
     },
   };
   return { ok: true, tracer };

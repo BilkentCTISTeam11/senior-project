@@ -28,6 +28,9 @@ describe('classifyAiError', () => {
     expect(kind(err(429, 'AI_DAILY_LIMIT', { limit: 10 }))).toMatchObject({ kind: 'definitive', action: 'none' });
     expect(kind(err(429, 'AI_USER_BUDGET_EXCEEDED'))).toMatchObject({ kind: 'definitive' });
     expect(kind(err(403, 'FEATURE_NOT_IN_PLAN'))).toMatchObject({ action: 'upsell' });
+    expect(kind(err(403, 'CREDITS_EXHAUSTED', { needed: 2, total: 1 }))).toMatchObject({ kind: 'definitive', action: 'upsell', reason: 'ai_propose' });
+    expect(kind(err(403, 'MODE_NOT_IN_PLAN'))).toMatchObject({ kind: 'definitive', action: 'upsell' });
+    expect(kind(err(400, 'MODE_UNAVAILABLE'))).toMatchObject({ kind: 'definitive', action: 'edit' });
     expect(kind(err(403, 'QUOTA_EXCEEDED', { action: 'ai.propose' }))).toMatchObject({ action: 'upsell', reason: 'ai_propose' });
     expect(kind(err(403, 'QUOTA_EXCEEDED', { action: 'design.place' }))).toMatchObject({ action: 'plans', reason: 'design_place' });
     expect(kind(err(422, 'AI_REFUSAL'))).toMatchObject({ kind: 'definitive' });

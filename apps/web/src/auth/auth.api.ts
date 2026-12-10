@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { PlanCatalogue } from '@keyif/api-client';
 import { api, type TokenPair } from '../api/client';
 import { isEmbedded } from '../embed/host';
 import { purgeAllResume } from '../editor/ai/aiResume';
@@ -16,10 +17,24 @@ export interface UserEntitlements {
   rooms: QuotaLine;
   designs: QuotaLine;
   placementsPerDesign: QuotaLine;
+  /** S6: placements across all designs (the limit; `used` is counted from S6-3 on). */
+  placementsTotal?: QuotaLine;
   captureEnabled: boolean;
   aiEnabled: boolean;
-  aiAllowanceRemaining: number;
+  /** S6: the credit pool (plan bucket of this UTC month, promo, add-on). */
+  credits: CreditBalance;
+  /** S6: AI modes the user may choose explicitly. */
+  modes: string[];
   variantsEnabled: boolean;
+  bakeMaxResolution?: number;
+  bakeMaxPerDesign?: number;
+}
+
+export interface CreditBalance {
+  plan: { limit: number; used: number; remaining: number; periodStart: string; periodEnd: string };
+  promo: number;
+  addon: number;
+  total: number;
 }
 
 export interface Me {
@@ -36,24 +51,28 @@ export interface Me {
   consents: { type: string; grantedAt: string; withdrawnAt: string | null }[];
 }
 
+/** S6 §4.8: one public END_USER plan of `GET /plans` (a whitelisted field set; vendor plans are never public). */
 export interface PlanDefinition {
-  id: string;
-  audience: 'VENDOR' | 'END_USER';
   code: string;
   name: string;
   period: 'NONE' | 'MONTHLY' | 'ANNUAL';
+  /** Fixed TL price of the period. */
   price: number;
   currency: string;
-  listingQuota: number | null;
+  priceUsdCents: number | null;
+  monthlyCredits: number;
   roomQuota: number | null;
-  designQuota: number | null;
   placementQuota: number | null;
+  placementTotalQuota: number | null;
   captureEnabled: boolean;
-  aiEnabled: boolean;
-  aiAllowance: number;
-  variantsEnabled: boolean;
+  modes: string[];
+  bakeMaxResolution?: number;
+  bakeMaxPerDesign?: number;
   isDefault: boolean;
+  sortOrder: number;
 }
+
+export type PlanList = PlanCatalogue;
 
 export const meQueryKey = ['me'] as const;
 
@@ -67,10 +86,11 @@ export function useMe(enabled = true) {
   });
 }
 
-export function usePlans(audience: 'END_USER' | 'VENDOR') {
+/** The public END_USER plans (S6: vendor plans are never public; their screens read `GET /vendor/plan`). */
+export function usePlanCatalogue() {
   return useQuery({
-    queryKey: ['plans', audience],
-    queryFn: () => api<PlanDefinition[]>(`/plans?audience=${audience}`, { anonymous: true }),
+    queryKey: ['plans', 'END_USER'],
+    queryFn: () => api<PlanList>('/plans?audience=END_USER', { anonymous: true }),
     staleTime: 5 * 60_000,
   });
 }

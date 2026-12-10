@@ -18,7 +18,7 @@ const me = {
   createdAt: '2026-01-01T00:00:00.000Z', vendor: null,
   entitlements: {
     plan: { id: 'p', code: 'free', name: 'Ücretsiz', period: 'NONE' }, rooms: line, designs: line, placementsPerDesign: line,
-    captureEnabled: false, aiEnabled: false, aiAllowanceRemaining: 0, variantsEnabled: false,
+    captureEnabled: false, aiEnabled: false, credits: { plan: { limit: 0, used: 0, remaining: 0, periodStart: '2026-01-01T00:00:00.000Z', periodEnd: '2026-02-01T00:00:00.000Z' }, promo: 0, addon: 0, total: 0 }, modes: ['fast', 'auto'], variantsEnabled: false,
   },
   consents: [],
 };

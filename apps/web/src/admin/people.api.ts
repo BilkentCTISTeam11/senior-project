@@ -58,6 +58,7 @@ export interface CustomerRow {
 }
 
 export interface CustomerDetail extends CustomerRow {
+  plan: { code: string; name: string };
   activity: { threads: number; messages: number; reviews: number; rooms: number };
   history: { id: string; action: string; reasonCode: string | null; note: string | null; createdAt: string; actor: string | null }[];
 }

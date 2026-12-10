@@ -175,6 +175,8 @@ import {
   countedPlacements,
   defaultSpotStamps,
   lightSpecOf,
+  allowedLightProfileIds,
+  resolveLightProfileType,
   defaultSpotItemId,
   capturedLightId,
   isDefaultSpot,
@@ -980,6 +982,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
       beam?: number | null;
       /** CV2-20, SPOT only: the accessory optic; `null` or `'CLEAR'` clears it (a stored CLEAR is never written). */
       optic?: FixtureLight['optic'] | 'CLEAR' | null;
+      /** S7-02 (Işık-2): light profile id (validated against the product's allowed profiles); `null` clears back to product default / custom IES. */
+      profileId?: string | null;
     },
     options?: { transient?: boolean },
   ) => void;
@@ -7008,6 +7012,27 @@ const state: EditorState = {
       const state = get();
       const item = scene.items.find((candidate) => candidate.id === itemId);
       const product = item ? effectiveProduct(item, state.products[item.productId]) : undefined;
+      // S7-02 (Işık-2): profileId validated against the product's allowed profiles; writing clears stale beam/optic/angle.
+      if (patch.profileId === null) {
+        delete next.profileId;
+        delete next.beam;
+        delete next.optic;
+        delete next.angle;
+      } else if (patch.profileId !== undefined && product) {
+        const lightType = resolveLightProfileType({
+          fixtureType: product.fixtureType,
+          categorySlug: product.categorySlug,
+          recessShape: product.asset?.recessShape,
+          productId: product.id,
+          explicitLightType: product.lightSpec?.lightType,
+        });
+        if (allowedLightProfileIds(lightType).includes(patch.profileId)) {
+          next.profileId = patch.profileId;
+          delete next.beam;
+          delete next.optic;
+          delete next.angle;
+        }
+      }
       // CV2-04g: a recessed ceiling guest takes its depth from the product; the per-item value is ignored (and not stored).
       const productGuest = item && isCeilingRecessGuest(itemDims(item, dimsOf(state.products)));
       if (!productGuest && patch.recess !== undefined && item && product && Number.isFinite(patch.recess)) {
@@ -7023,14 +7048,16 @@ const state: EditorState = {
           current.angle === next.angle &&
           current.beam === next.beam &&
           current.optic === next.optic &&
-          current.recess === next.recess
+          current.recess === next.recess &&
+          current.profileId === next.profileId
         : next.on &&
           next.intensity === 1 &&
           next.colorTemp === undefined &&
           next.angle === undefined &&
           next.beam === undefined &&
           next.optic === undefined &&
-          next.recess === undefined;
+          next.recess === undefined &&
+          next.profileId === undefined;
       if (unchanged) return scene;
       const lighting = {
         ...scene.lighting,

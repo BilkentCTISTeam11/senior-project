@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 
 /** P3-2m: POST /homes/:id/spaces/outline, an ARKit corner-tap outline (garden, terrace) as an OUTDOOR space. */
 describe('area outline (P3-2m)', () => {
@@ -11,7 +11,7 @@ describe('area outline (P3-2m)', () => {
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
   async function user(): Promise<User> {
     const u = await registerUser(t);
-    await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    await assignPlan(t, u.accessToken, 'user_plus_monthly');
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
     users.push(row.id);
     return { ...u, id: row.id };
@@ -43,14 +43,14 @@ describe('area outline (P3-2m)', () => {
     }
   });
 
-  it('creates a garden and a terrace: OUTDOOR spaces, Room.source ARKIT (stored and on the home read), no room-quota unit', async () => {
+  it('creates a garden and a terrace: OUTDOOR spaces, Room.source ARKIT (stored and on the home read), each a room of the quota (S6 §4.5)', async () => {
     const u = await user();
     const h = await house(u);
     const before = await roomsUsed(u);
     const g = (await outline(u, h.homeId, h.levelId).expect(201)).body;
     expect(g).toMatchObject({ homeId: h.homeId, levelId: h.levelId, room: { source: 'ARKIT', name: 'Bahçe' } });
     const tr = (await outline(u, h.homeId, h.levelId, { name: 'Teras', roomType: 'TERRACE', floorPolygon: rect(0, 4, 3, 2) }).expect(201)).body;
-    expect(await roomsUsed(u)).toBe(before);
+    expect(await roomsUsed(u)).toBe(before + 2);
 
     const row = await t.prisma.room.findUniqueOrThrow({ where: { id: g.room.id } });
     expect(row.source).toBe('ARKIT');

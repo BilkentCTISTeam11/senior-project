@@ -2,7 +2,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { ROOM_MATCH_QUEUE } from '@keyif/jobs';
 import { type Queue } from 'bullmq';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 import { grantConsents } from './helpers/consents';
 
 vi.hoisted(() => {
@@ -24,7 +24,7 @@ const capture = {
 async function account(t: TestApp, opts: { flagged?: boolean } = {}) {
   const u = await registerUser(t);
   const row = await t.prisma.user.update({ where: { email: u.email }, data: opts.flagged === false ? {} : { features: ['ROOM_DETECTOR'] } });
-  await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+  await assignPlan(t, u.accessToken, 'user_plus_monthly');
   if (opts.flagged !== false) await grantConsents(t, u.accessToken);
   return { token: u.accessToken, id: row.id };
 }

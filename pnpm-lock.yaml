@@ -499,6 +499,9 @@ importers:
       '@fontsource-variable/bricolage-grotesque':
         specifier: 5.3.0
         version: 5.3.0
+      '@keyif/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
       '@keyif/legal':
         specifier: workspace:*
         version: link:../../packages/legal

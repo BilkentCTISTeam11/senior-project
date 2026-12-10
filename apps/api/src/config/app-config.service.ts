@@ -319,18 +319,4 @@ export class AppConfigService {
       maxTexturePx: this.get('ASSET_MAX_TEXTURE_PX'),
     };
   }
-
-  get freeTier(): {
-    userRooms: number;
-    userDesigns: number;
-    userPlacements: number;
-    vendorListings: number;
-  } {
-    return {
-      userRooms: this.get('PLAN_FREE_USER_ROOMS'),
-      userDesigns: this.get('PLAN_FREE_USER_DESIGNS'),
-      userPlacements: this.get('PLAN_FREE_USER_PLACEMENTS'),
-      vendorListings: this.get('PLAN_FREE_VENDOR_LISTINGS'),
-    };
-  }
 }

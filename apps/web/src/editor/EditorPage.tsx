@@ -23,6 +23,10 @@ import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
 import { usePrefetchCategoryTrees } from '../catalog/categories.api';
 import { useMatchProposal } from './match/useMatchProposal';
+import { BakeProgressHud } from './bake/BakeProgressHud';
+import { listDesignBakes } from './bake/bake.api';
+import { useBakeStore } from './bake/bake.store';
+import { useBakeInvalidation } from './bake/useBakeInvalidation';
 
 // FR-DSN-11. Owner decision 2026-11-11 (ClickUp z8tj1hf692): 10 s idle instead of 2 min, so an edit reaches the server
 // before the user leaves or wonders whether it was kept.
@@ -355,6 +359,26 @@ export function EditorPage() {
     save: async () => (await runSave(false, true)).message,
   });
 
+  // S7-04 (Işık-4): imperatively track scene signature for bake invalidation & undo-to-cached-bake.
+  useBakeInvalidation(loaded);
+
+  // S7-03 (Işık-3): hydrate cached lightmap bakes for the active design and clean up on unmount or design switch.
+  useEffect(() => {
+    if (!loaded || !designId) return;
+    let active = true;
+    void listDesignBakes(designId)
+      .then((res) => {
+        if (active) useBakeStore.getState().hydrate(res.bakes, res.limits);
+      })
+      .catch(() => {
+        // Non-blocking: editor stays usable even if bakes list fails to load
+      });
+    return () => {
+      active = false;
+      useBakeStore.getState().reset();
+    };
+  }, [loaded, designId]);
+
   if (design.isError || room.isError || loadError)
     return (
       <div className="p-6">
@@ -383,6 +407,7 @@ export function EditorPage() {
           image
         />
       )}
+      {!presenting && <BakeProgressHud />}
       {!presenting && <ToastViewport />}
     </>
   );

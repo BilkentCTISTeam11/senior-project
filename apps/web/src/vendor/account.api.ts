@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, apiUpload } from '../api/client';
-import { vendorMeKey } from './vendor.api';
 
 // ───────────────────────── plan & quota (V27) ─────────────────────────
 
@@ -13,6 +12,9 @@ export interface PlanCard {
   period: 'NONE' | 'MONTHLY' | 'ANNUAL';
   price: number;
   currency: string;
+  /** The USD price in cents for this row's period. */
+  priceUsdCents: number | null;
+  scanCreditsMonthly: number;
   listingQuota: number | null;
   modelQuota: number | null;
   aiAllowance: number;
@@ -34,6 +36,8 @@ export interface PlanOverview {
   vendorStatus: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
   period: { start: string; end: string };
   usage: { key: QuotaKey; used: number; limit: number | null }[];
+  /** S6-5: scan credits (null for an applicant); unused credits accumulate for up to 3 months. */
+  scanCredits: { balance: number; monthly: number; nextExpiry: { at: string; amount: number } | null } | null;
   plans: PlanCard[];
 }
 
@@ -42,17 +46,6 @@ export const planKey = ['vendor', 'plan'] as const;
 export const useVendorPlan = () =>
   useQuery({ queryKey: planKey, queryFn: () => api<PlanOverview>('/vendor/plan') });
 
-export function useSwitchPlan() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (planCode: string) =>
-      api('/vendor/me/plan', { method: 'POST', body: { planCode } }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: planKey });
-      void qc.invalidateQueries({ queryKey: vendorMeKey });
-    },
-  });
-}
 
 // ───────────────────────── team & notifications (V19) ─────────────────────────
 

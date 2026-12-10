@@ -472,6 +472,7 @@ now, since store enrollment takes days.
   | `admin.vendor.bind_owner` | `POST /admin/vendors/:id/bind-owner` | hands a store to a new owner mailbox |
   | `admin.settings` | `PUT /admin/settings` | platform settings |
   | `admin.plans.update` | `PATCH /admin/plans/:id` | plan limits (billing) |
+  | `admin.user.plan`, `admin.vendor.plan` | `POST /admin/users/:id/plan`, `POST /admin/vendors/:id/plan` | assigns a (paid) plan (billing, S6 §4.9); `settings` area, SUPER_ADMIN only, not on the phone |
   | `vendor.team.invite` | `POST /vendor/team/invites` | grants access to the store |
   | `vendor.team.remove` | `DELETE /vendor/team/members/:id` | removes a member (ends their sessions) |
   | `vendor.plan` | `POST /vendor/me/plan` | the store's plan (billing) |

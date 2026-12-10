@@ -13,7 +13,7 @@ describe('LV-8f-3: design-walls-v1 declaration (spec section 6)', () => {
     // M9-4 P1c: the matcher's origin key follows the LV list.
     // LV-8f-4: design-wall-openings-v1 is declared by default too (after the walls key).
     // CV3-09s-4: storage-shelf-v1, then CV3-10-2 wall-treatments-v1, declared last.
-    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual([...declaredSceneCapabilities(true, false, true), 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1', 'light-lines-v1']);
+    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual([...declaredSceneCapabilities(true, false, true), 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1', 'light-profiles-v1', 'light-lines-v1']);
     expect(missingSceneCapabilities(withWall())).toEqual([]);
   });
 

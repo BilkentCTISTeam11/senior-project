@@ -199,8 +199,8 @@ test('allowance 0 shows the upsell instead of the button', async ({ page }) => {
   await mockAi(page, designId, roomId);
   await page.route('**/api/v1/users/me', async (route) => {
     const response = await route.fetch();
-    const me = (await response.json()) as { entitlements: Record<string, unknown> };
-    me.entitlements.aiAllowanceRemaining = 0;
+    const me = (await response.json()) as { entitlements: { credits: { total: number } } };
+    me.entitlements.credits.total = 0;
     await route.fulfill({ response, json: me });
   });
   await page.goto(`/editor/${designId}`);

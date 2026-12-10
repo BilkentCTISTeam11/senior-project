@@ -37,6 +37,29 @@
         ],
         "type": "object"
       },
+      "AddonResponse": {
+        "properties": {
+          "blockCredits": {
+            "type": "number"
+          },
+          "blockPriceTry": {
+            "type": "number"
+          },
+          "blockPriceUsdCents": {
+            "type": "number"
+          },
+          "webUsageCapUsdCents": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "blockCredits",
+          "blockPriceUsdCents",
+          "blockPriceTry",
+          "webUsageCapUsdCents"
+        ],
+        "type": "object"
+      },
       "AdminFamilyMemberResponse": {
         "properties": {
           "axis": {
@@ -896,6 +919,23 @@
           "version",
           "glbUrl",
           "mobileGlbUrl"
+        ],
+        "type": "object"
+      },
+      "AssignPlanDto": {
+        "properties": {
+          "note": {
+            "description": "Why; kept on the audit record.",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "planCode": {
+            "example": "user_plus_monthly",
+            "type": "string"
+          }
+        },
+        "required": [
+          "planCode"
         ],
         "type": "object"
       },
@@ -7026,6 +7066,17 @@
             ],
             "type": "string"
           },
+          "lightSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductLightSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S7-02 (Işık-2): photometric profile settings of a lighting OBJECT product; null clears non-IES fields."
+          },
           "materials": {
             "example": [
               "kadife",
@@ -7854,6 +7905,30 @@
         },
         "type": "object"
       },
+      "CreditBalanceResponse": {
+        "properties": {
+          "addon": {
+            "type": "number"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/CreditPlanBucketResponse"
+          },
+          "promo": {
+            "type": "number"
+          },
+          "total": {
+            "description": "Credits the user can spend now (plan remaining + promo + add-on)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "plan",
+          "promo",
+          "addon",
+          "total"
+        ],
+        "type": "object"
+      },
       "CreditGroupResponse": {
         "properties": {
           "attribution": {
@@ -7977,6 +8052,39 @@
           "photo",
           "productSlug",
           "productName"
+        ],
+        "type": "object"
+      },
+      "CreditPlanBucketResponse": {
+        "properties": {
+          "limit": {
+            "description": "The plan's monthly credits",
+            "type": "number"
+          },
+          "periodEnd": {
+            "description": "Start of the next UTC month (exclusive end)",
+            "format": "date-time",
+            "type": "string"
+          },
+          "periodStart": {
+            "description": "Start of the current UTC month",
+            "format": "date-time",
+            "type": "string"
+          },
+          "remaining": {
+            "type": "number"
+          },
+          "used": {
+            "description": "Plan credits spent this UTC month (refunds deducted)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "limit",
+          "used",
+          "remaining",
+          "periodStart",
+          "periodEnd"
         ],
         "type": "object"
       },
@@ -8318,6 +8426,10 @@
             "description": "CV3-11: built-in light lines, stair lights and niche lighting extras (light-lines-v1) are enabled in this environment (LIGHT_LINES_ENABLED); niche lighting extras are also wall zone writes and need designWalls and wallTreatments; the server gates the other lines by this flag alone (the web adds the wall flags for wall-hosted ones).",
             "type": "boolean"
           },
+          "lightProfiles": {
+            "description": "S7-02 (Işık-2): per-fixture light profile selection (light-profiles-v1) is enabled in this environment (LIGHT_PROFILES_ENABLED).",
+            "type": "boolean"
+          },
           "materialColor": {
             "description": "LV-8 free colours (material-color-v1) are enabled in this environment (MATERIAL_COLOR_ENABLED).",
             "type": "boolean"
@@ -8358,6 +8470,7 @@
           "wallThickness",
           "wallTreatments",
           "savedCameras",
+          "lightProfiles",
           "lightLines"
         ],
         "type": "object"
@@ -11722,6 +11835,99 @@
         ],
         "type": "object"
       },
+      "LightProfileNameResponse": {
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "tr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tr",
+          "en"
+        ],
+        "type": "object"
+      },
+      "LightProfileResponse": {
+        "properties": {
+          "cct": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "iesUrl": {
+            "type": "string"
+          },
+          "licence": {
+            "type": "string"
+          },
+          "lumens": {
+            "type": "number"
+          },
+          "name": {
+            "$ref": "#/components/schemas/LightProfileNameResponse"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "symmetric": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "iesUrl",
+          "sha256",
+          "symmetric",
+          "lumens",
+          "cct",
+          "licence",
+          "sourceUrl"
+        ],
+        "type": "object"
+      },
+      "LightProfilesCatalogueResponse": {
+        "properties": {
+          "licence": {
+            "type": "string"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/LightProfileResponse"
+            },
+            "type": "array"
+          },
+          "types": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "licence",
+          "profiles",
+          "types"
+        ],
+        "type": "object"
+      },
       "ListingDraftDto": {
         "properties": {},
         "type": "object"
@@ -15043,7 +15249,7 @@
       "PlanLimitsDto": {
         "properties": {
           "aiAllowance": {
-            "description": "AI uses per period",
+            "description": "Vendor: listing-assistant uses per month",
             "type": "number"
           },
           "aiDailyAttempts": {
@@ -15069,11 +15275,6 @@
           },
           "chatEnabled": {
             "type": "boolean"
-          },
-          "chatMonthlyCredits": {
-            "maximum": 1000000,
-            "minimum": 0,
-            "type": "number"
           },
           "chatTiers": {
             "items": {
@@ -15106,7 +15307,34 @@
               "null"
             ]
           },
+          "modes": {
+            "description": "End user: AI modes the user may choose; must contain the default mode (auto)",
+            "items": {
+              "enum": [
+                "fast",
+                "auto",
+                "balanced",
+                "strong"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "monthlyCredits": {
+            "description": "End user: the monthly credit pool",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
           "placementQuota": {
+            "description": "End user: placements per room (design); null = unlimited",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "placementTotalQuota": {
+            "description": "End user: placements across all designs; null = unlimited",
             "type": [
               "object",
               "null"
@@ -15119,6 +15347,12 @@
               "null"
             ]
           },
+          "scanCreditsMonthly": {
+            "description": "Vendor: scan credits granted per month",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
           "visualSearchQuota": {
             "description": "Vendor: visual searches per month; null = unlimited",
             "type": [
@@ -15129,39 +15363,81 @@
         },
         "type": "object"
       },
-      "PlanResponse": {
+      "PlanListResponse": {
         "properties": {
-          "aiAllowance": {
-            "type": "number"
+          "addon": {
+            "$ref": "#/components/schemas/AddonResponse"
           },
-          "aiEnabled": {
-            "type": "boolean"
+          "creditCosts": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            "description": "Credits per job (room_design, product_suggestion, chat_message, realistic_image) and mode (fast, auto, balanced, strong)",
+            "type": "object"
           },
-          "audience": {
+          "defaultMode": {
             "enum": [
-              "VENDOR",
-              "END_USER"
+              "fast",
+              "auto",
+              "balanced",
+              "strong"
             ],
             "type": "string"
           },
+          "jobModes": {
+            "additionalProperties": {
+              "items": {
+                "enum": [
+                  "fast",
+                  "auto",
+                  "balanced",
+                  "strong"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Modes each job can run with today",
+            "type": "object"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/PlanResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "plans",
+          "creditCosts",
+          "jobModes",
+          "defaultMode",
+          "addon"
+        ],
+        "type": "object"
+      },
+      "PlanResponse": {
+        "properties": {
           "captureEnabled": {
             "type": "boolean"
           },
-          "chatDailyMessages": {
-            "minimum": 0,
-            "type": "number"
+          "code": {
+            "type": "string"
           },
-          "chatEnabled": {
+          "currency": {
+            "type": "string"
+          },
+          "isDefault": {
             "type": "boolean"
           },
-          "chatMonthlyCredits": {
-            "minimum": 0,
-            "type": "number"
-          },
-          "chatTiers": {
+          "modes": {
             "items": {
               "enum": [
                 "fast",
+                "auto",
                 "balanced",
                 "strong"
               ],
@@ -15169,33 +15445,9 @@
             },
             "type": "array"
           },
-          "code": {
-            "type": "string"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "currency": {
-            "type": "string"
-          },
-          "designQuota": {
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "isDefault": {
-            "type": "boolean"
-          },
-          "listingQuota": {
-            "type": [
-              "number",
-              "null"
-            ]
+          "monthlyCredits": {
+            "description": "Credits granted every month",
+            "type": "number"
           },
           "name": {
             "type": "string"
@@ -15209,15 +15461,32 @@
             "type": "string"
           },
           "placementQuota": {
+            "description": "Placements per room; null = unlimited",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "placementTotalQuota": {
+            "description": "Placements across all rooms; null = unlimited",
             "type": [
               "number",
               "null"
             ]
           },
           "price": {
+            "description": "Fixed TL price of the period, VAT included",
             "type": "number"
           },
+          "priceUsdCents": {
+            "description": "USD price of the period in cents; null for the free plan",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "roomQuota": {
+            "description": "Rooms; null = unlimited",
             "type": [
               "number",
               "null"
@@ -15225,34 +15494,23 @@
           },
           "sortOrder": {
             "type": "number"
-          },
-          "variantsEnabled": {
-            "type": "boolean"
           }
         },
         "required": [
-          "id",
-          "audience",
           "code",
           "name",
           "period",
           "price",
           "currency",
-          "listingQuota",
+          "priceUsdCents",
+          "monthlyCredits",
           "roomQuota",
-          "designQuota",
           "placementQuota",
+          "placementTotalQuota",
           "captureEnabled",
-          "aiEnabled",
-          "aiAllowance",
-          "chatEnabled",
-          "chatTiers",
-          "chatMonthlyCredits",
-          "chatDailyMessages",
-          "variantsEnabled",
+          "modes",
           "isDefault",
-          "sortOrder",
-          "createdAt"
+          "sortOrder"
         ],
         "type": "object"
       },
@@ -15424,6 +15682,17 @@
             ],
             "type": "string"
           },
+          "lightSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductLightSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S7-02 (Işık-2): light profile and optional manufacturer IES; non-null only when fixtureType != NONE and a spec is set."
+          },
           "modular": {
             "anyOf": [
               {
@@ -15540,6 +15809,7 @@
           "surface",
           "opening",
           "curtain",
+          "lightSpec",
           "paramSpec",
           "id",
           "slug",
@@ -15916,6 +16186,37 @@
         ],
         "type": "object"
       },
+      "ProductCustomIesResponse": {
+        "properties": {
+          "filename": {
+            "type": "string"
+          },
+          "licenceTerms": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sourceUrl": {
+            "type": "string"
+          },
+          "uploadedAt": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "filename",
+          "sha256",
+          "sourceUrl",
+          "licenceTerms",
+          "uploadedAt"
+        ],
+        "type": "object"
+      },
       "ProductDecisionDto": {
         "properties": {
           "note": {
@@ -16269,6 +16570,17 @@
             ],
             "type": "string"
           },
+          "lightSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductLightSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S7-02 (Işık-2): light profile and optional manufacturer IES; non-null only when fixtureType != NONE and a spec is set."
+          },
           "materials": {
             "items": {
               "type": "string"
@@ -16387,6 +16699,7 @@
           "surface",
           "opening",
           "curtain",
+          "lightSpec",
           "paramSpec",
           "id",
           "slug",
@@ -16613,6 +16926,85 @@
           "url",
           "width",
           "height"
+        ],
+        "type": "object"
+      },
+      "ProductLightSpecDto": {
+        "properties": {
+          "cct": {
+            "maximum": 6500,
+            "minimum": 2000,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "lightType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lumens": {
+            "maximum": 100000,
+            "minimum": 10,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "profileId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ProductLightSpecResponse": {
+        "properties": {
+          "cct": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "customIes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductCustomIesResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lightType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lumens": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "profileId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "lightType",
+          "profileId",
+          "lumens",
+          "cct",
+          "customIes"
         ],
         "type": "object"
       },
@@ -17152,6 +17544,41 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "RefundQuoteResponse": {
+        "properties": {
+          "currency": {
+            "enum": [
+              "USD"
+            ],
+            "type": "string"
+          },
+          "moneyMoves": {
+            "enum": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "perCreditE4": {
+            "description": "Price per credit in 1/10,000 USD",
+            "type": "number"
+          },
+          "refundMinor": {
+            "description": "US cents",
+            "type": "number"
+          },
+          "unusedPlanCredits": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "currency",
+          "perCreditE4",
+          "unusedPlanCredits",
+          "refundMinor",
+          "moneyMoves"
+        ],
         "type": "object"
       },
       "RegisterUserDto": {
@@ -19254,12 +19681,96 @@
       "SwitchPlanDto": {
         "properties": {
           "planCode": {
-            "example": "user_premium_monthly",
+            "example": "user_plus_monthly",
             "type": "string"
           }
         },
         "required": [
           "planCode"
+        ],
+        "type": "object"
+      },
+      "SwitchPlanResponse": {
+        "properties": {
+          "aiEnabled": {
+            "type": "boolean"
+          },
+          "bakeMaxPerDesign": {
+            "description": "S7-03: max stored bakes per design",
+            "type": "number"
+          },
+          "bakeMaxResolution": {
+            "description": "S7-03: max baked lightmap atlas resolution (px)",
+            "type": "number"
+          },
+          "captureEnabled": {
+            "type": "boolean"
+          },
+          "credits": {
+            "$ref": "#/components/schemas/CreditBalanceResponse"
+          },
+          "designs": {
+            "$ref": "#/components/schemas/QuotaLineResponse"
+          },
+          "modes": {
+            "description": "AI modes the user may choose explicitly",
+            "items": {
+              "enum": [
+                "fast",
+                "auto",
+                "balanced",
+                "strong"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "placementsPerDesign": {
+            "$ref": "#/components/schemas/QuotaLineResponse"
+          },
+          "placementsTotal": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QuotaLineResponse"
+              }
+            ],
+            "description": "Placements across all designs (limit only for now; used is 0 until counted)"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/EntitlementPlanResponse"
+          },
+          "refundQuote": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefundQuoteResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Refund quote for the plan left (display only); null for a free plan"
+          },
+          "rooms": {
+            "$ref": "#/components/schemas/QuotaLineResponse"
+          },
+          "variantsEnabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plan",
+          "rooms",
+          "designs",
+          "placementsPerDesign",
+          "placementsTotal",
+          "captureEnabled",
+          "aiEnabled",
+          "credits",
+          "modes",
+          "variantsEnabled",
+          "bakeMaxResolution",
+          "bakeMaxPerDesign",
+          "refundQuote"
         ],
         "type": "object"
       },
@@ -20954,6 +21465,17 @@
             ],
             "type": "string"
           },
+          "lightSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductLightSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S7-02 (Işık-2): photometric profile settings of a lighting OBJECT product; null clears non-IES fields."
+          },
           "materials": {
             "example": [
               "kadife",
@@ -22083,28 +22605,49 @@
       },
       "UserEntitlementsResponse": {
         "properties": {
-          "aiAllowanceRemaining": {
-            "type": "number"
-          },
-          "aiDailyAttempts": {
-            "description": "AI proposals the user may start per UTC day",
-            "type": "number"
-          },
           "aiEnabled": {
             "type": "boolean"
           },
-          "aiMonthlyCostCapCents": {
-            "description": "Ceiling on the user's UTC-month AI spend, US cents",
+          "bakeMaxPerDesign": {
+            "description": "S7-03: max stored bakes per design",
+            "type": "number"
+          },
+          "bakeMaxResolution": {
+            "description": "S7-03: max baked lightmap atlas resolution (px)",
             "type": "number"
           },
           "captureEnabled": {
             "type": "boolean"
           },
+          "credits": {
+            "$ref": "#/components/schemas/CreditBalanceResponse"
+          },
           "designs": {
             "$ref": "#/components/schemas/QuotaLineResponse"
           },
+          "modes": {
+            "description": "AI modes the user may choose explicitly",
+            "items": {
+              "enum": [
+                "fast",
+                "auto",
+                "balanced",
+                "strong"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
           "placementsPerDesign": {
             "$ref": "#/components/schemas/QuotaLineResponse"
+          },
+          "placementsTotal": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QuotaLineResponse"
+              }
+            ],
+            "description": "Placements across all designs (limit only for now; used is 0 until counted)"
           },
           "plan": {
             "$ref": "#/components/schemas/EntitlementPlanResponse"
@@ -22121,12 +22664,14 @@
           "rooms",
           "designs",
           "placementsPerDesign",
+          "placementsTotal",
           "captureEnabled",
           "aiEnabled",
-          "aiAllowanceRemaining",
-          "aiDailyAttempts",
-          "aiMonthlyCostCapCents",
-          "variantsEnabled"
+          "credits",
+          "modes",
+          "variantsEnabled",
+          "bakeMaxResolution",
+          "bakeMaxPerDesign"
         ],
         "type": "object"
       },
@@ -22322,12 +22867,23 @@
           "planHidden": {
             "description": "S4-01: the panel shows no plan name or price (the panel demo store)",
             "type": "boolean"
+          },
+          "scanCredits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VendorScanCreditsSummaryResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "plan",
           "planHidden",
-          "activeListings"
+          "activeListings",
+          "scanCredits"
         ],
         "type": "object"
       },
@@ -22513,6 +23069,21 @@
           "productCount",
           "locations",
           "products"
+        ],
+        "type": "object"
+      },
+      "VendorScanCreditsSummaryResponse": {
+        "properties": {
+          "balance": {
+            "type": "number"
+          },
+          "monthly": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "balance",
+          "monthly"
         ],
         "type": "object"
       },
@@ -26835,6 +27406,110 @@
         ]
       }
     },
+    "/api/v1/admin/products/{id}/light-ies": {
+      "delete": {
+        "operationId": "AdminProductsController_deleteLightIes_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProductLightSpecResponse"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-02 (Işık-2): Remove the custom manufacturer IES file from a lighting product (audited, admin only).",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminProductsController_uploadLightIes_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "licenceTerms": {
+                    "type": "string"
+                  },
+                  "sourceUrl": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file",
+                  "sourceUrl",
+                  "licenceTerms"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductLightSpecResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-02 (Işık-2): Upload a manufacturer IES file on a lighting product (audited, admin only).",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/products/{id}/request-changes": {
       "post": {
         "operationId": "AdminProductsController_requestChanges_v1",
@@ -28086,6 +28761,52 @@
         ]
       }
     },
+    "/api/v1/admin/users/{id}/plan": {
+      "post": {
+        "operationId": "AdminUsersController_assignPlan_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignPlanDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Assign a customer's plan (any END_USER plan, SUPER_ADMIN); audited with the previous plan and the refund quote",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/users/{id}/suspend": {
       "post": {
         "operationId": "AdminUsersController_suspend_v1",
@@ -28914,6 +29635,52 @@
           }
         ],
         "summary": "A25: activity, quotas, response time, violations and account health",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/plan": {
+      "post": {
+        "operationId": "AdminVendorsController_assignPlan_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignPlanDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Assign a store's plan (any VENDOR plan, SUPER_ADMIN); audited with the previous plan",
         "tags": [
           "admin"
         ]
@@ -32410,6 +33177,99 @@
         ]
       }
     },
+    "/api/v1/designs/{id}/bakes": {
+      "get": {
+        "operationId": "DesignBakesController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-03 (Işık-3): List stored client-baked lightmaps for a design and plan limits",
+        "tags": [
+          "designs"
+        ]
+      },
+      "post": {
+        "operationId": "DesignBakesController_upload_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-03 (Işık-3): Upload client-baked day/night WebP lightmaps (zero credits, plan-bounded)",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/bakes/{bakeId}": {
+      "delete": {
+        "operationId": "DesignBakesController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "bakeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-03 (Işık-3): Delete a stored lightmap bake and its S3/R2 assets",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
     "/api/v1/designs/{id}/check": {
       "post": {
         "operationId": "DesignsController_check_v1",
@@ -35191,6 +36051,28 @@
         ]
       }
     },
+    "/api/v1/light-profiles": {
+      "get": {
+        "operationId": "LightProfilesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LightProfilesCatalogueResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "S7-02 (Işık-2): Built-in IES light profiles and allowed profiles per LightProfileType",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/api/v1/map/locations": {
       "get": {
         "operationId": "VendorsPublicController_locations_v1",
@@ -35449,10 +36331,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PlanResponse"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/PlanListResponse"
                 }
               }
             },
@@ -35469,7 +36348,7 @@
             "description": ""
           }
         },
-        "summary": "List plan definitions for an audience",
+        "summary": "Public end-user plans and the credit price list (audience=VENDOR answers an empty list)",
         "tags": [
           "plans"
         ]
@@ -37346,7 +38225,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserEntitlementsResponse"
+                  "$ref": "#/components/schemas/SwitchPlanResponse"
                 }
               }
             },
@@ -37368,7 +38247,7 @@
             "bearer": []
           }
         ],
-        "summary": "Switch end-user plan — changes entitlements directly, no payment (FR-SUB-13, CON-02)",
+        "summary": "Switch to the default free plan (paid plans are admin-assigned while payments are off); returns the refund quote",
         "tags": [
           "users"
         ]
@@ -38720,7 +39599,7 @@
             "bearer": []
           }
         ],
-        "summary": "Switch vendor plan — entitlements change directly, no payment (FR-SUB-02, CON-02); 403 PLAN_CHANGE_NOT_ALLOWED for the panel demo store",
+        "summary": "Switch vendor plan; paid plans answer PLAN_ADMIN_ONLY while payments are off; the panel demo store answers PLAN_CHANGE_NOT_ALLOWED",
         "tags": [
           "vendor"
         ]
@@ -39239,6 +40118,110 @@
           }
         ],
         "summary": "Remove a photograph",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{id}/light-ies": {
+      "delete": {
+        "operationId": "VendorLightIesController_deleteIes_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProductLightSpecResponse"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-02 (Işık-2): Remove the custom manufacturer IES file from a lighting product",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorLightIesController_uploadIes_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "licenceTerms": {
+                    "type": "string"
+                  },
+                  "sourceUrl": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file",
+                  "sourceUrl",
+                  "licenceTerms"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductLightSpecResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S7-02 (Işık-2): Upload a manufacturer IES photometric file with source URL and licence terms",
         "tags": [
           "vendor"
         ]

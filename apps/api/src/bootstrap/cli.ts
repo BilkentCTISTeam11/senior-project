@@ -6,7 +6,7 @@ import { resetMfa } from '../auth/mfa/mfa-reset';
 
 /**
  * `node dist/bootstrap/cli.js [--expect-database NAME] [--create-admin] [--sync-plans] [--no-rooms]` (the API image) or `pnpm --filter @keyif/api seed:bootstrap`.
- * Reads DATABASE_URL, NODE_ENV, PLAN_FREE_* (and ADMIN_EMAIL / ADMIN_PASSWORD, only with --create-admin) from the process
+ * Reads DATABASE_URL, NODE_ENV (and ADMIN_EMAIL / ADMIN_PASSWORD, only with --create-admin) from the process
  * environment only (no .env file is loaded here). Prints the target database name (never the credentials) and what it did.
  *
  * `node dist/bootstrap/cli.js --reset-mfa EMAIL [--expect-database NAME]` (M2): removes that admin's sign-in code and recovery

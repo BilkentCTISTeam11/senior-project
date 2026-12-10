@@ -31,15 +31,15 @@ export function notificationsFor(me: Me | undefined, unread = 0) {
   return items;
 }
 
-export function planFeatureLines(plan: Plan, t: (key: string, values?: Record<string, unknown>) => string) {
-  const quota = (value: number | null) => value === null ? t('plans.unlimited') : String(value);
-  const counted = (key: string, value: number | null) => t(key, { count: value ?? 0, n: quota(value) });
+export function planFeatureLines(plan: Plan, t: (key: string, values?: Record<string, unknown>) => string, locale?: string) {
+  const quota = (value: number | null) => value === null ? t('plans.unlimited') : value.toLocaleString(locale);
   return [
-    { ok: true, text: `${counted('plans.f.rooms', plan.roomQuota)} · ${counted('plans.f.designs', plan.designQuota)}` },
-    { ok: true, text: t('plans.f.configurator') },
+    { ok: true, text: t('plans.f.credits', { n: quota(plan.monthlyCredits) }) },
+    { ok: true, text: t('plans.f.rooms', { n: quota(plan.roomQuota) }) },
+    { ok: true, text: t('plans.f.placements', { n: quota(plan.placementQuota) }) },
+    { ok: true, text: t('plans.f.totalPlacements', { n: quota(plan.placementTotalQuota) }) },
+    { ok: true, text: t('plans.f.modes', { modes: plan.modes.map((mode) => t(`plans.mode.${mode}`)).join(', ') }) },
     { ok: plan.captureEnabled, text: t('plans.f.capture') },
-    { ok: plan.aiEnabled, text: t('plans.f.ai') },
-    { ok: true, text: counted('plans.f.placements', plan.placementQuota) },
   ];
 }
 

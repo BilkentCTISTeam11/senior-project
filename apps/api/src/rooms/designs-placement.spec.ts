@@ -96,7 +96,7 @@ const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false,
   };
   return new DesignsService(
     prisma as unknown as PrismaService,
-    { assertUser: vi.fn() } as unknown as EntitlementsService,
+    { assertUser: vi.fn(), assertPlacements: vi.fn() } as unknown as EntitlementsService,
     { get: () => false } as unknown as AppConfigService, // recess gate off
     new EmptyModularCatalogProvider(),
     {} as HomesService,

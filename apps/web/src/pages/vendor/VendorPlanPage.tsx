@@ -1,8 +1,7 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { planName } from '../../lib/localNames';
-import { Link, Navigate } from 'react-router';
-import { isApiError } from '../../api/client';
+import { Link, Navigate, useNavigate } from 'react-router';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
@@ -11,27 +10,60 @@ import {
   type PlanCard,
   type PlanOverview,
   type QuotaKey,
-  useSwitchPlan,
   useVendorPlan,
 } from '../../vendor/account.api';
 import { Panel } from '../../vendor/components/ReviewParts';
-import { toErrorText } from '../../lib/errorText';
+import { leave } from '../../surface/crossSurface';
+import { surfaceUrl } from '../../surface/surface';
 
 const QUOTA_ORDER: QuotaKey[] = ['products', 'ai', 'models', 'visualSearch'];
 const WARN_AT = 0.8;
 
 const fmt = (value: number, locale: string) => value.toLocaleString(locale);
 
+const money = (amount: number, currency: string, locale: string) =>
+  amount.toLocaleString(locale, {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+
+/** S6-5: one card per vendor tier; its monthly and annual rows (`vendor_pro_monthly`, `vendor_pro_annual`) share the card. */
+interface TierCard {
+  key: string;
+  monthly?: PlanCard;
+  annual?: PlanCard;
+  /** A row without a monthly/annual code (the imported / platform plan) gets a card of its own. */
+  other?: PlanCard;
+  rows: PlanCard[];
+}
+
+function tierCards(plans: PlanCard[]): TierCard[] {
+  const tiers = new Map<string, TierCard>();
+  for (const p of plans) {
+    const match = /^(.*)_(monthly|annual)$/.exec(p.code);
+    const key = match ? match[1]! : p.code;
+    const tier = tiers.get(key) ?? { key, rows: [] };
+    if (match?.[2] === 'monthly') tier.monthly = p;
+    else if (match?.[2] === 'annual') tier.annual = p;
+    else tier.other = p;
+    tier.rows.push(p);
+    tiers.set(key, tier);
+  }
+  return [...tiers.values()];
+}
+
 /**
- * V27 Plan ve Kota [FR-SUB-01, FR-SUB-02, FR-SUB-03]: compare the plans (no payment, the plan changes straight
- * away) and follow how much of this month's quota is used. Only the account owner changes the plan.
+ * V27 Plan ve Kota [FR-SUB-01, FR-SUB-02, FR-SUB-03] + S6-5 (§4.7): the vendor plans with their USD prices (shown only here,
+ * never on the public plan list), the current plan, this month's usage and the scan-credit balance. No self-switch: paid
+ * vendor plans are assigned by the Renoda team while payments are off.
  */
 export function VendorPlanPage() {
   const { t, i18n } = useTranslation();
-  const { isOwner, canWrite, vendor } = useVendorAccess();
+  const { vendor } = useVendorAccess();
   const plan = useVendorPlan();
-  const change = useSwitchPlan();
-  const cards = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
   const [now] = useState(() => Date.now());
   const data = plan.data;
   const locale = i18n.language;
@@ -50,11 +82,6 @@ export function VendorPlanPage() {
     ? Math.max(0, Math.ceil((new Date(data.period.end).getTime() - now) / 86_400_000))
     : 0;
 
-  const errorText = (error: unknown) =>
-    isApiError(error)
-      ? toErrorText(t, error, 'vendorPlan')
-      : t('common.error');
-
   // S4-01: the panel demo store has no plan page (no plan name, no price); its links are hidden, a typed URL goes home.
   if (vendor.entitlements.planHidden || data?.planHidden) return <Navigate to="/vendor" replace />;
 
@@ -69,16 +96,6 @@ export function VendorPlanPage() {
             {t(data?.application ? 'vendorPlan.application.subtitle' : 'vendorPlan.subtitle')}
           </p>
         </div>
-        {!data?.application && (
-        <Button
-          size="sm"
-          disabled={!isOwner || !canWrite}
-          title={!isOwner ? t('vendorPlan.ownerOnly') : undefined}
-          onClick={() => cards.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-        >
-          {t('vendorPlan.change')}
-        </Button>
-        )}
       </div>
 
       {plan.isError && (
@@ -90,30 +107,34 @@ export function VendorPlanPage() {
         </div>
       )}
       {plan.isPending && <p className="text-sm text-ink-500">{t('common.loading')}</p>}
-      {change.isError && <Alert tone="danger">{errorText(change.error)}</Alert>}
-      {!isOwner && data && !data.application && <Alert tone="info">{t('vendorPlan.ownerOnly')}</Alert>}
+      {data && !data.application && (
+        <Alert tone="info">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>{t('vendorPlan.contact')}</span>
+            {/* The same support page the vendor home's "Destek al" opens (consumer surface /support). */}
+            <Button
+              size="sm"
+              variant="secondary"
+              data-testid="plan-contact"
+              onClick={() => leave(surfaceUrl('consumer', '/support'), navigate)}
+            >
+              {t('vendorPlan.contactAction')}
+            </Button>
+          </div>
+        </Alert>
+      )}
 
       {data?.application && <ApplicationState status={data.vendorStatus} />}
 
       {data && !data.application && (
         <>
-          <div
-            ref={cards}
-            className="grid scroll-mt-6 gap-4 md:grid-cols-3"
-            data-testid="plan-cards"
-          >
-            {data.plans.map((p) => (
-              <PlanTile
-                key={p.id}
-                plan={p}
-                current={p.id === data.currentPlanId}
-                locale={locale}
-                disabled={!isOwner || !canWrite}
-                loading={change.isPending && change.variables === p.code}
-                onSelect={() => change.mutate(p.code)}
-              />
+          <div className="grid gap-4 md:grid-cols-3" data-testid="plan-cards">
+            {tierCards(data.plans).map((tier) => (
+              <PlanTile key={tier.key} tier={tier} currentPlanId={data.currentPlanId} locale={locale} />
             ))}
           </div>
+
+          {data.scanCredits && <ScanCredits scan={data.scanCredits} locale={locale} />}
 
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_480px]">
             <Panel
@@ -200,15 +221,6 @@ export function VendorPlanPage() {
                 <p className="font-semibold text-ink-950">{t('vendorPlan.period')}</p>
                 <p>{t('vendorPlan.periodBody', { count: daysLeft, date: day(data.period.end) })}</p>
               </div>
-              <Button
-                className="mt-5"
-                size="sm"
-                onClick={() =>
-                  cards.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                }
-              >
-                {t('vendorPlan.explore')}
-              </Button>
             </section>
           </div>
 
@@ -250,35 +262,61 @@ function ApplicationState({ status }: { status: PlanOverview['vendorStatus'] }) 
   );
 }
 
-function PlanTile({
-  plan,
-  current,
-  locale,
-  disabled,
-  loading,
-  onSelect,
-}: {
-  plan: PlanCard;
-  current: boolean;
-  locale: string;
-  disabled: boolean;
-  loading: boolean;
-  onSelect: () => void;
-}) {
+function ScanCredits({ scan, locale }: { scan: NonNullable<PlanOverview['scanCredits']>; locale: string }) {
   const { t } = useTranslation();
-  const num = (value: number | null) =>
-    value === null ? t('vendorPlan.unlimited') : value.toLocaleString(locale);
-  const price =
-    plan.price === 0
-      ? t('vendorPlan.free')
-      : `${plan.price.toLocaleString(locale)} ₺ / ${t(`vendorPlan.period_${plan.period}`)}`;
+  // `at` is the exclusive expiry instant (the first day of a month): the last usable day is the day before it.
+  const lastUsableDay = (iso: string) =>
+    new Date(new Date(iso).getTime() - 1).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return (
+    <section
+      className="rounded-xl border border-ink-200 bg-white p-[18px]"
+      data-testid="scan-credits"
+      aria-labelledby="scan-credits-title"
+    >
+      <h2 id="scan-credits-title" className="text-xl font-semibold text-ink-950">
+        {t('vendorPlan.scan.title')}
+      </h2>
+      <p className="mt-2 text-[32px] font-bold leading-10 text-ink-950" data-testid="scan-balance">
+        {t('vendorPlan.scan.balance', { count: scan.balance, value: fmt(scan.balance, locale) })}
+      </p>
+      <ul className="mt-3 space-y-1 text-sm text-ink-700">
+        {scan.monthly > 0 && <li>{t('vendorPlan.scan.monthly', { value: fmt(scan.monthly, locale) })}</li>}
+        <li>{t('vendorPlan.scan.carry')}</li>
+        <li>{t('vendorPlan.scan.cost')}</li>
+        {scan.nextExpiry && (
+          <li data-testid="scan-next-expiry">
+            {t('vendorPlan.scan.nextExpiry', {
+              value: fmt(scan.nextExpiry.amount, locale),
+              date: lastUsableDay(scan.nextExpiry.at),
+            })}
+          </li>
+        )}
+      </ul>
+    </section>
+  );
+}
+
+function PlanTile({ tier, currentPlanId, locale }: { tier: TierCard; currentPlanId: string; locale: string }) {
+  const { t } = useTranslation();
+  const current = tier.rows.find((p) => p.id === currentPlanId);
+  const head = tier.monthly ?? tier.annual ?? tier.other ?? tier.rows[0]!;
+  const name = t(`vendorPlan.tierNames.${tier.key}`, { defaultValue: '' }) || planName(t, head);
+  const prices = [tier.monthly, tier.annual, tier.other].flatMap((row) => {
+    if (!row) return [];
+    const price = [
+      row.price > 0 ? money(row.price, row.currency, locale) : null,
+      row.priceUsdCents ? money(row.priceUsdCents / 100, 'USD', locale) : null,
+    ].filter(Boolean).join(' · ');
+    if (!price) return [];
+    return [row.period === 'NONE' ? price : t(row.period === 'MONTHLY' ? 'vendorPlan.perMonth' : 'vendorPlan.perYear', { price })];
+  });
   return (
     <article
       className={cn(
         'flex flex-col rounded-xl border p-6',
         current ? 'border-emerald-500 bg-emerald-100/50' : 'border-ink-200 bg-white',
       )}
-      data-testid={`plan-${plan.code}`}
+      data-testid={`plan-${tier.key}`}
     >
       <span
         className={cn(
@@ -288,37 +326,35 @@ function PlanTile({
       >
         {current ? t('vendorPlan.currentPlan') : t('vendorPlan.plan')}
       </span>
-      <h2 className="mt-4 text-[26px] font-bold text-ink-950">{planName(t, plan)}</h2>
-      <p className="mt-1 text-sm text-ink-500">
-        {t('vendorPlan.summary', {
-          products: num(plan.listingQuota),
-          models: num(plan.modelQuota),
-        })}
-      </p>
-      <p className="mt-1 text-sm font-semibold text-emerald-600">{price}</p>
+      <h2 className="mt-4 text-[26px] font-bold text-ink-950">{name}</h2>
+      {current && tier.rows.length > 1 && <p className="mt-1 text-sm text-ink-500">{planName(t, current)}</p>}
+      {prices.length > 0 && (
+        <p className="mt-1 text-sm font-semibold text-emerald-600" data-testid="plan-price">
+          {prices.join(' · ')}
+        </p>
+      )}
       <ul className="mt-4 divide-y divide-ink-200 border-t border-ink-200 text-sm">
         <li className="py-2.5 font-semibold text-ink-950">
-          {t('vendorPlan.ai', {
-            count: plan.aiAllowance,
-            value: plan.aiAllowance.toLocaleString(locale),
-          })}
+          {head.listingQuota === null
+            ? t('vendorPlan.listingsUnlimited')
+            : t('vendorPlan.listings', { count: head.listingQuota, value: fmt(head.listingQuota, locale) })}
         </li>
-        <li className="py-2.5 text-ink-700">
-          {t('vendorPlan.visualSearch', { value: num(plan.visualSearchQuota) })}
-        </li>
-        <li className="py-2.5 text-ink-500">{t('vendorPlan.noCard')}</li>
+        {head.scanCreditsMonthly > 0 && (
+          <>
+            <li className="py-2.5 text-ink-700">
+              {t('vendorPlan.scan.monthly', { value: fmt(head.scanCreditsMonthly, locale) })}
+            </li>
+            <li className="py-2.5 text-ink-500">{t('vendorPlan.scan.carryShort')}</li>
+          </>
+        )}
       </ul>
-      <div className="mt-auto pt-5">
-        {current ? (
+      {current && (
+        <div className="mt-auto pt-5">
           <span className="inline-flex h-10 items-center rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950">
             {t('vendorPlan.active')}
           </span>
-        ) : (
-          <Button size="sm" disabled={disabled} loading={loading} onClick={onSelect}>
-            {t('vendorPlan.select')}
-          </Button>
-        )}
-      </div>
+        </div>
+      )}
     </article>
   );
 }

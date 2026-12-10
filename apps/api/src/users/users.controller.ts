@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Inject, Patch, Post, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Inject, Patch, Post, Res } from '@nestjs/common';
 import { type Response } from 'express';
 import { ApiAcceptedResponse, ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -11,10 +11,12 @@ import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
-import { UserEntitlementsResponse } from '../entitlements/dto/entitlements.response';
-import { EntitlementsService, type UserEntitlements } from '../entitlements/entitlements.service';
+import { SwitchPlanResponse } from '../entitlements/dto/entitlements.response';
+import { assertSelfServePlan } from '../billing/plan-gate';
+import { type RefundQuote } from '../billing/credits.service';
+import { EntitlementsService, publicEntitlements, type PublicUserEntitlements } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { type UserFeature } from '../generated/prisma/client';
+import { PlanAudience, type UserFeature } from '../generated/prisma/client';
 import { AccountDeletionService, type AccountDeletionResult } from './account-deletion.service';
 import { DeleteAccountDto, DeleteAccountResponse } from './dto/delete-account.dto';
 import { MeResponseDto } from './dto/me.response';
@@ -29,7 +31,7 @@ class OnboardingDto {
 }
 
 class SwitchPlanDto {
-  @ApiProperty({ example: 'user_premium_monthly' })
+  @ApiProperty({ example: 'user_plus_monthly' })
   @IsString()
   @Length(3, 60)
   planCode!: string;
@@ -62,7 +64,7 @@ export interface MeResponse {
   /** M9-1a: per-account feature flags; a client treats a response without it as "none". */
   features: UserFeature[];
   vendor: { id: string; status: string; companyName: string; slug: string } | null;
-  entitlements: UserEntitlements;
+  entitlements: PublicUserEntitlements;
   consents: { type: string; grantedAt: string; withdrawnAt: string | null; textVersion: number | null }[];
   /** The text version a person's active row needs per consent type (M9-3b: the four detector types are additive). */
   consentRequirements: { CAPTURE: number; DETECTOR: number; OBJECT_PHOTOS: number; OBJECT_PHOTOS_GEN: number; TRAINING: number };
@@ -133,7 +135,7 @@ export class UsersController {
       createdAt: row.createdAt.toISOString(),
       features: row.features,
       vendor: row.vendorMembership?.vendor ?? null,
-      entitlements,
+      entitlements: publicEntitlements(entitlements),
       consentRequirements: {
         CAPTURE: this.requiredConsentVersion,
         DETECTOR: this.consentPolicy.required.DETECTOR,
@@ -179,11 +181,25 @@ export class UsersController {
     return result;
   }
 
+  /**
+   * S6 §4.9 (owner Q3): while payments are off a customer can only go to the default free plan (cancel / downgrade); a paid
+   * plan answers PLAN_ADMIN_ONLY (admins assign it with `POST /admin/users/:id/plan`). The response carries the refund quote
+   * of the plan being left (display only, no money moves).
+   */
   @Post('me/plan')
   @CustomerOnly()
-  @ApiOperation({ summary: 'Switch end-user plan — changes entitlements directly, no payment (FR-SUB-13, CON-02)' })
-  @ApiCreatedResponse({ type: UserEntitlementsResponse })
-  switchPlan(@CurrentUser() user: AuthUser, @Body() dto: SwitchPlanDto): Promise<UserEntitlements> {
-    return this.entitlements.switchUserPlan(user.id, dto.planCode);
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Switch to the default free plan (paid plans are admin-assigned while payments are off); returns the refund quote' })
+  @ApiCreatedResponse({ type: SwitchPlanResponse })
+  async switchPlan(@CurrentUser() user: AuthUser, @Body() dto: SwitchPlanDto): Promise<PublicUserEntitlements & { refundQuote: RefundQuote | null }> {
+    const plan = await this.prisma.planDefinition.findUnique({ where: { code: dto.planCode } });
+    // A hidden plan (an admin-made or retired row) is not offered at all: unknown, before the admin-only gate.
+    if (!plan || plan.audience !== PlanAudience.END_USER || !(plan.isPublic || plan.isDefault)) {
+      throw new ForbiddenException({ code: 'PLAN_UNKNOWN', message: 'Unknown plan.' });
+    }
+    assertSelfServePlan(plan);
+    // A free plan other than the default one (an admin-made plan) is not self-service either.
+    if (!plan.isDefault) throw new ForbiddenException({ code: 'PLAN_ADMIN_ONLY', message: 'This plan is assigned by the Renoda team.' });
+    return publicEntitlements(await this.entitlements.switchUserPlan(user.id, dto.planCode));
   }
 }

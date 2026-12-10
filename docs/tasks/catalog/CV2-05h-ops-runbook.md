@@ -230,8 +230,8 @@ Check beforehand with the `long_transactions` query of 1.2 (it must be 0). Do **
 `No default END_USER plan seeded` (`AuthService.defaultPlan`), a vendor sign-up fails the same way for `VENDOR`, and the importer BLOCKs every record with `plan_vendor_free_missing`.
 `pnpm seed` is **not** the answer on live: it also seeds the admin and the legacy demo vendors (`lal-ev`, `mera-form`, `odak-nesne`) with development passwords and products, and uploads to R2.
 
-**What it writes** (`apps/api/src/bootstrap`, rehearsed by `apps/api/test/run-bootstrap.cjs`, including the compiled `dist/bootstrap/cli.js` laid out like the image): the six plan definitions (`user_free`, `user_premium_monthly`,
-`user_premium_annual`, `vendor_free`, `vendor_pro_monthly`, `vendor_pro_annual`; create-only, an existing row is never overwritten unless `--sync-plans`, which also demotes any other default of the audience) and the six room templates
+**What it writes** (`apps/api/src/bootstrap`, rehearsed by `apps/api/test/run-bootstrap.cjs`, including the compiled `dist/bootstrap/cli.js` laid out like the image): the plan definitions of
+`apps/api/src/billing/catalogue.ts` (S6: `user_free`, `user_plus_*`, `user_pro_*`, `user_studio_*`, `vendor_application`, `vendor_free`, `vendor_pro_*`, `vendor_business_*`; create-only, an existing row is never overwritten unless `--sync-plans`, which also demotes any other default of the audience) and the six room templates
 (`rooms` where `is_template`, 12 `room_openings`; database rows only; a template that differs from the file is overwritten and an admin-deleted one comes back, `--no-rooms` skips them). After the plan writes it checks the **database**:
 exactly one default plan per audience, else it exits 1 with the codes (registration would still fail or be ambiguous). It seeds no catalogue, vendor, product or demo user, opens no R2 or Redis connection and does not read `.env` files.
 Not needed (verified in code): `system_settings` (a missing key reads as its default) and `home_modules` (none = empty Discover page; admins create them).

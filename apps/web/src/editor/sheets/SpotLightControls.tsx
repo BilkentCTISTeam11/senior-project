@@ -3,7 +3,16 @@ import { useTranslation } from 'react-i18next';
 import { lightSpecOf } from '@keyif/scene-engine';
 import { type FixtureLight, type PlacedItem, type RoomDocument } from '@keyif/scene-schema';
 import { cn } from '../../lib/cn';
-import { beamLabelKey, displayBeam, offeredOptics, washAvailable } from '../lightOptics';
+import {
+  activeProfileIdForFixture,
+  beamLabelKey,
+  displayBeam,
+  offeredOptics,
+  offeredProfilesForFixture,
+  profileDisplayName,
+  washAvailable,
+  type FixtureProfileProductInfo,
+} from '../lightOptics';
 
 const chip = (active: boolean) =>
   cn(
@@ -105,7 +114,83 @@ export function SpotLightControls({
 }
 
 /**
- * The visible caption above a chip row ("Işın açısı", "Optik", "Renk sıcaklığı"). The row's accessible name is "<spot name> – <caption>"
+ * S7-02 (Işık-2): unified light profile chip row for every placed lighting fixture (`fixtureType !== 'NONE'`),
+ * showing only the profiles allowed for that fixture's LightProfileType (plus its manufacturer IES when present).
+ */
+export function FixtureProfileControls({
+  item,
+  product,
+  light,
+  name,
+  room,
+  onChange,
+}: {
+  item: PlacedItem;
+  product: FixtureProfileProductInfo;
+  light: FixtureLight | undefined;
+  name: string;
+  room: RoomDocument | null;
+  onChange: (patch: { profileId?: string | null }) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const captionId = useId();
+  const hintId = useId();
+  const { choices } = offeredProfilesForFixture(product);
+  if (choices.length === 0) return null;
+
+  const activeId = activeProfileIdForFixture(product, light);
+  const washOk = product.fixtureType !== 'SPOT' || washAvailable(room, item);
+  const hasWallWasher = choices.some((c) => c.kind === 'profile' && c.id === 'wallwasher');
+
+  return (
+    <>
+      <RowCaption id={captionId} name={name} text={t('editor.lightProfileCaption')} />
+      <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-labelledby={captionId}>
+        {choices.map((choice) => {
+          if (choice.kind === 'custom') {
+            const pressed = activeId === null;
+            return (
+              <button
+                key="custom-ies"
+                type="button"
+                data-profile-id="custom"
+                aria-pressed={pressed}
+                onClick={() => onChange({ profileId: null })}
+                className={chip(pressed)}
+              >
+                {t('editor.manufacturerProfile')}
+              </button>
+            );
+          }
+          const blocked = choice.id === 'wallwasher' && !washOk;
+          const pressed = activeId === choice.id;
+          return (
+            <button
+              key={choice.id}
+              type="button"
+              data-profile-id={choice.id}
+              aria-pressed={pressed}
+              aria-disabled={blocked || undefined}
+              aria-describedby={blocked ? hintId : undefined}
+              onClick={() => !blocked && onChange({ profileId: choice.id })}
+              className={cn(chip(pressed), blocked && 'cursor-not-allowed opacity-50')}
+            >
+              {profileDisplayName(choice.id, i18n?.language ?? 'tr')}
+            </button>
+          );
+        })}
+      </div>
+      {hasWallWasher && !washOk && (
+        <p id={hintId} className="mt-1 text-xs text-ink-500">
+          {t('editor.opticWashFar')}
+        </p>
+      )}
+    </>
+  );
+}
+
+/**
+ * The visible caption above a chip row ("Işık profili", "Işın açısı", "Optik", "Renk sıcaklığı"). The row's accessible name is "<spot name> – <caption>"
  * (the name part is screen-reader only), so several spots in one sheet have unique groups.
  */
 export function RowCaption({ id, name, text }: { id: string; name: string; text: string }) {

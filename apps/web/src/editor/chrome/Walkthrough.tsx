@@ -1,6 +1,9 @@
-import { Hand, LogOut, MousePointerClick, Play } from 'lucide-react';
+import { Hand, LogOut, Moon, MousePointerClick, Play, Sun } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
+import { resolveExterior } from '@keyif/scene-engine';
+import { cn } from '../../lib/cn';
+import { useBakeStore } from '../bake/bake.store';
 import { useEditorStore } from '../editor.store';
 import {
   requestWalkLock,
@@ -176,5 +179,71 @@ export function WalkthroughExit() {
       <LogOut className="size-4" aria-hidden />
       {t('editor.walkthrough.exit')}
     </FloatPill>
+  );
+}
+
+/**
+ * S7-05 (Işık-5, Architect B4): Top-center Day / Night toggle pill for Walkthrough mode.
+ * Instantaneously swaps between cached Day and Night lightmap sets without invalidating the bake,
+ * and works in both editable and readOnly viewer modes on desktop and mobile.
+ */
+export function WalkthroughDayNightToggle() {
+  const { t } = useTranslation();
+  const readOnly = useEditorStore((s) => s.readOnly);
+  const setExteriorLight = useEditorStore((s) => s.setExteriorLight);
+  const exteriorMode = useEditorStore((s) => {
+    const doc = s.aiPreview ?? s.scene;
+    return doc ? resolveExterior(doc.lighting).mode : 'SUN';
+  });
+  const viewMode = useBakeStore((s) => s.viewMode);
+  const setViewMode = useBakeStore((s) => s.setViewMode);
+
+  const active: 'day' | 'night' = viewMode ?? (exteriorMode === 'MOON' ? 'night' : 'day');
+
+  const pick = (mode: 'day' | 'night') => {
+    if (readOnly) {
+      setViewMode(mode);
+    } else {
+      setViewMode(null);
+      setExteriorLight({ mode: mode === 'night' ? 'MOON' : 'SUN' });
+    }
+  };
+
+  return (
+    <div className="pointer-events-none absolute inset-x-3 top-16 z-20 flex justify-center md:top-8">
+      <div
+        role="group"
+        aria-label={t('editor.walkthrough.dayNightLabel')}
+        data-testid="walkthrough-day-night-toggle"
+        className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-ink-950/85 p-1 text-xs font-medium text-ink-200 shadow-lg backdrop-blur"
+      >
+        <button
+          type="button"
+          data-testid="walkthrough-mode-day"
+          aria-pressed={active === 'day'}
+          onClick={() => pick('day')}
+          className={cn(
+            'inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 transition-colors',
+            active === 'day' ? 'bg-amber-400 text-ink-950' : 'text-ink-200 hover:text-white',
+          )}
+        >
+          <Sun className="size-3.5" aria-hidden />
+          <span>{t('editor.exteriorModeSun')}</span>
+        </button>
+        <button
+          type="button"
+          data-testid="walkthrough-mode-night"
+          aria-pressed={active === 'night'}
+          onClick={() => pick('night')}
+          className={cn(
+            'inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 transition-colors',
+            active === 'night' ? 'bg-indigo-400 text-ink-950' : 'text-ink-200 hover:text-white',
+          )}
+        >
+          <Moon className="size-3.5" aria-hidden />
+          <span>{t('editor.exteriorModeMoon')}</span>
+        </button>
+      </div>
+    </div>
   );
 }

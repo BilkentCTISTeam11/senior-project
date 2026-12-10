@@ -32,7 +32,6 @@ import { type AiDesignerNote } from '../ai/ai.types';
 import { newBlockIssues, newWarningIssues } from '../ai/mergeProposal';
 import { AiAlternatives } from './AiAlternatives';
 import { OpeningResizeRow } from './AiOpeningResize';
-import { useAiAllowance } from './AiUpsell';
 import { formatSurfaceRate, surfaceUnitLabel } from './SurfaceCostLines';
 
 const NOTE_MAX = 80;
@@ -541,7 +540,6 @@ function ReviewBody() {
   const products = useEditorStore((s) => s.products);
   const mode = useEditorStore((s) => s.cameraMode);
   const setCameraMode = useEditorStore((s) => s.setCameraMode);
-  const allowance = useAiAllowance();
   const figures = useReviewFigures();
   const [confirm, setConfirm] = useState<'discard' | 'again' | null>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
@@ -734,7 +732,7 @@ function ReviewBody() {
         )}
         {confirm === 'again' && (
           <Alert tone="warning">
-            <p>{t('editor.ai.confirm.again', { n: allowance.remaining })}</p>
+            <p>{t('editor.ai.confirm.again')}</p>
             <div className="mt-2 flex gap-2">
               <Button type="button" size="sm" className="min-h-11" onClick={again} data-testid="ai-again-confirm">
                 {t('editor.ai.again')}

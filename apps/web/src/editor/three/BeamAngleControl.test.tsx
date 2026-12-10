@@ -1,107 +1,112 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SPOT_PRODUCT_ID } from '@keyif/scene-engine';
-import { type PlacedItem, type SceneDocument, emptyScene } from '@keyif/scene-schema';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { LIGHT_TYPE_ALLOWED_PROFILES } from '@keyif/scene-engine';
+import { emptyScene, rectangularRoomPolygon, type PlacedItem, type RoomDocument } from '@keyif/scene-schema';
+import i18n from '../../i18n';
 import { useEditorStore } from '../editor.store';
-import { BeamAngleControl } from './BeamAngleControl';
 import { loadScene, product } from '../recessTestKit';
+import { BeamAngleControl } from './BeamAngleControl';
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: { deg?: number }) => (o?.deg === undefined ? key : `${key}:${o.deg}`) }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-/** CV2-20 20d, spec 8 and 14.16.8: the toolbar beam control replaces the cone-angle field. */
-let root: Root;
-let host: HTMLDivElement;
-beforeEach(() => {
-  host = document.createElement('div');
-  document.body.append(host);
-  root = createRoot(host);
-});
-afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
-});
+const room: RoomDocument = {
+  schemaVersion: 1,
+  source: 'CONFIGURATOR_RECT',
+  originClass: 'C',
+  floorPolygon: rectangularRoomPolygon(6, 5),
+  ceilingHeight: 2.7,
+  openings: [],
+  capturedObjects: [],
+  raisedAreas: [],
+  ceilingAreas: [],
+};
 
-const spot = (id: string) =>
-  product(id, { anchorType: 'CEILING', allowedAnchors: ['CEILING'], fixtureType: 'SPOT', categorySlug: 'spot', width: 0.1, depth: 0.1, height: 0.035 });
-const itemOf = (productId: string): PlacedItem => ({
-  id: 'item',
+const itemOf = (productId: string, x = 0.5): PlacedItem => ({
+  id: 's1',
   productId,
   variantId: null,
   assetVersion: 1,
-  position: { x: 3, y: 2.9, z: 3 },
+  position: { x, y: 2.6, z: 2.5 },
   rotationY: 0,
   anchor: 'CEILING',
   origin: 'MANUAL',
 });
 
-function show(productId: string, fixtures: SceneDocument['lighting']['fixtures']) {
-  const scene: SceneDocument = {
-    ...emptyScene('r'),
-    items: [itemOf(productId)],
-    lighting: { preset: 'DAYLIGHT', fixtureItemId: null, ...(fixtures ? { fixtures } : {}) },
-  };
-  loadScene(scene, [spot(productId)]);
-  act(() => root.render(<BeamAngleControl item={itemOf(productId)} scene={useEditorStore.getState().scene} />));
-}
-const select = () => host.querySelector('select');
-const number = () => host.querySelector('input[type="number"]') as HTMLInputElement | null;
+let root: Root;
+let host: HTMLDivElement;
 
-describe('a product with a light spec: its own beams in a list', () => {
-  it('shows 100 for a legacy item at the default half-angle and lists only the product options, labelled', () => {
-    show(DEFAULT_SPOT_PRODUCT_ID, undefined);
-    const el = select()!;
-    expect(el.getAttribute('aria-label')).toBe('editor.beamAngle');
-    expect(el.value).toBe('100');
-    expect([...el.options].map((o) => o.textContent)).toEqual(['editor.beamNarrow:24', 'editor.beamPlain:36', 'editor.beamMedium:60', 'editor.beamWide:100']);
-    expect(number()).toBeNull();
-  });
-
-  it('a legacy angle that is not an option shows its full angle as an extra entry; nothing is written', () => {
-    show(DEFAULT_SPOT_PRODUCT_ID, [{ itemId: 'item', on: true, intensity: 1, angle: 40 }]);
-    expect(select()!.value).toBe('80');
-    expect(select()!.options).toHaveLength(5);
-    expect(useEditorStore.getState().scene!.lighting.fixtures).toEqual([{ itemId: 'item', on: true, intensity: 1, angle: 40 }]);
-  });
-
-  it('choosing a beam writes `beam` and removes the legacy angle', () => {
-    show(DEFAULT_SPOT_PRODUCT_ID, [{ itemId: 'item', on: true, intensity: 1, angle: 40 }]);
-    const el = select()!;
-    act(() => {
-      el.value = '36';
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    expect(useEditorStore.getState().scene!.lighting.fixtures).toEqual([{ itemId: 'item', on: true, intensity: 1, beam: 36 }]);
-  });
+beforeEach(async () => {
+  await i18n.changeLanguage('tr');
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
 });
 
-describe('a product without a spec keeps the numeric field, in the FULL angle', () => {
-  it('shows 100 for a stored half-angle of 50 and 150 above the cap, and has no list', () => {
-    show('plain-spot', undefined);
-    expect(number()!.value).toBe('100');
-    expect(number()!.getAttribute('aria-label')).toBe('editor.beamAngle');
-    expect(select()).toBeNull();
-    show('plain-spot', [{ itemId: 'item', on: true, intensity: 1, angle: 80 }]);
-    expect(number()!.value).toBe('150');
-  });
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
 
-  it('shows the beam when there is one, so the old half-angle field is gone whenever `beam` is present', () => {
-    show('plain-spot', [{ itemId: 'item', on: true, intensity: 1, beam: 36, angle: 80 }]);
-    expect(number()!.value).toBe('36');
-  });
+describe('S7-02 BeamAngleControl (unified spot profile selector)', () => {
+  it('lists only allowed profiles for a spot and writes profileId on change', () => {
+    const p = product('p-spot', { fixtureType: 'SPOT', anchorType: 'CEILING', categorySlug: 'spot' });
+    const item = itemOf('p-spot');
+    loadScene({ ...emptyScene('r'), items: [item] }, [p], room);
 
-  it('committing a value writes `beam` (clamped 10..150) and removes the angle', () => {
-    show('plain-spot', [{ itemId: 'item', on: true, intensity: 1, angle: 30 }]);
-    const input = number()!;
-    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    act(() => root.render(<BeamAngleControl item={item} scene={useEditorStore.getState().scene} />));
+    const select = host.querySelector('select')!;
+    expect([...select.options].map((o) => o.value)).toEqual([...LIGHT_TYPE_ALLOWED_PROFILES.spot]);
+
     act(() => {
-      input.focus();
-      set.call(input, '200');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
+      select.value = 'spot-36';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    act(() => input.blur());
-    expect(useEditorStore.getState().scene!.lighting.fixtures).toEqual([{ itemId: 'item', on: true, intensity: 1, beam: 150 }]);
+    expect(useEditorStore.getState().scene!.lighting.fixtures?.[0]?.profileId).toBe('spot-36');
+  });
+
+  it('includes manufacturer IES option and disables wallwasher when far from any wall', () => {
+    const p = product('p-down', {
+      fixtureType: 'SPOT',
+      anchorType: 'CEILING',
+      categorySlug: 'spot',
+      asset: {
+        id: 'a1',
+        version: 1,
+        tier: 'TIER_1',
+        glbUrl: null,
+        mobileGlbUrl: null,
+        heightMap: null,
+        boundsWidth: 0.1,
+        boundsDepth: 0.1,
+        boundsHeight: 0.05,
+        recessDepth: 0.04,
+        recessShape: 'CIRCLE',
+      },
+      lightSpec: {
+        lightType: null,
+        profileId: null,
+        lumens: null,
+        cct: null,
+        customIes: {
+          url: 'https://cdn.example/m.ies',
+          filename: 'm.ies',
+          sha256: 'a'.repeat(64),
+          sourceUrl: 'https://vendor.example/m.ies',
+          licenceTerms: 'CC0',
+          uploadedAt: '2026-12-08T00:00:00.000Z',
+        },
+      },
+    });
+    const item = itemOf('p-down', 3.0); // centre of 6x5 room -> far from wall
+    loadScene({ ...emptyScene('r'), items: [item] }, [p], room);
+
+    act(() => root.render(<BeamAngleControl item={item} scene={useEditorStore.getState().scene} />));
+    const select = host.querySelector('select')!;
+    expect(select.options[0]!.value).toBe('');
+    expect(select.value).toBe('');
+    const wwOpt = [...select.options].find((o) => o.value === 'wallwasher')!;
+    expect(wwOpt.disabled).toBe(true);
   });
 });

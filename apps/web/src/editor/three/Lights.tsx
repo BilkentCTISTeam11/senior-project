@@ -5,6 +5,7 @@ import { exteriorLight, lightBudget, resolveExterior, type DeviceTier } from '@k
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { useEditorStore } from '../editor.store';
+import { useBakeStore } from '../bake/bake.store';
 import { onLampShadowRefresh } from './lampShadows';
 import {
   displayBaseLights,
@@ -24,17 +25,20 @@ export function Lights({
 }) {
   const [sessionTier] = useState(deviceTier);
   const tier = forcedTier ?? sessionTier;
-  const exterior = useMemo(() => resolveExterior(scene.lighting), [scene.lighting]);
+  const lightmapApplied = useBakeStore((s) => s.lightmapApplied);
+  const viewMode = useBakeStore((s) => s.viewMode);
+  const exterior = useMemo(() => {
+    const resolved = resolveExterior(scene.lighting);
+    if (!viewMode) return resolved;
+    return { ...resolved, mode: (viewMode === 'night' ? 'MOON' : 'SUN') as 'SUN' | 'MOON' };
+  }, [scene.lighting, viewMode]);
   const budget = useMemo(() => lightBudget(tier), [tier]);
   return (
     <>
-      {/* S1-03a: the display rig (`displayRig.ts`). A warm hemisphere + ambient base lights every room the same whether or not
-          it has windows (task 57-A's dark base and its window-fill area lights are retired), and one key light casts the
-          products' shadows. S1-03b: fixtures add no light object at all (they glow: emissive + `FixtureHalos`), so the light
-          count, the shadow casters and the shader programs do not depend on how many lamps are on. Switched-on lamps cast no
-          shadow under the key either (spec L5; `applyFixtureEmission`). */}
-      <KeyLight room={room} exterior={exterior} budget={budget} tier={tier} />
-      <DisplayBase mode={exterior.mode} />
+      {/* S1-03a: the display rig (`displayRig.ts`). S7-05: when baked lightmaps are actively bound (`lightmapApplied`),
+          attenuate display fill (0.08x) and key light (0.15x, no castShadow) to prevent double-lighting. */}
+      <KeyLight room={room} exterior={exterior} budget={budget} tier={tier} lightmapApplied={lightmapApplied} />
+      <DisplayBase mode={exterior.mode} lightmapApplied={lightmapApplied} />
     </>
   );
 }
@@ -77,17 +81,24 @@ export const VIEW_ONLY_KEYS: ReadonlySet<string> = new Set([
  * off the floor and walls) plus an ambient light; halved at night, and warm at night (S1-03c: 3000 K half-way to white, at the day's
  * luminance through `gain`). The budget is worked out in `displayRig.ts`.
  */
-function DisplayBase({ mode }: { mode: ReturnType<typeof resolveExterior>['mode'] }) {
+function DisplayBase({
+  mode,
+  lightmapApplied,
+}: {
+  mode: ReturnType<typeof resolveExterior>['mode'];
+  lightmapApplied: boolean;
+}) {
   const base = displayBaseLights(mode);
+  const scale = lightmapApplied ? 0.08 : 1;
   return (
     <>
       <hemisphereLight
         name="display-hemisphere"
         color={base.sky}
         groundColor={base.ground}
-        intensity={base.hemisphere * base.gain}
+        intensity={base.hemisphere * base.gain * scale}
       />
-      <ambientLight name="display-ambient" color={base.sky} intensity={base.ambient * base.gain} />
+      <ambientLight name="display-ambient" color={base.sky} intensity={base.ambient * base.gain * scale} />
     </>
   );
 }
@@ -102,11 +113,13 @@ function KeyLight({
   exterior,
   budget,
   tier,
+  lightmapApplied,
 }: {
   room: RoomDocument;
   exterior: ReturnType<typeof resolveExterior>;
   budget: ReturnType<typeof lightBudget>;
   tier: DeviceTier;
+  lightmapApplied: boolean;
 }) {
   const light = useRef<DirectionalLight | null>(null);
   const params = useMemo(
@@ -175,9 +188,9 @@ function KeyLight({
     <directionalLight
       ref={light}
       position={params.position}
-      intensity={params.intensity}
+      intensity={params.intensity * (lightmapApplied ? 0.15 : 1)}
       color={params.color}
-      castShadow
+      castShadow={!lightmapApplied}
       shadow-mapSize={[params.shadow.mapSize, params.shadow.mapSize]}
       shadow-camera-left={params.shadow.left}
       shadow-camera-right={params.shadow.right}

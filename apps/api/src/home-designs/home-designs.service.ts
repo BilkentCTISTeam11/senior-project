@@ -230,6 +230,7 @@ export class HomeDesignsService {
         name: set.name,
         scene: emptyScene(roomId) as unknown as Prisma.InputJsonValue,
         itemCount: 0,
+        placementCount: 0,
       },
     });
     return { design, spaceId: home.spaceId };
@@ -655,7 +656,7 @@ function placeholderDesign(userId: string, set: HomeDesign, roomId: string): Des
   const now = new Date();
   return {
     id: `new:${roomId}`, userId, roomId, homeId: set.homeId, homeDesignId: set.id, name: set.name, scene: emptyScene(roomId) as unknown as Prisma.JsonValue,
-    version: 1, itemCount: 0, deletedAt: null, createdAt: now, updatedAt: now,
+    version: 1, itemCount: 0, placementCount: 0, deletedAt: null, createdAt: now, updatedAt: now,
   } as unknown as Design;
 }
 const badApply = (message: string, details: Record<string, unknown>) => new BadRequestException({ code: 'VALIDATION_FAILED', message, details });

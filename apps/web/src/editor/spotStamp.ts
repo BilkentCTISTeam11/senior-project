@@ -1,24 +1,71 @@
-import { lightSpecOf, stampSpotLook } from '@keyif/scene-engine';
+import {
+  allowedLightProfileIds,
+  lightSpecOf,
+  resolveLightProfileType,
+  stampSpotLook,
+} from '@keyif/scene-engine';
 import { type FixtureLight, type SceneDocument } from '@keyif/scene-schema';
+import { type ProductLightSpec } from './lightProfiles.api';
 
 /**
- * CV2-20 20d (spec 14.7): applies `stampSpotLook` to the `lighting.fixtures` entry of a placed item. The ONLY callers are the placement
- * entry points of the store (`addItem`, `addBundle` for each member, `replaceItem`, so `swapFamilyMember` too): never the default spots,
- * never a load or a normalise. Returns the scene unchanged (the same object) when there is nothing to write, so a legacy spot never gets
- * an entry it did not have: an entry makes the item "existing" for the AI.
- *
- * `previous` is the entry the item had before a replace or swap, `previousProduct` the product it showed. A previous beam equal to the
- * OLD product's own beam counts as stamped (not chosen by the user): it is not kept but restamped from the new product, so a cylinder's
- * 60 degrees does not follow the item to a slim spot. `dropped` is true when a previous beam or optic did not fit the new
- * product (the editor then shows its notice, never silently).
+ * CV2-20 20d (spec 14.7) + S7-02 (Işık-2): applies `stampSpotLook` and preserves/drops `profileId` across
+ * placement / replace / swap (`addItem`, `addBundle`, `replaceItem`, `swapFamilyMember`).
+ * Returns the scene unchanged when there is nothing to write.
  */
 export function withSpotStamp(
   scene: SceneDocument,
   itemId: string,
-  product: { id: string; fixtureType: string },
+  product: {
+    id: string;
+    fixtureType: string;
+    categorySlug?: string | null;
+    asset?: { recessShape?: string | null } | null;
+    lightSpec?: ProductLightSpec | null;
+  },
   previous?: FixtureLight,
   previousProduct?: { id: string },
 ): { scene: SceneDocument; dropped: boolean } {
+  // S7-02: if the previous item had an explicit `profileId`, preserve it across swaps for ANY lighting
+  // product whose allowed profile list includes it; otherwise clear it with `dropped: true` (when swapping
+  // into another lighting product) or silently (when swapping into a non-lighting product).
+  if (previous?.profileId !== undefined) {
+    const newLightType = resolveLightProfileType({
+      fixtureType: product.fixtureType,
+      categorySlug: product.categorySlug,
+      recessShape: product.asset?.recessShape,
+      productId: product.id,
+      explicitLightType: product.lightSpec?.lightType,
+    });
+    const allowed = allowedLightProfileIds(newLightType);
+    const keepProfile = newLightType !== null && allowed.includes(previous.profileId);
+    const dropped = newLightType !== null && !keepProfile;
+    const fixtures = scene.lighting.fixtures ?? [];
+    const current = fixtures.find((fixture) => fixture.itemId === itemId);
+    const next: FixtureLight = { itemId, on: true, intensity: 1, ...current };
+    delete next.beam;
+    delete next.optic;
+    if (keepProfile) {
+      next.profileId = previous.profileId;
+    } else {
+      delete next.profileId;
+    }
+    const same =
+      current &&
+      current.profileId === next.profileId &&
+      current.beam === next.beam &&
+      current.optic === next.optic;
+    if (same || (!current && next.profileId === undefined)) {
+      return { scene, dropped };
+    }
+    return {
+      scene: {
+        ...scene,
+        lighting: { ...scene.lighting, fixtures: [...fixtures.filter((fixture) => fixture.itemId !== itemId), next] },
+      },
+      dropped,
+    };
+  }
+
   const stampedBeam = previousProduct ? lightSpecOf(previousProduct.id)?.beamDeg : undefined;
   const kept = {
     ...(previous?.beam === undefined || previous.beam === stampedBeam ? {} : { beam: previous.beam }),

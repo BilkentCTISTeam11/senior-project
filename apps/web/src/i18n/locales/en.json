@@ -53,6 +53,10 @@
     "FAMILY_CONSTRAINT": "This change would break the rules of the option set this product belongs to. Reload and try again.",
     "QUOTA_EXCEEDED": "Your plan quota is used up. Upgrade your plan to continue.",
     "FEATURE_NOT_IN_PLAN": "This feature is available on paid plans.",
+    "CREDITS_EXHAUSTED": "Your credits for this month have run out. Compare plans to continue.",
+    "MODE_NOT_IN_PLAN": "This mode is available on paid plans.",
+    "MODE_UNAVAILABLE": "This mode is not available for this job yet.",
+    "PLAN_ADMIN_ONLY": "Paid plans are set up by the Renoda team for now; payments are not open yet.",
     "ASSET_IN_REVIEW": "The 3D model is in admin review; the listing stays a draft until it is approved.",
     "ASSET_NOT_VALIDATED": "The 3D model has not been validated yet.",
     "ASSET_NOT_EDITABLE": "The recess depth of this version can no longer be edited.",
@@ -122,12 +126,20 @@
   },
   "planNames": {
     "user_free": "Free",
-    "user_premium_monthly": "Premium (Monthly)",
-    "user_premium_annual": "Premium (Annual)",
+    "user_plus_monthly": "Plus (Monthly)",
+    "user_plus_annual": "Plus (Annual)",
+    "user_pro_monthly": "Pro (Monthly)",
+    "user_pro_annual": "Pro (Annual)",
+    "user_studio_monthly": "Studio (Monthly)",
+    "user_studio_annual": "Studio (Annual)",
+    "user_premium_monthly": "Plus (Monthly)",
+    "user_premium_annual": "Plus (Annual)",
     "vendor_application": "Application",
     "vendor_free": "Vendor Starter",
     "vendor_pro_monthly": "Vendor Pro (Monthly)",
-    "vendor_pro_annual": "Vendor Pro (Annual)"
+    "vendor_pro_annual": "Vendor Pro (Annual)",
+    "vendor_business_monthly": "Vendor Business (Monthly)",
+    "vendor_business_annual": "Vendor Business (Annual)"
   },
   "roomTemplateNames": {
     "living-room": "Living Room",
@@ -268,7 +280,7 @@
     "settingsMeta": "account info, language",
     "privacy": "Privacy & consents",
     "notifications": "Notifications",
-    "roomsUsed": "{{used}} / {{limit}} homes or single rooms used",
+    "roomsUsed": "{{used}} / {{limit}} rooms used",
     "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox.",
     "planShort": "Plan",
     "privacyShort": "Privacy",
@@ -278,7 +290,7 @@
     "title": "Choose your plan",
     "limitTitle": "You've hit a limit on the free plan",
     "chooseTitle": "Pick the plan that fits you",
-    "noPayment": "No payment step — selecting a plan changes your entitlements directly.",
+    "noPayment": "Paid plans are coming soon. Payments are currently disabled.",
     "free": "0 TL",
     "perMonth": " / mo",
     "perYear": " / yr",
@@ -287,15 +299,46 @@
     "choose": "Choose {{name}}",
     "stayFree": "Stay on Free",
     "switched": "Plan updated.",
-    "capabilityNote": "Room capture is only available on LiDAR-equipped iOS devices; this screen explains, it never blocks the flow.",
+    "capabilityNote": "Room scanning requires a LiDAR-capable iOS device.",
     "f": {
-      "rooms": "{{rooms}} homes or single rooms (up to 30 rooms per home) · {{designs}} designs",
-      "configurator": "Configurator & templates",
-      "capture": "Room capture with LiDAR (Class A devices)",
-      "ai": "Renoda AI",
-      "placements": "{{n}} placements per design"
+      "credits": "{{n}} credits per month",
+      "rooms": "Room limit: {{n}}",
+      "placements": "Placements per room: {{n}}",
+      "totalPlacements": "Total placements: {{n}}",
+      "modes": "AI modes: {{modes}}",
+      "capture": "LiDAR room scanning"
     },
-    "select": "Select"
+    "select": "Select",
+    "billingPeriod": "Period shown for plan limits",
+    "limitsForPeriod": "Limits shown: {{period}}",
+    "period": {
+      "MONTHLY": "Monthly",
+      "ANNUAL": "Annual"
+    },
+    "tiers": {
+      "user_free": "Free",
+      "user_plus": "Plus",
+      "user_pro": "Pro",
+      "user_studio": "Studio"
+    },
+    "comingSoon": "Coming soon",
+    "downgrade": "Switch to Free",
+    "confirmDowngrade": "Switch to the Free plan?",
+    "creditCosts": "Credits per action",
+    "creditJob": "Action",
+    "unavailable": "Unavailable",
+    "mode": {
+      "fast": "Fast",
+      "auto": "Automatic",
+      "balanced": "Balanced",
+      "strong": "Strong"
+    },
+    "job": {
+      "room_design": "Room design",
+      "product_suggestion": "Product suggestion",
+      "chat_message": "Chat message",
+      "realistic_image": "Realistic image"
+    }
   },
   "vendor": {
     "status": {
@@ -545,6 +588,39 @@
       "SHEER": "Sheer (tül)",
       "DRAPE": "Drape (fon)",
       "BLACKOUT": "Blackout (karartma)"
+    },
+    "lightProfile": {
+      "heading": "Light profile (IES)",
+      "help": "Choose the photometric distribution used in render and light baking. Users can switch only within the allowed profiles for this type.",
+      "subtypeLabel": "Luminaire subtype",
+      "subtypeAuto": "Automatic (from category / recess)",
+      "subtypes": {
+        "spot": "Spot",
+        "track-spot": "Track spot",
+        "downlight": "Recessed downlight",
+        "wall-washer": "Wall washer",
+        "pendant": "Pendant",
+        "ceiling-flush": "Flush ceiling"
+      },
+      "profileLabel": "Default light profile",
+      "profileDefault": "Type default",
+      "lumensLabel": "Luminous flux (lumens)",
+      "cctLabel": "Colour temperature (Kelvin)",
+      "optionalPlaceholder": "Profile default",
+      "customIesTitle": "Manufacturer IES file (optional)",
+      "customIesHelp": "Upload a luminaire's own LM-63 .ies photometric file. Source URL and licence/terms are required.",
+      "saveFirstHint": "Save the product as a draft first to upload an IES file.",
+      "iesFileLabel": "IES file (.ies, max 512 KB)",
+      "sourceUrlLabel": "Source URL (https://...)",
+      "licenceTermsLabel": "Licence / terms",
+      "licenceTermsPlaceholder": "e.g. Manufacturer visualisation permission, CC0",
+      "uploadIes": "Upload IES file",
+      "removeIes": "Remove IES file",
+      "iesUploaded": "Manufacturer IES file uploaded.",
+      "iesRemoved": "Manufacturer IES file removed.",
+      "iesFileRequired": "Please select an .ies file.",
+      "sourceUrlRequired": "Source URL is required.",
+      "licenceTermsRequired": "Licence / terms are required."
     },
     "validation": {
       "name": "Product name must be 2–140 characters.",
@@ -2338,6 +2414,15 @@
       "lift": "{{change}} views",
       "groupLine": "{{products}} products · avg {{views}}"
     },
+    "planAssignment": {
+      "title": "Assign a plan",
+      "current": "Current plan: {{plan}}",
+      "select": "Plan",
+      "placeholder": "Choose a plan",
+      "note": "Audit note (optional)",
+      "apply": "Assign plan",
+      "saved": "Plan assigned."
+    },
     "plans": {
       "title": "Plans, Quotas & AI Limits",
       "subtitle": "Manage plan limits and this month's use in one place.",
@@ -2373,8 +2458,11 @@
         "aiMonthlyCostCapCents": "AI cost cap / month (US cents)",
         "chatEnabled": "Chat enabled",
         "chatTiers": "Chat tiers",
-        "chatMonthlyCredits": "Chat credits / month",
-        "chatDailyMessages": "Chat messages / day"
+        "chatDailyMessages": "Chat messages / day",
+        "monthlyCredits": "Credits / month",
+        "modes": "AI modes",
+        "placementTotalQuota": "Placements in total",
+        "scanCreditsMonthly": "Scan credits / month"
       },
       "on": "On",
       "off": "Off",
@@ -2392,9 +2480,9 @@
           "note": "The vendor portal warns at 80% (no e-mail). The visual search quota is display-only for now."
         },
         "END_USER": {
-          "stop": "When homes or single rooms, designs or the AI allowance run out, no new one can be created.",
+          "stop": "Room, design and placement limits apply to new work. AI actions use credits.",
           "keep": "Lowering a limit does not delete existing rooms or designs.",
-          "note": "The AI allowance is per calendar month and a change applies at once: remaining = new allowance minus this month's proposals. AI attempts per day and the monthly cost cap are at least 1."
+          "note": "Plan credits renew every calendar month. Changes apply immediately and credits spent this month are deducted from the plan balance."
         }
       },
       "impact": "Effect of the change",
@@ -2410,8 +2498,10 @@
         "models_other": "{{count}} vendors over the new 3D limit this month",
         "visualSearch_one": "{{count}} vendor over the new visual search limit this month",
         "visualSearch_other": "{{count}} vendors over the new visual search limit this month",
-        "rooms_one": "{{count}} customer over the new home or single room limit",
-        "rooms_other": "{{count}} customers over the new home or single room limit"
+        "rooms_one": "{{count}} customer over the new room limit",
+        "rooms_other": "{{count}} customers over the new room limit",
+        "credits_one": "{{count}} customer has already used the new monthly credits this month (no credits left)",
+        "credits_other": "{{count}} customers have already used the new monthly credits this month (no credits left)"
       },
       "note": "Release note",
       "notePlaceholder": "Write why it changes (added to the activity log)…",
@@ -2426,7 +2516,15 @@
         "fast": "Fast",
         "balanced": "Balanced",
         "strong": "Strong"
-      }
+      },
+      "modes": {
+        "fast": "Fast",
+        "auto": "Auto",
+        "balanced": "Balanced",
+        "strong": "Strong"
+      },
+      "usd": "USD {{price}}",
+      "modesNeedAuto": "Auto must stay on (requests without a mode use it)."
     },
     "costs": {
       "title": "Costs & Infrastructure",
@@ -3352,7 +3450,7 @@
     "list": {
       "title": "My Rooms",
       "create": "Create room",
-      "quota": "{{used}} / {{limit}} homes or single rooms used",
+      "quota": "{{used}} / {{limit}} rooms used",
       "empty": "You have no rooms yet",
       "emptyBody": "Draw your first room or start from a ready-made template.",
       "roomMeta": "{{area}} m² · {{ceiling}} m ceiling · {{designs}} designs",
@@ -3580,7 +3678,7 @@
         "AI_INPUT_TOO_LARGE": "The description is too long. Shorten it and try again.",
         "AI_INTERNAL": "Something unexpected went wrong. Try again in a little while.",
         "FEATURE_NOT_IN_PLAN": "Creating rooms with AI is not part of your plan.",
-        "QUOTA_EXCEEDED": "You have used all your homes or single rooms. Upgrade your plan or delete an old home or room to create a new one.",
+        "QUOTA_EXCEEDED": "You have used all your rooms. Delete a room or compare plans to create a new one.",
         "VALIDATION_FAILED": "The description must be {{min}}–{{max}} characters."
       }
     }
@@ -3686,6 +3784,8 @@
     "lowLightAnnounce": "Lighting is too low",
     "defaultSpotsHeldOff": "Default spots are off; switch them on first.",
     "renderOnlyNote": "Used by the render and light baking",
+    "lightProfileCaption": "Light profile",
+    "manufacturerProfile": "Manufacturer profile (IES)",
     "lightState": {
       "on": "on",
       "off": "off"
@@ -3702,6 +3802,31 @@
     "cct3000": "3000 K",
     "cct6500": "Cool 6500 K",
     "lightingNote": "Light changes with the exterior light; lamps only glow here, their real light is computed by the render and light baking. This is not a photometric simulation.",
+    "bake": {
+      "title": "Light baking",
+      "description": "Computes realistic day and night lightmaps. Once baked, they load instantly in walkthroughs and on mobile.",
+      "button": "Bake lighting",
+      "runningButton": "Baking lighting…",
+      "runningTitle": "Baking lighting",
+      "cancel": "Cancel",
+      "cancelled": "Light baking cancelled.",
+      "phoneNote": "Light baking runs on desktop — lighting you bake on desktop appears automatically on your phone.",
+      "noWebGpuNote": "Light baking requires a desktop browser with WebGPU support.",
+      "sceneNotReady": "3D scene is not ready yet. Please try again in a moment.",
+      "nightDarkNotice": "Night lighting was baked dark — no interior lamps were turned on.",
+      "lastBaked": "Latest lightmap ready ({{resolution}} px).",
+      "staleLabel": "Lighting is out of date",
+      "rebakeAction": "Re-bake",
+      "freshBadge": "Up to date",
+      "renderFromBake": "Instant shot from baked light",
+      "renderFromBakeHint": "Instant capture (baked lightmap active)",
+      "phase": {
+        "preparing": "Preparing",
+        "baking-day": "Baking day",
+        "baking-night": "Baking night",
+        "uploading": "Uploading"
+      }
+    },
     "variant": "Option",
     "noVariants": "This product has no vendor-defined options.",
     "sheet": {
@@ -3849,6 +3974,7 @@
     "walkthrough": {
       "enter": "Walk through",
       "exit": "Exit tour",
+      "dayNightLabel": "Day and night lighting switch",
       "hintTitle": "Room walkthrough",
       "hint": "Click to look around · WASD/arrow keys walk · Shift run · Z/C turn · R restart · Esc pause · Q exit · On-screen controls also work",
       "touchHint": "Use the joystick to walk and drag the room to look around · Turn buttons rotate · Use Exit tour to leave",
@@ -4853,9 +4979,9 @@
       "open": "Open Renoda AI",
       "title": "Design with AI",
       "waiting": "Waiting for the AI proposal",
-      "allowance": "Proposals left this month: {{n}}",
-      "allowanceOf": "Proposals left this month: {{n}} / {{total}}",
-      "costLine": "Each successful proposal uses 1 credit; nothing is charged on an error.",
+      "allowance": "Shared credits left: {{n}}",
+      "costLine": "{{mode}} · {{n}} credits per successful proposal",
+      "insufficientCredits": "You do not have enough credits for this proposal.",
       "promise": "Nothing changes before you apply.",
       "submit": "Propose",
       "brief": {
@@ -5109,12 +5235,12 @@
       },
       "confirm": {
         "discard": "The proposal will be deleted; the allowance is not refunded.",
-        "again": "A new proposal uses 1 credit ({{n}} left).",
-        "placeAll": "A new proposal uses 1 credit ({{n}} left). The products you chose will be placed."
+        "again": "Discard this review and return to the proposal form?",
+        "placeAll": "Start a new proposal to place the selected products?"
       },
       "upsell": {
-        "empty": "You have used this month's proposals. Premium has {{n}} per month.",
-        "emptyPremium": "Try again when your credits renew.",
+        "empty": "You have no credits left.",
+        "renew": "Try again when your credits renew.",
         "noPlan": "Renoda AI is not in your plan.",
         "cta": "See plans"
       },
@@ -5183,6 +5309,9 @@
         "AI_PROPOSAL_INVALID": "Something went wrong. Try again later.",
         "PAYLOAD_TOO_LARGE": "The request is too large. Remove some items and retry.",
         "FEATURE_NOT_IN_PLAN": "Renoda AI is not in your plan.",
+        "CREDITS_EXHAUSTED": "Your Renoda AI credits for this month have run out.",
+        "MODE_NOT_IN_PLAN": "This mode is not in your plan.",
+        "MODE_UNAVAILABLE": "This mode is not available for room proposals yet.",
         "NOT_FOUND": "Design not found.",
         "VERSION_CONFLICT": "This design was changed elsewhere.",
         "VERSION_CONFLICT_REFRESH": "The design changed; request the proposal again with the current design.",
@@ -7928,23 +8057,11 @@
   },
   "vendorPlan": {
     "title": "Plan and quota",
-    "subtitle": "Compare the plans (no payment needed) and follow your usage limits.",
-    "change": "Change plan",
-    "ownerOnly": "Only the account owner can change the plan.",
+    "subtitle": "Your plan, usage limits and scan credits.",
     "plan": "Plan",
     "currentPlan": "Current plan",
     "active": "Active plan",
-    "select": "Choose this plan",
     "unlimited": "Unlimited",
-    "free": "Free",
-    "period_NONE": "forever",
-    "period_MONTHLY": "month",
-    "period_ANNUAL": "year",
-    "summary": "{{products}} products · {{models}} models",
-    "ai_one": "{{value}} AI description",
-    "ai_other": "{{value}} AI descriptions",
-    "visualSearch": "{{value}} visual searches",
-    "noCard": "No card details needed",
     "usage": "Quota usage",
     "usageNote": "AI descriptions, 3D models and visual searches reset at the start of each month; products shows your published listings.",
     "quota": {
@@ -7960,7 +8077,6 @@
     "period": "Quota period",
     "periodBody_one": "Renews in {{count}} day, on {{date}}.",
     "periodBody_other": "Renews in {{count}} days, on {{date}}.",
-    "explore": "See higher plans",
     "toSettings": "Go to team and notification settings",
     "errors": {
       "PLAN_UNKNOWN": "That plan does not exist.",
@@ -7980,6 +8096,27 @@
       "toHome": "Back to overview",
       "subtitle": "Your application and the listing terms.",
       "bannerApproved": "Your account is approved. Publishing products opens once the listing terms are settled."
+    },
+    "contact": "Contact us to change your plan. Paid vendor plans are set up by the Renoda team for now; payments are not open yet.",
+    "contactAction": "Contact us",
+    "tierNames": {
+      "vendor_pro": "Vendor Pro",
+      "vendor_business": "Vendor Business"
+    },
+    "perMonth": "{{price}} / month",
+    "perYear": "{{price}} / year",
+    "listings_one": "{{value}} product listing",
+    "listings_other": "{{value}} product listings",
+    "listingsUnlimited": "Unlimited product listings",
+    "scan": {
+      "title": "Scan credits",
+      "balance_one": "{{value}} credit",
+      "balance_other": "{{value}} credits",
+      "monthly": "{{value}} scan credits a month",
+      "carry": "Unused credits accumulate for up to 3 months; the oldest credits are spent first.",
+      "carryShort": "Unused credits accumulate for 3 months",
+      "cost": "One product scan costs 10 credits. Uploading a ready 3D model is free.",
+      "nextExpiry": "{{value}} credits are usable until {{date}}."
     }
   },
   "vendorTeam": {
@@ -8647,7 +8784,7 @@
     "invalid": "This invite is invalid, used or expired",
     "ownDesign": "You already own this design",
     "quota": "Your current plan allows up to {{limit}} {{action}}. This action would use {{used}}.",
-    "rooms": "homes or single rooms",
+    "rooms": "rooms",
     "designs": "designs",
     "placements": "placed products",
     "plans": "Compare plans",
@@ -10375,13 +10512,15 @@
       "error": "No result"
     },
     "notices": {
+      "budget_capped": "Automatic used a model within this message’s cost limit.",
       "tier_capped": "A stronger mode is recommended for this question; the best mode in your plan was used.",
       "refusal": "I cannot help with this request. Try another question about your home or furniture.",
       "max_tokens": "I shortened the answer. Ask me to continue if you need more."
     },
     "errors": {
       "CHAT_UPGRADE_REQUIRED": "Upgrade your plan to use this mode.",
-      "CHAT_CREDITS_EXHAUSTED": "Your monthly chat credits have run out.",
+      "CREDITS_EXHAUSTED": "Your credits for this month have run out.",
+      "CHAT_TURN_LIMIT": "The answer was cut because it got too long. Try a shorter question or split it into parts.",
       "CHAT_DAILY_LIMIT": "You have reached your daily message limit. Try again tomorrow.",
       "CHAT_TOO_LONG": "This conversation is getting long. Start a new chat.",
       "AI_NOT_CONFIGURED": "Renoda AI is currently unavailable.",
@@ -10415,6 +10554,7 @@
     },
     "upgradeMode": "Upgrade plan",
     "credits": "{{credits}} credits · {{daily}} messages left today",
+    "creditCost": "{{n}} credits per message",
     "input": "Write a message to Renoda AI…",
     "keyboard": "Enter: send · Shift+Enter: new line",
     "stop": "Stop",

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { compensateOriginShift, spaceToHome, StairParamsSchema, type Vec2 } from '@keyif/scene-schema';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 
 /** P3-2a multi-room capture API (docs/tasks/mobile/P3-2-multi-room-capture.md §5, §8.2). */
 const stairParamsOk = (p: unknown) => StairParamsSchema.safeParse(p).success;
@@ -13,9 +13,9 @@ describe('homes capture', () => {
   const api = '/api/v1';
 
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
-  async function user(planCode: string | null = 'user_premium_monthly'): Promise<User> {
+  async function user(planCode: string | null = 'user_plus_monthly'): Promise<User> {
     const u = await registerUser(t);
-    if (planCode) await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode }).expect(201);
+    if (planCode) await assignPlan(t, u.accessToken, planCode);
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
     users.push(row.id);
     return { ...u, id: row.id };
@@ -200,8 +200,8 @@ describe('homes capture', () => {
     expect(await counts()).toEqual(before);
     expect(second.homeId).toBe(first.homeId);
     const me = (await t.http().get(`${api}/users/me`).set(bearer(u.accessToken)).expect(200)).body;
-    // P3-quota: two rooms of one home are one unit of the room quota.
-    expect(me.entitlements.rooms.used).toBe(1);
+    // S6 §4.5: two rooms of one home are two rooms of the quota; the replays added none.
+    expect(me.entitlements.rooms.used).toBe(2);
   });
 
   it('parallel duplicates create one room; the others answer as replays', async () => {
@@ -297,25 +297,27 @@ describe('homes capture', () => {
   const usedUnits = async (u: User) =>
     (await t.http().get(`${api}/users/me`).set(bearer(u.accessToken)).expect(200)).body.entitlements.rooms.used as number;
 
-  it('quota (P3-quota): a home is one unit; with roomQuota 1 a 3-room scan saves, the next home\'s first room is refused with nothing written', async () => {
-    const u = await userWithQuota(1);
+  it('quota (S6 §4.5): every room counts; on the free plan (3 rooms) a multi-room scan saves 3 rooms, its 4th room is refused with nothing written', async () => {
+    const u = await user(null); // the catalogue's free plan: 3 rooms, capture included
     const first = await save(u, body());
     await save(u, body({ homeId: first.homeId, levelElevation: 3, levelName: '1. kat' }));
     await save(u, body({ homeId: first.homeId, x: 4 }));
     expect(await t.prisma.room.count({ where: { userId: u.id } })).toBe(3);
-    expect(await usedUnits(u)).toBe(1);
-    const res = await post(u, body()).expect(403);
-    expect(res.body).toMatchObject({ code: 'QUOTA_EXCEEDED', details: { action: 'room.create', used: 2, limit: 1 } });
-    // The refused first room of a new home leaves neither a home, a level nor a room behind (one transaction).
+    expect(await usedUnits(u)).toBe(3);
+    // The 4th room into the same live home (the old per-home bypass is gone) is refused before anything is written, a new level included.
+    const res = await post(u, body({ homeId: first.homeId, levelElevation: 6, levelName: '2. kat' })).expect(403);
+    expect(res.body).toMatchObject({ code: 'QUOTA_EXCEEDED', details: { action: 'room.create', used: 4, limit: 3, scope: 'room' } });
+    expect(await t.prisma.homeLevel.count({ where: { home: { userId: u.id } } })).toBe(2);
+    // So is the first room of a new home: neither a home, a level nor a room is left behind (one transaction).
+    const fresh = await post(u, body()).expect(403);
+    expect(fresh.body).toMatchObject({ code: 'QUOTA_EXCEEDED', details: { action: 'room.create', used: 4, limit: 3 } });
     expect(await t.prisma.room.count({ where: { userId: u.id } })).toBe(3);
     expect(await t.prisma.home.count({ where: { userId: u.id } })).toBe(1);
     expect(await t.prisma.homeLevel.count({ where: { home: { userId: u.id } } })).toBe(2);
-    // The home that holds a live room still takes more rooms at the quota.
-    await save(u, body({ homeId: first.homeId, x: 8 }));
-    expect(await usedUnits(u)).toBe(1);
+    expect(await usedUnits(u)).toBe(3);
   });
 
-  it('quota (P3-quota): deleting the last room of a home frees its unit', async () => {
+  it('quota (P3-quota): deleting a room frees its place in the quota', async () => {
     const u = await userWithQuota(1);
     const only = await save(u, body());
     await post(u, body()).expect(403);
@@ -326,19 +328,29 @@ describe('homes capture', () => {
   });
 
   it('quota (P3-quota): the home cap is 30 live rooms on every plan; a deleted room frees a place', async () => {
-    const u = await userWithQuota(1);
+    const u = await userWithQuota(100);
     const first = await save(u, body());
     const extra = Array.from({ length: 28 }, () => randomUUID());
     await t.prisma.room.createMany({ data: extra.map((id) => ({ id, userId: u.id, name: 'seed', source: 'CONFIGURATOR_RECT' as const, floorPolygon: [[0, 0], [1, 0], [1, 1]], ceilingHeight: 2.5, document: {} })) });
     await t.prisma.homeSpace.createMany({ data: extra.map((roomId) => ({ homeId: first.homeId, levelId: first.levelId, roomId })) });
     const thirtieth = await save(u, body({ homeId: first.homeId })); // 30th live room
-    expect(await usedUnits(u)).toBe(1);
+    expect(await usedUnits(u)).toBe(30);
     const refused = await post(u, body({ homeId: first.homeId })).expect(422);
     expect(refused.body).toMatchObject({ code: 'HOME_LIMIT', details: { what: 'rooms', limit: 30 } });
     expect(await t.prisma.room.count({ where: { userId: u.id } })).toBe(30);
     await t.http().delete(`${api}/rooms/${thirtieth.room.id}`).set(bearer(u.accessToken)).expect(204);
     await save(u, body({ homeId: first.homeId }));
     expect(await t.prisma.room.count({ where: { userId: u.id, deletedAt: null } })).toBe(30);
+  });
+
+  it('quota (S6 §4.5): two parallel captures into one live home at 2 of 3 rooms give exactly one 201 (home lock, then user lock)', async () => {
+    const u = await userWithQuota(3);
+    const first = await save(u, body());
+    await save(u, body({ homeId: first.homeId, x: 4 }));
+    const results = await Promise.all([post(u, body({ homeId: first.homeId, x: 8 })), post(u, body({ homeId: first.homeId, x: 12 }))]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 403]);
+    expect(results.find((r) => r.status === 403)!.body).toMatchObject({ code: 'QUOTA_EXCEEDED', details: { used: 4, limit: 3, scope: 'room' } });
+    expect(await t.prisma.room.count({ where: { userId: u.id, deletedAt: null } })).toBe(3);
   });
 
   it('quota (P3-quota): two parallel first-room creates at roomQuota 1 give exactly one success (user lock)', async () => {

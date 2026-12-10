@@ -4,6 +4,8 @@ import { Reflector } from '@nestjs/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../auth/auth.service';
 import { JwtAuthGuard, PANEL_DEMO_IDS_NEGATIVE_TTL_MS, PANEL_DEMO_IDS_TTL_MS } from '../auth/guards/jwt-auth.guard';
+import type { CreditsService } from '../billing/credits.service';
+import type { VendorScanCreditsService } from '../billing/vendor-scan-credits.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { Prisma, Role, VendorMemberRole } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -323,6 +325,7 @@ const PRO_PLAN = {
   period: 'MONTHLY',
   price: 999,
   currency: 'TRY',
+  scanCreditsMonthly: 0,
   listingQuota: 200,
   modelQuota: 5,
   aiEnabled: true,
@@ -336,13 +339,15 @@ describe('S4-01 planHidden: no plan name, no price, no plan change for the panel
   const entitlements = (slug: string) => {
     const prisma = {
       vendorProfile: {
-        findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'vp', slug, planId: PRO_PLAN.id, plan: PRO_PLAN }),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'vp', slug, planId: PRO_PLAN.id, plan: PRO_PLAN, status: 'APPROVED' }),
         update: vi.fn(),
       },
       product: { count: vi.fn().mockResolvedValue(3) },
-      planDefinition: { findUnique: vi.fn().mockResolvedValue({ ...PRO_PLAN, id: 'p-other', code: 'vendor_free' }) },
+      planDefinition: { findUnique: vi.fn().mockResolvedValue({ ...PRO_PLAN, id: 'p-other', code: 'vendor_free', price: 0, priceUsdCents: null }) },
+      $queryRaw: vi.fn(),
     };
-    return { service: new EntitlementsService(prisma as unknown as PrismaService), prisma };
+    const db = { ...prisma, $transaction: (fn: (tx: typeof prisma) => unknown) => fn(prisma) };
+    return { service: new EntitlementsService(db as unknown as PrismaService, {} as CreditsService), prisma };
   };
 
   it('EntitlementsService.forVendor flags the panel demo store (any environment) and nobody else', async () => {
@@ -357,6 +362,12 @@ describe('S4-01 planHidden: no plan name, no price, no plan change for the panel
       expect(prisma.planDefinition.findUnique).not.toHaveBeenCalled();
       expect(prisma.vendorProfile.update).not.toHaveBeenCalled();
     }
+    const demo = entitlements(PANEL);
+    await expect(demo.service.switchVendorPlan('vp', 'vendor_free', { by: 'admin' })).rejects.toMatchObject({
+      status: 403,
+      response: { code: 'PLAN_CHANGE_NOT_ALLOWED' },
+    });
+    expect(demo.prisma.vendorProfile.update).not.toHaveBeenCalled();
     const normal = entitlements('shop');
     await expect(normal.service.switchVendorPlan('vp', 'vendor_free')).resolves.toMatchObject({ planHidden: false });
     expect(normal.prisma.vendorProfile.update).toHaveBeenCalled();
@@ -371,15 +382,17 @@ describe('S4-01 planHidden: no plan name, no price, no plan change for the panel
       modelRequest: { count: vi.fn().mockResolvedValue(0) },
       interactionEvent: { count: vi.fn().mockResolvedValue(0) },
     };
-    return { controller: new VendorPlanController(prisma as unknown as PrismaService), prisma };
+    const scan = { balance: vi.fn().mockResolvedValue({ balance: 10, monthly: 10, nextExpiry: null }) };
+    return { controller: new VendorPlanController(prisma as unknown as PrismaService, scan as unknown as VendorScanCreditsService), prisma, scan };
   };
 
   it('GET /vendor/plan: plans [] and planHidden for the panel demo store; the usage lines stay', async () => {
-    const { controller, prisma } = planController(PANEL);
+    const { controller, prisma, scan } = planController(PANEL);
     const out = await controller.overview('vp');
-    expect(out).toMatchObject({ planHidden: true, application: false, plans: [] });
+    expect(out).toMatchObject({ planHidden: true, application: false, plans: [], scanCredits: null });
     expect(out.usage.map((u) => u.key)).toEqual(['products', 'ai', 'models', 'visualSearch']);
     expect(prisma.planDefinition.findMany).not.toHaveBeenCalled();
+    expect(scan.balance).not.toHaveBeenCalled();
     expect(JSON.stringify(out)).not.toMatch(/Satıcı Pro|"price"|"name"/);
 
     const normal = await planController('shop').controller.overview('vp');
@@ -396,8 +409,11 @@ describe('S4-01 planHidden: no plan name, no price, no plan change for the panel
       },
     };
     const ent = { forVendor: vi.fn().mockResolvedValue({ plan: { id: 'p', code: PRO_PLAN.code, name: PRO_PLAN.name, period: 'MONTHLY' }, planHidden: true, activeListings: { used: 15, limit: 200 } }) };
-    const out = await new VendorMeController(prisma as unknown as PrismaService, ent as unknown as EntitlementsService).me('vp', VendorMemberRole.OWNER);
-    expect(out.entitlements).toMatchObject({ planHidden: true, activeListings: { used: 15, limit: 200 } });
+    const scan = { balance: vi.fn() };
+    const controller = new VendorMeController(prisma as unknown as PrismaService, ent as unknown as EntitlementsService, scan as unknown as VendorScanCreditsService);
+    const out = await controller.me('vp', VendorMemberRole.OWNER);
+    expect(out.entitlements).toMatchObject({ planHidden: true, activeListings: { used: 15, limit: 200 }, scanCredits: null });
+    expect(scan.balance).not.toHaveBeenCalled();
   });
 });
 

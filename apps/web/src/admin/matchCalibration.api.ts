@@ -3,7 +3,7 @@ import { api, apiDownload } from '../api/client';
 
 /**
  * M9-4 P1d (docs/tasks/mobile/M9-4-P1d-calibration-spec.md): the owner-only calibration admin API (`/admin/match-calibration`).
- * Hand-written types (the web does not import @keyif/api-client). The page is SUPER_ADMIN only and behind `VITE_ROOM_MATCH_CALIBRATION`.
+ * The page is SUPER_ADMIN only and behind `VITE_ROOM_MATCH_CALIBRATION`.
  */
 export const CALIBRATION_ENABLED = import.meta.env.VITE_ROOM_MATCH_CALIBRATION === '1';
 export type CalibrationLabel = 'SAME' | 'SIMILAR' | 'DIFFERENT' | 'SKIP';
