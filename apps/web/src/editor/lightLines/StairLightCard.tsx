@@ -20,7 +20,8 @@ export function StairLightCard() {
   if (!stairs.length && !orphans.length) return null;
   return (
     <div className={cardClass} data-testid="light-lines-stair">
-      <p className="text-sm font-medium">{t('editor.stairLight.title')}</p>
+      {/* One stair: its switch sits on the title's row, like the cove card. */}
+      {stairs.length !== 1 && <p className="text-sm font-medium">{t('editor.stairLight.title')}</p>}
       {stairs.map((stair, i) => (
         <StairRow key={stair.connectionId} stair={stair} light={ownOf(stair)} name={stairs.length > 1 ? t('editor.stairLight.stair', { n: i + 1 }) : null} />
       ))}
@@ -46,9 +47,9 @@ function StairRow({ stair, light, name }: { stair: LightStair; light: StairLight
   const stored = light ? stairLightRuns(light, [stair]) : null;
   const patch = (p: Partial<Pick<StairLight, 'mode' | 'every' | 'side'>>) => setNotice(patchStairLight(light!, stair, p));
   return (
-    <div className="mt-1.5" data-testid="light-lines-stair-row">
+    <div className={name ? 'mt-1.5' : undefined} data-testid="light-lines-stair-row">
       <div className="flex min-w-0 items-center justify-between gap-3">
-        <p className="min-w-0 text-xs text-ink-500">{name}</p>
+        <p className={cn('min-w-0', name ? 'text-xs text-ink-500' : 'text-sm font-medium')}>{name ?? t('editor.stairLight.title')}</p>
         <button
           type="button"
           role="switch"
