@@ -1,0 +1,108 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const checkoutId = '12345678-1234-4123-8123-123456789012';
+const orderId = '12345678-1234-4123-8123-123456789013';
+const siblingId = '12345678-1234-4123-8123-123456789014';
+const vendorId = '12345678-1234-4123-8123-123456789015';
+const photoId = '12345678-1234-4123-8123-123456789016';
+const date = '2026-12-10T12:00:00Z';
+const apiRoute = /^https?:\/\/[^/]+\/api\/v1\//;
+const receipt = { orderId, trackingNumber: 'TRACK-204', shippedAt: date, photos: [{ id: photoId }] };
+const jpeg = Buffer.from(
+  '/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgj/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCdABykX//Z',
+  'base64',
+);
+
+async function signIn(page: Page, role: 'VENDOR_USER' | 'END_USER') {
+  const token = `fixture.${Buffer.from(JSON.stringify({
+    sub: `fixture-${role}`, role, email: 'fixture@example.test', exp: 4102444800,
+    ...(role === 'VENDOR_USER' && { vendorId, vendorRole: 'OWNER', vendorStatus: 'APPROVED' }),
+  })).toString('base64url')}.fixture`;
+  await page.addInitScript((accessToken) => localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken }, version: 0 })), token);
+  return `Bearer ${token}`;
+}
+
+test('vendor retries unchanged shipment evidence with the original key and revision', async ({ page }) => {
+  const bearer = await signIn(page, 'VENDOR_USER');
+  const path = `/api/v1/vendor/commerce/orders/${orderId}`;
+  const uploads: { tracking: boolean; originalRevision: boolean; key?: string; authorized: boolean }[] = [];
+  let state = 'PAID_HELD';
+
+  await page.route(apiRoute, async (route) => {
+    const request = route.request();
+    const requestPath = new URL(request.url()).pathname;
+    if (requestPath.endsWith('/vendor/me')) return route.fulfill({ json: {
+      id: vendorId, companyName: 'Fixture shop', status: 'APPROVED', memberRole: 'OWNER', commerceAvailable: true,
+      locations: [], _count: { products: 0, inquiries: 0 }, entitlements: { plan: { name: 'Fixture', code: 'FIXTURE' } },
+    } });
+    if (requestPath === path) return route.fulfill({ json: {
+      id: orderId, state, stateRevision: uploads.length ? 8 : 7, currency: 'TRY', createdAt: date,
+      grossMinor: '1999', commissionMinor: '100', vendorNetMinor: '1899', lines: [],
+    } });
+    if (requestPath === `${path}/shipment` && request.method() === 'POST') {
+      const body = request.postDataBuffer()!.toString('latin1');
+      uploads.push({
+        tracking: body.includes('name="trackingNumber"\r\n\r\nTRACK-204') && body.includes('name="photos"; filename="package.jpg"'),
+        originalRevision: body.includes('name="revision"\r\n\r\n7\r\n'),
+        key: request.headers()['idempotency-key'],
+        authorized: request.headers().authorization === bearer && request.headers()['content-type']?.includes('multipart/form-data; boundary=') === true,
+      });
+      if (uploads.length === 1) return route.abort();
+      state = 'SHIPPED';
+      return route.fulfill({ status: 201, json: receipt });
+    }
+    if (requestPath === `${path}/shipment`) return route.fulfill({ json: receipt });
+    return route.fulfill({ json: {} });
+  });
+
+  await page.goto(`/vendor/orders/${orderId}`);
+  await page.getByLabel('Takip numarası').fill(receipt.trackingNumber);
+  await page.getByLabel('Paket fotoğrafları').setInputFiles({ name: 'package.jpg', mimeType: 'image/jpeg', buffer: jpeg });
+  await page.getByRole('button', { name: 'Gönderiyi kaydet' }).click();
+  await expect(page.getByRole('alert')).toContainText('Gönderi kaydı doğrulanamadı');
+  await page.getByRole('button', { name: 'Gönderiyi kaydet' }).click();
+  await expect(page.getByText(receipt.trackingNumber, { exact: true })).toBeVisible();
+  await expect(page.getByText('Kargoya verildi', { exact: false })).toBeVisible();
+  expect(uploads).toEqual([
+    { tracking: true, originalRevision: true, key: expect.stringMatching(/^[a-f0-9-]{36}$/), authorized: true },
+    { tracking: true, originalRevision: true, key: uploads[0]?.key, authorized: true },
+  ]);
+});
+
+test('buyer opens private photos only for the shipped order and releases the preview on close', async ({ page }) => {
+  const bearer = await signIn(page, 'END_USER');
+  const shipmentPath = `/api/v1/commerce/orders/${orderId}/shipment`;
+  const checkoutPath = `/api/v1/commerce/checkouts/${checkoutId}`;
+  const reads: string[] = [];
+  await page.route(apiRoute, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === checkoutPath) return route.fulfill({ json: { id: checkoutId, orders: [
+      { id: orderId, state: 'SHIPPED', subtotalMinor: '1999', lines: [{ id: 'chair', productName: 'Fixture chair', quantity: 1, subtotalMinor: '1999' }] },
+      { id: siblingId, state: 'PAID_HELD', subtotalMinor: '2500', lines: [{ id: 'table', productName: 'Fixture table', quantity: 1, subtotalMinor: '2500' }] },
+    ] } });
+    if (path === `${checkoutPath}/payment/state`) return route.fulfill({ json: { state: 'HELD', canStart: false, canResume: false } });
+    if (path.includes('/shipment')) {
+      expect(request.headers().authorization).toBe(bearer);
+      reads.push(path);
+      if (path === shipmentPath) return route.fulfill({ json: receipt });
+      if (path === `${shipmentPath}/photos/${photoId}`) return route.fulfill({ contentType: 'image/jpeg', body: jpeg });
+    }
+    return route.fulfill({ json: {} });
+  });
+
+  await page.goto(`/checkout/${checkoutId}`);
+  const shipped = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Gönderi' }) });
+  await expect(shipped).toContainText('Fixture chair');
+  await expect(shipped).not.toContainText('Fixture table');
+  expect(new Set(reads)).toEqual(new Set([shipmentPath]));
+  await shipped.getByRole('button', { name: 'Gönderi fotoğraflarını göster' }).click();
+  const preview = shipped.getByRole('img', { name: 'Gönderi fotoğrafı 1' });
+  await expect.poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(2);
+  const url = await preview.getAttribute('src');
+  expect(url).toMatch(/^blob:/);
+  await shipped.getByRole('button', { name: 'Gönderi fotoğraflarını gizle' }).click();
+  await expect(preview).toHaveCount(0);
+  await expect.poll(() => page.evaluate((src) => fetch(src!).then(() => false, () => true), url)).toBe(true);
+  expect(new Set(reads)).toEqual(new Set([shipmentPath, `${shipmentPath}/photos/${photoId}`]));
+});

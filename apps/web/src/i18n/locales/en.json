@@ -1,5 +1,23 @@
 {
   "commerce": {
+    "shipment": {
+      "title": "Shipment",
+      "tracking": "Tracking number",
+      "shippedAt": "Shipped on",
+      "dispatch": "Dispatch order",
+      "photos": "Package photos",
+      "instructions": "Add 1–3 JPEG, PNG or WebP photos, up to 3 MB each. Photograph the packaged item and keep addresses and shipping labels out of the frame.",
+      "submit": "Record shipment",
+      "trackingInvalid": "Enter a tracking number with 3–64 letters, digits, spaces or hyphens. Start with a letter or digit.",
+      "photosInvalid": "Select 1–3 JPEG, PNG or WebP photos, each up to 3 MB.",
+      "stale": "The order changed. Check the current order details before trying again.",
+      "saveError": "We could not verify the shipment. Check the order status before trying again.",
+      "loadError": "Shipment details could not be loaded.",
+      "photoError": "The shipment photo could not be loaded.",
+      "showPhotos": "View shipment photos",
+      "hidePhotos": "Hide shipment photos",
+      "photoAlt": "Shipment photo {{index}}"
+    },
     "buyer": {
       "cart": "My cart", "viewCart": "View cart", "checkouts": "My orders", "checkout": "Order and payment",
       "emptyCart": "Your cart is empty.", "unavailable": "Purchase information is currently unavailable.",

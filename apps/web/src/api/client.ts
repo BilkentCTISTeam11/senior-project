@@ -146,8 +146,17 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
   principalScope?: Pick<Principal, 'id' | 'vendorId'>;
 }
 
-export async function api<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+export function api<T = unknown>(path: string, options?: RequestOptions): Promise<T> {
+  return apiRequest<T>(path, options);
+}
+
+export function apiBlob(path: string, options?: RequestOptions): Promise<Blob> {
+  return apiRequest<Blob>(path, options, (response) => response.blob());
+}
+
+async function apiRequest<T>(path: string, options: RequestOptions = {}, read?: (response: Response) => Promise<T>): Promise<T> {
   const { body, anonymous, auth = true, headers, principalScope, signal, ...rest } = options;
+  const multipart = body instanceof FormData;
   const scope = principalScope ? new AbortController() : undefined;
   const cancel = () => scope?.abort();
   const matches = (principal: Principal | null) => principal?.id === principalScope?.id && principal?.vendorId === principalScope?.vendorId;
@@ -163,11 +172,11 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
       signal: scope?.signal ?? signal,
       credentials: auth ? 'include' : 'omit',
       headers: {
-        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(body !== undefined && !multipart ? { 'content-type': 'application/json' } : {}),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
         ...(headers as Record<string, string> | undefined),
       },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: multipart ? body : body !== undefined ? JSON.stringify(body) : undefined,
     }, auth);
   };
 
@@ -183,6 +192,11 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
     checkScope();
 
     if (res.status === 204) return undefined as T;
+    if (res.ok && read) {
+      const result = await read(res);
+      checkScope();
+      return result;
+    }
     const text = await res.text();
     checkScope();
     const data: unknown = text ? JSON.parse(text) : undefined;

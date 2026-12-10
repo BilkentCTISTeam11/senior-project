@@ -4,9 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useParams } from 'react-router';
 import { api } from '../../api/client';
 import { usePrincipal } from '../../auth/auth.store';
+import { mayHaveShipment, ShipmentEvidence } from '../../commerce/ShipmentEvidence';
 import { Button } from '../../components/ui/Button';
 import { useVendorAccess } from '../../vendor/access';
 import { useSandboxEnrollment } from '../../vendor/sandbox-enrollment';
+import { VendorShipmentForm } from './VendorShipmentForm';
 
 type Order = {
   id: string;
@@ -19,6 +21,7 @@ type Order = {
 };
 type OrderPage = { items: Order[]; hasNext: boolean };
 type OrderDetail = Order & {
+  stateRevision: number;
   lines: { id: string; productName: string; variantName: string | null; quantity: number; grossMinor: string; commissionRateBps: number | null; commissionMinor: string | null }[];
 };
 const endpoint = '/vendor/commerce/orders';
@@ -42,13 +45,13 @@ function useOrderLabels() {
   };
 }
 
-function VendorOrders({ principalId }: { principalId: string }) {
+function VendorOrders({ principalId, vendorId }: { principalId: string; vendorId: string }) {
   const { t } = useTranslation();
   const labels = useOrderLabels();
   const [page, setPage] = useState(1);
   const orders = useQuery({
-    queryKey: ['vendor', 'commerce-orders', principalId, page],
-    queryFn: () => api<OrderPage>(`${endpoint}?page=${page}`),
+    queryKey: ['vendor', 'commerce-orders', principalId, vendorId, page],
+    queryFn: ({ signal }) => api<OrderPage>(`${endpoint}?page=${page}`, { signal, principalScope: { id: principalId, vendorId } }),
   });
   if (orders.isPending) return <p role="status">{t('common.loading')}</p>;
   if (orders.isError) return <p role="alert">{t('commerce.loadError')}</p>;
@@ -79,13 +82,17 @@ function VendorOrders({ principalId }: { principalId: string }) {
   </>;
 }
 
-function VendorOrder({ id, principalId }: { id: string; principalId: string }) {
+function VendorOrder({ id, principalId, vendorId, approved }: { id: string; principalId: string; vendorId: string; approved: boolean }) {
   const { t } = useTranslation();
   const labels = useOrderLabels();
-  const order = useQuery({ queryKey: ['vendor', 'commerce-order', principalId, id], queryFn: () => api<OrderDetail>(`${endpoint}/${id}`) });
+  const order = useQuery({
+    queryKey: ['vendor', 'commerce-order', principalId, vendorId, id],
+    queryFn: ({ signal }) => api<OrderDetail>(`${endpoint}/${id}`, { signal, cache: 'no-store', principalScope: { id: principalId, vendorId } }),
+  });
   if (order.isPending) return <p role="status">{t('common.loading')}</p>;
   if (order.isError) return <p role="alert">{t('commerce.loadError')}</p>;
   const data = order.data;
+  const shipmentPath = `${endpoint}/${id}/shipment`;
   return <div className="space-y-4">
     <Link to="/vendor/orders" className="font-semibold underline">{t('commerce.orders')}</Link>
     <p>{labels.date(data.createdAt)} · {labels.status(data.state)}</p>
@@ -104,6 +111,9 @@ function VendorOrder({ id, principalId }: { id: string; principalId: string }) {
         })}</p>
       </li>)}
     </ul>
+    {approved && data.state === 'PAID_HELD' && <VendorShipmentForm path={shipmentPath} id={principalId} vendorId={vendorId}
+      revision={data.stateRevision} refreshOrder={() => order.refetch()} />}
+    {approved && mayHaveShipment(data.state) && <ShipmentEvidence path={shipmentPath} id={principalId} vendorId={vendorId} />}
   </div>;
 }
 
@@ -113,10 +123,14 @@ export function VendorCommerceOrdersPage() {
   const principal = usePrincipal();
   const { id } = useParams();
   const enrollment = useSandboxEnrollment(vendor, principal);
-  if (!vendor.commerceAvailable || vendor.memberRole !== 'OWNER' || principal?.role !== 'VENDOR_USER') return <Navigate replace to="/vendor" />;
+  if (!vendor.commerceAvailable || vendor.memberRole !== 'OWNER' || principal?.role !== 'VENDOR_USER' || principal.vendorId !== vendor.id) {
+    return <Navigate replace to="/vendor" />;
+  }
+  const scope = `${principal.id}:${vendor.id}`;
   return <section className="space-y-4">
     <h1 className="text-2xl font-semibold">{t(id ? 'commerce.orderDetails' : 'commerce.orders')}</h1>
     {!id && enrollment.isSuccess && <Link className="inline-block text-sm font-semibold underline" to="/vendor/orders/payment-enrollment">{t('commerce.enrollment.title')}</Link>}
-    {id ? <VendorOrder id={id} principalId={principal.id} /> : <VendorOrders principalId={principal.id} />}
+    {id ? <VendorOrder key={`${scope}:${id}`} id={id} principalId={principal.id} vendorId={vendor.id} approved={vendor.status === 'APPROVED'} />
+      : <VendorOrders key={scope} principalId={principal.id} vendorId={vendor.id} />}
   </section>;
 }

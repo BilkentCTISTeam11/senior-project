@@ -13,3 +13,13 @@ Vendor instructions must ask for photos of the packaged item and exclude visible
 ### API validation
 
 Independent architecture and code reviews accepted the shipment evidence slice. Prisma validation and migration succeeded on `keyif_s8` and `keyif_s8_e2e`. The isolated commerce API run passed 45 tests across nine files, including upload rejection, concurrent replay, owner and buyer access, metadata removal, mixed checkout isolation and flag-off routes. API typechecking, OpenAPI export, and API client generation and build succeeded.
+
+## Shipment in the order screens
+
+Show the dispatch form to an approved vendor owner on a held order. Require a tracking number and one to three photos. Explain supported formats, size and visible-address restrictions in Turkish and English. Reuse the current order revision and retain the idempotency key for an unchanged retry. Refresh the order after an ambiguous result or completed upload. Show tracking details per order on vendor detail and buyer checkout so sellers in a split checkout remain distinct. Read photos through the scoped bearer client on demand. Keep bytes and object URLs local to the mounted view and revoke URLs when the view closes. Keep photo requests cancellable and bind refreshes and retries to the original principal and tenant. Browser coverage should exercise upload, resulting status, and authenticated evidence reads.
+
+This slice exercises shipment recording with sandbox fixtures. A production shipping workflow still requires durable delivery-address capture, minimum disclosure to the fulfilling seller and a retention policy, as recorded in SA-2. [SA-2 payment and billing design](SA-2-iyzico-sandbox.md)
+
+### Web validation
+
+Independent architecture and code reviews accepted the web slice. Four Playwright cases passed across mobile and desktop Chromium with a mocked API. They cover the original submission key and revision after a dropped response, per-order shipment evidence in a split checkout, bearer-authenticated on-demand photo loading, and preview URL revocation. Web typechecking and 23 focused API-client and localization unit tests passed.

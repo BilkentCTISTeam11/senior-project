@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router';
 import { isApiError } from '../api/client';
 import { useAuthStore, usePrincipal } from '../auth/auth.store';
 import { buyerRequest, type Checkout, formatTry, type Payment, type PaymentState, type Readiness, sandboxPaymentUrl, useBuyerQuery } from '../commerce/buyer-commerce';
+import { mayHaveShipment, ShipmentEvidence } from '../commerce/ShipmentEvidence';
 import { Button } from '../components/ui/Button';
 
 const inputClass = 'block min-h-11 w-full rounded-lg border border-ink-200 bg-white px-3 py-2 focus-visible:outline-2 focus-visible:outline-emerald-600';
@@ -135,10 +136,16 @@ function CheckoutPage({ buyerId, checkoutId }: { buyerId: string; checkoutId: st
     {checkout.isPending || pay.isPending ? <p role="status">{t('common.loading')}</p> : checkout.isError || pay.isError ? (
       <p role="alert">{t('commerce.buyer.unavailable')}</p>
     ) : <>
-      <ul className="divide-y divide-ink-200 rounded-xl border border-ink-200 bg-white">
-        {checkout.data.orders.flatMap((order) => order.lines).map((line) => <li key={line.id} className="flex flex-wrap justify-between gap-2 p-4">
-          <span>{line.quantity} × {line.productName}{line.variantName && ` · ${line.variantName}`}</span>
-          <span className="whitespace-nowrap tabular-nums">{formatTry(BigInt(line.subtotalMinor), i18n.language)}</span>
+      <ul className="space-y-3">
+        {checkout.data.orders.map((order) => <li key={order.id} className="space-y-2 rounded-xl border border-ink-200 bg-white p-4">
+          <p className="text-sm font-semibold">{t(`commerce.states.${order.state}`)}</p>
+          <ul className="divide-y divide-ink-200">
+            {order.lines.map((line) => <li key={line.id} className="flex flex-wrap justify-between gap-2 py-2">
+              <span>{line.quantity} × {line.productName}{line.variantName && ` · ${line.variantName}`}</span>
+              <span className="whitespace-nowrap tabular-nums">{formatTry(BigInt(line.subtotalMinor), i18n.language)}</span>
+            </li>)}
+          </ul>
+          {mayHaveShipment(order.state) && <ShipmentEvidence path={`/commerce/orders/${order.id}/shipment`} id={buyerId} />}
         </li>)}
       </ul>
       <p className="font-semibold">{t('commerce.buyer.total', { amount: formatTry(checkout.data.orders.reduce((sum, order) => sum + BigInt(order.subtotalMinor), 0n), i18n.language) })}</p>
@@ -148,7 +155,8 @@ function CheckoutPage({ buyerId, checkoutId }: { buyerId: string; checkoutId: st
       {readiness.data?.ready && pay.data.canResume && <Button loading={busy} disabled={pay.isFetching} onClick={() => void openPayment()}>{t('commerce.buyer.resumePayment')}</Button>}
       <div className="flex flex-wrap gap-2">
         {pay.data.state === 'INITIALIZING' && <Button variant="secondary" disabled={busy || pay.isFetching} onClick={() => void cancelPreparation()}>{t('commerce.buyer.cancelPreparation')}</Button>}
-        <Button variant="secondary" disabled={busy || pay.isFetching} onClick={() => void refreshStatus()}>{t('commerce.buyer.refreshStatus')}</Button>
+        <Button variant="secondary" disabled={busy || pay.isFetching || checkout.isFetching}
+          onClick={() => void Promise.all([refreshStatus(), checkout.refetch()])}>{t('commerce.buyer.refreshStatus')}</Button>
       </div>
     </>}
   </section>;

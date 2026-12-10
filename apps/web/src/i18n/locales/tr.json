@@ -1,5 +1,23 @@
 {
   "commerce": {
+    "shipment": {
+      "title": "Gönderi",
+      "tracking": "Takip numarası",
+      "shippedAt": "Kargoya verilme tarihi",
+      "dispatch": "Siparişi kargoya ver",
+      "photos": "Paket fotoğrafları",
+      "instructions": "Her biri en fazla 3 MB olan 1–3 JPEG, PNG veya WebP fotoğrafı ekleyin. Paketlenmiş ürünü çekin, adresleri ve kargo etiketlerini kadraj dışında bırakın.",
+      "submit": "Gönderiyi kaydet",
+      "trackingInvalid": "Harf veya rakamla başlayan, 3–64 karakterlik bir takip numarası girin. Harf, rakam, boşluk ve kısa çizgi kullanabilirsiniz.",
+      "photosInvalid": "Her biri en fazla 3 MB olan 1–3 JPEG, PNG veya WebP fotoğrafı seçin.",
+      "stale": "Sipariş değişti. Tekrar denemeden önce güncel sipariş ayrıntılarını kontrol edin.",
+      "saveError": "Gönderi kaydı doğrulanamadı. Tekrar denemeden önce sipariş durumunu kontrol edin.",
+      "loadError": "Gönderi ayrıntıları yüklenemedi.",
+      "photoError": "Gönderi fotoğrafı yüklenemedi.",
+      "showPhotos": "Gönderi fotoğraflarını göster",
+      "hidePhotos": "Gönderi fotoğraflarını gizle",
+      "photoAlt": "Gönderi fotoğrafı {{index}}"
+    },
     "buyer": {
       "cart": "Sepetim", "viewCart": "Sepeti gör", "checkouts": "Siparişlerim", "checkout": "Sipariş ve ödeme",
       "emptyCart": "Sepetiniz boş.", "unavailable": "Satın alma bilgileri şu anda yüklenemiyor.",
