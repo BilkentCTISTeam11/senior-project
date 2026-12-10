@@ -74,7 +74,7 @@ export function SlotCard({ all, issueOf }: { all: LightLine[]; issueOf: (id: str
     <ChipRadios
       labelledBy="light-lines-width"
       value={String(cmOf(value))}
-      options={SLOT_WIDTHS.map((w) => ({ value: String(cmOf(w)), label: t('editor.wallTool.cm', { cm: cmOf(w) }) }))}
+      options={[...new Set([...SLOT_WIDTHS, ...(spec ? [spec.width] : [])])].sort((a, b) => a - b).map((w) => ({ value: String(cmOf(w)), label: t('editor.wallTool.cm', { cm: cmOf(w) }) }))}
       onChange={(cm) => onChange(Number(cm) / 100)}
     />
   );
@@ -109,7 +109,7 @@ export function SlotCard({ all, issueOf }: { all: LightLine[]; issueOf: (id: str
               start,
               hover,
               onPoint,
-              onHover: setHover,
+              onHover: (p) => setHover(p && start ? alignEnd(start, p) : p),
             }}
           />
           <p className={cn('mt-1 text-xs tabular-nums', away !== null && away < LIGHT_LINE_LIMITS.wallClearance ? 'text-danger-600' : 'text-ink-700')} data-testid="light-lines-slot-readout" aria-live="polite">

@@ -155,10 +155,17 @@ export function patchWasher(spec: WallSpec, patch: Partial<Pick<WallSpec, 'from'
   const { room } = ed();
   if (!room) return spec;
   const end = floorCm((resolveWall(room, { wallId: spec.wallId })?.segment.length ?? spec.to + CLEAR) - CLEAR);
+  // A wall shortened under a stored washer, with no legal span left: nothing to step to (only remove).
+  if ((patch.from !== undefined || patch.to !== undefined) && end - CLEAR < LINE_MIN - 1e-6) return spec;
   const next = { ...spec, ...patch };
   if (patch.from !== undefined) next.from = r2(Math.max(CLEAR, spec.to - LINE_MAX, Math.min(patch.from, spec.to - LINE_MIN)));
   if (patch.to !== undefined) next.to = r2(Math.min(end, spec.from + LINE_MAX, Math.max(patch.to, spec.from + LINE_MIN)));
   if (patch.offset !== undefined) next.offset = r2(Math.max(LIGHT_LINE_LIMITS.washerOffset[0], Math.min(LIGHT_LINE_LIMITS.washerOffset[1], patch.offset)));
+  // A step never moves an end against the pressed direction (a stored out-of-range span would otherwise jump).
+  for (const key of ['from', 'to'] as const) {
+    const asked = patch[key];
+    if (asked !== undefined && (asked - spec[key]) * (next[key] - spec[key]) < 0) next[key] = spec[key];
+  }
   return next;
 }
 
