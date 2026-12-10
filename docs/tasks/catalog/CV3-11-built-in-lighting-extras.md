@@ -150,6 +150,7 @@ line must batch into **one shared draw** per kind of geometry for the whole room
 - `LightLineSchema` (`.loose()`): `...ZoneBase, kind: 'LIGHT_LINE', type: 'COVE'|'SHADOW_GAP'|'SLOT'|'WASHER'`, `host` discriminated by
   `kind` (`FRAME {zoneId?}`, `WALL {wallId, from, to, edge, offset?}`, `CEILING {a, b, plane?}`), `width?` (SLOT), and superrefine:
   type ↔ host kind (`LIGHT_LINE_HOST_MISMATCH`), `from < to`, `offset` only for WASHER.
+  A WASHER is on the `CEILING` edge only (`LIGHT_LINE_HOST_MISMATCH` in the schema; decided in S2, §4.5): there is no floor washer.
 - `StairLightSchema` (`.loose()`): `...ZoneBase, kind: 'STAIR_LIGHT', connectionId: string(1..64), mode, every, side?`. One per
   `connectionId` (`STAIR_LIGHT_DUPLICATE`).
 - `WallRecessSchema` += `ledSides?`, `ledShelves?`, `backGlow?` (booleans).
