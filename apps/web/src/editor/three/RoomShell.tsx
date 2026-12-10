@@ -691,7 +691,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     () =>
       ceilingCut && {
         // The mesh sits at `ceilingHeight`; the engine's ceiling plane is already at that height in room coordinates.
-        ceiling: toGeometry(ceilingCut.ceiling).translate(0, -room.ceilingHeight, 0),
+        // `toGeometry` shares the engine's arrays and `translate` writes into them: clone first, or StrictMode's second run moves it twice.
+        ceiling: toGeometry(ceilingCut.ceiling).clone().translate(0, -room.ceilingHeight, 0),
         holeSides: toGeometry(ceilingCut.holeSides),
       },
     [ceilingCut, room.ceilingHeight],

@@ -14,10 +14,15 @@ import { RoomShell } from './RoomShell';
 // P3-6i: RoomShell with and without stairwell rings. Renderer-less, as roomShellSlide.test.tsx; effects' cleanups are collected.
 const holes = vi.hoisted(() => ({ feed: new Map<string, unknown>() }));
 const cleanups = vi.hoisted(() => [] as (() => void)[]);
+// StrictMode (development) runs every memo twice.
+const strict = vi.hoisted(() => ({ on: false }));
 vi.mock('react', async (original) => ({
   ...(await original<typeof ReactModule>()),
   useRef: (value: unknown) => ({ current: value }),
-  useMemo: (compute: () => unknown) => compute(),
+  useMemo: (compute: () => unknown) => {
+    if (strict.on) compute();
+    return compute();
+  },
   useState: (value: unknown) => [typeof value === 'function' ? value() : value, vi.fn()],
   useEffect: (effect: () => void | (() => void)) => {
     const cleanup = effect();
@@ -99,7 +104,10 @@ beforeEach(() => {
     draftOpeningId: null, activeOpeningId: null, openDoors: {},
   });
 });
-afterEach(() => { cleanups.length = 0; });
+afterEach(() => {
+  cleanups.length = 0;
+  strict.on = false;
+});
 
 describe('RoomShell without stairwell rings', () => {
   it('draws the shell exactly as before: no hole sides, whole floor and ceiling, one geometry for floor and ceiling', () => {
@@ -159,6 +167,12 @@ describe('RoomShell of the lower room (ceiling rings)', () => {
     expect(meshNamed(root, 'shell-floor-hole-sides')).toHaveLength(0);
     // The ceiling mesh sits at the room height, so its geometry is in local coordinates (y 0).
     const ceiling = geometryOf(meshNamed(root, 'shell-ceiling')[0]!);
+    expect(ceiling.getAttribute('position').getY(0)).toBeCloseTo(0, 5);
+  });
+
+  it('keeps the cut ceiling at the room height when StrictMode runs the memos twice', () => {
+    strict.on = true;
+    const ceiling = geometryOf(meshNamed(render(lower(), v), 'shell-ceiling')[0]!);
     expect(ceiling.getAttribute('position').getY(0)).toBeCloseTo(0, 5);
   });
 
