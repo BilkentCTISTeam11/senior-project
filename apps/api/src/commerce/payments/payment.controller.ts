@@ -25,6 +25,12 @@ class PaymentStatusResponse {
   @ApiProperty({ type: String, nullable: true }) hostedUrl!: string | null;
 }
 
+class PaymentStateResponse {
+  @ApiProperty({ enum: ['NOT_STARTED', ...Object.values(CommercePaymentAttemptState)] }) state!: string;
+  @ApiProperty({ type: Boolean }) canStart!: boolean;
+  @ApiProperty({ type: Boolean }) canResume!: boolean;
+}
+
 class EnrollmentStatusResponse {
   @ApiProperty({ enum: ['NOT_STARTED', ...Object.values(CommerceSubmerchantState)] }) state!: string;
   @ApiProperty({ type: String, nullable: true }) legalType!: string | null;
@@ -36,6 +42,21 @@ class EnrollmentStatusResponse {
 @Controller('commerce/checkouts/:id/payment')
 export class CheckoutPaymentController {
   constructor(private readonly orders: SandboxOrdersService) {}
+
+  @Get('state')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: PaymentStateResponse })
+  state(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) checkoutId: string) {
+    return this.orders.paymentState(checkoutId, user.id);
+  }
+
+  @Post('cancel-preparation')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: PaymentStateResponse })
+  cancelPreparation(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) checkoutId: string) {
+    return this.orders.cancelPreparation(checkoutId, user.id);
+  }
 
   @Get()
   @Header('Cache-Control', 'private, no-store')

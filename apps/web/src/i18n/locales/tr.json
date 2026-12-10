@@ -1,5 +1,20 @@
 {
   "commerce": {
+    "buyer": {
+      "cart": "Sepetim", "viewCart": "Sepeti gör", "checkouts": "Siparişlerim", "checkout": "Sipariş ve ödeme",
+      "emptyCart": "Sepetiniz boş.", "unavailable": "Satın alma bilgileri şu anda yüklenemiyor.",
+      "cartChanged": "Sepet veya fiyatlar değişti. Devam etmeden önce güncel tutarı kontrol edin.",
+      "cartError": "İşlem doğrulanamadı. Sepeti ve siparişlerinizi kontrol edin.",
+      "itemUnavailable": "Ürün şu anda satın alınamıyor", "unavailableLines": "Devam etmek için satın alınamayan ürünleri sepetten kaldırın.",
+      "remove": "Kaldır", "decrease": "{{product}} adedini azalt", "increase": "{{product}} adedini artır",
+      "total": "Toplam {{amount}}", "checkoutClosed": "Ödeme şu anda kullanılamıyor.", "continue": "Ödemeye devam et",
+      "billingDetails": "Alıcı ve fatura bilgileri", "sandboxNotice": "Test hesabına ait örnek bilgileri girin. Kart bilgileri iyzico sayfasında girilir.",
+      "shippingAddress": "Teslimat adresi", "billingAddress": "Fatura adresi", "sameAddress": "Fatura adresi teslimat adresiyle aynı",
+      "toPayment": "iyzico’ya geç", "resumePayment": "Ödemeye dön", "refreshStatus": "Durumu güncelle", "cancelPreparation": "Ödeme hazırlığını iptal et",
+      "paymentError": "Ödeme isteği doğrulanamadı. Yeniden denemeden önce durumu kontrol edin.", "billingInvalid": "Alıcı ve adres bilgilerini kontrol edin.",
+      "fields": { "name": "Ad", "surname": "Soyad", "identityNumber": "Kimlik numarası", "gsmNumber": "Telefon (+90…)", "address": "Adres", "city": "Şehir", "country": "Ülke", "zipCode": "Posta kodu (isteğe bağlı)" },
+      "states": { "NOT_STARTED": "Ödeme başlatılmadı.", "INITIALIZING": "Ödeme hazırlanıyor.", "DISPATCHING": "Ödeme bilgileri doğrulanıyor.", "AWAITING_BUYER": "Ödemenizi iyzico’da tamamlayabilirsiniz.", "RECONCILING": "Ödeme sonucu doğrulanıyor.", "HELD": "Ödeme doğrulandı.", "NO_CHARGE": "Tahsilat yapılmadı.", "COMPENSATED": "İade doğrulandı." }
+    },
     "enrollment": {
       "title": "Ödeme hesabı kaydı",
       "unavailable": "Test ortamında ödeme hesabı kaydı şu anda kullanılamıyor.",
@@ -307,6 +322,7 @@
     "district": "İlçe"
   },
   "gate": {
+    "checkout": { "title": "Sepetinizi ve siparişlerinizi görmek için giriş yapın." },
     "rooms": {
       "title": "Odalarım için hesap gerekiyor"
     },

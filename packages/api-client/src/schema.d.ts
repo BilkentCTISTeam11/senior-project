@@ -3392,6 +3392,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/commerce/checkout-readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_checkoutReadiness_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/commerce/checkouts": {
         parameters: {
             query?: never;
@@ -3399,9 +3415,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["CommerceController_checkouts_v1"];
         put?: never;
         post: operations["CommerceController_checkout_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkouts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_checkoutDetail_v1"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3418,6 +3450,38 @@ export interface paths {
         get: operations["CheckoutPaymentController_status_v1"];
         put?: never;
         post: operations["CheckoutPaymentController_initialize_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkouts/{id}/payment/cancel-preparation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CheckoutPaymentController_cancelPreparation_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkouts/{id}/payment/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CheckoutPaymentController_state_v1"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7834,10 +7898,24 @@ export interface components {
             quoteToken: string;
             revision: number;
         };
+        CheckoutHistoryResponse: {
+            hasNext: boolean;
+            items: components["schemas"]["CheckoutSummaryResponse"][];
+        };
+        CheckoutReadinessResponse: {
+            ready: boolean;
+        };
         CheckoutResponse: {
             /** Format: uuid */
             id: string;
             orders: components["schemas"]["OrderResponse"][];
+        };
+        CheckoutSummaryResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            subtotalMinor: string;
         };
         /** @enum {string} */
         CommerceOrderState: "CREATED" | "PAID_HELD" | "SHIPPED" | "DELIVERED" | "CONFIRMED" | "DISPUTED" | "REFUNDED" | "CANCELLED";
@@ -10988,6 +11066,12 @@ export interface components {
              * @default true
              */
             usePhoto: boolean;
+        };
+        PaymentStateResponse: {
+            canResume: boolean;
+            canStart: boolean;
+            /** @enum {string} */
+            state: "NOT_STARTED" | "INITIALIZING" | "DISPATCHING" | "AWAITING_BUYER" | "RECONCILING" | "HELD" | "NO_CHARGE" | "COMPENSATED";
         };
         PaymentStatusResponse: {
             hostedUrl: string | null;
@@ -18934,6 +19018,46 @@ export interface operations {
             };
         };
     };
+    CommerceController_checkoutReadiness_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutReadinessResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_checkouts_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutHistoryResponse"];
+                };
+            };
+        };
+    };
     CommerceController_checkout_v1: {
         parameters: {
             query?: never;
@@ -18951,6 +19075,27 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_checkoutDetail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -19029,6 +19174,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaymentStatusResponse"];
+                };
+            };
+        };
+    };
+    CheckoutPaymentController_cancelPreparation_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentStateResponse"];
+                };
+            };
+        };
+    };
+    CheckoutPaymentController_state_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentStateResponse"];
                 };
             };
         };

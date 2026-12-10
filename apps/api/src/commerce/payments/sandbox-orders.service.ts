@@ -16,6 +16,10 @@ export class SandboxOrdersService {
     @Inject(MARKETPLACE_PAYMENT) private readonly payment: MarketplaceRuntime | null,
   ) {}
 
+  get checkoutReady() {
+    return this.payment?.checkoutReady === true;
+  }
+
   private runtime(checkout = false) {
     if (!this.payment || (checkout && !this.payment.checkoutReady)) {
       throw new ServiceUnavailableException({ code: 'COMMERCE_SANDBOX_UNAVAILABLE' });
@@ -90,12 +94,32 @@ export class SandboxOrdersService {
   private async ownedCheckout(checkoutId: string, buyerId: string) {
     const checkout = await this.prisma.commerceCheckout.findFirst({
       where: { id: checkoutId, buyerId },
-      select: { id: true, orders: { select: { vendorId: true, lines: { orderBy: { id: 'asc' }, select: {
+      select: { id: true, orders: { select: { vendorId: true, state: true, lines: { orderBy: { id: 'asc' }, select: {
         id: true, productName: true, categoryId: true, commissionMinor: true, subtotalMinor: true,
       } } }, orderBy: { id: 'asc' } } },
     });
     if (!checkout) throw new NotFoundException('Checkout not found.');
     return checkout;
+  }
+
+  async paymentState(checkoutId: string, buyerId: string) {
+    const checkout = await this.ownedCheckout(checkoutId, buyerId);
+    const attempt = await this.prisma.commercePaymentAttempt.findFirst({ where: { checkoutId, checkout: { buyerId } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { state: true, accountId: true, providerPaymentId: true, reconcileIssue: true },
+    });
+    const state = attempt ? this.visibleState(attempt) : 'NOT_STARTED' as const;
+    return { state, canStart: this.checkoutReady && (state === 'NOT_STARTED' || state === 'NO_CHARGE')
+      && checkout.orders.length > 0 && checkout.orders.every((order) => order.state === 'CREATED'),
+    canResume: this.checkoutReady && attempt?.accountId === this.payment?.accountId && state === 'AWAITING_BUYER' };
+  }
+
+  async cancelPreparation(checkoutId: string, buyerId: string) {
+    await this.ownedCheckout(checkoutId, buyerId);
+    const attempt = await this.prisma.commercePaymentAttempt.findFirst({ where: { checkoutId, checkout: { buyerId }, state: 'INITIALIZING' },
+      select: { id: true, accountId: true },
+    });
+    if (attempt) await this.reservations.cancelBeforeDispatch(attempt.id, attempt.accountId);
+    return this.paymentState(checkoutId, buyerId);
   }
 
   async status(checkoutId: string, buyerId: string) {
@@ -115,10 +139,14 @@ export class SandboxOrdersService {
     return this.statusResponse(attempt);
   }
 
+  private visibleState(attempt: Pick<CommercePaymentAttempt, 'state' | 'providerPaymentId' | 'reconcileIssue'>) {
+    if (attempt.state === 'NO_CHARGE' && attempt.reconcileIssue === 'refund-confirmed') return 'COMPENSATED';
+    if (attempt.state === 'NO_CHARGE' && attempt.providerPaymentId) return 'RECONCILING';
+    return attempt.state;
+  }
+
   private statusResponse(attempt: Pick<CommercePaymentAttempt, 'id' | 'state' | 'hostedPayload' | 'providerPaymentId' | 'reconcileIssue'>) {
     const { vault, accountId, checkoutReady } = this.runtime();
-    if (attempt.state === 'NO_CHARGE' && attempt.reconcileIssue === 'refund-confirmed') return { state: 'COMPENSATED' as const, hostedUrl: null };
-    if (attempt.state === 'NO_CHARGE' && attempt.providerPaymentId) return { state: 'RECONCILING' as const, hostedUrl: null };
     if (checkoutReady && attempt.state === 'AWAITING_BUYER' && attempt.hostedPayload) {
       try {
         const data = JSON.parse(vault.open(['checkout', accountId, attempt.id], attempt.hostedPayload)) as { hostedUrl: string };
@@ -127,7 +155,7 @@ export class SandboxOrdersService {
         throw new ServiceUnavailableException({ code: 'COMMERCE_PAYMENT_STATUS_UNAVAILABLE' });
       }
     }
-    return { state: attempt.state, hostedUrl: null };
+    return { state: this.visibleState(attempt), hostedUrl: null };
   }
 
   async initialize(checkoutId: string, buyerId: string, key: string, billing: CheckoutBilling, ip: string) {

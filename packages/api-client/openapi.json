@@ -4840,6 +4840,35 @@
         ],
         "type": "object"
       },
+      "CheckoutHistoryResponse": {
+        "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CheckoutSummaryResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "hasNext"
+        ],
+        "type": "object"
+      },
+      "CheckoutReadinessResponse": {
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ready"
+        ],
+        "type": "object"
+      },
       "CheckoutResponse": {
         "properties": {
           "id": {
@@ -4856,6 +4885,27 @@
         "required": [
           "id",
           "orders"
+        ],
+        "type": "object"
+      },
+      "CheckoutSummaryResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "subtotalMinor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "subtotalMinor"
         ],
         "type": "object"
       },
@@ -15737,6 +15787,35 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "PaymentStateResponse": {
+        "properties": {
+          "canResume": {
+            "type": "boolean"
+          },
+          "canStart": {
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "NOT_STARTED",
+              "INITIALIZING",
+              "DISPATCHING",
+              "AWAITING_BUYER",
+              "RECONCILING",
+              "HELD",
+              "NO_CHARGE",
+              "COMPENSATED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "canStart",
+          "canResume"
+        ],
         "type": "object"
       },
       "PaymentStatusResponse": {
@@ -33466,7 +33545,69 @@
         ]
       }
     },
+    "/api/v1/commerce/checkout-readiness": {
+      "get": {
+        "operationId": "CommerceController_checkoutReadiness_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutReadinessResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
     "/api/v1/commerce/checkouts": {
+      "get": {
+        "operationId": "CommerceController_checkouts_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutHistoryResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      },
       "post": {
         "operationId": "CommerceController_checkout_v1",
         "parameters": [
@@ -33492,6 +33633,41 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/checkouts/{id}": {
+      "get": {
+        "operationId": "CommerceController_checkoutDetail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
             "content": {
               "application/json": {
                 "schema": {
@@ -33718,6 +33894,76 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PaymentStatusResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/checkouts/{id}/payment/cancel-preparation": {
+      "post": {
+        "operationId": "CheckoutPaymentController_cancelPreparation_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentStateResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/checkouts/{id}/payment/state": {
+      "get": {
+        "operationId": "CheckoutPaymentController_state_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentStateResponse"
                 }
               }
             },

@@ -211,6 +211,23 @@ export class CommerceService {
     return orders.map((order) => ({ ...order, subtotalMinor: order.subtotalMinor.toString() }));
   }
 
+  async checkouts(buyerId: string, page: number) {
+    const pageSize = 25;
+    const rows = await this.prisma.commerceCheckout.findMany({
+      where: { buyerId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: pageSize + 1, skip: (page - 1) * pageSize,
+      select: { id: true, createdAt: true, orders: { select: { subtotalMinor: true } } },
+    });
+    return { items: rows.slice(0, pageSize).map(({ id, createdAt, orders }) => ({
+      id, createdAt, subtotalMinor: orders.reduce((total, order) => total + order.subtotalMinor, 0n).toString(),
+    })), hasNext: rows.length > pageSize };
+  }
+
+  async checkout(buyerId: string, id: string) {
+    const checkout = await this.prisma.commerceCheckout.findFirst({ where: { buyerId, id }, include: checkoutInclude });
+    if (!checkout) throw new NotFoundException('Checkout not found.');
+    return checkoutResponse(checkout);
+  }
+
   async order(buyerId: string, id: string) {
     const order = await this.prisma.commerceOrder.findFirst({ where: { id, buyerId }, include: orderInclude });
     if (!order) throw new NotFoundException('Order not found.');

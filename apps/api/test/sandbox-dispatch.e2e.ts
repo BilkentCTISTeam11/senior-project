@@ -186,6 +186,13 @@ it('claims exactly one dispatch, seals the redirect and treats the callback only
   vi.mocked(provider.initialize).mockClear();
   vi.mocked(provider.initialize).mockResolvedValueOnce({ kind: 'ok', value: { hostedUrl: paymentUrl, token } });
   const path = `${buyerPath}/checkouts/${checkoutId}/payment`;
+  await t.http().get(`${buyerPath}/checkout-readiness`).set(bearer(customer)).expect(200, { ready: true });
+  await t.http().get(`${buyerPath}/checkouts/${checkoutId}`).set(bearer(otherCustomer)).expect(404);
+  await t.http().get(`${path}/state`).set(bearer(otherCustomer)).expect(404);
+  await t.http().get(`${path}/state`).set(bearer(customer)).expect(200, { state: 'NOT_STARTED', canStart: true, canResume: false });
+  await t.http().get(`${buyerPath}/checkouts`).set(bearer(otherCustomer)).expect(200, { items: [], hasNext: false });
+  const history = await t.http().get(`${buyerPath}/checkouts`).set(bearer(customer)).expect(200);
+  expect(history.body.items).toEqual(expect.arrayContaining([{ id: checkoutId, subtotalMinor: '1999', createdAt: expect.any(String) }]));
   const key = randomUUID();
   const submit = (body: object = billing, requestKey = key) => t.http().post(path).set(bearer(customer)).set('Idempotency-Key', requestKey).send(body);
   await t.http().get(path).set(bearer(otherCustomer)).expect(404);
@@ -199,6 +206,8 @@ it('claims exactly one dispatch, seals the redirect and treats the callback only
     items: [{ id: expect.any(String), name: 'Fixture chair', category: expect.any(String), grossMinor: 1999n, sellerMinor: 1759n, submerchantKey: 'private-provider-key' }],
   }));
   await submit().expect(200, { state: 'AWAITING_BUYER', hostedUrl: paymentUrl });
+  await t.http().get(`${path}/state`).set(bearer(customer)).expect('Cache-Control', 'private, no-store').expect(200, { state: 'AWAITING_BUYER', canStart: false, canResume: true });
+  await t.http().post(`${path}/cancel-preparation`).set(bearer(customer)).expect(200, { state: 'AWAITING_BUYER', canStart: false, canResume: true });
   await submit(billing, randomUUID()).expect(409);
   await submit({ ...billing, billingAddress: { ...address, address: 'Different billing address' } }).expect(409);
   const attempt = await t.prisma.commercePaymentAttempt.findFirstOrThrow({ where: { checkoutId } });
@@ -246,6 +255,13 @@ it('recovers a lost initialize response only from unambiguous notifications for 
   const id = await createCheckout();
   const buyer = await t.prisma.commerceCheckout.findUniqueOrThrow({ where: { id }, select: { buyerId: true } });
   const reservations = t.app.get(CommercePaymentReservations);
+  const prepared = await reservations.prepare({ checkoutId: id, buyerId: buyer.buyerId!, accountId,
+    idempotencyKey: randomUUID(), fingerprint: vault.digest('checkout', accountId, 'fixture') });
+  const cancellation = `${buyerPath}/checkouts/${id}/payment/cancel-preparation`;
+  await t.http().post(cancellation).set(bearer(otherCustomer)).expect(404);
+  await t.http().post(cancellation).set(bearer(customer)).expect(200, { state: 'NO_CHARGE', canStart: true, canResume: false });
+  expect(await reservations.claimDispatch(prepared.id, accountId)).toBe(false);
+  expect(await t.prisma.commerceStockReservation.count({ where: { attemptId: prepared.id, state: 'ACTIVE' } })).toBe(0);
   const attempt = await reservations.prepare({ checkoutId: id, buyerId: buyer.buyerId!, accountId,
     idempotencyKey: randomUUID(), fingerprint: vault.digest('checkout', accountId, 'fixture') });
   const service = t.app.get(SandboxPaymentEvidenceService);

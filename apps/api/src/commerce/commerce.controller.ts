@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, Param, ParseUUIDPipe, Post, Put, Query, BadRequestException } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, Param, ParseUUIDPipe, Post, Put, Query, BadRequestException } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiHeader, ApiOkResponse, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsInt, IsUUID, Matches, Max, Min } from 'class-validator';
@@ -8,6 +8,7 @@ import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { CommerceOrderState } from '../generated/prisma/client';
 import { OptionalNotNull, Raw } from '../homes/dto/optional-fields';
 import { CommerceService } from './commerce.service';
+import { SandboxOrdersService } from './payments/sandbox-orders.service';
 
 const MaxRevision = 2147483647;
 
@@ -106,12 +107,27 @@ class CheckoutResponse {
   @ApiProperty({ type: [OrderResponse] }) orders!: OrderResponse[];
 }
 
+class CheckoutSummaryResponse {
+  @ApiProperty({ type: String, format: 'uuid' }) id!: string;
+  @ApiProperty({ type: String, format: 'date-time' }) createdAt!: Date;
+  @ApiProperty({ type: String }) subtotalMinor!: string;
+}
+
+class CheckoutHistoryResponse {
+  @ApiProperty({ type: [CheckoutSummaryResponse] }) items!: CheckoutSummaryResponse[];
+  @ApiProperty({ type: Boolean }) hasNext!: boolean;
+}
+
+class CheckoutReadinessResponse {
+  @ApiProperty({ type: Boolean }) ready!: boolean;
+}
+
 @ApiTags('commerce')
 @ApiBearerAuth()
 @CustomerOnly()
 @Controller('commerce')
 export class CommerceController {
-  constructor(private readonly commerce: CommerceService) {}
+  constructor(private readonly commerce: CommerceService, private readonly payment: SandboxOrdersService) {}
 
   @Get('cart')
   @ApiOkResponse({ type: CartResponse })
@@ -139,6 +155,27 @@ export class CommerceController {
       throw new BadRequestException({ code: 'COMMERCE_IDEMPOTENCY_KEY_INVALID', message: 'Supply a valid Idempotency-Key.' });
     }
     return this.commerce.createCheckout(user.id, key, body.revision, body.quoteToken);
+  }
+
+  @Get('checkout-readiness')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: CheckoutReadinessResponse })
+  checkoutReadiness() {
+    return { ready: this.payment.checkoutReady };
+  }
+
+  @Get('checkouts')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: CheckoutHistoryResponse })
+  checkouts(@CurrentUser() user: AuthUser, @Query() query: OrdersQuery) {
+    return this.commerce.checkouts(user.id, query.page);
+  }
+
+  @Get('checkouts/:id')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: CheckoutResponse })
+  checkoutDetail(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.commerce.checkout(user.id, id);
   }
 
   @Get('orders')

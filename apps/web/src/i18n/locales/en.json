@@ -1,5 +1,20 @@
 {
   "commerce": {
+    "buyer": {
+      "cart": "My cart", "viewCart": "View cart", "checkouts": "My orders", "checkout": "Order and payment",
+      "emptyCart": "Your cart is empty.", "unavailable": "Purchase information is currently unavailable.",
+      "cartChanged": "Your cart or prices have changed. Review the updated total before continuing.",
+      "cartError": "We could not verify the request. Check your cart and orders.",
+      "itemUnavailable": "This item is currently unavailable", "unavailableLines": "Remove unavailable items to continue.",
+      "remove": "Remove", "decrease": "Decrease quantity for {{product}}", "increase": "Increase quantity for {{product}}",
+      "total": "Total {{amount}}", "checkoutClosed": "Payment is currently unavailable.", "continue": "Continue to checkout",
+      "billingDetails": "Buyer and billing details", "sandboxNotice": "Enter your test account’s sample details. Enter card information on the iyzico page.",
+      "shippingAddress": "Shipping address", "billingAddress": "Billing address", "sameAddress": "Billing address is the same as shipping",
+      "toPayment": "Continue to iyzico", "resumePayment": "Resume payment", "refreshStatus": "Refresh status", "cancelPreparation": "Cancel payment preparation",
+      "paymentError": "We could not verify the payment request. Check the status before trying again.", "billingInvalid": "Check the buyer and address details.",
+      "fields": { "name": "First name", "surname": "Last name", "identityNumber": "Identity number", "gsmNumber": "Phone (+ country code)", "address": "Address", "city": "City", "country": "Country", "zipCode": "Postal code (optional)" },
+      "states": { "NOT_STARTED": "Payment has not started.", "INITIALIZING": "Payment is being prepared.", "DISPATCHING": "Payment details are being verified.", "AWAITING_BUYER": "Complete your payment on iyzico.", "RECONCILING": "The payment result is being verified.", "HELD": "Payment verified.", "NO_CHARGE": "No charge was made.", "COMPENSATED": "Refund verified." }
+    },
     "enrollment": {
       "title": "Payment account enrollment",
       "unavailable": "Sandbox payment enrollment is currently unavailable.",
@@ -308,6 +323,7 @@
     "district": "District"
   },
   "gate": {
+    "checkout": { "title": "Sign in to view your cart and orders." },
     "rooms": {
       "title": "My Rooms needs an account"
     },

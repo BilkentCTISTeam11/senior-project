@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useLocation, useNavigate } from 'react-router';
-import { api } from '../../api/client';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { buyerRequest } from '../../commerce/buyer-commerce';
 import { usePrincipal } from '../../auth/auth.store';
 import { Button } from '../ui/Button';
 
@@ -18,9 +18,10 @@ export function AddToCartButton({ productId, variantId, disabled }: {
   const location = useLocation();
   const add = useMutation({
     mutationFn: async () => {
-      const cart = await api<Cart>('/commerce/cart');
+      if (principal?.role !== 'END_USER') return;
+      const cart = await buyerRequest<Cart>(principal.id, '/commerce/cart');
       const line = cart.lines.find((item) => item.productId === productId && item.variantId === variantId);
-      await api('/commerce/cart/lines', {
+      await buyerRequest(principal.id, '/commerce/cart/lines', {
         method: 'PUT',
         body: { productId, variantId: variantId ?? undefined, quantity: (line?.quantity ?? 0) + 1, revision: cart.revision },
       });
@@ -40,7 +41,10 @@ export function AddToCartButton({ productId, variantId, disabled }: {
       >
         {t('catalog.addToCart')}
       </Button>
-      {add.isSuccess && <p className="mt-2 text-sm" role="status">{t('catalog.addedToCart')}</p>}
+      {add.isSuccess && <div className="mt-2 flex flex-wrap gap-2 text-sm">
+        <p role="status">{t('catalog.addedToCart')}</p>
+        <Link to="/cart" className="font-semibold underline">{t('commerce.buyer.viewCart')}</Link>
+      </div>}
       {add.isError && <p className="mt-2 text-sm text-danger-600" role="alert">{t('catalog.addToCartError')}</p>}
     </div>
   );

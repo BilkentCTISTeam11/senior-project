@@ -28,6 +28,8 @@ it('does not register or document commerce routes, even before authentication an
   for (const headers of [{}, bearer(customer.accessToken), bearer(vendor.accessToken), bearer(admin)]) {
     const api = '/api/v1/commerce';
     await t.http().get(`${api}/cart`).set(headers).expect(404);
+    await t.http().get(`${api}/checkout-readiness`).set(headers).expect(404);
+    await t.http().get(`${api}/checkouts`).set(headers).expect(404);
     await t.http().put(`${api}/cart/lines`).set(headers).send({ quantity: -1 }).expect(404);
     await t.http().delete(`${api}/cart/lines/invalid`).set(headers).expect(404);
     await t.http().post(`${api}/checkouts`).set(headers).send({ revision: -1 }).expect(404);
