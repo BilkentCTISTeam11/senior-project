@@ -312,6 +312,15 @@ describe('Duvar yıkayıcı', () => {
     expect(lines()).toHaveLength(1);
   });
 
+  it('under a cove frame the default 30 cm and the span ends fall on it: the pick insets and moves out, one undo step', async () => {
+    await open({ ceilingFrame: LIP });
+    const before = steps();
+    await pickWall(1);
+    expect(q('light-lines-notice')).toBeNull();
+    expect(hostOf(lines()[0]!)).toMatchObject({ wallId: 'w0', from: 0.3, to: 3.7, offset: 0.35 });
+    expect(steps()).toBe(before + 1);
+  });
+
   it('a stored invalid washer is edited in a draft and applied; a refused new one waits for "Hat ekle"', async () => {
     const [x, z] = [Math.max(...PERF_RUNS_ROOM.floorPolygon.map((p) => p[0])) - 0.5, Math.min(...PERF_RUNS_ROOM.floorPolygon.map((p) => p[1]))];
     await open({ ceilingAreas: [{ id: 'a', x, z, width: 0.5, depth: 1, elevation: 0.2 }] as RoomDocument['ceilingAreas'] });

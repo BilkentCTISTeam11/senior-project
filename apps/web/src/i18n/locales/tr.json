@@ -4421,7 +4421,7 @@
       "LIGHT_LINE_AT_WALL": "Slot ya da duvar yıkayıcı hattı duvarlara en az 10 cm uzak olmalı.",
       "LIGHT_LINE_LENGTH": "Slot ya da duvar yıkayıcı hattı 30 cm ile 6 m arasında olmalı.",
       "LIGHT_SLOT_CROSSES_PLANE": "Slot ışık tek bir tavan düzleminde kalmalı; basamakta ikiye bölün.",
-      "LIGHT_SLOT_CROSSES_PLANE_washer": "Duvar yıkayıcı tek bir tavan yüksekliğinde kalmalı; hattın aralığını tavan basamağında bitirin.",
+      "LIGHT_SLOT_CROSSES_PLANE_washer": "Duvar yıkayıcı tek bir tavan yüksekliğinde kalmalı; duvardan uzaklığı değiştirin ya da hattı tavan basamağında bitirin.",
       "LIGHT_SLOT_CROSSES_PLANE_gap": "Gölge boşluğu tek bir tavan yüksekliğinde kalmalı; hattın aralığını tavan basamağında bitirin.",
       "RECESS_SHELF_LED_NO_SHELVES": "Raf altı LED için nişte en az bir raf olmalı.",
       "RECESS_BACKGLOW_WITH_FINISH": "Arkadan aydınlatmalı nişin arka yüzüne ayrıca kaplama seçilemez.",

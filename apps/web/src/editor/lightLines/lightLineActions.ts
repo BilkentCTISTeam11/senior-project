@@ -118,6 +118,28 @@ const replace = (line: LightLine): LineNotice | null =>
 export const createWallLine = (type: WallLineType, spec: WallSpec) => create(wallLine(type, newZoneId(), spec));
 export const setWallLine = (type: WallLineType, id: string, spec: WallSpec): LineNotice | null => replace(wallLine(type, id, spec));
 
+/**
+ * A new washer from the wall pick. A ceiling frame covers the default offset (30 cm) and, on a short wall, the default span's ends: then the
+ * span is inset by the frame's width and the first offset outward, in 5 cm steps, that stays in one ceiling plane is taken. When none does,
+ * the refusal of the picked spec comes back.
+ */
+export function createWasher(spec: WallSpec): { id: string } | { notice: LineNotice } {
+  const first = createWallLine('WASHER', spec);
+  const { room, scene } = ed();
+  if ('id' in first || first.notice.code !== 'LIGHT_SLOT_CROSSES_PLANE' || !room || !scene) return first;
+  const frame = effectiveRoom(room, scene).ceilingFrame;
+  const inset = frame && hasFrameEffect(frame) ? Math.ceil(frame.width * 100 - 1e-6) / 100 : 0;
+  const length = resolveWall(room, { wallId: spec.wallId })?.segment.length ?? spec.to;
+  const from = Math.max(spec.from, inset);
+  const to = Math.min(spec.to, floorCm(length - inset));
+  if (to - from < LINE_MIN - 1e-6) return first;
+  for (let cm = Math.round(spec.offset! * 100); cm <= Math.round(LIGHT_LINE_LIMITS.washerOffset[1] * 100); cm += 5) {
+    const made = createWallLine('WASHER', { ...spec, from, to, offset: cm / 100 });
+    if ('id' in made) return made;
+  }
+  return first;
+}
+
 /** A stepper's span: inside the wall and at least `GAP_MIN_CM`; an edge change takes the new edge's default when the span was the old one's. */
 export function patchGap(spec: WallSpec, patch: Partial<Pick<WallSpec, 'from' | 'to' | 'edge'>>): WallSpec {
   const { room, scene } = ed();

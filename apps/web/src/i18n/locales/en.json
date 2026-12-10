@@ -4422,7 +4422,7 @@
       "LIGHT_LINE_AT_WALL": "A slot or washer line must keep at least 10 cm from the walls.",
       "LIGHT_LINE_LENGTH": "A slot or washer line must be between 30 cm and 6 m long.",
       "LIGHT_SLOT_CROSSES_PLANE": "A slot light must lie in one ceiling plane; split it at the step.",
-      "LIGHT_SLOT_CROSSES_PLANE_washer": "A wall washer must stay on one ceiling height; end its span at the ceiling step.",
+      "LIGHT_SLOT_CROSSES_PLANE_washer": "A wall washer must stay on one ceiling height; change its offset from the wall or end its span at the ceiling step.",
       "LIGHT_SLOT_CROSSES_PLANE_gap": "A shadow gap must stay at one ceiling height; end its span at the ceiling step.",
       "RECESS_SHELF_LED_NO_SHELVES": "Shelf LED needs a niche with at least one shelf.",
       "RECESS_BACKGLOW_WITH_FINISH": "A back-lit niche cannot also have a back finish.",

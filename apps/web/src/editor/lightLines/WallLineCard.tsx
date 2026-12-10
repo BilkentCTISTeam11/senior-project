@@ -8,6 +8,7 @@ import { KitchenPlanPicker } from '../KitchenPlanPicker';
 import { CmStepper } from '../wallTool/CmStepper';
 import {
   createWallLine,
+  createWasher,
   defaultGapSpan,
   defaultWasherSpan,
   lineCap,
@@ -63,8 +64,9 @@ export function WallLineCard({ type, all, issueOf }: { type: WallLineType; all: 
     setDraft(null);
     setNotice(null);
   };
-  const add = (next: WallSpec) => {
-    const made = createWallLine(type, next);
+  /** `picked`: a washer from the wall pick may move out to a free offset; "Hat ekle" keeps the offset the user set. */
+  const add = (next: WallSpec, picked = false) => {
+    const made = picked && !gap ? createWasher(next) : createWallLine(type, next);
     if ('id' in made) return reset(made.id);
     setPicking(false);
     setOpenId(null);
@@ -84,7 +86,7 @@ export function WallLineCard({ type, all, issueOf }: { type: WallLineType; all: 
       setNotice({ code: gap && at === 'CEILING' && underFrame(now, scene) ? 'LIGHT_LINE_UNDER_FRAME' : 'wallFull' });
       return;
     }
-    add({ wallId: ref.wallId, edge: at, ...span, ...(gap ? {} : { offset: LIGHT_LINE_LIMITS.washerOffset[2] }) });
+    add({ wallId: ref.wallId, edge: at, ...span, ...(gap ? {} : { offset: LIGHT_LINE_LIMITS.washerOffset[2] }) }, true);
   };
   const change = (patch: Partial<WallSpec>) => {
     if (!spec) return;
