@@ -1,4 +1,4 @@
-import { designLayerIssues, designOf, effectiveRoom, frameSlabOf, resolveWall, SHADOW_GAP_PROFILE, snapDesignZones } from '@keyif/scene-engine';
+import { designLayerIssues, designOf, effectiveRoom, frameSlabOf, hasFrameEffect, resolveWall, SHADOW_GAP_PROFILE, snapDesignZones } from '@keyif/scene-engine';
 import { DesignZoneSchema, isDesignZoneOfKind, type DesignZone, type LightLine, type LightLineEdge, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { commitLayer, newZoneId, zonesOf } from '../designZones/designZoneActions';
@@ -72,10 +72,16 @@ export interface GapSpec {
   edge: LightLineEdge;
 }
 
+/** A ceiling frame covers every wall's top: the engine refuses a ceiling gap there (`LIGHT_LINE_UNDER_FRAME`). */
+export function underFrame(room: RoomDocument, scene: SceneDocument): boolean {
+  const frame = effectiveRoom(room, scene).ceilingFrame;
+  return frame !== undefined && hasFrameEffect(frame);
+}
+
 /** The whole wall (so gaps of neighbouring walls meet in the corner), else its longest stretch no door or window cuts the groove of. */
 export function defaultGapSpan(room: RoomDocument, scene: SceneDocument, wallId: string, edge: LightLineEdge): { from: number; to: number } | null {
   const ref = resolveWall(room, { wallId });
-  if (!ref) return null;
+  if (!ref || (edge === 'CEILING' && underFrame(room, scene))) return null;
   const length = ref.segment.length;
   const band = edge === 'CEILING' ? [room.ceilingHeight - SHADOW_GAP_PROFILE.width, room.ceilingHeight] : [0, SHADOW_GAP_PROFILE.width];
   const cut = effectiveRoom(room, scene)

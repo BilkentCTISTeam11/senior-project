@@ -7,7 +7,7 @@ import { layerIssueText } from '../designZones/zoneText';
 import { ChipRadios, PRESS } from '../KitchenControls';
 import { KitchenPlanPicker } from '../KitchenPlanPicker';
 import { CmStepper } from '../wallTool/CmStepper';
-import { appliedFrame, createGap, defaultGapSpan, lightLinesOf, lineIssues, patchGap, removeLine, setCove, setGap, type GapSpec, type LineNotice } from './lightLineActions';
+import { appliedFrame, createGap, defaultGapSpan, lightLinesOf, lineIssues, patchGap, removeLine, setCove, setGap, underFrame, type GapSpec, type LineNotice } from './lightLineActions';
 
 const cardClass = 'rounded-xl border border-ink-200 bg-white p-3';
 const dangerClass = 'h-11 w-full rounded-full border border-ink-200 text-[13px] font-medium text-danger-600';
@@ -37,7 +37,7 @@ export function LightLinesSection({ className }: { className?: string }) {
   const scene = useEditorStore((s) => s.scene);
   const baseline = useEditorStore((s) => s.designZonesBaseline);
   const cove = useEditorStore((s) => s.lightLinesEnabled && s.designZonesEnabled);
-  const gaps = useEditorStore((s) => s.lightLinesEnabled && s.wallTreatmentsEnabled && s.designWallsEnabled);
+  const gaps = useEditorStore((s) => s.lightLinesEnabled && s.designZonesEnabled && s.wallTreatmentsEnabled && s.designWallsEnabled);
   const issues = useMemo(() => (room && scene ? lineIssues(room, scene, baseline) : []), [room, scene, baseline]);
   const frame = useMemo(() => (room && scene ? appliedFrame(room, scene) : null), [room, scene]);
   if (!room || !scene || (!cove && !gaps)) return null;
@@ -109,12 +109,13 @@ function GapCard({ lines, issueOf }: { lines: GapLine[]; issueOf: (id: string) =
   const [openId, setOpenId] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [edge, setEdge] = useState<LightLineEdge>('CEILING');
-  // A gap the picked wall's default span cannot take yet: adjusted here, then added.
+  // A refused spec, adjusted here and then added (a new gap) or applied (an edit of the open one).
   const [draft, setDraft] = useState<GapSpec | null>(null);
   const [notice, setNotice] = useState<LineNotice | null>(null);
   const wallNumber = (wallId: string) => (room?.walls?.findIndex((w) => w.id === wallId) ?? -1) + 1;
   const open = lines.find((l) => l.id === openId);
-  const spec = draft ?? (open ? specOf(open) : null);
+  // An undo can take the edited line away under its draft.
+  const spec = openId && !open ? null : (draft ?? (open ? specOf(open) : null));
 
   const reset = (id: string | null) => {
     setOpenId(id);
@@ -138,7 +139,8 @@ function GapCard({ lines, issueOf }: { lines: GapLine[]; issueOf: (id: string) =
     if (same) return reset(same.id);
     const span = defaultGapSpan(now, scene, ref.wallId, edge);
     if (!span) {
-      setNotice({ code: 'wallFull' });
+      // No ceiling groove under a frame, on any wall: its text points to the cove.
+      setNotice({ code: edge === 'CEILING' && underFrame(now, scene) ? 'LIGHT_LINE_UNDER_FRAME' : 'wallFull' });
       return;
     }
     add({ wallId: ref.wallId, edge, ...span });
@@ -149,7 +151,18 @@ function GapCard({ lines, issueOf }: { lines: GapLine[]; issueOf: (id: string) =
     if (draft) {
       setDraft(next);
       setNotice(null);
-    } else if (open) setNotice(setGap(open.id, next));
+    } else if (open) {
+      // A refused edit stays as a draft: a stored invalid line may need several steps to become valid.
+      const refused = setGap(open.id, next);
+      setNotice(refused);
+      if (refused) setDraft(next);
+    }
+  };
+  const apply = () => {
+    if (!open || !draft) return;
+    const refused = setGap(open.id, draft);
+    setNotice(refused);
+    if (!refused) setDraft(null);
   };
   const edgeChips = (value: LightLineEdge, onChange: (edge: LightLineEdge) => void) => (
     <ChipRadios<LightLineEdge>
@@ -217,20 +230,26 @@ function GapCard({ lines, issueOf }: { lines: GapLine[]; issueOf: (id: string) =
       )}
       {spec && (
         <div className="mt-2 space-y-1.5 rounded-xl bg-ink-50 p-2" data-testid="light-lines-gap-open">
-          <p className="text-[13px] text-ink-950">{t('editor.kitchen.pick.wall', { n: wallNumber(spec.wallId) })}</p>
+          <p className="text-[13px] text-ink-950">{wallNumber(spec.wallId) ? t('editor.kitchen.pick.wall', { n: wallNumber(spec.wallId) }) : t('editor.lightLines.gap.wallGone')}</p>
           {edgeChips(spec.edge, (e) => change({ edge: e }))}
           <CmStepper label={t('editor.lightLines.gap.from')} value={cmOf(spec.from)} testId="light-lines-from" onStep={(d) => change({ from: spec.from + d / 100 })} />
           <CmStepper label={t('editor.lightLines.gap.to')} value={cmOf(spec.to)} testId="light-lines-to" onStep={(d) => change({ to: spec.to + d / 100 })} />
-          {draft ? (
-            <button type="button" data-testid="light-lines-add" onClick={() => add(draft)} className={cn('h-11 w-full rounded-full bg-ink-950 text-[13px] font-semibold text-white', PRESS)}>
-              {t('editor.lightLines.add')}
+          {draft && (
+            <button
+              type="button"
+              data-testid={open ? 'light-lines-apply' : 'light-lines-add'}
+              onClick={() => (open ? apply() : add(draft))}
+              className={cn('h-11 w-full rounded-full bg-ink-950 text-[13px] font-semibold text-white', PRESS)}
+            >
+              {t(`editor.lightLines.${open ? 'apply' : 'add'}`)}
             </button>
-          ) : (
+          )}
+          {open && (
             <button
               type="button"
               data-testid="light-lines-remove"
               onClick={() => {
-                removeLine(open!.id);
+                removeLine(open.id);
                 reset(null);
               }}
               className={cn(dangerClass, PRESS)}

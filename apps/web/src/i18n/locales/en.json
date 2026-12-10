@@ -6906,6 +6906,7 @@
         "FLOOR": "Floor"
       },
       "add": "Add line",
+      "apply": "Apply",
       "remove": "Remove line",
       "coveNoLip": "Add a lip to the ceiling frame first",
       "frame": {

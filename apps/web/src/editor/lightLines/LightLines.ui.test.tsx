@@ -143,6 +143,37 @@ describe('Gölge boşluğu', () => {
     expect(steps()).toBe(before + 1);
   });
 
+  it('a stored invalid gap is edited back to valid in a draft, then applied in one undo step', async () => {
+    await open({ ceilingAreas: [{ id: 'a', x: 3.5, z: 0, width: 0.5, depth: 1, elevation: 0.2 }] as RoomDocument['ceilingAreas'] });
+    act(() => useEditorStore.setState({ scene: { ...s().scene!, designZones: [{ id: 'g', kind: 'LIGHT_LINE', type: 'SHADOW_GAP', host: { kind: 'WALL', wallId: 'w0', from: 0, to: 4, edge: 'CEILING' } }] } }));
+    await click(q('light-lines-gap-1'));
+    const before = steps();
+    for (let i = 0; i < 10; i++) await step('light-lines-to', -1);
+    expect(hostOf(lines()[0]!).to).toBe(4);
+    expect(steps()).toBe(before);
+    await click(q('light-lines-apply'));
+    expect(hostOf(lines()[0]!)).toMatchObject({ from: 0, to: 3.5 });
+    expect(steps()).toBe(before + 1);
+    expect(q('light-lines-apply')).toBeNull();
+    expect(q('light-lines-notice')).toBeNull();
+  });
+
+  it('under a ceiling frame a ceiling gap points to the cove, with no draft', async () => {
+    await open({ ceilingFrame: LIP });
+    await pick(1);
+    expect(q('light-lines-notice')!.dataset.code).toBe('LIGHT_LINE_UNDER_FRAME');
+    expect(q('light-lines-gap-open')).toBeNull();
+    expect(lines()).toHaveLength(0);
+  });
+
+  it('names a deleted wall as missing, not "Duvar 0"', async () => {
+    await open();
+    act(() => useEditorStore.setState({ scene: { ...s().scene!, designZones: [{ id: 'g', kind: 'LIGHT_LINE', type: 'SHADOW_GAP', host: { kind: 'WALL', wallId: 'w9', from: 0, to: 1, edge: 'FLOOR' } }] } }));
+    await click(q('light-lines-gap-1'));
+    expect(q('light-lines-gap-open')!.textContent).toContain('Duvar yok');
+    expect(q('light-lines-gap-open')!.textContent).not.toContain('Duvar 0');
+  });
+
   it('shows the engine cap text and adds nothing past it', async () => {
     await open();
     const zones = Array.from({ length: 24 }, (_, i): LightLine => ({ id: `g${i}`, kind: 'LIGHT_LINE', type: 'SHADOW_GAP', host: { kind: 'WALL', wallId: 'w2', from: i * 0.1, to: i * 0.1 + 0.05, edge: 'FLOOR' } }));
@@ -158,14 +189,13 @@ describe('flags (§10)', () => {
     await open({ ceilingFrame: LIP }, { lightLinesEnabled: false });
     expect(q('light-lines')).toBeNull();
   });
-  it('the shadow gap needs wall treatments and design walls; the cove only design zones', async () => {
+  it('both need design zones; the shadow gap also wall treatments and design walls', async () => {
     await open({ ceilingFrame: LIP }, { wallTreatmentsEnabled: false });
     expect(q('light-lines-cove')).not.toBeNull();
     expect(q('light-lines-gap')).toBeNull();
     act(() => useEditorStore.setState({ wallTreatmentsEnabled: true, designWallsEnabled: false }));
     expect(q('light-lines-gap')).toBeNull();
     act(() => useEditorStore.setState({ designWallsEnabled: true, designZonesEnabled: false }));
-    expect(q('light-lines-cove')).toBeNull();
-    expect(q('light-lines-gap')).not.toBeNull();
+    expect(q('light-lines')).toBeNull();
   });
 });

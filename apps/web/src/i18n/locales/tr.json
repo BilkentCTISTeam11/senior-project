@@ -6898,6 +6898,7 @@
         "FLOOR": "Zemin"
       },
       "add": "Hat ekle",
+      "apply": "Uygula",
       "remove": "Hattı kaldır",
       "coveNoLip": "Önce tavan çerçevesine dudak ekleyin",
       "frame": {
