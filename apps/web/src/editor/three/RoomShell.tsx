@@ -64,6 +64,7 @@ import { registerOpeningGlass } from './glazedOpenings';
 import { inspectFade, SHELL_FADE_PRIORITY, shellFade } from './shellFade';
 import { type InspectShellTreatment, inspectShellTreatment, inspectSubject } from './inspectRigPlan';
 import { CeilingKornis } from './CeilingKornis';
+import { LightLines } from './LightLines';
 import { WallRail } from './WallRail';
 import { CeilingHolePreview } from './CeilingHolePreview';
 import { DesignFloorZones } from './DesignFloorZones';
@@ -795,9 +796,14 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const baseboardGeos = useMemo(
     () => {
       if (!scene.baseboard) return { strips: [], corners: [] };
+      // CV3-11 §4.3: a floor shadow gap takes the skirting's place on its span, so the strips are cut there like at a door.
+      const gaps = shellDesign.lightLines.flatMap((line) => {
+        const run = line.type === 'SHADOW_GAP' && line.wash?.dir === 'UP' ? line.runs[0] : undefined;
+        return run?.wallIndex === undefined ? [] : [{ wallIndex: run.wallIndex, offset: run.box.s[0], width: run.box.s[1] - run.box.s[0], sillHeight: 0 }];
+      });
       const parts = baseboardGeometry(
         // LV-8f-4: the strips are cut for the designed wall openings too, and only for them.
-        openingsRoom,
+        gaps.length ? { ...openingsRoom, openings: [...openingsRoom.openings, ...(gaps as RoomOpening[])] } : openingsRoom,
         scene.baseboard.height,
         scene.baseboard.thickness ?? DEFAULT_BASEBOARD_THICKNESS,
       );
@@ -811,7 +817,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         })),
       };
     },
-    [openingsRoom, scene.baseboard],
+    [openingsRoom, scene.baseboard, shellDesign],
   );
   // 53-B: the same baseboard round every column and interior wall (they never fade).
   const structureBaseboardGeos = useMemo(
@@ -1317,6 +1323,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           )}
         />
       )}
+      {/* CV3-11: the built-in light lines, one merged set for the room (nothing without a line). */}
+      <LightLines room={shellRoom} />
       {/* LV-8h §10: the edge a floor drag is held to (nothing without a magnet hint). */}
       <PlacementHintLine room={shellRoom} />
       {/* LV-8c (one merged mesh for all intervals): platform faces against the walls (where the risers above omit them), seen through a faded wall. They lie on
