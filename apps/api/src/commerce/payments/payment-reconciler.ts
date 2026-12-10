@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CommercePaymentHoldService } from './payment-hold.service';
+import { PaymentRefundPreparationService } from './payment-refund-preparation.service';
 import { MARKETPLACE_PAYMENT, type MarketplaceRuntime } from './payment-runtime';
+import { type PaymentReconciliationLease } from './payment-transactions';
 
 const POLL_MS = 30_000;
 const LEASE_SECONDS = 120;
@@ -18,6 +20,7 @@ interface ClaimedAttempt {
   checks: number;
   wakeVersion: number;
   pastDeadline: boolean;
+  lateCharge: boolean;
 }
 
 @Injectable()
@@ -30,6 +33,7 @@ export class SandboxPaymentReconciler implements OnApplicationBootstrap, OnModul
   constructor(
     private readonly prisma: PrismaService,
     private readonly holds: CommercePaymentHoldService,
+    private readonly refunds: PaymentRefundPreparationService,
     private readonly config: AppConfigService,
     @Inject(MARKETPLACE_PAYMENT) private readonly runtime: MarketplaceRuntime | null,
   ) {}
@@ -64,8 +68,8 @@ export class SandboxPaymentReconciler implements OnApplicationBootstrap, OnModul
         await this.finish(accountId, job, leaseId, 'retry-exhausted', null);
         continue;
       }
-      const result = await this.holds.accept(job.id, { id: leaseId, wakeVersion: job.wakeVersion }).catch(() => null);
-      if (result?.kind === 'held') continue;
+      const result = await this.checkPayment(job, { id: leaseId, wakeVersion: job.wakeVersion }).catch(() => null);
+      if (result?.kind === 'held' || result?.kind === 'prepared') continue;
       if (result?.kind === 'review') {
         await this.finish(accountId, job, leaseId, result.reason, null);
       } else if (job.checks >= MAX_CHECKS || job.pastDeadline) {
@@ -77,14 +81,22 @@ export class SandboxPaymentReconciler implements OnApplicationBootstrap, OnModul
     }
   }
 
+  private async checkPayment(job: ClaimedAttempt, lease: PaymentReconciliationLease) {
+    if (job.lateCharge) return this.refunds.prepare(job.id, 'late-charge', lease);
+    const hold = await this.holds.accept(job.id, lease);
+    if (hold.kind === 'review' && hold.reason === 'non-3ds') return this.refunds.prepare(job.id, 'non-3ds', lease);
+    return hold;
+  }
+
   private async claim(accountId: string, leaseId: string) {
     const [job] = await this.prisma.$queryRaw<ClaimedAttempt[]>`
       WITH candidate AS (
         SELECT id FROM commerce_payment_attempts
-        WHERE account_id = ${accountId} AND state IN ('DISPATCHING', 'AWAITING_BUYER', 'RECONCILING')
+        WHERE account_id = ${accountId} AND provider_payment_id IS NULL
+          AND (state IN ('DISPATCHING', 'AWAITING_BUYER', 'RECONCILING') OR (state = 'NO_CHARGE' AND dispatch_claimed_at IS NOT NULL))
           AND reconcile_after <= statement_timestamp() AT TIME ZONE 'UTC'
           AND (reconcile_lease_until IS NULL OR reconcile_lease_until <= statement_timestamp() AT TIME ZONE 'UTC')
-          AND (state = 'RECONCILING' OR reconcile_checks > 0 OR reconcile_wake_version > 0
+          AND (state IN ('RECONCILING', 'NO_CHARGE') OR reconcile_checks > 0 OR reconcile_wake_version > 0
             OR created_at <= (statement_timestamp() AT TIME ZONE 'UTC') - ${INITIAL_GRACE_MINUTES}::integer * INTERVAL '1 minute')
         ORDER BY reconcile_after, id LIMIT 1 FOR UPDATE SKIP LOCKED
       )
@@ -93,6 +105,7 @@ export class SandboxPaymentReconciler implements OnApplicationBootstrap, OnModul
         reconcile_checks = a.reconcile_checks + 1
       FROM candidate WHERE a.id = candidate.id
       RETURNING a.id, a.reconcile_wake_version AS "wakeVersion", a.reconcile_checks AS checks,
+        a.state = 'NO_CHARGE' AS "lateCharge",
         a.created_at <= (statement_timestamp() AT TIME ZONE 'UTC') - ${MAX_AGE_HOURS}::integer * INTERVAL '1 hour' AS "pastDeadline"
     `;
     return job;
@@ -114,11 +127,11 @@ export class SandboxPaymentReconciler implements OnApplicationBootstrap, OnModul
             ELSE (clock_timestamp() AT TIME ZONE 'UTC') + ${delay}::integer * INTERVAL '1 millisecond'
           END,
           reconcile_issue = CASE WHEN reconcile_wake_version = ${job.wakeVersion}::integer THEN ${issue} ELSE NULL END,
-          state = CASE WHEN reconcile_wake_version = ${job.wakeVersion}::integer AND ${delay}::integer IS NULL
+          state = CASE WHEN state <> 'NO_CHARGE' AND reconcile_wake_version = ${job.wakeVersion}::integer AND ${delay}::integer IS NULL
             THEN 'RECONCILING'::"CommercePaymentAttemptState" ELSE state END
         WHERE id = ${job.id} AND account_id = ${accountId} AND reconcile_lease_id = ${leaseId}
           AND reconcile_lease_until > clock_timestamp() AT TIME ZONE 'UTC'
-          AND state IN ('DISPATCHING', 'AWAITING_BUYER', 'RECONCILING')
+          AND provider_payment_id IS NULL AND state IN ('DISPATCHING', 'AWAITING_BUYER', 'RECONCILING', 'NO_CHARGE')
         RETURNING reconcile_after IS NULL AS parked
       `;
       return result?.parked ?? false;

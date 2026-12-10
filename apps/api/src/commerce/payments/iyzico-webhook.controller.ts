@@ -38,9 +38,13 @@ export class IyzicoWebhookController {
         });
         if (inserted.count) await tx.$executeRaw`
           UPDATE commerce_payment_attempts SET reconcile_wake_version = reconcile_wake_version + 1,
+            reconcile_checks = CASE WHEN state = 'NO_CHARGE' AND reconcile_after IS NULL THEN 0 ELSE reconcile_checks END,
             reconcile_after = statement_timestamp() AT TIME ZONE 'UTC'
           WHERE account_id = ${accountId} AND conversation_id = ${conversationId}
-            AND state IN ('DISPATCHING', 'AWAITING_BUYER', 'RECONCILING') AND reconcile_after IS NOT NULL
+            AND provider_payment_id IS NULL
+            AND ((state IN ('DISPATCHING', 'AWAITING_BUYER', 'RECONCILING') AND reconcile_after IS NOT NULL)
+              OR (state = 'NO_CHARGE' AND dispatch_claimed_at IS NOT NULL AND ${status} = 'SUCCESS'
+                AND (reconcile_after IS NOT NULL OR reconcile_issue IS NULL)))
             AND (token_digest IS NULL OR token_digest = ${tokenDigest})
         `;
       });

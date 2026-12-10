@@ -5,7 +5,7 @@ import { commerceListings, lineQuote } from '../listing';
 import { transitionOrder } from '../order-state';
 import { consumeReservedInventory, inventoryOrder } from './inventory-counters';
 import { MARKETPLACE_PAYMENT, type MarketplaceRuntime } from './payment-runtime';
-import { paymentTransaction } from './payment-transactions';
+import { ownsPaymentLease, type PaymentReconciliationLease, paymentTransaction } from './payment-transactions';
 import { reconcilableStates, type SandboxPaymentEvidence, SandboxPaymentEvidenceService } from './sandbox-payment-evidence.service';
 
 type HoldEvidence = Extract<SandboxPaymentEvidence, { kind: 'verified-hold' }>;
@@ -13,11 +13,6 @@ type HoldResult = Exclude<SandboxPaymentEvidence, HoldEvidence>
   | { kind: 'held'; paymentId: string }
   | { kind: 'pending'; reason: 'lease-lost' }
   | { kind: 'review'; reason: 'checkout-ineligible' | 'reservation-changed' | 'payment-reference-conflict' };
-
-export interface PaymentReconciliationLease {
-  id: string;
-  wakeVersion: number;
-}
 
 @Injectable()
 export class CommercePaymentHoldService {
@@ -32,7 +27,7 @@ export class CommercePaymentHoldService {
     const { accountId } = this.payment;
     const previous = await this.acceptedPaymentId(attemptId, accountId);
     if (previous) return { kind: 'held', paymentId: previous };
-    if (lease && !await this.ownsLease(this.prisma, attemptId, accountId, lease)) return { kind: 'pending', reason: 'lease-lost' };
+    if (lease && !await ownsPaymentLease(this.prisma, attemptId, accountId, lease)) return { kind: 'pending', reason: 'lease-lost' };
     const evidence = await this.evidence.verify(attemptId);
     if (evidence.kind !== 'verified-hold') {
       const accepted = await this.acceptedPaymentId(attemptId, accountId);
@@ -47,15 +42,6 @@ export class CommercePaymentHoldService {
       }
       throw error;
     }
-  }
-
-  private async ownsLease(db: Pick<Prisma.TransactionClient, '$queryRaw'>, id: string, accountId: string, lease: PaymentReconciliationLease) {
-    const [owned] = await db.$queryRaw<{ id: string }[]>`
-      SELECT id FROM commerce_payment_attempts WHERE id = ${id} AND account_id = ${accountId}
-        AND reconcile_lease_id = ${lease.id} AND reconcile_wake_version = ${lease.wakeVersion}::integer
-        AND reconcile_after IS NOT NULL AND reconcile_lease_until > clock_timestamp() AT TIME ZONE 'UTC'
-    `;
-    return Boolean(owned);
   }
 
   private async acceptedPaymentId(id: string, accountId: string) {
@@ -86,7 +72,8 @@ export class CommercePaymentHoldService {
     `;
     if (attempt?.state === 'HELD' && attempt.providerPaymentId) return { kind: 'held', paymentId: attempt.providerPaymentId };
     if (!attempt || !reconcilableStates.includes(attempt.state)) return { kind: 'pending', reason: 'attempt-unavailable' };
-    if (lease && !await this.ownsLease(tx, attemptId, accountId, lease)) return { kind: 'pending', reason: 'lease-lost' };
+    if (attempt.providerPaymentId) return { kind: 'review', reason: 'payment-reference-conflict' };
+    if (lease && !await ownsPaymentLease(tx, attemptId, accountId, lease)) return { kind: 'pending', reason: 'lease-lost' };
     if (!buyer || checkout?.buyerId !== buyer.id) return { kind: 'review', reason: 'checkout-ineligible' };
     if (tokenSource === 'hosted' ? attempt.tokenDigest !== tokenDigest : attempt.tokenDigest && attempt.tokenDigest !== tokenDigest) {
       return { kind: 'review', reason: 'correlation' };
@@ -149,7 +136,7 @@ export class CommercePaymentHoldService {
       if (quote?.vendorId !== line.vendorId || quote?.unitMinor !== line.unitMinor) return { kind: 'review', reason: 'checkout-ineligible' };
     }
 
-    if (lease && !await this.ownsLease(tx, attemptId, accountId, lease)) return { kind: 'pending', reason: 'lease-lost' };
+    if (lease && !await ownsPaymentLease(tx, attemptId, accountId, lease)) return { kind: 'pending', reason: 'lease-lost' };
     const changed = await tx.commercePaymentAttempt.updateMany({
       where: { id: attemptId, accountId, state: attempt.state },
       data: { state: 'HELD', providerPaymentId: value.paymentId, acceptedTokenDigest: tokenDigest,
@@ -159,6 +146,9 @@ export class CommercePaymentHoldService {
     for (const reservation of reservations) await consumeReservedInventory(tx, reservation);
     const consumed = await tx.commerceStockReservation.updateMany({ where: { attemptId, state: 'ACTIVE' }, data: { state: 'CONSUMED' } });
     if (consumed.count !== lines.length) throw new ConflictException({ code: 'COMMERCE_INVENTORY_CHANGED' });
+    await tx.commerceProviderTransaction.createMany({
+      data: splits.map(({ transactionId }) => ({ accountId, attemptId, transactionId })),
+    });
     await tx.commercePaymentSplit.createMany({
       data: splits.map(({ vendorId: _vendorId, ...split }) => ({ ...split, attemptId, accountId })),
     });

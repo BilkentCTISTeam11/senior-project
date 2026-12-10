@@ -2,6 +2,20 @@ import { ConflictException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { type PrismaService } from '../../prisma/prisma.service';
 
+export interface PaymentReconciliationLease {
+  id: string;
+  wakeVersion: number;
+}
+
+export async function ownsPaymentLease(db: Pick<Prisma.TransactionClient, '$queryRaw'>, id: string, accountId: string, lease: PaymentReconciliationLease) {
+  const [owned] = await db.$queryRaw<{ id: string }[]>`
+    SELECT id FROM commerce_payment_attempts WHERE id = ${id} AND account_id = ${accountId}
+      AND reconcile_lease_id = ${lease.id} AND reconcile_wake_version = ${lease.wakeVersion}::integer
+      AND reconcile_after IS NOT NULL AND reconcile_lease_until > clock_timestamp() AT TIME ZONE 'UTC'
+  `;
+  return Boolean(owned);
+}
+
 export async function paymentTransaction<T>(prisma: PrismaService, run: (tx: Prisma.TransactionClient) => Promise<T>, retryUnique = false) {
   for (let attempt = 0; ; attempt++) {
     try {

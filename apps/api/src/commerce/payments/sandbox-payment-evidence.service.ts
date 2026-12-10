@@ -1,11 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
-import { type CommercePaymentAttemptState } from '../../generated/prisma/client';
+import { type CommercePaymentAttemptState, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { token } from './iyzico-wire';
-import { type ProviderResult } from './marketplace-provider';
+import { type CheckoutResult, type PaymentReport, type ProviderResult } from './marketplace-provider';
 import { type ExpectedPaymentLine, type HeldPaymentEvidence, type PaymentEvidence, verifyPaymentEvidence } from './payment-evidence';
 import { MARKETPLACE_PAYMENT, type MarketplaceRuntime } from './payment-runtime';
+import { type RefundableCharge, verifyRefundableCharge } from './refundable-charge';
 
 const hostedToken = z.object({ token });
 export const reconcilableStates: CommercePaymentAttemptState[] = ['DISPATCHING', 'AWAITING_BUYER', 'RECONCILING'];
@@ -13,19 +14,24 @@ type EvidenceUnavailable = Exclude<PaymentEvidence, { kind: 'verified-hold' }>
   | { kind: 'pending'; reason: 'attempt-unavailable' | 'missing-token' }
   | { kind: 'review'; reason: 'invalid-token-record' | 'ambiguous-token' | 'missing-seller-record' | 'invalid-checkout-record' | 'provider-signature' };
 
-export type SandboxPaymentEvidence = EvidenceUnavailable | {
-  kind: 'verified-hold';
-  value: HeldPaymentEvidence;
+interface PaymentEvidenceIdentity {
   accountId: string;
   attemptId: string;
   checkoutId: string;
   conversationId: string;
   tokenDigest: string;
   tokenSource: 'hosted' | 'notification';
-};
+}
+
+export type SandboxPaymentEvidence = EvidenceUnavailable | (PaymentEvidenceIdentity & { kind: 'verified-hold'; value: HeldPaymentEvidence });
+export type RefundPreparationReason = 'late-charge' | 'non-3ds';
+export type SandboxRefundEvidence = EvidenceUnavailable | Exclude<RefundableCharge, { kind: 'proven-charge' }>
+  | (PaymentEvidenceIdentity & Extract<RefundableCharge, { kind: 'proven-charge' }>);
 
 type AttemptReference = { id: string; conversationId: string; hostedPayload: string | null; tokenDigest: string | null };
-type TokenEvidence = EvidenceUnavailable | { kind: 'token'; value: string; digest: string; source: 'hosted' | 'notification' };
+type TrustedToken = { kind: 'token'; value: string; digest: string; source: 'hosted' | 'notification' };
+type TokenEvidence = EvidenceUnavailable | TrustedToken;
+type ProviderEvidence = EvidenceUnavailable | { kind: 'provider-evidence'; token: TrustedToken; retrieved: CheckoutResult; reported: PaymentReport };
 
 function unavailableProviderEvidence(result: Exclude<ProviderResult<unknown>, { kind: 'ok' }> | null): EvidenceUnavailable {
   if (result?.kind === 'unresolved' && result.reason === 'signature') return { kind: 'review', reason: 'provider-signature' };
@@ -42,17 +48,9 @@ export class SandboxPaymentEvidenceService {
 
   async verify(attemptId: string): Promise<SandboxPaymentEvidence> {
     if (!this.payment) return { kind: 'pending', reason: 'attempt-unavailable' };
-    const { accountId, provider, vault } = this.payment;
+    const { accountId, vault } = this.payment;
     const attemptScope = { id: attemptId, accountId, state: { in: reconcilableStates } };
-    const attempt = await this.prisma.commercePaymentAttempt.findFirst({
-      where: attemptScope,
-      select: {
-        id: true, checkoutId: true, conversationId: true, hostedPayload: true, tokenDigest: true,
-        checkout: { select: { orders: { select: {
-          vendorId: true, subtotalMinor: true, lines: { select: { id: true, subtotalMinor: true, commissionMinor: true } },
-        } } } },
-      },
-    });
+    const attempt = await this.readAttempt(attemptScope);
     if (!attempt) return { kind: 'pending', reason: 'attempt-unavailable' };
     const { checkoutId, conversationId } = attempt;
     const orders = attempt.checkout.orders;
@@ -86,7 +84,52 @@ export class SandboxPaymentEvidenceService {
           sellerMinor: subtotalMinor - commissionMinor, submerchantKey: keys.get(order.vendorId!)! });
       }
     }
-    const correlatedToken = await this.readToken(this.payment, attempt);
+    const provider = await this.readProvider(this.payment, attempt);
+    if (provider.kind !== 'provider-evidence') return provider;
+    const expected = { checkoutId, lines, grossMinor: orders.reduce((total, order) => total + order.subtotalMinor, 0n) };
+    const evidence = verifyPaymentEvidence(expected, provider.retrieved, provider.reported);
+    if (evidence.kind !== 'verified-hold') return evidence;
+    const conflict = await this.recheckToken(this.payment, attemptScope, attempt, provider.token);
+    return conflict ?? { ...evidence, accountId, attemptId, checkoutId, conversationId, tokenDigest: provider.token.digest, tokenSource: provider.token.source };
+  }
+
+  async verifyRefund(attemptId: string, reason: RefundPreparationReason): Promise<SandboxRefundEvidence> {
+    if (!this.payment) return { kind: 'pending', reason: 'attempt-unavailable' };
+    const { accountId } = this.payment;
+    const states: CommercePaymentAttemptState[] = reason === 'late-charge' ? ['NO_CHARGE'] : reconcilableStates;
+    const scope = { id: attemptId, accountId, state: { in: states }, dispatchClaimedAt: { not: null }, providerPaymentId: null };
+    const attempt = await this.readAttempt(scope);
+    if (!attempt) return { kind: 'pending', reason: 'attempt-unavailable' };
+    const { checkoutId, conversationId } = attempt;
+    const orders = attempt.checkout.orders;
+    if (!orders.length || orders.some((order) => !order.lines.length ||
+      order.subtotalMinor !== order.lines.reduce((total, line) => total + line.subtotalMinor, 0n))) {
+      return { kind: 'review', reason: 'invalid-checkout-record' };
+    }
+    const provider = await this.readProvider(this.payment, attempt);
+    if (provider.kind !== 'provider-evidence') return provider;
+    const evidence = verifyRefundableCharge({ checkoutId, lines: orders.flatMap((order) => order.lines),
+      grossMinor: orders.reduce((total, order) => total + order.subtotalMinor, 0n),
+    }, provider.retrieved, provider.reported);
+    if (evidence.kind !== 'proven-charge') return evidence;
+    if (reason === 'non-3ds' && provider.reported.payments[0]?.threeDS !== false) return { kind: 'review', reason: 'refund-evidence-conflict' };
+    const conflict = await this.recheckToken(this.payment, scope, attempt, provider.token);
+    return conflict ?? { ...evidence, accountId, attemptId, checkoutId, conversationId, tokenDigest: provider.token.digest, tokenSource: provider.token.source };
+  }
+
+  private readAttempt(where: Prisma.CommercePaymentAttemptWhereInput) {
+    return this.prisma.commercePaymentAttempt.findFirst({ where, select: {
+      id: true, checkoutId: true, conversationId: true, hostedPayload: true, tokenDigest: true,
+      checkout: { select: { orders: { select: {
+        vendorId: true, subtotalMinor: true, lines: { select: { id: true, subtotalMinor: true, commissionMinor: true } },
+      } } } },
+    } });
+  }
+
+  private async readProvider(runtime: MarketplaceRuntime, attempt: AttemptReference & { checkoutId: string }): Promise<ProviderEvidence> {
+    const { accountId, provider } = runtime;
+    const { conversationId, checkoutId } = attempt;
+    const correlatedToken = await this.readToken(runtime, attempt);
     if (correlatedToken.kind !== 'token') return correlatedToken;
     const retrieved = await provider.retrieve({ conversationId, basketId: checkoutId, token: correlatedToken.value }).catch(() => null);
     if (retrieved?.kind !== 'ok') return unavailableProviderEvidence(retrieved);
@@ -97,28 +140,30 @@ export class SandboxPaymentEvidenceService {
 
     const reported = await provider.report({ conversationId, paymentId }).catch(() => null);
     if (reported?.kind !== 'ok') return unavailableProviderEvidence(reported);
-    const expected = { checkoutId, lines, grossMinor: orders.reduce((total, order) => total + order.subtotalMinor, 0n) };
-    const evidence = verifyPaymentEvidence(expected, retrieved.value, reported.value);
-    if (evidence.kind !== 'verified-hold') return evidence;
+    return { kind: 'provider-evidence', token: correlatedToken, retrieved: retrieved.value, reported: reported.value };
+  }
+
+  private async recheckToken(runtime: MarketplaceRuntime, where: Prisma.CommercePaymentAttemptWhereInput,
+    attempt: AttemptReference, correlatedToken: TrustedToken): Promise<EvidenceUnavailable | null> {
     const current = await this.prisma.commercePaymentAttempt.findFirst({
-      where: attemptScope, select: { id: true, conversationId: true, hostedPayload: true, tokenDigest: true },
+      where, select: { id: true, conversationId: true, hostedPayload: true, tokenDigest: true },
     });
     if (!current) return { kind: 'pending', reason: 'attempt-unavailable' };
     if (current.hostedPayload !== attempt.hostedPayload || current.tokenDigest !== attempt.tokenDigest) {
       if (!current.hostedPayload || !current.tokenDigest) return { kind: 'review', reason: 'invalid-token-record' };
-      const published = await this.readToken(this.payment, current);
+      const published = await this.readToken(runtime, current);
       if (published.kind !== 'token') return published;
       if (published.digest !== correlatedToken.digest) return { kind: 'review', reason: 'correlation' };
     }
     if (correlatedToken.source === 'notification') {
       // A new signed token can arrive while Retrieve or Reporting is in flight.
-      const digests = await this.notificationDigests(accountId, conversationId);
+      const digests = await this.notificationDigests(runtime.accountId, attempt.conversationId);
       if (!digests.length) return { kind: 'pending', reason: 'missing-token' };
       if (digests.length !== 1 || digests[0]!.tokenDigest !== correlatedToken.digest) {
         return { kind: 'review', reason: 'ambiguous-token' };
       }
     }
-    return { ...evidence, accountId, attemptId, checkoutId, conversationId, tokenDigest: correlatedToken.digest, tokenSource: correlatedToken.source };
+    return null;
   }
 
   private notificationDigests(accountId: string, conversationId: string) {

@@ -39,7 +39,7 @@ export class CommercePaymentReservations {
         return prior;
       }
       const active = await tx.commercePaymentAttempt.findFirst({
-        where: { checkoutId, state: { not: 'NO_CHARGE' } }, select: { id: true },
+        where: { checkoutId, OR: [{ state: { not: 'NO_CHARGE' } }, { providerPaymentId: { not: null }, state: 'NO_CHARGE' }] }, select: { id: true },
       });
       if (active) throw new ConflictException({ code: 'COMMERCE_PAYMENT_ALREADY_EXISTS' });
 
@@ -97,7 +97,7 @@ export class CommercePaymentReservations {
         const quote = lineQuote(products.get(productId), variantId ?? '', quantity, quantity);
         if (quote?.vendorId !== reservation.orderLine.order.vendorId || quote?.unitMinor !== reservation.orderLine.unitMinor) return false;
       }
-      const update = await tx.commercePaymentAttempt.updateMany({ where, data: { state: 'DISPATCHING' } });
+      const update = await tx.commercePaymentAttempt.updateMany({ where, data: { state: 'DISPATCHING', dispatchClaimedAt: new Date() } });
       return update.count === 1;
     });
   }
@@ -115,7 +115,7 @@ export class CommercePaymentReservations {
   private release(attemptId: string, accountId: string, states: ('INITIALIZING' | 'DISPATCHING' | 'RECONCILING' | 'AWAITING_BUYER')[]) {
     return paymentTransaction(this.prisma, async (tx) => {
       const changed = await tx.commercePaymentAttempt.updateMany({
-        where: { id: attemptId, accountId, state: { in: states } },
+        where: { id: attemptId, accountId, providerPaymentId: null, state: { in: states } },
         data: { state: 'NO_CHARGE', reconcileAfter: null, reconcileLeaseId: null, reconcileLeaseUntil: null, reconcileIssue: null },
       });
       if (!changed.count) return false;
@@ -125,6 +125,16 @@ export class CommercePaymentReservations {
       })).sort(inventoryOrder);
       for (const line of reservations) await changeReservedInventory(tx, line, -1);
       await tx.commerceStockReservation.updateMany({ where: { attemptId, state: 'ACTIVE' }, data: { state: 'RELEASED' } });
+      // A signed success may already be in the inbox before the transition to NO_CHARGE.
+      await tx.$executeRaw`
+        UPDATE commerce_payment_attempts a SET reconcile_after = statement_timestamp() AT TIME ZONE 'UTC',
+          reconcile_checks = 0, reconcile_wake_version = reconcile_wake_version + 1
+        WHERE a.id = ${attemptId} AND a.account_id = ${accountId} AND a.dispatch_claimed_at IS NOT NULL AND EXISTS (
+          SELECT 1 FROM commerce_payment_notifications n WHERE n.account_id = a.account_id
+            AND n.conversation_id = a.conversation_id AND n.status = 'SUCCESS'
+            AND (a.token_digest IS NULL OR n.token_digest = a.token_digest)
+        )
+      `;
       return true;
     });
   }

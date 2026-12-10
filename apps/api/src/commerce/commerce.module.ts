@@ -12,10 +12,11 @@ import { MARKETPLACE_PAYMENT, marketplaceRuntime } from './payments/payment-runt
 import { SandboxOrdersService } from './payments/sandbox-orders.service';
 import { SandboxPaymentEvidenceService } from './payments/sandbox-payment-evidence.service';
 import { SandboxPaymentReconciler } from './payments/payment-reconciler';
+import { PaymentRefundPreparationService } from './payments/payment-refund-preparation.service';
 
 @Module({
   controllers: [CommerceController, CommissionController, VendorCommerceOrdersController, CheckoutPaymentController, HostedCheckoutReturnController, IyzicoWebhookController, SubmerchantController],
-  providers: [CommerceService, CommercePaymentReservations, SandboxOrdersService, SandboxPaymentEvidenceService, CommercePaymentHoldService, SandboxPaymentReconciler, {
+  providers: [CommerceService, CommercePaymentReservations, SandboxOrdersService, SandboxPaymentEvidenceService, CommercePaymentHoldService, SandboxPaymentReconciler, PaymentRefundPreparationService, {
     provide: MARKETPLACE_PAYMENT, inject: [AppConfigService], useFactory: marketplaceRuntime,
   }],
 })

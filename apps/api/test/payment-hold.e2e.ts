@@ -6,6 +6,7 @@ import { type CheckoutResult, type MarketplacePaymentProvider, type PaymentRepor
 import { readInventoryReservations } from '../src/commerce/payments/inventory-counters';
 import { CommercePaymentHoldService } from '../src/commerce/payments/payment-hold.service';
 import { SandboxPaymentReconciler } from '../src/commerce/payments/payment-reconciler';
+import { PaymentRefundPreparationService } from '../src/commerce/payments/payment-refund-preparation.service';
 import { CommercePaymentReservations } from '../src/commerce/payments/payment-reservations';
 import { MARKETPLACE_PAYMENT, PaymentVault, type MarketplaceRuntime } from '../src/commerce/payments/payment-runtime';
 import { bearer, createTestApp, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
@@ -70,12 +71,18 @@ afterAll(async () => {
     await t.prisma.commercePaymentNotification.deleteMany({ where: { accountId } });
     const attempts = await t.prisma.commercePaymentAttempt.findMany({ where: { checkoutId: { in: checkoutIds } } });
     const ids = attempts.map((attempt) => attempt.id);
+    await t.prisma.commerceRefundOperation.deleteMany({ where: { attemptId: { in: ids } } });
+    await t.prisma.commerceRefundPlan.deleteMany({ where: { attemptId: { in: ids } } });
+    // Only fixture settlements are cleared here so their test reservations can be released.
+    await t.prisma.commercePaymentAttempt.updateMany({ where: { id: { in: ids }, state: { not: 'HELD' }, providerPaymentId: { not: null } },
+      data: { providerPaymentId: null, acceptedTokenDigest: null } });
     for (const attempt of attempts) {
       if (attempt.state !== 'HELD' && !await reservations.cancelBeforeDispatch(attempt.id, attempt.accountId)) {
         await reservations.releaseVerifiedNoCharge(attempt.id, attempt.accountId);
       }
     }
     await t.prisma.commercePaymentSplit.deleteMany({ where: { attemptId: { in: ids } } });
+    await t.prisma.commerceProviderTransaction.deleteMany({ where: { attemptId: { in: ids } } });
     await t.prisma.commerceStockReservation.deleteMany({ where: { attemptId: { in: ids } } });
     await t.prisma.commercePaymentAttempt.deleteMany({ where: { id: { in: ids } } });
     const order = { checkoutId: { in: checkoutIds } };
@@ -250,7 +257,7 @@ it('prevents another checkout from publishing a token already accepted through n
 });
 
 function secondWorker() {
-  return new SandboxPaymentReconciler(t.prisma, hold, t.app.get(AppConfigService), runtime);
+  return new SandboxPaymentReconciler(t.prisma, hold, t.app.get(PaymentRefundPreparationService), t.app.get(AppConfigService), runtime);
 }
 
 function gate() {
@@ -375,4 +382,113 @@ it('checks older hosted payments without a signal and parks old dispatches with 
   }
   expect(provider.retrieve).toHaveBeenCalledExactlyOnceWith({ conversationId: hosted.conversationId, basketId: hosted.id, token: hosted.token });
   expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: hosted.attemptId } })).toMatchObject({ state: 'HELD' });
+});
+
+it('prepares full item refunds for a verified non-3DS charge without changing orders or stock', async () => {
+  const payment = await fixture('notification');
+  payment.report.payments[0]!.threeDS = false;
+  await reconciler.tick();
+  const plan = await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId: payment.attemptId }, include: { operations: true } });
+  expect(plan).toMatchObject({ reason: 'non-3ds', accountId, operations: [
+    expect.objectContaining({ amountMinor: 1999n, state: 'PREPARED' }), expect.objectContaining({ amountMinor: 1999n, state: 'PREPARED' }),
+  ] });
+  expect(new Set(plan.operations.map(({ conversationId }) => conversationId)).size).toBe(2);
+  expect(plan.operations.map(({ transactionId }) => transactionId).sort()).toEqual(payment.retrieved.items.map(({ transactionId }) => transactionId).sort());
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: payment.attemptId } })).toMatchObject({
+    state: 'RECONCILING', providerPaymentId: payment.paymentId, reconcileAfter: null, reconcileIssue: 'refund-prepared',
+  });
+  expect(await reservations.releaseVerifiedNoCharge(payment.attemptId, accountId)).toBe(false);
+  expect(await t.prisma.commerceStockReservation.count({ where: { attemptId: payment.attemptId, state: 'ACTIVE' } })).toBe(2);
+  expect(await t.prisma.commerceOrder.count({ where: { checkoutId: payment.id, state: 'CREATED', stateRevision: 0 } })).toBe(2);
+  await notify(payment, 'CALLBACK_THREEDS').expect(204);
+  await reconciler.tick();
+  expect(await t.prisma.commerceRefundOperation.count({ where: { attemptId: payment.attemptId } })).toBe(2);
+  expect(provider.refund).not.toHaveBeenCalled();
+});
+
+it('does not prepare refunds based on non-3DS alone when a reported item amount disagrees', async () => {
+  const payment = await fixture('notification');
+  payment.report.payments[0]!.threeDS = false;
+  payment.report.payments[0]!.items[1]!.chargedMinor = 1n;
+  await reconciler.tick();
+  expect(await t.prisma.commerceRefundPlan.count({ where: { attemptId: payment.attemptId } })).toBe(0);
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: payment.attemptId } })).toMatchObject({
+    state: 'RECONCILING', providerPaymentId: null, reconcileIssue: 'refund-evidence-conflict', reconcileAfter: null,
+  });
+});
+
+it('ignores signed success for a checkout attempt cancelled before dispatch', async () => {
+  const payment = await fixture();
+  await reservations.releaseVerifiedNoCharge(payment.attemptId, accountId);
+  const prepared = await reservations.prepare({ checkoutId: payment.id, buyerId: payment.buyerId, accountId,
+    idempotencyKey: randomUUID(), fingerprint: vault.digest('checkout', accountId, randomUUID()) });
+  expect(await reservations.cancelBeforeDispatch(prepared.id, accountId)).toBe(true);
+  await notify({ ...payment, conversationId: prepared.conversationId }).expect(204);
+  provider.retrieve.mockClear();
+  await reconciler.tick();
+  expect(provider.retrieve).not.toHaveBeenCalled();
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: prepared.id } })).toMatchObject({
+    state: 'NO_CHARGE', dispatchClaimedAt: null, reconcileChecks: 0, reconcileAfter: null,
+  });
+});
+
+it('prepares only the original late charge when a newer payment already holds the same checkout', async () => {
+  const original = await fixture();
+  expect(await reservations.releaseVerifiedNoCharge(original.attemptId, accountId)).toBe(true);
+  const newer = await reservations.prepare({ checkoutId: original.id, buyerId: original.buyerId, accountId,
+    idempotencyKey: randomUUID(), fingerprint: vault.digest('checkout', accountId, randomUUID()) });
+  expect(await reservations.claimDispatch(newer.id, accountId)).toBe(true);
+  const token = randomUUID();
+  await t.prisma.commercePaymentAttempt.update({ where: { id: newer.id }, data: { state: 'AWAITING_BUYER',
+    tokenDigest: vault.digest('token', accountId, token), hostedPayload: vault.seal(['checkout', accountId, newer.id], JSON.stringify({ token })),
+  } });
+  const paymentId = String(nextReference++);
+  const items = original.retrieved.items.map((line) => ({ ...line, transactionId: String(nextReference++) }));
+  provider.retrieve.mockResolvedValueOnce({ kind: 'ok', value: { ...original.retrieved, paymentId, items } });
+  provider.report.mockResolvedValueOnce({ kind: 'ok', value: { payments: original.report.payments.map((payment) => ({
+    ...payment, paymentId, items: payment.items.map((line, i) => ({ ...line, transactionId: items[i]!.transactionId })),
+  })) } });
+  expect(await hold.accept(newer.id)).toEqual({ kind: 'held', paymentId });
+
+  await notify(original).expect(204);
+  await Promise.all([reconciler.tick(), secondWorker().tick()]);
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: original.attemptId } })).toMatchObject({
+    state: 'NO_CHARGE', providerPaymentId: original.paymentId, reconcileIssue: 'refund-prepared',
+  });
+  const plan = await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId: original.attemptId }, include: { operations: true } });
+  expect(plan.reason).toBe('late-charge');
+  expect(plan.operations.map(({ transactionId }) => transactionId).sort()).toEqual(original.retrieved.items.map(({ transactionId }) => transactionId).sort());
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: newer.id } })).toMatchObject({ state: 'HELD', providerPaymentId: paymentId });
+  expect(await t.prisma.commerceOrder.count({ where: { checkoutId: original.id, state: 'PAID_HELD', stateRevision: 1 } })).toBe(2);
+  expect(await t.prisma.product.findUniqueOrThrow({ where: { id: original.productIds[0] } })).toMatchObject({ stock: 1 });
+  expect(await t.prisma.productVariant.findUniqueOrThrow({ where: { id: original.variantId } })).toMatchObject({ stock: 0 });
+  expect(provider.refund).not.toHaveBeenCalled();
+});
+
+it('keeps a success received before no-charge release and blocks a fresh attempt after verifying it', async () => {
+  const payment = await fixture('notification');
+  expect(await reservations.releaseVerifiedNoCharge(payment.attemptId, accountId)).toBe(true);
+  await reconciler.tick();
+  await t.http().get(`${prefix}/checkouts/${payment.id}/payment`).set(payment.auth).expect(200, { state: 'RECONCILING', hostedUrl: null });
+  await expect(reservations.prepare({ checkoutId: payment.id, buyerId: payment.buyerId, accountId, idempotencyKey: randomUUID(),
+    fingerprint: vault.digest('checkout', accountId, randomUUID()),
+  })).rejects.toMatchObject({ response: { code: 'COMMERCE_PAYMENT_ALREADY_EXISTS' } });
+  expect(await t.prisma.commerceRefundPlan.count({ where: { attemptId: payment.attemptId } })).toBe(1);
+});
+
+it('refuses to prepare a refund for a provider transaction already owned by a held payment', async () => {
+  const existing = await fixture();
+  expect(await hold.accept(existing.attemptId)).toEqual({ kind: 'held', paymentId: existing.paymentId });
+  const conflicting = await fixture('notification');
+  const transactionId = existing.retrieved.items[0]!.transactionId;
+  conflicting.retrieved.items[0]!.transactionId = transactionId;
+  conflicting.report.payments[0]!.items[0]!.transactionId = transactionId;
+  conflicting.report.payments[0]!.threeDS = false;
+  await reconciler.tick();
+  expect(await t.prisma.commerceRefundPlan.count({ where: { attemptId: conflicting.attemptId } })).toBe(0);
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: conflicting.attemptId } })).toMatchObject({
+    state: 'RECONCILING', providerPaymentId: null, reconcileIssue: 'payment-reference-conflict',
+  });
+  expect(await t.prisma.commerceProviderTransaction.findUniqueOrThrow({ where: { accountId_transactionId: { accountId, transactionId } } }))
+    .toMatchObject({ attemptId: existing.attemptId });
 });

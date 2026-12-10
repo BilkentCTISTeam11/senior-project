@@ -3507,6 +3507,7 @@ model CommerceOrderLine {
   order             CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
   reservations      CommerceStockReservation[]
   paymentSplit      CommercePaymentSplit?
+  refundOperations  CommerceRefundOperation[]
 
   @@index([orderId])
   @@map("commerce_order_lines")
@@ -3567,6 +3568,7 @@ model CommercePaymentAttempt {
   tokenDigest    String?                     @map("token_digest")
   acceptedTokenDigest String?                @map("accepted_token_digest")
   providerPaymentId String?                  @map("provider_payment_id")
+  dispatchClaimedAt DateTime?                @map("dispatch_claimed_at")
   reconcileAfter DateTime?                   @default(now()) @map("reconcile_after")
   reconcileLeaseId String?                   @map("reconcile_lease_id")
   reconcileLeaseUntil DateTime?              @map("reconcile_lease_until")
@@ -3579,6 +3581,8 @@ model CommercePaymentAttempt {
   checkout       CommerceCheckout            @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
   reservations   CommerceStockReservation[]
   splits         CommercePaymentSplit[]
+  refundPlan     CommerceRefundPlan?
+  providerTransactions CommerceProviderTransaction[]
 
   @@unique([accountId, conversationId])
   @@unique([accountId, tokenDigest])
@@ -3587,6 +3591,18 @@ model CommercePaymentAttempt {
   @@unique([accountId, providerPaymentId])
   @@unique([checkoutId, idempotencyKey])
   @@map("commerce_payment_attempts")
+}
+
+/// Shared claim namespace for held allocations and refunds of non-fulfillable charges.
+model CommerceProviderTransaction {
+  accountId     String @map("account_id")
+  transactionId String @map("transaction_id")
+  attemptId     String @map("attempt_id")
+  attempt CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict)
+
+  @@id([accountId, transactionId])
+  @@index([attemptId])
+  @@map("commerce_provider_transactions")
 }
 
 /// A confirmed, held allocation. Provider fees are independent of the frozen marketplace commission.
@@ -3606,6 +3622,36 @@ model CommercePaymentSplit {
   @@unique([accountId, transactionId])
   @@index([attemptId])
   @@map("commerce_payment_splits")
+}
+
+/// Durable intent for refunding a verified charge that cannot be fulfilled.
+model CommerceRefundPlan {
+  attemptId String @id @map("attempt_id")
+  accountId String @map("account_id")
+  reason    String
+  createdAt DateTime @default(now()) @map("created_at")
+  attempt CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict)
+  operations CommerceRefundOperation[]
+
+  @@unique([attemptId, accountId])
+  @@map("commerce_refund_plans")
+}
+
+model CommerceRefundOperation {
+  attemptId      String @map("attempt_id")
+  accountId      String @map("account_id")
+  orderLineId    String @map("order_line_id")
+  transactionId  String @map("transaction_id")
+  conversationId String @map("conversation_id")
+  amountMinor    BigInt @map("amount_minor")
+  state          String @default("PREPARED")
+  plan CommerceRefundPlan @relation(fields: [attemptId, accountId], references: [attemptId, accountId], onDelete: Restrict)
+  orderLine CommerceOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+
+  @@id([attemptId, orderLineId])
+  @@unique([accountId, transactionId])
+  @@unique([accountId, conversationId])
+  @@map("commerce_refund_operations")
 }
 
 enum CommerceSubmerchantState {
