@@ -20,6 +20,8 @@ import type { WallFrameLike } from './designWallGeometry';
 export const COVE_WASH_DROP = 0.002;
 /** The flush diffuser face hangs this far under its ceiling plane. */
 export const LINE_FACE_DROP = 0.003;
+/** The reveal lies just above the faces, so where two slots cross a face covers the other's reveal. */
+export const LINE_REVEAL_DROP = 0.002;
 /** The dark reveal round a slot / washer face, metres. */
 export const LINE_REVEAL = 0.006;
 const WASH_END_FADE = 0.12;
@@ -174,10 +176,10 @@ function coveWash(out: Merge, line: LightLineGeometry, room: LightLineMeshOption
 
 /** The flush face of a slot or washer and its dark reveal, under the ceiling plane the profile body starts at. */
 function ceilingFace(faces: Merge, profile: Merge, frame: LineFrame, box: WallBox): void {
-  const y = box.y[0] - LINE_FACE_DROP;
+  const y = box.y[0] - LINE_REVEAL_DROP;
   const wall = asWall(frame);
   const face = new QuadBuilder(wall);
-  face.face('y', -1, y, box.s, box.d);
+  face.face('y', -1, box.y[0] - LINE_FACE_DROP, box.s, box.d);
   faces.add(face, 'ceiling');
   const reveal = new QuadBuilder(wall);
   const s: [number, number] = [box.s[0] - LINE_REVEAL, box.s[1] + LINE_REVEAL];

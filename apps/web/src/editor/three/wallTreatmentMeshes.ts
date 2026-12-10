@@ -163,6 +163,10 @@ const EPS = 1e-6;
 const WASH_END_FADE = 0.12;
 /** Where in the gradient a secondary surface starts (v), so it is fainter than the surface behind the strip. */
 const SPILL_V = { face: 0.35, floor: 0.45, side: 0.2 } as const;
+/** Where the washes of the CV3-11 side and shelf strips start: fainter than a top strip's, because several lie on the same back and add up. */
+const EXTRA_V = { side: 0.5, shelf: 0.3 } as const;
+/** A side strip's wash reaches this far over the back (m). */
+const SIDE_REACH = 0.25;
 /** A spill on the panel face reaches this far (m). */
 const SPILL_REACH = 0.22;
 
@@ -235,8 +239,8 @@ function washOf(q: QuadBuilder, run: LedRun, zone: TreatmentZone, ceilingHeight:
     if (run.kind === 'RECESS_SIDE') {
       // Over the back from the side the strip stands on, at most half way, so the two sides never add up.
       const left = run.box.s[0] <= recess.from + EPS;
-      const reach = Math.min(LED_WASH_REACH, (recess.to - recess.from) / 2);
-      glow(q, 'd', 1, back + lift, left ? [recess.from, recess.from + reach] : [recess.to - reach, recess.to], run.box.y, { from: left ? 'lo' : 'hi', along: 'b' });
+      const reach = Math.min(SIDE_REACH, (recess.to - recess.from) / 2);
+      glow(q, 'd', 1, back + lift, left ? [recess.from, recess.from + reach] : [recess.to - reach, recess.to], run.box.y, { from: left ? 'lo' : 'hi', v: EXTRA_V.side, along: 'b' });
       return;
     }
     if (run.kind === 'RECESS_SHELF') {
@@ -244,7 +248,7 @@ function washOf(q: QuadBuilder, run: LedRun, zone: TreatmentZone, ceilingHeight:
       const under = run.box.y[1];
       const tops = (recessParts(zone)[index]?.boxes ?? []).filter((b) => b.role === 'SHELF').map((b) => b.y[1]);
       const next = Math.max(recess.bottom, ...tops.filter((y) => y < under - 0.001));
-      glow(q, 'd', 1, back + lift, [recess.from, recess.to], [Math.max(next, under - LED_WASH_REACH), under], { from: 'hi' });
+      glow(q, 'd', 1, back + lift, [recess.from, recess.to], [Math.max(next, under - LED_WASH_REACH), under], { from: 'hi', v: EXTRA_V.shelf });
       return;
     }
     // The first shelf under the strip stops the light; without one the recess floor does.

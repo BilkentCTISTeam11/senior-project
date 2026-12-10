@@ -41,10 +41,10 @@ export function setLedOn(material: MeshStandardMaterial, on: boolean): void {
 export function tintLedByVertex(material: MeshStandardMaterial): void {
   material.vertexColors = true;
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n\ttotalEmissiveRadiance *= vColor.rgb;\n#endif',
-    );
+    // The colour never tints the surface itself: switched off, a dimmed panel stays as white as a strip.
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <color_fragment>', '')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n\ttotalEmissiveRadiance *= vColor.rgb;\n#endif');
   };
 }
 
