@@ -10,6 +10,7 @@ import { QUANTITY_TOLERANCE_M } from '../propose/semantic-contract';
 import { canonicalOfHint, canonicalReferenceIds } from '../propose/targeted-move';
 import { providerSchema } from '../provider-schema';
 import type { Placement } from './chat.events';
+import { isFatalToolError } from './fatal-error';
 
 const Id = PlanProposalSchema.shape.actions.element.shape.targetId;
 const Clause = PlanProposalSchema.shape.actions.element.shape.destination.element;
@@ -235,6 +236,9 @@ export async function extractSemanticIntent(input: SemanticExtractionInput & { g
     const raw = await input.generate(buildSemanticExtractionRequest(input));
     return validateSemanticExtraction(input, raw);
   } catch (error) {
+    // A spent turn ceiling, the user's monthly cap, the global budget guard or an abort is the caller's to handle with its own code,
+    // never an unavailable extraction (which would read as a semantic clarification).
+    if (isFatalToolError(error)) throw error;
     const code = error instanceof AiError ? error.code : undefined;
     if (code === 'AI_INVALID_OUTPUT' || error instanceof z.ZodError || error instanceof SyntaxError) {
       return extractionFailure([issue('terminal', 'missing_requirement', 'SEMANTIC_EXTRACTION_INVALID')]);

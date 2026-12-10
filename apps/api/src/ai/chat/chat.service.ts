@@ -15,6 +15,7 @@ import { AiUsageService } from '../ai-usage.service';
 import { AiUserLimitsService } from '../ai-user-limits.service';
 import type { AiChatResult } from '../ai.types';
 import { ChatAccessService } from './chat-access.service';
+import { isFatalToolError, isTurnLimit } from './fatal-error';
 import { ChatError, type ChatEvent, type ChatMode, type ChatTier, type ProductCard, type StoreMap, type Placement, type Fit, type BudgetSplit, type InquiryDraft, type ModularConfiguration } from './chat.events';
 import { type AnonymousChatDto, type ChatMessageDto } from './chat.dto';
 import { chatSystem } from './chat.prompt';
@@ -70,12 +71,6 @@ const reservation = (model: string) => worstCaseCost(model, MAX_PROMPT_TOKENS, C
  * Only a disconnect, a budget/credit/cost-cap refusal or a ChatError ends the turn. Any other tool failure (a worker
  * timeout, provider 5xx, invalid output, ...) is reported to the model as TOOL_FAILED so the paid turn can still answer.
  */
-function isFatalToolError(error: unknown): boolean {
-  if (error instanceof ChatError || error instanceof AiChatCreditsError) return true;
-  if (error instanceof AiError) return error.code === 'AI_ABORTED' || error.code === 'AI_BUDGET_EXCEEDED';
-  return error instanceof AiHttpException && error.publicCode === 'AI_USER_BUDGET_EXCEEDED';
-}
-
 /** Rebuild only allowlisted product references, never raw tool results, thinking or signatures, for HTTP history. */
 export function productsFromHistory(content: unknown): ProductCard[] {
   const out: ProductCard[] = [];
@@ -419,14 +414,29 @@ export class ChatService {
     const normalizedBy = new Set<string>();
     // FIX-01 P2b.2: the typed codes that ended the turn (tool error first, then verifier failures), so the final question names the missing piece.
     const endedBy: string[] = [];
-    const clarify = async () => {
+    /** The cards this turn already issued (verified plan card, layout request, tool cards, store map), sent with its final message. */
+    const emitCards = (lastMessageId: string) => {
+      const placement = pendingPlanCard ? issuedPlanCardOf([pendingPlanCard], lastMessageId) : turnCards.placement;
+      if (placement) ctx.emit({ event: 'placement', data: placement });
+      if (pendingLayoutRequest) ctx.emit({ event: 'layout_alternatives_request', data: layoutRequestCard(lastMessageId, pendingLayoutRequest) });
+      if (turnCards.fit) ctx.emit({ event: 'fit', data: turnCards.fit });
+      if (turnCards.budget) ctx.emit({ event: 'budget', data: turnCards.budget });
+      for (const inquiry of turnCards.inquiries ?? []) ctx.emit({ event: 'inquiry', data: inquiry });
+      if (turnCards.modular) ctx.emit({ event: 'modular', data: turnCards.modular });
+      if (turnMap?.locations.length) ctx.emit({ event: 'map', data: turnMap });
+    };
+    /** `keepCards`: the turn ends early (its cost ceiling is spent) but keeps what it already issued; the card under correction is never issued. */
+    const clarify = async (keepCards = false) => {
       // Locale is not part of this chat DTO. Offer both concise versions instead of guessing the language.
       const named = clarificationOf(endedBy);
       const text = named ? `${named.tr}\n\n${named.en}` : `${SEMANTIC_CLARIFY}\n\n${SEMANTIC_CLARIFY_EN}`;
       ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
       ctx.emit({ event: 'delta', data: { text } });
       if (semantic) semantic.budget.confirmations++;
-      const id = await this.save(ctx, [{ type: 'text', text }], undefined, false);
+      const id = keepCards
+        ? await this.save(ctx, [{ type: 'text', text }, ...(pendingPlanCard ? [pendingPlanCard] : [])], undefined, false, 'assistant', pendingLayoutRequest)
+        : await this.save(ctx, [{ type: 'text', text }], undefined, false);
+      if (keepCards) emitCards(id);
       await this.finish(ctx, id);
     };
     // delegate / visual_search are dropped only while the semantic VERIFIER runs (it cannot verify their cards); tool recovery alone (on by default) keeps them.
@@ -483,6 +493,13 @@ export class ChatService {
           onText: (text) => { partial += text; if (!ctx.signal.aborted) ctx.emit({ event: 'delta', data: { text } }); },
         });
       } catch (error) {
+        if (correctionRound && !ctx.signal.aborted && isTurnLimit(error)) {
+          // S6 §4.4: the turn's cost ceiling is spent before the ONE correction call. End with the one-question clarification (the card under
+          // correction is never issued, earlier cards stay); the turn did not fail, so nothing is refunded or reported as an error.
+          this.logger.log({ code: 'CHAT_CORRECTION_TURN_LIMIT', rounds });
+          await clarify(true);
+          return;
+        }
         if (error instanceof AiError && error.code === 'AI_REFUSAL') {
           this.logger.log({ code: 'CHAT_REFUSAL', category: 'provider' });
           ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
@@ -548,6 +565,8 @@ export class ChatService {
         let semanticStop = false;
         let correctedCard = false;
         let examined = false;
+        /** The turn's cost ceiling was spent before the verifier call: the clarification keeps the cards issued earlier in the turn. */
+        let turnLimited = false;
 
         for (const call of calls) {
           const toolName = definitions.some((tool) => tool.name === call.name) ? call.name : 'unknown';
@@ -639,7 +658,7 @@ export class ChatService {
                   && ctx.designId === placement.designId && (!candidate || planAttempt)) {
                 const originalRequest = ctx.userRequest;
                 const ownerId = ctx.userId;
-                decision = await semantic.turn.inspect(placement, toolRoundMessageId, async () => {
+                try { decision = await semantic.turn.inspect(placement, toolRoundMessageId, async () => {
                   // recovery only: no verifier call, the tool's own validation is the authority. A corrected SINGLE (legacy) card also takes no verifier call: its scope
                   // integrity (inspect -> scopeIntegrity) is the check, and inspect closes the correction phase either way.
                   if (!semantic.verify || (correctionRound && !candidate)) return { verified: true, retryable: false, failures: [] };
@@ -648,8 +667,9 @@ export class ChatService {
                   if (!scene) return unavailableSemanticCheck('SEMANTIC_CONTEXT_UNAVAILABLE');
                   return assessCard(originalRequest, placement, scene, async (request) => {
                     // S6: the turn is already paid; the verifier call is bounded by the turn's provider-cost ceiling and the monthly cap, like a tool round.
+                    // A spent ceiling (CHAT_TURN_LIMIT) is not swallowed here: it reaches the inspect call below with its own code.
                     const turnLeft = ctx.monthlyCostCapMicroUsd === undefined ? undefined
-                      : await this.access.turnBudgetMicroUsd(ctx.mode ?? 'auto', ctx.operationId).catch(() => 0n);
+                      : await this.access.turnBudgetMicroUsd(ctx.mode ?? 'auto', ctx.operationId);
                     const remaining = turnLeft !== undefined && turnLeft < semantic.budget.remaining ? turnLeft : semantic.budget.remaining;
                     if (remaining <= 0n || !semantic.budget.begin('verifier')) throw new Error('Semantic verification limit');
                     if (ctx.monthlyCostCapMicroUsd !== undefined) {
@@ -659,11 +679,26 @@ export class ChatService {
                       ...request, feature: 'chat', model: ctx.model, userId: ownerId, operationId: ctx.operationId, lease: ctx.lease,
                       signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(20_000)]), maxCostMicroUsd: remaining,
                       beforeProviderRequest: semantic.budget.providerRequest,
+                    }).catch((error: unknown) => {
+                      // The verifier's own 20 s deadline aborts its signal: that is a timeout (an unavailable check), not the user's abort.
+                      throw error instanceof AiError && error.code === 'AI_ABORTED' && !ctx.signal.aborted ? new AiError('AI_TIMEOUT') : error;
                     });
                     semantic.budget.costMicroUsd += verification.costMicroUsd;
                     return verification;
                   }, semantic.remembered);
-                });
+                }); } catch (error) {
+                  // Fatal errors are never masked as a semantic clarification. A spent turn ceiling ends the turn with the one-question
+                  // clarification (the card is never issued unverified); the others (abort, monthly cap, global budget) end it with their own code.
+                  if (!isFatalToolError(error)) throw error;
+                  if (isTurnLimit(error) && !ctx.signal.aborted) {
+                    this.logger.log({ code: 'CHAT_VERIFIER_TURN_LIMIT', rounds });
+                    turnLimited = true;
+                    decision = { kind: 'clarify', failures: [{ category: 'integration_conflict', code: 'CHAT_TURN_LIMIT' }] };
+                  } else {
+                    fatalToolError = error;
+                    output = { content: untrustedData({ error: 'TOOL_FAILED' }), is_error: true };
+                  }
+                }
               }
               if (decision.kind === 'accept') {
                 correctedCard = Boolean(decision.parentAttemptId && (rejectedPlanAttempt || retriedFromToolError));
@@ -715,7 +750,7 @@ export class ChatService {
           await this.save(ctx, [{ type: 'text', text: 'Yanıt kesildi.' }], undefined, true);
           return;
         }
-        if (semanticStop || (correctionRound && !correctedCard)) { await clarify(); return; }
+        if (semanticStop || (correctionRound && !correctedCard)) { await clarify(turnLimited); return; }
         rounds += 1; continue;
       }
       if (correctionRound) { await clarify(); return; }
@@ -738,14 +773,7 @@ export class ChatService {
       if (!partial && text) ctx.emit({ event: 'delta', data: { text } });
       const lastMessageId = await this.save(ctx, pendingPlanCard ? [...result.message.content, pendingPlanCard] : result.message.content, result, false, 'assistant', pendingLayoutRequest);
       ctx.emit({ event: 'products', data: { items: referencedProducts(text, products.values()) } });
-      const placement = pendingPlanCard ? issuedPlanCardOf([pendingPlanCard], lastMessageId) : turnCards.placement;
-      if (placement) ctx.emit({ event: 'placement', data: placement });
-      if (pendingLayoutRequest) ctx.emit({ event: 'layout_alternatives_request', data: layoutRequestCard(lastMessageId, pendingLayoutRequest) });
-      if (turnCards.fit) ctx.emit({ event: 'fit', data: turnCards.fit });
-      if (turnCards.budget) ctx.emit({ event: 'budget', data: turnCards.budget });
-      for (const inquiry of turnCards.inquiries ?? []) ctx.emit({ event: 'inquiry', data: inquiry });
-      if (turnCards.modular) ctx.emit({ event: 'modular', data: turnCards.modular });
-      if (turnMap?.locations.length) ctx.emit({ event: 'map', data: turnMap });
+      emitCards(lastMessageId);
       await this.finish(ctx, lastMessageId); return;
     } } finally {
       if (semantic) {

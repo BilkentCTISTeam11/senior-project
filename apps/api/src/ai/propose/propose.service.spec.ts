@@ -901,6 +901,30 @@ describe('AiProposeService.propose with a coordinated plan (S2.3)', () => {
     });
   });
 
+  it('shadow: nothing applicable, so nothing is charged (no room_design charge, no receipt); a repeat stays uncharged and identical', async () => {
+    await withFlag('shadow', async () => {
+      const h = makePlan();
+      const first = await h.service.propose('u1', designId, planDto());
+      const again = await h.service.propose('u1', designId, planDto());
+      expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled();
+      expect(first).toMatchObject({ replayed: false, plan: { applicable: false, refusal: { code: 'PLAN_SHADOW' } } });
+      expect({ ...again, proposalId: undefined, usage: undefined }).toEqual({ ...first, proposalId: undefined, usage: undefined });
+      // The replay guard is still consulted first: a receipt stored while the executor was 'on' replays as before.
+      expect(h.entitlements.aiProposalReceipt).toHaveBeenCalled();
+    });
+  });
+
+  it('on: the plan is still charged once as room_design at the request\'s AI mode (S6 §4.4 unchanged); a repeat replays without a second charge', async () => {
+    await withFlag('on', async () => {
+      const h = makePlan();
+      const first = await h.service.propose('u1', designId, planDto());
+      expect(h.entitlements.consumeAiProposal).toHaveBeenCalledTimes(1);
+      expect(h.entitlements.consumeAiProposal.mock.calls[0]![3]).toEqual({ job: 'room_design', mode: 'auto' });
+      await expect(h.service.propose('u1', designId, planDto())).resolves.toMatchObject({ replayed: true, proposalId: first.proposalId });
+      expect(h.entitlements.consumeAiProposal).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('stale version: existing 409 VERSION_CONFLICT; a proposal version that differs: 409 PLAN_STALE; wrong designId: 400', async () => {
     await withFlag('on', async () => {
       await expect(makePlan().service.propose('u1', designId, planDto({ baseVersion: PLAN_VERSION - 1 }))).rejects.toMatchObject({ response: { code: 'VERSION_CONFLICT' } });

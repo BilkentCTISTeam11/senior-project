@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AiError } from '../ai.errors';
+import { AiChatCreditsError, AiError } from '../ai.errors';
+import { AiHttpException } from '../ai-http';
+import { ChatError } from './chat.events';
 import type { PlanProposal } from '../propose/plan-proposal';
 import type { Placement } from './chat.events';
 import {
@@ -89,13 +91,27 @@ describe('semantic extraction', () => {
     expect(compareSemanticIntent(expected(userText, { unknowns: [{ reason: 'ambiguous_target', quote: 'one of those' }] }), observed)).toMatchObject({
       status: 'terminal', issues: [{ code: 'SEMANTIC_REQUIREMENT_UNKNOWN', detail: 'ambiguous_target' }],
     });
-    const generate = vi.fn().mockRejectedValue(new AiError('AI_BUDGET_EXCEEDED'));
+    const generate = vi.fn().mockRejectedValue(new AiError('AI_PROVIDER_ERROR'));
     expect(await extractSemanticIntent({ scene, userText, generate })).toMatchObject({ ok: false, issues: [{
-      code: 'SEMANTIC_EXTRACTION_UNAVAILABLE', disposition: 'terminal', detail: 'AI_BUDGET_EXCEEDED',
+      code: 'SEMANTIC_EXTRACTION_UNAVAILABLE', disposition: 'terminal', detail: 'AI_PROVIDER_ERROR',
     }] });
+    // A timeout is still an unavailable check (the caller asks one clarification question).
+    generate.mockRejectedValueOnce(new AiError('AI_TIMEOUT'));
+    expect(await extractSemanticIntent({ scene, userText, generate })).toMatchObject({ ok: false, issues: [{ code: 'SEMANTIC_EXTRACTION_UNAVAILABLE', detail: 'AI_TIMEOUT' }] });
     generate.mockClear();
     expect(await extractSemanticIntent({ scene, userText: ' ', generate })).toMatchObject({ ok: false });
     expect(generate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['CHAT_TURN_LIMIT', new ChatError('CHAT_TURN_LIMIT')],
+    ['the client refusal against the turn ceiling', new AiChatCreditsError()],
+    ['AI_USER_BUDGET_EXCEEDED', new AiHttpException(429, 'AI_USER_BUDGET_EXCEEDED', 'budget')],
+    ['AI_BUDGET_EXCEEDED', new AiError('AI_BUDGET_EXCEEDED')],
+    ['AI_ABORTED', new AiError('AI_ABORTED')],
+  ])('rethrows a fatal budget / abort error (%s) instead of masking it as an unavailable extraction', async (_name, error) => {
+    const generate = vi.fn().mockRejectedValue(error);
+    await expect(extractSemanticIntent({ scene, userText: 'Move the chair 20 cm west.', generate })).rejects.toBe(error);
   });
 });
 

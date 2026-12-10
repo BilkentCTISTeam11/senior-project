@@ -17,6 +17,8 @@ import type { PrismaService } from '../../prisma/prisma.service';
 import type { ProductsService } from '../../catalog/products.service';
 import type { DesignsService } from '../../rooms/designs.service';
 import { buildLayoutRequest, LAYOUT_REQUEST_TOOL, type LayoutRequestIntent } from './layout-alternatives-request';
+import { SEMANTIC_CLARIFY, SEMANTIC_CLARIFY_EN } from './semantic-chat';
+import { clarificationOf } from './recovery-turn';
 
 const card: ProductCard = { id: '019a1122-1234-7123-8123-123456789abc', slug: 'sofa', name: 'Sofa', price: 10, currency: 'TRY', vendor: 'Vendor', category: 'Sofa', dimsCm: { width: 200, depth: 90, height: 80 }, colours: [], styleTags: [], image: null };
 const text = (value: string) => ({ type: 'text', text: value });
@@ -753,6 +755,109 @@ describe('coordinated plan card persistence', () => {
     expect(emitted).toBeDefined();
     if (correctedTurn) expect(emitted!.data.planProposal.source).toMatchObject({ semanticAssessment: 'model_attributed', parentAttemptId: idOf(2) });
     else { expect(emitted!.data.planProposal.source.semanticAssessment).toBeUndefined(); expect(emitted!.data.planProposal.source.parentAttemptId).toBeUndefined(); }
+  });
+
+  describe('S6 turn budget inside the semantic correction', () => {
+    const instruction = 'Move the chair 20 cm west.';
+    const good: PlanProposal = { ...proposal, userRequest: instruction, deferred: undefined };
+    const wrong = structuredClone(good);
+    wrong.actions[0]!.destination = [{ kind: 'displacement', direction: 'east', frame: 'world', distanceM: 0.2 }];
+    const asCard = (planProposal: PlanProposal) => {
+      const placement = { designId: card.id, kind: 'rearrange' as const, designVersion: 8, products: [], note: instruction, planProposal };
+      return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
+    };
+    const context = { content: untrustedData({ designId: card.id, designVersion: 8, itemCount: 1, items: [{ itemId: 'chair', category: 'sandalye' }] }) };
+    const extraction = result([text(JSON.stringify({
+      moves: [{ targetId: 'chair', mode: 'move', quote: 'Move the chair 20 cm west', clauses: [{ destination: { kind: 'displacement', direction: 'west', frame: 'world', distanceM: 0.2 }, quote: '20 cm west' }] }],
+      keep: [], prohibitions: [], residuals: [], unknowns: [],
+    }))]);
+    const fit = { productId: card.id, fits: true } as never;
+    const turn = () => {
+      const h = planTurn();
+      h.ai.streamChat.mockReset();
+      h.tools.execute.mockReset();
+      h.tools.definitionsFor.mockReturnValue([{ name: 'check_fit' }, { name: 'propose_rearrange' }]);
+      return h;
+    };
+    const run = async (h: ReturnType<typeof turn>) => {
+      vi.stubEnv('AI_SEMANTIC_CORRECTION', 'on');
+      try { await h.service.send('u', conversationId, { text: instruction, designId: card.id }, h.emit, h.abort.signal); }
+      finally { vi.unstubAllEnvs(); }
+    };
+    const clarified = (h: ReturnType<typeof turn>, question = `${SEMANTIC_CLARIFY}\n\n${SEMANTIC_CLARIFY_EN}`) => {
+      expect(h.events.some((event) => event.event === 'error')).toBe(false);
+      expect(h.events.some((event) => event.event === 'placement')).toBe(false);
+      expect(h.events.at(-1)?.event).toBe('done');
+      expect(h.events.filter((event) => event.event === 'delta').at(-1)?.data).toEqual({ text: question });
+      expect(h.rows.at(-1)).toMatchObject({ role: 'assistant', truncated: false });
+      expect(JSON.stringify(h.rows)).not.toContain('renoda_plan_card');
+      expect(h.credits.refundUnbilled).not.toHaveBeenCalled();
+    };
+
+    it.each([
+      ['the turn ceiling is spent before the correction call', 'budget', 2],
+      ['the client refuses the correction call against the ceiling', 'client', 3],
+    ] as const)('%s: one clarification question, the earlier fit card kept, no failed turn and no extra provider request', async (_name, where, calls) => {
+      const h = turn();
+      h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'fit', fit }), fit } as never).mockResolvedValueOnce(asCard(wrong)).mockResolvedValueOnce(context);
+      h.ai.streamChat.mockResolvedValueOnce(result([call('fit', 'check_fit'), call('initial', 'propose_rearrange')], 'tool_use')).mockResolvedValueOnce(extraction);
+      if (where === 'budget') {
+        // router, first round, verifier: within the ceiling; the correction round: spent.
+        h.credits.turnBudgetMicroUsd.mockResolvedValueOnce(299000n).mockResolvedValueOnce(299000n).mockResolvedValueOnce(299000n)
+          .mockRejectedValueOnce(new ChatError('CHAT_TURN_LIMIT'));
+      } else {
+        h.ai.streamChat.mockRejectedValueOnce(new AiChatCreditsError());
+      }
+      await run(h);
+      expect(h.ai.streamChat).toHaveBeenCalledTimes(calls);
+      expect(JSON.stringify(h.ai.streamChat.mock.calls[1]![0].messages)).not.toContain('SEMANTIC_CORRECTION_REQUIRED');
+      expect(h.tools.execute.mock.calls.filter(([name]) => name === 'propose_rearrange')).toHaveLength(1);
+      // The one question names what the first (rejected) card got wrong.
+      const named = clarificationOf(['SEMANTIC_DIRECTION_MISMATCH']);
+      expect(named).toBeDefined();
+      clarified(h, `${named!.tr}\n\n${named!.en}`);
+      expect(h.events).toContainEqual({ event: 'fit', data: fit });
+    });
+
+    it('the turn ceiling spent before the verifier: the card is never issued unverified, no verifier request, one clarification question', async () => {
+      const h = turn();
+      h.tools.execute.mockResolvedValueOnce(asCard(good)).mockResolvedValueOnce(context);
+      h.ai.streamChat.mockResolvedValueOnce(result([call('initial', 'propose_rearrange')], 'tool_use'));
+      h.credits.turnBudgetMicroUsd.mockResolvedValueOnce(299000n).mockResolvedValueOnce(299000n).mockRejectedValueOnce(new ChatError('CHAT_TURN_LIMIT'));
+      await run(h);
+      expect(h.ai.streamChat).toHaveBeenCalledTimes(1);
+      clarified(h);
+    });
+
+    it('a monthly cap hit at the verifier keeps its own code (AI_BUDGET_EXCEEDED), never a semantic clarification', async () => {
+      const h = turn();
+      h.tools.execute.mockResolvedValueOnce(asCard(good)).mockResolvedValueOnce(context);
+      h.ai.streamChat.mockResolvedValueOnce(result([call('initial', 'propose_rearrange')], 'tool_use'));
+      // send's pre-charge check, the first round, then the verifier.
+      h.limits.assertUserMonthlyBudget.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new AiHttpException(429, 'AI_USER_BUDGET_EXCEEDED', 'budget'));
+      await run(h);
+      expect(h.ai.streamChat).toHaveBeenCalledTimes(1);
+      expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } });
+      expect(h.events.some((event) => event.event === 'placement' || event.event === 'done')).toBe(false);
+      expect(JSON.stringify(h.rows)).not.toContain(SEMANTIC_CLARIFY);
+    });
+
+    it('a user abort during the verifier ends the turn as an abort, never as a clarification; the verifier deadline alone still clarifies', async () => {
+      const aborted = turn();
+      aborted.tools.execute.mockResolvedValueOnce(asCard(good)).mockResolvedValueOnce(context);
+      aborted.ai.streamChat.mockResolvedValueOnce(result([call('initial', 'propose_rearrange')], 'tool_use'))
+        .mockImplementationOnce(async () => { aborted.abort.abort(); throw new AiError('AI_ABORTED'); });
+      await run(aborted);
+      expect(aborted.events.some((event) => ['error', 'done', 'placement'].includes(event.event))).toBe(false);
+      expect(JSON.stringify(aborted.rows)).not.toContain(SEMANTIC_CLARIFY);
+
+      const deadline = turn();
+      deadline.tools.execute.mockResolvedValueOnce(asCard(good)).mockResolvedValueOnce(context);
+      deadline.ai.streamChat.mockResolvedValueOnce(result([call('initial', 'propose_rearrange')], 'tool_use')).mockRejectedValueOnce(new AiError('AI_ABORTED'));
+      await run(deadline);
+      clarified(deadline);
+    });
   });
 
   it('streams and restores the same persisted card identity without replaying server metadata to the provider', async () => {

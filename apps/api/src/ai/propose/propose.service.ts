@@ -412,6 +412,7 @@ export class AiProposeService {
       };
       if (run.stage === 'refused') {
         this.logger.log({ code: 'AI_PLAN_REFUSED', mode: flag, outcome: run.outcome, refusal: run.refusal.code });
+        if (flag === 'shadow') return await this.uncharged(userId, operationId, noScene(run.outcome, run.refusal));
         return await this.finalize(userId, identity, charge, operationId, noScene(run.outcome, run.refusal));
       }
       // S3.3: a card with a parent attempt (corrected / repaired) is never silently applicable while a correction gate is on: it needs the user's approval.
@@ -420,8 +421,8 @@ export class AiProposeService {
         ? { ...run.execution, applicable: false, requiresApproval: true } : run.execution;
       this.logger.log({ code: flag === 'shadow' ? 'AI_PLAN_SHADOW' : 'AI_PLAN_EXECUTED', outcome: execution.outcome, strategy: execution.trace.strategy, evaluations: execution.trace.evaluations,
         ms: execution.trace.ms, satisfied: execution.satisfiedActionIds.length, unmet: execution.unmetActionIds.length, ...(execution.refusal ? { refusal: execution.refusal.code } : {}) });
-      // Shadow: the executor ran and was observed; the editor gets no scene and nothing it could apply.
-      if (flag === 'shadow') return await this.finalize(userId, identity, charge, operationId, noScene('rejected', { code: 'PLAN_SHADOW' }, execution, true));
+      // Shadow: the executor ran and was observed; the editor gets no scene and nothing it could apply, so nothing is charged (S6 §4.4).
+      if (flag === 'shadow') return await this.uncharged(userId, operationId, noScene('rejected', { code: 'PLAN_SHADOW' }, execution, true));
       // satisfied = applicable; partial = approvable (the executor sets requiresApproval, not applicable): both carry the scene, partial needs the user's approval.
       // S3.3: a satisfied result can also be approval-gated (replanned / corrected): applicable:false, requiresApproval:true.
       const applicable = (execution.outcome === 'satisfied' || execution.outcome === 'partial') && (execution.applicable || execution.requiresApproval);
@@ -573,6 +574,24 @@ export class AiProposeService {
     const receipt = await this.entitlements.consumeAiProposal(userId, identity, JSON.parse(json) as Prisma.InputJsonObject, charge);
     const ent = await this.entitlements.forUser(userId);
     return { ...checked.data, proposalId: receipt.id, replayed: false, allowance: { remaining: ent.credits.total } };
+  }
+
+  /**
+   * S6 §4.4: a plan answer the user cannot apply in shadow mode (AI_ACTION_PLAN_EXECUTOR=shadow) costs nothing: no credit charge and no
+   * receipt. Without a receipt a repeat of the same request runs the deterministic executor again (no provider call) and returns the
+   * same uncharged answer; `accept` finds no receipt for it (a shadow result is never accept-eligible anyway).
+   */
+  private async uncharged(userId: string, operationId: string, core: ProposalCore): Promise<ProposalResponse> {
+    const ledger = await this.usage.operationUsage(operationId);
+    const ent = await this.entitlements.forUser(userId);
+    return ProposalResponseSchema.parse({
+      ...core, proposalId: operationId, replayed: false, allowance: { remaining: ent.credits.total },
+      usage: {
+        replayed: false, calls: ledger.calls, inputTokens: ledger.inputTokens, outputTokens: ledger.outputTokens,
+        cacheReadTokens: ledger.cacheReadTokens, cacheWriteTokens: ledger.cacheWriteTokens, costMicroUsd: ledger.costMicroUsd.toString(), durationMs: ledger.durationMs,
+        stages: ledger.rows.map((r) => ({ feature: r.feature, outcome: r.outcome, inputTokens: r.inputTokens, outputTokens: r.outputTokens, costMicroUsd: r.costMicroUsd === null ? null : r.costMicroUsd.toString() })),
+      },
+    });
   }
 
   private async replayOf(userId: string, identity: { requestKey: string; inputHash: string }): Promise<ProposalResponse | null> {
