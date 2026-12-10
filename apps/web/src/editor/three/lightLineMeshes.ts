@@ -29,6 +29,9 @@ const WASH_END_FADE = 0.12;
 const CORNER_TOLERANCE = 0.001;
 const EPS = 1e-6;
 
+/** A part shows while its wall or the ceiling is at least half shown (`shellFade`). */
+export const SHOWN_FROM = 0.5;
+
 /** What a part stands on: a room wall (its index) or the ceiling. */
 export type ShellSurface = number | 'ceiling';
 export interface LinePart {

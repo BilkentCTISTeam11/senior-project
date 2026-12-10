@@ -6,7 +6,7 @@ import type { RoomDocument } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { renderTag } from '../render/renderTags';
 import { builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashOpacity, setLedOn } from './ledLook';
-import { disposeLightLines, lightLineGeometry, lightLineStats, showShell, type LineMesh, type ShellSurface } from './lightLineMeshes';
+import { disposeLightLines, lightLineGeometry, lightLineStats, showShell, SHOWN_FROM, type LineMesh, type ShellSurface } from './lightLineMeshes';
 import { shellFade } from './shellFade';
 import { wallPerf } from './wallPerf';
 
@@ -15,8 +15,6 @@ const STRIP_USER_DATA = Object.freeze({ ledStrip: true });
 const FACE_USER_DATA = Object.freeze(renderTag('keep', { ledDiffuser: true }));
 const NO_USER_DATA = Object.freeze({});
 const WASH_USER_DATA = Object.freeze({ ledWash: true });
-/** A part shows while its wall or the ceiling is at least half shown. */
-const SHOWN_FROM = 0.5;
 const noRaycast = () => null;
 
 /**
