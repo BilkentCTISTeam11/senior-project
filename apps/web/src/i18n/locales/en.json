@@ -6933,6 +6933,7 @@
         "redraw": "Draw again"
       },
       "washer": {
+        "moved": "Moved to {{offset}} cm from the wall to clear the ceiling frame ({{from}}–{{to}} cm).",
         "new": "Add a wall washer",
         "chip": "{{n}} · Wall {{wall}}"
       },

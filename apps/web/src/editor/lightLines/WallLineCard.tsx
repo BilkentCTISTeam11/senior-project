@@ -44,6 +44,8 @@ export function WallLineCard({ type, all, issueOf }: { type: WallLineType; all: 
   // A refused spec, adjusted here and then added (a new line) or applied (an edit of the open one).
   const [draft, setDraft] = useState<WallSpec | null>(null);
   const [notice, setNotice] = useState<LineNotice | null>(null);
+  // A washer the pick placed away from the default, inside the ceiling frame: said once, until the next action.
+  const [moved, setMoved] = useState<{ offset: number; from: number; to: number } | null>(null);
   const gap = type === 'SHADOW_GAP';
   const id = gap ? 'light-lines-gap' : 'light-lines-washer';
   // The gap's span and action test ids have no `-gap` in them.
@@ -63,11 +65,15 @@ export function WallLineCard({ type, all, issueOf }: { type: WallLineType; all: 
     setPicking(false);
     setDraft(null);
     setNotice(null);
+    setMoved(null);
   };
   /** `picked`: a washer from the wall pick may move out to a free offset; "Hat ekle" keeps the offset the user set. */
   const add = (next: WallSpec, picked = false) => {
     const made = picked && !gap ? createWasher(next) : createWallLine(type, next);
-    if ('id' in made) return reset(made.id);
+    if ('id' in made) {
+      reset(made.id);
+      return setMoved('moved' in made ? (made.moved ?? null) : null);
+    }
     setPicking(false);
     setOpenId(null);
     setDraft(next);
@@ -93,6 +99,7 @@ export function WallLineCard({ type, all, issueOf }: { type: WallLineType; all: 
     const next = gap ? patchGap(spec, patch) : patchWasher(spec, patch);
     // A stepper at its limit changes nothing: no empty undo step.
     if (JSON.stringify(next) === JSON.stringify(spec)) return;
+    setMoved(null);
     if (draft) {
       setDraft(next);
       setNotice(null);
@@ -167,13 +174,18 @@ export function WallLineCard({ type, all, issueOf }: { type: WallLineType; all: 
         </>
       )}
       <Refusal notice={shown} />
+      {moved && open && (
+        <p role="status" data-testid={`${id}-moved`} className="mt-2 text-xs text-ink-700">
+          {t('editor.lightLines.washer.moved', { offset: cmOf(moved.offset), from: cmOf(moved.from), to: cmOf(moved.to) })}
+        </p>
+      )}
       {spec && (
         <div className="mt-2 space-y-1.5 rounded-xl bg-ink-50 p-2" data-testid={`${id}-open`}>
           <p className="text-[13px] text-ink-950">{wallNumber(spec.wallId) ? t('editor.kitchen.pick.wall', { n: wallNumber(spec.wallId) }) : t('editor.lightLines.gap.wallGone')}</p>
           {gap && edgeChips(spec.edge, (e) => change({ edge: e }))}
           <CmStepper label={t('editor.lightLines.gap.from')} value={cmOf(spec.from)} testId={`${own}-from`} onStep={(d) => change({ from: spec.from + d / 100 })} />
           <CmStepper label={t('editor.lightLines.gap.to')} value={cmOf(spec.to)} testId={`${own}-to`} onStep={(d) => change({ to: spec.to + d / 100 })} />
-          {!gap && <CmStepper label={t('editor.lightLines.offset')} value={cmOf(spec.offset!)} testId={`${own}-offset`} onStep={(d) => change({ offset: spec.offset! + d / 100 })} />}
+          {!gap && <CmStepper label={t('editor.lightLines.offset')} value={cmOf(spec.offset ?? LIGHT_LINE_LIMITS.washerOffset[2])} testId={`${own}-offset`} onStep={(d) => change({ offset: (spec.offset ?? LIGHT_LINE_LIMITS.washerOffset[2]) + d / 100 })} />}
           {draft && (
             <button type="button" data-testid={open ? `${own}-apply` : `${own}-add`} disabled={!open && cap !== null} onClick={() => (open ? apply() : add(draft))} className={cn(primaryClass, PRESS)}>
               {t(`editor.lightLines.${open ? 'apply' : 'add'}`)}

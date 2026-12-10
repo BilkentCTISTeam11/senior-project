@@ -6925,6 +6925,7 @@
         "redraw": "Yeniden çiz"
       },
       "washer": {
+        "moved": "Tavan çerçevesine denk gelmemesi için duvardan {{offset}} cm'ye alındı ({{from}}–{{to}} cm).",
         "new": "Duvar yıkayıcı ekle",
         "chip": "{{n}} · Duvar {{wall}}"
       },

@@ -319,6 +319,29 @@ describe('Duvar yıkayıcı', () => {
     expect(q('light-lines-notice')).toBeNull();
     expect(hostOf(lines()[0]!)).toMatchObject({ wallId: 'w0', from: 0.3, to: 3.7, offset: 0.35 });
     expect(steps()).toBe(before + 1);
+    expect(q('light-lines-washer-moved')!.textContent).toContain('duvardan 35 cm');
+    await step('light-lines-washer-offset', 1);
+    expect(q('light-lines-washer-moved')).toBeNull();
+  });
+
+  // In the washer's way at the default 30 cm: a shallow dropped area along wall 0, or a column on it. With and without a frame.
+  const [x0, z0] = [Math.min(...PERF_RUNS_ROOM.floorPolygon.map((p) => p[0])), Math.min(...PERF_RUNS_ROOM.floorPolygon.map((p) => p[1]))];
+  const area = { ceilingAreas: [{ id: 'a', x: x0 + 1, z: z0, width: 2, depth: 0.32, elevation: 0.1 }] as RoomDocument['ceilingAreas'] };
+  const column = { structures: [{ id: 'col', kind: 'COLUMN', shape: 'RECT', x: x0 + 2, z: z0 + 0.3, width: 0.3, depth: 0.3, rotationY: 0 }] as RoomDocument['structures'] };
+  it.each([
+    ['a shallow dropped area', area],
+    ['a column', column],
+    ['a shallow dropped area under a cove frame', { ...area, ceilingFrame: LIP }],
+    ['a column under a cove frame', { ...column, ceilingFrame: LIP }],
+  ])('%s never moves the washer: refused where it was picked, nothing added', async (_name, room) => {
+    await open(room);
+    const before = steps();
+    await pickWall(1);
+    expect(lines()).toHaveLength(0);
+    expect(steps()).toBe(before);
+    expect(q('light-lines-notice')!.dataset.code).toBe('LIGHT_SLOT_CROSSES_PLANE');
+    expect(q('light-lines-washer-moved')).toBeNull();
+    expect(q('light-lines-washer-open')!.textContent).toContain('30 cm');
   });
 
   it('a stored invalid washer is edited in a draft and applied; a refused new one waits for "Hat ekle"', async () => {

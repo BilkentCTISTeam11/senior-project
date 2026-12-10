@@ -1,4 +1,4 @@
-import { designLayerIssues, designOf, distancePointToSegment, effectiveRoom, frameSlabOf, hasFrameEffect, pointInPolygon, resolveWall, SHADOW_GAP_PROFILE, SLOT_PROFILE, snapDesignZones } from '@keyif/scene-engine';
+import { designLayerIssues, designOf, distancePointToSegment, effectiveRoom, frameSlabOf, hasFrameEffect, lightLineRuns, pointInPolygon, resolveWall, SHADOW_GAP_PROFILE, SLOT_PROFILE, snapDesignZones } from '@keyif/scene-engine';
 import { DESIGN_LIMITS, DesignZoneSchema, isDesignZoneOfKind, LIGHT_LINE_LIMITS, type DesignZone, type LightLine, type LightLineEdge, type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { commitLayer, newZoneId, zonesOf } from '../designZones/designZoneActions';
@@ -119,23 +119,32 @@ export const createWallLine = (type: WallLineType, spec: WallSpec) => create(wal
 export const setWallLine = (type: WallLineType, id: string, spec: WallSpec): LineNotice | null => replace(wallLine(type, id, spec));
 
 /**
- * A new washer from the wall pick. A ceiling frame covers the default offset (30 cm) and, on a short wall, the default span's ends: then the
- * span is inset by the frame's width and the first offset outward, in 5 cm steps, that stays in one ceiling plane is taken. When none does,
- * the refusal of the picked spec comes back.
+ * A new washer from the wall pick. A ceiling frame covers the default offset (30 cm) and, on a short wall, the default span's ends: when the
+ * frame is the ONLY cause of the refusal (the picked spec is clean without it), the span is inset by the frame's width and the first offset
+ * outward, in 5 cm steps, is taken, and `moved` says where it went. A dropped area, a column or a skylight never moves the line: neither as the
+ * cause of the first refusal nor in the way of a later offset. When nothing fits, the refusal of the picked spec comes back.
  */
-export function createWasher(spec: WallSpec): { id: string } | { notice: LineNotice } {
+export function createWasher(spec: WallSpec): { id: string; moved?: { offset: number; from: number; to: number } } | { notice: LineNotice } {
   const first = createWallLine('WASHER', spec);
   const { room, scene } = ed();
   if ('id' in first || first.notice.code !== 'LIGHT_SLOT_CROSSES_PLANE' || !room || !scene) return first;
-  const frame = effectiveRoom(room, scene).ceilingFrame;
-  const inset = frame && hasFrameEffect(frame) ? Math.ceil(frame.width * 100 - 1e-6) / 100 : 0;
+  const merged = effectiveRoom(room, scene);
+  const frame = merged.ceilingFrame;
+  if (!frame || !hasFrameEffect(frame)) return first;
+  const bare = { ...merged, ceilingFrame: undefined };
+  const cleanWithoutFrame = (s: WallSpec) => lightLineRuns(wallLine('WASHER', 'probe', s), bare, { ceilingOpenings: designOf(merged).ceilingOpenings }).ok;
+  if (!cleanWithoutFrame(spec)) return first;
+  const inset = Math.ceil(frame.width * 100 - 1e-6) / 100;
   const length = resolveWall(room, { wallId: spec.wallId })?.segment.length ?? spec.to;
   const from = Math.max(spec.from, inset);
   const to = Math.min(spec.to, floorCm(length - inset));
   if (to - from < LINE_MIN - 1e-6) return first;
-  for (let cm = Math.round(spec.offset! * 100); cm <= Math.round(LIGHT_LINE_LIMITS.washerOffset[1] * 100); cm += 5) {
-    const made = createWallLine('WASHER', { ...spec, from, to, offset: cm / 100 });
-    if ('id' in made) return made;
+  const start = spec.offset ?? LIGHT_LINE_LIMITS.washerOffset[2];
+  for (let cm = Math.round(start * 100); cm <= Math.round(LIGHT_LINE_LIMITS.washerOffset[1] * 100); cm += 5) {
+    const next = { ...spec, from, to, offset: cm / 100 };
+    if (!cleanWithoutFrame(next)) break;
+    const made = createWallLine('WASHER', next);
+    if ('id' in made) return { ...made, moved: { offset: next.offset, from, to } };
   }
   return first;
 }
