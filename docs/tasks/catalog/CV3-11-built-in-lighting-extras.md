@@ -154,6 +154,7 @@ line must batch into **one shared draw** per kind of geometry for the whole room
 - `StairLightSchema` (`.loose()`): `...ZoneBase, kind: 'STAIR_LIGHT', connectionId: string(1..64), mode, every, side?`. One per
   `connectionId` (`STAIR_LIGHT_DUPLICATE`).
 - `WallRecessSchema` += `ledSides?`, `ledShelves?`, `backGlow?` (booleans).
+- Caps (both intended): at most 12 `SLOT` lines (§4.4) and 24 light lines of all types together.
 - `DESIGN_LIMITS` += `lightLines: 24` (any type), `stairLights: 4`; limits/ranges in one table `LIGHT_LINE_LIMITS` next to
   `WALL_TREATMENT_LIMITS` (`designZones.ts`).
 - Helpers: `sceneUsesLightLines(scene)` (any LIGHT_LINE / STAIR_LIGHT, or a recess with an extra), `designZoneVertexCount` = 2 per line.
