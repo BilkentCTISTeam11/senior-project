@@ -152,12 +152,12 @@ function EstimateSection({ family, lines, band }: { family: keyof typeof SECTION
           </li>
         ))}
       </ul>
-      <p className="mt-2 flex items-baseline gap-2 border-t border-ink-100 pt-2 text-sm font-semibold" data-testid={`cost-estimate-${family}-range`}>
-        <span className="flex-1">
+      <p className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2 border-t border-ink-100 pt-2 text-sm font-semibold" data-testid={`cost-estimate-${family}-range`}>
+        <span>
           <span aria-hidden="true">{t(keys.total)}</span>
           <span className="sr-only">{t(keys.totalSr, { low: spokenNumber(i18n.language, low), high: spokenNumber(i18n.language, high) })}</span>
         </span>
-        <span className="shrink-0 tabular-nums" aria-hidden="true">
+        <span className="ml-auto text-right tabular-nums" aria-hidden="true">
           {t('editor.kitchen.picker.range', { low: formatPrice(low), high: formatPrice(high) })}
           <span className="ml-1.5 text-xs font-normal text-ink-700">{t('editor.kitchen.estimate.vat')}</span>
         </span>
