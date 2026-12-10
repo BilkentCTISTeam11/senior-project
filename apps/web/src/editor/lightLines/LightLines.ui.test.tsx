@@ -13,7 +13,7 @@ import { LIP } from '../three/lightLineTestKit';
 import { LightLinesSection } from './LightLinesSection';
 import { lightLinesOf } from './lightLineActions';
 
-/** CV3-11-5: the cove switch and the shadow gap flow of the lights sheet, on the real Turkish copy. */
+/** CV3-11-5/6: the cove switch, the shadow gap, slot and washer flows of the lights sheet, on the real Turkish copy. */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const s = () => useEditorStore.getState();
@@ -174,13 +174,163 @@ describe('Gölge boşluğu', () => {
     expect(q('light-lines-gap-open')!.textContent).not.toContain('Duvar 0');
   });
 
-  it('shows the engine cap text and adds nothing past it', async () => {
+  it('24 lines disable every "Ekle"', async () => {
     await open();
     const zones = Array.from({ length: 24 }, (_, i): LightLine => ({ id: `g${i}`, kind: 'LIGHT_LINE', type: 'SHADOW_GAP', host: { kind: 'WALL', wallId: 'w2', from: i * 0.1, to: i * 0.1 + 0.05, edge: 'FLOOR' } }));
     act(() => useEditorStore.setState({ scene: { ...s().scene!, designZones: zones } }));
-    await pick(1);
-    expect(q('light-lines-notice')!.dataset.code).toBe('DESIGN_ZONES_OVER_CAP');
-    expect(lines()).toHaveLength(24);
+    for (const id of ['light-lines-gap-new', 'light-lines-washer-new', 'light-lines-slot-new']) expect((q(id) as HTMLButtonElement).disabled).toBe(true);
+    expect(q('light-lines-cap')!.textContent).toContain('24');
+  });
+});
+
+/** Taps the plan at a room point: the SVG is given 100 px per metre of its view box. */
+const tap = async (x: number, z: number) => {
+  const svg = container.querySelector('[data-testid="kitchen-plan-picker"]')!;
+  const [vx, vz, w, h] = svg.getAttribute('viewBox')!.split(' ').map(Number) as [number, number, number, number];
+  svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: w * 100, height: h * 100 }) as DOMRect;
+  await act(async () => {
+    svg.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: (x - vx) * 100, clientY: (z - vz) * 100 }));
+  });
+};
+const slotHost = (line: LightLine) => line.host as Extract<LightLine['host'], { kind: 'CEILING' }>;
+const draw = async (a: [number, number], b: [number, number]) => {
+  await click(q('light-lines-slot-new'));
+  await tap(...a);
+  await tap(...b);
+};
+
+describe('Lineer slot ışık', () => {
+  // Room corner [x0, z0]; the perf room is 4 x 3.2 m.
+  const at = (x: number, z: number): [number, number] => {
+    const [x0, z0] = [Math.min(...PERF_RUNS_ROOM.floorPolygon.map((p) => p[0])), Math.min(...PERF_RUNS_ROOM.floorPolygon.map((p) => p[1]))];
+    return [x0 + x, z0 + z];
+  };
+
+  it('draws A to B to 1 cm (a near-straight end made straight), edits the width, re-draws and removes: one undo step each', async () => {
+    await open();
+    const before = steps();
+    await draw(at(0.5, 1), at(2.504, 1.03));
+    expect(lines()).toMatchObject([{ type: 'SLOT', width: 0.05, host: { kind: 'CEILING', a: at(0.5, 1), b: at(2.5, 1) } }]);
+    expect(steps()).toBe(before + 1);
+    expect(q('light-lines-slot-1')!.textContent).toContain('2,00 m · 5 cm');
+    await click(radio('8 cm'));
+    expect(lines()[0]!.width).toBe(0.08);
+    expect(steps()).toBe(before + 2);
+    await click(q('light-lines-slot-redraw'));
+    await tap(...at(1, 0.5));
+    await tap(...at(1, 2));
+    expect(slotHost(lines()[0]!)).toMatchObject({ a: at(1, 0.5), b: at(1, 2) });
+    expect(lines()[0]!.width).toBe(0.08);
+    expect(steps()).toBe(before + 3);
+    await click(q('light-lines-slot-remove'));
+    expect(lines()).toHaveLength(0);
+    expect(steps()).toBe(before + 4);
+    act(() => s().undo());
+    expect(lines()).toHaveLength(1);
+  });
+
+  it('says LIGHT_LINE_AT_WALL for a point nearer 10 cm and shows the distance', async () => {
+    await open();
+    await click(q('light-lines-slot-new'));
+    expect(q('plan-line-clearance')).not.toBeNull();
+    await tap(...at(0.05, 1));
+    expect(q('light-lines-notice')!.dataset.code).toBe('LIGHT_LINE_AT_WALL');
+    expect(q('light-lines-slot-readout')!.textContent).toContain('Duvara 5 cm');
+    expect(q('plan-line-start')).toBeNull();
+    await tap(...at(0.5, 1));
+    expect(q('plan-line-start')).not.toBeNull();
+    expect(q('light-lines-notice')).toBeNull();
+    expect(lines()).toHaveLength(0);
+  });
+
+  it('across a ceiling step: LIGHT_SLOT_CROSSES_PLANE, and nothing is added', async () => {
+    const [x, z] = at(2, 0);
+    await open({ ceilingAreas: [{ id: 'a', x, z, width: 2, depth: 3.2, elevation: 0.2 }] as RoomDocument['ceilingAreas'] });
+    await draw(at(1, 1), at(3, 1));
+    expect(q('light-lines-notice')!.textContent).toContain('Slot ışık tek bir tavan düzleminde');
+    expect(lines()).toHaveLength(0);
+  });
+
+  it('a stored invalid slot is re-drawn or kept as a draft with "Uygula", and can be removed', async () => {
+    await open();
+    act(() => useEditorStore.setState({ scene: { ...s().scene!, designZones: [{ id: 's', kind: 'LIGHT_LINE', type: 'SLOT', width: 0.05, host: { kind: 'CEILING', a: at(0.02, 1), b: at(2, 1) } }] } }));
+    await click(q('light-lines-slot-1'));
+    expect(q('light-lines-notice')!.dataset.code).toBe('LIGHT_LINE_AT_WALL');
+    const before = steps();
+    await click(radio('8 cm'));
+    expect(q('light-lines-slot-apply')).not.toBeNull();
+    expect(steps()).toBe(before);
+    await click(q('light-lines-slot-redraw'));
+    await tap(...at(0.5, 1));
+    await tap(...at(2, 1));
+    expect(lines()).toMatchObject([{ width: 0.08, host: { a: at(0.5, 1) } }]);
+    expect(steps()).toBe(before + 1);
+    expect(q('light-lines-slot-apply')).toBeNull();
+    await click(q('light-lines-slot-remove'));
+    expect(lines()).toHaveLength(0);
+  });
+
+  it('12 segments disable "Ekle"', async () => {
+    await open();
+    const zones = Array.from({ length: 12 }, (_, i): LightLine => ({ id: `s${i}`, kind: 'LIGHT_LINE', type: 'SLOT', host: { kind: 'CEILING', a: at(0.5, 0.2 + i * 0.2), b: at(1.5, 0.2 + i * 0.2) } }));
+    act(() => useEditorStore.setState({ scene: { ...s().scene!, designZones: zones } }));
+    expect((q('light-lines-slot-new') as HTMLButtonElement).disabled).toBe(true);
+    expect(q('light-lines-cap')!.textContent).toContain('12');
+    expect((q('light-lines-washer-new') as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('Duvar yıkayıcı', () => {
+  const pickWall = async (wall: number) => {
+    await click(q('light-lines-washer-new'));
+    await click(button(`Duvar ${wall}`));
+  };
+
+  it('keeps 10 cm from both ends, steps the span and the offset (20-60 cm), removes: one undo step each', async () => {
+    await open();
+    const before = steps();
+    await pickWall(1);
+    expect(lines()).toMatchObject([{ type: 'WASHER', host: { wallId: 'w0', from: 0.1, to: 3.9, edge: 'CEILING', offset: 0.3 } }]);
+    expect(steps()).toBe(before + 1);
+    // The same wall again opens it.
+    await pickWall(1);
+    expect(lines()).toHaveLength(1);
+    await step('light-lines-washer-from', -1);
+    expect(hostOf(lines()[0]!).from).toBe(0.1);
+    await step('light-lines-washer-to', 1);
+    expect(hostOf(lines()[0]!).to).toBe(3.9);
+    expect(steps()).toBe(before + 1);
+    await step('light-lines-washer-offset', 1);
+    expect(hostOf(lines()[0]!).offset).toBe(0.35);
+    for (let i = 0; i < 8; i++) await step('light-lines-washer-offset', 1);
+    expect(hostOf(lines()[0]!).offset).toBe(0.6);
+    expect(steps()).toBe(before + 7);
+    await click(q('light-lines-washer-remove'));
+    expect(lines()).toHaveLength(0);
+    expect(steps()).toBe(before + 8);
+    act(() => s().undo());
+    expect(lines()).toHaveLength(1);
+  });
+
+  it('a stored invalid washer is edited in a draft and applied; a refused new one waits for "Hat ekle"', async () => {
+    const [x, z] = [Math.max(...PERF_RUNS_ROOM.floorPolygon.map((p) => p[0])) - 0.5, Math.min(...PERF_RUNS_ROOM.floorPolygon.map((p) => p[1]))];
+    await open({ ceilingAreas: [{ id: 'a', x, z, width: 0.5, depth: 1, elevation: 0.2 }] as RoomDocument['ceilingAreas'] });
+    await pickWall(1);
+    expect(lines()).toHaveLength(0);
+    expect(q('light-lines-notice')!.textContent).toContain('Duvar yıkayıcı tek bir tavan yüksekliğinde');
+    for (let i = 0; i < 12; i++) await step('light-lines-washer-to', -1);
+    await click(q('light-lines-washer-add'));
+    expect(lines()).toHaveLength(1);
+    act(() => useEditorStore.setState({ scene: { ...s().scene!, designZones: [{ id: 'w', kind: 'LIGHT_LINE', type: 'WASHER', host: { kind: 'WALL', wallId: 'w0', from: 0, to: 4, edge: 'CEILING' } }] } }));
+    await click(q('light-lines-washer-1'));
+    const before = steps();
+    await step('light-lines-washer-from', 1);
+    for (let i = 0; i < 12; i++) await step('light-lines-washer-to', -1);
+    expect(steps()).toBe(before);
+    await click(q('light-lines-washer-apply'));
+    expect(hostOf(lines()[0]!).from).toBe(0.1);
+    expect(hostOf(lines()[0]!).to).toBeLessThan(3.5);
+    expect(steps()).toBe(before + 1);
   });
 });
 
@@ -189,10 +339,12 @@ describe('flags (§10)', () => {
     await open({ ceilingFrame: LIP }, { lightLinesEnabled: false });
     expect(q('light-lines')).toBeNull();
   });
-  it('both need design zones; the shadow gap also wall treatments and design walls', async () => {
+  it('all need design zones; the shadow gap and the washer also wall treatments and design walls', async () => {
     await open({ ceilingFrame: LIP }, { wallTreatmentsEnabled: false });
     expect(q('light-lines-cove')).not.toBeNull();
     expect(q('light-lines-gap')).toBeNull();
+    expect(q('light-lines-washer')).toBeNull();
+    expect(q('light-lines-slot')).not.toBeNull();
     act(() => useEditorStore.setState({ wallTreatmentsEnabled: true, designWallsEnabled: false }));
     expect(q('light-lines-gap')).toBeNull();
     act(() => useEditorStore.setState({ designWallsEnabled: true, designZonesEnabled: false }));
