@@ -342,7 +342,8 @@ export function lightLineRuns(zone: LightLine, room: RoomDocument, design: Light
       const inward = SHADOW_GAP_PROFILE.depth / 2;
       const point = (at: number): Vec2 => [wall.start[0] + wall.dir[0] * at + wall.inwardNormal[0] * inward, wall.start[1] + wall.dir[1] * at + wall.inwardNormal[1] * inward];
       const plane = ceilingPlane(room, design, point(host.from), point(host.to), SHADOW_GAP_PROFILE.depth);
-      if (plane.y === null) return refuse('LIGHT_SLOT_CROSSES_PLANE', named(plane.zoneId));
+      // `context` picks the gap's own wording (`LIGHT_SLOT_CROSSES_PLANE_gap`).
+      if (plane.y === null) return refuse('LIGHT_SLOT_CROSSES_PLANE', { ...named(plane.zoneId), context: 'gap' });
       top = plane.y;
     }
     const bandOf = (height: number): [number, number] => (atCeiling ? [top - height, top] : [0, height]);

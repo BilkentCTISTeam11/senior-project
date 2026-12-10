@@ -4421,6 +4421,7 @@
       "LIGHT_LINE_AT_WALL": "A slot or washer line must keep at least 10 cm from the walls.",
       "LIGHT_LINE_LENGTH": "A slot or washer line must be between 30 cm and 6 m long.",
       "LIGHT_SLOT_CROSSES_PLANE": "A slot light must lie in one ceiling plane; split it at the step.",
+      "LIGHT_SLOT_CROSSES_PLANE_gap": "A shadow gap must stay at one ceiling height; end its span at the ceiling step.",
       "RECESS_SHELF_LED_NO_SHELVES": "Shelf LED needs a niche with at least one shelf.",
       "RECESS_BACKGLOW_WITH_FINISH": "A back-lit niche cannot also have a back finish.",
       "STAIR_LIGHT_STAIR_MISSING": "The stair of this step light no longer exists or is not in this room, so it is not drawn or priced.",
@@ -6891,6 +6892,37 @@
         "chair": "Beige armchair under 5000 TRY",
         "fit": "Will this sofa fit my room?",
         "budget": "Split my budget"
+      }
+    },
+    "lightLines": {
+      "title": "Hidden light lines",
+      "type": {
+        "COVE": "Cove LED",
+        "SHADOW_GAP": "Shadow gap LED"
+      },
+      "edge": {
+        "title": "Edge",
+        "CEILING": "Ceiling",
+        "FLOOR": "Floor"
+      },
+      "add": "Add line",
+      "remove": "Remove line",
+      "coveNoLip": "Add a lip to the ceiling frame first",
+      "frame": {
+        "room": "Room ceiling frame",
+        "preset": "Ceiling preset frame",
+        "missing": "Line without a frame"
+      },
+      "gap": {
+        "title": "Shadow gap",
+        "new": "Add a shadow gap",
+        "chip": "{{n}} · Wall {{wall}} · {{edge}}",
+        "pick": "Tap the wall the line runs along",
+        "cancel": "Cancel",
+        "from": "Start",
+        "to": "End",
+        "wallGone": "Wall missing",
+        "wallFull": "This wall has no free stretch for a line."
       }
     },
     "wallTool": {

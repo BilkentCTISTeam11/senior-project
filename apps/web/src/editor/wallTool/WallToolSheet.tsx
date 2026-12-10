@@ -48,6 +48,7 @@ import {
   setTreatmentStyle,
   WALL_FINISHES,
 } from './wallToolActions';
+import { CmStepper } from './CmStepper';
 import { WallEstimateChip } from './WallEstimate';
 
 /** Phone: the sheet leaves the top 45 % to the 3D view, where the camera puts the treatment. */
@@ -79,41 +80,6 @@ function StyleGlyph({ style }: { style: WallPanelStyle }) {
       )}
       {style === 'FLAT' && <rect x="5" y="5" width="18" height="18" fill="currentColor" opacity="0.25" />}
     </svg>
-  );
-}
-
-function CmStepper({
-  label,
-  value,
-  onStep,
-  testId,
-  step = 5,
-  count = false,
-}: {
-  label: string;
-  value: number;
-  onStep: (delta: number) => void;
-  testId: string;
-  step?: number;
-  /** A plain count (shelves), not centimetres. */
-  count?: boolean;
-}) {
-  const { t } = useTranslation();
-  const less = count ? t('editor.wallTool.less', { label }) : t('editor.wallTool.minus', { label, cm: step });
-  const more = count ? t('editor.wallTool.more', { label }) : t('editor.wallTool.plus', { label, cm: step });
-  return (
-    <div className="flex items-center justify-between gap-2" role="group" aria-label={label} data-testid={testId}>
-      <span className="min-w-0 flex-1 text-[13px] text-ink-700">{label}</span>
-      <button type="button" aria-label={less} onClick={() => onStep(-step)} className={cn('h-11 min-w-11 rounded-full border border-ink-200 px-2 text-[13px] font-medium', PRESS)}>
-        <span aria-hidden>{count ? '−' : `−${step}`}</span>
-      </button>
-      <span className="w-16 text-center text-sm font-semibold tabular-nums text-ink-950" aria-live="polite" data-testid={`${testId}-value`}>
-        {count ? value : t('editor.wallTool.cm', { cm: value })}
-      </span>
-      <button type="button" aria-label={more} onClick={() => onStep(step)} className={cn('h-11 min-w-11 rounded-full border border-ink-200 px-2 text-[13px] font-medium', PRESS)}>
-        <span aria-hidden>{count ? '+' : `+${step}`}</span>
-      </button>
-    </div>
   );
 }
 

@@ -4420,6 +4420,7 @@
       "LIGHT_LINE_AT_WALL": "Slot ya da duvar yıkayıcı hattı duvarlara en az 10 cm uzak olmalı.",
       "LIGHT_LINE_LENGTH": "Slot ya da duvar yıkayıcı hattı 30 cm ile 6 m arasında olmalı.",
       "LIGHT_SLOT_CROSSES_PLANE": "Slot ışık tek bir tavan düzleminde kalmalı; basamakta ikiye bölün.",
+      "LIGHT_SLOT_CROSSES_PLANE_gap": "Gölge boşluğu tek bir tavan yüksekliğinde kalmalı; hattın aralığını tavan basamağında bitirin.",
       "RECESS_SHELF_LED_NO_SHELVES": "Raf altı LED için nişte en az bir raf olmalı.",
       "RECESS_BACKGLOW_WITH_FINISH": "Arkadan aydınlatmalı nişin arka yüzüne ayrıca kaplama seçilemez.",
       "STAIR_LIGHT_STAIR_MISSING": "Basamak ışığının merdiveni artık yok ya da bu odada değil; çizilmedi ve fiyata katılmadı.",
@@ -6883,6 +6884,37 @@
         "chair": "5000 TL altı bej berjer",
         "fit": "Bu koltuk odama sığar mı?",
         "budget": "Bütçemi böl"
+      }
+    },
+    "lightLines": {
+      "title": "Gizli aydınlatma hatları",
+      "type": {
+        "COVE": "Kartonpiyer LED",
+        "SHADOW_GAP": "Gölge boşluğu LED"
+      },
+      "edge": {
+        "title": "Kenar",
+        "CEILING": "Tavan",
+        "FLOOR": "Zemin"
+      },
+      "add": "Hat ekle",
+      "remove": "Hattı kaldır",
+      "coveNoLip": "Önce tavan çerçevesine dudak ekleyin",
+      "frame": {
+        "room": "Oda tavan çerçevesi",
+        "preset": "Tavan düzeni çerçevesi",
+        "missing": "Çerçevesi olmayan hat"
+      },
+      "gap": {
+        "title": "Gölge boşluğu",
+        "new": "Gölge boşluğu ekle",
+        "chip": "{{n}} · Duvar {{wall}} · {{edge}}",
+        "pick": "Hattın geçeceği duvara dokunun",
+        "cancel": "Vazgeç",
+        "from": "Başlangıç",
+        "to": "Bitiş",
+        "wallGone": "Duvar yok",
+        "wallFull": "Bu duvarda hat için boş yer yok."
       }
     },
     "wallTool": {
