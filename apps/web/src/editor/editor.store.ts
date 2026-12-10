@@ -501,6 +501,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   customStorageEnabled: boolean;
   /** CV3-10 `features.wallTreatments` (WALL_TREATMENTS_ENABLED): the hub's wall cards open the wall tool only while it is on (with `designWallsEnabled`); stored treatments always render. */
   wallTreatmentsEnabled: boolean;
+  /** CV3-11 `features.lightLines` (LIGHT_LINES_ENABLED): the built-in lighting extras UI shows only while it is on; stored ones always render. */
+  lightLinesEnabled: boolean;
   /** S1-01 `features.savedCameras` (SAVED_CAMERAS_ENABLED): "Bu görünümü kaydet" and rename show only while it is on; stored cameras still restore and delete. */
   savedCamerasEnabled: boolean;
   /** S1-01: a saved camera the 3D rig has yet to fly to (see `CameraRestoreRequest`). */
@@ -709,6 +711,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
     customStorageEnabled?: boolean;
     /** CV3-10: `features.wallTreatments`. */
     wallTreatmentsEnabled?: boolean;
+    /** CV3-11: `features.lightLines`. */
+    lightLinesEnabled?: boolean;
     /** S1-01: `features.savedCameras`. */
     savedCamerasEnabled?: boolean;
     ceilingExposure?: CeilingExposure | null;
@@ -4571,6 +4575,7 @@ const state: EditorState = {
   wallThicknessEnabled: false,
   customStorageEnabled: false,
   wallTreatmentsEnabled: false,
+  lightLinesEnabled: false,
   savedCamerasEnabled: false,
   cameraRestore: null,
   ceilingExposure: null,
@@ -4730,6 +4735,7 @@ const state: EditorState = {
     wallThicknessEnabled = false,
     customStorageEnabled = false,
     wallTreatmentsEnabled = false,
+    lightLinesEnabled = false,
     savedCamerasEnabled = false,
     ceilingExposure = null,
     modularCatalog = null,
@@ -4781,6 +4787,7 @@ const state: EditorState = {
       wallThicknessEnabled,
       customStorageEnabled,
       wallTreatmentsEnabled,
+      lightLinesEnabled,
       savedCamerasEnabled,
       cameraRestore: null,
       ceilingExposure,
