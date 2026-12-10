@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { DoubleSide, type Mesh, MeshStandardMaterial } from 'three';
+import { DoubleSide, type Group, type Mesh, MeshStandardMaterial } from 'three';
 import { designOf, resolveExterior, type DesignRoom } from '@keyif/scene-engine';
 import type { RoomDocument } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
@@ -63,7 +63,7 @@ export function LightLines({ room }: { room: RoomDocument }) {
     return () => wallPerf.setLightLines({ calls: 0, tris: 0 });
   }, [geo, ledOn]);
 
-  const meshes = useRef<Record<string, Mesh | null>>({});
+  const group = useRef<Group>(null);
   const shown = useRef({ geo: null as typeof geo, key: -1 });
   useFrame(() => {
     if (!geo) return;
@@ -73,9 +73,11 @@ export function LightLines({ room }: { room: RoomDocument }) {
     for (let i = 0; i < shellFade.walls.length; i++) key = key * 2 + (visible(i) ? 1 : 0);
     const fresh = shown.current.geo !== geo || shown.current.key !== key;
     shown.current = { geo, key };
-    for (const [name, mesh] of Object.entries(meshes.current)) {
-      const part = geo[name as keyof typeof geo] as LineMesh | null;
-      if (!mesh || !part) continue;
+    for (const mesh of (group.current?.children ?? []) as Mesh[]) {
+      // A mesh's name ends in its key of `geo`.
+      const name = mesh.name.slice('light-line-'.length) as keyof typeof geo;
+      const part: LineMesh | null = geo[name];
+      if (!part) continue;
       // The emitters stay hidden live; the others are hidden when nothing of them stands on a shown surface.
       if (fresh || mesh.userData.shellShown === undefined) mesh.userData = { ...mesh.userData, shellShown: showShell(part, visible) };
       if (name !== 'emitters') mesh.visible = mesh.userData.shellShown as boolean;
@@ -83,16 +85,13 @@ export function LightLines({ room }: { room: RoomDocument }) {
   });
 
   if (!geo) return null;
-  const ref = (name: keyof typeof geo) => (mesh: Mesh | null) => {
-    meshes.current[name] = mesh;
-  };
   return (
-    <group name="light-lines">
-      {geo.strips && <mesh ref={ref('strips')} name="light-line-strips" geometry={geo.strips.geometry} material={materials.led} userData={STRIP_USER_DATA} raycast={noRaycast} />}
-      {geo.profile && <mesh ref={ref('profile')} name="light-line-profile" geometry={geo.profile.geometry} material={materials.profile} raycast={noRaycast} />}
-      {geo.faces && <mesh ref={ref('faces')} name="light-line-faces" geometry={geo.faces.geometry} material={materials.led} userData={ledOn ? FACE_USER_DATA : NO_USER_DATA} raycast={noRaycast} />}
-      {ledOn && geo.emitters && <mesh ref={ref('emitters')} name="light-line-emitters" geometry={geo.emitters.geometry} material={materials.led} visible={false} userData={FACE_USER_DATA} raycast={noRaycast} />}
-      {ledOn && geo.wash && <mesh ref={ref('wash')} name="light-line-wash" geometry={geo.wash.geometry} material={wash} userData={WASH_USER_DATA} renderOrder={3} raycast={noRaycast} />}
+    <group ref={group} name="light-lines">
+      {geo.strips && <mesh name="light-line-strips" geometry={geo.strips.geometry} material={materials.led} userData={STRIP_USER_DATA} raycast={noRaycast} />}
+      {geo.profile && <mesh name="light-line-profile" geometry={geo.profile.geometry} material={materials.profile} raycast={noRaycast} />}
+      {geo.faces && <mesh name="light-line-faces" geometry={geo.faces.geometry} material={materials.led} userData={ledOn ? FACE_USER_DATA : NO_USER_DATA} raycast={noRaycast} />}
+      {ledOn && geo.emitters && <mesh name="light-line-emitters" geometry={geo.emitters.geometry} material={materials.led} visible={false} userData={FACE_USER_DATA} raycast={noRaycast} />}
+      {ledOn && geo.wash && <mesh name="light-line-wash" geometry={geo.wash.geometry} material={wash} userData={WASH_USER_DATA} renderOrder={3} raycast={noRaycast} />}
     </group>
   );
 }

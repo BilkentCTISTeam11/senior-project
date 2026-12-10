@@ -28,7 +28,6 @@ vi.mock('../editor.store', async (original) => {
 });
 vi.mock('@react-three/fiber', () => ({ useFrame: vi.fn() }));
 
-const room = lit([ZONES.cove, ZONES.gap, ZONES.slot, ZONES.washer], lineRoom()).room;
 const framed = lit([ZONES.cove, ZONES.slot], lineRoom({ ceilingFrame: LIP })).room;
 type Props = { name?: string; userData?: Record<string, unknown>; material?: { emissiveIntensity?: number } };
 const meshes = (node: ReactNode, out: Props[] = []): Props[] => {
@@ -39,7 +38,7 @@ const meshes = (node: ReactNode, out: Props[] = []): Props[] => {
   });
   return out;
 };
-const draw = (r: typeof room, on: boolean) => {
+const draw = (r: typeof framed, on: boolean) => {
   const scene = emptyScene('r');
   useEditorStore.setState({ scene: { ...scene, lighting: { ...scene.lighting, builtInLedOn: on } } });
   return meshes(LightLines({ room: r }));

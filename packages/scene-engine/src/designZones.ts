@@ -18,7 +18,6 @@ import {
   designZoneFinish,
   designZoneVertexTotal,
   designZonesBytes,
-  hasRecessLightExtra,
   hasWallTreatment,
   isDesignZoneOfKind,
   type CeilingArea,
