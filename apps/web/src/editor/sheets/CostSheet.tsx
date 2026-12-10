@@ -26,6 +26,7 @@ function useComputedCost(enabled: boolean): CostSummary | null {
   const templates = useEditorStore((s) => s.templates);
   const runLines = useFrozenDuringRunDrag((s) => selectRunParts(s).runLines);
   const customFurniture = useEditorStore((s) => s.customFurnitureEnabled);
+  const stairs = useEditorStore((s) => s.lightStairs);
   return useMemo(() => {
     if (!enabled) return null;
     if (publicCost) return publicCost;
@@ -34,8 +35,8 @@ function useComputedCost(enabled: boolean): CostSummary | null {
     // it, whether or not the share carried a cost (spec §5.3, Q6).
     const card = customFurniture && !readOnly ? RENODA_REFERENCE_CARD_V1 : undefined;
     // CV3-09j: the storage card rides with the kitchen card (same opt-in, same owner-editor-only rule).
-    return costOf(scene, products, room, templates, runLines, card, card ? RENODA_STORAGE_REFERENCE_CARD_V1 : undefined);
-  }, [enabled, scene, products, room, publicCost, readOnly, templates, runLines, customFurniture]);
+    return costOf(scene, products, room, templates, runLines, card, card ? RENODA_STORAGE_REFERENCE_CARD_V1 : undefined, stairs);
+  }, [enabled, scene, products, room, publicCost, readOnly, templates, runLines, customFurniture, stairs]);
 }
 
 /** The shell computes the summary once and shares it (pill, estimate chip and sheet), so a commit evaluates it once. */

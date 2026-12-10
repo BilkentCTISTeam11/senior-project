@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { DoubleSide, MeshStandardMaterial } from 'three';
 import type { RoomStairView } from '@keyif/scene-engine';
 import { toGeometry } from './meshData';
+import { StairLights } from './StairLights';
 
 const noRaycast = () => null;
 const STAIR_COLOR = '#d8d2c8';
@@ -31,6 +32,7 @@ export function HomeStairsLayer({ view }: { view: RoomStairView }) {
       {parts.map((p) => (
         <mesh key={p.key} geometry={p.geometry} material={material} castShadow={false} receiveShadow raycast={noRaycast} />
       ))}
+      <StairLights view={view} />
     </group>
   );
 }

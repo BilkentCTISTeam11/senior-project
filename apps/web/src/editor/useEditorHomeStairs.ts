@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { EMPTY_ROOM_STAIR_VIEW, roomPolygonKey, roomStairView, type RoomStairView } from '@keyif/scene-engine';
+import { EMPTY_ROOM_STAIR_VIEW, roomPolygonKey, roomStairView, type LightStair, type RoomStairView } from '@keyif/scene-engine';
 import { homeRetry, useHome, type HomeDetail } from '../rooms/homes.api';
 import { useRoom } from './editor.api';
 import { useEditorStore } from './editor.store';
@@ -44,7 +44,7 @@ export function stairViewSignature(view: RoomStairView): string {
     view.ceilingRings,
     view.homePolygonKey,
     view.planStairs,
-    view.stairs.map((s) => [s.connectionId, s.role, meshSignature(s.mesh), s.meshUpper ? meshSignature(s.meshUpper) : null]),
+    view.stairs.map((s) => [s.connectionId, s.role, meshSignature(s.mesh), s.meshUpper ? meshSignature(s.meshUpper) : null, s.light?.params, s.light?.autoWall]),
   ]);
 }
 
@@ -61,6 +61,12 @@ function remember(cacheKey: string, view: RoomStairView): RoomStairView {
   while (viewCache.size > CACHE_MAX) viewCache.delete(viewCache.keys().next().value as string);
   listeners.forEach((l) => l());
   return view;
+}
+
+function publishLightStairs(view: RoomStairView): void {
+  const next: LightStair[] = view.stairs.flatMap((s) => (s.light ? [s.light] : []));
+  const now = useEditorStore.getState().lightStairs;
+  if (now?.length !== next.length || next.some((s, i) => s !== now[i])) useEditorStore.setState({ lightStairs: next });
 }
 
 /** Test seams: forget every remembered view; how many are kept. */
@@ -124,5 +130,8 @@ export function useEditorHomeStairs(): RoomStairView {
     () => undefined,
   );
   const view = remembered && !home.isError ? remembered : EMPTY_ROOM_STAIR_VIEW;
-  return view !== EMPTY_ROOM_STAIR_VIEW && liveKey !== null && view.homePolygonKey === liveKey ? view : EMPTY_ROOM_STAIR_VIEW;
+  const shown = view !== EMPTY_ROOM_STAIR_VIEW && liveKey !== null && view.homePolygonKey === liveKey ? view : EMPTY_ROOM_STAIR_VIEW;
+  // CV3-11 §4.7: the step lights (their card, price and count) read the same stairs from the store.
+  useEffect(() => publishLightStairs(shown), [shown]);
+  return shown;
 }

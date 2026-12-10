@@ -2,8 +2,9 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from 'rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DoubleSide, type BufferGeometry, type Material } from 'three';
 import type * as ReactModule from 'react';
-import { roomStairView, type RoomStairView } from '@keyif/scene-engine';
+import { resolveStairLights, roomStairView, type RoomStairView } from '@keyif/scene-engine';
 import { testHome } from '../homeStairsTestKit';
+import { StairLightMeshes, StairLights } from './StairLights';
 import { HomeStairsLayer } from './HomeStairsLayer';
 
 // Renderer-less: the hooks run inline and the effects' cleanups are collected, as roomShellSlide.test.tsx does.
@@ -68,5 +69,15 @@ describe('HomeStairsLayer (P3-6i)', () => {
     const spies = [...geometries, material].map((o) => vi.spyOn(o, 'dispose'));
     cleanups.forEach((c) => c());
     for (const s of spies) expect(s).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('step lights (CV3-11 §4.7)', () => {
+  it('sit in the stairs group and add at most two draw calls for every stair', () => {
+    const v = view('a');
+    expect(findAll(HomeStairsLayer({ view: v })!, (e) => e.type === StairLights)).toHaveLength(1);
+    const { lights } = resolveStairLights([{ id: 'z', kind: 'STAIR_LIGHT', connectionId: 'c1', mode: 'NOSING', every: 1 }], [v.stairs[0]!.light!]);
+    const meshes = findAll(StairLightMeshes({ lights, washOpacity: 0.5 }), (e) => e.type === 'mesh');
+    expect(meshes.map((m) => (m.props as { name: string }).name)).toEqual(['stair-light-strips', 'stair-light-wash']);
   });
 });

@@ -38,7 +38,7 @@ export function lineIssues(room: RoomDocument, scene: SceneDocument, baseline: r
   return designLayerIssues(scene.designZones, designOf(effectiveRoom(room, scene)), [...(baseline ?? [])]);
 }
 
-function commitLines(next: readonly DesignZone[], touchedId: string | null): LineNotice | null {
+export function commitLines(next: readonly DesignZone[], touchedId: string | null): LineNotice | null {
   const { room, scene } = ed();
   if (!room || !scene) return null;
   const touched = next.find((z) => z.id === touchedId);

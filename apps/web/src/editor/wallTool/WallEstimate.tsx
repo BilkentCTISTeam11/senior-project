@@ -20,6 +20,9 @@ import { TOTAL_STEP_TRY, displayTry, spokenNumber } from '../kitchenPrice';
 import { useCostSummary } from '../sheets/CostSheet';
 import { familyOfStyle } from './wallToolActions';
 
+/** The built-in lines of the "Gizli aydınlatma" group (owner Q5). */
+const isLighting = (l: WallTreatmentPriceLine): boolean => l.kind === 'lightLine' || l.kind === 'stairLight';
+
 /** The walls band (whole design, or one zone's lines) in whole lira steps, KDV included; null while there is none. */
 export function useWallRange(zoneId?: string): { low: number; high: number } | null {
   const cost = useCostSummary();
@@ -27,7 +30,7 @@ export function useWallRange(zoneId?: string): { low: number; high: number } | n
     const walls = cost?.estimate?.walls;
     if (!walls?.lines.length) return null;
     // CV3-11: the light lines have their own group in the cost summary, so the walls figure leaves them out.
-    const lines = walls.lines.filter((l) => l.kind !== 'lightLine' && (!zoneId || l.zoneId === zoneId));
+    const lines = walls.lines.filter((l) => !isLighting(l) && (!zoneId || l.zoneId === zoneId));
     if (!lines.length) return null;
     const band = lines.length === walls.lines.length ? walls : bandOf(lines);
     return { low: displayTry(band.low, TOTAL_STEP_TRY), high: displayTry(band.high, TOTAL_STEP_TRY) };
@@ -84,8 +87,8 @@ export function WallEstimateChip({ placement = 'floating', zoneId }: { placement
  * ("Gizli aydınlatma", owner Q5). Each with its own band; an empty group is not shown.
  */
 export function WallEstimateGroup({ walls }: { walls: WallTreatmentPrice }) {
-  const lighting = walls.lines.filter((l) => l.kind === 'lightLine');
-  const rest = walls.lines.filter((l) => l.kind !== 'lightLine');
+  const lighting = walls.lines.filter(isLighting);
+  const rest = walls.lines.filter((l) => !isLighting(l));
   return (
     <>
       {rest.length > 0 && <EstimateSection family="walls" lines={rest} band={lighting.length ? bandOf(rest) : walls} />}
@@ -126,6 +129,8 @@ function EstimateSection({ family, lines, band }: { family: keyof typeof SECTION
     if (line.kind === 'wallPanel' && line.style)
       label = [t(`editor.wallTool.family.${familyOfStyle(line.style)}`), t(`editor.wallTool.style.${line.style}`), wall, `${number(line.quantity)} m²`].filter(Boolean).join(' · ');
     else if (line.kind === 'lightLine' && line.lightType) label = [t(`editor.cost.walls.lightLine.${line.lightType}`), wall, `${number(line.quantity)} m`].filter(Boolean).join(' · ');
+    else if (line.kind === 'stairLight')
+      label = [t('editor.cost.walls.stairLight'), line.unit === 'PIECE' ? t('editor.stairLight.pieces', { count: line.quantity }) : `${number(line.quantity)} m`].join(' · ');
     else if (line.kind === 'recessBackGlow') label = [t('editor.cost.walls.recessBackGlow'), wall, `${number(line.quantity)} m²`].filter(Boolean).join(' · ');
     else if (line.kind === 'led') label = [t('editor.wallTool.led.title'), wall, `${number(line.quantity)} m`].filter(Boolean).join(' · ');
     else label = [t('editor.wallTool.estimate.recess', { count: line.quantity }), wall].filter(Boolean).join(' · ');

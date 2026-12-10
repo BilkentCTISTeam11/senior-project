@@ -1,4 +1,4 @@
-import { beddingFitMode, beddingLayerOf, beddingSpot, capturedYawToGlbFront, type CeilingExposure } from '@keyif/scene-engine';
+import { type LightStair, beddingFitMode, beddingLayerOf, beddingSpot, capturedYawToGlbFront, type CeilingExposure } from '@keyif/scene-engine';
 import { layeredGuestBase, reseatBeddingLayers } from './beddingLayers';
 import { asProduct, BEDDING_NO_SIZE, chosenProductOf, clearFamilyMembers, beddingOnTopSpot, isFamilyCached, pickBeddingMember } from './beddingFit';
 import { surfaceCameraTarget } from './surfaceCamera';
@@ -503,6 +503,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   wallTreatmentsEnabled: boolean;
   /** CV3-11 `features.lightLines` (LIGHT_LINES_ENABLED): the built-in lighting extras UI shows only while it is on; stored ones always render. */
   lightLinesEnabled: boolean;
+  /** CV3-11 §4.7: the stairs the room shows (home frame), written by `useEditorHomeStairs`; the step lights hang on them. Not design data. */
+  lightStairs: readonly LightStair[];
   /** S1-01 `features.savedCameras` (SAVED_CAMERAS_ENABLED): "Bu görünümü kaydet" and rename show only while it is on; stored cameras still restore and delete. */
   savedCamerasEnabled: boolean;
   /** S1-01: a saved camera the 3D rig has yet to fly to (see `CameraRestoreRequest`). */
@@ -4576,6 +4578,7 @@ const state: EditorState = {
   customStorageEnabled: false,
   wallTreatmentsEnabled: false,
   lightLinesEnabled: false,
+  lightStairs: [],
   savedCamerasEnabled: false,
   cameraRestore: null,
   ceilingExposure: null,
@@ -4788,6 +4791,7 @@ const state: EditorState = {
       customStorageEnabled,
       wallTreatmentsEnabled,
       lightLinesEnabled,
+      lightStairs: [],
       savedCamerasEnabled,
       cameraRestore: null,
       ceilingExposure,

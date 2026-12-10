@@ -200,13 +200,13 @@ export function CapturedLightsControls() {
 
 /**
  * CV3-10-4: the built-in LED strips of the design: one per lit panel edge, one per lit recess, one per storage module with `interior.led` and a lit section.
- * CV3-11: plus one per light line and, per recess, two for `ledSides`, one per shelf for `ledShelves` and one for a `backGlow` panel (no `backFinish`).
+ * CV3-11: plus one per light line and per stair light and, per recess, two for `ledSides`, one per shelf for `ledShelves` and one for a `backGlow` panel (no `backFinish`).
  * Pure, for the "Gizli LED" switch's count.
  */
 export function builtInLedCount(scene: Pick<SceneDocument, 'items' | 'designZones'>): number {
   let n = 0;
   for (const zone of scene.designZones ?? []) {
-    if (isDesignZoneOfKind(zone, 'LIGHT_LINE')) n++;
+    if (isDesignZoneOfKind(zone, 'LIGHT_LINE') || isDesignZoneOfKind(zone, 'STAIR_LIGHT')) n++;
     if (!isDesignZoneOfKind(zone, 'WALL_ZONE')) continue;
     if (zone.panel?.led) n += zone.panel.led === 'BOTH' ? 2 : 1;
     for (const r of zone.recesses ?? []) {

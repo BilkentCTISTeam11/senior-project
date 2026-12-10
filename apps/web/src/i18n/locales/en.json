@@ -3600,7 +3600,8 @@
           "SLOT": "Linear slot light",
           "WASHER": "Wall washer"
         },
-        "recessBackGlow": "Back-lit niche"
+        "recessBackGlow": "Back-lit niche",
+        "stairLight": "Stair step light"
       }
     },
     "replaceAnchorRefused": "This product does not allow the current placement type",
@@ -7067,6 +7068,25 @@
         "remove": "Remove niche",
         "depthNote": "At this depth a niche can be at most {{max}} cm deep."
       }
+    },
+    "stairLight": {
+      "title": "Stair step light",
+      "stair": "Stair {{n}}",
+      "mode": {
+        "NOSING": "Under the step",
+        "WALL_SPOT": "Wall spot"
+      },
+      "every": "Every {{n}} steps",
+      "everyOne": "Every step",
+      "side": {
+        "label": "Wall side (going up)",
+        "LEFT": "Left",
+        "RIGHT": "Right"
+      },
+      "pieces_one": "{{count}} piece",
+      "pieces_other": "{{count}} pieces",
+      "missing": "A step light without its stair",
+      "designNote": "Stair lighting is set in the design"
     }
   },
   "messages": {

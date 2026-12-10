@@ -7,11 +7,12 @@ import { PRESS } from '../KitchenControls';
 import { appliedFrame, lightLinesOf, lineIssues, removeLine, setCove, type LineNotice } from './lightLineActions';
 import { cardClass, dangerClass, Refusal } from './lineParts';
 import { SlotCard } from './SlotCard';
+import { StairLightCard } from './StairLightCard';
 import { WallLineCard } from './WallLineCard';
 
 /**
  * CV3-11 §9 S5: "Gizli aydınlatma hatları" of the lights sheet: the cove of the ceiling frame, the ceiling slots, the shadow gaps and
- * washers of the walls. §10: cove and slot need `features.lightLines` and design zones; the wall-hosted ones also wall treatments and design walls.
+ * washers of the walls, the stair step light. §10: cove and slot need `features.lightLines` and design zones; the wall-hosted ones also wall treatments and design walls.
  */
 export function LightLinesSection({ className }: { className?: string }) {
   const { t } = useTranslation();
@@ -35,6 +36,7 @@ export function LightLinesSection({ className }: { className?: string }) {
       {cove && <SlotCard all={lines} issueOf={issueOf} />}
       {walls && <WallLineCard type="SHADOW_GAP" all={lines} issueOf={issueOf} />}
       {walls && <WallLineCard type="WASHER" all={lines} issueOf={issueOf} />}
+      {cove && <StairLightCard />}
     </section>
   );
 }

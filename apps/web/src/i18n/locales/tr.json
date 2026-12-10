@@ -3599,7 +3599,8 @@
           "SLOT": "Lineer slot ışık",
           "WASHER": "Duvar yıkayıcı"
         },
-        "recessBackGlow": "Niş arkadan aydınlatma"
+        "recessBackGlow": "Niş arkadan aydınlatma",
+        "stairLight": "Basamak ışığı"
       }
     },
     "replaceAnchorRefused": "Bu ürün mevcut yerleşim türüne uygun değil",
@@ -7059,6 +7060,25 @@
         "remove": "Nişi kaldır",
         "depthNote": "Bu çıkmada niş en fazla {{max}} cm derin olabilir."
       }
+    },
+    "stairLight": {
+      "title": "Basamak ışığı",
+      "stair": "Merdiven {{n}}",
+      "mode": {
+        "NOSING": "Basamak altı",
+        "WALL_SPOT": "Duvar spotu"
+      },
+      "every": "Her {{n}} basamakta",
+      "everyOne": "Her basamakta",
+      "side": {
+        "label": "Duvar tarafı (çıkışa göre)",
+        "LEFT": "Sol",
+        "RIGHT": "Sağ"
+      },
+      "pieces_one": "{{count}} adet",
+      "pieces_other": "{{count}} adet",
+      "missing": "Merdiveni bulunamayan basamak ışığı",
+      "designNote": "Merdiven ışığı tasarımda ayarlanır"
     }
   },
   "messages": {
