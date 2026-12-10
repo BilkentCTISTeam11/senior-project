@@ -98,8 +98,9 @@ export class SandboxOrdersService {
     return this.statusResponse(attempt);
   }
 
-  private statusResponse(attempt: Pick<CommercePaymentAttempt, 'id' | 'state' | 'hostedPayload' | 'providerPaymentId'>) {
+  private statusResponse(attempt: Pick<CommercePaymentAttempt, 'id' | 'state' | 'hostedPayload' | 'providerPaymentId' | 'reconcileIssue'>) {
     const { vault, accountId, checkoutReady } = this.runtime();
+    if (attempt.state === 'NO_CHARGE' && attempt.reconcileIssue === 'refund-confirmed') return { state: 'COMPENSATED' as const, hostedUrl: null };
     if (attempt.state === 'NO_CHARGE' && attempt.providerPaymentId) return { state: 'RECONCILING' as const, hostedUrl: null };
     if (checkoutReady && attempt.state === 'AWAITING_BUYER' && attempt.hostedPayload) {
       try {

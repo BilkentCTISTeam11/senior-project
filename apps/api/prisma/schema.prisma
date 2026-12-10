@@ -3630,6 +3630,12 @@ model CommerceRefundPlan {
   accountId String @map("account_id")
   reason    String
   createdAt DateTime @default(now()) @map("created_at")
+  processAfter DateTime? @default(now()) @map("process_after")
+  leaseId String? @map("lease_id")
+  leaseUntil DateTime? @map("lease_until")
+  checks Int @default(0)
+  issue String?
+  completedAt DateTime? @map("completed_at")
   attempt CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict)
   operations CommerceRefundOperation[]
 
@@ -3645,12 +3651,14 @@ model CommerceRefundOperation {
   conversationId String @map("conversation_id")
   amountMinor    BigInt @map("amount_minor")
   state          String @default("PREPARED")
+  providerRefundId String? @map("provider_refund_id")
   plan CommerceRefundPlan @relation(fields: [attemptId, accountId], references: [attemptId, accountId], onDelete: Restrict)
   orderLine CommerceOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
 
   @@id([attemptId, orderLineId])
   @@unique([accountId, transactionId])
   @@unique([accountId, conversationId])
+  @@unique([accountId, providerRefundId])
   @@map("commerce_refund_operations")
 }
 

@@ -7,6 +7,7 @@ import { readInventoryReservations } from '../src/commerce/payments/inventory-co
 import { CommercePaymentHoldService } from '../src/commerce/payments/payment-hold.service';
 import { SandboxPaymentReconciler } from '../src/commerce/payments/payment-reconciler';
 import { PaymentRefundPreparationService } from '../src/commerce/payments/payment-refund-preparation.service';
+import { SandboxPaymentRefundWorker } from '../src/commerce/payments/payment-refund-worker';
 import { CommercePaymentReservations } from '../src/commerce/payments/payment-reservations';
 import { MARKETPLACE_PAYMENT, PaymentVault, type MarketplaceRuntime } from '../src/commerce/payments/payment-runtime';
 import { bearer, createTestApp, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
@@ -22,7 +23,8 @@ const prefix = '/api/v1/commerce';
 const secret = 'fixture-hold-hpp';
 const vault = new PaymentVault(Buffer.alloc(32, 19));
 const provider = {
-  initialize: vi.fn(), createSubmerchant: vi.fn(), retrieveSubmerchant: vi.fn(), approve: vi.fn(), disapprove: vi.fn(), refund: vi.fn(),
+  initialize: vi.fn(), createSubmerchant: vi.fn(), retrieveSubmerchant: vi.fn(), approve: vi.fn(), disapprove: vi.fn(),
+  refund: vi.fn<MarketplacePaymentProvider['refund']>(),
   retrieve: vi.fn<MarketplacePaymentProvider['retrieve']>(), report: vi.fn<MarketplacePaymentProvider['report']>(),
 } satisfies MarketplacePaymentProvider;
 const sellers = new Map<string, string>();
@@ -34,6 +36,7 @@ let hold: CommercePaymentHoldService;
 let reservations: CommercePaymentReservations;
 let runtime: MarketplaceRuntime;
 let reconciler: SandboxPaymentReconciler;
+let refundWorker: SandboxPaymentRefundWorker;
 let nextReference = 9000;
 
 beforeAll(async () => {
@@ -43,6 +46,7 @@ beforeAll(async () => {
   hold = t.app.get(CommercePaymentHoldService);
   reservations = t.app.get(CommercePaymentReservations);
   reconciler = t.app.get(SandboxPaymentReconciler);
+  refundWorker = t.app.get(SandboxPaymentRefundWorker);
   const slug = unique('held-category');
   categoryId = (await t.prisma.category.create({ data: { name: slug, slug, depth: 0 } })).id;
   for (const name of ['first', 'second']) {
@@ -60,7 +64,11 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
-  if (t) await t.prisma.commercePaymentAttempt.updateMany({ where: { checkoutId: { in: checkoutIds } }, data: {
+  if (!t) return;
+  await t.prisma.commerceRefundPlan.updateMany({ where: { attempt: { checkoutId: { in: checkoutIds } } }, data: {
+    processAfter: null, leaseId: null, leaseUntil: null,
+  } });
+  await t.prisma.commercePaymentAttempt.updateMany({ where: { checkoutId: { in: checkoutIds } }, data: {
     reconcileAfter: null, reconcileLeaseId: null, reconcileLeaseUntil: null,
   } });
 });
@@ -463,6 +471,27 @@ it('prepares only the original late charge when a newer payment already holds th
   expect(await t.prisma.product.findUniqueOrThrow({ where: { id: original.productIds[0] } })).toMatchObject({ stock: 1 });
   expect(await t.prisma.productVariant.findUniqueOrThrow({ where: { id: original.variantId } })).toMatchObject({ stock: 0 });
   expect(provider.refund).not.toHaveBeenCalled();
+
+  const refunds = new Map<string, ReportedRefund>();
+  provider.refund.mockImplementation(async ({ transactionId, conversationId, amountMinor }) => {
+    refunds.set(transactionId, { id: String(nextReference++), conversationId, amountMinor, status: '1' });
+    provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(original, refunds, refunds.size === 2 ? 'TOTALLY_REFUNDED' : 'PARTIALLY_REFUNDED') });
+    return { kind: 'ok', value: { transactionId, amountMinor } };
+  });
+  try {
+    for (let i = 0; i < 3; i++) {
+      await dueRefund(original.attemptId);
+      await refundWorker.tick();
+    }
+    expect(provider.refund).toHaveBeenCalledTimes(2);
+  } finally {
+    provider.refund.mockReset();
+  }
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: original.attemptId } })).toMatchObject({ state: 'NO_CHARGE', reconcileIssue: 'refund-confirmed' });
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: newer.id } })).toMatchObject({ state: 'HELD', providerPaymentId: paymentId });
+  expect(await t.prisma.commerceStockReservation.count({ where: { attemptId: newer.id, state: 'CONSUMED' } })).toBe(2);
+  expect(await t.prisma.commerceOrder.count({ where: { checkoutId: original.id, state: 'PAID_HELD', stateRevision: 1 } })).toBe(2);
+  await t.http().get(`${prefix}/checkouts/${original.id}/payment`).set(original.auth).expect(200, { state: 'HELD', hostedUrl: null });
 });
 
 it('keeps a success received before no-charge release and blocks a fresh attempt after verifying it', async () => {
@@ -491,4 +520,112 @@ it('refuses to prepare a refund for a provider transaction already owned by a he
   });
   expect(await t.prisma.commerceProviderTransaction.findUniqueOrThrow({ where: { accountId_transactionId: { accountId, transactionId } } }))
     .toMatchObject({ attemptId: existing.attemptId });
+});
+
+type PaymentFixture = Awaited<ReturnType<typeof fixture>>;
+type ReportedRefund = PaymentReport['payments'][number]['items'][number]['refunds'][number];
+
+async function dueRefund(attemptId: string) {
+  await t.prisma.commerceRefundPlan.update({ where: { attemptId }, data: { processAfter: new Date(0) } });
+}
+
+function refundReport(payment: PaymentFixture, refunds: Map<string, ReportedRefund>, status: PaymentReport['payments'][number]['refundStatus']) {
+  const [original] = payment.report.payments;
+  return { payments: [{ ...original!, refundStatus: status, items: original!.items.map((line) => ({
+    ...line, refunds: refunds.has(line.transactionId) ? [refunds.get(line.transactionId)!] : [],
+  })) }] } satisfies PaymentReport;
+}
+
+async function non3dsRefundFixture() {
+  const payment = await fixture('notification');
+  payment.report.payments[0]!.threeDS = false;
+  await reconciler.tick();
+  return payment;
+}
+
+it('sends each item once and completes only after both exact refunds and the full aggregate are reported', async () => {
+  const payment = await non3dsRefundFixture();
+  const refunds = new Map<string, ReportedRefund>();
+  let committed: unknown;
+  provider.refund.mockClear().mockImplementationOnce(async (request) => {
+    committed = await t.prisma.commerceRefundOperation.findUniqueOrThrow({ where: {
+      accountId_transactionId: { accountId, transactionId: request.transactionId },
+    } });
+    return { kind: 'unresolved', reason: 'transport' };
+  });
+  const second = new SandboxPaymentRefundWorker(t.prisma, t.app.get(AppConfigService), runtime);
+  await Promise.all([refundWorker.tick(), second.tick()]);
+  expect(provider.refund).toHaveBeenCalledOnce();
+  const [first] = provider.refund.mock.calls[0]!;
+  expect(first).toMatchObject({ paymentId: payment.paymentId, amountMinor: 1999n });
+  expect(committed).toMatchObject({ state: 'DISPATCHING', conversationId: first.conversationId, amountMinor: first.amountMinor });
+
+  await dueRefund(payment.attemptId);
+  await second.tick();
+  expect(provider.refund).toHaveBeenCalledOnce();
+  refunds.set(first.transactionId, { id: '90000001', conversationId: first.conversationId, amountMinor: first.amountMinor, status: '1' });
+  provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, refunds, 'NOT_REFUNDED') });
+  await dueRefund(payment.attemptId);
+  await refundWorker.tick();
+  expect(provider.refund).toHaveBeenCalledOnce();
+
+  provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, refunds, 'PARTIALLY_REFUNDED') });
+  provider.refund.mockImplementationOnce(async ({ transactionId, amountMinor }) => ({ kind: 'ok', value: { transactionId, amountMinor } }));
+  await dueRefund(payment.attemptId);
+  await refundWorker.tick();
+  expect(provider.refund).toHaveBeenCalledTimes(2);
+  const [last] = provider.refund.mock.calls[1]!;
+  expect(last.transactionId).not.toBe(first.transactionId);
+  expect(await t.prisma.commerceStockReservation.count({ where: { attemptId: payment.attemptId, state: 'ACTIVE' } })).toBe(2);
+  refunds.set(last.transactionId, { id: '90000002', conversationId: last.conversationId, amountMinor: last.amountMinor, status: '1' });
+  provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, refunds, 'TOTALLY_REFUNDED') });
+  await dueRefund(payment.attemptId);
+  await second.tick();
+  await refundWorker.tick();
+  expect(provider.refund).toHaveBeenCalledTimes(2);
+  expect(await t.prisma.commerceRefundOperation.count({ where: { attemptId: payment.attemptId, state: 'CONFIRMED' } })).toBe(2);
+  expect(await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId: payment.attemptId } })).toMatchObject({ completedAt: expect.any(Date), processAfter: null });
+  expect(await t.prisma.commerceStockReservation.count({ where: { attemptId: payment.attemptId, state: 'RELEASED' } })).toBe(2);
+  expect(await t.prisma.commerceOrder.count({ where: { checkoutId: payment.id, state: 'CREATED', stateRevision: 0 } })).toBe(2);
+  expect(await t.prisma.product.findUniqueOrThrow({ where: { id: payment.productIds[0] } })).toMatchObject({ stock: 2 });
+  expect(await t.prisma.productVariant.findUniqueOrThrow({ where: { id: payment.variantId } })).toMatchObject({ stock: 1 });
+  await t.http().get(`${prefix}/checkouts/${payment.id}/payment`).set(payment.auth).expect(200, { state: 'COMPENSATED', hostedUrl: null });
+});
+
+it('does not send a non-3DS refund if the latest report instead confirms 3DS', async () => {
+  const payment = await non3dsRefundFixture();
+  provider.refund.mockClear();
+  provider.report.mockClear();
+  await new SandboxPaymentRefundWorker(t.prisma, t.app.get(AppConfigService), { ...runtime, checkoutReady: false }).tick();
+  expect(provider.report).not.toHaveBeenCalled();
+  expect(provider.refund).not.toHaveBeenCalled();
+  payment.report.payments[0]!.threeDS = true;
+  await refundWorker.tick();
+  expect(provider.refund).not.toHaveBeenCalled();
+  expect(await t.prisma.commerceRefundOperation.count({ where: { attemptId: payment.attemptId, state: 'PREPARED' } })).toBe(2);
+  expect(await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId: payment.attemptId } })).toMatchObject({ issue: 'refund-report-conflict', processAfter: null });
+});
+
+it('recovers a persisted dispatch after restart by reading only and rejects an unrelated refund reference', async () => {
+  const payment = await non3dsRefundFixture();
+  const operation = await t.prisma.commerceRefundOperation.findFirstOrThrow({ where: { attemptId: payment.attemptId } });
+  await t.prisma.commerceRefundOperation.update({ where: { attemptId_orderLineId: {
+    attemptId: operation.attemptId, orderLineId: operation.orderLineId,
+  } }, data: { state: 'DISPATCHING' } });
+  await t.prisma.commerceRefundPlan.update({ where: { attemptId: payment.attemptId }, data: { leaseId: randomUUID(), leaseUntil: new Date(0) } });
+  provider.refund.mockClear();
+  const restarted = await createTestApp([{ token: MARKETPLACE_PAYMENT, useValue: runtime }]);
+  try {
+    await restarted.app.get(SandboxPaymentRefundWorker).tick();
+  } finally {
+    await restarted.close();
+  }
+  expect(provider.refund).not.toHaveBeenCalled();
+  provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, new Map([[operation.transactionId, {
+    id: '90000003', conversationId: randomUUID(), amountMinor: operation.amountMinor, status: '1',
+  }]]), 'PARTIALLY_REFUNDED') });
+  await dueRefund(payment.attemptId);
+  await refundWorker.tick();
+  expect(provider.refund).not.toHaveBeenCalled();
+  expect(await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId: payment.attemptId } })).toMatchObject({ issue: 'refund-report-conflict', completedAt: null });
 });
