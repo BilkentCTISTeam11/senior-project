@@ -26,14 +26,15 @@ export function useWallRange(zoneId?: string): { low: number; high: number } | n
   return useMemo(() => {
     const walls = cost?.estimate?.walls;
     if (!walls?.lines.length) return null;
-    const lines = zoneId ? walls.lines.filter((l) => l.zoneId === zoneId) : walls.lines;
+    // CV3-11: the light lines have their own group in the cost summary, so the walls figure leaves them out.
+    const lines = walls.lines.filter((l) => l.kind !== 'lightLine' && (!zoneId || l.zoneId === zoneId));
     if (!lines.length) return null;
-    const band = zoneId ? zoneBand(lines) : walls;
+    const band = lines.length === walls.lines.length ? walls : bandOf(lines);
     return { low: displayTry(band.low, TOTAL_STEP_TRY), high: displayTry(band.high, TOTAL_STEP_TRY) };
   }, [cost, zoneId]);
 }
 
-function zoneBand(lines: readonly WallTreatmentPriceLine[]): { low: number; high: number } {
+function bandOf(lines: readonly WallTreatmentPriceLine[]): { low: number; high: number } {
   const mid = lines.reduce((sum, l) => sum + l.kurus, 0);
   const spread = Math.round((mid * WALL_TREATMENT_SPREAD_BP) / 10_000);
   return { low: mid - spread, high: mid + spread };
@@ -78,14 +79,44 @@ export function WallEstimateChip({ placement = 'floating', zoneId }: { placement
   );
 }
 
-/** One cost-summary row per price line: "Lambri · Çıtalı · Duvar 2 · 7,20 m²", "Gizli LED · Duvar 2 · 3,40 m". */
+/**
+ * The cost summary of `estimate.walls`: the wall treatments ("Duvar", recess extras included) and, as a group of its own, the CV3-11 light lines
+ * ("Gizli aydınlatma", owner Q5). Each with its own band; an empty group is not shown.
+ */
 export function WallEstimateGroup({ walls }: { walls: WallTreatmentPrice }) {
+  const lighting = walls.lines.filter((l) => l.kind === 'lightLine');
+  const rest = walls.lines.filter((l) => l.kind !== 'lightLine');
+  return (
+    <>
+      {rest.length > 0 && <EstimateSection family="walls" lines={rest} band={lighting.length ? bandOf(rest) : walls} />}
+      {lighting.length > 0 && <EstimateSection family="lighting" lines={lighting} band={rest.length ? bandOf(lighting) : walls} />}
+    </>
+  );
+}
+
+const SECTION_KEYS = {
+  walls: {
+    title: 'editor.wallTool.estimate.title',
+    total: 'editor.wallTool.estimate.total',
+    totalSr: 'editor.wallTool.estimate.totalSr',
+    excluded: 'editor.wallTool.estimate.excluded',
+  },
+  lighting: {
+    title: 'editor.cost.lighting.title',
+    total: 'editor.cost.lighting.total',
+    totalSr: 'editor.cost.lighting.totalSr',
+    excluded: 'editor.cost.lighting.excluded',
+  },
+} as const;
+
+/** One cost-summary row per price line: "Lambri · Çıtalı · Duvar 2 · 7,20 m²", "Gizli LED · Duvar 2 · 3,40 m". */
+function EstimateSection({ family, lines, band }: { family: keyof typeof SECTION_KEYS; lines: readonly WallTreatmentPriceLine[]; band: { low: number; high: number } }) {
   const { t, i18n } = useTranslation();
   const room = useEditorStore((s) => s.room);
   const zones = useEditorStore((s) => s.scene?.designZones);
   const lira = (kurus: number) => displayTry(kurus, TOTAL_STEP_TRY);
   const number = (v: number) => v.toLocaleString(i18n.language.startsWith('tr') ? 'tr-TR' : 'en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const rows = walls.lines.map((line) => {
+  const rows = lines.map((line) => {
     const zone = zones?.find((z) => z.id === line.zoneId);
     const wallId =
       zone && isDesignZoneOfKind(zone, 'WALL_ZONE') ? zone.wallId : zone && isDesignZoneOfKind(zone, 'LIGHT_LINE') && zone.host.kind === 'WALL' ? zone.host.wallId : undefined;
@@ -100,12 +131,13 @@ export function WallEstimateGroup({ walls }: { walls: WallTreatmentPrice }) {
     else label = [t('editor.wallTool.estimate.recess', { count: line.quantity }), wall].filter(Boolean).join(' · ');
     return { key: `${line.kind}:${line.zoneId}`, label, amount: lira(line.kurus) };
   });
-  const low = lira(walls.low);
-  const high = lira(walls.high);
+  const low = lira(band.low);
+  const high = lira(band.high);
+  const keys = SECTION_KEYS[family];
   return (
-    <section className="mt-3 rounded-xl bg-white p-3.5 ring-1 ring-ink-200" aria-labelledby="cost-estimate-walls" data-testid="cost-estimate-walls">
+    <section className="mt-3 rounded-xl bg-white p-3.5 ring-1 ring-ink-200" aria-labelledby={`cost-estimate-${family}`} data-testid={`cost-estimate-${family}`}>
       <h3 className="mb-2 text-sm font-semibold">
-        <span id="cost-estimate-walls">{t('editor.wallTool.estimate.title')}</span>
+        <span id={`cost-estimate-${family}`}>{t(keys.title)}</span>
         <IndicativeBadge />
       </h3>
       <p className="-mt-1 mb-2 text-xs text-ink-700">{t('editor.storage.estimate.label')}</p>
@@ -120,17 +152,17 @@ export function WallEstimateGroup({ walls }: { walls: WallTreatmentPrice }) {
           </li>
         ))}
       </ul>
-      <p className="mt-2 flex items-baseline gap-2 border-t border-ink-100 pt-2 text-sm font-semibold" data-testid="cost-estimate-walls-range">
+      <p className="mt-2 flex items-baseline gap-2 border-t border-ink-100 pt-2 text-sm font-semibold" data-testid={`cost-estimate-${family}-range`}>
         <span className="flex-1">
-          <span aria-hidden="true">{t('editor.wallTool.estimate.total')}</span>
-          <span className="sr-only">{t('editor.wallTool.estimate.totalSr', { low: spokenNumber(i18n.language, low), high: spokenNumber(i18n.language, high) })}</span>
+          <span aria-hidden="true">{t(keys.total)}</span>
+          <span className="sr-only">{t(keys.totalSr, { low: spokenNumber(i18n.language, low), high: spokenNumber(i18n.language, high) })}</span>
         </span>
         <span className="shrink-0 tabular-nums" aria-hidden="true">
           {t('editor.kitchen.picker.range', { low: formatPrice(low), high: formatPrice(high) })}
           <span className="ml-1.5 text-xs font-normal text-ink-700">{t('editor.kitchen.estimate.vat')}</span>
         </span>
       </p>
-      <p className="mt-2 text-xs text-ink-700">{t('editor.wallTool.estimate.excluded')}</p>
+      <p className="mt-2 text-xs text-ink-700">{t(keys.excluded)}</p>
     </section>
   );
 }

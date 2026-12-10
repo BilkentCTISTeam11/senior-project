@@ -227,6 +227,19 @@ describe('TV duvarı', () => {
 });
 
 describe('"Gizli LED" switch', () => {
+  it('CV3-11: counts light lines and the recess side, shelf and back lights, so the switch shows for them alone', async () => {
+    const recess = { id: 'r', from: 0.4, to: 1, bottom: 0.8, top: 1.8, depth: 0.12, shelves: 3, ledSides: true, ledShelves: true, backGlow: true };
+    const line = { id: 'l', kind: 'LIGHT_LINE', type: 'SLOT', host: { kind: 'CEILING', a: [0, 0], b: [1, 0] } };
+    const zone = { id: 'z', kind: 'WALL_ZONE', wallId: 'w', from: 0, to: 2, top: 2.4, protrusion: 0.15, recesses: [recess] };
+    expect(builtInLedCount({ items: [], designZones: [line] as never })).toBe(1);
+    // 2 sides + 3 shelves + 1 back glow, plus the line.
+    expect(builtInLedCount({ items: [], designZones: [zone, line] as never })).toBe(7);
+    expect(builtInLedCount({ items: [], designZones: [{ ...zone, recesses: [{ ...recess, ledSides: false, ledShelves: false, backFinish: { key: 'paint.white' } }] }] as never })).toBe(0);
+    useEditorStore.setState((st) => ({ scene: { ...st.scene!, designZones: [line] as never } }));
+    await render(<BuiltInLedControls />);
+    expect(q('built-in-led')!.textContent).toContain('1 şerit');
+  });
+
   it('shows with a built-in strip; off writes builtInLedOn: false (wall and storage strips read it), on removes the key; one commit each', async () => {
     await render(<BuiltInLedControls />);
     expect(q('built-in-led')).toBeNull();

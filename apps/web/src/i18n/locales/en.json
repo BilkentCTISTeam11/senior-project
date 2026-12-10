@@ -3587,6 +3587,12 @@
   },
   "editor": {
     "cost": {
+      "lighting": {
+        "title": "Concealed lighting (estimate)",
+        "total": "Concealed lighting total",
+        "totalSr": "Concealed lighting total about {{low}} to {{high}} lira, VAT included, estimate",
+        "excluded": "The grand total does not include the concealed lighting estimate."
+      },
       "walls": {
         "lightLine": {
           "COVE": "Cove LED",
@@ -3665,8 +3671,8 @@
     "capturedLightsCount_other": "{{count}} scanned lights",
     "capturedLightsOnOff": "Switch scanned lights on/off",
     "builtInLed": "Hidden LED",
-    "builtInLedCount_one": "{{count}} strip · panels, niches and storage",
-    "builtInLedCount_other": "{{count}} strips · panels, niches and storage",
+    "builtInLedCount_one": "{{count}} strip · panels, niches, ceiling, stairs and storage",
+    "builtInLedCount_other": "{{count}} strips · panels, niches, ceiling, stairs and storage",
     "builtInLedOnOff": "Switch hidden LED on/off",
     "builtInLedNote": "Stays priced while off.",
     "defaultSpotsRemove": "Remove default spots",

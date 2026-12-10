@@ -29,8 +29,13 @@ describe('CV3-11 cost rows', () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     await act(async () => root.render(<WallEstimateGroup walls={walls} />));
     const rows = [...host.querySelectorAll('[data-testid="cost-estimate-wall-line"]')].map((r) => r.textContent);
-    expect(rows[0]).toMatch(/^Shadow gap LED · .*2.* · 2\.00 m/);
-    expect(rows[1]).toMatch(/^Cove LED · 2\.00 m/);
-    expect(rows[2]).toMatch(/^Back-lit niche · 1\.00 m²/);
+    const group = (name: string) => host.querySelector(`[data-testid="cost-estimate-${name}"]`)!;
+    expect(group('lighting').textContent).toContain('Concealed lighting (estimate)');
+    expect(group('lighting').querySelectorAll('[data-testid="cost-estimate-wall-line"]')).toHaveLength(2);
+    expect(group('walls').textContent).toContain('Back-lit niche');
+    expect(group('walls').textContent).not.toContain('Cove');
+    expect(rows[1]).toMatch(/^Shadow gap LED · .*2.* · 2\.00 m/);
+    expect(rows[2]).toMatch(/^Cove LED · 2\.00 m/);
+    expect(rows[0]).toMatch(/^Back-lit niche · 1\.00 m²/);
   });
 });

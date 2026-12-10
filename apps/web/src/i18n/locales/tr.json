@@ -3586,6 +3586,12 @@
   },
   "editor": {
     "cost": {
+      "lighting": {
+        "title": "Gizli aydınlatma (tahmini)",
+        "total": "Gizli aydınlatma toplamı",
+        "totalSr": "Gizli aydınlatma toplamı yaklaşık {{low}} ile {{high}} lira arası, KDV dahil, tahmini",
+        "excluded": "Genel toplam gizli aydınlatma tahminini içermez."
+      },
       "walls": {
         "lightLine": {
           "COVE": "Kartonpiyer LED",
@@ -3664,8 +3670,8 @@
     "capturedLightsCount_other": "{{count}} taranan ışık",
     "capturedLightsOnOff": "Taranan ışıkları aç/kapat",
     "builtInLed": "Gizli LED",
-    "builtInLedCount_one": "{{count}} şerit · panel, niş ve dolap içi",
-    "builtInLedCount_other": "{{count}} şerit · panel, niş ve dolap içi",
+    "builtInLedCount_one": "{{count}} şerit · panel, niş, tavan, merdiven ve dolap içi",
+    "builtInLedCount_other": "{{count}} şerit · panel, niş, tavan, merdiven ve dolap içi",
     "builtInLedOnOff": "Gizli LED'i aç/kapat",
     "builtInLedNote": "Kapalıyken de fiyatta kalır.",
     "defaultSpotsRemove": "Varsayılan spotları kaldır",
