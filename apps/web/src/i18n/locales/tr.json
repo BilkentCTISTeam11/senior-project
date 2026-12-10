@@ -6999,6 +6999,9 @@
         "depth": "Derinlik",
         "shelves": "Raf",
         "led": "Niş içi LED (3000 K)",
+        "ledSides": "Yan şeritler",
+        "ledShelves": "Raf altı LED",
+        "backGlow": "Arkadan aydınlatma",
         "remove": "Nişi kaldır",
         "depthNote": "Bu çıkmada niş en fazla {{max}} cm derin olabilir."
       }

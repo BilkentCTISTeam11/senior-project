@@ -117,11 +117,35 @@ function CmStepper({
   );
 }
 
+/** One on/off row of the open niche. */
+function RecessSwitch({ label, testId, on, onToggle, disabled = false }: { label: string; testId: string; on: boolean; onToggle: () => void; disabled?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-[13px] text-ink-700">{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-label={label}
+        aria-checked={on}
+        disabled={disabled}
+        data-testid={testId}
+        onClick={onToggle}
+        className={cn('min-h-11 min-w-11 rounded-full px-3 text-xs font-medium disabled:opacity-50', on ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600', PRESS)}
+      >
+        {on ? t('editor.on') : t('editor.off')}
+      </button>
+    </div>
+  );
+}
+
 /** CV3-10-4 (spec §4.3): the niches of a treated zone: one chip per recess, "Niş ekle", the lining depth, and the open recess's sizes. */
 function RecessEditor({ zone }: { zone: WallZone }) {
   const { t } = useTranslation();
   const ids = useId();
   const openId = useWallTool((s) => s.recessId);
+  // CV3-11 §10: the side, shelf and back lights need both flags (they write a WALL_ZONE).
+  const extras = useEditorStore((s) => s.lightLinesEnabled && s.wallTreatmentsEnabled);
   const recesses = zone.recesses ?? [];
   const open: WallRecess | undefined = recesses.find((r) => r.id === openId) ?? recesses[0];
   const full = recesses.length >= WALL_TREATMENT_LIMITS.recessesPerZone;
@@ -185,19 +209,15 @@ function RecessEditor({ zone }: { zone: WallZone }) {
                 onStep={(d) => patch({ depth: open.depth + d / 100 })}
               />
               <CmStepper label={t('editor.wallTool.recess.shelves')} value={open.shelves ?? 0} step={1} count testId="wall-recess-shelves" onStep={(d) => patch({ shelves: Math.min(WALL_TREATMENT_LIMITS.recessShelves, Math.max(0, (open.shelves ?? 0) + d)) })} />
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] text-ink-700">{t('editor.wallTool.recess.led')}</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={open.led === true}
-                  data-testid="wall-recess-led"
-                  onClick={() => patch({ led: !open.led })}
-                  className={cn('min-h-11 min-w-11 rounded-full px-3 text-xs font-medium', open.led ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600', PRESS)}
-                >
-                  {open.led ? t('editor.on') : t('editor.off')}
-                </button>
-              </div>
+              <RecessSwitch label={t('editor.wallTool.recess.led')} testId="wall-recess-led" on={open.led === true} onToggle={() => patch({ led: !open.led })} />
+              {extras && (
+                <>
+                  <RecessSwitch label={t('editor.wallTool.recess.ledSides')} testId="wall-recess-led-sides" on={open.ledSides === true} onToggle={() => patch({ ledSides: !open.ledSides })} />
+                  {/* No shelf, no shelf light; a stored one can still be turned off. */}
+                  <RecessSwitch label={t('editor.wallTool.recess.ledShelves')} testId="wall-recess-led-shelves" on={open.ledShelves === true} disabled={!open.shelves && !open.ledShelves} onToggle={() => patch({ ledShelves: !open.ledShelves })} />
+                  <RecessSwitch label={t('editor.wallTool.recess.backGlow')} testId="wall-recess-back-glow" on={open.backGlow === true} onToggle={() => patch({ backGlow: !open.backGlow })} />
+                </>
+              )}
               <button
                 type="button"
                 data-testid="wall-recess-remove"

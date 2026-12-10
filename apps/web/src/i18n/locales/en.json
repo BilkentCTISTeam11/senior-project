@@ -7007,6 +7007,9 @@
         "depth": "Depth",
         "shelves": "Shelves",
         "led": "Niche LED (3000 K)",
+        "ledSides": "Side strips",
+        "ledShelves": "Shelf LED",
+        "backGlow": "Back light",
         "remove": "Remove niche",
         "depthNote": "At this depth a niche can be at most {{max}} cm deep."
       }
