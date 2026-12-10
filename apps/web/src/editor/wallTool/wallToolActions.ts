@@ -243,9 +243,9 @@ export function addRecess(zoneId: string): string | null {
   return patchTreatment(zoneId, (z) => ({ ...z, protrusion, recesses: [...recesses, recess] })) ? id : null;
 }
 
-export type RecessPatch = Partial<Pick<WallRecess, 'from' | 'to' | 'bottom' | 'top' | 'depth' | 'shelves' | 'led'>>;
+export type RecessPatch = Partial<Pick<WallRecess, 'from' | 'to' | 'bottom' | 'top' | 'depth' | 'shelves' | 'led' | 'ledSides' | 'ledShelves' | 'backGlow'>>;
 
-/** Edits one recess (metres; clamped to the panel less its 5 cm margin and to the lining depth, shelves to 0-6). A recess that would turn inside out is refused. One commit. */
+/** Edits one recess (metres; clamped to the panel less its 5 cm margin and to the lining depth, shelves to 0-6). A lighting extra turned off drops its key; no shelves drops `ledShelves`; `backGlow` takes the back finish off. A recess that would turn inside out is refused. One commit. */
 export function setRecess(zoneId: string, recessId: string, patch: RecessPatch): boolean {
   return patchTreatment(zoneId, (z) => {
     const recess = z.recesses?.find((r) => r.id === recessId);
@@ -273,10 +273,14 @@ export function setRecess(zoneId: string, recessId: string, patch: RecessPatch):
     }
     if (patch.shelves !== undefined) {
       const shelves = Math.min(L.recessShelves, Math.max(0, Math.round(patch.shelves)));
-      if (shelves === 0) delete next.shelves;
-      else next.shelves = shelves;
+      if (shelves === 0) {
+        delete next.shelves;
+        delete next.ledShelves;
+      } else next.shelves = shelves;
     }
-    if (patch.led === false) delete next.led;
+    for (const k of ['led', 'ledSides', 'ledShelves', 'backGlow'] as const) if (patch[k] === false) delete next[k];
+    // CV3-11 §4.6: a back-lit back is a diffuser panel, it takes no finish (`RECESS_BACKGLOW_WITH_FINISH`).
+    if (patch.backGlow) delete next.backFinish;
     if (JSON.stringify(next) === JSON.stringify(recess)) return null;
     return { ...z, recesses: z.recesses!.map((r) => (r.id === recessId ? next : r)) };
   });
