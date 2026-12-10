@@ -10,7 +10,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { WALL_TREATMENT_SPREAD_BP, type WallTreatmentPrice, type WallTreatmentPriceLine } from '@keyif/scene-engine';
-import { isDesignZoneOfKind, type WallZone } from '@keyif/scene-schema';
+import { isDesignZoneOfKind } from '@keyif/scene-schema';
 import { formatPrice } from '../../catalog/catalog.api';
 import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
 import { cn } from '../../lib/cn';
@@ -86,12 +86,16 @@ export function WallEstimateGroup({ walls }: { walls: WallTreatmentPrice }) {
   const lira = (kurus: number) => displayTry(kurus, TOTAL_STEP_TRY);
   const number = (v: number) => v.toLocaleString(i18n.language.startsWith('tr') ? 'tr-TR' : 'en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const rows = walls.lines.map((line) => {
-    const zone = zones?.find((z): z is WallZone => z.id === line.zoneId && isDesignZoneOfKind(z, 'WALL_ZONE'));
-    const index = zone && room?.walls ? room.walls.findIndex((w) => w.id === zone.wallId) : -1;
+    const zone = zones?.find((z) => z.id === line.zoneId);
+    const wallId =
+      zone && isDesignZoneOfKind(zone, 'WALL_ZONE') ? zone.wallId : zone && isDesignZoneOfKind(zone, 'LIGHT_LINE') && zone.host.kind === 'WALL' ? zone.host.wallId : undefined;
+    const index = wallId !== undefined && room?.walls ? room.walls.findIndex((w) => w.id === wallId) : -1;
     const wall = index >= 0 ? t('editor.kitchen.pick.wall', { n: index + 1 }) : '';
     let label: string;
     if (line.kind === 'wallPanel' && line.style)
       label = [t(`editor.wallTool.family.${familyOfStyle(line.style)}`), t(`editor.wallTool.style.${line.style}`), wall, `${number(line.quantity)} m²`].filter(Boolean).join(' · ');
+    else if (line.kind === 'lightLine' && line.lightType) label = [t(`editor.cost.walls.lightLine.${line.lightType}`), wall, `${number(line.quantity)} m`].filter(Boolean).join(' · ');
+    else if (line.kind === 'recessBackGlow') label = [t('editor.cost.walls.recessBackGlow'), wall, `${number(line.quantity)} m²`].filter(Boolean).join(' · ');
     else if (line.kind === 'led') label = [t('editor.wallTool.led.title'), wall, `${number(line.quantity)} m`].filter(Boolean).join(' · ');
     else label = [t('editor.wallTool.estimate.recess', { count: line.quantity }), wall].filter(Boolean).join(' · ');
     return { key: `${line.kind}:${line.zoneId}`, label, amount: lira(line.kurus) };

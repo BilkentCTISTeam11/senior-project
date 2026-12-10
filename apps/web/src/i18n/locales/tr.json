@@ -3585,6 +3585,17 @@
     }
   },
   "editor": {
+    "cost": {
+      "walls": {
+        "lightLine": {
+          "COVE": "Kartonpiyer LED",
+          "SHADOW_GAP": "Gölge boşluğu LED",
+          "SLOT": "Lineer slot ışık",
+          "WASHER": "Duvar yıkayıcı"
+        },
+        "recessBackGlow": "Niş arkadan aydınlatma"
+      }
+    },
     "replaceAnchorRefused": "Bu ürün mevcut yerleşim türüne uygun değil",
     "customFurniture": {
       "swapRefused": "Ölçüye göre yapılan modüller şimdilik değiştirilemez veya taşınamaz.",

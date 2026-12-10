@@ -3586,6 +3586,17 @@
     }
   },
   "editor": {
+    "cost": {
+      "walls": {
+        "lightLine": {
+          "COVE": "Cove LED",
+          "SHADOW_GAP": "Shadow gap LED",
+          "SLOT": "Linear slot light",
+          "WASHER": "Wall washer"
+        },
+        "recessBackGlow": "Back-lit niche"
+      }
+    },
     "replaceAnchorRefused": "This product does not allow the current placement type",
     "customFurniture": {
       "swapRefused": "Made-to-measure modules cannot be swapped or remounted yet.",
