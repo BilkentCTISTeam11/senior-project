@@ -83,6 +83,9 @@ describe('cove ring', () => {
     expect(c.runs.map((r) => r.wallIndex)).toEqual([0, 1, 1, 2, 3]);
     expect(c.runs[0]!.box.y).toEqual([2.61, 2.618]);
     expect(c.runs[0]!.box.d).toEqual([0.254, 0.27]);
+    // The boxes stop at the strip band's own corner (27 cm in), the metres stay on the ledge ring (20 cm in).
+    expect(c.runs[0]!.box.s).toEqual([0.27, 4.73]);
+    expect(c.runs[0]!.length).toBe(4.6);
     expect(c.wash).toMatchObject({ plane: 'CEILING', dir: 'INWARD', height: 0.35 });
     expect(metres(only(cove(), room({ ceilingFrame: LIP, openings: [] })))).toBe(16.4);
   });
@@ -133,9 +136,9 @@ describe('LIGHT_* rules: BLOCK when new, WARNING when stored, the line left out'
   });
 
   it('a slot wholly inside a dropped area or the flat frame band is drawn at that height', () => {
-    expect(only(slot([2.5, 1], [3.5, 1]), dropped).runs[0]!.box.y).toEqual([2.492, 2.5]);
+    expect(only(slot([2.5, 1], [3.5, 1]), dropped).runs[0]!.box.y).toEqual([2.552, 2.56]);
     const flat = room({ ceilingFrame: { width: 0.5, elevation: 0.1 } });
-    expect(only(slot([1, 0.25], [3, 0.25]), flat).runs[0]!.box.y).toEqual([2.592, 2.6]);
+    expect(only(slot([1, 0.25], [3, 0.25]), flat).runs[0]!.box.y).toEqual([2.652, 2.66]);
   });
 
   it('a washer over a window is normal', () => {
@@ -151,6 +154,51 @@ describe('LIGHT_* rules: BLOCK when new, WARNING when stored, the line left out'
     const slots = Array.from({ length: 13 }, (_, i) => slot([1, 0.5 + i * 0.2], [3, 0.5 + i * 0.2], {}, `s${i}`));
     expect(issues(slots)).toEqual([['DESIGN_ZONES_OVER_CAP', 'BLOCK', undefined]]);
     expect(issues(slots.slice(1))).toEqual([]);
+  });
+});
+
+describe('slots and washers against structures and skylights', () => {
+  const newWall = { id: 'nw', kind: 'NEW_WALL', x: 2, z: 2, width: 1, depth: 0.1, rotationY: 0 };
+  const skylight = { id: 'sky', kind: 'CEILING_OPENING', x: 2, z: 2, width: 1, depth: 1, rotationY: 0, wellDepth: 0.2, host: 'ROOF' };
+  const light = (zones: unknown[], previous?: unknown[], r: RoomDocument = room()) =>
+    designLayerIssues(zonesOf(zones), resolved(zones, r), previous ? zonesOf(previous) : undefined)
+      .filter((i) => i.code.startsWith('LIGHT_'))
+      .map((i) => [i.code, i.severity, i.zoneIds]);
+
+  it.each([['a designed new wall', newWall, 'nw', 1.9], ['a skylight', skylight, 'sky', 1.42]] as const)(
+    'under %s crosses the plane, near it is at a wall; a stored line another zone puts out is a BLOCK',
+    (_name, other, id, nearZ) => {
+      const under = slot([1, 2], [3, 2]);
+      expect(light([under, other], [under])).toEqual([['LIGHT_SLOT_CROSSES_PLANE', 'BLOCK', ['slot', id]]]);
+      expect(light([under, other], [under, other])).toEqual([['LIGHT_SLOT_CROSSES_PLANE', 'WARNING', ['slot', id]]]);
+      expect(light([slot([1, nearZ], [3, nearZ]), other])).toEqual([['LIGHT_LINE_AT_WALL', 'BLOCK', ['slot', id]]]);
+    },
+  );
+
+  it('a scanned column does the same without naming a zone; a washer too', () => {
+    const column = room({ structures: [{ id: 'col', kind: 'COLUMN', shape: 'RECT', x: 3.5, z: 3.7, width: 0.4, depth: 0.4, rotationY: 0 }] as RoomDocument['structures'] });
+    expect(light([washer()], undefined, column)).toEqual([['LIGHT_SLOT_CROSSES_PLANE', 'BLOCK', ['washer']]]);
+  });
+});
+
+describe('local ceiling height and frame causes', () => {
+  const alongW2 = (from: number, width: number) => room({ ceilingAreas: [{ id: 'a', x: from, z: 3, width, depth: 1, elevation: 0.2 }] as RoomDocument['ceilingAreas'] });
+
+  it('the shadow gap and the washer wash follow a dropped area along the wall; a span across its edge is refused', () => {
+    // Wall w2 runs from x = 5 to x = 0, so the span 0.5..2.5 is x = 2.5..4.5.
+    const low = alongW2(2, 3);
+    expect(only(gap(), low).profile[0]!.box.y).toEqual([2.48, 2.5]);
+    expect(only(gap(), low).runs[0]!.box.y).toEqual([2.492, 2.5]);
+    expect(issues([gap()], alongW2(3, 2))).toEqual([['LIGHT_SLOT_CROSSES_PLANE', 'BLOCK', 'gap']]);
+    const deep = room({ ceilingAreas: [{ id: 'a', x: 0, z: 2, width: 5, depth: 2, elevation: 0.7 }] as RoomDocument['ceilingAreas'] });
+    expect(only(washer(), deep).wash!.height).toBe(1);
+  });
+
+  it('a cove whose preset frame is gone names the preset, so removing it is a BLOCK', () => {
+    const line = cove('c', { kind: 'FRAME', zoneId: 'cp' });
+    const preset = { id: 'cp', kind: 'CEILING_PRESET', areas: [] };
+    const out = designLayerIssues(zonesOf([line]), resolved([line]), zonesOf([line, preset])).map((i) => [i.code, i.severity, i.zoneIds]);
+    expect(out).toEqual([['LIGHT_LINE_HOST_MISSING', 'BLOCK', ['c', 'cp']]]);
   });
 });
 

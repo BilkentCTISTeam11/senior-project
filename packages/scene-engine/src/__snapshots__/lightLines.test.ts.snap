@@ -13,8 +13,8 @@ exports[`goldens: every light type on a rect room and an L-shaped framed room > 
         "key": "led:0:0",
         "role": "LED_STRIP",
         "s": [
-          0.2,
-          5.8,
+          0.27,
+          5.73,
         ],
         "y": [
           2.61,
@@ -50,8 +50,8 @@ exports[`goldens: every light type on a rect room and an L-shaped framed room > 
         "key": "led:1:0",
         "role": "LED_STRIP",
         "s": [
-          0.2,
-          2.8,
+          0.27,
+          2.73,
         ],
         "y": [
           2.61,
@@ -87,8 +87,8 @@ exports[`goldens: every light type on a rect room and an L-shaped framed room > 
         "key": "led:2:0",
         "role": "LED_STRIP",
         "s": [
-          0.2,
-          3.2,
+          0.27,
+          3.254,
         ],
         "y": [
           2.61,
@@ -124,8 +124,8 @@ exports[`goldens: every light type on a rect room and an L-shaped framed room > 
         "key": "led:3:0",
         "role": "LED_STRIP",
         "s": [
-          -0.2,
-          1.8,
+          -0.254,
+          1.73,
         ],
         "y": [
           2.61,
@@ -161,8 +161,8 @@ exports[`goldens: every light type on a rect room and an L-shaped framed room > 
         "key": "led:4:0",
         "role": "LED_STRIP",
         "s": [
-          0.2,
-          2.8,
+          0.27,
+          2.73,
         ],
         "y": [
           2.61,
@@ -198,8 +198,8 @@ exports[`goldens: every light type on a rect room and an L-shaped framed room > 
         "key": "led:5:0",
         "role": "LED_STRIP",
         "s": [
-          0.2,
-          4.8,
+          0.27,
+          4.73,
         ],
         "y": [
           2.61,
@@ -277,8 +277,8 @@ exports[`goldens: every light type on a rect room and an L-shaped framed room > 
         "key": "led:0:0",
         "role": "LED_STRIP",
         "s": [
-          0.2,
-          4.8,
+          0.27,
+          4.73,
         ],
         "y": [
           2.61,
@@ -314,7 +314,7 @@ exports[`goldens: every light type on a rect room and an L-shaped framed room > 
         "key": "led:1:0",
         "role": "LED_STRIP",
         "s": [
-          0.2,
+          0.27,
           1,
         ],
         "y": [
@@ -352,7 +352,7 @@ exports[`goldens: every light type on a rect room and an L-shaped framed room > 
         "role": "LED_STRIP",
         "s": [
           2.5,
-          3.8,
+          3.73,
         ],
         "y": [
           2.61,
@@ -388,8 +388,8 @@ exports[`goldens: every light type on a rect room and an L-shaped framed room > 
         "key": "led:2:0",
         "role": "LED_STRIP",
         "s": [
-          0.2,
-          4.8,
+          0.27,
+          4.73,
         ],
         "y": [
           2.61,
@@ -425,8 +425,8 @@ exports[`goldens: every light type on a rect room and an L-shaped framed room > 
         "key": "led:3:0",
         "role": "LED_STRIP",
         "s": [
-          0.2,
-          3.8,
+          0.27,
+          3.73,
         ],
         "y": [
           2.61,
@@ -707,8 +707,8 @@ exports[`goldens: every light type on a rect room and an L-shaped framed room > 
           3,
         ],
         "y": [
-          2.692,
-          2.7,
+          2.752,
+          2.76,
         ],
       },
       "frame": {
@@ -788,8 +788,8 @@ exports[`goldens: every light type on a rect room and an L-shaped framed room > 
           2,
         ],
         "y": [
-          2.692,
-          2.7,
+          2.752,
+          2.76,
         ],
       },
       "frame": {
@@ -870,8 +870,8 @@ exports[`goldens: every light type on a rect room and an L-shaped framed room > 
           4,
         ],
         "y": [
-          2.692,
-          2.7,
+          2.752,
+          2.76,
         ],
       },
       "frame": {
@@ -958,8 +958,8 @@ exports[`goldens: every light type on a rect room and an L-shaped framed room > 
           2.5,
         ],
         "y": [
-          2.692,
-          2.7,
+          2.752,
+          2.76,
         ],
       },
       "frame": {
