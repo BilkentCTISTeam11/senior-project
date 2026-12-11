@@ -1,6 +1,7 @@
 import type { SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { distancePointToSegment } from '../geometry';
 import { pointInPolygon, wallsOf } from '../polygon';
+import { TABLE_LEG_SIZE } from '../tableObstacles';
 import { footprintOf, productKind, type ProductDims } from '../validation';
 import { detectGroups, ROLE_ORDER, type GroupRole } from './groups';
 import { BAR_STOOLS, layoutKinds, type LayoutKind } from './kinds';
@@ -591,6 +592,55 @@ function frameOf(input: LayoutInput, scene: SceneDocument, id: string) {
   };
 }
 
+/**
+ * How many chairs each long side of a table has to take (the two ends take one each) and whether they only fit side by side
+ * untucked: legs leave less room under the top than the edge itself has.
+ */
+function longSideSeats(input: LayoutInput, scene: SceneDocument, half: number, width: number): { count: number; out: boolean } {
+  // The requested chairs and those already in the room (a finished layout is judged without its requests).
+  const requested = (input.requests ?? []).map((r) => ({ id: r.itemId, productId: r.productId, anchor: r.anchor }));
+  const chairs = new Set(
+    [...requested, ...scene.items]
+      .filter((entry) => {
+        const d = input.products.get(entry.productId);
+        return !!d && productKind(d, entry.anchor) === 'chair';
+      })
+      .map((entry) => entry.id),
+  ).size;
+  const need = Math.ceil(Math.max(0, chairs - 2) / 2);
+  const fits = (reach: number) => (reach < 0 ? 0 : Math.floor((2 * reach) / width) + 1);
+  const tuckedFits = fits(half - TABLE_LEG_SIZE - width / 2 - LEG_CLEARANCE);
+  const out = need > tuckedFits && fits(half) > tuckedFits;
+  return { count: Math.min(need, out ? fits(half) : tuckedFits), out };
+}
+
+/**
+ * Where the pitch positions (pulled inside the legs) cannot take a long side's `count` chairs, evenly spaced positions, to
+ * try first. Empty otherwise.
+ */
+function spreadSeats<S extends { half: number }>(
+  sides: readonly S[],
+  count: number,
+  width: number,
+  reach: number,
+  seatAt: (side: S, offset: number) => Vec2,
+): Vec2[] {
+  if (count < 2) return [];
+  const taken: number[] = [];
+  for (let k = 0; k * PAIR_OFFSETS.seatPitch <= sides[0]!.half + 1e-9; k += 1)
+    for (const sign of k === 0 ? [1] : [1, -1]) {
+      const offset = Math.max(-reach, Math.min(reach, sign * k * PAIR_OFFSETS.seatPitch));
+      if (taken.every((other) => Math.abs(other - offset) >= width)) taken.push(offset);
+    }
+  if (count <= taken.length) return [];
+  return Array.from({ length: count }, (_, i) => -reach + (2 * reach * i) / (count - 1)).flatMap((offset) =>
+    sides.map((side) => seatAt(side, offset)),
+  );
+}
+
+/** Metres kept between a tucked seat and a corner leg zone, so that the two never touch. */
+const LEG_CLEARANCE = 0.001;
+
 const at = (o: Vec2, a: Vec2, ka: number, b: Vec2, kb: number): Vec2 => [
   o[0] + a[0] * ka + b[0] * kb,
   o[1] + a[1] * ka + b[1] * kb,
@@ -648,13 +698,32 @@ export function pairGeometry(
   }
   // Ring: the long sides first (front before back), positions alternating sides at the seat pitch, then the ends, then the
   // half-pitch positions in between.
-  const off = pair.offsetM;
+  // A tucked seat reaches under the top, so it must also pass between the corner legs the validator assumes.
+  const longHalf = Math.max(t.hw, t.hd);
+  const tucked = pair.rule === 'seat' && pair.offsetM < own.depth / 2;
+  const longSeats = tucked ? longSideSeats(input, scene, longHalf, own.width) : undefined;
+  /** How far from a side's middle a seat's centre may go: short of the legs when tucked, else unlimited. */
+  const reachAlong = (half: number) => {
+    if (!tucked) return Infinity;
+    if (longSeats?.out && half === longHalf) return half;
+    return half - TABLE_LEG_SIZE - own.width / 2 - LEG_CLEARANCE;
+  };
+  // A side too narrow between the legs, or long sides that must give up the tuck, keep the seat in front of the edge.
+  const offFor = (half: number) =>
+    tucked && (reachAlong(half) < 0 || (longSeats!.out && half === longHalf))
+      ? own.depth / 2 + PAIR_OFFSETS.solidSeatGap
+      : pair.offsetM;
   const sides: Array<{ origin: Vec2; along: Vec2; half: number }> = [
-    { origin: at(t.centre, t.front, t.hd + off, t.right, 0), along: t.right, half: t.hw },
-    { origin: at(t.centre, t.front, -(t.hd + off), t.right, 0), along: t.right, half: t.hw },
-    { origin: at(t.centre, t.right, t.hw + off, t.front, 0), along: t.front, half: t.hd },
-    { origin: at(t.centre, t.right, -(t.hw + off), t.front, 0), along: t.front, half: t.hd },
+    { origin: at(t.centre, t.front, t.hd + offFor(t.hw), t.right, 0), along: t.right, half: t.hw },
+    { origin: at(t.centre, t.front, -(t.hd + offFor(t.hw)), t.right, 0), along: t.right, half: t.hw },
+    { origin: at(t.centre, t.right, t.hw + offFor(t.hd), t.front, 0), along: t.front, half: t.hd },
+    { origin: at(t.centre, t.right, -(t.hw + offFor(t.hd)), t.front, 0), along: t.front, half: t.hd },
   ];
+  /** The position `offset` along a side, moved inward when a tucked seat would meet a corner leg there. */
+  const seatAt = (side: (typeof sides)[number], offset: number): Vec2 => {
+    const reach = Math.max(0, reachAlong(side.half));
+    return at(side.origin, side.along, Math.max(-reach, Math.min(reach, offset)), side.along, 0);
+  };
   const [long, short] =
     t.hw >= t.hd - 1e-9 ? [sides.slice(0, 2), sides.slice(2)] : [sides.slice(2), sides.slice(0, 2)];
   const points: Vec2[] = [];
@@ -665,11 +734,12 @@ export function pairGeometry(
       for (const sign of k === 0 ? [1] : [1, -1])
         for (const side of sides)
           if (k * pitch <= side.half + 1e-9)
-            points.push(at(side.origin, side.along, sign * k * pitch, side.along, 0));
+            points.push(seatAt(side, sign * k * pitch));
   };
   // An armchair around a coffee table (`ring`) takes the ends first, so the sofa side and the side across stay open; seats
   // around a table (`seat`) take the long sides first.
   if (pair.rule === 'ring') for (const side of short) points.push(side.origin);
+  if (longSeats) points.push(...spreadSeats(long, longSeats.count, own.width, reachAlong(longHalf), seatAt));
   along(long, 0);
   if (pair.rule !== 'ring') for (const side of short) points.push(side.origin);
   // Half-pitch fill on the long sides.
@@ -677,7 +747,7 @@ export function pairGeometry(
     for (const sign of [1, -1])
       for (const side of long)
         if (k * pitch <= side.half + 1e-9)
-          points.push(at(side.origin, side.along, sign * k * pitch, side.along, 0));
+          points.push(seatAt(side, sign * k * pitch));
   const segments = sides.map((s): [Vec2, Vec2] => [
     at(s.origin, s.along, -s.half, s.along, 0),
     at(s.origin, s.along, s.half, s.along, 0),

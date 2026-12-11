@@ -10,7 +10,7 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { footprintCorners, polygonDistance } from '../geometry';
-import { footprintOf, type ProductDims } from '../validation';
+import { footprintOf, validateScene, type ProductDims } from '../validation';
 import { convexIntersectionArea, groupCohesion } from './cohesion';
 import { effectiveRelations, GROUP_OPTIONS } from './effective';
 import { detectGroups } from './groups';
@@ -816,5 +816,42 @@ describe('E9c review fixes: detection details, transaction vector, metrics', () 
     // Edge gap 2.9 - 0.3 - 0.9 = 1.7 m for both items: 1.1 m beyond 0.6 m, both far.
     expect(q.relatedExcessGapM).toBeCloseTo(1.1, 4);
     expect(q.relatedFarShare).toBe(1);
+  });
+});
+
+describe('dining chairs clear the table legs', () => {
+  // Without the table's model the validator assumes a leg in each corner; no solver output may put a chair on one, and a
+  // chair per seat that fits stays at the table (within `NEAR` of its edge, tucked or pulled up to it).
+  const NEAR = 0.31;
+  it.each([
+    [0.8, 0.6, 2, 2],
+    [0.9, 0.9, 6, 6],
+    [1.2, 0.9, 4, 4],
+    [1.4, 0.9, 8, 8],
+    [1.6, 0.9, 7, 7],
+    [1.8, 0.9, 8, 8],
+    [2.4, 0.9, 8, 8],
+  ])('%s x %s m table, %s chairs: %s stay at it, none on a leg', (width, depth, count, near) => {
+    const chairs = Array.from({ length: count }, (_, i) => `c${i + 1}`);
+    const products = [product('table', 'yemek-masasi', width, depth, 0.75), ...chairs.map(CHAIR)];
+    const input = inputOf(roomOf(6, 5), products, [...bare('table'), ...bare(...chairs)]);
+    const result = solveLayout(input);
+    const legs = validateScene(input.room, result.scene, input.products).issues.filter(
+      (issue) => issue.details?.kind === 'chair-table-leg',
+    );
+    expect(legs).toEqual([]);
+    const table = at(result, 'table');
+    const c = Math.cos(table.rotationY),
+      s = Math.sin(table.rotationY);
+    const seated = chairs.filter((id) => {
+      const item = result.scene.items.find((i) => i.id === id);
+      if (!item) return false;
+      const dx = item.position.x - table.position.x,
+        dz = item.position.z - table.position.z;
+      const u = Math.abs(dx * c - dz * s),
+        v = Math.abs(dx * s + dz * c);
+      return Math.hypot(Math.max(0, u - width / 2), Math.max(0, v - depth / 2)) <= NEAR;
+    });
+    expect(seated).toHaveLength(near);
   });
 });
