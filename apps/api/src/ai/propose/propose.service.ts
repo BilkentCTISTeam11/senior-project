@@ -35,6 +35,8 @@ import { seatingGroupsEnabled } from './seating-group';
 import { canonicalOfHint, canonicalOpeningIds, canonicalReferenceIds, targetedMoveEnabled, targetedMoveIds, turningConflict, positionConflict, type DestinationHint } from './targeted-move';
 import { unfitFloorItemIds } from './fit-argument';
 import { StyleVocabularyService } from './style-vocabulary.service';
+import { recentFullRoomProductIds } from './recent-picks';
+import { styleRankingMode, type StyleRankingInput } from './style-ranking';
 import { textOfStoredContent, userRequestOfStored } from './user-turn';
 
 export const MAX_BRIEF_CHARS = 2000;
@@ -170,6 +172,7 @@ export class AiProposeService {
     const photos = await prepareBriefImages(dto.images, dto.imageConsent, dto.mode);
     // S6 §4.4: PICK_ONLY is a product suggestion, FULL_ROOM and PLACE_ONLY a room design; the AI mode sets the price.
     const charge: AiProposalCharge = { job: dto.mode === 'PICK_ONLY' ? 'product_suggestion' : 'room_design', mode: dto.aiMode ?? DEFAULT_AI_MODE };
+    const variation = dto.mode === 'FULL_ROOM' ? dto.variation : undefined;
     const inputHash = proposalInputHash({
       imageDigests: photos.digests,
       designId, baseVersion: dto.baseVersion, scene: dto.scene ?? null, brief, priceBand, mode: dto.mode, allowMoveManual, pinned: pinnedIds, locale,
@@ -186,6 +189,8 @@ export class AiProposeService {
       ...(dto.canonicalDestination?.length ? { canonicalDestination: dto.canonicalDestination } : {}),
       ...(userRequest ? { userRequest } : {}), ...(extraConstraints?.length ? { extraConstraints } : {}),
       aiMode: charge.mode,
+      // RD-3: only a FULL_ROOM request carries it; absent hashes exactly as before.
+      ...(variation ? { variation } : {}),
     });
     const identity = { requestKey: dto.requestKey, inputHash };
 
@@ -309,6 +314,7 @@ export class AiProposeService {
         ...(moveItemIds && extraConstraints?.length ? { extraConstraints } : {}),
         ...(moveItemIds && keepItemIds ? { keepItemIds } : {}),
         curtainLayersEnabled: this.config.get('CURTAIN_LAYERS_ENABLED'),
+        ...(await this.styleRankingFor(userId, designId, dto.mode, dto.requestKey, variation, working)),
         finalChecks: async (scene) => {
           await this.designs.assertProductRules(room, scene, stored);
           // Read again: the user's other designs may have grown while the pipeline ran.
@@ -543,6 +549,20 @@ export class AiProposeService {
     return ProposalResponseSchema.parse({
       ...stored, proposalId: receipt.id, replayed: true, usage: { ...stored.usage, replayed: true }, allowance: { remaining: ent.credits.total },
     });
+  }
+
+  /**
+   * RD-3 (env `AI_STYLE_RANKING`): the ranking input of a FULL_ROOM proposal, or nothing (off, other modes, or a failed read: the
+   * pipeline then keeps today's spread cut). Seed = the server requestKey plus the optional variation. One bounded read of this
+   * user's recent receipts (see {@link recentFullRoomProductIds}); the scene's own product ids ride along.
+   */
+  private async styleRankingFor(
+    userId: string, designId: string, mode: string, requestKey: string, variation: string | undefined, working: SceneDocument,
+  ): Promise<{ styleRanking?: StyleRankingInput }> {
+    const flag = styleRankingMode(this.config.get('AI_STYLE_RANKING'));
+    if (flag === 'off' || mode !== 'FULL_ROOM') return {};
+    const priorProductIds = await recentFullRoomProductIds(this.prisma, userId, designId, () => Date.now()).catch(() => []);
+    return { styleRanking: { mode: flag, seed: variation ? `${requestKey}|${variation}` : requestKey, priorProductIds, sceneProductIds: [...new Set(working.items.map((i) => i.productId))] } };
   }
 
   private async finalize(userId: string, identity: { requestKey: string; inputHash: string }, charge: AiProposalCharge, operationId: string, core: ProposalCore): Promise<ProposalResponse> {

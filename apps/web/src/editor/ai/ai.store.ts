@@ -21,6 +21,7 @@ import {
   proposeRequest,
   proposalReceiptRequest,
   type ProposeForm,
+  newVariation,
   sameBody,
   submitBlockers,
 } from './ai.api';
@@ -539,8 +540,14 @@ export const useAiStore = create<AiState>()((set, get) => {
     if (blockers.length > 0) return false;
     const draft = buildProposeBody({ requestKey: 'draft', baseVersion: ed.version, scene: ed.scene, form: s.form, locale: uiNoteLocale() });
     // A new key only when the body changed.
-    const reuse = !photos?.length && !s.request?.receiptOnly && s.request && s.request.designId === ed.designId && sameBody(s.request.body, draft) ? s.request.requestKey : null;
+    const sameForm = !photos?.length && !s.request?.receiptOnly && s.request && s.request.designId === ed.designId && sameBody(s.request.body, draft);
+    // RD-3: an unchanged FULL_ROOM form submitted again after its proposal was shown asks for ANOTHER option: a new key and a fresh
+    // variation nonce (the server seeds the style ranking from both and penalises the earlier picks). A request that never got a
+    // proposal (error, network retry) still keeps its key and its own nonce.
+    const rerun = sameForm && s.form.mode === 'FULL_ROOM' && s.resolvedKey === s.request!.requestKey;
+    const reuse = sameForm && !rerun ? s.request!.requestKey : null;
     const requestKey = reuse ?? newRequestKey();
+    const variation = rerun ? newVariation() : undefined;
     if (!supersedeUnresolved) {
       const user = userId();
       const entry = user ? readResume(user, ed.designId) : null;
@@ -549,7 +556,7 @@ export const useAiStore = create<AiState>()((set, get) => {
         return false;
       }
     }
-    const body = reuse && s.request ? s.request.body : deepFreeze({ ...draft, requestKey });
+    const body = reuse && s.request ? s.request.body : deepFreeze({ ...draft, requestKey, ...(variation ? { variation } : {}) });
     set({ resumeBlocked: false });
     start({ designId: ed.designId, requestKey, body, sentAt: Date.now(), attempts: 0, ...(photos?.length ? { receiptOnly: true } : {}) }, { persist: true, ...(photos?.length ? { photos } : {}) });
     return true;

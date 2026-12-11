@@ -71,6 +71,8 @@ import {
 import { AI_TOKEN_CAPS } from '../ai.types';
 import { DEFAULT_BUDGET_SHARE, ROOM_TYPE_LABEL_TR } from './vocabulary';
 import { catalogRoomType } from '../../catalog/catalog-room-type';
+import { mergedProfile } from './style-profiles';
+import { rankCandidates, unionById, type StyleRankingInput, type StyleRankingSlotTrace } from './style-ranking';
 
 /** An object left out before the solver; `fit` (AI-29 3b, env `AI_SEATING_GROUPS` only) carries the proven fit reason and its text. */
 export type PreUnplaced = { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[]; fit?: { code: FitCode } & FitExplanation };
@@ -248,6 +250,8 @@ export interface PipelineInput {
    * `PlacedItem.rotationY`). Only for a view-relative targeted move ("a bit to the left"); without it that clause is unsupported.
    */
   viewHeadingRad?: number;
+  /** RD-3 (env `AI_STYLE_RANKING` shadow | on, FULL_ROOM only, set by the service): absent = today's spread cut, byte for byte. */
+  styleRanking?: StyleRankingInput;
   /** CV2-21: `CURTAIN_LAYERS_ENABLED`. Off (the default) a layered rail counts as full: the AI never adds a curtain to one. */
   curtainLayersEnabled?: boolean;
 }
@@ -579,6 +583,8 @@ export class ProposalPipeline {
    * eligible request); shadow only records `trace`. Absent for mode `off` and for a request that is not a targeted move.
    */
   private readonly executorRecords = new WeakMap<object, { exec?: TargetedExecution; applied: boolean; trace: ExecutorTrace }>();
+  /** RD-3: the per-slot style-ranking comparison of a run (observer only; set only with `input.styleRanking`). */
+  private readonly styleRankingRecords = new WeakMap<object, StyleRankingSlotTrace[]>();
 
   constructor(
     private readonly ports: PipelinePorts,
@@ -705,7 +711,11 @@ export class ProposalPipeline {
     // AI-07 E10e-b (spec 4.6.2.4, decision 5b): an honest warning, FULL_ROOM only; nothing is removed for it.
     const overCapacity = mode === 'FULL_ROOM' && !!capacity && requestedFloorItems(plan.slots, input.pinned.map((p) => p.categorySlug)) > capacity.floorItems;
     const applied = compact !== null && this.options.compactSelection !== false;
-    const found = await this.fetchCandidates(plan.slots, budgets, room, brief?.roomType, available, applied ? compact.slotIds : new Set());
+    // RD-3: only a FULL_ROOM run with a style-ranking input and a brief. The trace array is filled by `fetchCandidates`.
+    const rankingTrace: StyleRankingSlotTrace[] = [];
+    const rank = input.styleRanking && mode === 'FULL_ROOM' && brief ? { input: input.styleRanking, styles: brief.style, trace: rankingTrace } : undefined;
+    const found = await this.fetchCandidates(plan.slots, budgets, room, brief?.roomType, available, applied ? compact.slotIds : new Set(), rank);
+    if (rank) this.styleRankingRecords.set(input, rankingTrace);
     if (compact && this.ports.observe?.compact) {
       const categoryOfSlot = new Map(plan.slots.map((x) => [x.slotId, x.category]));
       try {
@@ -987,6 +997,7 @@ export class ProposalPipeline {
       ...(graphTrace ? { graph: graphTrace } : {}), ...(scoreTrace ? { layoutScore: scoreTrace } : {}),
       ...(this.semanticRecords.get(input) ? { semantic: this.semanticRecords.get(input) } : {}),
       ...(executorRun ? { targetedExecutor: executorTrace(executorRun) } : {}),
+      ...(this.styleRankingRecords.get(input) ? { styleRanking: { mode: input.styleRanking!.mode, slots: this.styleRankingRecords.get(input)! } } : {}),
       ...(this.fallbackNotes(input).length ? { suggestedIntent: this.fallbackNotes(input).map(n => ({ itemId: n.itemId, kind: n.fallback.kind, amount: n.fallback.amount,
         ...(n.fallback.kind === 'displacement' ? { direction: n.fallback.direction } : {}) })) } : {}) });
     if (!saveGate.passed || unpricedMine.length > 0) {
@@ -1170,6 +1181,7 @@ export class ProposalPipeline {
   private async fetchCandidates(
     slots: readonly PlanSlot[], budgets: ReadonlyMap<string, UnitBudget>, room: RoomDocument, roomType: Brief['roomType'] | undefined, available: number,
     compactSlots: ReadonlySet<string> = new Set(),
+    rank?: { input: StyleRankingInput; styles: readonly string[]; trace: StyleRankingSlotTrace[] },
   ): Promise<Map<string, SlotCandidates>> {
     const out = new Map<string, SlotCandidates>();
     const timing: CandidatePhaseStats['slots'] = [];
@@ -1200,6 +1212,37 @@ export class ProposalPipeline {
         const ranked = (pool: readonly CompactCandidate[], today: readonly CompactCandidate[]): CompactCandidate[] =>
           (compact ? compactFirst(pool, today, CANDIDATE_LIMIT) : today.slice(0, CANDIDATE_LIMIT));
         const spread = (pool: readonly CompactCandidate[]) => ranked(pool, spreadByPrice(pool, CANDIDATE_LIMIT));
+        /**
+         * RD-3 (`AI_STYLE_RANKING`): the cut from the pool to `CANDIDATE_LIMIT`. Without a ranking input (flag off), for a compact-first
+         * slot and for a pool no larger than the limit it is exactly `spread`. Otherwise (one extra preference query when `preference`:
+         * same category / fit / price window with the brief's style, or, for a surface, the style profile's colours) the preference
+         * rows are unioned with the pool, scored (`style-ranking.ts`) and the best `CANDIDATE_LIMIT` kept. `shadow` records that pick
+         * and still returns the plain spread. A failed preference query only means a smaller pool.
+         */
+        const pick = async (pool: readonly CompactCandidate[], preference: boolean): Promise<CompactCandidate[]> => {
+          const plain = spread(pool);
+          if (!rank || compact || pool.length === 0) return plain;
+          const styles = rank.styles;
+          let extra: CompactCandidate[] = [];
+          let queried = false;
+          if (preference && inTime()) {
+            const wantSlot: CandidateSlot | null = candidateSlot.kind === 'OBJECT'
+              ? (styles.length > 0 ? { ...candidateSlot, style: styles.slice(0, 8) } : null)
+              : (!slot.wishColours?.length ? (() => { const colours = mergedProfile(styles).colours.slice(0, 8); return colours.length > 0 ? { ...candidateSlot, colour: colours } : null; })() : null);
+            if (wantSlot) {
+              queried = true;
+              try { extra = (await query(wantSlot, { ...ctx, diagnostics: 'NONE' })).candidates; } catch { extra = []; }
+            }
+          }
+          const union = unionById(pool, extra);
+          const result = rankCandidates(union, CANDIDATE_LIMIT, { styles, unitBudget: budgets.get(slot.slotId)?.unitBudget ?? 0, ranking: rank.input, slotId: slot.slotId });
+          const kept = new Set(plain.map((c) => c.id));
+          rank.trace.push({
+            slotId: slot.slotId, mode: rank.input.mode, poolSize: union.length, preferenceQuery: queried,
+            picked: result.picked.map((c) => c.id), spread: plain.map((c) => c.id), changed: result.picked.filter((c) => !kept.has(c.id)).length,
+          });
+          return rank.input.mode === 'on' ? result.picked : plain;
+        };
         /** The roomType retry: objects read the pool and keep the price spread. */
         const withoutRoomType = async (strict: CandidateSlot, retryCtx: CandidateContext = ctx): Promise<CandidateResult | null> => {
           const retry = roomTypeRetrySlotFor(strict, budget, available);
@@ -1227,13 +1270,13 @@ export class ProposalPipeline {
         }
 
         let result: SlotCandidates = await query(candidateSlot, ctx);
-        if (result.candidates.length > 0) result = { ...result, candidates: spread(result.candidates) };
+        if (result.candidates.length > 0) result = { ...result, candidates: await pick(result.candidates, true) };
         // The open window is already the widest one: `relaxedSlotFor` returns null for it (kept for a narrower future window).
         if (result.candidates.length === 0 && result.emptyCause !== 'CATEGORY_EMPTY' && inTime()) {
           const relaxed = relaxedSlotFor(candidateSlot, budget, available);
           if (relaxed) {
             const wide = await query(relaxed, { ...ctx, limit: RELAXED_POOL });
-            result = { ...wide, candidates: spread(wide.candidates) };
+            result = { ...wide, candidates: wide.candidates.length > 0 ? await pick(wide.candidates, false) : [] };
           }
         }
         if (result.candidates.length === 0) {

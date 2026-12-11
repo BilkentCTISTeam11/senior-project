@@ -42,7 +42,7 @@ const PREMIUM: PlanLimits = { aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 };
 
 type CardChatRow = FakeChatRow & { content?: unknown[]; truncated?: boolean };
 
-function make(opts: { placementLimit?: number | null; placementTotal?: number | null; others?: number; stored?: unknown; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown; homeCtx?: unknown; designScene?: typeof scene; designRoomId?: string; ownedError?: Error; chat?: CardChatRow[] } = {}) {
+function make(opts: { placementLimit?: number | null; placementTotal?: number | null; others?: number; stored?: unknown; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown; homeCtx?: unknown; designScene?: typeof scene; designRoomId?: string; ownedError?: Error; chat?: CardChatRow[]; styleRanking?: string; recent?: unknown[] } = {}) {
   const order: string[] = [];
   const design = { id: designId, roomId: opts.designRoomId ?? roomId, version: opts.design?.version ?? 3, scene: opts.designScene ?? opts.stored ?? scene };
   const designs = {
@@ -89,12 +89,12 @@ function make(opts: { placementLimit?: number | null; placementTotal?: number | 
       && (where.truncated === undefined || (r.truncated ?? false) === where.truncated));
     return row ? { content: row.content ?? [{ type: 'text', text: row.text }] } : null;
   }) };
-  const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn(), findUnique: vi.fn(async () => null) }, aiChatMessage };
+  const prisma = { aiProposalReceipt: { findUnique: vi.fn(), findMany: vi.fn(async (_args: unknown) => opts.recent ?? []) }, interactionEvent: { create: vi.fn(), findUnique: vi.fn(async () => null) }, aiChatMessage };
   const homes = { contextForRoom: vi.fn(async (_roomId: string) => opts.homeCtx ?? null) };
   const service = new AiProposeService(
     designs as never, entitlements as never, candidates as never, leases as never, usage as never, limits as never,
     { styles: async () => ['modern'], categories: async () => ['lambader'] } as never, pipeline as never, prisma as never,
-    { get: () => false } as never, homes as never,
+    { get: (key: string) => (key === 'AI_STYLE_RANKING' ? opts.styleRanking : false) } as never, homes as never,
   );
   return { service, order, homes, designs, entitlements, leases, lease, limits, pipeline, prisma, usage, receipts };
 }
@@ -118,6 +118,37 @@ describe('AiProposeService.propose', () => {
     const h = make();
     await h.service.propose('u1', designId, dto({ aiMode: 'fast' }));
     expect(h.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: proposalInputHash({ ...base, aiMode: 'fast' }) });
+  });
+
+  it('RD-3: flag off (or unset) reads no receipts and passes no ranking; a variation is hashed only on FULL_ROOM and only when present', async () => {
+    const base = { designId, baseVersion: 3, scene: null, brief: normaliseBrief(dto().brief), priceBand: { min: 0, max: 100 }, mode: 'FULL_ROOM', allowMoveManual: false, pinned: [] };
+    const off = make();
+    await off.service.propose('u1', designId, dto());
+    expect(off.prisma.aiProposalReceipt.findMany).not.toHaveBeenCalled();
+    expect(off.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('styleRanking');
+    expect(off.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: proposalInputHash(base) });
+    const varied = make();
+    await varied.service.propose('u1', designId, dto({ variation: 'v1' }));
+    expect(varied.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: proposalInputHash({ ...base, variation: 'v1' }) });
+    const other = make();
+    await other.service.propose('u1', designId, dto({ mode: 'PICK_ONLY', variation: 'v1' }));
+    expect(other.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: proposalInputHash({ ...base, mode: 'PICK_ONLY' }) });
+  });
+
+  it('RD-3: flag on seeds the ranking with requestKey (+ variation) and passes the design\'s recent picks and the scene products', async () => {
+    const h = make({ styleRanking: 'on', recent: [{ proposalJson: { slots: [{ productId: 'old-1' }] } }] });
+    await h.service.propose('u1', designId, dto({ variation: 'v1' }));
+    expect(h.pipeline.run.mock.calls[0]![0].styleRanking).toEqual({ mode: 'on', seed: 'key-1|v1', priorProductIds: ['old-1'], sceneProductIds: [] });
+    const plain = make({ styleRanking: 'shadow' });
+    await plain.service.propose('u1', designId, dto());
+    expect(plain.pipeline.run.mock.calls[0]![0].styleRanking).toMatchObject({ mode: 'shadow', seed: 'key-1', priorProductIds: [] });
+    const pick = make({ styleRanking: 'on' });
+    await pick.service.propose('u1', designId, dto({ mode: 'PICK_ONLY' }));
+    expect(pick.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('styleRanking');
+    const down = make({ styleRanking: 'on' });
+    down.prisma.aiProposalReceipt.findMany.mockRejectedValueOnce(new Error('db'));
+    await down.service.propose('u1', designId, dto());
+    expect(down.pipeline.run.mock.calls[0]![0].styleRanking).toMatchObject({ priorProductIds: [] });
   });
 
   it('S6: a pool below the price is refused before the lease (CREDITS_EXHAUSTED), with no provider call or charge', async () => {

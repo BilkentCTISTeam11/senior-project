@@ -639,6 +639,43 @@ describe('alternatives', () => {
   });
 });
 
+describe('RD-3 variation nonce for a re-run of an unchanged FULL_ROOM brief', () => {
+  it('a shown proposal re-submitted unchanged gets a new key and a fresh variation; the first run and a failed run carry none', async () => {
+    apiMock.mockResolvedValue(proposalJson());
+    fillForm();
+    ai().submit();
+    await settle();
+    expect(ai().phase).toBe('review');
+    expect(proposeBodies()[0]).not.toHaveProperty('variation');
+    // back to the form without "again"/"discard": the request is still stored and resolved
+    ai().backToForm();
+    expect(ai().submit()).toBe(true);
+    await settle();
+    ai().backToForm();
+    expect(ai().submit()).toBe(true);
+    await settle();
+    const bodies = proposeBodies() as { requestKey: string; variation?: string }[];
+    expect(bodies).toHaveLength(3);
+    expect(new Set(bodies.map((b) => b.requestKey)).size).toBe(3);
+    expect(bodies[1]!.variation).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    expect(bodies[2]!.variation).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    expect(bodies[2]!.variation).not.toBe(bodies[1]!.variation);
+  });
+
+  it('a request that never produced a proposal keeps its key and adds no nonce', async () => {
+    apiMock.mockRejectedValue(err(422, 'AI_PROPOSAL_FAILED'));
+    fillForm();
+    ai().submit();
+    await settle();
+    ai().backToForm();
+    ai().submit();
+    await settle();
+    const bodies = proposeBodies() as { requestKey: string; variation?: string }[];
+    expect(bodies[1]!.requestKey).toBe(bodies[0]!.requestKey);
+    expect(bodies[1]).not.toHaveProperty('variation');
+  });
+});
+
 describe('"Yeniden öner" is a new, charged request (M3, O5)', () => {
   it('uses a NEW key with an unchanged form, while resume, retry and the unknown-outcome resend keep the key', async () => {
     apiMock.mockResolvedValue(proposalJson());

@@ -57,6 +57,9 @@ export class ProposeDto {
 
   @ApiProperty({ enum: PROPOSE_MODES }) @IsIn(PROPOSE_MODES) mode!: ProposeMode;
 
+  @ApiPropertyOptional({ description: 'RD-3: a short nonce the client sends when the user asks for another option on an unchanged FULL_ROOM brief. Part of the input hash (so a new requestKey is not replayed) and of the ranking seed; absent hashes exactly as before. 1..64 characters of A-Z a-z 0-9 _ -.' })
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) variation?: string;
+
   @ApiPropertyOptional({ enum: AI_MODES, default: DEFAULT_AI_MODE, description: 'S6: AI mode (Hızlı/Otomatik/Dengeli/Güçlü); sets the credit price. Default auto. A mode the propose pipeline cannot run yet answers MODE_UNAVAILABLE.' })
   @IsOptional() @IsIn(AI_MODES) aiMode?: AiMode;
 

@@ -114,3 +114,11 @@ describe('ProposeDto.plan (S2.3 coordinated plan)', () => {
     }
   });
 });
+
+describe('ProposeDto.variation (RD-3 "another option" nonce)', () => {
+  it('is optional; 1..64 chars of A-Z a-z 0-9 _ - only', async () => {
+    expect(await errors({})).not.toContain('variation');
+    for (const ok of ['a', 'v-1_B', 'x'.repeat(64)]) expect(await errors({ variation: ok })).not.toContain('variation');
+    for (const bad of ['', 'x'.repeat(65), 'a b', 'ü', 'a/b', 5]) expect(await errors({ variation: bad })).toContain('variation');
+  });
+});

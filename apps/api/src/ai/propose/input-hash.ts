@@ -59,6 +59,8 @@ export interface ProposalHashInput {
    * (`auto`, also what an omitted field means) hashes exactly as before, so pre-S6 receipts still replay.
    */
   aiMode?: string;
+  /** RD-3: the "another option" nonce of a FULL_ROOM request; absent hashes exactly as before. */
+  variation?: string;
 }
 
 /**
@@ -93,6 +95,7 @@ export function proposalInputHash(input: ProposalHashInput): string {
     ...(input.moveItemIds?.length && input.viewHeadingRad !== undefined ? { viewHeadingRad: Math.round(input.viewHeadingRad * 1000) / 1000 } : {}),
     ...(input.plan ? { plan: input.plan, ...(input.viewHeadingRad !== undefined ? { viewHeadingRad: Math.round(input.viewHeadingRad * 1000) / 1000 } : {}) } : {}),
     ...(input.aiMode && input.aiMode !== DEFAULT_AI_MODE ? { aiMode: input.aiMode } : {}),
+    ...(input.variation ? { variation: input.variation } : {}),
   };
   return createHash('sha256').update(canonicalJson(body)).digest('hex');
 }

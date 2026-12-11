@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type SceneDocument } from '@keyif/scene-schema';
 import { planProposalSchema } from './planView';
-import { BRIEF_MAX, buildProposeBody, planWire, formProblems, EMPTY_FORM, newRequestKey, normaliseBrief, parseProposal, sameBody, submitBlockers } from './ai.api';
+import { BRIEF_MAX, buildProposeBody, planWire, formProblems, EMPTY_FORM, newRequestKey, newVariation, normaliseBrief, parseProposal, sameBody, submitBlockers } from './ai.api';
 import { clone, fixture, proposalOf } from './aiTestKit';
 import { reportedPlanView, requestedPlanView } from './planView';
 
@@ -372,4 +372,14 @@ describe('S3.1: plan card source and the additive plan report fields', () => {
       .toEqual([{ text: 'Paint the wall blue', status: 'unsupported' }]);
   });
 
+});
+
+describe('RD-3 newVariation', () => {
+  it('is a fresh server-safe nonce each call, and sameBody ignores it', () => {
+    const a = newVariation(), b = newVariation();
+    expect(a).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    expect(a).not.toBe(b);
+    const body = { requestKey: 'k1', baseVersion: 1, brief: 'salon', mode: 'FULL_ROOM' } as never;
+    expect(sameBody(body, { ...(body as object), requestKey: 'k2', variation: a } as never)).toBe(true);
+  });
 });

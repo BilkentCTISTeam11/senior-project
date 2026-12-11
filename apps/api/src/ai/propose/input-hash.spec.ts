@@ -151,3 +151,14 @@ describe('S1.4 canonicalDestination, userRequest and extraConstraints in the inp
     expect(proposalInputHash({ ...base, canonicalDestination: [clause], userRequest: 'x', extraConstraints: ['y'] })).toBe(proposalInputHash(base));
   });
 });
+
+describe('RD-3 variation in the input hash', () => {
+  it('absent (or empty) hashes exactly as before; a nonce is its own request; two nonces differ', () => {
+    const h = proposalInputHash(base);
+    expect(proposalInputHash({ ...base, variation: undefined })).toBe(h);
+    expect(proposalInputHash({ ...base, variation: '' })).toBe(h);
+    expect(proposalInputHash({ ...base, variation: 'v1' })).not.toBe(h);
+    expect(proposalInputHash({ ...base, variation: 'v1' })).not.toBe(proposalInputHash({ ...base, variation: 'v2' }));
+    expect(proposalInputHash({ ...base, variation: 'v1' })).toBe(proposalInputHash({ ...base, variation: 'v1' }));
+  });
+});

@@ -263,6 +263,8 @@ export interface ProposeBody {
   images?: BriefImage[];
   imageConsent?: true;
   requestKey: string;
+  /** RD-3: a short nonce of a re-run of an unchanged FULL_ROOM brief ("başka seçenek"): part of the server hash and ranking seed. Absent on a first run. */
+  variation?: string;
   baseVersion: number;
   brief: string;
   /** AI-14 F8 (D1): optional; both bounds or none. */

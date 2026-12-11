@@ -30,6 +30,11 @@ export function newRequestKey(): string {
   return `ai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/** RD-3: the nonce of a re-run (the server accepts 1..64 of A-Z a-z 0-9 _ -); a fresh value per call, never reused. */
+export function newVariation(): string {
+  return `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`.slice(0, 24);
+}
+
 /** Trimmed, whitespace collapsed (the server clamps silently in `normaliseBrief`). */
 export const normaliseBrief = (text: string): string => text.replace(/\s+/g, ' ').trim().slice(0, BRIEF_MAX);
 
@@ -200,10 +205,10 @@ export function buildProposeBody(input: {
   return deepFreeze(body);
 }
 
-/** Two bodies that differ only in `requestKey` are the same request (same hash on the server). */
+/** Two bodies that differ only in `requestKey` (and the RD-3 `variation`, which only marks a re-run) are the same form. */
 export function sameBody(a: ProposeBody, b: ProposeBody): boolean {
-  const { requestKey: _a, ...left } = a;
-  const { requestKey: _b, ...right } = b;
+  const { requestKey: _a, variation: _va, ...left } = a;
+  const { requestKey: _b, variation: _vb, ...right } = b;
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
