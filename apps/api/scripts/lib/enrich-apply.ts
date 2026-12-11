@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { EnrichProduct } from '../../src/ai/enrich/enrich.service';
+import { ENRICH_COLOURS, ENRICH_MATERIALS, ENRICH_STYLES } from '../../src/ai/enrich/vocab';
 import { DryRunError } from './enrich-dry-run';
 
 export type Confidence = 'low' | 'medium' | 'high';
@@ -39,7 +40,14 @@ export interface ApplyRecord {
   input: EnrichProduct; error?: string; skipped?: boolean; pending?: boolean;
   result?: { data: { output: { colours: string[]; materials: string[]; styleTags: string[]; confidence: Confidence } } };
 }
-export type SkipReason = 'NO_RESULT' | 'LOW_CONFIDENCE' | 'MISSING_OR_NOT_PUBLIC' | 'STALE_INPUT' | 'NOTHING_TO_FILL';
+export type SkipReason = 'NO_RESULT' | 'LOW_CONFIDENCE' | 'MISSING_OR_NOT_PUBLIC' | 'STALE_INPUT' | 'NOTHING_TO_FILL' | 'DUPLICATE' | 'STALE_AT_WRITE';
+const VOCAB: Record<TagField, ReadonlySet<string>> = { colours: new Set(ENRICH_COLOURS), materials: new Set(ENRICH_MATERIALS), styleTags: new Set(ENRICH_STYLES) };
+/** Only values of the current vocabulary may ever reach the database. */
+export const inVocab = (field: TagField, values: string[]): string[] => [...new Set(values.filter((v) => VOCAB[field].has(v)))];
+/** Records are only trustworthy for the prompt/vocabulary they were generated with. */
+export function assertProvenance(metadata: { promptVersion?: string } | undefined, expected: string): void {
+  if (!metadata || metadata.promptVersion !== expected) throw new DryRunError(`Results were not generated with ${expected}; refusing to apply`);
+}
 export type FillDecision = { action: 'skip'; reason: SkipReason } | { action: 'fill'; fields: Partial<Tags>; before: Tags };
 
 /** Fill-only: an empty current array plus a non-empty proposal sets the field; anything else is never touched. */
@@ -50,18 +58,19 @@ export function decideFill(record: ApplyRecord, current: (Tags & HashInput) | nu
   if (!current) return { action: 'skip', reason: 'MISSING_OR_NOT_PUBLIC' };
   if (contentHash(current) !== contentHash(record.input)) return { action: 'skip', reason: 'STALE_INPUT' };
   const fields: Partial<Tags> = {};
-  for (const f of TAG_FIELDS) if (current[f].length === 0 && output[f].length > 0) fields[f] = [...output[f]];
+  for (const f of TAG_FIELDS) { const proposed = inVocab(f, output[f]); if (current[f].length === 0 && proposed.length > 0) fields[f] = proposed; }
   const before = { colours: [...current.colours], materials: [...current.materials], styleTags: [...current.styleTags] };
   return Object.keys(fields).length ? { action: 'fill', fields, before } : { action: 'skip', reason: 'NOTHING_TO_FILL' };
 }
 
-export interface AppliedLine { id: string; before: Tags; after: Tags }
+/** `wrote` lists the fields this apply really filled; revert never touches any other field. */
+export interface AppliedLine { id: string; before: Tags; after: Tags; wrote: TagField[] }
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
-/** Restore `before` only for fields that this apply changed AND whose current value still equals `after`. */
+/** Restore `before` only for fields this apply wrote AND whose current value still equals `after`. */
 export function decideRevert(line: AppliedLine, current: Tags | null): { restore: Partial<Tags>; conflicts: TagField[] } {
   const restore: Partial<Tags> = {}; const conflicts: TagField[] = [];
   if (!current) return { restore, conflicts };
-  for (const f of TAG_FIELDS) {
+  for (const f of line.wrote) {
     if (same(line.before[f], line.after[f])) continue;
     if (same(current[f], line.after[f])) restore[f] = [...line.before[f]]; else conflicts.push(f);
   }
@@ -72,5 +81,6 @@ export function parseAppliedLine(text: string): AppliedLine {
   const v = JSON.parse(text) as Partial<AppliedLine>;
   const ok = (t: unknown): t is Tags => !!t && typeof t === 'object' && TAG_FIELDS.every((f) => Array.isArray((t as Tags)[f]) && (t as Tags)[f].every((s) => typeof s === 'string'));
   if (typeof v.id !== 'string' || !ok(v.before) || !ok(v.after)) throw new DryRunError('Malformed applied file');
-  return { id: v.id, before: v.before, after: v.after };
+  if (!Array.isArray(v.wrote) || !v.wrote.every((f) => (TAG_FIELDS as readonly string[]).includes(f))) throw new DryRunError('Malformed applied file');
+  return { id: v.id, before: v.before, after: v.after, wrote: v.wrote };
 }

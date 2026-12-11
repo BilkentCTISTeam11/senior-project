@@ -12,6 +12,8 @@ export interface EnrichRunDependencies {
   generate(product: EnrichProduct, operationId: string, image?: AiImageBlock): ReturnType<EnrichService['enrichOne']>;
   operationId(index: number): string;
   checkpoint(records: DryRunRecord[]): void;
+  /** Optional overall ceiling: spend of earlier invocations (carriedMicro) plus this one must stay within totalMicro. */
+  totalCap?: { carriedMicro: bigint; totalMicro: bigint };
 }
 const emptyLedger = (): AiOperationUsage => ({ rows: [], calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costMicroUsd: 0n, durationMs: 0 });
 /** Sequential loop shared with unit tests. Image preparation is free and precedes admission; every generate is admitted from fresh ledger costs. */
@@ -42,6 +44,7 @@ export async function runEnrichProducts(products: EnrichProduct[], metadata: Dry
     const spent = prior.reduce((sum, row) => sum + row.costMicroUsd!, 0n);
     try { assertRunCap(spent, worstCase, metadata.capMicroUsd); }
     catch { metadata.stopped = 'Per-run cap reached before next call'; break; }
+    if (deps.totalCap && deps.totalCap.carriedMicro + spent + worstCase > deps.totalCap.totalMicro) { metadata.stopped = 'Total cap reached before next call'; break; }
     operationIds.push(operationId);
     record.pending = true;
     records.push(record); deps.checkpoint(records);

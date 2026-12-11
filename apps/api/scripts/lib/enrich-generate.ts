@@ -2,9 +2,9 @@ import type { EnrichProduct } from '../../src/ai/enrich/enrich.service';
 import { DryRunError } from './enrich-dry-run';
 import type { DryRunRecord } from './enrich-render';
 
-export interface GenerateOptions { runId: string; capMicroUsd: bigint; withImage: boolean; limit: number | null; resume: boolean }
-const FLAGS = new Set(['--run-id', '--cap-usd', '--limit']);
-const SWITCHES = new Set(['--with-image', '--no-image', '--resume']);
+export interface GenerateOptions { runId: string; capMicroUsd: bigint; totalCapMicroUsd: bigint; planOnly: boolean; withImage: boolean; limit: number | null; resume: boolean }
+const FLAGS = new Set(['--run-id', '--cap-usd', '--total-cap-usd', '--limit']);
+const SWITCHES = new Set(['--with-image', '--no-image', '--resume', '--plan-only']);
 
 export function assertRunIdValue(runId: string): void {
   if (!/^[a-z0-9._-]+$/.test(runId) || ['.', '..'].includes(runId)) throw new DryRunError('Invalid --run-id');
@@ -24,13 +24,16 @@ export function generateOptions(args: string[]): GenerateOptions {
   const dollars = values.get('--cap-usd');
   if (dollars === undefined) throw new DryRunError('--cap-usd is required');
   if (!/^\d+(\.\d{1,6})?$/.test(dollars) || Number(dollars) <= 0 || Number(dollars) > 10) throw new DryRunError('--cap-usd must be >0 and <=10');
+  const totalText = values.get('--total-cap-usd');
+  if (totalText === undefined) throw new DryRunError('--total-cap-usd is required');
+  if (!/^\d+(\.\d{1,6})?$/.test(totalText) || Number(totalText) <= 0 || Number(totalText) > 50) throw new DryRunError('--total-cap-usd must be >0 and <=50');
   const limitText = values.get('--limit');
   let limit: number | null = null;
   if (limitText !== undefined) {
     limit = Number(limitText);
     if (!/^\d+$/.test(limitText) || !Number.isSafeInteger(limit) || limit < 1) throw new DryRunError('--limit must be a positive integer');
   }
-  return { runId, capMicroUsd: BigInt(Math.round(Number(dollars) * 1_000_000)), withImage: !switches.has('--no-image'), limit, resume: switches.has('--resume') };
+  return { runId, capMicroUsd: BigInt(Math.round(Number(dollars) * 1_000_000)), totalCapMicroUsd: BigInt(Math.round(Number(totalText) * 1_000_000)), planOnly: switches.has('--plan-only'), withImage: !switches.has('--no-image'), limit, resume: switches.has('--resume') };
 }
 
 /** Fill-only later makes products with all three tag fields filled pointless to enrich. */
@@ -59,3 +62,18 @@ export function planResume<P extends { id: string }>(products: P[], previous: Dr
   const carried = previous.filter((r) => !rerun.has(r.input.id));
   return { toRun, reused: carried.filter((r) => reusedIds.has(r.input.id)), carried };
 }
+
+/** Resume only continues a run made with the same prompt, model and image mode (a file without promptVersion never matches). */
+export function assertResumeProvenance(previous: { promptVersion?: string; model?: string; withImage?: boolean } | undefined, current: { promptVersion: string; model: string; withImage: boolean }): void {
+  if (!previous || previous.promptVersion !== current.promptVersion || previous.model !== current.model || previous.withImage !== current.withImage) throw new DryRunError('--resume refused: previous prompt version, model or image mode differs');
+}
+/** Accounted USD of every earlier record (including ones about to be rerun and pending ones with a ledger). */
+export const recordsSpendMicro = (records: DryRunRecord[]): bigint => records.reduce((s, r) => { try { return s + BigInt(r.ledger?.costMicroUsd ?? 0); } catch { return s; } }, 0n);
+/** results.jsonl is append-only; the last line for a product wins and keeps the product's first position. */
+export function mergeJsonl(lines: string[]): DryRunRecord[] {
+  const byId = new Map<string, DryRunRecord>();
+  for (const line of lines) { if (!line.trim()) continue; const r = JSON.parse(line) as DryRunRecord; byId.set(r.input.id, r); }
+  return [...byId.values()];
+}
+/** Decides when an in-memory record is worth a new journal line: when it turns pending, and when it is final. */
+export const journalKey = (r: DryRunRecord): string => r.pending ? 'pending' : 'final';
