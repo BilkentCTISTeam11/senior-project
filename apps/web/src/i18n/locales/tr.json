@@ -3692,6 +3692,27 @@
     "no3dModel": "Bu ürünün 3D modeli olmadığı için odaya eklenemez.",
     "placements": "{{count}} ürün yerleştirildi",
     "placementsOf": "{{count}} / {{limit}} ürün",
+    "place": {
+      "title": "Nereye ve nasıl yerleştirmek istersiniz?",
+      "mode": {
+        "FLOOR": "Zemine koy",
+        "WALL": "Duvara monte et",
+        "CEILING": "Tavana as",
+        "SURFACE": "Üstüne koy"
+      },
+      "hint": {
+        "FLOOR": "Odanın zemininde durur.",
+        "WALL": "Sonraki adımda duvarı seçersiniz.",
+        "CEILING": "Tavana yerleşir.",
+        "SURFACE": "Sonraki adımda altındaki mobilyayı seçersiniz."
+      },
+      "addHost": "Önce bir mobilya ekle",
+      "wallPrompt": "Vurgulanan bir duvara tıklayın. Ok tuşlarıyla gezin, Enter ile yerleştirin, Escape ile iptal edin.",
+      "wallTouchPrompt": "Vurgulanan bir duvara dokunun. Vazgeçmek için Vazgeç’e basın.",
+      "wallIneligible": "Bu duvarda bu ürün için yeterli yer yok.",
+      "previousWall": "Önceki duvar",
+      "nextWall": "Sonraki duvar"
+    },
     "placementLimit": "Plan sınırına ulaştın.",
     "floor": "Zemin",
     "wall": "Duvar",

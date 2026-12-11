@@ -3693,6 +3693,27 @@
     "no3dModel": "This product has no 3D model, so it can't be added to a room.",
     "placements": "{{count}} items placed",
     "placementsOf": "{{count}} / {{limit}} items",
+    "place": {
+      "title": "Where and how would you like to place it?",
+      "mode": {
+        "FLOOR": "On the floor",
+        "WALL": "Mount on wall",
+        "CEILING": "On the ceiling",
+        "SURFACE": "On top of furniture"
+      },
+      "hint": {
+        "FLOOR": "Stands on the floor of the room.",
+        "WALL": "You pick the wall next.",
+        "CEILING": "Goes on the ceiling.",
+        "SURFACE": "You pick the furniture under it next."
+      },
+      "addHost": "Add a piece of furniture first",
+      "wallPrompt": "Click a highlighted wall. Use arrow keys to browse, Enter to place, Escape to cancel.",
+      "wallTouchPrompt": "Tap a highlighted wall. Tap Cancel to stop.",
+      "wallIneligible": "This wall has no room for this item.",
+      "previousWall": "Previous wall",
+      "nextWall": "Next wall"
+    },
     "placementLimit": "You've reached your plan limit.",
     "floor": "Floor",
     "wall": "Wall",
