@@ -5,6 +5,7 @@ import { isApiError } from '../api/client';
 import { useAuthStore, usePrincipal } from '../auth/auth.store';
 import { buyerRequest, type Checkout, formatTry, type Payment, type PaymentState, type Readiness, sandboxPaymentUrl, useBuyerQuery } from '../commerce/buyer-commerce';
 import { DeliveryConfirmation } from '../commerce/DeliveryConfirmation';
+import { BuyerOrderClaim } from '../commerce/OrderClaim';
 import { mayHaveShipment, ShipmentEvidence } from '../commerce/ShipmentEvidence';
 import { Button } from '../components/ui/Button';
 
@@ -150,6 +151,8 @@ function CheckoutPage({ buyerId, checkoutId }: { buyerId: string; checkoutId: st
           {order.canConfirmDelivery && <DeliveryConfirmation key={order.stateRevision}
             buyerId={buyerId} orderId={order.id} revision={order.stateRevision} refreshing={checkout.isFetching}
             refreshOrder={() => checkout.refetch()} />}
+          <BuyerOrderClaim key={`claim:${order.stateRevision}`} order={order} buyerId={buyerId}
+            refreshing={checkout.isFetching} refresh={() => checkout.refetch()} />
         </li>)}
       </ul>
       <p className="font-semibold">{t('commerce.buyer.total', { amount: formatTry(checkout.data.orders.reduce((sum, order) => sum + BigInt(order.subtotalMinor), 0n), i18n.language) })}</p>

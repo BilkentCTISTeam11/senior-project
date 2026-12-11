@@ -21,10 +21,11 @@ import { DeliveryAutoConfirmationWorker } from './delivery-auto-confirmation';
 import { NonShipmentRefundPreparation } from './payments/non-shipment-refund';
 import { PayoutPreparationService } from './payments/payout-preparation.service';
 import { SandboxPayoutWorker } from './payments/payout-worker';
+import { OrderClaimsService } from './order-claims.service';
 
 @Module({
   controllers: [CommerceController, CommissionController, VendorCommerceOrdersController, CheckoutPaymentController, HostedCheckoutReturnController, IyzicoWebhookController, SubmerchantController, BuyerShipmentController, VendorShipmentController],
-  providers: [CommerceService, BuyerDeliveryService, DeliveryAutoConfirmationWorker, CommercePaymentReservations, SandboxOrdersService, SandboxPaymentEvidenceService, CommercePaymentHoldService, SandboxPaymentReconciler, PaymentRefundPreparationService, NonShipmentRefundPreparation, SandboxPaymentRefundWorker, PayoutPreparationService, SandboxPayoutWorker, CommerceShipmentService, {
+  providers: [CommerceService, OrderClaimsService, BuyerDeliveryService, DeliveryAutoConfirmationWorker, CommercePaymentReservations, SandboxOrdersService, SandboxPaymentEvidenceService, CommercePaymentHoldService, SandboxPaymentReconciler, PaymentRefundPreparationService, NonShipmentRefundPreparation, SandboxPaymentRefundWorker, PayoutPreparationService, SandboxPayoutWorker, CommerceShipmentService, {
     provide: MARKETPLACE_PAYMENT, inject: [AppConfigService], useFactory: marketplaceRuntime,
   }],
 })

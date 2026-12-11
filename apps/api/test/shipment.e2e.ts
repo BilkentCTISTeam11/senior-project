@@ -50,6 +50,7 @@ afterAll(async () => {
   if (!t) return;
   try {
     const order = { checkoutId: { in: checkouts } };
+    await t.prisma.commerceOrderClaim.deleteMany({ where: { order } });
     await t.prisma.commerceShipmentPhoto.deleteMany({ where: { shipment: { order } } });
     await t.prisma.commerceShipment.deleteMany({ where: { order } });
     await t.prisma.commerceOrderEvent.deleteMany({ where: { order } });
@@ -273,4 +274,54 @@ it('serializes an automatic confirmation with the buyer action', async () => {
     const events = await t.prisma.commerceOrderEvent.findMany({ where: { orderId: id, state: 'CONFIRMED' } });
     expect(events).toMatchObject([{ orderId: id, source: response.status === 200 ? 'BUYER' : 'SYSTEM', sequence: 4 }]);
   } finally { setting.mockRestore(); }
+});
+
+const claimRoute = (id: string) => `/api/v1/commerce/orders/${id}/claims`;
+const vendorClaim = (id: string) => `/api/v1/vendor/commerce/orders/${id}/claims/open`;
+function claim(id: string, revision: number, kind: string, key = randomUUID(), token = buyer) {
+  return t.http().post(claimRoute(id)).set(bearer(token)).set('Idempotency-Key', key).send({ revision, kind });
+}
+
+it('opens one private dispute, keeps mixed orders independent, and returns the original receipt on replay', async () => {
+  const [id, sibling] = await orders(true) as [string, string];
+  await submit(id).attach('photos', image, 'fixture.jpg').expect(201);
+  const key = randomUUID();
+  await claim(id, 2, 'DAMAGE', key, otherBuyer).expect(404);
+  await claim(id, 2, 'DAMAGE', key, owner).expect(403);
+  await claim(id, 1, 'DAMAGE', key).expect(409);
+  const send = () => claim(id, 2, 'DAMAGE', key);
+  const [response, repeat] = await Promise.all([send().expect('Cache-Control', 'private, no-store').expect(201), send().expect(201)]);
+  expect(response.body).toEqual({ id: expect.any(String), orderId: id, kind: 'DAMAGE', openedAt: expect.any(String), openedRevision: 3, disputeRevision: 3 });
+  expect(repeat.body).toEqual(response.body);
+  await claim(id, 2, 'WITHDRAWAL', key).expect(409).expect((result) => expect(result.body.code).toBe('COMMERCE_CLAIM_REPLAY_CONFLICT'));
+  await claim(id, 3, 'WITHDRAWAL').expect(409).expect((result) => expect(result.body.code).toBe('COMMERCE_CLAIM_ALREADY_OPEN'));
+  await t.http().get(`${claimRoute(id)}/open`).set(bearer(buyer)).expect(200, response.body);
+  await t.http().get(`${claimRoute(id)}/open`).set(bearer(otherBuyer)).expect(404);
+  await t.http().get(vendorClaim(id)).set(bearer(secondOwner)).expect(404);
+  await t.http().get(vendorClaim(id)).set(bearer(member)).expect(403);
+  await t.http().get(vendorClaim(id)).set(bearer(owner)).expect('Cache-Control', 'private, no-store').expect(200, response.body);
+  await t.http().get(`${claimRoute(sibling)}/open`).set(bearer(buyer)).expect(404);
+  expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: sibling } })).toMatchObject({ state: 'PAID_HELD', stateRevision: 1 });
+  expect(await t.prisma.commerceOrderEvent.count({ where: { orderId: id, reason: 'buyer-claim-opened' } })).toBe(1);
+  await t.prisma.$transaction((tx) => transitionOrder(tx, id, 3, { state: 'REFUNDED', source: 'PROVIDER', reason: 'fixture-refund' }));
+  await send().expect(201, response.body);
+  await t.http().get(`${claimRoute(id)}/open`).set(bearer(buyer)).expect(200, response.body);
+});
+
+it('validates intake eligibility and records one post-refund damage case without changing the money state', async () => {
+  const [unpaid] = await orders(false) as [string, string];
+  await claim(unpaid, 0, 'WITHDRAWAL').expect(409);
+  await claim(unpaid, 0, 'UNKNOWN').expect(400);
+  const [id, unshipped] = await orders(true) as [string, string];
+  await claim(unshipped, 1, 'DAMAGE').expect(409);
+  await submit(id).attach('photos', image, 'fixture.jpg').expect(201);
+  await t.prisma.$transaction((tx) => transitionOrder(tx, id, 2, { state: 'REFUNDED', source: 'PROVIDER', reason: 'fixture-refund' }));
+  const read = () => t.http().get(`/api/v1/commerce/orders/${id}`).set(bearer(buyer)).expect(200);
+  expect((await read()).body).toMatchObject({ hasOpenClaim: false, eligibleClaimKinds: ['DAMAGE'] });
+  await claim(id, 3, 'WITHDRAWAL').expect(409);
+  const responses = await Promise.all([claim(id, 3, 'DAMAGE'), claim(id, 3, 'DAMAGE')]);
+  expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
+  expect(responses.find(({ status }) => status === 201)?.body).toMatchObject({ kind: 'DAMAGE', openedRevision: 3, disputeRevision: null });
+  expect((await read()).body).toMatchObject({ hasOpenClaim: true, eligibleClaimKinds: [], state: 'REFUNDED', stateRevision: 3 });
+  expect(await t.prisma.commerceOrderEvent.count({ where: { orderId: id, state: 'DISPUTED' } })).toBe(0);
 });

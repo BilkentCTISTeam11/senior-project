@@ -4909,6 +4909,14 @@
         ],
         "type": "object"
       },
+      "CommerceClaimKind": {
+        "enum": [
+          "DAMAGE",
+          "WITHDRAWAL",
+          "NOT_RECEIVED"
+        ],
+        "type": "string"
+      },
       "CommerceOrderState": {
         "enum": [
           "CREATED",
@@ -15098,6 +15106,27 @@
         ],
         "type": "object"
       },
+      "OpenOrderClaimDto": {
+        "properties": {
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommerceClaimKind"
+              }
+            ]
+          },
+          "revision": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "revision",
+          "kind"
+        ],
+        "type": "object"
+      },
       "OpenThreadDto": {
         "properties": {
           "body": {
@@ -15424,6 +15453,47 @@
         ],
         "type": "object"
       },
+      "OrderClaimResponse": {
+        "properties": {
+          "disputeRevision": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommerceClaimKind"
+              }
+            ]
+          },
+          "openedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "openedRevision": {
+            "type": "number"
+          },
+          "orderId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "orderId",
+          "kind",
+          "openedRevision",
+          "disputeRevision",
+          "openedAt"
+        ],
+        "type": "object"
+      },
       "OrderLineResponse": {
         "properties": {
           "categoryId": {
@@ -15500,6 +15570,15 @@
             ],
             "type": "string"
           },
+          "eligibleClaimKinds": {
+            "items": {
+              "$ref": "#/components/schemas/CommerceClaimKind"
+            },
+            "type": "array"
+          },
+          "hasOpenClaim": {
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -15540,6 +15619,8 @@
           "createdAt",
           "stateRevision",
           "canConfirmDelivery",
+          "hasOpenClaim",
+          "eligibleClaimKinds",
           "lines"
         ],
         "type": "object"
@@ -23833,6 +23914,9 @@
           "grossMinor": {
             "type": "string"
           },
+          "hasOpenClaim": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -23868,6 +23952,7 @@
           "commissionMinor",
           "vendorNetMinor",
           "stateRevision",
+          "hasOpenClaim",
           "lines"
         ],
         "type": "object"
@@ -34177,6 +34262,94 @@
         ]
       }
     },
+    "/api/v1/commerce/orders/{id}/claims": {
+      "post": {
+        "operationId": "CommerceController_createClaim_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenOrderClaimDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderClaimResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/orders/{id}/claims/open": {
+      "get": {
+        "operationId": "CommerceController_openClaim_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderClaimResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
     "/api/v1/commerce/orders/{id}/confirm-delivery": {
       "post": {
         "operationId": "CommerceController_confirmDelivery_v1",
@@ -40724,6 +40897,41 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/VendorOrderDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/vendor/commerce/orders/{id}/claims/open": {
+      "get": {
+        "operationId": "VendorCommerceOrdersController_openClaim_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderClaimResponse"
                 }
               }
             },

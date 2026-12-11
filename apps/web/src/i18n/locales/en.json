@@ -1,5 +1,17 @@
 {
   "commerce": {
+    "claim": {
+      "open": "Report a problem",
+      "reason": "Reason for the claim",
+      "chooseReason": "Choose a reason",
+      "explanation": "Open a case for review on this order.",
+      "submit": "Open claim",
+      "openCase": "Open claim · {{reason}}",
+      "changed": "The order changed. Check the current order details.",
+      "submitError": "We couldn’t verify the claim. Check the order before trying again.",
+      "readError": "The open claim could not be loaded.",
+      "reasons": {"DAMAGE":"Damaged or defective item","WITHDRAWAL":"Return or withdrawal request","NOT_RECEIVED":"Item not received"}
+    },
     "delivery": {
       "open": "I received the package",
       "prompt": "Confirm delivery for this order once you have received the package.",

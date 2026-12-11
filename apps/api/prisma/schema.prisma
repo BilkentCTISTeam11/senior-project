@@ -3485,6 +3485,7 @@ model CommerceOrder {
   shipment         CommerceShipment?
   refundPlans      CommerceRefundPlan[]
   payoutPlan       CommercePayoutPlan?
+  claims           CommerceOrderClaim[]
 
   @@unique([checkoutId, vendorId])
   @@index([buyerId, createdAt, id])
@@ -3549,9 +3550,33 @@ model CommerceOrderEvent {
   createdAt DateTime                 @default(now()) @map("created_at")
   order     CommerceOrder            @relation(fields: [orderId], references: [id], onDelete: Restrict)
   payoutPlan CommercePayoutPlan?
+  claim      CommerceOrderClaim?
 
   @@id([orderId, sequence])
   @@map("commerce_order_events")
+}
+
+enum CommerceClaimKind {
+  DAMAGE
+  WITHDRAWAL
+  NOT_RECEIVED
+}
+
+model CommerceOrderClaim {
+  id               String @id @default(uuid(7))
+  orderId          String @map("order_id")
+  kind             CommerceClaimKind
+  requestKey       String @map("request_key")
+  requestRevision  Int @map("request_revision")
+  disputeRevision  Int? @map("dispute_revision")
+  openedAt         DateTime @default(now()) @map("opened_at")
+  closedAt         DateTime? @map("closed_at")
+  order   CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  dispute CommerceOrderEvent? @relation(fields: [orderId, disputeRevision], references: [orderId, sequence], onDelete: Restrict)
+
+  @@unique([orderId, requestKey])
+  @@unique([orderId, disputeRevision])
+  @@map("commerce_order_claims")
 }
 
 /// An override for one vendor, category, or vendor/category pair. A reset retains its revision.

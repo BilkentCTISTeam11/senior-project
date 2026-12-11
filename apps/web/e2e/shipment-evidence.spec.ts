@@ -151,3 +151,44 @@ test('buyer explicitly confirms only the received order even when payment status
   await expect(page.getByText('Ödeme bekletiliyor', { exact: true })).toBeVisible();
   expect(confirmations).toEqual([{ path: confirmPath, auth: bearer, body: { revision: 2 } }]);
 });
+
+test('buyer opens a claim for the affected order and recovers the open case after a lost reply', async ({ page }) => {
+  const bearer = await signIn(page, 'END_USER');
+  const checkoutPath = `/api/v1/commerce/checkouts/${checkoutId}`;
+  const claimPath = `/api/v1/commerce/orders/${orderId}/claims`;
+  const submissions: { auth?: string; key?: string; body: unknown }[] = [];
+  let opened = false;
+  await page.route(apiRoute, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === checkoutPath) return route.fulfill({ json: { id: checkoutId, orders: [
+      { id: orderId, state: opened ? 'DISPUTED' : 'CONFIRMED', stateRevision: opened ? 5 : 4, hasOpenClaim: opened,
+        eligibleClaimKinds: opened ? [] : ['DAMAGE', 'WITHDRAWAL'], subtotalMinor: '1999',
+        lines: [{ id: 'chair', productName: 'Fixture chair', quantity: 1, subtotalMinor: '1999' }] },
+      { id: siblingId, state: 'REFUNDED', hasOpenClaim: false, eligibleClaimKinds: [], subtotalMinor: '2500',
+        lines: [{ id: 'table', productName: 'Fixture table', quantity: 1, subtotalMinor: '2500' }] },
+    ] } });
+    if (path === `${checkoutPath}/payment/state`) return route.fulfill({ json: { state: 'HELD', canStart: false, canResume: false } });
+    if (path === claimPath && request.method() === 'POST') {
+      submissions.push({ auth: request.headers().authorization, key: request.headers()['idempotency-key'], body: request.postDataJSON() });
+      opened = true;
+      return route.abort();
+    }
+    if (path === `${claimPath}/open`) {
+      expect(request.headers().authorization).toBe(bearer);
+      return route.fulfill({ json: { id: photoId, orderId, kind: 'DAMAGE', openedRevision: 5, disputeRevision: 5, openedAt: date } });
+    }
+    if (path.endsWith('/shipment')) return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    return route.fulfill({ json: {} });
+  });
+
+  await page.goto(`/checkout/${checkoutId}`);
+  await expect(page.getByRole('button', { name: 'Sorun bildir' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Sorun bildir' }).click();
+  await expect(page.getByRole('button', { name: 'Talebi aç' })).toBeDisabled();
+  await page.getByLabel('Talep nedeni').selectOption('DAMAGE');
+  await page.getByRole('button', { name: 'Talebi aç' }).click();
+  await expect(page.getByText('Açık talep · Hasarlı veya ayıplı ürün')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sorun bildir' })).toHaveCount(0);
+  expect(submissions).toEqual([{ auth: bearer, key: expect.stringMatching(/^[a-f0-9-]{36}$/), body: { revision: 4, kind: 'DAMAGE' } }]);
+});

@@ -3536,6 +3536,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/commerce/orders/{id}/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CommerceController_createClaim_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{id}/claims/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_openClaim_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/commerce/orders/{id}/confirm-delivery": {
         parameters: {
             query?: never;
@@ -5500,6 +5532,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["VendorCommerceOrdersController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{id}/claims/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorCommerceOrdersController_openClaim_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7997,6 +8045,8 @@ export interface components {
             id: string;
             subtotalMinor: string;
         };
+        /** @enum {string} */
+        CommerceClaimKind: "DAMAGE" | "WITHDRAWAL" | "NOT_RECEIVED";
         /** @enum {string} */
         CommerceOrderState: "CREATED" | "PAID_HELD" | "SHIPPED" | "DELIVERED" | "CONFIRMED" | "DISPUTED" | "REFUND_PENDING" | "REFUNDED" | "CANCELLED";
         CommissionHistoryEntry: {
@@ -10926,6 +10976,10 @@ export interface components {
             client: "web" | "mobile";
             seen: boolean;
         };
+        OpenOrderClaimDto: {
+            kind: components["schemas"]["CommerceClaimKind"];
+            revision: number;
+        };
         OpenThreadDto: {
             body: string;
             /** @description Attach a saved design snapshot (FR-MSG-04) */
@@ -11031,6 +11085,17 @@ export interface components {
              */
             stackHint?: "LEFT" | "RIGHT" | null;
         };
+        OrderClaimResponse: {
+            disputeRevision: number | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["CommerceClaimKind"];
+            /** Format: date-time */
+            openedAt: string;
+            openedRevision: number;
+            /** Format: uuid */
+            orderId: string;
+        };
         OrderLineResponse: {
             /** Format: uuid */
             categoryId: string;
@@ -11054,6 +11119,8 @@ export interface components {
             createdAt: string;
             /** @enum {string} */
             currency: "TRY";
+            eligibleClaimKinds: components["schemas"]["CommerceClaimKind"][];
+            hasOpenClaim: boolean;
             /** Format: uuid */
             id: string;
             lines: components["schemas"]["OrderLineResponse"][];
@@ -13293,6 +13360,7 @@ export interface components {
             /** @enum {string} */
             currency: "TRY";
             grossMinor: string;
+            hasOpenClaim: boolean;
             id: string;
             lines: components["schemas"]["VendorOrderLineResponse"][];
             state: components["schemas"]["CommerceOrderState"];
@@ -19391,6 +19459,54 @@ export interface operations {
             };
         };
     };
+    CommerceController_createClaim_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenOrderClaimDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderClaimResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_openClaim_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderClaimResponse"];
+                };
+            };
+        };
+    };
     CommerceController_confirmDelivery_v1: {
         parameters: {
             query?: never;
@@ -23506,6 +23622,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VendorOrderDetailResponse"];
+                };
+            };
+        };
+    };
+    VendorCommerceOrdersController_openClaim_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderClaimResponse"];
                 };
             };
         };

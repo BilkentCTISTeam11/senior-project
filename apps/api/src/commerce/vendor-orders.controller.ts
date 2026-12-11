@@ -7,6 +7,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { FinancePageQuery, financePageSize } from './commission.controller';
 import { vendorCanReadCommerce } from './panel-access';
+import { OrderClaimResponse } from './order-claims.dto';
+import { OrderClaimsService } from './order-claims.service';
 
 const summarySelect = {
   id: true, state: true, currency: true, createdAt: true, subtotalMinor: true, commissionMinor: true, vendorNetMinor: true,
@@ -47,6 +49,7 @@ class VendorOrderLineResponse {
 
 class VendorOrderDetailResponse extends VendorOrderSummaryResponse {
   @ApiProperty({ type: Number }) stateRevision!: number;
+  @ApiProperty({ type: Boolean }) hasOpenClaim!: boolean;
   @ApiProperty({ type: [VendorOrderLineResponse] }) lines!: VendorOrderLineResponse[];
 }
 
@@ -56,7 +59,7 @@ class VendorOrderDetailResponse extends VendorOrderSummaryResponse {
 @VendorScoped({ access: 'draft', ownerOnly: true })
 @Controller('vendor/commerce/orders')
 export class VendorCommerceOrdersController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly claims: OrderClaimsService) {}
 
   private async assertVendor(vendorId: string) {
     const vendor = await this.prisma.vendorProfile.findUnique({
@@ -88,6 +91,7 @@ export class VendorCommerceOrdersController {
       where: { id, vendorId },
       select: {
         ...summarySelect, stateRevision: true,
+        claims: { where: { closedAt: null }, select: { id: true }, take: 1 },
         lines: { orderBy: { id: 'asc' }, select: {
           id: true, productName: true, variantName: true, quantity: true, subtotalMinor: true,
           commissionRateBps: true, commissionMinor: true,
@@ -95,12 +99,20 @@ export class VendorCommerceOrdersController {
       },
     });
     if (!order) throw new NotFoundException('Order not found.');
-    const { lines, stateRevision, ...orderSummary } = order;
+    const { lines, stateRevision, claims, ...orderSummary } = order;
     return {
-      ...summary(orderSummary), stateRevision,
+      ...summary(orderSummary), stateRevision, hasOpenClaim: claims.length > 0,
       lines: lines.map(({ subtotalMinor, commissionMinor, ...line }) => ({
         ...line, grossMinor: subtotalMinor.toString(), commissionMinor: commissionMinor?.toString() ?? null,
       })),
     };
+  }
+
+  @Get(':id/claims/open')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: OrderClaimResponse })
+  async openClaim(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string) {
+    await this.assertVendor(vendorId);
+    return this.claims.readOpen(id, { vendorId });
   }
 }

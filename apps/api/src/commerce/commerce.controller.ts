@@ -2,15 +2,17 @@ import { Body, Controller, Delete, Get, Header, Headers, HttpCode, Param, ParseU
 import { ApiBearerAuth, ApiCreatedResponse, ApiHeader, ApiOkResponse, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Transform } from 'class-transformer';
-import { IsInt, IsUUID, Matches, Max, Min } from 'class-validator';
+import { IsEnum, IsInt, IsUUID, Matches, Max, Min } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
-import { CommerceOrderState } from '../generated/prisma/client';
+import { CommerceClaimKind, CommerceOrderState } from '../generated/prisma/client';
 import { OptionalNotNull, Raw } from '../homes/dto/optional-fields';
 import { CommerceService } from './commerce.service';
 import { SandboxOrdersService } from './payments/sandbox-orders.service';
 import { BuyerDeliveryService } from './buyer-delivery.service';
+import { OrderClaimResponse } from './order-claims.dto';
+import { OrderClaimsService } from './order-claims.service';
 
 const MaxRevision = 2147483647;
 
@@ -32,6 +34,13 @@ class CartLineDto extends ExpectedRevisionDto {
   @ApiProperty({ type: String, format: 'uuid' }) @Raw() @IsUUID() productId!: string;
   @ApiPropertyOptional({ type: String, format: 'uuid' }) @OptionalNotNull() @IsUUID() variantId?: string;
   @ApiProperty({ type: Number, minimum: 1, maximum: 99 }) @Raw() @IsInt() @Min(1) @Max(99) quantity!: number;
+}
+
+class OpenOrderClaimDto extends ExpectedRevisionDto {
+  @ApiProperty({ enum: CommerceClaimKind, enumName: 'CommerceClaimKind' })
+  @Raw()
+  @IsEnum(CommerceClaimKind)
+  kind!: CommerceClaimKind;
 }
 
 class DeleteCartLineQuery {
@@ -103,6 +112,8 @@ class OrderLineResponse extends LinePriceResponse {
 class OrderResponse extends OrderSummaryResponse {
   @ApiProperty({ type: Number }) stateRevision!: number;
   @ApiProperty({ type: Boolean }) canConfirmDelivery!: boolean;
+  @ApiProperty({ type: Boolean }) hasOpenClaim!: boolean;
+  @ApiProperty({ enum: CommerceClaimKind, enumName: 'CommerceClaimKind', isArray: true }) eligibleClaimKinds!: CommerceClaimKind[];
   @ApiProperty({ type: [OrderLineResponse] }) lines!: OrderLineResponse[];
 }
 
@@ -141,6 +152,7 @@ export class CommerceController {
     private readonly commerce: CommerceService,
     private readonly payment: SandboxOrdersService,
     private readonly delivery: BuyerDeliveryService,
+    private readonly claims: OrderClaimsService,
   ) {}
 
   @Get('cart')
@@ -199,6 +211,7 @@ export class CommerceController {
   }
 
   @Get('orders/:id')
+  @Header('Cache-Control', 'private, no-store')
   @ApiOkResponse({ type: OrderResponse })
   order(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.commerce.order(user.id, id);
@@ -211,5 +224,23 @@ export class CommerceController {
   @ApiOkResponse({ type: DeliveryConfirmationResponse })
   confirmDelivery(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: ExpectedRevisionDto) {
     return this.delivery.confirm(id, user.id, body.revision);
+  }
+
+  @Get('orders/:id/claims/open')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: OrderClaimResponse })
+  openClaim(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.claims.readOpen(id, { buyerId: user.id });
+  }
+
+  @Post('orders/:id/claims')
+  @Throttle({ default: { limit: 12, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiCreatedResponse({ type: OrderClaimResponse })
+  createClaim(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string,
+    @Headers('idempotency-key') key: string | undefined, @Body() body: OpenOrderClaimDto) {
+    if (!key || !/^[A-Za-z0-9._:-]{16,128}$/.test(key)) throw new BadRequestException({ code: 'COMMERCE_IDEMPOTENCY_KEY_INVALID' });
+    return this.claims.open(id, user.id, key, body);
   }
 }

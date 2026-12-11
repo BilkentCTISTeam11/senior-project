@@ -107,6 +107,7 @@ afterAll(async () => {
     await t.prisma.commerceStockReservation.deleteMany({ where: { attemptId: { in: ids } } });
     await t.prisma.commercePaymentAttempt.deleteMany({ where: { id: { in: ids } } });
     const order = { checkoutId: { in: checkoutIds } };
+    await t.prisma.commerceOrderClaim.deleteMany({ where: { order } });
     await t.prisma.commerceShipmentPhoto.deleteMany({ where: { shipment: { order } } });
     await t.prisma.commerceShipment.deleteMany({ where: { order } });
     await t.prisma.commerceOrderEvent.deleteMany({ where: { order } });
@@ -1111,7 +1112,7 @@ it('sends one approval, waits for reporting and revokes it after a historical di
 });
 
 it('blocks the first payout mutation when a buyer dispute wins during the Reporting request', async () => {
-  const { order, report } = await payoutFixture();
+  const { order, report, auth } = await payoutFixture();
   const config = t.app.get(AppConfigService);
   const setting = vi.spyOn(config, 'sandboxPayoutEnabled', 'get').mockReturnValue(true);
   try {
@@ -1119,7 +1120,8 @@ it('blocks the first payout mutation when a buyer dispute wins during the Report
     provider.approve.mockClear();
     provider.disapprove.mockClear();
     provider.report.mockImplementationOnce(async () => {
-      await t.prisma.$transaction((tx) => transitionOrder(tx, order.id, 4, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' }));
+      await t.http().post(`${prefix}/orders/${order.id}/claims`).set(auth).set('Idempotency-Key', randomUUID())
+        .send({ revision: 4, kind: 'DAMAGE' }).expect(201);
       return { kind: 'ok', value: report };
     });
     await t.app.get(SandboxPayoutWorker).tick();

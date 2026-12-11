@@ -1,5 +1,17 @@
 {
   "commerce": {
+    "claim": {
+      "open": "Sorun bildir",
+      "reason": "Talep nedeni",
+      "chooseReason": "Neden seçin",
+      "explanation": "Bu sipariş için inceleme talebi oluşturun.",
+      "submit": "Talebi aç",
+      "openCase": "Açık talep · {{reason}}",
+      "changed": "Sipariş durumu değişti. Güncel sipariş ayrıntılarını kontrol edin.",
+      "submitError": "Talep doğrulanamadı. Tekrar denemeden önce siparişi kontrol edin.",
+      "readError": "Açık talep yüklenemedi.",
+      "reasons": {"DAMAGE":"Hasarlı veya ayıplı ürün","WITHDRAWAL":"İade veya cayma talebi","NOT_RECEIVED":"Ürün teslim edilmedi"}
+    },
     "delivery": {
       "open": "Teslim aldım",
       "prompt": "Paketi teslim aldıysanız bu siparişin teslimatını onaylayın.",
