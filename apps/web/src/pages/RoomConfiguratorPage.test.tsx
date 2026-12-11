@@ -420,7 +420,7 @@ const gate = () => {
   });
   return { promise, release };
 };
-const windowCards = () => [...container.querySelectorAll('p.font-medium')].filter((p) => p.textContent === 'Pencere');
+const windowCards = () => [...container.querySelectorAll('p.font-medium')].filter((p) => /^\d+\. Pencere$/.test(p.textContent ?? ''));
 
 it('W1: retry re-asks before overwriting edits and sends the current text', async () => {
   routes['POST /rooms/ai/draft'] = () => aiError(429, 'AI_BUSY');
@@ -623,4 +623,149 @@ it('preserves separate outward balcony and inward normal door swings when applyi
   await flush();
   const body = JSON.parse(String(calls('POST /rooms/rect')[0]![1]!.body));
   expect(body.openings.map((o: { swing: string }) => o.swing)).toEqual(['OUTWARD_LEFT', 'INWARD_LEFT']);
+});
+
+it('numbers doors and windows on the plan and the cards, and links the two (focus and tap)', async () => {
+  routes['POST /rooms/ai/draft'] = () => json(rectDraft());
+  await mount();
+  await askAi();
+  const cards = [...container.querySelectorAll('[data-testid="opening-card"]')];
+  const groups = [...container.querySelectorAll('svg g[data-opening-id]')];
+  expect(cards.length).toBeGreaterThanOrEqual(2);
+  expect(groups).toHaveLength(cards.length);
+  expect(cards[0]!.querySelector('p.font-medium')!.textContent).toMatch(/^1\. /);
+  expect(groups.map((g) => g.querySelector('text')?.textContent)).toEqual(cards.map((_, index) => String(index + 1)));
+
+  // Editing card 2 emphasises opening 2 on the plan, and only that one.
+  await act(async () => {
+    cards[1]!.querySelector<HTMLElement>('select')!.focus();
+  });
+  expect(groups[1]!.getAttribute('data-active')).toBe('true');
+  expect(groups[0]!.hasAttribute('data-active')).toBe(false);
+  expect(cards[1]!.getAttribute('data-active')).toBe('true');
+
+  // Tapping opening 1 on the plan brings its card into view and focuses its first field.
+  const scrollIntoView = vi.fn();
+  Element.prototype.scrollIntoView = scrollIntoView;
+  const hit = container.querySelector(`[data-testid="plan-opening-${groups[0]!.getAttribute('data-opening-id')}"]`)!;
+  await act(async () => {
+    hit.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(cards[0]!.querySelector('select'));
+  expect(groups[0]!.getAttribute('data-active')).toBe('true');
+  expect(groups[1]!.hasAttribute('data-active')).toBe(false);
+});
+
+it('pins the plan beside the opening cards, and on narrow screens only once there are openings to edit', async () => {
+  await mount();
+  const panel = () => container.querySelector('[data-testid="plan-panel"]')!;
+  // Quick mode always has openings: sticky on every width.
+  expect(panel().className).toContain('lg:sticky');
+  expect(panel().className).toContain('top-[3.6rem]');
+  // Freeform before the room is closed: only the wide-screen column is pinned, the drawing grid scrolls on phones.
+  await click([...container.querySelectorAll('[role="tab"]')].find((x) => x.textContent?.includes('Serbest çizim'))!);
+  expect(panel().className).toContain('lg:sticky');
+  expect(panel().className).not.toContain('top-[3.6rem]');
+});
+
+it('freeform drawing shows each finished wall length, a live line with its length, and a close hint', async () => {
+  await mount();
+  await click([...container.querySelectorAll('[role="tab"]')].find((x) => x.textContent?.includes('Serbest çizim'))!);
+  const svg = container.querySelector<SVGSVGElement>('[data-testid="freeform-grid"]')!;
+  // 600x480 box: one client pixel is one grid unit, 50 units are one metre.
+  svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 480, right: 600, bottom: 480, x: 0, y: 0, toJSON: () => ({}) });
+  const at = async (type: string, x: number, y: number) => {
+    await act(async () => {
+      svg.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }));
+    });
+  };
+  const tapAt = async (x: number, y: number) => {
+    await at('pointermove', x, y);
+    await at('click', x, y);
+  };
+
+  expect(container.querySelector('[data-testid="freeform-live-line"]')).toBeNull();
+  await tapAt(100, 100);
+  // One corner: nothing to measure yet, but the live line already follows the pointer.
+  await at('pointermove', 300, 100);
+  expect(container.querySelector('[data-testid="freeform-live-line"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="freeform-live-length"]')!.textContent).toContain('4.00');
+
+  await tapAt(300, 100);
+  expect(container.querySelectorAll('[data-testid="freeform-edge-length"]')).toHaveLength(1);
+  expect(container.querySelector('[data-testid="freeform-edge-length"]')!.textContent).toContain('4.00');
+
+  await tapAt(300, 300);
+  await at('pointermove', 105, 105);
+  // Close to the first corner: the live line snaps to it and the close ring shows.
+  expect(container.querySelector('[data-testid="freeform-close-hint"]')).not.toBeNull();
+
+  await at('pointerout', 0, 0);
+  expect(container.querySelector('[data-testid="freeform-live-line"]')).toBeNull();
+});
+
+it('keeps the door/window type picker with the pinned plan and adds the picked type on a wall tap', async () => {
+  await mount();
+  await click([...container.querySelectorAll('[role="tab"]')].find((x) => x.textContent?.includes('Serbest çizim'))!);
+  const svg = container.querySelector<SVGSVGElement>('[data-testid="freeform-grid"]')!;
+  svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 480, right: 600, bottom: 480, x: 0, y: 0, toJSON: () => ({}) });
+  expect(container.querySelector('[data-testid="opening-tools"]')).toBeNull();
+  for (const [x, y] of [[100, 100], [300, 100], [300, 300], [100, 300], [100, 100]] as const) {
+    await act(async () => {
+      svg.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
+    });
+  }
+  const panel = container.querySelector('[data-testid="plan-panel"]')!;
+  const tools = panel.querySelector('[data-testid="opening-tools"]')!;
+  expect([...tools.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Kapı', 'Pencere']);
+  // The opening cards' section no longer carries the picker.
+  expect(container.querySelectorAll('[data-testid="opening-tools"]')).toHaveLength(1);
+
+  await click([...tools.querySelectorAll('button')].find((b) => b.textContent === 'Pencere')!);
+  // The wall hit areas are the transparent lines drawn over every wall of the closed plan.
+  const wallHit = panel.querySelector('line.cursor-pointer')!;
+  await act(async () => {
+    wallHit.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  const cards = [...container.querySelectorAll('[data-testid="opening-card"] p.font-medium')].map((p) => p.textContent);
+  expect(cards).toEqual(['1. Pencere']);
+});
+
+it('places a tapped door where it was tapped, moves to a free gap when taken, and refuses when the wall is full', async () => {
+  await mount();
+  await click([...container.querySelectorAll('[role="tab"]')].find((x) => x.textContent?.includes('Serbest çizim'))!);
+  const grid = container.querySelector<SVGSVGElement>('[data-testid="freeform-grid"]')!;
+  const box = { left: 0, top: 0, width: 600, height: 480, right: 600, bottom: 480, x: 0, y: 0, toJSON: () => ({}) };
+  grid.getBoundingClientRect = () => box;
+  // A 4 x 4 m room: (2,2) (6,2) (6,6) (2,6) at 50 px per metre.
+  for (const [x, y] of [[100, 100], [300, 100], [300, 300], [100, 300], [100, 100]] as const) {
+    await act(async () => {
+      grid.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
+    });
+  }
+  const plan = container.querySelector('[data-testid="plan-panel"] svg')!;
+  (plan as SVGSVGElement).getBoundingClientRect = () => box;
+  // The plan is fitted into 600 x 480 with 42 px padding: 99 px per metre, wall 1 (z = 2) at y = 42, x = 99 * metres - 96.
+  const tapWall1At = async (metres: number) => {
+    const hit = container.querySelector('[data-testid="plan-panel"] line.cursor-pointer')!;
+    await act(async () => {
+      hit.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 99 * (2 + metres) - 96, clientY: 42 }));
+    });
+  };
+  const offsets = () =>
+    [...container.querySelectorAll<HTMLInputElement>('[data-testid="opening-card"] input[type="number"]')]
+      .filter((input) => input.min === '0')
+      .map((input) => input.value);
+
+  await tapWall1At(1); // 0.9 m door centred 1 m along the wall
+  expect(offsets()).toEqual(['55']);
+  await tapWall1At(1); // that spot is taken: the nearest free gap instead (the wall's centre)
+  expect(offsets()).toEqual(['55', '155']);
+  await tapWall1At(1); // the next gap that fits
+  expect(offsets()).toEqual(['55', '155', '250']);
+  expect(container.querySelector('[data-testid="opening-notice"]')).toBeNull();
+  await tapWall1At(3.5); // 4 m wall, no 0.9 m gap left: nothing is added and the user is told why
+  expect(offsets()).toEqual(['55', '155', '250']);
+  expect(container.querySelector('[data-testid="opening-notice"]')!.textContent).toContain('1. duvarda boş yer yok');
 });
