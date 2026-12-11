@@ -1,5 +1,13 @@
 {
   "commerce": {
+    "delivery": {
+      "open": "Teslim aldım",
+      "prompt": "Paketi teslim aldıysanız bu siparişin teslimatını onaylayın.",
+      "confirm": "Teslimatı onayla",
+      "recorded": "Teslimat onayınız kaydedildi.",
+      "changed": "Siparişin durumu değişti. Güncel durumu kontrol edin.",
+      "unverified": "Teslimat onayı doğrulanamadı. Tekrar denemeden önce sipariş durumunu kontrol edin."
+    },
     "shipment": {
       "title": "Gönderi",
       "tracking": "Takip numarası",
@@ -19,6 +27,7 @@
       "photoAlt": "Gönderi fotoğrafı {{index}}"
     },
     "buyer": {
+      "paymentStatusUnavailable": "Ödeme durumu şu anda yüklenemiyor.",
       "cart": "Sepetim", "viewCart": "Sepeti gör", "checkouts": "Siparişlerim", "checkout": "Sipariş ve ödeme",
       "emptyCart": "Sepetiniz boş.", "unavailable": "Satın alma bilgileri şu anda yüklenemiyor.",
       "cartChanged": "Sepet veya fiyatlar değişti. Devam etmeden önce güncel tutarı kontrol edin.",

@@ -106,3 +106,48 @@ test('buyer opens private photos only for the shipped order and releases the pre
   await expect.poll(() => page.evaluate((src) => fetch(src!).then(() => false, () => true), url)).toBe(true);
   expect(new Set(reads)).toEqual(new Set([shipmentPath, `${shipmentPath}/photos/${photoId}`]));
 });
+
+test('buyer explicitly confirms only the received order even when payment status is unavailable', async ({ page }) => {
+  const bearer = await signIn(page, 'END_USER');
+  const checkoutPath = `/api/v1/commerce/checkouts/${checkoutId}`;
+  const confirmPath = `/api/v1/commerce/orders/${orderId}/confirm-delivery`;
+  const confirmations: { path: string; auth: string | undefined; body: unknown }[] = [];
+  let confirmed = false;
+  await page.route(apiRoute, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === checkoutPath) return route.fulfill({ json: { id: checkoutId, orders: [
+      { id: orderId, state: confirmed ? 'CONFIRMED' : 'SHIPPED', stateRevision: confirmed ? 4 : 2, canConfirmDelivery: !confirmed, subtotalMinor: '1999',
+        lines: [{ id: 'chair', productName: 'Fixture chair', quantity: 1, subtotalMinor: '1999' }] },
+      { id: siblingId, state: 'PAID_HELD', stateRevision: 1, canConfirmDelivery: false, subtotalMinor: '2500',
+        lines: [{ id: 'table', productName: 'Fixture table', quantity: 1, subtotalMinor: '2500' }] },
+    ] } });
+    if (path === `${checkoutPath}/payment/state`) return route.fulfill({ status: 503, json: { code: 'UNAVAILABLE' } });
+    if (path.endsWith('/confirm-delivery') && request.method() === 'POST') {
+      confirmations.push({ path, auth: request.headers().authorization, body: request.postDataJSON() });
+      confirmed = true;
+      return route.abort();
+    }
+    if (path === `/api/v1/commerce/orders/${orderId}/shipment`) return route.fulfill({ json: receipt });
+    return route.fulfill({ json: {} });
+  });
+
+  await page.goto(`/checkout/${checkoutId}`);
+  await expect(page.getByText('Ödeme durumu şu anda yüklenemiyor.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Teslim aldım' })).toHaveCount(1);
+  const shipped = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Gönderi' }) });
+  await expect(shipped).toContainText('Fixture chair');
+  await shipped.getByRole('button', { name: 'Teslim aldım' }).click();
+  expect(confirmations).toHaveLength(0);
+  await expect(shipped.getByText('Paketi teslim aldıysanız')).toBeVisible();
+  await shipped.getByRole('button', { name: 'Vazgeç' }).click();
+  await expect(shipped.getByRole('button', { name: 'Teslimatı onayla' })).toHaveCount(0);
+  expect(confirmations).toHaveLength(0);
+
+  await shipped.getByRole('button', { name: 'Teslim aldım' }).click();
+  await shipped.getByRole('button', { name: 'Teslimatı onayla' }).click();
+  await expect(shipped.getByText('Teslimat onaylandı', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Teslim aldım' })).toHaveCount(0);
+  await expect(page.getByText('Ödeme bekletiliyor', { exact: true })).toBeVisible();
+  expect(confirmations).toEqual([{ path: confirmPath, auth: bearer, body: { revision: 2 } }]);
+});

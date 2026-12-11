@@ -15,7 +15,7 @@ const nextStates: Record<CommerceOrderState, readonly CommerceOrderState[]> = {
 type OrderEvent =
   | { state: 'PAID_HELD' | 'REFUNDED'; source: 'PROVIDER' }
   | { state: 'SHIPPED'; source: 'VENDOR' }
-  | { state: 'DELIVERED'; source: 'VENDOR' | 'PROVIDER' }
+  | { state: 'DELIVERED'; source: 'VENDOR' | 'PROVIDER' | 'BUYER' }
   | { state: 'CONFIRMED'; source: 'BUYER' | 'SYSTEM' | 'ADMIN' }
   | { state: 'DISPUTED'; source: 'BUYER' | 'ADMIN' }
   | { state: 'CANCELLED'; source: 'BUYER' | 'SYSTEM' }

@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, Get, Header, Headers, Param, ParseUUIDPipe, Post, Put, Query, BadRequestException } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, BadRequestException } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiHeader, ApiOkResponse, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Transform } from 'class-transformer';
 import { IsInt, IsUUID, Matches, Max, Min } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
@@ -9,6 +10,7 @@ import { CommerceOrderState } from '../generated/prisma/client';
 import { OptionalNotNull, Raw } from '../homes/dto/optional-fields';
 import { CommerceService } from './commerce.service';
 import { SandboxOrdersService } from './payments/sandbox-orders.service';
+import { BuyerDeliveryService } from './buyer-delivery.service';
 
 const MaxRevision = 2147483647;
 
@@ -17,7 +19,7 @@ const QueryInteger = () => Transform(({ obj, key }: { obj: Record<string, unknow
   return typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
 });
 
-class CartRevisionDto {
+class ExpectedRevisionDto {
   @ApiProperty({ type: Number, minimum: 0, maximum: MaxRevision })
   @Raw()
   @IsInt()
@@ -26,7 +28,7 @@ class CartRevisionDto {
   revision!: number;
 }
 
-class CartLineDto extends CartRevisionDto {
+class CartLineDto extends ExpectedRevisionDto {
   @ApiProperty({ type: String, format: 'uuid' }) @Raw() @IsUUID() productId!: string;
   @ApiPropertyOptional({ type: String, format: 'uuid' }) @OptionalNotNull() @IsUUID() variantId?: string;
   @ApiProperty({ type: Number, minimum: 1, maximum: 99 }) @Raw() @IsInt() @Min(1) @Max(99) quantity!: number;
@@ -41,7 +43,7 @@ class DeleteCartLineQuery {
   revision!: number;
 }
 
-class CheckoutDto extends CartRevisionDto {
+class CheckoutDto extends ExpectedRevisionDto {
   @ApiProperty({ type: String, pattern: '^[a-f0-9]{64}$' }) @Raw() @Matches(/^[a-f0-9]{64}$/) quoteToken!: string;
 }
 
@@ -99,7 +101,15 @@ class OrderLineResponse extends LinePriceResponse {
 }
 
 class OrderResponse extends OrderSummaryResponse {
+  @ApiProperty({ type: Number }) stateRevision!: number;
+  @ApiProperty({ type: Boolean }) canConfirmDelivery!: boolean;
   @ApiProperty({ type: [OrderLineResponse] }) lines!: OrderLineResponse[];
+}
+
+class DeliveryConfirmationResponse {
+  @ApiProperty({ type: String, format: 'uuid' }) orderId!: string;
+  @ApiProperty({ type: Number }) confirmedRevision!: number;
+  @ApiProperty({ type: String, format: 'date-time' }) confirmedAt!: Date;
 }
 
 class CheckoutResponse {
@@ -127,7 +137,11 @@ class CheckoutReadinessResponse {
 @CustomerOnly()
 @Controller('commerce')
 export class CommerceController {
-  constructor(private readonly commerce: CommerceService, private readonly payment: SandboxOrdersService) {}
+  constructor(
+    private readonly commerce: CommerceService,
+    private readonly payment: SandboxOrdersService,
+    private readonly delivery: BuyerDeliveryService,
+  ) {}
 
   @Get('cart')
   @ApiOkResponse({ type: CartResponse })
@@ -188,5 +202,14 @@ export class CommerceController {
   @ApiOkResponse({ type: OrderResponse })
   order(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.commerce.order(user.id, id);
+  }
+
+  @Post('orders/:id/confirm-delivery')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: DeliveryConfirmationResponse })
+  confirmDelivery(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: ExpectedRevisionDto) {
+    return this.delivery.confirm(id, user.id, body.revision);
   }
 }

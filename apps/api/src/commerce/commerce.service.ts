@@ -5,6 +5,7 @@ import { Prisma, type CommerceCartLine } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { commerceListings, lineQuote, requireLineQuote } from './listing';
 import { commissionRates } from './commission';
+import { buyerCanConfirmDelivery } from './buyer-delivery.service';
 
 type Transaction = Prisma.TransactionClient;
 type QuotedLine = ReturnType<typeof requireLineQuote>;
@@ -12,6 +13,7 @@ const MAX_LINES = 50;
 const currency = 'TRY';
 
 const orderInclude = {
+  shipment: { select: { orderId: true } },
   lines: {
     orderBy: { id: 'asc' },
     select: {
@@ -29,9 +31,10 @@ function checkoutResponse(checkout: Prisma.CommerceCheckoutGetPayload<{ include:
 }
 
 function orderResponse(order: Prisma.CommerceOrderGetPayload<{ include: typeof orderInclude }>) {
-  const { id, vendorId, state, currency, createdAt, subtotalMinor, lines } = order;
+  const { id, vendorId, state, stateRevision, currency, createdAt, subtotalMinor, lines, shipment } = order;
   return {
-    id, vendorId, state, currency, createdAt,
+    id, vendorId, state, stateRevision, currency, createdAt,
+    canConfirmDelivery: Boolean(shipment) && buyerCanConfirmDelivery(state),
     subtotalMinor: subtotalMinor.toString(),
     lines: lines.map(({ unitMinor, subtotalMinor, ...line }) => ({
       ...line, unitMinor: unitMinor.toString(), subtotalMinor: subtotalMinor.toString(),

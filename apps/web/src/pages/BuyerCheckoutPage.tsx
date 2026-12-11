@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router';
 import { isApiError } from '../api/client';
 import { useAuthStore, usePrincipal } from '../auth/auth.store';
 import { buyerRequest, type Checkout, formatTry, type Payment, type PaymentState, type Readiness, sandboxPaymentUrl, useBuyerQuery } from '../commerce/buyer-commerce';
+import { DeliveryConfirmation } from '../commerce/DeliveryConfirmation';
 import { mayHaveShipment, ShipmentEvidence } from '../commerce/ShipmentEvidence';
 import { Button } from '../components/ui/Button';
 
@@ -133,7 +134,7 @@ function CheckoutPage({ buyerId, checkoutId }: { buyerId: string; checkoutId: st
   return <section className="mx-auto max-w-2xl space-y-4 px-4 py-6">
     <Link to="/checkout/payment" className="text-sm font-semibold underline">{t('commerce.buyer.checkouts')}</Link>
     <h1 className="text-2xl font-semibold">{t('commerce.buyer.checkout')}</h1>
-    {checkout.isPending || pay.isPending ? <p role="status">{t('common.loading')}</p> : checkout.isError || pay.isError ? (
+    {checkout.isPending ? <p role="status">{t('common.loading')}</p> : checkout.isError ? (
       <p role="alert">{t('commerce.buyer.unavailable')}</p>
     ) : <>
       <ul className="space-y-3">
@@ -146,19 +147,27 @@ function CheckoutPage({ buyerId, checkoutId }: { buyerId: string; checkoutId: st
             </li>)}
           </ul>
           {mayHaveShipment(order.state) && <ShipmentEvidence path={`/commerce/orders/${order.id}/shipment`} id={buyerId} />}
+          {order.canConfirmDelivery && <DeliveryConfirmation key={order.stateRevision}
+            buyerId={buyerId} orderId={order.id} revision={order.stateRevision} refreshing={checkout.isFetching}
+            refreshOrder={() => checkout.refetch()} />}
         </li>)}
       </ul>
       <p className="font-semibold">{t('commerce.buyer.total', { amount: formatTry(checkout.data.orders.reduce((sum, order) => sum + BigInt(order.subtotalMinor), 0n), i18n.language) })}</p>
+    </>}
+    {checkout.data && (pay.isPending ? <p role="status">{t('common.loading')}</p> : pay.isError ? (
+      <p role="alert">{t('commerce.buyer.paymentStatusUnavailable')}</p>
+    ) : <>
       <p role="status">{t(`commerce.buyer.states.${pay.data.state}`)}</p>
       {notice && <p role="alert">{t(notice)}</p>}
-      {readiness.data?.ready && pay.data.canStart && <BillingForm busy={busy || pay.isFetching} onSubmit={(form, same) => void openPayment(form, same)} />}
-      {readiness.data?.ready && pay.data.canResume && <Button loading={busy} disabled={pay.isFetching} onClick={() => void openPayment()}>{t('commerce.buyer.resumePayment')}</Button>}
-      <div className="flex flex-wrap gap-2">
-        {pay.data.state === 'INITIALIZING' && <Button variant="secondary" disabled={busy || pay.isFetching} onClick={() => void cancelPreparation()}>{t('commerce.buyer.cancelPreparation')}</Button>}
-        <Button variant="secondary" disabled={busy || pay.isFetching || checkout.isFetching}
-          onClick={() => void Promise.all([refreshStatus(), checkout.refetch()])}>{t('commerce.buyer.refreshStatus')}</Button>
-      </div>
-    </>}
+      {readiness.data?.ready && pay.data.canStart && <BillingForm busy={busy || pay.isFetching || checkout.isError}
+        onSubmit={(form, same) => void openPayment(form, same)} />}
+      {readiness.data?.ready && pay.data.canResume && <Button loading={busy} disabled={pay.isFetching || checkout.isError}
+        onClick={() => void openPayment()}>{t('commerce.buyer.resumePayment')}</Button>}
+      {pay.data.state === 'INITIALIZING' && <Button variant="secondary" disabled={busy || pay.isFetching || checkout.isError}
+        onClick={() => void cancelPreparation()}>{t('commerce.buyer.cancelPreparation')}</Button>}
+    </>)}
+    {!checkout.isPending && <Button variant="secondary" disabled={busy || pay.isFetching || checkout.isFetching}
+      onClick={() => void Promise.all([refreshStatus(), checkout.refetch()])}>{t('commerce.buyer.refreshStatus')}</Button>}
   </section>;
 }
 

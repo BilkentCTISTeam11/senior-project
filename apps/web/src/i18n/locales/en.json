@@ -1,5 +1,13 @@
 {
   "commerce": {
+    "delivery": {
+      "open": "I received the package",
+      "prompt": "Confirm delivery for this order once you have received the package.",
+      "confirm": "Confirm delivery",
+      "recorded": "Your delivery confirmation was recorded.",
+      "changed": "The order status changed. Check the current status.",
+      "unverified": "We couldn’t verify the delivery confirmation. Check the order status before trying again."
+    },
     "shipment": {
       "title": "Shipment",
       "tracking": "Tracking number",
@@ -19,6 +27,7 @@
       "photoAlt": "Shipment photo {{index}}"
     },
     "buyer": {
+      "paymentStatusUnavailable": "The payment status is currently unavailable.",
       "cart": "My cart", "viewCart": "View cart", "checkouts": "My orders", "checkout": "Order and payment",
       "emptyCart": "Your cart is empty.", "unavailable": "Purchase information is currently unavailable.",
       "cartChanged": "Your cart or prices have changed. Review the updated total before continuing.",

@@ -123,3 +123,76 @@ it('atomically records shipment once and scopes metadata and cleaned photos to t
   await t.prisma.$transaction((tx) => transitionOrder(tx, id!, 2, { state: 'DELIVERED', source: 'PROVIDER', reason: 'fixture-delivery' }));
   await send().expect(201, receipt);
 });
+
+const confirmRoute = (id: string) => `/api/v1/commerce/orders/${id}/confirm-delivery`;
+
+function confirm(id: string, revision = 2, authToken = buyer) {
+  return t.http().post(confirmRoute(id)).set(bearer(authToken)).send({ revision });
+}
+
+it('rejects unrelated, unshipped, disputed, and stale confirmations', async () => {
+  const [unpaid] = await orders(false);
+  await confirm(unpaid!, 0).expect(409);
+  const [id, sibling] = await orders(true);
+  await t.http().post(confirmRoute(id!)).send({ revision: 1 }).expect(401);
+  await confirm(id!, 1, owner).expect(403);
+  await confirm(id!, 1, otherBuyer).expect(404);
+  await confirm(id!, 1).expect(409);
+  await t.http().post(confirmRoute(id!)).set(bearer(buyer)).send({ revision: '1' }).expect(400);
+  await t.http().post(confirmRoute(id!)).set(bearer(buyer)).send({}).expect(400);
+  await submit(id!).attach('photos', image, 'fixture.jpg').expect(201);
+  await confirm(id!, 1).expect(409);
+  await t.prisma.$transaction(async (tx) => {
+    await transitionOrder(tx, id!, 2, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' });
+    await transitionOrder(tx, sibling!, 1, { state: 'SHIPPED', source: 'VENDOR', reason: 'fixture-without-shipment' });
+  });
+  await confirm(id!, 3).expect(409);
+  await confirm(sibling!, 2).expect(409);
+  expect(await t.prisma.commerceOrderEvent.count({ where: { orderId: { in: [id!, sibling!] }, state: 'CONFIRMED' } })).toBe(0);
+});
+
+it('records buyer receipt and confirmation once and returns the original receipt after a later dispute', async () => {
+  const [id, sibling] = await orders(true);
+  await submit(id!).attach('photos', image, 'fixture.jpg').expect(201);
+  const checkout = await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id } });
+  const readCheckout = () => t.http().get(`/api/v1/commerce/checkouts/${checkout.checkoutId}`).set(bearer(buyer)).expect(200);
+  expect((await readCheckout()).body.orders).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id, state: 'SHIPPED', stateRevision: 2, canConfirmDelivery: true }),
+    expect.objectContaining({ id: sibling, state: 'PAID_HELD', stateRevision: 1, canConfirmDelivery: false }),
+  ]));
+
+  const [first, repeated] = await Promise.all([
+    confirm(id!).expect('Cache-Control', 'private, no-store').expect(200),
+    confirm(id!).expect(200),
+  ]);
+  expect(first.body).toEqual({ orderId: id, confirmedAt: expect.any(String), confirmedRevision: 4 });
+  expect(repeated.body).toEqual(first.body);
+  expect((await readCheckout()).body.orders).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id, state: 'CONFIRMED', stateRevision: 4, canConfirmDelivery: false }),
+    expect.objectContaining({ id: sibling, state: 'PAID_HELD', stateRevision: 1, canConfirmDelivery: false }),
+  ]));
+  expect(await t.prisma.commerceOrderEvent.findMany({ where: { orderId: id, source: 'BUYER' }, orderBy: { sequence: 'asc' } })).toMatchObject([
+    { sequence: 3, state: 'DELIVERED', reason: 'buyer-reported-receipt' },
+    { sequence: 4, state: 'CONFIRMED', reason: 'buyer-confirmed-from-shipped' },
+  ]);
+  await confirm(id!, 3).expect(409);
+  await t.prisma.$transaction((tx) => transitionOrder(tx, id!, 4, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' }));
+  await confirm(id!).expect(200, first.body);
+  await confirm(id!, 5).expect(409);
+  expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id } })).toMatchObject({ state: 'DISPUTED', stateRevision: 5 });
+});
+
+it('adds only the buyer confirmation when delivery is already recorded', async () => {
+  const [id] = await orders(true);
+  await submit(id!).attach('photos', image, 'fixture.jpg').expect(201);
+  await t.prisma.$transaction((tx) => transitionOrder(tx, id!, 2, { state: 'DELIVERED', source: 'PROVIDER', reason: 'fixture-delivery' }));
+  const original = await confirm(id!, 3).expect(200);
+  await confirm(id!, 3).expect(200, original.body);
+  await confirm(id!, 2).expect(409);
+  expect(await t.prisma.commerceOrderEvent.findMany({
+    where: { orderId: id, state: { in: ['DELIVERED', 'CONFIRMED'] } }, orderBy: { sequence: 'asc' },
+  })).toMatchObject([
+    { sequence: 3, state: 'DELIVERED', source: 'PROVIDER' },
+    { sequence: 4, state: 'CONFIRMED', source: 'BUYER', reason: 'buyer-confirmed-from-delivered' },
+  ]);
+});

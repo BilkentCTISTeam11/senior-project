@@ -23,3 +23,15 @@ This slice exercises shipment recording with sandbox fixtures. A production ship
 ### Web validation
 
 Independent architecture and code reviews accepted the web slice. Four Playwright cases passed across mobile and desktop Chromium with a mocked API. They cover the original submission key and revision after a dropped response, per-order shipment evidence in a split checkout, bearer-authenticated on-demand photo loading, and preview URL revocation. Web typechecking and 23 focused API-client and localization unit tests passed.
+
+## Explicit buyer confirmation
+
+The buyer confirms physical receipt on an individual shipped or delivered order from checkout detail. Shipment tracking and photos alone establish dispatch. An authenticated buyer statement supplies evidence of receipt for a shipped order, so one transaction appends a buyer-sourced `DELIVERED` event and a buyer-sourced `CONFIRMED` event. When there is already a `DELIVERED` event, append only `CONFIRMED`. The API verifies ownership, recorded shipment, current eligible state and expected revision under the order row lock. An open dispute, cancellation, refund or receipt with a stale revision prevents a new confirmation.
+
+The confirmation is a single operation per order. Record and retrieve the original durable receipt from the state event, with reason distinguishing a confirmation submitted from `SHIPPED` versus `DELIVERED`. Return the same historical receipt to a repeat of the original revision, including after a later state change. The checkout read is authoritative for the current state. A valid request cannot confirm other orders in a split checkout. The route has no payment-provider dependency and schedules no payment or timeout work.
+
+Expose the state revision on buyer order detail and require an explicit receipt prompt before submitting. Scope requests and refreshes to the signed-in buyer, fence the form by order and revision, and refresh the checkout after an ambiguous response. Use localized copy asking the buyer to confirm only once the package has arrived. Verify tenant access, pre-shipment and dispute refusal, both eligible transitions, concurrent replay and per-order behavior in API and browser coverage.
+
+### Buyer confirmation validation
+
+Independent architecture and code reviews accepted the implementation. The isolated API run passed 48 tests across nine files. The new scenarios cover both eligible transitions, concurrent retries, historical replay during a later dispute, ownership, split checkout isolation and refusal of stale or unsupported states. Six mocked-API Playwright scenarios passed on mobile and desktop Chromium, including the explicit confirmation prompt, denial of cross-order effects, a dropped reply and a separate payment-status outage. API typechecking and OpenAPI export, API client generation and build succeeded. There is no schema migration for this slice.

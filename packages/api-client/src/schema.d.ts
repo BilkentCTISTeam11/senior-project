@@ -3536,6 +3536,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/commerce/orders/{id}/confirm-delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CommerceController_confirmDelivery_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/commerce/orders/{id}/shipment": {
         parameters: {
             query?: never;
@@ -9056,6 +9072,13 @@ export interface components {
             /** @enum {string} */
             status: "scheduled";
         };
+        DeliveryConfirmationResponse: {
+            /** Format: date-time */
+            confirmedAt: string;
+            confirmedRevision: number;
+            /** Format: uuid */
+            orderId: string;
+        };
         DesignCheckResponse: {
             cost: components["schemas"]["CostResponse"];
             validation: components["schemas"]["ValidationResponse"];
@@ -9261,6 +9284,9 @@ export interface components {
             frames: number;
             /** Format: uuid */
             id: string;
+        };
+        ExpectedRevisionDto: {
+            revision: number;
         };
         FacadeHomeLevelResponse: {
             /** @description The building level this home level is mapped to; null = unmapped */
@@ -11023,6 +11049,7 @@ export interface components {
             variantName: string | null;
         };
         OrderResponse: {
+            canConfirmDelivery: boolean;
             /** Format: date-time */
             createdAt: string;
             /** @enum {string} */
@@ -11031,6 +11058,7 @@ export interface components {
             id: string;
             lines: components["schemas"]["OrderLineResponse"][];
             state: components["schemas"]["CommerceOrderState"];
+            stateRevision: number;
             /** @description Order subtotal in kuruş. */
             subtotalMinor: string;
             vendorId: string | null;
@@ -19359,6 +19387,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_confirmDelivery_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedRevisionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryConfirmationResponse"];
                 };
             };
         };

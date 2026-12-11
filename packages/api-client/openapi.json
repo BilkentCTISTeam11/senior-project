@@ -8663,6 +8663,27 @@
         ],
         "type": "object"
       },
+      "DeliveryConfirmationResponse": {
+        "properties": {
+          "confirmedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "confirmedRevision": {
+            "type": "number"
+          },
+          "orderId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "orderId",
+          "confirmedRevision",
+          "confirmedAt"
+        ],
+        "type": "object"
+      },
       "DesignCheckResponse": {
         "properties": {
           "cost": {
@@ -9265,6 +9286,19 @@
           "id",
           "frames",
           "expiresAt"
+        ],
+        "type": "object"
+      },
+      "ExpectedRevisionDto": {
+        "properties": {
+          "revision": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "revision"
         ],
         "type": "object"
       },
@@ -15452,6 +15486,9 @@
       },
       "OrderResponse": {
         "properties": {
+          "canConfirmDelivery": {
+            "type": "boolean"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -15479,6 +15516,9 @@
               }
             ]
           },
+          "stateRevision": {
+            "type": "number"
+          },
           "subtotalMinor": {
             "description": "Order subtotal in kuruş.",
             "type": "string"
@@ -15497,6 +15537,8 @@
           "currency",
           "subtotalMinor",
           "createdAt",
+          "stateRevision",
+          "canConfirmDelivery",
           "lines"
         ],
         "type": "object"
@@ -34118,6 +34160,51 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/orders/{id}/confirm-delivery": {
+      "post": {
+        "operationId": "CommerceController_confirmDelivery_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedRevisionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryConfirmationResponse"
                 }
               }
             },
