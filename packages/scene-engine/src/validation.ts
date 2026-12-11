@@ -23,7 +23,7 @@ import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from '.
 import { wallFloorIssues, wallOverlapIssues } from './wallItemChecks';
 import { beddingLayersDiffer, hostCarriesGuest, softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
-import type { ChairCategory, LocalRect, TableZonesByChair } from './tableObstacles';
+import { TABLE_LEG_SIZE, type ChairCategory, type LocalRect, type TableZonesByChair } from './tableObstacles';
 import {
   isCeilingRecessGuest,
   isRecessGuest,
@@ -233,7 +233,6 @@ export function itemParamIssues(scene: Pick<SceneDocument, 'items'>): PlacementI
 }
 
 /** Fallback without the table's model (server, proxy box, not loaded yet): a square leg at each corner of the footprint. */
-const TABLE_LEG_SIZE = 0.08;
 function tableLegZones(corners: readonly (readonly [number, number])[]): [number, number][][] {
   if (corners.length !== 4) return [];
   return corners.map((c, i) => {
