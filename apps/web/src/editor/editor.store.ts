@@ -211,6 +211,8 @@ import { planMatchApply, planMatchRevert, type MatchApplyPlan, type MatchPick, t
 import type { MatchDesignDecisions, MatchProposal } from './match/matchTypes';
 import { joineryPlacementInput } from './designWalls/placementObstacles';
 import { buildPlacedItem } from './buildPlacedItem';
+import { tableObstaclesFor } from './tableZones';
+import { issueNoticeKey } from './issueFreshness';
 import { createKitchenSlice, type KitchenSlice } from './kitchen.store';
 import { createStorageSlice, type StorageSlice } from './storage.store';
 import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
@@ -1040,6 +1042,11 @@ export interface EditorState extends KitchenSlice, StorageSlice {
    * not conflict. History is untouched.
    */
   adoptDesignVersion: (version: number) => void;
+  /**
+   * Revalidates once table models have arrived (`TableZoneLoader`). What it finds was not caused by the user, so the
+   * notices take it as their baseline (no pill, no announcement). Does nothing while dragging.
+   */
+  refreshTableZones: () => void;
   setName: (name: string) => void;
   /**
    * Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. Only the rectangle resize
@@ -1742,6 +1749,8 @@ export function validateEditorScene(
   const zonesBaseline = options.previousDesignZones ?? useEditorStore.getState().designZonesBaseline;
   return validateScene(room, scene, dims, {
     recessRootGeometry: recessRootGeometryMapOf(products),
+    // The loaded table models' legs and bases, for the tucked-chair check.
+    tableObstacles: tableObstaclesFor(scene, products, dims),
     ...(zonesBaseline ? { previousDesignZones: zonesBaseline } : {}),
     ...(modular.catalog
       ? {
@@ -3887,7 +3896,9 @@ export const VIEWER_ACTIONS = new Set(['compositionOf', 'groupAccessOf', 'closeM
   // S1-01: restoring a saved camera is a view change (the writes saveCamera / renameCamera / deleteCamera stay guarded).
   'restoreCamera', 'clearCameraRestore',
   // S1-02: presentation mode is view state; a viewer may present (the AI check is inside `enterPresentation`).
-  'enterPresentation', 'exitPresentation', 'setPresentationOption']);
+  'enterPresentation', 'exitPresentation', 'setPresentationOption',
+  // A revalidation, not an edit: a read-only view learns the table models too.
+  'refreshTableZones']);
 
 /** MOD-3b: the group actions that resolve to a `ModularResult` (a read-only editor answers `READ_ONLY`, never `undefined`). */
 const MODULAR_RESULT_ACTIONS = new Set([
@@ -3957,6 +3968,8 @@ function withDefaultSpots(s: SceneDocument, items: PlacedItem[], room: RoomDocum
 export const AI_LOCK_EXEMPT = new Set(['markSaved', 'addProducts', 'setHoveredItem', 'setName', 'commit', 'runEditingEnabled', 'setPendingCameraPose',
   // INS-00: the rig's own bookkeeping of the view-only inspect mode; it must land during an AI phase too (like the pending pose).
   'setInspectReturnPose', 'markInspectSwitched',
+  // A table model arrives whenever it arrives.
+  'refreshTableZones',
 ]);
 
 /** CV3-05a: what a run action answers in a read-only editor (a refusal, never `undefined`). */
@@ -7301,6 +7314,13 @@ const state: EditorState = {
       };
     }),
   adoptDesignVersion: (version) => set({ version }),
+  refreshTableZones: () =>
+    set((s) => {
+      if (!s.room || !s.scene || s.dragging) return {};
+      const validation = validateEditorScene(s.room, s.scene, s.products, s.validationBaseline, s.surfaceValidationBaseline, s.customFurnitureBaseline);
+      const keys = (result: ValidationResult | null) => (result?.issues ?? []).map(issueNoticeKey).sort().join('\n');
+      return keys(validation) === keys(s.validation) ? {} : { validation, issueBaselineSeq: s.issueBaselineSeq + 1 };
+    }),
   // The idle autosave restarts on every edit, the name and undo/redo included (FR-DSN-11).
   setName: (name) => set({ name, dirty: true, lastChangeAt: Date.now() }),
   setRoom: (room, options) =>

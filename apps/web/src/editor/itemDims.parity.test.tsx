@@ -8,7 +8,7 @@ import { useEditorStore } from './editor.store';
 import { FloorPlanView } from './FloorPlanView';
 import { selectRecessPreview } from './recessSelectors';
 import { itemOutline } from './three/MeasurementOverlay';
-import { modelUrlOf } from './three/PlacedItemMesh';
+import { modelUrlOf } from './modelUrl';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'en' }, t: (key: string) => key }) }));
 // P3-6i: the plan's home-stairs layer reads the API client, which these tests do not load.
