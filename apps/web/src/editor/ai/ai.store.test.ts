@@ -639,40 +639,39 @@ describe('alternatives', () => {
   });
 });
 
-describe('RD-3 variation nonce for a re-run of an unchanged FULL_ROOM brief', () => {
-  it('a shown proposal re-submitted unchanged gets a new key and a fresh variation; the first run and a failed run carry none', async () => {
+describe('RD-3 variation nonce only on "Yeniden öner"', () => {
+  type B = { requestKey: string; variation?: string };
+  it('backToForm + unchanged submit reuses the key and sends no variation (free replay)', async () => {
     apiMock.mockResolvedValue(proposalJson());
     fillForm();
     ai().submit();
     await settle();
-    expect(ai().phase).toBe('review');
-    expect(proposeBodies()[0]).not.toHaveProperty('variation');
-    // back to the form without "again"/"discard": the request is still stored and resolved
     ai().backToForm();
-    expect(ai().submit()).toBe(true);
+    ai().submit();
     await settle();
-    ai().backToForm();
-    expect(ai().submit()).toBe(true);
-    await settle();
-    const bodies = proposeBodies() as { requestKey: string; variation?: string }[];
-    expect(bodies).toHaveLength(3);
-    expect(new Set(bodies.map((b) => b.requestKey)).size).toBe(3);
-    expect(bodies[1]!.variation).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
-    expect(bodies[2]!.variation).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
-    expect(bodies[2]!.variation).not.toBe(bodies[1]!.variation);
+    const bodies = proposeBodies() as B[];
+    expect(bodies[1]!.requestKey).toBe(bodies[0]!.requestKey);
+    expect(bodies[0]).not.toHaveProperty('variation');
+    expect(bodies[1]).not.toHaveProperty('variation');
   });
 
-  it('a request that never produced a proposal keeps its key and adds no nonce', async () => {
-    apiMock.mockRejectedValue(err(422, 'AI_PROPOSAL_FAILED'));
+  it('again() sends a new key and a fresh variation; a failed again() run then submit keeps that key and variation', async () => {
+    apiMock.mockResolvedValueOnce(proposalJson());
     fillForm();
     ai().submit();
     await settle();
+    apiMock.mockRejectedValue(err(422, 'AI_PROPOSAL_FAILED'));
+    ai().again();
+    ai().submit();
+    await settle();
     ai().backToForm();
     ai().submit();
     await settle();
-    const bodies = proposeBodies() as { requestKey: string; variation?: string }[];
-    expect(bodies[1]!.requestKey).toBe(bodies[0]!.requestKey);
-    expect(bodies[1]).not.toHaveProperty('variation');
+    const bodies = proposeBodies() as B[];
+    expect(bodies[1]!.requestKey).not.toBe(bodies[0]!.requestKey);
+    expect(bodies[1]!.variation).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    expect(bodies[2]!.requestKey).toBe(bodies[1]!.requestKey);
+    expect(bodies[2]!.variation).toBe(bodies[1]!.variation);
   });
 });
 

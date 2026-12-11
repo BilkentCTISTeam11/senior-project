@@ -1,6 +1,8 @@
 /** RD-3: how far back and how many of the user's own proposals count as "recent" for the variety penalty. */
 export const RECENT_RECEIPTS = 10;
 export const RECENT_DAYS = 14;
+/** The receipts read never delays a proposal by more than this; on timeout the penalty is simply skipped. */
+export const RECENT_READ_TIMEOUT_MS = 300;
 /** At most this many distinct product ids are kept (a FULL_ROOM proposal has well under 40 slots). */
 const MAX_PRODUCT_IDS = 400;
 
@@ -19,8 +21,14 @@ export interface ReceiptReader {
  * index, no migration). Slot picks only (`slots[].productId`); anything unreadable is skipped. The caller treats a failure as "none".
  */
 export async function recentFullRoomProductIds(
-  db: ReceiptReader, userId: string, designId: string, now: () => number,
+  db: ReceiptReader, userId: string, designId: string, now: () => number, timeoutMs: number = RECENT_READ_TIMEOUT_MS,
 ): Promise<string[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<string[]>((resolve) => { timer = setTimeout(() => resolve([]), timeoutMs); });
+  try { return await Promise.race([readRecent(db, userId, designId, now), timeout]); } finally { clearTimeout(timer); }
+}
+
+async function readRecent(db: ReceiptReader, userId: string, designId: string, now: () => number): Promise<string[]> {
   const since = new Date(now() - RECENT_DAYS * 24 * 3600 * 1000);
   const rows = await db.aiProposalReceipt.findMany({
     where: {

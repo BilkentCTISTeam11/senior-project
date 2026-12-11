@@ -72,7 +72,7 @@ import { AI_TOKEN_CAPS } from '../ai.types';
 import { DEFAULT_BUDGET_SHARE, ROOM_TYPE_LABEL_TR } from './vocabulary';
 import { catalogRoomType } from '../../catalog/catalog-room-type';
 import { mergedProfile } from './style-profiles';
-import { rankCandidates, unionById, type StyleRankingInput, type StyleRankingSlotTrace } from './style-ranking';
+import { PREFERENCE_MIN_HEADROOM_MS, rankCandidates, unionById, type StyleRankingInput, type StyleRankingSlotTrace } from './style-ranking';
 
 /** An object left out before the solver; `fit` (AI-29 3b, env `AI_SEATING_GROUPS` only) carries the proven fit reason and its text. */
 export type PreUnplaced = { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[]; fit?: { code: FitCode } & FitExplanation };
@@ -715,7 +715,8 @@ export class ProposalPipeline {
     const rankingTrace: StyleRankingSlotTrace[] = [];
     const rank = input.styleRanking && mode === 'FULL_ROOM' && brief ? { input: input.styleRanking, styles: brief.style, trace: rankingTrace } : undefined;
     const found = await this.fetchCandidates(plan.slots, budgets, room, brief?.roomType, available, applied ? compact.slotIds : new Set(), rank);
-    if (rank) this.styleRankingRecords.set(input, rankingTrace);
+    // Only slots that finished (present in `found`) are recorded.
+    if (rank) this.styleRankingRecords.set(input, rankingTrace.filter((t) => found.has(t.slotId)));
     if (compact && this.ports.observe?.compact) {
       const categoryOfSlot = new Map(plan.slots.map((x) => [x.slotId, x.category]));
       try {
@@ -1225,7 +1226,8 @@ export class ProposalPipeline {
           const styles = rank.styles;
           let extra: CompactCandidate[] = [];
           let queried = false;
-          if (preference && inTime()) {
+          // shadow never queries (it must not change anything the response can depend on); `on` queries only with deadline headroom.
+          if (preference && rank.input.mode === 'on' && deadline - this.clock.now() >= PREFERENCE_MIN_HEADROOM_MS) {
             const wantSlot: CandidateSlot | null = candidateSlot.kind === 'OBJECT'
               ? (styles.length > 0 ? { ...candidateSlot, style: styles.slice(0, 8) } : null)
               : (!slot.wishColours?.length ? (() => { const colours = mergedProfile(styles).colours.slice(0, 8); return colours.length > 0 ? { ...candidateSlot, colour: colours } : null; })() : null);
@@ -1270,13 +1272,13 @@ export class ProposalPipeline {
         }
 
         let result: SlotCandidates = await query(candidateSlot, ctx);
-        if (result.candidates.length > 0) result = { ...result, candidates: await pick(result.candidates, true) };
+        if (result.candidates.length > 0) result = { ...result, candidates: rank ? await pick(result.candidates, true) : spread(result.candidates) };
         // The open window is already the widest one: `relaxedSlotFor` returns null for it (kept for a narrower future window).
         if (result.candidates.length === 0 && result.emptyCause !== 'CATEGORY_EMPTY' && inTime()) {
           const relaxed = relaxedSlotFor(candidateSlot, budget, available);
           if (relaxed) {
             const wide = await query(relaxed, { ...ctx, limit: RELAXED_POOL });
-            result = { ...wide, candidates: wide.candidates.length > 0 ? await pick(wide.candidates, false) : [] };
+            result = { ...wide, candidates: !rank ? spread(wide.candidates) : wide.candidates.length > 0 ? await pick(wide.candidates, false) : [] };
           }
         }
         if (result.candidates.length === 0) {

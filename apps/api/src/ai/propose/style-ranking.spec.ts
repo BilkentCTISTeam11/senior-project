@@ -36,6 +36,14 @@ describe('RD-3 style ranking: score', () => {
     expect(avoided.total).toBeLessThan(plain.total - 2.9 * SCORE_WEIGHTS.avoid + 0.31);
   });
 
+  it('style dominates: the worst style-tagged product outranks the best untagged one (max colour + material, ideal price, spread, max jitter)', () => {
+    const c = ctx({ unitBudget: 1000 });
+    const worstTagged = Math.min(...Array.from({ length: 200 }, (_, i) => scoreCandidate(cand(`t${i}`, 300000, { style: ['japandi'] }), { ...c, seed: `s${i}` }).total));
+    const bestUntagged = Math.max(...Array.from({ length: 200 }, (_, i) =>
+      scoreCandidate(cand(`u${i}`, 1000, { colour: ['bej', 'krem'], material: ['meşe', 'keten'] }), { ...c, seed: `s${i}`, spreadIds: new Set([`u${i}`]) }).total));
+    expect(worstTagged).toBeGreaterThan(bestUntagged);
+  });
+
   it('price band: best at the unit budget, zero at a factor of 3 either side, none without a budget', () => {
     const at = (price: number, unitBudget: number) => scoreCandidate(cand('p', price), ctx({ unitBudget })).price;
     expect(at(1000, 1000)).toBeCloseTo(SCORE_WEIGHTS.price);

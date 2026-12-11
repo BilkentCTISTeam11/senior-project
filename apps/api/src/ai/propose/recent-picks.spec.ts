@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RECENT_DAYS, RECENT_RECEIPTS, recentFullRoomProductIds, type ReceiptReader } from './recent-picks';
+import { RECENT_READ_TIMEOUT_MS, RECENT_DAYS, RECENT_RECEIPTS, recentFullRoomProductIds, type ReceiptReader } from './recent-picks';
 
 describe('RD-3 recent picks', () => {
   const NOW = Date.UTC(2026, 11, 11);
@@ -27,5 +27,16 @@ describe('RD-3 recent picks', () => {
       { proposalJson: null }, { proposalJson: { slots: 'x' } }, { proposalJson: {} },
     ]);
     expect(await recentFullRoomProductIds(db, 'u', 'd', () => NOW)).toEqual(['p1', 'p2', 'p3']);
+  });
+
+  it('a slow read falls back to none after the timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const db = { aiProposalReceipt: { findMany: () => new Promise<{ proposalJson: unknown }[]>(() => undefined) } } as ReceiptReader;
+      const pending = recentFullRoomProductIds(db, 'u', 'd', () => NOW);
+      await vi.advanceTimersByTimeAsync(RECENT_READ_TIMEOUT_MS);
+      expect(await pending).toEqual([]);
+      expect(RECENT_READ_TIMEOUT_MS).toBe(300);
+    } finally { vi.useRealTimers(); }
   });
 });

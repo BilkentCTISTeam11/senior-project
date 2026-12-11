@@ -1000,6 +1000,27 @@ describe('retry, failure and time policy', () => {
     await expect(pipeline.run(r.input())).resolves.toBeDefined();
   });
 
+  it('RD-3: shadow ranking runs no extra query, leaves the response unchanged and records only finished slots on the hard-check event', async () => {
+    const off = rig(happy());
+    const base = await off.pipeline.run(off.input());
+    const baseCalls = off.world.candidateCalls.length;
+    const r = rig(happy());
+    const events: { phase: string; styleRanking?: { mode: string; slots: { slotId: string; preferenceQuery: boolean; picked: string[]; spread: string[] }[] } }[] = [];
+    const pipeline = new ProposalPipeline({
+      ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, layout: inlineLayoutRunner, model: r.usage.model, catalog: r.world.catalog,
+      observe: { proposal: (e) => events.push(e as never) },
+    }, { ...DEFAULT_OPTIONS, notes: false, existingSuggestions: false });
+    const out = await pipeline.run(r.input({ styleRanking: { mode: 'shadow', seed: 'k1', priorProductIds: [], sceneProductIds: [] } }));
+    expect(out.slots.map((x) => [x.slotId, x.productId])).toEqual(base.slots.map((x) => [x.slotId, x.productId]));
+    expect(r.world.candidateCalls.length).toBe(baseCalls);
+    const hard = events.find((e) => e.phase === 'hard-check')!;
+    expect(hard.styleRanking!.mode).toBe('shadow');
+    const record = hard.styleRanking!.slots;
+    expect(record.length).toBeGreaterThan(0);
+    const finished = new Set(r.world.candidateCalls.map((c) => c.slot.slotId));
+    for (const t of record) { expect(finished.has(t.slotId)).toBe(true); expect(t.preferenceQuery).toBe(false); expect(t.picked.length).toBeGreaterThan(0); expect(t.spread.length).toBeGreaterThan(0); }
+  });
+
   it('AI-07 E8: an over-long brief is cut on the server, not retried; cut slots are TOO_MANY_SLOTS, the observer gets counts', async () => {
     const used = new Set(briefOut().slots.map((x) => x.category));
     const extra = CATEGORY_SLUGS.filter((c) => !(c in SURFACE_CATEGORIES) && !['kapi', 'pencere', 'perde'].includes(c) && !used.has(c)).slice(0, 25)

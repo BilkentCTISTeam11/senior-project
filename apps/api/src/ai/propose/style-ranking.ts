@@ -25,9 +25,16 @@ export interface StyleRankingInput {
   sceneProductIds: readonly string[];
 }
 
+/** `on` runs the extra preference query only when at least this many ms of the candidate phase are left. */
+export const PREFERENCE_MIN_HEADROOM_MS = 1500;
+
 export const SCORE_WEIGHTS = {
-  /** A candidate carrying a brief style tag. */
-  style: 3,
+  /**
+   * A candidate carrying a brief style tag. Dominates by construction: it exceeds the best an untagged product can reach
+   * (colour + material caps 4.4, price 0.6, spread 0.4, jitter 0.8 = 6.2), so a style-tagged product always outranks an untagged one
+   * unless it carries a prior/scene penalty or avoid hits.
+   */
+  style: 7,
   /** Per profile colour / material match, at most `MATCH_CAP` of each. */
   colour: 1.2,
   material: 1,
@@ -40,7 +47,7 @@ export const SCORE_WEIGHTS = {
   /** Penalty for a product of a recent proposal / already in the scene. */
   prior: 2.5,
   scene: 3,
-  /** Seeded jitter amplitude (the seeded tie-break): reorders candidates whose scores are within this of each other, i.e. equal style/colour/material signal, so another seed ("başka seçenek") offers another slice of the equally good rows. */
+  /** Seeded jitter amplitude: the seeded tie-break. Small next to the style weight, so it only reorders products with a similar signal (another seed offers another slice of the equally good rows). */
   jitter: 0.8,
 } as const;
 const MATCH_CAP = 2;

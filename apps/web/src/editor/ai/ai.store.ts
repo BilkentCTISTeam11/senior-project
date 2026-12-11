@@ -183,6 +183,8 @@ let roundStart = 0;
 let validationTimer: ReturnType<typeof setTimeout> | null = null;
 let productsRun = 0;
 /** Consumed by the FIRST send only; never observable through the reactive/resumable job state. */
+/** RD-3: set by `again()` for a FULL_ROOM form, consumed by the next new-key submit. */
+let pendingVariation: string | null = null;
 let pendingPhotos: { requestKey: string; images: BriefImage[] } | null = null;
 
 export const bindAiQueryClient = (qc: QueryClient | null) => {
@@ -541,13 +543,11 @@ export const useAiStore = create<AiState>()((set, get) => {
     const draft = buildProposeBody({ requestKey: 'draft', baseVersion: ed.version, scene: ed.scene, form: s.form, locale: uiNoteLocale() });
     // A new key only when the body changed.
     const sameForm = !photos?.length && !s.request?.receiptOnly && s.request && s.request.designId === ed.designId && sameBody(s.request.body, draft);
-    // RD-3: an unchanged FULL_ROOM form submitted again after its proposal was shown asks for ANOTHER option: a new key and a fresh
-    // variation nonce (the server seeds the style ranking from both and penalises the earlier picks). A request that never got a
-    // proposal (error, network retry) still keeps its key and its own nonce.
-    const rerun = sameForm && s.form.mode === 'FULL_ROOM' && s.resolvedKey === s.request!.requestKey;
-    const reuse = sameForm && !rerun ? s.request!.requestKey : null;
+    const reuse = sameForm ? s.request!.requestKey : null;
     const requestKey = reuse ?? newRequestKey();
-    const variation = rerun ? newVariation() : undefined;
+    // RD-3: only the explicit "Yeniden öner" (`again`) asks for another option: its one-shot nonce rides on the new request.
+    const variation = !reuse && s.form.mode === 'FULL_ROOM' ? pendingVariation ?? undefined : undefined;
+    pendingVariation = null;
     if (!supersedeUnresolved) {
       const user = userId();
       const entry = user ? readResume(user, ed.designId) : null;
@@ -621,6 +621,7 @@ export const useAiStore = create<AiState>()((set, get) => {
     again: () => {
       get().backToForm();
       set({ request: null });
+      pendingVariation = get().form.mode === 'FULL_ROOM' ? newVariation() : null;
     },
 
     discardResume: () => {
