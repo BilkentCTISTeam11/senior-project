@@ -12,6 +12,8 @@ const ARROWS: Record<string, number> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight:
 /** CV2-12c-2: "where and how" for a product with several placement modes, then the wall pick's banner. */
 export function PlacementChooser() {
   const choosing = useEditorStore((s) => s.placementChoice !== null);
+  // The store is global: nothing pending outlives this editor.
+  useEffect(() => () => useEditorStore.getState().cancelPlacement(), []);
   const picking = useEditorStore((s) => s.placementPick !== null);
   return (
     <>
@@ -31,7 +33,7 @@ function ChooserDialog() {
   const [checked, setChecked] = useState(firstOpen.mode);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    dialog.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
+    dialog.current?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')?.focus();
     return () => {
       // The wall banner takes focus itself; otherwise go back, or to the editor menu when the card is gone.
       if (useEditorStore.getState().placementPick) return;
@@ -89,7 +91,7 @@ function ChooserDialog() {
               key={option.mode}
               type="button"
               role="radio"
-              aria-checked={checked === option.mode}
+              aria-checked={option.reason ? undefined : checked === option.mode}
               // aria-disabled, not disabled: the option stays reachable and says why.
               aria-disabled={option.reason ? true : undefined}
               aria-describedby={`${id}-${option.mode}`}
@@ -148,7 +150,7 @@ function ChooserDialog() {
   );
 }
 
-/** The wall pick: its live status line stays mounted so it is announced; arrows cycle, Enter places, Escape cancels. */
+/** The wall pick: its status region stays mounted so the prompt is announced; arrows cycle, Enter places, Escape cancels. */
 function WallPickBanner({ picking }: { picking: boolean }) {
   const { t } = useTranslation();
   const narrow = useMediaQuery('(max-width: 767px)');
@@ -175,7 +177,11 @@ function WallPickBanner({ picking }: { picking: boolean }) {
       else state.cyclePlacementWall(step!);
     };
     window.addEventListener('keydown', keydown);
-    return () => window.removeEventListener('keydown', keydown);
+    return () => {
+      window.removeEventListener('keydown', keydown);
+      // Placed, cancelled or taken over: the banner's buttons are gone. Whatever took over keeps the focus it set.
+      if (!document.activeElement || document.activeElement === document.body) focusEditorMenu();
+    };
   }, [picking]);
   const button = 'min-h-11 rounded-lg px-3 py-2 focus-visible:outline focus-visible:outline-2';
   return (
@@ -186,23 +192,23 @@ function WallPickBanner({ picking }: { picking: boolean }) {
           : 'sr-only'
       }
       data-testid="placement-wall-picker"
-      role="status"
-      aria-live="polite"
     >
+      <div role="status">
+        {pick && <p>{t(touch ? 'editor.place.wallTouchPrompt' : 'editor.place.wallPrompt')}</p>}
+        {pick?.reason && (
+          <p className="mt-1 inline-block rounded-md bg-white px-2 py-1 text-xs font-medium text-ink-950" data-testid="placement-wall-reason">
+            {t(pick.reason)}
+          </p>
+        )}
+      </div>
       {pick && (
         <>
-          <p>{t(touch ? 'editor.place.wallTouchPrompt' : 'editor.place.wallPrompt')}</p>
-          {pick.reason && (
-            <p className="mt-1 inline-block rounded-md bg-white px-2 py-1 text-xs font-medium text-ink-950" data-testid="placement-wall-reason">
-              {t(pick.reason)}
-            </p>
-          )}
           <div className="mt-2 flex flex-col gap-2">
             <div className="flex items-center gap-2">
               <button type="button" className={cn(button, 'min-w-11 bg-white text-ink-950')} aria-label={t('editor.place.previousWall')} onClick={() => useEditorStore.getState().cyclePlacementWall(-1)}>
                 <span aria-hidden="true">‹</span>
               </button>
-              <span className="min-w-0 flex-1 truncate text-center" data-testid="placement-wall-name">
+              <span className="min-w-0 flex-1 truncate text-center" aria-live="polite" data-testid="placement-wall-name">
                 {wallName}
               </span>
               <button type="button" className={cn(button, 'min-w-11 bg-white text-ink-950')} aria-label={t('editor.place.nextWall')} onClick={() => useEditorStore.getState().cyclePlacementWall(1)}>
