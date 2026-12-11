@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { api, isApiError } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { buyerRequest, type Checkout } from './buyer-commerce';
+import { ClaimEvidence } from './ClaimEvidence';
 
 type Order = Checkout['orders'][number];
 type ClaimKind = Order['eligibleClaimKinds'][number];
@@ -21,9 +22,10 @@ export function OpenOrderClaim({ orderId, principalId, vendorId }: { orderId: st
   });
   if (claim.isPending) return <p role="status">{t('common.loading')}</p>;
   if (claim.isError) return <p role="alert">{t('commerce.claim.readError')}</p>;
-  return <p className="text-sm font-semibold">
-    {t('commerce.claim.openCase', { reason: t(`commerce.claim.reasons.${claim.data.kind}`) })}
-  </p>;
+  return <div className="space-y-2">
+    <p className="text-sm font-semibold">{t('commerce.claim.openCase', { reason: t(`commerce.claim.reasons.${claim.data.kind}`) })}</p>
+    <ClaimEvidence key={claim.data.id} path={path.replace(/\/open$/, `/${claim.data.id}/evidence`)} id={principalId} vendorId={vendorId} />
+  </div>;
 }
 
 export function BuyerOrderClaim({ order, buyerId, refreshing, refresh }: {

@@ -4,7 +4,7 @@ import { type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { transitionOrder } from './order-state';
 import { vendorCanReadCommerce } from './panel-access';
-import { shipmentPhotos } from './shipment-photos';
+import { normalizeOrderPhotos } from './order-photos';
 
 type ShipmentViewer = { buyerId: string } | { vendorId: string };
 const shipmentSelect = {
@@ -31,7 +31,7 @@ export class CommerceShipmentService {
     if (!order) throw new NotFoundException('Order not found.');
     if (order.shipment) return this.replay(order.shipment, key, digest);
     this.assertPaid(order, revision);
-    const photos = await shipmentPhotos(files);
+    const photos = await normalizeOrderPhotos(files, 'SHIPMENT');
 
     return this.prisma.$transaction(async (tx) => {
       const [seller] = await tx.$queryRaw<{ slug: string }[]>`

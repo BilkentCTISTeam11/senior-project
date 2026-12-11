@@ -1,42 +1,16 @@
 import { type ApiPaths } from '@keyif/api-client';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, apiBlob, isApiError, type RequestOptions } from '../api/client';
+import { api, isApiError, type RequestOptions } from '../api/client';
 import { Button } from '../components/ui/Button';
+import { PrivateOrderPhoto } from './PrivateOrderPhoto';
 
 type Shipment = ApiPaths['/api/v1/commerce/orders/{id}/shipment']['get']['responses'][200]['content']['application/json'];
 type Scope = NonNullable<RequestOptions['principalScope']>;
 
 export function mayHaveShipment(state: string) {
   return ['SHIPPED', 'DELIVERED', 'CONFIRMED', 'DISPUTED', 'REFUNDED'].includes(state);
-}
-
-function ShipmentPhoto({ path, id, vendorId, index }: Scope & { path: string; index: number }) {
-  const { t } = useTranslation();
-  const [image, setImage] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    let url: string | undefined;
-    void apiBlob(path, { signal: controller.signal, cache: 'no-store', principalScope: { id, vendorId } })
-      .then((blob) => {
-        if (controller.signal.aborted) return;
-        if (blob.type !== 'image/jpeg') throw new Error('Unexpected shipment photo type');
-        url = URL.createObjectURL(blob);
-        setImage(url);
-      })
-      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
-    return () => {
-      controller.abort();
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [path, id, vendorId]);
-
-  if (failed) return <p role="alert">{t('commerce.shipment.photoError')}</p>;
-  if (!image) return <p role="status">{t('common.loading')}</p>;
-  return <img className="max-h-72 max-w-full rounded-lg object-contain" src={image}
-    alt={t('commerce.shipment.photoAlt', { index })} onError={() => setFailed(true)} />;
 }
 
 export function ShipmentEvidence({ path, id, vendorId }: Scope & { path: string }) {
@@ -65,7 +39,8 @@ export function ShipmentEvidence({ path, id, vendorId }: Scope & { path: string 
     </Button>
     {showPhotos && <ul className="grid gap-3 sm:grid-cols-2">
       {photos.map((photo, index) => <li key={photo.id}>
-        <ShipmentPhoto path={`${path}/photos/${photo.id}`} id={id} vendorId={vendorId} index={index + 1} />
+        <PrivateOrderPhoto path={`${path}/photos/${photo.id}`} id={id} vendorId={vendorId}
+          alt={t('commerce.shipment.photoAlt', { index: index + 1 })} errorText={t('commerce.shipment.photoError')} />
       </li>)}
     </ul>}
   </section>;

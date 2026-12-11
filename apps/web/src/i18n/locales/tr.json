@@ -1,6 +1,19 @@
 {
   "commerce": {
     "claim": {
+      "evidence": {
+        "show": "Kanıt fotoğraflarını göster",
+        "hide": "Kanıt fotoğraflarını gizle",
+        "add": "Kanıt fotoğrafları",
+        "upload": "Fotoğrafları yükle",
+        "instructions": "En fazla 3 MB boyutunda 1–3 JPEG, PNG veya WebP fotoğrafı ekleyin. Adresleri, kargo etiketlerini ve kimlik belgelerini kadraj dışında bırakın.",
+        "invalid": "Her biri en fazla 3 MB olan 1–3 geçerli fotoğraf seçin.",
+        "saveError": "Yükleme doğrulanamadı. Tekrar denemeden önce fotoğrafları kontrol edin.",
+        "readError": "Kanıt fotoğrafları yüklenemedi.",
+        "empty": "Bu talepte henüz fotoğraf yok.",
+        "alt": "{{side}} · {{index}}",
+        "sides": {"BUYER":"Alıcının fotoğrafları","VENDOR":"Satıcının fotoğrafları"}
+      },
       "open": "Sorun bildir",
       "reason": "Talep nedeni",
       "chooseReason": "Neden seçin",

@@ -192,3 +192,63 @@ test('buyer opens a claim for the affected order and recovers the open case afte
   await expect(page.getByRole('button', { name: 'Sorun bildir' })).toHaveCount(0);
   expect(submissions).toEqual([{ auth: bearer, key: expect.stringMatching(/^[a-f0-9-]{36}$/), body: { revision: 4, kind: 'DAMAGE' } }]);
 });
+
+test('opens private claim evidence on demand and uploads a photo to the correct case', async ({ page }) => {
+  const bearer = await signIn(page, 'END_USER');
+  const claimId = '12345678-1234-4123-8123-123456789017';
+  const batchId = '12345678-1234-4123-8123-123456789018';
+  const checkoutPath = `/api/v1/commerce/checkouts/${checkoutId}`;
+  const claimPath = `/api/v1/commerce/orders/${orderId}/claims`;
+  const path = `${claimPath}/${claimId}/evidence`;
+  const batch = { id: batchId, side: 'BUYER', createdAt: date, photos: [{ id: photoId }] };
+  const uploads: { key?: string; multipart: boolean }[] = [];
+  const reads: string[] = [];
+  let uploaded = false;
+  await page.route(apiRoute, async (route) => {
+    const request = route.request();
+    const target = new URL(request.url()).pathname;
+    if (target === checkoutPath) return route.fulfill({ json: { id: checkoutId, orders: [{
+      id: orderId, state: 'DISPUTED', stateRevision: 5, hasOpenClaim: true, eligibleClaimKinds: [], subtotalMinor: '1999',
+      lines: [{ id: 'chair', productName: 'Fixture chair', quantity: 1, subtotalMinor: '1999' }],
+    }] } });
+    if (target === `${checkoutPath}/payment/state`) return route.fulfill({ json: { state: 'HELD', canStart: false, canResume: false } });
+    if (target === `${claimPath}/open`) return route.fulfill({ json: { id: claimId, orderId, kind: 'DAMAGE', openedAt: date } });
+    if (target === path || target === `${path}/photos/${photoId}`) {
+      expect(request.headers().authorization).toBe(bearer);
+      if (request.method() === 'POST') {
+        uploads.push({ key: request.headers()['idempotency-key'],
+          multipart: request.postDataBuffer()!.toString('latin1').includes('name="photos"; filename="evidence.jpg"') });
+        if (uploads.length === 1) return route.abort();
+        uploaded = true;
+        return route.fulfill({ status: 201, json: batch });
+      }
+      reads.push(target);
+      if (target === path) return route.fulfill({ json: { claimId, canUpload: !uploaded, batches: uploaded ? [batch] : [] } });
+      return route.fulfill({ contentType: 'image/jpeg', body: jpeg });
+    }
+    if (target.endsWith('/shipment')) return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    return route.fulfill({ json: {} });
+  });
+
+  await page.goto(`/checkout/${checkoutId}`);
+  const show = page.getByRole('button', { name: 'Kanıt fotoğraflarını göster' });
+  await expect(show).toBeVisible();
+  expect(reads).toEqual([]);
+  await show.click();
+  await page.getByLabel('Kanıt fotoğrafları', { exact: true }).setInputFiles({ name: 'evidence.jpg', mimeType: 'image/jpeg', buffer: jpeg });
+  await page.getByRole('button', { name: 'Fotoğrafları yükle' }).click();
+  await expect(page.getByText('Yükleme doğrulanamadı.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Fotoğrafları yükle' }).click();
+  const photo = page.getByRole('img', { name: 'Alıcının fotoğrafları · 1' });
+  await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(2);
+  expect(uploads).toEqual([
+    { key: expect.stringMatching(/^[a-f0-9-]{36}$/), multipart: true },
+    { key: uploads[0]?.key, multipart: true },
+  ]);
+  expect(new Set(reads)).toEqual(new Set([path, `${path}/photos/${photoId}`]));
+  const url = await photo.getAttribute('src');
+  expect(url).toMatch(/^blob:/);
+  await page.getByRole('button', { name: 'Kanıt fotoğraflarını gizle' }).click();
+  await expect(photo).toHaveCount(0);
+  await expect.poll(() => page.evaluate((src) => fetch(src!).then(() => false, () => true), url)).toBe(true);
+});

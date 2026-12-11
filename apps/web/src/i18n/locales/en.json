@@ -1,6 +1,19 @@
 {
   "commerce": {
     "claim": {
+      "evidence": {
+        "show": "View evidence photos",
+        "hide": "Hide evidence photos",
+        "add": "Evidence photos",
+        "upload": "Upload photos",
+        "instructions": "Add 1–3 JPEG, PNG or WebP photos up to 3 MB each. Keep addresses, shipping labels and identity documents out of the frame.",
+        "invalid": "Choose 1–3 valid photos, up to 3 MB each.",
+        "saveError": "The upload couldn’t be verified. Check the photos before trying again.",
+        "readError": "Evidence photos could not be loaded.",
+        "empty": "This claim has no photos yet.",
+        "alt": "{{side}} · {{index}}",
+        "sides": {"BUYER":"Buyer photos","VENDOR":"Seller photos"}
+      },
       "open": "Report a problem",
       "reason": "Reason for the claim",
       "chooseReason": "Choose a reason",

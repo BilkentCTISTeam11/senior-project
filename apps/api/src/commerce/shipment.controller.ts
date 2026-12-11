@@ -9,7 +9,7 @@ import { CustomerOnly, Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { Role } from '../generated/prisma/client';
 import { VendorScoped } from '../tenancy/tenant.guard';
-import { MAX_SHIPMENT_INPUT, MAX_SHIPMENT_PHOTOS } from './shipment-photos';
+import { MAX_ORDER_PHOTO_INPUT, MAX_ORDER_PHOTOS } from './order-photos';
 import { CommerceShipmentService } from './shipment.service';
 
 const trackingPattern = /^[A-Za-z0-9][A-Za-z0-9 -]{2,63}$/;
@@ -39,15 +39,15 @@ export class VendorShipmentController {
 
   @Post()
   @Throttle({ default: { limit: 8, ttl: 60_000 } })
-  @UseInterceptors(FilesInterceptor('photos', MAX_SHIPMENT_PHOTOS, {
-    limits: { files: MAX_SHIPMENT_PHOTOS, fileSize: MAX_SHIPMENT_INPUT, fields: 2, fieldSize: 128, parts: 6 },
+  @UseInterceptors(FilesInterceptor('photos', MAX_ORDER_PHOTOS, {
+    limits: { files: MAX_ORDER_PHOTOS, fileSize: MAX_ORDER_PHOTO_INPUT, fields: 2, fieldSize: 128, parts: 6 },
   }))
   @ApiConsumes('multipart/form-data')
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   @ApiBody({ schema: { type: 'object', required: ['trackingNumber', 'revision', 'photos'], properties: {
     trackingNumber: { type: 'string', pattern: trackingPattern.source },
     revision: { type: 'string', pattern: '^\\d{1,10}$' },
-    photos: { type: 'array', minItems: 1, maxItems: MAX_SHIPMENT_PHOTOS, items: { type: 'string', format: 'binary' } },
+    photos: { type: 'array', minItems: 1, maxItems: MAX_ORDER_PHOTOS, items: { type: 'string', format: 'binary' } },
   } } })
   @Header('Cache-Control', 'private, no-store')
   @ApiCreatedResponse({ type: ShipmentResponse })

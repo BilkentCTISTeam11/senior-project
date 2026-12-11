@@ -22,10 +22,12 @@ import { NonShipmentRefundPreparation } from './payments/non-shipment-refund';
 import { PayoutPreparationService } from './payments/payout-preparation.service';
 import { SandboxPayoutWorker } from './payments/payout-worker';
 import { OrderClaimsService } from './order-claims.service';
+import { BuyerClaimEvidenceController, VendorClaimEvidenceController } from './claim-evidence.controller';
+import { ClaimEvidenceService } from './claim-evidence.service';
 
 @Module({
-  controllers: [CommerceController, CommissionController, VendorCommerceOrdersController, CheckoutPaymentController, HostedCheckoutReturnController, IyzicoWebhookController, SubmerchantController, BuyerShipmentController, VendorShipmentController],
-  providers: [CommerceService, OrderClaimsService, BuyerDeliveryService, DeliveryAutoConfirmationWorker, CommercePaymentReservations, SandboxOrdersService, SandboxPaymentEvidenceService, CommercePaymentHoldService, SandboxPaymentReconciler, PaymentRefundPreparationService, NonShipmentRefundPreparation, SandboxPaymentRefundWorker, PayoutPreparationService, SandboxPayoutWorker, CommerceShipmentService, {
+  controllers: [CommerceController, CommissionController, VendorCommerceOrdersController, CheckoutPaymentController, HostedCheckoutReturnController, IyzicoWebhookController, SubmerchantController, BuyerShipmentController, VendorShipmentController, BuyerClaimEvidenceController, VendorClaimEvidenceController],
+  providers: [CommerceService, OrderClaimsService, ClaimEvidenceService, BuyerDeliveryService, DeliveryAutoConfirmationWorker, CommercePaymentReservations, SandboxOrdersService, SandboxPaymentEvidenceService, CommercePaymentHoldService, SandboxPaymentReconciler, PaymentRefundPreparationService, NonShipmentRefundPreparation, SandboxPaymentRefundWorker, PayoutPreparationService, SandboxPayoutWorker, CommerceShipmentService, {
     provide: MARKETPLACE_PAYMENT, inject: [AppConfigService], useFactory: marketplaceRuntime,
   }],
 })

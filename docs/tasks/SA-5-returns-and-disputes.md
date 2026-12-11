@@ -13,3 +13,17 @@ Use an order-scoped idempotency key and match the original reason and revision t
 ### Intake validation
 
 Independent architecture and implementation reviews accepted the change. The migration applied on `keyif_s8` and `keyif_s8_e2e`. The isolated PostgreSQL run passed 65 API tests. It exercised concurrent submission, exact replay after a later refund, buyer and seller access, mixed-order isolation, post-refund damage, and an authenticated claim winning the payout lock while the fake provider was reporting. API and web typechecks, OpenAPI contract and API client generation and build, and 128 focused unit tests passed. Eight Chromium scenarios passed across mobile and desktop with mocked APIs, including a lost claim response followed by recovery of the recorded case.
+
+## Claim evidence photos
+
+Both participants may append up to two submissions of one to three photos per claim. Approve seller writes only for the current store owner on an approved store. Keep seller reads consistent with order detail, including read-only access for suspended stores. Use exact order, claim and photo scope. A closed case rejects new submissions. Participants may read saved evidence and replay the original receipt after closure. Display which side submitted each batch without exposing user identities, filenames, request keys or image digests.
+
+The existing order page presents open cases. Exact-case API reads continue to serve authorized evidence after closure, and a closed-case history view follows the resolution workflow. A suspended store owner can recover the saved receipt through the private read API. Upload and POST replay require an approved store.
+
+Apply the shipment image format, size, decoder and metadata-stripping limits before opening a write transaction. Under the current actor, order and claim locks, recheck scope and closure, create the batch and photos atomically, and reserve a bounded slot for that side. Compare ordered input hashes for idempotency. Persist only normalized JPEG bytes behind bearer-authenticated, private, no-store photo reads. Warn both sides to keep addresses, labels and identity documents out of the frame. Confirm the retention and erasure policy before production use.
+
+Add an evidence view to each participant's existing order case. Load private photos on demand, scope all requests to the original account and seller, and release temporary image URLs when the view closes. Exercise concurrency, scope, role changes, closure and retry behavior against isolated PostgreSQL and check mobile and desktop display.
+
+### Evidence validation
+
+Independent architecture and implementation reviews accepted the change. The migration applied on `keyif_s8` and `keyif_s8_e2e`. The isolated API run passed 68 tests, including idempotent concurrent writes, private access, limits, and rechecking the actor and claim after image decoding. The generated API client built successfully. The web run passed 23 focused unit tests and 10 Chromium scenarios across mobile and desktop, including a retried upload and release of the private preview URL.

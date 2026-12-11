@@ -3573,10 +3573,43 @@ model CommerceOrderClaim {
   closedAt         DateTime? @map("closed_at")
   order   CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
   dispute CommerceOrderEvent? @relation(fields: [orderId, disputeRevision], references: [orderId, sequence], onDelete: Restrict)
+  evidence CommerceClaimEvidence[]
 
   @@unique([orderId, requestKey])
   @@unique([orderId, disputeRevision])
   @@map("commerce_order_claims")
+}
+
+enum CommerceClaimEvidenceSide {
+  BUYER
+  VENDOR
+}
+
+model CommerceClaimEvidence {
+  id          String @id @default(uuid(7))
+  claimId     String @map("claim_id")
+  side        CommerceClaimEvidenceSide
+  slot        Int
+  requestKey  String @map("request_key")
+  fingerprint String
+  createdAt   DateTime @default(now()) @map("created_at")
+  claim CommerceOrderClaim @relation(fields: [claimId], references: [id], onDelete: Restrict)
+  photos CommerceClaimEvidencePhoto[]
+
+  @@unique([claimId, side, slot])
+  @@unique([claimId, side, requestKey])
+  @@map("commerce_claim_evidence")
+}
+
+model CommerceClaimEvidencePhoto {
+  id         String @id @default(uuid(7))
+  evidenceId String @map("evidence_id")
+  position   Int
+  bytes      Bytes
+  evidence CommerceClaimEvidence @relation(fields: [evidenceId], references: [id], onDelete: Restrict)
+
+  @@unique([evidenceId, position])
+  @@map("commerce_claim_evidence_photos")
 }
 
 /// An override for one vendor, category, or vendor/category pair. A reset retains its revision.

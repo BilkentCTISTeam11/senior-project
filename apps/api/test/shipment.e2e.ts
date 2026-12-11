@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { DeliveryAutoConfirmationWorker } from '../src/commerce/delivery-auto-confirmation';
+import { frameDecoder } from '../src/capture-evidence/evidence-frames';
 import { transitionOrder, VERIFIED_CARRIER_DELIVERY_REASON } from '../src/commerce/order-state';
 import { AppConfigService } from '../src/config/app-config.service';
 import { bearer, createTestApp, registerUser, registerVendor, type TestApp } from './helpers/app';
@@ -50,6 +51,8 @@ afterAll(async () => {
   if (!t) return;
   try {
     const order = { checkoutId: { in: checkouts } };
+    await t.prisma.commerceClaimEvidencePhoto.deleteMany({ where: { evidence: { claim: { order } } } });
+    await t.prisma.commerceClaimEvidence.deleteMany({ where: { claim: { order } } });
     await t.prisma.commerceOrderClaim.deleteMany({ where: { order } });
     await t.prisma.commerceShipmentPhoto.deleteMany({ where: { shipment: { order } } });
     await t.prisma.commerceShipment.deleteMany({ where: { order } });
@@ -324,4 +327,104 @@ it('validates intake eligibility and records one post-refund damage case without
   expect(responses.find(({ status }) => status === 201)?.body).toMatchObject({ kind: 'DAMAGE', openedRevision: 3, disputeRevision: null });
   expect((await read()).body).toMatchObject({ hasOpenClaim: true, eligibleClaimKinds: [], state: 'REFUNDED', stateRevision: 3 });
   expect(await t.prisma.commerceOrderEvent.count({ where: { orderId: id, state: 'DISPUTED' } })).toBe(0);
+});
+
+it('stores private, side-specific claim photo batches with exact replay and independently bounded slots', async () => {
+  const [orderId, sibling] = await orders(true) as [string, string];
+  const opened = await claim(orderId, 1, 'WITHDRAWAL').expect(201);
+  const another = await claim(sibling, 1, 'NOT_RECEIVED').expect(201);
+  const claimId = opened.body.id as string;
+  const path = `${claimRoute(orderId)}/${claimId}/evidence`;
+  const otherPath = `${claimRoute(sibling)}/${another.body.id}/evidence`;
+  const vendorPath = path.replace('/api/v1/', '/api/v1/vendor/');
+  const key = randomUUID();
+  const send = (endpoint: string, token: string, requestKey = key) => t.http().post(endpoint).set(bearer(token)).set('Idempotency-Key', requestKey);
+  await send(path, otherBuyer).attach('photos', image, 'fixture.jpg').expect(404);
+  await send(vendorPath, secondOwner).attach('photos', image, 'fixture.jpg').expect(404);
+  await send(vendorPath, member).attach('photos', image, 'fixture.jpg').expect(403);
+  await send(path, buyer).attach('photos', Buffer.from('<svg/>'), 'fake.jpg').expect(400);
+  await send(path, buyer).field('unexpected', 'value').attach('photos', image, 'fixture.jpg').expect(400);
+
+  const upload = () => send(path, buyer).attach('photos', image, 'private-label.jpg').expect('Cache-Control', 'private, no-store').expect(201);
+  const [first, repeat] = await Promise.all([upload(), upload()]);
+  expect(first.body).toEqual({ id: expect.any(String), side: 'BUYER', createdAt: expect.any(String), photos: [{ id: expect.any(String) }] });
+  expect(repeat.body).toEqual(first.body);
+  const photoId = first.body.photos[0].id;
+  await send(path, buyer).attach('photos', Buffer.from('different'), 'fixture.jpg').expect(409);
+  const ownVendor = await send(vendorPath, owner).attach('photos', image, 'fixture.jpg').expect(201);
+  expect(ownVendor.body.side).toBe('VENDOR');
+  expect(ownVendor.body.id).not.toBe(first.body.id);
+  const lastSlots = await Promise.all([
+    send(path, buyer, randomUUID()).attach('photos', image, 'fixture.jpg'),
+    send(path, buyer, randomUUID()).attach('photos', image, 'fixture.jpg'),
+  ]);
+  expect(lastSlots.map(({ status }) => status).sort()).toEqual([201, 409]);
+  await t.http().get(path).set(bearer(buyer)).expect(200).expect(({ body }) => expect(body).toMatchObject({ claimId, canUpload: false }));
+  await t.http().get(vendorPath).set(bearer(owner)).expect(200).expect(({ body }) => expect(body).toMatchObject({ claimId, canUpload: true }));
+  await t.http().get(`${path}/photos/${photoId}`).set(bearer(otherBuyer)).expect(404);
+  await t.http().get(`${otherPath}/photos/${photoId}`).set(bearer(buyer)).expect(404);
+  await t.http().get(path.replace(claimId, another.body.id)).set(bearer(buyer)).expect(404);
+  const photo = await t.http().get(`${vendorPath}/photos/${photoId}`).set(bearer(owner))
+    .expect('Content-Type', 'image/jpeg').expect('Cache-Control', 'private, no-store').expect('X-Content-Type-Options', 'nosniff').expect(200);
+  expect(await sharp(photo.body).metadata()).toMatchObject({ format: 'jpeg', width: 12, height: 24 });
+  expect((await sharp(photo.body).metadata()).exif).toBeUndefined();
+  expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({ state: 'DISPUTED', stateRevision: 2 });
+});
+
+it('keeps saved evidence readable after closure and restricts a suspended seller to reads', async () => {
+  const [orderId] = await orders(true) as [string, string];
+  const opened = await claim(orderId, 1, 'WITHDRAWAL').expect(201);
+  const claimId = opened.body.id as string;
+  const path = `${claimRoute(orderId)}/${claimId}/evidence`;
+  const vendorPath = path.replace('/api/v1/', '/api/v1/vendor/');
+  const key = randomUUID();
+  const send = (endpoint: string, token: string, requestKey = key) => t.http().post(endpoint).set(bearer(token))
+    .set('Idempotency-Key', requestKey).attach('photos', image, 'fixture.jpg');
+  const initial = await send(path, buyer).expect(201);
+  await send(vendorPath, owner).expect(201);
+  await t.prisma.vendorProfile.update({ where: { id: vendors[0] }, data: { status: 'SUSPENDED' } });
+  try {
+    await t.http().get(vendorPath).set(bearer(owner)).expect(200).expect(({ body }) => expect(body.canUpload).toBe(false));
+    await t.http().get(`${vendorPath}/photos/${initial.body.photos[0].id}`).set(bearer(owner)).expect(200);
+    await send(vendorPath, owner).expect(403);
+  } finally {
+    await t.prisma.vendorProfile.update({ where: { id: vendors[0] }, data: { status: 'APPROVED' } });
+  }
+  await t.prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM commerce_orders WHERE id = ${orderId} FOR UPDATE`;
+    await tx.commerceOrderClaim.update({ where: { id: claimId }, data: { closedAt: new Date() } });
+  });
+  await send(path, buyer).expect(201, initial.body);
+  await send(path, buyer, randomUUID()).expect(409).expect(({ body }) => expect(body.code).toBe('COMMERCE_CLAIM_CLOSED'));
+  await t.http().get(path).set(bearer(buyer)).expect(200).expect(({ body }) => expect(body).toMatchObject({ claimId, canUpload: false }));
+});
+
+it('rechecks the current uploader and claim state after photo decoding begins', async () => {
+  const [orderId] = await orders(true) as [string, string];
+  const { body } = await claim(orderId, 1, 'WITHDRAWAL').expect(201);
+  const claimId = body.id as string;
+  const path = `${claimRoute(orderId)}/${claimId}/evidence`;
+  const send = () => t.http().post(path).set(bearer(buyer)).set('Idempotency-Key', randomUUID()).attach('photos', image, 'fixture.jpg');
+  const decode = frameDecoder.run.bind(frameDecoder);
+  const mocked = vi.spyOn(frameDecoder, 'run').mockImplementationOnce(async (job) => {
+    await t.prisma.user.update({ where: { id: buyerId }, data: { status: 'SUSPENDED' } });
+    return decode(job);
+  });
+  try {
+    await send().expect(403).expect(({ body: error }) => expect(error.code).toBe('ACCOUNT_SUSPENDED'));
+  } finally {
+    mocked.mockRestore();
+    await t.prisma.user.update({ where: { id: buyerId }, data: { status: 'ACTIVE' } });
+  }
+  const closing = vi.spyOn(frameDecoder, 'run').mockImplementationOnce(async (job) => {
+    await t.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM commerce_orders WHERE id = ${orderId} FOR UPDATE`;
+      await tx.commerceOrderClaim.update({ where: { id: claimId }, data: { closedAt: new Date() } });
+    });
+    return decode(job);
+  });
+  try {
+    await send().expect(409).expect(({ body: error }) => expect(error.code).toBe('COMMERCE_CLAIM_CLOSED'));
+  } finally { closing.mockRestore(); }
+  expect(await t.prisma.commerceClaimEvidence.count({ where: { claimId } })).toBe(0);
 });
