@@ -119,7 +119,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/SurfacePlacementUI.tsx", "return host ? s.products[host.productId]?.name : '';", "host name"],
   ["apps/web/src/editor/buildPlacedItem.ts", "const size = geometricSize(product);", "a new placement from a catalogue product (no item yet)"],
   ["apps/web/src/editor/capturedAccessibility.tsx", "return item ? s.products[item.productId]?.name : undefined;", "item name"],
-  ["apps/web/src/editor/editor.store.ts", "const size = geometricSize(product);", "effective product (settle, mount, move, height, drop, duplicate, curtains) or a catalogue product for a new placement (add, bundle, replace)", 14],
+  ["apps/web/src/editor/editor.store.ts", "const size = geometricSize(product);", "effective product (settle, mount, move, height, drop, duplicate, curtains) or a catalogue product for a new placement (add, bundle, replace) or the placement-mode question for one (CV2-12a)", 15],
   ["apps/web/src/editor/editor.store.ts", "? (geometricSize(hostProduct).depth + geometricSize(product).depth) / 2 + WALL_RELEASE_STEP", "effective products (standOnFloor)", 2],
   ["apps/web/src/editor/editor.store.ts", "geometricSize(product),", "wall guard: a catalogue product (new placement replace)", 1],
   ["apps/web/src/editor/editor.store.ts", "const wallSize = geometricSize(product);", "wall guard: a swap target (a catalogue product) or an effective product (setItemAnchor), CV2-23 C0d", 2],
@@ -350,6 +350,15 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/api/src/ai/chat/design-tools.ts", "openingsCount: roomOpenings(room).length, openings: listOpenings(room, design.scene, (productId) => catalogue.priced.get(productId)?.name), ...(doors.length ? { doorsM: doors.map((door) => ({ x: round(door.x), z: round(door.z) })) } : {}),", "AI-37 chat design summary: product name of each opening's finish (an opening ref, not an item)"],
   ["apps/web/src/editor/beddingFit.ts", "return products[guest.productId];", "the catalogue product behind a guest about to be placed or placed: its category and size family; the size comes from itemDims (66-D)"],
   ["apps/web/src/editor/beddingPrefetch.ts", "const product = products[item.productId];", "the bedding guest's catalogue product: its category and family id to prefetch; no size read (66-D)"],
+  // CV2-12c-2 wall targets, the table-leg zones and the tucked dining seats.
+  ["apps/web/src/editor/editor.store.ts", "const walls = eligibleMountWalls(effectiveRoom(room, scene), geometricSize(choice.product));", "the picked catalogue product of a new placement, no item yet: its size decides which walls can take it (CV2-12c-2)"],
+  ["apps/web/src/editor/editor.store.ts", "const walls = eligibleMountWalls(effectiveRoom(room, scene), geometricSize(pick.product));", "the picked catalogue product of a new placement, no item yet: its size decides which walls can take it (CV2-12c-2)"],
+  ["apps/web/src/editor/editor.store.ts", "const eligible = eligibleMountWalls(effectiveRoom(room, scene), geometricSize(pick.product)).includes(wallIndex);", "the picked catalogue product of a new placement, no item yet: its size decides which walls can take it (CV2-12c-2)"],
+  ["apps/web/src/editor/editor.store.ts", "if (!eligibleMountWalls(effectiveRoom(room, scene), geometricSize(pick.product)).includes(index)) {", "the picked catalogue product of a new placement, no item yet: its size decides which walls can take it (CV2-12c-2)"],
+  ["apps/web/src/editor/three/PlacementWallTargets.tsx", "() => new Set(effective && pick ? eligibleMountWalls(effective, geometricSize(pick.product)) : []),", "the picked catalogue product of a new placement, no item yet: its size decides which walls can take it (CV2-12c-2)"],
+  ["apps/web/src/editor/tableZones.ts", "const product = products[item.productId];", "table zones: the catalogue product whose model url the table draws; no size read"],
+  ["apps/web/src/editor/tableZones.ts", "const itemDims = dims.get(item.productId);", "table zones: only the product kind (is this a table), no size read"],
+  ["packages/scene-engine/src/layout/effective.ts", "const d = input.products.get(entry.productId);", "dining seats: only the product kind (counts the chairs of the room), no size read"],
 ];
 
 function sources(dir: string): string[] {
