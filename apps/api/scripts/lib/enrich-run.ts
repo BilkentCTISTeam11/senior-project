@@ -67,6 +67,6 @@ export async function runEnrichProducts(products: EnrichProduct[], metadata: Dry
 export function enrichRunErrorMessage(error: unknown): string {
   if (error instanceof DryRunError) return error.message;
   if (error instanceof AiError) return error.code;
-  if (error instanceof Error && /^enrich dry run database refused \((?:MISSING|UNPARSEABLE|PROTOCOL|OVERRIDE|HOST|NAME|CURRENT_DATABASE)\)$/.test(error.message)) return error.message;
+  if (error instanceof Error && /^enrich (?:dry run|generate|apply) database refused \((?:MISSING|UNPARSEABLE|PROTOCOL|OVERRIDE|HOST|NAME|CURRENT_DATABASE)\)$/.test(error.message)) return error.message;
   return 'Enrichment dry run failed; no further calls made';
 }

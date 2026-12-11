@@ -15,11 +15,11 @@ describe('catalogue enrichment parser', () => {
     const parsed = parseEnrichment({ ...raw,
       colours: ['bej', 'bej', 'ultraviolet', 'beyaz', 'gri', 'mavi'],
       materials: ['mdf', 'MDF', 'meşe', 'cam', 'metal', 'keten'],
-      styleTags: ['lüks', 'modern', 'minimal', 'doğal', 'sıcak'],
+      styleTags: ['lüks', 'modern', 'minimalist', 'japandi', 'rustik'],
     }, leaves);
     expect(parsed.output.colours).toEqual(['bej', 'beyaz', 'gri']);
     expect(parsed.output.materials).toEqual(['MDF', 'meşe', 'cam', 'metal']);
-    expect(parsed.output.styleTags).toEqual(['modern', 'minimal', 'doğal']);
+    expect(parsed.output.styleTags).toEqual(['modern', 'minimalist', 'japandi']);
     expect(parsed.dropped).toEqual({ colours: 3, materials: 2, styleTags: 2, categorySuspect: 0, total: 7 });
     expect(parsed.offeredValues).toBe(17);
   });

@@ -62,7 +62,7 @@ async function main(): Promise<void> {
     writeFileSync(resolve(directory, 'summary.md'), renderEnrichSummary(metadata, records));
     process.stdout.write(`${records.filter((r) => !r.skipped).length}/${sample.length} products attempted; ${records.filter((r) => r.skipped).length} skipped; ${directory}\n`);
     if (records.some((r) => r.error)) process.exitCode = 1;
-  }, { label: 'enrich dry run', database: 'keyif_ai_chat' });
+  }, { label: 'enrich dry run', database: process.env.ENRICH_DB ?? 'keyif_ai_chat' });
 }
 main().catch((error: unknown) => {
   // Provider/Prisma messages can contain credentials or inputs. Only own errors/codes are safe to print.

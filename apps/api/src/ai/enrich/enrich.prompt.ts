@@ -2,7 +2,7 @@ import type { AiImageBlock, AiInputMessage } from '../ai.types';
 import { untrustedData } from '../chat/tool-data';
 import { ENRICH_COLOURS, ENRICH_MATERIALS, ENRICH_STYLES } from './vocab';
 
-export const ENRICH_PROMPT_VERSION = 'catalog-enrich-v1';
+export const ENRICH_PROMPT_VERSION = 'catalog-enrich-v3';
 export interface EnrichProduct {
   id: string; name: string; description: string | null;
   category: { id: string; name: string; slug: string };
