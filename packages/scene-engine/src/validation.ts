@@ -23,6 +23,7 @@ import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from '.
 import { wallFloorIssues, wallOverlapIssues } from './wallItemChecks';
 import { beddingLayersDiffer, hostCarriesGuest, softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
+import type { LocalRect } from './tableObstacles';
 import {
   isCeilingRecessGuest,
   isRecessGuest,
@@ -231,7 +232,7 @@ export function itemParamIssues(scene: Pick<SceneDocument, 'items'>): PlacementI
   return issues;
 }
 
-/** Leg model: the products carry no leg data, so a four-cornered table is assumed to stand on a square leg at each corner. */
+/** Fallback without the table's model (server, proxy box, not loaded yet): a square leg at each corner of the footprint. */
 const TABLE_LEG_SIZE = 0.08;
 function tableLegZones(corners: readonly (readonly [number, number])[]): [number, number][][] {
   if (corners.length !== 4) return [];
@@ -244,6 +245,17 @@ function tableLegZones(corners: readonly (readonly [number, number])[]): [number
     const u = unit(next), v = unit(prev);
     return [[c[0], c[1]], [c[0] + u[0], c[1] + u[1]], [c[0] + u[0] + v[0], c[1] + u[1] + v[1]], [c[0] + v[0], c[1] + v[1]]];
   });
+}
+
+/** A table's item-local obstacle rectangles on the floor, turned and moved with the table (as `footprintCorners`). */
+function placedZones(zones: readonly LocalRect[], table: Footprint): [number, number][][] {
+  const c = Math.cos(table.rotationY),
+    s = Math.sin(table.rotationY);
+  return zones.map((r) =>
+    ([[r.minX, r.minZ], [r.maxX, r.minZ], [r.maxX, r.maxZ], [r.minX, r.maxZ]] as const).map(
+      ([x, z]): [number, number] => [table.cx + x * c + z * s, table.cz - x * s + z * c],
+    ),
+  );
 }
 
 export function productKind(dims: ProductDims, anchor: AnchorType = dims.anchorType): ProductKind {
@@ -425,6 +437,11 @@ export interface ValidationOptions {
   /** Skip the walkway search (expensive) — e.g. while dragging; run it on drop/save. */
   skipWalkway?: boolean;
   /**
+   * By table item id: where its model's lower structure stands (`tableObstacleZones`). A table without an entry falls
+   * back to a square leg at each corner.
+   */
+  tableObstacles?: ReadonlyMap<string, readonly LocalRect[]>;
+  /**
    * CV2-09a2: strict-current geometry of recess roots, keyed by productId, used only in the recess
    * path (never merged into the shared dims). The server's dims are already strict-current.
    */
@@ -490,7 +507,7 @@ export interface ValidationOptions {
 const DEFAULTS: Required<
   Omit<
     ValidationOptions,
-    'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates' | 'runParts' | 'modular' | 'previousModular' | 'visibleProductIds' | 'previousItemParams' | 'previousOpeningProducts' | 'previousDesignZones' | 'ceilingOpeningEnv' | 'previousItems' | 'openingProductSizes'
+    'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates' | 'runParts' | 'modular' | 'previousModular' | 'visibleProductIds' | 'previousItemParams' | 'previousOpeningProducts' | 'previousDesignZones' | 'ceilingOpeningEnv' | 'previousItems' | 'openingProductSizes' | 'tableObstacles'
   >
 > = {
   walkwayWidth: 0.6,
@@ -1471,14 +1488,19 @@ export function validateScene(
         const chair = ka === 'chair' ? a : b;
         const table = ka === 'table' ? a : b;
         const seatUnder = pointInPolygon([chair.fp.cx, chair.fp.cz], table.corners);
-        // A tucked chair that still hits a corner leg is just as wrong (z8tj1hyzyf): the seat clears the top, the leg does not.
-        const hitsLeg = !seatUnder && tableLegZones(table.corners).some((leg) => convexPolygonsOverlap(chair.corners, leg));
+        // A tucked chair that still hits a leg or the base is just as wrong (z8tj1hyzyf): the seat clears the top, they do not.
+        const zones = opt.tableObstacles?.get(table.id);
+        const hitsLeg =
+          !seatUnder &&
+          (zones ? placedZones(zones, table.fp) : tableLegZones(table.corners)).some((zone) =>
+            convexPolygonsOverlap(chair.corners, zone),
+          );
         if (!seatUnder && !hitsLeg) continue;
         issues.push({
           code: 'ITEM_OVERLAP',
           severity: 'WARNING',
           itemIds: [chair.id, table.id],
-          message: seatUnder ? 'The chair is pushed too far under the table.' : 'The chair hits a leg of the table.',
+          message: seatUnder ? 'The chair is pushed too far under the table.' : 'The chair hits a leg or the base of the table.',
           details: { kind: seatUnder ? 'chair-under-table' : 'chair-table-leg' },
         });
         continue;

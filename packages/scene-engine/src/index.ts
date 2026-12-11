@@ -23,6 +23,7 @@ export * from './structures';
 export * from './structureClamp';
 export * from './extrude';
 export * from './validation';
+export * from './tableObstacles';
 export * from './walkway';
 export * from './cost';
 export * from './walkthrough';
