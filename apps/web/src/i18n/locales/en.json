@@ -4685,7 +4685,7 @@
     "surface": {
       "hoverHost": "Choose a highlighted surface",
       "noHost": "No supporting surface — add a table, nightstand or cabinet first",
-      "prompt": "Choose the furniture to put it on: click its top or its body. Use arrow keys to browse, Enter to place, Escape to cancel.",
+      "prompt": "Choose the furniture to put it on: click its top or its body to place it there. Use arrow keys to browse, Enter to place, Escape to cancel.",
       "mount": "Place on surface",
       "short": "Surface",
       "repick": "Move to another surface",
@@ -4703,7 +4703,7 @@
       "previous": "Previous surface",
       "next": "Next surface",
       "tapHost": "Tap the top or the body of a piece of furniture",
-      "touchPrompt": "Tap the furniture you want to put it on, then tap Place. Tap Cancel to stop.",
+      "touchPrompt": "Tap the furniture you want to put it on; it goes where you tap. Tap Cancel to stop.",
       "deleteGuests_one": "The item on it will also be deleted",
       "deleteGuests_other": "The {{count}} items on it will also be deleted",
       "topLevel": "Top surface",
