@@ -211,6 +211,7 @@ import { planMatchApply, planMatchRevert, type MatchApplyPlan, type MatchPick, t
 import type { MatchDesignDecisions, MatchProposal } from './match/matchTypes';
 import { joineryPlacementInput } from './designWalls/placementObstacles';
 import { buildPlacedItem } from './buildPlacedItem';
+import { tableObstaclesFor } from './tableZones';
 import { createKitchenSlice, type KitchenSlice } from './kitchen.store';
 import { createStorageSlice, type StorageSlice } from './storage.store';
 import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
@@ -1034,6 +1035,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
    * not conflict. History is untouched.
    */
   adoptDesignVersion: (version: number) => void;
+  /** Revalidates once a table model has arrived (`noteTableModel`); a drag in progress revalidates itself. */
+  refreshTableZones: () => void;
   setName: (name: string) => void;
   /**
    * Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. Only the rectangle resize
@@ -1736,6 +1739,8 @@ export function validateEditorScene(
   const zonesBaseline = options.previousDesignZones ?? useEditorStore.getState().designZonesBaseline;
   return validateScene(room, scene, dims, {
     recessRootGeometry: recessRootGeometryMapOf(products),
+    // The loaded table models' legs and bases, for the tucked-chair check.
+    tableObstacles: tableObstaclesFor(scene, products, dims),
     ...(zonesBaseline ? { previousDesignZones: zonesBaseline } : {}),
     ...(modular.catalog
       ? {
@@ -7290,6 +7295,12 @@ const state: EditorState = {
       };
     }),
   adoptDesignVersion: (version) => set({ version }),
+  refreshTableZones: () =>
+    set((s) =>
+      s.room && s.scene && !s.dragging
+        ? { validation: validateEditorScene(s.room, s.scene, s.products, s.validationBaseline, s.surfaceValidationBaseline, s.customFurnitureBaseline) }
+        : {},
+    ),
   // The idle autosave restarts on every edit, the name and undo/redo included (FR-DSN-11).
   setName: (name) => set({ name, dirty: true, lastChangeAt: Date.now() }),
   setRoom: (room, options) =>

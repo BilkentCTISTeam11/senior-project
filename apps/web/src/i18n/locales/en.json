@@ -4540,7 +4540,7 @@
       "ITEM_OVERLAP_WALL": "“{{a}}” and “{{b}}” overlap on the wall; move one of them.",
       "ITEM_OVERLAP_WALL_FLOOR": "“{{a}}” runs into “{{b}}”; mount it higher or move the furniture.",
       "CHAIR_UNDER_TABLE": "The chair is pushed too far under the table.",
-      "CHAIR_TABLE_LEG": "The chair hits a leg of the table.",
+      "CHAIR_TABLE_LEG": "The chair hits a leg or the base of the table.",
       "CAPTURED_OVERLAP": "This item overlaps furniture you already own.",
       "CAPTURED_PAIR_OVERLAP": "Two scanned boxes overlap: {{nameEnA}} and {{nameEnB}}. One of them may be wrong.",
       "CAPTURED_PAIR_DUPLICATE": "{{nameEnA}} and {{nameEnB}} sit in the same place in the scan. One may be a duplicate.",

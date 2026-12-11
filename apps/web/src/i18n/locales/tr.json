@@ -4539,7 +4539,7 @@
       "ITEM_OVERLAP_WALL": "«{{a}}» ile «{{b}}» duvarda üst üste biniyor; birini kaydırın.",
       "ITEM_OVERLAP_WALL_FLOOR": "«{{a}}», «{{b}}» adlı mobilyanın içine ya da arkasına giriyor; daha yüksek monte edin veya mobilyayı kaydırın.",
       "CHAIR_UNDER_TABLE": "Sandalye masanın fazla altına itilmiş.",
-      "CHAIR_TABLE_LEG": "Sandalye masanın bacağına çarpıyor.",
+      "CHAIR_TABLE_LEG": "Sandalye masanın ayağına veya tabanına çarpıyor.",
       "CAPTURED_OVERLAP": "Bu eşya mevcut mobilyanla çakışıyor.",
       "CAPTURED_PAIR_OVERLAP": "Taramadaki iki kutu iç içe: {{nameTrA}} ve {{nameTrB}}. Biri yanlış olabilir.",
       "CAPTURED_PAIR_DUPLICATE": "Taramada {{nameTrA}} ve {{nameTrB}} aynı yerde duruyor. Biri fazla olabilir.",
