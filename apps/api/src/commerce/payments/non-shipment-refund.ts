@@ -6,14 +6,15 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { transitionOrder } from '../order-state';
 import { paymentTransaction } from './payment-transactions';
 
-const reason = 'non-shipment';
+export const NON_SHIPMENT_REFUND = 'non-shipment';
 const holdEvent = 'payment-hold-verified';
 
-type Candidate = { orderId: string; checkoutId: string; attemptId: string };
+type Cursor = { heldAt: Date; orderId: string; attemptId: string };
+type Candidate = Cursor & { checkoutId: string };
 
 function overdueOrder(hours: number) {
   return Prisma.sql`
-    o.state = 'PAID_HELD' AND o.state_revision < 2147483647
+    o.state = 'PAID_HELD' AND o.state_revision < 2147483645
     AND e.state = 'PAID_HELD' AND e.source = 'PROVIDER' AND e.reason = ${holdEvent}
     AND (statement_timestamp() AT TIME ZONE 'UTC') - e.created_at >= ${hours}::integer * INTERVAL '1 hour'
     AND NOT EXISTS (SELECT 1 FROM commerce_shipments s WHERE s.order_id = o.id)
@@ -22,30 +23,36 @@ function overdueOrder(hours: number) {
 
 @Injectable()
 export class NonShipmentRefundPreparation {
+  private cursor?: Cursor;
+
   constructor(private readonly prisma: PrismaService, private readonly config: AppConfigService) {}
 
-  async prepareNext(accountId: string) {
+  async prepareNext(accountId: string, schedule = false) {
     const hours = this.config.commerceShipmentTimeoutHours;
     if (!hours) return null;
+    const cursor = schedule ? this.cursor : undefined;
     const candidates = await this.prisma.$queryRaw<Candidate[]>`
-      SELECT o.id AS "orderId", o.checkout_id AS "checkoutId", a.id AS "attemptId"
+      SELECT o.id AS "orderId", o.checkout_id AS "checkoutId", a.id AS "attemptId", e.created_at AS "heldAt"
       FROM commerce_orders o
       JOIN commerce_order_events e ON e.order_id = o.id AND e.sequence = o.state_revision
       JOIN commerce_payment_attempts a ON a.checkout_id = o.checkout_id
       LEFT JOIN commerce_refund_plans p ON p.attempt_id = a.id
       WHERE a.account_id = ${accountId} AND a.state = 'HELD' AND a.provider_payment_id IS NOT NULL
-        AND (p.attempt_id IS NULL OR (p.reason = ${reason} AND p.completed_at IS NOT NULL))
+        AND (p.attempt_id IS NULL OR (p.reason = ${NON_SHIPMENT_REFUND} AND p.completed_at IS NOT NULL))
         AND ${overdueOrder(hours)}
-      ORDER BY e.created_at, o.id LIMIT 20
+        ${cursor ? Prisma.sql`AND (e.created_at, o.id, a.id) > (${cursor.heldAt.toISOString().slice(0, -1)}::timestamp, ${cursor.orderId}, ${cursor.attemptId})` : Prisma.empty}
+      ORDER BY e.created_at, o.id, a.id LIMIT 20
     `;
     for (const candidate of candidates) {
-      const booked = await paymentTransaction(this.prisma, (tx) => this.book(tx, accountId, candidate, hours), true);
+      if (schedule) this.cursor = candidate;
+      const booked = await paymentTransaction(this.prisma, (tx) => this.book(tx, accountId, candidate, hours, schedule), true);
       if (booked) return booked;
     }
+    if (schedule && candidates.length < 20) this.cursor = undefined;
     return null;
   }
 
-  private async book(tx: Prisma.TransactionClient, accountId: string, { orderId, checkoutId, attemptId }: Candidate, hours: number) {
+  private async book(tx: Prisma.TransactionClient, accountId: string, { orderId, checkoutId, attemptId }: Candidate, hours: number, schedule: boolean) {
     await tx.$queryRaw`SELECT id FROM commerce_checkouts WHERE id = ${checkoutId} FOR UPDATE`;
     const [attempt] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM commerce_payment_attempts WHERE id = ${attemptId} AND account_id = ${accountId}
@@ -58,7 +65,7 @@ export class NonShipmentRefundPreparation {
         active_order_id AS "activeOrderId"
       FROM commerce_refund_plans WHERE attempt_id = ${attemptId} AND account_id = ${accountId} FOR UPDATE
     `;
-    if (plan && (plan.reason !== reason || !plan.completed || plan.activeOrderId === orderId)) return null;
+    if (plan && (plan.reason !== NON_SHIPMENT_REFUND || !plan.completed || plan.activeOrderId === orderId)) return null;
 
     const [order] = await tx.$queryRaw<{ revision: number; subtotal: bigint }[]>`
       SELECT o.state_revision AS revision, o.subtotal_minor AS subtotal
@@ -102,11 +109,11 @@ export class NonShipmentRefundPreparation {
     });
     if (owned !== operations.length) return null;
 
-    // The order is fenced and the refund intents are durable, but this slice cannot dispatch them yet.
+    const processAfter = schedule ? new Date() : null;
     if (plan) {
-      await tx.commerceRefundPlan.update({ where: { attemptId }, data: { activeOrderId: orderId, completedAt: null, checks: 0, issue: null, processAfter: null } });
+      await tx.commerceRefundPlan.update({ where: { attemptId }, data: { activeOrderId: orderId, completedAt: null, checks: 0, issue: null, processAfter } });
     } else {
-      await tx.commerceRefundPlan.create({ data: { attemptId, accountId, reason, activeOrderId: orderId, processAfter: null } });
+      await tx.commerceRefundPlan.create({ data: { attemptId, accountId, reason: NON_SHIPMENT_REFUND, activeOrderId: orderId, processAfter } });
     }
     await tx.commerceRefundOperation.createMany({ data: operations });
     await transitionOrder(tx, orderId, order.revision, { state: 'REFUND_PENDING', source: 'SYSTEM', reason: 'shipment-deadline-expired' });

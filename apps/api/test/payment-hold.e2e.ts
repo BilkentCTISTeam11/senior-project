@@ -121,7 +121,7 @@ function notify({ token, conversationId, paymentId }: { token: string; conversat
   });
 }
 
-async function fixture(source: 'notification' | 'hosted' = 'hosted') {
+async function fixture(source: 'notification' | 'hosted' = 'hosted', extraItem = false) {
   const buyer = await registerUser(t);
   emails.push(buyer.email);
   const { id: buyerId } = await t.prisma.user.findUniqueOrThrow({ where: { email: buyer.email } });
@@ -130,7 +130,9 @@ async function fixture(source: 'notification' | 'hosted' = 'hosted') {
   let quoteToken: string | null = null;
   const productIds: string[] = [];
   let variantId = '';
-  for (const vendorId of sellers.keys()) {
+  const vendorIds = [...sellers.keys()];
+  if (extraItem) vendorIds.push(vendorIds[0]!);
+  for (const vendorId of vendorIds) {
     const slug = unique('held-product');
     const product = await t.prisma.product.create({ data: {
       vendorId, categoryId, slug, name: slug, price: '19.99', width: 1, depth: 1, height: 1,
@@ -143,7 +145,7 @@ async function fixture(source: 'notification' | 'hosted' = 'hosted') {
       } })).id;
     }
     const { body } = await t.http().put(`${prefix}/cart/lines`).set(auth)
-      .send({ productId: product.id, variantId: variantId || undefined, revision, quantity: 1 }).expect(200);
+      .send({ productId: product.id, variantId: productIds.length === 2 ? variantId : undefined, revision, quantity: 1 }).expect(200);
     ({ revision, quoteToken } = body);
   }
   const { body } = await t.http().post(`${prefix}/checkouts`).set(auth).set('Idempotency-Key', randomUUID()).send({ revision, quoteToken }).expect(201);
@@ -164,7 +166,7 @@ async function fixture(source: 'notification' | 'hosted' = 'hosted') {
   }
 
   const lines = await t.prisma.commerceOrderLine.findMany({ where: { order: { checkoutId: id } }, include: { order: true }, orderBy: { id: 'asc' } });
-  expect(lines).toHaveLength(2);
+  expect(lines).toHaveLength(extraItem ? 3 : 2);
   const total = lines.reduce((sum, line) => sum + line.subtotalMinor, 0n);
   const retrieved: CheckoutResult = {
     paymentId, paymentStatus: 'SUCCESS', fraudStatus: 'approved', installment: 1, priceMinor: total, chargedMinor: total,
@@ -557,7 +559,7 @@ it('sends each item once and completes only after both exact refunds and the ful
     } });
     return { kind: 'unresolved', reason: 'transport' };
   });
-  const second = new SandboxPaymentRefundWorker(t.prisma, t.app.get(AppConfigService), runtime);
+  const second = new SandboxPaymentRefundWorker(t.prisma, t.app.get(AppConfigService), runtime, t.app.get(NonShipmentRefundPreparation));
   await Promise.all([refundWorker.tick(), second.tick()]);
   expect(provider.refund).toHaveBeenCalledOnce();
   const [first] = provider.refund.mock.calls[0]!;
@@ -600,7 +602,7 @@ it('does not send a non-3DS refund if the latest report instead confirms 3DS', a
   const payment = await non3dsRefundFixture();
   provider.refund.mockClear();
   provider.report.mockClear();
-  await new SandboxPaymentRefundWorker(t.prisma, t.app.get(AppConfigService), { ...runtime, checkoutReady: false }).tick();
+  await new SandboxPaymentRefundWorker(t.prisma, t.app.get(AppConfigService), { ...runtime, checkoutReady: false }, t.app.get(NonShipmentRefundPreparation)).tick();
   expect(provider.report).not.toHaveBeenCalled();
   expect(provider.refund).not.toHaveBeenCalled();
   payment.report.payments[0]!.threeDS = true;
@@ -666,8 +668,7 @@ it('books only the overdue order and keeps its held split and sibling intact', a
       .set('Idempotency-Key', randomUUID()).field('trackingNumber', 'FIX-12345').field('revision', '2')
       .attach('photos', Buffer.from('fixture'), 'fixture.jpg').expect(409);
 
-    // Old code paths cannot claim these plans even if a process date is set unintentionally.
-    await dueRefund(attemptId);
+    // An unscheduled booking stays inert even with the ready sandbox worker.
     await refundWorker.tick();
     expect(provider.report).toHaveBeenCalledTimes(reportCalls);
     expect(provider.refund).toHaveBeenCalledTimes(refundCalls);
@@ -711,5 +712,191 @@ it('does not book overdue orders that shipped or lack a current verified hold an
     });
     expect(await prep.prepareNext(accountId)).toBeNull();
     expect(await t.prisma.commerceRefundPlan.findUnique({ where: { attemptId } })).toBeNull();
+  } finally { setting.mockRestore(); }
+});
+
+async function expireShipmentDeadline(orderId: string) {
+  await t.prisma.commerceOrderEvent.update({ where: { orderId_sequence: { orderId, sequence: 1 } },
+    data: { createdAt: new Date(Date.now() - 2 * 60 * 60_000) } });
+}
+
+it('automatically books a late shipment and reconciles each sibling refund and stock restoration once', async () => {
+  const payment = await fixture();
+  const { id, attemptId, paymentId, variantId, productIds } = payment;
+  expect(await hold.accept(attemptId)).toEqual({ kind: 'held', paymentId });
+  const lines = await t.prisma.commerceOrderLine.findMany({ where: { order: { checkoutId: id } }, include: { paymentSplit: true } });
+  const first = lines.find((line) => line.variantId === variantId)!;
+  const sibling = lines.find((line) => line.productId === productIds[0])!;
+  const firstTransaction = first.paymentSplit!.transactionId;
+  const siblingTransaction = sibling.paymentSplit!.transactionId;
+  await expireShipmentDeadline(first.orderId);
+
+  const config = t.app.get(AppConfigService);
+  const preparation = t.app.get(NonShipmentRefundPreparation);
+  const setting = vi.spyOn(config, 'commerceShipmentTimeoutHours', 'get').mockReturnValue(1);
+  try {
+    provider.report.mockClear();
+    provider.refund.mockClear();
+    await new SandboxPaymentRefundWorker(t.prisma, config, { ...runtime, checkoutReady: false }, preparation).tick();
+    expect(provider.report).not.toHaveBeenCalled();
+    expect(await t.prisma.commerceRefundPlan.findUnique({ where: { attemptId } })).toBeNull();
+
+    payment.report.payments[0]!.items.find((item) => item.transactionId === siblingTransaction)!.status = '2';
+    provider.refund.mockResolvedValueOnce({ kind: 'unresolved', reason: 'transport' });
+    const replica = new SandboxPaymentRefundWorker(t.prisma, config, runtime, new NonShipmentRefundPreparation(t.prisma, config));
+    await Promise.all([refundWorker.tick(), replica.tick()]);
+    expect(provider.refund).toHaveBeenCalledOnce();
+    const [request] = provider.refund.mock.calls[0]!;
+    expect(request).toMatchObject({ paymentId, transactionId: firstTransaction, amountMinor: 1999n });
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: first.orderId } })).toMatchObject({ state: 'REFUND_PENDING' });
+    expect(await t.prisma.productVariant.findUniqueOrThrow({ where: { id: variantId } })).toMatchObject({ stock: 0, available: false });
+
+    setting.mockReturnValue(0);
+    await expireShipmentDeadline(sibling.orderId);
+    await dueRefund(attemptId);
+    await replica.tick();
+    expect(provider.refund).toHaveBeenCalledOnce();
+    const refunds = new Map<string, ReportedRefund>([[firstTransaction, {
+      id: String(++nextReference), conversationId: request.conversationId, amountMinor: request.amountMinor, status: '1',
+    }]]);
+    provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, refunds, 'PARTIALLY_REFUNDED') });
+    await dueRefund(attemptId);
+    await replica.tick();
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: first.orderId } })).toMatchObject({ state: 'REFUNDED' });
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: sibling.orderId } })).toMatchObject({ state: 'PAID_HELD' });
+    expect(await t.prisma.productVariant.findUniqueOrThrow({ where: { id: variantId } })).toMatchObject({ stock: 1, available: false });
+    expect(await t.prisma.product.findUniqueOrThrow({ where: { id: sibling.productId } })).toMatchObject({ stock: 1 });
+    await refundWorker.tick();
+    expect(provider.refund).toHaveBeenCalledOnce();
+
+    payment.report.payments[0]!.items.find((item) => item.transactionId === siblingTransaction)!.status = '1';
+    provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, refunds, 'PARTIALLY_REFUNDED') });
+    provider.refund.mockImplementationOnce(async ({ transactionId, amountMinor }) => ({ kind: 'ok', value: { transactionId, amountMinor } }));
+    setting.mockReturnValue(1);
+    await refundWorker.tick();
+    await refundWorker.tick(); // The bounded scan can wrap at the end of the prior candidate page.
+    expect(provider.refund).toHaveBeenCalledTimes(2);
+    const [last] = provider.refund.mock.calls[1]!;
+    expect(last).toMatchObject({ paymentId, transactionId: siblingTransaction, amountMinor: 1999n });
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: sibling.orderId } })).toMatchObject({ state: 'REFUND_PENDING' });
+
+    refunds.set(siblingTransaction, { id: String(++nextReference), conversationId: last.conversationId, amountMinor: last.amountMinor, status: '1' });
+    provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, refunds, 'TOTALLY_REFUNDED') });
+    await dueRefund(attemptId);
+    await refundWorker.tick();
+    await replica.tick();
+    expect(provider.refund).toHaveBeenCalledTimes(2);
+    expect(await t.prisma.commerceRefundOperation.count({ where: { attemptId, state: 'CONFIRMED' } })).toBe(2);
+    expect(await t.prisma.commerceOrder.count({ where: { checkoutId: id, state: 'REFUNDED' } })).toBe(2);
+    expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: attemptId } })).toMatchObject({ state: 'HELD', providerPaymentId: paymentId });
+    expect(await t.prisma.product.findUniqueOrThrow({ where: { id: sibling.productId } })).toMatchObject({ stock: 2 });
+    expect(await t.prisma.productVariant.findUniqueOrThrow({ where: { id: variantId } })).toMatchObject({ stock: 1, available: false });
+  } finally { setting.mockRestore(); }
+});
+
+it('pauses on a dispute that wins before dispatch and finalizes verified money even when stock is unavailable', async () => {
+  const payment = await fixture();
+  const { id, attemptId, paymentId, productIds } = payment;
+  expect(await hold.accept(attemptId)).toEqual({ kind: 'held', paymentId });
+  const line = await t.prisma.commerceOrderLine.findFirstOrThrow({ where: { order: { checkoutId: id }, productId: productIds[0] } });
+  await expireShipmentDeadline(line.orderId);
+  const preparation = t.app.get(NonShipmentRefundPreparation);
+  const setting = vi.spyOn(t.app.get(AppConfigService), 'commerceShipmentTimeoutHours', 'get').mockReturnValue(1);
+  try {
+    expect(await preparation.prepareNext(accountId, true)).toEqual({ orderId: line.orderId, attemptId });
+    provider.refund.mockClear();
+    provider.report.mockImplementationOnce(async () => {
+      await t.prisma.$transaction((tx) => transitionOrder(tx, line.orderId, 2, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' }));
+      return { kind: 'ok', value: payment.report };
+    });
+    await refundWorker.tick();
+    expect(provider.refund).not.toHaveBeenCalled();
+    expect(await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId } })).toMatchObject({ issue: 'refund-order-disputed', checks: 0 });
+
+    await t.prisma.$transaction((tx) => transitionOrder(tx, line.orderId, 3, { state: 'RESTORE_AFTER_DISPUTE', source: 'ADMIN', reason: 'fixture-restored' }));
+    await dueRefund(attemptId);
+    provider.refund.mockResolvedValueOnce({ kind: 'unresolved', reason: 'transport' });
+    await refundWorker.tick();
+    expect(provider.refund).toHaveBeenCalledOnce();
+    const [request] = provider.refund.mock.calls[0]!;
+    await t.prisma.$transaction(async (tx) => {
+      await transitionOrder(tx, line.orderId, 4, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-in-flight-dispute' });
+      await tx.product.update({ where: { id: line.productId }, data: { stock: null } });
+    });
+    provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, new Map([[request.transactionId, {
+      id: String(++nextReference), conversationId: request.conversationId, amountMinor: request.amountMinor, status: '1',
+    }]]), 'PARTIALLY_REFUNDED') });
+    await dueRefund(attemptId);
+    await refundWorker.tick();
+    expect(provider.refund).toHaveBeenCalledOnce();
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: line.orderId } })).toMatchObject({ state: 'REFUNDED', stateRevision: 6 });
+    expect(await t.prisma.commerceOrderEvent.findUniqueOrThrow({ where: { orderId_sequence: { orderId: line.orderId, sequence: 6 } } }))
+      .toMatchObject({ reason: 'shipment-deadline-refund-inventory-review' });
+    expect(await t.prisma.product.findUniqueOrThrow({ where: { id: line.productId } })).toMatchObject({ stock: null });
+  } finally { setting.mockRestore(); }
+});
+
+it('fences a scheduled item refund when a different checkout line has an unexpected reported amount', async () => {
+  const payment = await fixture();
+  const { id, attemptId, paymentId } = payment;
+  expect(await hold.accept(attemptId)).toEqual({ kind: 'held', paymentId });
+  const [first, sibling] = await t.prisma.commerceOrderLine.findMany({ where: { order: { checkoutId: id } }, include: { paymentSplit: true } });
+  await expireShipmentDeadline(first!.orderId);
+  const config = t.app.get(AppConfigService);
+  const setting = vi.spyOn(config, 'commerceShipmentTimeoutHours', 'get').mockReturnValue(1);
+  try {
+    payment.report.payments[0]!.items.find((item) => item.transactionId === sibling!.paymentSplit!.transactionId)!.chargedMinor = 2000n;
+    provider.refund.mockClear();
+    await refundWorker.tick();
+    await refundWorker.tick();
+    expect(provider.refund).not.toHaveBeenCalled();
+    expect(await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId } }))
+      .toMatchObject({ activeOrderId: first!.orderId, completedAt: null, processAfter: null, issue: 'refund-report-conflict' });
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: sibling!.orderId } })).toMatchObject({ state: 'PAID_HELD' });
+  } finally { setting.mockRestore(); }
+});
+
+it('reconciles one in-flight item during a dispute and restores no stock if a multi-item order needs inventory review', async () => {
+  const payment = await fixture('hosted', true);
+  const { id, attemptId, paymentId, productIds } = payment;
+  expect(await hold.accept(attemptId)).toEqual({ kind: 'held', paymentId });
+  const line = await t.prisma.commerceOrderLine.findFirstOrThrow({ where: { order: { checkoutId: id }, productId: productIds[0] } });
+  await expireShipmentDeadline(line.orderId);
+  const config = t.app.get(AppConfigService);
+  const setting = vi.spyOn(config, 'commerceShipmentTimeoutHours', 'get').mockReturnValue(1);
+  try {
+    expect(await t.app.get(NonShipmentRefundPreparation).prepareNext(accountId, true)).toEqual({ orderId: line.orderId, attemptId });
+    provider.refund.mockClear().mockResolvedValueOnce({ kind: 'unresolved', reason: 'transport' });
+    await refundWorker.tick();
+    expect(provider.refund).toHaveBeenCalledOnce();
+    const [first] = provider.refund.mock.calls[0]!;
+    const refunds = new Map<string, ReportedRefund>([[first.transactionId, {
+      id: String(++nextReference), conversationId: first.conversationId, amountMinor: first.amountMinor, status: '1',
+    }]]);
+    await t.prisma.$transaction((tx) => transitionOrder(tx, line.orderId, 2, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' }));
+    provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, refunds, 'PARTIALLY_REFUNDED') });
+    await dueRefund(attemptId);
+    await refundWorker.tick();
+    expect(provider.refund).toHaveBeenCalledOnce();
+    expect(await t.prisma.commerceRefundOperation.count({ where: { attemptId, state: 'CONFIRMED' } })).toBe(1);
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: line.orderId } })).toMatchObject({ state: 'DISPUTED' });
+
+    await t.prisma.$transaction((tx) => transitionOrder(tx, line.orderId, 3, { state: 'RESTORE_AFTER_DISPUTE', source: 'ADMIN', reason: 'fixture-restore' }));
+    provider.refund.mockResolvedValueOnce({ kind: 'unresolved', reason: 'transport' });
+    await dueRefund(attemptId);
+    await refundWorker.tick();
+    expect(provider.refund).toHaveBeenCalledTimes(2);
+    const [second] = provider.refund.mock.calls[1]!;
+    expect(second.transactionId).not.toBe(first.transactionId);
+    refunds.set(second.transactionId, { id: String(++nextReference), conversationId: second.conversationId, amountMinor: second.amountMinor, status: '1' });
+    await t.prisma.product.update({ where: { id: productIds[2] }, data: { stock: null } });
+    provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, refunds, 'PARTIALLY_REFUNDED') });
+    await dueRefund(attemptId);
+    await refundWorker.tick();
+    expect(await t.prisma.commerceRefundOperation.count({ where: { attemptId, state: 'CONFIRMED' } })).toBe(2);
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: line.orderId } })).toMatchObject({ state: 'REFUNDED' });
+    expect(await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId } })).toMatchObject({ issue: 'refund-inventory-review' });
+    expect(await t.prisma.product.findUniqueOrThrow({ where: { id: productIds[0] } })).toMatchObject({ stock: 1 });
+    expect(await t.prisma.product.findUniqueOrThrow({ where: { id: productIds[2] } })).toMatchObject({ stock: null });
   } finally { setting.mockRestore(); }
 });
