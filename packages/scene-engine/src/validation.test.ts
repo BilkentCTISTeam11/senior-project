@@ -21,6 +21,7 @@ import {
   windowHasSillLedge,
 } from './geometry';
 import type { ValidationOptions } from './validation';
+import type { LocalRect } from './tableObstacles';
 import { wallsOf } from './polygon';
 import { previousAnchorsOf } from './anchors';
 import { CURTAIN_RAIL_STANDOFF, curtainOnRail, railForWindow } from './curtainRails';
@@ -488,6 +489,7 @@ describe('placement validation (FR-DSN-26)', () => {
     expect(r.ok).toBe(true);
   });
 
+  const byChair = (...zones: LocalRect[]) => new Map([['t', { sandalye: zones, tabure: zones, 'bar-taburesi': zones }]]);
   const legIssue = (chairX: number, chairZ: number, tableObstacles: ValidationOptions['tableObstacles'], rotationY = 0) =>
     validateScene(
       room,
@@ -497,19 +499,36 @@ describe('placement validation (FR-DSN-26)', () => {
     ).issues.find((i) => i.code === 'ITEM_OVERLAP')?.details?.kind;
 
   it('checks a tucked chair against the table model zones instead of corner legs', () => {
-    const pedestal = new Map([['t', [{ minX: -0.2, minZ: -0.2, maxX: 0.2, maxZ: 0.2 }]]]);
+    const pedestal = byChair({ minX: -0.2, minZ: -0.2, maxX: 0.2, maxZ: 0.2 });
     // Level with the (assumed) corner leg: a pedestal table has none there.
     expect(legIssue(1.15, 1.4, pedestal)).toBeUndefined();
     // A stretcher reaching the left edge, hit by the chair standing there.
-    expect(legIssue(1.15, 1.8, new Map([['t', [{ minX: -0.8, minZ: -0.02, maxX: 0.8, maxZ: 0.02 }]]]))).toBe('chair-table-leg');
+    expect(legIssue(1.15, 1.8, byChair({ minX: -0.8, minZ: -0.02, maxX: 0.8, maxZ: 0.02 }))).toBe('chair-table-leg');
     // A wide base, hit by a chair whose seat is still outside the top.
-    expect(legIssue(2, 1.15, new Map([['t', [{ minX: -0.5, minZ: -0.5, maxX: 0.5, maxZ: 0.5 }]]]))).toBe('chair-table-leg');
+    expect(legIssue(2, 1.15, byChair({ minX: -0.5, minZ: -0.5, maxX: 0.5, maxZ: 0.5 }))).toBe('chair-table-leg');
     expect(legIssue(2, 1.15, pedestal)).toBeUndefined();
+  });
+
+  it('falls back to the corner legs when the model gave no zone', () => {
+    expect(legIssue(1.15, 1.4, byChair())).toBe('chair-table-leg');
+  });
+
+  it('takes the zones of the kind of seat that is tucked in', () => {
+    const rail = { minX: -0.8, minZ: -0.02, maxX: 0.8, maxZ: 0.02 };
+    const highRail = new Map([['t', { sandalye: [{ minX: 0, minZ: 0, maxX: 0.02, maxZ: 0.02 }], tabure: [], 'bar-taburesi': [rail] }]]);
+    const seats = new Map(products).set('barstool', { ...products.get('chair')!, productId: 'barstool', categorySlug: 'bar-taburesi' });
+    const kind = (seat: string) =>
+      validateScene(room, scene([item('t', 'dtable', 2, 1.8), item('c', seat, 1.15, 1.8)]), seats, {
+        skipWalkway: true,
+        tableObstacles: highRail,
+      }).issues.find((i) => i.code === 'ITEM_OVERLAP')?.details?.kind;
+    expect(kind('chair')).toBeUndefined();
+    expect(kind('barstool')).toBe('chair-table-leg');
   });
 
   it('turns the table model zones with the table', () => {
     // One foot at the local +x end; turned a quarter turn it points to -z.
-    const foot = new Map([['t', [{ minX: 0.6, minZ: -0.05, maxX: 0.75, maxZ: 0.05 }]]]);
+    const foot = byChair({ minX: 0.6, minZ: -0.05, maxX: 0.75, maxZ: 0.05 });
     expect(legIssue(2, 0.9, foot, Math.PI / 2)).toBe('chair-table-leg');
     expect(legIssue(2, 2.7, foot, Math.PI / 2)).toBeUndefined();
   });

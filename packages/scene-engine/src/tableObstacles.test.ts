@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { tableObstacleZones, type LocalRect } from './tableObstacles';
+import { createTableZoneRaster, tableObstacleZones, type LocalRect } from './tableObstacles';
 
 type P = [number, number, number];
 /** The 12 triangles of a box given as its eight corners: bottom ring then top ring, same order. */
@@ -58,5 +58,35 @@ describe('tableObstacleZones', () => {
 
   it('skips flat floor decals and everything above the band', () => {
     expect(tableObstacleZones([...top, ...box(-0.5, 0, -0.3, 0.5, 0.001, 0.3)])).toEqual([]);
+  });
+});
+
+describe('table zones by seat', () => {
+  it('measures the bands from the lowest point of the model', () => {
+    // The same table modelled around its centre: floor at y = -0.38, so the top is still 72 cm up.
+    const centred = [...top, ...legs].map((v, i) => (i % 3 === 1 ? v - 0.38 : v));
+    const zones = tableObstacleZones(centred);
+    expect(covers(zones, 0.7, 0.35)).toBe(true);
+    expect(covers(zones, 0, 0)).toBe(false);
+    // And one modelled above the origin keeps its legs inside the band.
+    expect(covers(tableObstacleZones([...top, ...legs].map((v, i) => (i % 3 === 1 ? v + 0.5 : v))), -0.7, -0.35)).toBe(true);
+  });
+
+  it('reaches a footrest at 60 cm with a bar stool only', () => {
+    const table = [...top, ...legs, ...box(-0.7, 0.58, -0.02, 0.7, 0.62, 0.02)];
+    expect(covers(tableObstacleZones(table, 'sandalye'), 0.3, 0.001)).toBe(false);
+    expect(covers(tableObstacleZones(table, 'tabure'), 0.3, 0.001)).toBe(false);
+    expect(covers(tableObstacleZones(table, 'bar-taburesi'), 0.3, 0.001)).toBe(true);
+  });
+
+  it('streams triangles from one reused buffer', () => {
+    const soup = [...top, ...legs];
+    const raster = createTableZoneRaster(0);
+    const buffer = new Float64Array(9);
+    for (let t = 0; t < soup.length; t += 9) {
+      buffer.set(soup.slice(t, t + 9));
+      raster.add(buffer);
+    }
+    expect(raster.zones().sandalye).toEqual(tableObstacleZones(soup));
   });
 });

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { BoxGeometry, Group, Mesh } from 'three';
+import { BoxGeometry, Group, InstancedMesh, Matrix4, Mesh } from 'three';
 import { emptyScene, rectangularRoomPolygon, type PlacedItem, type RoomDocument } from '@keyif/scene-schema';
 import type { EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
-import { clearTableZones, modelTriangles, noteTableModel } from './tableZones';
+import { clearTableZones, modelTableZones, noteTableModel } from './tableZones';
 
 const room: RoomDocument = {
   schemaVersion: 1,
@@ -80,12 +80,47 @@ const overlapKind = () =>
 describe('table model zones in the editor validation', () => {
   beforeEach(clearTableZones);
 
-  it('reads triangles in the placed frame, parents included', () => {
-    const triangles = modelTriangles(pedestalModel());
-    expect(triangles).toHaveLength(3 * 12 * 9);
-    const ys = triangles.filter((_, i) => i % 3 === 1);
-    expect(Math.min(...ys)).toBeCloseTo(0);
-    expect(Math.max(...ys)).toBeCloseTo(0.76);
+  const reaches = (zones: ReturnType<typeof modelTableZones>, x: number, z: number) =>
+    zones!.sandalye.some((r) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ);
+
+  it('reads the zones in the placed frame, parents included', () => {
+    const zones = modelTableZones(pedestalModel());
+    expect(reaches(zones, 0.24, 0.001)).toBe(true);
+    expect(reaches(zones, 0.7, 0.35)).toBe(false);
+  });
+
+  it('places every instance of an instanced mesh', () => {
+    const legs = new InstancedMesh(new BoxGeometry(0.06, 0.72, 0.06), undefined, 2);
+    legs.setMatrixAt(0, new Matrix4().makeTranslation(-0.7, 0.36, 0));
+    legs.setMatrixAt(1, new Matrix4().makeTranslation(0.7, 0.36, 0));
+    const root = new Group();
+    root.position.z = 0.2;
+    root.add(legs);
+    const zones = modelTableZones(root);
+    expect(reaches(zones, -0.729, 0.201)).toBe(true);
+    expect(reaches(zones, 0.729, 0.201)).toBe(true);
+    expect(reaches(zones, 0, 0.201)).toBe(false);
+  });
+
+  it('ignores what a hidden group holds', () => {
+    const root = pedestalModel();
+    const hidden = new Group();
+    hidden.visible = false;
+    hidden.add(box(0.1, 0.4, 0.1, 0.7, 0.2));
+    root.add(hidden);
+    expect(reaches(modelTableZones(root), 0.7, 0.001)).toBe(false);
+  });
+
+  it('never takes the zones of another asset version than the one shown', () => {
+    const URL_NEXT = 'https://example.test/table-v2.glb';
+    noteTableModel(URL_NEXT, pedestalModel());
+    open(1.15, 1.4);
+    const { products } = useEditorStore.getState();
+    useEditorStore.setState({
+      products: { ...products, t: { ...products.t!, currentValidatedAsset: { id: 't-2', version: 2, tier: 'ORIGINAL', glbUrl: URL_NEXT } } },
+    });
+    useEditorStore.getState().refreshTableZones();
+    expect(overlapKind()).toBe('chair-table-leg');
   });
 
   it('keeps the corner fallback until the model arrives, then revalidates with its pedestal', () => {

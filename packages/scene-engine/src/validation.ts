@@ -23,7 +23,7 @@ import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from '.
 import { wallFloorIssues, wallOverlapIssues } from './wallItemChecks';
 import { beddingLayersDiffer, hostCarriesGuest, softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
-import type { LocalRect } from './tableObstacles';
+import type { ChairCategory, LocalRect, TableZonesByChair } from './tableObstacles';
 import {
   isCeilingRecessGuest,
   isRecessGuest,
@@ -437,10 +437,10 @@ export interface ValidationOptions {
   /** Skip the walkway search (expensive) — e.g. while dragging; run it on drop/save. */
   skipWalkway?: boolean;
   /**
-   * By table item id: where its model's lower structure stands (`tableObstacleZones`). A table without an entry falls
-   * back to a square leg at each corner.
+   * By table item id: where its model's lower structure stands, per kind of seat (`createTableZoneRaster`). A table
+   * without an entry, or with no zone for the seat, falls back to a square leg at each corner.
    */
-  tableObstacles?: ReadonlyMap<string, readonly LocalRect[]>;
+  tableObstacles?: ReadonlyMap<string, TableZonesByChair>;
   /**
    * CV2-09a2: strict-current geometry of recess roots, keyed by productId, used only in the recess
    * path (never merged into the shared dims). The server's dims are already strict-current.
@@ -1489,10 +1489,10 @@ export function validateScene(
         const table = ka === 'table' ? a : b;
         const seatUnder = pointInPolygon([chair.fp.cx, chair.fp.cz], table.corners);
         // A tucked chair that still hits a leg or the base is just as wrong (z8tj1hyzyf): the seat clears the top, they do not.
-        const zones = opt.tableObstacles?.get(table.id);
+        const zones = opt.tableObstacles?.get(table.id)?.[chair.dims.categorySlug as ChairCategory];
         const hitsLeg =
           !seatUnder &&
-          (zones ? placedZones(zones, table.fp) : tableLegZones(table.corners)).some((zone) =>
+          (zones?.length ? placedZones(zones, table.fp) : tableLegZones(table.corners)).some((zone) =>
             convexPolygonsOverlap(chair.corners, zone),
           );
         if (!seatUnder && !hitsLeg) continue;
