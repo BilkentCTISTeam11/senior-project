@@ -840,12 +840,17 @@ export interface EditorState extends KitchenSlice, StorageSlice {
    */
   requestPlacement: (product: EditorProduct, options?: { fallbackMembers?: readonly EditorProduct[] }) => PlacementRequestResult;
   placementChoice: (PlacementIntent & { options: PlacementOption[] }) | null;
-  /** A wall is being picked; `active` is the eligible wall the arrows or the pointer are on (a room wall index). */
-  placementPick: (PlacementIntent & { active: number; reason: string | null }) | null;
+  /**
+   * A wall is being picked; `active` is the eligible wall the arrows or the pointer are on (a room wall index). `locked`
+   * after an arrow selection: from then on the pointer no longer moves `active`.
+   */
+  placementPick: (PlacementIntent & { active: number; reason: string | null; locked: boolean }) | null;
   choosePlacementMode: (mode: AnchorType) => void;
   cyclePlacementWall: (delta: number) => void;
   /** Pointer over a wall: an eligible one becomes active, another shows why it cannot take the item. */
   hoverPlacementWall: (wallIndex: number) => void;
+  /** The pointer left a wall: its reason goes with it. */
+  leavePlacementWall: () => void;
   /** Places on `wallIndex` (default: the active wall), at `point` or in its middle. */
   placeOnPickedWall: (wallIndex?: number, point?: { x: number; z: number }) => void;
   cancelPlacement: () => void;
@@ -4818,6 +4823,8 @@ const state: EditorState = {
     carrierWarned.clear();
     set({
       surfacePick: null,
+      placementChoice: null,
+      placementPick: null,
       // The tray itself is the persisted per-design record, hydrated by `usePendingPlacements` after a load (a reload of the same
       // design keeps it); only the open pick and the skipped count are session state of one load.
       pendingPick: null,
@@ -5808,15 +5815,19 @@ const state: EditorState = {
     // CV2-12a: a wall the guard refuses for the item's size or stand is never offered.
     const refusal = wallMountRefusal(product, product.categorySlug, size, effectiveRoom(room, scene).ceilingHeight);
     const modes = mountModes(product, product.categorySlug).filter((mode) => mode !== 'WALL' || refusal.ok);
-    if (modes.length < 2) return place(modes[0]);
+    // A product that can only go on top asks nothing, unless nothing can hold it: the chooser then says so (and offers to add a host).
+    if (modes.length < 2 && modes[0] !== 'SURFACE') return place(modes[0]);
     if (!products[product.id]) get().addProducts([product]);
+    let noHost = false;
     const optionsOf = modes.map((mode): PlacementOption => {
       if (mode === 'WALL')
         return { mode, reason: eligibleMountWalls(effectiveRoom(room, scene), size).length ? null : 'editor.mount.noWall' };
       if (mode !== 'SURFACE') return { mode, reason: null };
       const found = surfaceTargets(newSurfaceGuest(newId(), product), { ...get().products, [product.id]: product });
+      noHost = !found.ok && found.notice !== null;
       return { mode, reason: found.ok ? null : (found.notice ?? 'editor.surface.noHost') };
     });
+    if (modes.length < 2 && !noHost) return place(modes[0]);
     set((s) => ({
       ...sheetPatch(s, null),
       ...selectionPatch(null),
@@ -5834,18 +5845,20 @@ const state: EditorState = {
     const { placementChoice: choice, room, scene, placementLimit, cameraMode } = get();
     const option = choice?.options.find((o) => o.mode === mode);
     if (!choice || !option || option.reason || !room || !scene) return;
-    // The plan limit is spent here, when the item is committed: judged again for the scene as it is now.
-    if (placementLimit !== undefined && placeDecision(choice.product, countedPlacements(scene, room), placementLimit) === 'quota') {
+    // The plan limit is spent here, when the item is committed: judged again for the scene as it is now. Not loaded yet:
+    // refused quietly rather than guessed, as a duplicate is.
+    if (placementLimit === undefined) return;
+    if (placeDecision(choice.product, countedPlacements(scene, room), placementLimit) === 'quota') {
       set({ placementChoice: null, placementNotice: 'editor.placementLimit', placementNoticeSeq: get().placementNoticeSeq + 1 });
       return;
     }
     if (mode === 'WALL') {
+      // The walls are picked in 3D.
+      if (cameraMode === 'FLOOR_PLAN' || cameraMode === 'TOP_DOWN') get().setCameraMode('ORBIT');
       const walls = eligibleMountWalls(effectiveRoom(room, scene), geometricSize(choice.product));
       set({
         placementChoice: null,
-        placementPick: { product: choice.product, fallbackMembers: choice.fallbackMembers, active: walls[0] ?? 0, reason: null },
-        // The walls are picked in 3D.
-        cameraMode: cameraMode === 'FLOOR_PLAN' || cameraMode === 'TOP_DOWN' ? 'ORBIT' : cameraMode,
+        placementPick: { product: choice.product, fallbackMembers: choice.fallbackMembers, active: walls[0] ?? 0, reason: null, locked: false },
       });
       return;
     }
@@ -5859,22 +5872,32 @@ const state: EditorState = {
     if (!walls.length) return;
     const at = walls.indexOf(pick.active);
     const next = at < 0 ? 0 : (at + delta + walls.length) % walls.length;
-    set({ placementPick: { ...pick, active: walls[next]!, reason: null } });
+    set({ placementPick: { ...pick, active: walls[next]!, reason: null, locked: true } });
   },
   hoverPlacementWall: (wallIndex) => {
     const { placementPick: pick, room, scene } = get();
     if (!pick || !room || !scene) return;
     const eligible = eligibleMountWalls(effectiveRoom(room, scene), geometricSize(pick.product)).includes(wallIndex);
-    const active = eligible ? wallIndex : pick.active;
+    const active = eligible && !pick.locked ? wallIndex : pick.active;
     const reason = eligible ? null : 'editor.place.wallIneligible';
     if (active !== pick.active || reason !== pick.reason) set({ placementPick: { ...pick, active, reason } });
   },
+  leavePlacementWall: () => {
+    const { placementPick: pick } = get();
+    if (pick?.reason) set({ placementPick: { ...pick, reason: null } });
+  },
   placeOnPickedWall: (wallIndex, point) => {
-    const { placementPick: pick, room, scene } = get();
+    const { placementPick: pick, room, scene, placementLimit } = get();
     if (!pick || !room || !scene) return;
     const index = wallIndex ?? pick.active;
     if (!eligibleMountWalls(effectiveRoom(room, scene), geometricSize(pick.product)).includes(index)) {
       get().hoverPlacementWall(index);
+      return;
+    }
+    // Judged again at the commit (see `choosePlacementMode`).
+    if (placementLimit === undefined) return;
+    if (placeDecision(pick.product, countedPlacements(scene, room), placementLimit) === 'quota') {
+      set({ placementPick: null, placementNotice: 'editor.placementLimit', placementNoticeSeq: get().placementNoticeSeq + 1 });
       return;
     }
     set({ placementPick: null });
@@ -7389,6 +7412,8 @@ const state: EditorState = {
       ...(get().placementNotice?.startsWith('editor.family.') ? { placementNotice: null } : {}),
       ...keptSelection(get(), room, prev),
       surfacePick: null,
+      placementChoice: null,
+      placementPick: null,
       past: past.slice(0, -1),
       future: [scene, ...get().future].slice(0, UNDO_DEPTH),
       dirty: true,
@@ -7408,6 +7433,8 @@ const state: EditorState = {
       capturedNotice: null,
       ...keptSelection(get(), room, next),
       surfacePick: null,
+      placementChoice: null,
+      placementPick: null,
       future: future.slice(1),
       past: [...get().past, scene].slice(-UNDO_DEPTH),
       dirty: true,
@@ -8058,7 +8085,9 @@ useEditorStore.subscribe((s, previous) => {
     s.designId !== previous.designId ||
     (s.sheet !== null && s.sheet !== previous.sheet) ||
     s.wallPick || s.surfacePick || s.modularSheet || s.presenting || s.readOnly ||
-    s.cameraMode === 'WALKTHROUGH' || s.aiPhase !== 'idle';
+    s.cameraMode === 'WALKTHROUGH' || s.aiPhase !== 'idle' ||
+    // Walls are picked in 3D only (the chooser itself may be open over a plan view).
+    (s.placementPick !== null && (s.cameraMode === 'FLOOR_PLAN' || s.cameraMode === 'TOP_DOWN'));
   if (takenOver) useEditorStore.setState({ placementChoice: null, placementPick: null });
 });
 
