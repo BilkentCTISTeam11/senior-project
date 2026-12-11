@@ -10,9 +10,23 @@ Branch `feature/cv2-12c2-chooser`. Spec: `CV2-12-mount-placement-ux.md` section 
 - Chooser (bottom sheet on a phone, centred card on a wide screen), wall pick with highlighted walls and a banner, tr/en
   `editor.place.*`.
 - A mode without a target stays listed, disabled, with the reason. "On top" without a host also offers "add a piece of
-  furniture first".
+  furniture first"; a product that can only go on top (a TV) then gets this one-option card instead of the host pick.
+
+## Review fixes
+
+- A pending chooser or wall pick ends on `load` (the same design too), on editor unmount, on undo and redo, and (the
+  wall pick) in the plan and top-down views. Leaving those views for the pick goes through `setCameraMode`.
+- The plan limit is judged again at both commits (chooser and wall); while it is unknown nothing is committed.
+- After an arrow selection the pointer no longer changes the wall "Place" uses; leaving a wall drops its reason and
+  cursor (the cursor was also reset by every hover before).
+- Focus goes to the editor menu when the wall pick ends and nothing else took it. Disabled options carry no
+  `aria-checked`; only the prompt, reason and wall name are live regions.
+- jsdom tests for the above, a really too short wall and the catalogue's pending path. The type check
+  (`tsc -b`, only the known casing errors) and eslint on the changed files were re-run; the browser check was not.
 
 ## What ran
+
+Before the review fixes (the browser check has not been repeated since):
 
 - Unit tests: the new `PlacementChooser.test.tsx` and `mountModes.test.ts`, plus 20 existing web files around the
   catalogue, `?place=`, mount, surface pick and shortcuts (21 web files, 442 tests, all passing).
@@ -37,8 +51,13 @@ macOS) and then restored. The rename is not committed.
 - TV: the data gives TVs `anchor_type FLOOR`, so the effective set is floor, wall, surface and not `{WALL, SURFACE}` as the
   spec assumes. The chooser follows owner decision 2 ("on top" only), so a TV can no longer be added to the floor from the
   catalogue. `MountSwitch` on a placed TV is unchanged and still offers the floor.
-- A tap picks a wall; walls are marked with the host pick's yellow (eligible) and red (active) instead of a new colour.
-  Walls seen from behind are not marked unless active.
+- A tap picks a wall. The spec asks for one "valid target" colour; two are used, the host pick's yellow (eligible) and
+  red (active), and no new one. Walls seen from behind are not marked, except the active one's outline.
+- The tapped height is ignored: `mountOnWall` / `addItem` take only the point on the floor plan, and the item gets its
+  category's mounting height.
+- `requestPlacement` does not call `placeDecision` (spec: it runs before the chooser): its callers check the 3D model and
+  the plan limit first, and the store judges the limit again at the commit.
+- The chooser closes the catalogue on every width, so on a phone it is not left collapsed as after a direct add.
 - The desktop "popover" is a centred card: the catalogue card it would anchor to closes with the panel.
 - The pending-placement tray and the AI-applied list still call `addItem` directly (AI areas were left alone).
 
