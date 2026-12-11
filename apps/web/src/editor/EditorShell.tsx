@@ -46,6 +46,7 @@ import { useOpeningRemovePersister } from './useOpeningsPersist';
 import { CostSheet, CostSummaryProvider, useShellCost } from './sheets/CostSheet';
 import { ModularSheet } from './sheets/ModularSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
+import { TableZoneLoader } from './TableZoneLoader';
 import { Viewport } from './three/Viewport';
 import { designZonesEditEnabled } from './designZones/designZonesGate';
 import { DesignZonesPanel } from './designZones/DesignZonesPanel';
@@ -182,6 +183,7 @@ export function EditorShell({
       {!readOnly && <AiRuntime />}
       {!readOnly && <KitchenAnnouncer />}
       <StorageLifecycle />
+      <TableZoneLoader />
       {/* S1-02 (P2): the one control of presentation mode. */}
       {presenting && <PresentationExit />}
 

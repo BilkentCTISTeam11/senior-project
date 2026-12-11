@@ -2,7 +2,6 @@ import { renderExclude, renderKeep, renderTag } from '../render/renderTags';
 import { useRenderTag } from '../render/useRenderTag';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { modelUrlOf } from '../modelUrl';
-import { noteTableModel } from '../tableZones';
 import { pointerRay } from './pointerRay';
 import { Html, useGLTF } from '@react-three/drei';
 import { ItemOutline, itemOutlineState, SELECTED_OUTLINE_COLOR } from './ItemOutline';
@@ -43,8 +42,6 @@ import {
   effectiveProduct,
   itemDims,
   isCustomFurnitureItem,
-  productDimsOf,
-  productKind,
 } from '@keyif/scene-engine';
 import { FloatingSelectionToolbar } from '../FloatingSelectionToolbar';
 import { KitchenMemberToolbar } from '../KitchenMemberToolbar';
@@ -205,7 +202,6 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
   const brightness = emission.on ? (props.glowBrightness ?? 1) : 0;
   // CV2-21b: a curtain on a layered rail draws in layer order with its folds compressed; any other item has no plan.
   const layerPlan = useEditorStore((s) => curtainLayerPlans(s.scene, s.room, s.products).get(props.item.id) ?? null);
-  const isTable = productKind(productDimsOf(props.product), props.item.anchor) === 'table';
   // CV3-01b: a configured module has no model url (it is built from its carcass parts).
   const url = modelUrlOf(props.item, props.product, recess.participant);
   // CV2-15: a url change of the same product (a root becoming a recess participant swaps the 1024 derivative for the
@@ -247,7 +243,6 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
               fixture={fixtureType !== 'NONE'}
               emission={emission}
               onGlowModel={setModelHasGlow}
-              tableModel={isTable}
               touch={touch}
               cutouts={cutouts}
               onUnsupported={refuse}
@@ -833,7 +828,6 @@ export function Model({
   onGlass,
   slide,
   layerRender,
-  tableModel = false,
 }: {
   url: string;
   variantValue: string | null;
@@ -867,13 +861,8 @@ export function Model({
    * model's local z. Absent for every other model, which renders exactly as before.
    */
   layerRender?: Pick<CurtainLayerPlan, 'renderOrder' | 'foldScale' | 'open'>;
-  /** A table: its loaded geometry gives validation the floor zones of its legs and base (`tableZones.ts`). */
-  tableModel?: boolean;
 }) {
   const gltf = useGLTF(url);
-  useEffect(() => {
-    if (tableModel && noteTableModel(url, gltf.scene)) useEditorStore.getState().refreshTableZones();
-  }, [tableModel, url, gltf.scene]);
   const { gl } = useThree();
   // CV2-21d: only a curtain with a render plan (on a layered rail) is ever split; every other model is untouched.
   const openable = layerRender !== undefined;
