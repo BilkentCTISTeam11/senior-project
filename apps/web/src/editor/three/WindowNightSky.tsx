@@ -5,7 +5,7 @@ import { ceilingVisible, resolveExterior } from '@keyif/scene-engine';
 import { type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
 import { renderExclude } from '../render/renderTags';
 import { useOpeningGlass } from './glazedOpenings';
-import { opensOnNightSky, windowNightSkyCard, windowNightSkyColors } from './windowNightSky';
+import { opensOnNightSky, windowNightSkyCard, windowNightSkyColors } from './windowNightSkyModel';
 
 /**
  * S1-03c: the night sky card of one opening of the room's walls (`windowNightSky.ts`), mounted in the opening's local frame inside its
