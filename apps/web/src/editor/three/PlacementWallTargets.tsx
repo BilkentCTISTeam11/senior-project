@@ -13,8 +13,8 @@ const TAP_SLOP = 6;
 
 /**
  * CV2-12c-2: the walls of a placement pick. Eligible walls get the host-pick colours (candidate, and the active one);
- * every wall answers the pointer, so another one can say why. The planes face into the room and are single-sided:
- * a faded near wall is never hit, and is marked only while it is the active one (arrows can reach it).
+ * every wall answers the pointer, so another one can say why. The planes are front-side only, so one seen from behind is
+ * neither drawn nor raycast (hiding its group alone would not stop a raycast); the active one still shows its outline.
  */
 export function PlacementWallTargets() {
   const pick = useEditorStore((s) => s.placementPick);
@@ -27,12 +27,14 @@ export function PlacementWallTargets() {
     [effective, pick],
   );
   const picking = pick !== null;
+  useEffect(() => invalidate(), [pick, invalidate]);
+  // Only when the pick ends: a hover changes `pick` and must keep its cursor.
   useEffect(() => {
-    invalidate();
+    if (!picking) return;
     return () => {
-      if (picking) gl.domElement.style.cursor = 'auto';
+      gl.domElement.style.cursor = 'auto';
     };
-  }, [pick, picking, gl, invalidate]);
+  }, [picking, gl]);
   // A wall seen from behind is faded: its marking would only cross the room.
   const markers = useRef(new Map<number, Group>());
   useFrame(({ camera }) => {
@@ -73,6 +75,10 @@ export function PlacementWallTargets() {
             <mesh
               name={`placement-wall-${wall.index}`}
               onPointerOver={hover}
+              onPointerOut={() => {
+                gl.domElement.style.cursor = 'auto';
+                useEditorStore.getState().leavePlacementWall();
+              }}
               onClick={(event) => {
                 event.stopPropagation();
                 if (event.delta > TAP_SLOP) return;
