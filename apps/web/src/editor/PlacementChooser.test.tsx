@@ -235,6 +235,112 @@ describe('wall pick', () => {
   });
 });
 
+describe('ineligible walls, limits and leaks', () => {
+  // 4.5 m wide: only the two 5 m walls (0 and 2) can take it.
+  const long = product({ id: 'long', anchorType: 'FLOOR', allowedAnchors: ['FLOOR', 'WALL'], width: 4.5 });
+  const start = (p: EditorProduct = vase) => {
+    request(p);
+    click(radio('WALL'));
+  };
+
+  it('never makes a wall shorter than the item active or places on it', () => {
+    start(long);
+    expect(state().placementPick?.active).toBe(0);
+    press(window, 'ArrowRight');
+    expect(state().placementPick?.active).toBe(2);
+    act(() => state().placeOnPickedWall(1));
+    expect(state().placementPick).toMatchObject({ active: 2, reason: 'editor.place.wallIneligible' });
+    expect(added()).toHaveLength(0);
+  });
+  it('keeps the arrow selection under a moving pointer and drops the reason when the pointer leaves', () => {
+    start(long);
+    act(() => state().hoverPlacementWall(2));
+    expect(state().placementPick?.active).toBe(2);
+    press(window, 'ArrowRight');
+    act(() => state().hoverPlacementWall(2));
+    expect(state().placementPick?.active).toBe(0);
+    act(() => state().hoverPlacementWall(1));
+    expect(state().placementPick?.reason).toBe('editor.place.wallIneligible');
+    act(() => state().leavePlacementWall());
+    expect(state().placementPick).toMatchObject({ active: 0, reason: null });
+    press(window, 'Enter');
+    expect(added()[0]).toMatchObject({ wallIndex: 0 });
+  });
+  it('does not survive a reload of the same design', () => {
+    request(vase);
+    act(() => load(true));
+    expect(state().placementChoice).toBeNull();
+    start();
+    act(() => load(true));
+    expect(state().placementPick).toBeNull();
+  });
+  it('does not survive the editor', () => {
+    start();
+    act(() => root.render(null));
+    expect(state().placementPick).toBeNull();
+  });
+  it('ends on undo and on redo', () => {
+    request(sofa);
+    start();
+    act(() => state().undo());
+    expect(state().placementPick).toBeNull();
+    start();
+    act(() => state().redo());
+    expect(state().placementPick).toBeNull();
+    expect(added()).toHaveLength(1);
+  });
+  it('picks walls in 3D only: leaves the plan view first and ends when the view goes back', () => {
+    act(() => state().setCameraMode('FLOOR_PLAN'));
+    useEditorStore.setState({ cameraRestore: { nonce: 1 } as never });
+    start();
+    expect(state()).toMatchObject({ cameraMode: 'ORBIT', cameraRestore: null });
+    expect(state().placementPick).not.toBeNull();
+    act(() => state().setCameraMode('TOP_DOWN'));
+    expect(state().placementPick).toBeNull();
+  });
+  it('judges the plan limit again at the wall commit', () => {
+    start();
+    useEditorStore.setState({ placementLimit: 1 });
+    press(window, 'Enter');
+    expect(added()).toHaveLength(0);
+    expect(state().placementPick).toBeNull();
+    expect(state().placementNotice).toBe('editor.placementLimit');
+  });
+  it('commits nothing while the plan limit is unknown', () => {
+    request(vase);
+    useEditorStore.setState({ placementLimit: undefined });
+    click(radio('FLOOR'));
+    expect(state().placementChoice).not.toBeNull();
+    useEditorStore.setState({ placementLimit: null });
+    click(radio('WALL'));
+    useEditorStore.setState({ placementLimit: undefined });
+    press(window, 'Enter');
+    expect(state().placementPick).not.toBeNull();
+    expect(added()).toHaveLength(0);
+  });
+  it('tells a TV with nothing to stand on to add furniture first', () => {
+    load(false);
+    request(tv);
+    expect(radios()).toEqual(['placement-mode-SURFACE']);
+    expect(radio('SURFACE').hasAttribute('aria-checked')).toBe(false);
+    expect(document.activeElement).toBe(radio('SURFACE'));
+    expect(container.querySelector('[data-testid="placement-add-host"]')).not.toBeNull();
+    expect(added()).toHaveLength(0);
+  });
+  it('moves focus to the editor menu when the wall pick ends', () => {
+    const menu = document.createElement('button');
+    menu.setAttribute('data-editor-menu-trigger', '');
+    document.body.append(menu);
+    for (const end of [() => press(window, 'Escape'), () => press(window, 'Enter'), () => act(() => state().setCameraMode('FLOOR_PLAN'))]) {
+      useEditorStore.setState({ cameraMode: 'ORBIT' });
+      start();
+      end();
+      expect(document.activeElement).toBe(menu);
+    }
+    menu.remove();
+  });
+});
+
 describe('copy', () => {
   it('has the same editor.place keys in Turkish and English', () => {
     const keys = (value: object): string[] =>
