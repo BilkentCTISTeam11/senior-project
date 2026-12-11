@@ -1,11 +1,8 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { type CommerceOrderEvent, type CommerceOrderState, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { transitionOrder } from './order-state';
+import { BUYER_CONFIRMED_FROM_DELIVERY, BUYER_CONFIRMED_FROM_SHIPMENT, BUYER_REPORTED_RECEIPT, transitionOrder } from './order-state';
 
-const receiptReported = 'buyer-reported-receipt';
-const confirmedFromShipment = 'buyer-confirmed-from-shipped';
-const confirmedFromDelivery = 'buyer-confirmed-from-delivered';
 const maxRevision = 2_147_483_647;
 
 export function buyerCanConfirmDelivery(state: CommerceOrderState) {
@@ -29,12 +26,12 @@ export class BuyerDeliveryService {
       if (!order) throw new NotFoundException('Order not found.');
 
       const previous = await tx.commerceOrderEvent.findFirst({
-        where: { orderId, state: 'CONFIRMED', source: 'BUYER', reason: { in: [confirmedFromShipment, confirmedFromDelivery] } },
+        where: { orderId, state: 'CONFIRMED', source: 'BUYER', reason: { in: [BUYER_CONFIRMED_FROM_SHIPMENT, BUYER_CONFIRMED_FROM_DELIVERY] } },
         select: { orderId: true, sequence: true, createdAt: true, reason: true },
         orderBy: { sequence: 'asc' },
       });
       if (previous) {
-        const originalRevision = previous.sequence - (previous.reason === confirmedFromShipment ? 2 : 1);
+        const originalRevision = previous.sequence - (previous.reason === BUYER_CONFIRMED_FROM_SHIPMENT ? 2 : 1);
         if (revision === originalRevision) return receipt(previous);
         throw new ConflictException({ code: 'COMMERCE_ORDER_STATE_CONFLICT' });
       }
@@ -47,10 +44,10 @@ export class BuyerDeliveryService {
       if (!shipment) throw new ConflictException({ code: 'COMMERCE_ORDER_STATE_CONFLICT' });
 
       if (fromShipment) {
-        await transitionOrder(tx, orderId, revision, { state: 'DELIVERED', source: 'BUYER', reason: receiptReported });
+        await transitionOrder(tx, orderId, revision, { state: 'DELIVERED', source: 'BUYER', reason: BUYER_REPORTED_RECEIPT });
       }
       const confirmed = await transitionOrder(tx, orderId, revision + Number(fromShipment), {
-        state: 'CONFIRMED', source: 'BUYER', reason: fromShipment ? confirmedFromShipment : confirmedFromDelivery,
+        state: 'CONFIRMED', source: 'BUYER', reason: fromShipment ? BUYER_CONFIRMED_FROM_SHIPMENT : BUYER_CONFIRMED_FROM_DELIVERY,
       });
       return receipt(confirmed);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });

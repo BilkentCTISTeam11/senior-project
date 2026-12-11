@@ -32,7 +32,7 @@ export function inspectRefundReport(
   const byTransaction = new Map(payment.items.map((item) => [item.transactionId, item]));
   const byLine = new Map(basket.map((line) => [line.orderLineId, line]));
   const booked = new Map(items.map((item) => [item.orderLineId, item]));
-  if (!items.length || byLine.size !== basket.length || booked.size !== items.length ||
+  if (!basket.length || (mayDispatch && !items.length) || byLine.size !== basket.length || booked.size !== items.length ||
     items.some((item) => byLine.get(item.orderLineId)?.transactionId !== item.transactionId || byLine.get(item.orderLineId)?.amountMinor !== item.amountMinor) ||
     new Set(basket.map((item) => item.transactionId)).size !== basket.length ||
     payment.chargedMinor !== gross || payment.priceMinor !== gross || payment.items.length !== basket.length || byTransaction.size !== basket.length) {

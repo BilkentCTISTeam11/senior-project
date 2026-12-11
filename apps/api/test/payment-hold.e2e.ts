@@ -1,7 +1,9 @@
 import { createHmac, randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { AppConfigService } from '../src/config/app-config.service';
-import { transitionOrder } from '../src/commerce/order-state';
+import { transitionOrder, VERIFIED_CARRIER_DELIVERY_REASON } from '../src/commerce/order-state';
+import { DeliveryAutoConfirmationWorker } from '../src/commerce/delivery-auto-confirmation';
 import { verifyCheckoutWebhook } from '../src/commerce/payments/iyzico-wire';
 import { type CheckoutResult, type MarketplacePaymentProvider, type PaymentReport } from '../src/commerce/payments/marketplace-provider';
 import { readInventoryReservations } from '../src/commerce/payments/inventory-counters';
@@ -9,6 +11,7 @@ import { NonShipmentRefundPreparation } from '../src/commerce/payments/non-shipm
 import { CommercePaymentHoldService } from '../src/commerce/payments/payment-hold.service';
 import { SandboxPaymentReconciler } from '../src/commerce/payments/payment-reconciler';
 import { PaymentRefundPreparationService } from '../src/commerce/payments/payment-refund-preparation.service';
+import { PayoutPreparationService } from '../src/commerce/payments/payout-preparation.service';
 import { SandboxPaymentRefundWorker } from '../src/commerce/payments/payment-refund-worker';
 import { CommercePaymentReservations } from '../src/commerce/payments/payment-reservations';
 import { MARKETPLACE_PAYMENT, PaymentVault, type MarketplaceRuntime } from '../src/commerce/payments/payment-runtime';
@@ -83,6 +86,8 @@ afterAll(async () => {
     await t.prisma.commercePaymentNotification.deleteMany({ where: { accountId } });
     const attempts = await t.prisma.commercePaymentAttempt.findMany({ where: { checkoutId: { in: checkoutIds } } });
     const ids = attempts.map((attempt) => attempt.id);
+    await t.prisma.commercePayoutOperation.deleteMany({ where: { plan: { attemptId: { in: ids } } } });
+    await t.prisma.commercePayoutPlan.deleteMany({ where: { attemptId: { in: ids } } });
     await t.prisma.commerceRefundOperation.deleteMany({ where: { attemptId: { in: ids } } });
     await t.prisma.commerceRefundPlan.deleteMany({ where: { attemptId: { in: ids } } });
     // Only fixture settlements are cleared here so their test reservations can be released.
@@ -98,6 +103,8 @@ afterAll(async () => {
     await t.prisma.commerceStockReservation.deleteMany({ where: { attemptId: { in: ids } } });
     await t.prisma.commercePaymentAttempt.deleteMany({ where: { id: { in: ids } } });
     const order = { checkoutId: { in: checkoutIds } };
+    await t.prisma.commerceShipmentPhoto.deleteMany({ where: { shipment: { order } } });
+    await t.prisma.commerceShipment.deleteMany({ where: { order } });
     await t.prisma.commerceOrderEvent.deleteMany({ where: { order } });
     await t.prisma.commerceOrderLine.deleteMany({ where: { order } });
     await t.prisma.commerceOrder.deleteMany({ where: order });
@@ -899,4 +906,112 @@ it('reconciles one in-flight item during a dispute and restores no stock if a mu
     expect(await t.prisma.product.findUniqueOrThrow({ where: { id: productIds[0] } })).toMatchObject({ stock: 1 });
     expect(await t.prisma.product.findUniqueOrThrow({ where: { id: productIds[2] } })).toMatchObject({ stock: null });
   } finally { setting.mockRestore(); }
+});
+
+async function shipForPayout(orderId: string, vendorId: string) {
+  const jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#42382c' } }).jpeg().toBuffer();
+  await t.http().post(`/api/v1/vendor/commerce/orders/${orderId}/shipment`).set(bearer(sellerTokens.get(vendorId)!))
+    .set('Idempotency-Key', randomUUID()).field('trackingNumber', 'FIX-12345').field('revision', '1')
+    .attach('photos', jpeg, 'fixture.jpg').expect(201);
+}
+
+it('books durable payout operations only for the buyer-confirmed order, independently of a sibling refund', async () => {
+  const payment = await fixture();
+  const { id, attemptId, paymentId } = payment;
+  expect(await hold.accept(attemptId)).toEqual({ kind: 'held', paymentId });
+  const [target, sibling] = await t.prisma.commerceOrder.findMany({ where: { checkoutId: id }, orderBy: { id: 'asc' },
+    include: { lines: { include: { paymentSplit: true } } } });
+  const orderId = target!.id;
+  const sellerId = target!.vendorId!;
+  await shipForPayout(orderId, sellerId);
+  const preparation = t.app.get(PayoutPreparationService);
+  expect(await preparation.prepare(orderId, runtime)).toBeNull();
+
+  await t.http().post(`${prefix}/orders/${orderId}/confirm-delivery`).set(payment.auth).send({ revision: 2 }).expect(200);
+  await expireShipmentDeadline(sibling!.id);
+  const setting = vi.spyOn(t.app.get(AppConfigService), 'commerceShipmentTimeoutHours', 'get').mockReturnValue(1);
+  try {
+    expect(await t.app.get(NonShipmentRefundPreparation).prepareNext(accountId)).toEqual({ orderId: sibling!.id, attemptId });
+  } finally { setting.mockRestore(); }
+  expect(await preparation.prepare(orderId, { accountId: 'other-sandbox', vault })).toBeNull();
+  provider.report.mockClear();
+  provider.approve.mockClear();
+  provider.disapprove.mockClear();
+
+  const expected = { orderId, attemptId, confirmedRevision: 4 };
+  const replica = new PayoutPreparationService(t.prisma);
+  expect(await Promise.all([preparation.prepare(orderId, runtime), replica.prepare(orderId, runtime)])).toEqual([expected, expected]);
+  const receipt = await t.prisma.commercePayoutPlan.findUniqueOrThrow({ where: { orderId }, include: { operations: true } });
+  expect(receipt).toMatchObject({ ...expected, accountId, operations: [{
+    orderId, accountId, orderLineId: target!.lines[0]!.id, transactionId: target!.lines[0]!.paymentSplit!.transactionId, state: 'PREPARED',
+  }] });
+  const [operation] = receipt.operations;
+  expect(operation!.approvalKey).not.toBe(operation!.revocationKey);
+  expect(await preparation.prepare(orderId, runtime)).toEqual(expected);
+  expect(await t.prisma.commercePayoutOperation.count({ where: { plan: { attemptId } } })).toBe(1);
+  expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: sibling!.id } })).toMatchObject({ state: 'REFUND_PENDING' });
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: attemptId } })).toMatchObject({ state: 'HELD' });
+  expect(provider.report).not.toHaveBeenCalled();
+  expect(provider.approve).not.toHaveBeenCalled();
+  expect(provider.disapprove).not.toHaveBeenCalled();
+
+  await t.prisma.$transaction((tx) => transitionOrder(tx, orderId, 4, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' }));
+  expect(await preparation.prepare(orderId, runtime)).toBeNull();
+  await t.prisma.$transaction((tx) => transitionOrder(tx, orderId, 5, { state: 'RESTORE_AFTER_DISPUTE', source: 'ADMIN', reason: 'fixture-restored' }));
+  expect(await preparation.prepare(orderId, runtime)).toBeNull();
+  expect(await t.prisma.commercePayoutPlan.findUniqueOrThrow({ where: { orderId }, include: { operations: true } })).toEqual(receipt);
+});
+
+it('authorizes timer-confirmed delivery only with the original verified seller and exact frozen commission', async () => {
+  const { id, attemptId, paymentId } = await fixture();
+  expect(await hold.accept(attemptId)).toEqual({ kind: 'held', paymentId });
+  const target = await t.prisma.commerceOrder.findFirstOrThrow({ where: { checkoutId: id }, include: { lines: true } });
+  const orderId = target.id;
+  const vendorId = target.vendorId!;
+  await shipForPayout(orderId, vendorId);
+  const verifiedAt = new Date(Date.now() - 2 * 60 * 60_000);
+  await t.prisma.$transaction(async (tx) => {
+    await tx.commerceShipment.update({ where: { orderId }, data: { shippedAt: new Date(verifiedAt.getTime() - 60_000) } });
+    await transitionOrder(tx, orderId, 2, { state: 'DELIVERED', source: 'PROVIDER', reason: VERIFIED_CARRIER_DELIVERY_REASON });
+    await tx.commerceOrderEvent.update({ where: { orderId_sequence: { orderId, sequence: 3 } }, data: { createdAt: verifiedAt } });
+  });
+  const setting = vi.spyOn(t.app.get(AppConfigService), 'commerceAutoConfirmHours', 'get').mockReturnValue(1);
+  try { await t.app.get(DeliveryAutoConfirmationWorker).tick(); }
+  finally { setting.mockRestore(); }
+
+  const preparation = t.app.get(PayoutPreparationService);
+  const merchantId = { vendorId_accountId: { vendorId, accountId } };
+  const original = await t.prisma.commerceSubmerchant.findUniqueOrThrow({ where: merchantId });
+  await t.prisma.commerceSubmerchant.update({ where: merchantId,
+    data: { providerKey: vault.seal(['submerchant', accountId, vendorId], 'fixture-replacement') } });
+  try { expect(await preparation.prepare(orderId, runtime)).toBeNull(); }
+  finally { await t.prisma.commerceSubmerchant.update({ where: merchantId, data: { providerKey: original.providerKey } }); }
+
+  const where = { orderLineId: target.lines[0]!.id };
+  const split = await t.prisma.commercePaymentSplit.findUniqueOrThrow({ where });
+  expect(split.sellerDigest).toBe(vault.sellerDigest(accountId, vendorId, sellers.get(vendorId)!));
+  await t.prisma.commercePaymentSplit.update({ where, data: { sellerDigest: null } });
+  expect(await preparation.prepare(orderId, runtime)).toBeNull();
+  await t.prisma.commercePaymentSplit.update({ where, data: { sellerDigest: split.sellerDigest, sellerMinor: split.sellerMinor - 1n } });
+  expect(await preparation.prepare(orderId, runtime)).toBeNull();
+  await t.prisma.commercePaymentSplit.update({ where, data: { sellerMinor: split.sellerMinor } });
+  expect(await preparation.prepare(orderId, runtime)).toEqual({ orderId, attemptId, confirmedRevision: 4 });
+});
+
+it('does not accept a hold if the seller account is replaced during provider verification', async () => {
+  const payment = await fixture();
+  const vendorId = [...sellers.keys()][0]!;
+  const where = { vendorId_accountId: { vendorId, accountId } };
+  const original = await t.prisma.commerceSubmerchant.findUniqueOrThrow({ where });
+  provider.report.mockImplementationOnce(async () => {
+    await t.prisma.commerceSubmerchant.update({ where,
+      data: { providerKey: vault.seal(['submerchant', accountId, vendorId], 'fixture-replacement') } });
+    return { kind: 'ok', value: payment.report };
+  });
+  try {
+    expect(await hold.accept(payment.attemptId)).toEqual({ kind: 'review', reason: 'checkout-ineligible' });
+    await expectUnchanged(payment);
+  } finally {
+    await t.prisma.commerceSubmerchant.update({ where, data: { providerKey: original.providerKey } });
+  }
 });

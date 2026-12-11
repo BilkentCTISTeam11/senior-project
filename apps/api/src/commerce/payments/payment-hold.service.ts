@@ -4,7 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { commerceListings, lineQuote } from '../listing';
 import { transitionOrder } from '../order-state';
 import { consumeReservedInventory, inventoryOrder } from './inventory-counters';
-import { MARKETPLACE_PAYMENT, type MarketplaceRuntime } from './payment-runtime';
+import { MARKETPLACE_PAYMENT, type MarketplaceRuntime, type PaymentVault } from './payment-runtime';
 import { ownsPaymentLease, type PaymentReconciliationLease, paymentTransaction } from './payment-transactions';
 import { reconcilableStates, type SandboxPaymentEvidence, SandboxPaymentEvidenceService } from './sandbox-payment-evidence.service';
 
@@ -24,7 +24,7 @@ export class CommercePaymentHoldService {
 
   async accept(attemptId: string, lease?: PaymentReconciliationLease): Promise<HoldResult> {
     if (!this.payment) return { kind: 'pending', reason: 'attempt-unavailable' };
-    const { accountId } = this.payment;
+    const { accountId, vault } = this.payment;
     const previous = await this.acceptedPaymentId(attemptId, accountId);
     if (previous) return { kind: 'held', paymentId: previous };
     if (lease && !await ownsPaymentLease(this.prisma, attemptId, accountId, lease)) return { kind: 'pending', reason: 'lease-lost' };
@@ -35,7 +35,7 @@ export class CommercePaymentHoldService {
     }
     if (evidence.accountId !== accountId || evidence.attemptId !== attemptId) return { kind: 'review', reason: 'correlation' };
     try {
-      return await paymentTransaction(this.prisma, (tx) => this.commitHold(tx, evidence, lease));
+      return await paymentTransaction(this.prisma, (tx) => this.commitHold(tx, evidence, vault, lease));
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         return { kind: 'review', reason: 'payment-reference-conflict' };
@@ -51,8 +51,8 @@ export class CommercePaymentHoldService {
     return held?.providerPaymentId;
   }
 
-  private async commitHold(tx: Prisma.TransactionClient, proof: HoldEvidence, lease?: PaymentReconciliationLease): Promise<HoldResult> {
-    const { accountId, attemptId, checkoutId, conversationId, tokenDigest, tokenSource, value } = proof;
+  private async commitHold(tx: Prisma.TransactionClient, proof: HoldEvidence, vault: PaymentVault, lease?: PaymentReconciliationLease): Promise<HoldResult> {
+    const { accountId, attemptId, checkoutId, conversationId, tokenDigest, tokenSource, value, sellerDigests } = proof;
     // An account deletion updates the buyer before detaching checkout and order references.
     const [buyer] = await tx.$queryRaw<{ id: string }[]>`
       SELECT u.id FROM users u JOIN commerce_checkouts c ON c.buyer_id = u.id
@@ -95,10 +95,21 @@ export class CommercePaymentHoldService {
     if (tokenUsed) return { kind: 'review', reason: 'payment-reference-conflict' };
 
     const orders = await tx.commerceOrder.findMany({ where: { checkoutId }, include: { lines: true }, orderBy: { id: 'asc' } });
-    const activeMerchants = await tx.commerceSubmerchant.findMany({
-      where: { accountId, state: 'ACTIVE', vendorId: { in: orders.flatMap((order) => order.vendorId ? [order.vendorId] : []) } },
-      select: { vendorId: true },
-    });
+    const vendorIds = [...new Set(orders.flatMap((order) => order.vendorId ? [order.vendorId] : []))];
+    // Lock sellers before their payment-account rows so a payout reset and hold cannot cross.
+    await tx.$queryRaw`SELECT id FROM vendor_profiles WHERE id = ANY(${vendorIds}::text[]) ORDER BY id FOR SHARE`;
+    const activeMerchants = await tx.$queryRaw<{ vendorId: string; providerKey: string | null }[]>`
+      SELECT vendor_id AS "vendorId", provider_key AS "providerKey" FROM commerce_submerchants
+      WHERE account_id = ${accountId} AND vendor_id = ANY(${vendorIds}::text[]) AND state = 'ACTIVE' ORDER BY vendor_id FOR SHARE
+    `;
+    try {
+      if (activeMerchants.some(({ vendorId, providerKey }) => !providerKey ||
+        vault.sellerDigest(accountId, vendorId, vault.open(['submerchant', accountId, vendorId], providerKey)) !== sellerDigests.get(vendorId))) {
+        return { kind: 'review', reason: 'checkout-ineligible' };
+      }
+    } catch {
+      return { kind: 'review', reason: 'checkout-ineligible' };
+    }
     const vendors = new Set(activeMerchants.map(({ vendorId }) => vendorId));
     const { lines: splits, grossMinor } = value;
     if (!orders.length || orders.some((order) => order.state !== 'CREATED' || order.buyerId !== buyer.id || order.currency !== 'TRY' ||
@@ -125,9 +136,7 @@ export class CommercePaymentHoldService {
         reservation.variantId !== line.variantId || reservation.quantity !== line.quantity;
     })) return { kind: 'review', reason: 'reservation-changed' };
     const productIds = [...new Set(lines.map((line) => line.productId))];
-    const vendorIds = [...vendors];
     // Synchronize with takedowns, seller suspension and rights removal, including variant-only orders.
-    await tx.$queryRaw`SELECT id FROM vendor_profiles WHERE id = ANY(${vendorIds}::text[]) ORDER BY id FOR SHARE`;
     await tx.$queryRaw`SELECT id FROM products WHERE id = ANY(${productIds}::text[]) ORDER BY id FOR UPDATE`;
     await tx.$queryRaw`SELECT product_id FROM commerce_approvals WHERE product_id = ANY(${productIds}::text[]) ORDER BY product_id FOR SHARE`;
     const products = await commerceListings(tx, productIds);
@@ -150,7 +159,7 @@ export class CommercePaymentHoldService {
       data: splits.map(({ transactionId }) => ({ accountId, attemptId, transactionId })),
     });
     await tx.commercePaymentSplit.createMany({
-      data: splits.map(({ vendorId: _vendorId, ...split }) => ({ ...split, attemptId, accountId })),
+      data: splits.map(({ vendorId, ...split }) => ({ ...split, attemptId, accountId, sellerDigest: sellerDigests.get(vendorId)! })),
     });
     for (const { id, stateRevision } of orders) await transitionOrder(tx, id, stateRevision, { state: 'PAID_HELD', source: 'PROVIDER', reason: 'payment-hold-verified' });
     return { kind: 'held', paymentId: value.paymentId };

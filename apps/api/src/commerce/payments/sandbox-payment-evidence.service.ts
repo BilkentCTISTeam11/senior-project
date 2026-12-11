@@ -23,7 +23,9 @@ interface PaymentEvidenceIdentity {
   tokenSource: 'hosted' | 'notification';
 }
 
-export type SandboxPaymentEvidence = EvidenceUnavailable | (PaymentEvidenceIdentity & { kind: 'verified-hold'; value: HeldPaymentEvidence });
+export type SandboxPaymentEvidence = EvidenceUnavailable | (PaymentEvidenceIdentity & {
+  kind: 'verified-hold'; value: HeldPaymentEvidence; sellerDigests: Map<string, string>;
+});
 export type RefundPreparationReason = 'late-charge' | 'non-3ds';
 export type SandboxRefundEvidence = EvidenceUnavailable | Exclude<RefundableCharge, { kind: 'proven-charge' }>
   | (PaymentEvidenceIdentity & Extract<RefundableCharge, { kind: 'proven-charge' }>);
@@ -90,7 +92,9 @@ export class SandboxPaymentEvidenceService {
     const evidence = verifyPaymentEvidence(expected, provider.retrieved, provider.reported);
     if (evidence.kind !== 'verified-hold') return evidence;
     const conflict = await this.recheckToken(this.payment, attemptScope, attempt, provider.token);
-    return conflict ?? { ...evidence, accountId, attemptId, checkoutId, conversationId, tokenDigest: provider.token.digest, tokenSource: provider.token.source };
+    const sellerDigests = new Map([...keys].map(([vendorId, key]) => [vendorId, vault.sellerDigest(accountId, vendorId, key)]));
+    return conflict ?? { ...evidence, accountId, attemptId, checkoutId, conversationId, tokenDigest: provider.token.digest,
+      tokenSource: provider.token.source, sellerDigests };
   }
 
   async verifyRefund(attemptId: string, reason: RefundPreparationReason): Promise<SandboxRefundEvidence> {

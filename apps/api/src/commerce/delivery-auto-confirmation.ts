@@ -2,7 +2,7 @@ import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy }
 import { AppConfigService } from '../config/app-config.service';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { transitionOrder, VERIFIED_CARRIER_DELIVERY_REASON } from './order-state';
+import { transitionOrder, VERIFIED_CARRIER_DELIVERY_REASON, VERIFIED_DELIVERY_TIMEOUT } from './order-state';
 
 const POLL_MS = 60_000;
 const MAX_PER_TICK = 20;
@@ -60,7 +60,7 @@ export class DeliveryAutoConfirmationWorker implements OnApplicationBootstrap, O
       `;
       if (!order) return false;
       await transitionOrder(tx, order.id, order.revision, {
-        state: 'CONFIRMED', source: 'SYSTEM', reason: 'verified-delivery-timeout',
+        state: 'CONFIRMED', source: 'SYSTEM', reason: VERIFIED_DELIVERY_TIMEOUT,
       });
       return true;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });

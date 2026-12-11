@@ -3484,6 +3484,7 @@ model CommerceOrder {
   events           CommerceOrderEvent[]
   shipment         CommerceShipment?
   refundPlans      CommerceRefundPlan[]
+  payoutPlan       CommercePayoutPlan?
 
   @@unique([checkoutId, vendorId])
   @@index([buyerId, createdAt, id])
@@ -3547,6 +3548,7 @@ model CommerceOrderEvent {
   reason    String
   createdAt DateTime                 @default(now()) @map("created_at")
   order     CommerceOrder            @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  payoutPlan CommercePayoutPlan?
 
   @@id([orderId, sequence])
   @@map("commerce_order_events")
@@ -3608,6 +3610,7 @@ model CommercePaymentAttempt {
   reservations   CommerceStockReservation[]
   splits         CommercePaymentSplit[]
   refundPlan     CommerceRefundPlan?
+  payoutPlans    CommercePayoutPlan[]
   providerTransactions CommerceProviderTransaction[]
 
   @@unique([accountId, conversationId])
@@ -3639,15 +3642,58 @@ model CommercePaymentSplit {
   transactionId        String @map("transaction_id")
   grossMinor           BigInt @map("gross_minor")
   sellerMinor          BigInt @map("seller_minor")
+  sellerDigest         String? @map("seller_digest")
   sellerPayout         String? @map("seller_payout")
   processingFee        String? @map("processing_fee")
   processingCommission String? @map("processing_commission")
   attempt   CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict)
   orderLine CommerceOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  payoutOperation CommercePayoutOperation?
 
   @@unique([accountId, transactionId])
   @@index([attemptId])
   @@map("commerce_payment_splits")
+}
+
+enum CommercePayoutOperationState {
+  PREPARED
+  APPROVAL_DISPATCHING
+  APPROVED
+  REVOCATION_DISPATCHING
+  REVOKED
+}
+
+model CommercePayoutPlan {
+  orderId           String @id @map("order_id")
+  accountId         String @map("account_id")
+  attemptId         String @map("attempt_id")
+  confirmedRevision Int    @map("confirmed_revision")
+  createdAt         DateTime @default(now()) @map("created_at")
+  order CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  confirmation CommerceOrderEvent @relation(fields: [orderId, confirmedRevision], references: [orderId, sequence], onDelete: Restrict)
+  attempt CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict)
+  operations CommercePayoutOperation[]
+
+  @@unique([orderId, confirmedRevision])
+  @@unique([orderId, accountId])
+  @@index([attemptId])
+  @@map("commerce_payout_plans")
+}
+
+model CommercePayoutOperation {
+  orderLineId     String @id @map("order_line_id")
+  orderId         String @map("order_id")
+  accountId       String @map("account_id")
+  transactionId   String @map("transaction_id")
+  approvalKey     String @unique @map("approval_key")
+  revocationKey   String @unique @map("revocation_key")
+  state           CommercePayoutOperationState @default(PREPARED)
+  plan CommercePayoutPlan @relation(fields: [orderId, accountId], references: [orderId, accountId], onDelete: Restrict)
+  split CommercePaymentSplit @relation(fields: [orderLineId], references: [orderLineId], onDelete: Restrict)
+
+  @@unique([accountId, transactionId])
+  @@index([orderId])
+  @@map("commerce_payout_operations")
 }
 
 /// Durable intent for refunding a verified charge that cannot be fulfilled.

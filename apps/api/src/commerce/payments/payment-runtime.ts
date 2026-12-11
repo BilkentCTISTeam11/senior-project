@@ -25,8 +25,12 @@ export class PaymentVault {
     this.digestKey = Buffer.from(hkdfSync('sha256', seed, '', 'renoda/iyzico/digest/v1', 32));
   }
 
-  digest(purpose: 'token' | 'checkout', accountId: string, value: string) {
+  digest(purpose: 'token' | 'checkout' | 'seller', accountId: string, value: string) {
     return createHmac('sha256', this.digestKey).update(JSON.stringify([purpose, accountId, value])).digest('hex');
+  }
+
+  sellerDigest(accountId: string, vendorId: string, providerKey: string) {
+    return this.digest('seller', accountId, JSON.stringify([vendorId, providerKey]));
   }
 
   seal(context: string[], value: string) {

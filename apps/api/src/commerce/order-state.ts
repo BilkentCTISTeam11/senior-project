@@ -2,6 +2,10 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { type CommerceOrderEventSource, type CommerceOrderState, type Prisma } from '../generated/prisma/client';
 
 export const VERIFIED_CARRIER_DELIVERY_REASON = 'carrier-delivery-verified';
+export const BUYER_REPORTED_RECEIPT = 'buyer-reported-receipt';
+export const BUYER_CONFIRMED_FROM_SHIPMENT = 'buyer-confirmed-from-shipped';
+export const BUYER_CONFIRMED_FROM_DELIVERY = 'buyer-confirmed-from-delivered';
+export const VERIFIED_DELIVERY_TIMEOUT = 'verified-delivery-timeout';
 
 const nextStates: Record<CommerceOrderState, readonly CommerceOrderState[]> = {
   CREATED: ['PAID_HELD', 'CANCELLED'],
