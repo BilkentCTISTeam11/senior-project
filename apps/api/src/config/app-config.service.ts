@@ -106,6 +106,10 @@ export class AppConfigService {
     return this.get('COMMERCE_SHIPMENT_TIMEOUT_HOURS');
   }
 
+  get sandboxPayoutEnabled(): boolean {
+    return this.get('IYZICO_SANDBOX_PAYOUT_ENABLED') === 'on';
+  }
+
   get logLevel(): Env['LOG_LEVEL'] {
     return this.get('LOG_LEVEL');
   }

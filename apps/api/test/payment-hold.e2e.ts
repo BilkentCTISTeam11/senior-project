@@ -12,6 +12,7 @@ import { CommercePaymentHoldService } from '../src/commerce/payments/payment-hol
 import { SandboxPaymentReconciler } from '../src/commerce/payments/payment-reconciler';
 import { PaymentRefundPreparationService } from '../src/commerce/payments/payment-refund-preparation.service';
 import { PayoutPreparationService } from '../src/commerce/payments/payout-preparation.service';
+import { SandboxPayoutWorker } from '../src/commerce/payments/payout-worker';
 import { SandboxPaymentRefundWorker } from '../src/commerce/payments/payment-refund-worker';
 import { CommercePaymentReservations } from '../src/commerce/payments/payment-reservations';
 import { MARKETPLACE_PAYMENT, PaymentVault, type MarketplaceRuntime } from '../src/commerce/payments/payment-runtime';
@@ -72,6 +73,9 @@ beforeAll(async () => {
 
 afterEach(async () => {
   if (!t) return;
+  await t.prisma.commercePayoutPlan.updateMany({ where: { attempt: { checkoutId: { in: checkoutIds } }, finishedAs: null }, data: {
+    processAfter: null, leaseId: null, leaseUntil: null, finishedAs: 'STOPPED',
+  } });
   await t.prisma.commerceRefundPlan.updateMany({ where: { attempt: { checkoutId: { in: checkoutIds } } }, data: {
     processAfter: null, leaseId: null, leaseUntil: null,
   } });
@@ -1013,5 +1017,184 @@ it('does not accept a hold if the seller account is replaced during provider ver
     await expectUnchanged(payment);
   } finally {
     await t.prisma.commerceSubmerchant.update({ where, data: { providerKey: original.providerKey } });
+  }
+});
+
+async function payoutFixture(extraItem = false) {
+  const payment = await fixture('hosted', extraItem);
+  expect(await hold.accept(payment.attemptId)).toEqual({ kind: 'held', paymentId: payment.paymentId });
+  const order = await t.prisma.commerceOrder.findFirstOrThrow({ where: { checkoutId: payment.id, vendorId: [...sellers.keys()][0]! },
+    include: { lines: { include: { paymentSplit: true } } } });
+  await shipForPayout(order.id, order.vendorId!);
+  await t.http().post(`${prefix}/orders/${order.id}/confirm-delivery`).set(payment.auth).send({ revision: 2 }).expect(200);
+  return { ...payment, order };
+}
+
+function duePayout(orderId: string) {
+  return t.prisma.commercePayoutPlan.update({ where: { orderId }, data: { processAfter: new Date(0) } });
+}
+
+it('sends one approval, waits for reporting and revokes it after a historical dispute with an old seller key', async () => {
+  const payment = await payoutFixture();
+  const { id: orderId, vendorId, lines } = payment.order;
+  const { transactionId } = lines[0]!.paymentSplit!;
+  const item = payment.report.payments[0]!.items.find((entry) => entry.transactionId === transactionId)!;
+  const prep = t.app.get(PayoutPreparationService);
+  const config = t.app.get(AppConfigService);
+  const worker = t.app.get(SandboxPayoutWorker);
+  const setting = vi.spyOn(config, 'sandboxPayoutEnabled', 'get').mockReturnValue(false);
+  const merchantWhere = { vendorId_accountId: { vendorId: vendorId!, accountId } };
+  const merchant = await t.prisma.commerceSubmerchant.findUniqueOrThrow({ where: merchantWhere });
+  try {
+    provider.approve.mockClear();
+    provider.disapprove.mockClear();
+    provider.report.mockClear();
+    await worker.tick();
+    expect(await t.prisma.commercePayoutPlan.findUnique({ where: { orderId } })).toBeNull();
+    expect(provider.report).not.toHaveBeenCalled();
+    setting.mockReturnValue(true);
+    await new SandboxPayoutWorker(t.prisma, config, prep, { ...runtime, checkoutReady: false }).tick();
+    expect(await t.prisma.commercePayoutPlan.findUnique({ where: { orderId } })).toBeNull();
+
+    provider.approve.mockImplementationOnce(async () => {
+      expect(await t.prisma.commercePayoutOperation.findUniqueOrThrow({ where: { orderLineId: lines[0]!.id } })).toMatchObject({ state: 'APPROVAL_DISPATCHING' });
+      return { kind: 'unresolved', reason: 'transport' };
+    });
+    const replica = new SandboxPayoutWorker(t.prisma, config, new PayoutPreparationService(t.prisma), runtime);
+    await Promise.all([worker.tick(), replica.tick()]);
+    expect(provider.approve).toHaveBeenCalledOnce();
+    const stored = await t.prisma.commercePayoutOperation.findUniqueOrThrow({ where: { orderLineId: lines[0]!.id } });
+    expect(provider.approve).toHaveBeenCalledWith({ transactionId, conversationId: stored.approvalKey });
+    expect(stored.approvedAt).toBeNull();
+
+    await duePayout(orderId);
+    await replica.tick();
+    expect(provider.approve).toHaveBeenCalledOnce();
+    item.status = '2';
+    await duePayout(orderId);
+    await worker.tick();
+    expect(await t.prisma.commercePayoutPlan.findUniqueOrThrow({ where: { orderId } })).toMatchObject({ finishedAs: 'APPROVED', processAfter: null });
+    expect(await t.prisma.commercePayoutOperation.findUniqueOrThrow({ where: { orderLineId: lines[0]!.id } }))
+      .toMatchObject({ state: 'APPROVED', approvedAt: expect.any(Date), revokedAt: null });
+
+    await t.prisma.$transaction(async (tx) => {
+      await transitionOrder(tx, orderId, 4, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' });
+      await transitionOrder(tx, orderId, 5, { state: 'RESTORE_AFTER_DISPUTE', source: 'ADMIN', reason: 'fixture-restored' });
+    });
+    await t.prisma.commerceSubmerchant.update({ where: merchantWhere,
+      data: { providerKey: vault.seal(['submerchant', accountId, vendorId!], 'fixture-new-account') } });
+    setting.mockReturnValue(false);
+    provider.disapprove.mockImplementationOnce(async () => ({ kind: 'ok', value: { transactionId } }));
+    await Promise.all([worker.tick(), replica.tick()]);
+    expect(provider.disapprove).toHaveBeenCalledExactlyOnceWith({ transactionId, conversationId: stored.revocationKey });
+    let operation = await t.prisma.commercePayoutOperation.findUniqueOrThrow({ where: { orderLineId: lines[0]!.id } });
+    expect(operation).toMatchObject({ state: 'REVOCATION_DISPATCHING', revokedAt: null });
+    await duePayout(orderId);
+    await replica.tick();
+    expect(provider.disapprove).toHaveBeenCalledOnce();
+
+    item.status = '1';
+    await duePayout(orderId);
+    await worker.tick();
+    await replica.tick();
+    operation = await t.prisma.commercePayoutOperation.findUniqueOrThrow({ where: { orderLineId: lines[0]!.id } });
+    expect(operation).toMatchObject({ state: 'REVOKED', approvedAt: expect.any(Date), revokedAt: expect.any(Date) });
+    expect(await t.prisma.commercePayoutPlan.findUniqueOrThrow({ where: { orderId } })).toMatchObject({ finishedAs: 'REVOKED', disputeRevision: 5, processAfter: null });
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({ state: 'CONFIRMED', stateRevision: 6 });
+    expect(await t.prisma.commercePayoutOperation.count({ where: { plan: { attemptId: payment.attemptId } } })).toBe(1);
+    expect(provider.approve).toHaveBeenCalledOnce();
+    expect(provider.disapprove).toHaveBeenCalledOnce();
+  } finally {
+    setting.mockRestore();
+    await t.prisma.commerceSubmerchant.update({ where: merchantWhere, data: { providerKey: merchant.providerKey } });
+  }
+});
+
+it('blocks the first payout mutation when a buyer dispute wins during the Reporting request', async () => {
+  const { order, report } = await payoutFixture();
+  const config = t.app.get(AppConfigService);
+  const setting = vi.spyOn(config, 'sandboxPayoutEnabled', 'get').mockReturnValue(true);
+  try {
+    await t.app.get(PayoutPreparationService).prepare(order.id, runtime, true);
+    provider.approve.mockClear();
+    provider.disapprove.mockClear();
+    provider.report.mockImplementationOnce(async () => {
+      await t.prisma.$transaction((tx) => transitionOrder(tx, order.id, 4, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' }));
+      return { kind: 'ok', value: report };
+    });
+    await t.app.get(SandboxPayoutWorker).tick();
+    expect(provider.approve).not.toHaveBeenCalled();
+    expect(provider.disapprove).not.toHaveBeenCalled();
+    expect(await t.prisma.commercePayoutPlan.findUniqueOrThrow({ where: { orderId: order.id } })).toMatchObject({ finishedAs: 'STOPPED', disputeRevision: 5 });
+  } finally { setting.mockRestore(); }
+});
+
+it('reconciles and disapproves the submitted split without authorizing the next split once a dispute opens', async () => {
+  const { order, report } = await payoutFixture(true);
+  const config = t.app.get(AppConfigService);
+  const setting = vi.spyOn(config, 'sandboxPayoutEnabled', 'get').mockReturnValue(true);
+  const worker = t.app.get(SandboxPayoutWorker);
+  try {
+    await t.app.get(PayoutPreparationService).prepare(order.id, runtime, true);
+    provider.approve.mockClear().mockResolvedValueOnce({ kind: 'unresolved', reason: 'transport' });
+    provider.disapprove.mockClear();
+    await worker.tick();
+    expect(provider.approve).toHaveBeenCalledOnce();
+    const [request] = provider.approve.mock.calls[0]!;
+    await t.prisma.$transaction((tx) => transitionOrder(tx, order.id, 4, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' }));
+    await duePayout(order.id);
+    await worker.tick();
+    expect(provider.approve).toHaveBeenCalledOnce();
+    expect(provider.disapprove).not.toHaveBeenCalled();
+    const item = report.payments[0]!.items.find(({ transactionId }) => transactionId === request.transactionId)!;
+    item.status = '2';
+    provider.disapprove.mockResolvedValueOnce({ kind: 'unresolved', reason: 'transport' });
+    await duePayout(order.id);
+    await worker.tick();
+    expect(provider.disapprove).toHaveBeenCalledOnce();
+    expect(provider.approve).toHaveBeenCalledOnce();
+    item.status = '1';
+    await duePayout(order.id);
+    await worker.tick();
+    expect(await t.prisma.commercePayoutOperation.findMany({ where: { orderId: order.id } })).toEqual(expect.arrayContaining([
+      expect.objectContaining({ state: 'REVOKED', transactionId: request.transactionId }),
+      expect.objectContaining({ state: 'PREPARED', approvedAt: null }),
+    ]));
+    expect(await t.prisma.commercePayoutPlan.findUniqueOrThrow({ where: { orderId: order.id } })).toMatchObject({ finishedAs: 'REVOKED' });
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ state: 'DISPUTED' });
+  } finally { setting.mockRestore(); }
+});
+
+it('reclaims an expired payout lease and ignores the earlier worker’s delayed result', async () => {
+  const { order } = await payoutFixture();
+  const config = t.app.get(AppConfigService);
+  const setting = vi.spyOn(config, 'sandboxPayoutEnabled', 'get').mockReturnValue(true);
+  const preparation = t.app.get(PayoutPreparationService);
+  const opened = gate();
+  const released = gate();
+  let first: Promise<void> | undefined;
+  try {
+    await preparation.prepare(order.id, runtime, true);
+    provider.report.mockImplementationOnce(async () => {
+      opened.open();
+      await released.promise;
+      return { kind: 'unresolved', reason: 'transport' };
+    });
+    provider.approve.mockClear().mockImplementationOnce(async ({ transactionId }) => ({ kind: 'ok', value: { transactionId } }));
+    first = t.app.get(SandboxPayoutWorker).tick();
+    await opened.promise;
+    await t.prisma.commercePayoutPlan.update({ where: { orderId: order.id }, data: { leaseUntil: new Date(0) } });
+    await new SandboxPayoutWorker(t.prisma, config, preparation, runtime).tick();
+    released.open();
+    await first;
+    expect(provider.approve).toHaveBeenCalledOnce();
+    expect(await t.prisma.commercePayoutPlan.findUniqueOrThrow({ where: { orderId: order.id } }))
+      .toMatchObject({ issue: 'action-acknowledged', finishedAs: null, leaseId: null });
+    expect(await t.prisma.commercePayoutOperation.findFirstOrThrow({ where: { orderId: order.id } }))
+      .toMatchObject({ state: 'APPROVAL_DISPATCHING', approvedAt: null });
+  } finally {
+    released.open();
+    await first;
+    setting.mockRestore();
   }
 });

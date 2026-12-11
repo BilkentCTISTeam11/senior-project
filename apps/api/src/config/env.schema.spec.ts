@@ -60,6 +60,11 @@ describe('S8 iyzico sandbox', () => {
     expect(envSchema.safeParse({ ...sandbox, STEP_UP: 'enforce', IYZICO_SANDBOX_CHECKOUT_READY: 'on' }).error?.issues)
       .toContainEqual(expect.objectContaining({ path: ['IYZICO_SANDBOX_CHECKOUT_READY'] }));
   });
+
+  it('defaults sandbox payout approval off and rejects ambiguous setting values', () => {
+    expect(validateEnv(BASE).IYZICO_SANDBOX_PAYOUT_ENABLED).toBe('off');
+    expect(envSchema.safeParse({ ...BASE, IYZICO_SANDBOX_PAYOUT_ENABLED: 'true' }).success).toBe(false);
+  });
 });
 
 describe('AI-29 flags survive env validation', () => {

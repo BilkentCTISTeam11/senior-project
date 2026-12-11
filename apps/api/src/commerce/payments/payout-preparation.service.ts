@@ -22,15 +22,33 @@ function trustedConfirmation(shippedAt: Date, delivered: Event | undefined, conf
     delivered.source === 'PROVIDER' && delivered.reason === VERIFIED_CARRIER_DELIVERY_REASON;
 }
 
+export async function lockPayoutSeller(tx: Prisma.TransactionClient, vendorId: string, { accountId, vault }: SellerAccount) {
+  const [vendor] = await tx.$queryRaw<{ slug: string }[]>`
+    SELECT slug FROM vendor_profiles WHERE id = ${vendorId} AND status = 'APPROVED' FOR SHARE
+  `;
+  if (!vendor || !vendorCanReadCommerce('APPROVED', vendor.slug)) return null;
+  const [merchant] = await tx.$queryRaw<{ providerKey: string | null }[]>`
+    SELECT provider_key AS "providerKey" FROM commerce_submerchants
+    WHERE vendor_id = ${vendorId} AND account_id = ${accountId} AND state = 'ACTIVE' FOR SHARE
+  `;
+  if (!merchant?.providerKey) return null;
+  try {
+    return vault.sellerDigest(accountId, vendorId, vault.open(['submerchant', accountId, vendorId], merchant.providerKey));
+  } catch {
+    return null;
+  }
+}
+
 @Injectable()
 export class PayoutPreparationService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async prepare(orderId: string, account: SellerAccount) {
-    return paymentTransaction(this.prisma, (tx) => this.book(tx, orderId, account), true);
+  async prepare(orderId: string, account: SellerAccount, schedule = false) {
+    return paymentTransaction(this.prisma, (tx) => this.book(tx, orderId, account, schedule), true);
   }
 
-  private async book(tx: Prisma.TransactionClient, orderId: string, { accountId, vault }: SellerAccount) {
+  private async book(tx: Prisma.TransactionClient, orderId: string, account: SellerAccount, schedule: boolean) {
+    const { accountId } = account;
     const candidate = await tx.commerceOrder.findUnique({ where: { id: orderId }, select: { vendorId: true, checkoutId: true } });
     if (!candidate?.vendorId) return null;
     const { checkoutId, vendorId } = candidate;
@@ -41,21 +59,8 @@ export class PayoutPreparationService {
     `;
     if (attempts.length !== 1) return null;
     const attemptId = attempts[0]!.id;
-    const [vendor] = await tx.$queryRaw<{ slug: string }[]>`
-      SELECT slug FROM vendor_profiles WHERE id = ${vendorId} AND status = 'APPROVED' FOR SHARE
-    `;
-    if (!vendor || !vendorCanReadCommerce('APPROVED', vendor.slug)) return null;
-    const [merchant] = await tx.$queryRaw<{ providerKey: string | null }[]>`
-      SELECT provider_key AS "providerKey" FROM commerce_submerchants
-      WHERE vendor_id = ${vendorId} AND account_id = ${accountId} AND state = 'ACTIVE' FOR SHARE
-    `;
-    if (!merchant?.providerKey) return null;
-    let sellerDigest: string;
-    try {
-      sellerDigest = vault.sellerDigest(accountId, vendorId, vault.open(['submerchant', accountId, vendorId], merchant.providerKey));
-    } catch {
-      return null;
-    }
+    const sellerDigest = await lockPayoutSeller(tx, vendorId, account);
+    if (!sellerDigest) return null;
 
     const [order] = await tx.$queryRaw<{ revision: number; gross: bigint; commission: bigint | null; net: bigint | null }[]>`
       SELECT state_revision AS revision, subtotal_minor AS gross, commission_minor AS commission, vendor_net_minor AS net
@@ -97,11 +102,17 @@ export class PayoutPreparationService {
     if (owned !== operations.length) return null;
 
     const prior = await tx.commercePayoutPlan.findUnique({ where: { orderId }, select: {
-      accountId: true, attemptId: true, confirmedRevision: true,
+      accountId: true, attemptId: true, confirmedRevision: true, processAfter: true, finishedAs: true,
     } });
     const receipt = { orderId, attemptId, confirmedRevision: order.revision };
-    if (prior) return prior.accountId === accountId && prior.attemptId === attemptId && prior.confirmedRevision === order.revision ? receipt : null;
-    await tx.commercePayoutPlan.create({ data: { ...receipt, accountId } });
+    if (prior) {
+      if (prior.accountId !== accountId || prior.attemptId !== attemptId || prior.confirmedRevision !== order.revision) return null;
+      if (schedule && !prior.processAfter && !prior.finishedAs) {
+        await tx.commercePayoutPlan.update({ where: { orderId }, data: { processAfter: new Date() } });
+      }
+      return receipt;
+    }
+    await tx.commercePayoutPlan.create({ data: { ...receipt, accountId, processAfter: schedule ? new Date() : null } });
     await tx.commercePayoutOperation.createMany({ data: operations.map((item) => ({ ...item, orderId, accountId })) });
     return receipt;
   }

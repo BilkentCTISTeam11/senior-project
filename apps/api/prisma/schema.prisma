@@ -3669,6 +3669,13 @@ model CommercePayoutPlan {
   attemptId         String @map("attempt_id")
   confirmedRevision Int    @map("confirmed_revision")
   createdAt         DateTime @default(now()) @map("created_at")
+  processAfter      DateTime? @map("process_after")
+  leaseId           String?   @map("lease_id")
+  leaseUntil        DateTime? @map("lease_until")
+  checks            Int       @default(0)
+  finishedAs        String?   @map("finished_as")
+  issue             String?
+  disputeRevision   Int?      @map("dispute_revision")
   order CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
   confirmation CommerceOrderEvent @relation(fields: [orderId, confirmedRevision], references: [orderId, sequence], onDelete: Restrict)
   attempt CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict)
@@ -3688,6 +3695,8 @@ model CommercePayoutOperation {
   approvalKey     String @unique @map("approval_key")
   revocationKey   String @unique @map("revocation_key")
   state           CommercePayoutOperationState @default(PREPARED)
+  approvedAt      DateTime? @map("approved_at")
+  revokedAt       DateTime? @map("revoked_at")
   plan CommercePayoutPlan @relation(fields: [orderId, accountId], references: [orderId, accountId], onDelete: Restrict)
   split CommercePaymentSplit @relation(fields: [orderLineId], references: [orderLineId], onDelete: Restrict)
 
