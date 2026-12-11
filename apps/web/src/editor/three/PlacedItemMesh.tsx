@@ -1932,7 +1932,8 @@ export function Draggable({
       onPointerOver={onPointerOver}
       onPointerOut={onPointerOut}
       onClick={(event) => {
-        if (useEditorStore.getState().wallPick) event.stopPropagation();
+        const { wallPick, placementPick } = useEditorStore.getState();
+        if (wallPick || placementPick) event.stopPropagation();
       }}
     >
       {touch && (

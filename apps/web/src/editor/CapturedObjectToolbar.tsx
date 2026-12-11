@@ -27,7 +27,7 @@ export const CapturedObjectToolbar = memo(function CapturedObjectToolbar() {
   const objects = useEditorStore(selectEffectiveCapturedObjects);
   const selectedId = useEditorStore((s) => s.selectedCapturedId);
   const sheet = useEditorStore((s) => s.sheet);
-  const wallPick = useEditorStore((s) => s.wallPick);
+  const wallPick = useEditorStore((s) => s.wallPick || s.placementPick !== null);
   const mode = useEditorStore((s) => s.cameraMode);
   const object = objects.find((o) => o.id === selectedId && o.visible);
   return object && !sheet && !wallPick && mode !== 'WALKTHROUGH' && mode !== 'FLOOR_PLAN' ? (
