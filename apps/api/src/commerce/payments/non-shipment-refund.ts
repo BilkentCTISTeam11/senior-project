@@ -1,0 +1,115 @@
+import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { AppConfigService } from '../../config/app-config.service';
+import { Prisma } from '../../generated/prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { transitionOrder } from '../order-state';
+import { paymentTransaction } from './payment-transactions';
+
+const reason = 'non-shipment';
+const holdEvent = 'payment-hold-verified';
+
+type Candidate = { orderId: string; checkoutId: string; attemptId: string };
+
+function overdueOrder(hours: number) {
+  return Prisma.sql`
+    o.state = 'PAID_HELD' AND o.state_revision < 2147483647
+    AND e.state = 'PAID_HELD' AND e.source = 'PROVIDER' AND e.reason = ${holdEvent}
+    AND (statement_timestamp() AT TIME ZONE 'UTC') - e.created_at >= ${hours}::integer * INTERVAL '1 hour'
+    AND NOT EXISTS (SELECT 1 FROM commerce_shipments s WHERE s.order_id = o.id)
+  `;
+}
+
+@Injectable()
+export class NonShipmentRefundPreparation {
+  constructor(private readonly prisma: PrismaService, private readonly config: AppConfigService) {}
+
+  async prepareNext(accountId: string) {
+    const hours = this.config.commerceShipmentTimeoutHours;
+    if (!hours) return null;
+    const candidates = await this.prisma.$queryRaw<Candidate[]>`
+      SELECT o.id AS "orderId", o.checkout_id AS "checkoutId", a.id AS "attemptId"
+      FROM commerce_orders o
+      JOIN commerce_order_events e ON e.order_id = o.id AND e.sequence = o.state_revision
+      JOIN commerce_payment_attempts a ON a.checkout_id = o.checkout_id
+      LEFT JOIN commerce_refund_plans p ON p.attempt_id = a.id
+      WHERE a.account_id = ${accountId} AND a.state = 'HELD' AND a.provider_payment_id IS NOT NULL
+        AND (p.attempt_id IS NULL OR (p.reason = ${reason} AND p.completed_at IS NOT NULL))
+        AND ${overdueOrder(hours)}
+      ORDER BY e.created_at, o.id LIMIT 20
+    `;
+    for (const candidate of candidates) {
+      const booked = await paymentTransaction(this.prisma, (tx) => this.book(tx, accountId, candidate, hours), true);
+      if (booked) return booked;
+    }
+    return null;
+  }
+
+  private async book(tx: Prisma.TransactionClient, accountId: string, { orderId, checkoutId, attemptId }: Candidate, hours: number) {
+    await tx.$queryRaw`SELECT id FROM commerce_checkouts WHERE id = ${checkoutId} FOR UPDATE`;
+    const [attempt] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM commerce_payment_attempts WHERE id = ${attemptId} AND account_id = ${accountId}
+        AND checkout_id = ${checkoutId} AND state = 'HELD' AND provider_payment_id IS NOT NULL FOR UPDATE
+    `;
+    if (!attempt) return null;
+
+    const [plan] = await tx.$queryRaw<{ reason: string; completed: boolean; activeOrderId: string | null }[]>`
+      SELECT reason, completed_at IS NOT NULL AND process_after IS NULL AND lease_id IS NULL AS completed,
+        active_order_id AS "activeOrderId"
+      FROM commerce_refund_plans WHERE attempt_id = ${attemptId} AND account_id = ${accountId} FOR UPDATE
+    `;
+    if (plan && (plan.reason !== reason || !plan.completed || plan.activeOrderId === orderId)) return null;
+
+    const [order] = await tx.$queryRaw<{ revision: number; subtotal: bigint }[]>`
+      SELECT o.state_revision AS revision, o.subtotal_minor AS subtotal
+      FROM commerce_orders o JOIN commerce_order_events e ON e.order_id = o.id AND e.sequence = o.state_revision
+      WHERE o.id = ${orderId} AND o.checkout_id = ${checkoutId} AND o.currency = 'TRY' AND ${overdueOrder(hours)}
+      FOR UPDATE OF o
+    `;
+    if (!order) return null;
+
+    if (plan) {
+      const prior = await tx.commerceRefundOperation.findMany({
+        where: { attemptId, accountId }, select: { state: true, providerRefundId: true, orderLine: { select: {
+          order: { select: { id: true, checkoutId: true, state: true } },
+        } } },
+      });
+      if (!prior.length || prior.some(({ state, providerRefundId, orderLine: { order: previous } }) =>
+        state !== 'CONFIRMED' || !providerRefundId || previous.state !== 'REFUNDED' || previous.checkoutId !== checkoutId || previous.id === orderId,
+      )) return null;
+    }
+
+    const lines = await tx.commerceOrderLine.findMany({
+      where: { orderId }, orderBy: { id: 'asc' }, select: {
+        id: true, subtotalMinor: true, productId: true, variantId: true, quantity: true,
+        paymentSplit: { select: { accountId: true, attemptId: true, transactionId: true, grossMinor: true } },
+        reservations: { where: { attemptId }, select: { state: true, productId: true, variantId: true, quantity: true } },
+      },
+    });
+    if (!lines.length || lines.reduce((sum, line) => sum + line.subtotalMinor, 0n) !== order.subtotal) return null;
+    const operations = [];
+    for (const line of lines) {
+      const { paymentSplit: split, reservations: [reservation] } = line;
+      if (line.subtotalMinor <= 0n || !split || split.attemptId !== attemptId || split.accountId !== accountId ||
+        split.grossMinor !== line.subtotalMinor || reservation?.state !== 'CONSUMED' ||
+        reservation.productId !== line.productId || reservation.variantId !== line.variantId || reservation.quantity !== line.quantity) return null;
+      operations.push({ attemptId, accountId, orderLineId: line.id, amountMinor: line.subtotalMinor,
+        transactionId: split.transactionId, conversationId: randomUUID(),
+      });
+    }
+    const owned = await tx.commerceProviderTransaction.count({
+      where: { accountId, attemptId, transactionId: { in: operations.map(({ transactionId }) => transactionId) } },
+    });
+    if (owned !== operations.length) return null;
+
+    // The order is fenced and the refund intents are durable, but this slice cannot dispatch them yet.
+    if (plan) {
+      await tx.commerceRefundPlan.update({ where: { attemptId }, data: { activeOrderId: orderId, completedAt: null, checks: 0, issue: null, processAfter: null } });
+    } else {
+      await tx.commerceRefundPlan.create({ data: { attemptId, accountId, reason, activeOrderId: orderId, processAfter: null } });
+    }
+    await tx.commerceRefundOperation.createMany({ data: operations });
+    await transitionOrder(tx, orderId, order.revision, { state: 'REFUND_PENDING', source: 'SYSTEM', reason: 'shipment-deadline-expired' });
+    return { orderId, attemptId };
+  }
+}

@@ -3451,6 +3451,7 @@ enum CommerceOrderState {
   DELIVERED
   CONFIRMED
   DISPUTED
+  REFUND_PENDING
   REFUNDED
   CANCELLED
 }
@@ -3482,6 +3483,7 @@ model CommerceOrder {
   lines            CommerceOrderLine[]
   events           CommerceOrderEvent[]
   shipment         CommerceShipment?
+  refundPlans      CommerceRefundPlan[]
 
   @@unique([checkoutId, vendorId])
   @@index([buyerId, createdAt, id])
@@ -3653,6 +3655,7 @@ model CommerceRefundPlan {
   attemptId String @id @map("attempt_id")
   accountId String @map("account_id")
   reason    String
+  activeOrderId String? @map("active_order_id")
   createdAt DateTime @default(now()) @map("created_at")
   processAfter DateTime? @default(now()) @map("process_after")
   leaseId String? @map("lease_id")
@@ -3661,6 +3664,7 @@ model CommerceRefundPlan {
   issue String?
   completedAt DateTime? @map("completed_at")
   attempt CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict)
+  activeOrder CommerceOrder? @relation(fields: [activeOrderId], references: [id], onDelete: Restrict)
   operations CommerceRefundOperation[]
 
   @@unique([attemptId, accountId])

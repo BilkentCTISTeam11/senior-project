@@ -102,6 +102,10 @@ export class AppConfigService {
     return this.get('COMMERCE_AUTO_CONFIRM_HOURS');
   }
 
+  get commerceShipmentTimeoutHours(): number {
+    return this.get('COMMERCE_SHIPMENT_TIMEOUT_HOURS');
+  }
+
   get logLevel(): Env['LOG_LEVEL'] {
     return this.get('LOG_LEVEL');
   }

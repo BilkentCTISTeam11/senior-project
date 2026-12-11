@@ -1,9 +1,11 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { AppConfigService } from '../src/config/app-config.service';
+import { transitionOrder } from '../src/commerce/order-state';
 import { verifyCheckoutWebhook } from '../src/commerce/payments/iyzico-wire';
 import { type CheckoutResult, type MarketplacePaymentProvider, type PaymentReport } from '../src/commerce/payments/marketplace-provider';
 import { readInventoryReservations } from '../src/commerce/payments/inventory-counters';
+import { NonShipmentRefundPreparation } from '../src/commerce/payments/non-shipment-refund';
 import { CommercePaymentHoldService } from '../src/commerce/payments/payment-hold.service';
 import { SandboxPaymentReconciler } from '../src/commerce/payments/payment-reconciler';
 import { PaymentRefundPreparationService } from '../src/commerce/payments/payment-refund-preparation.service';
@@ -28,6 +30,7 @@ const provider = {
   retrieve: vi.fn<MarketplacePaymentProvider['retrieve']>(), report: vi.fn<MarketplacePaymentProvider['report']>(),
 } satisfies MarketplacePaymentProvider;
 const sellers = new Map<string, string>();
+const sellerTokens = new Map<string, string>();
 const checkoutIds: string[] = [];
 const emails: string[] = [];
 let categoryId: string;
@@ -56,6 +59,7 @@ beforeAll(async () => {
     await t.prisma.vendorProfile.update({ where: { id }, data: { status: 'APPROVED' } });
     const key = `private-seller-${name}`;
     sellers.set(id, key);
+    sellerTokens.set(id, seller.accessToken);
     await t.prisma.commerceSubmerchant.create({ data: {
       vendorId: id, accountId, externalId: id, conversationId: randomUUID(), legalType: 'PERSONAL', state: 'ACTIVE',
       providerKey: vault.seal(['submerchant', accountId, id], key),
@@ -628,4 +632,84 @@ it('recovers a persisted dispatch after restart by reading only and rejects an u
   await refundWorker.tick();
   expect(provider.refund).not.toHaveBeenCalled();
   expect(await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId: payment.attemptId } })).toMatchObject({ issue: 'refund-report-conflict', completedAt: null });
+});
+
+it('books only the overdue order and keeps its held split and sibling intact', async () => {
+  const payment = await fixture();
+  const { id, attemptId, paymentId } = payment;
+  expect(await hold.accept(attemptId)).toEqual({ kind: 'held', paymentId });
+  const [overdue, sibling] = await t.prisma.commerceOrder.findMany({ where: { checkoutId: id }, orderBy: { id: 'asc' }, include: { lines: true } });
+  const older = new Date(Date.now() - 2 * 60 * 60_000);
+  await t.prisma.commerceOrderEvent.update({ where: { orderId_sequence: { orderId: overdue!.id, sequence: 1 } }, data: { createdAt: older } });
+  const config = t.app.get(AppConfigService);
+  const preparation = t.app.get(NonShipmentRefundPreparation);
+  expect(await preparation.prepareNext(accountId)).toBeNull();
+
+  const setting = vi.spyOn(config, 'commerceShipmentTimeoutHours', 'get').mockReturnValue(1);
+  const readback = () => t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId }, include: { operations: true } });
+  try {
+    const reportCalls = provider.report.mock.calls.length;
+    const refundCalls = provider.refund.mock.calls.length;
+    expect(await preparation.prepareNext('unrelated-sandbox')).toBeNull();
+    const expected = { orderId: overdue!.id, attemptId };
+    const otherWorker = new NonShipmentRefundPreparation(t.prisma, config);
+    expect(await Promise.all([preparation.prepareNext(accountId), otherWorker.prepareNext(accountId)])).toEqual(expect.arrayContaining([expected, null]));
+    const plan = await readback();
+    expect(plan).toMatchObject({ activeOrderId: overdue!.id, reason: 'non-shipment', processAfter: null, completedAt: null, operations: [
+      { orderLineId: overdue!.lines[0]!.id, amountMinor: 1999n, state: 'PREPARED', providerRefundId: null },
+    ] });
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: overdue!.id } })).toMatchObject({ state: 'REFUND_PENDING', stateRevision: 2 });
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: sibling!.id } })).toMatchObject({ state: 'PAID_HELD', stateRevision: 1 });
+    expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: attemptId } })).toMatchObject({ state: 'HELD', providerPaymentId: paymentId });
+    expect(await t.prisma.commerceStockReservation.count({ where: { attemptId, state: 'CONSUMED' } })).toBe(2);
+    await t.http().post(`/api/v1/vendor/commerce/orders/${overdue!.id}/shipment`).set(bearer(sellerTokens.get(overdue!.vendorId!)!))
+      .set('Idempotency-Key', randomUUID()).field('trackingNumber', 'FIX-12345').field('revision', '2')
+      .attach('photos', Buffer.from('fixture'), 'fixture.jpg').expect(409);
+
+    // Old code paths cannot claim these plans even if a process date is set unintentionally.
+    await dueRefund(attemptId);
+    await refundWorker.tick();
+    expect(provider.report).toHaveBeenCalledTimes(reportCalls);
+    expect(provider.refund).toHaveBeenCalledTimes(refundCalls);
+
+    await t.prisma.commerceOrderEvent.update({ where: { orderId_sequence: { orderId: sibling!.id, sequence: 1 } }, data: { createdAt: older } });
+    expect(await preparation.prepareNext(accountId)).toBeNull();
+    await t.prisma.$transaction((tx) => transitionOrder(tx, overdue!.id, 2, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' }));
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: overdue!.id } })).toMatchObject({ state: 'DISPUTED', preDisputeState: 'REFUND_PENDING' });
+    await t.prisma.$transaction((tx) => transitionOrder(tx, overdue!.id, 3, { state: 'RESTORE_AFTER_DISPUTE', source: 'ADMIN', reason: 'fixture-restore' }));
+    const priorRefundId = String(++nextReference);
+    await t.prisma.$transaction(async (tx) => {
+      await tx.commerceRefundOperation.updateMany({ where: { attemptId }, data: { state: 'CONFIRMED', providerRefundId: priorRefundId } });
+      await transitionOrder(tx, overdue!.id, 4, { state: 'REFUNDED', source: 'PROVIDER', reason: 'fixture-confirmed-refund' });
+      await tx.commerceRefundPlan.update({ where: { attemptId }, data: { completedAt: new Date(), processAfter: null } });
+    });
+    expect(await preparation.prepareNext(accountId)).toEqual({ orderId: sibling!.id, attemptId });
+    expect(await readback()).toMatchObject({ activeOrderId: sibling!.id, completedAt: null, processAfter: null, operations: expect.arrayContaining([
+      { ...plan.operations[0], state: 'CONFIRMED', providerRefundId: priorRefundId },
+      expect.objectContaining({ orderLineId: sibling!.lines[0]!.id, state: 'PREPARED', providerRefundId: null }),
+    ]) });
+  } finally { setting.mockRestore(); }
+});
+
+it('does not book overdue orders that shipped or lack a current verified hold and matching allocations', async () => {
+  const { id, attemptId, paymentId } = await fixture();
+  expect(await hold.accept(attemptId)).toEqual({ kind: 'held', paymentId });
+  const [shipped, invalid] = await t.prisma.commerceOrder.findMany({ where: { checkoutId: id }, orderBy: { id: 'asc' }, include: { lines: true } });
+  const older = new Date(Date.now() - 2 * 60 * 60_000);
+  await t.prisma.commerceOrderEvent.updateMany({ where: { order: { checkoutId: id }, state: 'PAID_HELD' }, data: { createdAt: older } });
+  await t.prisma.$transaction((tx) => transitionOrder(tx, shipped!.id, 1, { state: 'SHIPPED', source: 'VENDOR', reason: 'fixture-shipped' }));
+  const split = await t.prisma.commercePaymentSplit.delete({ where: { orderLineId: invalid!.lines[0]!.id } });
+  const setting = vi.spyOn(t.app.get(AppConfigService), 'commerceShipmentTimeoutHours', 'get').mockReturnValue(1);
+  try {
+    const prep = t.app.get(NonShipmentRefundPreparation);
+    expect(await prep.prepareNext(accountId)).toBeNull();
+    await t.prisma.$transaction(async (tx) => {
+      await tx.commercePaymentSplit.create({ data: split });
+      await transitionOrder(tx, invalid!.id, 1, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' });
+      await transitionOrder(tx, invalid!.id, 2, { state: 'RESTORE_AFTER_DISPUTE', source: 'ADMIN', reason: 'fixture-restore' });
+      await tx.commerceOrderEvent.update({ where: { orderId_sequence: { orderId: invalid!.id, sequence: 3 } }, data: { createdAt: older } });
+    });
+    expect(await prep.prepareNext(accountId)).toBeNull();
+    expect(await t.prisma.commerceRefundPlan.findUnique({ where: { attemptId } })).toBeNull();
+  } finally { setting.mockRestore(); }
 });

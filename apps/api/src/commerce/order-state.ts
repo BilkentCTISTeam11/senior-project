@@ -5,17 +5,19 @@ export const VERIFIED_CARRIER_DELIVERY_REASON = 'carrier-delivery-verified';
 
 const nextStates: Record<CommerceOrderState, readonly CommerceOrderState[]> = {
   CREATED: ['PAID_HELD', 'CANCELLED'],
-  PAID_HELD: ['SHIPPED', 'DISPUTED', 'REFUNDED'],
+  PAID_HELD: ['SHIPPED', 'DISPUTED', 'REFUNDED', 'REFUND_PENDING'],
   SHIPPED: ['DELIVERED', 'DISPUTED', 'REFUNDED'],
   DELIVERED: ['CONFIRMED', 'DISPUTED', 'REFUNDED'],
   CONFIRMED: ['DISPUTED', 'REFUNDED'],
   DISPUTED: ['REFUNDED'],
+  REFUND_PENDING: ['DISPUTED', 'REFUNDED'],
   REFUNDED: [],
   CANCELLED: [],
 };
 
 type OrderEvent =
   | { state: 'PAID_HELD' | 'REFUNDED'; source: 'PROVIDER' }
+  | { state: 'REFUND_PENDING'; source: 'SYSTEM' }
   | { state: 'SHIPPED'; source: 'VENDOR' }
   | { state: 'DELIVERED'; source: 'VENDOR' | 'PROVIDER' | 'BUYER' }
   | { state: 'CONFIRMED'; source: 'BUYER' | 'SYSTEM' | 'ADMIN' }

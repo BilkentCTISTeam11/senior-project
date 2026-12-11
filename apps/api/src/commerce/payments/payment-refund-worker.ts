@@ -73,7 +73,8 @@ export class SandboxPaymentRefundWorker implements OnApplicationBootstrap, OnMod
     const [row] = await this.prisma.$queryRaw<{ attemptId: string }[]>`
       WITH candidate AS (
         SELECT attempt_id FROM commerce_refund_plans
-        WHERE account_id = ${accountId} AND completed_at IS NULL AND process_after <= statement_timestamp() AT TIME ZONE 'UTC'
+        WHERE account_id = ${accountId} AND reason IN ('late-charge', 'non-3ds')
+          AND completed_at IS NULL AND process_after <= statement_timestamp() AT TIME ZONE 'UTC'
           AND (lease_until IS NULL OR lease_until <= statement_timestamp() AT TIME ZONE 'UTC')
         ORDER BY process_after, attempt_id LIMIT 1 FOR UPDATE SKIP LOCKED
       )

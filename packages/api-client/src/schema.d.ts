@@ -7998,7 +7998,7 @@ export interface components {
             subtotalMinor: string;
         };
         /** @enum {string} */
-        CommerceOrderState: "CREATED" | "PAID_HELD" | "SHIPPED" | "DELIVERED" | "CONFIRMED" | "DISPUTED" | "REFUNDED" | "CANCELLED";
+        CommerceOrderState: "CREATED" | "PAID_HELD" | "SHIPPED" | "DELIVERED" | "CONFIRMED" | "DISPUTED" | "REFUND_PENDING" | "REFUNDED" | "CANCELLED";
         CommissionHistoryEntry: {
             actorId: string;
             /** Format: date-time */

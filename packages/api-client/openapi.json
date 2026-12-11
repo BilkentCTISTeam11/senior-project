@@ -4917,6 +4917,7 @@
           "DELIVERED",
           "CONFIRMED",
           "DISPUTED",
+          "REFUND_PENDING",
           "REFUNDED",
           "CANCELLED"
         ],

@@ -31,8 +31,11 @@ describe('S8 commerce flag', () => {
   it('disables delivery auto-confirmation by default and accepts only nonnegative integer hours', () => {
     expect(validateEnv(BASE).COMMERCE_AUTO_CONFIRM_HOURS).toBe(0);
     expect(validateEnv({ ...BASE, COMMERCE_AUTO_CONFIRM_HOURS: '336' }).COMMERCE_AUTO_CONFIRM_HOURS).toBe(336);
+    expect(validateEnv(BASE).COMMERCE_SHIPMENT_TIMEOUT_HOURS).toBe(0);
+    expect(validateEnv({ ...BASE, COMMERCE_SHIPMENT_TIMEOUT_HOURS: '72' }).COMMERCE_SHIPMENT_TIMEOUT_HOURS).toBe(72);
     for (const value of ['-1', '0.5', '1e2', 'on', '', true, '2147483648']) {
       expect(envSchema.safeParse({ ...BASE, COMMERCE_AUTO_CONFIRM_HOURS: value }).success).toBe(false);
+      expect(envSchema.safeParse({ ...BASE, COMMERCE_SHIPMENT_TIMEOUT_HOURS: value }).success).toBe(false);
     }
   });
 });

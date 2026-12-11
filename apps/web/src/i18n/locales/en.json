@@ -100,6 +100,7 @@
       "CONFIRMED": "Delivery confirmed",
       "DISPUTED": "In dispute",
       "REFUNDED": "Refunded",
+      "REFUND_PENDING": "Refund pending",
       "CANCELLED": "Cancelled"
     }
   },
