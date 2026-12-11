@@ -1,7 +1,8 @@
 import { effectiveRoom, geometricSize, wallsOf } from '@keyif/scene-engine';
 import { Line } from '@react-three/drei';
-import { type ThreeEvent, useThree } from '@react-three/fiber';
-import { useEffect, useMemo } from 'react';
+import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
+import { useEffect, useMemo, useRef } from 'react';
+import { type Group } from 'three';
 import { eligibleMountWalls, useEditorStore } from '../editor.store';
 import { HOVERED_OUTLINE_COLOR, SELECTED_OUTLINE_COLOR } from './ItemOutline';
 
@@ -13,7 +14,7 @@ const TAP_SLOP = 6;
 /**
  * CV2-12c-2: the walls of a placement pick. Eligible walls get the host-pick colours (candidate, and the active one);
  * every wall answers the pointer, so another one can say why. The planes face into the room and are single-sided:
- * a faded near wall is never hit.
+ * a faded near wall is never hit, and is marked only while it is the active one (arrows can reach it).
  */
 export function PlacementWallTargets() {
   const pick = useEditorStore((s) => s.placementPick);
@@ -32,6 +33,18 @@ export function PlacementWallTargets() {
       if (picking) gl.domElement.style.cursor = 'auto';
     };
   }, [pick, picking, gl, invalidate]);
+  // A wall seen from behind is faded: its marking would only cross the room.
+  const markers = useRef(new Map<number, Group>());
+  useFrame(({ camera }) => {
+    if (!pick || !effective) return;
+    for (const wall of wallsOf(effective.floorPolygon)) {
+      const marker = markers.current.get(wall.index);
+      if (!marker) continue;
+      const [nx, nz] = wall.inwardNormal;
+      marker.visible =
+        pick.active === wall.index || (camera.position.x - wall.start[0]) * nx + (camera.position.z - wall.start[1]) * nz > 0;
+    }
+  });
   if (!pick || !effective) return null;
   const height = effective.ceilingHeight;
   return (
@@ -50,6 +63,10 @@ export function PlacementWallTargets() {
         return (
           <group
             key={wall.index}
+            ref={(group) => {
+              if (group) markers.current.set(wall.index, group);
+              else markers.current.delete(wall.index);
+            }}
             position={[wall.start[0] + wall.dir[0] * half + nx * LIFT, height / 2, wall.start[1] + wall.dir[1] * half + nz * LIFT]}
             rotation={[0, Math.atan2(nx, nz), 0]}
           >
