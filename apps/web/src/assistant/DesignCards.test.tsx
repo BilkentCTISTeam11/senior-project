@@ -3,6 +3,7 @@ import type * as ReactI18next from 'react-i18next';
 import { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
 import { DesignCards, parsePlacement } from './DesignCards';
@@ -99,7 +100,7 @@ const render = async (placement: Placement) => {
   useAuthStore.setState({ principal: { id: 'u', role: 'END_USER', email: 'u@test' } });
   useEditorStore.setState({ designId, scene: emptyScene('r'), readOnly: false, aiPhase: 'idle' });
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-  await act(async () => root!.render(<MemoryRouter initialEntries={[`/editor/${designId}`]}><Location /><DesignCards message={{ id: 'm', role: 'assistant', text: '', products: [], placement }} /></MemoryRouter>));
+  await act(async () => root!.render(<QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={[`/editor/${designId}`]}><Location /><DesignCards message={{ id: 'm', role: 'assistant', text: '', products: [], placement }} /></MemoryRouter></QueryClientProvider>));
 };
 it('wall-finish card shows the paint and its wall scope, applies nothing, and queues a wall_finish intent only on click', async () => {
   const placement: Placement = { kind: 'wall_finish', designId, walls: [1, 2, 3, 4], allWalls: true, requestedHex: '#1f4d2b', paint: { source: 'product', productId, slug: 'cam', name: 'İç Cephe Boyası – Çam Yeşili', vendor: 'Boyacı', image: null, hex: '#3a5a47', key: 'wall/paint-forest', deltaE: 9.4 } };
@@ -352,4 +353,32 @@ it('FIX-01 Part 6: a card with a turn / beside / wall clause says what Apply wil
   act(() => root?.unmount()); host?.remove();
   await render({ kind: 'rearrange', designId, products: [], moveItemIds: ['lamp'], moveReferenceItemId: 'sofa', canonicalDestination: [{ kind: 'closer', referenceId: 'sofa', amount: 'little' }] } as Placement);
   expect(host!.querySelector('[data-testid="clause-labels"]')).toBeNull();
+});
+it('a room design card shows what the review changes and confirms the server-built brief for the editor review', async () => {
+  const placement: Placement = { kind: 'room_design', designId, designVersion: 3, brief: 'japandi bir salon tasarla', style: 'japandi', budgetMaxTry: 120000 };
+  await render(placement);
+  expect(host!.querySelector('[data-testid="room-design-card"]')).not.toBeNull();
+  expect(host!.querySelector('[data-testid="room-design-brief"]')!.textContent).toBe('japandi bir salon tasarla');
+  expect(host!.querySelector('[data-testid="room-design-style"]')).not.toBeNull();
+  expect(host!.querySelector('[data-testid="room-design-budget"]')).not.toBeNull();
+  await act(async () => host!.querySelector('button')!.click());
+  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'room_design', cardId: 'm', designId, userId: 'u', designVersion: 3, brief: 'japandi bir salon tasarla', style: 'japandi', budgetMaxTry: 120000 });
+});
+it('a room design card: button disabled with a warning when credits are known insufficient; no warning while loading; after the review opened the button is gone', async () => {
+  const placement: Placement = { kind: 'room_design', designId, designVersion: 3, brief: 'salon' };
+  await render(placement); // profile and catalogue not loaded: no false warning, button enabled
+  expect(host!.querySelector('[data-testid="room-design-insufficient"]')).toBeNull();
+  expect(host!.querySelector('button')!.disabled).toBe(false);
+  act(() => root!.unmount()); host!.remove();
+  const client = new QueryClient();
+  client.setQueryData(['me'], { id: 'u', entitlements: { aiEnabled: true, credits: { total: 1 } } });
+  client.setQueryData(['plans', 'END_USER'], { jobModes: { room_design: ['auto'] }, creditCosts: { room_design: { auto: 5 } }, plans: [] });
+  useAuthStore.setState({ principal: { id: 'u', role: 'END_USER', email: 'u@test' } });
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+  await act(async () => root!.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/editor/${designId}`]}><DesignCards message={{ id: 'm', role: 'assistant', text: '', products: [], placement }} /></MemoryRouter></QueryClientProvider>));
+  expect(host!.querySelector('[data-testid="room-design-insufficient"]')).not.toBeNull();
+  expect(host!.querySelector('button')!.disabled).toBe(true);
+  act(() => { useAiPanelStore.getState().setReplaceOutcome(cardKey('m'), { status: 'applied', itemId: '', before: null, after: null }); });
+  expect(host!.querySelector('[data-testid="room-design-result"]')).not.toBeNull();
+  expect(host!.querySelector('button')).toBeNull();
 });

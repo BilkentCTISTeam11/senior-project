@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router';
-import { AlertCircle, Check, DoorOpen, LayoutGrid, PaintRoller } from 'lucide-react';
+import { AlertCircle, Check, DoorOpen, LayoutGrid, PaintRoller, Sofa } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useCategoryNameBySlug } from '../catalog/categories.api';
@@ -9,6 +9,10 @@ import { useAuthStore } from '../auth/auth.store';
 import { materialByKey } from '../editor/materials';
 import { itemNamer, requestedPlanView, planProposalSchema } from '../editor/ai/planView';
 import { clauseLabel } from '../editor/ai/intentOutcome';
+import { roomDesignFields, roomDesignInsufficient } from '../editor/ai/roomDesignIntent';
+import { useAiAllowance } from '../editor/sheets/AiUpsell';
+import { useMe, usePlanCatalogue } from '../auth/auth.api';
+import { formatPrice } from '../catalog/catalog.api';
 import { ApplyFooter } from './ApplyFooter';
 import { PlanSummary } from './PlanSummary';
 import { RemoveCard } from './RemoveCard';
@@ -51,6 +55,7 @@ const placementSchema = z.union([
   z.object({ designId: uuid, kind: z.literal('remove'), items: z.array(removeItemCard).min(1).max(8), alsoRemoved: z.array(removeItemCard).max(40).optional(), saving: z.number().finite().positive().optional(), currency: z.string().max(10).optional() }),
   z.object({ designId: uuid, kind: z.literal('opening_product'), opening: z.object({ id: z.string().min(1).max(64), type: z.enum(['DOOR', 'WINDOW']), wallNumber: z.number().int().min(1).max(40).nullable(), widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive(), sillCm: z.number().finite().nonnegative() }),
     product, fit: z.enum(['fits', 'resize']), resizeTo: z.object({ widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive() }).optional(), sillKeptCm: z.number().finite().nonnegative().optional(), sillSetCm: z.number().finite().nonnegative().optional(), replaces: z.string().max(160).optional() }),
+  z.object({ designId: uuid, kind: z.literal('room_design'), ...roomDesignFields, designVersion: z.number().int().min(0) }),
   z.object({ designId: uuid, kind: z.literal('wall_finish'), walls: z.array(z.number().int().min(1).max(40)).min(1).max(40), allWalls: z.boolean(), requestedHex: hex.nullable(), paint: wallFinishPaint }),
 ]);
 const fitSchema = z.object({
@@ -221,12 +226,47 @@ function OpeningProductCard({ placement, cardId, userId, onConfirm, navigate }: 
   );
 }
 
+/** RD-1: whole-room design card. It states what the review can change and what it costs, then hands the server-built brief to the editor's "Odayı tasarla" review (never auto-applied). */
+function RoomDesignCard({ placement, cardId, userId, onConfirm, navigate }: {
+  placement: Extract<Placement, { kind: 'room_design' }>; cardId: string; userId: string; onConfirm?: () => void; navigate: ReturnType<typeof useNavigate>;
+}) {
+  const { t } = useTranslation();
+  const location = useLocation();
+  const allowance = useAiAllowance();
+  // Only once the profile and the plan catalogue are loaded (no false warning while loading).
+  const me = useMe().data;
+  const catalogue = usePlanCatalogue().data;
+  const insufficient = roomDesignInsufficient(me, catalogue);
+  return (
+    <section className={cardShell} aria-label={t('assistant.design.roomDesign.title')} data-testid="room-design-card">
+      <div className="flex items-start gap-3">
+        <span className={`${cardChip} bg-emerald-100 text-emerald-600`}><Sofa aria-hidden className="size-4" /></span>
+        <p className="pt-1.5 font-semibold text-ink-950">{t('assistant.design.roomDesign.pending')}</p>
+      </div>
+      <p data-testid="room-design-brief" className="mt-2 line-clamp-3 text-sm text-ink-900">{placement.brief}</p>
+      <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-ink-700">
+        <li>{t('assistant.design.roomDesign.changes')}</li>
+        <li>{t('assistant.design.roomDesign.openings')}</li>
+        {placement.style && <li data-testid="room-design-style">{t('assistant.design.roomDesign.style', { style: placement.style })}</li>}
+        {placement.budgetMaxTry !== undefined && <li data-testid="room-design-budget">{t('assistant.design.roomDesign.budget', { amount: formatPrice(placement.budgetMaxTry) })}</li>}
+        {allowance.roomDesignCost !== null && <li data-testid="room-design-cost">{t('assistant.design.roomDesign.cost', { n: allowance.roomDesignCost })}</li>}
+      </ul>
+      {insufficient && <p role="alert" data-testid="room-design-insufficient" className="mt-2 text-xs font-medium text-warning-800">{t('assistant.design.roomDesign.insufficient')}</p>}
+      <ApplyFooter outcomeKey={cardKey(cardId)} designId={placement.designId}
+        cta={t('assistant.design.roomDesign.apply')} hint={t('assistant.design.roomDesign.hint')} applyingKey="assistant.design.roomDesign.opening" doneKey="assistant.design.roomDesign.opened" testId="room-design" undo={false} disabled={insufficient}
+        confirm={() => handOff({ designId: placement.designId, userId, cardId, kind: 'room_design', designVersion: placement.designVersion, brief: placement.brief,
+          ...(placement.style ? { style: placement.style } : {}), ...(placement.budgetMaxTry !== undefined ? { budgetMaxTry: placement.budgetMaxTry } : {}) }, placement.designId, location, navigate, onConfirm)} />
+    </section>
+  );
+}
+
 function PlacementCard({ placement, cardId, userId, onConfirm, navigate }: {
   placement: Placement; cardId: string; userId: string; onConfirm?: () => void; navigate: ReturnType<typeof useNavigate>;
 }) {
   const { t } = useTranslation();
   const location = useLocation();
   if (placement.kind === 'wall_finish') return <WallFinishCard placement={placement} cardId={cardId} userId={userId} onConfirm={onConfirm} navigate={navigate} />;
+  if (placement.kind === 'room_design') return <RoomDesignCard placement={placement} cardId={cardId} userId={userId} onConfirm={onConfirm} navigate={navigate} />;
   if (placement.kind === 'opening_product') return <OpeningProductCard placement={placement} cardId={cardId} userId={userId} onConfirm={onConfirm} navigate={navigate} />;
   const label = placement.kind === 'rearrange' ? t('assistant.design.rearrange')
     : placement.kind === 'replace' ? t('assistant.design.replace', { from: placement.itemName ?? t('assistant.design.item'), to: placement.product.name })

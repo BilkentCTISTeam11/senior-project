@@ -920,6 +920,29 @@ describe('AI-30 review fixes', () => {
       { name: 'propose_remove', status: 'started' }, { name: 'propose_remove', status: 'done' },
       { name: 'propose_wall_finish', status: 'started' }, { name: 'propose_wall_finish', status: 'error' }]);
   });
+  it('RD-1: real ctx.messages become userTexts (since the last card, oldest first, no tool or assistant text) and a second propose_* after propose_room_design gets ONE_CARD_PER_TURN', async () => {
+    vi.stubEnv('AI_CHAT_ROOM_DESIGN', 'on');
+    const roomCard = { kind: 'room_design', designId: card.id, designVersion: 1, brief: 'japandi salon' };
+    const prior = [
+      { role: 'user', content: [text('kapıyı değiştir')] },
+      { role: 'assistant', content: [call('o', 'propose_remove', {})] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'o', content: untrustedData({ kind: 'placement', pending: true, placement: removeCard }) }] },
+      { role: 'assistant', content: [text('ASSISTANT PROSE hazır')] },
+    ];
+    const h = setup(prior);
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    h.tools.definitionsFor.mockReturnValue([{ name: 'search_products' }, { name: 'propose_room_design' }, { name: 'propose_wall_finish' }]);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('r', 'propose_room_design', { designId: card.id }), call('w', 'propose_wall_finish', { designId: card.id })], 'tool_use'));
+    h.ai.streamChat.mockResolvedValueOnce(result([text('Hazır.')]));
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement: roomCard }), placement: roomCard } as never);
+    await h.service.send('u', 'c', { text: 'japandi bir salon tasarla' }, h.emit, h.abort.signal);
+    expect(h.tools.execute).toHaveBeenCalledOnce();
+    expect(h.tools.execute).toHaveBeenCalledWith('propose_room_design', expect.anything(), 'u', undefined, expect.objectContaining({ userTexts: ['japandi bir salon tasarla'] }));
+    const toolResults = h.saved.find((row) => row.role === 'user' && Array.isArray(row.content) && row.content.some((b) => b.type === 'tool_result'))!.content as { tool_use_id: string; is_error?: boolean; content: string }[];
+    expect(toolResults[1]).toMatchObject({ tool_use_id: 'w', is_error: true });
+    expect(toolResults[1]!.content).toContain('ONE_CARD_PER_TURN');
+    expect(h.events.filter((e) => e.event === 'placement')).toEqual([{ event: 'placement', data: roomCard }]);
+  });
   it('Y1: the limit holds across rounds, and a failed first propose_* does not use up the slot', async () => {
     const h = setup(); balanced(h);
     h.ai.streamChat.mockResolvedValueOnce(result([call('r', 'propose_remove', {})], 'tool_use'));

@@ -18,6 +18,8 @@ import { isReplaceableProduct } from './replaceFit';
 import { fetchProductsBatch } from './editor.api';
 import { effectiveFit, roomOpenings } from '@keyif/scene-engine';
 import { WALL_MATERIALS } from './materials';
+import { roomDesignFields, roomDesignForm, roomDesignInsufficient } from './ai/roomDesignIntent';
+import type { PlanCatalogue } from '@keyif/api-client';
 import { openingFitContext, type ApplyOpeningProduct } from './newRoomDefaults';
 
 const context = { designId: z.string().uuid(), userId: z.string().min(1), cardId: z.string().min(1).max(128).optional() };
@@ -27,6 +29,7 @@ const intentSchema = z.discriminatedUnion('kind', [
   z.object({ ...context, kind: z.literal('replace'), itemId: z.string().min(1).max(128), productId: z.string().uuid() }),
   z.object({ ...context, kind: z.literal('remove'), itemIds: z.array(z.string().min(1).max(128)).min(1).max(8).refine((ids) => new Set(ids).size === ids.length) }),
   z.object({ ...context, kind: z.literal('opening_product'), openingId: z.string().min(1).max(64), productId: z.string().uuid() }),
+  z.object({ ...context, kind: z.literal('room_design'), ...roomDesignFields }),
   z.object({ ...context, kind: z.literal('wall_finish'), walls: z.array(z.number().int().min(1).max(40)).min(1).max(40), allWalls: z.boolean(),
     paint: z.discriminatedUnion('source', [z.object({ source: z.literal('product'), productId: z.string().uuid(), key: z.string().min(1).max(80) }), z.object({ source: z.literal('library'), key: z.string().min(1).max(80) })]) }),
 ]);
@@ -356,6 +359,20 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
         notice(fallback ? 'assistant.design.wallFinishFallback' : 'assistant.design.wallFinished');
         outcomeOf(intent, { status: 'applied', itemId: String(intent.walls[0]), before, after: useEditorStore.getState().scene });
       } catch { if (!run.signal.aborted && valid(intent)) { notice('common.error'); failedWith(intent, 'common.error'); } else outcomeOf(intent, null); }
+      return;
+    }
+    if (intent.kind === 'room_design') {
+      // RD-1: answered exactly like the "Odayı tasarla" form: the same credit gate (AiForm), FULL_ROOM with no pins, and the review opens for the user to decide. No watchProposal: nothing is auto-applied.
+      // A card that already opened its review is done; a second press never starts a second paid run.
+      if (useAiPanelStore.getState().replaceOutcomes[intentKey(intent)]?.status === 'applied') return;
+      if (roomDesignInsufficient(queryClient?.getQueryData<Me>(meQueryKey), queryClient?.getQueryData<PlanCatalogue>(['plans', 'END_USER']))) { notice('assistant.design.roomDesign.insufficient'); failedWith(intent, 'assistant.design.roomDesign.insufficient'); return; }
+      outcomeOf(intent, { status: 'applying' });
+      const roomAi = useAiStore.getState();
+      const before = roomAi.form;
+      roomAi.setForm(roomDesignForm(intent));
+      if (roomAi.submit()) { outcomeOf(intent, { status: 'applied', itemId: '', before: null, after: null }); useEditorStore.getState().openSheet('ai'); }
+      else if (unresolved()) { roomAi.setForm(before); block(intent); }
+      else { notice('assistant.design.cannotStart'); failedWith(intent, 'assistant.design.cannotStart'); }
       return;
     }
     if (intent.kind === 'rearrange' && !editor.scene?.items.length) { notice('assistant.design.nothingToArrange'); failedWith(intent, 'assistant.design.nothingToArrange'); return; }

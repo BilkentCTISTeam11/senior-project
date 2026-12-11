@@ -10889,6 +10889,20 @@
         "WALKWAY_TIGHT": "Geçiş alanı dar kalabilir.",
         "DOOR_TOO_NARROW": "Kapıdan geçiş zor olabilir.",
         "ROUGH_CHECK_ONLY": "Bu yaklaşık bir kontroldür; son yerleşimi editörde incele."
+      },
+      "roomDesign": {
+        "title": "Oda tasarımı",
+        "pending": "Oda tasarımı hazır",
+        "changes": "İnceleme; mobilya, duvar, zemin, tavan, perde ve aydınlatmayı değiştirebilir. Uygulamadan önce neleri kabul edeceğine sen karar verirsin.",
+        "openings": "Kapı ve pencereler yalnızca sen istediysen değişir.",
+        "style": "Stil: {{style}}",
+        "budget": "Bütçe: en çok {{amount}}",
+        "cost": "Oda tasarımı kredisi harcar: {{n}} kredi (başarılı öneri başına, sohbet mesajının üstüne)",
+        "insufficient": "Oda tasarımı için yeterli kredin yok. Hiçbir şey değiştirilmedi.",
+        "apply": "Odayı tasarla",
+        "hint": "Düğmeye basınca editörde oda tasarımı incelemesi açılır. Sen onaylamadan hiçbir şey değişmez.",
+        "opening": "İnceleme açılıyor…",
+        "opened": "İnceleme açıldı."
       }
     },
     "commerce": {

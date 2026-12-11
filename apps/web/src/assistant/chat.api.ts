@@ -69,6 +69,8 @@ export type Placement =
   | { designId: string; kind: 'wall_finish'; walls: number[]; allWalls: boolean; requestedHex: string | null; paint: WallFinishPaint }
   /** Remove existing items: `items` are the ones named, `alsoRemoved` what rests on them (the editor's delete takes those along), `saving` the design-total drop in `currency`. */
   | { designId: string; kind: 'remove'; items: RemoveItemCard[]; alsoRemoved?: RemoveItemCard[]; saving?: number; currency?: string }
+  /** RD-1: a whole-room design request; the brief (<= 2000 chars) was built by the server from the user's own messages. The editor opens "Odayı tasarla" in review. */
+  | { designId: string; kind: 'room_design'; designVersion: number; brief: string; style?: string; budgetMaxTry?: number }
   /** A door/window product for one opening (`wallNumber` is the editor's 1-based wall, null for an interior wall); the editor re-checks the fit when it applies. */
   | { designId: string; kind: 'opening_product'; opening: { id: string; type: 'DOOR' | 'WINDOW'; wallNumber: number | null; widthCm: number; heightCm: number; sillCm: number }; product: ProductCard;
       fit: 'fits' | 'resize'; resizeTo?: { widthCm: number; heightCm: number }; sillKeptCm?: number; sillSetCm?: number; replaces?: string };

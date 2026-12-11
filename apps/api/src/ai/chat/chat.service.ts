@@ -32,6 +32,7 @@ import { storedUserText, userRequestOfStored } from '../propose/user-turn';
 import { semanticCorrectionEnabled, SemanticCorrectionTurn, SemanticTurnBudget, type TurnLedger } from './semantic-correction';
 import { clarificationOf, recoveryParentOf, substitutedKinds, withSubstitution, type RecoverySink } from './recovery-turn';
 import { priorTurnOf } from './prior-turn';
+import { userTextsOf } from './room-design';
 import type { PriorTurn } from '../propose/target-resolver';
 import { toolRecoveryEnabled } from '../propose/semantic-contract';
 import { assessCard, semanticSceneOf, SEMANTIC_CLARIFY, SEMANTIC_CLARIFY_EN, SEMANTIC_RETRY, TOOL_RETRY, unavailableSemanticCheck } from './semantic-chat';
@@ -131,6 +132,7 @@ const placementPayloadSchema = z.union([
   z.object({ kind: z.literal('replace'), designId: z.string().uuid(), itemId: z.string().min(1).max(128), product: cardSchema, itemName: z.string().max(160).optional(), current: replaceCurrentSchema.optional() }),
   z.object({ kind: z.literal('remove'), designId: z.string().uuid(), items: z.array(removeItemCardSchema).min(1).max(8), alsoRemoved: z.array(removeItemCardSchema).max(40).optional(), saving: z.number().finite().positive().optional(), currency: z.string().max(10).optional() }),
   z.object({ kind: z.literal('wall_finish'), designId: z.string().uuid(), walls: z.array(z.number().int().min(1).max(40)).min(1).max(40), allWalls: z.boolean(), requestedHex: z.string().regex(/^#[0-9a-f]{6}$/).nullable(), paint: wallFinishPaintSchema }),
+  z.object({ kind: z.literal('room_design'), designId: z.string().uuid(), designVersion: z.number().int().min(0), brief: z.string().min(1).max(2000), style: z.string().min(1).max(40).optional(), budgetMaxTry: z.number().int().positive().max(10_000_000).optional() }),
   z.object({ kind: z.literal('opening_product'), designId: z.string().uuid(), opening: z.object({ id: z.string().min(1).max(64), type: z.enum(['DOOR', 'WINDOW']), wallNumber: z.number().int().min(1).max(40).nullable(), widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive(), sillCm: z.number().finite().nonnegative() }),
     product: cardSchema, fit: z.enum(['fits', 'resize']), resizeTo: z.object({ widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive() }).optional(), sillKeptCm: z.number().finite().nonnegative().optional(), sillSetCm: z.number().finite().nonnegative().optional(), replaces: z.string().max(160).optional() }),
 ]);
@@ -619,7 +621,8 @@ export class ChatService {
             } else {
               // The interaction context (S1.3) is an extra argument only when the turn carries one; the user's own message (S1.4) rides only with propose_rearrange (the one tool whose veto reads it).
               if (semantic?.recovery && call.name === 'propose_rearrange') sink = {};
-              output = call.name === 'propose_rearrange' && ctx.userRequest !== undefined ? await this.tools.execute(call.name, call.input, ctx.userId, ctx.interaction, sink ? { ...turnOf(ctx), recovery: sink } : turnOf(ctx))
+              output = call.name === 'propose_room_design' ? await this.tools.execute(call.name, call.input, ctx.userId, ctx.interaction, { ...turnOf(ctx), userTexts: userTextsOf(ctx.messages) })
+                : call.name === 'propose_rearrange' && ctx.userRequest !== undefined ? await this.tools.execute(call.name, call.input, ctx.userId, ctx.interaction, sink ? { ...turnOf(ctx), recovery: sink } : turnOf(ctx))
                 : ctx.interaction ? await this.tools.execute(call.name, call.input, ctx.userId, ctx.interaction) : await this.tools.execute(call.name, call.input, ctx.userId);
             }
           } catch (error) {

@@ -944,3 +944,54 @@ it('refuses to apply a targeted preview if the scene changes while it awaits app
   expect(apply).not.toHaveBeenCalled();
   expect(interactionOp()).toMatchObject({ status: 'rejected' });
 });
+
+const roomIntent = (extra: object = {}) => ({ chatPlacement: { kind: 'room_design', designId, userId: 'u1', cardId: 'c1', designVersion: 2, brief: 'japandi bir salon tasarla', ...extra } });
+const mountWithClient = async (state: unknown, client: QueryClient) => act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[{ pathname: `/editor/${designId}`, state }]}><Harness /></MemoryRouter></QueryClientProvider>));
+it('room design card: submits the FULL_ROOM form like "Odayı tasarla" (no pins, no move consent) and opens the AI sheet in review, never auto-applying', async () => {
+  const apply = vi.spyOn(useAiStore.getState(), 'applySelected');
+  startPending();
+  await mount(roomIntent({ budgetMaxTry: 150000, style: 'japandi' }));
+  expect(submit).toHaveBeenCalledOnce();
+  expect(useAiStore.getState().form).toMatchObject({ mode: 'FULL_ROOM', brief: 'japandi bir salon tasarla', pins: [], moveConsent: false, min: null, max: null }); // the budget stays the user's choice in the review
+  expect(useEditorStore.getState().sheet).toBe('ai');
+  expect(useAiPanelStore.getState().inlinePlacement).toBe(false); // no watchProposal
+  await act(async () => { ready(); });
+  expect(apply).not.toHaveBeenCalled();
+  expect(useAiStore.getState().phase).toBe('review');
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('c1')]).toMatchObject({ status: 'applied' }); // opened: the card shows done
+});
+it('room design card: pressing again after the review opened starts nothing (no second paid run)', async () => {
+  startPending();
+  await mount(roomIntent());
+  expect(submit).toHaveBeenCalledOnce();
+  await act(async () => { useAiPanelStore.getState().requestPlacement({ kind: 'room_design', designId, userId: 'u1', cardId: 'c1', brief: 'japandi bir salon tasarla' }); });
+  expect(submit).toHaveBeenCalledOnce();
+});
+it('room design card without a budget leaves the price range empty and keeps the long brief intact', async () => {
+  const brief = 'salon '.repeat(300).trim();
+  await mount(roomIntent({ brief }));
+  expect(useAiStore.getState().form).toMatchObject({ mode: 'FULL_ROOM', brief, min: null, max: null });
+  expect(submit).toHaveBeenCalledOnce();
+});
+it('room design card: not enough credits is refused like the form (nothing submitted, card says why)', async () => {
+  const client = new QueryClient();
+  client.setQueryData(meQueryKey, { entitlements: { credits: { total: 1 } } });
+  client.setQueryData(['plans', 'END_USER'], { jobModes: { room_design: ['auto'] }, creditCosts: { room_design: { auto: 5 } }, plans: [] });
+  await mountWithClient(roomIntent(), client);
+  expect(submit).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().sheet).not.toBe('ai');
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('c1')]).toMatchObject({ status: 'failed', reason: 'assistant.design.roomDesign.insufficient' });
+});
+it('room design card: enough credits submits; an unknown cost or profile never blocks', async () => {
+  const client = new QueryClient();
+  client.setQueryData(meQueryKey, { entitlements: { credits: { total: 5 } } });
+  client.setQueryData(['plans', 'END_USER'], { jobModes: { room_design: ['auto'] }, creditCosts: { room_design: { auto: 5 } }, plans: [] });
+  await mountWithClient(roomIntent(), client);
+  expect(submit).toHaveBeenCalledOnce();
+});
+it('room design card: waits behind an unresolved AI proposal instead of replacing it', async () => {
+  useAiStore.setState({ phase: 'pending' });
+  await mount(roomIntent());
+  expect(submit).not.toHaveBeenCalled();
+  expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ kind: 'room_design', designId });
+});

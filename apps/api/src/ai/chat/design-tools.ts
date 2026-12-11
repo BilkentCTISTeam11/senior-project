@@ -26,6 +26,7 @@ import { REMOVE_ITEMS_MAX, resolveRemoval, restingOn } from './remove-items';
 import { fold, relevanceWords } from './search-expansion';
 import { curtainAdvice, fitReport, isInterior, listOpenings, OPENING_WHICH, openingSpecView, resolveOpening, verdictRank, type AnyOpening, type OpeningSpecRow } from './opening-chat';
 import { untrustedData } from './tool-data';
+import { buildRoomBrief, ROOM_BUDGET_MAX, ROOM_STYLES, roomDesignEnabled } from './room-design';
 import { colourToHex, deltaE, nearestPaint, parseHex, resolveWalls, WALL_SELECTORS, type CataloguePaint } from './wall-finish';
 
 /**
@@ -123,6 +124,8 @@ export interface ChatTurn {
   recovery?: RecoverySink;
   /** FIX-01 R3: the previous user message and the candidate ids of an ITEM_AMBIGUOUS the previous turn ended with (derived from the conversation by the chat service). */
   prior?: PriorTurn;
+  /** RD-1: the user's own text messages of the conversation, most recent first (role user, text blocks only; never tool results or assistant text). Read only by propose_room_design. */
+  userTexts?: string[];
 }
 /**
  * FIX-01 Part 7: a WALL opening (door / window) as the reference of a move ("camın oraya", "kapıdan uzaklaştır"). Advertised ONLY with
@@ -172,6 +175,12 @@ const removeInput = designInput.extend({
   targets: z.preprocess(notGiven, z.array(z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(TARGET_SELECTORS), wallNumber: z.preprocess(notGiven, z.number().int().min(1).max(40).optional()) }).strict()).min(1).max(REMOVE_ITEMS_MAX).optional()),
   itemIds: z.preprocess(notGiven, z.array(z.string().min(1).max(128)).min(1).max(REMOVE_ITEMS_MAX).refine((ids) => new Set(ids).size === ids.length).optional()),
 }).refine((value) => Boolean(value.targets?.length || value.itemIds?.length));
+/** RD-1 (AI_CHAT_ROOM_DESIGN=on only): a whole-room design request. Style is a closed list; the brief is built by the server from the user's own messages. */
+const roomDesignInput = designInput.extend({
+  style: z.preprocess(notGiven, z.enum(ROOM_STYLES).optional()),
+  budgetMaxTry: z.preprocess(notGiven, z.number().int().positive().max(ROOM_BUDGET_MAX).optional()),
+});
+export const ROOM_DESIGN_DESCRIPTION = 'DESIGN / FURNISH / DECORATE / RESTYLE A WHOLE ROOM. Use for every request to design, furnish, decorate or restyle the whole room ("japandi bir salon tasarla", "odayı baştan dekore et", "bütün bir salon olsun", "design my living room in a scandinavian style"), never propose_placement; propose_placement stays for adding specific items. Pass designId, style ONLY when the user named one of the allowed styles (else omit), and budgetMaxTry ONLY when the user gave a maximum total budget in TRY (else omit). Do not write a brief: the server builds it from the user\'s own messages. It offers ONE pending card that opens the editor\'s room design review (Odayı tasarla); the review costs room-design credits and can change furniture, walls, floor, ceiling, curtains and lighting. Doors and windows change only if the user asked for them. Nothing changes until the user opens the review and applies it; word it as an offer and mention the credit cost. On NO_USER_TEXT ask the user to describe the room they want.';
 const schemas = { get_my_rooms: z.object({}).strict(), get_my_design: designInput, check_fit: fitInput, propose_placement: placementInput, propose_rearrange: rearrangeInput, propose_replace: replaceInput, propose_wall_finish: wallFinishInput, propose_opening_product: openingProductInput, propose_remove: removeInput, plan_budget: budgetInput };
 const schemasFor = (lenient = false) => ({ ...schemas, propose_rearrange: rearrangeFor(lenient) });
 const descriptions: Record<keyof typeof schemas, string> = {
@@ -246,16 +255,16 @@ export interface ChatDesignToolResult { content: string; is_error?: boolean; pla
 const LOOSE_MAX_OPTIONAL_PARAMS = 20;
 /** S2.3: the nested per-action fields (clauses, references, links) count as optional properties; the loose rearrange tool compiles no grammar, so its ceiling is raised only while `actions` is advertised (flag off: unchanged 20). */
 const LOOSE_MAX_OPTIONAL_PARAMS_PLAN = 40;
-export const LOOSE_TOOLS: ReadonlySet<string> = new Set(['propose_rearrange', 'propose_wall_finish', 'propose_opening_product', 'propose_remove', 'search_products', 'plan_budget']);
+export const LOOSE_TOOLS: ReadonlySet<string> = new Set(['propose_rearrange', 'propose_wall_finish', 'propose_opening_product', 'propose_remove', 'propose_room_design', 'search_products', 'plan_budget']);
 
 /** Owner-scoped tools (reads, and propose_* tools that only prepare pending cards); no user identity is ever accepted from a model argument. */
 @Injectable()
 export class ChatDesignTools {
   private readonly logger = new Logger(ChatDesignTools.name);
-  readonly definitions: Tool[] = Object.entries(schemasFor()).map(([name, schema]) => ({
+  readonly definitions: Tool[] = [...Object.entries(schemasFor()).map(([name, schema]) => ({
     name, description: descriptionFor(name as keyof typeof schemas), strict: !LOOSE_TOOLS.has(name),
     input_schema: providerSchema(schema, LOOSE_TOOLS.has(name) ? { maxOptionalParams: name === 'propose_rearrange' && planAdvertised() ? LOOSE_MAX_OPTIONAL_PARAMS_PLAN : LOOSE_MAX_OPTIONAL_PARAMS } : {}).schema as Tool['input_schema'],
-  }));
+  })), ...(roomDesignEnabled() ? [{ name: 'propose_room_design', description: ROOM_DESIGN_DESCRIPTION, strict: false, input_schema: providerSchema(roomDesignInput, { maxOptionalParams: LOOSE_MAX_OPTIONAL_PARAMS }).schema as Tool['input_schema'] }] : [])];
   constructor(private readonly prisma: PrismaService, private readonly designs: DesignsService, private readonly products: ProductsService, @Optional() private readonly config?: AppConfigService) {}
 
   /** Public wall paint products (a SURFACE product for walls with a paint colour), or just `only` when asked for one. */
@@ -507,8 +516,29 @@ export class ChatDesignTools {
       residuals: [...strings(raw.unsupported).map((text) => residualKey('unsupported', text)), ...strings(raw.deferred).map((text) => residualKey('deferred', text)), ...strings(raw.extraConstraints).map((text) => residualKey('legacy', text))] };
   }
 
+  /** RD-1: the whole-room card. The brief is the user's own words (server-side); the model only picks designId and closed values. */
+  private async proposeRoomDesign(input: unknown, userId: string, turn?: ChatTurn): Promise<ChatDesignToolResult> {
+    const fail = (error: string, extra: Record<string, unknown> = {}) => ({ content: untrustedData({ error, ...extra }), is_error: true as const });
+    const parsed = roomDesignInput.safeParse(input);
+    if (!parsed.success) return fail('INVALID_TOOL_INPUT', { fields: [...new Set(parsed.error.issues.map((issue) => issue.path.join('.') || '(root)'))].slice(0, 5) });
+    try {
+      const { designId, style, budgetMaxTry } = parsed.data;
+      const { design } = await this.assertOwner(userId, designId);
+      const brief = buildRoomBrief(turn?.userTexts ?? [], style, budgetMaxTry);
+      if (!brief) return fail('NO_USER_TEXT', { hint: 'The conversation has no text from the user to build the room brief from. Ask the user, in one short sentence, to describe the room they want (style, what it is used for).' });
+      // designVersion is informational only: FULL_ROOM runs on the scene the editor holds when the user applies the card, never on this version.
+      const placement: Placement = { designId, kind: 'room_design', designVersion: design.version, brief, ...(style ? { style } : {}), ...(budgetMaxTry ? { budgetMaxTry } : {}) };
+      return { content: untrustedData({ kind: 'placement', pending: true, placement,
+        note: 'Pending card only: the user opens the room design review in the editor; it costs room-design credits and nothing changes until they apply the result. Word it as an offer.' }), placement };
+    } catch (error) {
+      if (error instanceof NotFoundException) return fail('NOT_FOUND');
+      throw error;
+    }
+  }
+
   private async executeTool(name: string, input: unknown, userId?: string, interaction?: InteractionContext, turn?: ChatTurn): Promise<ChatDesignToolResult> {
     if (!userId) return { content: untrustedData({ error: 'NOT_FOUND' }), is_error: true };
+    if (name === 'propose_room_design' && roomDesignEnabled()) return this.proposeRoomDesign(input, userId, turn);
     if (!Object.hasOwn(schemas, name)) return { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
     const parsed = schemasFor(true)[name as keyof typeof schemas].safeParse(input);
     // Name the offending fields (paths only, never values) so the model can correct the call instead of repeating it.

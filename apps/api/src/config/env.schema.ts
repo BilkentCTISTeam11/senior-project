@@ -426,6 +426,10 @@ export const envSchema = z.object({
   AI_ACTION_PLAN_EXECUTOR: strictModeFlag('AI_ACTION_PLAN_EXECUTOR', ['off', 'shadow', 'on'], 'on'),
   /** S3.3: deterministic tool-input normalisation + bounded recovery of recoverable tool-contract errors (shares the semantic correction budget). ON by default, also in production (owner decision 2026-12-09); `off` is the kill switch. */
   AI_TOOL_RECOVERY: strictModeFlag('AI_TOOL_RECOVERY', ['off', 'on'], 'on'),
+  /** RD-1: the chat tool `propose_room_design` (whole-room design card that opens the editor's "Odayı tasarla" review). `off` (default): tool list, tool descriptions and system prompt are byte-identical to before. */
+  AI_CHAT_ROOM_DESIGN: strictModeFlag('AI_CHAT_ROOM_DESIGN', ['off', 'on'], 'off'),
+  /** RD-3: style-aware candidate ranking for FULL_ROOM (`ai/propose/style-ranking.ts`). `off` (default): the pipeline, fixtures and snapshots are byte-identical; `shadow`: the ranking is computed and recorded in the proposal trace only, the response is unchanged; `on`: the ranked pool feeds selection. */
+  AI_STYLE_RANKING: strictModeFlag('AI_STYLE_RANKING', ['off', 'shadow', 'on'], 'off'),
   /** S3.3: bounded geometric replanning inside the plan executor's single budget; replanned results are approval-gated. Dev/test only. */
   AI_PLAN_REPLAN: strictModeFlag('AI_PLAN_REPLAN', ['off', 'on'], 'off'),
   /**

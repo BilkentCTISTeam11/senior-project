@@ -13,6 +13,8 @@ export type ChatPlacementIntent = { userId: string; designId: string; cardId?: s
   | { kind: 'replace'; itemId: string; productId: string }
   | { kind: 'opening_product'; openingId: string; productId: string }
   | { kind: 'remove'; itemIds: string[] }
+  /** RD-1: a whole-room design request (the brief was built by the server); answered like the "Odayı tasarla" form, in review. */
+  | { kind: 'room_design'; designVersion?: number; brief: string; style?: string; budgetMaxTry?: number }
   | { kind: 'wall_finish'; walls: number[]; allWalls: boolean; paint: { source: 'product'; productId: string; key: string } | { source: 'library'; key: string } }
 );
 /** Where a direct-apply card (replace, remove) stands. `before`/`after` are the scenes either side of the one undo step, so Undo is offered only while nothing else was edited. */
@@ -35,6 +37,7 @@ export const wallFinishKey = (designId: string, allWalls: boolean, walls: readon
   `wall:${designId}:${allWalls ? 'all' : [...walls].sort((a, b) => a - b).join(',')}:${paintKey}:${productId ?? ''}`;
 export const openingKey = (designId: string, openingId: string, productId: string) => `opening:${designId}:${openingId}:${productId}`;
 export const placeKey = (designId: string, productIds: readonly string[]) => `place:${designId}:${[...productIds].sort().join(',')}`;
+export const roomDesignKey = (designId: string, brief: string) => `room:${designId}:${brief}`;
 export const rearrangeKey = (designId: string, note?: string, moveItemIds?: readonly string[]) => `rearrange:${designId}:${note ?? ''}:${[...(moveItemIds ?? [])].sort().join(',')}`;
 /** The result key of any intent (the editor reports its outcome under it; the card reads it). */
 export const intentKey = (intent: ChatPlacementIntent): string => {
@@ -46,6 +49,7 @@ export const intentKey = (intent: ChatPlacementIntent): string => {
     case 'wall_finish': return wallFinishKey(intent.designId, intent.allWalls, intent.walls, intent.paint.key, intent.paint.source === 'product' ? intent.paint.productId : undefined);
     case 'place': return placeKey(intent.designId, intent.productIds);
     case 'rearrange': return rearrangeKey(intent.designId, intent.note, intent.moveItemIds);
+    case 'room_design': return roomDesignKey(intent.designId, intent.brief);
   }
 };
 /** Only these intents need the proposal form (the AI proposal and review); the others are applied straight in the editor and leave the panel view alone. */

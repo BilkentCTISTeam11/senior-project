@@ -64,7 +64,9 @@ export type Placement =
   /** Remove existing items: `items` are the ones named, `alsoRemoved` what rests on them (the editor's delete takes those along); `saving` is the design-total drop in `currency`. */
   | { designId: string; kind: 'remove'; items: RemoveItemCard[]; alsoRemoved?: RemoveItemCard[]; saving?: number; currency?: string }
   /** AI-37: fit a door/window product into one opening (applied through the editor's own opening-product path). `wallNumber` is the editor's 1-based wall, null for an interior wall. */
-  | { designId: string; kind: 'opening_product'; opening: OpeningRef; product: ProductCard; fit: 'fits' | 'resize'; resizeTo?: { widthCm: number; heightCm: number }; sillKeptCm?: number; sillSetCm?: number; replaces?: string };
+  | { designId: string; kind: 'opening_product'; opening: OpeningRef; product: ProductCard; fit: 'fits' | 'resize'; resizeTo?: { widthCm: number; heightCm: number }; sillKeptCm?: number; sillSetCm?: number; replaces?: string }
+  /** RD-1: a whole-room design request. The brief (<= 2000 chars) is built by the server from the user's own messages; the editor opens "Odayı tasarla" in review with it. */
+  | { designId: string; kind: 'room_design'; /** Informational: FULL_ROOM runs on the current scene. */ designVersion: number; brief: string; style?: string; budgetMaxTry?: number };
 /** One item a remove card lists: its name, picture and price (with its variant) as the design counts it. */
 export interface RemoveItemCard { itemId: string; name: string; image: string | null; price?: number }
 /** What the replaced item is today (price with its variant, size in cm), so the card can show the difference. Every field is optional: history replay and older cards lack them. */

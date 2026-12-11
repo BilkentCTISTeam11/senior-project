@@ -10897,6 +10897,20 @@
         "WALKWAY_TIGHT": "Walkways may be tight.",
         "DOOR_TOO_NARROW": "The product may not pass through the door.",
         "ROUGH_CHECK_ONLY": "This is a rough check; review the final placement in the editor."
+      },
+      "roomDesign": {
+        "title": "Room design",
+        "pending": "Room design ready",
+        "changes": "The review can change furniture, walls, floor, ceiling, curtains and lighting. You choose what to accept before anything is applied.",
+        "openings": "Doors and windows change only if you asked for it.",
+        "style": "Style: {{style}}",
+        "budget": "Budget: up to {{amount}}",
+        "cost": "A room design uses credits: {{n}} credits per successful proposal, on top of the chat message",
+        "insufficient": "You do not have enough credits for a room design. Nothing was changed.",
+        "apply": "Design the room",
+        "hint": "Pressing the button opens the room design review in the editor. Nothing changes until you approve it.",
+        "opening": "Opening the review…",
+        "opened": "Review opened."
       }
     },
     "commerce": {
