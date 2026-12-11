@@ -3,6 +3,7 @@ import { CapturedObjectToolbar } from './CapturedObjectToolbar';
 import { catalogCategoryForCaptureKey, effectiveAnchor, toCaptureKey } from '@keyif/scene-schema';
 import { effectiveProduct } from '@keyif/scene-engine';
 import { PendingPlacementsTray } from './PendingPlacementsTray';
+import { PlacementChooser } from './PlacementChooser';
 import { PlacementNotice } from './PlacementNotice';
 import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
@@ -172,6 +173,7 @@ export function EditorShell({
     <CostSummaryProvider value={cost}>
     <div className="fixed inset-0 overflow-hidden bg-ink-100 outline-none" tabIndex={-1} data-testid="editor">
       <SurfacePlacementUI />
+      {!readOnly && <PlacementChooser />}
       <EditorAnnouncements />
       {/* Viewport fills the screen; everything else floats above it. */}
       <div className="absolute inset-0">

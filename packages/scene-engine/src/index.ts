@@ -64,6 +64,7 @@ export * from './ceilingOpenings';
 export * from './productDims';
 export * from './mountRules';
 export * from './wallMount';
+export * from './mountModes';
 export * from './wallReproject';
 export * from './ceilingFit';
 export * from './ceilingCheck';

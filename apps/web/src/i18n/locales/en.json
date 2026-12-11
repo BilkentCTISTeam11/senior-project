@@ -3711,6 +3711,27 @@
     "no3dModel": "This product has no 3D model, so it can't be added to a room.",
     "placements": "{{count}} items placed",
     "placementsOf": "{{count}} / {{limit}} items",
+    "place": {
+      "title": "Where and how would you like to place it?",
+      "mode": {
+        "FLOOR": "On the floor",
+        "WALL": "Mount on wall",
+        "CEILING": "On the ceiling",
+        "SURFACE": "On top of furniture"
+      },
+      "hint": {
+        "FLOOR": "Stands on the floor of the room.",
+        "WALL": "You pick the wall next.",
+        "CEILING": "Goes on the ceiling.",
+        "SURFACE": "You pick the furniture under it next."
+      },
+      "addHost": "Add a piece of furniture first",
+      "wallPrompt": "Click a highlighted wall. Use arrow keys to browse, Enter to place, Escape to cancel.",
+      "wallTouchPrompt": "Tap a highlighted wall. Tap Cancel to stop.",
+      "wallIneligible": "This wall has no room for this item.",
+      "previousWall": "Previous wall",
+      "nextWall": "Next wall"
+    },
     "placementLimit": "You've reached your plan limit.",
     "floor": "Floor",
     "wall": "Wall",
@@ -4699,7 +4720,7 @@
     "surface": {
       "hoverHost": "Choose a highlighted surface",
       "noHost": "No supporting surface — add a table, nightstand or cabinet first",
-      "prompt": "Choose the furniture to put it on: click its top or its body. Use arrow keys to browse, Enter to place, Escape to cancel.",
+      "prompt": "Choose the furniture to put it on: click its top or its body to place it there. Use arrow keys to browse, Enter to place, Escape to cancel.",
       "mount": "Place on surface",
       "short": "Surface",
       "repick": "Move to another surface",
@@ -4717,7 +4738,7 @@
       "previous": "Previous surface",
       "next": "Next surface",
       "tapHost": "Tap the top or the body of a piece of furniture",
-      "touchPrompt": "Tap the furniture you want to put it on, then tap Place. Tap Cancel to stop.",
+      "touchPrompt": "Tap the furniture you want to put it on; it goes where you tap. Tap Cancel to stop.",
       "deleteGuests_one": "The item on it will also be deleted",
       "deleteGuests_other": "The {{count}} items on it will also be deleted",
       "topLevel": "Top surface",

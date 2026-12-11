@@ -3710,6 +3710,27 @@
     "no3dModel": "Bu ürünün 3D modeli olmadığı için odaya eklenemez.",
     "placements": "{{count}} ürün yerleştirildi",
     "placementsOf": "{{count}} / {{limit}} ürün",
+    "place": {
+      "title": "Nereye ve nasıl yerleştirmek istersiniz?",
+      "mode": {
+        "FLOOR": "Zemine koy",
+        "WALL": "Duvara monte et",
+        "CEILING": "Tavana as",
+        "SURFACE": "Üstüne koy"
+      },
+      "hint": {
+        "FLOOR": "Odanın zemininde durur.",
+        "WALL": "Sonraki adımda duvarı seçersiniz.",
+        "CEILING": "Tavana yerleşir.",
+        "SURFACE": "Sonraki adımda altındaki mobilyayı seçersiniz."
+      },
+      "addHost": "Önce bir mobilya ekle",
+      "wallPrompt": "Vurgulanan bir duvara tıklayın. Ok tuşlarıyla gezin, Enter ile yerleştirin, Escape ile iptal edin.",
+      "wallTouchPrompt": "Vurgulanan bir duvara dokunun. Vazgeçmek için Vazgeç’e basın.",
+      "wallIneligible": "Bu duvarda bu ürün için yeterli yer yok.",
+      "previousWall": "Önceki duvar",
+      "nextWall": "Sonraki duvar"
+    },
     "placementLimit": "Plan sınırına ulaştın.",
     "floor": "Zemin",
     "wall": "Duvar",
@@ -4697,7 +4718,7 @@
     "surface": {
       "hoverHost": "Vurgulanan bir yüzey seçin",
       "noHost": "Bu ürünü koyabileceğiniz bir yüzey yok — önce masa, sehpa veya dolap ekleyin",
-      "prompt": "Ürünün üstüne konacağı mobilyayı seçin: üstüne veya gövdesine tıklayın. Ok tuşlarıyla gezin, Enter ile yerleştirin, Escape ile iptal edin.",
+      "prompt": "Ürünün üstüne konacağı mobilyayı seçin: üstüne veya gövdesine tıklayınca oraya konur. Ok tuşlarıyla gezin, Enter ile yerleştirin, Escape ile iptal edin.",
       "mount": "Yüzeye koy",
       "short": "Yüzey",
       "repick": "Yüzeye yeniden yerleştir",
@@ -4716,7 +4737,7 @@
       "previous": "Önceki yüzey",
       "next": "Sonraki yüzey",
       "tapHost": "Bir mobilyanın üstüne veya gövdesine dokunun",
-      "touchPrompt": "Üstüne koymak istediğiniz mobilyaya dokunun, ardından Yerleştir’e basın. Vazgeçmek için Vazgeç’e basın.",
+      "touchPrompt": "Üstüne koymak istediğiniz mobilyaya dokunun; dokunduğunuz yere konur. Vazgeçmek için Vazgeç’e basın.",
       "topLevel": "Üst yüzey",
       "shelfLevel": "Bölüm {{bay}} · Raf {{shelf}}",
       "openDoors": "Raflara koymak için önce dolabın kapağını açın",

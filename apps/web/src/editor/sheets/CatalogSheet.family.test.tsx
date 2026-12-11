@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { rectangularRoomPolygon } from '@keyif/scene-schema';
 import { act } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRoot, type Root } from 'react-dom/client';
@@ -197,4 +198,32 @@ it('CV2-04g S2b: a recessed circle spot is placed with its family siblings as fa
   );
   expect(mocks.fetchProductsBatch).toHaveBeenCalledWith(['m-bej']);
   expect(mocks.addItem).toHaveBeenCalledWith(spot, undefined, { fallbackMembers: [sibling] });
+});
+
+it('leaves a pending placement to the chooser: nothing added, the panel not closed by the card (CV2-12c-2)', async () => {
+  const onClose = vi.fn();
+  mocks.cards = [card('vase')];
+  mocks.fetchProductsBatch.mockResolvedValue([
+    {
+      id: 'vase', name: 'Vazo', width: 0.4, depth: 0.2, height: 0.4, anchorType: 'FLOOR', allowedAnchors: ['FLOOR', 'WALL'],
+      categorySlug: 'vazo-obje', fixtureType: 'NONE', variants: [], asset: { id: 'a', version: 1, glbUrl: '/inert.glb' },
+    },
+  ]);
+  useEditorStore.setState({
+    room: {
+      schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: rectangularRoomPolygon(5, 4), ceilingHeight: 2.7,
+      openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
+    },
+    scene: { schemaVersion: 1, roomId: 'r', items: [], walls: [], openings: [], lighting: { preset: 'DAYLIGHT', fixtureItemId: null } } as never,
+    sheet: 'catalog',
+  });
+  await render({ onClose });
+  await act(async () => {
+    host.querySelector<HTMLElement>('[data-product-id="vase"] button')!.click();
+  });
+  expect(useEditorStore.getState().placementChoice?.product.id).toBe('vase');
+  expect(useEditorStore.getState().sheet).toBeNull();
+  expect(mocks.addItem).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  useEditorStore.getState().cancelPlacement();
 });

@@ -83,6 +83,7 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     if (!(e.key === 'Escape' || (mod && (key === 'z' || key === 's')))) return;
   }
   if (s.surfacePick) return; // SurfacePlacementUI owns picker keys.
+  if (s.placementChoice || s.placementPick) return; // PlacementChooser owns its keys.
   if (s.deleteTarget || s.openingDeleteTarget) return; // the confirmation dialog owns the keys
   if (s.wallPick && e.key === 'Escape') {
     e.preventDefault();

@@ -178,7 +178,8 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean, 
           if (decision === 'no3d') setNotice(t('editor.no3dModel'));
           else if (decision === 'quota') setNotice(createElement('span', null, t('editor.placementLimit'), ' ',
             createElement(Link, { to: '/plans', state: { reason: 'quota' }, className: 'underline' }, t('placement.viewPlans'))));
-          else store.addItem(product!);
+          // CV2-12c-2: asks where and how first when the product has several modes.
+          else store.requestPlacement(product!);
         } catch {
           if (live()) setNotice(t('common.error'));
         }
