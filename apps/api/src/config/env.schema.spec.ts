@@ -27,6 +27,14 @@ describe('S8 commerce flag', () => {
     const result = envSchema.safeParse({ ...BASE, NODE_ENV: 'production', COMMERCE_ENABLED: 'on' });
     expect(result.error?.issues).toEqual(expect.arrayContaining([expect.objectContaining({ path: ['COMMERCE_ENABLED'] })]));
   });
+
+  it('disables delivery auto-confirmation by default and accepts only nonnegative integer hours', () => {
+    expect(validateEnv(BASE).COMMERCE_AUTO_CONFIRM_HOURS).toBe(0);
+    expect(validateEnv({ ...BASE, COMMERCE_AUTO_CONFIRM_HOURS: '336' }).COMMERCE_AUTO_CONFIRM_HOURS).toBe(336);
+    for (const value of ['-1', '0.5', '1e2', 'on', '', true, '2147483648']) {
+      expect(envSchema.safeParse({ ...BASE, COMMERCE_AUTO_CONFIRM_HOURS: value }).success).toBe(false);
+    }
+  });
 });
 
 describe('S8 iyzico sandbox', () => {

@@ -35,3 +35,17 @@ Expose the state revision on buyer order detail and require an explicit receipt 
 ### Buyer confirmation validation
 
 Independent architecture and code reviews accepted the implementation. The isolated API run passed 48 tests across nine files. The new scenarios cover both eligible transitions, concurrent retries, historical replay during a later dispute, ownership, split checkout isolation and refusal of stale or unsupported states. Six mocked-API Playwright scenarios passed on mobile and desktop Chromium, including the explicit confirmation prompt, denial of cross-order effects, a dropped reply and a separate payment-status outage. API typechecking and OpenAPI export, API client generation and build succeeded. There is no schema migration for this slice.
+
+## Automatic confirmation after verified delivery
+
+Add `COMMERCE_AUTO_CONFIRM_HOURS`, an integer count of elapsed hours from verified delivery. The default `0` disables this worker. Keep the value at `0` in the checked-in example and leave the worktree configuration untouched. A configured delay applies to still-pending deliveries, measured from their durable event timestamp. Lowering it is a policy change because that can make already-pending orders eligible sooner. No production timing is selected in this slice.
+
+Use the database UTC clock and select only current `DELIVERED` orders with a recorded shipment, linked buyer and seller, and a provider-sourced `DELIVERED` event at the current order revision with reason `carrier-delivery-verified`. Evidence must be recorded at or after dispatch. This leaves dispatch-only and manually asserted delivery outside the timer. A dispute or later restoration event invalidates that evidence as a timer anchor and leaves the explicit buyer path available where eligible. A future verified carrier intake must authenticate and deduplicate delivery signals, bind each signal to exactly one immutable shipment, and timestamp intake locally in UTC, independent of the carrier's reported date.
+
+Process bounded batches of candidate orders using `FOR UPDATE OF commerce_order SKIP LOCKED` and the existing state transition primitive. With the order lock held, append one `CONFIRMED` event with source `SYSTEM` and a distinct reason. The state and evidence predicate contains the revision, so concurrent worker instances, explicit buyer confirmation and dispute transitions arbitrate at the same row. No refund, inventory, or payout side effects run here. Test the delay boundary, disabled behavior, dispatch without delivery evidence, vendor-only and disputed deliveries, missing shipment, duplicate work, and mixed orders.
+
+Use one delay across worker replicas. Stop and drain all running workers before changing the delay or disabling it, so an older process cannot apply its prior setting. Evaluate the candidate query with realistic row counts before activation and add an index for current delivered orders if the query plan warrants it.
+
+### Automatic confirmation validation
+
+Independent architecture and code reviews accepted the worker. The isolated PostgreSQL API run passed 50 tests across nine files. The added worker scenarios verified the disabled setting, elapsed and unelapsed delays, evidence provenance and chronology, dispatch-only and disputed orders, dispute restoration, concurrent workers and an explicit buyer race. The focused configuration and commerce unit run passed 90 tests. API typechecking and repository lint passed. Tests use simulated delivery events. This slice has no carrier connection and no schema migration.

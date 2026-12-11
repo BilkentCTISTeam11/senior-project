@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { transitionOrder } from '../src/commerce/order-state';
+import { DeliveryAutoConfirmationWorker } from '../src/commerce/delivery-auto-confirmation';
+import { transitionOrder, VERIFIED_CARRIER_DELIVERY_REASON } from '../src/commerce/order-state';
+import { AppConfigService } from '../src/config/app-config.service';
 import { bearer, createTestApp, registerUser, registerVendor, type TestApp } from './helpers/app';
 
 vi.hoisted(() => {
@@ -195,4 +197,80 @@ it('adds only the buyer confirmation when delivery is already recorded', async (
     { sequence: 3, state: 'DELIVERED', source: 'PROVIDER' },
     { sequence: 4, state: 'CONFIRMED', source: 'BUYER', reason: 'buyer-confirmed-from-delivered' },
   ]);
+});
+
+const hourMs = 60 * 60_000;
+const delayMinutes = 10 * 60_000;
+
+async function delivered(id: string, verifiedAt: Date, options: {
+  seller?: string; source?: 'PROVIDER' | 'VENDOR'; reason?: string;
+} = {}) {
+  const { seller = owner, source = 'PROVIDER', reason = VERIFIED_CARRIER_DELIVERY_REASON } = options;
+  await submit(id, seller).attach('photos', image, 'fixture.jpg').expect(201);
+  await t.prisma.$transaction(async (tx) => {
+    const event = await transitionOrder(tx, id, 2, { state: 'DELIVERED', source, reason });
+    await tx.commerceShipment.update({ where: { orderId: id }, data: { shippedAt: new Date(verifiedAt.getTime() - hourMs) } });
+    await tx.commerceOrderEvent.update({ where: { orderId_sequence: { orderId: id, sequence: event.sequence } }, data: { createdAt: verifiedAt } });
+  });
+}
+
+it('auto-confirms only elapsed, currently verified carrier deliveries and is disabled by default', async () => {
+  const [due, dispatchOnly] = await orders(true);
+  const [early, vendorOnly] = await orders(true);
+  const [restored, disputed] = await orders(true);
+  const [unverified, missingShipment] = await orders(true);
+  const [invalidChronology] = await orders(true);
+  const now = Date.now();
+  const expired = new Date(now - hourMs - delayMinutes);
+  const notYetDue = new Date(now - hourMs + delayMinutes);
+  await delivered(due!, expired);
+  await submit(dispatchOnly!, secondOwner).attach('photos', image, 'fixture.jpg').expect(201);
+  await delivered(early!, notYetDue);
+  await delivered(vendorOnly!, expired, { seller: secondOwner, source: 'VENDOR' });
+  await delivered(restored!, expired);
+  await delivered(disputed!, expired, { seller: secondOwner });
+  await delivered(unverified!, expired, { reason: 'unverified-external-claim' });
+  await delivered(invalidChronology!, expired);
+  await t.prisma.$transaction(async (tx) => {
+    await tx.commerceShipment.update({ where: { orderId: invalidChronology }, data: { shippedAt: notYetDue } });
+    await transitionOrder(tx, restored!, 3, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' });
+    await transitionOrder(tx, restored!, 4, { state: 'RESTORE_AFTER_DISPUTE', source: 'ADMIN', reason: 'fixture-resolution' });
+    await transitionOrder(tx, disputed!, 3, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' });
+    await transitionOrder(tx, missingShipment!, 1, { state: 'SHIPPED', source: 'VENDOR', reason: 'fixture-without-shipment' });
+    await transitionOrder(tx, missingShipment!, 2, { state: 'DELIVERED', source: 'PROVIDER', reason: VERIFIED_CARRIER_DELIVERY_REASON });
+    await tx.commerceOrderEvent.update({ where: { orderId_sequence: { orderId: missingShipment!, sequence: 3 } }, data: { createdAt: expired } });
+  });
+
+  const config = t.app.get(AppConfigService);
+  const worker = t.app.get(DeliveryAutoConfirmationWorker);
+  expect(config.commerceAutoConfirmHours).toBe(0);
+  await worker.tick();
+  expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: due } })).toMatchObject({ state: 'DELIVERED', stateRevision: 3 });
+
+  const setting = vi.spyOn(config, 'commerceAutoConfirmHours', 'get').mockReturnValue(1);
+  try { await Promise.all([worker.tick(), new DeliveryAutoConfirmationWorker(t.prisma, config).tick()]); }
+  finally { setting.mockRestore(); }
+  const fixtures = [due!, dispatchOnly!, early!, vendorOnly!, restored!, disputed!, unverified!, missingShipment!, invalidChronology!];
+  const state = await t.prisma.commerceOrder.findMany({ where: { id: { in: fixtures } }, select: { id: true, state: true } });
+  expect(new Map(state.map(({ id, state }) => [id, state]))).toEqual(new Map([
+    [due, 'CONFIRMED'], [dispatchOnly, 'SHIPPED'], [early, 'DELIVERED'], [vendorOnly, 'DELIVERED'],
+    [restored, 'DELIVERED'], [disputed, 'DISPUTED'], [unverified, 'DELIVERED'], [missingShipment, 'DELIVERED'], [invalidChronology, 'DELIVERED'],
+  ]));
+  expect(await t.prisma.commerceOrderEvent.findMany({ where: { orderId: { in: fixtures }, state: 'CONFIRMED' } })).toMatchObject([
+    { orderId: due, source: 'SYSTEM', sequence: 4, reason: 'verified-delivery-timeout' },
+  ]);
+  await t.prisma.$transaction((tx) => transitionOrder(tx, due!, 4, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' }));
+});
+
+it('serializes an automatic confirmation with the buyer action', async () => {
+  const [id] = await orders(true);
+  await delivered(id!, new Date(Date.now() - hourMs - delayMinutes));
+  const config = t.app.get(AppConfigService);
+  const setting = vi.spyOn(config, 'commerceAutoConfirmHours', 'get').mockReturnValue(1);
+  try {
+    const [response] = await Promise.all([confirm(id!, 3), t.app.get(DeliveryAutoConfirmationWorker).tick()]);
+    expect([200, 409]).toContain(response.status);
+    const events = await t.prisma.commerceOrderEvent.findMany({ where: { orderId: id, state: 'CONFIRMED' } });
+    expect(events).toMatchObject([{ orderId: id, source: response.status === 200 ? 'BUYER' : 'SYSTEM', sequence: 4 }]);
+  } finally { setting.mockRestore(); }
 });

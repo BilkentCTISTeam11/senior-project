@@ -98,6 +98,10 @@ export class AppConfigService {
     return this.get('NODE_ENV') === 'test';
   }
 
+  get commerceAutoConfirmHours(): number {
+    return this.get('COMMERCE_AUTO_CONFIRM_HOURS');
+  }
+
   get logLevel(): Env['LOG_LEVEL'] {
     return this.get('LOG_LEVEL');
   }

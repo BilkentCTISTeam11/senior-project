@@ -1,6 +1,8 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { type CommerceOrderEventSource, type CommerceOrderState, type Prisma } from '../generated/prisma/client';
 
+export const VERIFIED_CARRIER_DELIVERY_REASON = 'carrier-delivery-verified';
+
 const nextStates: Record<CommerceOrderState, readonly CommerceOrderState[]> = {
   CREATED: ['PAID_HELD', 'CANCELLED'],
   PAID_HELD: ['SHIPPED', 'DISPUTED', 'REFUNDED'],

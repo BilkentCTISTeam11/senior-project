@@ -69,6 +69,8 @@ export const envSchema = z.object({
   PAYMENTS_ENABLED: z.enum(['true', 'false']).default('false'),
   /** Before live activation, complete company incorporation, the iyzico marketplace contract and review withdrawal, held funds and return shipping with legal counsel. */
   COMMERCE_ENABLED: z.enum(['on', 'off']).default('off'),
+  COMMERCE_AUTO_CONFIRM_HOURS: z.union([z.int(), z.string().regex(/^\d{1,10}$/).transform(Number)])
+    .pipe(z.int().min(0).max(2_147_483_647)).default(0),
   IYZICO_SANDBOX_ENABLED: z.enum(['on', 'off']).default('off'),
   IYZICO_SANDBOX_CHECKOUT_READY: z.enum(['on', 'off']).default('off'),
   IYZICO_SANDBOX_ACCOUNT_ID: optionalString,
