@@ -13,6 +13,7 @@ import { SandboxOrdersService } from './payments/sandbox-orders.service';
 import { BuyerDeliveryService } from './buyer-delivery.service';
 import { OrderClaimResponse } from './order-claims.dto';
 import { OrderClaimsService } from './order-claims.service';
+import { ClaimOutcomeReceipt } from './claim-outcome.dto';
 
 const MaxRevision = 2147483647;
 
@@ -113,6 +114,7 @@ class OrderResponse extends OrderSummaryResponse {
   @ApiProperty({ type: Number }) stateRevision!: number;
   @ApiProperty({ type: Boolean }) canConfirmDelivery!: boolean;
   @ApiProperty({ type: Boolean }) hasOpenClaim!: boolean;
+  @ApiProperty({ type: ClaimOutcomeReceipt, nullable: true }) verifiedClaimRefund!: ClaimOutcomeReceipt | null;
   @ApiProperty({ enum: CommerceClaimKind, enumName: 'CommerceClaimKind', isArray: true }) eligibleClaimKinds!: CommerceClaimKind[];
   @ApiProperty({ type: [OrderLineResponse] }) lines!: OrderLineResponse[];
 }

@@ -461,3 +461,64 @@ test('buyer confirms exact refund terms and recovers the decision after a lost r
   await expect(shipmentPhoto).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'İade teklifi' })).toHaveCount(0);
 });
+
+test('buyer sees the verified full refund when the open case closes', async ({ page }) => {
+  await signIn(page, 'END_USER');
+  const checkoutPath = `/api/v1/commerce/checkouts/${checkoutId}`;
+  const claimPath = `/api/v1/commerce/orders/${orderId}/claims`;
+  let verified = false;
+  await page.route(apiRoute, async (route) => {
+    const target = new URL(route.request().url()).pathname;
+    if (target === checkoutPath) return route.fulfill({ json: { id: checkoutId, orders: [{
+      id: orderId, state: verified ? 'REFUNDED' : 'DISPUTED', stateRevision: verified ? 6 : 5,
+      hasOpenClaim: !verified, eligibleClaimKinds: [], subtotalMinor: '1999', lines: [],
+      verifiedClaimRefund: verified ? { claimId: inspectedClaim, amountMinor: '1999', disposition: 'FULL_CLOSED', kind: 'FULL', currency: 'TRY', verifiedAt: date } : null,
+    }] } });
+    if (target === `${checkoutPath}/payment/state`) return route.fulfill({ json: { state: 'HELD', canStart: false, canResume: false } });
+    if (target === `${claimPath}/open`) return route.fulfill({ json: { id: inspectedClaim, orderId, kind: 'DAMAGE', openedAt: date } });
+    if (target.endsWith('/shipment')) return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto(`/checkout/${checkoutId}`);
+  await expect(page.getByText('Açık talep · Hasarlı veya ayıplı ürün')).toBeVisible();
+  verified = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  const refund = page.getByRole('region', { name: 'Doğrulanan iade' });
+  await expect(refund).toContainText('Tam iade doğrulandı · ₺19,99');
+  await expect(refund).toContainText('Talep kapatıldı.');
+  await expect(page.getByText('Açık talep · Hasarlı veya ayıplı ürün')).toHaveCount(0);
+});
+
+test('seller sees the verified partial amount and the original terms on the open case', async ({ page }) => {
+  await signIn(page, 'VENDOR_USER');
+  const orderPath = `/api/v1/vendor/commerce/orders/${orderId}`;
+  const casePath = `${orderPath}/claims/${inspectedClaim}`;
+  await page.route(apiRoute, async (route) => {
+    const target = new URL(route.request().url()).pathname;
+    if (target.endsWith('/vendor/me')) return route.fulfill({ json: {
+      id: vendorId, companyName: 'Fixture shop', status: 'APPROVED', memberRole: 'OWNER', commerceAvailable: true,
+      locations: [], _count: { products: 0, inquiries: 0 }, entitlements: { plan: { name: 'Fixture', code: 'FIXTURE' } },
+    } });
+    if (target === orderPath) return route.fulfill({ json: {
+      id: orderId, state: 'DISPUTED', stateRevision: 5, currency: 'TRY', createdAt: date, hasOpenClaim: true,
+      grossMinor: '1999', commissionMinor: '100', vendorNetMinor: '1899', lines: [],
+      verifiedClaimRefund: { claimId: inspectedClaim, amountMinor: '1250', disposition: 'PARTIAL_REVIEW', kind: 'PARTIAL', currency: 'TRY', verifiedAt: date },
+    } });
+    if (target === `${orderPath}/claims/open`) return route.fulfill({ json: { id: inspectedClaim, orderId, kind: 'DAMAGE', openedAt: date } });
+    if (target === `${casePath}/inspection`) return route.fulfill({ json: { canRecord: false, inspection: inspectionReceipt } });
+    if (target === `${casePath}/proposal`) return route.fulfill({ json: { canPropose: false, limitMinor: null, canAccept: false, canDecline: false,
+      proposal: { claimId: inspectedClaim, amountMinor: '1250', limitMinor: '1999', kind: 'PARTIAL', currency: 'TRY', createdAt: date },
+      response: { claimId: inspectedClaim, decision: 'ACCEPTED', recordedAt: date },
+    } });
+    if (target.endsWith('/shipment')) return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto(`/vendor/orders/${orderId}`);
+  const outcome = page.getByRole('region', { name: 'Doğrulanan iade' });
+  await expect(outcome).toContainText('Kısmi iade doğrulandı · ₺12,50');
+  await expect(outcome).toContainText('Kalan ödeme için talep incelemede.');
+  const proposal = page.getByRole('region', { name: 'İade teklifi' });
+  await expect(proposal).toContainText('Teklif edildi · Kısmi iade · ₺12,50');
+  await expect(proposal).toContainText('Alıcı teklifi kabul etti.');
+  await expect(proposal).not.toContainText('ödeme doğrulaması bekleniyor');
+});

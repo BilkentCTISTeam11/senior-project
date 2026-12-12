@@ -1,6 +1,16 @@
 {
   "commerce": {
     "claim": {
+      "refundOutcome": {
+        "title": "Doğrulanan iade",
+        "FULL": "Tam iade doğrulandı · {{amount}}",
+        "PARTIAL": "Kısmi iade doğrulandı · {{amount}}",
+        "disposition": {
+          "FULL_CLOSED": "Talep kapatıldı.",
+          "PARTIAL_REVIEW": "Kalan ödeme için talep incelemede.",
+          "ORDER_REVIEW": "Sipariş durumu inceleme gerektiriyor."
+        }
+      },
       "comparison": {
         "show": "Kanıt fotoğraflarını karşılaştır",
         "hide": "Kanıt karşılaştırmasını gizle",
@@ -20,6 +30,7 @@
         "partial": "Teklif tutarı (TL)",
         "submit": "İade teklifini kaydet",
         "saved": "Teklif edildi · {{kind}} · {{amount}}",
+        "verifiedAcceptance": "Alıcı teklifi kabul etti.",
         "accept": "Teklifi kabul et",
         "decline": "Teklifi reddet",
         "cancelDecision": "Geri dön",

@@ -4,6 +4,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { transitionOrder } from '../order-state';
+import { claimOutcomeSelect, recordClaimOutcome } from './claim-settlement-outcome';
 import { CLAIM_SETTLEMENT_REFUND } from './claim-settlement-preparation';
 import { readClaimSettlementScope } from './claim-settlement-scope';
 import { restoreHeldOrderStock, verifyHeldRefundScope } from './held-order-refund';
@@ -88,6 +89,24 @@ export class SandboxPaymentRefundWorker implements OnApplicationBootstrap, OnMod
       } });
       return true;
     });
+  }
+
+  async recoverClaimOutcome(claimId: string) {
+    const accountId = this.runtime?.accountId;
+    if (!accountId) return null;
+    return paymentTransaction(this.prisma, async (tx) => {
+      const outcome = await tx.commerceClaimSettlementOutcome.findFirst({ where: { claimId, accountId }, select: claimOutcomeSelect });
+      if (outcome) return outcome;
+      const plan = await tx.commerceRefundPlan.findFirst({
+        where: { accountId, reason: CLAIM_SETTLEMENT_REFUND, activeClaimId: claimId }, select: planSelect,
+      });
+      if (!plan?.activeOrderId || !plan.attempt.providerPaymentId) return null;
+      const locked = await this.lockPlan(tx, plan, plan.attempt.providerPaymentId);
+      if (locked?.state !== 'HELD' || !locked.completedAt || locked.processAfter || locked.leaseId || locked.leaseUntil) return null;
+      const scope = await readClaimSettlementScope(tx, { attemptId: plan.attemptId, accountId,
+        checkoutId: plan.attempt.checkoutId, orderId: plan.activeOrderId, claimId });
+      return scope ? recordClaimOutcome(tx, scope, plan.attemptId, accountId, locked.completedAt) : null;
+    }, true);
   }
 
   private async run(runtime: MarketplaceRuntime) {
@@ -181,8 +200,8 @@ export class SandboxPaymentRefundWorker implements OnApplicationBootstrap, OnMod
       SELECT state FROM commerce_payment_attempts WHERE id = ${attemptId} AND account_id = ${accountId}
         AND checkout_id = ${checkoutId} AND conversation_id = ${conversationId} AND provider_payment_id = ${paymentId} FOR UPDATE
     `;
-    const [current] = await tx.$queryRaw<{ completedAt: Date | null; processAfter: Date | null; issue: string | null }[]>`
-      SELECT completed_at AS "completedAt", process_after AS "processAfter", issue FROM commerce_refund_plans
+    const [current] = await tx.$queryRaw<{ completedAt: Date | null; processAfter: Date | null; issue: string | null; leaseId: string | null; leaseUntil: Date | null }[]>`
+      SELECT completed_at AS "completedAt", process_after AS "processAfter", issue, lease_id AS "leaseId", lease_until AS "leaseUntil" FROM commerce_refund_plans
       WHERE attempt_id = ${attemptId} AND account_id = ${accountId} AND reason = ${plan.reason}
         AND active_order_id IS NOT DISTINCT FROM ${plan.activeOrderId}::text
         AND active_claim_id IS NOT DISTINCT FROM ${plan.activeClaimId}::text FOR UPDATE
@@ -286,7 +305,9 @@ export class SandboxPaymentRefundWorker implements OnApplicationBootstrap, OnMod
     await this.recordConfirmations(tx, plan, evidence.confirmed);
     const verified = new Set(evidence.confirmed.map(({ orderLineId }) => orderLineId));
     if (verified.size === scope.active.length && scope.active.reduce((sum, line) => sum + line.amountMinor, 0n) === scope.authorization.amountMinor) {
-      await this.complete(tx, attemptId);
+      const verifiedAt = new Date();
+      if (!await recordClaimOutcome(tx, scope, attemptId, accountId, verifiedAt)) throw new Error('Verified refund outcome is inconsistent');
+      await this.complete(tx, attemptId, null, verifiedAt);
       return { kind: 'completed' };
     }
     if (scope.active.some(({ state, orderLineId }) => state === 'DISPATCHING' && !verified.has(orderLineId))) return { kind: 'awaiting-evidence' };
@@ -314,9 +335,9 @@ export class SandboxPaymentRefundWorker implements OnApplicationBootstrap, OnMod
     }
   }
 
-  private async complete(tx: Prisma.TransactionClient, attemptId: string, issue: string | null = null) {
+  private async complete(tx: Prisma.TransactionClient, attemptId: string, issue: string | null = null, completedAt = new Date()) {
     await tx.commerceRefundPlan.update({ where: { attemptId }, data: {
-      completedAt: new Date(), processAfter: null, leaseId: null, leaseUntil: null, issue,
+      completedAt, processAfter: null, leaseId: null, leaseUntil: null, issue,
     } });
   }
 

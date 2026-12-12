@@ -5023,6 +5023,50 @@
         ],
         "type": "object"
       },
+      "ClaimOutcomeReceipt": {
+        "properties": {
+          "amountMinor": {
+            "type": "string"
+          },
+          "claimId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "currency": {
+            "enum": [
+              "TRY"
+            ],
+            "type": "string"
+          },
+          "disposition": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommerceClaimSettlementDisposition"
+              }
+            ]
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommerceClaimRefundProposalKind"
+              }
+            ]
+          },
+          "verifiedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claimId",
+          "kind",
+          "amountMinor",
+          "currency",
+          "verifiedAt",
+          "disposition"
+        ],
+        "type": "object"
+      },
       "ClaimRefundDecisionReceipt": {
         "properties": {
           "claimId": {
@@ -5173,6 +5217,14 @@
         "enum": [
           "FULL",
           "PARTIAL"
+        ],
+        "type": "string"
+      },
+      "CommerceClaimSettlementDisposition": {
+        "enum": [
+          "FULL_CLOSED",
+          "PARTIAL_REVIEW",
+          "ORDER_REVIEW"
         ],
         "type": "string"
       },
@@ -15867,6 +15919,16 @@
               "string",
               "null"
             ]
+          },
+          "verifiedClaimRefund": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaimOutcomeReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -15879,6 +15941,7 @@
           "stateRevision",
           "canConfirmDelivery",
           "hasOpenClaim",
+          "verifiedClaimRefund",
           "eligibleClaimKinds",
           "lines"
         ],
@@ -24222,6 +24285,16 @@
               "string",
               "null"
             ]
+          },
+          "verifiedClaimRefund": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaimOutcomeReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -24234,6 +24307,7 @@
           "vendorNetMinor",
           "stateRevision",
           "hasOpenClaim",
+          "verifiedClaimRefund",
           "lines"
         ],
         "type": "object"

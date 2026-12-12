@@ -11,8 +11,9 @@ export type Readiness = ApiPaths['/api/v1/commerce/checkout-readiness']['get']['
 
 export const buyerKey = (id: string, path: string) => ['buyer-commerce', id, path] as const;
 export const buyerRequest = <T>(id: string, path: string, options?: RequestOptions) => api<T>(path, { ...options, principalScope: { id } });
-export const useBuyerQuery = <T>(id: string, path: string) => useQuery({
+export const useBuyerQuery = <T>(id: string, path: string, refreshOnFocus = false) => useQuery({
   queryKey: buyerKey(id, path), queryFn: ({ signal }) => buyerRequest<T>(id, path, { signal, cache: 'no-store' }), retry: false,
+  refetchOnWindowFocus: refreshOnFocus ? 'always' : false,
 });
 
 export function formatTry(amount: bigint, locale: string) {

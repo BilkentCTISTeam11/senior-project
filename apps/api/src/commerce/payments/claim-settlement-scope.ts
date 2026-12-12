@@ -25,7 +25,7 @@ export async function readClaimSettlementScope(tx: Prisma.TransactionClient, sco
   if (await tx.commercePaymentAttempt.count({ where: { checkoutId, state: 'HELD' } }) !== 1) return null;
 
   const settlement = await tx.commerceClaimSettlement.findUnique({ where: { claimId }, select: {
-    claimId: true, orderId: true, attemptId: true, accountId: true, disputeRevision: true, kind: true, amountMinor: true, limitMinor: true,
+    claimId: true, orderId: true, attemptId: true, accountId: true, disputeRevision: true, kind: true, amountMinor: true, limitMinor: true, createdAt: true,
     claim: { select: { kind: true, closedAt: true, inspection: { select: { claimId: true } } } },
     response: { select: { decision: true, proposal: { select: { kind: true, amountMinor: true, limitMinor: true } } } },
   } });
@@ -88,5 +88,5 @@ export async function readClaimSettlementScope(tx: Prisma.TransactionClient, sco
   const canSend = !payout && !claim.closedAt && Boolean(claim.inspection) && (claim.kind === 'DAMAGE' || claim.kind === 'WITHDRAWAL') &&
     target.state === 'DISPUTED' && target.stateRevision === settlement.disputeRevision && target.preDisputeState !== 'REFUND_PENDING';
   const authorization = { claimId, orderId, kind: settlement.kind, amountMinor: settlement.amountMinor, limitMinor: settlement.limitMinor };
-  return { basket, active, operations, authorization, canSend };
+  return { basket, active, operations, authorization, authorizedAt: settlement.createdAt, canSend, stateRevision: target.stateRevision };
 }

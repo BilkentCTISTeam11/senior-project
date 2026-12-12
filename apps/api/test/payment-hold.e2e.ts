@@ -95,6 +95,7 @@ afterAll(async () => {
     await t.prisma.commercePayoutPlan.deleteMany({ where: { attemptId: { in: ids } } });
     await t.prisma.commerceRefundOperation.deleteMany({ where: { attemptId: { in: ids } } });
     await t.prisma.commerceRefundPlan.deleteMany({ where: { attemptId: { in: ids } } });
+    await t.prisma.commerceClaimSettlementOutcome.deleteMany({ where: { attemptId: { in: ids } } });
     await t.prisma.commerceClaimSettlement.deleteMany({ where: { attemptId: { in: ids } } });
     // Only fixture settlements are cleared here so their test reservations can be released.
     await t.prisma.commercePaymentAttempt.updateMany({ where: { id: { in: ids }, state: { not: 'HELD' }, providerPaymentId: { not: null } },
@@ -1633,6 +1634,9 @@ it('dispatches a full claim only after readiness and completes exact reporting e
     await refundWorker.tick();
     expect(provider.refund).toHaveBeenCalledOnce();
     expect(await readPlan()).toMatchObject({ completedAt: expect.any(Date), processAfter: null, leaseId: null });
+    expect(await t.prisma.commerceClaimSettlementOutcome.findUniqueOrThrow({ where: { claimId } })).toMatchObject({
+      disposition: 'ORDER_REVIEW', eventRevision: null, amountMinor: order.subtotalMinor,
+    });
     expect(await t.prisma.commerceRefundOperation.findFirstOrThrow({ where: { attemptId } })).toMatchObject({ state: 'CONFIRMED', providerRefundId: refund.id });
     expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ state: 'CONFIRMED', stateRevision: 6 });
     expect(await t.prisma.commercePayoutOperation.count({ where: { orderId: order.id } })).toBe(0);
@@ -1716,6 +1720,11 @@ it('allows only the current lease to send and completes two exact partial items 
     expect(await t.prisma.product.findMany(products)).toEqual(before);
     expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ state: 'DISPUTED', stateRevision: 5 });
     expect(await t.prisma.commerceOrderClaim.findUniqueOrThrow({ where: { id: claimId } })).toMatchObject({ closedAt: null });
+    const detail = await t.http().get(`${prefix}/orders/${order.id}`).set(payment.auth).expect(200);
+    expect(detail.body.verifiedClaimRefund).toEqual({ claimId, kind: 'PARTIAL', amountMinor: '1999', currency: 'TRY',
+      disposition: 'PARTIAL_REVIEW', verifiedAt: expect.any(String),
+    });
+    expect(await t.app.get(PayoutPreparationService).prepare(order.id, runtime)).toBeNull();
   } finally { release.open(); await first; setting.mockRestore(); }
 });
 
@@ -1764,6 +1773,27 @@ it('recovers a durable send claim after a crash without repeating the provider m
     await refundWorker.tick();
     expect(provider.refund).not.toHaveBeenCalled();
     expect(await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId } })).toMatchObject({ completedAt: expect.any(Date) });
+    const outcome = await t.prisma.commerceClaimSettlementOutcome.findUniqueOrThrow({ where: { claimId } });
+    expect(outcome).toMatchObject({ disposition: 'FULL_CLOSED', eventRevision: 6 });
+    expect(await t.prisma.commerceOrderEvent.findUniqueOrThrow({ where: { orderId_sequence: { orderId: payment.order.id, sequence: 6 } } }))
+      .toMatchObject({ state: 'REFUNDED', source: 'PROVIDER', reason: 'claim-full-refund-verified' });
+    const receipt = { claimId, kind: 'FULL', amountMinor: payment.order.subtotalMinor.toString(), currency: 'TRY',
+      disposition: 'FULL_CLOSED', verifiedAt: outcome.verifiedAt.toISOString() };
+    await t.http().get(`${prefix}/orders/${payment.order.id}/claims/open`).set(payment.auth).expect(404);
+    await t.http().get(`${prefix}/orders/${payment.order.id}`).set(payment.auth).expect('Cache-Control', 'private, no-store').expect(200)
+      .expect(({ body }) => expect(body).toMatchObject({ hasOpenClaim: false, state: 'REFUNDED', verifiedClaimRefund: receipt }));
+    const { body: checkout } = await t.http().get(`${prefix}/checkouts/${payment.id}`).set(payment.auth).expect(200);
+    expect(checkout.orders.find(({ id }: { id: string }) => id === payment.order.id)?.verifiedClaimRefund).toEqual(receipt);
+    expect(checkout.orders.find(({ id }: { id: string }) => id !== payment.order.id)?.verifiedClaimRefund).toBeNull();
+    const vendorPath = `/api/v1/vendor/commerce/orders/${payment.order.id}`;
+    const vendorId = payment.order.vendorId!;
+    await t.prisma.vendorProfile.update({ where: { id: vendorId }, data: { status: 'SUSPENDED' } });
+    try {
+      await t.http().get(vendorPath).set(bearer(sellerTokens.get(vendorId)!)).expect(200)
+        .expect(({ body }) => expect(body.verifiedClaimRefund).toEqual(receipt));
+    } finally { await t.prisma.vendorProfile.update({ where: { id: vendorId }, data: { status: 'APPROVED' } }); }
+    const otherVendor = [...sellerTokens.entries()].find(([id]) => id !== vendorId)![1];
+    await t.http().get(vendorPath).set(bearer(otherVendor)).expect(404);
   } finally { setting.mockRestore(); }
 });
 
@@ -1793,4 +1823,38 @@ it('parks a reported refund ID that is already booked on another payment in the 
       issue: 'refund-reference-conflict', processAfter: null, completedAt: null,
     });
   } finally { setting.mockRestore(); }
+});
+
+it.each([false, true])('recovers a completed plan once with the original verification time, revision exhausted %s', async (exhausted) => {
+  const { claimId, order, attemptId } = await claimDispatchFixture();
+  if (exhausted) {
+    await t.prisma.$transaction(async (tx) => {
+      await tx.commerceOrderEvent.create({ data: { orderId: order.id, sequence: 2_147_483_647,
+        state: 'DISPUTED', source: 'BUYER', reason: 'buyer-claim-opened' } });
+      await tx.commerceOrderClaim.update({ where: { id: claimId }, data: { requestRevision: 2_147_483_646, disputeRevision: 2_147_483_647 } });
+      await tx.commerceOrder.update({ where: { id: order.id }, data: { stateRevision: 2_147_483_647 } });
+    });
+  }
+  const stamp = new Date();
+  await t.prisma.commerceRefundPlan.update({ where: { attemptId }, data: { completedAt: stamp } });
+  await expect(refundWorker.recoverClaimOutcome(claimId)).resolves.toBeNull();
+  const item = await t.prisma.commerceRefundOperation.findFirstOrThrow({ where: { attemptId } });
+  await t.prisma.commerceRefundOperation.update({ where: { attemptId_orderLineId: { attemptId, orderLineId: item.orderLineId } },
+    data: { state: 'CONFIRMED', providerRefundId: String(++nextReference) },
+  });
+  const config = t.app.get(AppConfigService);
+  const other = new SandboxPaymentRefundWorker(t.prisma, config, { ...runtime, accountId: 'different-account' }, t.app.get(NonShipmentRefundPreparation));
+  await expect(other.recoverClaimOutcome(claimId)).resolves.toBeNull();
+  provider.report.mockClear();
+  provider.refund.mockClear();
+  const [a, b] = await Promise.all([refundWorker.recoverClaimOutcome(claimId), refundWorker.recoverClaimOutcome(claimId)]);
+  expect(a).toMatchObject({ claimId, disposition: exhausted ? 'ORDER_REVIEW' : 'FULL_CLOSED', verifiedAt: stamp, eventRevision: exhausted ? null : 6 });
+  expect(b).toEqual(a);
+  expect(await t.prisma.commerceClaimSettlementOutcome.count({ where: { claimId } })).toBe(1);
+  expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({
+    state: exhausted ? 'DISPUTED' : 'REFUNDED', stateRevision: exhausted ? 2_147_483_647 : 6,
+  });
+  expect(await t.prisma.commerceOrderClaim.findUniqueOrThrow({ where: { id: claimId } })).toMatchObject({ closedAt: exhausted ? null : expect.any(Date) });
+  expect(provider.report).not.toHaveBeenCalled();
+  expect(provider.refund).not.toHaveBeenCalled();
 });

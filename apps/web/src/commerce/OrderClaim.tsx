@@ -13,17 +13,18 @@ type Order = Checkout['orders'][number];
 type ClaimKind = Order['eligibleClaimKinds'][number];
 type Claim = ApiPaths['/api/v1/commerce/orders/{id}/claims/open']['get']['responses'][200]['content']['application/json'];
 
-type CaseProps = { orderId: string; principalId: string; vendorId?: string; revision: number; canReadShipment?: boolean };
+type CaseProps = { orderId: string; principalId: string; vendorId?: string; revision: number; canReadShipment?: boolean; verifiedClaimId?: string };
 
-export function OpenOrderClaim({ orderId, principalId, vendorId, revision, canReadShipment = true }: CaseProps) {
+export function OpenOrderClaim({ orderId, principalId, vendorId, revision, canReadShipment = true, verifiedClaimId }: CaseProps) {
   const { t } = useTranslation();
   const orderPath = `${vendorId ? '/vendor' : ''}/commerce/orders/${orderId}`;
   const principalScope = { id: principalId, vendorId };
   const claim = useQuery({
-    queryKey: ['open-order-claim', principalId, vendorId, orderId],
+    queryKey: ['open-order-claim', principalId, vendorId, orderId, revision],
     queryFn: ({ signal }) => api<Claim>(`${orderPath}/claims/open`, { signal, cache: 'no-store', principalScope }),
     gcTime: 0,
     retry: false,
+    refetchOnWindowFocus: 'always',
   });
   if (claim.isPending) return <p role="status">{t('common.loading')}</p>;
   if (claim.isError) return <p role="alert">{t('commerce.claim.readError')}</p>;
@@ -31,12 +32,13 @@ export function OpenOrderClaim({ orderId, principalId, vendorId, revision, canRe
   const key = JSON.stringify([principalId, vendorId, casePath]);
   return <div className="space-y-2" key={key}>
     <p className="text-sm font-semibold">{t('commerce.claim.openCase', { reason: t(`commerce.claim.reasons.${claim.data.kind}`) })}</p>
-    <OrderClaimDetails casePath={casePath} shipmentPath={`${orderPath}/shipment`} {...principalScope} revision={revision} canReadShipment={canReadShipment} />
+    <OrderClaimDetails casePath={casePath} shipmentPath={`${orderPath}/shipment`} {...principalScope} revision={revision}
+      canReadShipment={canReadShipment} refundVerified={claim.data.id === verifiedClaimId} />
   </div>;
 }
 
-function OrderClaimDetails({ casePath, shipmentPath, id, vendorId, revision, canReadShipment }: {
-  casePath: string; shipmentPath: string; id: string; vendorId?: string; revision: number; canReadShipment: boolean;
+function OrderClaimDetails({ casePath, shipmentPath, id, vendorId, revision, canReadShipment, refundVerified }: {
+  casePath: string; shipmentPath: string; id: string; vendorId?: string; revision: number; canReadShipment: boolean; refundVerified: boolean;
 }) {
   const scope = { id, vendorId };
   const inspectionPath = `${casePath}/inspection`;
@@ -46,7 +48,7 @@ function OrderClaimDetails({ casePath, shipmentPath, id, vendorId, revision, can
     {!inspection.denied && <ClaimEvidence path={`${casePath}/evidence`} {...scope} onRefresh={() => inspection.query.refetch()}
       comparison={inspection.data?.inspection ? { shipmentPath, canReadShipment } : undefined} />}
     {inspection.data?.inspection && <ClaimRefundProposal path={`${casePath}/proposal`} {...scope}
-      revision={revision} sellerApproved={Boolean(vendorId) && canReadShipment} />}
+      revision={revision} sellerApproved={Boolean(vendorId) && canReadShipment} refundVerified={refundVerified} />}
   </>;
 }
 
@@ -87,7 +89,8 @@ export function BuyerOrderClaim({ order, buyerId, refreshing, refresh }: {
     }
   }
 
-  if (order.hasOpenClaim) return <OpenOrderClaim orderId={order.id} principalId={buyerId} revision={order.stateRevision} />;
+  if (order.hasOpenClaim) return <OpenOrderClaim orderId={order.id} principalId={buyerId} revision={order.stateRevision}
+    verifiedClaimId={order.verifiedClaimRefund?.claimId} />;
   if (!order.eligibleClaimKinds?.length) return null;
   return <div className="space-y-2 border-t border-ink-200 pt-3">
     <Button type="button" size="sm" variant="secondary" aria-expanded={expanded} disabled={busy || refreshing}

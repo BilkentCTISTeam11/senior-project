@@ -5,6 +5,7 @@ import { Link, Navigate, useParams } from 'react-router';
 import { api } from '../../api/client';
 import { usePrincipal } from '../../auth/auth.store';
 import { OpenOrderClaim } from '../../commerce/OrderClaim';
+import { VerifiedClaimRefund, type ClaimRefundReceipt } from '../../commerce/VerifiedClaimRefund';
 import { mayHaveShipment, ShipmentEvidence } from '../../commerce/ShipmentEvidence';
 import { Button } from '../../components/ui/Button';
 import { useVendorAccess } from '../../vendor/access';
@@ -24,6 +25,7 @@ type OrderPage = { items: Order[]; hasNext: boolean };
 type OrderDetail = Order & {
   stateRevision: number;
   hasOpenClaim: boolean;
+  verifiedClaimRefund: ClaimRefundReceipt | null;
   lines: { id: string; productName: string; variantName: string | null; quantity: number; grossMinor: string; commissionRateBps: number | null; commissionMinor: string | null }[];
 };
 const endpoint = '/vendor/commerce/orders';
@@ -90,6 +92,7 @@ function VendorOrder({ id, principalId, vendorId, approved }: { id: string; prin
   const order = useQuery({
     queryKey: ['vendor', 'commerce-order', principalId, vendorId, id],
     queryFn: ({ signal }) => api<OrderDetail>(`${endpoint}/${id}`, { signal, cache: 'no-store', principalScope: { id: principalId, vendorId } }),
+    refetchOnWindowFocus: 'always',
   });
   if (order.isPending) return <p role="status">{t('common.loading')}</p>;
   if (order.isError) return <p role="alert">{t('commerce.loadError')}</p>;
@@ -116,8 +119,9 @@ function VendorOrder({ id, principalId, vendorId, approved }: { id: string; prin
     {approved && data.state === 'PAID_HELD' && <VendorShipmentForm path={shipmentPath} id={principalId} vendorId={vendorId}
       revision={data.stateRevision} refreshOrder={() => order.refetch()} />}
     {approved && mayHaveShipment(data.state) && <ShipmentEvidence path={shipmentPath} id={principalId} vendorId={vendorId} />}
+    <VerifiedClaimRefund receipt={data.verifiedClaimRefund} />
     {data.hasOpenClaim && <OpenOrderClaim orderId={id} principalId={principalId} vendorId={vendorId}
-      revision={data.stateRevision} canReadShipment={approved} />}
+      revision={data.stateRevision} canReadShipment={approved} verifiedClaimId={data.verifiedClaimRefund?.claimId} />}
   </div>;
 }
 

@@ -24,7 +24,9 @@ function parseAmount(value: string) {
   return BigInt(whole! + fraction.padEnd(2, '0'));
 }
 
-export function ClaimRefundProposal({ path, id, vendorId, revision, sellerApproved }: Scope & { path: string; revision: number; sellerApproved: boolean }) {
+export function ClaimRefundProposal({ path, id, vendorId, revision, sellerApproved, refundVerified }: Scope & {
+  path: string; revision: number; sellerApproved: boolean; refundVerified: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const principalScope = { id, vendorId };
@@ -95,7 +97,8 @@ export function ClaimRefundProposal({ path, id, vendorId, revision, sellerApprov
     return <section className="space-y-2" aria-label={t('commerce.claim.proposal.title')}>
       <p className="text-sm font-semibold">{t('commerce.claim.proposal.title')}</p>
       <p className="text-sm">{t('commerce.claim.proposal.saved', terms)}</p>
-      {response && <p role="status" className="text-sm">{t(`commerce.claim.proposal.decisions.${response.decision}`)}</p>}
+      {response && <p role="status" className="text-sm">{response.decision === 'ACCEPTED' && refundVerified
+        ? t('commerce.claim.proposal.verifiedAcceptance') : t(`commerce.claim.proposal.decisions.${response.decision}`)}</p>}
       {!vendorId && !response && (canAccept || canDecline) && <>
         {!canConfirm && <div className="flex flex-wrap gap-2">
           {canAccept && <Button type="button" size="sm" variant="secondary" disabled={busy}

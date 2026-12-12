@@ -1,6 +1,16 @@
 {
   "commerce": {
     "claim": {
+      "refundOutcome": {
+        "title": "Verified refund",
+        "FULL": "Full refund verified · {{amount}}",
+        "PARTIAL": "Partial refund verified · {{amount}}",
+        "disposition": {
+          "FULL_CLOSED": "The case was closed.",
+          "PARTIAL_REVIEW": "The case remains open for review of the remaining payment.",
+          "ORDER_REVIEW": "The order status requires review."
+        }
+      },
       "comparison": {
         "show": "Compare evidence photos",
         "hide": "Hide evidence comparison",
@@ -20,6 +30,7 @@
         "partial": "Proposed amount (TRY)",
         "submit": "Save refund proposal",
         "saved": "Proposed · {{kind}} · {{amount}}",
+        "verifiedAcceptance": "The buyer accepted the proposal.",
         "accept": "Accept proposal",
         "decline": "Decline proposal",
         "cancelDecision": "Back",

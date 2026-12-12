@@ -6,6 +6,7 @@ import { useAuthStore, usePrincipal } from '../auth/auth.store';
 import { buyerRequest, type Checkout, formatTry, type Payment, type PaymentState, type Readiness, sandboxPaymentUrl, useBuyerQuery } from '../commerce/buyer-commerce';
 import { DeliveryConfirmation } from '../commerce/DeliveryConfirmation';
 import { BuyerOrderClaim } from '../commerce/OrderClaim';
+import { VerifiedClaimRefund } from '../commerce/VerifiedClaimRefund';
 import { mayHaveShipment, ShipmentEvidence } from '../commerce/ShipmentEvidence';
 import { Button } from '../components/ui/Button';
 
@@ -66,7 +67,7 @@ function billingDetails(form: HTMLFormElement, same: boolean) {
 function CheckoutPage({ buyerId, checkoutId }: { buyerId: string; checkoutId: string }) {
   const { t, i18n } = useTranslation();
   const endpoint = `/commerce/checkouts/${checkoutId}`;
-  const checkout = useBuyerQuery<Checkout>(buyerId, endpoint);
+  const checkout = useBuyerQuery<Checkout>(buyerId, endpoint, true);
   const pay = useBuyerQuery<PaymentState>(buyerId, `${endpoint}/payment/state`);
   const readiness = useBuyerQuery<Readiness>(buyerId, '/commerce/checkout-readiness');
   const request = useRef<AbortController | null>(null);
@@ -151,6 +152,7 @@ function CheckoutPage({ buyerId, checkoutId }: { buyerId: string; checkoutId: st
           {order.canConfirmDelivery && <DeliveryConfirmation key={order.stateRevision}
             buyerId={buyerId} orderId={order.id} revision={order.stateRevision} refreshing={checkout.isFetching}
             refreshOrder={() => checkout.refetch()} />}
+          <VerifiedClaimRefund receipt={order.verifiedClaimRefund} />
           <BuyerOrderClaim key={`claim:${order.stateRevision}`} order={order} buyerId={buyerId}
             refreshing={checkout.isFetching} refresh={() => checkout.refetch()} />
         </li>)}

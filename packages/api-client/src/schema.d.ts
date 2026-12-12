@@ -8218,6 +8218,17 @@ export interface components {
             canRecord: boolean;
             inspection: components["schemas"]["ClaimInspectionReceipt"] | null;
         };
+        ClaimOutcomeReceipt: {
+            amountMinor: string;
+            /** Format: uuid */
+            claimId: string;
+            /** @enum {string} */
+            currency: "TRY";
+            disposition: components["schemas"]["CommerceClaimSettlementDisposition"];
+            kind: components["schemas"]["CommerceClaimRefundProposalKind"];
+            /** Format: date-time */
+            verifiedAt: string;
+        };
         ClaimRefundDecisionReceipt: {
             /** Format: uuid */
             claimId: string;
@@ -8254,6 +8265,8 @@ export interface components {
         CommerceClaimRefundDecision: "ACCEPTED" | "DECLINED";
         /** @enum {string} */
         CommerceClaimRefundProposalKind: "FULL" | "PARTIAL";
+        /** @enum {string} */
+        CommerceClaimSettlementDisposition: "FULL_CLOSED" | "PARTIAL_REVIEW" | "ORDER_REVIEW";
         /** @enum {string} */
         CommerceOrderState: "CREATED" | "PAID_HELD" | "SHIPPED" | "DELIVERED" | "CONFIRMED" | "DISPUTED" | "REFUND_PENDING" | "REFUNDED" | "CANCELLED";
         CommissionHistoryEntry: {
@@ -11336,6 +11349,7 @@ export interface components {
             /** @description Order subtotal in kuruş. */
             subtotalMinor: string;
             vendorId: string | null;
+            verifiedClaimRefund: components["schemas"]["ClaimOutcomeReceipt"] | null;
         };
         OrderSummaryResponse: {
             /** Format: date-time */
@@ -13578,6 +13592,7 @@ export interface components {
             state: components["schemas"]["CommerceOrderState"];
             stateRevision: number;
             vendorNetMinor: string | null;
+            verifiedClaimRefund: components["schemas"]["ClaimOutcomeReceipt"] | null;
         };
         VendorOrderLineResponse: {
             commissionMinor: string | null;

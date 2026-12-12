@@ -7,6 +7,7 @@ import { commerceListings, lineQuote, requireLineQuote } from './listing';
 import { commissionRates } from './commission';
 import { buyerCanConfirmDelivery } from './buyer-delivery.service';
 import { eligibleClaimKinds } from './order-claims.service';
+import { claimOutcomeDetail, claimOutcomeReceipt } from './claim-outcome.dto';
 
 type Transaction = Prisma.TransactionClient;
 type QuotedLine = ReturnType<typeof requireLineQuote>;
@@ -16,6 +17,7 @@ const currency = 'TRY';
 const orderInclude = {
   shipment: { select: { orderId: true } },
   claims: { where: { closedAt: null }, select: { id: true }, take: 1 },
+  claimSettlementOutcomes: claimOutcomeDetail,
   lines: {
     orderBy: { id: 'asc' },
     select: {
@@ -33,12 +35,13 @@ function checkoutResponse(checkout: Prisma.CommerceCheckoutGetPayload<{ include:
 }
 
 function orderResponse(order: Prisma.CommerceOrderGetPayload<{ include: typeof orderInclude }>) {
-  const { id, vendorId, state, stateRevision, currency, createdAt, subtotalMinor, lines, shipment, claims } = order;
+  const { id, vendorId, state, stateRevision, currency, createdAt, subtotalMinor, lines, shipment, claims, claimSettlementOutcomes } = order;
   const hasOpenClaim = claims.length > 0;
   return {
     id, vendorId, state, stateRevision, currency, createdAt,
     canConfirmDelivery: Boolean(shipment) && buyerCanConfirmDelivery(state),
     hasOpenClaim, eligibleClaimKinds: eligibleClaimKinds(state, stateRevision, Boolean(shipment), hasOpenClaim),
+    verifiedClaimRefund: claimOutcomeReceipt(claimSettlementOutcomes),
     subtotalMinor: subtotalMinor.toString(),
     lines: lines.map(({ unitMinor, subtotalMinor, ...line }) => ({
       ...line, unitMinor: unitMinor.toString(), subtotalMinor: subtotalMinor.toString(),

@@ -3487,6 +3487,7 @@ model CommerceOrder {
   refundPlans      CommerceRefundPlan[]
   payoutPlan       CommercePayoutPlan?
   claims           CommerceOrderClaim[]
+  claimSettlementOutcomes CommerceClaimSettlementOutcome[]
 
   @@unique([checkoutId, vendorId])
   @@index([buyerId, createdAt, id])
@@ -3552,6 +3553,7 @@ model CommerceOrderEvent {
   order     CommerceOrder            @relation(fields: [orderId], references: [id], onDelete: Restrict)
   payoutPlan CommercePayoutPlan?
   claim      CommerceOrderClaim?
+  claimRefundOutcome CommerceClaimSettlementOutcome?
 
   @@id([orderId, sequence])
   @@map("commerce_order_events")
@@ -3837,12 +3839,39 @@ model CommerceClaimSettlement {
   attempt CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict, map: "commerce_claim_settlements_attempt_fkey")
   activePlans CommerceRefundPlan[]
   operations CommerceRefundOperation[]
+  outcome CommerceClaimSettlementOutcome?
 
   @@unique([claimId, orderId, disputeRevision], map: "commerce_claim_settlements_claim_scope_key")
   @@unique([claimId, attemptId, accountId], map: "commerce_claim_settlements_attempt_scope_key")
   @@unique([claimId, attemptId, accountId, orderId], map: "commerce_claim_settlements_active_scope_key")
   @@index([orderId])
   @@map("commerce_claim_settlements")
+}
+
+enum CommerceClaimSettlementDisposition {
+  FULL_CLOSED
+  PARTIAL_REVIEW
+  ORDER_REVIEW
+}
+
+model CommerceClaimSettlementOutcome {
+  claimId       String @id @map("claim_id")
+  orderId       String @map("order_id")
+  attemptId     String @map("attempt_id")
+  accountId     String @map("account_id")
+  kind          CommerceClaimRefundProposalKind
+  amountMinor   BigInt @map("amount_minor")
+  verifiedAt    DateTime @map("verified_at")
+  disposition   CommerceClaimSettlementDisposition
+  eventRevision Int? @map("event_revision")
+  settlement CommerceClaimSettlement @relation(fields: [claimId, attemptId, accountId, orderId], references: [claimId, attemptId, accountId, orderId], onDelete: Restrict, map: "commerce_claim_outcome_settlement_fkey")
+  order CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict, map: "commerce_claim_outcome_order_fkey")
+  event CommerceOrderEvent? @relation(fields: [orderId, eventRevision], references: [orderId, sequence], onDelete: Restrict, map: "commerce_claim_outcome_event_fkey")
+
+  @@unique([claimId, attemptId, accountId, orderId], map: "commerce_claim_outcome_scope_key")
+  @@unique([orderId, eventRevision], map: "commerce_claim_outcome_event_key")
+  @@index([orderId, verifiedAt, claimId], map: "commerce_claim_outcome_order_verified_idx")
+  @@map("commerce_claim_settlement_outcomes")
 }
 
 /// Attempt-wide slot for a refund plan and its durable operations.

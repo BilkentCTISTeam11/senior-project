@@ -9,6 +9,7 @@ import { FinancePageQuery, financePageSize } from './commission.controller';
 import { vendorCanReadCommerce } from './panel-access';
 import { OrderClaimResponse } from './order-claims.dto';
 import { OrderClaimsService } from './order-claims.service';
+import { ClaimOutcomeReceipt, claimOutcomeDetail, claimOutcomeReceipt } from './claim-outcome.dto';
 
 const summarySelect = {
   id: true, state: true, currency: true, createdAt: true, subtotalMinor: true, commissionMinor: true, vendorNetMinor: true,
@@ -50,6 +51,7 @@ class VendorOrderLineResponse {
 class VendorOrderDetailResponse extends VendorOrderSummaryResponse {
   @ApiProperty({ type: Number }) stateRevision!: number;
   @ApiProperty({ type: Boolean }) hasOpenClaim!: boolean;
+  @ApiProperty({ type: ClaimOutcomeReceipt, nullable: true }) verifiedClaimRefund!: ClaimOutcomeReceipt | null;
   @ApiProperty({ type: [VendorOrderLineResponse] }) lines!: VendorOrderLineResponse[];
 }
 
@@ -92,6 +94,7 @@ export class VendorCommerceOrdersController {
       select: {
         ...summarySelect, stateRevision: true,
         claims: { where: { closedAt: null }, select: { id: true }, take: 1 },
+        claimSettlementOutcomes: claimOutcomeDetail,
         lines: { orderBy: { id: 'asc' }, select: {
           id: true, productName: true, variantName: true, quantity: true, subtotalMinor: true,
           commissionRateBps: true, commissionMinor: true,
@@ -99,9 +102,10 @@ export class VendorCommerceOrdersController {
       },
     });
     if (!order) throw new NotFoundException('Order not found.');
-    const { lines, stateRevision, claims, ...orderSummary } = order;
+    const { lines, stateRevision, claims, claimSettlementOutcomes, ...orderSummary } = order;
     return {
       ...summary(orderSummary), stateRevision, hasOpenClaim: claims.length > 0,
+      verifiedClaimRefund: claimOutcomeReceipt(claimSettlementOutcomes),
       lines: lines.map(({ subtotalMinor, commissionMinor, ...line }) => ({
         ...line, grossMinor: subtotalMinor.toString(), commissionMinor: commissionMinor?.toString() ?? null,
       })),
