@@ -9,6 +9,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { Prisma, ReviewStatus, Role } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { ProfessionalService } from '../professional/professional.service';
+import { ProjectsService } from '../projects/projects.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { purgeSurfaceData } from '../capture/room-match/surface-purge';
 import { PerUserRateCounter } from '../rate-limit/per-user-throttle';
@@ -76,6 +77,7 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
     private readonly failures: PerUserRateCounter,
     private readonly training: TrainingPurgeService,
     private readonly professional: ProfessionalService,
+    private readonly projects: ProjectsService,
   ) {}
 
   /** One run shortly after boot and then daily (the API runs one replica; the advisory lock covers a second process). */
@@ -188,6 +190,8 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           // NO ACTION foreign key to the level then fails (23503), the same order as BuildingsService.remove.
           await tx.buildingUnit.deleteMany({ where: { building: { userId } } });
           await tx.building.deleteMany({ where: { userId } });
+          // PRO-V1-2: client records (names, contact data), projects and their share links go now (KVKK minimum; homes are handled above).
+          await this.projects.purgeForAccount(tx, userId);
           // PRO-V1-1: the professional profile (office, registration number) and its proof documents go now (KVKK minimum).
           professionalKeys = await this.professional.purgeForAccount(tx, userId);
           await tx.accountDeletion.update({ where: { userId }, data: { contentRemovedAt: now } });
