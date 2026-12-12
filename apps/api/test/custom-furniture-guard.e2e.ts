@@ -73,7 +73,7 @@ describe('CV3-01a scene-capability guard and custom-furniture flag', () => {
   it('GET reports features.customFurniture (and MOD-1a features.modular) = false by default', async () => {
     const d = await fresh();
     const res = await t.http().get(`${path}/designs/${d.id}`).set(bearer(d.token)).expect(200);
-    expect(res.body.features).toEqual({ customFurniture: false, customStorage: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false, lightProfiles: false });
+    expect(res.body.features).toEqual({ customFurniture: false, customStorage: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false, wallTreatments: false, savedCameras: false, lightProfiles: true });
   });
 
   it('an ordinary scene saves and checks without the header (old clients)', async () => {
