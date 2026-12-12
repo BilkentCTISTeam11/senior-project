@@ -227,6 +227,28 @@ export class MailService {
     );
   }
 
+  /** PRO-V1-1: the verified-professional decision (approve, reject, revoke); the reason is the one shown on the profile. */
+  async sendProfessionalDecision(to: string, name: string, action: 'approve' | 'reject' | 'revoke', reason?: string): Promise<void> {
+    const link = { label: 'Profiline git', url: `${this.base('web')}/profile` };
+    const message =
+      action === 'approve'
+        ? this.compose(to, 'Renoda — profesyonel profilin doğrulandı', {
+            name,
+            paragraphs: ['Profesyonel profilin doğrulandı. Profilinde ve satıcılara gönderdiğin taleplerde "Doğrulanmış profesyonel" rozeti görünür.'],
+            action: link,
+          })
+        : this.compose(to, action === 'reject' ? 'Renoda — profesyonel profil başvurun hakkında' : 'Renoda — profesyonel doğrulaman kaldırıldı', {
+            name,
+            paragraphs: [
+              action === 'reject' ? 'Profesyonel profil başvurun onaylanmadı.' : 'Profesyonel doğrulaman kaldırıldı; rozet artık görünmüyor.',
+              ...(reason ? [`Gerekçe: ${reason}`] : []),
+              'Bilgilerini güncelleyip yeniden başvurabilirsin.',
+            ],
+            action: link,
+          });
+    await this.deliver(`professional-${action}`, message);
+  }
+
   /** A24 "Geçici askı": sign-in is blocked until the date (or until lifted). */
   async sendAccountSuspended(to: string, name: string, note: string, until: Date | null): Promise<void> {
     const end = until ? until.toLocaleString('tr-TR', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Istanbul' }) : null;
