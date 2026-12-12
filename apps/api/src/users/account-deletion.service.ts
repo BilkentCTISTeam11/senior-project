@@ -223,6 +223,9 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           deletedAt: now,
         },
       });
+      // PRO-V1-2 (review): a client, project or share link written by a request still in flight after the content step goes now
+      // too, not at the 30-day hard delete. Sessions were revoked in step 1, so nothing new can follow `deleted_at`.
+      await this.projects.purgeForAccount(tx, userId);
       // `purge_request` asks the operator to clear the off-server copies (tools/m9-match data, fal.ai) within the runbook's window.
       await this.evidence.record({ userId, event: 'account_deleted', locale: user.locale }, tx);
       await this.evidence.record({ userId, event: 'purge_request', locale: user.locale }, tx);
