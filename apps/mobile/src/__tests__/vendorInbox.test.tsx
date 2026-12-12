@@ -25,7 +25,7 @@ beforeEach(async () => {
   await i18n.changeLanguage('en');
   mockStatus = 'APPROVED';
   mockFetching = false;
-  mockContext = { thread: { id: 'first', number: 42, source: 'STORE', status: 'OPEN', routedAt: null, vendorNote: 'Private note', createdAt: '', awaitingReply: true }, customer: { id: 'user', name: 'Customer', inquiryCount: 1 }, product: null, design: null };
+  mockContext = { thread: { id: 'first', number: 42, source: 'STORE', status: 'OPEN', routedAt: null, vendorNote: 'Private note', createdAt: '', awaitingReply: true }, customer: { id: 'user', name: 'Customer', inquiryCount: 1, verifiedProfessional: false }, product: null, design: null };
   mockData = { items: [{ ...mockContext.thread, customer: mockContext.customer, product: null, unreadCount: 0, lastMessageAt: new Date().toISOString(), lastMessage: { body: 'First from server', fromCustomer: true, sentAt: '' }, priority: false }, { ...mockContext.thread, id: 'second', customer: mockContext.customer, product: null, unreadCount: 2, lastMessageAt: new Date().toISOString(), lastMessage: null, priority: false }], metrics: { total: 201, today: 1, unread: 1, awaiting: 2, routed: 0, closed: 0, priority: 0 }, total: 201, limit: 50, hasMore: true };
 });
 it('keeps server order, shows filter thread counts and caps load more at 200', async () => {

@@ -1,5 +1,6 @@
 import { MessageSquare } from 'lucide-react';
 import { useState } from 'react';
+import { VerifiedProfessionalBadge } from '../../professional/VerifiedProfessionalBadge';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { Button } from '../../components/ui/Button';
@@ -199,12 +200,13 @@ function ThreadCard({
         <div className="flex items-center justify-between gap-2">
           <p
             className={cn(
-              'truncate text-[13px]',
+              'flex min-w-0 items-center gap-1.5 text-[13px]',
               item.unreadCount > 0 ? 'font-bold' : 'font-semibold',
               'text-ink-950',
             )}
           >
-            {item.customer.name}
+            <span className="truncate">{item.customer.name}</span>
+            {item.customer.verifiedProfessional && <VerifiedProfessionalBadge compact className="shrink-0" />}
           </p>
           <span className="shrink-0 text-[11px] text-ink-500">
             {relativeTime(item.lastMessageAt, locale)}

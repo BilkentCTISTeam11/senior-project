@@ -35,6 +35,7 @@ import { HomeMergeModule } from './homes/merge/merge.module';
 import { CaptureModule } from './capture/capture.module';
 import { TenancyModule } from './tenancy/tenancy.module';
 import { UsersModule } from './users/users.module';
+import { ProfessionalModule } from './professional/professional.module';
 import { VendorModule } from './vendor/vendor.module';
 
 @Module({
@@ -75,6 +76,7 @@ import { VendorModule } from './vendor/vendor.module';
     HealthModule,
     PlansModule,
     UsersModule,
+    ProfessionalModule,
     VendorModule,
     AdminModule,
     CatalogModule,

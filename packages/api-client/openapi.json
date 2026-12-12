@@ -759,6 +759,24 @@
         ],
         "type": "object"
       },
+      "ApproveProfessionalDto": {
+        "properties": {
+          "note": {
+            "description": "Admin note (audit log only)",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "The `updatedAt` of the application the admin reviewed (409 PROFESSIONAL_CHANGED if edited since)",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "AssetDrapeResponse": {
         "properties": {
           "down": {
@@ -8213,6 +8231,41 @@
         ],
         "type": "object"
       },
+      "DecideProfessionalDto": {
+        "properties": {
+          "reason": {
+            "description": "Shown to the applicant.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "DecisionDto": {
         "properties": {
           "reason": {
@@ -10998,12 +11051,17 @@
           },
           "name": {
             "type": "string"
+          },
+          "verifiedProfessional": {
+            "description": "PRO-V1-1: verified-professional badge (admin-approved; never the plan)",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "name",
-          "inquiryCount"
+          "inquiryCount",
+          "verifiedProfessional"
         ],
         "type": "object"
       },
@@ -11179,11 +11237,16 @@
           },
           "name": {
             "type": "string"
+          },
+          "verifiedProfessional": {
+            "description": "PRO-V1-1: verified-professional badge (admin-approved; never the plan)",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
-          "name"
+          "name",
+          "verifiedProfessional"
         ],
         "type": "object"
       },
@@ -12380,6 +12443,10 @@
                 "type": "null"
               }
             ]
+          },
+          "verifiedProfessional": {
+            "description": "PRO-V1-1: an admin approved the professional profile (the badge). A Pro plan never sets it.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -12393,6 +12460,7 @@
           "locale",
           "createdAt",
           "features",
+          "verifiedProfessional",
           "vendor",
           "entitlements",
           "consents",
@@ -14958,6 +15026,126 @@
         ],
         "type": "string"
       },
+      "OwnProfessionalProfileResponse": {
+        "properties": {
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decidedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decisionReason": {
+            "description": "Reason of a rejection or revocation",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/ProfessionalDocumentResponse"
+            },
+            "type": "array"
+          },
+          "documentsEditable": {
+            "description": "Documents can be added or removed (not APPROVED: pending, rejected or revoked)",
+            "type": "boolean"
+          },
+          "editable": {
+            "description": "The profile can be (re)submitted (not APPROVED)",
+            "type": "boolean"
+          },
+          "maxDocuments": {
+            "type": "number"
+          },
+          "officeName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "registrationNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "REVOKED"
+            ],
+            "type": "string"
+          },
+          "submittedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "title": {
+            "enum": [
+              "INTERIOR_ARCHITECT",
+              "INTERIOR_DESIGNER",
+              "ARCHITECT",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          "verified": {
+            "description": "True only for APPROVED: the verified-professional badge",
+            "type": "boolean"
+          },
+          "websiteUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "officeName",
+          "city",
+          "registrationNo",
+          "websiteUrl",
+          "status",
+          "verified",
+          "submittedAt",
+          "decidedAt",
+          "decisionReason",
+          "documents",
+          "maxDocuments",
+          "editable",
+          "documentsEditable"
+        ],
+        "type": "object"
+      },
+      "OwnProfessionalResponse": {
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnProfessionalProfileResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "type": "object"
+      },
       "ParamAxisDto": {
         "properties": {
           "axis": {
@@ -17152,6 +17340,49 @@
         ],
         "type": "object"
       },
+      "ProfessionalDocumentLinkResponse": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ProfessionalDocumentResponse": {
+        "properties": {
+          "contentType": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "size",
+          "contentType",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "ProposeDto": {
         "properties": {
           "matcherVersion": {
@@ -17770,6 +18001,47 @@
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "RejectProfessionalDto": {
+        "properties": {
+          "reason": {
+            "description": "Shown to the applicant.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "The `updatedAt` of the application the admin reviewed (409 PROFESSIONAL_CHANGED if edited since)",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "updatedAt"
         ],
         "type": "object"
       },
@@ -19453,6 +19725,42 @@
         ],
         "type": "object"
       },
+      "SubmitProfessionalDto": {
+        "properties": {
+          "city": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "officeName": {
+            "description": "Office or studio name",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "registrationNo": {
+            "description": "Chamber registration number (optional proof)",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "title": {
+            "enum": [
+              "INTERIOR_ARCHITECT",
+              "INTERIOR_DESIGNER",
+              "ARCHITECT",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          "websiteUrl": {
+            "description": "Portfolio or office website (https)",
+            "maxLength": 300,
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
       "SurfaceColorsInputDto": {
         "properties": {
           "ceiling": {
@@ -19734,6 +20042,10 @@
           "plan": {
             "$ref": "#/components/schemas/EntitlementPlanResponse"
           },
+          "proTools": {
+            "description": "PRO-V1-1: Pro tools are on (Pro and Studio plans). Never a professional badge.",
+            "type": "boolean"
+          },
           "refundQuote": {
             "anyOf": [
               {
@@ -19765,6 +20077,7 @@
           "variantsEnabled",
           "bakeMaxResolution",
           "bakeMaxPerDesign",
+          "proTools",
           "refundQuote"
         ],
         "type": "object"
@@ -22647,6 +22960,10 @@
           "plan": {
             "$ref": "#/components/schemas/EntitlementPlanResponse"
           },
+          "proTools": {
+            "description": "PRO-V1-1: Pro tools are on (Pro and Studio plans). Never a professional badge.",
+            "type": "boolean"
+          },
           "rooms": {
             "$ref": "#/components/schemas/QuotaLineResponse"
           },
@@ -22666,7 +22983,8 @@
           "modes",
           "variantsEnabled",
           "bakeMaxResolution",
-          "bakeMaxPerDesign"
+          "bakeMaxPerDesign",
+          "proTools"
         ],
         "type": "object"
       },
@@ -27656,6 +27974,276 @@
           }
         ],
         "summary": "Take a product down: hidden from customers until restored; reason required, vendor notified",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/professionals": {
+      "get": {
+        "operationId": "AdminProfessionalsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Default: PENDING (the review queue)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "PENDING",
+                "APPROVED",
+                "REJECTED",
+                "REVOKED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Name, e-mail or office name",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Professional applications by status (oldest first for the PENDING queue), searched and paged",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/professionals/counts": {
+      "get": {
+        "operationId": "AdminProfessionalsController_counts_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Applications per status (the queue badge)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/professionals/{userId}": {
+      "get": {
+        "operationId": "AdminProfessionalsController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One application: what the applicant entered, documents (no URLs) and the decision history",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/professionals/{userId}/approve": {
+      "post": {
+        "operationId": "AdminProfessionalsController_approve_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveProfessionalDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Verify (PENDING → APPROVED): the badge appears; proof documents are deleted",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/professionals/{userId}/documents/{documentId}/link": {
+      "get": {
+        "operationId": "AdminProfessionalsController_documentLink_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A 5-minute link to a proof document (roles that decide only); every opening is written to the audit log",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/professionals/{userId}/reject": {
+      "post": {
+        "operationId": "AdminProfessionalsController_reject_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectProfessionalDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reject (PENDING → REJECTED) with a reason shown to the applicant; documents and registration number are deleted",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/professionals/{userId}/revoke": {
+      "post": {
+        "operationId": "AdminProfessionalsController_revoke_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideProfessionalDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke a verification (APPROVED → REVOKED) with a reason shown to the user; the badge disappears",
         "tags": [
           "admin"
         ]
@@ -38243,6 +38831,257 @@
           }
         ],
         "summary": "Switch to the default free plan (paid plans are admin-assigned while payments are off); returns the refund quote",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/professional": {
+      "delete": {
+        "operationId": "ProfessionalController_withdraw_v1",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Withdraw: delete my professional profile and its documents (the badge goes with it)",
+        "tags": [
+          "users"
+        ]
+      },
+      "get": {
+        "operationId": "ProfessionalController_own_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnProfessionalResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My professional profile (status, decision reason, documents); `profile` is null when none",
+        "tags": [
+          "users"
+        ]
+      },
+      "put": {
+        "operationId": "ProfessionalController_submit_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitProfessionalDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnProfessionalResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Apply, edit a pending application, or re-apply after a rejection or revocation (→ PENDING); needs a verified e-mail",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/professional/documents": {
+      "post": {
+        "operationId": "ProfessionalController_upload_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfessionalDocumentResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Attach a proof document (PDF/JPG/PNG, max 5 MB, at most 3) while the profile is not verified",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/professional/documents/{id}": {
+      "delete": {
+        "operationId": "ProfessionalController_removeDocument_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a proof document while the profile is not verified",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/professional/documents/{id}/link": {
+      "get": {
+        "operationId": "ProfessionalController_link_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfessionalDocumentLinkResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A 5-minute link to one of my proof documents",
         "tags": [
           "users"
         ]

@@ -28,6 +28,7 @@
   "    :id",
   "  messages/new",
   "  profile",
+  "  profile/professional",
   "  plans",
   "  invite/:code",
   "  settings",
@@ -109,5 +110,6 @@
   "  account",
   "  account/password",
   "  users",
-  "  users/admins"
+  "  users/admins",
+  "  users/professionals"
 ]

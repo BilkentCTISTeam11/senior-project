@@ -12,6 +12,7 @@ export class InboxProductResponse implements InboxProductResponseShape {
 export class InboxCustomerResponse implements InboxCustomerResponseShape {
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
+  @ApiProperty({ description: 'PRO-V1-1: verified-professional badge (admin-approved; never the plan)' }) verifiedProfessional!: boolean;
 }
 
 export class InboxLastMessageResponse implements InboxLastMessageResponseShape {
@@ -69,6 +70,7 @@ export class InboxContextCustomerResponse implements InboxContextCustomerRespons
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
   @ApiProperty() inquiryCount!: number;
+  @ApiProperty({ description: 'PRO-V1-1: verified-professional badge (admin-approved; never the plan)' }) verifiedProfessional!: boolean;
 }
 
 export class InboxVariantResponse implements InboxVariantResponseShape {

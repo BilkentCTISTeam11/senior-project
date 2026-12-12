@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { CaptureModule } from '../capture/capture.module';
+import { ProfessionalModule } from '../professional/professional.module';
 import { ReviewsModule } from '../reviews/reviews.module';
 import { AccountDeletionService } from './account-deletion.service';
 import { ConsentEvidenceService } from './consent-evidence.service';
@@ -10,7 +11,7 @@ import { TRAINING_PURGE_HOOK, noTrainingStore, TrainingPurgeService } from './tr
 import { UsersController } from './users.controller';
 
 @Module({
-  imports: [CaptureModule, ReviewsModule, ConsentPolicyModule],
+  imports: [CaptureModule, ReviewsModule, ConsentPolicyModule, ProfessionalModule],
   controllers: [UsersController, ConsentsController],
   providers: [
     AccountDeletionService,

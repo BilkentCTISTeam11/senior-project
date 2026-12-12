@@ -28,6 +28,8 @@ export interface UserEntitlements {
   variantsEnabled: boolean;
   bakeMaxResolution?: number;
   bakeMaxPerDesign?: number;
+  /** PRO-V1-1: Pro tools are on (Pro and Studio plans). Never a professional badge. */
+  proTools?: boolean;
 }
 
 export interface CreditBalance {
@@ -47,6 +49,8 @@ export interface Me {
   locale: string;
   createdAt: string;
   vendor: { id: string; status: string; companyName: string; slug: string } | null;
+  /** PRO-V1-1: an admin-approved professional profile (the badge); a plan never sets it. Optional for older API builds. */
+  verifiedProfessional?: boolean;
   entitlements: UserEntitlements;
   consents: { type: string; grantedAt: string; withdrawnAt: string | null }[];
 }

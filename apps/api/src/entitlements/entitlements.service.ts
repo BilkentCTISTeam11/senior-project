@@ -72,6 +72,8 @@ export interface UserEntitlements {
   /** S7-03 (Işık-3): max lightmap atlas resolution (px) and stored bakes per design. */
   bakeMaxResolution: number;
   bakeMaxPerDesign: number;
+  /** PRO-V1-1: the plan's Pro tools flag (Pro and Studio). Not a professional badge: see ProfessionalService. */
+  proTools: boolean;
 }
 
 /**
@@ -209,6 +211,8 @@ export class EntitlementsService {
       variantsEnabled: plan.variantsEnabled,
       bakeMaxResolution: plan.bakeMaxResolution ?? 1024,
       bakeMaxPerDesign: plan.bakeMaxPerDesign ?? 2,
+      // Vendor and admin accounts never get END_USER Pro tools, whatever plan row they resolve to.
+      proTools: sub.customer && plan.proTools,
     };
   }
 
