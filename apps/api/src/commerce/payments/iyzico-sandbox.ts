@@ -46,8 +46,16 @@ const reportLine = z.object({
   iyziCommissionFee: decimal.nullish(), iyziCommissionRateAmount: decimal.nullish(),
   refunds: z.array(z.object({
     refundTxId: numericId, refundConversationId: conversation, refundPrice: minorAmount, refundStatus: z.string().regex(/^-?\d{1,4}$/),
+    currencyCode: z.unknown().optional(), isAfterSettlement: z.unknown().optional(),
   })).max(100).optional(),
 });
+const reportCurrency = z.enum(['TRY', 'USD', 'EUR', 'GBP', 'NOK', 'CHF']);
+
+function refundCurrency(value: unknown) {
+  if (value == null) return null;
+  const currency = reportCurrency.safeParse(value);
+  return currency.success ? currency.data : 'invalid' as const;
+}
 const reportResult = z.object({
   payments: z.array(z.object({
     paymentId: numericId, paymentConversationId: conversation, basketId: conversation, currency: z.literal('TRY'),
@@ -310,6 +318,7 @@ export class IyzicoSandboxProvider implements MarketplacePaymentProvider {
         paymentId: item.paymentId, basketId: item.basketId, paymentStatus: item.paymentStatus, fraudStatus: item.fraudStatus,
         priceMinor: item.price ?? null, chargedMinor: item.paidPrice ?? null, refundStatus: item.paymentRefundStatus ?? null,
         threeDS: item.threeDS == null ? null : item.threeDS === true || item.threeDS === '1',
+        cancellationsObserved: item.cancels !== undefined,
         cancellations: (item.cancels ?? []).map((cancel) => ({
           id: cancel.refundId, conversationId: cancel.cancelConversationId, amountMinor: cancel.refundPrice,
           status: cancel.refundStatus, currency: cancel.currencyCode,
@@ -319,9 +328,13 @@ export class IyzicoSandboxProvider implements MarketplacePaymentProvider {
           priceMinor: line.price ?? null, chargedMinor: line.paidPrice ?? null,
           sellerMinor: line.subMerchantPrice ?? null, sellerPayout: line.subMerchantPayoutAmount ?? null,
           processingFee: line.iyziCommissionFee ?? null, processingCommission: line.iyziCommissionRateAmount ?? null,
+          refundsObserved: line.refunds !== undefined,
           refunds: (line.refunds ?? []).map((refund) => ({
             id: refund.refundTxId, conversationId: refund.refundConversationId,
             amountMinor: refund.refundPrice, status: refund.refundStatus,
+            currency: refundCurrency(refund.currencyCode),
+            afterSettlement: refund.isAfterSettlement == null ? null
+              : typeof refund.isAfterSettlement === 'boolean' ? refund.isAfterSettlement : 'invalid',
           })),
         })),
       })),

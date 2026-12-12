@@ -1,6 +1,6 @@
 import { type CommercePayoutOperationState } from '../../generated/prisma/client';
 import { type PaymentReport } from './marketplace-provider';
-import { inspectRefundReport, type FrozenRefundLine, type PlannedRefundItem } from './refund-report';
+import { inspectPayoutRefundEvidence, type ClaimRefundAuthorization, type FrozenRefundLine, type PlannedRefundItem } from './refund-report';
 
 type PayoutLine = FrozenRefundLine & { sellerMinor: bigint };
 type PayoutOperation = { orderLineId: string; transactionId: string; state: CommercePayoutOperationState };
@@ -11,6 +11,7 @@ type PayoutScope = {
   targetLineIds: string[];
   payoutOperations: PayoutOperation[];
   refunds: PlannedRefundItem[];
+  authorizations?: ClaimRefundAuthorization[];
 };
 
 type Observation = {
@@ -34,20 +35,19 @@ export function inspectPayoutReport(scope: PayoutScope, report: PaymentReport): 
     payoutOperations.some((item) => byLine.get(item.orderLineId)?.transactionId !== item.transactionId) ||
     [...target].some((id) => !operations.has(id)) || refunds.some(({ orderLineId }) => target.has(orderLineId))) return { kind: 'review' };
 
-  const financial = inspectRefundReport(checkoutId, paymentId, 'non-shipment', refunds, report, basket, false);
+  const financial = inspectPayoutRefundEvidence({ checkoutId, paymentId, basket, operations: refunds, authorizations: scope.authorizations }, report);
   if (financial.kind !== 'correlated') return { kind: financial.kind };
   const payment = report.payments[0]!;
   if (payment.threeDS === null || payment.fraudStatus === '0' || payment.paymentStatus === '3') return { kind: 'pending' };
   if (!payment.threeDS || payment.fraudStatus !== '1' || payment.paymentStatus !== '1') return { kind: 'review' };
 
   const reported = new Map(payment.items.map((item) => [item.transactionId, item]));
-  const confirmedRefunds = new Set(financial.confirmed.map(({ orderLineId }) => orderLineId));
   const observations: Observation[] = [];
   for (const { orderLineId, transactionId, sellerMinor } of basket) {
     const original = reported.get(transactionId)!;
     const operation = operations.get(orderLineId);
     // A refunded sibling stays on the original basket and is correlated by its refund identity above.
-    if (confirmedRefunds.has(orderLineId)) continue;
+    if (financial.fullyRefunded.has(orderLineId)) continue;
     if (original.sellerMinor === null) return { kind: 'pending' };
     if (original.sellerMinor !== sellerMinor) return { kind: 'review' };
     if (original.status === '2' && (!operation || operation.state === 'PREPARED' || operation.state === 'REVOKED')) return { kind: 'review' };

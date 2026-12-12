@@ -72,6 +72,7 @@ export interface PaymentReport {
     priceMinor: bigint | null;
     chargedMinor: bigint | null;
     refundStatus: 'NOT_REFUNDED' | 'PARTIALLY_REFUNDED' | 'TOTALLY_REFUNDED' | null;
+    cancellationsObserved?: boolean;
     cancellations: { id: string; conversationId: string; amountMinor: bigint; currency: 'TRY'; status: string }[];
     items: {
       transactionId: string;
@@ -82,7 +83,10 @@ export interface PaymentReport {
       sellerPayout: string | null;
       processingFee: string | null;
       processingCommission: string | null;
-      refunds: { id: string; conversationId: string; amountMinor: bigint; status: string }[];
+      refundsObserved?: boolean;
+      refunds: { id: string; conversationId: string; amountMinor: bigint; status: string;
+        currency?: 'TRY' | 'USD' | 'EUR' | 'GBP' | 'NOK' | 'CHF' | 'invalid' | null;
+        afterSettlement?: boolean | 'invalid' | null }[];
     }[];
   }[];
 }

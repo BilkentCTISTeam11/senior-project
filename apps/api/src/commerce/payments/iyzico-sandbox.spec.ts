@@ -179,20 +179,42 @@ it('reads reported 3DS and separates allocation, fee-adjusted payout and refund 
       consumerName: 'not retained', itemTransactions: [{
         paymentTransactionId: '812', transactionStatus: 1, subMerchantPrice: '9.24', subMerchantPayoutAmount: '8.99999999',
         price: '10.50', paidPrice: '10.50',
-        iyziCommissionFee: '0.15', refunds: [{ refundTxId: '555', refundConversationId: conversationId, refundPrice: '1.25', refundStatus: 1 }],
+        iyziCommissionFee: '0.15', refunds: [{ refundTxId: '555', refundConversationId: conversationId, refundPrice: '1.25', refundStatus: 1,
+          currencyCode: 'TRY', isAfterSettlement: false }],
       }],
     }] });
   });
   expect(await new IyzicoSandboxProvider(config, fetch).report({ conversationId })).toEqual({
     kind: 'ok', value: { payments: [{
       paymentId, basketId, paymentStatus: '1', fraudStatus: '1', threeDS: true,
-      priceMinor: 1050n, chargedMinor: 1050n, refundStatus: 'PARTIALLY_REFUNDED', cancellations: [],
+      priceMinor: 1050n, chargedMinor: 1050n, refundStatus: 'PARTIALLY_REFUNDED', cancellationsObserved: false, cancellations: [],
       items: [{ transactionId: '812', status: '1', sellerMinor: 924n, sellerPayout: '8.99999999',
         priceMinor: 1050n, chargedMinor: 1050n,
         processingFee: '0.15', processingCommission: null,
-        refunds: [{ id: '555', conversationId, amountMinor: 125n, status: '1' }] }],
+        refundsObserved: true, refunds: [{ id: '555', conversationId, amountMinor: 125n, status: '1', currency: 'TRY', afterSettlement: false }] }],
     }] },
   });
+});
+
+it('preserves absent lists and invalid claim metadata without rejecting legacy report evidence', async () => {
+  const fetch = mockFetch().mockResolvedValueOnce(reply({ ...envelope, payments: [{
+    paymentId, paymentConversationId: conversationId, basketId, currency: 'TRY', threeDS: true, fraudStatus: 1, paymentStatus: 1, cancels: [],
+    itemTransactions: [
+      { paymentTransactionId: '811', transactionStatus: 1 },
+      { paymentTransactionId: '812', transactionStatus: 1, refunds: [] },
+      { paymentTransactionId: '813', transactionStatus: 1, refunds: [
+        { refundTxId: '555', refundConversationId: conversationId, refundPrice: '1.25', refundStatus: 1, currencyCode: {}, isAfterSettlement: 'false' },
+        { refundTxId: '556', refundConversationId: conversationId, refundPrice: '1.25', refundStatus: 1, currencyCode: 'USD' },
+      ] },
+    ],
+  }] }));
+  const report = await new IyzicoSandboxProvider(config, fetch).report({ conversationId });
+  expect(report).toMatchObject({ kind: 'ok', value: { payments: [{ cancellationsObserved: true, items: [
+    { refundsObserved: false, refunds: [] }, { refundsObserved: true, refunds: [] },
+    { refundsObserved: true, refunds: [
+      { currency: 'invalid', afterSettlement: 'invalid', amountMinor: 125n }, { currency: 'USD', afterSettlement: null, amountMinor: 125n },
+    ] },
+  ] }] } });
 });
 
 it('acknowledges provider split operations and authenticates an exact item refund', async () => {
