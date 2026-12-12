@@ -1,7 +1,7 @@
 import { FolderKanban, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { isApiError } from '../api/client';
 import { useMe } from '../auth/auth.api';
 import { Alert } from '../components/ui/Alert';
@@ -22,11 +22,21 @@ export function ProjectsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
+  // B12: status filter persisted in URL
+  const [searchParams, setSearchParams] = useSearchParams();
   const me = useMe();
   const proTools = me.data?.entitlements.proTools === true;
   // B10: back button respects referrer (profile vs rooms)
   const backTo = (location.state as { from?: string } | null)?.from === 'profile' ? '/profile' : '/rooms';
-  const [status, setStatus] = useState<ProjectStatus | undefined>(undefined);
+  // B12: read status from URL param
+  const statusParam = searchParams.get('status') as ProjectStatus | null;
+  const status = statusParam && PROJECT_STATUSES.includes(statusParam) ? statusParam : undefined;
+  const setStatus = (s: ProjectStatus | undefined) => {
+    const next = new URLSearchParams(searchParams);
+    if (s) next.set('status', s);
+    else next.delete('status');
+    setSearchParams(next, { replace: true });
+  };
   const projects = useProjects(status);
   const [formOpen, setFormOpen] = useState(false);
   const clients = useClients(formOpen);

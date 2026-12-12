@@ -24,7 +24,7 @@ export class ClientInputDto {
   @IsOptional()
   @Transform(blankToNull)
   @ValidateIf((_o, v: unknown) => v !== null)
-  @IsEmail()
+  @IsEmail({}, { message: 'email: not a valid address' })
   @MaxLength(254)
   email?: string | null;
 
@@ -33,7 +33,7 @@ export class ClientInputDto {
   @Transform(blankToNull)
   @ValidateIf((_o, v: unknown) => v !== null)
   @IsString()
-  @Matches(PHONE, { message: 'phone may contain digits, spaces and + ( ) - . only' })
+  @Matches(PHONE, { message: 'phone: digits, spaces and + ( ) - . only' })
   phone?: string | null;
 
   @ApiPropertyOptional({ type: String, nullable: true, maxLength: 1000 })
@@ -57,7 +57,7 @@ export class UpdateClientDto {
   @IsOptional()
   @Transform(blankToNull)
   @ValidateIf((_o, v: unknown) => v !== null)
-  @IsEmail()
+  @IsEmail({}, { message: 'email: not a valid address' })
   @MaxLength(254)
   email?: string | null;
 
@@ -66,7 +66,7 @@ export class UpdateClientDto {
   @Transform(blankToNull)
   @ValidateIf((_o, v: unknown) => v !== null)
   @IsString()
-  @Matches(PHONE, { message: 'phone may contain digits, spaces and + ( ) - . only' })
+  @Matches(PHONE, { message: 'phone: digits, spaces and + ( ) - . only' })
   phone?: string | null;
 
   @ApiPropertyOptional({ type: String, nullable: true, maxLength: 1000 })

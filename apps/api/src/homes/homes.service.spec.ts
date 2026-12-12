@@ -455,9 +455,10 @@ describe('HomesService home view and list carry the exterior only on the detail 
     levels: [], spaces: [], connections: [],
   });
   const unitDb = { findFirst: vi.fn(async () => null as { buildingId: string } | null), count: vi.fn(async () => 0) };
+  const projectHomeDb = { findUnique: vi.fn(async () => null) }; // B7: mock projectHome
   const detail = async (exterior: unknown) => {
     const { service } = setup();
-    const db = { home: { findFirst: vi.fn(async () => row(exterior)) }, buildingUnit: unitDb, $queryRaw: vi.fn(async () => []) };
+    const db = { home: { findFirst: vi.fn(async () => row(exterior)) }, buildingUnit: unitDb, projectHome: projectHomeDb, $queryRaw: vi.fn(async () => []) };
     return service.get('user', 'home', db as never);
   };
 
@@ -654,6 +655,7 @@ describe('HomesService.get buildingUnit (P3-7 S11a)', () => {
     const db = {
       home: { findFirst: vi.fn(async () => ({ id: 'home', userId: 'user', name: 'Ev', outerWallThickness: null, northAngle: null, exterior: null, createdAt: at, updatedAt: at, levels: [], spaces: [], connections: [] })) },
       buildingUnit,
+      projectHome: { findUnique: vi.fn(async () => null) }, // B7: mock projectHome
       $queryRaw: vi.fn(async () => []),
     };
     const view = await service.get('user', 'home', db as never);
