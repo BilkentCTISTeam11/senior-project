@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allocateClaimRefund } from './claim-settlement-preparation';
+import { allocateClaimRefund } from './claim-refund-allocation';
 
 const line = (id: string, grossMinor: bigint) => ({ orderLineId: id, transactionId: `tx-${id}`, grossMinor });
 const byId = (lines: ReturnType<typeof allocateClaimRefund>) => Object.fromEntries(lines!.map(({ orderLineId, amountMinor }) => [orderLineId, amountMinor]));

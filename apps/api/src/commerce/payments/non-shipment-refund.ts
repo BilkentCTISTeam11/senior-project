@@ -4,9 +4,10 @@ import { AppConfigService } from '../../config/app-config.service';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { transitionOrder } from '../order-state';
+import { canHandOffRefundSlot, CLAIM_SETTLEMENT_REFUND, lockHeldRefundOrders, NON_SHIPMENT_REFUND, readHeldRefundBasket, readHeldRefundLedger } from './held-refund-history';
 import { paymentTransaction } from './payment-transactions';
 
-export const NON_SHIPMENT_REFUND = 'non-shipment';
+export { NON_SHIPMENT_REFUND } from './held-refund-history';
 const holdEvent = 'payment-hold-verified';
 
 type Cursor = { heldAt: Date; orderId: string; attemptId: string };
@@ -38,7 +39,7 @@ export class NonShipmentRefundPreparation {
       JOIN commerce_payment_attempts a ON a.checkout_id = o.checkout_id
       LEFT JOIN commerce_refund_plans p ON p.attempt_id = a.id
       WHERE a.account_id = ${accountId} AND a.state = 'HELD' AND a.provider_payment_id IS NOT NULL
-        AND (p.attempt_id IS NULL OR (p.reason = ${NON_SHIPMENT_REFUND} AND p.completed_at IS NOT NULL))
+        AND (p.attempt_id IS NULL OR (p.reason IN (${NON_SHIPMENT_REFUND}, ${CLAIM_SETTLEMENT_REFUND}) AND p.completed_at IS NOT NULL))
         AND ${overdueOrder(hours)}
         ${cursor ? Prisma.sql`AND (e.created_at, o.id, a.id) > (${cursor.heldAt.toISOString().slice(0, -1)}::timestamp, ${cursor.orderId}, ${cursor.attemptId})` : Prisma.empty}
       ORDER BY e.created_at, o.id, a.id LIMIT 20
@@ -60,12 +61,13 @@ export class NonShipmentRefundPreparation {
     `;
     if (!attempt) return null;
 
-    const [plan] = await tx.$queryRaw<{ reason: string; completed: boolean; activeOrderId: string | null }[]>`
-      SELECT reason, completed_at IS NOT NULL AND process_after IS NULL AND lease_id IS NULL AS completed,
-        active_order_id AS "activeOrderId"
+    const [plan] = await tx.$queryRaw<{ reason: string; completedAt: Date | null; leaseId: string | null; leaseUntil: Date | null;
+      processAfter: Date | null; activeOrderId: string | null; activeClaimId: string | null }[]>`
+      SELECT reason, completed_at AS "completedAt", lease_id AS "leaseId", lease_until AS "leaseUntil", process_after AS "processAfter",
+        active_order_id AS "activeOrderId", active_claim_id AS "activeClaimId"
       FROM commerce_refund_plans WHERE attempt_id = ${attemptId} AND account_id = ${accountId} FOR UPDATE
     `;
-    if (plan && (plan.reason !== NON_SHIPMENT_REFUND || !plan.completed || plan.activeOrderId === orderId)) return null;
+    await lockHeldRefundOrders(tx, checkoutId);
 
     const [order] = await tx.$queryRaw<{ revision: number; subtotal: bigint }[]>`
       SELECT o.state_revision AS revision, o.subtotal_minor AS subtotal
@@ -75,16 +77,9 @@ export class NonShipmentRefundPreparation {
     `;
     if (!order) return null;
 
-    if (plan) {
-      const prior = await tx.commerceRefundOperation.findMany({
-        where: { attemptId, accountId }, select: { state: true, providerRefundId: true, orderLine: { select: {
-          order: { select: { id: true, checkoutId: true, state: true } },
-        } } },
-      });
-      if (!prior.length || prior.some(({ state, providerRefundId, orderLine: { order: previous } }) =>
-        state !== 'CONFIRMED' || !providerRefundId || previous.state !== 'REFUNDED' || previous.checkoutId !== checkoutId || previous.id === orderId,
-      )) return null;
-    }
+    const basket = await readHeldRefundBasket(tx, { attemptId, accountId, checkoutId });
+    const ledger = basket && await readHeldRefundLedger(tx, { attemptId, accountId, checkoutId, orderId }, basket);
+    if (!ledger || !canHandOffRefundSlot(plan, ledger)) return null;
 
     const lines = await tx.commerceOrderLine.findMany({
       where: { orderId }, orderBy: { id: 'asc' }, select: {
@@ -111,7 +106,7 @@ export class NonShipmentRefundPreparation {
 
     const processAfter = schedule ? new Date() : null;
     if (plan) {
-      await tx.commerceRefundPlan.update({ where: { attemptId }, data: { activeOrderId: orderId, completedAt: null, checks: 0, issue: null, processAfter } });
+      await tx.commerceRefundPlan.update({ where: { attemptId }, data: { reason: NON_SHIPMENT_REFUND, activeOrderId: orderId, activeClaimId: null, completedAt: null, checks: 0, issue: null, processAfter } });
     } else {
       await tx.commerceRefundPlan.create({ data: { attemptId, accountId, reason: NON_SHIPMENT_REFUND, activeOrderId: orderId, processAfter } });
     }

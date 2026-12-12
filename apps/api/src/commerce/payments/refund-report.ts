@@ -159,6 +159,22 @@ export function inspectClaimRefundReport(scope: RefundScope, report: PaymentRepo
   return { kind: 'correlated', confirmed: confirmed.map(({ orderLineId, refundId }) => ({ orderLineId, refundId })), next };
 }
 
+export function inspectHeldNonShipmentReport(scope: RefundScope, report: PaymentReport, activeOrderId: string, mayDispatch: boolean): RefundReport {
+  const target = new Set(scope.basket.filter(({ orderId }) => orderId === activeOrderId).map(({ orderLineId }) => orderLineId));
+  const active = scope.operations.filter(({ orderLineId }) => target.has(orderLineId));
+  if (!target.size || active.length !== target.size || active.some(({ claimId }) => claimId !== undefined) ||
+    scope.operations.some(({ orderLineId, state }) => !target.has(orderLineId) && state !== 'CONFIRMED')) return review;
+  const evidence = inspectRefundBasket(scope, report, 'non-shipment');
+  if (evidence.kind !== 'correlated') return evidence;
+  const [payment] = report.payments;
+  const confirmed = evidence.confirmed.filter(({ orderLineId }) => target.has(orderLineId));
+  const next = mayDispatch && !unresolvedDispatch(active, confirmed) ? active.find(({ state }) => state === 'PREPARED') ?? null : null;
+  if (next && (payment!.paymentStatus !== '1' || payment!.fraudStatus !== '1')) return review;
+  if (next && payment!.threeDS === null) return pending;
+  if (next && (!payment!.threeDS || evidence.lines.get(next.transactionId)?.status !== '1')) return review;
+  return { kind: 'correlated', confirmed: confirmed.map(({ orderLineId, refundId }) => ({ orderLineId, refundId })), next };
+}
+
 export function inspectPayoutRefundEvidence(scope: RefundScope, report: PaymentReport) {
   const evidence = inspectRefundBasket(scope, report, 'non-shipment');
   if (evidence.kind !== 'correlated') return evidence;

@@ -13,7 +13,7 @@ import { type PaymentReport } from './marketplace-provider';
 import { NON_SHIPMENT_REFUND, NonShipmentRefundPreparation } from './non-shipment-refund';
 import { MARKETPLACE_PAYMENT, type MarketplaceRuntime } from './payment-runtime';
 import { paymentTransaction } from './payment-transactions';
-import { inspectClaimRefundReport, inspectRefundReport, type PlannedRefundItem, type RefundReport } from './refund-report';
+import { inspectClaimRefundReport, inspectHeldNonShipmentReport, inspectRefundReport, type PlannedRefundItem, type RefundReport } from './refund-report';
 
 const POLL_MS = 30_000;
 const MAX_CHECKS = 48;
@@ -267,16 +267,17 @@ export class SandboxPaymentRefundWorker implements OnApplicationBootstrap, OnMod
 
   private async applyHeldReport(tx: Prisma.TransactionClient, plan: Plan, orderId: string, paymentId: string, leaseId: string,
     report: PaymentReport): Promise<ApplyResult> {
-    const { attemptId, accountId, operations, attempt: { checkoutId } } = plan;
-    const scope = await verifyHeldRefundScope(tx, { attemptId, accountId, checkoutId, orderId, operations });
+    const { attemptId, accountId, attempt: { checkoutId } } = plan;
+    const scope = await verifyHeldRefundScope(tx, { attemptId, accountId, checkoutId, orderId });
     if (!scope) return { kind: 'review', issue: 'refund-checkout-changed' };
-    const { order, lines, basket } = scope;
-    const evidence = inspectRefundReport(checkoutId, paymentId, plan.reason, operations, report, basket, order.state === 'REFUND_PENDING');
+    const { order, lines, basket, operations, authorizations, active, historyCompatible } = scope;
+    const evidence = inspectHeldNonShipmentReport({ checkoutId, paymentId, basket, operations, authorizations }, report, orderId,
+      historyCompatible && order.state === 'REFUND_PENDING');
     if (evidence.kind !== 'correlated') return { kind: evidence.kind, issue: evidence.reason };
     const { confirmed, next } = evidence;
     if (!await this.ownsLease(tx, plan, leaseId)) return { kind: 'lease-lost' };
     await this.recordConfirmations(tx, plan, confirmed);
-    if (confirmed.length === operations.length) {
+    if (confirmed.length === active.length) {
       const restored = await restoreHeldOrderStock(tx, attemptId, order.vendorId, lines);
       await transitionOrder(tx, orderId, order.stateRevision, { state: 'REFUNDED', source: 'PROVIDER',
         reason: restored ? 'shipment-deadline-refund-verified' : 'shipment-deadline-refund-inventory-review' });
@@ -287,8 +288,9 @@ export class SandboxPaymentRefundWorker implements OnApplicationBootstrap, OnMod
       if (order.stateRevision >= 2_147_483_646) return { kind: 'review', issue: 'refund-order-revision-exhausted' };
       return this.claimItem(tx, plan, next);
     }
-    const stillInFlight = operations.some(({ state, orderLineId }) =>
+    const stillInFlight = active.some(({ state, orderLineId }) =>
       state === 'DISPATCHING' && !confirmed.some((item) => item.orderLineId === orderLineId));
+    if (!historyCompatible && !stillInFlight) return { kind: 'review', issue: 'refund-sibling-lifecycle-changed' };
     return { kind: order.state === 'DISPUTED' && !stillInFlight ? 'paused' : 'awaiting-evidence' };
   }
 
@@ -299,7 +301,7 @@ export class SandboxPaymentRefundWorker implements OnApplicationBootstrap, OnMod
     if (!scope) return { kind: 'review', issue: 'refund-checkout-changed' };
     if (!await this.ownsLease(tx, plan, leaseId)) return { kind: 'lease-lost' };
     const evidence = inspectClaimRefundReport({ checkoutId, paymentId, basket: scope.basket,
-      operations: scope.operations, authorizations: [scope.authorization] }, report, claimId);
+      operations: scope.operations, authorizations: [...scope.history, scope.authorization] }, report, claimId);
     if (evidence.kind !== 'correlated') return { kind: evidence.kind, issue: evidence.reason };
 
     await this.recordConfirmations(tx, plan, evidence.confirmed);

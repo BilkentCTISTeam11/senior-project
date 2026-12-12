@@ -1,54 +1,19 @@
-import { type CommerceOrderState, type Prisma } from '../../generated/prisma/client';
-import { type FrozenRefundLine, type PlannedRefundItem } from './refund-report';
+import { type Prisma } from '../../generated/prisma/client';
+import { ledgerMatchesAllocation, lockHeldRefundOrders, NON_SHIPMENT_REFUND, readHeldRefundBasket, readHeldRefundLedger } from './held-refund-history';
 
-type RefundScope = {
-  accountId: string;
-  attemptId: string;
-  checkoutId: string;
-  orderId: string;
-  operations: PlannedRefundItem[];
-};
+type RefundScope = { accountId: string; attemptId: string; checkoutId: string; orderId: string };
 
 export async function verifyHeldRefundScope(tx: Prisma.TransactionClient, scope: RefundScope) {
-  const { accountId, attemptId, checkoutId, orderId, operations } = scope;
-  const [order] = await tx.$queryRaw<{
-    state: CommerceOrderState; preDisputeState: CommerceOrderState | null; stateRevision: number; vendorId: string | null;
-  }[]>`
-    SELECT state, pre_dispute_state AS "preDisputeState", state_revision AS "stateRevision", vendor_id AS "vendorId"
-    FROM commerce_orders WHERE id = ${orderId} AND checkout_id = ${checkoutId} FOR UPDATE
-  `;
-  if (!order || (order.state !== 'REFUND_PENDING' && !(order.state === 'DISPUTED' && order.preDisputeState === 'REFUND_PENDING'))) return null;
-
-  const orders = await tx.commerceOrder.findMany({
-    where: { checkoutId }, select: { id: true, currency: true, state: true, subtotalMinor: true, lines: { select: {
-      id: true, subtotalMinor: true, productId: true, variantId: true, quantity: true,
-      paymentSplit: { select: { transactionId: true, accountId: true, attemptId: true, grossMinor: true } },
-    } } },
-  });
-  const current = orders.find(({ id }) => id === orderId);
-  if (!current) return null;
-
-  const booked = new Map(operations.map((item) => [item.orderLineId, item]));
-  const basket: FrozenRefundLine[] = [];
-  for (const { id, state, currency, subtotalMinor, lines } of orders) {
-    if (currency !== 'TRY' || !lines.length || lines.reduce((sum, line) => sum + line.subtotalMinor, 0n) !== subtotalMinor) return null;
-    for (const line of lines) {
-      const split = line.paymentSplit;
-      const operation = booked.get(line.id);
-      if (!split || split.accountId !== accountId || split.attemptId !== attemptId ||
-        line.subtotalMinor <= 0n || split.grossMinor !== line.subtotalMinor ||
-        (operation && (operation.transactionId !== split.transactionId || operation.amountMinor !== split.grossMinor)) ||
-        (id === orderId ? !operation : operation && (operation.state !== 'CONFIRMED' || state !== 'REFUNDED'))) return null;
-      booked.delete(line.id);
-      basket.push({ orderLineId: line.id, transactionId: split.transactionId, amountMinor: split.grossMinor });
-    }
-  }
-  if (booked.size) return null;
-  const owner = await tx.commerceProviderTransaction.count({
-    where: { accountId, attemptId, transactionId: { in: basket.map(({ transactionId }) => transactionId) } },
-  });
-  if (owner !== basket.length) return null;
-  return { order, lines: current.lines, basket };
+  const { checkoutId, orderId } = scope;
+  await lockHeldRefundOrders(tx, checkoutId);
+  const held = await readHeldRefundBasket(tx, scope);
+  const order = held?.ordersById.get(orderId);
+  if (!held || !order || (order.state !== 'REFUND_PENDING' && !(order.state === 'DISPUTED' && order.preDisputeState === 'REFUND_PENDING'))) return null;
+  const ledger = await readHeldRefundLedger(tx, scope, held);
+  const current = held.basket.filter((line) => line.orderId === orderId);
+  if (!ledger || !ledgerMatchesAllocation(ledger.active, current) || ledger.active.some((row) =>
+    row.originReason !== NON_SHIPMENT_REFUND || row.claimSettlementId)) return null;
+  return { order, lines: order.lines, basket: held.basket, ...ledger };
 }
 
 type StockLine = { id: string; productId: string; variantId: string | null; quantity: number };

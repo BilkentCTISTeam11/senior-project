@@ -27,8 +27,8 @@ export async function recordClaimOutcome(tx: Prisma.TransactionClient, scope: Se
 
   let disposition: CommerceClaimSettlementDisposition = 'ORDER_REVIEW';
   let eventRevision: number | null = null;
-  if (scope.canSend && kind === 'PARTIAL') disposition = 'PARTIAL_REVIEW';
-  if (scope.canSend && kind === 'FULL' && scope.stateRevision < 2_147_483_647) {
+  if (scope.canDispose && kind === 'PARTIAL') disposition = 'PARTIAL_REVIEW';
+  if (scope.canDispose && kind === 'FULL' && scope.stateRevision < 2_147_483_647) {
     const event = await transitionOrder(tx, orderId, scope.stateRevision, {
       state: 'REFUNDED', source: 'PROVIDER', reason: 'claim-full-refund-verified',
     });
