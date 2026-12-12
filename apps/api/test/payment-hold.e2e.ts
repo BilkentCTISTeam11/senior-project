@@ -1234,13 +1234,13 @@ it('reclaims an expired payout lease and ignores the earlier worker’s delayed 
 
 const noBuyerDecision = { response: null, canAccept: false, canDecline: false };
 
-async function refundProposalFixture(extraItem = false) {
+async function refundProposalFixture(extraItem = false, kind: 'DAMAGE' | 'WITHDRAWAL' = 'DAMAGE') {
   const payment = await payoutFixture(extraItem);
   const { order, auth } = payment;
   const vendor = bearer(sellerTokens.get(order.vendorId!)!);
   const buyerClaims = `${prefix}/orders/${order.id}/claims`;
   const { body: { id: claimId } } = await t.http().post(buyerClaims).set(auth).set('Idempotency-Key', randomUUID())
-    .send({ revision: 4, kind: 'DAMAGE' }).expect(201);
+    .send({ revision: 4, kind }).expect(201);
   const claimPath = `${buyerClaims}/${claimId}`;
   const sellerPath = claimPath.replace('/api/v1/', '/api/v1/vendor/');
   const read = () => t.http().get(`${sellerPath}/proposal`).set(vendor);
@@ -1595,6 +1595,89 @@ function claimReportedRefund(item: { transactionId: string; conversationId: stri
   return { id, conversationId: item.conversationId, amountMinor: item.amountMinor, status: '1', currency: 'TRY', afterSettlement: false } as const;
 }
 
+it('completes Appendix C withdrawal from private shipment evidence to the verified refund receipt', async () => {
+  const payment = await refundProposalFixture(false, 'WITHDRAWAL');
+  const { order, auth, id, attemptId, claimId, claimPath, sellerPath, offer, report } = payment;
+  const buyerOrder = `${prefix}/orders/${order.id}`;
+  const sellerAuth = bearer(sellerTokens.get(order.vendorId!)!);
+  const siblingWhere = { checkoutId: id, id: { not: order.id } };
+  const stockWhere = { id: { in: payment.productIds } };
+  const siblings = await t.prisma.commerceOrder.findMany({ where: siblingWhere });
+  const readVariant = () => t.prisma.productVariant.findUniqueOrThrow({
+    where: { id: payment.variantId }, select: { stock: true, available: true },
+  });
+  const readReservations = () => t.prisma.commerceStockReservation.findMany({
+    where: { attemptId }, orderBy: { orderLineId: 'asc' }, select: { orderLineId: true, state: true, quantity: true },
+  });
+  const stocks = await t.prisma.product.findMany({ where: stockWhere, orderBy: { id: 'asc' }, select: { id: true, stock: true } });
+  const variant = await readVariant();
+  const reservations = await readReservations();
+  const shipment = (await t.http().get(`${buyerOrder}/shipment`).set(auth).expect(200)).body;
+  expect(shipment).toMatchObject({ orderId: order.id, trackingNumber: 'FIX-12345', photos: [{ id: expect.any(String) }] });
+  await t.http().get(`${buyerOrder}/shipment/photos/${shipment.photos[0].id}`).set(auth).expect(200).expect('Content-Type', /image\/jpeg/);
+  const parties = (await t.http().get(`${claimPath}/evidence`).set(auth).expect(200)).body.batches;
+  expect(parties.map(({ side }: { side: string }) => side).sort()).toEqual(['BUYER', 'VENDOR']);
+  for (const batch of parties) {
+    await t.http().get(`${claimPath}/evidence/photos/${batch.photos[0].id}`).set(auth).expect(200).expect('Content-Type', /image\/jpeg/);
+  }
+  await t.http().get(`${claimPath}/inspection`).set(auth).expect(200).expect(({ body }) => {
+    expect(body.inspection).toMatchObject({ claimId, outcome: 'DAMAGED' });
+  });
+  await t.http().get(`${buyerOrder}/claims/open`).set(auth).expect(200).expect(({ body }) => {
+    expect(body).toMatchObject({ id: claimId, kind: 'WITHDRAWAL', openedRevision: 5 });
+  });
+  expect(await t.app.get(PayoutPreparationService).prepare(order.id, runtime)).toBeNull();
+
+  const amountMinor = order.subtotalMinor.toString();
+  await offer().send({ kind: 'FULL', limitMinor: amountMinor }).expect(201);
+  await t.http().get(`${claimPath}/proposal`).set(auth).expect(200).expect(({ body }) => {
+    expect(body).toMatchObject({ proposal: { claimId, kind: 'FULL', amountMinor }, canAccept: true });
+  });
+  await t.http().post(`${claimPath}/proposal/response`).set(auth).set('Idempotency-Key', randomUUID())
+    .send({ decision: 'ACCEPTED', kind: 'FULL', amountMinor }).expect(201);
+  expect(await t.app.get(ClaimSettlementPreparation).prepare(claimId, accountId)).toMatchObject({ claimId });
+  report.payments[0]!.cancellationsObserved = true;
+  for (const line of report.payments[0]!.items) line.refundsObserved = true;
+  const setting = vi.spyOn(t.app.get(AppConfigService), 'sandboxClaimRefundsEnabled', 'get').mockReturnValue(true);
+  provider.refund.mockClear().mockImplementationOnce(async ({ transactionId, amountMinor: amount }) => (
+    { kind: 'ok', value: { transactionId, amountMinor: amount } }
+  ));
+  try {
+    expect(await refundWorker.scheduleClaim(claimId)).toBe(true);
+    await refundWorker.tick();
+    expect(provider.refund).toHaveBeenCalledOnce();
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ state: 'DISPUTED', stateRevision: 5 });
+    expect(await t.prisma.commerceClaimSettlementOutcome.findUnique({ where: { claimId } })).toBeNull();
+    const [sent] = provider.refund.mock.calls[0]!;
+    expect(sent).toMatchObject({ transactionId: order.lines[0]!.paymentSplit!.transactionId, amountMinor: order.subtotalMinor });
+    provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment,
+      new Map([[sent.transactionId, claimReportedRefund(sent)]]), 'PARTIALLY_REFUNDED') });
+    await dueRefund(attemptId);
+    await refundWorker.tick();
+  } finally {
+    setting.mockRestore();
+  }
+  expect(provider.refund).toHaveBeenCalledOnce();
+  const receipt = { claimId, kind: 'FULL', disposition: 'FULL_CLOSED', amountMinor, currency: 'TRY', verifiedAt: expect.any(String) };
+  const read = (path: string, headers: typeof auth) => t.http().get(path).set(headers).expect(200).expect(({ body }) => {
+    expect(body).toMatchObject({ state: 'REFUNDED', stateRevision: 6, hasOpenClaim: false, verifiedClaimRefund: receipt });
+  });
+  await read(buyerOrder, auth);
+  await read(`/api/v1/vendor/commerce/orders/${order.id}`, sellerAuth);
+  await t.http().get(`${buyerOrder}/claims/open`).set(auth).expect(404);
+  await t.http().get(`${sellerPath}/proposal`).set(sellerAuth).expect(200).expect(({ body }) => {
+    expect(body.response).toMatchObject({ claimId, decision: 'ACCEPTED' });
+  });
+  expect(await t.prisma.commerceOrderEvent.findUniqueOrThrow({ where: { orderId_sequence: { orderId: order.id, sequence: 6 } } })).toMatchObject({
+    state: 'REFUNDED', source: 'PROVIDER',
+  });
+  expect(await t.prisma.commercePayoutOperation.count({ where: { orderId: order.id } })).toBe(0);
+  expect(await t.prisma.commerceOrder.findMany({ where: siblingWhere })).toEqual(siblings);
+  expect(await t.prisma.product.findMany({ where: stockWhere, orderBy: { id: 'asc' }, select: { id: true, stock: true } })).toEqual(stocks);
+  expect(await readVariant()).toEqual(variant);
+  expect(await readReservations()).toEqual(reservations);
+});
+
 it('dispatches a full claim only after readiness and completes exact reporting even after closure and gate off', async () => {
   const payment = await claimDispatchFixture();
   const { claimId, attemptId, order, report } = payment;
@@ -1907,6 +1990,23 @@ it('hands off a held checkout from a partial claim to a sibling non-shipment ref
     await expireShipmentDeadline(overdue.id);
     const nonShipment = t.app.get(NonShipmentRefundPreparation);
     shipmentSetting.mockReturnValue(1);
+    const completedAt = (await readPlan()).completedAt!;
+    const readOperations = () => t.prisma.commerceRefundOperation.findMany({ where: { attemptId }, orderBy: { orderLineId: 'asc' } });
+    const operations = await readOperations();
+    const expectBlockedHandoff = async (expectedCompletion: Date) => {
+      expect(await nonShipment.prepareNext(accountId, true)).toBeNull();
+      expect(await readPlan()).toMatchObject({ activeOrderId: order.id, activeClaimId: claimId, completedAt: expectedCompletion });
+      expect(await readOperations()).toEqual(operations);
+      expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: overdue.id } })).toMatchObject({ state: 'PAID_HELD' });
+      expect(await t.prisma.productVariant.findUniqueOrThrow({ where: { id: payment.variantId } })).toMatchObject({ stock: 0 });
+    };
+    const wrongCompletion = new Date(completedAt.getTime() + 1);
+    await t.prisma.commerceRefundPlan.update({ where: { attemptId }, data: { completedAt: wrongCompletion } });
+    await expectBlockedHandoff(wrongCompletion);
+    await t.prisma.commerceRefundPlan.update({ where: { attemptId }, data: { completedAt } });
+    await t.prisma.commerceClaimSettlementOutcome.update({ where: { claimId }, data: { disposition: 'ORDER_REVIEW' } });
+    await expectBlockedHandoff(completedAt);
+    await t.prisma.commerceClaimSettlementOutcome.update({ where: { claimId }, data: { disposition: 'PARTIAL_REVIEW' } });
     expect(await nonShipment.prepareNext(accountId, true)).toEqual({ orderId: overdue.id, attemptId });
     expect(await readPlan()).toMatchObject({ reason: 'non-shipment', activeOrderId: overdue.id, activeClaimId: null, completedAt: null });
     shipmentSetting.mockReturnValue(0);
