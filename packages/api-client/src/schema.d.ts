@@ -1618,6 +1618,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/professionals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Professional applications by status (oldest first for the PENDING queue), searched and paged */
+        get: operations["AdminProfessionalsController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/professionals/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Applications per status (the queue badge) */
+        get: operations["AdminProfessionalsController_counts_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/professionals/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One application: what the applicant entered, documents (no URLs) and the decision history */
+        get: operations["AdminProfessionalsController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/professionals/{userId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify (PENDING → APPROVED): the badge appears; proof documents are deleted */
+        post: operations["AdminProfessionalsController_approve_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/professionals/{userId}/documents/{documentId}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A 5-minute link to a proof document; every opening is written to the audit log */
+        get: operations["AdminProfessionalsController_documentLink_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/professionals/{userId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject (PENDING → REJECTED) with a reason shown to the applicant; documents and registration number are deleted */
+        post: operations["AdminProfessionalsController_reject_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/professionals/{userId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke a verification (APPROVED → REVOKED) with a reason shown to the user; the badge disappears */
+        post: operations["AdminProfessionalsController_revoke_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/proxy-meshes": {
         parameters: {
             query?: never;
@@ -4996,6 +5115,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/me/professional": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My professional profile (status, decision reason, documents); `profile` is null when none */
+        get: operations["ProfessionalController_own_v1"];
+        /** Apply, edit a pending application, or re-apply after a rejection or revocation (→ PENDING) */
+        put: operations["ProfessionalController_submit_v1"];
+        post?: never;
+        /** Withdraw: delete my professional profile and its documents (the badge goes with it) */
+        delete: operations["ProfessionalController_withdraw_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/professional/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Attach a proof document (PDF/JPG/PNG, max 5 MB, at most 3) while the application is pending */
+        post: operations["ProfessionalController_upload_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/professional/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a proof document while the application is pending */
+        delete: operations["ProfessionalController_removeDocument_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/professional/documents/{id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A 5-minute link to one of my proof documents */
+        get: operations["ProfessionalController_link_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/analytics": {
         parameters: {
             query?: never;
@@ -6536,6 +6725,10 @@ export interface components {
             confirm: boolean;
             /** @description The digest of the PROPOSED row the owner saw; the server compares it with the stored one and with a fresh derivation. */
             digest: string;
+        };
+        ApproveProfessionalDto: {
+            /** @description Admin note (audit log only) */
+            note?: string;
         };
         AssetDrapeResponse: {
             /** @description Metres the longest hem hangs below the rest plane; the engine rests the model this far below the seat plane. */
@@ -8593,6 +8786,12 @@ export interface components {
              */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
+        DecideProfessionalDto: {
+            /** @description Shown to the applicant. */
+            reason: string;
+            /** @enum {string} */
+            reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
         DecisionDto: {
             /** @description Shown to the applicant. */
             reason?: string;
@@ -9452,6 +9651,8 @@ export interface components {
             id: string;
             inquiryCount: number;
             name: string;
+            /** @description PRO-V1-1: verified-professional badge (admin-approved; never the plan) */
+            verifiedProfessional: boolean;
         };
         InboxContextProductResponse: {
             currency: string;
@@ -9490,6 +9691,8 @@ export interface components {
         InboxCustomerResponse: {
             id: string;
             name: string;
+            /** @description PRO-V1-1: verified-professional badge (admin-approved; never the plan) */
+            verifiedProfessional: boolean;
         };
         InboxDesignLineResponse: {
             /** @enum {string|null} */
@@ -9805,6 +10008,8 @@ export interface components {
             /** @enum {string} */
             role: "END_USER" | "VENDOR_USER" | "ADMIN";
             vendor: components["schemas"]["MeVendorResponse"] | null;
+            /** @description PRO-V1-1: an admin approved the professional profile (the badge). A Pro plan never sets it. */
+            verifiedProfessional: boolean;
         };
         MeVendorResponse: {
             companyName: string;
@@ -10552,6 +10757,33 @@ export interface components {
         };
         /** @enum {string} */
         OutlineRoomType: "TERRACE" | "GARDEN";
+        OwnProfessionalProfileResponse: {
+            city: string | null;
+            /** Format: date-time */
+            decidedAt: string | null;
+            /** @description Reason of a rejection or revocation */
+            decisionReason: string | null;
+            documents: components["schemas"]["ProfessionalDocumentResponse"][];
+            /** @description Documents can be added or removed (PENDING) */
+            documentsEditable: boolean;
+            /** @description The profile can be (re)submitted (not APPROVED) */
+            editable: boolean;
+            maxDocuments: number;
+            officeName: string | null;
+            registrationNo: string | null;
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
+            /** Format: date-time */
+            submittedAt: string;
+            /** @enum {string} */
+            title: "INTERIOR_ARCHITECT" | "INTERIOR_DESIGNER" | "ARCHITECT" | "OTHER";
+            /** @description True only for APPROVED: the verified-professional badge */
+            verified: boolean;
+            websiteUrl: string | null;
+        };
+        OwnProfessionalResponse: {
+            profile: components["schemas"]["OwnProfessionalProfileResponse"] | null;
+        };
         ParamAxisDto: {
             /** @enum {string} */
             axis: "width" | "depth" | "height";
@@ -11081,6 +11313,18 @@ export interface components {
             companyName: string;
             id: string;
             slug: string;
+        };
+        ProfessionalDocumentLinkResponse: {
+            name: string;
+            url: string;
+        };
+        ProfessionalDocumentResponse: {
+            contentType: string;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            name: string;
+            size: number;
         };
         ProposeDto: {
             /** @description Must be the current MATCHER_VERSION. */
@@ -11716,6 +11960,17 @@ export interface components {
             /** @description metres */
             width: number;
         };
+        SubmitProfessionalDto: {
+            city?: string;
+            /** @description Office or studio name */
+            officeName?: string;
+            /** @description Chamber registration number (optional proof) */
+            registrationNo?: string;
+            /** @enum {string} */
+            title: "INTERIOR_ARCHITECT" | "INTERIOR_DESIGNER" | "ARCHITECT" | "OTHER";
+            /** @description Portfolio or office website (https) */
+            websiteUrl?: string;
+        };
         SurfaceColorsInputDto: {
             ceiling?: string;
             floor?: string;
@@ -11783,6 +12038,8 @@ export interface components {
             /** @description Placements across all designs (limit only for now; used is 0 until counted) */
             placementsTotal: components["schemas"]["QuotaLineResponse"];
             plan: components["schemas"]["EntitlementPlanResponse"];
+            /** @description PRO-V1-1: Pro tools are on (Pro and Studio plans). Never a professional badge. */
+            proTools: boolean;
             /** @description Refund quote for the plan left (display only); null for a free plan */
             refundQuote: components["schemas"]["RefundQuoteResponse"] | null;
             rooms: components["schemas"]["QuotaLineResponse"];
@@ -12620,6 +12877,8 @@ export interface components {
             /** @description Placements across all designs (limit only for now; used is 0 until counted) */
             placementsTotal: components["schemas"]["QuotaLineResponse"];
             plan: components["schemas"]["EntitlementPlanResponse"];
+            /** @description PRO-V1-1: Pro tools are on (Pro and Studio plans). Never a professional badge. */
+            proTools: boolean;
             rooms: components["schemas"]["QuotaLineResponse"];
             variantsEnabled: boolean;
         };
@@ -15465,6 +15724,155 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProductDecisionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProfessionalsController_list_v1: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Default: PENDING (the review queue) */
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
+                /** @description Name, e-mail or office name */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProfessionalsController_counts_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProfessionalsController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProfessionalsController_approve_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveProfessionalDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProfessionalsController_documentLink_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+                documentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProfessionalsController_reject_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideProfessionalDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProfessionalsController_revoke_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideProfessionalDto"];
             };
         };
         responses: {
@@ -22054,6 +22462,179 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SwitchPlanResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProfessionalController_own_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnProfessionalResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProfessionalController_submit_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitProfessionalDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnProfessionalResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProfessionalController_withdraw_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProfessionalController_upload_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfessionalDocumentResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProfessionalController_removeDocument_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProfessionalController_link_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfessionalDocumentLinkResponse"];
                 };
             };
             default: {
