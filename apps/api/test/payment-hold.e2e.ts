@@ -1573,3 +1573,224 @@ it('waits for a sibling refund and preserves its confirmed operations when prepa
     expect.objectContaining({ orderLineId: order.lines[0]!.id, state: 'PREPARED', providerRefundId: null, claimSettlementId: claimId }),
   ]));
 });
+
+async function claimDispatchFixture(amount?: string, multipleLines = false) {
+  const payment = await decisionFixture(amount, multipleLines);
+  const { claimId, record, terms, report } = payment;
+  await record().send({ ...terms, decision: 'ACCEPTED' }).expect(201);
+  expect(await t.app.get(ClaimSettlementPreparation).prepare(claimId, accountId)).toMatchObject({ claimId });
+  report.payments[0]!.cancellationsObserved = true;
+  for (const item of report.payments[0]!.items) item.refundsObserved = true;
+  return payment;
+}
+
+function claimReportedRefund(item: { transactionId: string; conversationId: string; amountMinor: bigint }, id = String(++nextReference)) {
+  return { id, conversationId: item.conversationId, amountMinor: item.amountMinor, status: '1', currency: 'TRY', afterSettlement: false } as const;
+}
+
+it('dispatches a full claim only after readiness and completes exact reporting even after closure and gate off', async () => {
+  const payment = await claimDispatchFixture();
+  const { claimId, attemptId, order, report } = payment;
+  const config = t.app.get(AppConfigService);
+  const nonShipment = t.app.get(NonShipmentRefundPreparation);
+  const setting = vi.spyOn(config, 'sandboxClaimRefundsEnabled', 'get').mockReturnValue(false);
+  const readPlan = () => t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId } });
+  let committed: unknown;
+  provider.refund.mockClear().mockImplementationOnce(async ({ transactionId }) => {
+    committed = await t.prisma.commerceRefundOperation.findUniqueOrThrow({ where: { accountId_transactionId: { accountId, transactionId } } });
+    return { kind: 'unresolved', reason: 'transport' };
+  });
+  try {
+    expect(await refundWorker.scheduleClaim(claimId)).toBe(false);
+    setting.mockReturnValue(true);
+    expect(await new SandboxPaymentRefundWorker(t.prisma, config, { ...runtime, checkoutReady: false }, nonShipment).scheduleClaim(claimId)).toBe(false);
+    expect(await new SandboxPaymentRefundWorker(t.prisma, config, { ...runtime, accountId: 'other-account' }, nonShipment).scheduleClaim(claimId)).toBe(false);
+    expect(await refundWorker.scheduleClaim(claimId)).toBe(true);
+    report.payments[0]!.cancellationsObserved = false;
+    await refundWorker.tick();
+    expect(provider.refund).not.toHaveBeenCalled();
+    expect(await readPlan()).toMatchObject({ issue: 'refund-report-incomplete', completedAt: null });
+    report.payments[0]!.cancellationsObserved = true;
+    await dueRefund(attemptId);
+    await refundWorker.tick();
+    const [request] = provider.refund.mock.calls[0]!;
+    expect(request).toMatchObject({ paymentId: payment.paymentId, amountMinor: order.subtotalMinor });
+    expect(committed).toMatchObject({ state: 'DISPATCHING', claimSettlementId: claimId,
+      conversationId: request.conversationId, amountMinor: request.amountMinor });
+
+    await dueRefund(attemptId);
+    await refundWorker.tick();
+    expect(provider.refund).toHaveBeenCalledOnce();
+    await t.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM commerce_orders WHERE id = ${order.id} FOR UPDATE`;
+      await tx.commerceOrderClaim.update({ where: { id: claimId }, data: { closedAt: new Date() } });
+      await transitionOrder(tx, order.id, 5, { state: 'RESTORE_AFTER_DISPUTE', source: 'ADMIN', reason: 'fixture-closing-claim' });
+    });
+    setting.mockReturnValue(false);
+    const refund = claimReportedRefund(request);
+    provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, new Map([[request.transactionId, refund]]), 'PARTIALLY_REFUNDED') });
+    await dueRefund(attemptId);
+    await refundWorker.tick();
+    expect(provider.refund).toHaveBeenCalledOnce();
+    expect(await readPlan()).toMatchObject({ completedAt: expect.any(Date), processAfter: null, leaseId: null });
+    expect(await t.prisma.commerceRefundOperation.findFirstOrThrow({ where: { attemptId } })).toMatchObject({ state: 'CONFIRMED', providerRefundId: refund.id });
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ state: 'CONFIRMED', stateRevision: 6 });
+    expect(await t.prisma.commercePayoutOperation.count({ where: { orderId: order.id } })).toBe(0);
+  } finally { setting.mockRestore(); }
+});
+
+it.each([true, false])('parks unsent partial items with writes disabled and claim closure %s', async (closed) => {
+  const payment = await claimDispatchFixture('1999', true);
+  const { claimId, attemptId, order } = payment;
+  const config = t.app.get(AppConfigService);
+  const setting = vi.spyOn(config, 'sandboxClaimRefundsEnabled', 'get').mockReturnValue(true);
+  provider.refund.mockClear().mockResolvedValueOnce({ kind: 'unresolved', reason: 'transport' });
+  try {
+    expect(await refundWorker.scheduleClaim(claimId)).toBe(true);
+    await refundWorker.tick();
+    expect(provider.refund).toHaveBeenCalledOnce();
+    const [request] = provider.refund.mock.calls[0]!;
+    const refund = claimReportedRefund(request);
+    if (closed) await t.prisma.commerceOrderClaim.update({ where: { id: claimId }, data: { closedAt: new Date() } });
+    setting.mockReturnValue(false);
+    provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, new Map([[request.transactionId, refund]]), 'PARTIALLY_REFUNDED') });
+    await dueRefund(attemptId);
+    await refundWorker.tick();
+    expect(await t.prisma.commerceRefundOperation.findMany({ where: { attemptId } })).toEqual(expect.arrayContaining([
+      expect.objectContaining({ state: 'CONFIRMED', providerRefundId: refund.id }), expect.objectContaining({ state: 'PREPARED', providerRefundId: null }),
+    ]));
+    expect(await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId } })).toMatchObject({
+      issue: 'claim-refund-paused', processAfter: null, leaseId: null, completedAt: null,
+    });
+    await refundWorker.tick();
+    setting.mockReturnValue(true);
+    await refundWorker.tick();
+    expect(provider.refund).toHaveBeenCalledOnce();
+    expect(await refundWorker.scheduleClaim(claimId)).toBe(!closed);
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ state: 'DISPUTED', stateRevision: 5 });
+  } finally { setting.mockRestore(); }
+});
+
+it('allows only the current lease to send and completes two exact partial items without restocking', async () => {
+  const payment = await claimDispatchFixture('1999', true);
+  const { claimId, attemptId, order, report, productIds } = payment;
+  const config = t.app.get(AppConfigService);
+  const second = new SandboxPaymentRefundWorker(t.prisma, config, runtime, t.app.get(NonShipmentRefundPreparation));
+  const setting = vi.spyOn(config, 'sandboxClaimRefundsEnabled', 'get').mockReturnValue(true);
+  const inReport = gate();
+  const release = gate();
+  const products = { where: { id: { in: productIds } }, orderBy: { id: 'asc' as const }, select: { id: true, stock: true } };
+  const before = await t.prisma.product.findMany(products);
+  const refunds = new Map<string, ReportedRefund>();
+  provider.refund.mockClear().mockImplementation(async ({ transactionId, amountMinor }) => ({ kind: 'ok', value: { transactionId, amountMinor } }));
+  let first: Promise<void> = Promise.resolve();
+  try {
+    expect(await refundWorker.scheduleClaim(claimId)).toBe(true);
+    provider.report.mockImplementationOnce(async () => {
+      inReport.open();
+      await release.promise;
+      return { kind: 'ok', value: report };
+    });
+    first = refundWorker.tick();
+    await Promise.race([inReport.promise, first.then(() => { throw new Error('The first worker did not reach Reporting'); })]);
+    await t.prisma.commerceRefundPlan.update({ where: { attemptId }, data: { leaseUntil: new Date(0) } });
+    await second.tick();
+    release.open();
+    await first;
+    expect(provider.refund).toHaveBeenCalledOnce();
+    const [sent] = provider.refund.mock.calls[0]!;
+    refunds.set(sent.transactionId, claimReportedRefund(sent));
+    provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, refunds, 'PARTIALLY_REFUNDED') });
+    await dueRefund(attemptId);
+    await refundWorker.tick();
+    expect(provider.refund).toHaveBeenCalledTimes(2);
+    const [last] = provider.refund.mock.calls[1]!;
+    expect(last.transactionId).not.toBe(sent.transactionId);
+    expect(last.amountMinor + sent.amountMinor).toBe(1999n);
+    refunds.set(last.transactionId, claimReportedRefund(last));
+    provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, refunds, 'PARTIALLY_REFUNDED') });
+    await dueRefund(attemptId);
+    await second.tick();
+    expect(await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId } })).toMatchObject({ completedAt: expect.any(Date), processAfter: null });
+    expect(await t.prisma.commerceRefundOperation.count({ where: { attemptId, state: 'CONFIRMED' } })).toBe(2);
+    expect(await t.prisma.product.findMany(products)).toEqual(before);
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ state: 'DISPUTED', stateRevision: 5 });
+    expect(await t.prisma.commerceOrderClaim.findUniqueOrThrow({ where: { id: claimId } })).toMatchObject({ closedAt: null });
+  } finally { release.open(); await first; setting.mockRestore(); }
+});
+
+it('does not send after a payout conflicts with the scheduled claim preflight', async () => {
+  const { claimId, attemptId, order, report } = await claimDispatchFixture();
+  const config = t.app.get(AppConfigService);
+  const setting = vi.spyOn(config, 'sandboxClaimRefundsEnabled', 'get').mockReturnValue(true);
+  provider.refund.mockClear();
+  try {
+    expect(await refundWorker.scheduleClaim(claimId)).toBe(true);
+    const split = order.lines[0]!.paymentSplit!;
+    provider.report.mockImplementationOnce(async () => {
+      await t.prisma.commercePayoutPlan.create({ data: {
+        orderId: order.id, attemptId, accountId, confirmedRevision: 4,
+        operations: { create: { orderLineId: split.orderLineId, transactionId: split.transactionId,
+          approvalKey: randomUUID(), revocationKey: randomUUID(), state: 'APPROVAL_DISPATCHING' } },
+      } });
+      return { kind: 'ok', value: report };
+    });
+    await refundWorker.tick();
+    expect(provider.refund).not.toHaveBeenCalled();
+    expect(await t.prisma.commerceRefundOperation.findFirstOrThrow({ where: { attemptId } })).toMatchObject({ state: 'PREPARED' });
+    expect(await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId } })).toMatchObject({ issue: 'claim-refund-paused', processAfter: null });
+    expect(await refundWorker.scheduleClaim(claimId)).toBe(false);
+  } finally { setting.mockRestore(); }
+});
+
+it('recovers a durable send claim after a crash without repeating the provider mutation', async () => {
+  const payment = await claimDispatchFixture();
+  const { claimId, attemptId } = payment;
+  const config = t.app.get(AppConfigService);
+  const setting = vi.spyOn(config, 'sandboxClaimRefundsEnabled', 'get').mockReturnValue(true);
+  provider.refund.mockClear();
+  try {
+    expect(await refundWorker.scheduleClaim(claimId)).toBe(true);
+    const item = await t.prisma.commerceRefundOperation.findFirstOrThrow({ where: { attemptId } });
+    await t.prisma.$transaction(async (tx) => {
+      await tx.commerceRefundPlan.update({ where: { attemptId }, data: { leaseId: randomUUID(), leaseUntil: new Date(0) } });
+      await tx.commerceRefundOperation.update({ where: { attemptId_orderLineId: { attemptId, orderLineId: item.orderLineId } }, data: { state: 'DISPATCHING' } });
+    });
+    await refundWorker.tick();
+    expect(provider.refund).not.toHaveBeenCalled();
+    const refunds = new Map([[item.transactionId, claimReportedRefund(item)]]);
+    provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, refunds, 'PARTIALLY_REFUNDED') });
+    await dueRefund(attemptId);
+    await refundWorker.tick();
+    expect(provider.refund).not.toHaveBeenCalled();
+    expect(await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId } })).toMatchObject({ completedAt: expect.any(Date) });
+  } finally { setting.mockRestore(); }
+});
+
+it('parks a reported refund ID that is already booked on another payment in the same account', async () => {
+  const earlier = await claimDispatchFixture();
+  const earlierItem = await t.prisma.commerceRefundOperation.findFirstOrThrow({ where: { attemptId: earlier.attemptId } });
+  const providerRefundId = String(++nextReference);
+  await t.prisma.commerceRefundOperation.update({ where: { attemptId_orderLineId: { attemptId: earlier.attemptId, orderLineId: earlierItem.orderLineId } },
+    data: { state: 'CONFIRMED', providerRefundId } });
+  const payment = await claimDispatchFixture();
+  const config = t.app.get(AppConfigService);
+  const setting = vi.spyOn(config, 'sandboxClaimRefundsEnabled', 'get').mockReturnValue(true);
+  provider.refund.mockClear().mockResolvedValueOnce({ kind: 'unresolved', reason: 'transport' });
+  try {
+    expect(await refundWorker.scheduleClaim(payment.claimId)).toBe(true);
+    await refundWorker.tick();
+    const [request] = provider.refund.mock.calls[0]!;
+    const refunds = new Map([[request.transactionId, claimReportedRefund(request, providerRefundId)]]);
+    provider.report.mockResolvedValue({ kind: 'ok', value: refundReport(payment, refunds, 'PARTIALLY_REFUNDED') });
+    await dueRefund(payment.attemptId);
+    await refundWorker.tick();
+    expect(provider.refund).toHaveBeenCalledOnce();
+    expect(await t.prisma.commerceRefundOperation.findFirstOrThrow({ where: { attemptId: payment.attemptId } })).toMatchObject({
+      state: 'DISPATCHING', providerRefundId: null,
+    });
+    expect(await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId: payment.attemptId } })).toMatchObject({
+      issue: 'refund-reference-conflict', processAfter: null, completedAt: null,
+    });
+  } finally { setting.mockRestore(); }
+});

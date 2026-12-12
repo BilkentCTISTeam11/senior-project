@@ -64,6 +64,8 @@ describe('S8 iyzico sandbox', () => {
   it('defaults sandbox payout approval off and rejects ambiguous setting values', () => {
     expect(validateEnv(BASE).IYZICO_SANDBOX_PAYOUT_ENABLED).toBe('off');
     expect(envSchema.safeParse({ ...BASE, IYZICO_SANDBOX_PAYOUT_ENABLED: 'true' }).success).toBe(false);
+    expect(validateEnv(BASE).IYZICO_SANDBOX_CLAIM_REFUNDS_ENABLED).toBe('off');
+    expect(envSchema.safeParse({ ...BASE, IYZICO_SANDBOX_CLAIM_REFUNDS_ENABLED: 'true' }).success).toBe(false);
   });
 });
 

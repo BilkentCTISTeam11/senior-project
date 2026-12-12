@@ -77,6 +77,7 @@ export const envSchema = z.object({
   IYZICO_SANDBOX_ENABLED: z.enum(['on', 'off']).default('off'),
   IYZICO_SANDBOX_CHECKOUT_READY: z.enum(['on', 'off']).default('off'),
   IYZICO_SANDBOX_PAYOUT_ENABLED: z.enum(['on', 'off']).default('off'),
+  IYZICO_SANDBOX_CLAIM_REFUNDS_ENABLED: z.enum(['on', 'off']).default('off'),
   IYZICO_SANDBOX_ACCOUNT_ID: optionalString,
   IYZICO_SANDBOX_API_KEY: optionalString,
   IYZICO_SANDBOX_SECRET_KEY: optionalString,

@@ -4,19 +4,22 @@ import { AppConfigService } from '../../config/app-config.service';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { transitionOrder } from '../order-state';
+import { CLAIM_SETTLEMENT_REFUND } from './claim-settlement-preparation';
+import { readClaimSettlementScope } from './claim-settlement-scope';
 import { restoreHeldOrderStock, verifyHeldRefundScope } from './held-order-refund';
 import { changeReservedInventory, inventoryOrder } from './inventory-counters';
 import { type PaymentReport } from './marketplace-provider';
 import { NON_SHIPMENT_REFUND, NonShipmentRefundPreparation } from './non-shipment-refund';
 import { MARKETPLACE_PAYMENT, type MarketplaceRuntime } from './payment-runtime';
 import { paymentTransaction } from './payment-transactions';
-import { inspectRefundReport, type PlannedRefundItem, type RefundReport } from './refund-report';
+import { inspectClaimRefundReport, inspectRefundReport, type PlannedRefundItem, type RefundReport } from './refund-report';
 
 const POLL_MS = 30_000;
 const MAX_CHECKS = 48;
 const MAX_RETRY_MS = 30 * 60_000;
+const CLAIM_PAUSED = 'claim-refund-paused';
 const planSelect = {
-  attemptId: true, accountId: true, reason: true, checks: true, activeOrderId: true,
+  attemptId: true, accountId: true, reason: true, checks: true, activeOrderId: true, activeClaimId: true,
   activeOrder: { select: { state: true, preDisputeState: true } },
   operations: { orderBy: { orderLineId: 'asc' }, select: {
     orderLineId: true, transactionId: true, conversationId: true, amountMinor: true, state: true, providerRefundId: true,
@@ -24,7 +27,7 @@ const planSelect = {
   attempt: { select: { providerPaymentId: true, conversationId: true, checkoutId: true } },
 } satisfies Prisma.CommerceRefundPlanSelect;
 type Plan = Prisma.CommerceRefundPlanGetPayload<{ select: typeof planSelect }>;
-type ApplyResult = { kind: 'completed' | 'lease-lost' | 'awaiting-evidence' | 'paused' }
+type ApplyResult = { kind: 'completed' | 'lease-lost' | 'awaiting-evidence' | 'paused' | 'parked' }
   | { kind: 'pending'; issue: string }
   | { kind: 'review'; issue: string }
   | { kind: 'send'; item: PlannedRefundItem };
@@ -64,6 +67,29 @@ export class SandboxPaymentRefundWorker implements OnApplicationBootstrap, OnMod
     return this.running;
   }
 
+  async scheduleClaim(claimId: string) {
+    const runtime = this.runtime;
+    if (!runtime?.checkoutReady || !this.config.sandboxClaimRefundsEnabled || this.stopping) return false;
+    const plan = await this.prisma.commerceRefundPlan.findFirst({
+      where: { accountId: runtime.accountId, reason: CLAIM_SETTLEMENT_REFUND, activeClaimId: claimId }, select: planSelect,
+    });
+    if (!plan?.activeOrderId || !plan.attempt.providerPaymentId) return false;
+    const orderId = plan.activeOrderId;
+    const paymentId = plan.attempt.providerPaymentId;
+    return paymentTransaction(this.prisma, async (tx) => {
+      const locked = await this.lockPlan(tx, plan, paymentId);
+      if (!locked || locked.state !== 'HELD' || locked.completedAt || (locked.issue && locked.issue !== CLAIM_PAUSED)) return false;
+      const scope = await readClaimSettlementScope(tx, { attemptId: plan.attemptId, accountId: plan.accountId,
+        checkoutId: plan.attempt.checkoutId, orderId, claimId });
+      if (!scope?.canSend || !this.config.sandboxClaimRefundsEnabled || this.stopping ||
+        scope.active.some(({ state }) => state === 'DISPATCHING') || !scope.active.some(({ state }) => state === 'PREPARED')) return false;
+      if (!locked.processAfter) await tx.commerceRefundPlan.update({ where: { attemptId: plan.attemptId }, data: {
+        processAfter: new Date(), issue: null, checks: 0,
+      } });
+      return true;
+    });
+  }
+
   private async run(runtime: MarketplaceRuntime) {
     await this.nonShipment.prepareNext(runtime.accountId, true).catch(() => {
       this.log.error('Overdue order refund booking could not check eligible orders.');
@@ -82,11 +108,16 @@ export class SandboxPaymentRefundWorker implements OnApplicationBootstrap, OnMod
   private async claim(accountId: string, leaseId: string) {
     const [row] = await this.prisma.$queryRaw<{ attemptId: string }[]>`
       WITH candidate AS (
-        SELECT attempt_id FROM commerce_refund_plans
-        WHERE account_id = ${accountId} AND reason IN ('late-charge', 'non-3ds', ${NON_SHIPMENT_REFUND})
-          AND completed_at IS NULL AND process_after <= statement_timestamp() AT TIME ZONE 'UTC'
-          AND (lease_until IS NULL OR lease_until <= statement_timestamp() AT TIME ZONE 'UTC')
-        ORDER BY process_after, attempt_id LIMIT 1 FOR UPDATE SKIP LOCKED
+        SELECT p.attempt_id FROM commerce_refund_plans p
+        WHERE p.account_id = ${accountId} AND (p.reason IN ('late-charge', 'non-3ds', ${NON_SHIPMENT_REFUND})
+          OR (p.reason = ${CLAIM_SETTLEMENT_REFUND} AND p.active_claim_id IS NOT NULL AND
+            (${this.config.sandboxClaimRefundsEnabled} OR EXISTS (
+              SELECT 1 FROM commerce_refund_operations o WHERE o.attempt_id = p.attempt_id AND o.account_id = p.account_id
+                AND o.claim_settlement_id = p.active_claim_id AND o.state = 'DISPATCHING'
+            ))))
+          AND p.completed_at IS NULL AND p.process_after <= statement_timestamp() AT TIME ZONE 'UTC'
+          AND (p.lease_until IS NULL OR p.lease_until <= statement_timestamp() AT TIME ZONE 'UTC')
+        ORDER BY p.process_after, p.attempt_id LIMIT 1 FOR UPDATE OF p SKIP LOCKED
       )
       UPDATE commerce_refund_plans p SET lease_id = ${leaseId}, lease_until = (statement_timestamp() AT TIME ZONE 'UTC') + INTERVAL '2 minutes',
         checks = p.checks + 1 FROM candidate WHERE p.attempt_id = candidate.attempt_id
@@ -98,7 +129,9 @@ export class SandboxPaymentRefundWorker implements OnApplicationBootstrap, OnMod
   private async process(plan: Plan, leaseId: string, provider: MarketplaceRuntime['provider']) {
     const { providerPaymentId: paymentId, conversationId } = plan.attempt;
     if (!paymentId) return this.finish(plan, leaseId, 'refund-payment-reference-missing', null);
-    if (plan.activeOrder?.state === 'DISPUTED' && plan.activeOrder.preDisputeState === 'REFUND_PENDING' &&
+    if (plan.reason === CLAIM_SETTLEMENT_REFUND && !this.config.sandboxClaimRefundsEnabled &&
+      !plan.operations.some(({ state }) => state === 'DISPATCHING')) return this.finish(plan, leaseId, CLAIM_PAUSED, null, true);
+    if (plan.reason === NON_SHIPMENT_REFUND && plan.activeOrder?.state === 'DISPUTED' && plan.activeOrder.preDisputeState === 'REFUND_PENDING' &&
       !plan.operations.some(({ state }) => state === 'DISPATCHING')) {
       return this.finish(plan, leaseId, 'refund-order-disputed', POLL_MS, true);
     }
@@ -123,6 +156,9 @@ export class SandboxPaymentRefundWorker implements OnApplicationBootstrap, OnMod
 
     // DISPATCHING was committed before this call. A crash or ambiguous reply is read-only work from this point onward.
     const { item } = result;
+    if (plan.reason === CLAIM_SETTLEMENT_REFUND && !this.config.sandboxClaimRefundsEnabled) {
+      return this.finish(plan, leaseId, 'refund-result-unconfirmed', POLL_MS);
+    }
     const sent = await provider.refund({ paymentId, transactionId: item.transactionId, conversationId: item.conversationId, amountMinor: item.amountMinor }).catch(() => null);
     await this.finish(plan, leaseId, sent?.kind === 'ok' ? 'refund-acknowledged' : 'refund-result-unconfirmed', POLL_MS);
   }
@@ -130,32 +166,46 @@ export class SandboxPaymentRefundWorker implements OnApplicationBootstrap, OnMod
   private async ownsLease(db: Pick<Prisma.TransactionClient, '$queryRaw'>, plan: Plan, leaseId: string) {
     const [row] = await db.$queryRaw<{ id: string }[]>`
       SELECT attempt_id AS id FROM commerce_refund_plans WHERE attempt_id = ${plan.attemptId} AND account_id = ${plan.accountId}
+        AND reason = ${plan.reason} AND active_order_id IS NOT DISTINCT FROM ${plan.activeOrderId}::text
+        AND active_claim_id IS NOT DISTINCT FROM ${plan.activeClaimId}::text
         AND lease_id = ${leaseId} AND lease_until > clock_timestamp() AT TIME ZONE 'UTC'
         AND process_after IS NOT NULL AND completed_at IS NULL
     `;
     return Boolean(row);
   }
 
-  private async applyReport(tx: Prisma.TransactionClient, plan: Plan, paymentId: string, leaseId: string, report: PaymentReport): Promise<ApplyResult> {
+  private async lockPlan(tx: Prisma.TransactionClient, plan: Plan, paymentId: string) {
     const { attemptId, accountId, attempt: { checkoutId, conversationId } } = plan;
     await tx.$queryRaw`SELECT id FROM commerce_checkouts WHERE id = ${checkoutId} FOR UPDATE`;
     const [attempt] = await tx.$queryRaw<{ state: string }[]>`
       SELECT state FROM commerce_payment_attempts WHERE id = ${attemptId} AND account_id = ${accountId}
         AND checkout_id = ${checkoutId} AND conversation_id = ${conversationId} AND provider_payment_id = ${paymentId} FOR UPDATE
     `;
-    const [current] = await tx.$queryRaw<{ attemptId: string }[]>`
-      SELECT attempt_id AS "attemptId" FROM commerce_refund_plans WHERE attempt_id = ${attemptId} AND account_id = ${accountId}
-        AND reason = ${plan.reason} AND active_order_id IS NOT DISTINCT FROM ${plan.activeOrderId}::text FOR UPDATE
+    const [current] = await tx.$queryRaw<{ completedAt: Date | null; processAfter: Date | null; issue: string | null }[]>`
+      SELECT completed_at AS "completedAt", process_after AS "processAfter", issue FROM commerce_refund_plans
+      WHERE attempt_id = ${attemptId} AND account_id = ${accountId} AND reason = ${plan.reason}
+        AND active_order_id IS NOT DISTINCT FROM ${plan.activeOrderId}::text
+        AND active_claim_id IS NOT DISTINCT FROM ${plan.activeClaimId}::text FOR UPDATE
     `;
+    return current ? { ...current, state: attempt?.state } : null;
+  }
+
+  private async applyReport(tx: Prisma.TransactionClient, plan: Plan, paymentId: string, leaseId: string, report: PaymentReport): Promise<ApplyResult> {
+    const { attemptId, accountId, attempt: { checkoutId } } = plan;
+    const current = await this.lockPlan(tx, plan, paymentId);
     if (!current || !await this.ownsLease(tx, plan, leaseId)) return { kind: 'lease-lost' };
+    if (plan.reason === CLAIM_SETTLEMENT_REFUND) {
+      if (current.state !== 'HELD' || !plan.activeClaimId || !plan.activeOrderId) return { kind: 'review', issue: 'refund-attempt-changed' };
+      return this.applyClaimReport(tx, plan, plan.activeOrderId, plan.activeClaimId, paymentId, leaseId, report);
+    }
     if (plan.reason === NON_SHIPMENT_REFUND) {
-      if (attempt?.state !== 'HELD' || !plan.activeOrderId) return { kind: 'review', issue: 'refund-attempt-changed' };
+      if (current.state !== 'HELD' || !plan.activeOrderId) return { kind: 'review', issue: 'refund-attempt-changed' };
       return this.applyHeldReport(tx, plan, plan.activeOrderId, paymentId, leaseId, report);
     }
     const evidence = inspectRefundReport(checkoutId, paymentId, plan.reason, plan.operations, report);
     if (evidence.kind !== 'correlated') return { kind: evidence.kind, issue: evidence.reason };
     const late = plan.reason === 'late-charge';
-    if (!attempt || attempt.state !== (late ? 'NO_CHARGE' : 'RECONCILING')) return { kind: 'review', issue: 'refund-attempt-changed' };
+    if (current.state !== (late ? 'NO_CHARGE' : 'RECONCILING')) return { kind: 'review', issue: 'refund-attempt-changed' };
     const transactionIds = plan.operations.map((item) => item.transactionId);
     const owner = await tx.commerceProviderTransaction.count({ where: { accountId, attemptId, transactionId: { in: transactionIds } } });
     const held = await tx.commercePaymentSplit.findFirst({ where: { accountId, transactionId: { in: transactionIds } }, select: { orderLineId: true } });
@@ -223,10 +273,41 @@ export class SandboxPaymentRefundWorker implements OnApplicationBootstrap, OnMod
     return { kind: order.state === 'DISPUTED' && !stillInFlight ? 'paused' : 'awaiting-evidence' };
   }
 
-  private async recordConfirmations(tx: Prisma.TransactionClient, { attemptId, accountId }: Plan,
+  private async applyClaimReport(tx: Prisma.TransactionClient, plan: Plan, orderId: string, claimId: string,
+    paymentId: string, leaseId: string, report: PaymentReport): Promise<ApplyResult> {
+    const { attemptId, accountId, attempt: { checkoutId } } = plan;
+    const scope = await readClaimSettlementScope(tx, { attemptId, accountId, checkoutId, orderId, claimId });
+    if (!scope) return { kind: 'review', issue: 'refund-checkout-changed' };
+    if (!await this.ownsLease(tx, plan, leaseId)) return { kind: 'lease-lost' };
+    const evidence = inspectClaimRefundReport({ checkoutId, paymentId, basket: scope.basket,
+      operations: scope.operations, authorizations: [scope.authorization] }, report, claimId);
+    if (evidence.kind !== 'correlated') return { kind: evidence.kind, issue: evidence.reason };
+
+    await this.recordConfirmations(tx, plan, evidence.confirmed);
+    const verified = new Set(evidence.confirmed.map(({ orderLineId }) => orderLineId));
+    if (verified.size === scope.active.length && scope.active.reduce((sum, line) => sum + line.amountMinor, 0n) === scope.authorization.amountMinor) {
+      await this.complete(tx, attemptId);
+      return { kind: 'completed' };
+    }
+    if (scope.active.some(({ state, orderLineId }) => state === 'DISPATCHING' && !verified.has(orderLineId))) return { kind: 'awaiting-evidence' };
+    if (scope.canSend && evidence.next) {
+      const leaseLive = await this.ownsLease(tx, plan, leaseId);
+      if (this.config.sandboxClaimRefundsEnabled) return leaseLive ? this.claimItem(tx, plan, evidence.next) : { kind: 'awaiting-evidence' };
+    }
+    if (!scope.canSend || !this.config.sandboxClaimRefundsEnabled) {
+      // Clear the schedule with the confirmation. A restart must not reactivate an unsent remainder.
+      await tx.commerceRefundPlan.update({ where: { attemptId }, data: {
+        issue: CLAIM_PAUSED, processAfter: null, leaseId: null, leaseUntil: null, checks: { decrement: 1 },
+      } });
+      return { kind: 'parked' };
+    }
+    return { kind: 'awaiting-evidence' };
+  }
+
+  private async recordConfirmations(tx: Prisma.TransactionClient, { attemptId, accountId, activeClaimId }: Plan,
     confirmed: Extract<RefundReport, { kind: 'correlated' }>['confirmed']) {
     for (const { orderLineId, refundId } of confirmed) {
-      const updated = await tx.commerceRefundOperation.updateMany({ where: { attemptId, accountId, orderLineId,
+      const updated = await tx.commerceRefundOperation.updateMany({ where: { attemptId, accountId, orderLineId, claimSettlementId: activeClaimId,
         OR: [{ state: 'DISPATCHING' }, { state: 'CONFIRMED', providerRefundId: refundId }] },
         data: { state: 'CONFIRMED', providerRefundId: refundId } });
       if (updated.count !== 1) throw new Error('Refund operation changed during confirmation');
@@ -239,8 +320,9 @@ export class SandboxPaymentRefundWorker implements OnApplicationBootstrap, OnMod
     } });
   }
 
-  private async claimItem(tx: Prisma.TransactionClient, { attemptId, accountId }: Plan, next: PlannedRefundItem): Promise<ApplyResult> {
-    const claimed = await tx.commerceRefundOperation.updateMany({ where: { attemptId, accountId, orderLineId: next.orderLineId, state: 'PREPARED' },
+  private async claimItem(tx: Prisma.TransactionClient, { attemptId, accountId, activeClaimId }: Plan, next: PlannedRefundItem): Promise<ApplyResult> {
+    const claimed = await tx.commerceRefundOperation.updateMany({ where: { attemptId, accountId, orderLineId: next.orderLineId,
+      claimSettlementId: activeClaimId, transactionId: next.transactionId, conversationId: next.conversationId, amountMinor: next.amountMinor, state: 'PREPARED' },
       data: { state: 'DISPATCHING' } });
     if (!claimed.count) return { kind: 'awaiting-evidence' };
     await tx.commerceRefundPlan.update({ where: { attemptId }, data: { checks: 0 } });

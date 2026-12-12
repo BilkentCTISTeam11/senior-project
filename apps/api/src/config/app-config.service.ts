@@ -110,6 +110,10 @@ export class AppConfigService {
     return this.get('IYZICO_SANDBOX_PAYOUT_ENABLED') === 'on';
   }
 
+  get sandboxClaimRefundsEnabled(): boolean {
+    return this.get('IYZICO_SANDBOX_CLAIM_REFUNDS_ENABLED') === 'on';
+  }
+
   get logLevel(): Env['LOG_LEVEL'] {
     return this.get('LOG_LEVEL');
   }
