@@ -189,6 +189,52 @@ describe('client projects (PRO-V1-2)', () => {
     await expect(t.prisma.project.update({ where: { id: p1.id }, data: { clientId: foreign.id } })).rejects.toThrow();
   });
 
+  it('B1: share response includes tokenHint (last 4 chars); B13: listShares includes inactive shares', async () => {
+    const u = await pro();
+    const home = await rect(u, 'B1 test');
+    const p = (await createProject(u, { name: 'B1-B13 Test' }).expect(201)).body;
+    await link(u, p.id, home.homeId).expect(200);
+
+    // B1: createShare returns tokenHint
+    const share = (await t.http().post(`${api}/projects/${p.id}/shares`).set(as(u)).send({}).expect(201)).body;
+    expect(share.tokenHint).toBeDefined();
+    expect(share.tokenHint).toHaveLength(4);
+    expect(share.token.endsWith(share.tokenHint)).toBe(true);
+
+    // B13: Create another share and revoke it
+    const share2 = (await t.http().post(`${api}/projects/${p.id}/shares`).set(as(u)).send({}).expect(201)).body;
+    await t.http().delete(`${api}/project-shares/${share2.id}`).set(as(u)).expect(204);
+
+    // B13: Create an expired share
+    const share3 = (await t.http().post(`${api}/projects/${p.id}/shares`).set(as(u)).send({ expiresInDays: 1 }).expect(201)).body;
+    await t.prisma.projectShare.update({ where: { id: share3.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+
+    // B13: listShares returns all shares including inactive ones, with tokenHint
+    const shares = (await t.http().get(`${api}/projects/${p.id}/shares`).set(as(u)).expect(200)).body as { id: string; active: boolean; tokenHint: string; revokedAt: string | null }[];
+    expect(shares).toHaveLength(3);
+    expect(shares.every((s) => s.tokenHint?.length === 4)).toBe(true);
+    const activeShare = shares.find((s) => s.id === share.id);
+    const revokedShare = shares.find((s) => s.id === share2.id);
+    const expiredShare = shares.find((s) => s.id === share3.id);
+    expect(activeShare?.active).toBe(true);
+    expect(revokedShare?.active).toBe(false);
+    expect(revokedShare?.revokedAt).not.toBeNull();
+    expect(expiredShare?.active).toBe(false);
+  });
+
+  it('B4: HOME_IN_OTHER_PROJECT error includes projectName', async () => {
+    const u = await pro();
+    const home = await rect(u, 'B4 test');
+    const p1 = (await createProject(u, { name: 'First Project' }).expect(201)).body;
+    const p2 = (await createProject(u, { name: 'Second Project' }).expect(201)).body;
+    await link(u, p1.id, home.homeId).expect(200);
+
+    // Try to link the same home to a different project
+    const res = await link(u, p2.id, home.homeId).expect(409);
+    expect(res.body.code).toBe('HOME_IN_OTHER_PROJECT');
+    expect(res.body.projectName).toBe('First Project');
+  });
+
   it('read-only link: the client sees names and thumbnails, no contact data; revoke and expiry close it', async () => {
     const u = await pro();
     const home = await rect(u, 'Oturma odası');
@@ -198,6 +244,7 @@ describe('client projects (PRO-V1-2)', () => {
 
     const share = (await t.http().post(`${api}/projects/${p.id}/shares`).set(as(u)).send({}).expect(201)).body;
     expect(share.url).toMatch(new RegExp(`/share/project/${share.token}$`));
+    expect(share.tokenHint).toHaveLength(4); // B1: tokenHint present
     const view = await t.http().get(`${api}/public/project-shares/${share.token}`).expect(200);
     expect(view.body).toMatchObject({ name: 'Elif — sunum', status: 'ACTIVE', designerName: 'Tasarımcı Test', homes: [{ name: 'Oturma odası', designs: [{ name: 'Öneri A', roomName: 'Oturma odası' }] }] });
     const raw = JSON.stringify(view.body);

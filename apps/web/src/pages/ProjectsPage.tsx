@@ -1,7 +1,7 @@
 import { FolderKanban, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { isApiError } from '../api/client';
 import { useMe } from '../auth/auth.api';
 import { Alert } from '../components/ui/Alert';
@@ -21,8 +21,11 @@ const NO_CLIENT = 'none';
 export function ProjectsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const me = useMe();
   const proTools = me.data?.entitlements.proTools === true;
+  // B10: back button respects referrer (profile vs rooms)
+  const backTo = (location.state as { from?: string } | null)?.from === 'profile' ? '/profile' : '/rooms';
   const [status, setStatus] = useState<ProjectStatus | undefined>(undefined);
   const projects = useProjects(status);
   const [formOpen, setFormOpen] = useState(false);
@@ -50,7 +53,7 @@ export function ProjectsPage() {
     <div className="space-y-4">
       <PageHeader
         title={t('projects.title')}
-        back="/rooms"
+        back={backTo}
         actions={
           proTools && (
             <Button size="sm" onClick={() => setFormOpen((o) => !o)} aria-expanded={formOpen}>
@@ -93,12 +96,15 @@ export function ProjectsPage() {
           )}
         </Card>
       )}
-      <ChipRow>
-        <Chip active={status === undefined} onClick={() => setStatus(undefined)}>{t('projects.filterAll')}</Chip>
-        {PROJECT_STATUSES.map((s) => (
-          <Chip key={s} active={status === s} onClick={() => setStatus(s)}>{t(`projects.status.${s}`)}</Chip>
-        ))}
-      </ChipRow>
+      {/* B3: hide filters for free users who can't create projects and have none */}
+      {(proTools || (projects.data?.length ?? 0) > 0) && (
+        <ChipRow>
+          <Chip active={status === undefined} onClick={() => setStatus(undefined)}>{t('projects.filterAll')}</Chip>
+          {PROJECT_STATUSES.map((s) => (
+            <Chip key={s} active={status === s} onClick={() => setStatus(s)}>{t(`projects.status.${s}`)}</Chip>
+          ))}
+        </ChipRow>
+      )}
       {projects.isPending && <p className="text-ink-500">{t('common.loading')}</p>}
       {projects.isError && <Alert tone="danger">{t('common.error')}</Alert>}
       {projects.data?.length === 0 && (

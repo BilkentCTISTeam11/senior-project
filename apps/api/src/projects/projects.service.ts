@@ -273,9 +273,15 @@ export class ProjectsService {
       await this.lockProject(tx, userId, id);
       const home = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM homes WHERE id = ${homeId} AND user_id = ${userId} AND deleted_at IS NULL FOR SHARE`;
       if (home.length === 0 || (await tx.homeSpace.count({ where: { homeId, ...LIVE_SPACE } })) === 0) throw notFound('Home');
-      const existing = await tx.projectHome.findUnique({ where: { homeId }, select: { projectId: true } });
+      const existing = await tx.projectHome.findUnique({ where: { homeId }, include: { project: { select: { id: true, name: true } } } });
       if (existing?.projectId === id) return this.get(userId, id, tx);
-      if (existing) throw new ConflictException({ code: 'HOME_IN_OTHER_PROJECT', message: 'This home is linked to another project.', projectId: existing.projectId });
+      if (existing)
+        throw new ConflictException({
+          code: 'HOME_IN_OTHER_PROJECT',
+          message: 'This home is linked to another project.',
+          projectId: existing.project.id,
+          projectName: existing.project.name, // B4: include name for the error message
+        });
       const linked = await tx.projectHome.count({ where: { projectId: id, home: LIVE_HOME } });
       if (linked >= MAX_PROJECT_HOMES)
         throw new ConflictException({ code: 'PROJECT_HOME_LIMIT', message: `At most ${MAX_PROJECT_HOMES} homes per project.` });
@@ -329,6 +335,7 @@ export class ProjectsService {
           projectId: id,
           createdById: userId,
           tokenHash: hashToken(token),
+          tokenHint: token.slice(-4), // B1: last 4 chars for row distinction
           createdAt: now,
           expiresAt: expiresInDays === undefined ? null : new Date(now.getTime() + expiresInDays * DAY),
         },
@@ -350,6 +357,7 @@ export class ProjectsService {
     const now = new Date();
     return rows.map((s) => ({
       id: s.id,
+      tokenHint: s.tokenHint, // B1: last 4 chars for row distinction
       createdAt: s.createdAt.toISOString(),
       expiresAt: s.expiresAt?.toISOString() ?? null,
       revokedAt: s.revokedAt?.toISOString() ?? null,

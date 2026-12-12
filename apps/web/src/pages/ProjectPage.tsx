@@ -34,7 +34,8 @@ export function ProjectPage() {
   const { id } = useParams<{ id: string }>();
   const project = useProject(id);
   if (project.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
-  const notFound = project.isError && isApiError(project.error) && project.error.statusCode === 404;
+  // B11: 400 (invalid id format) is also not found
+  const notFound = project.isError && isApiError(project.error) && (project.error.statusCode === 404 || project.error.statusCode === 400);
   if (project.data && !notFound) return <ProjectBody project={project.data} />;
   return (
     <Alert tone="danger">
@@ -104,10 +105,15 @@ function ClientCard({ project }: { project: ProjectDetail }) {
   const [email, setEmail] = useState(client?.email ?? '');
   const [phone, setPhone] = useState(client?.phone ?? '');
   const [note, setNote] = useState(client?.note ?? '');
-  const [choice, setChoice] = useState<string>(NEW_CLIENT);
+  // B5: when changing, default to current or NO_CLIENT so "new client" fields don't open by default
+  const [choice, setChoice] = useState<string>(client ? NO_CLIENT : NEW_CLIENT);
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newPhone, setNewPhone] = useState('');
+
+  // B6: find if the current client is used in other projects
+  const clientData = clients.data?.find((c) => c.id === client?.id);
+  const sharedClientCount = clientData?.projectCount ?? 0;
 
   const dirty = client !== null && (name.trim() !== client.name || email.trim() !== (client.email ?? '') || phone.trim() !== (client.phone ?? '') || note.trim() !== (client.note ?? ''));
   const save = (e: React.FormEvent) => {
@@ -136,6 +142,10 @@ function ClientCard({ project }: { project: ProjectDetail }) {
       <SectionLabel>{t('projects.client')}</SectionLabel>
       {client && !changing && (
         <form className="mt-3 space-y-3" onSubmit={save}>
+          {/* B6: warn when editing a client shared across projects */}
+          {sharedClientCount > 1 && (
+            <p className="text-sm text-amber-600">{t('projects.clientSharedWarning', { count: sharedClientCount })}</p>
+          )}
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label={t('projects.fields.clientName')} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
             <Field label={t('projects.fields.clientEmail')} type="email" value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)} />
@@ -152,8 +162,9 @@ function ClientCard({ project }: { project: ProjectDetail }) {
         <form className="mt-3 space-y-3" onSubmit={assign}>
           {!client && <p className="text-sm text-ink-500">{t('projects.noClientYet')}</p>}
           <Select label={t('projects.fields.client')} value={choice} onChange={(e) => setChoice(e.target.value)}>
-            <option value={NEW_CLIENT}>{t('projects.newClient')}</option>
+            {/* B5: when changing, put NO_CLIENT first so it's the default and the form is cleaner */}
             {client && <option value={NO_CLIENT}>{t('projects.noClient')}</option>}
+            <option value={NEW_CLIENT}>{t('projects.newClient')}</option>
             {clients.data?.filter((c) => c.id !== client?.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>
           {choice === NEW_CLIENT && (
@@ -165,7 +176,8 @@ function ClientCard({ project }: { project: ProjectDetail }) {
           )}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={choice === NEW_CLIENT && !newName.trim()} loading={updateProject.isPending || createClient.isPending}>
-              {t('projects.assignClient')}
+              {/* B5: show "Remove client" when removing, "Assign client" when assigning */}
+              {choice === NO_CLIENT ? t('projects.removeClient') : t('projects.assignClient')}
             </Button>
             {changing && <Button type="button" variant="secondary" onClick={() => setChanging(false)}>{t('common.cancel')}</Button>}
           </div>
@@ -191,6 +203,17 @@ function HomesCard({ project }: { project: ProjectDetail }) {
     link.mutate(homeId, { onSuccess: () => setHomeId('') });
   };
   const error = link.error ?? unlink.error;
+  // B4: extract projectName from HOME_IN_OTHER_PROJECT error
+  const errorText = (() => {
+    if (!error) return null;
+    if (isApiError(error) && error.code === 'HOME_IN_OTHER_PROJECT') {
+      const body = error as { projectName?: string };
+      if (body.projectName) {
+        return t('projects.errors.HOME_IN_OTHER_PROJECT_NAMED', { projectName: body.projectName });
+      }
+    }
+    return toErrorText(t, error, 'projects');
+  })();
   return (
     <Card className="p-4" data-testid="project-homes">
       <SectionLabel>{t('projects.homes')}</SectionLabel>
@@ -235,7 +258,7 @@ function HomesCard({ project }: { project: ProjectDetail }) {
         <Button type="submit" variant="secondary" disabled={!homeId} loading={link.isPending}>{t('projects.linkHome')}</Button>
       </form>
       <p className="mt-2 text-xs text-ink-500">{t('projects.homesHint')}</p>
-      {error != null && <Alert tone="danger" className="mt-3">{toErrorText(t, error, 'projects')}</Alert>}
+      {errorText && <Alert tone="danger" className="mt-3">{errorText}</Alert>}
     </Card>
   );
 }
@@ -248,7 +271,8 @@ function SharesCard({ projectId }: { projectId: string }) {
   const create = useCreateProjectShare(projectId);
   const revoke = useRevokeProjectShare(projectId);
   const [expiry, setExpiry] = useState<string>('');
-  const [created, setCreated] = useState<string | null>(null);
+  // B1: track both url and hint so we know which row was just created
+  const [created, setCreated] = useState<{ url: string; hint: string } | null>(null);
   const date = (v: string | null) => (v ? new Date(v).toLocaleDateString(i18n.language) : t('projects.shareForever'));
   const copy = async (url: string) => {
     try {
@@ -259,6 +283,8 @@ function SharesCard({ projectId }: { projectId: string }) {
     }
   };
   const active = shares.data?.filter((s) => s.active) ?? [];
+  // B13: show expired/revoked links too with their status
+  const inactive = shares.data?.filter((s) => !s.active) ?? [];
   const error = create.error ?? revoke.error;
   return (
     <Card className="p-4" data-testid="project-shares">
@@ -271,7 +297,9 @@ function SharesCard({ projectId }: { projectId: string }) {
         <Button
           variant="secondary"
           loading={create.isPending}
-          onClick={() => create.mutate(expiry ? { expiresInDays: Number(expiry) } : {}, { onSuccess: (s) => setCreated(s.url) })}
+          onClick={() => create.mutate(expiry ? { expiresInDays: Number(expiry) } : {}, {
+            onSuccess: (s) => setCreated({ url: s.url, hint: s.url.slice(-4) }),
+          })}
         >
           <Link2 className="size-4" aria-hidden />
           {t('projects.createShare')}
@@ -279,8 +307,8 @@ function SharesCard({ projectId }: { projectId: string }) {
       </div>
       {created && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-white p-2 text-sm">
-          <span className="min-w-0 flex-1 truncate" data-testid="project-share-url">{created}</span>
-          <Button size="sm" variant="secondary" onClick={() => void copy(created)}>
+          <span className="min-w-0 flex-1 truncate" data-testid="project-share-url">{created.url}</span>
+          <Button size="sm" variant="secondary" onClick={() => void copy(created.url)}>
             <Copy className="size-4" aria-hidden />
             {t('projects.copy')}
           </Button>
@@ -290,14 +318,43 @@ function SharesCard({ projectId }: { projectId: string }) {
         <ul className="mt-3 space-y-2 text-sm">
           {active.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-2">
-              <span>{t('projects.shareRow', { created: date(s.createdAt), expires: date(s.expiresAt) })}</span>
-              <Button size="sm" variant="ghost" loading={revoke.isPending && revoke.variables === s.id} onClick={() => revoke.mutate(s.id)}>
+              {/* B1: show tokenHint to distinguish rows */}
+              <span>
+                <code className="mr-2 rounded bg-ink-100 px-1.5 py-0.5 font-mono text-xs">…{s.tokenHint}</code>
+                {t('projects.shareRow', { created: date(s.createdAt), expires: date(s.expiresAt) })}
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                loading={revoke.isPending && revoke.variables === s.id}
+                onClick={() => {
+                  // B1: clear the "created" box if we're revoking the just-created link
+                  if (created && s.tokenHint === created.hint) setCreated(null);
+                  revoke.mutate(s.id);
+                }}
+              >
                 {t('projects.revokeShare')}
               </Button>
             </li>
           ))}
         </ul>
       )}
+      {/* B13: show inactive links with status */}
+      {inactive.length > 0 && (
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm text-ink-500">{t('projects.inactiveShares', { count: inactive.length })}</summary>
+          <ul className="mt-2 space-y-1 text-sm text-ink-500">
+            {inactive.map((s) => (
+              <li key={s.id}>
+                <code className="mr-2 rounded bg-ink-100 px-1.5 py-0.5 font-mono text-xs">…{s.tokenHint}</code>
+                {s.revokedAt ? t('projects.shareRevoked', { date: date(s.revokedAt) }) : t('projects.shareExpired', { date: date(s.expiresAt) })}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {/* B13: empty state when no shares exist */}
+      {shares.data?.length === 0 && <p className="mt-3 text-sm text-ink-500">{t('projects.noShares')}</p>}
       {error != null && <Alert tone="danger" className="mt-3">{toErrorText(t, error, 'projects')}</Alert>}
     </Card>
   );

@@ -17801,10 +17801,15 @@
               "string",
               "null"
             ]
+          },
+          "tokenHint": {
+            "description": "Last 4 characters of the token (shown only while active)",
+            "type": "string"
           }
         },
         "required": [
           "id",
+          "tokenHint",
           "createdAt",
           "expiresAt",
           "revokedAt",
