@@ -95,6 +95,10 @@ model User {
   /// OC-05: capture evidence sets this user uploaded (and consented to).
   captureEvidence CaptureEvidence[]
 
+  /// PRO-V1-1: the optional, admin-reviewed professional profile (no new Role; a plan never sets it).
+  professionalProfile   ProfessionalProfile?
+  professionalDecisions ProfessionalProfile[] @relation("ProfessionalDecidedBy")
+
   @@map("users")
 }
 
@@ -435,6 +439,8 @@ model PlanDefinition {
   /// S7-03 (Işık-3): max client-baked lightmap atlas resolution (px) and stored bakes per design.
   bakeMaxResolution Int        @default(1024) @map("bake_max_resolution")
   bakeMaxPerDesign  Int        @default(2) @map("bake_max_per_design")
+  /// PRO-V1-1: the Pro tools (docs/strategy/02 §5) are on; END_USER Pro and Studio. Never a professional badge.
+  proTools          Boolean    @default(false) @map("pro_tools")
   /// Tier 1 model requests a vendor may open per plan (V31); null = unlimited.
   modelQuota      Int?         @map("model_quota")
   /// Visual searches that may hit a vendor's products per month (V27); null = unlimited.
@@ -626,6 +632,68 @@ model CreditLedgerEntry {
   @@index([userId, bucket, periodStart])
   @@index([operationId])
   @@map("credit_ledger")
+}
+
+// ───────────────────────────── Professional profile (PRO-V1-1) ─────────────────────────────
+
+/// PENDING → APPROVED | REJECTED (admin); APPROVED → REVOKED (admin); REJECTED | REVOKED → PENDING (the user re-applies).
+enum ProfessionalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REVOKED
+}
+
+/// What the applicant says they are. The public badge never shows it (regulated titles, docs/strategy/02 §3).
+enum ProfessionalTitle {
+  INTERIOR_ARCHITECT
+  INTERIOR_DESIGNER
+  ARCHITECT
+  OTHER
+}
+
+/// PRO-V1-1: one per END_USER account, optional. Only APPROVED gives the verified-professional badge and, later, the
+/// professional inquiry label and trade prices (professional/professional.service.ts is the one gate). KVKK minimum:
+/// no ID numbers; documents are deleted when the application is decided or withdrawn.
+model ProfessionalProfile {
+  userId         String             @id @map("user_id")
+  title          ProfessionalTitle
+  officeName     String?            @map("office_name")
+  city           String?
+  /// Chamber registration number, optional; cleared on reject and revoke.
+  registrationNo String?            @map("registration_no")
+  websiteUrl     String?            @map("website_url")
+  status         ProfessionalStatus @default(PENDING)
+  submittedAt    DateTime           @default(now()) @map("submitted_at")
+  decisionReason String?            @map("decision_reason")
+  decidedAt      DateTime?          @map("decided_at")
+  decidedById    String?            @map("decided_by_id")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  user      User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  decidedBy User?                  @relation("ProfessionalDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  documents ProfessionalDocument[]
+
+  @@index([status, submittedAt])
+  @@map("professional_profiles")
+}
+
+/// PRO-V1-1: proof files in the private bucket, readable by admins through an audited 5-minute link; kept only while
+/// the application is PENDING.
+model ProfessionalDocument {
+  id          String   @id @default(uuid(7))
+  userId      String   @map("user_id")
+  key         String   @unique
+  name        String
+  size        Int
+  contentType String   @map("content_type")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  profile ProfessionalProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("professional_documents")
 }
 
 // ───────────────────────────── Vendors (tenant) ─────────────────────────────
