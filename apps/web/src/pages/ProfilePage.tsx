@@ -1,16 +1,4 @@
-import {
-  BadgeCheck,
-  Bell,
-  CreditCard,
-  FileText,
-  LifeBuoy,
-  LogOut,
-  MessageSquare,
-  RotateCcw,
-  Settings,
-  Shield,
-  Sofa,
-} from 'lucide-react';
+import { BadgeCheck, Bell, CreditCard, FileText, FolderKanban, LifeBuoy, LogOut, MessageSquare, RotateCcw, Settings, Shield, Sofa } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { planName } from '../lib/localNames';
 import { Link, useNavigate } from 'react-router';
@@ -105,6 +93,9 @@ export function ProfilePage() {
             meta={data?.verifiedProfessional ? t('professional.verifiedShort') : undefined}
             to="/profile/professional"
           />
+        )}
+        {principal.role === 'END_USER' && data?.entitlements.proTools && (
+          <ListRow icon={<FolderKanban className="size-4" />} title={t('projects.myProjects')} to="/projects" />
         )}
         <ListRow
           icon={<Settings className="size-4" />}

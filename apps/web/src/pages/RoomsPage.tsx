@@ -171,6 +171,8 @@ export function RoomsPage() {
 
   const groups = groupRoomsByHome(rooms.data ?? [], homes.data, i18n.resolvedLanguage);
   const quota = me.data?.entitlements.rooms;
+  // PRO-V1-2: client projects are a Pro tool; a downgraded user still reaches /projects by its address.
+  const showProjects = me.data?.entitlements.proTools === true;
   const busy =
     createDesign.isPending ||
     updateRoom.isPending ||
@@ -353,6 +355,14 @@ export function RoomsPage() {
           )}
         </div>
         <div className="flex items-center gap-2">
+          {!place && showProjects && (
+            <Link
+              to="/projects"
+              className="inline-flex h-9 items-center rounded-lg border border-ink-200 bg-white px-3 text-[13px] font-semibold text-ink-950 hover:bg-ink-100"
+            >
+              {t('projects.myProjects')}
+            </Link>
+          )}
           {!place && (
             <Link
               to="/buildings"
