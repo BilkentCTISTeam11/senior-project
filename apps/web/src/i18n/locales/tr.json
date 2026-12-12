@@ -7303,6 +7303,7 @@
     }
   },
   "messages": {
+    "checkoutSafety": "Satın almaya açık ürünler için Renoda’nın ödeme ekranını kullanın. Kart bilgilerinizi, şifrenizi veya doğrulama kodlarınızı mesajla paylaşmayın.",
     "vendorsSkipped": "{{names}} şu anda mesaj almıyor, bu yüzden atlandı.",
     "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",
     "emptyVendor": "Henüz soru gelmedi.",

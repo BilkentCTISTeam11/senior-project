@@ -7311,6 +7311,7 @@
     }
   },
   "messages": {
+    "checkoutSafety": "Use Renoda checkout for eligible products. Keep card details, passwords and verification codes out of messages.",
     "vendorsSkipped": "{{names}} do not accept messages right now, so they were skipped.",
     "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",
     "emptyVendor": "No inquiries yet.",
