@@ -24,7 +24,7 @@ change.
 | A4  | The public badge says only "verified professional"; it never shows the claimed title (e.g. "İç mimar").                                                                                                                                | Interior architecture is a regulated title in Türkiye (strategy/02 §3); wording needs the chamber/lawyer check first.                  |
 | A5  | KVKK minimum: title, office name, city, optional chamber registration number, optional website. No national ID, address or phone. Up to 3 proof files (PDF/JPG/PNG, 5 MB) in the **private** bucket.                                   | ClickUp "minimum veri". Accepted proof documents are a team decision (§6.3).                                                           |
 | A6  | Retention: proof files are deleted **at the decision** (approve, reject, revoke) and on withdrawal and account deletion. The registration number is kept while APPROVED and cleared on reject/revoke. No time-based retention job yet. | The admin needs the files only to decide; deleting at the decision is the shortest retention we can implement. A legal period is open. |
-| A7  | Review lives in the admin area `users` (SUPER_ADMIN, MODERATOR write; ANALYST reads).                                                                                                                                                  | It is a customer-account decision, like suspensions.                                                                                   |
+| A7  | Review lives in the admin area `users` (SUPER_ADMIN, MODERATOR write; ANALYST reads the queue but cannot open proof files).                                                                                                            | It is a customer-account decision, like suspensions.                                                                                   |
 | A8  | The badge is shown to vendors in the inquiry inbox (list and context). The professional inquiry **label** and **trade prices** are not built here (v1-6, v2-16); they must use `ProfessionalService.isVerified/verifiedIds`.           | Keeps v1-1 small; one gate for everything that must follow verification.                                                               |
 
 ## 3. Model
@@ -36,8 +36,11 @@ States: `PENDING → APPROVED | REJECTED` (admin), `APPROVED → REVOKED` (admin
 re-applies; decision fields cleared). An APPROVED profile is not edited in place (409 `PROFESSIONAL_APPROVED`): the
 user withdraws and re-applies, so what was verified never changes silently. Withdraw deletes the row and files.
 
-Verified = `status = APPROVED` on a live END_USER account. Decisions use the repo's claim pattern
-(`updateMany` on the expected status), so of two concurrent decisions exactly one wins (the other gets 409).
+Verified = `status = APPROVED` on a live END_USER account: not deleted and no suspension in force (same rule as the auth
+guard). A decision locks the profile row (`FOR UPDATE`) and checks status and account under the lock, so of two
+concurrent decisions exactly one wins (the other gets 409 `PROFESSIONAL_TRANSITION`). Approve and reject carry the
+`updatedAt` the admin reviewed; an application edited since answers 409 `PROFESSIONAL_CHANGED`. Withdraw and account
+deletion lock the row before collecting file keys, so a concurrent upload's file is never orphaned.
 
 ## 4. API
 
@@ -54,8 +57,9 @@ Customer (`@CustomerOnly`, END_USER):
 
 Admin (`@AdminAreas('users')`): `GET /admin/professionals` (status filter, default PENDING oldest first; search; paged;
 masked e-mail), `GET /admin/professionals/counts`, `GET /admin/professionals/:userId` (with decision history),
-`GET …/documents/:documentId/link` (audited `professional.document_view`), `POST …/approve` (optional internal note),
-`POST …/reject` and `POST …/revoke` (reason required, shown to the user). Every decision writes an audit row in the same
+`GET …/documents/:documentId/link` (audited `professional.document_view`; refused for read-only roles such as ANALYST),
+`POST …/approve` (`updatedAt` + optional internal note), `POST …/reject` (`updatedAt` + reason) and `POST …/revoke`
+(reason). Reasons are shown to the user. Every decision writes an audit row in the same
 transaction and sends a mail (`sendProfessionalDecision`).
 
 Badge: `GET /users/me` → `verifiedProfessional`; vendor inbox `overview.items[].customer.verifiedProfessional` and
@@ -63,8 +67,8 @@ Badge: `GET /users/me` → `verifiedProfessional`; vendor inbox `overview.items[
 
 ## 5. Tests
 
-- e2e `apps/api/test/professional-profile.e2e.ts` (6 tests): acceptance, role/area guards, validation, documents
-  (type sniffing, limit, ownership, private-storage-off), full reject → re-apply → approve (with a decision race) →
+- e2e `apps/api/test/professional-profile.e2e.ts` (7 tests): acceptance, role/area guards, validation, documents
+  (type sniffing, limit, ownership, private-storage-off), full reject → re-apply → stale-data refusal → approve (with a decision race) → suspension hides the badge →
   revoke → withdraw flow with badge, inbox, audit, mail and file clean-up.
 - unit: `billing/catalogue.spec.ts` (migration code list = catalogue), `users/account-deletion.service.spec.ts`
   (profile purged in the content step), `mail/mail.service.spec.ts` (audience + snapshot).

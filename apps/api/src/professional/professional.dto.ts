@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEnum, IsIn, IsOptional, IsString, IsUrl, Length, MaxLength } from 'class-validator';
+import { IsDateString, IsEnum, IsIn, IsOptional, IsString, IsUrl, Length, MaxLength } from 'class-validator';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { ProfessionalStatus, ProfessionalTitle } from '../generated/prisma/client';
 
@@ -38,7 +38,7 @@ export class SubmitProfessionalDto {
   @ApiPropertyOptional({ maxLength: 300, description: 'Portfolio or office website (https)' })
   @IsOptional()
   @Transform(blankToUndefined)
-  @IsUrl({ protocols: ['https', 'http'], require_protocol: true })
+  @IsUrl({ protocols: ['https'], require_protocol: true })
   @MaxLength(300)
   websiteUrl?: string;
 }
@@ -80,6 +80,10 @@ export class OwnProfessionalResponse {
 // ── Admin ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export class ApproveProfessionalDto {
+  @ApiProperty({ format: 'date-time', description: 'The `updatedAt` of the application the admin reviewed (409 PROFESSIONAL_CHANGED if edited since)' })
+  @IsDateString()
+  updatedAt!: string;
+
   @ApiPropertyOptional({ maxLength: 500, description: 'Admin note (audit log only)' })
   @IsOptional()
   @Transform(trim)
@@ -99,4 +103,11 @@ export class DecideProfessionalDto {
   @IsOptional()
   @IsIn(REASON_CODES)
   reasonCode?: ReasonCode;
+}
+
+/** Reject: like revoke, plus the reviewed `updatedAt` (a pending application can still change while the admin reads it). */
+export class RejectProfessionalDto extends DecideProfessionalDto {
+  @ApiProperty({ format: 'date-time', description: 'The `updatedAt` of the application the admin reviewed (409 PROFESSIONAL_CHANGED if edited since)' })
+  @IsDateString()
+  updatedAt!: string;
 }

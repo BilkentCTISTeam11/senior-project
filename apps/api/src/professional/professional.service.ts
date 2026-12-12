@@ -2,12 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { MAX_DOCUMENT_BYTES, sniffDocument } from '../common/document-file';
 import { uploadFileName } from '../common/upload-name';
-import { claimLost } from '../common/claim';
 import {
   type Prisma,
   ProfessionalStatus,
   type ProfessionalTitle,
   Role,
+  UserStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PrivateStorageService } from '../storage/private-storage.service';
@@ -42,6 +42,21 @@ export const PROFESSIONAL_TRANSITIONS: Record<ProfessionalAction, { from: Profes
 
 const DOCUMENT_SELECT = { id: true, name: true, size: true, contentType: true, createdAt: true } as const;
 
+/**
+ * The badge filter. A suspension is in force while `status = SUSPENDED` and `suspendedUntil` is null or in the future (the
+ * rule of the auth guard and `GET /admin/users`); an expired suspension no longer hides the badge.
+ */
+export function verifiedWhere(now: Date): Prisma.ProfessionalProfileWhereInput {
+  return {
+    status: ProfessionalStatus.APPROVED,
+    user: {
+      role: Role.END_USER,
+      deletedAt: null,
+      OR: [{ status: UserStatus.ACTIVE }, { suspendedUntil: { lte: now } }],
+    },
+  };
+}
+
 const clean = (v: string | null | undefined): string | null => {
   const t = v?.trim();
   return t ? t : null;
@@ -61,11 +76,9 @@ export class ProfessionalService {
     private readonly storage: PrivateStorageService,
   ) {}
 
-  /** Verified = an APPROVED profile of a live END_USER account. */
+  /** Verified = an APPROVED profile of a live END_USER account (not deleted, no suspension in force). */
   async isVerified(userId: string, db: Pick<Prisma.TransactionClient, 'professionalProfile'> = this.prisma): Promise<boolean> {
-    const n = await db.professionalProfile.count({
-      where: { userId, status: ProfessionalStatus.APPROVED, user: { role: Role.END_USER, deletedAt: null } },
-    });
+    const n = await db.professionalProfile.count({ where: { userId, ...verifiedWhere(new Date()) } });
     return n > 0;
   }
 
@@ -74,7 +87,7 @@ export class ProfessionalService {
     const ids = [...new Set(userIds)];
     if (!ids.length) return new Set();
     const rows = await this.prisma.professionalProfile.findMany({
-      where: { userId: { in: ids }, status: ProfessionalStatus.APPROVED, user: { role: Role.END_USER, deletedAt: null } },
+      where: { userId: { in: ids }, ...verifiedWhere(new Date()) },
       select: { userId: true },
     });
     return new Set(rows.map((r) => r.userId));
@@ -119,10 +132,16 @@ export class ProfessionalService {
       websiteUrl: clean(input.websiteUrl),
     };
     await this.prisma.$transaction(async (tx) => {
+      // Two first submissions at once: one inserts, the other does nothing and then waits on the row lock below.
+      const inserted = await tx.$executeRaw`
+        INSERT INTO professional_profiles (user_id, title, updated_at)
+        VALUES (${userId}, ${data.title}::"ProfessionalTitle", now())
+        ON CONFLICT (user_id) DO NOTHING`;
       const [row] = await tx.$queryRaw<{ status: ProfessionalStatus }[]>`
         SELECT status FROM professional_profiles WHERE user_id = ${userId} FOR UPDATE`;
-      if (!row) {
-        await tx.professionalProfile.create({ data: { userId, ...data } });
+      if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: 'No professional profile.' });
+      if (inserted === 1) {
+        await tx.professionalProfile.update({ where: { userId }, data });
         return;
       }
       if (!(SUBMITTABLE as readonly string[]).includes(row.status)) {
@@ -144,9 +163,11 @@ export class ProfessionalService {
   /** The user removes the profile and its documents entirely (any status): the badge goes with it. */
   async withdraw(userId: string): Promise<void> {
     const keys = await this.prisma.$transaction(async (tx) => {
+      // Lock first: an upload holding the row commits before the keys are read, so its file is collected too.
+      const [row] = await tx.$queryRaw<{ user_id: string }[]>`SELECT user_id FROM professional_profiles WHERE user_id = ${userId} FOR UPDATE`;
+      if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: 'No professional profile.' });
       const docs = await tx.professionalDocument.findMany({ where: { userId }, select: { key: true } });
-      const removed = await tx.professionalProfile.deleteMany({ where: { userId } });
-      if (removed.count === 0) throw new NotFoundException({ code: 'NOT_FOUND', message: 'No professional profile.' });
+      await tx.professionalProfile.delete({ where: { userId } });
       return docs.map((d) => d.key);
     });
     await this.deleteObjects(keys);
@@ -220,12 +241,30 @@ export class ProfessionalService {
     adminId: string,
     reason: string | null,
     record: (tx: Prisma.TransactionClient, label: string) => Promise<unknown>,
+    /** The `updatedAt` the admin reviewed; a profile edited since then answers 409 PROFESSIONAL_CHANGED. */
+    expectedUpdatedAt?: Date,
   ) {
     const { from, to } = PROFESSIONAL_TRANSITIONS[action];
     const decidedAt = new Date();
     const { row, keys } = await this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.professionalProfile.updateMany({
-        where: { userId, status: from, user: { role: Role.END_USER, deletedAt: null } },
+      // Lock the row and check under the lock (no reliance on how a relation filter compiles in updateMany): of two
+      // concurrent decisions the second waits here and then sees the first one's status.
+      const [locked] = await tx.$queryRaw<{ status: ProfessionalStatus; updated_at: Date; role: Role; deleted_at: Date | null }[]>`
+        SELECT p.status, p.updated_at, u.role, u.deleted_at
+          FROM professional_profiles p JOIN users u ON u.id = p.user_id
+         WHERE p.user_id = ${userId}
+           FOR UPDATE OF p`;
+      if (!locked || locked.role !== Role.END_USER || locked.deleted_at) {
+        throw new NotFoundException({ code: 'NOT_FOUND', message: 'Professional profile not found.' });
+      }
+      if (locked.status !== from) {
+        throw new ConflictException({ code: 'PROFESSIONAL_TRANSITION', message: `Only a ${from} profile can be ${to.toLowerCase()}.` });
+      }
+      if (expectedUpdatedAt && locked.updated_at.getTime() !== expectedUpdatedAt.getTime()) {
+        throw new ConflictException({ code: 'PROFESSIONAL_CHANGED', message: 'The application changed since you opened it; review it again.' });
+      }
+      await tx.professionalProfile.update({
+        where: { userId },
         data: {
           status: to,
           decidedAt,
@@ -234,10 +273,6 @@ export class ProfessionalService {
           ...(action === 'approve' ? {} : { registrationNo: null }),
         },
       });
-      if (claimed.count === 0) {
-        const exists = (await tx.professionalProfile.count({ where: { userId } })) > 0;
-        throw claimLost(exists, { code: 'PROFESSIONAL_TRANSITION', message: `Only a ${from} profile can be ${to.toLowerCase()}.` }, 'Professional profile not found.');
-      }
       const docs = await tx.professionalDocument.findMany({ where: { userId }, select: { key: true } });
       await tx.professionalDocument.deleteMany({ where: { userId } });
       const row = await tx.professionalProfile.findUniqueOrThrow({
@@ -253,6 +288,8 @@ export class ProfessionalService {
 
   /** Account deletion (M9-3D): the profile and its documents go with the anonymisation. */
   async purgeForAccount(tx: Prisma.TransactionClient, userId: string): Promise<string[]> {
+    // Lock first, like withdraw: a concurrent upload's file is either collected here or never committed.
+    await tx.$queryRaw`SELECT user_id FROM professional_profiles WHERE user_id = ${userId} FOR UPDATE`;
     const docs = await tx.professionalDocument.findMany({ where: { userId }, select: { key: true } });
     await tx.professionalProfile.deleteMany({ where: { userId } });
     return docs.map((d) => d.key);

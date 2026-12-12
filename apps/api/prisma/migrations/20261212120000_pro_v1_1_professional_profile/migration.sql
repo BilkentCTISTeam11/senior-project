@@ -53,6 +53,8 @@ CREATE TABLE "professional_documents" (
 
 -- CreateIndex
 CREATE INDEX "professional_profiles_status_submitted_at_idx" ON "professional_profiles"("status", "submitted_at");
+-- The users FK is ON DELETE SET NULL: without this index deleting an admin scans the table.
+CREATE INDEX "professional_profiles_decided_by_id_idx" ON "professional_profiles"("decided_by_id");
 CREATE UNIQUE INDEX "professional_documents_key_key" ON "professional_documents"("key");
 CREATE INDEX "professional_documents_user_id_created_at_idx" ON "professional_documents"("user_id", "created_at");
 

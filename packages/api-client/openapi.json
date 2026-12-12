@@ -765,8 +765,16 @@
             "description": "Admin note (audit log only)",
             "maxLength": 500,
             "type": "string"
+          },
+          "updatedAt": {
+            "description": "The `updatedAt` of the application the admin reviewed (409 PROFESSIONAL_CHANGED if edited since)",
+            "format": "date-time",
+            "type": "string"
           }
         },
+        "required": [
+          "updatedAt"
+        ],
         "type": "object"
       },
       "AssetDrapeResponse": {
@@ -17996,6 +18004,47 @@
         ],
         "type": "object"
       },
+      "RejectProfessionalDto": {
+        "properties": {
+          "reason": {
+            "description": "Shown to the applicant.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "The `updatedAt` of the application the admin reviewed (409 PROFESSIONAL_CHANGED if edited since)",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "RejectReplyDto": {
         "properties": {
           "note": {
@@ -28116,7 +28165,7 @@
             "bearer": []
           }
         ],
-        "summary": "A 5-minute link to a proof document; every opening is written to the audit log",
+        "summary": "A 5-minute link to a proof document (roles that decide only); every opening is written to the audit log",
         "tags": [
           "admin"
         ]
@@ -28139,7 +28188,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DecideProfessionalDto"
+                "$ref": "#/components/schemas/RejectProfessionalDto"
               }
             }
           },

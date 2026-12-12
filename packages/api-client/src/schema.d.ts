@@ -1693,7 +1693,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A 5-minute link to a proof document; every opening is written to the audit log */
+        /** A 5-minute link to a proof document (roles that decide only); every opening is written to the audit log */
         get: operations["AdminProfessionalsController_documentLink_v1"];
         put?: never;
         post?: never;
@@ -6729,6 +6729,11 @@ export interface components {
         ApproveProfessionalDto: {
             /** @description Admin note (audit log only) */
             note?: string;
+            /**
+             * Format: date-time
+             * @description The `updatedAt` of the application the admin reviewed (409 PROFESSIONAL_CHANGED if edited since)
+             */
+            updatedAt: string;
         };
         AssetDrapeResponse: {
             /** @description Metres the longest hem hangs below the rest plane; the engine rests the model this far below the seat plane. */
@@ -11498,6 +11503,17 @@ export interface components {
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
+        RejectProfessionalDto: {
+            /** @description Shown to the applicant. */
+            reason: string;
+            /** @enum {string} */
+            reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+            /**
+             * Format: date-time
+             * @description The `updatedAt` of the application the admin reviewed (409 PROFESSIONAL_CHANGED if edited since)
+             */
+            updatedAt: string;
+        };
         RejectReplyDto: {
             /** @description Shown to the vendor so the reply can be rewritten */
             note: string;
@@ -15849,7 +15865,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DecideProfessionalDto"];
+                "application/json": components["schemas"]["RejectProfessionalDto"];
             };
         };
         responses: {

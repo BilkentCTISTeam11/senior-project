@@ -676,6 +676,7 @@ model ProfessionalProfile {
   documents ProfessionalDocument[]
 
   @@index([status, submittedAt])
+  @@index([decidedById])
   @@map("professional_profiles")
 }
 

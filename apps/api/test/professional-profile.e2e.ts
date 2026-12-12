@@ -78,6 +78,18 @@ describe('verified professional profile (PRO-V1-1)', () => {
     return { list: item.customer.verifiedProfessional, context: context.body.customer.verifiedProfessional as boolean };
   };
 
+  /** What the admin reviewed: approve and reject send it back. */
+  const reviewed = async (userId: string) =>
+    (await t.http().get(`/api/v1/admin/professionals/${userId}`).set(bearer(admin)).expect(200)).body.updatedAt as string;
+  /** The decision mail is sent fire-and-forget after the response: wait for it instead of assuming it is there. */
+  const mailTo = async (email: string, subject: RegExp) => {
+    for (let i = 0; i < 50; i++) {
+      if (t.mail.sent.some((m) => m.to === email && subject.test(m.subject))) return true;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    return false;
+  };
+
   beforeAll(async () => {
     t = await createTestApp([{ token: PrivateStorageService, useValue: storage }]);
     admin = await adminToken(t);
@@ -143,9 +155,10 @@ describe('verified professional profile (PRO-V1-1)', () => {
     await t.http().get('/api/v1/admin/professionals').set(bearer(editor)).expect(403);
     const analyst = await staff('ANALYST');
     await t.http().get('/api/v1/admin/professionals').set(bearer(analyst)).expect(200);
-    await t.http().post(`/api/v1/admin/professionals/${id}/approve`).set(bearer(analyst)).send({}).expect(403);
+    const body = { updatedAt: new Date().toISOString() };
+    await t.http().post(`/api/v1/admin/professionals/${id}/approve`).set(bearer(analyst)).send(body).expect(403);
     const moderator = await staff('MODERATOR');
-    await t.http().post(`/api/v1/admin/professionals/${id}/approve`).set(bearer(moderator)).send({}).expect(404);
+    await t.http().post(`/api/v1/admin/professionals/${id}/approve`).set(bearer(moderator)).send(body).expect(404);
   });
 
   it('validates the application (KVKK minimum: short fields, https link, no unknown fields)', async () => {
@@ -153,6 +166,7 @@ describe('verified professional profile (PRO-V1-1)', () => {
     await apply(u.token, {}).expect(400);
     await apply(u.token, { title: 'CHAMBER_PRESIDENT' }).expect(400);
     await apply(u.token, { title: 'OTHER', websiteUrl: 'javascript:alert(1)' }).expect(400);
+    await apply(u.token, { title: 'OTHER', websiteUrl: 'http://ornek.example' }).expect(400); // https only
     await apply(u.token, { title: 'OTHER', officeName: 'x'.repeat(121) }).expect(400);
     await apply(u.token, { title: 'OTHER', nationalId: '12345678901' }).expect(400);
     const none = await t.http().get('/api/v1/users/me/professional').set(bearer(u.token)).expect(200);
@@ -214,12 +228,23 @@ describe('verified professional profile (PRO-V1-1)', () => {
     const detail = (await t.http().get(`/api/v1/admin/professionals/${u.id}`).set(bearer(admin)).expect(200)).body;
     expect(detail).toMatchObject({ registrationNo: 'IMO-777', status: 'PENDING' });
     await t.http().get(`/api/v1/admin/professionals/${u.id}/documents/${detail.documents[0].id}/link`).set(bearer(admin)).expect(200);
+    // KVKK minimum: a read-only role sees the application but cannot open the proof files.
+    const analyst = await staff('ANALYST');
+    await t.http().get(`/api/v1/admin/professionals/${u.id}`).set(bearer(analyst)).expect(200);
+    await t.http().get(`/api/v1/admin/professionals/${u.id}/documents/${detail.documents[0].id}/link`).set(bearer(analyst)).expect(403);
+
+    // A decision on data the applicant changed after the admin opened it is refused.
+    const stale = detail.updatedAt as string;
+    await apply(u.token, { title: 'INTERIOR_ARCHITECT', officeName: `Ofis ${stamp}`, city: 'İzmir', registrationNo: 'IMO-999' }).expect(200);
+    const changed = await t.http().post(`/api/v1/admin/professionals/${u.id}/approve`).set(bearer(admin)).send({ updatedAt: stale }).expect(409);
+    expect(changed.body.code).toBe('PROFESSIONAL_CHANGED');
+    await t.http().post(`/api/v1/admin/professionals/${u.id}/approve`).set(bearer(admin)).send({}).expect(400); // updatedAt is required
 
     // Reject needs a reason shown to the applicant; documents and the registration number go.
-    await t.http().post(`/api/v1/admin/professionals/${u.id}/reject`).set(bearer(admin)).send({}).expect(400);
+    await t.http().post(`/api/v1/admin/professionals/${u.id}/reject`).set(bearer(admin)).send({ updatedAt: await reviewed(u.id) }).expect(400);
     const keysBefore = [...storage.objects.keys()].filter((k) => k.startsWith(`professionals/${u.id}/`));
     expect(keysBefore).toHaveLength(1);
-    await t.http().post(`/api/v1/admin/professionals/${u.id}/reject`).set(bearer(admin)).send({ reason: 'Oda kaydı okunamıyor', reasonCode: 'DOCUMENTS_INVALID' }).expect(201);
+    await t.http().post(`/api/v1/admin/professionals/${u.id}/reject`).set(bearer(admin)).send({ reason: 'Oda kaydı okunamıyor', reasonCode: 'DOCUMENTS_INVALID', updatedAt: await reviewed(u.id) }).expect(201);
     let own = (await t.http().get('/api/v1/users/me/professional').set(bearer(u.token)).expect(200)).body.profile;
     expect(own).toMatchObject({ status: 'REJECTED', verified: false, decisionReason: 'Oda kaydı okunamıyor', registrationNo: null, documents: [], editable: true, documentsEditable: false });
     expect(storage.objects.has(keysBefore[0]!)).toBe(false);
@@ -232,16 +257,17 @@ describe('verified professional profile (PRO-V1-1)', () => {
     await upload(u.token, PDF, 'yeni.pdf').expect(201);
 
     // Two admins decide at once: exactly one wins.
+    const seen = await reviewed(u.id);
     const race = (await Promise.all([
-      t.http().post(`/api/v1/admin/professionals/${u.id}/approve`).set(bearer(admin)).send({ note: 'Oda kaydı doğrulandı' }),
-      t.http().post(`/api/v1/admin/professionals/${u.id}/reject`).set(bearer(admin)).send({ reason: 'Yarış' }),
+      t.http().post(`/api/v1/admin/professionals/${u.id}/approve`).set(bearer(admin)).send({ note: 'Oda kaydı doğrulandı', updatedAt: seen }),
+      t.http().post(`/api/v1/admin/professionals/${u.id}/reject`).set(bearer(admin)).send({ reason: 'Yarış', updatedAt: seen }),
     ])).map((r) => r.status).sort();
     expect(race).toEqual([201, 409]);
     const status = (await t.prisma.professionalProfile.findUniqueOrThrow({ where: { userId: u.id } })).status;
     if (status !== 'APPROVED') {
       // The reject won the race: re-apply and approve, so the rest of the flow runs on a verified profile.
       await apply(u.token, { title: 'INTERIOR_ARCHITECT', officeName: `Ofis ${stamp}`, registrationNo: 'IMO-778' }).expect(200);
-      await t.http().post(`/api/v1/admin/professionals/${u.id}/approve`).set(bearer(admin)).send({ note: 'Oda kaydı doğrulandı' }).expect(201);
+      await t.http().post(`/api/v1/admin/professionals/${u.id}/approve`).set(bearer(admin)).send({ note: 'Oda kaydı doğrulandı', updatedAt: await reviewed(u.id) }).expect(201);
     }
 
     // Approved: the badge shows on /me and to the vendor; documents are deleted, the registration number kept.
@@ -250,13 +276,20 @@ describe('verified professional profile (PRO-V1-1)', () => {
     own = (await t.http().get('/api/v1/users/me/professional').set(bearer(u.token)).expect(200)).body.profile;
     expect(own).toMatchObject({ status: 'APPROVED', verified: true, documents: [], registrationNo: 'IMO-778', decisionReason: null, editable: false });
     expect([...storage.objects.keys()].filter((k) => k.startsWith(`professionals/${u.id}/`))).toEqual([]);
-    expect(t.mail.sent.some((m) => m.to === u.email && /doğrulandı/.test(m.subject))).toBe(true);
+    expect(await mailTo(u.email, /doğrulandı/)).toBe(true);
     // What was verified does not change silently, and a decision is not taken twice.
     expect((await apply(u.token, { title: 'OTHER' }).expect(409)).body.code).toBe('PROFESSIONAL_APPROVED');
-    expect((await t.http().post(`/api/v1/admin/professionals/${u.id}/approve`).set(bearer(admin)).send({}).expect(409)).body.code).toBe('PROFESSIONAL_TRANSITION');
+    expect((await t.http().post(`/api/v1/admin/professionals/${u.id}/approve`).set(bearer(admin)).send({ updatedAt: await reviewed(u.id) }).expect(409)).body.code).toBe('PROFESSIONAL_TRANSITION');
     // A plan change never touches the verification.
     await assignPlan(t, u.token, 'user_free');
     expect((await me(u.token)).verifiedProfessional).toBe(true);
+
+    // A suspension in force hides the badge from vendors; an expired one does not.
+    await t.prisma.user.update({ where: { id: u.id }, data: { status: 'SUSPENDED', suspendedUntil: new Date(Date.now() + 86_400_000) } });
+    expect(await inboxCustomer(vendor.token, u.id)).toEqual({ list: false, context: false });
+    await t.prisma.user.update({ where: { id: u.id }, data: { suspendedUntil: new Date(Date.now() - 1000) } });
+    expect(await inboxCustomer(vendor.token, u.id)).toEqual({ list: true, context: true });
+    await t.prisma.user.update({ where: { id: u.id }, data: { status: 'ACTIVE', suspendedUntil: null } });
 
     // Revoke: the badge goes at once.
     await t.http().post(`/api/v1/admin/professionals/${u.id}/revoke`).set(bearer(admin)).send({}).expect(400);
@@ -276,6 +309,13 @@ describe('verified professional profile (PRO-V1-1)', () => {
     expect((await t.http().get('/api/v1/users/me/professional').set(bearer(u.token)).expect(200)).body).toEqual({ profile: null });
     await t.http().delete('/api/v1/users/me/professional').set(bearer(u.token)).expect(404);
     expect(await t.prisma.professionalProfile.count({ where: { userId: u.id } })).toBe(0);
+  });
+
+  it('two first submissions at once create one profile (no 500)', async () => {
+    const u = await customer('double');
+    const statuses = (await Promise.all([apply(u.token, { title: 'OTHER' }), apply(u.token, { title: 'ARCHITECT' })])).map((r) => r.status);
+    expect(statuses).toEqual([200, 200]);
+    expect(await t.prisma.professionalProfile.count({ where: { userId: u.id } })).toBe(1);
   });
 
   it('a withdrawn pending application takes its documents with it', async () => {
