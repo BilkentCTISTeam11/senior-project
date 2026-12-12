@@ -11585,6 +11585,8 @@ export interface components {
             id: string;
             /** Format: date-time */
             revokedAt: string | null;
+            /** @description Last 4 characters of the token (shown only while active) */
+            tokenHint: string;
         };
         ProjectSummaryResponse: {
             client: components["schemas"]["ProjectClientResponse"] | null;

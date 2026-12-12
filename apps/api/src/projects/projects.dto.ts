@@ -232,6 +232,7 @@ export class ProjectShareCreatedResponse {
 
 export class ProjectShareResponse {
   @ApiProperty() id!: string;
+  @ApiProperty({ description: 'Last 4 characters of the token (shown only while active)' }) tokenHint!: string;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ type: String, nullable: true, format: 'date-time' }) expiresAt!: string | null;
   @ApiProperty({ type: String, nullable: true, format: 'date-time' }) revokedAt!: string | null;

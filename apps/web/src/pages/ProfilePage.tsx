@@ -95,7 +95,7 @@ export function ProfilePage() {
           />
         )}
         {principal.role === 'END_USER' && data?.entitlements.proTools && (
-          <ListRow icon={<FolderKanban className="size-4" />} title={t('projects.myProjects')} to="/projects" />
+          <ListRow icon={<FolderKanban className="size-4" />} title={t('projects.myProjects')} to="/projects" state={{ from: 'profile' }} />
         )}
         <ListRow
           icon={<Settings className="size-4" />}

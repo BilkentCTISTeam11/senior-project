@@ -60,6 +60,7 @@ export interface ProjectDetail extends ProjectSummary {
 }
 export interface ProjectShare {
   id: string;
+  tokenHint: string; // B1: last 4 chars for row distinction
   createdAt: string;
   expiresAt: string | null;
   revokedAt: string | null;
@@ -188,6 +189,14 @@ export const useCreateClient = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: ClientInput) => api<Client>('/clients', { method: 'POST', body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: clientsKey }),
+  });
+};
+/** B2: delete a client that has no projects. */
+export const useDeleteClient = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`/clients/${id}`, { method: 'DELETE' }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: clientsKey }),
   });
 };
