@@ -107,6 +107,9 @@ afterAll(async () => {
     await t.prisma.commerceStockReservation.deleteMany({ where: { attemptId: { in: ids } } });
     await t.prisma.commercePaymentAttempt.deleteMany({ where: { id: { in: ids } } });
     const order = { checkoutId: { in: checkoutIds } };
+    await t.prisma.commerceClaimInspection.deleteMany({ where: { claim: { order } } });
+    await t.prisma.commerceClaimEvidencePhoto.deleteMany({ where: { evidence: { claim: { order } } } });
+    await t.prisma.commerceClaimEvidence.deleteMany({ where: { claim: { order } } });
     await t.prisma.commerceOrderClaim.deleteMany({ where: { order } });
     await t.prisma.commerceShipmentPhoto.deleteMany({ where: { shipment: { order } } });
     await t.prisma.commerceShipment.deleteMany({ where: { order } });
@@ -1132,7 +1135,7 @@ it('blocks the first payout mutation when a buyer dispute wins during the Report
 });
 
 it('reconciles and disapproves the submitted split without authorizing the next split once a dispute opens', async () => {
-  const { order, report } = await payoutFixture(true);
+  const { order, report, auth, productIds } = await payoutFixture(true);
   const config = t.app.get(AppConfigService);
   const setting = vi.spyOn(config, 'sandboxPayoutEnabled', 'get').mockReturnValue(true);
   const worker = t.app.get(SandboxPayoutWorker);
@@ -1143,7 +1146,26 @@ it('reconciles and disapproves the submitted split without authorizing the next 
     await worker.tick();
     expect(provider.approve).toHaveBeenCalledOnce();
     const [request] = provider.approve.mock.calls[0]!;
-    await t.prisma.$transaction((tx) => transitionOrder(tx, order.id, 4, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' }));
+    const claims = `${prefix}/orders/${order.id}/claims`;
+    const vendorClaims = `/api/v1/vendor/commerce/orders/${order.id}/claims`;
+    const vendorAuth = bearer(sellerTokens.get(order.vendorId!)!);
+    const { body: { id: claimId } } = await t.http().post(claims).set(auth).set('Idempotency-Key', randomUUID())
+      .send({ revision: 4, kind: 'DAMAGE' }).expect(201);
+    const jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#42382c' } }).jpeg().toBuffer();
+    await t.http().post(`${claims}/${claimId}/evidence`).set(auth).set('Idempotency-Key', randomUUID()).attach('photos', jpeg, 'fixture.jpg').expect(201);
+    await t.http().post(`${vendorClaims}/${claimId}/evidence`).set(vendorAuth).set('Idempotency-Key', randomUUID()).attach('photos', jpeg, 'fixture.jpg').expect(201);
+    const operation = { orderId: order.id, transactionId: request.transactionId };
+    const inFlight = await t.prisma.commercePayoutOperation.findFirstOrThrow({ where: operation });
+    expect(inFlight.state).toBe('APPROVAL_DISPATCHING');
+    const product = { id: productIds[0] };
+    const { stock } = await t.prisma.product.findUniqueOrThrow({ where: product });
+    const reportCalls = provider.report.mock.calls.length;
+    await t.http().post(`${vendorClaims}/${claimId}/inspection`).set(vendorAuth).set('Idempotency-Key', randomUUID())
+      .send({ received: true, outcome: 'DAMAGED' }).expect(201);
+    expect(await t.prisma.commercePayoutOperation.findFirstOrThrow({ where: operation })).toEqual(inFlight);
+    expect(await t.prisma.product.findUniqueOrThrow({ where: product })).toMatchObject({ stock });
+    expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ state: 'DISPUTED', stateRevision: 5 });
+    expect(provider.report).toHaveBeenCalledTimes(reportCalls);
     await duePayout(order.id);
     await worker.tick();
     expect(provider.approve).toHaveBeenCalledOnce();

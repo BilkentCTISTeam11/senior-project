@@ -25,9 +25,12 @@ import { OrderClaimsService } from './order-claims.service';
 import { BuyerClaimEvidenceController, VendorClaimEvidenceController } from './claim-evidence.controller';
 import { ClaimEvidenceService } from './claim-evidence.service';
 
+import { BuyerClaimInspectionController, VendorClaimInspectionController } from './claim-inspection.controller';
+import { ClaimInspectionService } from './claim-inspection.service';
+
 @Module({
-  controllers: [CommerceController, CommissionController, VendorCommerceOrdersController, CheckoutPaymentController, HostedCheckoutReturnController, IyzicoWebhookController, SubmerchantController, BuyerShipmentController, VendorShipmentController, BuyerClaimEvidenceController, VendorClaimEvidenceController],
-  providers: [CommerceService, OrderClaimsService, ClaimEvidenceService, BuyerDeliveryService, DeliveryAutoConfirmationWorker, CommercePaymentReservations, SandboxOrdersService, SandboxPaymentEvidenceService, CommercePaymentHoldService, SandboxPaymentReconciler, PaymentRefundPreparationService, NonShipmentRefundPreparation, SandboxPaymentRefundWorker, PayoutPreparationService, SandboxPayoutWorker, CommerceShipmentService, {
+  controllers: [CommerceController, CommissionController, VendorCommerceOrdersController, CheckoutPaymentController, HostedCheckoutReturnController, IyzicoWebhookController, SubmerchantController, BuyerShipmentController, VendorShipmentController, BuyerClaimEvidenceController, VendorClaimEvidenceController, BuyerClaimInspectionController, VendorClaimInspectionController],
+  providers: [CommerceService, OrderClaimsService, ClaimEvidenceService, ClaimInspectionService, BuyerDeliveryService, DeliveryAutoConfirmationWorker, CommercePaymentReservations, SandboxOrdersService, SandboxPaymentEvidenceService, CommercePaymentHoldService, SandboxPaymentReconciler, PaymentRefundPreparationService, NonShipmentRefundPreparation, SandboxPaymentRefundWorker, PayoutPreparationService, SandboxPayoutWorker, CommerceShipmentService, {
     provide: MARKETPLACE_PAYMENT, inject: [AppConfigService], useFactory: marketplaceRuntime,
   }],
 })

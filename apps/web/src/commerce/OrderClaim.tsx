@@ -1,11 +1,12 @@
 import { type ApiPaths } from '@keyif/api-client';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, isApiError } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { buyerRequest, type Checkout } from './buyer-commerce';
 import { ClaimEvidence } from './ClaimEvidence';
+import { ClaimInspection, claimInspectionQueryKey } from './ClaimInspection';
 
 type Order = Checkout['orders'][number];
 type ClaimKind = Order['eligibleClaimKinds'][number];
@@ -13,18 +14,24 @@ type Claim = ApiPaths['/api/v1/commerce/orders/{id}/claims/open']['get']['respon
 
 export function OpenOrderClaim({ orderId, principalId, vendorId }: { orderId: string; principalId: string; vendorId?: string }) {
   const { t } = useTranslation();
-  const path = `${vendorId ? '/vendor' : ''}/commerce/orders/${orderId}/claims/open`;
+  const client = useQueryClient();
+  const path = `${vendorId ? '/vendor' : ''}/commerce/orders/${orderId}/claims`;
+  const principalScope = { id: principalId, vendorId };
   const claim = useQuery({
     queryKey: ['open-order-claim', principalId, vendorId, orderId],
-    queryFn: ({ signal }) => api<Claim>(path, { signal, cache: 'no-store', principalScope: { id: principalId, vendorId } }),
+    queryFn: ({ signal }) => api<Claim>(`${path}/open`, { signal, cache: 'no-store', principalScope }),
     gcTime: 0,
     retry: false,
   });
   if (claim.isPending) return <p role="status">{t('common.loading')}</p>;
   if (claim.isError) return <p role="alert">{t('commerce.claim.readError')}</p>;
-  return <div className="space-y-2">
+  const casePath = `${path}/${claim.data.id}`;
+  const key = JSON.stringify([principalId, vendorId, casePath]);
+  return <div className="space-y-2" key={key}>
     <p className="text-sm font-semibold">{t('commerce.claim.openCase', { reason: t(`commerce.claim.reasons.${claim.data.kind}`) })}</p>
-    <ClaimEvidence key={claim.data.id} path={path.replace(/\/open$/, `/${claim.data.id}/evidence`)} id={principalId} vendorId={vendorId} />
+    <ClaimEvidence path={`${casePath}/evidence`} {...principalScope}
+      onRefresh={() => client.invalidateQueries({ queryKey: claimInspectionQueryKey(`${casePath}/inspection`, principalScope), exact: true })} />
+    <ClaimInspection path={`${casePath}/inspection`} {...principalScope} />
   </div>;
 }
 

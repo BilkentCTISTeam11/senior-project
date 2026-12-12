@@ -60,6 +60,7 @@ model User {
   commerceCart       CommerceCart?
   commerceCheckouts  CommerceCheckout[]
   commerceOrders     CommerceOrder[]
+  commerceClaimInspections CommerceClaimInspection[]
   tokens             UserToken[]
   refreshTokens      RefreshToken[]
   /// M3: sign-in records (kept 90 days, MD6).
@@ -3574,6 +3575,7 @@ model CommerceOrderClaim {
   order   CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
   dispute CommerceOrderEvent? @relation(fields: [orderId, disputeRevision], references: [orderId, sequence], onDelete: Restrict)
   evidence CommerceClaimEvidence[]
+  inspection CommerceClaimInspection?
 
   @@unique([orderId, requestKey])
   @@unique([orderId, disputeRevision])
@@ -3610,6 +3612,25 @@ model CommerceClaimEvidencePhoto {
 
   @@unique([evidenceId, position])
   @@map("commerce_claim_evidence_photos")
+}
+
+enum CommerceClaimInspectionOutcome {
+  NO_VISIBLE_ISSUE
+  DAMAGED
+  INCOMPLETE
+}
+
+model CommerceClaimInspection {
+  claimId     String @id @map("claim_id")
+  outcome     CommerceClaimInspectionOutcome
+  requestKey  String @map("request_key")
+  recordedAt  DateTime @default(now()) @map("recorded_at")
+  recordedById String? @map("recorded_by_id")
+  claim      CommerceOrderClaim @relation(fields: [claimId], references: [id], onDelete: Restrict)
+  recordedBy User? @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([recordedById])
+  @@map("commerce_claim_inspections")
 }
 
 /// An override for one vendor, category, or vendor/category pair. A reset retains its revision.

@@ -252,3 +252,96 @@ test('opens private claim evidence on demand and uploads a photo to the correct 
   await expect(photo).toHaveCount(0);
   await expect.poll(() => page.evaluate((src) => fetch(src!).then(() => false, () => true), url)).toBe(true);
 });
+
+const inspectedClaim = '12345678-1234-4123-8123-123456789019';
+const inspectionReceipt = { claimId: inspectedClaim, outcome: 'DAMAGED', recordedAt: date };
+
+test('seller unlocks inspection after evidence and recovers the recorded outcome after a lost reply', async ({ page }) => {
+  const bearer = await signIn(page, 'VENDOR_USER');
+  const path = `/api/v1/vendor/commerce/orders/${orderId}`;
+  const casePath = `${path}/claims/${inspectedClaim}`;
+  const uploads: { key?: string; body: unknown }[] = [];
+  const batch = { id: photoId, side: 'VENDOR', createdAt: date, photos: [{ id: photoId }] };
+  let evidenceUploaded = false;
+  let saved = false;
+  await page.route(apiRoute, async (route) => {
+    const request = route.request();
+    const target = new URL(request.url()).pathname;
+    if (target.endsWith('/vendor/me')) return route.fulfill({ json: {
+      id: vendorId, companyName: 'Fixture shop', status: 'APPROVED', memberRole: 'OWNER', commerceAvailable: true,
+      locations: [], _count: { products: 0, inquiries: 0 }, entitlements: { plan: { name: 'Fixture', code: 'FIXTURE' } },
+    } });
+    if (target === path) return route.fulfill({ json: {
+      id: orderId, state: 'DISPUTED', stateRevision: 5, currency: 'TRY', createdAt: date, hasOpenClaim: true,
+      grossMinor: '1999', commissionMinor: '100', vendorNetMinor: '1899', lines: [],
+    } });
+    if (target === `${path}/claims/open`) return route.fulfill({ json: { id: inspectedClaim, orderId, kind: 'DAMAGE', openedAt: date } });
+    if (target === `${casePath}/evidence`) {
+      if (request.method() === 'POST') {
+        evidenceUploaded = true;
+        return route.fulfill({ status: 201, json: batch });
+      }
+      return route.fulfill({ json: { claimId: inspectedClaim, canUpload: !evidenceUploaded, batches: evidenceUploaded ? [batch] : [] } });
+    }
+    if (target === `${casePath}/evidence/photos/${photoId}`) return route.fulfill({ contentType: 'image/jpeg', body: jpeg });
+    if (target === `${casePath}/inspection`) {
+      expect(request.headers().authorization).toBe(bearer);
+      if (request.method() === 'POST') {
+        uploads.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
+        saved = uploads.length === 2;
+        return route.abort();
+      }
+      return route.fulfill({ json: { canRecord: evidenceUploaded && !saved, inspection: saved ? inspectionReceipt : null } });
+    }
+    if (target.endsWith('/shipment')) return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto(`/vendor/orders/${orderId}`);
+  const submitInspection = page.getByRole('button', { name: 'İncelemeyi kaydet' });
+  await page.getByRole('button', { name: 'Kanıt fotoğraflarını göster' }).click();
+  await expect(submitInspection).toHaveCount(0);
+  await page.getByLabel('Kanıt fotoğrafları', { exact: true }).setInputFiles({ name: 'inspection.jpg', mimeType: 'image/jpeg', buffer: jpeg });
+  await page.getByRole('button', { name: 'Fotoğrafları yükle' }).click();
+  await expect(submitInspection).toBeDisabled();
+  await page.getByLabel('İnceleme sonucu').selectOption('DAMAGED');
+  await expect(submitInspection).toBeDisabled();
+  await page.getByLabel('İade edilen ürünü teslim aldım ve inceledim').check();
+  await submitInspection.click();
+  await expect(page.getByText('İnceleme kaydı doğrulanamadı.', { exact: false })).toBeVisible();
+  await submitInspection.click();
+  await expect(page.getByText('Satıcının kaydettiği sonuç · Hasar tespit edildi')).toBeVisible();
+  await expect(submitInspection).toHaveCount(0);
+  expect(uploads).toEqual([
+    { key: expect.stringMatching(/^[a-f0-9-]{36}$/), body: { received: true, outcome: 'DAMAGED' } },
+    { key: uploads[0]?.key, body: { received: true, outcome: 'DAMAGED' } },
+  ]);
+});
+
+test('buyer sees the seller’s recorded inspection for the affected order', async ({ page }) => {
+  const bearer = await signIn(page, 'END_USER');
+  const checkoutPath = `/api/v1/commerce/checkouts/${checkoutId}`;
+  const claimPath = `/api/v1/commerce/orders/${orderId}/claims`;
+  await page.route(apiRoute, async (route) => {
+    const request = route.request();
+    const target = new URL(request.url()).pathname;
+    if (target === checkoutPath) return route.fulfill({ json: { id: checkoutId, orders: [{
+      id: orderId, state: 'DISPUTED', stateRevision: 5, hasOpenClaim: true, eligibleClaimKinds: [], subtotalMinor: '1999',
+      lines: [{ id: 'chair', productName: 'Fixture chair', quantity: 1, subtotalMinor: '1999' }],
+    }] } });
+    if (target === `${checkoutPath}/payment/state`) return route.fulfill({ json: { state: 'HELD', canStart: false, canResume: false } });
+    if (target === `${claimPath}/open`) return route.fulfill({ json: { id: inspectedClaim, orderId, kind: 'DAMAGE', openedAt: date } });
+    if (target === `${claimPath}/${inspectedClaim}/inspection`) {
+      expect(request.method()).toBe('GET');
+      expect(request.headers().authorization).toBe(bearer);
+      return route.fulfill({ json: { canRecord: false, inspection: inspectionReceipt } });
+    }
+    if (target.endsWith('/shipment')) return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto(`/checkout/${checkoutId}`);
+  const inspection = page.getByRole('region', { name: 'İade edilen ürünün incelemesi' });
+  const inspectedOrder = page.getByRole('listitem').filter({ has: inspection });
+  await expect(inspectedOrder).toContainText('Fixture chair');
+  await expect(inspection).toContainText('Satıcının kaydettiği sonuç · Hasar tespit edildi');
+  await expect(page.getByRole('button', { name: 'İncelemeyi kaydet' })).toHaveCount(0);
+});

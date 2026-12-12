@@ -51,6 +51,7 @@ afterAll(async () => {
   if (!t) return;
   try {
     const order = { checkoutId: { in: checkouts } };
+    await t.prisma.commerceClaimInspection.deleteMany({ where: { claim: { order } } });
     await t.prisma.commerceClaimEvidencePhoto.deleteMany({ where: { evidence: { claim: { order } } } });
     await t.prisma.commerceClaimEvidence.deleteMany({ where: { claim: { order } } });
     await t.prisma.commerceOrderClaim.deleteMany({ where: { order } });
@@ -427,4 +428,102 @@ it('rechecks the current uploader and claim state after photo decoding begins', 
     await send().expect(409).expect(({ body: error }) => expect(error.code).toBe('COMMERCE_CLAIM_CLOSED'));
   } finally { closing.mockRestore(); }
   expect(await t.prisma.commerceClaimEvidence.count({ where: { claimId } })).toBe(0);
+});
+
+function inspectionRoutes(orderId: string, claimId: string) {
+  const path = `${claimRoute(orderId)}/${claimId}`;
+  const vendor = path.replace('/api/v1/', '/api/v1/vendor/');
+  return {
+    record: (key = randomUUID(), token = owner) => t.http().post(`${vendor}/inspection`).set(bearer(token)).set('Idempotency-Key', key),
+    read: (token = buyer) => t.http().get(`${path}/inspection`).set(bearer(token)),
+    readVendor: (token = owner) => t.http().get(`${vendor}/inspection`).set(bearer(token)),
+    evidence: (side: 'BUYER' | 'VENDOR') => t.http().post(`${side === 'BUYER' ? path : vendor}/evidence`)
+      .set(bearer(side === 'BUYER' ? buyer : owner)).set('Idempotency-Key', randomUUID()).attach('photos', image, 'fixture.jpg').expect(201),
+  };
+}
+
+const observation = { received: true, outcome: 'DAMAGED' };
+
+async function closeClaim(orderId: string, claimId: string) {
+  await t.prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM commerce_orders WHERE id = ${orderId} FOR UPDATE`;
+    await tx.commerceOrderClaim.update({ where: { id: claimId }, data: { closedAt: new Date() } });
+  });
+}
+
+it('requires both parties’ evidence and records one private inspection with immutable exact replay', async () => {
+  const [orderId, sibling] = await orders(true) as [string, string];
+  await submit(orderId).attach('photos', image, 'fixture.jpg').expect(201);
+  const { body: { id: claimId } } = await claim(orderId, 2, 'DAMAGE').expect(201);
+  const { body: { id: otherClaim } } = await claim(sibling, 1, 'WITHDRAWAL').expect(201);
+  const { record, read, readVendor, evidence } = inspectionRoutes(orderId, claimId);
+  const key = randomUUID();
+  await read(otherBuyer).expect(404);
+  await readVendor(secondOwner).expect(404);
+  await readVendor(member).expect(403);
+  await inspectionRoutes(orderId, otherClaim).record().send(observation).expect(404);
+  await record(key, secondOwner).send(observation).expect(404);
+  await record(key, buyer).send(observation).expect(403);
+  await record(key).send({ ...observation, received: 'true' }).expect(400);
+  await record(key).send({ outcome: 'DAMAGED' }).expect(400);
+  await record(key).send({ ...observation, outcome: 'UNKNOWN' }).expect(400);
+  await record(key).send({ ...observation, refundMinor: 0 }).expect(400);
+  await readVendor().expect(200, { inspection: null, canRecord: false });
+  await record(key).send(observation).expect(409);
+  await evidence('VENDOR');
+  await readVendor().expect(200, { inspection: null, canRecord: false });
+  await record(key).send(observation).expect(409);
+  await evidence('BUYER');
+  await readVendor().expect(200, { inspection: null, canRecord: true });
+  await read().expect(200, { inspection: null, canRecord: false });
+
+  const write = () => record(key).send(observation).expect('Cache-Control', 'private, no-store').expect(201);
+  const [saved, replay] = await Promise.all([write(), write()]);
+  expect(saved.body).toEqual({ claimId, recordedAt: expect.any(String), outcome: 'DAMAGED' });
+  expect(replay.body).toEqual(saved.body);
+  await record().send(observation).expect(409);
+  await record(key).send({ ...observation, outcome: 'INCOMPLETE' }).expect(409);
+  await closeClaim(orderId, claimId);
+  await write();
+  const expected = { inspection: saved.body, canRecord: false };
+  await read().expect('Cache-Control', 'private, no-store').expect(200, expected);
+  await t.prisma.vendorProfile.update({ where: { id: vendors[0] }, data: { status: 'SUSPENDED' } });
+  try {
+    await readVendor().expect(200, expected);
+    await record(key).send(observation).expect(403);
+  } finally {
+    await t.prisma.vendorProfile.update({ where: { id: vendors[0] }, data: { status: 'APPROVED' } });
+  }
+  expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({ state: 'DISPUTED', stateRevision: 3 });
+});
+
+it('denies ineligible inspections and leaves an already refunded order unchanged', async () => {
+  const [unshipped] = await orders(true) as [string, string];
+  const [nonReceipt] = await orders(true) as [string, string];
+  const [refunded] = await orders(true) as [string, string];
+  for (const id of [nonReceipt, refunded]) await submit(id).attach('photos', image, 'fixture.jpg').expect(201);
+  await t.prisma.$transaction((tx) => transitionOrder(tx, refunded, 2, { state: 'REFUNDED', source: 'PROVIDER', reason: 'fixture-refund' }));
+  const cases = [[unshipped, 1, 'WITHDRAWAL'], [nonReceipt, 2, 'NOT_RECEIVED'], [refunded, 3, 'DAMAGE']] as const;
+  for (const [id, revision, reason] of cases) {
+    const { body } = await claim(id, revision, reason).expect(201);
+    const routes = inspectionRoutes(id, body.id);
+    await routes.evidence('BUYER');
+    await routes.evidence('VENDOR');
+    await routes.readVendor().expect(200, { canRecord: id === refunded, inspection: null });
+    await routes.record().send(observation).expect(id === refunded ? 201 : 409);
+  }
+  expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: refunded } })).toMatchObject({ state: 'REFUNDED', stateRevision: 3 });
+});
+
+it('serializes inspection recording with claim closure', async () => {
+  const [orderId] = await orders(true) as [string, string];
+  await submit(orderId).attach('photos', image, 'fixture.jpg').expect(201);
+  const { body: { id: claimId } } = await claim(orderId, 2, 'WITHDRAWAL').expect(201);
+  const { record, evidence, readVendor } = inspectionRoutes(orderId, claimId);
+  await evidence('BUYER');
+  await evidence('VENDOR');
+  const [response] = await Promise.all([record().send(observation), closeClaim(orderId, claimId)]);
+  expect([201, 409]).toContain(response.status);
+  await record().send(observation).expect(409);
+  await readVendor().expect(200, { canRecord: false, inspection: response.status === 201 ? response.body : null });
 });

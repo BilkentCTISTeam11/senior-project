@@ -1,4 +1,4 @@
-import { applyDecorators, BadRequestException, Controller, Get, Header, Headers, Param, ParseUUIDPipe, Post, StreamableFile, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { applyDecorators, Controller, Get, Header, Headers, Param, ParseUUIDPipe, Post, StreamableFile, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiHeader, ApiOkResponse, ApiProduces, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -8,6 +8,7 @@ import { CustomerOnly, Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { CommerceClaimEvidenceSide, Role } from '../generated/prisma/client';
 import { VendorScoped } from '../tenancy/tenant.guard';
+import { claimIdempotencyKey } from './claim-access';
 import { ClaimEvidenceService } from './claim-evidence.service';
 import { MAX_ORDER_PHOTO_INPUT, MAX_ORDER_PHOTOS } from './order-photos';
 
@@ -46,11 +47,6 @@ const ReadEvidence = applyDecorators(Get(), Header('Cache-Control', 'private, no
 const ReadPhoto = applyDecorators(Get('photos/:photoId'), Header('Cache-Control', 'private, no-store'),
   Header('X-Content-Type-Options', 'nosniff'), ApiProduces('image/jpeg'), ApiOkResponse({ schema: { type: 'string', format: 'binary' } }));
 
-function requiredKey(key: string | undefined) {
-  if (!key || !/^[A-Za-z0-9._:-]{16,128}$/.test(key)) throw new BadRequestException({ code: 'COMMERCE_IDEMPOTENCY_KEY_INVALID' });
-  return key;
-}
-
 @ApiTags('commerce')
 @ApiBearerAuth()
 @CustomerOnly()
@@ -61,7 +57,7 @@ export class BuyerClaimEvidenceController {
   @UploadEvidence
   upload(@CurrentUser() user: AuthUser, @Param('orderId', ParseUUIDPipe) orderId: string, @Param('claimId', ParseUUIDPipe) claimId: string,
     @Headers('idempotency-key') key: string | undefined, @UploadedFiles() files: Express.Multer.File[] | undefined) {
-    return this.claims.upload({ orderId, claimId }, { buyerId: user.id }, requiredKey(key), files ?? []);
+    return this.claims.upload({ orderId, claimId }, { buyerId: user.id }, claimIdempotencyKey(key), files ?? []);
   }
 
   @ReadEvidence
@@ -89,7 +85,7 @@ export class VendorClaimEvidenceController {
   upload(@VendorId() vendorId: string, @CurrentUser() user: AuthUser,
     @Param('orderId', ParseUUIDPipe) orderId: string, @Param('claimId', ParseUUIDPipe) claimId: string,
     @Headers('idempotency-key') key: string | undefined, @UploadedFiles() files: Express.Multer.File[] | undefined) {
-    return this.claims.upload({ orderId, claimId }, { vendorId, ownerId: user.id }, requiredKey(key), files ?? []);
+    return this.claims.upload({ orderId, claimId }, { vendorId, ownerId: user.id }, claimIdempotencyKey(key), files ?? []);
   }
 
   @ReadEvidence

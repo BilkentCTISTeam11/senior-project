@@ -213,6 +213,7 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           deletedAt: now,
         },
       });
+      await tx.commerceClaimInspection.updateMany({ where: { recordedById: userId }, data: { recordedById: null } });
       // `purge_request` asks the operator to clear the off-server copies (tools/m9-match data, fal.ai) within the runbook's window.
       await this.evidence.record({ userId, event: 'account_deleted', locale: user.locale }, tx);
       await this.evidence.record({ userId, event: 'purge_request', locale: user.locale }, tx);

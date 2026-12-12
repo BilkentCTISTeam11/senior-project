@@ -1,6 +1,21 @@
 {
   "commerce": {
     "claim": {
+      "inspection": {
+        "heading": "Returned item inspection",
+        "received": "I received and inspected the returned goods",
+        "outcome": "Inspection result",
+        "choose": "Choose a result",
+        "submit": "Save inspection",
+        "saved": "Seller’s recorded result · {{outcome}}",
+        "readError": "The inspection could not be loaded.",
+        "saveError": "The inspection could not be confirmed. Try again or reload the case.",
+        "outcomes": {
+          "NO_VISIBLE_ISSUE": "No visible issue",
+          "DAMAGED": "Damage found",
+          "INCOMPLETE": "Missing item or parts"
+        }
+      },
       "evidence": {
         "show": "View evidence photos",
         "hide": "Hide evidence photos",

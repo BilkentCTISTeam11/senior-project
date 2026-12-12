@@ -1,6 +1,21 @@
 {
   "commerce": {
     "claim": {
+      "inspection": {
+        "heading": "İade edilen ürünün incelemesi",
+        "received": "İade edilen ürünü teslim aldım ve inceledim",
+        "outcome": "İnceleme sonucu",
+        "choose": "Sonuç seç",
+        "submit": "İncelemeyi kaydet",
+        "saved": "Satıcının kaydettiği sonuç · {{outcome}}",
+        "readError": "İnceleme kaydı yüklenemedi.",
+        "saveError": "İnceleme kaydı doğrulanamadı. Tekrar dene veya talebi yenile.",
+        "outcomes": {
+          "NO_VISIBLE_ISSUE": "Gözle görülür sorun yok",
+          "DAMAGED": "Hasar tespit edildi",
+          "INCOMPLETE": "Ürün veya parça eksik"
+        }
+      },
       "evidence": {
         "show": "Kanıt fotoğraflarını göster",
         "hide": "Kanıt fotoğraflarını gizle",

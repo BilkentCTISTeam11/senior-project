@@ -10,7 +10,7 @@ type Endpoint = ApiPaths['/api/v1/commerce/orders/{orderId}/claims/{claimId}/evi
 type Evidence = Endpoint['get']['responses'][200]['content']['application/json'];
 type Batch = Endpoint['post']['responses'][201]['content']['application/json'];
 type Scope = NonNullable<RequestOptions['principalScope']>;
-type Props = Scope & { path: string };
+type Props = Scope & { path: string; onRefresh?: () => Promise<unknown> };
 const formats = ['image/jpeg', 'image/png', 'image/webp'];
 
 function UploadEvidence({ path, id, vendorId, refresh }: Props & { refresh: () => Promise<unknown> }) {
@@ -66,7 +66,7 @@ function UploadEvidence({ path, id, vendorId, refresh }: Props & { refresh: () =
   </form>;
 }
 
-function ClaimEvidenceContent({ path, id, vendorId }: Props) {
+function ClaimEvidenceContent({ path, id, vendorId, onRefresh }: Props) {
   const { t } = useTranslation();
   const evidence = useQuery({
     queryKey: ['claim-evidence', id, vendorId, path],
@@ -93,7 +93,8 @@ function ClaimEvidenceContent({ path, id, vendorId }: Props) {
         </ul>
       </section>;
     })}
-    {evidence.data.canUpload && <UploadEvidence path={path} id={id} vendorId={vendorId} refresh={() => evidence.refetch()} />}
+    {evidence.data.canUpload && <UploadEvidence path={path} id={id} vendorId={vendorId}
+      refresh={() => Promise.all([evidence.refetch(), onRefresh?.()])} />}
   </div>;
 }
 
@@ -101,7 +102,10 @@ export function ClaimEvidence(props: Props) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   return <div className="space-y-3">
-    <Button type="button" size="sm" variant="secondary" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+    <Button type="button" size="sm" variant="secondary" aria-expanded={expanded} onClick={() => {
+      if (!expanded) void props.onRefresh?.();
+      setExpanded(!expanded);
+    }}>
       {t(expanded ? 'commerce.claim.evidence.hide' : 'commerce.claim.evidence.show')}
     </Button>
     {expanded && <ClaimEvidenceContent {...props} />}

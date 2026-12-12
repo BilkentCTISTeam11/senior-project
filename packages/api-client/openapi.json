@@ -4976,10 +4976,65 @@
         ],
         "type": "object"
       },
+      "ClaimInspectionReceipt": {
+        "properties": {
+          "claimId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "outcome": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommerceClaimInspectionOutcome"
+              }
+            ]
+          },
+          "recordedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claimId",
+          "outcome",
+          "recordedAt"
+        ],
+        "type": "object"
+      },
+      "ClaimInspectionResponse": {
+        "properties": {
+          "canRecord": {
+            "type": "boolean"
+          },
+          "inspection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaimInspectionReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "inspection",
+          "canRecord"
+        ],
+        "type": "object"
+      },
       "CommerceClaimEvidenceSide": {
         "enum": [
           "BUYER",
           "VENDOR"
+        ],
+        "type": "string"
+      },
+      "CommerceClaimInspectionOutcome": {
+        "enum": [
+          "NO_VISIBLE_ISSUE",
+          "DAMAGED",
+          "INCOMPLETE"
         ],
         "type": "string"
       },
@@ -18409,6 +18464,28 @@
         "required": [
           "used",
           "limit"
+        ],
+        "type": "object"
+      },
+      "RecordClaimInspectionDto": {
+        "properties": {
+          "outcome": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommerceClaimInspectionOutcome"
+              }
+            ]
+          },
+          "received": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "received",
+          "outcome"
         ],
         "type": "object"
       },
@@ -34716,6 +34793,49 @@
         ]
       }
     },
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/inspection": {
+      "get": {
+        "operationId": "BuyerClaimInspectionController_read_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "orderId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "claimId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimInspectionResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
     "/api/v1/config-lines/{id}/options": {
       "get": {
         "operationId": "ConfigLinesController_options_v1",
@@ -41496,6 +41616,108 @@
                 "schema": {
                   "format": "binary",
                   "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/vendor/commerce/orders/{orderId}/claims/{claimId}/inspection": {
+      "get": {
+        "operationId": "VendorClaimInspectionController_read_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "orderId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "claimId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimInspectionResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      },
+      "post": {
+        "operationId": "VendorClaimInspectionController_record_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "orderId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "claimId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordClaimInspectionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimInspectionReceipt"
                 }
               }
             },

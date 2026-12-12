@@ -3648,6 +3648,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/inspection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerClaimInspectionController_read_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-lines/{id}/options": {
         parameters: {
             query?: never;
@@ -5646,6 +5662,22 @@ export interface paths {
         get: operations["VendorClaimEvidenceController_photo_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{orderId}/claims/{claimId}/inspection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorClaimInspectionController_read_v1"];
+        put?: never;
+        post: operations["VendorClaimInspectionController_record_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8127,8 +8159,21 @@ export interface components {
             /** Format: uuid */
             claimId: string;
         };
+        ClaimInspectionReceipt: {
+            /** Format: uuid */
+            claimId: string;
+            outcome: components["schemas"]["CommerceClaimInspectionOutcome"];
+            /** Format: date-time */
+            recordedAt: string;
+        };
+        ClaimInspectionResponse: {
+            canRecord: boolean;
+            inspection: components["schemas"]["ClaimInspectionReceipt"] | null;
+        };
         /** @enum {string} */
         CommerceClaimEvidenceSide: "BUYER" | "VENDOR";
+        /** @enum {string} */
+        CommerceClaimInspectionOutcome: "NO_VISIBLE_ISSUE" | "DAMAGED" | "INCOMPLETE";
         /** @enum {string} */
         CommerceClaimKind: "DAMAGE" | "WITHDRAWAL" | "NOT_RECEIVED";
         /** @enum {string} */
@@ -11877,6 +11922,11 @@ export interface components {
         QuotaLineResponse: {
             limit: number | null;
             used: number;
+        };
+        RecordClaimInspectionDto: {
+            outcome: components["schemas"]["CommerceClaimInspectionOutcome"];
+            /** @enum {boolean} */
+            received: true;
         };
         RefreshDto: {
             /** @description M5: ECDSA-SHA256 signature (DER, base64) of "renoda-device-refresh-v1\n<refreshToken>" by the key this session is bound to (phone only). */
@@ -19734,6 +19784,28 @@ export interface operations {
             };
         };
     };
+    BuyerClaimInspectionController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimInspectionResponse"];
+                };
+            };
+        };
+    };
     ConfigLinesController_options_v1: {
         parameters: {
             query?: never;
@@ -23951,6 +24023,56 @@ export interface operations {
                 };
                 content: {
                     "image/jpeg": string;
+                };
+            };
+        };
+    };
+    VendorClaimInspectionController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimInspectionResponse"];
+                };
+            };
+        };
+    };
+    VendorClaimInspectionController_record_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordClaimInspectionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimInspectionReceipt"];
                 };
             };
         };

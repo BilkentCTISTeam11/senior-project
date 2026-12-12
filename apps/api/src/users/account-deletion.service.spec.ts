@@ -122,7 +122,8 @@ describe('AccountDeletionService.request', () => {
     const h = harness();
     const result = await h.service.request(USER, 'pw', NOW);
     expect(result).toEqual({ status: 'scheduled', hardDeleteAt: '2026-12-10T00:00:00.000Z'.replace('00:00', '12:00'), purge: 'done' });
-    const order = ['refreshToken.updateMany', 'purge', 'room.updateMany', 'mail', 'user.update', 'evidence:account_deleted'].map((c) => idx(h.calls, c));
+    const order = ['refreshToken.updateMany', 'purge', 'room.updateMany', 'mail', 'user.update', 'commerceClaimInspection.updateMany',
+      'evidence:account_deleted'].map((c) => idx(h.calls, c));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(h.evidence).toEqual(['purge_done', 'account_deleted', 'purge_request']);
