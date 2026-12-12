@@ -30,7 +30,7 @@ export class ProfessionalController {
 
   @Put()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: 'Apply, edit a pending application, or re-apply after a rejection or revocation (→ PENDING)' })
+  @ApiOperation({ summary: 'Apply, edit a pending application, or re-apply after a rejection or revocation (→ PENDING); needs a verified e-mail' })
   @ApiOkResponse({ type: OwnProfessionalResponse })
   async submit(@CurrentUser() user: AuthUser, @Body() dto: SubmitProfessionalDto) {
     return { profile: await this.professional.submit(user.id, dto) };
@@ -49,7 +49,7 @@ export class ProfessionalController {
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_DOCUMENT_BYTES, files: 1 } }))
   @ApiConsumes('multipart/form-data')
   @ApiBody({ schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } })
-  @ApiOperation({ summary: 'Attach a proof document (PDF/JPG/PNG, max 5 MB, at most 3) while the application is pending' })
+  @ApiOperation({ summary: 'Attach a proof document (PDF/JPG/PNG, max 5 MB, at most 3) while the profile is not verified' })
   @ApiOkResponse({ type: ProfessionalDocumentResponse })
   upload(@CurrentUser() user: AuthUser, @UploadedFile() file: Express.Multer.File | undefined) {
     return this.professional.uploadDocument(user.id, file);
@@ -57,7 +57,7 @@ export class ProfessionalController {
 
   @Delete('documents/:id')
   @HttpCode(204)
-  @ApiOperation({ summary: 'Remove a proof document while the application is pending' })
+  @ApiOperation({ summary: 'Remove a proof document while the profile is not verified' })
   @ApiNoContentResponse()
   async removeDocument(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.professional.removeDocument(user.id, id);

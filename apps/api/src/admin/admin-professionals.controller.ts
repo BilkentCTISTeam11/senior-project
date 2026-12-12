@@ -9,7 +9,8 @@ import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { PageQueryDto, pageArgs, paged } from '../common/pagination';
-import { type Prisma, ProfessionalStatus, Role } from '../generated/prisma/client';
+import { Prisma, ProfessionalStatus, Role } from '../generated/prisma/client';
+import { trFoldContains, trFoldSql } from '../common/tr-fold';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApproveProfessionalDto, DecideProfessionalDto, RejectProfessionalDto } from '../professional/professional.dto';
@@ -52,18 +53,12 @@ export class AdminProfessionalsController {
   async list(@Query() query: ListProfessionalsQuery) {
     const status = query.status ?? ProfessionalStatus.PENDING;
     const q = query.q?.trim();
+    // Turkish-aware search (C.UTF-8 collation: ILIKE misses "ÇINAR" for "Çınar"): the matching ids come from one folded query.
+    const matching = q ? await this.searchIds(q) : null;
     const where: Prisma.ProfessionalProfileWhereInput = {
       status,
       user: { role: Role.END_USER, deletedAt: null },
-      ...(q
-        ? {
-            OR: [
-              { officeName: { contains: q, mode: 'insensitive' } },
-              { user: { name: { contains: q, mode: 'insensitive' } } },
-              { user: { email: { contains: q, mode: 'insensitive' } } },
-            ],
-          }
-        : {}),
+      ...(matching ? { userId: { in: matching } } : {}),
     };
     const { take, skip } = pageArgs(query);
     const [rows, total] = await Promise.all([
@@ -72,7 +67,7 @@ export class AdminProfessionalsController {
         orderBy: status === ProfessionalStatus.PENDING ? [{ submittedAt: 'asc' }, { userId: 'asc' }] : [{ decidedAt: 'desc' }, { userId: 'asc' }],
         take,
         skip,
-        include: { user: { select: { name: true, email: true } }, _count: { select: { documents: true } } },
+        include: { user: { select: { name: true, email: true, emailVerified: true } }, _count: { select: { documents: true } } },
       }),
       this.prisma.professionalProfile.count({ where }),
     ]);
@@ -81,6 +76,8 @@ export class AdminProfessionalsController {
         userId: r.userId,
         name: r.user.name,
         email: maskEmail(r.user.email),
+        // Smoke B3: an unverified e-mail cannot be approved; the queue says so up front.
+        emailVerified: r.user.emailVerified,
         title: r.title,
         officeName: r.officeName,
         city: r.city,
@@ -113,7 +110,7 @@ export class AdminProfessionalsController {
     const row = await this.prisma.professionalProfile.findFirst({
       where: { userId, user: { role: Role.END_USER, deletedAt: null } },
       include: {
-        user: { select: { name: true, email: true, createdAt: true } },
+        user: { select: { name: true, email: true, emailVerified: true, createdAt: true } },
         documents: { orderBy: { createdAt: 'asc' }, select: { id: true, name: true, size: true, contentType: true, createdAt: true } },
         decidedBy: { select: { name: true } },
       },
@@ -131,6 +128,7 @@ export class AdminProfessionalsController {
       userId: row.userId,
       name: row.user.name,
       email: maskEmail(row.user.email),
+      emailVerified: row.user.emailVerified,
       accountCreatedAt: row.user.createdAt,
       title: row.title,
       officeName: row.officeName,
@@ -194,6 +192,17 @@ export class AdminProfessionalsController {
   @ApiOperation({ summary: 'Revoke a verification (APPROVED → REVOKED) with a reason shown to the user; the badge disappears' })
   revoke(@Param('userId', ParseUUIDPipe) userId: string, @Body() dto: DecideProfessionalDto, @CurrentUser() admin: AuthUser) {
     return this.decide(userId, 'revoke', admin, dto.reason, dto.reason, dto.reasonCode);
+  }
+
+  /** Profiles whose applicant name, e-mail or office name contains `q`, folded for Turkish (trFold). */
+  private async searchIds(q: string): Promise<string[]> {
+    const like = trFoldContains(q);
+    const rows = await this.prisma.$queryRaw<{ user_id: string }[]>`
+      SELECT p.user_id FROM professional_profiles p JOIN users u ON u.id = p.user_id
+       WHERE ${trFoldSql(Prisma.sql`u.name`)} LIKE ${like} ESCAPE '\\'
+          OR ${trFoldSql(Prisma.sql`u.email`)} LIKE ${like} ESCAPE '\\'
+          OR ${trFoldSql(Prisma.sql`coalesce(p.office_name, '')`)} LIKE ${like} ESCAPE '\\'`;
+    return rows.map((r) => r.user_id);
   }
 
   /** `reason` is stored on the profile and shown to the user; `note` goes to the audit log (an approval note stays internal). */

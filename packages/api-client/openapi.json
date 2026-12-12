@@ -15055,7 +15055,7 @@
             "type": "array"
           },
           "documentsEditable": {
-            "description": "Documents can be added or removed (PENDING)",
+            "description": "Documents can be added or removed (not APPROVED: pending, rejected or revoked)",
             "type": "boolean"
           },
           "editable": {
@@ -38940,7 +38940,7 @@
             "bearer": []
           }
         ],
-        "summary": "Apply, edit a pending application, or re-apply after a rejection or revocation (→ PENDING)",
+        "summary": "Apply, edit a pending application, or re-apply after a rejection or revocation (→ PENDING); needs a verified e-mail",
         "tags": [
           "users"
         ]
@@ -38996,7 +38996,7 @@
             "bearer": []
           }
         ],
-        "summary": "Attach a proof document (PDF/JPG/PNG, max 5 MB, at most 3) while the application is pending",
+        "summary": "Attach a proof document (PDF/JPG/PNG, max 5 MB, at most 3) while the profile is not verified",
         "tags": [
           "users"
         ]
@@ -39035,7 +39035,7 @@
             "bearer": []
           }
         ],
-        "summary": "Remove a proof document while the application is pending",
+        "summary": "Remove a proof document while the profile is not verified",
         "tags": [
           "users"
         ]

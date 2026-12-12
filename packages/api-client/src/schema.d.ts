@@ -5124,7 +5124,7 @@ export interface paths {
         };
         /** My professional profile (status, decision reason, documents); `profile` is null when none */
         get: operations["ProfessionalController_own_v1"];
-        /** Apply, edit a pending application, or re-apply after a rejection or revocation (→ PENDING) */
+        /** Apply, edit a pending application, or re-apply after a rejection or revocation (→ PENDING); needs a verified e-mail */
         put: operations["ProfessionalController_submit_v1"];
         post?: never;
         /** Withdraw: delete my professional profile and its documents (the badge goes with it) */
@@ -5143,7 +5143,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Attach a proof document (PDF/JPG/PNG, max 5 MB, at most 3) while the application is pending */
+        /** Attach a proof document (PDF/JPG/PNG, max 5 MB, at most 3) while the profile is not verified */
         post: operations["ProfessionalController_upload_v1"];
         delete?: never;
         options?: never;
@@ -5161,7 +5161,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a proof document while the application is pending */
+        /** Remove a proof document while the profile is not verified */
         delete: operations["ProfessionalController_removeDocument_v1"];
         options?: never;
         head?: never;
@@ -10769,7 +10769,7 @@ export interface components {
             /** @description Reason of a rejection or revocation */
             decisionReason: string | null;
             documents: components["schemas"]["ProfessionalDocumentResponse"][];
-            /** @description Documents can be added or removed (PENDING) */
+            /** @description Documents can be added or removed (not APPROVED: pending, rejected or revoked) */
             documentsEditable: boolean;
             /** @description The profile can be (re)submitted (not APPROVED) */
             editable: boolean;

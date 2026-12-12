@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { MAX_DOCUMENT_BYTES, sniffDocument } from '../common/document-file';
 import { uploadFileName } from '../common/upload-name';
 import {
@@ -43,7 +43,7 @@ export const PROFESSIONAL_TRANSITIONS: Record<ProfessionalAction, { from: Profes
 const DOCUMENT_SELECT = { id: true, name: true, size: true, contentType: true, createdAt: true } as const;
 
 /**
- * The badge filter. A suspension is in force while `status = SUSPENDED` and `suspendedUntil` is null or in the future (the
+ * The badge filter: APPROVED, a live END_USER account with a verified e-mail. A suspension is in force while `status = SUSPENDED` and `suspendedUntil` is null or in the future (the
  * rule of the auth guard and `GET /admin/users`); an expired suspension no longer hides the badge.
  */
 export function verifiedWhere(now: Date): Prisma.ProfessionalProfileWhereInput {
@@ -52,6 +52,8 @@ export function verifiedWhere(now: Date): Prisma.ProfessionalProfileWhereInput {
     user: {
       role: Role.END_USER,
       deletedAt: null,
+      // Smoke B3: an account whose e-mail is not verified never shows the badge (also guards rows approved before the rule).
+      emailVerified: true,
       OR: [{ status: UserStatus.ACTIVE }, { suspendedUntil: { lte: now } }],
     },
   };
@@ -115,7 +117,8 @@ export class ProfessionalService {
       documents: row.documents,
       maxDocuments: MAX_PROFESSIONAL_DOCUMENTS,
       editable: (SUBMITTABLE as readonly string[]).includes(row.status),
-      documentsEditable: row.status === ProfessionalStatus.PENDING,
+      // Smoke B2: a rejected or revoked applicant adds the missing proof before re-applying.
+      documentsEditable: (SUBMITTABLE as readonly string[]).includes(row.status),
     };
   }
 
@@ -131,6 +134,10 @@ export class ProfessionalService {
       registrationNo: clean(input.registrationNo),
       websiteUrl: clean(input.websiteUrl),
     };
+    const account = await this.prisma.user.findUnique({ where: { id: userId }, select: { emailVerified: true } });
+    if (!account?.emailVerified) {
+      throw new ForbiddenException({ code: 'EMAIL_NOT_VERIFIED', message: 'Verify your e-mail address before applying.' });
+    }
     await this.prisma.$transaction(async (tx) => {
       // Two first submissions at once: one inserts, the other does nothing and then waits on the row lock below.
       const inserted = await tx.$executeRaw`
@@ -178,13 +185,13 @@ export class ProfessionalService {
     const type = sniffDocument(file.buffer);
     if (!type) throw new BadRequestException({ code: 'FILE_TYPE', message: 'Only PDF, JPG or PNG files are accepted.' });
     // Fail before the upload when there is nothing to attach to (the transaction checks again under the lock).
-    await this.assertPendingExists(userId);
+    await this.assertEditableExists(userId);
     this.assertStorage();
     const key = `professionals/${userId}/documents/${Date.now().toString(36)}-${randomBytes(6).toString('hex')}.${type.ext}`;
     await this.storage.put(key, file.buffer, type.contentType);
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await this.lockPending(tx, userId);
+        await this.lockEditable(tx, userId);
         const count = await tx.professionalDocument.count({ where: { userId } });
         if (count >= MAX_PROFESSIONAL_DOCUMENTS) {
           throw new BadRequestException({ code: 'DOCUMENTS_LIMIT', message: `At most ${MAX_PROFESSIONAL_DOCUMENTS} documents.` });
@@ -202,7 +209,7 @@ export class ProfessionalService {
 
   async removeDocument(userId: string, id: string): Promise<void> {
     const removed = await this.prisma.$transaction(async (tx) => {
-      await this.lockPending(tx, userId);
+      await this.lockEditable(tx, userId);
       const doc = await tx.professionalDocument.findFirst({ where: { id, userId } });
       if (!doc) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Document not found.' });
       await tx.professionalDocument.delete({ where: { id } });
@@ -249,16 +256,22 @@ export class ProfessionalService {
     const { row, keys } = await this.prisma.$transaction(async (tx) => {
       // Lock the row and check under the lock (no reliance on how a relation filter compiles in updateMany): of two
       // concurrent decisions the second waits here and then sees the first one's status.
-      const [locked] = await tx.$queryRaw<{ status: ProfessionalStatus; updated_at: Date; role: Role; deleted_at: Date | null }[]>`
-        SELECT p.status, p.updated_at, u.role, u.deleted_at
+      const [locked] = await tx.$queryRaw<
+        { status: ProfessionalStatus; updated_at: Date; role: Role; deleted_at: Date | null; email_verified: boolean }[]
+      >`
+        SELECT p.status, p.updated_at, u.role, u.deleted_at, u.email_verified
           FROM professional_profiles p JOIN users u ON u.id = p.user_id
          WHERE p.user_id = ${userId}
            FOR UPDATE OF p`;
       if (!locked || locked.role !== Role.END_USER || locked.deleted_at) {
-        throw new NotFoundException({ code: 'NOT_FOUND', message: 'Professional profile not found.' });
+        // Smoke B4: usually the applicant withdrew meanwhile; the admin client explains it and refreshes the queue.
+        throw new NotFoundException({ code: 'PROFESSIONAL_NOT_FOUND', message: 'The application was withdrawn or no longer exists.' });
       }
       if (locked.status !== from) {
         throw new ConflictException({ code: 'PROFESSIONAL_TRANSITION', message: `Only a ${from} profile can be ${to.toLowerCase()}.` });
+      }
+      if (action === 'approve' && !locked.email_verified) {
+        throw new ConflictException({ code: 'PROFESSIONAL_EMAIL_UNVERIFIED', message: 'The applicant has not verified their e-mail address yet.' });
       }
       if (expectedUpdatedAt && locked.updated_at.getTime() !== expectedUpdatedAt.getTime()) {
         throw new ConflictException({ code: 'PROFESSIONAL_CHANGED', message: 'The application changed since you opened it; review it again.' });
@@ -301,21 +314,24 @@ export class ProfessionalService {
     await Promise.all(keys.map((k) => this.storage.delete(k).catch(() => undefined)));
   }
 
-  private async assertPendingExists(userId: string): Promise<void> {
+  private async assertEditableExists(userId: string): Promise<void> {
     const row = await this.prisma.professionalProfile.findUnique({ where: { userId }, select: { status: true } });
-    if (row?.status !== ProfessionalStatus.PENDING) throw this.notPending(!!row);
+    if (!row || !(SUBMITTABLE as readonly string[]).includes(row.status)) throw this.locked(!!row);
   }
 
-  /** Locks the profile row: concurrent uploads count one after the other and a decision taken meanwhile is seen. */
-  private async lockPending(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+  /**
+   * Locks the profile row: concurrent uploads count one after the other and a decision taken meanwhile is seen. Documents
+   * change while the profile is not APPROVED (pending, or rejected / revoked before re-applying).
+   */
+  private async lockEditable(tx: Prisma.TransactionClient, userId: string): Promise<void> {
     const [row] = await tx.$queryRaw<{ status: ProfessionalStatus }[]>`
       SELECT status FROM professional_profiles WHERE user_id = ${userId} FOR UPDATE`;
-    if (row?.status !== ProfessionalStatus.PENDING) throw this.notPending(!!row);
+    if (!row || !(SUBMITTABLE as readonly string[]).includes(row.status)) throw this.locked(!!row);
   }
 
-  private notPending(exists: boolean) {
+  private locked(exists: boolean) {
     return exists
-      ? new ConflictException({ code: 'PROFESSIONAL_NOT_PENDING', message: 'Documents can only change while the application is pending.' })
+      ? new ConflictException({ code: 'PROFESSIONAL_DOCUMENTS_LOCKED', message: 'A verified profile has no documents to change.' })
       : new NotFoundException({ code: 'NOT_FOUND', message: 'Apply first, then attach documents.' });
   }
 }

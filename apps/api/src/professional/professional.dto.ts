@@ -70,7 +70,7 @@ export class OwnProfessionalProfileResponse {
   @ApiProperty({ type: [ProfessionalDocumentResponse] }) documents!: ProfessionalDocumentResponse[];
   @ApiProperty() maxDocuments!: number;
   @ApiProperty({ description: 'The profile can be (re)submitted (not APPROVED)' }) editable!: boolean;
-  @ApiProperty({ description: 'Documents can be added or removed (PENDING)' }) documentsEditable!: boolean;
+  @ApiProperty({ description: 'Documents can be added or removed (not APPROVED: pending, rejected or revoked)' }) documentsEditable!: boolean;
 }
 
 export class OwnProfessionalResponse {
