@@ -161,6 +161,12 @@ describe('client projects (PRO-V1-2)', () => {
     await createProject(u, { name: 'x', client: { name: 'A', phone: 'call me' } }).expect(400);
     await createProject(u, { name: 'x', clientId: randomUUID(), client: { name: 'A' } }).expect(400);
     await t.http().patch(`${api}/projects/${p2.id}`).set(as(u)).send({}).expect(400);
+    // Review: null on a required column and an array for `client` are 400, never a 500.
+    await t.http().patch(`${api}/projects/${p2.id}`).set(as(u)).send({ name: null }).expect(400);
+    await t.http().patch(`${api}/projects/${p2.id}`).set(as(u)).send({ status: null }).expect(400);
+    await createProject(u, { name: 'x', client: [] }).expect(400);
+    await createProject(u, { name: 'x', client: [{ name: 'a' }] }).expect(400);
+    await createProject(u, { name: 'x', client: {} }).expect(400);
     await t.http().get(`${api}/projects/not-a-uuid`).set(as(u)).expect(400);
   });
 
@@ -174,6 +180,7 @@ describe('client projects (PRO-V1-2)', () => {
     expect((await t.http().delete(`${api}/clients/${c.id}`).set(as(u)).expect(409)).body.code).toBe('CLIENT_IN_USE');
     expect((await t.http().patch(`${api}/projects/${p1.id}`).set(as(u)).send({ clientId: null }).expect(200)).body.client).toBeNull();
     await t.prisma.project.deleteMany({ where: { userId: u.id, clientId: c.id } });
+    await t.http().patch(`${api}/clients/${c.id}`).set(as(u)).send({ name: null }).expect(400);
     await t.http().delete(`${api}/clients/${c.id}`).set(as(u)).expect(204);
     await t.http().delete(`${api}/clients/${c.id}`).set(as(u)).expect(404);
     // The database holds the owner rule too: a project cannot point at another user's client.

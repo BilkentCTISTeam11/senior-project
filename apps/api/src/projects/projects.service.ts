@@ -234,9 +234,8 @@ export class ProjectsService {
         throw new ConflictException({ code: 'PROJECT_LIMIT', message: `At most ${MAX_PROJECTS} projects.` });
       let clientId: string | null = null;
       if (dto.clientId) {
-        const own = await tx.client.findFirst({ where: { id: dto.clientId, userId }, select: { id: true } });
-        if (!own) throw notFound('Client');
-        clientId = own.id;
+        await this.lockClient(tx, userId, dto.clientId);
+        clientId = dto.clientId;
       } else if (dto.client) {
         clientId = (await this.insertClient(tx, userId, dto.client)).id;
       }
@@ -253,10 +252,7 @@ export class ProjectsService {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Nothing to change.' });
     return this.prisma.$transaction(async (tx) => {
       await this.lockProject(tx, userId, id);
-      if (dto.clientId) {
-        const own = await tx.client.findFirst({ where: { id: dto.clientId, userId }, select: { id: true } });
-        if (!own) throw notFound('Client');
-      }
+      if (dto.clientId) await this.lockClient(tx, userId, dto.clientId);
       await tx.project.update({
         where: { id },
         data: { name: dto.name, status: dto.status, note: dto.note, clientId: dto.clientId },
@@ -303,6 +299,12 @@ export class ProjectsService {
       if (count > 0) await tx.project.update({ where: { id }, data: { updatedAt: new Date() } });
       return this.get(userId, id, tx);
     });
+  }
+
+  /** The client row FOR KEY SHARE: a concurrent client delete (FOR UPDATE) waits for this write, then sees the project (409). */
+  private async lockClient(tx: Tx, userId: string, id: string): Promise<void> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM clients WHERE id = ${id} AND user_id = ${userId} FOR KEY SHARE`;
+    if (rows.length === 0) throw notFound('Client');
   }
 
   private async lockProject(tx: Tx, userId: string, id: string): Promise<void> {
@@ -364,7 +366,7 @@ export class ProjectsService {
 
   /** The client's read-only view (A9): no ids, no client contact data. Invalid, revoked or expired → 404. */
   async publicShare(token: string): Promise<PublicProjectResponse> {
-    if (typeof token !== 'string' || token.length < 16 || token.length > 128) throw notFound('Share');
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw notFound('Share'); // the format of `newToken` (sharing.views)
     const now = new Date();
     const share = await this.prisma.projectShare.findFirst({
       where: { tokenHash: hashToken(token), revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },

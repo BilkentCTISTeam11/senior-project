@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsEmail, IsEnum, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { IsEmail, IsEnum, IsInt, IsNotEmptyObject, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { ProjectStatus } from '../generated/prisma/client';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -47,7 +47,7 @@ export class ClientInputDto {
 
 export class UpdateClientDto {
   @ApiPropertyOptional({ minLength: 1, maxLength: 120 })
-  @IsOptional()
+  @ValidateIf((_o, v: unknown) => v !== undefined) // null is refused: the column is required
   @Transform(trim)
   @IsString()
   @Length(1, 120)
@@ -118,6 +118,8 @@ export class CreateProjectDto {
 
   @ApiPropertyOptional({ type: ClientInputDto, description: 'A new client, created with the project (not with `clientId`)' })
   @IsOptional()
+  @IsObject()
+  @IsNotEmptyObject()
   @ValidateNested()
   @Type(() => ClientInputDto)
   client?: ClientInputDto;
@@ -125,14 +127,14 @@ export class CreateProjectDto {
 
 export class UpdateProjectDto {
   @ApiPropertyOptional({ minLength: 1, maxLength: 120 })
-  @IsOptional()
+  @ValidateIf((_o, v: unknown) => v !== undefined) // null is refused: the column is required
   @Transform(trim)
   @IsString()
   @Length(1, 120)
   name?: string;
 
   @ApiPropertyOptional({ enum: ProjectStatus })
-  @IsOptional()
+  @ValidateIf((_o, v: unknown) => v !== undefined) // null is refused: the column is required
   @IsEnum(ProjectStatus)
   status?: ProjectStatus;
 
