@@ -171,9 +171,9 @@ export class SandboxPayoutWorker implements OnApplicationBootstrap, OnModuleDest
     if (dispute && job.disputeRevision === null) {
       await tx.commercePayoutPlan.update({ where: { orderId }, data: { disputeRevision: dispute.sequence } });
     }
-    const orderChanged = Boolean(dispute || job.disputeRevision) || order.state !== 'CONFIRMED' || order.revision !== confirmedRevision;
     const scope = await readPayoutBasket(tx, accountId, attemptId, checkoutId, orderId, order.vendorId === candidate?.vendorId ? digest : null);
     if (!scope) return { kind: 'finish', status: 'REVIEW', issue: 'payout-scope-changed' };
+    const orderChanged = scope.claimFenced || Boolean(dispute || job.disputeRevision) || order.state !== 'CONFIRMED' || order.revision !== confirmedRevision;
 
     const evidence = inspectPayoutReport({ ...scope, checkoutId, paymentId }, report);
     if (evidence.kind !== 'correlated') {

@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { AppConfigService } from '../src/config/app-config.service';
 import { transitionOrder, VERIFIED_CARRIER_DELIVERY_REASON } from '../src/commerce/order-state';
 import { DeliveryAutoConfirmationWorker } from '../src/commerce/delivery-auto-confirmation';
+import { ClaimSettlementPreparation } from '../src/commerce/payments/claim-settlement-preparation';
 import { verifyCheckoutWebhook } from '../src/commerce/payments/iyzico-wire';
 import { type CheckoutResult, type MarketplacePaymentProvider, type PaymentReport } from '../src/commerce/payments/marketplace-provider';
 import { readInventoryReservations } from '../src/commerce/payments/inventory-counters';
@@ -94,6 +95,7 @@ afterAll(async () => {
     await t.prisma.commercePayoutPlan.deleteMany({ where: { attemptId: { in: ids } } });
     await t.prisma.commerceRefundOperation.deleteMany({ where: { attemptId: { in: ids } } });
     await t.prisma.commerceRefundPlan.deleteMany({ where: { attemptId: { in: ids } } });
+    await t.prisma.commerceClaimSettlement.deleteMany({ where: { attemptId: { in: ids } } });
     // Only fixture settlements are cleared here so their test reservations can be released.
     await t.prisma.commercePaymentAttempt.updateMany({ where: { id: { in: ids }, state: { not: 'HELD' }, providerPaymentId: { not: null } },
       data: { providerPaymentId: null, acceptedTokenDigest: null } });
@@ -1230,8 +1232,8 @@ it('reclaims an expired payout lease and ignores the earlier worker’s delayed 
 
 const noBuyerDecision = { response: null, canAccept: false, canDecline: false };
 
-async function refundProposalFixture() {
-  const payment = await payoutFixture();
+async function refundProposalFixture(extraItem = false) {
+  const payment = await payoutFixture(extraItem);
   const { order, auth } = payment;
   const vendor = bearer(sellerTokens.get(order.vendorId!)!);
   const buyerClaims = `${prefix}/orders/${order.id}/claims`;
@@ -1316,7 +1318,7 @@ it('fences a full offer on verified transaction ownership and derives its exact 
   }
   await t.prisma.commerceRefundPlan.create({ data: {
     attemptId: split.attemptId, accountId: split.accountId, reason: 'non-shipment', activeOrderId: order.id, processAfter: null,
-    operations: { create: { orderLineId: split.orderLineId, transactionId: split.transactionId, conversationId: randomUUID(), amountMinor: split.grossMinor } },
+    operations: { create: { orderLineId: split.orderLineId, transactionId: split.transactionId, conversationId: randomUUID(), amountMinor: split.grossMinor, originReason: 'non-shipment' } },
   } });
   try {
     await read().expect(200, { proposal: null, canPropose: false, limitMinor: null, ...noBuyerDecision });
@@ -1343,12 +1345,13 @@ it('serializes an offer and claim closure on the same order', async () => {
   await read().expect(200, { proposal: result.status === 201 ? result.body : null, canPropose: false, limitMinor: null, ...noBuyerDecision });
 });
 
-async function decisionFixture() {
-  const setup = await refundProposalFixture();
+async function decisionFixture(partialMinor?: string, extraItem = false) {
+  const setup = await refundProposalFixture(extraItem);
   const { order, auth, claimPath, offer } = setup;
-  const amountMinor = order.subtotalMinor.toString();
-  const { body: proposal } = await offer().send({ kind: 'FULL', limitMinor: amountMinor }).expect(201);
-  const terms = { kind: 'FULL', amountMinor };
+  const limitMinor = order.subtotalMinor.toString();
+  const input = partialMinor ? { kind: 'PARTIAL', limitMinor, amountMinor: partialMinor } : { kind: 'FULL', limitMinor };
+  const { body: proposal } = await offer().send(input).expect(201);
+  const terms = { kind: input.kind, amountMinor: partialMinor ?? limitMinor };
   const path = `${claimPath}/proposal`;
   const record = (key = randomUUID(), headers = auth) => t.http().post(`${path}/response`).set(headers).set('Idempotency-Key', key);
   const get = (headers = auth) => t.http().get(path).set(headers);
@@ -1416,7 +1419,7 @@ it('lets an active case decline an offer whose money is no longer eligible for a
   await t.prisma.commercePayoutPlan.delete({ where: { orderId: order.id } });
   await t.prisma.commerceRefundPlan.create({ data: {
     attemptId: split.attemptId, accountId: split.accountId, reason: 'non-shipment', activeOrderId: order.id, processAfter: null,
-    operations: { create: { orderLineId: split.orderLineId, transactionId: split.transactionId, conversationId: randomUUID(), amountMinor: split.grossMinor } },
+    operations: { create: { orderLineId: split.orderLineId, transactionId: split.transactionId, conversationId: randomUUID(), amountMinor: split.grossMinor, originReason: 'non-shipment' } },
   } });
   await get().expect(200, pending);
   await record().send({ ...terms, decision: 'ACCEPTED' }).expect(409);
@@ -1452,4 +1455,121 @@ it('serializes the buyer decision with claim closure', async () => {
   const saved = response.status === 201 ? response.body : null;
   await record().send({ ...terms, decision: 'ACCEPTED' }).expect(409);
   await get().expect(200, { proposal, canPropose: false, limitMinor: null, ...noBuyerDecision, response: saved });
+});
+
+it('prepares a concurrent one-kuruş accepted settlement without blocking sibling payout or revocation', async () => {
+  const payment = await decisionFixture('1', true);
+  const { claimId, order, id, attemptId, report, auth, record, terms } = payment;
+  const preparation = t.app.get(ClaimSettlementPreparation);
+  await expect(preparation.prepare(claimId, accountId)).resolves.toBeNull();
+  await record().send({ ...terms, decision: 'ACCEPTED' }).expect(201);
+  const payoutService = t.app.get(PayoutPreparationService);
+  const split = order.lines[0]!.paymentSplit!;
+  await t.prisma.commercePayoutPlan.create({ data: {
+    orderId: order.id, attemptId, accountId, confirmedRevision: 4,
+    operations: { create: { orderLineId: split.orderLineId, transactionId: split.transactionId,
+      approvalKey: randomUUID(), revocationKey: randomUUID(), state: 'APPROVAL_DISPATCHING' } },
+  } });
+  await expect(preparation.prepare(claimId, accountId)).resolves.toBeNull();
+  await t.prisma.commercePayoutOperation.delete({ where: { orderLineId: split.orderLineId } });
+  await t.prisma.commercePayoutPlan.delete({ where: { orderId: order.id } });
+  const splitId = { accountId_transactionId: { accountId, transactionId: split.transactionId } };
+  await t.prisma.commerceProviderTransaction.delete({ where: splitId });
+  try { await expect(preparation.prepare(claimId, accountId)).resolves.toBeNull(); }
+  finally { await t.prisma.commerceProviderTransaction.create({ data: { accountId, attemptId, transactionId: split.transactionId } }); }
+  await expect(preparation.prepare(claimId, 'wrong-account')).resolves.toBeNull();
+  const [first, second] = await Promise.all([preparation.prepare(claimId, accountId), preparation.prepare(claimId, accountId)]);
+  expect(first).toMatchObject({ claimId, orderId: order.id, attemptId, accountId, kind: 'PARTIAL', amountMinor: 1n, limitMinor: order.subtotalMinor });
+  expect(second).toEqual(first);
+  const staged = await t.prisma.commerceRefundOperation.findMany({ where: { attemptId } });
+  expect(staged).toMatchObject([{
+    amountMinor: 1n, orderLineId: order.lines.map(({ id: lineId }) => lineId).sort()[0], state: 'PREPARED', providerRefundId: null,
+    originReason: 'claim-settlement', claimSettlementId: claimId,
+  }]);
+  const stagedLine = staged[0]!;
+  expect(await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId } })).toMatchObject({
+    reason: 'claim-settlement', activeOrderId: order.id, activeClaimId: claimId, processAfter: null, leaseId: null,
+  });
+  provider.refund.mockClear();
+  provider.report.mockClear();
+  await refundWorker.tick();
+  expect(provider.refund).not.toHaveBeenCalled();
+  expect(provider.report).not.toHaveBeenCalled();
+  expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ state: 'DISPUTED', stateRevision: 5 });
+
+  const sibling = await t.prisma.commerceOrder.findFirstOrThrow({ where: { checkoutId: id, id: { not: order.id } },
+    include: { lines: { include: { paymentSplit: true } } },
+  });
+  await shipForPayout(sibling.id, sibling.vendorId!);
+  await t.http().post(`${prefix}/orders/${sibling.id}/confirm-delivery`).set(auth).send({ revision: 2 }).expect(200);
+  const siblingTransaction = sibling.lines[0]!.paymentSplit!.transactionId;
+  const reportedSibling = report.payments[0]!.items.find(({ transactionId }) => transactionId === siblingTransaction)!;
+  const config = t.app.get(AppConfigService);
+  const setting = vi.spyOn(config, 'sandboxPayoutEnabled', 'get').mockReturnValue(true);
+  const worker = new SandboxPayoutWorker(t.prisma, config, payoutService, runtime);
+  try {
+    await payoutService.prepare(sibling.id, runtime, true);
+    provider.approve.mockClear().mockResolvedValueOnce({ kind: 'ok', value: { transactionId: siblingTransaction } });
+    provider.disapprove.mockClear().mockResolvedValueOnce({ kind: 'ok', value: { transactionId: siblingTransaction } });
+    await worker.tick();
+    expect(provider.approve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ transactionId: siblingTransaction }));
+    reportedSibling.status = '2';
+    await duePayout(sibling.id);
+    await worker.tick();
+    expect(await t.prisma.commercePayoutPlan.findUniqueOrThrow({ where: { orderId: sibling.id } })).toMatchObject({ finishedAs: 'APPROVED' });
+    await t.prisma.$transaction((tx) => transitionOrder(tx, sibling.id, 4, { state: 'DISPUTED', source: 'BUYER', reason: 'fixture-dispute' }));
+    await worker.tick();
+    expect(provider.disapprove).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ transactionId: siblingTransaction }));
+    reportedSibling.status = '1';
+    await duePayout(sibling.id);
+    await worker.tick();
+    expect(await t.prisma.commercePayoutPlan.findUniqueOrThrow({ where: { orderId: sibling.id } })).toMatchObject({ finishedAs: 'REVOKED' });
+    expect(provider.refund).not.toHaveBeenCalled();
+
+    // A report of a refund against the staged line is unexpected even if its amount and key match the local plan.
+    const reportedClaim = report.payments[0]!.items.find(({ transactionId }) => transactionId === stagedLine.transactionId)!;
+    reportedClaim.refunds.push({ id: String(++nextReference), conversationId: stagedLine.conversationId, amountMinor: 1n, status: '1' });
+    report.payments[0]!.refundStatus = 'PARTIALLY_REFUNDED';
+    await t.prisma.commercePayoutPlan.update({ where: { orderId: sibling.id }, data: { finishedAs: null, processAfter: new Date(0) } });
+    await worker.tick();
+    expect(await t.prisma.commercePayoutPlan.findUniqueOrThrow({ where: { orderId: sibling.id } })).toMatchObject({ finishedAs: 'REVIEW', issue: 'report-conflict' });
+    expect(provider.approve).toHaveBeenCalledOnce();
+    expect(provider.disapprove).toHaveBeenCalledOnce();
+  } finally { setting.mockRestore(); }
+});
+
+it('waits for a sibling refund and preserves its confirmed operations when preparing a full accepted settlement', async () => {
+  const payment = await decisionFixture();
+  const { claimId, id, order, attemptId, record, terms } = payment;
+  await record().send({ ...terms, decision: 'ACCEPTED' }).expect(201);
+  const prep = t.app.get(ClaimSettlementPreparation);
+  const sibling = await t.prisma.commerceOrder.findFirstOrThrow({ where: { checkoutId: id, id: { not: order.id } },
+    include: { lines: { include: { paymentSplit: true } } },
+  });
+  const split = sibling.lines[0]!.paymentSplit!;
+  const siblingOperation = { orderLineId: split.orderLineId, transactionId: split.transactionId,
+    amountMinor: split.grossMinor, originReason: 'non-shipment', conversationId: randomUUID() };
+  await t.prisma.commerceRefundPlan.create({ data: { attemptId, accountId, reason: 'non-shipment', activeOrderId: sibling.id,
+    processAfter: null, operations: { create: siblingOperation },
+  } });
+  await expect(prep.prepare(claimId, accountId)).resolves.toBeNull();
+  const providerRefundId = String(++nextReference);
+  await t.prisma.$transaction(async (tx) => {
+    await transitionOrder(tx, sibling.id, 1, { state: 'REFUNDED', source: 'PROVIDER', reason: 'fixture-verified-sibling-refund' });
+    await tx.commerceRefundOperation.update({ where: { attemptId_orderLineId: { attemptId, orderLineId: split.orderLineId } },
+      data: { state: 'CONFIRMED', providerRefundId } });
+    await tx.commerceRefundPlan.update({ where: { attemptId }, data: { completedAt: new Date(), checks: 3 } });
+  });
+  const unrelated = await t.prisma.commerceOrder.create({ data: { checkoutId: id, currency: 'TRY', subtotalMinor: 1n } });
+  await t.prisma.commerceRefundPlan.update({ where: { attemptId }, data: { activeOrderId: unrelated.id } });
+  await expect(prep.prepare(claimId, accountId)).resolves.toBeNull();
+  await t.prisma.commerceRefundPlan.update({ where: { attemptId }, data: { activeOrderId: sibling.id } });
+  await expect(prep.prepare(claimId, accountId)).resolves.toMatchObject({ claimId, kind: 'FULL', amountMinor: order.subtotalMinor });
+  expect(await t.prisma.commerceRefundPlan.findUniqueOrThrow({ where: { attemptId } })).toMatchObject({
+    reason: 'claim-settlement', activeOrderId: order.id, activeClaimId: claimId, completedAt: null, processAfter: null, checks: 0,
+  });
+  expect(await t.prisma.commerceRefundOperation.findMany({ where: { attemptId } })).toEqual(expect.arrayContaining([
+    expect.objectContaining({ ...siblingOperation, state: 'CONFIRMED', providerRefundId, claimSettlementId: null }),
+    expect.objectContaining({ orderLineId: order.lines[0]!.id, state: 'PREPARED', providerRefundId: null, claimSettlementId: claimId }),
+  ]));
 });

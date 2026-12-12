@@ -3577,9 +3577,11 @@ model CommerceOrderClaim {
   evidence CommerceClaimEvidence[]
   inspection CommerceClaimInspection?
   refundProposal CommerceClaimRefundProposal?
+  settlement CommerceClaimSettlement?
 
   @@unique([orderId, requestKey])
   @@unique([orderId, disputeRevision])
+  @@unique([id, orderId, disputeRevision], map: "commerce_order_claims_settlement_scope_key")
   @@map("commerce_order_claims")
 }
 
@@ -3650,6 +3652,7 @@ model CommerceClaimRefundProposalResponse {
   requestKey String @map("request_key")
   recordedAt DateTime @default(now()) @map("recorded_at")
   proposal CommerceClaimRefundProposal @relation(fields: [claimId], references: [claimId], onDelete: Restrict)
+  settlement CommerceClaimSettlement?
 
   @@map("commerce_claim_refund_proposal_responses")
 }
@@ -3724,6 +3727,7 @@ model CommercePaymentAttempt {
   splits         CommercePaymentSplit[]
   refundPlan     CommerceRefundPlan?
   payoutPlans    CommercePayoutPlan[]
+  claimSettlements CommerceClaimSettlement[]
   providerTransactions CommerceProviderTransaction[]
 
   @@unique([accountId, conversationId])
@@ -3818,12 +3822,36 @@ model CommercePayoutOperation {
   @@map("commerce_payout_operations")
 }
 
-/// Durable intent for refunding a verified charge that cannot be fulfilled.
+model CommerceClaimSettlement {
+  claimId         String @id @map("claim_id")
+  orderId         String @map("order_id")
+  disputeRevision Int @map("dispute_revision")
+  attemptId       String @map("attempt_id")
+  accountId       String @map("account_id")
+  kind            CommerceClaimRefundProposalKind
+  amountMinor     BigInt @map("amount_minor")
+  limitMinor      BigInt @map("limit_minor")
+  createdAt       DateTime @default(now()) @map("created_at")
+  claim CommerceOrderClaim @relation(fields: [claimId, orderId, disputeRevision], references: [id, orderId, disputeRevision], onDelete: Restrict, map: "commerce_claim_settlements_claim_fkey")
+  response CommerceClaimRefundProposalResponse @relation(fields: [claimId], references: [claimId], onDelete: Restrict, map: "commerce_claim_settlements_response_fkey")
+  attempt CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict, map: "commerce_claim_settlements_attempt_fkey")
+  activePlans CommerceRefundPlan[]
+  operations CommerceRefundOperation[]
+
+  @@unique([claimId, orderId, disputeRevision], map: "commerce_claim_settlements_claim_scope_key")
+  @@unique([claimId, attemptId, accountId], map: "commerce_claim_settlements_attempt_scope_key")
+  @@unique([claimId, attemptId, accountId, orderId], map: "commerce_claim_settlements_active_scope_key")
+  @@index([orderId])
+  @@map("commerce_claim_settlements")
+}
+
+/// Attempt-wide slot for a refund plan and its durable operations.
 model CommerceRefundPlan {
   attemptId String @id @map("attempt_id")
   accountId String @map("account_id")
   reason    String
   activeOrderId String? @map("active_order_id")
+  activeClaimId String? @map("active_claim_id")
   createdAt DateTime @default(now()) @map("created_at")
   processAfter DateTime? @default(now()) @map("process_after")
   leaseId String? @map("lease_id")
@@ -3833,6 +3861,7 @@ model CommerceRefundPlan {
   completedAt DateTime? @map("completed_at")
   attempt CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict)
   activeOrder CommerceOrder? @relation(fields: [activeOrderId], references: [id], onDelete: Restrict)
+  activeClaim CommerceClaimSettlement? @relation(fields: [activeClaimId, attemptId, accountId, activeOrderId], references: [claimId, attemptId, accountId, orderId], onDelete: Restrict, map: "commerce_refund_plans_active_claim_fkey")
   operations CommerceRefundOperation[]
 
   @@unique([attemptId, accountId])
@@ -3846,15 +3875,19 @@ model CommerceRefundOperation {
   transactionId  String @map("transaction_id")
   conversationId String @map("conversation_id")
   amountMinor    BigInt @map("amount_minor")
+  originReason   String @map("origin_reason")
+  claimSettlementId String? @map("claim_settlement_id")
   state          String @default("PREPARED")
   providerRefundId String? @map("provider_refund_id")
   plan CommerceRefundPlan @relation(fields: [attemptId, accountId], references: [attemptId, accountId], onDelete: Restrict)
   orderLine CommerceOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  claimSettlement CommerceClaimSettlement? @relation(fields: [claimSettlementId, attemptId, accountId], references: [claimId, attemptId, accountId], onDelete: Restrict, map: "commerce_refund_operations_claim_settlement_fkey")
 
   @@id([attemptId, orderLineId])
   @@unique([accountId, transactionId])
   @@unique([accountId, conversationId])
   @@unique([accountId, providerRefundId])
+  @@index([claimSettlementId])
   @@map("commerce_refund_operations")
 }
 

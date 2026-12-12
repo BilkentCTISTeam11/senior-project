@@ -75,7 +75,8 @@ export class PayoutPreparationService {
       select: { state: true, source: true, createdAt: true, reason: true },
     });
     if (!trustedConfirmation(shipment.shippedAt, delivered, confirmed)) return null;
-    if (await tx.commerceRefundOperation.findFirst({ where: { attemptId, accountId, orderLine: { orderId } }, select: { orderLineId: true } })) {
+    if (await tx.commerceClaimSettlement.findFirst({ where: { orderId }, select: { claimId: true } }) ||
+      await tx.commerceRefundOperation.findFirst({ where: { attemptId, accountId, orderLine: { orderId } }, select: { orderLineId: true } })) {
       return null;
     }
     const lines = await tx.commerceOrderLine.findMany({

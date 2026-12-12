@@ -1,4 +1,5 @@
 import { type Prisma } from '../../generated/prisma/client';
+import { CLAIM_SETTLEMENT_REFUND } from './claim-settlement-preparation';
 
 export async function readPayoutBasket(tx: Prisma.TransactionClient, accountId: string, attemptId: string,
   checkoutId: string, orderId: string, sellerDigest: string | null) {
@@ -44,9 +45,24 @@ export async function readPayoutBasket(tx: Prisma.TransactionClient, accountId: 
     select: { orderId: true, orderLineId: true, transactionId: true, approvalKey: true, revocationKey: true, state: true },
   });
   if (payoutOperations.some((operation) => lineOrders.get(operation.orderLineId) !== operation.orderId)) return null;
-  const refunds = await tx.commerceRefundOperation.findMany({
+  const operations = await tx.commerceRefundOperation.findMany({
     where: { attemptId, accountId }, select: { orderLineId: true, transactionId: true,
-      conversationId: true, amountMinor: true, state: true, providerRefundId: true },
+      conversationId: true, amountMinor: true, state: true, providerRefundId: true, originReason: true,
+      claimSettlement: { select: { claimId: true, orderId: true } },
+      plan: { select: { reason: true, activeClaimId: true, activeOrderId: true, processAfter: true, leaseId: true, leaseUntil: true, completedAt: true } },
+    },
   });
-  return { basket, targetLineIds, payoutOperations, refunds, sellerMatches };
+  const basketByLine = new Map(basket.map((line) => [line.orderLineId, line]));
+  const refunds = operations.filter((operation) => {
+    const { plan, claimSettlement, originReason, state, providerRefundId, orderLineId, transactionId, amountMinor } = operation;
+    const line = basketByLine.get(orderLineId);
+    const stagedSibling = originReason === CLAIM_SETTLEMENT_REFUND && claimSettlement && claimSettlement.orderId !== orderId &&
+      claimSettlement.orderId === lineOrders.get(orderLineId) && plan.activeOrderId === claimSettlement.orderId &&
+      plan.reason === CLAIM_SETTLEMENT_REFUND && plan.activeClaimId === claimSettlement.claimId &&
+      !plan.processAfter && !plan.leaseId && !plan.leaseUntil && !plan.completedAt && state === 'PREPARED' && !providerRefundId &&
+      line?.transactionId === transactionId && amountMinor > 0n && amountMinor <= line.amountMinor;
+    return !stagedSibling;
+  });
+  const claimFence = await tx.commerceClaimSettlement.findFirst({ where: { orderId }, select: { claimId: true } });
+  return { basket, targetLineIds, payoutOperations, refunds, sellerMatches, claimFenced: Boolean(claimFence) };
 }

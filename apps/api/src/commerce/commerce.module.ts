@@ -30,10 +30,11 @@ import { ClaimInspectionService } from './claim-inspection.service';
 
 import { BuyerClaimRefundProposalController, VendorClaimRefundProposalController } from './claim-refund-proposal.controller';
 import { ClaimRefundProposalService } from './claim-refund-proposal.service';
+import { ClaimSettlementPreparation } from './payments/claim-settlement-preparation';
 
 @Module({
   controllers: [CommerceController, CommissionController, VendorCommerceOrdersController, CheckoutPaymentController, HostedCheckoutReturnController, IyzicoWebhookController, SubmerchantController, BuyerShipmentController, VendorShipmentController, BuyerClaimEvidenceController, VendorClaimEvidenceController, BuyerClaimInspectionController, VendorClaimInspectionController, BuyerClaimRefundProposalController, VendorClaimRefundProposalController],
-  providers: [CommerceService, OrderClaimsService, ClaimEvidenceService, ClaimInspectionService, ClaimRefundProposalService, BuyerDeliveryService, DeliveryAutoConfirmationWorker, CommercePaymentReservations, SandboxOrdersService, SandboxPaymentEvidenceService, CommercePaymentHoldService, SandboxPaymentReconciler, PaymentRefundPreparationService, NonShipmentRefundPreparation, SandboxPaymentRefundWorker, PayoutPreparationService, SandboxPayoutWorker, CommerceShipmentService, {
+  providers: [CommerceService, OrderClaimsService, ClaimEvidenceService, ClaimInspectionService, ClaimRefundProposalService, ClaimSettlementPreparation, BuyerDeliveryService, DeliveryAutoConfirmationWorker, CommercePaymentReservations, SandboxOrdersService, SandboxPaymentEvidenceService, CommercePaymentHoldService, SandboxPaymentReconciler, PaymentRefundPreparationService, NonShipmentRefundPreparation, SandboxPaymentRefundWorker, PayoutPreparationService, SandboxPayoutWorker, CommerceShipmentService, {
     provide: MARKETPLACE_PAYMENT, inject: [AppConfigService], useFactory: marketplaceRuntime,
   }],
 })

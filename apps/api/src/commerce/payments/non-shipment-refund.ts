@@ -100,7 +100,7 @@ export class NonShipmentRefundPreparation {
       if (line.subtotalMinor <= 0n || !split || split.attemptId !== attemptId || split.accountId !== accountId ||
         split.grossMinor !== line.subtotalMinor || reservation?.state !== 'CONSUMED' ||
         reservation.productId !== line.productId || reservation.variantId !== line.variantId || reservation.quantity !== line.quantity) return null;
-      operations.push({ attemptId, accountId, orderLineId: line.id, amountMinor: line.subtotalMinor,
+      operations.push({ attemptId, accountId, orderLineId: line.id, amountMinor: line.subtotalMinor, originReason: NON_SHIPMENT_REFUND,
         transactionId: split.transactionId, conversationId: randomUUID(),
       });
     }

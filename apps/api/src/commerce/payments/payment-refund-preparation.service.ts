@@ -83,7 +83,7 @@ export class PaymentRefundPreparationService {
     await tx.commerceProviderTransaction.createMany({ data: allocated });
     await tx.commerceRefundPlan.create({ data: { attemptId, accountId, reason } });
     await tx.commerceRefundOperation.createMany({ data: lines.map((line) => ({
-      ...line, attemptId, accountId, conversationId: randomUUID(),
+      ...line, attemptId, accountId, originReason: reason, conversationId: randomUUID(),
     })) });
     return { kind: 'prepared' };
   }
