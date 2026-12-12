@@ -15,6 +15,7 @@ import {
   useClients,
   useCreateClient,
   useCreateProjectShare,
+  useDeleteClient,
   useDeleteProject,
   useLinkHome,
   useProject,
@@ -99,7 +100,9 @@ function ClientCard({ project }: { project: ProjectDetail }) {
   const updateClient = useUpdateClient(project.id);
   const updateProject = useUpdateProject(project.id);
   const createClient = useCreateClient();
+  const deleteClient = useDeleteClient(); // B2
   const [changing, setChanging] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false); // B2
   const clients = useClients(changing || !client);
   const [name, setName] = useState(client?.name ?? '');
   const [email, setEmail] = useState(client?.email ?? '');
@@ -114,6 +117,8 @@ function ClientCard({ project }: { project: ProjectDetail }) {
   // B6: find if the current client is used in other projects
   const clientData = clients.data?.find((c) => c.id === client?.id);
   const sharedClientCount = clientData?.projectCount ?? 0;
+  // B2: can delete client if only used in this project
+  const canDeleteClient = client && sharedClientCount === 1;
 
   const dirty = client !== null && (name.trim() !== client.name || email.trim() !== (client.email ?? '') || phone.trim() !== (client.phone ?? '') || note.trim() !== (client.note ?? ''));
   const save = (e: React.FormEvent) => {
@@ -135,7 +140,24 @@ function ClientCard({ project }: { project: ProjectDetail }) {
       { onSuccess: (c) => updateProject.mutate({ clientId: c.id }, done) },
     );
   };
-  const error = updateClient.error ?? updateProject.error ?? createClient.error;
+  // B2: delete client entirely (removes from project first)
+  const handleDeleteClient = () => {
+    if (!client) return;
+    updateProject.mutate(
+      { clientId: null },
+      {
+        onSuccess: () => {
+          deleteClient.mutate(client.id, {
+            onSuccess: () => {
+              setConfirmDelete(false);
+              showToast(t('projects.clientDeleted'));
+            },
+          });
+        },
+      },
+    );
+  };
+  const error = updateClient.error ?? updateProject.error ?? createClient.error ?? deleteClient.error;
 
   return (
     <Card className="p-4" data-testid="project-client">
@@ -155,6 +177,20 @@ function ClientCard({ project }: { project: ProjectDetail }) {
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={!dirty || !name.trim()} loading={updateClient.isPending}>{t('common.save')}</Button>
             <Button type="button" variant="secondary" onClick={() => setChanging(true)}>{t('projects.changeClient')}</Button>
+            {/* B2: delete button for clients used only in this project */}
+            {canDeleteClient && !confirmDelete && (
+              <Button type="button" variant="ghost" className="text-red-600" onClick={() => setConfirmDelete(true)}>
+                <Trash2 className="size-4 mr-1" aria-hidden />
+                {t('projects.deleteClient')}
+              </Button>
+            )}
+            {confirmDelete && (
+              <div className="flex items-center gap-2 rounded border border-red-200 bg-red-50 px-3 py-1">
+                <span className="text-sm text-red-700">{t('projects.confirmDeleteClient')}</span>
+                <Button type="button" size="sm" variant="danger" loading={deleteClient.isPending || updateProject.isPending} onClick={handleDeleteClient}>{t('common.delete')}</Button>
+                <Button type="button" size="sm" variant="secondary" onClick={() => setConfirmDelete(false)}>{t('common.cancel')}</Button>
+              </div>
+            )}
           </div>
         </form>
       )}
