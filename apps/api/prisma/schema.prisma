@@ -4,10 +4,10 @@
 // foreign-key path (FR-ACC-13), so isolation is enforced in one guard.
 
 generator client {
-  provider     = "prisma-client"
-  output       = "../src/generated/prisma"
-  moduleFormat = "cjs"
-  runtime      = "nodejs"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  moduleFormat    = "cjs"
+  runtime         = "nodejs"
   previewFeatures = ["postgresqlExtensions"]
 }
 
@@ -45,59 +45,63 @@ model User {
   updatedAt            DateTime      @updatedAt @map("updated_at")
   deletedAt            DateTime?     @map("deleted_at")
 
-  designShares       DesignShare[]
-  createdCopyInvites DesignCopyInvite[]  @relation("CopyInviteCreator")
-  usedCopyInvites    DesignCopyInvite[]  @relation("CopyInviteUser")
-  vendorProfile      VendorProfile?
-  subscriptions      UserSubscription[]
-  aiConversations    AiConversation[]
-  aiCalls            AiCall[]
-  aiProposalReceipts AiProposalReceipt[]
-  creditOperations   CreditOperation[]
-  creditLedger       CreditLedgerEntry[]
-  consents           UserConsent[]
-  accountDeletion    AccountDeletion?
-  tokens             UserToken[]
-  refreshTokens      RefreshToken[]
+  designShares                  DesignShare[]
+  createdCopyInvites            DesignCopyInvite[]          @relation("CopyInviteCreator")
+  usedCopyInvites               DesignCopyInvite[]          @relation("CopyInviteUser")
+  vendorProfile                 VendorProfile?
+  subscriptions                 UserSubscription[]
+  aiConversations               AiConversation[]
+  aiCalls                       AiCall[]
+  aiProposalReceipts            AiProposalReceipt[]
+  creditOperations              CreditOperation[]
+  creditLedger                  CreditLedgerEntry[]
+  consents                      UserConsent[]
+  accountDeletion               AccountDeletion?
+  tokens                        UserToken[]
+  refreshTokens                 RefreshToken[]
   /// M3: sign-in records (kept 90 days, MD6).
-  authEvents         AuthEvent[]
+  authEvents                    AuthEvent[]
   /// M5: the phone keys that sessions of this account are bound to.
-  devices            Device[]
-  rooms              Room[]
-  homes              Home[]
-  homeDesigns        HomeDesign[]
+  devices                       Device[]
+  rooms                         Room[]
+  homes                         Home[]
+  homeDesigns                   HomeDesign[]
   /// P3-8a: the user's buildings (hard-deleted with the account's content, see AccountDeletionService).
-  buildings          Building[]
-  roomObjectCrops    RoomObjectCrop[]
-  roomMatchRuns      RoomMatchRun[]
-  roomMatchDesignStates RoomMatchDesignState[]
-  matchCalibrationLabels RoomMatchCalibrationLabel[] @relation("CalibrationSource")
-  matchCalibrationLabelled RoomMatchCalibrationLabel[] @relation("CalibrationLabeller")
-  matchThresholdConfigsCreated RoomMatchThresholdConfig[] @relation("ThresholdCreator")
-  matchThresholdConfigsApproved RoomMatchThresholdConfig[] @relation("ThresholdApprover")
-  designs            Design[]
-  inquiries          InquiryThread[]
-  messages           Message[]
-  interactions       InteractionEvent[]
-  favorites          Favorite[]
-  productReviews     ProductReview[]
-  storeReviews       StoreReview[]
-  productQuestions   ProductQuestion[]
-  vendorDecisions    VendorProfile[]     @relation("VendorDecidedBy")
-  vendorMembership   VendorMember?
-  adminMember        AdminMember?
-  messageReports     MessageReport[]     @relation("MessageReportReporter")
+  buildings                     Building[]
+  roomObjectCrops               RoomObjectCrop[]
+  roomMatchRuns                 RoomMatchRun[]
+  roomMatchDesignStates         RoomMatchDesignState[]
+  matchCalibrationLabels        RoomMatchCalibrationLabel[] @relation("CalibrationSource")
+  matchCalibrationLabelled      RoomMatchCalibrationLabel[] @relation("CalibrationLabeller")
+  matchThresholdConfigsCreated  RoomMatchThresholdConfig[]  @relation("ThresholdCreator")
+  matchThresholdConfigsApproved RoomMatchThresholdConfig[]  @relation("ThresholdApprover")
+  designs                       Design[]
+  inquiries                     InquiryThread[]
+  messages                      Message[]
+  interactions                  InteractionEvent[]
+  favorites                     Favorite[]
+  productReviews                ProductReview[]
+  storeReviews                  StoreReview[]
+  productQuestions              ProductQuestion[]
+  vendorDecisions               VendorProfile[]             @relation("VendorDecidedBy")
+  vendorMembership              VendorMember?
+  adminMember                   AdminMember?
+  messageReports                MessageReport[]             @relation("MessageReportReporter")
   /// M2: the sign-in code (TOTP) and its recovery codes.
-  mfa                UserMfa?
-  mfaRecoveryCodes   MfaRecoveryCode[]
+  mfa                           UserMfa?
+  mfaRecoveryCodes              MfaRecoveryCode[]
 
   catalogImportVendor CatalogImportVendor?
   /// OC-05: capture evidence sets this user uploaded (and consented to).
-  captureEvidence CaptureEvidence[]
+  captureEvidence     CaptureEvidence[]
 
   /// PRO-V1-1: the optional, admin-reviewed professional profile (no new Role; a plan never sets it).
   professionalProfile   ProfessionalProfile?
   professionalDecisions ProfessionalProfile[] @relation("ProfessionalDecidedBy")
+  /// PRO-V1-2: the user's clients, projects and project share links (hard-deleted in the account-deletion content step).
+  clients               Client[]
+  projects              Project[]
+  projectShares         ProjectShare[]
 
   @@map("users")
 }
@@ -212,13 +216,13 @@ model MfaRecoveryCode {
 }
 
 model RefreshToken {
-  id        String    @id @default(uuid(7))
-  userId    String    @map("user_id")
-  tokenHash String    @unique @map("token_hash")
-  expiresAt DateTime  @map("expires_at")
-  revokedAt DateTime? @map("revoked_at")
-  userAgent String?   @map("user_agent")
-  createdAt DateTime  @default(now()) @map("created_at")
+  id           String    @id @default(uuid(7))
+  userId       String    @map("user_id")
+  tokenHash    String    @unique @map("token_hash")
+  expiresAt    DateTime  @map("expires_at")
+  revokedAt    DateTime? @map("revoked_at")
+  userAgent    String?   @map("user_agent")
+  createdAt    DateTime  @default(now()) @map("created_at")
   /// M3: one id per signed-in session, copied forward on every rotation (a row is one link of the chain). Null on rows from before M3.
   sessionId    String?   @map("session_id")
   /// M3: why the row was revoked when it was not a rotation: `remote` (closed from the session list or by an admin). Null otherwise.
@@ -264,23 +268,23 @@ model Device {
 /// AuthEventsSweep. Minimal on purpose: no full IP address (IPv4 /24, IPv6 /48), no raw user agent (a coarse label), no e-mail
 /// of an address that has no account.
 model AuthEvent {
-  id         String        @id @default(uuid(7))
-  userId     String        @map("user_id")
-  type       AuthEventType
+  id          String        @id @default(uuid(7))
+  userId      String        @map("user_id")
+  type        AuthEventType
   /// Short machine reason (`password`, `blocked`, `mfa_code`, `self`, `admin`, ...); never free text.
-  reason     String?
-  surface    String?
+  reason      String?
+  surface     String?
   /// `pwd` or `pwd+otp` for a sign-in.
-  method     String?
-  deviceLabel String?      @map("device_label")
+  method      String?
+  deviceLabel String?       @map("device_label")
   /// SHA-256 of the user id and the coarse device label: how "a new device" is recognised.
-  deviceKey  String?       @map("device_key")
-  ipPrefix   String?       @map("ip_prefix")
-  country    String?
-  sessionId  String?       @map("session_id")
+  deviceKey   String?       @map("device_key")
+  ipPrefix    String?       @map("ip_prefix")
+  country     String?
+  sessionId   String?       @map("session_id")
   /// Who did it when it was not the account itself (an admin closing the sessions).
-  actorId    String?       @map("actor_id")
-  createdAt  DateTime      @default(now()) @map("created_at")
+  actorId     String?       @map("actor_id")
+  createdAt   DateTime      @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -400,57 +404,57 @@ enum PlanPeriod {
 
 /// Shared between vendors and end users; entitlements only, no payment (CON-02).
 model PlanDefinition {
-  id              String       @id @default(uuid(7))
-  audience        PlanAudience
-  code            String       @unique // e.g. "user_free", "user_plus_monthly", "vendor_free"
-  name            String
-  period          PlanPeriod   @default(NONE)
-  price           Decimal      @default(0) @db.Decimal(12, 2)
-  currency        String       @default("TRY")
+  id                    String       @id @default(uuid(7))
+  audience              PlanAudience
+  code                  String       @unique // e.g. "user_free", "user_plus_monthly", "vendor_free"
+  name                  String
+  period                PlanPeriod   @default(NONE)
+  price                 Decimal      @default(0) @db.Decimal(12, 2)
+  currency              String       @default("TRY")
   /// S6: this row's price in US cents for its period (monthly or annual); `price`/`currency` stay the fixed TL price.
-  priceUsdCents   Int?         @map("price_usd_cents")
+  priceUsdCents         Int?         @map("price_usd_cents")
   /// S6: the END_USER monthly credit pool (billing/catalogue.ts); replaces the END_USER meaning of ai_allowance and
   /// chat_monthly_credits once S6-2 lands.
-  monthlyCredits  Int          @default(0) @map("monthly_credits")
+  monthlyCredits        Int          @default(0) @map("monthly_credits")
   /// S6: the AI modes a user may choose explicitly (fast, auto, balanced, strong).
-  modes           String[]     @default([])
+  modes                 String[]     @default([])
   /// S6: placements over all of a user's designs; null = unlimited. `placementQuota` is per room (design).
-  placementTotalQuota Int?     @map("placement_total_quota")
+  placementTotalQuota   Int?         @map("placement_total_quota")
   /// S6: VENDOR scan credits granted per month (1 product scan = 10 credits).
-  scanCreditsMonthly Int       @default(0) @map("scan_credits_monthly")
-  listingQuota    Int?         @map("listing_quota") // vendor
-  roomQuota       Int?         @map("room_quota") // end user
+  scanCreditsMonthly    Int          @default(0) @map("scan_credits_monthly")
+  listingQuota          Int?         @map("listing_quota") // vendor
+  roomQuota             Int?         @map("room_quota") // end user
   /// P3-8a: buildings an end user may create (0 = none; existing buildings stay editable after a downgrade).
-  buildingQuota   Int          @default(0) @map("building_quota")
-  designQuota     Int?         @map("design_quota")
-  placementQuota  Int?         @map("placement_quota")
-  captureEnabled  Boolean      @default(false) @map("capture_enabled")
-  aiEnabled       Boolean      @default(false) @map("ai_enabled")
-  aiAllowance     Int          @default(0) @map("ai_allowance")
+  buildingQuota         Int          @default(0) @map("building_quota")
+  designQuota           Int?         @map("design_quota")
+  placementQuota        Int?         @map("placement_quota")
+  captureEnabled        Boolean      @default(false) @map("capture_enabled")
+  aiEnabled             Boolean      @default(false) @map("ai_enabled")
+  aiAllowance           Int          @default(0) @map("ai_allowance")
   /// AI-12 F5: distinct AI proposals one user may start per UTC day (charged or not); END_USER plans.
-  aiDailyAttempts Int          @default(10) @map("ai_daily_attempts")
+  aiDailyAttempts       Int          @default(10) @map("ai_daily_attempts")
   /// AI-12 F5: per-user ceiling on this UTC month's ai_calls spend, in US cents; END_USER plans.
-  aiMonthlyCostCapCents Int    @default(50) @map("ai_monthly_cost_cap_cents")
-  chatEnabled Boolean @default(false) @map("chat_enabled")
-  chatTiers String[] @default([]) @map("chat_tiers")
-  chatMonthlyCredits Int @default(0) @map("chat_monthly_credits")
-  chatDailyMessages Int @default(0) @map("chat_daily_messages")
-  variantsEnabled Boolean      @default(true) @map("variants_enabled")
+  aiMonthlyCostCapCents Int          @default(50) @map("ai_monthly_cost_cap_cents")
+  chatEnabled           Boolean      @default(false) @map("chat_enabled")
+  chatTiers             String[]     @default([]) @map("chat_tiers")
+  chatMonthlyCredits    Int          @default(0) @map("chat_monthly_credits")
+  chatDailyMessages     Int          @default(0) @map("chat_daily_messages")
+  variantsEnabled       Boolean      @default(true) @map("variants_enabled")
   /// S7-03 (Işık-3): max client-baked lightmap atlas resolution (px) and stored bakes per design.
-  bakeMaxResolution Int        @default(1024) @map("bake_max_resolution")
-  bakeMaxPerDesign  Int        @default(2) @map("bake_max_per_design")
+  bakeMaxResolution     Int          @default(1024) @map("bake_max_resolution")
+  bakeMaxPerDesign      Int          @default(2) @map("bake_max_per_design")
   /// PRO-V1-1: the Pro tools (docs/strategy/02 §5) are on; END_USER Pro and Studio. Never a professional badge.
-  proTools          Boolean    @default(false) @map("pro_tools")
+  proTools              Boolean      @default(false) @map("pro_tools")
   /// Tier 1 model requests a vendor may open per plan (V31); null = unlimited.
-  modelQuota      Int?         @map("model_quota")
+  modelQuota            Int?         @map("model_quota")
   /// Visual searches that may hit a vendor's products per month (V27); null = unlimited.
-  visualSearchQuota Int?       @map("visual_search_quota")
-  isDefault       Boolean      @default(false) @map("is_default")
+  visualSearchQuota     Int?         @map("visual_search_quota")
+  isDefault             Boolean      @default(false) @map("is_default")
   /// P7 (D3): false keeps the plan off the public plan list and the vendor plan cards (`vendor_free` for imported and
   /// platform vendors, `vendor_application` for vendors waiting for approval). A vendor still sees its own current plan.
-  isPublic        Boolean      @default(true) @map("is_public")
-  sortOrder       Int          @default(0) @map("sort_order")
-  createdAt       DateTime     @default(now()) @map("created_at")
+  isPublic              Boolean      @default(true) @map("is_public")
+  sortOrder             Int          @default(0) @map("sort_order")
+  createdAt             DateTime     @default(now()) @map("created_at")
 
   userSubscriptions UserSubscription[]
   vendorProfiles    VendorProfile[]
@@ -466,17 +470,17 @@ enum SubscriptionStatus {
 }
 
 model UserSubscription {
-  id                   String             @id @default(uuid(7))
-  userId               String             @map("user_id")
-  planId               String             @map("plan_id")
-  status               SubscriptionStatus @default(ACTIVE)
-  startedAt            DateTime           @default(now()) @map("started_at")
-  expiresAt            DateTime?          @map("expires_at")
-  aiAllowanceRemaining Int                @default(0) @map("ai_allowance_remaining")
-  aiAllowancePeriodStart DateTime?        @map("ai_allowance_period_start")
+  id                     String             @id @default(uuid(7))
+  userId                 String             @map("user_id")
+  planId                 String             @map("plan_id")
+  status                 SubscriptionStatus @default(ACTIVE)
+  startedAt              DateTime           @default(now()) @map("started_at")
+  expiresAt              DateTime?          @map("expires_at")
+  aiAllowanceRemaining   Int                @default(0) @map("ai_allowance_remaining")
+  aiAllowancePeriodStart DateTime?          @map("ai_allowance_period_start")
 
-  user User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  plan PlanDefinition @relation(fields: [planId], references: [id])
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan               PlanDefinition      @relation(fields: [planId], references: [id])
   aiProposalReceipts AiProposalReceipt[]
 
   @@index([userId, status])
@@ -515,14 +519,14 @@ model AiCall {
 
 /// AI-25: append-only SDK content blocks, retained for 30 days.
 model AiConversation {
-  id String @id @default(uuid(7))
-  userId String @map("user_id")
-  title String
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+  id        String    @id @default(uuid(7))
+  userId    String    @map("user_id")
+  title     String
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages AiChatMessage[]
 
   @@index([userId, updatedAt])
@@ -530,20 +534,20 @@ model AiConversation {
 }
 
 model AiChatMessage {
-  id String @id @default(uuid(7))
-  conversationId String @map("conversation_id")
+  id               String   @id @default(uuid(7))
+  conversationId   String   @map("conversation_id")
   /// Enforced as user|assistant by the database CHECK constraint.
-  role String
-  content Json
-  tier String?
-  model String @default("")
-  inputTokens Int @default(0) @map("input_tokens")
-  outputTokens Int @default(0) @map("output_tokens")
-  cacheReadTokens Int @default(0) @map("cache_read_tokens")
-  cacheWriteTokens Int @default(0) @map("cache_write_tokens")
-  costMicroUsd BigInt @default(0) @map("cost_micro_usd")
-  truncated Boolean @default(false)
-  createdAt DateTime @default(now()) @map("created_at")
+  role             String
+  content          Json
+  tier             String?
+  model            String   @default("")
+  inputTokens      Int      @default(0) @map("input_tokens")
+  outputTokens     Int      @default(0) @map("output_tokens")
+  cacheReadTokens  Int      @default(0) @map("cache_read_tokens")
+  cacheWriteTokens Int      @default(0) @map("cache_write_tokens")
+  costMicroUsd     BigInt   @default(0) @map("cost_micro_usd")
+  truncated        Boolean  @default(false)
+  createdAt        DateTime @default(now()) @map("created_at")
 
   conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
@@ -707,59 +711,59 @@ enum VendorStatus {
 }
 
 model VendorProfile {
-  id             String       @id @default(uuid(7))
-  userId         String       @unique @map("user_id")
-  companyName    String       @map("company_name")
-  slug           String       @unique
-  taxId          String       @map("tax_id")
-  description    String?
-  contactPhone   String?      @map("contact_phone")
-  contactEmail   String?      @map("contact_email")
-  websiteUrl     String?      @map("website_url")
+  id                   String       @id @default(uuid(7))
+  userId               String       @unique @map("user_id")
+  companyName          String       @map("company_name")
+  slug                 String       @unique
+  taxId                String       @map("tax_id")
+  description          String?
+  contactPhone         String?      @map("contact_phone")
+  contactEmail         String?      @map("contact_email")
+  websiteUrl           String?      @map("website_url")
   /// Store identity and service terms shown to customers (V18).
-  logoUrl        String?      @map("logo_url")
-  coverUrl       String?      @map("cover_url")
-  prepTime       String?      @map("prep_time")
-  returnPeriod   String?      @map("return_period")
-  deliveryRegions String?     @map("delivery_regions")
-  returnTerms    String?      @map("return_terms")
+  logoUrl              String?      @map("logo_url")
+  coverUrl             String?      @map("cover_url")
+  prepTime             String?      @map("prep_time")
+  returnPeriod         String?      @map("return_period")
+  deliveryRegions      String?      @map("delivery_regions")
+  returnTerms          String?      @map("return_terms")
   /// Which contact options customers see: { inquiry, directions, website } (V25).
-  contactPrefs   Json?        @map("contact_prefs")
-  status         VendorStatus @default(PENDING)
+  contactPrefs         Json?        @map("contact_prefs")
+  status               VendorStatus @default(PENDING)
   /// S5: a test vendor (set by an admin with the owner's list): its store and products are hidden from every public surface.
-  isTest         Boolean      @default(false) @map("is_test")
-  decisionReason String?      @map("decision_reason")
-  decidedAt      DateTime?    @map("decided_at")
-  decidedById    String?      @map("decided_by_id")
+  isTest               Boolean      @default(false) @map("is_test")
+  decisionReason       String?      @map("decision_reason")
+  decidedAt            DateTime?    @map("decided_at")
+  decidedById          String?      @map("decided_by_id")
   /// A02 admin review checklist: { contact | tax | location | catalog: { checked, byId, at } }.
-  reviewChecklist Json?       @map("review_checklist")
+  reviewChecklist      Json?        @map("review_checklist")
   /// A27 "Belge iste": set when the team asks a PENDING applicant for documents (shown on V02).
-  documentsRequestedAt DateTime? @map("documents_requested_at")
-  documentsRequestNote String?   @map("documents_request_note")
-  planId         String       @map("plan_id")
+  documentsRequestedAt DateTime?    @map("documents_requested_at")
+  documentsRequestNote String?      @map("documents_request_note")
+  planId               String       @map("plan_id")
   /// S6-5: when the current plan was assigned (switchVendorPlan); scan-credit grants are never backfilled before its month.
-  planStartedAt  DateTime?    @map("plan_started_at")
-  averageRating  Decimal      @default(0) @map("average_rating") @db.Decimal(3, 2)
-  ratingCount    Int          @default(0) @map("rating_count")
-  createdAt      DateTime     @default(now()) @map("created_at")
-  updatedAt      DateTime     @updatedAt @map("updated_at")
+  planStartedAt        DateTime?    @map("plan_started_at")
+  averageRating        Decimal      @default(0) @map("average_rating") @db.Decimal(3, 2)
+  ratingCount          Int          @default(0) @map("rating_count")
+  createdAt            DateTime     @default(now()) @map("created_at")
+  updatedAt            DateTime     @updatedAt @map("updated_at")
 
-  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  decidedBy User?           @relation("VendorDecidedBy", fields: [decidedById], references: [id])
-  plan      PlanDefinition  @relation(fields: [planId], references: [id])
-  locations StoreLocation[]
-  products  Product[]
-  inquiries InquiryThread[]
-  members   VendorMember[]
-  imports   VendorImport[]
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  decidedBy     User?            @relation("VendorDecidedBy", fields: [decidedById], references: [id])
+  plan          PlanDefinition   @relation(fields: [planId], references: [id])
+  locations     StoreLocation[]
+  products      Product[]
+  inquiries     InquiryThread[]
+  members       VendorMember[]
+  imports       VendorImport[]
   modelRequests ModelRequest[]
-  storeReviews StoreReview[]
-  invites      VendorInvite[]
-  campaigns    Campaign[]
-  appeals      VendorAppeal[]
-  aiUsage      VendorAiUsage[]
-  aiCalls      AiCall[]
-  documents    VendorDocument[]
+  storeReviews  StoreReview[]
+  invites       VendorInvite[]
+  campaigns     Campaign[]
+  appeals       VendorAppeal[]
+  aiUsage       VendorAiUsage[]
+  aiCalls       AiCall[]
+  documents     VendorDocument[]
 
   catalogImportVendor CatalogImportVendor?
   /// CV2-05v-1: product families of this vendor (a family and all of its members share one vendor).
@@ -832,8 +836,8 @@ model VendorScanSpendAllocation {
   /// Set by the refund: the grant the credits went back to (this grant, or a new refund grant when it had expired).
   refundedToGrantId String? @map("refunded_to_grant_id")
 
-  spend          VendorScanSpend  @relation(fields: [spendId], references: [id], onDelete: Cascade)
-  grant          VendorScanGrant  @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  spend           VendorScanSpend  @relation(fields: [spendId], references: [id], onDelete: Cascade)
+  grant           VendorScanGrant  @relation(fields: [grantId], references: [id], onDelete: Cascade)
   refundedToGrant VendorScanGrant? @relation("ScanRefundTarget", fields: [refundedToGrantId], references: [id], onDelete: SetNull)
 
   @@id([spendId, grantId])
@@ -849,15 +853,15 @@ enum VendorMemberRole {
 }
 
 model VendorMember {
-  id        String           @id @default(uuid(7))
-  vendorId  String           @map("vendor_id")
-  userId    String           @unique @map("user_id")
-  role      VendorMemberRole @default(MEMBER)
+  id                String           @id @default(uuid(7))
+  vendorId          String           @map("vendor_id")
+  userId            String           @unique @map("user_id")
+  role              VendorMemberRole @default(MEMBER)
   /// Free-text job title shown in the team list (V19), e.g. "Ürün yöneticisi".
-  jobTitle  String?          @map("job_title")
+  jobTitle          String?          @map("job_title")
   /// Notification channel per event (V19): { newInquiry: "email_panel", ... }.
-  notificationPrefs Json?    @map("notification_prefs")
-  createdAt DateTime         @default(now()) @map("created_at")
+  notificationPrefs Json?            @map("notification_prefs")
+  createdAt         DateTime         @default(now()) @map("created_at")
 
   vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -867,24 +871,24 @@ model VendorMember {
 }
 
 model StoreLocation {
-  id        String  @id @default(uuid(7))
-  vendorId  String  @map("vendor_id")
-  name      String
-  address   String
-  city      String
-  district  String?
-  latitude  Float?
-  longitude Float?
+  id              String                                @id @default(uuid(7))
+  vendorId        String                                @map("vendor_id")
+  name            String
+  address         String
+  city            String
+  district        String?
+  latitude        Float?
+  longitude       Float?
   /// PostGIS point kept in sync with latitude/longitude by trigger; used for FR-MAP-04 radius search.
-  geom      Unsupported("geography(Point,4326)")?
+  geom            Unsupported("geography(Point,4326)")?
   /// Opening hours per weekday (mon..sun): { open: "10:00", close: "19:00" } or null when closed (V25).
-  openingHours    Json?    @map("opening_hours")
-  appointmentOnly Boolean  @default(false) @map("appointment_only")
+  openingHours    Json?                                 @map("opening_hours")
+  appointmentOnly Boolean                               @default(false) @map("appointment_only")
   /// Result of the last pin check: metres between the pin and the geocoded address; verifiedAt is set when it is small.
-  pinDeviationM   Int?     @map("pin_deviation_m")
-  verifiedAt      DateTime? @map("verified_at")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  pinDeviationM   Int?                                  @map("pin_deviation_m")
+  verifiedAt      DateTime?                             @map("verified_at")
+  createdAt       DateTime                              @default(now()) @map("created_at")
+  updatedAt       DateTime                              @updatedAt @map("updated_at")
 
   vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
 
@@ -921,24 +925,24 @@ enum RoomType {
 }
 
 model Category {
-  id        String  @id @default(uuid(7))
-  parentId  String? @map("parent_id")
+  id        String         @id @default(uuid(7))
+  parentId  String?        @map("parent_id")
   name      String
   /// English name (taxonomy is translated; vendor content is not). Null falls back to `name`.
-  nameEn    String? @map("name_en")
-  roomTypes RoomType[] @default([]) @map("room_types")
-  slug      String  @unique
-  depth     Int     @default(0) // 0..2 (FR-CAT-01: three levels)
-  sortOrder Int     @default(0) @map("sort_order")
+  nameEn    String?        @map("name_en")
+  roomTypes RoomType[]     @default([]) @map("room_types")
+  slug      String         @unique
+  depth     Int            @default(0) // 0..2 (FR-CAT-01: three levels)
+  sortOrder Int            @default(0) @map("sort_order")
   /// A12: a HIDDEN category (and everything under it) leaves the public tree; its products stay searchable.
   status    CategoryStatus @default(ACTIVE)
 
-  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
-  children Category[] @relation("CategoryTree")
-  products Product[]
-  placementRule CategoryPlacementRule?
-  proxyMeshes   ProxyMeshTemplate[]
-  fields        CategoryField[]
+  parent         Category?              @relation("CategoryTree", fields: [parentId], references: [id])
+  children       Category[]             @relation("CategoryTree")
+  products       Product[]
+  placementRule  CategoryPlacementRule?
+  proxyMeshes    ProxyMeshTemplate[]
+  fields         CategoryField[]
   /// MOD-1b: modular systems filed under this category (a `moduler-kanepe` subtree).
   modularSystems ModularSystem[]
 
@@ -980,7 +984,7 @@ model CategoryField {
 /// A22: display names of the placement types. The types themselves are code (AnchorType/FixtureType drive the
 /// editor and the scene engine); the team edits how they are called and which anchors a fixture fits.
 model PlacementType {
-  kind              String       // "anchor" | "fixture"
+  kind              String // "anchor" | "fixture"
   code              String
   label             String
   compatibleAnchors AnchorType[] @default([]) @map("compatible_anchors")
@@ -992,20 +996,20 @@ model PlacementType {
 
 /// A22 "Kategori eşleşmeleri": the expected placement for a category; A11 flags products that do not match.
 model CategoryPlacementRule {
-  categoryId     String       @id @map("category_id")
-  defaultAnchor  AnchorType   @map("default_anchor")
-  defaultFixture FixtureType  @default(NONE) @map("default_fixture")
-  allowedAnchors AnchorType[] @map("allowed_anchors")
-  carriesItems   Boolean      @default(false) @map("carries_items")
+  categoryId           String       @id @map("category_id")
+  defaultAnchor        AnchorType   @map("default_anchor")
+  defaultFixture       FixtureType  @default(NONE) @map("default_fixture")
+  allowedAnchors       AnchorType[] @map("allowed_anchors")
+  carriesItems         Boolean      @default(false) @map("carries_items")
   /// CV2-09a1: null = no category fallback; a positive depth (metres, 0 < d <= 1.5) is the fallback for authored RECTANGLE assets.
-  defaultRecessDepth Float?   @map("default_recess_depth")
+  defaultRecessDepth   Float?       @map("default_recess_depth")
   /// CV2-09a1: may host recessed guests; independent of carriesItems.
-  acceptsRecessed    Boolean  @default(false) @map("accepts_recessed")
+  acceptsRecessed      Boolean      @default(false) @map("accepts_recessed")
   /// Task 63: guest category slugs a FLOOR host of this category accepts although carriesItems is false (cushions on a sofa or bed).
-  softHostGuests     String[] @default([]) @map("soft_host_guests")
+  softHostGuests       String[]     @default([]) @map("soft_host_guests")
   /// Task 63: the seat plane as a fraction (0.05..0.95) of the model height; null = not a soft host.
-  softHostSeatFraction Float? @map("soft_host_seat_fraction")
-  updatedAt      DateTime     @updatedAt @map("updated_at")
+  softHostSeatFraction Float?       @map("soft_host_seat_fraction")
+  updatedAt            DateTime     @updatedAt @map("updated_at")
 
   category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
 
@@ -1087,19 +1091,23 @@ enum ProductKind {
   OBJECT
   SURFACE
 }
+
 enum SurfaceTarget {
   FLOOR
   WALL
   CEILING
 }
+
 enum SurfacePriceUnit {
   M2
   LITRE
 }
+
 enum OpeningProductType {
   DOOR
   WINDOW
 }
+
 enum OpeningOperation {
   SINGLE_LEAF
   DOUBLE_LEAF
@@ -1107,6 +1115,7 @@ enum OpeningOperation {
   FIXED
   TILT_TURN
 }
+
 /// CV2-16g1b-1a-i: how a SLIDING product moves (importer-only). SURFACE = barn leaf on a wall rail (overhangs its hole), POCKET =
 /// slides into the wall, IN_FRAME = sliding unit in its own frame. NULL on a SLIDING row = IN_FRAME clearance, as before.
 enum OpeningSlideMode {
@@ -1114,42 +1123,47 @@ enum OpeningSlideMode {
   POCKET
   IN_FRAME
 }
+
 model ProductSurfaceSpec {
-  productId String @id @map("product_id")
-  targets SurfaceTarget[]
-  priceUnit SurfacePriceUnit @map("price_unit")
-  repeatWidth Float @map("repeat_width")
-  repeatHeight Float @map("repeat_height")
-  colorMapUrl String? @map("color_map_url")
-  normalMapUrl String? @map("normal_map_url")
-  roughnessMapUrl String? @map("roughness_map_url")
-  paintHex String? @map("paint_hex")
-  paintCode String? @map("paint_code")
-  coverageM2PerLitre Float? @map("coverage_m2_per_litre")
-  coats Int @default(2)
-  wastePct Float? @map("waste_pct")
-  packM2 Float? @map("pack_m2")
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId          String           @id @map("product_id")
+  targets            SurfaceTarget[]
+  priceUnit          SurfacePriceUnit @map("price_unit")
+  repeatWidth        Float            @map("repeat_width")
+  repeatHeight       Float            @map("repeat_height")
+  colorMapUrl        String?          @map("color_map_url")
+  normalMapUrl       String?          @map("normal_map_url")
+  roughnessMapUrl    String?          @map("roughness_map_url")
+  paintHex           String?          @map("paint_hex")
+  paintCode          String?          @map("paint_code")
+  coverageM2PerLitre Float?           @map("coverage_m2_per_litre")
+  coats              Int              @default(2)
+  wastePct           Float?           @map("waste_pct")
+  packM2             Float?           @map("pack_m2")
+  product            Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+
   @@map("product_surface_specs")
 }
+
 model ProductOpeningSpec {
-  productId String @id @map("product_id")
+  productId   String             @id @map("product_id")
   openingType OpeningProductType @map("opening_type")
-  operation OpeningOperation
+  operation   OpeningOperation
   /// CV2-16d0a: nominal clear passage and the sill the product is meant for, metres; all five are optional (null = as before).
   /// clearWidth/clearHeight are the HOLE size for slideMode SURFACE only (read through the engine's openingHoleOf, CHECK
   /// opening_spec_surface_hole requires both); for every other row they are display and sort only.
-  clearWidth Float? @map("clear_width")
-  clearHeight Float? @map("clear_height")
-  sillHeight Float? @map("sill_height")
+  clearWidth  Float?             @map("clear_width")
+  clearHeight Float?             @map("clear_height")
+  sillHeight  Float?             @map("sill_height")
   /// SLIDING only: depth of the surface track in front of the wall plane, and the side the panel stacks to ('LEFT' | 'RIGHT').
-  slideDepth Float? @map("slide_depth")
-  stackHint String? @map("stack_hint")
+  slideDepth  Float?             @map("slide_depth")
+  stackHint   String?            @map("stack_hint")
   /// CV2-16g1b-1a-i: SLIDING only (CHECK opening_spec_slide_mode_sliding_only), written by the importer, never by vendors.
-  slideMode OpeningSlideMode? @map("slide_mode")
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  slideMode   OpeningSlideMode?  @map("slide_mode")
+  product     Product            @relation(fields: [productId], references: [id], onDelete: Cascade)
+
   @@map("product_opening_specs")
 }
+
 /// CV2-21: what kind of curtain a `perde` product is; drives the default layer order and daylight. Stor/jaluzi are NOT here (own category).
 enum CurtainType {
   /// Tül
@@ -1159,11 +1173,13 @@ enum CurtainType {
   /// Karartma (blackout)
   BLACKOUT
 }
+
 /// CV2-21: 1:1 with an OBJECT product of the `perde` leaf. No row = type unknown (the engine falls back to the name, spec 3.3).
 model ProductCurtainSpec {
-  productId String @id @map("product_id")
+  productId   String      @id @map("product_id")
   curtainType CurtainType @map("curtain_type")
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product     Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+
   @@map("product_curtain_specs")
 }
 
@@ -1223,6 +1239,7 @@ model ProductLightSpec {
 
   @@map("product_light_specs")
 }
+
 /// CV2-16e0b: how a stretchable OBJECT is billed (spec 4.1). M2 needs two axes and is rejected by the API until then.
 enum ParamPriceUnit {
   PIECE
@@ -1230,118 +1247,122 @@ enum ParamPriceUnit {
   M2
   SLICE
 }
+
 /// CV2-16e0b: the host kinds a stretchable product may bind to (the `PlacedItem.host` kinds).
 enum ParamHostKind {
   RAIL
   OPENING
   WALL
 }
+
 /// CV2-16e0b (spec 2.2): the stretch spec of an OBJECT product, 1:1. `axes` holds exactly one axis in 16e0
 /// ({axis, min, max, step, default, mode}); `kit` is worker-derived (never hand-typed); `revision` is bumped by a trigger on
 /// any change. The shared zod contract is ProductParamSpecSchema in @keyif/scene-schema. Raw SQL in migration
 /// 20261107200000_product_param_specs adds the CHECKs and triggers (OBJECT only, shape, revision, content touch).
 model ProductParamSpec {
-  productId   String         @id @map("product_id")
+  productId   String          @id @map("product_id")
   axes        Json
-  openEnabled Boolean        @default(false) @map("open_enabled")
-  priceUnit   ParamPriceUnit @default(PIECE) @map("price_unit")
-  basePrice   Decimal        @default(0) @map("base_price") @db.Decimal(12, 2)
-  minBillable Float          @default(0) @map("min_billable")
+  openEnabled Boolean         @default(false) @map("open_enabled")
+  priceUnit   ParamPriceUnit  @default(PIECE) @map("price_unit")
+  basePrice   Decimal         @default(0) @map("base_price") @db.Decimal(12, 2)
+  minBillable Float           @default(0) @map("min_billable")
   hostKinds   ParamHostKind[] @map("host_kinds")
   kit         Json?
-  maxSlices   Int            @default(64) @map("max_slices")
-  revision    Int            @default(1)
-  product     Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  maxSlices   Int             @default(64) @map("max_slices")
+  revision    Int             @default(1)
+  product     Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+
   @@map("product_param_specs")
 }
+
 model Product {
-  id           String        @id @default(uuid(7))
-  vendorId     String        @map("vendor_id")
-  categoryId   String        @map("category_id")
-  name         String
-  slug         String        @unique
-  description  String        @default("")
-  price        Decimal       @db.Decimal(12, 2)
-  currency     String        @default("TRY")
+  id               String                   @id @default(uuid(7))
+  vendorId         String                   @map("vendor_id")
+  categoryId       String                   @map("category_id")
+  name             String
+  slug             String                   @unique
+  description      String                   @default("")
+  price            Decimal                  @db.Decimal(12, 2)
+  currency         String                   @default("TRY")
   /// Dimensions in metres (CON-07). Fixed per product; variants share them (FR-VND-06).
   /// For a SURFACE product these are placeholders (1 x 1 x 0.01); the real tile size is the spec's repeat_width/height
   /// (CV2-03r). products_dims_positive_finite requires positive finite values for every row.
-  width        Float
-  depth        Float
-  height       Float
-  anchorType   AnchorType    @default(FLOOR) @map("anchor_type")
-  fixtureType  FixtureType   @default(NONE) @map("fixture_type")
-  materials    String[]      @default([])
-  colours      String[]      @default([])
-  styleTags    String[]      @default([]) @map("style_tags")
-  externalUrl  String?       @map("external_url") // FR-VND-05
+  width            Float
+  depth            Float
+  height           Float
+  anchorType       AnchorType               @default(FLOOR) @map("anchor_type")
+  fixtureType      FixtureType              @default(NONE) @map("fixture_type")
+  materials        String[]                 @default([])
+  colours          String[]                 @default([])
+  styleTags        String[]                 @default([]) @map("style_tags")
+  externalUrl      String?                  @map("external_url") // FR-VND-05
   /// Brand or collection line shown in the vendor editor (V05).
-  brand        String?
+  brand            String?
   /// Vendor's own stock code; unique per vendor among live products (enforced in the service; CSV import upserts by it, V20).
-  sku          String?
+  sku              String?
   /// Stock for products without variants (V14); products with variants track stock per variant.
-  stock        Int?
-  minStock     Int?          @map("min_stock")
-  leadTimeDays Int?          @map("lead_time_days")
-  status       ProductStatus @default(DRAFT)
+  stock            Int?
+  minStock         Int?                     @map("min_stock")
+  leadTimeDays     Int?                     @map("lead_time_days")
+  status           ProductStatus            @default(DRAFT)
   /// A bundle has no 3D model of its own — `addBundle` places each `BundleMember` as its own
   /// independent `PlacedItem` (task 19); width/depth/height are informational only.
-  isBundle     Boolean       @default(false) @map("is_bundle")
-  averageScore Decimal       @default(0) @map("average_score") @db.Decimal(3, 2)
-  reviewCount  Int           @default(0) @map("review_count")
-  viewCount    Int           @default(0) @map("view_count")
-  placeCount   Int           @default(0) @map("place_count")
+  isBundle         Boolean                  @default(false) @map("is_bundle")
+  averageScore     Decimal                  @default(0) @map("average_score") @db.Decimal(3, 2)
+  reviewCount      Int                      @default(0) @map("review_count")
+  viewCount        Int                      @default(0) @map("view_count")
+  placeCount       Int                      @default(0) @map("place_count")
   /// Maintained by trigger from name/description/materials/category/vendor (FR-CAT-04).
-  searchVector Unsupported("tsvector")?
-  createdAt    DateTime      @default(now()) @map("created_at")
-  updatedAt    DateTime      @updatedAt @map("updated_at")
-  deletedAt    DateTime?     @map("deleted_at")
+  searchVector     Unsupported("tsvector")?
+  createdAt        DateTime                 @default(now()) @map("created_at")
+  updatedAt        DateTime                 @updatedAt @map("updated_at")
+  deletedAt        DateTime?                @map("deleted_at")
   /// Last change to what customers see (name, text, price, size, category, placement, images). Kept by a
   /// trigger (migration 20261003180000) so view/rating counters do not count as edits.
-  contentUpdatedAt DateTime  @default(now()) @map("content_updated_at")
+  contentUpdatedAt DateTime                 @default(now()) @map("content_updated_at")
   /// Bumped by the same trigger on every content change; clock-independent, unlike the timestamps.
-  contentVersion   Int       @default(1) @map("content_version")
+  contentVersion   Int                      @default(1) @map("content_version")
   /// A10/A11 post-publication review: the content version the team last reviewed. The product is queued while
   /// this is NULL (never reviewed) or behind contentVersion (changed since).
-  moderatedVersion Int?      @map("moderated_version")
-  moderatedAt      DateTime? @map("moderated_at")
-  moderatedById    String?   @map("moderated_by_id")
+  moderatedVersion Int?                     @map("moderated_version")
+  moderatedAt      DateTime?                @map("moderated_at")
+  moderatedById    String?                  @map("moderated_by_id")
   /// A11 "Yayından kaldır": hidden from every public surface until an admin restores it; the vendor's own
   /// status (ACTIVE/INACTIVE) is left as it is.
-  takenDownAt      DateTime? @map("taken_down_at")
-  takedownReason   String?   @map("takedown_reason")
-  takenDownById    String?   @map("taken_down_by_id")
+  takenDownAt      DateTime?                @map("taken_down_at")
+  takedownReason   String?                  @map("takedown_reason")
+  takenDownById    String?                  @map("taken_down_by_id")
   /// S5: a data-set test row ("(test listing)" in the title): hidden from every public surface, never deleted.
-  isTestListing    Boolean   @default(false) @map("is_test_listing")
+  isTestListing    Boolean                  @default(false) @map("is_test_listing")
 
   /// Identity, immutable after creation (products_kind_immutable, CV2-03r). OBJECT is the placeable catalogue item;
   /// SURFACE is a finish sold per area or litre and has exactly one `surface` spec (deferred consistency trigger).
-  kind ProductKind @default(OBJECT)
-  surface ProductSurfaceSpec?
-  opening ProductOpeningSpec?
+  kind      ProductKind         @default(OBJECT)
+  surface   ProductSurfaceSpec?
+  opening   ProductOpeningSpec?
   /// CV2-16e0b: the stretch spec (OBJECT only).
   paramSpec ProductParamSpec?
   /// CV2-21: the curtain type of a `perde` OBJECT (absent row = unknown; exposed only while the leaf is `perde`).
-  curtain ProductCurtainSpec?
+  curtain   ProductCurtainSpec?
   /// S7-02 (Işık-2): photometric profile & optional manufacturer IES of a lighting OBJECT (exposed only when fixtureType != NONE).
   lightSpec ProductLightSpec?
 
-  vendor          VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  category        Category           @relation(fields: [categoryId], references: [id])
-  variants        ProductVariant[]
-  images          ProductImage[]
-  assets          Asset3D[]
-  modelRequests   ModelRequest[]
-  reviews         ProductReview[]
-  campaigns       CampaignProduct[]
-  questions       ProductQuestion[]
-  inquiries       InquiryThread[]
-  interactions    InteractionEvent[]
-  favoritedBy     Favorite[]
+  vendor               VendorProfile              @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  category             Category                   @relation(fields: [categoryId], references: [id])
+  variants             ProductVariant[]
+  images               ProductImage[]
+  assets               Asset3D[]
+  modelRequests        ModelRequest[]
+  reviews              ProductReview[]
+  campaigns            CampaignProduct[]
+  questions            ProductQuestion[]
+  inquiries            InquiryThread[]
+  interactions         InteractionEvent[]
+  favoritedBy          Favorite[]
   /// This product's own members, when `isBundle` (task 19).
-  bundleMembers   BundleMember[]     @relation("BundleMembers")
+  bundleMembers        BundleMember[]             @relation("BundleMembers")
   /// The bundles this product is a member of.
-  memberOfBundles BundleMember[]     @relation("MemberOfBundles")
+  memberOfBundles      BundleMember[]             @relation("MemberOfBundles")
   catalogSourceProduct CatalogSourceProduct?
   /// CV2-05v-6a: the provenance model row of this product (anchor model or attached sibling model); at most one.
   catalogSourceModel   CatalogSourceModel?
@@ -1581,24 +1602,24 @@ model BundleMember {
 }
 
 model ProductVariant {
-  id         String      @id @default(uuid(7))
-  productId  String      @map("product_id")
-  name       String
-  type       VariantType
+  id           String      @id @default(uuid(7))
+  productId    String      @map("product_id")
+  name         String
+  type         VariantType
   /// Hex colour or texture asset key, chosen by `type`.
-  value      String
-  priceDelta Decimal     @default(0) @map("price_delta") @db.Decimal(12, 2)
-  available  Boolean     @default(true)
-  sortOrder  Int         @default(0) @map("sort_order")
+  value        String
+  priceDelta   Decimal     @default(0) @map("price_delta") @db.Decimal(12, 2)
+  available    Boolean     @default(true)
+  sortOrder    Int         @default(0) @map("sort_order")
   /// Vendor stock code for this combination (V07/V14).
   sku          String?
   /// Units on hand; null = not tracked. Reaching 0 switches `available` off (V14 auto-pause).
   stock        Int?
-  minStock     Int?    @map("min_stock")
+  minStock     Int?        @map("min_stock")
   /// Made-to-order preparation time in days (V14 "Siparişe üretim").
-  leadTimeDays Int?    @map("lead_time_days")
+  leadTimeDays Int?        @map("lead_time_days")
 
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product         Product                @relation(fields: [productId], references: [id], onDelete: Cascade)
   /// MOD-1b: the modular mapping rows naming this variant.
   modularMappings ModularSystemProduct[]
 
@@ -1607,17 +1628,17 @@ model ProductVariant {
 }
 
 model ProductImage {
-  id                    String   @id @default(uuid(7))
-  productId             String   @map("product_id")
-  objectKey             String   @map("object_key")
+  id                    String                      @id @default(uuid(7))
+  productId             String                      @map("product_id")
+  objectKey             String                      @map("object_key")
   url                   String
   width                 Int?
   height                Int?
-  sortOrder             Int      @default(0) @map("sort_order")
+  sortOrder             Int                         @default(0) @map("sort_order")
   /// Visual search (FR-REC-09) — populated in the Second Increment.
   embedding             Unsupported("vector(512)")?
-  embeddingModelVersion String?  @map("embedding_model_version")
-  createdAt             DateTime @default(now()) @map("created_at")
+  embeddingModelVersion String?                     @map("embedding_model_version")
+  createdAt             DateTime                    @default(now()) @map("created_at")
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
@@ -1656,66 +1677,66 @@ enum AssetStatus {
 }
 
 model Asset3D {
-  id               String            @id @default(uuid(7))
-  productId        String            @map("product_id")
-  tier             AssetTier
-  sourceFormat     AssetSourceFormat @map("source_format")
-  rawObjectKey     String?           @map("raw_object_key")
-  glbObjectKey     String?           @map("glb_object_key")
-  glbUrl           String?           @map("glb_url")
-  mobileGlbUrl     String?           @map("mobile_glb_url")
-  usdzUrl          String?           @map("usdz_url")
-  thumbnailUrl     String?           @map("thumbnail_url")
-  triangleCount    Int?              @map("triangle_count")
-  fileSize         Int?              @map("file_size")
+  id                     String            @id @default(uuid(7))
+  productId              String            @map("product_id")
+  tier                   AssetTier
+  sourceFormat           AssetSourceFormat @map("source_format")
+  rawObjectKey           String?           @map("raw_object_key")
+  glbObjectKey           String?           @map("glb_object_key")
+  glbUrl                 String?           @map("glb_url")
+  mobileGlbUrl           String?           @map("mobile_glb_url")
+  usdzUrl                String?           @map("usdz_url")
+  thumbnailUrl           String?           @map("thumbnail_url")
+  triangleCount          Int?              @map("triangle_count")
+  fileSize               Int?              @map("file_size")
   /// Measured bounding box of the normalised GLB (metres), for scale sanity vs product dimensions.
-  boundsWidth      Float?            @map("bounds_width")
-  boundsDepth      Float?            @map("bounds_depth")
-  boundsHeight     Float?            @map("bounds_height")
-  heightMap        Json?             @map("height_map")
+  boundsWidth            Float?            @map("bounds_width")
+  boundsDepth            Float?            @map("bounds_depth")
+  boundsHeight           Float?            @map("bounds_height")
+  heightMap              Json?             @map("height_map")
   /// CV2-09a1: null inherits the category fallback, 0 is explicitly ordinary, positive = metres from the normalised bottom-centre base to the underside of the rim.
-  recessDepth      Float?            @map("recess_depth")
+  recessDepth            Float?            @map("recess_depth")
   /// CV2-09a1: authored flange shape; RECTANGLE or CIRCLE (CV2-04g, ceiling spots) is admitted (DB CHECK).
-  recessShape      String?           @map("recess_shape")
+  recessShape            String?           @map("recess_shape")
   /// CV2-24 4c: per-asset drape of a duvet or bedspread (importer-written; DB CHECKs: all six null or all non-null, 0<=side,foot<=0.35, 0<down<=0.6 and down<bounds_height, 0.5<=ref<=2.5, version>=1, all finite). Null = flat.
-  drapeVersion     Int?              @map("drape_version") @db.SmallInt
-  drapeSide        Float?            @map("drape_side")
-  drapeFoot        Float?            @map("drape_foot")
-  drapeDown        Float?            @map("drape_down")
-  drapeRefW        Float?            @map("drape_ref_w")
-  drapeRefL        Float?            @map("drape_ref_l")
+  drapeVersion           Int?              @map("drape_version") @db.SmallInt
+  drapeSide              Float?            @map("drape_side")
+  drapeFoot              Float?            @map("drape_foot")
+  drapeDown              Float?            @map("drape_down")
+  drapeRefW              Float?            @map("drape_ref_w")
+  drapeRefL              Float?            @map("drape_ref_l")
   /// CV2-24 4c: the folded model (all seven null or all non-null, and only with the drape columns; 0<bounds<=2.5, triangles>0, size>0).
-  foldGlbUrl       String?           @map("fold_glb_url")
-  foldMobileGlbUrl String?           @map("fold_mobile_glb_url")
-  foldBoundsWidth  Float?            @map("fold_bounds_width")
-  foldBoundsDepth  Float?            @map("fold_bounds_depth")
-  foldBoundsHeight Float?            @map("fold_bounds_height")
-  foldTriangleCount Int?            @map("fold_triangle_count")
-  foldFileSize     Int?              @map("fold_file_size")
+  foldGlbUrl             String?           @map("fold_glb_url")
+  foldMobileGlbUrl       String?           @map("fold_mobile_glb_url")
+  foldBoundsWidth        Float?            @map("fold_bounds_width")
+  foldBoundsDepth        Float?            @map("fold_bounds_depth")
+  foldBoundsHeight       Float?            @map("fold_bounds_height")
+  foldTriangleCount      Int?              @map("fold_triangle_count")
+  foldFileSize           Int?              @map("fold_file_size")
   /// AI-08: immutable source identity for one automatic repair attempt.
-  repairSourceAssetId String? @map("repair_source_asset_id")
-  repairInputHash String? @map("repair_input_hash")
-  repairAlgorithmVersion String? @map("repair_algorithm_version")
-  repairStrategy String? @map("repair_strategy")
-  repairMetadata Json? @map("repair_metadata")
-  version          Int               @default(1)
-  status           AssetStatus       @default(PENDING)
-  rejectionReason  String?           @map("rejection_reason")
-  isCurrent        Boolean           @default(false) @map("is_current")
-  processingMs     Int?              @map("processing_ms") // NFR-PERF-05 evidence
-  reviewedAt       DateTime?         @map("reviewed_at")
-  reviewedById     String?           @map("reviewed_by_id")
-  createdAt        DateTime          @default(now()) @map("created_at")
-  updatedAt        DateTime          @updatedAt @map("updated_at")
+  repairSourceAssetId    String?           @map("repair_source_asset_id")
+  repairInputHash        String?           @map("repair_input_hash")
+  repairAlgorithmVersion String?           @map("repair_algorithm_version")
+  repairStrategy         String?           @map("repair_strategy")
+  repairMetadata         Json?             @map("repair_metadata")
+  version                Int               @default(1)
+  status                 AssetStatus       @default(PENDING)
+  rejectionReason        String?           @map("rejection_reason")
+  isCurrent              Boolean           @default(false) @map("is_current")
+  processingMs           Int?              @map("processing_ms") // NFR-PERF-05 evidence
+  reviewedAt             DateTime?         @map("reviewed_at")
+  reviewedById           String?           @map("reviewed_by_id")
+  createdAt              DateTime          @default(now()) @map("created_at")
+  updatedAt              DateTime          @updatedAt @map("updated_at")
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
-  repairSource Asset3D? @relation("RepairVersions", fields: [repairSourceAssetId], references: [id], onDelete: Restrict)
+  repairSource   Asset3D?  @relation("RepairVersions", fields: [repairSourceAssetId], references: [id], onDelete: Restrict)
   repairChildren Asset3D[] @relation("RepairVersions")
 
   catalogSourceModel CatalogSourceModel?
   /// OC-05: capture evidence sets of this (root) scan.
-  captureEvidence CaptureEvidence[]
+  captureEvidence    CaptureEvidence[]
 
   @@unique([repairSourceAssetId, repairInputHash, repairAlgorithmVersion], map: "assets_3d_repair_attempt_key")
   @@index([productId, isCurrent])
@@ -1885,8 +1906,8 @@ model ProductQuestion {
   status    ReviewStatus @default(PUBLISHED)
   createdAt DateTime     @default(now()) @map("created_at")
 
-  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
-  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   answer  ProductAnswer?
 
   @@index([productId, createdAt])
@@ -1916,19 +1937,19 @@ enum ModelRequestStatus {
 
 /// V31: a vendor asks the Keyif team to build a Tier 1 model from reference photos.
 model ModelRequest {
-  id          String             @id @default(uuid(7))
-  vendorId    String             @map("vendor_id")
-  productId   String             @map("product_id")
-  status      ModelRequestStatus @default(SUBMITTED)
-  note        String             @default("")
+  id               String             @id @default(uuid(7))
+  vendorId         String             @map("vendor_id")
+  productId        String             @map("product_id")
+  status           ModelRequestStatus @default(SUBMITTED)
+  note             String             @default("")
   /// [{ key, url }] reference photos (2–10).
-  photos      Json
-  adminNote   String?            @map("admin_note")
+  photos           Json
+  adminNote        String?            @map("admin_note")
   /// Tier 1 delivery: the team's GLB for this request; approving that version marks the request DELIVERED.
-  deliveredAssetId String?       @unique @map("delivered_asset_id")
-  resolvedAt  DateTime?          @map("resolved_at")
-  createdAt   DateTime           @default(now()) @map("created_at")
-  updatedAt   DateTime           @updatedAt @map("updated_at")
+  deliveredAssetId String?            @unique @map("delivered_asset_id")
+  resolvedAt       DateTime?          @map("resolved_at")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
 
   vendor  VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   product Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
@@ -2011,35 +2032,35 @@ enum CapabilityClass {
 }
 
 model Room {
-  id            String             @id @default(uuid(7))
-  userId        String?            @map("user_id") // null => platform template (FR-ROOM-05)
-  name          String
-  source        RoomSource
-  originClass   CapabilityClass    @default(C) @map("origin_class")
-  isTemplate    Boolean            @default(false) @map("is_template")
-  templateKey   String?            @unique @map("template_key")
+  id               String             @id @default(uuid(7))
+  userId           String?            @map("user_id") // null => platform template (FR-ROOM-05)
+  name             String
+  source           RoomSource
+  originClass      CapabilityClass    @default(C) @map("origin_class")
+  isTemplate       Boolean            @default(false) @map("is_template")
+  templateKey      String?            @unique @map("template_key")
   /// Closed floor polygon [[x,z],...] in metres, counter-clockwise, Y-up world (CON-07).
-  floorPolygon  Json               @map("floor_polygon")
-  ceilingHeight Float              @map("ceiling_height")
+  floorPolygon     Json               @map("floor_polygon")
+  ceilingHeight    Float              @map("ceiling_height")
   /// Client-independent room document (scene-schema RoomDocument v1) — NFR-MNT-01.
-  document      Json
-  captureStatus RoomCaptureStatus? @map("capture_status")
-  captureReport Json?              @map("capture_report")
+  document         Json
+  captureStatus    RoomCaptureStatus? @map("capture_status")
+  captureReport    Json?              @map("capture_report")
   /// M9-4 P3: the capture's lane summary (scene-schema DetectionSummary, resolved form). Never in `document`, never in a response; NULL after a delete.
-  detectionSummary Json?           @map("detection_summary")
-  schemaVersion Int                @default(1) @map("schema_version")
-  createdAt     DateTime           @default(now()) @map("created_at")
-  updatedAt     DateTime           @updatedAt @map("updated_at")
-  deletedAt     DateTime?          @map("deleted_at")
+  detectionSummary Json?              @map("detection_summary")
+  schemaVersion    Int                @default(1) @map("schema_version")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+  deletedAt        DateTime?          @map("deleted_at")
 
-  user        User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  openings    RoomOpening[]
-  designs     Design[]
-  objectCrops RoomObjectCrop[]
-  matchRuns   RoomMatchRun[]
-  matchDesignStates RoomMatchDesignState[]
+  user                   User?                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  openings               RoomOpening[]
+  designs                Design[]
+  objectCrops            RoomObjectCrop[]
+  matchRuns              RoomMatchRun[]
+  matchDesignStates      RoomMatchDesignState[]
   matchCalibrationLabels RoomMatchCalibrationLabel[]
-  space       HomeSpace?
+  space                  HomeSpace?
 
   @@index([userId])
   @@index([isTemplate])
@@ -2061,15 +2082,15 @@ enum SwingDirection {
 }
 
 model RoomOpening {
-  id            String         @id @default(uuid(7))
-  roomId        String         @map("room_id")
-  wallIndex     Int            @map("wall_index")
-  type          OpeningType
-  width         Float
-  height        Float
-  sillHeight    Float          @default(0) @map("sill_height")
-  offset        Float // distance from wall start along the wall, metres
-  swing         SwingDirection @default(NONE) // feeds FR-DSN-26 door-swing check
+  id         String         @id @default(uuid(7))
+  roomId     String         @map("room_id")
+  wallIndex  Int            @map("wall_index")
+  type       OpeningType
+  width      Float
+  height     Float
+  sillHeight Float          @default(0) @map("sill_height")
+  offset     Float // distance from wall start along the wall, metres
+  swing      SwingDirection @default(NONE) // feeds FR-DSN-26 door-swing check
 
   room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
@@ -2282,15 +2303,15 @@ model RoomMatchThresholdConfig {
 /// ones; the matcher reads only the revision of its MATCHER_VERSION. `vec` is SigLIP 2 base (768-d); the partial HNSW index
 /// (vector_cosine_ops, WHERE model = 'siglip2-base') lives in the migration (Prisma has no index type for it). `lab` is the dominant CIE Lab colour of the image.
 model ProductImageVector {
-  imageId   String                       @map("image_id")
+  imageId   String                     @map("image_id")
   model     String
   revision  String
   vec       Unsupported("vector(768)")
-  lab       Float[]                      @db.Real
+  lab       Float[]                    @db.Real
   /// The catalogue source of the image (abo, renoda-fixture, renoda-blender, renoda-sam3d today): the licence decision is per source, and a source's vectors
   /// can be deleted by this key. 'unknown' (the default) is never read.
-  source    String                       @default("unknown")
-  createdAt DateTime                     @default(now()) @map("created_at")
+  source    String                     @default("unknown")
+  createdAt DateTime                   @default(now()) @map("created_at")
 
   image ProductImage @relation(fields: [imageId], references: [id], onDelete: Cascade)
 
@@ -2300,38 +2321,38 @@ model ProductImageVector {
 }
 
 model Design {
-  id            String    @id @default(uuid(7))
-  userId        String    @map("user_id")
-  roomId        String    @map("room_id")
+  id             String    @id @default(uuid(7))
+  userId         String    @map("user_id")
+  roomId         String    @map("room_id")
   /// P3-0: denormalised home of the room's space; always equals it. Nullable until every environment is backfilled.
-  homeId        String?   @map("home_id")
-  name          String
+  homeId         String?   @map("home_id")
+  name           String
   /// scene-schema SceneDocument v1: placed items, floor/wall materials, lighting (NFR-MNT-01).
-  scene         Json
-  schemaVersion Int       @default(1) @map("schema_version")
-  version       Int       @default(1) // server-assigned monotonic (FR-DSN-11)
-  itemCount     Int       @default(0) @map("item_count")
+  scene          Json
+  schemaVersion  Int       @default(1) @map("schema_version")
+  version        Int       @default(1) // server-assigned monotonic (FR-DSN-11)
+  itemCount      Int       @default(0) @map("item_count")
   /// S6 §4.5: the counted placements (`countedPlacements`) of the stored scene, written on every design write; the plan's
   /// total-placements limit is the SUM over the user's live designs. Backfilled from `item_count` (an upper bound).
-  placementCount Int      @default(0) @map("placement_count")
-  thumbnailUrl  String?   @map("thumbnail_url")
+  placementCount Int       @default(0) @map("placement_count")
+  thumbnailUrl   String?   @map("thumbnail_url")
   /// P3-7: the home design set this design is a member of (at most one); null = a standalone design. Only a design of a room of the
   /// set's own home can be a member (composite foreign key with `homeId`). The migration adds the partial unique index
   /// (home_design_id, room_id) WHERE deleted_at IS NULL AND home_design_id IS NOT NULL by hand: one live member per room and set.
-  homeDesignId  String?   @map("home_design_id")
-  createdAt     DateTime  @default(now()) @map("created_at")
-  updatedAt     DateTime  @updatedAt @map("updated_at")
-  deletedAt     DateTime? @map("deleted_at")
+  homeDesignId   String?   @map("home_design_id")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  deletedAt      DateTime? @map("deleted_at")
 
-  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  room     Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  home     Home?     @relation(fields: [homeId], references: [id], onDelete: Cascade)
-  homeDesign HomeDesign? @relation(fields: [homeDesignId, homeId], references: [id, homeId], onDelete: NoAction)
-  messages Message[]
-  shares DesignShare[]
+  user        User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  room        Room                  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  home        Home?                 @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  homeDesign  HomeDesign?           @relation(fields: [homeDesignId, homeId], references: [id, homeId], onDelete: NoAction)
+  messages    Message[]
+  shares      DesignShare[]
   copyInvites DesignCopyInvite[]
-  matchState RoomMatchDesignState?
-  bakes    DesignBake[]
+  matchState  RoomMatchDesignState?
+  bakes       DesignBake[]
 
   @@index([userId])
   @@index([roomId])
@@ -2372,30 +2393,32 @@ model DesignBake {
 // (space_a_id, opening_a_id) and (space_b_id, opening_b_id), each WHERE the opening id IS NOT NULL.
 
 model Home {
-  id        String    @id @default(uuid(7))
-  userId    String    @map("user_id")
+  id                 String    @id @default(uuid(7))
+  userId             String    @map("user_id")
   /// null = show the primary room's name (no dual write).
-  name      String?
+  name               String?
   /// P3-8c: the user's estimate of the outer wall thickness, metres (0.05..1.0); null = not entered. Never changes an area.
-  outerWallThickness Float? @map("outer_wall_thickness")
+  outerWallThickness Float?    @map("outer_wall_thickness")
   /// P3-8a/8c: the plan's north direction, radians; null = not set.
-  northAngle         Float? @map("north_angle")
+  northAngle         Float?    @map("north_angle")
   /// P3-9 S5: the exterior settings (`HomeExterior` of @keyif/scene-schema: roof, facade, ground, plot; at most 2 kB); null = derived defaults.
   /// Validated by `HomeExteriorSchema` in the API (strict, versioned) and never shared, listed or copied with a design.
   exterior           Json?
-  createdAt DateTime  @default(now()) @map("created_at")
-  updatedAt DateTime  @updatedAt @map("updated_at")
-  deletedAt DateTime? @map("deleted_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+  deletedAt          DateTime? @map("deleted_at")
 
-  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  levels      HomeLevel[]
-  spaces      HomeSpace[]
-  connections HomeConnection[]
-  designs     Design[]
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  levels       HomeLevel[]
+  spaces       HomeSpace[]
+  connections  HomeConnection[]
+  designs      Design[]
   /// P3-7: the named sets of per-room designs of this home (at most 5 live).
-  homeDesigns HomeDesign[]
+  homeDesigns  HomeDesign[]
   /// P3-8a: the building this home is a unit of (at most one).
   buildingUnit BuildingUnit?
+  /// PRO-V1-2: the client project this home is linked to (at most one; own table, no column on homes).
+  projectLink  ProjectHome?
 
   @@index([userId])
   @@map("homes")
@@ -2424,20 +2447,20 @@ model HomeDesign {
 }
 
 model HomeLevel {
-  id        String   @id @default(uuid(7))
-  homeId    String   @map("home_id")
-  name      String
+  id             String   @id @default(uuid(7))
+  homeId         String   @map("home_id")
+  name           String
   /// Stacking order, 0 = lowest; basements are lower levels with elevation < 0.
-  sortOrder Int      @map("sort_order")
+  sortOrder      Int      @map("sort_order")
   /// Nominal level floor elevation in the home frame, metres, |e| <= 500.
-  elevation Float
+  elevation      Float
   /// P3-2: created by a capture endpoint; only such a level is removed by the capture layout once empty.
-  captureManaged Boolean @default(false) @map("capture_managed")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  captureManaged Boolean  @default(false) @map("capture_managed")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
 
-  home   Home        @relation(fields: [homeId], references: [id], onDelete: Cascade)
-  spaces HomeSpace[]
+  home      Home               @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  spaces    HomeSpace[]
   /// P3-8a: the mapping of this level to a building level (at most one).
   unitLevel BuildingUnitLevel?
 
@@ -2445,6 +2468,90 @@ model HomeLevel {
   @@unique([id, homeId])
   @@index([homeId])
   @@map("home_levels")
+}
+
+// ───────────────────────────── Client projects (PRO-V1-2) ─────────────────────────────
+// docs/tasks/pro/PRO-V1-2-client-projects.md. A grouping layer over existing homes and designs: no column on homes, designs or
+// home_designs. Owner only. Rollback: prisma/rollbacks/20261212130000_pro_v1_2_client_projects.sql.
+
+enum ProjectStatus {
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+}
+
+/// PRO-V1-2: a client of an interior designer (KVKK minimum: name and optional contact). Not a Renoda account; never in a public view.
+model Client {
+  id        String   @id @default(uuid(7))
+  userId    String   @map("user_id")
+  name      String
+  email     String?
+  phone     String?
+  note      String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projects Project[]
+
+  /// Target of the composite foreign key of projects (a project's client is always its owner's).
+  @@unique([id, userId])
+  @@index([userId, name])
+  @@map("clients")
+}
+
+/// PRO-V1-2: a client project: at most one client, linked homes (their designs are derived), a status.
+model Project {
+  id        String        @id @default(uuid(7))
+  userId    String        @map("user_id")
+  clientId  String?       @map("client_id")
+  name      String
+  status    ProjectStatus @default(ACTIVE)
+  note      String?
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
+
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// NO ACTION (checked at the end of the statement): a client in use cannot be deleted, while the account cascade deletes both.
+  client Client?        @relation(fields: [clientId, userId], references: [id, userId], onDelete: NoAction)
+  homes  ProjectHome[]
+  shares ProjectShare[]
+
+  @@index([userId, updatedAt])
+  @@index([clientId])
+  @@map("projects")
+}
+
+/// PRO-V1-2: a home linked to a project; a home is in at most one project. The service checks the home's owner.
+model ProjectHome {
+  projectId String   @map("project_id")
+  homeId    String   @unique @map("home_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  home    Home    @relation(fields: [homeId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, homeId])
+  @@map("project_homes")
+}
+
+/// PRO-V1-2: a revocable read-only link to a project for the client (no contact data in the public view).
+model ProjectShare {
+  id          String    @id @default(uuid(7))
+  projectId   String    @map("project_id")
+  tokenHash   String    @unique @map("token_hash")
+  createdById String    @map("created_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  expiresAt   DateTime? @map("expires_at")
+  revokedAt   DateTime? @map("revoked_at")
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User    @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([createdById])
+  @@map("project_shares")
 }
 
 // ───────────────────────────── Buildings (P3-8a) ─────────────────────────────
@@ -2522,23 +2629,23 @@ model BuildingLevel {
 
 model BuildingUnit {
   /// A home is in at most one building.
-  homeId        String       @id @map("home_id")
-  buildingId    String       @map("building_id")
-  kind          UnitKind     @default(FLAT)
+  homeId        String   @id @map("home_id")
+  buildingId    String   @map("building_id")
+  kind          UnitKind @default(FLAT)
   /// Daire / kapı no, unique per building when set (partial unique index).
-  unitNo        String?      @map("unit_no")
+  unitNo        String?  @map("unit_no")
   /// Bağımsız bölüm no, optional.
-  bbNo          String?      @map("bb_no")
+  bbNo          String?  @map("bb_no")
   /// User-typed title-deed gross area, m², display only.
-  deedGrossArea Float?       @map("deed_gross_area")
+  deedGrossArea Float?   @map("deed_gross_area")
   /// Placement home frame -> building frame: all three set or all three null (CHECK).
   bx            Float?
   bz            Float?
-  bRotationY    Float?       @map("b_rotation_y")
+  bRotationY    Float?   @map("b_rotation_y")
   /// Building elevation of home-frame y = 0.
-  by            Float        @default(0)
-  createdAt     DateTime     @default(now()) @map("created_at")
-  updatedAt     DateTime     @updatedAt @map("updated_at")
+  by            Float    @default(0)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
 
   home     Home                @relation(fields: [homeId], references: [id], onDelete: Cascade)
   building Building            @relation(fields: [buildingId], references: [id], onDelete: Cascade)
@@ -2575,44 +2682,44 @@ enum SpaceKind {
 }
 
 model HomeSpace {
-  id        String    @id @default(uuid(7))
-  homeId    String    @map("home_id")
-  levelId   String    @map("level_id")
-  roomId    String    @unique @map("room_id")
+  id             String    @id @default(uuid(7))
+  homeId         String    @map("home_id")
+  levelId        String    @map("level_id")
+  roomId         String    @unique @map("room_id")
   /// Topological role.
-  kind      SpaceKind @default(ROOM)
+  kind           SpaceKind @default(ROOM)
   /// Function, shared vocabulary with the catalogue.
-  roomType  RoomType? @map("room_type")
+  roomType       RoomType? @map("room_type")
   /// Room local frame -> home frame, metres.
-  x         Float     @default(0)
-  z         Float     @default(0)
+  x              Float     @default(0)
+  z              Float     @default(0)
   /// Radians about +Y.
-  rotationY Float     @default(0) @map("rotation_y")
+  rotationY      Float     @default(0) @map("rotation_y")
   /// Floor offset relative to its level (split levels, sunken rooms).
-  elevation Float     @default(0)
+  elevation      Float     @default(0)
   /// P3-2: idempotency key of a multi-room capture upload (client UUID); never copied by copy/share.
-  captureKey     String? @unique @db.Uuid @map("capture_key")
+  captureKey     String?   @unique @map("capture_key") @db.Uuid
   /// P3-2: placed by the capture layout; any user edit of the space (PATCH, move) clears it.
-  captureManaged Boolean @default(false) @map("capture_managed")
+  captureManaged Boolean   @default(false) @map("capture_managed")
   /// P3-3: false while the space sits at the home origin because a capture upload was `placed: false` and no layout has
   /// placed it yet; any write of x, z or rotationY (capture layout, PATCH, move) sets it true. An unplaced space's x/z may
   /// drift from the origin through afterRoomDocument origin compensation; clients must use `placed`, never the position.
-  placed Boolean @default(true) @map("placed")
+  placed         Boolean   @default(true) @map("placed")
   /// P3-3d: where the capture put this space ({x, z, rotationY}) before the user placed it by hand; written the first time a
   /// placed, capture-managed space is moved manually, cleared when a capture layout places the space again. Lets the user restore it.
-  scanPose Json? @map("scan_pose")
+  scanPose       Json?     @map("scan_pose")
   /// P3-5 5b (docs/tasks/mobile/P3-5-resume-later.md Rev 2 D1): where a resumed capture session put this still unplaced space, as
   /// {key, x, z, rotationY}: `key` is the scan session's UUID, the pose is the space origin's stored-frame pose in that session's
   /// own frame (metres, radians). Written by the capture layout for capture-managed `placed: false` spaces only; the spaces of one
   /// home that are unplaced and share a key form a "block" that is placed as one. Cleared (null) by every write that sets
   /// `placed: true`; moves with the origin shift of a room edit like `scanPose`. Never x/z (those stay the origin while unplaced).
-  sessionPose Json? @map("session_pose")
+  sessionPose    Json?     @map("session_pose")
   /// P3-2: where the submitted capture polygon's origin sits in the stored room frame (room-local metres), so a later
   /// capture layout given in the submitted frame can be compensated; room edits (B4) accumulate their origin shift.
-  captureAnchorX Float   @default(0) @map("capture_anchor_x")
-  captureAnchorZ Float   @default(0) @map("capture_anchor_z")
-  createdAt DateTime  @default(now()) @map("created_at")
-  updatedAt DateTime  @updatedAt @map("updated_at")
+  captureAnchorX Float     @default(0) @map("capture_anchor_x")
+  captureAnchorZ Float     @default(0) @map("capture_anchor_z")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
 
   home         Home             @relation(fields: [homeId], references: [id], onDelete: Cascade)
   /// NoAction (checked at statement end) so the User -> Home cascade still removes levels and spaces; emptiness is a service rule.
@@ -2640,23 +2747,23 @@ enum ConnectionSource {
 }
 
 model HomeConnection {
-  id         String         @id @default(uuid(7))
-  homeId     String         @map("home_id")
+  id         String           @id @default(uuid(7))
+  homeId     String           @map("home_id")
   kind       ConnectionKind
-  spaceAId   String         @map("space_a_id")
+  spaceAId   String           @map("space_a_id")
   /// null = to outside (entrance).
-  spaceBId   String?        @map("space_b_id")
+  spaceBId   String?          @map("space_b_id")
   /// Id in room A's document: openings[] or structureOpenings[].
-  openingAId String?        @map("opening_a_id")
-  openingBId String?        @map("opening_b_id")
+  openingAId String?          @map("opening_a_id")
+  openingBId String?          @map("opening_b_id")
   /// An opening it referenced was removed by a room edit.
-  stale      Boolean        @default(false)
+  stale      Boolean          @default(false)
   /// Kind-specific, zod-validated, <= 4 kB: STAIR takes StairParams (scene-schema, P3-6), every other kind none.
   params     Json?
   /// P3-2: CAPTURE rows are owned by the capture layout (diffed there); USER rows are never touched by it.
   source     ConnectionSource @default(USER)
-  createdAt  DateTime       @default(now()) @map("created_at")
-  updatedAt  DateTime       @updatedAt @map("updated_at")
+  createdAt  DateTime         @default(now()) @map("created_at")
+  updatedAt  DateTime         @updatedAt @map("updated_at")
 
   home   Home       @relation(fields: [homeId], references: [id], onDelete: Cascade)
   spaceA HomeSpace  @relation("connA", fields: [spaceAId], references: [id], onDelete: Cascade)
@@ -2692,9 +2799,9 @@ model InquiryThread {
   /// A28 "Thread'i kısıtla": nobody can write any more; both sides still read it.
   restrictedAt  DateTime?     @map("restricted_at")
 
-  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  vendor   VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  product  Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vendor   VendorProfile   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  product  Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
   messages Message[]
   reports  MessageReport[]
 
@@ -2714,9 +2821,9 @@ model Message {
   sentAt           DateTime  @default(now()) @map("sent_at")
   readAt           DateTime? @map("read_at")
 
-  thread         InquiryThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  sender         User          @relation(fields: [senderId], references: [id], onDelete: Cascade)
-  attachedDesign Design?       @relation(fields: [attachedDesignId], references: [id], onDelete: SetNull)
+  thread         InquiryThread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  sender         User            @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  attachedDesign Design?         @relation(fields: [attachedDesignId], references: [id], onDelete: SetNull)
   reports        MessageReport[]
 
   @@index([threadId, sentAt])
@@ -2809,47 +2916,49 @@ model InteractionEvent {
 
 /// NFR-SEC-09: cross-tenant access attempts.
 model TenantAccessLog {
-  id             String   @id @default(uuid(7))
-  actorUserId    String?  @map("actor_user_id")
-  actorVendorId  String?  @map("actor_vendor_id")
-  resourceType   String   @map("resource_type")
-  resourceId     String   @map("resource_id")
-  ownerVendorId  String?  @map("owner_vendor_id")
-  method         String
-  path           String
-  createdAt      DateTime @default(now()) @map("created_at")
+  id            String   @id @default(uuid(7))
+  actorUserId   String?  @map("actor_user_id")
+  actorVendorId String?  @map("actor_vendor_id")
+  resourceType  String   @map("resource_type")
+  resourceId    String   @map("resource_id")
+  ownerVendorId String?  @map("owner_vendor_id")
+  method        String
+  path          String
+  createdAt     DateTime @default(now()) @map("created_at")
 
   @@index([actorUserId, createdAt])
   @@map("tenant_access_logs")
 }
 
 model DesignShare {
-  id String @id @default(uuid(7))
-  designId String @map("design_id")
-  tokenHash String @unique @map("token_hash")
-  createdById String @map("created_by_id")
-  createdAt DateTime @default(now()) @map("created_at")
-  expiresAt DateTime? @map("expires_at")
-  revokedAt DateTime? @map("revoked_at")
-  design Design @relation(fields: [designId], references: [id], onDelete: Cascade)
-  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  id          String    @id @default(uuid(7))
+  designId    String    @map("design_id")
+  tokenHash   String    @unique @map("token_hash")
+  createdById String    @map("created_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  expiresAt   DateTime? @map("expires_at")
+  revokedAt   DateTime? @map("revoked_at")
+  design      Design    @relation(fields: [designId], references: [id], onDelete: Cascade)
+  createdBy   User      @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
   @@index([designId])
   @@index([createdById])
   @@map("design_shares")
 }
 
 model DesignCopyInvite {
-  id String @id @default(uuid(7))
-  designId String @map("design_id")
-  codeHash String @unique @map("code_hash")
-  createdById String @map("created_by_id")
-  createdAt DateTime @default(now()) @map("created_at")
-  expiresAt DateTime @map("expires_at")
-  usedAt DateTime? @map("used_at")
-  usedById String? @map("used_by_id")
-  design Design @relation(fields: [designId], references: [id], onDelete: Cascade)
-  createdBy User @relation("CopyInviteCreator", fields: [createdById], references: [id], onDelete: Cascade)
-  usedBy User? @relation("CopyInviteUser", fields: [usedById], references: [id], onDelete: SetNull)
+  id          String    @id @default(uuid(7))
+  designId    String    @map("design_id")
+  codeHash    String    @unique @map("code_hash")
+  createdById String    @map("created_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  expiresAt   DateTime  @map("expires_at")
+  usedAt      DateTime? @map("used_at")
+  usedById    String?   @map("used_by_id")
+  design      Design    @relation(fields: [designId], references: [id], onDelete: Cascade)
+  createdBy   User      @relation("CopyInviteCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  usedBy      User?     @relation("CopyInviteUser", fields: [usedById], references: [id], onDelete: SetNull)
+
   @@index([designId])
   @@index([createdById])
   @@index([usedById])
@@ -3126,25 +3235,25 @@ model VendorAiUsage {
 /// CV2-05b-2: provenance of catalogue rows written by the seed importer.
 /// Batches are kept after rollback (status ROLLED_BACK) so every RESTRICT FK stays answerable.
 model CatalogImportBatch {
-  id              String    @id
-  kind            String
-  status          String
-  profile         String
-  toolCommit      String    @map("tool_commit")
-  planSha256      String    @map("plan_sha256")
-  uploadPlanSha256 String   @map("upload_plan_sha256")
-  manifestsSha256 String    @map("manifests_sha256")
-  registrySha256  String    @map("registry_sha256")
-  reportSha256    String    @map("report_sha256")
-  selectionSha256 String    @map("selection_sha256")
-  metadataSha256  String?   @map("metadata_sha256")
-  counts          Json
-  refBatchId      String?   @map("ref_batch_id")
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  rolledBackAt    DateTime? @map("rolled_back_at") @db.Timestamptz
+  id               String    @id
+  kind             String
+  status           String
+  profile          String
+  toolCommit       String    @map("tool_commit")
+  planSha256       String    @map("plan_sha256")
+  uploadPlanSha256 String    @map("upload_plan_sha256")
+  manifestsSha256  String    @map("manifests_sha256")
+  registrySha256   String    @map("registry_sha256")
+  reportSha256     String    @map("report_sha256")
+  selectionSha256  String    @map("selection_sha256")
+  metadataSha256   String?   @map("metadata_sha256")
+  counts           Json
+  refBatchId       String?   @map("ref_batch_id")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  rolledBackAt     DateTime? @map("rolled_back_at") @db.Timestamptz
 
-  refBatch CatalogImportBatch?  @relation("ImportBatchRef", fields: [refBatchId], references: [id], onDelete: Restrict)
-  children CatalogImportBatch[] @relation("ImportBatchRef")
+  refBatch CatalogImportBatch?    @relation("ImportBatchRef", fields: [refBatchId], references: [id], onDelete: Restrict)
+  children CatalogImportBatch[]   @relation("ImportBatchRef")
   vendors  CatalogImportVendor[]
   products CatalogSourceProduct[]
   models   CatalogSourceModel[]
@@ -3180,9 +3289,9 @@ model CatalogSourceProduct {
   /// object sources); the surface/object plan's NOOP test.
   recordSha256      String? @map("record_sha256")
 
-  batch   CatalogImportBatch  @relation(fields: [batchId], references: [id], onDelete: Restrict)
-  product Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
-  models  CatalogSourceModel[]
+  batch    CatalogImportBatch     @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  product  Product                @relation(fields: [productId], references: [id], onDelete: Restrict)
+  models   CatalogSourceModel[]
   families CatalogSourceFamily[]
   textures CatalogSourceTexture[]
 
