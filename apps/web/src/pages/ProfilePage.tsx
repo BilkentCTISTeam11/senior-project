@@ -1,4 +1,5 @@
 import {
+  BadgeCheck,
   Bell,
   CreditCard,
   FileText,
@@ -20,6 +21,7 @@ import { RenodaLogo } from '../components/brand/RenodaLogo';
 import { Button } from '../components/ui/Button';
 import { ListGroup, ListRow } from '../components/ui/ListRow';
 import { ONBOARDING_DISMISSED_KEY } from '../rooms/RoomsOnboarding';
+import { VerifiedProfessionalBadge } from '../professional/VerifiedProfessionalBadge';
 
 /**
  * Screen 18 — Profile [FR-ACC-04/06/09 · FR-SUB-15]. Every entry leads to a working destination or
@@ -79,7 +81,10 @@ export function ProfilePage() {
           {(data?.name ?? principal.email).slice(0, 1).toUpperCase()}
         </div>
         <div className="min-w-0">
-          <h1 className="truncate text-[15px] font-semibold tracking-tight">{data?.name ?? '…'}</h1>
+          <h1 className="flex min-w-0 items-center gap-2 text-[15px] font-semibold tracking-tight">
+            <span className="truncate">{data?.name ?? '…'}</span>
+            {data?.verifiedProfessional && <VerifiedProfessionalBadge className="shrink-0" />}
+          </h1>
           <p className="truncate text-xs text-ink-500">{principal.email}</p>
         </div>
       </div>
@@ -93,6 +98,14 @@ export function ProfilePage() {
           meta={ent ? planName(t, ent.plan) : undefined}
           to="/plans"
         />
+        {principal.role === 'END_USER' && (
+          <ListRow
+            icon={<BadgeCheck className="size-4" />}
+            title={t('professional.title')}
+            meta={data?.verifiedProfessional ? t('professional.verifiedShort') : undefined}
+            to="/profile/professional"
+          />
+        )}
         <ListRow
           icon={<Settings className="size-4" />}
           title={t('profile.settings')}

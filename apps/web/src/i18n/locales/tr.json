@@ -707,7 +707,8 @@
       "plans": "Planlar ve limitler",
       "costs": "Maliyet ve altyapı",
       "modularSystems": "Modüler sistemler",
-      "profile": "Profil ayarları"
+      "profile": "Profil ayarları",
+      "professionals": "Profesyoneller"
     },
     "table": {
       "records": "{{count}} kayıt",
@@ -1246,7 +1247,11 @@
         "message_report_restrict": "Görüşme kısıtlandı",
         "plan_update": "Plan limitleri değişti",
         "asset_retry": "3D işi yeniden kuyruğa alındı",
-        "user_features": "Özellikler değiştirildi"
+        "user_features": "Özellikler değiştirildi",
+        "professional_approve": "Profesyonel doğrulandı",
+        "professional_reject": "Profesyonel başvurusu reddedildi",
+        "professional_revoke": "Profesyonel doğrulaması kaldırıldı",
+        "professional_document_view": "Profesyonel belgesi açıldı"
       },
       "types": {
         "vendor": "vendor",
@@ -1659,7 +1664,9 @@
       "CONFIG_NOT_APPROVED": "Yalnızca onaylı tablo geri çekilebilir.",
       "UNKNOWN_EMBEDDER": "Etiketlenen çalışmalar gömme modelini belirtmiyor; yeniden etiketle.",
       "NO_SOURCE_ACCOUNTS": "İzin listesinde etkin kaynak hesap yok.",
-      "CONFIG_INVALID": "Tablo matcher için geçerli değil; yeniden öner."
+      "CONFIG_INVALID": "Tablo matcher için geçerli değil; yeniden öner.",
+      "PROFESSIONAL_CHANGED": "Başvuran bilgileri sen incelerken değiştirdi. Güncel hâlini kontrol edip yeniden karar ver.",
+      "PROFESSIONAL_TRANSITION": "Bu başvuru için başka bir karar verilmiş; güncel durum gösteriliyor."
     },
     "categories": {
       "title": "Kategoriler & Taksonomi",
@@ -3134,6 +3141,46 @@
         "none": "Veri yok"
       },
       "nextPage": "Sonraki görevler"
+    },
+    "professionals": {
+      "title": "Profesyonel başvuruları",
+      "subtitle": "Doğrulanmış profesyonel rozeti yalnızca buradaki onayla verilir; Pro plan rozet vermez.",
+      "columns": {
+        "user": "Başvuran",
+        "title": "Unvan",
+        "submitted": "Başvuru",
+        "decided": "Karar",
+        "documents": "Belge"
+      },
+      "status": {
+        "PENDING": "İncelenecek",
+        "APPROVED": "Doğrulandı",
+        "REJECTED": "Reddedildi",
+        "REVOKED": "Kaldırıldı"
+      },
+      "search": "Ad, e-posta veya ofis ara",
+      "filterLabel": "Durum",
+      "listTitle": "Başvurular",
+      "empty": "Bu durumda başvuru yok.",
+      "submittedAt": "Başvuru: {{date}}",
+      "openWebsite": "Web sitesini aç",
+      "documents": "Belgeler",
+      "noDocuments": "Belge eklenmemiş.",
+      "documentsDeleted": "Belgeler karar verilince silindi.",
+      "documentsAudited": "Her belge açılışı işlem geçmişine yazılır. Belgeler karar verilince silinir.",
+      "approve": "Doğrula",
+      "reject": "Reddet",
+      "revoke": "Doğrulamayı kaldır",
+      "rulesTitle": "Neye bakılır",
+      "rulesBody": "Unvan, oda kaydı veya diploma ve portfolyo birbirini tutuyor mu? Rozet unvan göstermez. Kabul edilen belgeler ve saklama süresi ekip kararını bekliyor.",
+      "approveTitle": "{{name}} doğrulansın mı?",
+      "approveBody": "Rozet hemen görünür; belgeler silinir. Not yalnızca işlem geçmişinde kalır.",
+      "rejectTitle": "{{name}} reddedilsin mi?",
+      "rejectBody": "Gerekçe başvurana gösterilir ve e-postayla gönderilir. Belgeler ve oda sicil no silinir.",
+      "revokeTitle": "{{name}} için doğrulama kaldırılsın mı?",
+      "revokeBody": "Rozet hemen kalkar. Gerekçe kullanıcıya gösterilir.",
+      "internalNote": "İç not (isteğe bağlı)",
+      "reasonToUser": "Kullanıcıya gösterilecek gerekçe"
     }
   },
   "common": {
@@ -10623,5 +10670,61 @@
     "closedOthers": "{{count}} oturum kapatıldı.",
     "onlyThis": "Şu an yalnızca bu cihazda oturum açık.",
     "error": "Oturum listesi yüklenemedi."
+  },
+  "professional": {
+    "badge": "Doğrulanmış profesyonel",
+    "title": "Profesyonel profil",
+    "verifiedShort": "Doğrulandı",
+    "intro": "İç mimar veya tasarımcıysan profilini Renoda ekibine doğrulat. Doğrulanınca profilinde ve satıcılara yazdığın taleplerde rozet görünür. Planından bağımsızdır: Pro plan araçları açar, rozeti yalnızca doğrulama verir.",
+    "privacy": "Yalnızca gerekenleri istiyoruz: T.C. kimlik no, adres veya telefon yazma. Yüklediğin belgeler karar verilince silinir.",
+    "saved": "Başvurun kaydedildi; ekip inceleyecek.",
+    "submit": "Başvuruyu gönder",
+    "resubmit": "Bilgileri kaydet",
+    "reason": "Gerekçe",
+    "withdraw": "Profesyonel profili sil",
+    "withdrawHint": "Profilini ve belgelerini istediğin zaman silebilirsin; rozet de kalkar.",
+    "withdrawConfirm": "Evet, sil",
+    "fields": {
+      "title": "Unvan",
+      "titlePlaceholder": "Seç",
+      "titleHint": "Unvanın yalnızca ekip tarafından görülür; rozet unvan göstermez.",
+      "officeName": "Ofis veya stüdyo adı",
+      "city": "Şehir",
+      "registrationNo": "Oda sicil no",
+      "registrationNoHint": "İsteğe bağlı; doğrulamayı hızlandırır.",
+      "websiteUrl": "Web sitesi veya portfolyo (https)"
+    },
+    "titles": {
+      "INTERIOR_ARCHITECT": "İç mimar",
+      "INTERIOR_DESIGNER": "İç tasarımcı",
+      "ARCHITECT": "Mimar",
+      "OTHER": "Diğer"
+    },
+    "status": {
+      "NONE": "Henüz başvurmadın. Başvuru isteğe bağlıdır.",
+      "PENDING": "Başvurun inceleniyor. Bu sırada bilgilerini güncelleyebilir ve belge ekleyebilirsin.",
+      "APPROVED": "Profilin doğrulandı.",
+      "REJECTED": "Başvurun onaylanmadı. Bilgilerini güncelleyip yeniden başvurabilirsin.",
+      "REVOKED": "Doğrulaman kaldırıldı. Bilgilerini güncelleyip yeniden başvurabilirsin."
+    },
+    "documents": {
+      "title": "Belgeler",
+      "hint": "Oda kaydı, diploma veya portfolyo gibi bir kanıt ekle (PDF, JPG veya PNG; en fazla 5 MB).",
+      "deleted": "Karar verildiği için belgeler silindi.",
+      "choose": "Dosya seç",
+      "limits": "En fazla {{max}} belge",
+      "remove": "Kaldır",
+      "removeDoc": "{{name}} belgesini kaldır"
+    },
+    "errors": {
+      "FILE_TYPE": "Yalnızca PDF, JPG veya PNG yükleyebilirsin.",
+      "FILE_TOO_LARGE": "Dosya 5 MB’tan büyük.",
+      "DOCUMENTS_LIMIT": "Belge sınırına ulaştın.",
+      "PROFESSIONAL_NOT_PENDING": "Belgeler yalnızca başvuru incelenirken değiştirilebilir.",
+      "PROFESSIONAL_APPROVED": "Doğrulanmış profil düzenlenemez; silip yeniden başvurman gerekir.",
+      "PRIVATE_STORAGE_OFF": "Belge yükleme şu an kullanılamıyor. Başvurunu belgesiz gönderebilirsin.",
+      "VALIDATION": "Bazı alanlar geçersiz. Web sitesi https:// ile başlamalı.",
+      "generic": "Bir şeyler ters gitti. Tekrar dene."
+    }
   }
 }

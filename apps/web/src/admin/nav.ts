@@ -107,9 +107,10 @@ export const overviewNav: AdminNavItem[] = [
   { to: '/admin/analytics', key: 'admin.nav.analytics', ready: true, areas: ['audit'] },
 ];
 
-/** Kullanıcılar: customers (A24), the admin team and roles (A14). */
+/** Kullanıcılar: customers (A24), verified-professional applications (PRO-V1-1), the admin team and roles (A14). */
 export const usersNav: AdminNavItem[] = [
   { to: '/admin/users', key: 'admin.nav.customers', end: true, ready: true, areas: ['users'] },
+  { to: '/admin/users/professionals', key: 'admin.nav.professionals', ready: true, areas: ['users'] },
   { to: '/admin/users/admins', key: 'admin.nav.adminTeam', ready: true, areas: ['admins'] },
 ];
 
