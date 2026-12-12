@@ -19,6 +19,9 @@ const bool = z
 const elapsedHours = z.union([z.int(), z.string().regex(/^\d{1,10}$/).transform(Number)])
   .pipe(z.int().min(0).max(2_147_483_647)).default(0);
 
+const buyerRiskLimitMinor = z.string().regex(/^(?:0|[1-9][0-9]{0,18})$/)
+  .refine((value) => value.length < 19 || value <= '9223372036854775807', 'amount exceeds signed 64-bit range').default('0');
+
 /**
  * An http(s) origin for mail links, e.g. `https://partner.renoda.app`: no path, query or fragment, so `${base}/vendor` is
  * always a well-formed link (a trailing slash is dropped).
@@ -74,6 +77,8 @@ export const envSchema = z.object({
   COMMERCE_ENABLED: z.enum(['on', 'off']).default('off'),
   COMMERCE_AUTO_CONFIRM_HOURS: elapsedHours,
   COMMERCE_SHIPMENT_TIMEOUT_HOURS: elapsedHours,
+  COMMERCE_NEW_BUYER_AGE_HOURS: elapsedHours,
+  COMMERCE_NEW_BUYER_LIMIT_MINOR: buyerRiskLimitMinor,
   IYZICO_SANDBOX_ENABLED: z.enum(['on', 'off']).default('off'),
   IYZICO_SANDBOX_CHECKOUT_READY: z.enum(['on', 'off']).default('off'),
   IYZICO_SANDBOX_PAYOUT_ENABLED: z.enum(['on', 'off']).default('off'),
@@ -412,6 +417,9 @@ export const envSchema = z.object({
   }
   if (env.NODE_ENV === 'production' && env.PAYMENTS_ENABLED === 'true') {
     ctx.addIssue({ code: 'custom', path: ['PAYMENTS_ENABLED'], message: 'must stay false in production until a checkout exists' });
+  }
+  if ((env.COMMERCE_NEW_BUYER_AGE_HOURS === 0) !== (env.COMMERCE_NEW_BUYER_LIMIT_MINOR === '0')) {
+    ctx.addIssue({ code: 'custom', path: ['COMMERCE_NEW_BUYER_LIMIT_MINOR'], message: 'configure both new buyer limits or set both to zero' });
   }
   if (env.NODE_ENV === 'production' && env.COMMERCE_ENABLED === 'on') {
     ctx.addIssue({ code: 'custom', path: ['COMMERCE_ENABLED'], message: 'must stay off in production during S8 sandbox development' });

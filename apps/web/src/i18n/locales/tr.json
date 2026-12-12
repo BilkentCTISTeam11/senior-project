@@ -129,6 +129,7 @@
       "billingDetails": "Alıcı ve fatura bilgileri", "sandboxNotice": "Test hesabına ait örnek bilgileri girin. Kart bilgileri iyzico sayfasında girilir.",
       "shippingAddress": "Teslimat adresi", "billingAddress": "Fatura adresi", "sameAddress": "Fatura adresi teslimat adresiyle aynı",
       "toPayment": "iyzico’ya geç", "resumePayment": "Ödemeye dön", "refreshStatus": "Durumu güncelle", "cancelPreparation": "Ödeme hazırlığını iptal et",
+      "newBuyerPaymentLimit": "Bu ödeme yeni hesaplara uygulanan tutar sınırını aşıyor.",
       "paymentError": "Ödeme isteği doğrulanamadı. Yeniden denemeden önce durumu kontrol edin.", "billingInvalid": "Alıcı ve adres bilgilerini kontrol edin.",
       "fields": { "name": "Ad", "surname": "Soyad", "identityNumber": "Kimlik numarası", "gsmNumber": "Telefon (+90…)", "address": "Adres", "city": "Şehir", "country": "Ülke", "zipCode": "Posta kodu (isteğe bağlı)" },
       "states": { "NOT_STARTED": "Ödeme başlatılmadı.", "INITIALIZING": "Ödeme hazırlanıyor.", "DISPATCHING": "Ödeme bilgileri doğrulanıyor.", "AWAITING_BUYER": "Ödemenizi iyzico’da tamamlayabilirsiniz.", "RECONCILING": "Ödeme sonucu doğrulanıyor.", "HELD": "Ödeme doğrulandı.", "NO_CHARGE": "Tahsilat yapılmadı.", "COMPENSATED": "İade doğrulandı." }

@@ -1,11 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { qualifyingNewBuyer } from '../src/commerce/payments/new-buyer-payment-limit';
 import { CommercePaymentReservations } from '../src/commerce/payments/payment-reservations';
 import { bearer, createTestApp, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
 
 vi.hoisted(() => {
   process.env.COMMERCE_ENABLED = 'on';
   process.env.RATE_LIMIT_ENABLED = 'false';
+  process.env.COMMERCE_NEW_BUYER_AGE_HOURS = '72';
+  process.env.COMMERCE_NEW_BUYER_LIMIT_MINOR = '20000';
 });
 
 let t: TestApp;
@@ -28,9 +31,11 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!t) return;
   try {
-    const attempts = await t.prisma.commercePaymentAttempt.findMany({ where: { checkoutId: { in: checkoutIds }, accountId } });
+    const attempts = await t.prisma.commercePaymentAttempt.findMany({ where: { checkoutId: { in: checkoutIds } } });
     for (const attempt of attempts) {
-      if (!(await service.cancelBeforeDispatch(attempt.id, accountId))) await service.releaseVerifiedNoCharge(attempt.id, accountId);
+      if (!(await service.cancelBeforeDispatch(attempt.id, attempt.accountId))) {
+        await service.releaseVerifiedNoCharge(attempt.id, attempt.accountId);
+      }
     }
     const paymentIds = attempts.map((attempt) => attempt.id);
     await t.prisma.commerceStockReservation.deleteMany({ where: { attemptId: { in: paymentIds } } });
@@ -49,7 +54,8 @@ afterAll(async () => {
 });
 
 async function prepareDraft(customerToken: string, lines: { productId: string; variantId?: string }[]) {
-  let revision = 0;
+  const current = await t.http().get(`${prefix}/cart`).set(bearer(customerToken)).expect(200);
+  let revision: number = current.body.revision;
   let quoteToken: string | null = null;
   for (const line of lines) {
     const response = await t.http().put(`${prefix}/cart/lines`).set(bearer(customerToken))
@@ -145,4 +151,59 @@ it('reserves once, protects stock across competing checkouts and releases only o
   const next = succeeded[0]!;
   expect(await service.cancelBeforeDispatch(next.id, accountId)).toBe(true);
   expect(await service.claimDispatch(next.id, accountId)).toBe(false);
+});
+
+it('caps young buyers across concurrent checkouts and keeps known charge references in exposure', async () => {
+  const buyer = await registerUser(t);
+  const other = await registerUser(t);
+  emails.push(buyer.email, other.email);
+  const buyerRow = await t.prisma.user.findUniqueOrThrow({ where: { email: buyer.email } });
+  const otherRow = await t.prisma.user.findUniqueOrThrow({ where: { email: other.email } });
+  const draft = async (price: string, accessToken = buyer.accessToken) => {
+    const name = unique('sa6-spend-limit');
+    const { id } = await t.prisma.product.create({ data: {
+      vendorId, categoryId, name, slug: name, price, width: 1, depth: 1, height: 1, stock: 1, status: 'ACTIVE',
+      commerceApproval: { create: { vendorId } },
+    } });
+    return prepareDraft(accessToken, [{ productId: id }]);
+  };
+  const firstId = await draft('100.01');
+  const secondId = await draft('100.01');
+  const boundaryId = await draft('200.00');
+  const higherId = await draft('200.01');
+  const otherId = await draft('200.00', other.accessToken);
+  const input = (checkoutId: string, sandbox = accountId, buyerId = buyerRow.id) => ({
+    checkoutId, buyerId, accountId: sandbox, idempotencyKey: randomUUID(), fingerprint,
+  });
+  const first = input(firstId);
+  const second = input(secondId, 'sa6-other-sandbox-fixture');
+  const excess = { response: { code: 'COMMERCE_NEW_BUYER_PAYMENT_LIMIT' } };
+
+  await expect(service.prepare(input(higherId))).rejects.toMatchObject(excess);
+  const results = await Promise.allSettled([service.prepare(first), service.prepare(second)]);
+  expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+  const winner = results.find((result) => result.status === 'fulfilled')!.value;
+  const denied = results.find((result) => result.status === 'rejected')!;
+  expect(denied.reason).toMatchObject(excess);
+  expect((await service.prepare(winner.checkoutId === firstId ? first : second)).id).toBe(winner.id);
+  expect(await t.prisma.commercePaymentAttempt.count({ where: { checkoutId: winner.checkoutId === firstId ? secondId : firstId } })).toBe(0);
+  await expect(service.prepare(input(boundaryId))).rejects.toMatchObject(excess);
+
+  const isolated = await service.prepare(input(otherId, accountId, otherRow.id));
+  expect(await service.cancelBeforeDispatch(isolated.id, isolated.accountId)).toBe(true);
+
+  expect(await service.claimDispatch(winner.id, winner.accountId)).toBe(true);
+  expect(await service.releaseVerifiedNoCharge(winner.id, winner.accountId)).toBe(true);
+  const boundary = await service.prepare(input(boundaryId));
+  expect(await service.cancelBeforeDispatch(boundary.id, boundary.accountId)).toBe(true);
+  await t.prisma.commercePaymentAttempt.update({ where: { id: winner.id }, data: {
+    providerPaymentId: '9822421', acceptedTokenDigest: 'c'.repeat(64), reconcileIssue: 'refund-confirmed',
+  } });
+  await expect(service.prepare(input(boundaryId))).rejects.toMatchObject(excess);
+
+  await t.prisma.user.update({ where: { id: buyerRow.id }, data: { createdAt: new Date(Date.now() - 73 * 3_600_000) } });
+  expect(await qualifyingNewBuyer(t.prisma, buyerRow.id, 72)).toBe(false);
+  expect(await qualifyingNewBuyer(t.prisma, buyerRow.id, 2_147_483_647)).toBe(true);
+  const aged = await service.prepare(input(higherId));
+  expect(aged.state).toBe('INITIALIZING');
 });

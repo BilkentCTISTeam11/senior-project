@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { commerceListings, lineQuote, requireLineQuote } from '../listing';
 import { checkoutConsentMatches, lockCommerceApprovals } from '../made-to-order';
 import { changeReservedInventory, inventoryOrder } from './inventory-counters';
+import { checkNewBuyerPaymentLimit, qualifyingNewBuyer } from './new-buyer-payment-limit';
 import { paymentTransaction } from './payment-transactions';
 
 export interface PreparePaymentInput {
@@ -16,7 +18,7 @@ export interface PreparePaymentInput {
 
 @Injectable()
 export class CommercePaymentReservations {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly config: AppConfigService) {}
 
   /**
    * Internal boundary. The caller authenticates the buyer, resolves an approved sandbox provider account,
@@ -24,7 +26,9 @@ export class CommercePaymentReservations {
    */
   prepare(input: PreparePaymentInput) {
     const { checkoutId, buyerId, accountId, idempotencyKey, fingerprint } = input;
+    const newBuyerAgeHours = this.config.get('COMMERCE_NEW_BUYER_AGE_HOURS');
     return paymentTransaction(this.prisma, async (tx) => {
+      const newBuyer = newBuyerAgeHours > 0 && await qualifyingNewBuyer(tx, buyerId, newBuyerAgeHours);
       const [locked] = await tx.$queryRaw<{
         madeToOrderConsentVersion: number | null; madeToOrderConsentedAt: Date | null;
       }[]>`
@@ -58,6 +62,10 @@ export class CommercePaymentReservations {
         throw new ConflictException({ code: 'COMMERCE_CHECKOUT_REQUIRES_REFRESH' });
       }
 
+      if (newBuyer) {
+        const grossMinor = orders.reduce((total, order) => total + order.subtotalMinor, 0n);
+        await checkNewBuyerPaymentLimit(tx, buyerId, checkoutId, grossMinor, BigInt(this.config.get('COMMERCE_NEW_BUYER_LIMIT_MINOR')));
+      }
       const lines = orders.flatMap((order) => order.lines.map((line) => ({ ...line, vendorId: order.vendorId }))).sort(inventoryOrder);
       if (!checkoutConsentMatches(lines, locked)) throw new ConflictException({ code: 'COMMERCE_CHECKOUT_REQUIRES_REFRESH' });
       const productIds = [...new Set(lines.map((line) => line.productId))];

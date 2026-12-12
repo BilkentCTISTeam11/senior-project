@@ -38,6 +38,16 @@ describe('S8 commerce flag', () => {
       expect(envSchema.safeParse({ ...BASE, COMMERCE_SHIPMENT_TIMEOUT_HOURS: value }).success).toBe(false);
     }
   });
+
+  it('validates the new-buyer window and cumulative kuruş limit as a pair', () => {
+    expect(validateEnv(BASE)).toMatchObject({ COMMERCE_NEW_BUYER_AGE_HOURS: 0, COMMERCE_NEW_BUYER_LIMIT_MINOR: '0' });
+    const enabled = { ...BASE, COMMERCE_NEW_BUYER_AGE_HOURS: '72', COMMERCE_NEW_BUYER_LIMIT_MINOR: '9223372036854775807' };
+    expect(envSchema.safeParse(enabled).success).toBe(true);
+    for (const value of ['', '00', '0', '-1', '900e3', '1.2', ' 1', true, '9223372036854775808']) {
+      expect(envSchema.safeParse({ ...enabled, COMMERCE_NEW_BUYER_LIMIT_MINOR: value }).success).toBe(false);
+    }
+    expect(envSchema.safeParse({ ...enabled, COMMERCE_NEW_BUYER_AGE_HOURS: '0' }).success).toBe(false);
+  });
 });
 
 describe('S8 iyzico sandbox', () => {

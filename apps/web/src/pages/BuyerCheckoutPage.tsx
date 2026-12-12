@@ -121,7 +121,10 @@ function CheckoutPage({ buyerId, checkoutId }: { buyerId: string; checkoutId: st
       }
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (isApiError(error) && error.code === 'COMMERCE_BILLING_INVALID') setNotice('commerce.buyer.billingInvalid');
+      if (isApiError(error) && error.code === 'COMMERCE_NEW_BUYER_PAYMENT_LIMIT') {
+        form?.reset();
+        setNotice('commerce.buyer.newBuyerPaymentLimit');
+      } else if (isApiError(error) && error.code === 'COMMERCE_BILLING_INVALID') setNotice('commerce.buyer.billingInvalid');
       else {
         form?.reset();
         setNotice('commerce.buyer.paymentError');
