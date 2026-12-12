@@ -20,6 +20,22 @@
         "partial": "Teklif tutarı (TL)",
         "submit": "İade teklifini kaydet",
         "saved": "Teklif edildi · {{kind}} · {{amount}}",
+        "accept": "Teklifi kabul et",
+        "decline": "Teklifi reddet",
+        "cancelDecision": "Geri dön",
+        "confirm": {
+          "ACCEPTED": "{{kind}} · {{amount}} tutarındaki teklifi kabul ettiğini onayla.",
+          "DECLINED": "{{kind}} · {{amount}} tutarındaki teklifi reddettiğini onayla. Talep açık kalacak."
+        },
+        "submitDecision": {
+          "ACCEPTED": "Kabulü onayla",
+          "DECLINED": "Reddi onayla"
+        },
+        "decisions": {
+          "ACCEPTED": "Alıcı teklifi kabul etti. İade için ödeme doğrulaması bekleniyor.",
+          "DECLINED": "Alıcı teklifi reddetti."
+        },
+        "responseError": "Karar doğrulanamadı. Talebi yenile veya tekrar dene.",
         "readError": "İade teklifi yüklenemedi.",
         "saveError": "Teklif doğrulanamadı. Sipariş tutarını kontrol edip tekrar dene."
       },

@@ -107,6 +107,7 @@ afterAll(async () => {
     await t.prisma.commerceStockReservation.deleteMany({ where: { attemptId: { in: ids } } });
     await t.prisma.commercePaymentAttempt.deleteMany({ where: { id: { in: ids } } });
     const order = { checkoutId: { in: checkoutIds } };
+    await t.prisma.commerceClaimRefundProposalResponse.deleteMany({ where: { proposal: { claim: { order } } } });
     await t.prisma.commerceClaimRefundProposal.deleteMany({ where: { claim: { order } } });
     await t.prisma.commerceClaimInspection.deleteMany({ where: { claim: { order } } });
     await t.prisma.commerceClaimEvidencePhoto.deleteMany({ where: { evidence: { claim: { order } } } });
@@ -1163,7 +1164,7 @@ it('reconciles and disapproves the submitted split without authorizing the next 
     const reportCalls = provider.report.mock.calls.length;
     await t.http().post(`${vendorClaims}/${claimId}/inspection`).set(vendorAuth).set('Idempotency-Key', randomUUID())
       .send({ received: true, outcome: 'DAMAGED' }).expect(201);
-    await t.http().get(`${vendorClaims}/${claimId}/proposal`).set(vendorAuth).expect(200, { proposal: null, canPropose: false, limitMinor: null });
+    await t.http().get(`${vendorClaims}/${claimId}/proposal`).set(vendorAuth).expect(200, { proposal: null, canPropose: false, limitMinor: null, ...noBuyerDecision });
     await t.http().post(`${vendorClaims}/${claimId}/proposal`).set(vendorAuth).set('Idempotency-Key', randomUUID())
       .send({ kind: 'FULL', limitMinor: order.subtotalMinor.toString() }).expect(409);
     expect(await t.prisma.commercePayoutOperation.findFirstOrThrow({ where: operation })).toEqual(inFlight);
@@ -1227,6 +1228,8 @@ it('reclaims an expired payout lease and ignores the earlier worker’s delayed 
   }
 });
 
+const noBuyerDecision = { response: null, canAccept: false, canDecline: false };
+
 async function refundProposalFixture() {
   const payment = await payoutFixture();
   const { order, auth } = payment;
@@ -1237,7 +1240,7 @@ async function refundProposalFixture() {
   const claimPath = `${buyerClaims}/${claimId}`;
   const sellerPath = claimPath.replace('/api/v1/', '/api/v1/vendor/');
   const read = () => t.http().get(`${sellerPath}/proposal`).set(vendor);
-  await read().expect(200, { proposal: null, canPropose: false, limitMinor: null });
+  await read().expect(200, { proposal: null, canPropose: false, limitMinor: null, ...noBuyerDecision });
   const jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#42382c' } }).jpeg().toBuffer();
   for (const [path, headers] of [[claimPath, auth], [sellerPath, vendor]] as const) {
     await t.http().post(`${path}/evidence`).set(headers).set('Idempotency-Key', randomUUID()).attach('photos', jpeg, 'fixture.jpg').expect(201);
@@ -1260,7 +1263,7 @@ it('records an exact partial offer against one vendor order and replays it after
   await offer(key, otherSeller).send(input).expect(404);
   await offer(key, auth).send(input).expect(403);
   await t.http().get(`${claimPath.replace(order.id, sibling.id)}/proposal`).set(auth).expect(404);
-  await read().expect(200, { proposal: null, canPropose: true, limitMinor });
+  await read().expect(200, { proposal: null, canPropose: true, limitMinor, ...noBuyerDecision });
   for (const amountMinor of [1, '0', '0001', '123e1', '1234.0', '1234\n', '9223372036854775808']) {
     await offer(key).send({ ...input, amountMinor }).expect(400);
   }
@@ -1282,7 +1285,7 @@ it('records an exact partial offer against one vendor order and replays it after
     await tx.commerceOrderClaim.update({ where: { id: claimId }, data: { closedAt: new Date() } });
   });
   await write();
-  const readback = { proposal: initial.body, canPropose: false, limitMinor: null };
+  const readback = { proposal: initial.body, canPropose: false, limitMinor: null, ...noBuyerDecision };
   await t.http().get(`${claimPath}/proposal`).set(auth).expect('Cache-Control', 'private, no-store').expect(200, readback);
   await t.prisma.vendorProfile.update({ where: { id: order.vendorId! }, data: { status: 'SUSPENDED' } });
   try {
@@ -1306,7 +1309,7 @@ it('fences a full offer on verified transaction ownership and derives its exact 
   const input = { kind: 'FULL', limitMinor: order.subtotalMinor.toString() };
   await t.prisma.commerceProviderTransaction.delete({ where: { accountId_transactionId: { accountId: split.accountId, transactionId: split.transactionId } } });
   try {
-    await read().expect(200, { proposal: null, canPropose: false, limitMinor: null });
+    await read().expect(200, { proposal: null, canPropose: false, limitMinor: null, ...noBuyerDecision });
     await offer().send(input).expect(409);
   } finally {
     await t.prisma.commerceProviderTransaction.create({ data: original });
@@ -1316,7 +1319,7 @@ it('fences a full offer on verified transaction ownership and derives its exact 
     operations: { create: { orderLineId: split.orderLineId, transactionId: split.transactionId, conversationId: randomUUID(), amountMinor: split.grossMinor } },
   } });
   try {
-    await read().expect(200, { proposal: null, canPropose: false, limitMinor: null });
+    await read().expect(200, { proposal: null, canPropose: false, limitMinor: null, ...noBuyerDecision });
     await offer().send(input).expect(409);
   } finally {
     await t.prisma.commerceRefundOperation.deleteMany({ where: { attemptId: split.attemptId } });
@@ -1337,5 +1340,116 @@ it('serializes an offer and claim closure on the same order', async () => {
   ]);
   expect([201, 409]).toContain(result.status);
   await offer().send(input).expect(409);
-  await read().expect(200, { proposal: result.status === 201 ? result.body : null, canPropose: false, limitMinor: null });
+  await read().expect(200, { proposal: result.status === 201 ? result.body : null, canPropose: false, limitMinor: null, ...noBuyerDecision });
+});
+
+async function decisionFixture() {
+  const setup = await refundProposalFixture();
+  const { order, auth, claimPath, offer } = setup;
+  const amountMinor = order.subtotalMinor.toString();
+  const { body: proposal } = await offer().send({ kind: 'FULL', limitMinor: amountMinor }).expect(201);
+  const terms = { kind: 'FULL', amountMinor };
+  const path = `${claimPath}/proposal`;
+  const record = (key = randomUUID(), headers = auth) => t.http().post(`${path}/response`).set(headers).set('Idempotency-Key', key);
+  const get = (headers = auth) => t.http().get(path).set(headers);
+  return { ...setup, terms, proposal, path, record, get };
+}
+
+it('lets the exact buyer confirm terms and keeps the decision readable and replayable after a later refund', async () => {
+  const { id, order, auth, claimId, terms, proposal, path, record, get, read, productIds } = await decisionFixture();
+  const other = await registerUser(t);
+  emails.push(other.email);
+  const seller = bearer(sellerTokens.get(order.vendorId!)!);
+  const sibling = await t.prisma.commerceOrder.findFirstOrThrow({ where: { checkoutId: id, id: { not: order.id } } });
+  const key = randomUUID();
+  const input = { ...terms, decision: 'ACCEPTED' };
+  await record(key, seller).send(input).expect(403);
+  await record(key, bearer(other.accessToken)).send(input).expect(404);
+  await t.http().post(`${path.replace(order.id, sibling.id)}/response`).set(auth).set('Idempotency-Key', key).send(input).expect(404);
+  await record(key).send({ ...input, amountMinor: Number(terms.amountMinor) }).expect(400);
+  await record(key).send({ ...input, amountMinor: `${terms.amountMinor}\n` }).expect(400);
+  await record(key).send({ ...input, amountMinor: '1' }).expect(409);
+  await record(key).send({ ...input, kind: 'PARTIAL' }).expect(409);
+  await get().expect(200, { proposal, canPropose: false, limitMinor: null, response: null, canAccept: true, canDecline: true });
+  await read().expect(200, { proposal, canPropose: false, limitMinor: null, ...noBuyerDecision });
+
+  const products = { id: { in: productIds } };
+  const before = await t.prisma.product.findMany({ where: products, select: { id: true, stock: true }, orderBy: { id: 'asc' } });
+  const reports = provider.report.mock.calls.length;
+  const write = () => record(key).send(input).expect('Cache-Control', 'private, no-store').expect(201);
+  const [first, replay] = await Promise.all([write(), write()]);
+  expect(first.body).toEqual({ claimId, decision: 'ACCEPTED', recordedAt: expect.any(String) });
+  expect(replay.body).toEqual(first.body);
+  await record(key).send({ ...input, decision: 'DECLINED' }).expect(409);
+  await record(key).send({ ...input, amountMinor: '1' }).expect(409);
+  await record().send(input).expect(409);
+  expect(await t.prisma.commerceOrderClaim.findUniqueOrThrow({ where: { id: claimId } })).toMatchObject({ closedAt: null });
+  expect(await t.prisma.commerceOrder.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ state: 'DISPUTED', stateRevision: 5 });
+  expect(await t.prisma.product.findMany({ where: products, select: { id: true, stock: true }, orderBy: { id: 'asc' } })).toEqual(before);
+  expect(await t.prisma.commerceRefundOperation.count({ where: { orderLineId: { in: order.lines.map(({ id: lineId }) => lineId) } } })).toBe(0);
+  expect(await t.prisma.commercePayoutOperation.count({ where: { orderId: order.id } })).toBe(0);
+  expect(provider.report).toHaveBeenCalledTimes(reports);
+
+  const saved = { proposal, canPropose: false, limitMinor: null, ...noBuyerDecision, response: first.body };
+  await t.prisma.$transaction((tx) => transitionOrder(tx, order.id, 5, { state: 'REFUNDED', source: 'PROVIDER', reason: 'fixture-refund' }));
+  await write();
+  await t.prisma.commerceOrderClaim.update({ where: { id: claimId }, data: { closedAt: new Date() } });
+  await write();
+  await get().expect('Cache-Control', 'private, no-store').expect(200, saved);
+  await t.prisma.vendorProfile.update({ where: { id: order.vendorId! }, data: { status: 'SUSPENDED' } });
+  try { await read().expect(200, saved); }
+  finally { await t.prisma.vendorProfile.update({ where: { id: order.vendorId! }, data: { status: 'APPROVED' } }); }
+});
+
+it('lets an active case decline an offer whose money is no longer eligible for acceptance', async () => {
+  const { order, proposal, terms, get, read, record, claimId } = await decisionFixture();
+  const split = order.lines[0]!.paymentSplit!;
+  const pending = { proposal, canPropose: false, limitMinor: null, ...noBuyerDecision, canDecline: true };
+  await t.prisma.commercePayoutPlan.create({ data: {
+    orderId: order.id, attemptId: split.attemptId, accountId: split.accountId, confirmedRevision: 4,
+    operations: { create: { orderLineId: split.orderLineId, transactionId: split.transactionId,
+      approvalKey: randomUUID(), revocationKey: randomUUID(), state: 'APPROVAL_DISPATCHING' } },
+  } });
+  await get().expect(200, pending);
+  await record().send({ ...terms, decision: 'ACCEPTED' }).expect(409);
+  await t.prisma.commercePayoutOperation.delete({ where: { orderLineId: split.orderLineId } });
+  await t.prisma.commercePayoutPlan.delete({ where: { orderId: order.id } });
+  await t.prisma.commerceRefundPlan.create({ data: {
+    attemptId: split.attemptId, accountId: split.accountId, reason: 'non-shipment', activeOrderId: order.id, processAfter: null,
+    operations: { create: { orderLineId: split.orderLineId, transactionId: split.transactionId, conversationId: randomUUID(), amountMinor: split.grossMinor } },
+  } });
+  await get().expect(200, pending);
+  await record().send({ ...terms, decision: 'ACCEPTED' }).expect(409);
+  const { body: response } = await record().send({ ...terms, decision: 'DECLINED' }).expect(201);
+  expect(response).toMatchObject({ claimId, decision: 'DECLINED' });
+  await get().expect(200, { ...pending, response, canDecline: false });
+  await read().expect(200, { ...pending, response, canDecline: false });
+  expect(await t.prisma.commerceOrderClaim.findUniqueOrThrow({ where: { id: claimId } })).toMatchObject({ closedAt: null });
+  expect(await t.prisma.commerceRefundOperation.findFirstOrThrow({ where: { orderLineId: split.orderLineId } })).toMatchObject({ state: 'PREPARED' });
+});
+
+it('serializes opposing decisions and preserves the one recorded outcome', async () => {
+  const { terms, record, get, proposal } = await decisionFixture();
+  const [accept, decline] = await Promise.all([
+    record().send({ ...terms, decision: 'ACCEPTED' }), record().send({ ...terms, decision: 'DECLINED' }),
+  ]);
+  const responses = [accept, decline];
+  expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
+  const saved = responses.find(({ status }) => status === 201)!.body;
+  await get().expect(200, { proposal, canPropose: false, limitMinor: null, ...noBuyerDecision, response: saved });
+});
+
+it('serializes the buyer decision with claim closure', async () => {
+  const { order, claimId, terms, record, get, proposal } = await decisionFixture();
+  const [response] = await Promise.all([
+    record().send({ ...terms, decision: 'ACCEPTED' }),
+    t.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM commerce_orders WHERE id = ${order.id} FOR UPDATE`;
+      await tx.commerceOrderClaim.update({ where: { id: claimId }, data: { closedAt: new Date() } });
+    }),
+  ]);
+  expect([201, 409]).toContain(response.status);
+  const saved = response.status === 201 ? response.body : null;
+  await record().send({ ...terms, decision: 'ACCEPTED' }).expect(409);
+  await get().expect(200, { proposal, canPropose: false, limitMinor: null, ...noBuyerDecision, response: saved });
 });

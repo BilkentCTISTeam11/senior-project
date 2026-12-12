@@ -1,27 +1,39 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, type CommerceClaimRefundProposal } from '../generated/prisma/client';
+import { Prisma, type CommerceClaimRefundDecision, type CommerceClaimRefundProposal, type CommerceClaimRefundProposalKind,
+  type CommerceClaimRefundProposalResponse } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { claimScopeWhere, lockClaimForWrite, sellerClaimWritable, type ClaimScope, type ClaimViewer, type SellerClaimWriter } from './claim-access';
 
 export type RefundProposalInput = { kind: 'FULL'; limitMinor: string } | { kind: 'PARTIAL'; limitMinor: string; amountMinor: string };
+type DecisionInput = { decision: CommerceClaimRefundDecision; kind: CommerceClaimRefundProposalKind; amountMinor: string };
+const responseSelect = { claimId: true, decision: true, recordedAt: true } as const;
 const proposalSelect = { claimId: true, kind: true, amountMinor: true, limitMinor: true, createdAt: true, requestKey: true } as const;
 const claimSelect = {
   kind: true, closedAt: true, disputeRevision: true, inspection: { select: { claimId: true } },
-  refundProposal: { select: proposalSelect },
+  refundProposal: { select: { ...proposalSelect, response: { select: { ...responseSelect, requestKey: true } } } },
   order: { select: { id: true, checkoutId: true, currency: true, state: true, stateRevision: true, preDisputeState: true, subtotalMinor: true,
     lines: { select: { id: true, subtotalMinor: true, paymentSplit: { select: { accountId: true, attemptId: true, transactionId: true, grossMinor: true } } } },
   } },
 } as const satisfies Prisma.CommerceOrderClaimSelect;
 type ProposalCase = Prisma.CommerceOrderClaimGetPayload<{ select: typeof claimSelect }>;
+type DecisionReceipt = Pick<CommerceClaimRefundProposalResponse, keyof typeof responseSelect>;
 
 function receipt({ claimId, kind, amountMinor, limitMinor, createdAt }: Pick<CommerceClaimRefundProposal, Exclude<keyof typeof proposalSelect, 'requestKey'>>) {
   return { claimId, kind, amountMinor: amountMinor.toString(), limitMinor: limitMinor.toString(), currency: 'TRY' as const, createdAt };
 }
 
+function decisionReceipt({ claimId, decision, recordedAt }: DecisionReceipt) {
+  return { claimId, decision, recordedAt };
+}
+
+function activeDispute({ closedAt, disputeRevision, order }: ProposalCase) {
+  return !closedAt && order.state === 'DISPUTED' && order.stateRevision === disputeRevision;
+}
+
 async function eligibleLimit(tx: Prisma.TransactionClient, claim: ProposalCase) {
-  const { kind, closedAt, inspection, disputeRevision, order } = claim;
-  if (closedAt || !inspection || (kind !== 'DAMAGE' && kind !== 'WITHDRAWAL') || order.state !== 'DISPUTED' ||
-    order.stateRevision !== disputeRevision || order.preDisputeState === 'REFUND_PENDING' || order.currency !== 'TRY') return null;
+  const { kind, inspection, order } = claim;
+  if (!activeDispute(claim) || !inspection || (kind !== 'DAMAGE' && kind !== 'WITHDRAWAL') ||
+    order.preDisputeState === 'REFUND_PENDING' || order.currency !== 'TRY') return null;
   const first = order.lines[0]?.paymentSplit;
   if (!first || order.lines.some(({ subtotalMinor, paymentSplit }) => subtotalMinor <= 0n || !paymentSplit ||
     paymentSplit.attemptId !== first.attemptId || paymentSplit.accountId !== first.accountId || paymentSplit.grossMinor !== subtotalMinor)) return null;
@@ -54,8 +66,13 @@ export class ClaimRefundProposalService {
     const writable = 'vendorId' in viewer && await sellerClaimWritable(this.prisma, viewer.vendorId);
     const claim = await this.prisma.commerceOrderClaim.findFirst({ where: claimScopeWhere(scope, viewer), select: claimSelect });
     if (!claim) throw new NotFoundException('Claim not found.');
-    const limit = writable && !claim.refundProposal ? await eligibleLimit(this.prisma, claim) : null;
-    return { proposal: claim.refundProposal ? receipt(claim.refundProposal) : null, canPropose: limit !== null, limitMinor: limit?.toString() ?? null };
+    const proposal = claim.refundProposal;
+    const response = proposal?.response;
+    const limit = writable && !proposal ? await eligibleLimit(this.prisma, claim) : null;
+    const canDecline = 'buyerId' in viewer && Boolean(proposal) && !response && activeDispute(claim);
+    const canAccept = canDecline && await eligibleLimit(this.prisma, claim) === proposal?.limitMinor;
+    return { proposal: proposal ? receipt(proposal) : null, response: response ? decisionReceipt(response) : null,
+      canPropose: limit !== null, limitMinor: limit?.toString() ?? null, canAccept, canDecline };
   }
 
   async propose(scope: ClaimScope, actor: SellerClaimWriter, requestKey: string, input: RefundProposalInput) {
@@ -79,6 +96,32 @@ export class ClaimRefundProposalService {
       return receipt(await tx.commerceClaimRefundProposal.create({
         data: { claimId: scope.claimId, kind: input.kind, amountMinor: amount, limitMinor: current, requestKey }, select: proposalSelect,
       }));
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+  }
+
+  async respond(scope: ClaimScope, buyerId: string, requestKey: string, input: DecisionInput) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockClaimForWrite(tx, scope, { buyerId });
+      const claim = await tx.commerceOrderClaim.findUniqueOrThrow({ where: { id: scope.claimId }, select: claimSelect });
+      const proposal = claim.refundProposal;
+      if (!proposal) throw new NotFoundException('Refund proposal not found.');
+      if (proposal.kind !== input.kind || proposal.amountMinor.toString() !== input.amountMinor) {
+        throw new ConflictException({ code: 'COMMERCE_CLAIM_PROPOSAL_TERMS_CHANGED' });
+      }
+      const previous = proposal.response;
+      if (previous) {
+        if (previous.requestKey !== requestKey || previous.decision !== input.decision) {
+          throw new ConflictException({ code: 'COMMERCE_CLAIM_PROPOSAL_RESPONSE_EXISTS' });
+        }
+        return decisionReceipt(previous);
+      }
+      if (!activeDispute(claim)) throw new ConflictException({ code: 'COMMERCE_CLAIM_PROPOSAL_RESPONSE_INELIGIBLE' });
+      if (input.decision === 'ACCEPTED' && await eligibleLimit(tx, claim) !== proposal.limitMinor) {
+        throw new ConflictException({ code: 'COMMERCE_CLAIM_PROPOSAL_ACCEPTANCE_INELIGIBLE' });
+      }
+      return tx.commerceClaimRefundProposalResponse.create({
+        data: { claimId: scope.claimId, requestKey, decision: input.decision }, select: responseSelect,
+      });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 }

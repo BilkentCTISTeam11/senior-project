@@ -10,7 +10,12 @@ type Endpoint = ApiPaths['/api/v1/vendor/commerce/orders/{orderId}/claims/{claim
 type Proposal = Endpoint['get']['responses'][200]['content']['application/json'];
 type Receipt = Endpoint['post']['responses'][201]['content']['application/json'];
 type Input = Endpoint['post']['requestBody']['content']['application/json'];
+type ResponseEndpoint = ApiPaths['/api/v1/commerce/orders/{orderId}/claims/{claimId}/proposal/response']['post'];
+type ResponseInput = ResponseEndpoint['requestBody']['content']['application/json'];
+type ResponseReceipt = ResponseEndpoint['responses'][201]['content']['application/json'];
+type Decision = ResponseInput['decision'];
 type Scope = NonNullable<RequestOptions['principalScope']>;
+const readOnly = { canPropose: false, canAccept: false, canDecline: false, limitMinor: null };
 
 function parseAmount(value: string) {
   const match = /^(\d{1,17})(?:[.,](\d{1,2}))?$/.exec(value.trim());
@@ -30,6 +35,7 @@ export function ClaimRefundProposal({ path, id, vendorId, revision, sellerApprov
   });
   const [kind, setKind] = useState<Input['kind'] | ''>('');
   const [partial, setPartial] = useState('');
+  const [decision, setDecision] = useState<Decision | null>(null);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -38,13 +44,13 @@ export function ClaimRefundProposal({ path, id, vendorId, revision, sellerApprov
 
   const denied = isApiError(result.error) && [401, 403, 404].includes(result.error.statusCode);
   const data = denied ? undefined : result.data;
-  const { proposal, canPropose, limitMinor } = data ?? {};
+  const { proposal, response, canPropose, limitMinor, canAccept, canDecline } = data ?? {};
+  const canConfirm = decision === 'ACCEPTED' ? canAccept : decision === 'DECLINED' && canDecline;
   const partialMinor = kind === 'PARTIAL' ? parseAmount(partial) : null;
   const valid = kind === 'FULL' || (kind === 'PARTIAL' && partialMinor !== null && partialMinor > 0n && !!limitMinor && partialMinor < BigInt(limitMinor));
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!sellerApproved || !canPropose || !limitMinor || !valid || request.current) return;
-    const body: Input = kind === 'FULL' ? { kind, limitMinor } : { kind: 'PARTIAL', limitMinor, amountMinor: partialMinor!.toString() };
+
+  async function save<T>(endpoint: string, body: Input | ResponseInput, savedData: (saved: T) => Proposal, hasReceipt: (record: Proposal) => boolean) {
+    if (request.current) return;
     const fingerprint = JSON.stringify(body);
     if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, key: crypto.randomUUID() };
     const controller = new AbortController();
@@ -52,17 +58,17 @@ export function ClaimRefundProposal({ path, id, vendorId, revision, sellerApprov
     setBusy(true);
     setSaveError(false);
     try {
-      const saved = await api<Receipt>(path, {
+      const saved = await api<T>(endpoint, {
         method: 'POST', body, headers: { 'Idempotency-Key': attempt.current.key }, signal: controller.signal, cache: 'no-store', principalScope,
       });
       if (!controller.signal.aborted) {
         await client.cancelQueries({ queryKey, exact: true });
-        if (!controller.signal.aborted) client.setQueryData<Proposal>(queryKey, { proposal: saved, canPropose: false, limitMinor: null });
+        if (!controller.signal.aborted) client.setQueryData<Proposal>(queryKey, savedData(saved));
       }
     } catch {
       if (!controller.signal.aborted) {
         const recovery = await result.refetch();
-        if (!controller.signal.aborted) setSaveError(recovery.isError || !recovery.data?.proposal);
+        if (!controller.signal.aborted) setSaveError(recovery.isError || !recovery.data || !hasReceipt(recovery.data));
       }
     } finally {
       request.current = null;
@@ -70,15 +76,48 @@ export function ClaimRefundProposal({ path, id, vendorId, revision, sellerApprov
     }
   }
 
-  if (proposal) return <section className="space-y-1" aria-label={t('commerce.claim.proposal.title')}>
-    <p className="text-sm font-semibold">{t('commerce.claim.proposal.title')}</p>
-    <p role="status" className="text-sm">{t('commerce.claim.proposal.saved', {
-      kind: t(`commerce.claim.proposal.kinds.${proposal.kind}`), amount: formatTry(BigInt(proposal.amountMinor), i18n.language),
-    })}</p>
-  </section>;
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!sellerApproved || !canPropose || !limitMinor || !valid) return;
+    const body: Input = kind === 'FULL' ? { kind, limitMinor } : { kind: 'PARTIAL', limitMinor, amountMinor: partialMinor!.toString() };
+    void save<Receipt>(path, body, (saved) => ({ ...readOnly, proposal: saved, response: null }), (record) => Boolean(record.proposal));
+  }
+
+  function respond(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (vendorId || !proposal || response || !decision || !canConfirm) return;
+    void save<ResponseReceipt>(`${path}/response`, { decision, kind: proposal.kind, amountMinor: proposal.amountMinor },
+      (saved) => ({ ...readOnly, proposal, response: saved }), (record) => Boolean(record.response));
+  }
+
+  if (proposal) {
+    const terms = { kind: t(`commerce.claim.proposal.kinds.${proposal.kind}`), amount: formatTry(BigInt(proposal.amountMinor), i18n.language) };
+    return <section className="space-y-2" aria-label={t('commerce.claim.proposal.title')}>
+      <p className="text-sm font-semibold">{t('commerce.claim.proposal.title')}</p>
+      <p className="text-sm">{t('commerce.claim.proposal.saved', terms)}</p>
+      {response && <p role="status" className="text-sm">{t(`commerce.claim.proposal.decisions.${response.decision}`)}</p>}
+      {!vendorId && !response && (canAccept || canDecline) && <>
+        {!canConfirm && <div className="flex flex-wrap gap-2">
+          {canAccept && <Button type="button" size="sm" variant="secondary" disabled={busy}
+            onClick={() => { setDecision('ACCEPTED'); setSaveError(false); }}>{t('commerce.claim.proposal.accept')}</Button>}
+          {canDecline && <Button type="button" size="sm" variant="secondary" disabled={busy}
+            onClick={() => { setDecision('DECLINED'); setSaveError(false); }}>{t('commerce.claim.proposal.decline')}</Button>}
+        </div>}
+        {decision && canConfirm && <form className="space-y-2" onSubmit={respond}>
+          <p className="text-sm">{t(`commerce.claim.proposal.confirm.${decision}`, terms)}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" size="sm" loading={busy}>{t(`commerce.claim.proposal.submitDecision.${decision}`)}</Button>
+            <Button type="button" size="sm" variant="secondary" disabled={busy}
+              onClick={() => { setDecision(null); setSaveError(false); }}>{t('commerce.claim.proposal.cancelDecision')}</Button>
+          </div>
+        </form>}
+      </>}
+      {!response && saveError && <p role="alert" className="text-sm">{t('commerce.claim.proposal.responseError')}</p>}
+    </section>;
+  }
   return <>
     {result.isError && <p role="alert" className="text-sm">{t('commerce.claim.proposal.readError')}</p>}
-    {sellerApproved && canPropose && limitMinor && <form className="space-y-2" onSubmit={(event) => void submit(event)}>
+    {sellerApproved && canPropose && limitMinor && <form className="space-y-2" onSubmit={submit}>
       <p className="text-sm font-semibold">{t('commerce.claim.proposal.title')}</p>
       <p className="text-sm">{t('commerce.claim.proposal.limit', { amount: formatTry(BigInt(limitMinor), i18n.language) })}</p>
       <label className="block space-y-1 text-sm">

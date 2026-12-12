@@ -3680,6 +3680,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/proposal/response": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["BuyerClaimRefundProposalController_respond_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-lines/{id}/options": {
         parameters: {
             query?: never;
@@ -8202,6 +8218,13 @@ export interface components {
             canRecord: boolean;
             inspection: components["schemas"]["ClaimInspectionReceipt"] | null;
         };
+        ClaimRefundDecisionReceipt: {
+            /** Format: uuid */
+            claimId: string;
+            decision: components["schemas"]["CommerceClaimRefundDecision"];
+            /** Format: date-time */
+            recordedAt: string;
+        };
         ClaimRefundProposalReceipt: {
             amountMinor: string;
             /** Format: uuid */
@@ -8214,9 +8237,12 @@ export interface components {
             limitMinor: string;
         };
         ClaimRefundProposalResponse: {
+            canAccept: boolean;
+            canDecline: boolean;
             canPropose: boolean;
             limitMinor: string | null;
             proposal: components["schemas"]["ClaimRefundProposalReceipt"] | null;
+            response: components["schemas"]["ClaimRefundDecisionReceipt"] | null;
         };
         /** @enum {string} */
         CommerceClaimEvidenceSide: "BUYER" | "VENDOR";
@@ -8224,6 +8250,8 @@ export interface components {
         CommerceClaimInspectionOutcome: "NO_VISIBLE_ISSUE" | "DAMAGED" | "INCOMPLETE";
         /** @enum {string} */
         CommerceClaimKind: "DAMAGE" | "WITHDRAWAL" | "NOT_RECEIVED";
+        /** @enum {string} */
+        CommerceClaimRefundDecision: "ACCEPTED" | "DECLINED";
         /** @enum {string} */
         CommerceClaimRefundProposalKind: "FULL" | "PARTIAL";
         /** @enum {string} */
@@ -19874,6 +19902,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClaimRefundProposalResponse"];
+                };
+            };
+        };
+    };
+    BuyerClaimRefundProposalController_respond_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    amountMinor: string;
+                    /** @enum {string} */
+                    decision: "ACCEPTED" | "DECLINED";
+                    /** @enum {string} */
+                    kind: "FULL" | "PARTIAL";
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimRefundDecisionReceipt"];
                 };
             };
         };

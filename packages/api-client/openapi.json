@@ -5023,6 +5023,31 @@
         ],
         "type": "object"
       },
+      "ClaimRefundDecisionReceipt": {
+        "properties": {
+          "claimId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "decision": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommerceClaimRefundDecision"
+              }
+            ]
+          },
+          "recordedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claimId",
+          "decision",
+          "recordedAt"
+        ],
+        "type": "object"
+      },
       "ClaimRefundProposalReceipt": {
         "properties": {
           "amountMinor": {
@@ -5067,6 +5092,12 @@
       },
       "ClaimRefundProposalResponse": {
         "properties": {
+          "canAccept": {
+            "type": "boolean"
+          },
+          "canDecline": {
+            "type": "boolean"
+          },
           "canPropose": {
             "type": "boolean"
           },
@@ -5086,12 +5117,25 @@
                 "type": "null"
               }
             ]
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaimRefundDecisionReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "proposal",
           "canPropose",
-          "limitMinor"
+          "limitMinor",
+          "response",
+          "canAccept",
+          "canDecline"
         ],
         "type": "object"
       },
@@ -5115,6 +5159,13 @@
           "DAMAGE",
           "WITHDRAWAL",
           "NOT_RECEIVED"
+        ],
+        "type": "string"
+      },
+      "CommerceClaimRefundDecision": {
+        "enum": [
+          "ACCEPTED",
+          "DECLINED"
         ],
         "type": "string"
       },
@@ -34942,6 +34993,93 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ClaimRefundProposalResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/proposal/response": {
+      "post": {
+        "operationId": "BuyerClaimRefundProposalController_respond_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "orderId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "claimId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "amountMinor": {
+                    "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "decision": {
+                    "enum": [
+                      "ACCEPTED",
+                      "DECLINED"
+                    ],
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "FULL",
+                      "PARTIAL"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "decision",
+                  "kind",
+                  "amountMinor"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimRefundDecisionReceipt"
                 }
               }
             },

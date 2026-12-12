@@ -3634,8 +3634,24 @@ model CommerceClaimRefundProposal {
   requestKey  String @map("request_key")
   createdAt   DateTime @default(now()) @map("created_at")
   claim CommerceOrderClaim @relation(fields: [claimId], references: [id], onDelete: Restrict)
+  response CommerceClaimRefundProposalResponse?
 
   @@map("commerce_claim_refund_proposals")
+}
+
+enum CommerceClaimRefundDecision {
+  ACCEPTED
+  DECLINED
+}
+
+model CommerceClaimRefundProposalResponse {
+  claimId    String @id @map("claim_id")
+  decision   CommerceClaimRefundDecision
+  requestKey String @map("request_key")
+  recordedAt DateTime @default(now()) @map("recorded_at")
+  proposal CommerceClaimRefundProposal @relation(fields: [claimId], references: [claimId], onDelete: Restrict)
+
+  @@map("commerce_claim_refund_proposal_responses")
 }
 
 model CommerceClaimInspection {
