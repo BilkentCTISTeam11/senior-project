@@ -3947,9 +3947,35 @@ model CommerceSubmerchant {
   createdAt      DateTime                 @default(now()) @map("created_at")
   updatedAt      DateTime                 @updatedAt @map("updated_at")
 
+  bankChanges CommerceSubmerchantBankChange[]
+
   @@id([vendorId, accountId])
   @@unique([accountId, externalId])
   @@map("commerce_submerchants")
+}
+
+enum CommerceSubmerchantBankChangeState {
+  DISPATCHING
+  VERIFIED
+}
+
+model CommerceSubmerchantBankChange {
+  id                 String @id @default(uuid(7))
+  vendorId           String @map("vendor_id")
+  accountId          String @map("account_id")
+  requestKey         String @map("request_key")
+  enrollmentDigest   String @map("enrollment_digest")
+  targetDigest       String @map("target_digest")
+  profileDigest      String @map("profile_digest")
+  conversationId     String @map("conversation_id")
+  state              CommerceSubmerchantBankChangeState
+  createdAt          DateTime @default(now()) @map("created_at")
+  verifiedAt         DateTime? @map("verified_at")
+  submerchant CommerceSubmerchant @relation(fields: [vendorId, accountId], references: [vendorId, accountId], onDelete: Restrict, map: "commerce_bank_changes_submerchant_fkey")
+
+  @@unique([vendorId, accountId, requestKey], map: "commerce_bank_changes_request_key")
+  @@unique([accountId, conversationId], map: "commerce_bank_changes_conversation_key")
+  @@map("commerce_submerchant_bank_changes")
 }
 
 /// Verified HPP notifications for later reconciliation, including events delivered before the hosted response is saved.

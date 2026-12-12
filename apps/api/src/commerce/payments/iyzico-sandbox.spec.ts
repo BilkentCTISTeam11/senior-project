@@ -263,3 +263,33 @@ it('returns unresolved outcomes without retrying or exposing raw provider errors
   }
   expect(fetch).toHaveBeenCalledTimes(4);
 });
+
+it('replaces only the bank field of a fully correlated provider profile via sandbox PUT', async () => {
+  const fetch = mockFetch();
+  const provider = new IyzicoSandboxProvider(config, fetch);
+  const lookup = { conversationId, externalId: 'fixture-vendor', submerchantKey: 'fixture-key', type: 'PERSONAL' } as const;
+  const oldIban = 'TR330006100519786457841326';
+  const newIban = 'TR180006200119000006672315';
+  const fields = { name: 'Fixture shop', email: 'fixture@example.test', gsmNumber: '+905550000000', address: 'Fixture address',
+    identityNumber: 'fixture-identity', contactName: 'Fixture', contactSurname: 'Seller' };
+  const recipient = {
+    ...envelope, ...fields, iban: oldIban, currency: 'TRY', subMerchantExternalId: lookup.externalId,
+    subMerchantKey: lookup.submerchantKey, subMerchantType: lookup.type,
+  };
+  fetch.mockResolvedValueOnce(reply({ ...recipient, subMerchantExternalId: 'different-vendor' }));
+  expect(await provider.readSubmerchantBank(lookup)).toEqual({ kind: 'unresolved', reason: 'correlation' });
+  fetch.mockResolvedValueOnce(reply({ ...recipient, contactSurname: undefined }));
+  expect(await provider.readSubmerchantBank(lookup)).toEqual({ kind: 'ok', value: { iban: oldIban, profile: null } });
+  fetch.mockResolvedValueOnce(reply(recipient));
+  const read = await provider.readSubmerchantBank(lookup);
+  expect(read).toEqual({ kind: 'ok', value: { iban: oldIban, profile: { type: lookup.type, ...fields } } });
+  if (read.kind !== 'ok' || !read.value.profile) throw new Error('Incomplete fixture');
+  const update = { conversationId, submerchantKey: lookup.submerchantKey, iban: newIban, profile: read.value.profile };
+  expect(await provider.changeSubmerchantBank({ ...update, iban: newIban.replace('18', '00') })).toMatchObject({ kind: 'rejected' });
+  fetch.mockResolvedValueOnce(reply(envelope));
+  expect(await provider.changeSubmerchantBank(update)).toEqual({ kind: 'ok', value: null });
+  const [url, options] = fetch.mock.lastCall!;
+  expect(String(url)).toBe('https://sandbox-api.iyzipay.com/onboarding/submerchant');
+  expect(options).toMatchObject({ method: 'PUT', redirect: 'error' });
+  expect(JSON.parse(String(options?.body))).toEqual({ ...fields, iban: newIban, currency: 'TRY', conversationId, subMerchantKey: lookup.submerchantKey });
+});

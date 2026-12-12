@@ -27,6 +27,8 @@ it('does not register or document commerce routes, even before authentication an
   const admin = await adminToken(t);
   for (const headers of [{}, bearer(customer.accessToken), bearer(vendor.accessToken), bearer(admin)]) {
     const api = '/api/v1/commerce';
+    await t.http().get('/api/v1/vendor/commerce/submerchant/bank-change').set(headers).expect(404);
+    await t.http().post('/api/v1/vendor/commerce/submerchant/bank-change').set(headers).send({}).expect(404);
     await t.http().get(`${api}/cart`).set(headers).expect(404);
     await t.http().get(`${api}/checkout-readiness`).set(headers).expect(404);
     await t.http().get(`${api}/checkouts`).set(headers).expect(404);

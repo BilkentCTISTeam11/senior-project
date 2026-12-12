@@ -150,6 +150,19 @@
       "types": { "PERSONAL": "Individual", "PRIVATE_COMPANY": "Sole proprietorship", "LIMITED_OR_JOINT_STOCK_COMPANY": "Limited or joint-stock company" },
       "fields": { "name": "Store name", "email": "Email", "gsmNumber": "Phone (+ country code)", "iban": "IBAN (without spaces)", "contactName": "First name", "contactSurname": "Last name", "identityNumber": "Identity number", "taxNumber": "Tax number", "legalCompanyTitle": "Registered company name", "taxOffice": "Tax office", "address": "Address" }
     },
+    "bankChange": {
+      "title": "Change payout IBAN",
+      "notice": "Use a test IBAN provided for the iyzico Sandbox.",
+      "iban": "New sandbox IBAN (no spaces)",
+      "submit": "Request IBAN change",
+      "recheck": "Recheck the change",
+      "invalid": "Enter a valid Turkish test IBAN.",
+      "error": "We couldn’t verify the IBAN change. Check its status.",
+      "states": {
+        "DISPATCHING": "Waiting for iyzico to verify the IBAN change.",
+        "VERIFIED": "iyzico verified the sandbox IBAN."
+      }
+    },
     "paymentReturnTitle": "Payment result",
     "paymentReturnMessage": "The payment status updates after the provider’s result is verified.",
     "commissionRules": "Commission rules",

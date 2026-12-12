@@ -30,6 +30,7 @@ const prefix = '/api/v1/commerce';
 const secret = 'fixture-hold-hpp';
 const vault = new PaymentVault(Buffer.alloc(32, 19));
 const provider = {
+  readSubmerchantBank: vi.fn(), changeSubmerchantBank: vi.fn(),
   initialize: vi.fn(), createSubmerchant: vi.fn(), retrieveSubmerchant: vi.fn(), approve: vi.fn(), disapprove: vi.fn(),
   refund: vi.fn<MarketplacePaymentProvider['refund']>(),
   retrieve: vi.fn<MarketplacePaymentProvider['retrieve']>(), report: vi.fn<MarketplacePaymentProvider['report']>(),

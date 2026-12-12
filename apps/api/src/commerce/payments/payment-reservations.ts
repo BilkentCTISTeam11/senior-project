@@ -62,6 +62,13 @@ export class CommercePaymentReservations {
         throw new ConflictException({ code: 'COMMERCE_CHECKOUT_REQUIRES_REFRESH' });
       }
 
+      const vendorIds = [...new Set(orders.flatMap(({ vendorId }) => vendorId ? [vendorId] : []))];
+      await tx.$queryRaw`SELECT id FROM vendor_profiles WHERE id = ANY(${vendorIds}::text[]) ORDER BY id FOR SHARE`;
+      const bankingChange = await tx.commerceSubmerchantBankChange.findFirst({
+        where: { vendorId: { in: vendorIds }, state: 'DISPATCHING' }, select: { id: true },
+      });
+      if (bankingChange) throw new ConflictException({ code: 'COMMERCE_SUBMERCHANT_UNAVAILABLE' });
+
       if (newBuyer) {
         const grossMinor = orders.reduce((total, order) => total + order.subtotalMinor, 0n);
         await checkNewBuyerPaymentLimit(tx, buyerId, checkoutId, grossMinor, BigInt(this.config.get('COMMERCE_NEW_BUYER_LIMIT_MINOR')));

@@ -965,6 +965,45 @@
         ],
         "type": "object"
       },
+      "BankChangeState": {
+        "enum": [
+          "NOT_STARTED",
+          "DISPATCHING",
+          "VERIFIED"
+        ],
+        "type": "string"
+      },
+      "BankChangeStatusResponse": {
+        "properties": {
+          "canRecheck": {
+            "type": "boolean"
+          },
+          "canSubmit": {
+            "type": "boolean"
+          },
+          "state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BankChangeState"
+              }
+            ]
+          },
+          "verifiedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "verifiedAt",
+          "canSubmit",
+          "canRecheck"
+        ],
+        "type": "object"
+      },
       "BatchAssetResponse": {
         "properties": {
           "boundsDepth": {
@@ -42506,6 +42545,148 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EnrollmentStatusResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/vendor/commerce/submerchant/bank-change": {
+      "get": {
+        "operationId": "SubmerchantBankChangeController_status_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankChangeStatusResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      },
+      "post": {
+        "operationId": "SubmerchantBankChangeController_submit_v1",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Commerce-Vendor-Id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "iban": {
+                    "pattern": "^TR[0-9]{24}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "iban"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankChangeStatusResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/vendor/commerce/submerchant/bank-change/recheck": {
+      "post": {
+        "operationId": "SubmerchantBankChangeController_recheck_v1",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Commerce-Vendor-Id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankChangeStatusResponse"
                 }
               }
             },

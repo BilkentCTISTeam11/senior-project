@@ -150,6 +150,19 @@
       "types": { "PERSONAL": "Bireysel", "PRIVATE_COMPANY": "Şahıs şirketi", "LIMITED_OR_JOINT_STOCK_COMPANY": "Limited veya anonim şirket" },
       "fields": { "name": "Mağaza adı", "email": "E-posta", "gsmNumber": "Telefon (+90…)", "iban": "IBAN (boşluksuz)", "contactName": "Ad", "contactSurname": "Soyad", "identityNumber": "Kimlik numarası", "taxNumber": "Vergi numarası", "legalCompanyTitle": "Ticari unvan", "taxOffice": "Vergi dairesi", "address": "Adres" }
     },
+    "bankChange": {
+      "title": "Ödeme IBAN’ını değiştir",
+      "notice": "Yalnızca iyzico Sandbox için tanımlanmış test IBAN’ını girin.",
+      "iban": "Yeni test IBAN’ı (boşluksuz)",
+      "submit": "IBAN değişikliğini iste",
+      "recheck": "Değişikliği yeniden sorgula",
+      "invalid": "Geçerli bir Türkiye test IBAN’ı girin.",
+      "error": "IBAN değişikliği doğrulanamadı. Durumu kontrol edin.",
+      "states": {
+        "DISPATCHING": "IBAN değişikliği iyzico tarafından doğrulanmayı bekliyor.",
+        "VERIFIED": "Test IBAN’ı iyzico kaydında doğrulandı."
+      }
+    },
     "paymentReturnTitle": "Ödeme sonucu",
     "paymentReturnMessage": "Ödeme durumu, sağlayıcının sonucu doğrulandıktan sonra güncellenir.",
     "commissionRules": "Komisyon kuralları",

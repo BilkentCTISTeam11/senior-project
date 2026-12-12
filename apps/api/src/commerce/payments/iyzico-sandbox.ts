@@ -8,6 +8,7 @@ import {
   lookupPayment, newPayment, newSubmerchant, paymentReport, splitAction, splitRefund, submerchantLookup,
   type CheckoutResult, type MarketplacePaymentProvider, type PaymentReport, type ProviderResult,
 } from './marketplace-provider';
+import { bankLookup, bankProfile, bankRecipient, bankUpdate, type BankLookup, type BankUpdate } from './submerchant-bank-contract';
 
 const sandboxApi = 'https://sandbox-api.iyzipay.com';
 const maxResponseBytes = 512 * 1024;
@@ -167,14 +168,14 @@ export class IyzicoSandboxProvider implements MarketplacePaymentProvider {
     this.hostedOrigins = new Set(origins.filter((url) => url !== null));
   }
 
-  private async request(path: Path, conversationId: string, body?: object, query?: URLSearchParams): Promise<ProviderResult<unknown>> {
+  private async request(path: Path, conversationId: string, body?: object, query?: URLSearchParams, method?: 'PUT'): Promise<ProviderResult<unknown>> {
     const url = new URL(path, sandboxApi);
     if (query) url.search = query.toString();
     const serialized = body === undefined ? undefined : JSON.stringify(body);
     let response: Response;
     try {
       response = await this.transport(url, {
-        method: body === undefined ? 'GET' : 'POST',
+        method: method ?? (body === undefined ? 'GET' : 'POST'),
         headers: {
           ...iyzicoAuthorization(this.config.apiKey, this.config.secretKey, url.pathname, serialized),
           'content-type': 'application/json',
@@ -203,6 +204,29 @@ export class IyzicoSandboxProvider implements MarketplacePaymentProvider {
     // A provider failure envelope alone is not proof that a dispatched operation cannot have taken effect.
     if (header.data.status === 'failure') return unresolved('provider-failure');
     return ok(data);
+  }
+
+  async readSubmerchantBank(input: BankLookup) {
+    const parsed = bankLookup.safeParse(input);
+    if (!parsed.success) return invalidInput;
+    const { conversationId, externalId, submerchantKey, type } = parsed.data;
+    const result = await this.request(paymentPaths.submerchant, conversationId, { conversationId, subMerchantExternalId: externalId });
+    if (result.kind !== 'ok') return result;
+    const recipient = bankRecipient.safeParse(result.value);
+    if (!recipient.success) return unresolved('invalid-response');
+    if (recipient.data.subMerchantKey !== submerchantKey || recipient.data.subMerchantExternalId !== externalId
+      || recipient.data.subMerchantType !== type) return unresolved('correlation');
+    return ok({ iban: recipient.data.iban, profile: bankProfile(result.value, type) });
+  }
+
+  async changeSubmerchantBank(input: BankUpdate) {
+    const parsed = bankUpdate.safeParse(input);
+    if (!parsed.success) return invalidInput;
+    const { conversationId, submerchantKey, iban, profile: { type: _type, ...fields } } = parsed.data;
+    const result = await this.request(paymentPaths.register, conversationId, {
+      ...fields, conversationId, subMerchantKey: submerchantKey, iban, currency: 'TRY',
+    }, undefined, 'PUT');
+    return result.kind === 'ok' ? ok(null) : result;
   }
 
   async createSubmerchant(input: z.input<typeof newSubmerchant>) {

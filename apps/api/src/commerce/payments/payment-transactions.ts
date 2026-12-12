@@ -17,6 +17,12 @@ export async function ownsPaymentLease(db: Pick<Prisma.TransactionClient, '$quer
 }
 
 export function isCommerceSerializationConflict(error: unknown) {
+  if (error instanceof Error && error.name === 'DriverAdapterError') {
+    // A serialization failure while committing can escape Prisma's normal P2034/P2010 wrapping.
+    const cause: unknown = error.cause;
+    return typeof cause === 'object' && cause !== null && 'originalCode' in cause
+      && (cause.originalCode === '40001' || cause.originalCode === '40P01');
+  }
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
   // The pg adapter can put a raw statement's SQLSTATE in the formatted P2010 error instead of meta.code.
   return error.code === 'P2034' || (error.code === 'P2010'

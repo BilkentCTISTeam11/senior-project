@@ -9,6 +9,7 @@ export const MARKETPLACE_PAYMENT = Symbol('MarketplacePayment');
 export interface MarketplaceRuntime {
   accountId: string;
   checkoutReady: boolean;
+  bankChangesReady?: boolean;
   provider: MarketplacePaymentProvider;
   vault: PaymentVault;
   verifyWebhook(body: string, signature: unknown): ReturnType<typeof verifyCheckoutWebhook>;
@@ -25,7 +26,7 @@ export class PaymentVault {
     this.digestKey = Buffer.from(hkdfSync('sha256', seed, '', 'renoda/iyzico/digest/v1', 32));
   }
 
-  digest(purpose: 'token' | 'checkout' | 'seller', accountId: string, value: string) {
+  digest(purpose: 'token' | 'checkout' | 'seller' | 'bank-iban' | 'bank-profile', accountId: string, value: string) {
     return createHmac('sha256', this.digestKey).update(JSON.stringify([purpose, accountId, value])).digest('hex');
   }
 
@@ -61,6 +62,7 @@ export function marketplaceRuntime(config: AppConfigService): MarketplaceRuntime
   return {
     accountId,
     checkoutReady: false,
+    bankChangesReady: false,
     vault: new PaymentVault(Buffer.from(payloadKey, 'base64url')),
     verifyWebhook: (body, signature) => verifyCheckoutWebhook(body, signature, secretKey, accountId),
     provider: new IyzicoSandboxProvider({

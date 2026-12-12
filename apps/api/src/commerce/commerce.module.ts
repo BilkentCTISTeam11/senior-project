@@ -9,6 +9,8 @@ import { IyzicoWebhookController } from './payments/iyzico-webhook.controller';
 import { CommercePaymentHoldService } from './payments/payment-hold.service';
 import { CheckoutPaymentController, HostedCheckoutReturnController, SubmerchantController } from './payments/payment.controller';
 import { MARKETPLACE_PAYMENT, marketplaceRuntime } from './payments/payment-runtime';
+import { SubmerchantBankChangeController } from './payments/submerchant-bank-change.controller';
+import { SubmerchantBankChangeService } from './payments/submerchant-bank-change.service';
 import { SandboxOrdersService } from './payments/sandbox-orders.service';
 import { SandboxPaymentEvidenceService } from './payments/sandbox-payment-evidence.service';
 import { SandboxPaymentReconciler } from './payments/payment-reconciler';
@@ -33,8 +35,8 @@ import { ClaimRefundProposalService } from './claim-refund-proposal.service';
 import { ClaimSettlementPreparation } from './payments/claim-settlement-preparation';
 
 @Module({
-  controllers: [CommerceController, CommissionController, VendorCommerceOrdersController, CheckoutPaymentController, HostedCheckoutReturnController, IyzicoWebhookController, SubmerchantController, BuyerShipmentController, VendorShipmentController, BuyerClaimEvidenceController, VendorClaimEvidenceController, BuyerClaimInspectionController, VendorClaimInspectionController, BuyerClaimRefundProposalController, VendorClaimRefundProposalController],
-  providers: [CommerceService, OrderClaimsService, ClaimEvidenceService, ClaimInspectionService, ClaimRefundProposalService, ClaimSettlementPreparation, BuyerDeliveryService, DeliveryAutoConfirmationWorker, CommercePaymentReservations, SandboxOrdersService, SandboxPaymentEvidenceService, CommercePaymentHoldService, SandboxPaymentReconciler, PaymentRefundPreparationService, NonShipmentRefundPreparation, SandboxPaymentRefundWorker, PayoutPreparationService, SandboxPayoutWorker, CommerceShipmentService, {
+  controllers: [CommerceController, CommissionController, VendorCommerceOrdersController, CheckoutPaymentController, HostedCheckoutReturnController, IyzicoWebhookController, SubmerchantController, SubmerchantBankChangeController, BuyerShipmentController, VendorShipmentController, BuyerClaimEvidenceController, VendorClaimEvidenceController, BuyerClaimInspectionController, VendorClaimInspectionController, BuyerClaimRefundProposalController, VendorClaimRefundProposalController],
+  providers: [CommerceService, OrderClaimsService, ClaimEvidenceService, ClaimInspectionService, ClaimRefundProposalService, ClaimSettlementPreparation, BuyerDeliveryService, DeliveryAutoConfirmationWorker, CommercePaymentReservations, SandboxOrdersService, SubmerchantBankChangeService, SandboxPaymentEvidenceService, CommercePaymentHoldService, SandboxPaymentReconciler, PaymentRefundPreparationService, NonShipmentRefundPreparation, SandboxPaymentRefundWorker, PayoutPreparationService, SandboxPayoutWorker, CommerceShipmentService, {
     provide: MARKETPLACE_PAYMENT, inject: [AppConfigService], useFactory: marketplaceRuntime,
   }],
 })

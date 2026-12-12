@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { type BankLookup, type BankRecipient, type BankUpdate } from './submerchant-bank-contract';
 import { conversation, numericId, token } from './iyzico-wire';
 
 const field = z.string().min(1).max(250);
@@ -92,6 +93,8 @@ export interface PaymentReport {
 }
 
 export interface MarketplacePaymentProvider {
+  readSubmerchantBank(input: BankLookup): Promise<ProviderResult<BankRecipient>>;
+  changeSubmerchantBank(input: BankUpdate): Promise<ProviderResult<null>>;
   createSubmerchant(input: z.input<typeof newSubmerchant>): Promise<ProviderResult<{ submerchantKey: string }>>;
   retrieveSubmerchant(input: z.input<typeof submerchantLookup>): Promise<ProviderResult<{ submerchantKey: string }>>;
   initialize(input: z.input<typeof newPayment>): Promise<ProviderResult<{ token: string; hostedUrl: string }>>;

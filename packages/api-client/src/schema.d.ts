@@ -5748,6 +5748,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/commerce/submerchant/bank-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SubmerchantBankChangeController_status_v1"];
+        put?: never;
+        post: operations["SubmerchantBankChangeController_submit_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/submerchant/bank-change/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SubmerchantBankChangeController_recheck_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/commerce/submerchant/recheck": {
         parameters: {
             query?: never;
@@ -7152,6 +7184,15 @@ export interface components {
             id: string;
             name: string;
             summary: components["schemas"]["DesignSnapshotResponse"] | null;
+        };
+        /** @enum {string} */
+        BankChangeState: "NOT_STARTED" | "DISPATCHING" | "VERIFIED";
+        BankChangeStatusResponse: {
+            canRecheck: boolean;
+            canSubmit: boolean;
+            state: components["schemas"]["BankChangeState"];
+            /** Format: date-time */
+            verifiedAt: string | null;
         };
         BatchAssetResponse: {
             boundsDepth: number | null;
@@ -24371,6 +24412,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnrollmentStatusResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SubmerchantBankChangeController_status_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankChangeStatusResponse"];
+                };
+            };
+        };
+    };
+    SubmerchantBankChangeController_submit_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Commerce-Vendor-Id": string;
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    iban: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankChangeStatusResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SubmerchantBankChangeController_recheck_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Commerce-Vendor-Id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankChangeStatusResponse"];
                 };
             };
             /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */

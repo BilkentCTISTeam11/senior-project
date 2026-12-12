@@ -112,3 +112,34 @@ it('submits only the selected legal fields and rechecks an unresolved enrollment
   expect(container.textContent).toContain('The sandbox payment account is active.');
   expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data))).not.toContain(details.iban);
 });
+
+it('keeps the payout IBAN transient and uses a status-only recheck after a lost reply', async () => {
+  let state = 'NOT_STARTED';
+  api.mockImplementation(async (endpoint: string, options: { method?: string } = {}) => {
+    if (endpoint === '/vendor/commerce/submerchant') return { state: 'ACTIVE', legalType: 'PERSONAL' };
+    if (endpoint.endsWith('/bank-change') && options.method === 'POST') {
+      state = 'DISPATCHING';
+      throw new Error('Fixture transport error');
+    }
+    if (endpoint.endsWith('/bank-change/recheck')) state = 'VERIFIED';
+    return { state, canSubmit: state !== 'DISPATCHING', canRecheck: state === 'DISPATCHING', verifiedAt: null };
+  });
+  await mount();
+  await settle();
+  const form = container.querySelector('form')!;
+  const iban = 'TR180006200119000006672315';
+  (form.elements.namedItem('iban') as HTMLInputElement).value = iban;
+  act(() => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  await settle();
+  expect(api).toHaveBeenCalledWith('/vendor/commerce/submerchant/bank-change', expect.objectContaining({
+    method: 'POST', body: { iban }, principalScope: { id: 'owner', vendorId: 'store' },
+    headers: { 'Idempotency-Key': expect.any(String), 'X-Commerce-Vendor-Id': 'store' },
+  }));
+  expect(container.querySelector('[name="iban"]')).toBeNull();
+  expect(container.textContent).toContain('Waiting for iyzico to verify the IBAN change.');
+  act(() => container.querySelector('button')!.click());
+  await settle();
+  expect(api).toHaveBeenCalledWith('/vendor/commerce/submerchant/bank-change/recheck', expect.not.objectContaining({ body: expect.anything() }));
+  expect(container.textContent).toContain('iyzico verified the sandbox IBAN.');
+  expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data))).not.toContain(iban);
+});

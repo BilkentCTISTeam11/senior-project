@@ -7,6 +7,8 @@ import { Button } from '../../components/ui/Button';
 import { useVendorAccess } from '../../vendor/access';
 import { enrollmentEndpoint, type EnrollmentStatus, type EnrollmentType, useSandboxEnrollment } from '../../vendor/sandbox-enrollment';
 
+import { VendorBankChange } from './VendorBankChange';
+
 const typeOptions: EnrollmentType[] = ['PERSONAL', 'PRIVATE_COMPANY', 'LIMITED_OR_JOINT_STOCK_COMPANY'];
 const control = 'block min-h-11 w-full rounded-lg border border-ink-200 bg-white px-3 py-2 text-ink-950 focus-visible:outline-2 focus-visible:outline-emerald-600';
 type Field = { name: string; required?: boolean; type?: 'email' | 'tel'; maxLength?: number; pattern?: string; inputMode?: 'numeric' };
@@ -104,6 +106,7 @@ function Enrollment({ principalId, vendorId }: { principalId: string; vendorId: 
       {(status.state === 'SUBMITTING' || status.state === 'RECONCILING') && <Button loading={saving} disabled={enrollment.isFetching} onClick={() => void save()}>
         {t('commerce.enrollment.recheck')}
       </Button>}
+      {status.state === 'ACTIVE' && <VendorBankChange id={principalId} vendorId={vendorId} />}
       {error && <p role="alert" className="text-danger-600">{t(error)}</p>}
     </div>}
   </section>;
