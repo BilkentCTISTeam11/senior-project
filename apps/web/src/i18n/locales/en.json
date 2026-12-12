@@ -31,6 +31,8 @@
         "partial": "Proposed amount (TRY)",
         "submit": "Save refund proposal",
         "saved": "Proposed · {{kind}} · {{amount}}",
+        "disputeGuidance": "If you could not reach an agreement, the Ministry of Trade explains Consumer Arbitration Committees and the available application routes.",
+        "disputeGuidanceLink": "Ministry of Trade guidance (Turkish)",
         "verifiedAcceptance": "The buyer accepted the proposal.",
         "accept": "Accept proposal",
         "decline": "Decline proposal",

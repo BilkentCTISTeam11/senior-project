@@ -15,6 +15,7 @@ type ResponseInput = ResponseEndpoint['requestBody']['content']['application/jso
 type ResponseReceipt = ResponseEndpoint['responses'][201]['content']['application/json'];
 type Decision = ResponseInput['decision'];
 type Scope = NonNullable<RequestOptions['principalScope']>;
+const disputeGuidanceUrl = 'https://ticaret.gov.tr/tuketici/tuketici-hakem-heyetleri/tuketici-hakem-heyetlerine-iliskin-bilgilendirme-metni';
 const readOnly = { canPropose: false, canAccept: false, canDecline: false, limitMinor: null };
 
 function parseAmount(value: string) {
@@ -99,6 +100,12 @@ export function ClaimRefundProposal({ path, id, vendorId, revision, sellerApprov
       <p className="text-sm">{t('commerce.claim.proposal.saved', terms)}</p>
       {response && <p role="status" className="text-sm">{response.decision === 'ACCEPTED' && refundVerified
         ? t('commerce.claim.proposal.verifiedAcceptance') : t(`commerce.claim.proposal.decisions.${response.decision}`)}</p>}
+      {response?.decision === 'DECLINED' && <p className="text-sm">
+        {t('commerce.claim.proposal.disputeGuidance')}{' '}
+        <a className="underline" href={disputeGuidanceUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+          {t('commerce.claim.proposal.disputeGuidanceLink')}
+        </a>
+      </p>}
       {!vendorId && !response && (canAccept || canDecline) && <>
         {!canConfirm && <div className="flex flex-wrap gap-2">
           {canAccept && <Button type="button" size="sm" variant="secondary" disabled={busy}

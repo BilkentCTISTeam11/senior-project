@@ -6,6 +6,7 @@ const siblingId = '12345678-1234-4123-8123-123456789014';
 const vendorId = '12345678-1234-4123-8123-123456789015';
 const photoId = '12345678-1234-4123-8123-123456789016';
 const date = '2026-12-10T12:00:00Z';
+const disputeGuidance = 'https://ticaret.gov.tr/tuketici/tuketici-hakem-heyetleri/tuketici-hakem-heyetlerine-iliskin-bilgilendirme-metni';
 const apiRoute = /^https?:\/\/[^/]+\/api\/v1\//;
 const receipt = { orderId, trackingNumber: 'TRACK-204', shippedAt: date, photos: [{ id: photoId }] };
 const jpeg = Buffer.from(
@@ -343,9 +344,13 @@ test('seller recovers writes after lost replies and sees the buyer’s decision 
     { key: expect.stringMatching(/^[a-f0-9-]{36}$/), body: { kind: 'PARTIAL', amountMinor: '1250', limitMinor: '1999' } },
     { key: proposals[0]?.key, body: { kind: 'PARTIAL', amountMinor: '1250', limitMinor: '1999' } },
   ]);
+  const guidance = page.getByRole('link', { name: 'Ticaret Bakanlığı rehberi' });
+  await expect(guidance).toHaveCount(0);
   buyerDeclined = true;
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByText('Alıcı teklifi reddetti.')).toBeVisible();
+  await expect(guidance).toHaveAttribute('href', disputeGuidance);
+  await expect(guidance).toHaveAttribute('referrerpolicy', 'no-referrer');
   await expect(page.getByRole('button', { name: 'Teklifi kabul et' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Teklifi reddet' })).toHaveCount(0);
 });
@@ -431,6 +436,7 @@ test('buyer confirms exact refund terms and recovers the decision after a lost r
   await confirm.click();
   await expect(page.getByText('Alıcı teklifi kabul etti. İade için ödeme doğrulaması bekleniyor.')).toBeVisible();
   await expect(confirm).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Ticaret Bakanlığı rehberi' })).toHaveCount(0);
   expect(decisions).toEqual([
     { key: expect.stringMatching(/^[a-f0-9-]{36}$/), body: { decision: 'ACCEPTED', kind: 'FULL', amountMinor: '1999' } },
     { key: decisions[0]?.key, body: { decision: 'ACCEPTED', kind: 'FULL', amountMinor: '1999' } },
@@ -577,4 +583,35 @@ test('buyer accepts the current made-to-order quote before checkout', async ({ p
   expect(attempts).toEqual([original, updated].map((quoteToken) => ({
     auth: bearer, body: { revision: 4, quoteToken, madeToOrderConsentVersion: 1 },
   })));
+});
+
+test('buyer sees official dispute guidance only for an accessible declined proposal', async ({ page }) => {
+  await signIn(page, 'END_USER');
+  const checkoutPath = `/api/v1/commerce/checkouts/${checkoutId}`;
+  const claimPath = `/api/v1/commerce/orders/${orderId}/claims`;
+  const casePath = `${claimPath}/${inspectedClaim}`;
+  let denied = false;
+  await page.route(apiRoute, async (route) => {
+    const target = new URL(route.request().url()).pathname;
+    if (target === checkoutPath) return route.fulfill({ json: { id: checkoutId, orders: [{
+      id: orderId, state: 'DISPUTED', stateRevision: 5, hasOpenClaim: true, subtotalMinor: '1999', lines: [],
+    }] } });
+    if (target === `${checkoutPath}/payment/state`) return route.fulfill({ json: { state: 'HELD', canStart: false, canResume: false } });
+    if (target === `${claimPath}/open`) return route.fulfill({ json: { id: inspectedClaim, orderId, kind: 'DAMAGE', openedAt: date } });
+    if (target === `${casePath}/inspection`) return route.fulfill({ json: { canRecord: false, inspection: inspectionReceipt } });
+    if (target === `${casePath}/proposal`) return denied
+      ? route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+      : route.fulfill({ json: { canPropose: false, proposal: {
+        claimId: inspectedClaim, kind: 'FULL', amountMinor: '1999', limitMinor: '1999', currency: 'TRY', createdAt: date,
+      }, response: { claimId: inspectedClaim, decision: 'DECLINED', recordedAt: date }, canAccept: false, canDecline: false } });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto(`/checkout/${checkoutId}`);
+  const guidance = page.getByRole('link', { name: 'Ticaret Bakanlığı rehberi' });
+  await expect(guidance).toHaveAttribute('href', disputeGuidance);
+  await expect(guidance).toHaveAttribute('target', '_blank');
+  await expect(guidance).toHaveAttribute('rel', 'noopener noreferrer');
+  denied = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await expect(guidance).toHaveCount(0);
 });

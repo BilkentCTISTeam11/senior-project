@@ -31,6 +31,8 @@
         "partial": "Teklif tutarı (TL)",
         "submit": "İade teklifini kaydet",
         "saved": "Teklif edildi · {{kind}} · {{amount}}",
+        "disputeGuidance": "Anlaşma sağlanamadıysa, Tüketici Hakem Heyetleri ve başvuru yolları hakkında Ticaret Bakanlığının rehberini inceleyebilirsiniz.",
+        "disputeGuidanceLink": "Ticaret Bakanlığı rehberi",
         "verifiedAcceptance": "Alıcı teklifi kabul etti.",
         "accept": "Teklifi kabul et",
         "decline": "Teklifi reddet",
